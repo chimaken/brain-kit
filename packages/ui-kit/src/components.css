@@ -1,0 +1,2383 @@
+/*
+ * brain-ui-kit component rules: every global `.bk-*` rule, the one shared
+ * keyframe (`breathe`), the reduced-motion policy and the interaction states.
+ * Plain CSS; no Tailwind directive in this file.
+ *
+ * Every colour, size and layer here reads a `--bk-*` token from `tokens.css`,
+ * which holds the values and nothing else. The published `tokens.css` export
+ * is the two files in order, tokens then these rules (`scripts/build-execution.ts`),
+ * so a consumer that imports it gets exactly what it always did; the
+ * precompiled `styles.css` imports this file after `theme.css`.
+ */
+/* The single shared keyframe. Defined ONCE — see the note above. */
+@keyframes breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--bk-breathe-glow);
+    opacity: 1;
+  }
+  50% {
+    box-shadow: 0 0 8px 2px var(--bk-breathe-glow);
+    opacity: 0.6;
+  }
+}
+
+/* Ghost glyphs stay static; each loading frame owns one V5 band (#1126).
+ * The four translations cancel on the coloured layout copies. Only the mask
+ * windows travel, so wrapping glyphs need neither repaint nor animated blur.
+ */
+.bk-ghost, .bk-ghost-copy-glyph {
+  color: var(--bk-ghost-base);
+  pointer-events: none;
+  user-select: none;
+}
+.bk-ghost-clip {
+  display: block;
+  overflow: hidden;
+  color: transparent;
+  background-color: var(--bk-ghost-base);
+  background-clip: text;
+}
+.bk-ghost-viewport {
+  position: absolute;
+  inset: -8px 0;
+  overflow: clip;
+  pointer-events: none;
+}
+.bk-ghost-track {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -0.6em;
+  width: calc(100% + 1.2em);
+  font-size: 12px;
+  container-type: inline-size;
+  pointer-events: none;
+  animation: ghost 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+.bk-ghost-band {
+  position: absolute;
+  right: 100%;
+  width: max(100%, 9em);
+  height: 100%;
+  opacity: 0.56;
+  animation: ghost 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+.bk-ghost-window {
+  position: absolute;
+  inset: -8px 0;
+  mask-repeat: no-repeat;
+  mask-size: 100% 100%;
+}
+.bk-ghost-window[data-ghost-hue="amber"] {
+  --ghost-copy-color: var(--bk-ghost-amber);
+  mask-image: linear-gradient(110deg, transparent 0, rgb(0 0 0 / .08) 9.23%, rgb(0 0 0 / .3) 18.46%, rgb(0 0 0 / .65) 29.23%, #000 40%, transparent 52%);
+}
+.bk-ghost-window[data-ghost-hue="purple"] {
+  --ghost-copy-color: var(--bk-ghost-purple);
+  mask-image: linear-gradient(110deg, transparent 22%, #000 50%, transparent 78%);
+}
+.bk-ghost-window[data-ghost-hue="blue"] {
+  --ghost-copy-color: var(--bk-ghost-blue);
+  mask-image: linear-gradient(110deg, transparent 48%, #000 60%, rgb(0 0 0 / .65) 70.77%, rgb(0 0 0 / .3) 81.54%, rgb(0 0 0 / .08) 90.77%, transparent 100%);
+}
+.bk-ghost-counter-band {
+  position: absolute;
+  top: 8px;
+  left: 100%;
+  width: 100%;
+  height: calc(100% - 16px);
+  animation: ghost-counter 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+.bk-ghost-copy {
+  width: 100cqw;
+  padding: 0 0.6em;
+  box-sizing: border-box;
+  animation: ghost-counter 2.6s ease-in-out infinite;
+  will-change: transform;
+}
+/* Furniture keeps the layout but paints nothing. Ghost wrappers may be
+ * clipped for ellipsis in the base; the coloured blur must reach past them. */
+.bk-ghost-copy * { visibility: hidden; }
+.bk-ghost-copy .bk-ghost-copy-glyph,
+.bk-ghost-copy .bk-ghost-copy-glyph * {
+  visibility: visible;
+  color: var(--ghost-copy-color);
+}
+.bk-ghost-copy .bk-ghost-copy-glyph .bk-ghost-clip {
+  color: transparent;
+  background-color: var(--ghost-copy-color);
+}
+.bk-ghost-copy [style*="text-overflow"],
+.bk-ghost-copy [style*="position: relative"] { overflow: visible !important; }
+.bk-ghost-track[data-still],
+.bk-ghost-track[data-still] * { animation: none; }
+.bk-ghost-track[data-still] { display: none; }
+@keyframes ghost { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes ghost-counter { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+
+/* The handoff: the ghost layer under the real one, both over 600ms, starting
+ * when that item's data resolves. */
+.bk-ghost-in {
+  animation: ghost-in 600ms ease both;
+}
+
+.bk-ghost-out {
+  animation: ghost-out 600ms ease both;
+}
+
+.bk-ghost-track.bk-ghost-out { animation: ghost 2.6s ease-in-out infinite, ghost-out 600ms ease both; }
+
+@keyframes ghost-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ghost-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* A stream's newest characters settle from 0.2 to full opacity, well inside
+ * 250ms of the token that brought them. */
+.bk-ghost-tail {
+  animation: ghost-tail 220ms ease-out both;
+}
+
+@keyframes ghost-tail {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* Ghosts are not printed: a shared PDF is the content or nothing. The print
+ * theme makes the four ghost tokens transparent, so a ghost in a print-themed
+ * render paints nothing; a browser print hides it. Both
+ * keep its box, so the printed page has the layout the screen had. */
+@media print {
+  .bk-ghost-track { display: none; }
+  .bk-ghost {
+    visibility: hidden;
+  }
+}
+
+/* Decorative action loading; the shared reduced-motion policy stops it. */
+@keyframes bk-action-spin { to { transform: rotate(360deg); } }
+.bk-action-spinner { display: inline-flex; animation: bk-action-spin 1s linear infinite; }
+
+/* ── Reduced motion ───────────────────────────────────────────────────────
+ *
+ * One of the design's five non-negotiable rules: `prefers-reduced-motion`
+ * drops `breathe` to a static dot and ghost text to plain blurred text with
+ * no spectrum (#1116), and NOTHING CONVEYS MEANING THROUGH MOTION ALONE, so
+ * nothing is lost when it is off.
+ *
+ * `breathe` is ONE RULE because there is one keyframe. Five call sites write
+ * `animation: breathe …` on their own INLINE style — StatusDot, StepList,
+ * InlineToast, the tone cue and StreamingAnswer's caret — and an inline style
+ * cannot be overridden from a stylesheet without `!important`, which would have
+ * meant five `!important` declarations and a sixth the day someone adds a sixth
+ * call site. REDEFINING THE KEYFRAME reaches every call site instead, present
+ * and future, from the one place the motion is described: the animation still
+ * runs, it simply has nowhere to go.
+ *
+ * The single stop is the REST state, not the trough. A pulsing dot left at
+ * `opacity: .6` would read as disabled — which is precisely the meaning-lost
+ * failure this rule exists to prevent.
+ *
+ * `breathe` is declared above and this must stay AFTER it: two @keyframes of
+ * one name resolve by source order, not by specificity.
+ *
+ * Toggle's knob slide is one of the two other motions in the kit. It is not
+ * ambient — it answers a tap — but it animates POSITION, so it goes too. The
+ * other is the overlay disc's pill widening as it opens, which goes for the
+ * same reason. `.bk-control:active`'s 1px nudge stays: it lasts exactly as long as
+ * the finger does, and it is a pressed state rather than a movement.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .bk-action-spinner { animation: none; }
+  .bk-ghost-track, .bk-ghost-track.bk-ghost-out, .bk-ghost-track * { animation: none; }
+  .bk-ghost-track { display: none; }
+  @keyframes breathe {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 var(--bk-breathe-glow);
+      opacity: 1;
+    }
+  }
+
+  /* Ghost text stays as plain blurred placeholder text in the base colour:
+   * no sweep and no spectrum at all — the gradient is dropped, not parked —
+   * the cross-fade is instant and a stream's tail lands at full opacity. */
+  .bk-ghost {
+    animation: none;
+    background-image: none;
+    color: var(--bk-ghost-base);
+  }
+
+  .bk-ghost-in,
+  .bk-ghost-out,
+  .bk-ghost-tail {
+    animation-duration: 0s;
+  }
+
+  .bk-switch,
+  .bk-switch * {
+    transition: none;
+  }
+
+  /* The overlay disc's pill opens in the same frame (D52 §7). Qualified,
+   * because the disc's own transitions are declared further down. */
+  .bk-disc .bk-disc-paint,
+  .bk-disc .bk-disc-label {
+    transition: none;
+  }
+  /* The chat policy disc's recording pulse is a static ring (D59). One more
+   * class than the pulse declared further down, which would otherwise win. */
+  .bk-disc.bk-disc[data-ring="pending"] > .bk-disc-paint { animation: none; }
+
+  /* The voice surface (#3692): one static level line instead of moving bars,
+   * a flat tint instead of the sweep, a solid cursor, a ring that follows
+   * progress without easing, and instant shape changes. Every state keeps its
+   * icon and word. `[data-motion="reduce"]` repeats this for stories. The
+   * voice rules are declared further down at one class each, and a media query
+   * adds no specificity, so each selector here carries one more. */
+  .bk-voice-tone.bk-voice-field, .bk-voice-mic .bk-voice-mic-disc { transition: none; }
+  .bk-voice-meter .bk-voice-bars, .bk-voice-meter .bk-voice-sweep { display: none; }
+  .bk-voice-meter .bk-voice-level { display: block; }
+  .bk-voice-meter[data-mode="sweep"] { background: var(--bk-voice-tint); }
+  .bk-voice-ring .bk-voice-ring-fill { transition: none; }
+  span.bk-voice-cursor, span.bk-voice-ctl-spin, span.bk-voice-spin { animation: none; }
+  /* A spoken turn's Details pill appears without fading (#3728). Its shown
+   * rules carry two classes or a class and a pseudo-class, so this carries three. */
+  .bk-spoken-turn[data-details] .bk-transcript-reveal { transition: none; }
+  /* A storage tool's running stripe holds still (#4545); "Working…" beside it
+   * carries the state. Two classes, because the stripe is declared below. */
+  .bk-tool-row .bk-tool-stripe { animation: none; }
+}
+
+/* ── Interaction states ────────────────────────────────────────────────────
+ *
+ * Four states, one implementation each. That is the only reason they stay
+ * consistent across components, and it is why they are CSS here rather than
+ * inline styles in a component: a pseudo-class cannot be expressed in a React
+ * `style` object at all.
+ *
+ *   Hover    surface one step up, border to --bk-hover-border on controls.
+ *            THE TONE NEVER CHANGES — a control that looks like something else
+ *            on hover has lied about what it does.
+ *   Pressed  translateY(1px) + brightness(.94). No colour change, no ripple.
+ *   Focus    2px ink outline, offset +2 on controls (-2 on full-width rows, so
+ *            no overflow clips it — no such row exists in this wave).
+ *   Disabled opacity .45 + pointer-events:none + aria-disabled.
+ *
+ * `:focus-visible`, never `:focus`: a pointer tap must not leave a ring behind.
+ *
+ * Per-tone hover values arrive as --hv-bg / --hv-bd / --hv-fg, set on the
+ * element's own inline style by the component. The design uses that mechanism
+ * because its template engine compiles a bound hole to an empty rule; React has
+ * no such constraint, but the mechanism is kept because it is what lets the
+ * hover palette be tokens like everything else instead of a second stylesheet.
+ *
+ * EVERY RULE HERE IS GATED ON A CLASS THE COMPONENT ADDS ONLY WHEN IT WAS GIVEN
+ * A HANDLER. A row with no `onClick` is not focusable and gets no hover, so a
+ * static list never pretends to be clickable.
+ */
+
+/* Button's default rest paint has stylesheet priority so native hover can
+ * replace it. Caller-owned inline styles still win, including border:none
+ * on the rank footer's expanded targets. Decorative Buttons need rest paint
+ * too, but never receive the handler-gated interaction class. */
+[data-bk-button] {
+  background: var(--hv-rest-bg);
+  border: var(--hv-rest-border);
+  color: var(--hv-rest-fg);
+}
+
+.bk-control:hover {
+  background: var(--hv-bg);
+  border-color: var(--hv-bd);
+  color: var(--hv-fg);
+}
+
+.bk-control:active {
+  transform: translateY(1px);
+  filter: brightness(0.94);
+}
+
+.bk-control:focus-visible,
+.bk-switch:focus-visible {
+  outline: 2px solid var(--bk-focus-ring);
+  outline-offset: 2px;
+}
+
+.bk-switch:hover {
+  filter: brightness(1.12);
+}
+
+/* A 44px TARGET is not a 44px BOX. Small visuals stay small and extend their
+ * target past the paint with a transparent pseudo-element at negative inset —
+ * here 38x22 drawn, 44x44 hit.
+ *
+ * The constraint that makes this safe: expansion per side must be no more than
+ * half the distance to the nearest interactive neighbour. This one reaches 11px
+ * above and below and 3px either side, so a row of switches needs a vertical
+ * gap of at least 22px and a horizontal gap of at least 6px. Get it wrong and a
+ * neighbour's invisible pseudo-element sits on top of your visual and steals
+ * the click — the later sibling wins the hit test — which is how the design's
+ * FeedbackRow briefly recorded thumbs-down for a thumbs-up.
+ * `Toggle.stories.tsx` asserts this with elementFromPoint at the EDGES of two
+ * adjacent switches, which is where it fails; centres always pass.
+ *
+ * Note this rule rides on `.bk-switch`, which a Toggle only carries when it was
+ * given a handler — so a decorative switch grows no invisible hit area to steal
+ * a real neighbour's clicks. */
+.bk-switch::before {
+  content: "";
+  position: absolute;
+  top: -11px;
+  left: -3px;
+  right: -3px;
+  bottom: -11px;
+}
+
+/* `.bk-hit`: the shared hit-area utility (#3252). Under a coarse pointer the
+ * target reaches 44px on each axis, centred on the paint; the paint itself
+ * keeps its design size. A control already 44px or more on an axis gains no
+ * reach on it, and a fine pointer gains none.
+ *
+ * Exact on a bordered element, unlike a fixed negative inset: insets and
+ * percentages resolve against the PADDING box (the wave-3 finding), but each
+ * inset is `50% - 22px` from the padding box's centre, and that centre is the
+ * border box's centre, so the target is 44px about the paint whatever the
+ * border width. `min(0px, …)` keeps an axis already 44px or more at its paint.
+ *
+ * `::after`, so it never collides with a component's own `::before`. The
+ * neighbour rule still binds: reach per side is (44 - size) / 2, and the gap to
+ * the nearest interactive neighbour must be at least twice that: 16px between
+ * two `sm` Buttons (28.4px paint) and 9px between two `md` ones (35.6px), so
+ * the common 8px `gap-2` is too narrow for either. An `overflow: hidden` ancestor
+ * clips the reach as it clips paint. Put it only on an element that has a
+ * handler, so a decorative control grows no invisible target. */
+@media (any-pointer: coarse) {
+  .bk-hit { position: relative; }
+  .bk-hit::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc(50% - 22px));
+  }
+}
+
+/* `FilterRow`'s strip (#4086, ruled on #3531). Every interactive pill reaches
+ * by default, so under a coarse pointer the strip clips only horizontally:
+ * `overflow-x: clip` leaves `overflow-y` visible, where `hidden` would turn it
+ * into `auto` and cut the pills' 11.75px vertical reach off. Pills never
+ * overflow vertically, so paint is unchanged. An interactive pill also paints
+ * at least 44px wide there, so no pill reaches sideways: nothing is clipped at
+ * the strip's ends and no reach crosses the 6px gap into a neighbour. A fine
+ * pointer keeps the strip and the pills exactly as they were. */
+.bk-filter-row { overflow: hidden; }
+@media (any-pointer: coarse) {
+  .bk-filter-row { overflow-x: clip; overflow-y: visible; }
+  .bk-filter-row > .bk-hit { min-width: 44px; }
+}
+
+/* ── Storage tool rows (#4545) ────────────────────────────────────────────
+ * `ToolRow` lays itself out from its OWN width, so a Settings pane of any
+ * width gets the right shape: stacked below 720px (name with the chip, then
+ * the description, the evidence and a full-width button last), three columns
+ * from 720px. The query container is the row's outer element, because a
+ * container cannot restyle itself. Rows are divided by a rule, not cards. */
+.bk-tool-row { container: bk-tool-row / inline-size; min-width: 0; }
+.bk-tool-row-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name chip" "desc desc" "result result" "action action";
+  column-gap: 12px;
+  row-gap: 6px;
+  align-items: start;
+  padding: 12px 0;
+  color: var(--bk-color-ink);
+  font: 400 12px/1.45 "Plus Jakarta Sans", sans-serif;
+}
+.bk-tool-name { grid-area: name; min-width: 0; font-weight: 600; font-size: 13px; line-height: 1.35; overflow-wrap: anywhere; }
+.bk-tool-chip { grid-area: chip; display: inline-flex; }
+.bk-tool-desc {
+  grid-area: desc;
+  min-width: 0;
+  color: var(--bk-color-ink-mute);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.bk-tool-result { grid-area: result; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.bk-tool-state { font: 500 11px/1.4 "JetBrains Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
+.bk-tool-glyph { display: inline-block; min-width: 1.1em; font-size: 13px; line-height: 1; }
+.bk-tool-detail { color: var(--bk-color-ink-dim); }
+.bk-tool-line { color: var(--bk-color-ink-dim); overflow-wrap: anywhere; }
+.bk-tool-wide-only { display: none; }
+.bk-tool-headroom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--bk-color-ink-dim);
+  overflow-wrap: anywhere;
+}
+.bk-tool-label { font: 500 10px/1.4 "JetBrains Mono", ui-monospace, monospace; color: var(--bk-color-ink-mute); text-transform: uppercase; letter-spacing: .07em; }
+.bk-tool-meter {
+  position: relative;
+  flex: 1 1 120px;
+  min-width: 96px;
+  height: 6px;
+  border-radius: 99px;
+  background: var(--bk-color-line);
+}
+.bk-tool-meter-fill { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: var(--bk-teal-fill); }
+.bk-tool-meter[data-short] .bk-tool-meter-fill { background: var(--bk-gold-fill); }
+/* What is missing to reach the estimate: a hatch, so short reads without hue. */
+.bk-tool-meter-short {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(135deg, transparent 0 3px, var(--bk-gold-mark) 3px 4px);
+  box-shadow: inset 0 0 0 1px var(--bk-gold-mark);
+  border-radius: 0 99px 99px 0;
+}
+/* The required figure: a 2px ink bar standing proud of the track. */
+.bk-tool-meter-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; border-radius: 1px; background: var(--bk-color-ink); }
+.bk-tool-caption { flex: 1 1 100%; }
+.bk-tool-caveat { flex: 1 1 100%; font: 400 10px/1.4 "JetBrains Mono", ui-monospace, monospace; color: var(--bk-color-ink-mute); }
+.bk-tool-working { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--bk-color-ink-dim); }
+/* Indeterminate: motion only reinforces the words beside it. Reduced motion
+ * parks it in the shared override above. */
+@keyframes bk-tool-stripe { to { background-position: 16px 0; } }
+.bk-tool-stripe {
+  flex: 1 1 120px;
+  min-width: 96px;
+  height: 6px;
+  border-radius: 99px;
+  background: repeating-linear-gradient(90deg, var(--bk-color-line) 0 8px, var(--bk-amber-mark) 8px 16px);
+  animation: bk-tool-stripe 1s linear infinite;
+}
+.bk-tool-action { grid-area: action; display: flex; min-width: 0; }
+@container bk-tool-row (min-width: 720px) {
+  .bk-tool-row-grid {
+    /* The action column has a floor so every row's columns line up whatever
+     * its button reads; the second row takes the slack, so the description
+     * stays under the name when the result block is taller. */
+    grid-template-columns: minmax(200px, 1fr) minmax(240px, 1.2fr) auto minmax(7rem, max-content);
+    grid-template-rows: auto 1fr;
+    /* Chip and action span both rows, so the 44px button never sets the
+     * first row's height and the description sits right under the name. */
+    grid-template-areas: "name result chip action" "desc result chip action";
+  }
+  .bk-tool-chip { padding-top: 2px; }
+  .bk-tool-wide-only { display: block; }
+}
+.bk-tool-list { min-width: 0; }
+.bk-tool-list-heading { margin: 0 0 4px; font: 600 14px/1.35 "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink); }
+.bk-tool-list-rows { margin: 0; padding: 0; list-style: none; }
+.bk-tool-list-rows > li + li { border-top: 1px solid var(--bk-color-line); }
+.bk-tool-footnote { margin: 4px 0 0; font: 400 11px/1.5 "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink-mute); overflow-wrap: anywhere; }
+
+/* ── Rows ─────────────────────────────────────────────────────────────────
+ *
+ * A full-width row is not a control, and the design separates them at exactly
+ * two points:
+ *
+ *   FOCUS OFFSET IS -2, not +2. An outline at +2 on a row that fills its
+ *   container is drawn outside the container and gets clipped by the first
+ *   ancestor with `overflow: hidden` — which, in this kit, is every `Surface`.
+ *   The design states the two offsets side by side for that reason.
+ *
+ *   PRESSED IS `brightness(.97)` WITH NO TRANSFORM. `.bk-control` translates
+ *   1px, which reads as a button taking a press; a whole row nudging down
+ *   while its neighbours hold still reads as the list glitching. The value is
+ *   the design's own, from `ListRow`, and it is applied to every row so the
+ *   state keeps one implementation rather than one per component.
+ *
+ * Hover is background only. `.bk-row-border` adds the border, which ChoiceOption
+ * needs because its rest border is what tells selected from unselected — the
+ * one row in this wave whose hover has to move two properties.
+ *
+ * Gated on a handler, like every other rule in this file: a row with no
+ * `onClick` carries no class, so it gets no hover, no ring and no tab stop. */
+
+/* The rail's middle — destinations, divider, acts — scrolls within short
+ * viewports while the wordmark and the All commands footer stay pinned (D52
+ * §8). Hiding the scrollbar keeps the collapsed column's full hit width;
+ * native panning and roving focus still scroll the middle. Ordinary mouse
+ * geometry stays at its 36px default for destinations, acts and the button. */
+.bk-side-rail[data-expanded="false"] { padding-inline: 8px; }
+.bk-side-rail [role="tab"], .bk-side-rail-act, .bk-side-rail-palette { min-height: 36px; }
+.bk-side-rail > .bk-side-rail-middle {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  /* Trailing room for the final row, which must stay whole at the end of the
+   * scroll. Two things eat into it. Scroll metrics round the scrollport's
+   * fractional height, which costs up to half a pixel. And Chromium can
+   * draw a programmatic scroll that follows a touch pan one pixel short for
+   * a frame: End after a short pan reads 98 between two frames at 99 (#999).
+   * One pixel absorbed only the first. Two keep at least half a pixel spare
+   * after both. */
+  padding-bottom: 2px;
+}
+@media (any-pointer: coarse) {
+  .bk-side-rail [role="tab"], .bk-side-rail-act, .bk-side-rail-palette { min-height: 44px; }
+  /* 60px includes a 1px border: 7.5px insets leave a real 44px row. */
+  .bk-side-rail[data-expanded="false"] { padding-inline: 7.5px; }
+  .bk-side-rail [role="tab"], .bk-side-rail-act, .bk-side-rail-palette { position: relative; }
+  /* The round paint otherwise cuts the inset-corner hit tests out of the box.
+   * Transparent rectangular reach stays inside the row, with the 3px gap
+   * untouched, so adjacent rows cannot steal each other's targets. */
+  .bk-side-rail [role="tab"]::before, .bk-side-rail-act::before, .bk-side-rail-palette::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+}
+
+/* `CommandPalette` rows: 34px for a mouse, 44px targets under a coarse
+ * pointer (D20; D52 verification item 7). The palette is the only pointer
+ * route to Graph, Sync and Stats (D52 §1), and its rows sit 2px apart, so
+ * the row grows rather than reaching past its paint. 13px of padding around
+ * the 18px label line keeps the label centred on it, and a reason that wraps
+ * still grows the row downward (#1106, #1120). */
+@media (any-pointer: coarse) {
+  .bk-palette-row { --target-palette-row-min: 44px; --target-palette-row-pad: 13px; }
+}
+
+.bk-row:hover {
+  /* The `transparent` fallback is not decoration. `.bk-row-fg` below exists
+   * for the nav items whose hover moves the FOREGROUND only, and those set no
+   * --hv-bg at all; without a fallback the declaration would be invalid at
+   * computed-value time and reset the element's background to initial. That
+   * happens to be transparent for every such item today, which is exactly the
+   * kind of accident worth spelling out instead of relying on. */
+  background: var(--hv-bg, transparent);
+}
+
+.bk-row-border:hover {
+  border-color: var(--hv-bd);
+}
+
+/* Additive, and the sibling of `.bk-row-border`: one extra hover property for
+ * the rows that need it. `TabBar` moves ONLY the foreground (a tab bar has no
+ * row to shade), `SideRail` moves both. Both are `.bk-row` rather than
+ * `.bk-control` on the discriminator the design states: their focus ring is at
+ * offset -2, drawn INSIDE, because a nav item sits against a container edge
+ * and a ring outside it gets clipped. */
+.bk-row-fg:hover {
+  color: var(--hv-fg);
+}
+
+.bk-row:active {
+  filter: brightness(0.97);
+}
+
+.bk-row:focus-visible {
+  outline: 2px solid var(--bk-focus-ring);
+  outline-offset: -2px;
+}
+
+/* Controls in an unpadded clipping strip keep their own rounded identity,
+ * with the same inside offset as rows rather than an invisible outside ring. */
+.bk-control-inset:focus-visible { outline-offset: -2px; }
+
+/* Focus-only geometry preserves the resting row dividers in a flush stack.
+ * Inherit the containing surface's corners on focused edge rows; inset alone
+ * cannot make a rectangular outline follow an ancestor's clipping curve.
+ * :first/last-of-type allow a status span beside a stack of button rows. */
+.bk-focus-clip > .bk-row:first-of-type:focus-visible {
+  border-top-left-radius: inherit;
+  border-top-right-radius: inherit;
+}
+.bk-focus-clip > .bk-row:last-of-type:focus-visible {
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+
+/* ── Native icon and text actions (D55, #1379) ─────────────────────────── */
+.bk-icon-btn, .bk-text-btn {
+  appearance: none;
+  margin: 0;
+  border: none;
+  padding: 0;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.bk-icon-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--bk-color-ink-mute);
+  --hv-bg: var(--bk-icon-button-hover-bg-mute);
+  --hv-fg: var(--bk-icon-button-hover-fg-mute);
+}
+.bk-icon-btn[data-size="sm"] { width: 28px; height: 28px; border-radius: 8px; }
+/* A reaching `sm` button (#5243) keeps its 28px paint and reaches through
+ * `.bk-hit` instead. */
+@media (any-pointer: coarse) {
+  .bk-icon-btn[data-size="sm"]:not([data-reach]) { width: 44px; height: 44px; }
+}
+.bk-icon-btn-glyph { display: inline-flex; width: 16px; height: 16px; }
+.bk-icon-btn[data-size="sm"] .bk-icon-btn-glyph { width: 14px; height: 14px; }
+.bk-icon-btn-glyph > svg, .bk-text-btn-glyph > svg { width: 100%; height: 100%; }
+.bk-icon-btn[data-tone="danger"] {
+  color: var(--bk-red-ink);
+  --hv-bg: var(--bk-button-hover-bg-danger);
+  --hv-fg: var(--bk-button-hover-fg-danger);
+}
+.bk-icon-btn[data-tone="overlay"] {
+  background: var(--bk-icon-button-overlay-bg);
+  color: var(--bk-color-ink-dim);
+  --hv-bg: var(--bk-color-raised);
+  --hv-fg: var(--bk-color-ink);
+}
+.bk-icon-btn[data-tone="mute"][aria-expanded="true"] {
+  background: var(--bk-color-raised);
+  color: var(--bk-color-ink);
+  --hv-bg: var(--bk-color-raised);
+}
+.bk-icon-btn:disabled, .bk-icon-btn:disabled:hover {
+  opacity: .45;
+  cursor: not-allowed;
+  background: transparent;
+  color: var(--bk-color-ink-mute);
+  transform: none;
+  filter: none;
+}
+.bk-icon-btn[data-tone="danger"]:disabled { color: var(--bk-red-ink); }
+.bk-icon-btn[data-tone="overlay"]:disabled { background: var(--bk-icon-button-overlay-bg); color: var(--bk-color-ink-dim); }
+.bk-icon-btn[data-tone="mute"][aria-expanded="true"]:disabled { background: var(--bk-color-raised); color: var(--bk-color-ink); }
+.bk-text-btn {
+  position: relative;
+  min-height: 44px;
+  padding: 0 4px;
+  gap: 4px;
+  border-radius: 4px;
+  background: transparent;
+  font: 500 12.5px/20px "Plus Jakarta Sans", sans-serif;
+  color: var(--bk-teal-ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+.bk-text-btn[data-tone="meta"] {
+  font: 400 10.5px/20px "JetBrains Mono", ui-monospace, monospace;
+  color: var(--bk-color-ink-mute);
+  text-decoration: none;
+}
+.bk-text-btn[data-tone="inherit"] { font: inherit; font-weight: 500; color: inherit; }
+/* Keep a short inherited line at 44px total reach without changing its font. */
+.bk-text-btn[data-inline="true"] { min-height: 20px; padding: 0; }
+.bk-text-btn[data-inline="true"]::before { content: ""; position: absolute; inset: -12px -4px; }
+.bk-text-btn-glyph { display: inline-flex; width: 12px; height: 12px; }
+.bk-text-btn:hover:not(:disabled) { text-decoration-thickness: 2px; }
+.bk-text-btn[data-tone="meta"]:hover:not(:disabled) { color: var(--bk-color-ink-dim); text-decoration: underline; text-decoration-thickness: 1px; }
+.bk-text-btn:active:not(:disabled) { transform: translateY(1px); }
+.bk-text-btn:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
+.bk-text-btn:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ── Overlay discs (D52 §7) ────────────────────────────────────────────────
+ *
+ * `DiscButton`: a 32px paint inside a 44px button. The paint is the rest
+ * state; with a hovering pointer or keyboard focus, a labelled disc expands
+ * LEFTWARD into a pill printing its name. The label's width animates from 0,
+ * and the box is the paint plus its fixed reach, so the button (and the
+ * `DiscRow` it sits in) grows with the pill rather than letting it spill over
+ * a neighbour. Hover is gated on `(hover: hover)`: a touch tap leaves a
+ * sticky `:hover` behind on mobile browsers, which would open the pill after
+ * the act already ran. The focus ring sits on the paint, not the 44px box. */
+.bk-disc-paint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 32px;
+  min-width: 32px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--bk-color-edge);
+  background: var(--bk-color-surface);
+  box-shadow: 0 2px 8px var(--bk-palette-shadow);
+  white-space: nowrap;
+  transition: padding 150ms ease-out, background-color 150ms ease-out;
+}
+.bk-disc-label {
+  display: inline-block;
+  max-width: 0;
+  margin-left: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: max-width 150ms ease-out, margin-left 150ms ease-out, opacity 150ms ease-out;
+}
+.bk-disc:focus-visible { outline: none; }
+.bk-disc:focus-visible > .bk-disc-paint {
+  background: var(--bk-color-raised);
+  outline: 2px solid var(--bk-focus-ring);
+  outline-offset: 2px;
+}
+.bk-disc:focus-visible .bk-disc-label { max-width: 12em; margin-left: 6px; opacity: 1; }
+.bk-disc:focus-visible > .bk-disc-paint:has(.bk-disc-label) { padding-right: 11px; }
+@media (hover: hover) {
+  .bk-disc:hover > .bk-disc-paint { background: var(--bk-color-raised); }
+  .bk-disc:hover .bk-disc-label { max-width: 12em; margin-left: 6px; opacity: 1; }
+  .bk-disc:hover > .bk-disc-paint:has(.bk-disc-label) { padding-right: 11px; }
+}
+.bk-disc:active > .bk-disc-paint {
+  transform: translateY(1px);
+  filter: brightness(0.94);
+}
+
+/* The chat policy disc's state marks (D59). The glyph box anchors the count
+ * badge (top-right) and the Strict pip (bottom-right), so neither moves when
+ * the label expands. Neither is the only cue: the glyph's shape and the
+ * accessible name carry the state too. */
+.bk-policy-heading:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 0; }
+.bk-disc-glyph {
+  position: relative;
+  display: inline-flex;
+}
+.bk-disc-badge {
+  position: absolute;
+  top: -8px;
+  left: 9px;
+  box-sizing: border-box;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--bk-amber-fill);
+  color: var(--bk-on-fill);
+  font: 600 9px/14px "JetBrains Mono", ui-monospace, monospace;
+  text-align: center;
+  white-space: nowrap;
+}
+.bk-disc-pip {
+  position: absolute;
+  top: 8px;
+  left: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--bk-color-surface);
+  box-shadow: 0 0 0 1px var(--bk-color-edge);
+  color: var(--bk-color-ink);
+}
+.bk-disc[data-tone="amber"] > .bk-disc-paint { border-color: var(--bk-surface-border-amber); }
+.bk-disc[data-ring="dashed"] > .bk-disc-paint { border-style: dashed; border-color: var(--bk-color-ink-mute); }
+/* The pending ring is drawn at rest, so it stays when reduced motion stops the pulse. */
+.bk-disc[data-ring="pending"] > .bk-disc-paint {
+  box-shadow: 0 2px 8px var(--bk-palette-shadow), 0 0 0 2px var(--bk-surface-border-amber);
+  animation: bk-disc-pending 1.6s ease-in-out infinite;
+}
+[data-motion="reduce"] .bk-disc.bk-disc[data-ring="pending"] > .bk-disc-paint { animation: none; }
+@keyframes bk-disc-pending {
+  0%, 100% { box-shadow: 0 2px 8px var(--bk-palette-shadow), 0 0 0 2px var(--bk-surface-border-amber); }
+  50% { box-shadow: 0 2px 8px var(--bk-palette-shadow), 0 0 0 4px var(--bk-surface-border-amber); }
+}
+
+/* `SuggestionChips` (D52 §7): a disabled chip has no `.bk-control`, so no
+ * hover and no press, but it stays a tab stop and needs the same ring. Under
+ * a coarse pointer every interactive chip is a 44px target; the paint is the
+ * target, so the 7px gap keeps neighbours apart. */
+.bk-suggestion[aria-disabled="true"]:focus-visible {
+  outline: 2px solid var(--bk-focus-ring);
+  outline-offset: 2px;
+}
+/* Disabled wrapped suggestions retain the same inside ring as enabled ones. */
+.bk-suggestion.bk-control-inset:focus-visible { outline-offset: -2px; }
+@media (any-pointer: coarse) {
+  .bk-suggestion { min-height: 44px; }
+}
+
+/* ── Wave 3: two more expanded hit targets ────────────────────────────────
+ *
+ * Same rule as `.bk-switch::before`, and this is the component it actually
+ * happened to. `FeedbackRow` draws a 30x26 thumb and must be hittable at
+ * 48x44, so a transparent pseudo-element reaches 9px past the paint on every
+ * side. The constraint: expansion per side must be no more than half the
+ * distance to the nearest interactive neighbour, so two thumbs 9px each need
+ * at least 18px between them — which is exactly the `gap: 18` the source
+ * writes, with the reason written next to it. At the original `gap: 6` the
+ * later sibling's invisible target sits on top of the earlier one's visual and
+ * wins the hit test, and the design records the consequence: thumbs-down
+ * recorded for a thumbs-up. `FeedbackRow.stories.tsx` asserts it with
+ * `elementFromPoint` at each thumb's EDGES, and the same story narrows the gap
+ * to prove the assertion has teeth.
+ *
+ * `InlineToast`'s undo is the other shape of the same problem: a text-sized
+ * word that has to be a 44px-tall target, so it expands 15px above and below
+ * and 10px either side. It is the only interactive thing in the toast, so it
+ * has no neighbour to steal from — but it does reach outside the toast's own
+ * 9px padding, which is a real property of expanded targets and not a bug.
+ *
+ * Both ride a class the component adds only when it was given a handler, so a
+ * receipt with no undo and a feedback row with no callbacks grow no invisible
+ * targets. */
+.bk-thumb::before {
+  content: "";
+  position: absolute;
+  /* 9px vertical, 8px horizontal: the vertical has no interactive neighbour;
+   * the horizontal is constrained to half the 18px gap, with 2px spare. From a
+   * 30x26 thumb that is 46x44. The thumb's hairline is an INSET SHADOW, so
+   * this really is measured from the paint (design-feedback §1, resolved). */
+  inset: -9px -8px;
+}
+
+/* The thumb's hover moves its hairline, and the hairline is a shadow rather
+ * than a border — so `.bk-control:hover`'s `border-color` reaches nothing and
+ * the shadow has to be moved here, from the same --hv-bd the border would
+ * have read. */
+.bk-thumb:hover {
+  box-shadow: inset 0 0 0 1px var(--hv-bd);
+}
+
+.bk-undo::before {
+  content: "";
+  position: absolute;
+  /* 16 above and below, 10 either side: 45 x 45.65 from a text-sized word.
+   * The underline is text-decoration, so nothing offsets the padding box. */
+  inset: -16px -10px;
+}
+
+/* Undo's hover recolours the word AND its dotted underline; the underline is
+ * `text-decoration`, which `.bk-control:hover` does not touch. */
+.bk-undo:hover {
+  text-decoration-color: var(--hv-fg);
+}
+
+/* ── Wave 4: the composer is a real input ─────────────────────────────────
+ *
+ * The design draws `Composer` as a styled span with `role="textbox"` and its
+ * own `style-focus`, and its own README says to "wire it to a real <textarea>
+ * with :focus-visible when implementing". That is what the port does, so the
+ * focus ring has to move: the thing that takes focus is now the textarea, and
+ * the thing that should be ringed is the field around it.
+ *
+ * `:has(:focus-visible)` rather than `:focus-within` keeps the design's rule
+ * that a pointer tap leaves no ring behind — and a text field is precisely
+ * where that rule is least surprising, since browsers match `:focus-visible`
+ * on text inputs for mouse focus too. Offset +2, the control offset: the
+ * field is a control, and the composer's wrap has the padding to show it.
+ *
+ * The textarea suppresses its own ring so the two do not stack. */
+.bk-field:has(:focus-visible) {
+  outline: 2px solid var(--bk-focus-ring);
+  outline-offset: 2px;
+}
+
+/* The same ring drawn INSIDE, for a field that is a full-width row of an
+ * `overflow: hidden` surface rather than a rounded control with padding
+ * around it. `CommandPalette`'s query row is one: it is the top strip of the
+ * dialog, so a +2 ring would be clipped on three sides. -2 is `.bk-row`'s
+ * offset, for `.bk-row`'s reason. */
+.bk-field-inset:has(:focus-visible) {
+  outline-offset: -2px;
+}
+
+/* The composer's attach tooltip (#3045): the trigger's accessible name,
+ * painted above the field so a paperclip with no text can still be read.
+ *
+ * Anchored to the field (`position: relative` on its inline style), not the
+ * 28px glyph, so it clears a field that has grown to five rows. It is a DOM
+ * child of the trigger, so moving the pointer onto it keeps the trigger's
+ * `:hover` (WCAG 1.4.13, hoverable); the field's top padding sits between the
+ * two, so hiding waits 150ms — long enough to cross it — and showing again
+ * mid-hide is no transition at all, because both ends are visible.
+ *
+ * Hover shows it after 400ms; keyboard focus shows it at once. Touch never
+ * does: under `(hover: none)` it is not displayed, and the app's attach sheet
+ * names the actions instead. `data-tip-dismissed` is Escape or an opened menu,
+ * and `:active` hides it so a press never drags it with the 1px nudge.
+ * Visibility is the only thing that changes, so nothing moves under reduced
+ * motion either. */
+.bk-tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  z-index: var(--bk-z-popover);
+  box-sizing: border-box;
+  width: max-content;
+  /* The field starts ~28px in on a phone; keep the same margin on the right. */
+  max-width: min(22rem, calc(100vw - 56px));
+  padding: 5px 9px;
+  border: 1px solid var(--bk-color-edge);
+  border-radius: 8px;
+  background: var(--bk-color-raised);
+  color: var(--bk-color-ink);
+  box-shadow: 0 4px 14px var(--bk-palette-shadow);
+  font: 500 12px/1.4 "Plus Jakarta Sans", sans-serif;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  cursor: default;
+  visibility: hidden;
+  pointer-events: none;
+  transition: visibility 0s linear 150ms;
+}
+@media (hover: hover) {
+  .bk-tip-host:hover > .bk-tip {
+    visibility: visible;
+    pointer-events: auto;
+    transition-delay: 400ms;
+  }
+}
+.bk-tip-host:focus-visible > .bk-tip {
+  visibility: visible;
+  pointer-events: auto;
+  transition: none;
+}
+.bk-tip-host[data-tip-dismissed] > .bk-tip,
+.bk-tip-host:active > .bk-tip {
+  visibility: hidden;
+  pointer-events: none;
+  transition: none;
+}
+@media (hover: none) {
+  .bk-tip { display: none; }
+}
+
+/* The real inputs inside a `.bk-field`: the composer's textarea, the
+ * palette's query and AskUserCard's "Other" answer. Each suppresses its own
+ * ring, because the field shows it, and paints its placeholder in mute ink at
+ * full opacity, because a browser's default placeholder is a colour the kit
+ * never chose. */
+.bk-composer,
+.bk-palette-query,
+.bk-ask-other {
+  outline: none;
+}
+
+.bk-composer::placeholder,
+.bk-palette-query::placeholder,
+.bk-ask-other::placeholder {
+  color: var(--bk-color-ink-mute);
+  opacity: 1;
+}
+
+/* A screen body's children keep their height.
+ *
+ * `ScreenBody` is a flex COLUMN with a definite height, and a flex item's
+ * default `flex-shrink: 1` means that the moment a screen's content is taller
+ * than the phone, every child gives up height at once rather than the body
+ * scrolling. It does not fail loudly: a `FilterRow` compresses from 22px to
+ * 14px and clips the descenders off its own labels, an `ActionCard` swallows
+ * the last line of its body, and a `margin-top: auto` spacer silently stops
+ * spacing because there is no free space left to distribute. Every one of those
+ * reads as a component bug in whichever component happened to be shortest.
+ *
+ * Wave 5 found all three on one screen. The fix is one declaration and it
+ * belongs here rather than on each child, because the constraint comes from the
+ * container: a screen body is a SCROLLING column, and a scrolling column's job
+ * is to overflow, not to squeeze.
+ *
+ * Whether the overflow then clips or scrolls is still `ScreenBody`'s `overflow`
+ * prop -- `hidden` for a mockup, `auto` for a real screen. */
+.bk-screen-body > * {
+  flex-shrink: 0;
+}
+
+/* ── AskUserListCard: one scale over many items (#583) ─────────────────────
+ *
+ * The chip grid is here rather than inline because its one layout switch is a
+ * CONTAINER query: the card decides from its own width, not the viewport's,
+ * whether six options fit beside the label. The card is the container.
+ *
+ * Narrow (the phone): every row is gutter + text, and the chips sit under the
+ * text in a grid whose column count comes from the scale size — 2-4 options
+ * in one row, 5-6 in two rows of three, 7-8 in two rows of four, so a row is
+ * always balanced and a chip keeps a fixed position on every row of a card.
+ * From 560px of card: up to six options sit beside the label, and seven or
+ * eight under it, all in one line.
+ *
+ * A chip is painted 44px tall and at least 60px wide with 6px gaps, so it
+ * needs no reach past its paint (D34); its hairline is an inset shadow, never
+ * a border. The printed digits follow the pointer (D36 addendum). */
+.bk-asklist {
+  container-type: inline-size;
+  position: relative;
+}
+
+.bk-asklist[data-cols="2"] { --asklist-cols: 2; }
+.bk-asklist[data-cols="3"] { --asklist-cols: 3; }
+.bk-asklist[data-cols="4"] { --asklist-cols: 4; }
+.bk-asklist[data-count="2"] { --asklist-count: 2; }
+.bk-asklist[data-count="3"] { --asklist-count: 3; }
+.bk-asklist[data-count="4"] { --asklist-count: 4; }
+.bk-asklist[data-count="5"] { --asklist-count: 5; }
+.bk-asklist[data-count="6"] { --asklist-count: 6; }
+.bk-asklist[data-count="7"] { --asklist-count: 7; }
+.bk-asklist[data-count="8"] { --asklist-count: 8; }
+
+.bk-asklist-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  column-gap: 6px;
+  row-gap: 7px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--bk-color-line);
+}
+
+.bk-asklist-row:last-child {
+  border-bottom: 0;
+}
+
+.bk-asklist-row > .bk-asklist-chips,
+.bk-asklist-row > .bk-asklist-note,
+.bk-asklist-row > .bk-asklist-flag {
+  grid-column: 2;
+}
+
+.bk-asklist-chips {
+  display: grid;
+  grid-template-columns: repeat(var(--asklist-cols, 3), minmax(60px, 1fr));
+  gap: 6px;
+}
+
+@container (min-width: 560px) {
+  .bk-asklist-chips {
+    grid-template-columns: repeat(var(--asklist-count, 3), minmax(60px, 1fr));
+  }
+
+  .bk-asklist:not([data-count="7"]):not([data-count="8"]) .bk-asklist-row {
+    grid-template-columns: 22px minmax(120px, 1fr) auto;
+  }
+
+  .bk-asklist:not([data-count="7"]):not([data-count="8"]) .bk-asklist-row > .bk-asklist-chips {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    grid-template-columns: repeat(var(--asklist-count, 3), 72px);
+    align-self: start;
+  }
+
+  .bk-asklist:not([data-count="7"]):not([data-count="8"]) .bk-asklist-row > .bk-asklist-note,
+  .bk-asklist:not([data-count="7"]):not([data-count="8"]) .bk-asklist-row > .bk-asklist-flag {
+    grid-column: 2 / span 2;
+  }
+}
+
+.bk-asklist-chip {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 7px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--bk-color-raised);
+  box-shadow: inset 0 0 0 1px var(--bk-color-edge);
+  color: var(--bk-color-ink-dim);
+  font: 500 11.5px/1.25 "Plus Jakarta Sans", sans-serif;
+  text-align: center;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  user-select: none;
+}
+
+.bk-asklist-chip:hover {
+  color: var(--bk-color-ink);
+  box-shadow: inset 0 0 0 1px var(--bk-hover-border);
+}
+
+.bk-asklist-chip[data-on] {
+  background: var(--bk-teal-fill);
+  box-shadow: none;
+  color: var(--bk-on-fill);
+  font-weight: 600;
+}
+
+.bk-asklist-chip:active {
+  transform: translateY(1px);
+  filter: brightness(0.94);
+}
+
+.bk-asklist-chip:focus-visible,
+.bk-asklist-text:focus-visible,
+.bk-asklist-link:focus-visible,
+.bk-asklist-disclosure:focus-visible {
+  outline: 2px solid var(--bk-focus-ring);
+  outline-offset: 2px;
+}
+
+.bk-asklist-digit {
+  position: absolute;
+  top: 3px;
+  left: 5px;
+  font: 500 9px/1 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--bk-color-ink-mute);
+}
+
+.bk-asklist-chip[data-on] .bk-asklist-digit {
+  color: var(--bk-on-fill);
+}
+
+.bk-asklist-key {
+  display: none;
+}
+
+@media (any-pointer: fine) {
+  .bk-asklist-key {
+    display: inline;
+  }
+}
+
+/* The quiet text buttons (bulk-fill, note) and the row's host link. Each is
+ * text-sized, so its target reaches past the paint with a transparent
+ * `::before`; the underline is `text-decoration`, never a border (D34). */
+.bk-asklist-text,
+.bk-asklist-link {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: 500 11px/1.5 "Plus Jakarta Sans", sans-serif;
+  color: var(--bk-teal-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.bk-asklist-link {
+  font: 400 10.5px/1.5 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--bk-color-ink-mute);
+}
+
+.bk-asklist-text::before,
+.bk-asklist-link::before {
+  content: "";
+  position: absolute;
+  inset: -12px -4px;
+}
+
+.bk-asklist-note {
+  display: flex;
+  background: var(--bk-inset-well-bg);
+  border: 1px solid var(--bk-color-edge);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.bk-asklist-note input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: 400 13px/1.4 "Plus Jakarta Sans", sans-serif;
+  color: var(--bk-color-ink);
+}
+
+.bk-asklist-note input::placeholder {
+  color: var(--bk-color-ink-mute);
+  opacity: 1;
+}
+
+.bk-asklist-group {
+  display: grid;
+  grid-template-columns: minmax(84px, 32%) minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: baseline;
+}
+
+.bk-asklist-disclosure {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.bk-turn-error pre { overflow-wrap: anywhere; }
+.bk-turn-error .bk-control { min-height: 44px; }
+.bk-turn-error-facts { display: grid; gap: 0 24px; }
+.bk-turn-error-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.bk-turn-error-actions > :first-child { flex: 1 1 100%; }
+.bk-turn-error-actions > :not(:first-child) { flex: 1 1 0; }
+.bk-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* `TrackerPillList` (#1001): a 36px pill in a 44px row. The transparent
+ * reach covers the row's 4px above and below, so the whole row is the
+ * target and stacked pills' targets meet without overlapping (D34). The
+ * inset is measured from the padding box, inside the pill's 1px border. */
+.bk-tracker-pill::before { content: ""; position: absolute; inset: -5px -1px; }
+@container (min-width: 640px) {
+  .bk-turn-error-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bk-turn-error-actions > :first-child, .bk-turn-error-actions > :not(:first-child) { flex: 0 1 auto; }
+}
+
+/* Ranking inherits the decision card; only the handle owns the gesture. */
+.bk-decision-detail { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; overflow-wrap: anywhere; }
+.bk-decision-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bk-askrank { min-width: 0; }
+.bk-rank-rows { position: relative; }
+.bk-rank-row { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr) 44px; column-gap: 6px; align-items: center; min-height: 44px; padding: 8px 0; color: var(--bk-color-ink); }
+.bk-rank-row[data-picked] { z-index: 2; background: var(--bk-color-raised); box-shadow: inset 0 0 0 1px var(--bk-teal-ink), 0 8px 24px var(--bk-palette-shadow); border-radius: 10px; }
+.bk-rank-position { font: 500 10.5px/1.6 "JetBrains Mono", monospace; color: var(--bk-color-ink-mute); }
+.bk-rank-pick { display: block; width: 100%; margin: 0; padding: 0; min-height: 28px; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; touch-action: pan-y; }
+.bk-rank-pick:focus-visible { outline: 2px solid var(--bk-teal-ink); outline-offset: 3px; border-radius: 4px; }
+.bk-rank-handle { position: relative; justify-self: center; margin: 0; padding: 0; width: 16px; height: auto; min-height: 28px; align-self: stretch; display: flex; align-items: center; border: 0; background: none; color: var(--bk-color-ink-mute); cursor: grab; touch-action: none; }
+.bk-rank-handle::before { content: ""; position: absolute; inset: -8px -14px; }
+.bk-rank-row[data-picked] .bk-rank-handle { cursor: grabbing; }
+.bk-rank-row .bk-asklist-link { margin-right: 8px; }
+.bk-rank-cutoff { margin: 0 0 8px; padding-top: 8px; border-top: 1px solid var(--bk-color-line); font: 400 10.5px/1.5 "JetBrains Mono", monospace; color: var(--bk-color-ink-dim); }
+.bk-rank-actions { display: flex; flex-wrap: wrap; gap: 12px 8px; align-items: center; margin-top: 12px; font: 400 11px/1.5 "JetBrains Mono", monospace; color: var(--bk-color-ink-mute); }
+/* Content basis wraps the action group before keyboard phrases become a sliver.
+   Target the hint after an Undo receipt as well as in the untouched state. */
+.bk-rank-actions > span:first-child, .bk-rank-actions > .bk-rank-keys { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.bk-rank-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+/* D20/D34: small paint stays small. Reserve the transparent vertical reach in
+ * each action's flex item, including wrapped rows and the picked-up Cancel.
+ * Undo keeps InlineToast's own text-sized paint and expanded target. */
+.bk-rank-actions > .bk-control:hover, .bk-rank-buttons > .bk-control:hover { --hv-rank-hairline: var(--hv-bd); }
+@media (any-pointer: coarse) {
+  .bk-rank-actions > .bk-control, .bk-rank-buttons > .bk-control { position: relative; margin-block: 8px; }
+  .bk-rank-actions > .bk-control::before, .bk-rank-buttons > .bk-control::before { content: ""; position: absolute; inset: -8px 0; }
+}
+.bk-rank-keys { display: none; }
+@media (any-pointer: fine) { .bk-rank-keys { display: block; } }
+.bk-rank-instructions { margin: 0 0 8px; font: 400 11px/1.5 "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink-mute); }
+.bk-rank-record { background: var(--bk-inset-well-bg); border-radius: 11px; padding: 10px 12px; }
+.bk-rank-record .bk-rank-row { grid-template-columns: 22px minmax(0, 1fr); min-height: 0; padding: 3px 0; }
+.bk-rank-label { font: 400 12px/1.45 "Plus Jakarta Sans", sans-serif; overflow-wrap: anywhere; }
+.bk-rank-meta { display: block; margin-top: 8px; font: 400 9.5px/1.4 "JetBrains Mono", monospace; color: var(--bk-color-ink-mute); }
+.bk-rank-disclosure { min-height: 44px; padding: 4px 0; border: 0; background: none; font: 400 11px/1.5 "JetBrains Mono", monospace; color: var(--bk-color-ink-mute); text-align: left; cursor: pointer; }
+.bk-rank-lapsed { display: flex; align-items: center; gap: 8px; font: 400 11px/1.5 "JetBrains Mono", monospace; color: var(--bk-color-ink-dim); }
+.bk-rank-lapsed > span { flex: 1; }
+.bk-rank-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Conditional forms use branch slots, never cumulative indentation. */
+.bk-askform { box-sizing: border-box; width: 100%; overflow-wrap: anywhere; }
+.bk-form-node { display: flex; flex-direction: column; min-width: 0; margin-top: 20px; padding-top: 8px; border-top: 1px solid var(--bk-color-line); }
+.bk-form-question { margin: 10px 0 8px; font: 500 13px/1.5 "Plus Jakarta Sans",sans-serif; }
+.bk-form-options { display: flex; flex-direction: column; gap: 7px; }
+.bk-form-path { order: -1; display: flex; flex-wrap: wrap; align-items: center; color: var(--bk-color-ink-mute); font: 500 10.5px/1.5 "JetBrains Mono",monospace; text-transform: uppercase; }
+.bk-form-path button { min-height: 44px; min-width: 44px; padding: 0; color: inherit; font: inherit; text-transform: inherit; background: none; border: 0; cursor: pointer; }
+.bk-form-branch { display: flex; flex-direction: column; min-width: 0; }
+.bk-form-receipt { order: -1; margin-top: 8px; }
+.bk-form-header { position: sticky; top: 0; z-index: 3; margin: -13px -13px 0; padding: 13px 13px 1px; background: var(--bk-color-surface); border-radius: 14px 14px 0 0; }
+.bk-form-title { display: flex; align-items: baseline; gap: 8px; }
+.bk-form-title > .bk-form-question { flex: 1; min-width: 0; }
+.bk-form-title > .bk-form-hint { flex: none; }
+.bk-form-path button:hover { text-decoration: underline; }
+.bk-form-path button:focus-visible { outline: 2px solid var(--bk-color-amber); outline-offset: 2px; border-radius: 4px; }
+.bk-form-summary-answer { margin-top: 8px; }
+.bk-rank-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; font: 400 11px/1.5 "Plus Jakarta Sans",sans-serif; color: var(--bk-color-ink-mute); }
+.bk-rank-hint > span { flex: 1; min-width: 0; }
+.bk-form-actions { position: sticky; bottom: 0; z-index: 3; background: var(--bk-color-surface); margin: 16px -13px -13px; padding: 10px 13px 13px; border-radius: 0 0 14px 14px; padding-top: 10px; border-top: 1px solid var(--bk-color-line); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.bk-form-actions > .bk-form-hint { margin-right: auto; }
+.bk-form-hint { font: 400 10.5px/1.5 "JetBrains Mono",monospace; color: var(--bk-color-ink-mute); }
+.bk-form-error { color: var(--bk-red-ink); font: 400 12px/1.5 "Plus Jakarta Sans",sans-serif; margin: 0 0 8px; }
+.bk-askform .bk-field textarea { display: block; box-sizing: border-box; width: 100%; min-height: 44px; max-height: calc(4.5em + 22px); resize: none; padding: 10px; font: 400 13px/1.5 "Plus Jakarta Sans",sans-serif; color: var(--bk-color-ink); background: var(--bk-inset-well-bg); border: 1px solid var(--bk-color-edge); border-radius: 8px; }
+.bk-form-record p { margin: 6px 0; font: 500 12px/1.5 "JetBrains Mono",monospace; color: var(--bk-teal-ink); }
+.bk-form-preview { margin: 8px 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 11px/1.5 "JetBrains Mono",monospace; background: var(--bk-inset-well-bg); }
+
+.bk-askrank[data-embedded] { display: flex; flex-direction: column; }
+.bk-askrank[data-embedded] > .bk-rank-hint { order: -1; }
+
+.bk-form-keys { flex-basis: 100%; font: 400 10.5px/1.5 "JetBrains Mono",monospace; color: var(--bk-color-ink-mute); }
+
+/* A grouped question keeps the existing option paint with a full touch target (#5159). */
+.bk-ask-group [data-group-option] > .bk-row {
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+.bk-ask-group .bk-field {
+  min-height: 44px;
+}
+
+/* ── The shared row above the composer (D52 §3, #949) ─────────────────────
+ *
+ * `ComposerRow` is a two-column grid with an 8px gutter, over the composer's
+ * own measure (720px at most). Each half is a hard box: `minmax(0, 1fr)` stops
+ * a long title widening its column across the gutter, and an empty half keeps
+ * its column, so a lone item stays on its own side. The halves are
+ * bottom-aligned and the row is as tall as the taller one. With both halves
+ * empty the row is absent: `display: none`, with no spacer.
+ *
+ * Each half is the size container the pill reads: a half narrower than 240px
+ * draws two-line pills, and one 240px or wider draws one line. Nothing in the
+ * row animates, in either mode (D22's one ambient animation is the filament). */
+.bk-composer-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 8px; align-items: end; box-sizing: border-box; width: 100%; max-width: 720px; margin-inline: auto; }
+.bk-composer-row:not(:has(> .bk-row-half > *)) { display: none; }
+.bk-row-half { container: bk-row-half / inline-size; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; }
+.bk-pill-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+
+/* `ListRow density="pill"` and the strip's summaries, which are the same box:
+ * 44px with the 1px border inside it, so the paint and the target are one. */
+.bk-pill { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; min-width: 0; height: 44px; margin: 0; padding: 0 11px; border: 1px solid var(--bk-color-edge); border-radius: 12px; background: var(--bk-color-surface); color: var(--bk-color-ink); font: inherit; text-align: left; }
+.bk-pill.bk-row { cursor: pointer; }
+/* The 12px radius would cut the box's corners out of hit testing, so a
+ * transparent rectangle over the border box keeps the whole 44px box the
+ * target (as `.bk-side-rail [role="tab"]::before` does). It never reaches
+ * past the box, so stacked pills 6px apart cannot steal each other's taps. */
+.bk-pill.bk-row { position: relative; }
+.bk-pill.bk-row::before { content: ""; position: absolute; inset: -1px; }
+.bk-pill-text { display: flex; flex: 1; flex-direction: column; justify-content: center; min-width: 0; }
+.bk-pill-title { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px/15px "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink); }
+.bk-pill-value { display: block; flex: none; white-space: nowrap; font: 600 10px/13px "JetBrains Mono", ui-monospace, monospace; }
+.bk-pill-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.bk-pill-wide { display: none; }
+/* A Working-sheet row without a second line would be about 41px: every row
+ * is a 44px target, in every pointer mode. */
+.bk-working-sheet .bk-row { min-height: 44px; }
+/* Pending follow-ups (#1002). A pill and its full-text popover share one
+ * wrapper, so moving the pointer from the pill onto the popover to select its
+ * text keeps it open. The popover sits above the pill, right-aligned in the
+ * right half, at most 280px and never wider than its half (`100cqw` is the
+ * half: each half is the size container). Ink on raised, no transition. */
+.bk-follow-up { position: relative; min-width: 0; }
+.bk-follow-up-text { position: absolute; right: 0; bottom: 100%; z-index: 20; box-sizing: border-box; width: max-content; max-width: min(280px, 100cqw); padding-bottom: 6px; }
+/* The 6px above the pill belongs to the popover's own box, transparent, so a
+ * pointer travelling from the pill up to the text never leaves the wrapper. */
+.bk-follow-up-box { box-sizing: border-box; max-height: min(50vh, 320px); overflow-y: auto; padding: 8px 10px; border: 1px solid var(--bk-color-edge); border-radius: 10px; background: var(--bk-color-raised); color: var(--bk-color-ink); font: 400 12.5px/18px "Plus Jakarta Sans", sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; cursor: text; }
+.bk-follow-up-text[hidden] { display: none; }
+/* The sheet's read-only list: every message in full, numbered in send order.
+ * Each row is a focus stop and at least a 44px target, like a Working row. */
+.bk-pending-list { margin: 0; padding: 0; list-style: none; }
+.bk-pending-row { display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; min-height: 44px; padding: 10px 16px; border-bottom: 1px solid var(--bk-color-line); }
+.bk-pending-row:last-child { border-bottom: 0; }
+.bk-pending-row:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: -2px; }
+.bk-pending-count { font: 600 10px/13px "JetBrains Mono", ui-monospace, monospace; color: var(--bk-color-ink-mute); }
+.bk-pending-full { font: 400 13px/19px "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+@container bk-row-half (min-width: 240px) {
+  .bk-pill-text { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
+  .bk-pill-title { flex: 1; }
+  .bk-pill-narrow { display: none; }
+  .bk-pill-wide { display: block; }
+}
+
+/* D22: three stat columns through the prose measure, four only on desktop.
+ * auto-fit collapses unused columns; a remainder stays the size of its peers. */
+.bk-stattiles-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--bk-stattiles-min, 96px), calc((100% - 18px) / 3))), 1fr));
+}
+@container bk-stattiles (min-width: 1100px) {
+  .bk-stattiles-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--bk-stattiles-min, 96px), calc((100% - 27px) / 4))), 1fr));
+  }
+}
+
+/* Native no-wrap scrollports keep the keyboard ring inside clipped cards. */
+.bk-scroll-x {
+  scrollbar-width: thin;
+  scrollbar-color: var(--bk-color-edge) transparent;
+}
+.bk-scroll-x:focus-visible {
+  outline: 2px solid var(--bk-focus-ring);
+  outline-offset: -2px;
+}
+
+/* Overlay geometry is viewport-based; native dialogs escape containing blocks. */
+html:has(dialog.bk-overlay[open]:modal) { overflow: hidden; }
+.bk-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--bk-color-ink);
+  box-sizing: border-box;
+}
+.bk-overlay::backdrop { background: transparent; }
+.bk-overlay-scrim { position: absolute; inset: 0; }
+.bk-overlay-scrim[data-scrim="dim"] { background: var(--bk-palette-shadow); }
+.bk-overlay-scrim[data-scrim="veil"] { background: color-mix(in srgb, var(--bk-palette-shadow) 50%, transparent); }
+.bk-overlay-scrim[data-scrim="opaque"] { background: var(--bk-color-canvas); }
+.bk-overlay-surface {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  width: 100%;
+  max-height: min(70dvh, calc(100dvh - 48px - env(safe-area-inset-top)));
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  border-top: 1px solid var(--bk-color-edge);
+  border-radius: 26px 26px 0 0;
+  background: var(--bk-color-surface);
+  box-shadow: 0 24px 60px var(--bk-palette-shadow);
+  overflow: hidden;
+}
+.bk-overlay[data-size="sm"] { --overlay-width: 320px; }
+.bk-overlay[data-size="md"] { --overlay-width: 480px; }
+.bk-overlay[data-size="lg"] { --overlay-width: 560px; }
+.bk-overlay[data-size="xl"] { --overlay-width: 720px; }
+.bk-overlay-body {
+  min-height: 0;
+  padding: 0 18px calc(20px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+/* Legacy kit sheets retain their existing surface and gutter. Overlay owns
+ * only their top-layer coordination; #1418 does not redesign these sheets. */
+.bk-overlay[data-bk-sheet-adapter] .bk-overlay-surface {
+  border: 0;
+  box-shadow: none;
+  max-height: none;
+  width: 100%;
+}
+.bk-overlay[data-bk-sheet-adapter="summary"] .bk-overlay-surface { max-width: 720px; }
+.bk-overlay[data-bk-sheet-adapter] .bk-overlay-body { padding: 0; }
+/* BottomSheet supplies the unchanged header; Overlay owns body/gutter/shape. */
+.bk-overlay-surface > [data-bk-bottom-sheet] {
+  flex: none;
+  border: 0 !important;
+  border-radius: 0 !important;
+  padding-bottom: 0 !important;
+}
+.bk-overlay-surface > [data-bk-bottom-sheet] > [data-bk-sheet-gutter] { height: 0 !important; }
+.bk-overlay-header { display: flex; align-items: center; gap: 9px; padding: 14px 18px; flex: none; }
+.bk-overlay-header h2 { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; font: 400 18px/1.2 var(--font-display); }
+.bk-overlay[data-bk-overlay="fullscreen"] .bk-overlay-surface {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: var(--bk-color-canvas);
+}
+.bk-overlay[data-bk-overlay="fullscreen"] .bk-overlay-body { padding: 0; height: 100%; }
+.bk-overlay[data-bk-overlay="panel"] .bk-overlay-surface {
+  inset: 0 0 0 auto;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-left: 1px solid var(--bk-color-edge);
+  border-radius: 0;
+}
+/* Destination paint belongs to the content region, including surface shadows
+ * and entry transforms; the live bar and rail must never inherit its veil. */
+.bk-overlay[data-destination] { bottom: calc(60px + env(safe-area-inset-bottom)); height: auto; overflow: clip; }
+.bk-overlay[data-bk-overlay="dialog"][data-placement="top"] .bk-overlay-surface {
+  bottom: auto;
+  top: 110px;
+  width: min(var(--overlay-width), calc(100vw - 32px));
+  max-height: calc(100dvh - 126px);
+  border: 1px solid var(--bk-color-edge);
+  border-radius: 18px;
+}
+.bk-overlay[data-placement="top"] [data-bk-grabber] { display: none; }
+.bk-overlay-sr-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (min-width: 480px) {
+  .bk-overlay-surface { width: min(var(--overlay-width), calc(100vw - 32px)); }
+  .bk-overlay[data-destination] { left: 60px; bottom: 0; width: calc(100% - 60px); }
+  .bk-overlay[data-bk-overlay="panel"] .bk-overlay-surface { width: 100%; }
+}
+@media (min-width: 768px) {
+  .bk-overlay[data-bk-overlay="panel"] .bk-overlay-surface { width: min(var(--overlay-width), 100%); }
+}
+@media (min-width: 900px) {
+  .bk-overlay[data-destination] { left: 208px; width: calc(100% - 208px); }
+  .bk-overlay[data-bk-overlay="dialog"][data-placement="center"] .bk-overlay-surface {
+    bottom: auto;
+    top: 50%;
+    transform: translateY(-50%);
+    max-height: 85dvh;
+    border: 1px solid var(--bk-color-edge);
+    border-radius: 18px;
+  }
+  .bk-overlay[data-bk-overlay="dialog"] [data-bk-grabber] { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes bk-overlay-sheet { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  @keyframes bk-overlay-panel { from { transform: translateX(100%); } to { transform: translateX(0); } }
+  @keyframes bk-overlay-fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes bk-overlay-card { from { opacity: 0; scale: .98; } to { opacity: 1; scale: 1; } }
+  .bk-overlay-scrim { animation: bk-overlay-fade 150ms ease-out; }
+  .bk-overlay-surface { animation: bk-overlay-sheet 200ms ease-out; }
+  .bk-overlay[data-bk-overlay="panel"] .bk-overlay-surface { animation: bk-overlay-panel 300ms ease-out; }
+  .bk-overlay[data-bk-overlay="fullscreen"] .bk-overlay-surface { animation: bk-overlay-fade 120ms ease-out; }
+  /* The markup editor (#3983): a zoom from a control (+, −, Fit, arrow-key
+   * pan) eases; a pinch, a wheel and a drag follow the pointer directly. */
+  .bk-markup-view[data-ease] { transition: transform 160ms ease-out; }
+  .bk-overlay[data-bk-overlay="dialog"][data-placement="top"] .bk-overlay-surface { animation: bk-overlay-fade 150ms ease-out; }
+  @media (min-width: 900px) {
+    .bk-overlay[data-bk-overlay="dialog"][data-placement="center"] .bk-overlay-surface { animation: bk-overlay-card 150ms ease-out; }
+  }
+}
+@media print { .bk-overlay { display: none; } }
+
+/* C5: narrow finding cards give Apply the first row, then Later and Dismiss.
+ * The existing DispositionBar keeps its own layout everywhere else. */
+/* A transparent header strip reserves native touch manipulation without
+ * changing paint or interfering with the scrolling body. Controls stay above it.
+ * Without a BottomSheet header or a drawn close slot, leave the top body hittable. */
+.bk-overlay-swipe-zone { display: none; position: absolute; inset: 0 0 auto; height: 56px; z-index: 1; touch-action: none; }
+.bk-overlay[data-bk-overlay="sheet"] .bk-overlay-surface:has([data-bk-bottom-sheet], > .bk-overlay-close-slot) > .bk-overlay-swipe-zone { display: block; }
+/* useSheetSwipe marks controls with the shared interactive selector. Only
+ * sheet headers and the drawn close slot participate in this stacking layer. */
+:where(.bk-overlay-close-slot) { z-index: 1; }
+:where(.bk-overlay[data-bk-overlay="sheet"] .bk-overlay-surface > [data-bk-bottom-sheet]) :where([data-bk-sheet-control]),
+:where(.bk-overlay[data-bk-overlay="sheet"] .bk-overlay-surface > .bk-overlay-close-slot) { position: relative; z-index: 2; }
+@media not all and (min-width: 900px) {
+  .bk-overlay[data-bk-overlay="dialog"][data-placement="center"] .bk-overlay-surface:has([data-bk-bottom-sheet], > .bk-overlay-close-slot) > .bk-overlay-swipe-zone { display: block; }
+  :where(.bk-overlay[data-bk-overlay="dialog"][data-placement="center"] .bk-overlay-surface > [data-bk-bottom-sheet]) :where([data-bk-sheet-control]),
+  :where(.bk-overlay[data-bk-overlay="dialog"][data-placement="center"] .bk-overlay-surface > .bk-overlay-close-slot) { position: relative; z-index: 2; }
+}
+
+/* The profile picker keeps its Limits disclosure reachable at every pointer size. */
+.bk-model-chat-limits > div > [role="button"] { min-height: 44px; }
+
+/* D36: printed keys follow any fine pointer, never viewport width. CSS keeps
+ * kit-generated fallbacks live without browser state in presentational components.
+ * Display:none removes their flex slots; keyboard handlers are independent. */
+.bk-touch-command { display: none; }
+@media not (any-pointer: fine) {
+  .bk-keyboard-hint { display: none !important; }
+  .bk-touch-command { display: inline-flex; }
+}
+
+/* #3179: closed transcript evidence vocabulary. No separate app palette. */
+.bk-transcript-qualifiers { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; min-width: 44px; min-height: 44px; padding: 8px; margin-inline-start: 8px; border: 0; border-radius: 8px; background: transparent; color: var(--bk-color-ink-mute); font: inherit; cursor: pointer; }
+.bk-transcript-qualifiers:hover, .bk-transcript-qualifiers[aria-expanded="true"] { background: var(--bk-color-raised); color: var(--bk-color-ink); }
+.bk-transcript-glyphs { display: inline-flex; align-items: center; gap: 4px; }
+.bk-transcript-glyphs > span { width: .875em !important; height: .875em !important; }
+.bk-transcript-glyphs svg { width: 100%; height: 100%; }
+/* The hover-hint tooltip of TranscriptQualifiers and StatusIndicator (#4727). */
+.bk-transcript-tooltip, .bk-status-tooltip { position: fixed; z-index: var(--bk-z-popover); box-sizing: border-box; max-width: min(22rem, calc(100vw - 32px)); max-height: calc(100dvh - 16px); overflow: auto; overflow-wrap: anywhere; padding: 12px; border-radius: 8px; background: var(--bk-color-raised); color: var(--bk-color-ink); box-shadow: inset 0 0 0 1px var(--bk-color-edge), 0 8px 24px var(--bk-palette-shadow); font: 400 .875rem/1.5 "Plus Jakarta Sans", sans-serif; }
+.bk-transcript-details { font: 400 1rem/1.5 "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink); overflow-wrap: anywhere; }
+.bk-transcript-details h2 { font: inherit; font-weight: 600; padding-inline-end: 48px; margin: 0 0 16px; }
+.bk-transcript-details p, .bk-transcript-details dl { margin: 12px 0; }
+.bk-transcript-details dd { margin: 4px 0 16px; }
+.bk-transcript-details dt { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.bk-transcript-details summary { min-height: 44px; cursor: pointer; padding: 8px 0; }
+.bk-transcript-details pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: "JetBrains Mono", ui-monospace, monospace; }
+/* Custom readable title stays in the scroll body; its dismissal has a separate
+ * fixed-size header row so 200% text cannot pass under the close target. */
+.bk-overlay[data-transcript-details] .bk-overlay-close-slot,
+.bk-overlay[data-status-details] .bk-overlay-close-slot { position: relative !important; top: auto !important; right: auto !important; flex: none; align-self: flex-end; margin: 8px 16px 0; }
+
+/* #3281: compact operation status. A 20px glyph in a 44px native target; the
+ * state is the glyph AND its existing semantic ink, never colour alone. Only
+ * `active` moves, on the shared `breathe` keyframe, so reduced motion reaches
+ * it through the one redefinition above (D52 scoped amendment). */
+.bk-status-indicator { display: inline-flex; position: relative; flex: none; vertical-align: middle; }
+.bk-status-indicator[data-tone="amber"] { --bk-status-ink: var(--bk-amber-ink); }
+.bk-status-indicator[data-tone="gold"] { --bk-status-ink: var(--bk-gold-ink); }
+.bk-status-indicator[data-tone="teal"] { --bk-status-ink: var(--bk-teal-ink); }
+.bk-status-indicator[data-tone="red"] { --bk-status-ink: var(--bk-red-ink); }
+.bk-status-indicator[data-tone="neutral"] { --bk-status-ink: var(--bk-neutral-ink); }
+.bk-status-indicator-slot { display: inline-block; width: 44px; height: 44px; }
+.bk-status-indicator-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 44px; height: 44px; padding: 0; margin: 0; border: 0; border-radius: 8px; background: transparent; color: var(--bk-status-ink); font: inherit; cursor: pointer; }
+.bk-status-indicator-btn:hover, .bk-status-indicator-btn[aria-expanded="true"] { background: var(--bk-color-raised); color: var(--bk-status-ink); }
+/* The paint is rounded; the 44px target is square to its corners. */
+.bk-status-indicator-btn::before { content: ""; position: absolute; inset: 0; }
+.bk-status-glyph { display: inline-flex; border-radius: 50%; }
+.bk-status-indicator[data-status-indicator="active"] .bk-status-glyph { animation: breathe 2s ease-in-out infinite; }
+.bk-status-count { position: absolute; top: 4px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; border-radius: 8px; background: var(--bk-color-raised); box-shadow: inset 0 0 0 1px var(--bk-color-edge); color: var(--bk-color-ink); font: 600 11px/16px "JetBrains Mono", ui-monospace, monospace; text-align: center; pointer-events: none; }
+.bk-status-details { font: 400 1rem/1.5 "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink); overflow-wrap: anywhere; }
+.bk-status-details h2 { font: inherit; font-weight: 600; margin: 0 0 12px; }
+.bk-status-details h2:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: -2px; }
+.bk-status-details p { margin: 8px 0; }
+.bk-status-operations { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 16px; }
+.bk-status-operations > li { padding-top: 12px; border-top: 1px solid var(--bk-color-edge); }
+.bk-status-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; }
+.bk-status-state[data-tone="amber"] { color: var(--bk-amber-ink); }
+.bk-status-state[data-tone="gold"] { color: var(--bk-gold-ink); }
+.bk-status-state[data-tone="teal"] { color: var(--bk-teal-ink); }
+.bk-status-state[data-tone="red"] { color: var(--bk-red-ink); }
+.bk-status-state[data-tone="neutral"] { color: var(--bk-neutral-ink); }
+.bk-status-state-glyph { display: inline-flex; }
+.bk-status-state-word { font: 600 .75rem/1.5 "JetBrains Mono", ui-monospace, monospace; text-transform: uppercase; letter-spacing: .04em; }
+.bk-status-state-label { flex-basis: 100%; color: var(--bk-color-ink); font-weight: 600; }
+.bk-status-facts { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 4px 16px; margin: 8px 0; }
+.bk-status-facts > div { display: contents; }
+.bk-status-facts dt { color: var(--bk-color-ink-mute); font: 400 .8125rem/1.5 "JetBrains Mono", ui-monospace, monospace; }
+.bk-status-facts dd { margin: 0; font-size: .875rem; }
+@media (max-width: 480px) { .bk-status-facts { grid-template-columns: minmax(0, 1fr); gap: 0; } .bk-status-facts dd { margin-bottom: 8px; } }
+/* A wrapping row of reaching sm Buttons needs 16px between rows (#3252). */
+.bk-status-actions { display: flex; flex-wrap: wrap; gap: 16px 8px; margin-top: 12px; }
+
+/* ── The voice surface (#3692) ────────────────────────────────────────────
+ *
+ * Dictation and live conversation share one field, one colour language and one
+ * set of controls. `data-tone` picks the speaker: `you` (amber: you and your
+ * mic), `brain` (teal: brain and its voice), `idle` (grey: nothing is being
+ * heard) and `fail` (red: only End and failures). Each tone sets four local
+ * properties that every voice part reads, so dictation and live cannot drift:
+ * the field tint, its border, the meter bar and the state ink.
+ *
+ * `data-shape` fixes the field's geometry. `compact` (dictation) keeps the
+ * composer's own height at rest and one fixed height while a state label shows,
+ * so D3, D4 and D5 never move the page; `tall` (live) is one fixed height for
+ * L1 to L8; `card` (Start and notices) grows to its content, upward when the
+ * composer is docked to the bottom.
+ *
+ * Motion: the meter's bars follow the `level` prop, the thinking sweep crosses
+ * the field, the in-progress cursor blinks and the hold ring eases. Under
+ * `prefers-reduced-motion: reduce`, or inside an element with
+ * `data-motion="reduce"` (how a reduced-motion story shows it without emulating
+ * the media query), the meter becomes one static level line, the sweep a flat
+ * tint, the cursor solid, the ring follows progress without easing and shape
+ * changes are instant. Every state still has its icon and its word, so no state
+ * relies on colour or animation alone. */
+[data-tone="you"].bk-voice-tone { --bk-voice-ground: var(--bk-voice-ground-you); --bk-voice-tint: var(--bk-voice-tint-you); --bk-voice-border: var(--bk-voice-border-you); --bk-voice-bar: var(--bk-voice-bar-you); --bk-voice-ink: var(--bk-amber-ink); --bk-voice-solid: var(--bk-amber-fill); }
+[data-tone="brain"].bk-voice-tone { --bk-voice-ground: var(--bk-voice-ground-brain); --bk-voice-tint: var(--bk-voice-tint-brain); --bk-voice-border: var(--bk-voice-border-brain); --bk-voice-bar: var(--bk-voice-bar-brain); --bk-voice-ink: var(--bk-teal-ink); --bk-voice-solid: var(--bk-teal-fill); }
+[data-tone="idle"].bk-voice-tone { --bk-voice-ground: var(--bk-voice-ground-idle); --bk-voice-tint: var(--bk-voice-tint-idle); --bk-voice-border: var(--bk-voice-border-idle); --bk-voice-bar: var(--bk-voice-bar-idle); --bk-voice-ink: var(--bk-color-ink-dim); --bk-voice-solid: var(--bk-neutral-fill); }
+[data-tone="fail"].bk-voice-tone { --bk-voice-ground: var(--bk-voice-ground-fail); --bk-voice-tint: var(--bk-voice-tint-fail); --bk-voice-border: var(--bk-voice-border-fail); --bk-voice-bar: var(--bk-voice-border-fail); --bk-voice-ink: var(--bk-red-ink); --bk-voice-solid: var(--bk-red-fill); }
+
+.bk-voice-field {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--bk-voice-border);
+  border-radius: 22px;
+  background-color: var(--bk-voice-ground);
+  color: var(--bk-color-ink);
+  transition: height 180ms ease, border-color 120ms linear, background-color 120ms linear;
+}
+.bk-voice-field[data-outline="true"] { border-width: 1.5px; border-color: var(--bk-color-ink-dim); }
+.bk-voice-field[data-shape="compact"] { height: 52px; padding: 0 6px 0 16px; flex-direction: row; align-items: center; gap: 8px; }
+.bk-voice-field[data-shape="compact"][data-labelled="true"] { height: 84px; }
+/* While a state label shows (D3–D5), the label anchors to the top of the card
+ * and the words to the bottom, with the meter's bars between and around them.
+ * A gradient over the meter fades the bars into the field's ground behind the
+ * words, so the words read clearly (#3746). */
+.bk-voice-field[data-shape="compact"][data-labelled="true"] .bk-voice-body { justify-content: space-between; padding: 9px 0 8px; }
+.bk-voice-field[data-shape="compact"][data-labelled="true"] > .bk-voice-meter::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 58px; background-image: linear-gradient(to bottom, transparent, var(--bk-voice-ground) 18px); }
+/* The tall field is 136px at 1× text (16 + 4 + 40 + 44 + 20 = 124px of
+ * content). Under enlarged text it grows to fit, upward from its anchor, and
+ * hides nothing: the label wraps, a message shows whole and the controls stay
+ * pinned to the bottom by their `margin-top: auto` (#3773). */
+.bk-voice-field[data-shape="tall"] { min-height: 136px; padding: 10px 10px 10px 16px; }
+.bk-voice-field[data-shape="card"] { padding: 14px; gap: 12px; border-radius: 20px; }
+.bk-voice-body { position: relative; z-index: 1; display: flex; flex-direction: column; justify-content: center; gap: 4px; flex: 1 1 auto; min-width: 0; align-self: stretch; }
+.bk-voice-field[data-shape="tall"] .bk-voice-body { justify-content: flex-start; }
+.bk-voice-trailing { position: relative; z-index: 1; display: flex; align-items: center; flex: none; }
+.bk-voice-controls { position: relative; z-index: 1; display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: auto; }
+
+/* Two lines of text, clamped to the NEWEST words: the box is two lines tall and
+ * bottom-aligned, so a long dictation scrolls up out of the top. */
+.bk-voice-text { font: 400 13.5px/20px "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink); max-height: 40px; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; overflow-wrap: anywhere; }
+.bk-voice-text-partial { color: var(--bk-color-ink-mute); }
+/* In the tall field words keep two WHOLE lines at any text size (2lh is the
+ * 40px above at 1×), and a message (the refusal line, a notice) is never
+ * clamped (#3773, R1). */
+.bk-voice-field[data-shape="tall"] .bk-voice-text { max-height: 2lh; }
+.bk-voice-field[data-shape="tall"] .bk-voice-text[data-voice-text="message"] { max-height: none; }
+/* Text in the field has no background of its own (maintainer direction,
+ * #3746). It reads through the meter's fades (bottom in the compact field,
+ * top in the tall one) and a soft halo in the field's own ground drawn around
+ * each glyph. */
+.bk-voice-text, .bk-voice-label { text-shadow: 0 0 2px var(--bk-voice-ground), 0 0 8px var(--bk-voice-ground); }
+.bk-voice-text-placeholder { color: var(--bk-color-ink-mute); }
+
+.bk-voice-label { display: flex; align-items: center; gap: 6px; min-width: 0; font: 600 12px/16px "Plus Jakarta Sans", sans-serif; color: var(--bk-voice-ink); }
+.bk-voice-label-icon { display: inline-flex; flex: none; }
+.bk-voice-label-meta { margin-left: auto; padding: 0 2px; font: 500 10.5px/16px "JetBrains Mono", ui-monospace, monospace; color: var(--bk-color-ink-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The tall label wraps instead of cutting the meta off: the word stays first,
+ * and the meta sits on the right while it fits and moves under the word when
+ * it does not (#3773). */
+.bk-voice-field[data-shape="tall"] .bk-voice-label { flex-wrap: wrap; row-gap: 0; }
+.bk-voice-field[data-shape="tall"] .bk-voice-label-meta { max-width: 100%; white-space: normal; }
+
+/* The meter sits BEHIND the words and fills the whole card in every shape and
+ * mode (#3746), clipped to its corners, never a target. */
+.bk-voice-meter { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+/* The tall field fades its meter into the field's ground across the label
+ * row: solid to 28px, clear by 50px. The label and meta read on the ground
+ * with no chip behind them, and the sweep, hatch and bars show below (#3746).
+ * `::after`, so it paints over the meter's own layers. */
+.bk-voice-field[data-shape="tall"] > .bk-voice-meter::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 50px; background-image: linear-gradient(to bottom, var(--bk-voice-ground) 28px, transparent); }
+.bk-voice-bars { position: absolute; inset: 6px 12px; display: flex; align-items: center; justify-content: space-between; gap: 2px; }
+.bk-voice-bar { flex: 0 0 3px; min-height: 2px; border-radius: 2px; background: var(--bk-voice-bar); transition: height 90ms linear; }
+.bk-voice-level { display: none; position: absolute; left: 12px; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--bk-voice-bar); }
+.bk-voice-flat { position: absolute; left: 12px; right: 12px; top: 50%; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--bk-voice-bar); }
+.bk-voice-hatch { position: absolute; inset: 0; background-image: repeating-linear-gradient(135deg, var(--bk-voice-hatch-idle) 0 8px, transparent 8px 16px); }
+.bk-voice-sweep { position: absolute; top: 0; bottom: 0; left: 0; width: 45%; background-image: linear-gradient(90deg, transparent, var(--bk-voice-tint), transparent); animation: bk-voice-sweep 1.8s linear infinite; }
+@keyframes bk-voice-sweep { from { transform: translateX(-100%); } to { transform: translateX(230%); } }
+
+/* Raised round controls, lifted off the meter by a soft shadow and a lit top
+ * edge. Pressed is solid ink; End is the only red; the ✓ is your amber. */
+.bk-voice-ctl { appearance: none; position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--bk-color-raised); color: var(--bk-color-ink); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; box-shadow: 0 4px 14px var(--bk-voice-control-shadow), inset 0 1px 0 var(--bk-voice-control-highlight), inset 0 0 0 1px var(--bk-color-edge); }
+.bk-voice-ctl[aria-pressed="true"] { background: var(--bk-color-ink); color: var(--bk-color-canvas); }
+.bk-voice-ctl[data-tone="end"] { background: var(--bk-red-fill); color: var(--bk-on-fill); box-shadow: 0 4px 14px var(--bk-voice-control-shadow), inset 0 1px 0 var(--bk-voice-control-highlight); }
+.bk-voice-ctl[data-tone="you"] { background: var(--bk-amber-fill); color: var(--bk-on-fill); box-shadow: 0 4px 14px var(--bk-voice-control-shadow), inset 0 1px 0 var(--bk-voice-control-highlight); }
+.bk-voice-ctl[data-tone="brain"] { background: var(--bk-teal-fill); color: var(--bk-on-fill); box-shadow: 0 4px 14px var(--bk-voice-control-shadow), inset 0 1px 0 var(--bk-voice-control-highlight); }
+.bk-voice-ctl:disabled, .bk-voice-ctl[aria-disabled="true"] { opacity: .45; cursor: default; }
+.bk-voice-ctl:focus-visible, .bk-voice-mic:focus-visible, .bk-voice-action:focus-visible, .bk-voice-close:focus-visible, .bk-voice-start:focus-visible, .bk-voice-link:focus-visible, .bk-voice-talk-live:focus-visible, .bk-uncertain-btn:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
+.bk-voice-ctl-spin, .bk-voice-spin { display: inline-flex; animation: bk-action-spin 1s linear infinite; }
+
+/* The composer mic, with the hold ring. The 44px box is the target; the 36px
+ * disc is the paint. Holding turns it teal while the ring fills. */
+.bk-voice-mic-wrap { position: relative; display: inline-flex; flex-direction: column; align-items: flex-end; }
+.bk-voice-mic { appearance: none; position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--bk-color-ink-dim); font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: none; user-select: none; -webkit-user-select: none; }
+.bk-voice-mic-disc { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; background: var(--bk-color-raised); box-shadow: inset 0 0 0 1px var(--bk-color-edge); transition: background-color 120ms linear; }
+.bk-voice-mic[data-phase="pressed"] .bk-voice-mic-disc, .bk-voice-mic[data-phase="holding"] .bk-voice-mic-disc, .bk-voice-mic[data-phase="complete"] .bk-voice-mic-disc { background: var(--bk-teal-fill); color: var(--bk-on-fill); box-shadow: none; }
+.bk-voice-ring { position: absolute; inset: 0; width: 44px; height: 44px; transform: rotate(-90deg); pointer-events: none; }
+.bk-voice-ring-track { fill: none; stroke: var(--bk-voice-border-brain); stroke-width: 3; }
+.bk-voice-ring-fill { fill: none; stroke: var(--bk-teal-ink); stroke-width: 3; stroke-linecap: round; transition: stroke-dashoffset 80ms ease-out; }
+.bk-voice-hint, .bk-voice-talk-live { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; background: var(--bk-color-surface); box-shadow: inset 0 0 0 1px var(--bk-voice-border-brain); color: var(--bk-teal-ink); font: 600 12px/16px "Plus Jakarta Sans", sans-serif; white-space: nowrap; }
+.bk-voice-hint { position: absolute; right: 0; bottom: calc(100% + 8px); pointer-events: none; }
+/* "Talk live…" for keyboard and screen readers: out of sight until it takes
+ * focus, then shown where the hold hint would be. */
+.bk-voice-talk-live { appearance: none; border: 0; margin: 0; cursor: pointer; position: absolute; right: 0; bottom: calc(100% + 8px); min-height: 44px; padding: 0 14px; }
+.bk-voice-talk-live:not(:focus-visible) { clip-path: inset(50%); width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; }
+
+/* A notice in the field: icon, title, one line, up to two actions. */
+.bk-voice-notice-head { display: flex; align-items: flex-start; gap: 10px; }
+.bk-voice-notice-icon, .bk-voice-card-icon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--bk-voice-tint); color: var(--bk-voice-ink); box-shadow: inset 0 0 0 1px var(--bk-voice-border); }
+.bk-voice-notice-title { margin: 0; font: 600 14px/20px "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink); }
+.bk-voice-notice-body { margin: 2px 0 0; font: 400 12.5px/18px "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink-dim); overflow-wrap: anywhere; }
+.bk-voice-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.bk-voice-action { appearance: none; box-sizing: border-box; min-height: 44px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--bk-color-raised); color: var(--bk-color-ink); box-shadow: inset 0 0 0 1px var(--bk-color-edge); font: 600 13px/1 "Plus Jakarta Sans", sans-serif; cursor: pointer; }
+.bk-voice-action[data-tone="you"] { background: var(--bk-amber-fill); color: var(--bk-on-fill); box-shadow: none; }
+.bk-voice-action[data-tone="brain"] { background: var(--bk-teal-fill); color: var(--bk-on-fill); box-shadow: none; }
+
+/* The Start card. */
+.bk-voice-card-head { display: flex; align-items: flex-start; gap: 10px; }
+.bk-voice-card-line { flex: 1 1 auto; margin: 0; padding-top: 4px; font: 400 13.5px/19px "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink); }
+.bk-voice-card-line strong { font-weight: 600; }
+.bk-voice-close { appearance: none; display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; margin: -8px -8px -8px 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--bk-color-ink-dim); cursor: pointer; }
+.bk-voice-close > span { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: var(--bk-color-raised); box-shadow: inset 0 0 0 1px var(--bk-color-edge); }
+.bk-voice-service { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 4px 0 12px; border-radius: 12px; background: var(--bk-color-surface); box-shadow: inset 0 0 0 1px var(--bk-color-edge); }
+.bk-voice-service[data-required="true"] { box-shadow: inset 0 0 0 1.5px var(--bk-amber-ink); }
+.bk-voice-service-key { flex: none; white-space: nowrap; font: 600 10px/1 "JetBrains Mono", ui-monospace, monospace; letter-spacing: .08em; text-transform: uppercase; color: var(--bk-color-ink-mute); }
+.bk-voice-service-name { flex: 1 1 auto; min-width: 0; font: 600 13px/18px "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-voice-link { appearance: none; flex: none; white-space: nowrap; min-height: 44px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--bk-teal-ink); font: 600 12.5px/1 "Plus Jakarta Sans", sans-serif; cursor: pointer; }
+.bk-voice-personas { display: flex; flex-direction: column; margin: 0; padding: 0; border-radius: 12px; overflow: hidden; background: var(--bk-color-surface); box-shadow: inset 0 0 0 1px var(--bk-color-edge); }
+.bk-voice-persona { appearance: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin: 0; padding: 7px 12px; border: 0; border-top: 1px solid var(--bk-color-line); background: transparent; color: var(--bk-color-ink); text-align: left; font: inherit; cursor: pointer; }
+.bk-voice-persona:first-child { border-top: 0; }
+.bk-voice-persona[aria-checked="true"] { background: var(--bk-voice-tint-brain); }
+.bk-voice-persona:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: -2px; }
+.bk-voice-persona-name { display: block; font: 600 13px/18px "Plus Jakarta Sans", sans-serif; }
+.bk-voice-persona-voice { display: block; font: 400 11px/15px "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink-dim); }
+.bk-voice-persona-check { margin-left: auto; display: inline-flex; color: var(--bk-teal-ink); }
+.bk-voice-card-notice { display: flex; align-items: flex-start; gap: 8px; margin: 0; font: 500 12px/17px "Plus Jakarta Sans", sans-serif; color: var(--bk-voice-ink); }
+.bk-voice-card-notice > .bk-voice-label-icon { padding-top: 1px; }
+.bk-voice-start { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 48px; margin: 0; border: 0; border-radius: 999px; background: var(--bk-teal-fill); color: var(--bk-on-fill); font: 600 15px/1 "Plus Jakarta Sans", sans-serif; cursor: pointer; }
+.bk-voice-start[aria-disabled="true"] { opacity: .45; cursor: default; }
+/* Its 44px target keeps its size but is pulled into the card gap and padding
+ * (#3746), so the link sits close under Start rather than in a 44px band. */
+.bk-voice-shared { align-self: center; margin: -10px 0 -12px; }
+.bk-voice-shared-list { margin: 0; padding: 0 0 0 18px; font: 400 12px/18px "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink-dim); }
+
+/* Spoken turns in the chat: small inline marks, never diagnostics. */
+.bk-spoken-mark { display: inline-flex; vertical-align: -2px; margin-right: 6px; }
+.bk-spoken-mark[data-speaker="you"] { color: var(--bk-amber-ink); }
+.bk-spoken-mark[data-speaker="brain"] { color: var(--bk-teal-ink); }
+.bk-spoken-turn { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.bk-spoken-turn[data-speaker="you"] { align-items: flex-end; }
+.bk-spoken-bubble { max-width: 82%; box-sizing: border-box; padding: 10px 13px; border: 1px solid var(--bk-color-edge); border-radius: 16px 16px 5px 16px; background: var(--bk-color-raised); font: 400 13.5px/1.55 "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink); overflow-wrap: anywhere; }
+.bk-spoken-bubble[data-in-progress="true"] { border-color: var(--bk-amber-ink); background: transparent; }
+.bk-spoken-prose { font: 400 13.5px/1.7 "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink); overflow-wrap: anywhere; }
+/* A spoken turn's Details stop (#3728). One per turn, in place of the evidence
+ * glyph: clipped at rest (not `display: none`, so browse mode finds it), shown
+ * on keyboard focus, while its dialog is open, or when the turn sets
+ * `data-reveal` after a 300ms hover. The 24px pill sits on a 44px hit area
+ * absolutely placed on the turn's outer bottom corner, right for yours and
+ * left for brain's, so showing it never moves the chat. A long-press shows the
+ * pressed veil and edge (`data-pressed`): no ring, no scale. On `(hover: none)`
+ * the turn's words are not selectable, so a long-press never selects text;
+ * they stay selectable in the dialog's evidence. */
+.bk-spoken-turn[data-details] > .bk-spoken-bubble, .bk-spoken-turn[data-details] > .bk-spoken-prose { position: relative; }
+.bk-transcript-reveal { position: absolute; z-index: 1; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 44px; min-height: 44px; margin: 0; padding: 0 2px; border: 0; background: transparent; color: var(--bk-color-ink-dim); font: inherit; cursor: pointer; user-select: none; -webkit-user-select: none; clip-path: inset(50%); opacity: 0; }
+.bk-spoken-bubble > .bk-transcript-reveal { right: 8px; top: calc(100% - 22px); }
+.bk-spoken-prose > .bk-transcript-reveal { left: 0; top: calc(100% - 14px); }
+.bk-transcript-pill { display: inline-flex; align-items: center; box-sizing: border-box; height: 24px; padding: 0 10px; border-radius: 999px; background: var(--bk-color-raised); box-shadow: inset 0 0 0 1px var(--bk-color-edge); font: 600 11px/1 "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink-dim); white-space: nowrap; }
+.bk-transcript-reveal:focus-visible, .bk-transcript-reveal[aria-expanded="true"], [data-reveal="true"] .bk-transcript-reveal { clip-path: none; opacity: 1; transition: opacity 120ms linear; }
+.bk-transcript-reveal:focus-visible { outline: none; }
+.bk-transcript-reveal:focus-visible > .bk-transcript-pill { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
+.bk-transcript-reveal:hover > .bk-transcript-pill { box-shadow: inset 0 0 0 1px var(--bk-hover-border); color: var(--bk-color-ink); }
+.bk-spoken-turn[data-pressed="true"] > .bk-spoken-bubble { border-color: var(--bk-hover-border); background-image: linear-gradient(var(--bk-hover-veil-strong), var(--bk-hover-veil-strong)); }
+.bk-spoken-turn[data-pressed="true"] > .bk-spoken-prose { border-radius: 8px; background: var(--bk-hover-veil-strong); box-shadow: 0 0 0 4px var(--bk-hover-veil-strong), 0 0 0 5px var(--bk-hover-border); }
+@media (hover: none) {
+  .bk-spoken-turn[data-details] { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+}
+.bk-voice-cursor { display: inline-block; width: 7px; height: 1.05em; margin-left: 2px; vertical-align: -2px; background: var(--bk-amber-fill); animation: bk-voice-blink 1s steps(1, end) infinite; }
+@keyframes bk-voice-blink { 50% { opacity: 0; } }
+.bk-uncertain { text-decoration-line: underline; text-decoration-style: dotted; text-decoration-thickness: 1.5px; text-underline-offset: 3px; text-decoration-color: currentColor; }
+.bk-uncertain-btn { appearance: none; margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.bk-unplayed { color: var(--bk-color-ink-mute); }
+.bk-cut-off { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; padding: 1px 6px; border-radius: 5px; vertical-align: 1px; background: var(--bk-color-raised); box-shadow: inset 0 0 0 1px var(--bk-color-edge); font: 500 10px/14px "JetBrains Mono", ui-monospace, monospace; color: var(--bk-color-ink-dim); white-space: nowrap; }
+.bk-voice-tool { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--bk-color-raised); box-shadow: inset 0 0 0 1px var(--bk-color-edge); font: 500 11.5px/16px "Plus Jakarta Sans", sans-serif; color: var(--bk-color-ink-dim); }
+.bk-voice-tool > .bk-voice-label-icon { color: var(--bk-teal-ink); }
+.bk-voice-divider { display: flex; align-items: center; gap: 10px; width: 100%; font: 500 10.5px/16px "JetBrains Mono", ui-monospace, monospace; color: var(--bk-color-ink-dim); }
+.bk-voice-divider::before, .bk-voice-divider::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--bk-color-line); }
+.bk-voice-divider > .bk-voice-label-icon { color: var(--bk-teal-ink); }
+
+/* Reduced motion from `data-motion="reduce"`; the media query's half is in
+ * the kit's one reduced-motion block above. */
+[data-motion="reduce"].bk-voice-field, [data-motion="reduce"] .bk-voice-field, [data-motion="reduce"] .bk-voice-mic-disc { transition: none; }
+[data-motion="reduce"] .bk-voice-bars, [data-motion="reduce"] .bk-voice-sweep { display: none; }
+[data-motion="reduce"] .bk-voice-level { display: block; }
+[data-motion="reduce"] .bk-voice-meter[data-mode="sweep"] { background: var(--bk-voice-tint); }
+[data-motion="reduce"] .bk-voice-ring-fill { transition: none; }
+[data-motion="reduce"] .bk-voice-cursor, [data-motion="reduce"] .bk-voice-ctl-spin, [data-motion="reduce"] .bk-voice-spin { animation: none; }
+[data-motion="reduce"] .bk-spoken-turn[data-details] .bk-transcript-reveal { transition: none; }
+
+/* Settings › Voice, Live service group (#3616). Phone: label above the rows.
+   A wide container puts the label in a 140px column, and exactly two
+   services side by side. Rows are 52px with the whole row as the target. */
+.bk-live-service {
+  /* An inline-size container takes no width from its content: fill the column. */
+  container-type: inline-size;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.bk-live-service-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+.bk-live-service-label {
+  margin: 0;
+  font: 600 11px/1.4 'JetBrains Mono', ui-monospace, monospace;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bk-color-ink-mute);
+}
+.bk-live-service-body,
+.bk-live-service-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.bk-live-service-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.bk-live-service-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: 10px 12px;
+  border: 1px solid var(--bk-color-edge);
+  border-radius: 10px;
+  background: var(--bk-color-surface);
+  color: var(--bk-color-ink);
+  flex-direction: column;
+  justify-content: center;
+}
+label.bk-live-service-row {
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  cursor: pointer;
+}
+.bk-live-service-row[data-checked] {
+  border-color: var(--bk-choice-border-selected);
+  background: var(--bk-choice-tint-selected);
+}
+.bk-live-service-row[data-disabled] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.bk-live-service-row[data-unavailable] {
+  border-style: dashed;
+  background: transparent;
+  gap: 2px;
+}
+.bk-live-service-radio {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--bk-teal-ink);
+}
+.bk-live-service-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.bk-live-service-name {
+  font: 600 13px/1.35 'Plus Jakarta Sans', sans-serif;
+}
+.bk-live-service-mark {
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--bk-color-ink-mute);
+}
+.bk-live-service-detail,
+.bk-live-service-note,
+.bk-live-service-hint {
+  margin: 0;
+  font: 400 12px/1.45 'Plus Jakarta Sans', sans-serif;
+  color: var(--bk-color-ink-mute);
+}
+.bk-live-service-hint {
+  font-weight: 600;
+  color: var(--bk-color-ink);
+}
+.bk-live-service-status:empty {
+  display: none;
+}
+@container (min-width: 560px) {
+  .bk-live-service-grid {
+    grid-template-columns: 140px minmax(0, 1fr);
+    column-gap: 16px;
+  }
+  .bk-live-service[data-count="2"] .bk-live-service-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ── Markup editor (#3983) ───────────────────────────────────────────────
+ * Its easing lives in the overlays' no-preference block above. */
+.bk-markup-stage:focus-visible { outline: 2px solid var(--bk-focus-ring); }
+/* Markup tools and swatches rest on their own background through a class, so
+ * `.bk-control:hover` (two selectors' weight) still wins on hover. */
+.bk-markup-control { background: var(--mk-bg, transparent); color: var(--mk-fg, var(--bk-color-ink)); }
+
+/* The image editors' close control: the mask editor's original 44px square,
+ * 4px radius, raised on hover, in the photograph chrome's ink. */
+.bk-editor-close {
+  appearance: none;
+  display: flex;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--bk-color-ink);
+  cursor: pointer;
+}
+.bk-editor-close:hover { background: var(--bk-color-raised); }
+
+/* ── Untrusted text (#3800, design #3795 §3 and revision 2 §3′) ───────────
+ * `UntrustedText` renders a safe markdown subset. The field isolates its
+ * bidi, so text inside cannot reorder the chrome around it; every run of
+ * untrusted words inside is its own `<bdi>` as well. */
+.bk-ut { unicode-bidi: isolate; overflow-wrap: anywhere; min-width: 0; }
+.bk-ut > * + * { margin-top: 8px; }
+.bk-ut-p { margin: 0; white-space: pre-line; }
+/* Clamped by height, not -webkit-line-clamp: line clamping a field of several
+ * block children truncates the first and draws the rest over each other. The
+ * last line fades, so a cut reads as a cut; a control below the fold expands
+ * the field when it takes focus (UntrustedText). */
+.bk-ut-clamp {
+  max-height: calc(var(--ut-lines) * 1.7em);
+  overflow: hidden;
+}
+/* Only a field that is actually cut fades: a complete one keeps its last line. */
+.bk-ut-clamp[data-cut] { mask-image: linear-gradient(to bottom, black calc(100% - 1.7em), transparent); }
+@media (max-width: 479px) {
+  .bk-ut-clamp { max-height: calc(var(--ut-lines-narrow) * 1.7em); }
+}
+.bk-ut-code {
+  font: 400 0.9em/1 "JetBrains Mono", ui-monospace, monospace;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid var(--bk-color-line);
+  background: var(--bk-color-raised);
+  overflow-wrap: anywhere;
+}
+.bk-ut-pre {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--bk-color-line);
+  background: var(--bk-color-raised);
+  font: 400 11.5px/1.55 "JetBrains Mono", ui-monospace, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bk-ut-pre:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
+.bk-ut-quote {
+  margin: 0;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--bk-color-line);
+  color: var(--bk-color-ink-dim);
+}
+.bk-ut-list { margin: 0; padding-inline-start: 18px; white-space: pre-line; list-style: disc outside; }
+ol.bk-ut-list { list-style: decimal outside; }
+.bk-ut-list[data-tasks] { list-style: none; padding-inline-start: 0; }
+.bk-ut-image {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px dashed var(--bk-color-edge);
+  border-radius: 4px;
+  font: 400 10.5px/1.5 "JetBrains Mono", ui-monospace, monospace;
+  color: var(--bk-color-ink-mute);
+  overflow-wrap: anywhere;
+}
+/* An `https:` link: a button that asks first. Inline links take the WCAG
+ * 2.5.8 inline exception; the body's 1.7 line height keeps adjacent ones at
+ * least 24px apart. */
+.bk-ut-link {
+  appearance: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.bk-ut-link-words {
+  text-decoration: underline dashed;
+  text-decoration-color: var(--bk-purple-ink);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.bk-ut-link:hover .bk-ut-link-words { text-decoration-thickness: 2px; }
+.bk-ut-link:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
+.bk-ut-gate-label {
+  margin-bottom: 4px;
+  font: 500 9.5px/1.4 "JetBrains Mono", ui-monospace, monospace;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--bk-color-ink-mute);
+}
+.bk-ut-gate-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* Neither action is primary: Stay here and Open read as equals. */
+.bk-ut-gate-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid var(--bk-color-edge);
+  background: transparent;
+  color: var(--bk-color-ink);
+  font: 500 12.5px/1.3 "Plus Jakarta Sans", sans-serif;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  --hv-bg: var(--bk-button-hover-bg-ghost);
+  --hv-bd: var(--bk-button-hover-border-ghost);
+  --hv-fg: var(--bk-color-ink);
+}
+/* The sheet below 900px stacks the actions, Open above Stay here, full width. */
+@media (max-width: 899px) {
+  .bk-ut-gate-actions { flex-direction: column-reverse; }
+  .bk-ut-gate-btn { width: 100%; }
+}
+
+/* ── GitHub components (#3800, design #3795) ─────────────────────────────
+ * The PR facts: two columns, four once the card is wide enough. Hairline
+ * separators are the grid's own background showing through a 1px gap. */
+/* The query container is the facts' own frame, not the card: size
+ * containment zeroes an element's intrinsic width, and the card must still
+ * size to its title and body inside a shrink-to-fit parent. */
+.bk-gh-facts-frame { container-type: inline-size; }
+.bk-gh-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--bk-color-line);
+}
+@container (min-width: 520px) {
+  .bk-gh-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* ── Storage volumes (#4542) ──────────────────────────────────────────────
+ * `VolumeGroup`'s grid: `auto-fit, minmax(260px, 1fr)` (#4549), with each
+ * track capped at the container so a container under 260px (a phone at 200%
+ * zoom) still never scrolls sideways. The wrapper is the query container,
+ * because a grid cannot query its own width. It sets its own width, because
+ * size containment zeroes its intrinsic one. One column has the phone's 8px
+ * gap, and side-by-side cards the desktop's 12px.
+ *
+ * The selected card's notch points down at the chart, which only makes sense
+ * while the cards sit side by side in one strip above it. Stacked, it would
+ * point at the next card, so it is drawn from two columns up (2 × 260 + 12). */
+.bk-volume-group { container: bk-volumes / inline-size; width: 100%; }
+.bk-volume-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 8px;
+}
+.bk-volume-notch { display: none; }
+@container bk-volumes (min-width: 532px) {
+  .bk-volume-grid { gap: 12px; }
+  .bk-volume-notch {
+    display: block;
+    position: absolute;
+    left: 50%;
+    bottom: -7px;
+    width: 10px;
+    height: 10px;
+    box-sizing: border-box;
+    transform: translateX(-50%) rotate(45deg);
+    background: var(--bk-color-surface);
+    border-right: 2px solid var(--bk-color-ink);
+    border-bottom: 2px solid var(--bk-color-ink);
+    pointer-events: none;
+  }
+}
+/* ── Storage map, legend and breakdown rows (#4544) ──────────────────────
+ * Tiles: the 2px ring is drawn inside (-2px), like a row's, because tiles
+ * butt against each other and against the map's edge. The same ring marks the
+ * tile whose list row has the pointer or focus (`data-highlighted`). */
+.bk-storage-tile { cursor: default; }
+button.bk-storage-tile { cursor: pointer; }
+button.bk-storage-tile:hover,
+.bk-storage-tile:focus-visible,
+.bk-storage-tile[data-highlighted="true"] {
+  outline: 2px solid var(--bk-focus-ring);
+  outline-offset: -2px;
+}
+/* A tile under 6px rings at 1px, so the ring stays on the tile, not the gutter. */
+.bk-storage-tile[data-thin="true"] { outline-width: 1px; outline-offset: -1px; }
+
+/* The legend's unknown chip: a 44px-tall transparent target around the chip. */
+.bk-storage-legend-jump {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  min-height: 44px;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.bk-storage-legend-jump:hover > span { background: var(--bk-color-raised); }
+.bk-storage-legend-jump:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
+
+/* The list is its own query container, so rows reflow at the list's width
+ * beside the map or stacked under it. `width: 100%` because size containment
+ * zeroes an element's intrinsic width in a shrink-to-fit parent. */
+.bk-storage-list {
+  container: bk-storage-list / inline-size;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--bk-color-line);
+  border-radius: 10px;
+  background: var(--bk-color-surface);
+}
+.bk-storage-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--bk-color-edge);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.bk-storage-head-name { flex: 1 1 auto; min-width: 0; }
+/* Over the size column: the glyph (16) and the tail's gap (10) sit to its right. */
+.bk-storage-head-size { flex: none; padding-right: 26px; }
+.bk-storage-head-select { flex: none; width: 44px; margin-left: -12px; text-align: center; }
+.bk-storage-sort {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  padding: 0 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  min-height: 44px;
+  min-width: 44px;
+  justify-content: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+button.bk-storage-sort { cursor: pointer; border-radius: 4px; }
+button.bk-storage-sort:hover { color: var(--bk-color-ink-dim); }
+button.bk-storage-sort:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: -2px; }
+
+.bk-storage-row {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border-bottom: 1px solid var(--bk-color-line);
+}
+.bk-storage-body > .bk-storage-row:last-child { border-bottom: 0; }
+.bk-storage-row[data-unknown="true"] {
+  border: 1px dashed var(--bk-neutral-ink);
+  border-radius: 6px;
+  margin: 2px 4px;
+}
+.bk-storage-cell { display: flex; flex: 1 1 auto; min-width: 0; }
+.bk-storage-check-cell { flex: none; }
+.bk-storage-empty { padding: 14px 12px; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+
+.bk-storage-row-main {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.bk-storage-row-main:hover,
+.bk-storage-row[data-highlighted="true"] .bk-storage-row-main { background: var(--bk-color-raised); }
+.bk-storage-row-main:active { filter: brightness(0.97); }
+.bk-storage-row-main:focus-visible,
+.bk-storage-row[data-highlighted="true"] .bk-storage-row-main {
+  outline: 2px solid var(--bk-focus-ring);
+  outline-offset: -2px;
+}
+/* A row with no action (a folder's own metadata) is text: no pointer, hover or press. */
+div.bk-storage-row-main { cursor: default; }
+div.bk-storage-row-main:hover { background: transparent; }
+div.bk-storage-row-main:active { filter: none; }
+.bk-storage-lead { display: flex; align-items: flex-start; gap: 8px; flex: 1 1 140px; min-width: 0; }
+.bk-storage-lead > [data-owner-swatch] { margin-top: 1px; }
+.bk-storage-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+/* A long name takes two lines, then an ellipsis. */
+.bk-storage-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.bk-storage-meta { overflow-wrap: anywhere; }
+/* The tail wraps under the name when the row is narrow, and may itself wrap,
+ * so a 160px list (320px at 200% zoom) never scrolls sideways. */
+.bk-storage-tail { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 10px; flex: 0 1 auto; min-width: 0; max-width: 100%; margin-left: auto; }
+.bk-storage-bar { display: block; width: 56px; height: 6px; border-radius: 2px; overflow: hidden; flex: none; }
+@container bk-storage-list (min-width: 480px) { .bk-storage-bar { width: 112px; } }
+/* The bar is decorative (the size is in the row's name): under 240px it gives its room to the size. */
+@container bk-storage-list (max-width: 239.98px) { .bk-storage-bar { display: none; } }
+.bk-storage-size { min-width: 56px; text-align: right; white-space: nowrap; }
+.bk-storage-glyph { display: inline-flex; flex: none; width: 16px; }
+
+/* Filter mode. The checkbox cell is a 44px-wide label, so the whole cell
+ * toggles and the input keeps its native size. */
+.bk-storage-check {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: 44px;
+  min-height: 44px;
+  padding-top: 13px;
+  box-sizing: border-box;
+  cursor: pointer;
+}
+.bk-storage-check > input { margin: 0; width: 16px; height: 16px; cursor: inherit; }
+.bk-storage-check:has(> input[aria-disabled="true"]) { cursor: not-allowed; }
+.bk-storage-check:has(> input:focus-visible) { outline: 2px solid var(--bk-focus-ring); outline-offset: -2px; }
+.bk-storage-filter-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "name size" "facts facts" "elig elig";
+  gap: 2px 10px;
+  padding-left: 0;
+}
+.bk-storage-f-name { grid-area: name; }
+.bk-storage-f-size { grid-area: size; min-width: 0; }
+.bk-storage-facts { grid-area: facts; overflow-wrap: anywhere; }
+.bk-storage-f-elig { grid-area: elig; overflow-wrap: anywhere; }
+@container bk-storage-list (min-width: 640px) {
+  .bk-storage-filter-main {
+    grid-template-columns: minmax(0, 1.4fr) 96px 96px minmax(0, 1fr) 72px;
+    grid-template-areas: "name git links elig size" "folder git links elig size";
+    align-items: center;
+  }
+  .bk-storage-facts { display: contents; }
+  .bk-storage-sep { display: none; }
+  .bk-storage-f-folder { grid-area: folder; }
+  .bk-storage-f-git { grid-area: git; }
+  .bk-storage-f-links { grid-area: links; }
+}
+
+/* The selection bar sticks to the bottom of the list region, not the
+ * viewport, and is in flow, so it never covers the last row. */
+.bk-storage-selection[data-open="false"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.bk-storage-selection[data-open="true"] {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 12px;
+  border-top: 2px solid var(--bk-color-edge);
+  border-radius: 0 0 10px 10px;
+  background: var(--bk-color-raised);
+}
+.bk-storage-selection-status { min-width: 0; overflow-wrap: anywhere; }
+.bk-storage-selection-actions { display: flex; flex-wrap: wrap; gap: 16px; margin-left: auto; }

@@ -257,9 +257,11 @@ scales as `@theme static`. A consumer with its OWN Tailwind theme imports
 `tests/theme-tokens.test.ts`: the spacing scale is deliberately irregular (it is
 not a 4px grid), and three radius steps are ranges whose ends both ship.
 
-`tokens.css` also delivers the shared scale, rank and conditional-form layout
-and interaction rules. All three stylesheet entries include these rules;
-components need no separate form stylesheet.
+The component rules (the shared scale, rank and conditional-form layout, the
+interaction states, the one shared keyframe and the reduced-motion policy) live
+in `src/components.css`, apart from the token values. The published
+`tokens.css` export is the two joined, tokens first, so all three stylesheet
+entries include these rules and components need no separate stylesheet.
 
 ### Themes
 

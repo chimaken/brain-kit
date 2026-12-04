@@ -223,7 +223,7 @@ describe("tool list", () => {
 
 describe("motion", () => {
   test("the running stripe is parked in the one reduced-motion override", async () => {
-    const css = await Bun.file(new URL("../src/tokens.css", import.meta.url)).text();
+    const css = await Bun.file(new URL("../src/components.css", import.meta.url)).text();
     const start = css.indexOf("@media (prefers-reduced-motion: reduce)");
     const block = css.slice(start, css.indexOf("\n}\n", start));
     expect(block).toContain(".bk-tool-row .bk-tool-stripe { animation: none; }");
