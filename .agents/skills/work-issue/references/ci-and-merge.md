@@ -432,7 +432,10 @@ squashes:
 
 Leave `dry_run` at its default to see the decision without merging.
 
-A refusal fails the run, and its log names the gate. A moved head or base
+A refusal fails the run, and its log names the gate. After a merge, the log's
+`issues` field lists the closing issues GitHub closed, and any it left `open`.
+Close an open one by hand once delivery is verified, and report the gap: the
+merge app needs Issues write (added 2026-12-04) for GitHub to close them. A moved head or base
 means: merge main, push, and dispatch again. A real merge runs only from main,
 and only once the merge app's secrets exist. Then verify the squash as in
 **Merge and verify** below.

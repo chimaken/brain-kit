@@ -1,8 +1,8 @@
 # Expedited red-main fixes through the merge workflow
 
 **2026-12-04, maintainer rulings on [#5259](https://github.com/schlessera/brain-kit/issues/5259#issuecomment-7409497612).**
-It amends [server-side-merge.md](server-side-merge.md) in one respect: the merge
-app's token also carries Actions write. The fix-precedence semantics of
+It amends [server-side-merge.md](server-side-merge.md) in two respects: the
+merge app's token also carries Actions write and Issues write. The fix-precedence semantics of
 [ci-utility.md, answers 6 and 7](ci-utility.md#proof-system-lane) and the
 [expedited fix proof](ci-utility.md#expedited-red-main-fixes) are unchanged.
 
@@ -32,6 +32,15 @@ app's token also carries Actions write. The fix-precedence semantics of
   (`MERGE_TOKEN_STEP`, `scripts/check-ci-workflows.ts`). `merge.yml`'s own
   workflow token stays read-only. Only a real expedited run dispatches probes,
   never a dry run.
+- **The app token carries Issues write, and a merge checks its closing issues.**
+  #5346 merged through the workflow with `Closes #5342`, and #5342 stayed
+  open. GitHub skips a merged PR's closing keywords without an error when the
+  merging app lacks Issues write. The maintainer added "Issues: Read and write"
+  to the app on 2026-12-04, and the token step requests it. After the squash,
+  `land.ts` reads the PR's closing issues and gives GitHub's asynchronous close
+  a bounded wait of six tries ten seconds apart. It reports any issue still
+  open in the run output and claims no delivery for it
+  (`closingIssueStates`, `scripts/land.ts`).
 - **Red-main record writes push with the app token.** The checkout keeps no
   credentials, so only the declare and record writes push to the coordination
   ref, with the app's contents write.
@@ -46,6 +55,8 @@ app's token also carries Actions write. The fix-precedence semantics of
 - **Same code, same evidence.** Moving the evidence and record helpers into the
   shared gates means the client and workflow paths cannot disagree while both
   exist.
+- **A silent skip must not read as delivery.** A merge that leaves its issue
+  open would otherwise look complete.
 - **App permission over a wider workflow token.** Granting `actions: write` to
   `GITHUB_TOKEN` would give every run that right, branch dry runs included.
   The app grants it only to a minted token in a real run.
