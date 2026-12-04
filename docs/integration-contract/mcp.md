@@ -1858,7 +1858,9 @@ rule (#4907). A malformed string is refused, never repaired; paired astral
 characters remain valid, so UTF-8 encoding preserves the approved text. The
 subject and body the host composes for a reply or an update meet the same
 rule; a composed text that breaks it is refused as `draft_not_displayable`. Each
-result is one JSON document, `{ ok: true, tool, result }` or
+result is one JSON document: a read's `{ ok: true, tool, result }`, a write
+success, which adds `operation`, `effect`, `admission` and an optional
+`standingChoice` (see the payloads below), or
 `{ ok: false, tool, error: { code, reason, message } }` (a tool error).
 `code` is one of the catalog's `GOOGLE_ERROR_CODES`: `invalid_input`,
 `unavailable`, `policy_denied`, `approval_declined`, `approval_denied`, `not_found`, `forbidden`,
@@ -1942,7 +1944,9 @@ unread counts). Each message has `message_id`, `thread_id`, `labels`
 fields. The write tools define success payloads
 (`GOOGLE_WRITE_SUCCESS_SCHEMA`, `packages/ui-sdk/src/tool-contracts/google.ts`)
 as `{ ok: true, tool, operation, effect, admission, result }`, with an
-operation-specific `result`; see [Google write results and admission](wire.md#google-write-results-and-admission-additive-4211).
+operation-specific `result` and an optional `standingChoice: "not_kept"`; see
+[Google write results and admission](wire.md#google-write-results-and-admission-additive-4211)
+and [Google standing admission](wire.md#google-standing-admission-additive-4212).
 Real hosts return the availability refusal instead until #4213/#4214 port
 writes to MCP.
 
