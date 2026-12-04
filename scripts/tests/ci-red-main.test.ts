@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { collectCoordinatorRuns, collectRedMainHistory, coordinatorCancellations, GATE_STEP, mergeRedMainArchives, observeRedMain, redIntervals,
   redMainMarkdown, summarizeRedMain, type CoordinatorObservation, type RedMainArchive } from "../ci-red-main";
 import { normalizeJob, type TimingSnapshot } from "../ci-timings";
+import { git } from "../../packages/core/tests/git-fixture";
 import { emptyReservation, GitReservationStore, reservationTransition } from "../integration-reservation";
 import { addSuspect, attachIncident, classifyFailure, clearRed, declareFix, emptyRedMain, openRed, refineFirstBad, reportLanded, settleSuspect,
   type RedFailure, type RedMainRecord } from "../red-main";
@@ -248,11 +249,10 @@ test("native report writes the red-main section from downloaded archives", () =>
 
 test("history collection reads the record's history across the move from the reservation ref to its own ref (#5259)", () => {
   const dir = mkdtempSync(join(tmpdir(), "ci-red-main-move-"));
-  const git = (args: string[], cwd = dir) => { const p = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" }); expect(p.exitCode).toBe(0); };
   try {
-    git(["init", "--bare", "remote.git"]); git(["init", "work"]);
+    git(dir, "init", "-q", "--bare", "remote.git"); git(dir, "init", "-q", "work");
     const work = join(dir, "work");
-    git(["remote", "add", "origin", join(dir, "remote.git")], work);
+    git(work, "remote", "add", "origin", join(dir, "remote.git"));
     const store = new GitReservationStore(work);
     // Before the move, every record write was a reservation-ref commit holding both files.
     const legacy = (record: RedMainRecord) => { const s = store.read(); expect(store.publish({ oid: s.oid, state: s.state, redMain: record }, s.state)).toBe(true); };
