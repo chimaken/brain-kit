@@ -5,33 +5,35 @@
 // broken output, the tool row's effect class and view, and the rest of a cut
 // body from the display-only detail route: what it asks, how its answers and
 // errors read, the prefix check, its stale-answer, unmount and cancel guards,
-// and that the loaded text never reaches the session's stored transcript.
+// that the loaded text never reaches the session's stored transcript, and
+// what a failed load reports through the connection store (#5444).
 // Keyless, mounted in happy-dom.
 import { registerGmailToolsDom, unregisterGmailToolsDom } from "./gmail-tools-dom.js";
 
 registerGmailToolsDom();
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, render as mount, type RenderResult } from "@testing-library/react";
+import { act, cleanup, fireEvent, render as mount, within, type RenderResult } from "@testing-library/react";
 import * as framerMotion from "framer-motion";
 import type { ReactElement, ReactNode } from "react";
 import { visibleToolName, type ToolCallView, type ToolRenderer } from "@schlessera/brain-ui-sdk/client";
 import { revealInvisibles } from "@schlessera/brain-ui-kit";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
-import { GMAIL_TOOL_NAMES } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { GMAIL_TOOL_NAMES, type GmailContentMessagePayload } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { drawnText } from "../../../ui-kit/tests/_drawn-text.js";
 import { resetToolRenderers, resolveToolRenderer } from "../../../ui-sdk/src/client/renderers.js";
 import { MessageBubble } from "../../src/components/chat/message-bubble.js";
 import { GENERIC_RENDERER, registerBuiltinRenderers } from "../../src/components/chat/renderers/index.js";
 import { ToolCallTimeline } from "../../src/components/chat/tool-call-timeline.js";
 import { createBodyLoader, type BodyDetail } from "../../src/components/chat/tool-cards/gmail-cards.js";
+import { createBrainApi } from "../../src/lib/api-client.js";
 import type { GmailBodyResult } from "../../src/lib/gmail-details.js";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import { BrainUiProvider, useRootStore } from "../../src/root-context.js";
 import type { ChatMessage, ToolCall } from "../../src/stores/chat-store.js";
 import {
   HIDDEN_ON_A_THREAD, HIDDEN_SUBJECT, HOSTILE_LINE, RAFT, RAFT_FULL, RAFT_SHOWN, REST_MARK, SENDER_PATH, SESSION, THREAD,
-  cutOutput, draftRead, hostileMessageRead, labelsRead, messageRead, raftBody, raftMessages, refusal, searchPage, threadRead,
+  cutOutput, draftRead, envelope, hostileMessageRead, labelsRead, messageRead, raftBody, raftMessages, refusal, searchPage, threadRead,
 } from "../gmail-fixtures.js";
 
 const roots: ReturnType<typeof createBrainUiRoot>[] = [];
@@ -55,15 +57,18 @@ afterAll(async () => {
   await unregisterGmailToolsDom();
 });
 
-function makeRoot(): BrainUiRoot {
-  const root = createBrainUiRoot({
-    storage: null,
-    request: async (url, init) => {
-      requested.push({ url: String(url), method: init?.method ?? "GET" });
-      signals.push(init?.signal ?? undefined);
-      return answer(String(url));
-    },
-  });
+/**
+ * A root whose requests `answer` answers. With `api`, the root is also given
+ * an api of an embedder's own, through its `api` option. The rest of a body
+ * never goes through that api: the root's `request` still carries it.
+ */
+function makeRoot(options: { api?: boolean } = {}): BrainUiRoot {
+  const request = async (url: string, init?: RequestInit) => {
+    requested.push({ url: String(url), method: init?.method ?? "GET" });
+    signals.push(init?.signal ?? undefined);
+    return answer(String(url));
+  };
+  const root = createBrainUiRoot({ storage: null, request, ...(options.api ? { api: { ...createBrainApi(() => "/api", request) } } : {}) });
   roots.push(root);
   return root;
 }
@@ -618,6 +623,209 @@ describe("the rest of a cut body", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// What a failed load reports (#5444)
+// ---------------------------------------------------------------------------
+
+describe("a failed load of the rest reports its cause (#5444)", () => {
+  const raft = raftMessages[2]!;
+  /** A second cut message whose id and text appear nowhere else: a report that carried either would show it. */
+  const SHROUD = "19a1c7a5e0d5f00d";
+  const shroud: GmailContentMessagePayload = {
+    ...raft,
+    message_id: SHROUD,
+    untrusted: {
+      ...raft.untrusted,
+      subject: "The shroud for Laertes",
+      snippet: "Unwoven again by torchlight.",
+      body_text: "Unwoven again by torchlight: the suitors must wait one more night for the shroud.",
+      body_length: 40_000,
+      body_truncated: true,
+    },
+  };
+  /** Fragments of both messages, their ids, and the text a 200 for the wrong message carried. */
+  const SECRETS = [SHROUD, RAFT, THREAD, "torchlight", "Laertes", "Log 1: cut on the point", "Scheria"];
+
+  // Each report's code and words, spelled out: a kind reported under another's code or words fails here.
+  const loaded = (words: string) => `The rest of a Gmail message could not be loaded: ${words}`;
+  const UNREACHABLE = { code: "GMAIL_DETAIL_UNREACHABLE", message: "The request for the rest of a Gmail message got no answer." };
+  const UNREADABLE = { code: "GMAIL_DETAIL_UNREADABLE", message: "The answer to the request for the rest of a Gmail message could not be read." };
+  const REFUSED = { code: "GMAIL_DETAIL_REFUSED", message: "The request for the rest of a Gmail message was answered with an error." };
+
+  type Shape = { label: string; reply: () => Response; state: string; report: { code: string; message: string } };
+  /** The host's typed error, as the route sends one, reported under its own code with the host's words. */
+  const typed = (status: number, code: string, reason: string | null, words: string, state: string, report: string): Shape => ({
+    label: `a ${status} ${code}/${reason}`,
+    reply: () => Response.json({ error: { code, reason, message: words } }, { status }),
+    state,
+    report: { code: report, message: loaded(words) },
+  });
+  /** Every failure shape: the state it draws today, and what it reports. */
+  const SHAPES = {
+    unavailable: typed(503, "unavailable", "not_connected", "Gmail is not connected to this brain.", "unavailable", "GMAIL_DETAIL_UNAVAILABLE"),
+    transport: typed(503, "transport_incompatible", "binary_refused", "This host's Google transport is one brain-kit does not read.", "unavailable", "GMAIL_DETAIL_TRANSPORT_INCOMPATIBLE"),
+    policy: typed(403, "policy_denied", "disabled", "This brain's policy does not allow Gmail reads.", "unavailable", "GMAIL_DETAIL_POLICY_DENIED"),
+    gone: typed(404, "not_found", null, "Gmail no longer shows that message.", "gone", "GMAIL_DETAIL_NOT_FOUND"),
+    limited: typed(429, "rate_limited", null, "Gmail's request limit is used up.", "rate-limited", "GMAIL_DETAIL_RATE_LIMITED"),
+    forbidden: typed(403, "forbidden", "not_owner", "Only the chat's owner can read its Gmail details.", "error", "GMAIL_DETAIL_FORBIDDEN"),
+    upstream: typed(502, "upstream_error", null, "The Gmail read failed.", "error", "GMAIL_DETAIL_UPSTREAM_ERROR"),
+    invalid: typed(400, "invalid_input", "message", "That is not a Gmail message id.", "error", "GMAIL_DETAIL_INVALID_INPUT"),
+    denied: typed(403, "approval_denied", null, "Google's own approval for this read was denied.", "error", "GMAIL_DETAIL_APPROVAL_DENIED"),
+    silent: { label: "no answer at all", reply: () => { throw new TypeError("The ship is lost at sea."); }, state: "error", report: UNREACHABLE },
+    unreadable: { label: "a 200 that is not JSON", reply: () => new Response("<html>", { status: 200 }), state: "error", report: UNREADABLE },
+    another: { label: "a 200 with another message's body", reply: () => Response.json(raftBody({ message_id: THREAD })), state: "error", report: UNREADABLE },
+    proxy: { label: "an unreadable 504 from a proxy", reply: () => new Response("<html>", { status: 504 }), state: "error", report: REFUSED },
+    untyped: { label: "a 500 whose JSON is no typed error", reply: () => Response.json({ error: "The loom is tangled." }, { status: 500 }), state: "error", report: REFUSED },
+  } satisfies Record<string, Shape>;
+
+  /** Every report the root's connection store takes, in order: each `reportError` sets a new `lastError`, so a repeat is a change of its own. */
+  function reportsOf(root: BrainUiRoot) {
+    const seen: { code: string; message: string }[] = [];
+    root.stores.connection.subscribe((state, prev) => {
+      if (state.lastError && state.lastError !== prev.lastError) seen.push({ code: state.lastError.code, message: state.lastError.message });
+    });
+    return seen;
+  }
+
+  /** Each message read into its own card, side by side in one root, each card in a box named by its key. */
+  function cards(api: boolean, list: readonly (readonly [string, GmailContentMessagePayload])[]) {
+    const root = makeRoot({ api });
+    root.stores.chat.setState({ activeSessionId: SESSION });
+    const { name, renderer: r } = renderer("read");
+    const Output = r.Output!;
+    const view = mount(
+      <Provided root={root}>
+        {list.map(([key, message]) => (
+          <div key={key} data-card={key}>
+            <Output tool={call(name, envelope("read", { kind: "message", view: "content", message }), { id: key })} />
+          </div>
+        ))}
+      </Provided>,
+    );
+    const box = (key: string) => view.container.querySelector<HTMLElement>(`[data-card='${key}']`)!;
+    const showRest = (key: string) => within(box(key)).getByRole("button", { name: /^Show the rest/ });
+    const tryAgain = (key: string) => within(box(key)).getByRole("button", { name: "Try again" });
+    const stateOf = (key: string) => [...box(key).querySelectorAll("[data-gmail-detail]")].map((n) => n.getAttribute("data-gmail-detail"));
+    return { root, view, showRest, tryAgain, stateOf, reports: reportsOf(root) };
+  }
+
+  for (const [via, api] of [["over HTTP", false], ["through a root given an api of its own", true]] as const) {
+    describe(via, () => {
+      for (const shape of Object.values(SHAPES)) {
+        test(`${shape.label} draws ${shape.state} as before and reports ${shape.report.code} in its words`, async () => {
+          answer = shape.reply;
+          const page = cards(api, [["raft", raft]]);
+          await press(page.view, page.showRest("raft"));
+          expect(page.stateOf("raft"), "GMAIL_DETAIL_DRAWS_AS_BEFORE").toEqual([shape.state]);
+          expect(page.reports, "GMAIL_DETAIL_REPORTS_ITS_KIND").toEqual([shape.report]);
+        });
+      }
+
+      test("the codes drawn as unavailable report apart, each in its own words", async () => {
+        // One card each: that state offers no retry. One message, so only the kinds keep them apart.
+        const folded = [SHAPES.unavailable, SHAPES.policy, SHAPES.transport];
+        const page = cards(api, folded.map((_, i) => [`raft-${i}`, raft] as const));
+        for (const [i, shape] of folded.entries()) {
+          answer = shape.reply;
+          await press(page.view, page.showRest(`raft-${i}`));
+        }
+        expect(folded.map((_, i) => page.stateOf(`raft-${i}`)), "each draws as unavailable").toEqual(folded.map(() => ["unavailable"]));
+        expect(page.reports, "GMAIL_DETAIL_FOLDED_CODES_REPORT_APART").toEqual(folded.map((shape) => shape.report));
+      });
+
+      test("the codes drawn as error report apart, each in its own words", async () => {
+        // One card, one kind after another: that state offers Try again.
+        const folded = [SHAPES.forbidden, SHAPES.upstream, SHAPES.invalid, SHAPES.denied, SHAPES.silent, SHAPES.unreadable, SHAPES.proxy];
+        const page = cards(api, [["raft", raft]]);
+        for (const [i, shape] of folded.entries()) {
+          answer = shape.reply;
+          await press(page.view, i === 0 ? page.showRest("raft") : page.tryAgain("raft"));
+          expect(page.stateOf("raft"), `${shape.label} draws as error`).toEqual(["error"]);
+        }
+        expect(page.reports, "GMAIL_DETAIL_FOLDED_CODES_REPORT_APART").toEqual(folded.map((shape) => shape.report));
+      });
+
+      test("a repeated failure of one message and kind reports once; the same kind for another message reports again", async () => {
+        answer = SHAPES.proxy.reply;
+        const page = cards(api, [["raft", raft], ["shroud", shroud], ["raft-again", raft]]);
+        await press(page.view, page.showRest("raft"));
+        await press(page.view, page.tryAgain("raft"));
+        // The same message in another card is the same message.
+        await press(page.view, page.showRest("raft-again"));
+        expect(detailCalls().length, "each press asked").toBe(3);
+        expect(page.reports, "GMAIL_DETAIL_ONCE_PER_MESSAGE_AND_KIND").toEqual([REFUSED]);
+        await press(page.view, page.showRest("shroud"));
+        expect(page.reports, "GMAIL_DETAIL_ANOTHER_MESSAGE_REPORTS").toEqual([REFUSED, REFUSED]);
+      });
+
+      test("a load of that message that succeeds lets its next failure report again", async () => {
+        const page = cards(api, [["raft", raft], ["raft-again", raft]]);
+        answer = SHAPES.proxy.reply;
+        await press(page.view, page.showRest("raft"));
+        answer = () => Response.json(raftBody());
+        await press(page.view, page.tryAgain("raft"));
+        expect(page.stateOf("raft"), "the retry loaded the rest").toEqual(["loaded"]);
+        answer = SHAPES.proxy.reply;
+        await press(page.view, page.showRest("raft-again"));
+        expect(page.stateOf("raft-again"), "the next load failed").toEqual(["error"]);
+        expect(page.reports, "GMAIL_DETAIL_SUCCESS_LETS_IT_REPORT_AGAIN").toEqual([REFUSED, REFUSED]);
+      });
+
+      test("a report that throws leaves the drawn state as it is and does not escape the press", async () => {
+        const page = cards(api, [["raft", raft]]);
+        const tried: string[] = [];
+        page.root.stores.connection.setState({ reportError: (code) => { tried.push(code); throw new Error("The herald has lost his voice."); } });
+        answer = SHAPES.proxy.reply;
+        await press(page.view, page.showRest("raft"));
+        expect(tried, "GMAIL_DETAIL_REPORT_WAS_TRIED").toEqual([REFUSED.code]);
+        expect(page.stateOf("raft"), "GMAIL_DETAIL_THROWING_REPORT_KEEPS_STATE").toEqual(["error"]);
+        answer = () => Response.json(raftBody());
+        await press(page.view, page.tryAgain("raft"));
+        expect(page.stateOf("raft"), "GMAIL_DETAIL_CARD_STILL_LOADS").toEqual(["loaded"]);
+      });
+
+      test("no report carries a message's id or any of its text", async () => {
+        const seen: { code: string; message: string }[] = [];
+        for (const shape of Object.values(SHAPES)) {
+          answer = shape.reply;
+          const page = cards(api, [["shroud", shroud]]);
+          await press(page.view, page.showRest("shroud"));
+          seen.push(...page.reports);
+          await act(async () => page.view.unmount());
+        }
+        expect(seen.map((report) => report.code), "GMAIL_DETAIL_EVERY_SHAPE_REPORTED").toEqual(Object.values(SHAPES).map((shape) => shape.report.code));
+        const said = JSON.stringify(seen);
+        for (const secret of SECRETS) expect(said.includes(secret), `GMAIL_DETAIL_REPORT_CARRIES_NO_ID_OR_TEXT: ${secret}`).toBe(false);
+      });
+    });
+  }
+
+  test("a card given a new root while the rest is loading cancels that request, offers the rest again, and loads it through the new root", async () => {
+    const late = deferred<Response>();
+    answer = () => late.promise;
+    const { name, renderer: r } = renderer("read");
+    const Output = r.Output!;
+    const card = <Output tool={call(name, envelope("read", { kind: "message", view: "content", message: raft }))} />;
+    const first = makeRoot();
+    const second = makeRoot();
+    for (const root of [first, second]) root.stores.chat.setState({ activeSessionId: SESSION });
+    const heard = [reportsOf(first), reportsOf(second)];
+    const view = mount(<Provided root={first}>{card}</Provided>);
+    await act(async () => fireEvent.click(showTheRest(view)));
+    expect(detailState(view), "the first root's request is in flight").toEqual(["loading"]);
+    await act(async () => view.rerender(<Provided root={second}>{card}</Provided>));
+    expect(signals[0]?.aborted, "GMAIL_DETAIL_NEW_ROOT_CANCELS_THE_OLD_REQUEST").toBe(true);
+    expect(detailState(view), "GMAIL_DETAIL_NEW_ROOT_OFFERS_THE_REST_AGAIN").toEqual(["idle"]);
+    await act(async () => late.resolve(SHAPES.proxy.reply()));
+    expect(detailState(view), "GMAIL_DETAIL_OLD_ROOT_ANSWER_NOT_DRAWN").toEqual(["idle"]);
+    expect(heard, "GMAIL_DETAIL_OLD_ROOT_ANSWER_NOT_REPORTED").toEqual([[], []]);
+    answer = () => Response.json(raftBody());
+    await press(view, showTheRest(view));
+    expect(detailCalls().length, "the new root asked once more").toBe(2);
+    expect(detailState(view), "GMAIL_DETAIL_NEW_ROOT_LOADS_THE_REST").toEqual(["loaded"]);
+  });
+});
+
 describe("the rest's requests (createBodyLoader)", () => {
   const cut = raftMessages[2]!;
   const states = (published: [string, BodyDetail][]) => published.map(([id, d]) => `${id}:${d.state}`);
@@ -653,5 +861,44 @@ describe("the rest's requests (createBodyLoader)", () => {
     expect(states(published), "GMAIL_REST_NOTHING_AFTER_UNMOUNT").toEqual([`${RAFT}:loading`]);
     await loader.load(cut, () => Promise.resolve(loaded));
     expect(states(published), "a closed loader starts nothing").toEqual([`${RAFT}:loading`]);
+  });
+
+  test("each answer that is drawn is reported after it is drawn, and a report that throws neither changes it nor escapes (#5444)", async () => {
+    const published: [string, BodyDetail][] = [];
+    const heard: string[] = [];
+    const loader = createBodyLoader(
+      (id, detail) => published.push([id, detail]),
+      (id, answer) => {
+        // What the report heard, and the state the card had drawn when it ran.
+        heard.push(`${id}:${answer.ok ? "ok" : answer.error.code}:${published.at(-1)?.[1].state}`);
+        throw new Error("The herald has lost his voice.");
+      },
+    );
+    const escaped = await loader.load(cut, () => Promise.resolve(failed)).then(() => null, (error: unknown) => error);
+    expect(heard, "GMAIL_DETAIL_REPORT_AFTER_STATE").toEqual([`${RAFT}:upstream_error:error`]);
+    expect(escaped, "GMAIL_DETAIL_REPORT_NEVER_ESCAPES").toBeNull();
+    expect(states(published), "the throwing report changed nothing drawn").toEqual([`${RAFT}:loading`, `${RAFT}:error`]);
+    await loader.load(cut, () => Promise.resolve(loaded));
+    expect(heard.at(-1), "a success is heard too, after it is drawn").toBe(`${RAFT}:ok:loaded`);
+  });
+
+  test("an answer that is not drawn reports nothing: a stale one, and one after the card is gone (#5444)", async () => {
+    const heard: string[] = [];
+    const loader = createBodyLoader(() => {}, (id, answer) => heard.push(`${id}:${answer.ok ? "ok" : answer.error.code}`));
+    const older = deferred<GmailBodyResult>();
+    const newer = deferred<GmailBodyResult>();
+    const a = loader.load(cut, () => older.promise);
+    const b = loader.load(cut, () => newer.promise);
+    newer.resolve(loaded);
+    await b;
+    older.resolve(failed);
+    await a;
+    expect(heard, "GMAIL_DETAIL_STALE_REPORTS_NOTHING").toEqual([`${RAFT}:ok`]);
+    const late = deferred<GmailBodyResult>();
+    const pending = loader.load(cut, () => late.promise);
+    loader.close();
+    late.resolve(failed);
+    await pending;
+    expect(heard, "GMAIL_DETAIL_NOTHING_AFTER_CLOSE").toEqual([`${RAFT}:ok`]);
   });
 });

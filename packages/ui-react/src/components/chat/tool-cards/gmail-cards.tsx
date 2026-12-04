@@ -4,7 +4,8 @@
 // them (through `../renderers/gmail-mapping.ts`) and owns the one fetch they
 // trigger: a cut message's full body from #4207's display-only route, only
 // after the reader presses "Show the rest". What loads is this card's own
-// state: nothing here reaches the chat store, the socket or the model.
+// state: nothing here reaches the chat store, the socket or the model. A load
+// that fails reports its cause to the connection store (#5444).
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -18,7 +19,8 @@ import {
 } from "@schlessera/brain-ui-kit";
 import { GMAIL_TOOL_NAMES, type GmailContentMessagePayload, type GoogleToolError, type GoogleToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { useBrainUiRoot, useRootStore } from "../../../root-context.js";
-import { fetchGmailMessageBody, type GmailBodyResult } from "../../../lib/gmail-details.js";
+import type { BrainUiRoot } from "../../../root.js";
+import { bodyFailureReport, fetchGmailMessageBody, type GmailBodyResult } from "../../../lib/gmail-details.js";
 import { contentMessage, contentThread, detailErrorState, gmailDate, restOfBody, structuredMessage, structuredThread, type DateFor } from "../renderers/gmail-mapping.js";
 
 /** A search row shows the day; a message shows the day and the time. */
@@ -48,13 +50,42 @@ function settled(message: GmailContentMessagePayload, answer: GmailBodyResult): 
 }
 
 /**
+ * The failed loads already reported per root, by message id and report code
+ * (#5444), as `reportedReadFailures` (`google-read-answered.tsx`) keeps the
+ * grant list's.
+ */
+const reportedBodyFailures = new WeakMap<BrainUiRoot, Map<string, Set<string>>>();
+
+/**
+ * Reports a failed load's cause once per root, message and kind, the way
+ * `reportReadFailure` (`google-read-answered.tsx`) reports a failed grant
+ * list. A load of that message that succeeds lets each kind report again. A
+ * report that threw still counts as made.
+ */
+function reportBodyAnswer(root: BrainUiRoot, messageId: string, answer: GmailBodyResult): void {
+  const messages = reportedBodyFailures.get(root) ?? new Map<string, Set<string>>();
+  reportedBodyFailures.set(root, messages);
+  if (answer.ok) {
+    messages.delete(messageId);
+    return;
+  }
+  const { code, message } = bodyFailureReport(answer.error);
+  const reported = messages.get(messageId) ?? new Set<string>();
+  messages.set(messageId, reported);
+  if (reported.has(code)) return;
+  reported.add(code);
+  root.stores.connection.getState().reportError(code, message);
+}
+
+/**
  * @internal One card's requests for the rest of its cut messages, exported
  * for its guard tests. `publish` is the card's own state setter, and nothing
  * else is written. Only the latest request per message may answer: an older
  * one that comes back later is dropped. `close` (the card unmounting) cancels
- * every request in flight and drops any answer still to come.
+ * every request in flight and drops any answer still to come. `report` hears
+ * each answer that is drawn, after it is drawn (#5444).
  */
-export function createBodyLoader(publish: (messageId: string, detail: BodyDetail) => void) {
+export function createBodyLoader(publish: (messageId: string, detail: BodyDetail) => void, report: (messageId: string, answer: GmailBodyResult) => void = () => {}) {
   const tickets = new Map<string, number>();
   const closed = new AbortController();
   return {
@@ -67,6 +98,8 @@ export function createBodyLoader(publish: (messageId: string, detail: BodyDetail
       const answer = await request(closed.signal);
       if (closed.signal.aborted || tickets.get(id) !== ticket) return;
       publish(id, settled(message, answer));
+      // Guarded: a report that throws can never change what the card draws or escape the press.
+      try { report(id, answer); } catch { /* the card already shows what happened */ }
     },
     close: (): void => closed.abort(),
   };
@@ -79,17 +112,26 @@ type BodyLoader = ReturnType<typeof createBodyLoader>;
  * Nothing is fetched until the reader presses Load; a retry repeats the
  * request. With no chat to scope the request to, a cut body offers no rest
  * at all. Unmounting the card cancels what is in flight.
+ *
+ * The details belong to the root whose loader loaded them. A new root closes
+ * the old loader, which drops its answers, so the card starts again from
+ * none under the new root: a request the old loader dropped is never left
+ * drawn as loading.
  */
 function useBodyDetails(): (message: GmailContentMessagePayload) => GmailBodyDetail | undefined {
   const root = useBrainUiRoot();
   const sessionId = useRootStore("chat", (s) => s.activeSessionId);
-  const [details, setDetails] = useState<Readonly<Record<string, BodyDetail>>>({});
+  const [held, setHeld] = useState<{ root: BrainUiRoot; details: Readonly<Record<string, BodyDetail>> }>(() => ({ root, details: {} }));
   const loader = useRef<BodyLoader | null>(null);
   useEffect(() => {
-    const own = createBodyLoader((id, detail) => setDetails((d) => ({ ...d, [id]: detail })));
+    const own = createBodyLoader(
+      (id, detail) => setHeld((h) => ({ root, details: { ...(h.root === root ? h.details : {}), [id]: detail } })),
+      (id, answer) => reportBodyAnswer(root, id, answer),
+    );
     loader.current = own;
     return own.close;
-  }, []);
+  }, [root]);
+  const details = held.root === root ? held.details : {};
 
   return (message) => {
     if (!message.untrusted.body_truncated || !sessionId) return undefined;
