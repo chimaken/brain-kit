@@ -4,20 +4,21 @@
  * One `tsc --noEmit` over every file held one program of about 5,500 MiB and
  * needed a 6 GiB heap. Here each package's source is a composite check project
  * (packages/<dir>/tsconfig.check.json) that emits declarations only, into
- * node_modules/.cache/brain-typecheck/, never into dist/. `tsc -b` rebuilds a
- * package project only when its own inputs or a reference changed.
+ * node_modules/.cache/brain-typecheck/, never into dist/. The partitions below
+ * then check tests, stories, scripts, experiments and evals against those
+ * declarations, each in its own `tsc -b` process, at most two at a time.
  *
- * The partitions below then check tests, stories, scripts, experiments and
- * evals against those declarations, each in its own `tsc -b` process, at most
- * two at a time, so at most two programs are held at once. A partition also
- * loads files outside its own include patterns (a root test importing a
- * script), which `tsc -b` does not track for a project that emits nothing, so
- * the partitions keep no incremental state and are checked in full on every
- * run.
+ * Every run checks everything, as the single program did. `tsc -b` judges a
+ * project up to date from its own files, so it misses a change to installed
+ * declarations, to a sibling's package.json `exports`, or to a file outside a
+ * partition's include patterns that the partition imports: the package
+ * projects are rebuilt with `--force`, and the partitions keep no incremental
+ * state. The cache holds the declarations between the steps of one run.
  *
- * Arguments are passed to every compiler (CI adds --extendedDiagnostics).
- * Build-mode flags (`--force`, `--verbose`, …) skip the checkJs project, and
- * `--force` reaches only the package projects, which the partitions read.
+ * Each compiler is capped at a 3 GiB heap, after any NODE_OPTIONS the caller
+ * set, so a program that outgrows its partition fails instead of quietly
+ * needing the old heap. Arguments reach every compiler (CI adds
+ * --extendedDiagnostics); build-mode flags skip the checkJs project.
  *
  *   bun scripts/typecheck.ts [tsc flags…]
  */
@@ -33,8 +34,11 @@ export const PARTITIONS = [
   "tsconfig.check.experiments.json",
 ] as const;
 
-/** Partitions checked at once. Each peaks near 2 GiB, so two stay well under the old single 6 GiB heap. */
+/** Partitions checked at once. Each peaks near 2.2 GiB, so two stay well under the old single 6 GiB heap. */
 export const PARTITION_CONCURRENCY = 2;
+
+/** The heap each compiler may use: the largest program peaks near 2.2 GiB. */
+export const HEAP_MIB = 3072;
 
 const BUILD_ONLY = new Set(["--build", "-b", "--force", "-f", "--verbose", "-v", "--dry", "-d", "--clean", "--stopBuildOnErrors"]);
 
@@ -43,16 +47,21 @@ export function typecheckRuns(flags: readonly string[]): { name: string; args: s
   const partitionFlags = flags.filter(flag => flag !== "--force" && flag !== "-f");
   return [
     { name: "JavaScript (checkJs)", args: ["--noEmit", "-p", "scripts/tsconfig.mjs.json", ...flags.filter(flag => !BUILD_ONLY.has(flag))] },
-    { name: "package sources", args: ["-b", "tsconfig.check.json", ...flags] },
+    { name: "package sources", args: ["-b", "tsconfig.check.json", "--force", ...partitionFlags] },
     ...PARTITIONS.map(config => ({ name: config, args: ["-b", config, ...partitionFlags] })),
   ];
+}
+
+/** NODE_OPTIONS for every compiler: the caller's own options, then the heap cap, which therefore wins. */
+export function typecheckNodeOptions(caller: string | undefined): string {
+  return `${caller ? `${caller} ` : ""}--max-old-space-size=${HEAP_MIB}`;
 }
 
 if (import.meta.main) {
   const root = resolve(import.meta.dir, "..");
   const bun = Bun.which("bun") ?? process.execPath;
-  // The largest program peaks near 2 GiB; a caller's own NODE_OPTIONS comes last and wins.
-  const env = { ...process.env, NODE_OPTIONS: `--max-old-space-size=3072${process.env.NODE_OPTIONS ? ` ${process.env.NODE_OPTIONS}` : ""}` };
+  // The cap comes last, so a caller's larger --max-old-space-size cannot lift it.
+  const env = { ...process.env, NODE_OPTIONS: typecheckNodeOptions(process.env.NODE_OPTIONS) };
   let failed = 0;
   /** One compiler; its output is printed whole when it exits, so concurrent partitions never interleave. */
   async function run({ name, args }: { name: string; args: string[] }): Promise<void> {

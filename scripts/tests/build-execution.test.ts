@@ -184,6 +184,20 @@ process.exit(code);
     expect(packages!.args, "PACKAGES_TAKE_EVERY_FLAG").toEqual(["-b", "tsconfig.check.json", "--force", "--verbose", "--extendedDiagnostics"]);
     // Two partitions run at once and share the package projects: neither may force a rebuild of them.
     expect(partitions.map(run => run.args), "PARTITIONS_NEVER_FORCE").toEqual(PARTITIONS.map(config => ["-b", config, "--verbose", "--extendedDiagnostics"]));
+    // tsc -b trusts a package project whose own files did not change, missing installed-type and exports changes.
+    expect(typecheckRuns([])[1]!.args, "PACKAGES_ALWAYS_REBUILT").toEqual(["-b", "tsconfig.check.json", "--force"]);
+  });
+
+  test("every typecheck compiler is held to its heap cap, whatever the caller sets (#5257)", async () => {
+    const { HEAP_MIB, typecheckNodeOptions } = await import("../typecheck");
+    const options = typecheckNodeOptions("--max-old-space-size=6144");
+    const node = Bun.which("node");
+    if (!node) throw new Error("node is required to read the effective heap limit");
+    const run = Bun.spawnSync([node, "-e", "console.log(require('v8').getHeapStatistics().heap_size_limit / 1048576)"],
+      { env: { ...process.env, NODE_OPTIONS: options }, stdout: "pipe" });
+    const limit = Number(new TextDecoder().decode(run.stdout).trim());
+    expect(limit, "CALLER_6GIB_DOES_NOT_LIFT_THE_CAP").toBeLessThan(HEAP_MIB + 512);
+    expect(limit).toBeGreaterThan(HEAP_MIB - 512);
   });
 
   test("root package.json typecheck runs the partitioned typecheck (#5257)", () => {
