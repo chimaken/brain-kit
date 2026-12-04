@@ -58,21 +58,21 @@ which is the largest thing this answer changes.
 ## The question
 
 The permission bridge asks the user to approve a tool call before it runs
-(`requestToolPermission`, `packages/ui-sdk/src/server/permission-gate.ts:255-298`).
+(`requestToolPermission`, `packages/ui-sdk/src/server/permission-gate.ts`).
 In chat the user is
 looking at a card: the transcript copy in
 (`export function ToolPermissionCard`,
-`packages/ui-react/src/components/chat/tool-permission-card.tsx:14-68`), the
+`packages/ui-react/src/components/chat/tool-permission-card.tsx`), the
 Actions copy in `packages/ui-react/src/components/activity/approval-card.tsx`,
 both with the focus-scoped `a` / `d` keys D36 settled
 (`D36: single-key shortcuts are focus-scoped`,
-`docs/decisions/design-kit/components-and-interactions.md:725`). A spoken conversation has no card, so
+`docs/decisions/design-kit/components-and-interactions.md`). A spoken conversation has no card, so
 either the model speaks the request and waits, or voice runs under a posture
 that needs no interactive approval, or voice is read-only.
 
 Voice today is tap-to-dictate: the speech contract mints a **dictation** session
-(`SpeechProvider`, `packages/ui-sdk/src/server/speech.ts:26`) and
-`useDictation`, `packages/ui-react/src/voice/use-dictation.ts:26-40`
+(`SpeechProvider`, `packages/ui-sdk/src/server/speech.ts`) and
+`useDictation`, `packages/ui-react/src/voice/use-dictation.ts`
 drives it into the composer.
 There is no voice output and no spoken turn, so nothing in this record describes
 existing behaviour.
@@ -82,12 +82,12 @@ existing behaviour.
 Not argued — replayed. 208 recorded agent sessions (16,480 tool calls, every
 `tool_use` in the transcripts) were run through the **actual exported policy
 functions**: `decideToolPermission` with `DEFAULT_ALLOWED_TOOLS`
-(`DEFAULT_ALLOWED_TOOLS`, `packages/ui-backend-claude/src/tool-policy.ts:27`), the
+(`DEFAULT_ALLOWED_TOOLS`, `packages/ui-backend-claude/src/tool-policy.ts`), the
 six bridge tools the backend appends per turn (the `allowed.push` block in
 `createClaudeSdkTurn`, from `const allowed`,
-`packages/ui-backend-claude/src/sdk-options.ts:208-233`)
+`packages/ui-backend-claude/src/sdk-options.ts`)
 and `DEFAULT_CONFIRM_BASH_PATTERNS`
-(`DEFAULT_CONFIRM_BASH_PATTERNS`, `packages/ui-sdk/src/server/confirm-patterns.ts:55`).
+(`DEFAULT_CONFIRM_BASH_PATTERNS`, `packages/ui-sdk/src/server/confirm-patterns.ts`).
 Tools that exist only in the recording harness and have no counterpart in this
 product were excluded from
 the denominator rather than counted as approvals a real session could not raise.
@@ -111,7 +111,7 @@ their rows do not sum to the first column.
 matching a confirm pattern. **Zero** were kind `tool`. That is not an accident of
 the corpus, it is the policy: everything the model reaches for is on
 `DEFAULT_ALLOWED_TOOLS` already, and the only tool deliberately left off it is
-`mcp__brain-ui__brain_archive` (`Deliberately absent`, `tool-policy.ts:44-45`).
+`mcp__brain-ui__brain_archive` (`Deliberately absent`, `tool-policy.ts`).
 The "always allow" path —
 the whole grantable-tool mechanism, and the one thing the client hides for
 `command` requests — is **almost never exercised in practice**.
@@ -256,10 +256,10 @@ as its allowlist and declares both `enforceAllowedTools` and `noGrantSurface`.
 | `mcp__brain__brain_read_many` | Read-only: up to 20 documents or sections under one size cap, each read with `brain_read`'s containment. No egress, and nothing a single read could not return. Admitted 2026-11-08 with the tool (#3642). |
 | `mcp__brain__jobs_review` | Read-only query over the owner's local jobs queue, returning at most 50 summaries. No egress: it does not scrape, fetch listing URLs, change review decisions or create a missing database. Admitted 2026-10-01 (#605). |
 | `mcp__brain-ui__brain_add` | Creates a new document. The single most valuable eyes-free action there is — capture. A create destroys nothing: the worst case is a document the user did not want, which appears in Files and is removable. |
-| `mcp__brain-ui__brain_update` | Edits an existing document. "Add this to my note about X" is the second most valuable eyes-free action, and the handler's shape is why it is safe enough to allow: it **never rewrites the body**, it only appends to it (`const appendTo`, `packages/core/src/lib/frontmatter-edit.ts:303-308`), so no prose can be lost. The exact bound on what it *can* destroy: the six frontmatter params are independent optionals on one call (`summary: z.string()`, `packages/core/src/mcp-server.ts:352-357`), applied independently (`input.summary !== undefined`, `packages/core/src/lib/ops/write.ts:88-100`), so **a single call can overwrite all six** — and `tags` replaces the whole tag list rather than merging into it (the terminal MCP accepts a comma-separated string, while the hosted route accepts a string array; `input.tags !== undefined`, `packages/core/src/lib/ops/write.ts:91`), while `deadline` and `next_review` take `""` as *delete the field* (`input.deadline !== undefined`, `packages/core/src/lib/ops/write.ts:92-99`). `updated` is bumped unconditionally (`updates.updated = updated`, `packages/core/src/lib/ops/write.ts:115`). None of it is checkpointed, so git recovers a prior value only if the document was committed. The claim this row rests on is therefore "loses no prose, and at most the six declared frontmatter fields, recoverable only if committed" — not "recoverable". `status` is the field that matters and it is handled separately below. |
+| `mcp__brain-ui__brain_update` | Edits an existing document. "Add this to my note about X" is the second most valuable eyes-free action, and the handler's shape is why it is safe enough to allow: it **never rewrites the body**, it only appends to it (`const appendTo`, `packages/core/src/lib/frontmatter-edit.ts`), so no prose can be lost. The exact bound on what it *can* destroy: the six frontmatter params are independent optionals on one call (`summary: z.string()`, `packages/core/src/mcp-server.ts`), applied independently (`input.summary !== undefined`, `packages/core/src/lib/ops/write.ts`), so **a single call can overwrite all six** — and `tags` replaces the whole tag list rather than merging into it (the terminal MCP accepts a comma-separated string, while the hosted route accepts a string array; `input.tags !== undefined`, `packages/core/src/lib/ops/write.ts`), while `deadline` and `next_review` take `""` as *delete the field* (`input.deadline !== undefined`, `packages/core/src/lib/ops/write.ts`). `updated` is bumped unconditionally (`updates.updated = updated`, `packages/core/src/lib/ops/write.ts`). None of it is checkpointed, so git recovers a prior value only if the document was committed. The claim this row rests on is therefore "loses no prose, and at most the six declared frontmatter fields, recoverable only if committed" — not "recoverable". `status` is the field that matters and it is handled separately below. |
 | `Read`, `Glob`, `Grep` | Read-only over the brain repo, for the questions the brain tools do not cover. No mutation, no egress. |
 | `WebSearch`, `WebFetch` | Read-only egress. Kept, with the exposure stated below. |
-| the bridge tools, minus the mask editor | `ask_user`, `get_current_location`, `query_activity`, `show_block`, `turn_temp` are auto-allowed today and none of them is a permission decision (the same `allowed.push` block, from `const allowed`, `sdk-options.ts:234-259`). `request_image_mask` needs the user to paint a region and `request_image_markup` (#3975) needs them to draw on one, so both need eyes; they are out. |
+| the bridge tools, minus the mask editor | `ask_user`, `get_current_location`, `query_activity`, `show_block`, `turn_temp` are auto-allowed today and none of them is a permission decision (the same `allowed.push` block, from `const allowed`, `sdk-options.ts`). `request_image_mask` needs the user to paint a region and `request_image_markup` (#3975) needs them to draw on one, so both need eyes; they are out. |
 
 Module tools are admitted only by exact name, never by their own annotations,
 as [module-mcp-tools.md §6](module-mcp-tools.md#6-annotations-and-permissions)
@@ -273,21 +273,21 @@ database retains its schema initialization and migration, as that record's
 | --- | --- |
 | `Bash` | 192 of 192 measured approvals came from it, and its payload is the unspeakable one (median 118 spoken seconds). Removing it removes the problem instead of narrating it. This is the whole of the cost of the voice posture, and it is deliberate. |
 | `Write`, `Edit`, `NotebookEdit`, `mcp__brain-ui__write_file`, `mcp__brain-ui__edit_file`, `mcp__brain-ui__apply_staged_changes` | Raw byte writes to arbitrary paths. The brain document tools cover the legitimate eyes-free write and keep frontmatter and the search index correct; these do not. |
-| `Agent` | A subagent's own `Bash` / `Edit` / `Write` calls surface under their own names and are gated individually (`A subagent's own`, `tool-policy.ts:164-165`). In a voice turn they would each be denied, one at a time, inside work the user cannot see. A subagent crippled halfway through is worse than no subagent. |
+| `Agent` | A subagent's own `Bash` / `Edit` / `Write` calls surface under their own names and are gated individually (`A subagent's own`, `tool-policy.ts`). In a voice turn they would each be denied, one at a time, inside work the user cannot see. A subagent crippled halfway through is worse than no subagent. |
 | `Skill` | Skills orchestrate and the CLI executes (`AGENTS.md`). A skill without `Bash` fails partway through with side effects already written. |
 | `LSP` | No eyes-free use. Out for want of a reason to be in, not for danger. |
 | `mcp__brain__brain_add`, `mcp__brain__brain_update`, `mcp__brain__brain_archive` | Legacy project MCP writers remain available to direct terminal backend consumers. Hosted turns shadow them and use the server-routed names above; voice never calls these legacy names. |
-| `mcp__brain-ui__brain_archive` | The one visibility change in the brain tool set, deliberately kept off the auto-allow list, and the one action here whose damage is invisible later — an archived document simply stops appearing, with nothing pointing at why (`Archiving is a VISIBILITY change`, `confirm-patterns.ts:56-64`). It keeps its card. Its exclusion here did not by itself close the boundary; see below. |
+| `mcp__brain-ui__brain_archive` | The one visibility change in the brain tool set, deliberately kept off the auto-allow list, and the one action here whose damage is invisible later — an archived document simply stops appearing, with nothing pointing at why (`Archiving is a VISIBILITY change`, `confirm-patterns.ts`). It keeps its card. Its exclusion here did not by itself close the boundary; see below. |
 
 **The archive boundary leaked, and is now closed.** `brain_archive` is off the
 auto-allow list because archiving is a visibility change. But `brain_update`
-takes `status: "archived"` (`status: z.enum`, `packages/core/src/mcp-server.ts:353`;
-`input.status !== undefined`, `packages/core/src/lib/ops/write.ts:89`), writes it and reindexes, and search
-excludes archived documents by default (`include_archived`, `packages/core/src/mcp-read-definitions.ts:74`)
+takes `status: "archived"` (`status: z.enum`, `packages/core/src/mcp-server.ts`;
+`input.status !== undefined`, `packages/core/src/lib/ops/write.ts`), writes it and reindexes, and search
+excludes archived documents by default (`include_archived`, `packages/core/src/mcp-read-definitions.ts`)
 — so the visibility change `brain_archive`'s card exists to gate was reachable
 through a tool that is auto-allowed in *every* surface,
 chat included. `DEFAULT_CONFIRM_BASH_PATTERNS` closed the `brain archive` CLI
-spelling (`\bbrain\s+archive\b`, `confirm-patterns.ts:62`) and not this one.
+spelling (`\bbrain\s+archive\b`, `confirm-patterns.ts`) and not this one.
 
 This was pre-existing product behaviour rather than something the voice posture
 introduced. It was filed as #122 and closed by #144, which took exactly the
@@ -304,7 +304,7 @@ is now a statement of enforcement as well as intent, but only for the tools
 whose purpose is document management. `Write` and `Edit` can still put
 `status: archived` into frontmatter directly and nothing fires. That is
 deliberate — they are a different trust class, and this mechanism is a seatbelt
-rather than containment (`WHAT THIS IS NOT`, `confirm-patterns.ts:39-44`)
+rather than containment (`WHAT THIS IS NOT`, `confirm-patterns.ts`)
 — and it matters here
 because **neither is auto-allowed in a voice turn anyway**, so the voice
 posture is strictly tighter than chat on this point.
@@ -322,7 +322,7 @@ postures are expected to differ.
 
 **The announcement is form B, and it never reads the payload.** It is derived
 from the confirm pattern that matched, which is a closed set of six
-(`DEFAULT_CONFIRM_BASH_PATTERNS`, `confirm-patterns.ts:55-88`),
+(`DEFAULT_CONFIRM_BASH_PATTERNS`, `confirm-patterns.ts`),
 so each pattern carries the effect it has in words:
 
 | pattern | spoken as |
@@ -342,9 +342,9 @@ the matched pattern's effect, so the same words are already on the card.
 they are exhaustive.** A kind-`tool` request has no pattern at all — the
 description is the SDK's own (`canUseTool` passes `description:
 opts.description` straight through to `createToolPermissionRequest`,
-`permission-hooks.ts:392-402`) and is not
+`permission-hooks.ts`) and is not
 written to be heard. And `ClaudeBackendOptions.confirmBashPatterns`
-(`Regex sources`, `packages/ui-backend-claude/src/options.ts:55-65`)
+(`Regex sources`, `packages/ui-backend-claude/src/options.ts`)
 lets a deployment supply its own patterns, which have no phrase when given as
 bare regex sources (the `{ pattern, effect }` form carries one). Both fall
 back to the same payload-free
@@ -399,8 +399,8 @@ budget. That is already fail-closed: nothing runs. The user hears nothing
 further, because a model that nags about a request the user ignored is worse
 than one that lets the turn lapse. When the budget expires the host drains every
 pending approval for that turn as a denial and deletes it
-(`host.coordinator.drainPendingForTurn`, `packages/ui-server/src/ws/session-run/admission.ts:57` →
-`drainPendingForTurn`, `packages/ui-server/src/ws/turns.ts:993-1012`),
+(`host.coordinator.drainPendingForTurn`, `packages/ui-server/src/ws/session-run/admission.ts` →
+`drainPendingForTurn`, `packages/ui-server/src/ws/turns.ts`),
 so **on the server nothing is left waiting**: the request is resolved, not
 parked. The model therefore says
 that it stopped and that the thing has to be asked for again, never that it is
@@ -412,7 +412,7 @@ those two citations and is left to #54. The chat store clears a pending
 approval on `tool_result`
 (`packages/ui-react/src/hooks/websocket-handlers/chat.ts`), and on the timeout
 path `abortController.abort()` fires before the drain
-(`abortController.abort()`, `session-run/admission.ts:56`; `drainPendingForTurn`, `session-run/admission.ts:57`),
+(`abortController.abort()`, `session-run/admission.ts`; `drainPendingForTurn`, `session-run/admission.ts`),
 so whether a `tool_result` still streams for that tool use is a question a live
 turn has to answer. It matters only for the
 wording: if a dead card can survive on screen, the spoken line above is right
@@ -427,17 +427,17 @@ exchange over a security decision is a second chance for noise to produce a
 grant.
 
 **"Always allow" cannot be given by voice.** It is a persistent policy change
-(the block computing `remembers`, `packages/ui-server/src/ws/handlers/tool-permission.ts:87-93`)
+(the block computing `remembers`, `packages/ui-server/src/ws/handlers/tool-permission.ts`)
 and it is the one decision on
 the card with no keyboard shortcut, by D37's ruling 5, and the reason given
 there is exactly the one that applies here: *"a letter that grants standing
 permission by reflex is the one footgun in the vocabulary"*
-(`5. Snooze`, `docs/decisions/design-feedback.md:1243-1250`).
+(`5. Snooze`, `docs/decisions/design-feedback.md`).
 A microphone is a reflex surface with worse recognition than a keyboard. This
 costs nothing measurable:
 the server already refuses `always` for kind `command` requests
-(the block computing `remembers`, `tool-permission.ts:87-93`, and the lookup computing
-`remembered`, `ws/bridge-capabilities/permissions.ts:68-88`), and 192 of 192 measured
+(the block computing `remembers`, `tool-permission.ts`, and the lookup computing
+`remembered`, `ws/bridge-capabilities/permissions.ts`), and 192 of 192 measured
 approvals were kind `command`.
 
 ### When the announcement actually fires
@@ -491,10 +491,10 @@ An approval given by voice must be as reviewable afterwards as one given by
 tapping a card. Most of that already exists: every decision is written as an
 append-only `approval_decision` event carrying the principal, the decision and
 the request kind, and it patches the span
-(`onApprovalDecision`, `packages/ui-server/src/activity/recorder.ts:715-730`),
+(`onApprovalDecision`, `packages/ui-server/src/activity/recorder.ts`),
 fed from the bridge's
 `recorded()` wrapper
-(`const recorded`, `packages/ui-server/src/ws/bridge-capabilities/permissions.ts:136-153`).
+(`const recorded`, `packages/ui-server/src/ws/bridge-capabilities/permissions.ts`).
 
 One thing is missing and is a follow-up: **the event does not record the
 modality.** A denial decided by a phrase a microphone heard and one decided by a
@@ -506,7 +506,7 @@ provenance.
 
 The wire needs nothing new: a spoken refusal is an ordinary `tool_denial`
 (its handler `handleToolDenial`,
-`packages/ui-server/src/ws/handlers/tool-permission.ts:218-231`) with a message naming the
+`packages/ui-server/src/ws/handlers/tool-permission.ts`) with a message naming the
 phrase that produced it.
 
 ## Containment: shared with #51, deliberately not identical
@@ -515,17 +515,17 @@ phrase that produced it.
 
 The mechanism is the one the repo already has: a declared tool allowlist bound
 to a turn — `InferenceProfile.allowedTools`
-(`allowedTools?: string[]`, `packages/ui-backend-claude/src/profiles.ts:27`) and
+(`allowedTools?: string[]`, `packages/ui-backend-claude/src/profiles.ts`) and
 `ClaudeBackendOptions.allowedTools` (`Backend-wide tool allowlist`,
-`options.ts:52-53`), resolved into the SDK's `allowedTools` per turn (the
-`allowed` array, from `const allowed`, `sdk-options.ts:234`, and what it
-becomes, `allowedTools: allowed`, `:402`). The voice posture is one
+`options.ts`), resolved into the SDK's `allowedTools` per turn (the
+`allowed` array, from `const allowed`, `sdk-options.ts`, and what it
+becomes, `allowedTools: allowed`, `sdk-options.ts`). The voice posture is one
 named entry in that mechanism.
 
 **#51's U15 originally chose availability control for the same bypass reason.**
 The current plan still specifies *"Tool **availability** control (`tools`) or a
 measured enforced membership"*
-(`- Tool **availability** control`, `docs/plans/async-collaboration.md:1231-1250`).
+(`- Tool **availability** control`, `docs/plans/async-collaboration.md`).
 The plan is #51's design record. It was written before #141 and #154 measured
 the runtime paths described below; those measurements strengthen the argument
 for removing a tool's availability rather than leaving its execution reachable.
@@ -534,7 +534,7 @@ for removing a tool's availability rather than leaving its execution reachable.
 was trivial is superseded. Its resource loader and inline extension gate expose
 more than the curated tool roster, so both first-party runtimes need executable
 boundary proof
-(`**Pi needs its own executable proof.**`, `docs/plans/async-collaboration.md:1244-1265`).
+(`**Pi needs its own executable proof.**`, `docs/plans/async-collaboration.md`).
 This correction does not choose a second enforcement mechanism or weaken the
 voice/unattended membership requirement below.
 
@@ -621,32 +621,32 @@ matters because a reader cannot otherwise tell a live hazard from a fixed one.
 
 **Closed, by #141 (`42a4d86`), which closed #124.** A turn now declares
 `StartTurnRequest.enforceAllowedTools`
-(`enforceAllowedTools?: boolean`, `packages/ui-sdk/src/server/backend.ts:866`)
+(`enforceAllowedTools?: boolean`, `packages/ui-sdk/src/server/backend.ts`)
 — the declaration this record asked for, by that name — and under it:
 
 - The input-rewrite hooks no longer grant. `createAgentHook` and `createRtkHook`
   take `mayGrant` and, for a tool outside the enforced allowlist, rewrite
   without granting
-  (`RewriteHookOptions`, `packages/ui-backend-claude/src/input-rewrite-hooks.ts:17-31`;
-  `!mayGrant`, `:70-78`; wired at their `agentHook`/`rtkHook` constructions,
-  `const agentHook`, `permission-hooks.ts:638-659`).
+  (`RewriteHookOptions`, `packages/ui-backend-claude/src/input-rewrite-hooks.ts`;
+  `!mayGrant`, `packages/ui-backend-claude/src/input-rewrite-hooks.ts`; wired at their `agentHook`/`rtkHook` constructions,
+  `const agentHook`, `permission-hooks.ts`).
   The premise the old grant rested on was measured false in the process:
   `permissionDecision: "allow"` was never what
   made `updatedInput` take effect, so the grant was a side effect and it is the
   side effect that got dropped (`both used to grant the call`,
-  `input-rewrite-hooks.ts:7-14`).
+  `input-rewrite-hooks.ts`).
 - A remembered grant no longer answers. The host still *reads* its store — on
   purpose, so a grant that exists and is deliberately not applied can be logged
   — but refuses to answer from it or add to it for a tool the enforced allowlist
   left out (the lookup computing `remembered`,
-  `packages/ui-server/src/ws/bridge-capabilities/permissions.ts:68-88`,
+  `packages/ui-server/src/ws/bridge-capabilities/permissions.ts`,
   and the block computing `remembers`,
-  `packages/ui-server/src/ws/handlers/tool-permission.ts:87-93`).
+  `packages/ui-server/src/ws/handlers/tool-permission.ts`).
   The evaluation happens
   before the lookup, which is what this record asked for.
 
 **Closed, by #110.** The enforcement hook still answers `ask`, not `deny`
-(`enforcementHookFor`, `permission-hooks.ts:289-330`) — that is what beats the
+(`enforcementHookFor`, `permission-hooks.ts`) — that is what beats the
 runtime's own shortcuts
 below, and replacing it would reopen all three. What changed is the decision the
 `ask` forces. A turn declares `StartTurnRequest.noGrantSurface`, and both
@@ -666,7 +666,7 @@ with a `BackendRequestError` (`assertTurnPosture`,
 codebase's own shortcuts was never sufficient: the runtime has permission
 opinions of its own that also land before `canUseTool`
 (the block above `enforcementHook`, `DO NOT WEAKEN THIS INTO A FALLTHROUGH`,
-`permission-hooks.ts:256-288`, with the measurements in #154) — a safe-command
+`permission-hooks.ts`, with the measurements in #154) — a safe-command
 classifier (`echo hi` runs with an **empty** `allowedTools` and the callback is
 never consulted), a built-in tool's own check (`ToolSearch` executed twice under
 the same conditions), and a `PreToolUse` hook in the project settings this
@@ -719,8 +719,8 @@ Bash call through `canUseTool` first: the PreToolUse `mutatingHook` fires
 before permission
 evaluation and evaluates the confirm patterns against `commandAllowed`, which
 adds `Bash` back unconditionally (`commandAllowed`,
-`permission-hooks.ts:90-92`, and the call in `mutatingHook` that reads it,
-`decideToolPermission`, `:497-504`). So a
+`permission-hooks.ts`, and the call in `mutatingHook` that reads it,
+`decideToolPermission`, `permission-hooks.ts`). So a
 destructive shell command in a voice turn raises a `command` request — and
 parks — before the tool grant is ever considered. A fail-closed rule written
 only for kind `tool` would leave exactly the calls this whole record is about
@@ -786,7 +786,7 @@ prepared to accept. Rejected because it removes the thing voice is *for*: saying
 is a write, and a read-only voice mode is a search box you talk to. The
 cost of allowing the two document writes is not a measured figure and must not
 be dressed as one: `brain_add` and `brain_update` are on `DEFAULT_ALLOWED_TOOLS`
-(`brain_add`, `tool-policy.ts:76-77`),
+(`brain_add`, `tool-policy.ts`),
 so they raise **zero** approvals by construction —
 with the single exception added by #144, a `brain_update` that sets
 `status: "archived"`, which is the archive boundary above and is denied in a

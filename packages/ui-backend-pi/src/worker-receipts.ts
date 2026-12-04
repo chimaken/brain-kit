@@ -53,6 +53,23 @@ export interface PiWorkerReceiptOptions {
   backend: Pick<CreatePiBackendOptions, "log">;
 }
 
+/** The entry's message, when it is a message entry holding an object. */
+function messageOf(entry: Record<string, unknown>): Record<string, unknown> | undefined {
+  const message = entry.type === "message" ? entry.message : undefined;
+  return message && typeof message === "object" ? (message as Record<string, unknown>) : undefined;
+}
+/** Whether a runtime entry is an assistant message calling tool `id`; malformed content calls nothing. */
+function callsTool(entry: Record<string, unknown>, id: string): boolean {
+  const message = messageOf(entry);
+  return message?.role === "assistant" && Array.isArray(message.content) && message.content.some(part =>
+    typeof part === "object" && part !== null && (part as { type?: unknown }).type === "toolCall" && (part as { id?: unknown }).id === id);
+}
+/** Whether a runtime entry is the result of tool call `id`. */
+function answersTool(entry: Record<string, unknown>, id: string): boolean {
+  const message = messageOf(entry);
+  return message?.role === "toolResult" && message.toolCallId === id;
+}
+
 export function createPiWorkerReceipts(options: PiWorkerReceiptOptions): PiWorkerReceipts {
   const { sessionDir, brainPath, sessionId, autonomous, entries, resumedIds, turn: turnContext } = options;
   const replayTurnId = randomUUID();
@@ -74,8 +91,7 @@ export function createPiWorkerReceipts(options: PiWorkerReceiptOptions): PiWorke
     // Receipt ownership survives even when no runtime call or snapshot exists.
     // Never synthesize a model call or replace a runtime-written result.
     for (const [id, receipt] of applications) {
-      const called = latestEntries.find(entry => !resumedIds.has(entry.id) && entry.type === "message"
-        && (entry.message as any)?.role === "assistant" && (entry.message as any).content.some((part: any) => part.type === "toolCall" && part.id === id));
+      const called = latestEntries.find(entry => !resumedIds.has(entry.id) && callsTool(entry, id));
       if (typeof called?.id === "string") receipt.anchor = called.id;
       else if (receipt.anchor === undefined) {
         // Direct effects can precede every native message. Null is an owned
@@ -94,10 +110,8 @@ export function createPiWorkerReceipts(options: PiWorkerReceiptOptions): PiWorke
     if (!latestEntries.some(entry => entry.type === "message")) return;
     const next = [...latestEntries];
     if (recoverMissing) for (const [id, receipt] of applications) {
-      const called = next.some(entry => !resumedIds.has(entry.id) && entry.type === "message" && (entry.message as any)?.role === "assistant"
-        && (entry.message as any).content.some((part: any) => part.type === "toolCall" && part.id === id));
-      const answered = next.some(entry => !resumedIds.has(entry.id) && entry.type === "message" && (entry.message as any)?.role === "toolResult"
-        && (entry.message as any).toolCallId === id);
+      const called = next.some(entry => !resumedIds.has(entry.id) && callsTool(entry, id));
+      const answered = next.some(entry => !resumedIds.has(entry.id) && answersTool(entry, id));
       if (!called || answered) continue;
       // The installed Pi adapter repairs orphaned calls with "No result provided".
       // Preserve the committed effect instead, only after the runtime has exited.

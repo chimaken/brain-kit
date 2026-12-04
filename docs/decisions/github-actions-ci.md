@@ -72,20 +72,21 @@ repository; a commit cannot. An action runs with the workflow's token, which
 for `red-main.yml` can write the coordination ref, cancel runs and edit
 issues.
 
-- **One table.** `ACTION_PINS` (`scripts/action-pins.ts:7-16`) maps each
-  `owner/name@tag` to its commit. Tests and lint rules name an action through
-  `pinned` (`scripts/action-pins.ts:22-24`), never a literal reference.
-- **The lint refuses anything else.** `actionPinProblems`
-  (`scripts/action-pins.ts:44-63`) requires each reference to be its own block
-  line, `uses: owner/name@<commit> # <tag>`, with the commit and tag found in
-  the table. It also counts the references in the parsed workflow against
+- **One table.** `ACTION_PINS` maps each `owner/name@tag` to its commit
+  (`ACTION_PINS`, `scripts/action-pins.ts`). Tests and lint rules name an
+  action through `pinned`, never a literal reference
+  (`export function pinned`, `scripts/action-pins.ts`).
+- **The lint refuses anything else.** `actionPinProblems` requires each
+  reference to be its own block line, `uses: owner/name@<commit> # <tag>`,
+  with the commit and tag found in the table
+  (`actionPinProblems`, `scripts/action-pins.ts`). It also counts the references in the parsed workflow against
   those lines, so a quoted, flow-style or reusable-workflow reference is
   refused instead of going unread. `checkCIWorkflows` runs it on every
   workflow file.
 - **The generated workflow keeps the comments.** `heavy-feedback.yml` is
   rendered from `ci.yml`, and rendering drops comments;
-  `annotateActionPins` (`scripts/action-pins.ts:66-72`) restores them from
-  the table.
+  `annotateActionPins` restores them from the table
+  (`annotateActionPins`, `scripts/action-pins.ts`).
 
 This pins what was already in use: no action moved to a newer release.
 [Bumping a pin](../process/testing.md#bumping-an-action-pin) is a reviewed

@@ -17,7 +17,16 @@
  * a turn that masks a provider folder sees an empty tmpfs over it, so the host
  * creates it before admission too. An empty directory adds nothing to commit.
  */
-import { closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, unlinkSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  unlinkSync,
+} from "node:fs";
 import { CACHE_DIR } from "@schlessera/brain-common/internal/cache-location";
 import { INDEX_DIR, LEGACY_INDEX_FAMILY } from "@schlessera/brain-common/internal/index-location";
 
@@ -52,28 +61,40 @@ function ensureRetainedDirectory(brain: string, name: string): void {
     const path = at(root, name);
     let info = lstatSync(path, { throwIfNoEntry: false });
     if (!info) {
-      try { mkdirSync(path, { mode: 0o700 }); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+      try {
+        mkdirSync(path, { mode: 0o700 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      }
       info = lstatSync(path);
       const created = openSync(path, DIRECTORY);
       try {
         const opened = fstatSync(created);
-        if (opened.dev !== info.dev || opened.ino !== info.ino) throw new Error(`${name} changed while it was created`);
+        if (opened.dev !== info.dev || opened.ino !== info.ino)
+          throw new Error(`${name} changed while it was created`);
         if (opened.uid === process.getuid?.()) fchmodSync(created, fstatSync(root).mode & 0o7777);
-      } finally { closeSync(created); }
+      } finally {
+        closeSync(created);
+      }
       info = lstatSync(path);
     }
-    if (info.isSymbolicLink() || !info.isDirectory()) throw new Error(`${name} in the brain root is not a directory`);
+    if (info.isSymbolicLink() || !info.isDirectory())
+      throw new Error(`${name} in the brain root is not a directory`);
     const wanted = fstatSync(root).mode & 0o7777;
     if (info.uid === process.getuid?.() && (info.mode & 0o7777) !== wanted) {
       const held = openSync(path, DIRECTORY);
       try {
         const opened = fstatSync(held);
-        if (opened.dev !== info.dev || opened.ino !== info.ino) throw new Error(`${name} changed while its mode was checked`);
+        if (opened.dev !== info.dev || opened.ino !== info.ino)
+          throw new Error(`${name} changed while its mode was checked`);
         fchmodSync(held, wanted);
-      } finally { closeSync(held); }
+      } finally {
+        closeSync(held);
+      }
     }
-  } finally { closeSync(root); }
+  } finally {
+    closeSync(root);
+  }
 }
 
 /**
@@ -83,16 +104,27 @@ function ensureRetainedDirectory(brain: string, name: string): void {
  * Returns the names removed.
  */
 export function retireLegacyIndex(brain: string): { removed: string[]; kept: string[] } {
-  const removed: string[] = [], kept: string[] = [];
+  const removed: string[] = [],
+    kept: string[] = [];
   const root = openSync(brain, DIRECTORY);
   try {
     for (const name of LEGACY_INDEX_FAMILY) {
-      const path = at(root, name), info = lstatSync(path, { throwIfNoEntry: false });
+      const path = at(root, name),
+        info = lstatSync(path, { throwIfNoEntry: false });
       if (!info) continue;
-      if (!info.isFile() && !info.isSymbolicLink()) { kept.push(name); continue; }
-      try { unlinkSync(path); removed.push(name); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+      if (!info.isFile() && !info.isSymbolicLink()) {
+        kept.push(name);
+        continue;
+      }
+      try {
+        unlinkSync(path);
+        removed.push(name);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
     }
-  } finally { closeSync(root); }
+  } finally {
+    closeSync(root);
+  }
   return { removed, kept };
 }

@@ -89,7 +89,7 @@ as inside a user namespace.
 `brain compute` exposes the [external compute](../decisions/external-compute.md)
 operation set. The CLI and the [`brain_compute_*` MCP tools](mcp.md#external-compute-tools-additive-0450-3107)
 call one core implementation (`createComputeOps`,
-`packages/core/src/lib/ops/compute.ts:248-328`) and print the same envelopes.
+`packages/core/src/lib/ops/compute.ts`) and print the same envelopes.
 
 ```
 brain compute health [--provider ID]
@@ -1170,9 +1170,14 @@ stderr, never on stdout.
   // rebuild-cost figure, not a claim that it holds authoritative state.
   "size": {
     "corpus": { "bytes": 22231, "files": 29 },   // null when a directory under the
-                                                 // root could not be read
+                                                 // root could not be read, or a file
+                                                 // in it could not be stat'd (#5249)
     "db": {
-      "bytes": 453208,
+      "bytes": 453208,     // null when brain.db is not a file, or its write-ahead
+                           // log exists but could not be stat'd (#5249)
+      // A table that cannot be counted because this connection lacks it or its
+      // virtual-table module is left out. Any other failure (corruption, a busy
+      // database, an I/O error) fails the command instead (#5249).
       "tables": { "documents": 25, "links": 37 },
       // Live vectors against the slots sqlite-vec has allocated for them.
       // Deleted vectors leave slots it never reuses; `brain index --compact`

@@ -77,12 +77,22 @@ export interface NativeIdentityInspectorOptions {
 }
 
 export function createNativeIdentityInspector(options: NativeIdentityInspectorOptions) {
-  type Running = { child: Bun.Subprocess<"pipe", "pipe", "pipe">; reader: ReadableStreamDefaultReader<Uint8Array>; buffered: Uint8Array; errors: Promise<string> };
-  let running: Running | undefined, queue: Promise<unknown> = Promise.resolve(), closed = false, launches = 0;
-  const current = new Set<AbortController>(), retiring = new Set<Promise<unknown>>();
+  type Running = {
+    child: Bun.Subprocess<"pipe", "pipe", "pipe">;
+    reader: ReadableStreamDefaultReader<Uint8Array>;
+    buffered: Uint8Array;
+    errors: Promise<string>;
+  };
+  let running: Running | undefined,
+    queue: Promise<unknown> = Promise.resolve(),
+    closed = false,
+    launches = 0;
+  const current = new Set<AbortController>(),
+    retiring = new Set<Promise<unknown>>();
   /** Kills the interpreter; resolves once every interpreter stopped so far has exited. */
   function stop(): Promise<unknown> {
-    const stopping = running; running = undefined;
+    const stopping = running;
+    running = undefined;
     if (stopping) {
       stopping.child.kill("SIGKILL");
       void stopping.reader.cancel().catch(() => {});
@@ -92,14 +102,28 @@ export function createNativeIdentityInspector(options: NativeIdentityInspectorOp
     return Promise.allSettled([...retiring]);
   }
   function start(): Running {
-    const child = Bun.spawn([options.python, "-I", "-S", "-c", INSPECTOR, NATIVE_ROOT_INSPECTION, NATIVE_LOOP_INSPECTION],
-      { env: options.env, cwd: "/", stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+    const child = Bun.spawn(
+      [options.python, "-I", "-S", "-c", INSPECTOR, NATIVE_ROOT_INSPECTION, NATIVE_LOOP_INSPECTION],
+      { env: options.env, cwd: "/", stdin: "pipe", stdout: "pipe", stderr: "pipe" },
+    );
     launches++;
     const errors = (async () => {
       // Startup failures only; inspections report their own tracebacks in-band.
-      const reader = child.stderr.getReader(), pieces: Uint8Array[] = []; let bytes = 0;
-      try { for (;;) { const item = await reader.read(); if (item.done) break; if (bytes < options.maximumBytes) { pieces.push(item.value); bytes += item.value.byteLength; } } }
-      catch { /* A killed inspector's stderr may close abruptly. */ }
+      const reader = child.stderr.getReader(),
+        pieces: Uint8Array[] = [];
+      let bytes = 0;
+      try {
+        for (;;) {
+          const item = await reader.read();
+          if (item.done) break;
+          if (bytes < options.maximumBytes) {
+            pieces.push(item.value);
+            bytes += item.value.byteLength;
+          }
+        }
+      } catch {
+        /* A killed inspector's stderr may close abruptly. */
+      }
       return new TextDecoder().decode(Buffer.concat(pieces)).slice(0, options.maximumBytes);
     })();
     return { child, reader: child.stdout.getReader(), buffered: new Uint8Array(0), errors };
@@ -107,57 +131,110 @@ export function createNativeIdentityInspector(options: NativeIdentityInspectorOp
   async function line(process: Running, aborted: Promise<never>): Promise<Uint8Array> {
     for (;;) {
       const end = process.buffered.indexOf(10);
-      if ((end >= 0 ? end : process.buffered.byteLength) > options.maximumBytes) throw new NativeBrainManagerError("unavailable", "Native manager command output exceeded its bound.");
+      if ((end >= 0 ? end : process.buffered.byteLength) > options.maximumBytes)
+        throw new NativeBrainManagerError(
+          "unavailable",
+          "Native manager command output exceeded its bound.",
+        );
       if (end >= 0) {
-        const result = process.buffered.slice(0, end); process.buffered = process.buffered.slice(end + 1);
+        const result = process.buffered.slice(0, end);
+        process.buffered = process.buffered.slice(end + 1);
         return result;
       }
       const item = await Promise.race([process.reader.read(), aborted]);
       if (item.done) {
         const detail = (await process.errors).trim();
-        throw new NativeBrainManagerError("unavailable", `Native command refused: identity inspector exited${detail ? `: ${detail}` : ""}`);
+        throw new NativeBrainManagerError(
+          "unavailable",
+          `Native command refused: identity inspector exited${detail ? `: ${detail}` : ""}`,
+        );
       }
       const joined = new Uint8Array(process.buffered.byteLength + item.value.byteLength);
-      joined.set(process.buffered); joined.set(item.value, process.buffered.byteLength); process.buffered = joined;
+      joined.set(process.buffered);
+      joined.set(item.value, process.buffered.byteLength);
+      process.buffered = joined;
     }
   }
-  async function ask(program: NativeInspection, path: string, signal?: AbortSignal): Promise<{ code: number; text: string; errors: string }> {
+  async function ask(
+    program: NativeInspection,
+    path: string,
+    signal?: AbortSignal,
+  ): Promise<{ code: number; text: string; errors: string }> {
     if (closed) throw new NativeBrainManagerError("unavailable", "Native manager is closing.");
     // A request cancelled before it starts throws its own reason, as a launch refused before spawning did.
     signal?.throwIfAborted();
-    const controller = new AbortController(); current.add(controller);
-    const stopRequest = () => controller.abort(signal?.reason); signal?.addEventListener("abort", stopRequest, { once: true });
+    const controller = new AbortController();
+    current.add(controller);
+    const stopRequest = () => controller.abort(signal?.reason);
+    signal?.addEventListener("abort", stopRequest, { once: true });
     if (signal?.aborted) stopRequest();
-    const timer = setTimeout(() => controller.abort(new Error("Native manager transport operation timeout exceeded; configure operationTimeoutMs for this host workload.")), options.timeoutMs);
+    const timer = setTimeout(
+      () =>
+        controller.abort(
+          new Error(
+            "Native manager transport operation timeout exceeded; configure operationTimeoutMs for this host workload.",
+          ),
+        ),
+      options.timeoutMs,
+    );
     const aborted = new Promise<never>((_resolve, reject) => {
       const fail = () => reject(controller.signal.reason);
-      if (controller.signal.aborted) fail(); else controller.signal.addEventListener("abort", fail, { once: true });
+      if (controller.signal.aborted) fail();
+      else controller.signal.addEventListener("abort", fail, { once: true });
     });
     aborted.catch(() => {});
     let writing = false;
     try {
       controller.signal.throwIfAborted();
       running ??= start();
-      const process = running, stdin = process.child.stdin;
+      const process = running,
+        stdin = process.child.stdin;
       // A write to an interpreter that died can fail asynchronously; it fails this request.
       writing = true;
-      await Promise.race([Promise.resolve(stdin.write(JSON.stringify({ program, path }) + "\n")).then(() => stdin.flush()), aborted]);
+      await Promise.race([
+        Promise.resolve(stdin.write(JSON.stringify({ program, path }) + "\n")).then(() =>
+          stdin.flush(),
+        ),
+        aborted,
+      ]);
       writing = false;
       const bytes = await line(process, aborted);
-      const reply = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as { code: unknown; text: unknown; errors: unknown };
-      if (typeof reply.code !== "number" || typeof reply.text !== "string" || typeof reply.errors !== "string")
-        throw new NativeBrainManagerError("unavailable", "Native identity inspector reply is malformed.");
+      const reply = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as {
+        code: unknown;
+        text: unknown;
+        errors: unknown;
+      };
+      if (
+        typeof reply.code !== "number" ||
+        typeof reply.text !== "string" ||
+        typeof reply.errors !== "string"
+      )
+        throw new NativeBrainManagerError(
+          "unavailable",
+          "Native identity inspector reply is malformed.",
+        );
       return { code: reply.code, text: reply.text, errors: reply.errors };
     } catch (error) {
       // An interrupted, oversized or malformed exchange leaves no reusable
       // stream position: the next inspection starts a new interpreter.
       // As a failed launch was reaped before its outcome was reported.
       await stop();
-      if (controller.signal.aborted) throw new NativeBrainManagerError("unknown", `Native manager command was interrupted; reconcile recorded intent. ${String(controller.signal.reason)}`);
+      if (controller.signal.aborted)
+        throw new NativeBrainManagerError(
+          "unknown",
+          `Native manager command was interrupted; reconcile recorded intent. ${String(controller.signal.reason)}`,
+        );
       if (writing && error instanceof Error && "code" in error && error.code === "EPIPE")
-        throw new NativeBrainManagerError("unavailable", "Native command refused: identity inspector write failed (EPIPE).");
+        throw new NativeBrainManagerError(
+          "unavailable",
+          "Native command refused: identity inspector write failed (EPIPE).",
+        );
       throw error;
-    } finally { clearTimeout(timer); signal?.removeEventListener("abort", stopRequest); current.delete(controller); }
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stopRequest);
+      current.delete(controller);
+    }
   }
   return {
     /** Serialized: one request and its reply at a time on the shared interpreter. */
@@ -167,7 +244,9 @@ export function createNativeIdentityInspector(options: NativeIdentityInspectorOp
       return result;
     },
     /** Interpreter launches so far; a healthy inspector launches once. */
-    get launches() { return launches; },
+    get launches() {
+      return launches;
+    },
     /** Stops the interpreter and resolves once it has exited. */
     async close(): Promise<void> {
       closed = true;

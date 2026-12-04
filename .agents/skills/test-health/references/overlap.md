@@ -55,32 +55,40 @@ Do **not** reduce:
 | A dear test is the only owner of the cases | `move-tier` | **First** add the table-driven unit test and kill a mutant with it. **Then** reduce the dear test. |
 | A matrix cell has no failure mode of its own | `remove` | Keep the cells that have one; say which in the note. |
 
-The file you change must be a member. The test that keeps the obligation may
+The file you change must be a member. The test that keeps the claim may
 be a member or a context file: a context file is read-only, but it can be the
 owner you point to.
 
 ## Proof a fixed finding needs
 
-These actions take assertions away, and nobody will read the diff, so both of
-the following are required:
+These actions take assertions away, and nobody will read the diff. Since
+[Re-ruling 3](../../../../docs/decisions/tooling-test-root.md) an ordinary
+redundant test is cheap to remove; only a guard keeps the full proof.
 
-1. **An obligation map** (`evidence.obligations`): one entry per assertion of
-   the removed, merged or reduced test.
+1. **What the test guards** (`evidence.guards`): `none`, `security` or
+   `containment`. Say `security` for a test of an authorization, credential,
+   secret, network or permission guard, and `containment` for one of a
+   sandbox, worker, write or path boundary. If you are not sure, it is not
+   `none`.
 
-   ```json
-   { "claim": "an empty date string is refused", "owner": "packages/ithaca/tests/dates.test.ts > parseDate(\"\")" }
-   ```
+2. **A coverage justification** (`evidence.coverage`): a sentence or two that
+   names the retained tests, by `<file> > <case name>`, that still make the
+   claims of the test that goes. It must name a member or context file. If you
+   cannot name a retained test for a claim, that claim is unique: keep it.
 
-   `owner` is `<file> > <case name>` of the test that still makes that
-   assertion after your change. If you cannot name an owner for an assertion,
-   that assertion is unique: keep it.
+3. **For a security guard or a containment boundary only**, as before:
+   - **an obligation map** (`evidence.obligations`), one entry per assertion of
+     the removed, merged or reduced test:
 
-2. **A killed mutation on a retained owner** (`evidence.mutation`): break the
-   behaviour the removed test covered, and show the owner fails
-   ([how](cannot-fail.md#confirm-with-a-mutation)). This proves the coverage
-   is really still there, not just listed.
+     ```json
+     { "claim": "an empty date string is refused", "owner": "packages/ithaca/tests/dates.test.ts > parseDate(\"\")" }
+     ```
 
-3. **The tests you removed, by name** (`evidence.removes`, and
+   - **a killed mutation on a retained owner** (`evidence.mutation`): break
+     the behaviour the removed test covered, and show the owner fails
+     ([how](cannot-fail.md#confirm-with-a-mutation)).
+
+4. **The tests you removed, by name** (`evidence.removes`, and
    `evidence.removedCases` when a table lost rows): see
    [declaring every test that disappears](worksheet.md#declaring-every-test-that-disappears).
 

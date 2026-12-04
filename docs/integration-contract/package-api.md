@@ -3,6 +3,27 @@
 Authoritative component of the [integration contract](../integration-contract.md).
 Its [shared scope and versioning policy](../integration-contract.md) apply to every section below.
 
+## Explicitly typed `@schlessera/brain-ui-sdk/schemas` exports (breaking, 0.45.0, #5138)
+
+- Every `*Schema` exported from `@schlessera/brain-ui-sdk/schemas` (protocol,
+  safety, track and trust-rule schemas) is now explicitly annotated as
+  `z.ZodType<T>` (where `T` is the schema's wire/protocol output type) instead
+  of exporting the inferred Zod builder AST (`ZodObject`,
+  `ZodDiscriminatedUnion`, `ZodEnum`, etc.).
+- **Breaking change:** TypeScript consumers that reached into Zod builder
+  internals on public `./schemas` exports (`.shape`, `.options`, `.extend`,
+  `.omit`, `.pick`) no longer type-check. Validate against the public schema's
+  `.parse()` / `.safeParse()` / `.refine()` methods instead, or import the
+  corresponding TypeScript interface from `@schlessera/brain-ui-sdk/protocol`.
+- Runtime validation semantics, strictness, defaults, refinements and error
+  messages are unchanged, and `packages/ui-sdk/tests/schema-parity.test-d.ts`
+  continues to enforce bidirectional structural parity between the backing
+  definitions and `./protocol.ts`.
+- `@schlessera/brain-ui-sdk/internal` adds three first-party sub-schemas
+  (`activityBackendMcpInitSchema`, `hygieneReviewCountsSchema`,
+  `turnFailureSchema`) for lockstep `@schlessera/brain-ui-server` callers; these
+  are internal implementation sharing with no external compatibility promise.
+
 ## Stable, scoped network approvals (additive, 0.45.0, #4966, #3595, #4967)
 
 - `@schlessera/brain-ui-sdk/protocol` (and `.` / `./client` re-exports) adds
@@ -736,6 +757,17 @@ Callers keep the gap to each interactive neighbour that the design-kit record
 states. The `.bk-hit` class is usable on any element with a handler, from the
 same stylesheet.
 
+## UI-kit IconButton reach (additive, 0.46.0, #5243)
+
+`IconButtonProps.reach?: boolean` adds the kit's `.bk-hit` class and a
+`data-reach` attribute. A reaching `sm` IconButton keeps its 28px paint under
+`any-pointer: coarse`, where it used to grow to 44px, and its target reaches
+44px on each axis, centred on that paint. Without the prop, or under a fine
+pointer, an IconButton renders and hit-tests exactly as before. A `md`
+IconButton is already 44px and is unchanged. Callers keep the gap to each
+interactive neighbour that the design-kit record states. This ships in a
+minor.
+
 ## UI-kit action accessibility and loading (additive #1756)
 
 `ButtonProps.ariaDescribedBy?: string` forwards the supplied element IDs to
@@ -964,7 +996,7 @@ private member is.
 Entry points named `/internal` (`@schlessera/brain/internal`,
 `@schlessera/brain/internal/graph`, `@schlessera/brain/internal/apify` (additive, #3162),
 `@schlessera/brain/internal/read-definitions` (additive, #4325: the read tools' static definitions, loading no database),
-`@schlessera/brain-common/internal/apify` and `@schlessera/brain-common/internal/apify-operations` (additive, #3162),
+`@schlessera/brain-apify/internal` and `@schlessera/brain-apify/internal/catalog` (additive, #3162; moved out of `brain-common` by #5256),
 `@schlessera/brain-common/internal/module-settings-fields` (additive, #4716),
 `@schlessera/brain-scrape/internal`, `@schlessera/brain-render-template/internal`,
 `@schlessera/brain-ui-kit/internal`, `@schlessera/brain-ui-sdk/internal`,
@@ -1795,7 +1827,8 @@ body. A refusal is a failed fetch and keeps the existing permissive
 outcome. `ScrapeClient` and `createBrowserSession` pass their User-Agent
 into the cache they construct. Every HTTP redirect to a URL with embedded
 credentials is now refused. All of this is additive and ships in a minor.
-Browser navigation has no address policy.
+Browser navigation had no address policy until
+[#5252](#browser-session-address-policy-5252).
 
 <a id="robots-txt-cache-lifetime-additive-0450-4813"></a>
 
@@ -1837,6 +1870,41 @@ such a `RobotsCacheOptions.maxBytes` when it is built. Before, `NaN` and
 `Infinity` read the whole body and a negative bound refused every non-empty
 one. `0` reads only an empty body. Every valid value keeps its meaning; ships
 in a patch.
+
+<a id="scrape-body-deadline-1817"></a>
+
+## Body reads within the request deadline (#1817)
+
+`ScrapeClient.getJson`, `getPage` and `getText` now read a response body
+within the final attempt's `timeoutMs`, which before stopped at the response
+headers. A body still arriving at the deadline, including the body of a
+non-2xx response they quote in their error, is cancelled and the call rejects
+with `response body not read within N ms` (a non-2xx error keeps its status
+and names the timeout in place of the body). A body timeout is not retried.
+`get` still returns its `Response` with an unread body that has no deadline.
+`FetchOptions.timeoutMs` gains documentation for both. A behaviour correction;
+ships in a patch.
+
+<a id="browser-session-address-policy-5252"></a>
+
+## Browser session address policy and draining close (additive, 0.45.0, #5252)
+
+`BrowserSessionOptions` (`@schlessera/brain-scrape`) gains optional
+`addressPolicy` (`"any" | "public-only"`, default `"any"`) and `lookup`.
+With `"public-only"`, every HTTP(S) request a page makes is checked against
+the HTTP client's address rules before robots.txt or pacing, and any other
+scheme except `data:`, `blob:` and `about:` is refused. A refused main-frame
+navigation rejects `load` with `NonPublicAddressError`; any other refused
+request is aborted and the page carries on. A supplied `robots` cache must
+carry the same policy, or `createBrowserSession` throws a `TypeError`.
+`runAdapters` passes its client's `addressPolicy` to the browser it
+constructs. The default policy changes nothing.
+
+`BrowserSession.close()` now lets loads already running finish, each within
+its page budget, before it closes or disconnects the browser; queued and new
+loads are still refused at once, and every call returns the same settlement.
+Before, it closed the browser under running loads. Additive; ships in a
+minor.
 
 <a id="browser-scraping-navigation-policy"></a>
 

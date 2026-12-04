@@ -44,7 +44,7 @@ Is the test where its claim belongs, and does it replace only what it must?
 
 | Situation | Action | Proof |
 | --- | --- | --- |
-| The claim fits a cheaper tier | `move-tier` | The overlap lens's proof: obligation map and a killed mutation on the new owner |
+| The claim fits a cheaper tier | `move-tier` | The overlap lens's proof: a coverage justification naming the new owner, and for a security guard or containment boundary an obligation map and a killed mutation on it |
 | A predicate-only unit test stands in for a runtime claim | `file-issue` | A runtime test is new coverage, larger than an audit fix |
 | The double replaces too much | `rewrite`: replace the lowest shared request method | A killed mutation: the real path now under test can fail it |
 | The test pins internals | `rewrite`: assert the observable result | A killed mutation |

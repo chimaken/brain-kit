@@ -17,7 +17,7 @@ page whose renamed fields yield nothing both produce zero rows. An empty
 array alone cannot mean a healthy empty source.
 
 The generic result now carries the same four states
-(`AdapterStatus`, `packages/scrape/src/adapter/types.ts:64-79`). `ok` may have
+(`AdapterStatus`, `packages/scrape/src/adapter/types.ts`). `ok` may have
 partial rows and diagnostics. `empty` requires positive evidence from readable
 pages; readable but unrecognized pages are `unparseable`, and no readable result
 is `not_run`. `ok([])` reports a diagnostic parse failure rather than inventing
@@ -26,7 +26,7 @@ that explicit outcome. `partial([], error)` describes an unavailable result,
 not a verified empty page.
 
 Jobs keeps its concrete evidence ledger
-(`PageLedger`, `packages/module-jobs/src/adapters/base.ts:90-177`). Its checks
+(`PageLedger`, `packages/module-jobs/src/adapters/base.ts`). Its checks
 are unchanged: every attempted page must be readable and recognized before a
 zero can be `empty`; a failed page denies that state; a pagination continuation
 counts only after an earlier page actually parsed; a redirect to another site
@@ -36,14 +36,14 @@ posting shape, source registry, tiers, persistence or scoring.
 ## One execution boundary, domain composition
 
 `JobAdapter` is a composition of the existing generic interface
-(`JobAdapter`, `packages/module-jobs/src/types.ts:89-97`), adding source, tier,
+(`JobAdapter`, `packages/module-jobs/src/types.ts`), adding source, tier,
 detail-host allowlists and detail-fetch options. It adds no lifecycle, registry
 or plugin loader. All real boards inherit the shared `scrape(ctx, options)`
 entry through their concrete jobs base; context belongs to one call and is
 released afterward. Their parser/page methods are ordinary implementation.
 
 Production calls the shared runner
-(`const outcomes = await runAdapters`, `packages/module-jobs/src/scrape.ts:156-173`).
+(`const outcomes = await runAdapters`, `packages/module-jobs/src/scrape.ts`).
 The competing bind/parallel-execution path is removed. The existing sequential
 runner executes in selection order; this migration adds no concurrency policy
 or new scheduling knob. Jobs still collects every listing before its fair,
@@ -51,7 +51,7 @@ bounded enrichment phase, then ingests, deduplicates and scores. Each selected
 source keeps its CLI row, even when its transport or execution failed.
 
 The runner owns browser admission, source isolation and browser cleanup
-(`runAdapters`, `packages/scrape/src/adapter/runner.ts:46-106`). It supplies one
+(`runAdapters`, `packages/scrape/src/adapter/runner.ts`). It supplies one
 HTTP client and browser context only to requesting adapters. Missing required
 browser/proxy, thrown run options or an adapter exception becomes that source's
 `not_run` outcome; later sources still run. A constructed browser shares the

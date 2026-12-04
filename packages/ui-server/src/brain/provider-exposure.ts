@@ -14,7 +14,10 @@
 import type { Database } from "bun:sqlite";
 import type { ProviderExposure } from "./governance-policy.js";
 import { procedureCaller, trackedCaller, type SqliteWriter } from "../db/write-worker.js";
-import { url as GOVERNED_TURN_WRITES, setup as governedTurnWriteSetup } from "./governed-turn-writes.js";
+import {
+  url as GOVERNED_TURN_WRITES,
+  setup as governedTurnWriteSetup,
+} from "./governed-turn-writes.js";
 import { folders } from "./exposure-writers.js";
 
 export interface ProviderExposures {
@@ -46,22 +49,40 @@ export interface ProviderExposures {
  * `settled()` once every write submitted before it has.
  */
 export function createProviderExposures(db: Database, writer?: SqliteWriter): ProviderExposures {
-  const writes = trackedCaller(procedureCaller(db, { url: GOVERNED_TURN_WRITES, setup: governedTurnWriteSetup }, undefined, writer));
+  const writes = trackedCaller(
+    procedureCaller(
+      db,
+      { url: GOVERNED_TURN_WRITES, setup: governedTurnWriteSetup },
+      undefined,
+      writer,
+    ),
+  );
   const submit = writes.call;
   return {
-    record: (turnId, sessionId, exposure) => submit("exposureRecord", turnId, sessionId, exposure, Date.now()),
+    record: (turnId, sessionId, exposure) =>
+      submit("exposureRecord", turnId, sessionId, exposure, Date.now()),
     bind: (turnId, sessionId) => submit("exposureBind", turnId, sessionId),
     forSessions(sessionIds) {
       const ids = [...new Set(sessionIds)];
       if (!ids.length) return [];
-      const rows = db.query(`SELECT recipient, visible, hidden FROM session_provider_exposure WHERE session_id IN (${ids.map(() => "?").join(", ")}) ORDER BY id`)
+      const rows = db
+        .query(
+          `SELECT recipient, visible, hidden FROM session_provider_exposure WHERE session_id IN (${ids.map(() => "?").join(", ")}) ORDER BY id`,
+        )
         .all(...ids) as { recipient: string; visible: string; hidden: string }[];
-      return rows.map(row => ({ recipient: row.recipient, visible: folders(row.visible), hidden: folders(row.hidden) }));
+      return rows.map((row) => ({
+        recipient: row.recipient,
+        visible: folders(row.visible),
+        hidden: folders(row.hidden),
+      }));
     },
     startMasked: (turnId, masked) => submit("exposureStartMasked", turnId, [...masked], Date.now()),
-    narrowMasked: (turnId, sessionId, masked) => submit("exposureNarrowMasked", turnId, sessionId, [...masked], Date.now()),
+    narrowMasked: (turnId, sessionId, masked) =>
+      submit("exposureNarrowMasked", turnId, sessionId, [...masked], Date.now()),
     maskedThroughout(sessionId) {
-      const row = db.query("SELECT masked FROM session_masked_lineage WHERE session_id = ?").get(sessionId) as { masked: string } | null;
+      const row = db
+        .query("SELECT masked FROM session_masked_lineage WHERE session_id = ?")
+        .get(sessionId) as { masked: string } | null;
       return row ? folders(row.masked) : undefined;
     },
     settled: writes.settled,

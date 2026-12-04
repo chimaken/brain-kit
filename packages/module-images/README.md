@@ -115,6 +115,12 @@ top. Without a size, or with `--quality auto`, the estimate reads `null`
 (unknown). After a call, the cost is computed from the
 token usage the API reported, when it reports any.
 
+Every provider call, the error answer included, is sent and read within ten
+minutes and 512 MiB. A provider that stops sending mid-answer fails the call
+with `response not complete within 600000 ms`, worth retrying; an answer past
+the cap is cancelled as it arrives and fails with `response body exceeds
+536870912 bytes`. Both bounds sit well above any real image answer.
+
 ## Shape
 
 `--aspect` and `--resolution` work on every model. Gemini takes ten fixed

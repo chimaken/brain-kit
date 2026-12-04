@@ -2,13 +2,25 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "noEmit": false,
+    "composite": true,
+    "incremental": true,
+    "tsBuildInfoFile": "tsconfig.build.tsbuildinfo",
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
     "outDir": "dist",
     "rootDir": "src",
     "allowImportingTsExtensions": false,
+    "customConditions": [],
     "types": ["bun"]
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts"],
+  "references": [
+    { "path": "../apify/tsconfig.build.json" },
+    { "path": "../common/tsconfig.build.json" },
+    { "path": "../geo/tsconfig.build.json" },
+    { "path": "../render-template/tsconfig.build.json" },
+    { "path": "../scrape/tsconfig.build.json" },
+    { "path": "../ui-render-puppeteer/tsconfig.build.json" }
+  ]
 }

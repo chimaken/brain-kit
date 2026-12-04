@@ -4,9 +4,17 @@
  * no file and spawns nothing, so it runs without bubblewrap. A leaf: worker
  * paths and constants arrive as arguments.
  */
-import { INFERENCE_RELAY_PLACEHOLDER, WITHHELD_KEYS_ENV } from "@schlessera/brain-common/internal/provider-unavailable";
+import {
+  INFERENCE_RELAY_PLACEHOLDER,
+  WITHHELD_KEYS_ENV,
+} from "@schlessera/brain-common/internal/provider-unavailable";
 import { PROVIDER_RELAY_SOCKET_ENV } from "@schlessera/brain-common/internal/provider-relay";
-import { HOST_GIT_CREDENTIAL_ENV, WORKER_PROVIDER_CREDENTIAL_ENV, isHostOnlyEnv, workerProviderCredentials } from "./subprocess-env.js";
+import {
+  HOST_GIT_CREDENTIAL_ENV,
+  WORKER_PROVIDER_CREDENTIAL_ENV,
+  isHostOnlyEnv,
+  workerProviderCredentials,
+} from "./subprocess-env.js";
 import { hostProviderCredentialNames } from "../config/env.js";
 
 /** The variable naming the module GitHub relay's socket inside the worker. */
@@ -34,28 +42,58 @@ export interface WorkerEnvironmentInput {
 /** The worker's `--setenv` arguments, in the order its sandbox command carries them. */
 export function workerEnvironmentArgs(input: WorkerEnvironmentInput): string[] {
   const args: string[] = [];
-  const credentials = input.turnProfile ? workerProviderCredentials(input.env, input.credentialEnv ?? []) : undefined;
+  const credentials = input.turnProfile
+    ? workerProviderCredentials(input.env, input.credentialEnv ?? [])
+    : undefined;
   for (const [key, value] of Object.entries(input.env)) {
-    if (credentials && (key === WITHHELD_KEYS_ENV || WORKER_PROVIDER_CREDENTIAL_ENV.includes(key) && !(input.credentialEnv ?? []).includes(key))) continue;
+    if (
+      credentials &&
+      (key === WITHHELD_KEYS_ENV ||
+        (WORKER_PROVIDER_CREDENTIAL_ENV.includes(key) &&
+          !(input.credentialEnv ?? []).includes(key)))
+    )
+      continue;
     // Only the server's own relay may name the socket: never a value carried from the host environment.
     if (key === PROVIDER_RELAY_SOCKET_ENV) continue;
     // No worker of any kind, transports included, holds a host-only secret or a
     // BRAIN_UI_GOOGLE_* or BRAIN_GOOGLE_* name (#4206), whatever its caller passed.
     if (isHostOnlyEnv(key)) continue;
-    if (input.transport || !HOST_GIT_CREDENTIAL_ENV.includes(key)) args.push("--setenv", key, value);
+    if (input.transport || !HOST_GIT_CREDENTIAL_ENV.includes(key))
+      args.push("--setenv", key, value);
   }
   // Names only: what the host or this launch had that the worker does not.
   // A relay placeholder is not a key: the CLI reaches that key through the
   // provider relay instead of sending the placeholder (#1673).
-  const placeholders = credentials ? credentials.kept.filter(name => input.env[name] === INFERENCE_RELAY_PLACEHOLDER) : [];
-  const withheld = credentials && [...new Set([...credentials.withheld,
-    ...hostProviderCredentialNames(WORKER_PROVIDER_CREDENTIAL_ENV).filter(name => !credentials.kept.includes(name) || placeholders.includes(name)),
-    // An operator-listed custom key the relay holds, unless the worker was given it.
-    ...input.relayedKeyNames.filter(name => !input.env[name])])].sort();
-  if (input.dataTree) args.push("--setenv", "BRAIN_ROOT", input.dataTree.root, "--setenv", "BRAIN_WORKER_DATA_ROOT", input.dataTree.root,
-    "--setenv", "BRAIN_WORKER_CONFIG_ROOT", input.dataTree.configRoot);
+  const placeholders = credentials
+    ? credentials.kept.filter((name) => input.env[name] === INFERENCE_RELAY_PLACEHOLDER)
+    : [];
+  const withheld =
+    credentials &&
+    [
+      ...new Set([
+        ...credentials.withheld,
+        ...hostProviderCredentialNames(WORKER_PROVIDER_CREDENTIAL_ENV).filter(
+          (name) => !credentials.kept.includes(name) || placeholders.includes(name),
+        ),
+        // An operator-listed custom key the relay holds, unless the worker was given it.
+        ...input.relayedKeyNames.filter((name) => !input.env[name]),
+      ]),
+    ].sort();
+  if (input.dataTree)
+    args.push(
+      "--setenv",
+      "BRAIN_ROOT",
+      input.dataTree.root,
+      "--setenv",
+      "BRAIN_WORKER_DATA_ROOT",
+      input.dataTree.root,
+      "--setenv",
+      "BRAIN_WORKER_CONFIG_ROOT",
+      input.dataTree.configRoot,
+    );
   if (withheld?.length) args.push("--setenv", WITHHELD_KEYS_ENV, withheld.join(","));
-  if (input.providerRelaySocket) args.push("--setenv", PROVIDER_RELAY_SOCKET_ENV, input.providerRelaySocket);
+  if (input.providerRelaySocket)
+    args.push("--setenv", PROVIDER_RELAY_SOCKET_ENV, input.providerRelaySocket);
   if (input.githubSocket) args.push("--setenv", MODULE_GITHUB_SOCKET_ENV, input.githubSocket);
   return args;
 }

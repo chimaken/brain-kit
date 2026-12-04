@@ -16,7 +16,7 @@ import { existsSync, statSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import type { ApifyEnvelope } from "@schlessera/brain-common/internal/apify-operations";
+import type { ApifyEnvelope } from "@schlessera/brain-apify/internal/catalog";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createApp } from "../src/app.js";
 import { resolveServerConfig } from "../src/config/env.js";

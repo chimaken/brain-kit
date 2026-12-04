@@ -21,9 +21,9 @@ back.
    left by `branch.main.mergeOptions=--squash`, or a conflicted stash pop used
    to leave the next pull reporting `synced` while `origin/main` was not in
    HEAD. `pull` now reads the pending state first (`pendingState`,
-   `packages/core/src/lib/sync/merge-state.ts:69-81`), unions the caches among
+   `packages/core/src/lib/sync/merge-state.ts`), unions the caches among
    the unmerged paths, and concludes it by kind once nothing is unmerged
-   (`conclude`, `packages/core/src/lib/sync/merge-state.ts:255-299`): a merge
+   (`conclude`, `packages/core/src/lib/sync/merge-state.ts`): a merge
    or a squash is committed, a stash-pop leftover is unstaged and never
    committed, and its stash entry is left for stash reconciliation. A rebase,
    cherry-pick, revert or am in progress is never finished: the pull reports
@@ -38,7 +38,7 @@ back.
 
 2. **Conflicted notes merge by deterministic strategies.** The strategy comes
    from what the file is, first match wins (`strategyFor`,
-   `packages/core/src/lib/sync/resolve/strategy.ts:56-68`): a derived cache,
+   `packages/core/src/lib/sync/resolve/strategy.ts`): a derived cache,
    code or exact `CLAUDE.md`/`AGENTS.md`/`GEMINI.md` basenames at every depth,
    the type's `mergeStrategy`, an
    `_index.md`, a `Timeline` heading, else `synthesize`. The strategies are the
@@ -47,7 +47,7 @@ back.
    a side. The merge never writes text neither side wrote, so there is no
    generated sentence to review. Code, binaries, files over 100 KB and
    markdown that does not parse are left unresolved (`planMergeLF`,
-   `packages/core/src/lib/sync/resolve/plan.ts:122-145`).
+   `packages/core/src/lib/sync/resolve/plan.ts`).
    Before Markdown tokenization, merge parsing and heading inspection enforce
    an internal 64-column container-prefix budget. Blockquotes cost one column;
    list markers and indentation cost source columns, with four-column tab
@@ -79,7 +79,7 @@ back.
    never a dependency. The judge is enabled only with `TYPESAFE_API_KEY` set
    and `sync.judge` not `"off"`, and a missing key, a timeout, an error or a
    low confidence all mean the deterministic default (`createSyncJudge`,
-   `packages/core/src/lib/sync/judge.ts:582-645`). Differences from D42: the
+   `packages/core/src/lib/sync/judge.ts`). Differences from D42: the
    CLI is one-shot, so there is no breaker; instead the judge stops asking for
    the rest of the sync after its first failed request. The deadline is 10 s
    per request rather than 2 s, because nothing is streaming to a person while
@@ -88,18 +88,18 @@ back.
 
 4. **Thresholds, and a pair must agree with itself.** The lines are 0.8 for a
    file, 0.8 for "same fact", 0.85 for a supersede and 0.6 for "distinct"
-   (`SYNC_JUDGE_THRESHOLDS`, `packages/core/src/lib/sync/judge.ts:53`). A
+   (`SYNC_JUDGE_THRESHOLDS`, `packages/core/src/lib/sync/judge.ts`). A
    decision that drops a passage needs more confidence than one that keeps
    both. Every pair is asked twice in one request, with the sides as A and B
    in both orders, and is used only when the two answers agree after the
    supersede direction is mapped back and both clear the line (`gatePair`,
-   `packages/core/src/lib/sync/judge.ts:456-464`). Jev does not promise that
+   `packages/core/src/lib/sync/judge.ts`). Jev does not promise that
    two phrasings of one question agree, and a decision that moves with the
    order the sides were shown in is not one to delete text on.
 
 5. **Unjudged means keep both.** A pair nobody decided keeps both passages,
    the newer side first by frontmatter `updated`, ours first on a tie
-   (`private judge`, `packages/core/src/lib/sync/resolve/plan.ts:290-311`). An
+   (`private judge`, `packages/core/src/lib/sync/resolve/plan.ts`). An
    unjudged file stays `UNKNOWN` and is left for the agent or the report. The
    inbox type (`note`) uses `keep-both` for the whole file, as the old skill's
    table did: theirs is written beside ours as `<name>-remote.md`.
@@ -134,11 +134,11 @@ back.
 Commit messages come from a template (`<Verb> <domain>: <titles>`), with the
 files in the body. An agent may rewrite them through `commit --plan` and
 `commit --plan-file`, which re-check the files against the tracked set
-(`applyCommitPlan`, `packages/core/src/lib/sync/commit.ts:274`). Stash
+(`applyCommitPlan`, `packages/core/src/lib/sync/commit.ts`). Stash
 entries are dropped only when the working tree already contains them, and
 popped only when they are autostashes that apply cleanly and stage no
 version a pop without `--index` would lose
-(`reconcileStashes`, `packages/core/src/lib/sync/stash.ts:321`).
+(`reconcileStashes`, `packages/core/src/lib/sync/stash.ts`).
 
 Because `run` works unattended, it refuses anything it cannot prove is its
 own. It concludes only a merge or squash of commits `origin/main` already
@@ -216,12 +216,12 @@ it from.
 
 What changes. With `--json`, or stdout not a TTY, bare sync prints
 `{ run, agent }` and nothing else on stdout (the bare branch, `if (!verb) {`,
-`packages/core/src/cli/commands/sync.ts:263-293`). `run` is `run`'s own
+`packages/core/src/cli/commands/sync.ts`). `run` is `run`'s own
 envelope. `agent` says whether the agent was invoked, and if not, why
 (`not-needed`, or `no-runner` when a run needed one and none was available).
 An invoked agent carries its runner, its outcome, its final text, and the
 runtime that run reported about itself (`SyncAgent`,
-`packages/core/src/cli/commands/sync.ts:206-209`). The agent runs quietly in
+`packages/core/src/cli/commands/sync.ts`). The agent runs quietly in
 this mode: its progress and text go into the result, not beside it.
 
 What does not change: the deterministic run comes first, the handoff rules of
@@ -237,7 +237,7 @@ version.
 - **The container cron wrapper reads a result only from its own sync job.**
   It parses stdout when the job is `sync` and its argv is exactly what the
   crontab emitter writes (`isSyncJob`,
-  `packages/ui-server/src/cron/emit.ts:83-89`), and passes every other job's
+  `packages/ui-server/src/cron/emit.ts`), and passes every other job's
   stdout through untouched. A new wrapper flag would have done the same, but
   the wrapper command is deployment configuration, and a wrapper that did not
   know the flag would have broken the nightly sync.
@@ -263,7 +263,7 @@ whole deterministic sync, including retries after a rejected push.
 
 A stopped rebase is aborted and the original HEAD and operation state checked
 before the existing merge path runs (`mergeOriginMain`,
-`packages/core/src/lib/sync/pull.ts:200-266`). Thus the resolver still sees
+`packages/core/src/lib/sync/pull.ts`). Thus the resolver still sees
 local OURS and remote THEIRS, rather than the reversed rebase stages. Pending
 merge/index state is handled before any attempt; #328 may conclude a
 sync-owned cache-only merge first. An existing rebase/apply operation is

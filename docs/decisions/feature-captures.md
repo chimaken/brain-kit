@@ -28,12 +28,12 @@ catalogue instead names real source exports and source-backed readiness.
 ## Editorial crops serve a different reader from regression baselines
 
 The existing visual suite awaits real composed stories and compares the painted
-body (`async function looksRight(`, `packages/ui-kit/tests/visual/subjects.visual.tsx:166-169`).
+body (`async function looksRight(`, `packages/ui-kit/tests/visual/subjects.visual.tsx`).
 That is the D10 regression gate. An editorial still needs a named feature,
 consumer, crop and caption, so it has its own output and provenance. Reusing
 a baseline as an unnamed marketing image loses that relationship.
 
-The phone furniture (`export function PhoneFrame`, `packages/ui-kit/stories/_phone.tsx:45-64`)
+The phone furniture (`export function PhoneFrame`, `packages/ui-kit/stories/_phone.tsx`)
 defines a 390 × 844 content box inside a 9-pixel bezel. Browser measurement of
 these sources gives a 408 × 862 outer box. Cropping the interior preserves the
 selected README dimensions without inventing device markup. Whole-stage
@@ -42,14 +42,14 @@ content on scrolling screens; that exclusion constrains their alt text.
 
 ## Readiness includes the environment that produced the pixels
 
-Use the shared pin (`const IMAGE =`, `scripts/visual.mjs:54`)
+Use the shared pin (`const IMAGE =`, `scripts/visual.mjs`)
 and its matching installed dependency. D10's measured rendering differences
 make a host browser an inadequate replacement for the declared environment.
-The paper renderer (`async function looksRightOnPaper(`, `packages/ui-kit/tests/visual/subjects.visual.tsx:179-184`)
+The paper renderer (`async function looksRightOnPaper(`, `packages/ui-kit/tests/visual/subjects.visual.tsx`)
 passes the theme global and asserts the resulting theme; setting an attribute
 before render can be overwritten by the preview decorator.
 
-The preview loads font CSS (`rel="stylesheet"`, `packages/ui-kit/.storybook/preview-head.html:17-19`).
+The preview loads font CSS (`rel="stylesheet"`, `packages/ui-kit/.storybook/preview-head.html`).
 An otherwise pinned browser with an unsuccessful font request can draw a
 readable fallback screenshot with different wrapping. Resolve and hash the
 actual required font bytes, keep notices, serve them locally and require loaded
@@ -65,7 +65,7 @@ define the captions, rather than a list of everything mounted in the DOM.
 
 ## Motion explains an input gesture
 
-The ranked-question source (`export const RankUntouched`, `packages/ui-kit/stories/decisions/AskUserRankCard.stories.tsx:34`)
+The ranked-question source (`export const RankUntouched`, `packages/ui-kit/stories/decisions/AskUserRankCard.stories.tsx`)
 uses the real component's local ordering. A captured pointer drag moves Circe's
 island from third to first while preserving all five choices and announcing
 the result. A short clip shows pickup and the changing drop position; before

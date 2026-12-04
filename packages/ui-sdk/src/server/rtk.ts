@@ -33,15 +33,28 @@ export function rtkAvailable(env: NodeJS.ProcessEnv): Promise<boolean> {
   return available("rtk", env);
 }
 function available(binary: string, env: NodeJS.ProcessEnv, cwd?: string): Promise<boolean> {
-  return new Promise(resolve => {
-    try { execFile(binary, ["--version"], { timeout: RTK_TIMEOUT_MS, env, ...(cwd ? { cwd } : {}) }, err => resolve(!err)); }
-    catch { resolve(false); }
+  return new Promise((resolve) => {
+    try {
+      execFile(
+        binary,
+        ["--version"],
+        { timeout: RTK_TIMEOUT_MS, env, ...(cwd ? { cwd } : {}) },
+        (err) => resolve(!err),
+      );
+    } catch {
+      resolve(false);
+    }
   });
 }
 
 /** Internal server-only oracle for a verified installed, worker-visible binary. */
 export function rewriteInstalledRtk(command: string, binary: string): Promise<string> {
-  return rewrite(command, { PATH: "/usr/bin:/bin", HOME: "/nonexistent", ...RTK_WORKER_ENV }, binary, "/");
+  return rewrite(
+    command,
+    { PATH: "/usr/bin:/bin", HOME: "/nonexistent", ...RTK_WORKER_ENV },
+    binary,
+    "/",
+  );
 }
 
 /**
@@ -50,13 +63,15 @@ export function rewriteInstalledRtk(command: string, binary: string): Promise<st
  *
  * @experimental Backend toolkit (#1399); may change before 1.0.
  */
-export async function rtkRewriteCommand(
-  command: string,
-  env: NodeJS.ProcessEnv
-): Promise<string> {
+export async function rtkRewriteCommand(command: string, env: NodeJS.ProcessEnv): Promise<string> {
   return rewrite(command, env, "rtk");
 }
-async function rewrite(command: string, env: NodeJS.ProcessEnv, binary: string, cwd?: string): Promise<string> {
+async function rewrite(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  binary: string,
+  cwd?: string,
+): Promise<string> {
   if (!(await available(binary, env, cwd))) return command;
   const payload = JSON.stringify({
     hook_event_name: "PreToolUse",
@@ -69,7 +84,7 @@ async function rewrite(command: string, env: NodeJS.ProcessEnv, binary: string, 
         binary,
         ["hook", "claude"],
         { timeout: RTK_TIMEOUT_MS, maxBuffer: 1024 * 1024, env, ...(cwd ? { cwd } : {}) },
-        (err, out) => resolve(err ? null : out)
+        (err, out) => resolve(err ? null : out),
       );
       // An oracle can exit before consuming its input. Stream errors arrive
       // asynchronously, outside this try/catch; a broken optional oracle must

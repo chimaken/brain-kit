@@ -7,7 +7,7 @@ import type { BackendVersionRequirements } from "./version-requirements.js";
 export type BackendLogFn = (
   level: "debug" | "info" | "warn" | "error",
   message: string,
-  attrs?: Record<string, string | number | boolean>
+  attrs?: Record<string, string | number | boolean>,
 ) => void;
 
 /** @experimental Common metadata every backend profile declaration exposes. */
@@ -161,7 +161,7 @@ export type BackendModuleResolution =
 export interface BackendModule {
   id: string;
   resolveFromEnv(
-    context: BackendModuleContext
+    context: BackendModuleContext,
   ): BackendModuleResolution | Promise<BackendModuleResolution>;
   profileSchema: BackendProfileSchema;
   settingsHooks: BackendSettingsHooks;

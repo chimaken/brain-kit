@@ -14,12 +14,23 @@ if (!host || !/^[a-zA-Z0-9.-]+$/.test(host) || !port || !/^[0-9]{1,5}$/.test(por
 const upstream = connect(WORKER_EGRESS_SOCKET);
 let header = Buffer.alloc(0);
 let established = false;
-upstream.once("connect", () => upstream.write(`CONNECT ${host}:${port} HTTP/1.1\r\nHost: ${host}:${port}\r\n\r\n`));
+upstream.once("connect", () =>
+  upstream.write(`CONNECT ${host}:${port} HTTP/1.1\r\nHost: ${host}:${port}\r\n\r\n`),
+);
 upstream.on("data", (chunk: Buffer) => {
-  if (established) { if (!process.stdout.write(chunk)) upstream.pause(); return; }
+  if (established) {
+    if (!process.stdout.write(chunk)) upstream.pause();
+    return;
+  }
   header = Buffer.concat([header, chunk]);
   const end = header.indexOf("\r\n\r\n");
-  if (end < 0) { if (header.length > 8192) { process.stderr.write("egress proxy: oversized response\n"); process.exit(1); } return; }
+  if (end < 0) {
+    if (header.length > 8192) {
+      process.stderr.write("egress proxy: oversized response\n");
+      process.exit(1);
+    }
+    return;
+  }
   const status = header.subarray(0, header.indexOf("\r\n")).toString("latin1");
   if (!/^HTTP\/1\.[01] 200 /.test(status)) {
     process.stderr.write(`egress proxy refused ${host}:${port}: ${status}\n`);
@@ -28,10 +39,15 @@ upstream.on("data", (chunk: Buffer) => {
   established = true;
   const rest = header.subarray(end + 4);
   if (rest.length) process.stdout.write(rest);
-  process.stdin.on("data", data => { if (!upstream.write(data)) process.stdin.pause(); });
+  process.stdin.on("data", (data) => {
+    if (!upstream.write(data)) process.stdin.pause();
+  });
   upstream.on("drain", () => process.stdin.resume());
   process.stdout.on("drain", () => upstream.resume());
   process.stdin.once("end", () => upstream.end());
 });
-upstream.once("error", error => { process.stderr.write(`egress proxy unavailable: ${error.message}\n`); process.exit(1); });
+upstream.once("error", (error) => {
+  process.stderr.write(`egress proxy unavailable: ${error.message}\n`);
+  process.exit(1);
+});
 upstream.once("close", () => process.exit(established ? 0 : 1));

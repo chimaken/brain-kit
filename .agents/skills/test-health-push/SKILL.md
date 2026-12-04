@@ -122,7 +122,7 @@ bun run check:pr --base origin/main
 ```
 
 `--net-only` checks the whole diff (test code only, no proof-system change, no
-new skip or retry, no test removed without its recorded obligation map) and
+new skip or retry, no test removed without its recorded removal) and
 skips the per-commit trail, which each batch already passed before it was
 squashed into `EPIC`.
 

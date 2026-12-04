@@ -61,6 +61,11 @@
       "types": "./dist/governance-policy.d.ts",
       "default": "./dist/governance-policy.js"
     },
+    "./internal/bounded-http": {
+      "bun": "./src/bounded-http.ts",
+      "types": "./dist/bounded-http.d.ts",
+      "default": "./dist/bounded-http.js"
+    },
     "./internal/cache-location": {
       "bun": "./src/cache-location.ts",
       "types": "./dist/cache-location.d.ts",
@@ -80,16 +85,6 @@
       "bun": "./src/provider-relay.ts",
       "types": "./dist/provider-relay.d.ts",
       "default": "./dist/provider-relay.js"
-    },
-    "./internal/apify": {
-      "bun": "./src/internal-apify.ts",
-      "types": "./dist/internal-apify.d.ts",
-      "default": "./dist/internal-apify.js"
-    },
-    "./internal/apify-operations": {
-      "bun": "./src/apify-operations.ts",
-      "types": "./dist/apify-operations.d.ts",
-      "default": "./dist/apify-operations.js"
     },
     "./internal/google-operations": {
       "bun": "./src/google/index.ts",

@@ -20,7 +20,7 @@ export function createSafetyClient(root:BrainUiServices,send:(message:ClientMess
     const id = root.stores.chat.getState().activeSessionId;
     // Host-only voice histories and older persisted keys are chat selections.
     // Validate against the shared wire schema before starting a safety read.
-    if (id && safetySessionKeySchema.shape.sessionId.safeParse(id).success) read({ sessionId: id });
+    if (id && safetySessionKeySchema.safeParse({ sessionId: id, historyOwnerId: "0", historyGeneration: "0" }).success) read({ sessionId: id });
     else {
       target = null; requestId = null; awaitingPage = false;
       store.getState().unavailable("unavailable");

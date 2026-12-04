@@ -3,7 +3,12 @@
  * Without registration, the same procedures commit inline at submission.
  */
 import type { Database } from "bun:sqlite";
-import { procedureCaller, trackedCaller, type ProcedureCall, type SqliteWriter } from "../db/write-worker.js";
+import {
+  procedureCaller,
+  trackedCaller,
+  type ProcedureCall,
+  type SqliteWriter,
+} from "../db/write-worker.js";
 import { worktreeWrites } from "./reference-worktree-writes.js";
 import { sourceWrites } from "./reference-source-writes.js";
 import { hygieneWrites } from "./reference-worktree-hygiene-writes.js";
@@ -30,6 +35,9 @@ export function registerReferenceWrites(db: Database, writer: SqliteWriter): voi
 }
 export function referenceWrites(db: Database): Call {
   let call = registered.get(db);
-  if (!call) { call = caller(db); registered.set(db, call); }
+  if (!call) {
+    call = caller(db);
+    registered.set(db, call);
+  }
   return call;
 }

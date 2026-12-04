@@ -54,7 +54,7 @@ This is source/serialization proof, not model obedience or listening proof.
 
 Eleven Realtime v1 Max was evaluated, from documentation only, as a third
 engine behind the existing provider seam (`LiveConversationProvider`,
-`packages/ui-sdk/src/server/conversation.ts:234-239`). The maintainer closed
+`packages/ui-sdk/src/server/conversation.ts`). The maintainer closed
 #3100 on 2026-11-04 without running the prepared live probe. **No production
 adapter is approved.** The outcome is unresolved, not unsuitable: no live
 session showed a failure.
@@ -135,8 +135,8 @@ the same boundary. Native nonblocking functions and application delegation
 are different mechanisms; adapters must preserve those differences.
 
 The existing dictation interfaces mint an input session and collect text
-(`export interface SpeechProvider`, `packages/ui-sdk/src/server/speech.ts:26-44`;
-`export interface AsrClient`, `packages/ui-sdk/src/client/asr.ts:21-28`). Keep
+(`export interface SpeechProvider`, `packages/ui-sdk/src/server/speech.ts`;
+`export interface AsrClient`, `packages/ui-sdk/src/client/asr.ts`). Keep
 phase-1 dictation intact. A conversation owns bidirectional audio, lifecycle,
 work correlation and output scheduling. Appending a TTS method to dictation
 would hide those responsibilities rather than specify them.
@@ -148,7 +148,7 @@ tool admission and execution, permissions, cancellation, terminal state and
 resynchronization. Engine task requests are advisory until mapped to committed
 user input. No native search, code-execution or alternate permission loop is
 enabled. Both adapters can delegate through the existing `AgentBackend`
-(`export interface AgentBackend`, `packages/ui-sdk/src/server/backend.ts:1008-1064`);
+(`export interface AgentBackend`, `packages/ui-sdk/src/server/backend.ts`);
 the host serializes work in a session and uses capability-checked follow-ups.
 
 The [voice-permission decision](voice-permission.md) binds this interface.
@@ -158,7 +158,7 @@ posture. A speech provider cannot reinterpret a visual grant, widen an
 allowlist, or settle an approval because it generated an answer.
 
 The host resolves pending exchanges when a turn ends
-(`drainPendingForTurn`, `packages/ui-server/src/ws/turns.ts:1064-1085`). The
+(`drainPendingForTurn`, `packages/ui-server/src/ws/turns.ts`). The
 conversation integration must also reconcile client cards and audible claims;
 that server method is not proof of a client receipt. Completion requires host
 terminal state plus local playback drained or discarded. Provider generation

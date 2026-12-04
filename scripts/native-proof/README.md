@@ -317,7 +317,7 @@ shutdown cannot overwrite the first failing read.
 These artifacts diagnose observations; they do not establish successful native
 admission, cancellation, refresh or cleanup on their own.
 
-`bun run test tests/native-event-log.test.ts` covers framing, a real child
+`bun run test scripts/tests/native-event-log.test.ts` covers framing, a real child
 append barrier, exact retained evidence, malformed complete records and strict
 shutdown. The full native runtime still supplies the backend/UID qualification.
 
@@ -683,7 +683,7 @@ attribute presence helps distinguish a still-bound loop from one cleared and
 then reopened; a later sample cannot establish the state at the failed ioctl.
 Neither state identifies its holder by itself.
 
-`bun run test tests/owned-loop-evidence.test.ts tests/identity-native-fixture.test.ts`
+`bun run test scripts/tests/owned-loop-evidence.test.ts scripts/tests/identity-native-fixture.test.ts`
 runs file-only protocol controls and fixture composition checks. Each rewritten
 identity fixture embeds the pure timeout helper and executes its configuration
 prefix in a separate directory without neighboring helpers, before any native

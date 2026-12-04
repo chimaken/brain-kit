@@ -43,7 +43,7 @@ import {
   inboxChangeSchema,
   inboxSnapshotSchema,
   inboxDeltaSchema,
-} from "../src/schemas.js";
+} from "../src/schemas-definitions.js";
 import type {
   ClientActivitySubscribe,
   ClientActivityUnsubscribe,
@@ -135,7 +135,7 @@ import {
   serverToolResultSchema,
   serverToolUseCompleteSchema,
   serverToolUseStartSchema,
-} from "../src/schemas.js";
+} from "../src/schemas-definitions.js";
 
 import type {
   Assert,
@@ -421,7 +421,7 @@ import {
   clientHandoffStatusSchema,
   serverHandoffDraftSchema,
   serverHandoffReceiptSchema,
-} from "../src/schemas.js";
+} from "../src/schemas-definitions.js";
 type HandoffRequestMatches = Assert<SchemaEqualsProtocol<typeof handoffRequestSchema, HandoffRequest>>;
 type ClientHandoffPrepareMatches = Assert<SchemaEqualsProtocol<typeof clientHandoffPrepareSchema, ClientHandoffPrepare>>;
 type ClientHandoffPrepareCancelMatches = Assert<SchemaEqualsProtocol<typeof clientHandoffPrepareCancelSchema, ClientHandoffPrepareCancel>>;
@@ -479,7 +479,7 @@ import {
   serverConversationPermissionSchema,
   serverConversationWorkSchema,
   serverToolResolutionSchema,
-} from "../src/schemas.js";
+} from "../src/schemas-definitions.js";
 
 export type LiveConversationChecks = [
   Assert<SchemaEqualsProtocol<typeof clientConversationStartSchema, ClientConversationStart>>,

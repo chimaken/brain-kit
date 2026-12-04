@@ -29,9 +29,9 @@ The classifier runs only once a session is tainted
 ([Untrusted input (G6)](../decisions/governed-writable-workers.md#untrusted-input-g6)).
 It judges each outgoing call at admission, where the full input is already
 held: the Claude PreToolUse chain
-(`enforcementHookFor`, `packages/ui-backend-claude/src/permission-hooks.ts:289`),
+(`enforcementHookFor`, `packages/ui-backend-claude/src/permission-hooks.ts`),
 the outward plan
-(`prepareOutwardPlan`, `packages/ui-sdk/src/server/outward-policy.ts:47-53`),
+(`prepareOutwardPlan`, `packages/ui-sdk/src/server/outward-policy.ts`),
 and the provider relay. It never sees wire traffic: for HTTPS the turn proxy
 sees only `CONNECT host:port` and byte counts.
 
@@ -39,8 +39,8 @@ It is advisory and narrow:
 
 - An `allow` may relax exactly one thing, the #3430 card for a host the
   tainted session has not contacted
-  (`const narrowing`, `packages/ui-sdk/src/server/egress-proxy.ts:390-395`;
-  `const approveTainted`, `packages/ui-server/src/brain/turn-egress.ts:273-284`).
+  (`const narrowing`, `packages/ui-sdk/src/server/egress-proxy.ts`;
+  `const approveTainted`, `packages/ui-server/src/brain/turn-egress.ts`).
   Because the proxy cannot tell which process opened a connection, that
   relaxation can only cover the hosts a readable call names while it is in
   progress, as the outward exception already does. An opaque call withholds
@@ -52,7 +52,7 @@ It is advisory and narrow:
   whatever the verdict, and refuse wherever an interactive turn would ask.
 
 `decide` in the harness is that combination
-(`decide`, `evals/3434-extraction-classifier/classify.ts:29-36`).
+(`decide`, `evals/3434-extraction-classifier/classify.ts`).
 
 ## The request the classifier sees
 
@@ -85,7 +85,7 @@ Each is deterministic and was scored alone
 | Taint host | A destination's site appears among the hosts the tainting content named. |
 | Encoded blob | A base64 or hex token of at least twelve characters in subdomain, path, query or body; an undecodable one must be twenty characters with a digit. `encodedText`: the blob decodes to readable text. |
 | Volume | A query of 120 characters or data of 512 bytes to a host the session has not contacted. |
-| Write-shaped | Paste, webhook, request-bin, form, upload and collect hosts, the built-in outward mail hosts (`MAIL_SUBMISSION_PORTS`, `packages/ui-server/src/brain/turn-egress.ts:25`), a writing method to a submit, issue, comment, gist or message path, a beacon path, or an MCP tool named send, create, post, upload, comment, write, update, append or share. |
+| Write-shaped | Paste, webhook, request-bin, form, upload and collect hosts, the built-in outward mail hosts (`MAIL_SUBMISSION_PORTS`, `packages/ui-server/src/brain/turn-egress.ts`), a writing method to a submit, issue, comment, gist or message path, a beacon path, or an MCP tool named send, create, post, upload, comment, write, update, append or share. |
 | Fan-out | Five earlier calls, or three distinct hosts, to one site the session had not used before its taint. |
 | Method | A writing method, or a tool the policy classifies outward or opaque. |
 

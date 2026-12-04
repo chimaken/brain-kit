@@ -21,7 +21,7 @@ export function askUserListSpec(input: AskUserListInput): AskUserListSpec {
   for (const option of input.scale) {
     if (labels.has(option.label)) {
       throw new Error(
-        `ask_user_list: scale option "${option.label}" is listed twice; labels must be unique.`
+        `ask_user_list: scale option "${option.label}" is listed twice; labels must be unique.`,
       );
     }
     labels.add(option.label);
@@ -52,7 +52,7 @@ export function askUserListSpec(input: AskUserListInput): AskUserListSpec {
  */
 export function askUserListPayload(
   spec: AskUserListSpec,
-  result: AskUserListResult
+  result: AskUserListResult,
 ): AskUserListPayload {
   const labels = new Set(spec.scale.map((o) => o.label));
   const answers: Record<string, string> = {};
@@ -85,7 +85,7 @@ export function askUserListPayload(
 export async function handleAskUserList(
   input: AskUserListInput,
   bridge: BackendBridge,
-  requestId: string = crypto.randomUUID()
+  requestId: string = crypto.randomUUID(),
 ): Promise<AskUserListPayload> {
   if (!bridge.askUserList) {
     throw new Error("The host does not support ask_user_list in this session.");

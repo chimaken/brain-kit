@@ -19,23 +19,23 @@ qualification. Readiness and progress live in the issues.
 Brain-kit source was read at `a62db8f27a22fd2df744308e9b1ee12bc50f3da2`.
 
 - Every core seam resolves a built-in name against a static registry or uses a
-  passed-in value as-is (`resolveEmbeddingProvider`, `packages/core/src/lib/registry.ts:98-107`).
-  Agent runners use the same mechanism (`AGENT_RUNNERS`, `packages/core/src/lib/registry.ts:76-81`).
+  passed-in value as-is (`resolveEmbeddingProvider`, `packages/core/src/lib/registry.ts`).
+  Agent runners use the same mechanism (`AGENT_RUNNERS`, `packages/core/src/lib/registry.ts`).
 - An `AgentRunner` is a one-shot coding-agent CLI run in a local checkout
-  (`export interface AgentRunner`, `packages/core/src/lib/seams.ts:46-61`).
+  (`export interface AgentRunner`, `packages/core/src/lib/seams.ts`).
   Agent backends drive a chat session over the wire protocol and are wired by
   the host, not by brain config (`export interface BackendRegistryOptions`,
-  `packages/ui-server/src/agent/backend.ts:43-57`).
+  `packages/ui-server/src/agent/backend.ts`).
 - Governance already owns budgets, egress, outward actions, taint and
   path-to-recipient restrictions (`export const GovernancePolicySchema`,
-  `packages/common/src/governance-policy.ts:133-185`). Turn budgets refuse
+  `packages/common/src/governance-policy.ts`). Turn budgets refuse
   admission once any scope is blocked, but reserve nothing in advance
-  (`async providerAdmission`, `packages/ui-server/src/brain/turn-budgets.ts:377-382`).
+  (`async providerAdmission`, `packages/ui-server/src/brain/turn-budgets.ts`).
   The Queue budget is the existing reserve-then-settle ledger
-  (`export function createInboxBudget`, `packages/ui-server/src/inbox/budget.ts:149-154`).
+  (`export function createInboxBudget`, `packages/ui-server/src/inbox/budget.ts`).
 - Host operational state lives beside the server database and is masked from
   workers (`export interface OperationalStateLayout`,
-  `packages/ui-server/src/brain/operational-state.ts:102-106`). Core has no
+  `packages/ui-server/src/brain/operational-state.ts`). Core has no
   state directory outside the brain checkout today.
 - [apify-capability.md](apify-capability.md) is the nearest precedent: a paid
   remote executor with host-held credentials, durable dispatch intent, opaque
@@ -638,7 +638,7 @@ maintainer ruled on four more questions on 2026-11-02.
 - **Configuration as data.** The host reads `brain config check --json`'s new
   `compute` summary in a credential-free strict worker that sees only the
   policy's protected paths, once per turn, as it reads the taxonomy
-  (`readHostedComputeConfig`, `packages/ui-server/src/brain/compute-host.ts:980-992`). A
+  (`readHostedComputeConfig`, `packages/ui-server/src/brain/compute-host.ts`). A
   provider value is reported by id only. A job keeps the instance
   configuration it was admitted under, so its driver never reaches another
   account however the brain changes later.

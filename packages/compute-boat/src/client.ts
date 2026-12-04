@@ -23,6 +23,11 @@ export const MAX_ATTEMPTS = 3;
 export const MAX_WAIT_MS = 30_000;
 /** The most of an error answer read; Boat's error envelope is far smaller. */
 export const ERROR_BODY_MAX_BYTES = 64 * 1024;
+/**
+ * The most of a successful JSON answer read (#5252). The largest is a poll's
+ * two 1 MiB log tails, which fit even if every byte were escaped six-fold.
+ */
+export const JSON_BODY_MAX_BYTES = 16 * 1024 * 1024;
 
 /** How a call may be repeated. */
 export type RetryPolicy = "safe" | "exec" | "none";
@@ -143,16 +148,16 @@ export const realClock: ClientDeps = {
     }),
 };
 
-async function readBody(response: Response, limit: number | undefined): Promise<{ body: unknown; bytes?: Uint8Array; overflow?: boolean }> {
+async function readBody(response: Response, limit: number | undefined, signal: AbortSignal): Promise<{ body: unknown; bytes?: Uint8Array; overflow?: boolean }> {
   if (limit === undefined || !response.ok) {
-    let text: string;
-    if (response.ok) text = await response.text();
-    else {
-      // An error is a small envelope: read no more than the bound, and an answer past it carries no code.
-      const read = await readBytes(response, ERROR_BODY_MAX_BYTES);
-      if (read.overflow || !read.bytes) return { body: undefined };
-      text = new TextDecoder().decode(read.bytes);
+    // An error is a small envelope, and an answer past its bound carries no code.
+    const read = await readBytes(response, response.ok ? JSON_BODY_MAX_BYTES : ERROR_BODY_MAX_BYTES, signal);
+    if (read.overflow || !read.bytes) {
+      // A success is never ignored: past its bound it is a failed read, whose outcome is unknown.
+      if (response.ok) throw new Error(`the answer exceeds ${JSON_BODY_MAX_BYTES} bytes`);
+      return { body: undefined };
     }
+    const text = new TextDecoder().decode(read.bytes);
     if (text === "") return { body: undefined };
     try {
       return { body: JSON.parse(text) as unknown };
@@ -160,24 +165,34 @@ async function readBody(response: Response, limit: number | undefined): Promise<
       return { body: undefined };
     }
   }
-  return readBytes(response, limit);
+  return readBytes(response, limit, signal);
 }
 
-/** The body as bytes, stopping once it passes `limit`. */
-async function readBytes(response: Response, limit: number): Promise<{ body: undefined; bytes?: Uint8Array; overflow?: boolean }> {
+/**
+ * The body as bytes, stopping once it passes `limit`. `signal` (the call's
+ * deadline) cancels the read even when the transport did not tie the body
+ * to it, so a body that stalls cannot outlive the call.
+ */
+async function readBytes(response: Response, limit: number, signal: AbortSignal): Promise<{ body: undefined; bytes?: Uint8Array; overflow?: boolean }> {
+  signal.throwIfAborted();
   const reader = response.body?.getReader();
   if (!reader) return { body: undefined, bytes: new Uint8Array(0) };
+  const stop = () => { void reader.cancel(signal.reason).catch(() => {}); };
+  signal.addEventListener("abort", stop, { once: true });
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel().catch(() => {});
-      return { body: undefined, overflow: true };
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      chunks.push(value);
+      size += value.byteLength;
+      if (size > limit) return { body: undefined, overflow: true };
     }
+  } finally {
+    signal.removeEventListener("abort", stop);
+    await reader.cancel().catch(() => {});
   }
   const bytes = new Uint8Array(size);
   let offset = 0;
@@ -217,7 +232,7 @@ async function send(ctx: ComputeContext, spec: CallSpec, red: Redactor): Promise
     return { kind: "transport", sent: true, reason: red.text(`${spec.label}: ${(error as Error)?.message ?? "transport failure"}`) };
   }
   try {
-    const read = await readBody(response, spec.readBytes);
+    const read = await readBody(response, spec.readBytes, ctx.signal);
     return { kind: "response", status: response.status, headers: response.headers, ...read };
   } catch (error) {
     return { kind: "transport", sent: true, reason: red.text(`${spec.label}: reading the answer failed: ${(error as Error)?.message ?? "unknown"}`) };

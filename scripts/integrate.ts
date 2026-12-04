@@ -9,6 +9,7 @@ import { isAncestor as gitAncestor } from "./red-main-cli";
 import { expeditedProblems, expeditedTests, fixProbeTitle, probeReceipt, type FeedbackEvidence, type ProbeEvidence } from "./red-main-expedite";
 import { receiptFromBody, receiptRefusal } from "./check-receipt";
 import { reviewGate as recordedReview } from "./review-receipt";
+import { gitResult } from "./lib/git";
 import type { API } from "./proof-api";
 import { classify as classifyProofSystem } from "./proof-system";
 import { checkQualification as qualify, laneRefusal, readLane as laneAt, type MainRun } from "./proof-system-lane";
@@ -64,10 +65,10 @@ function processIntegrateIo(): IntegrateIO {
     now: () => performance.now(), sleep: ms => Bun.sleep(ms),
     setInterval: (tick, ms) => setInterval(tick, ms), clearInterval: timer => clearInterval(timer as ReturnType<typeof setInterval>),
     out: line => console.log(line), err: line => console.error(line),
-    hasCommit: (sha, cwd) => Bun.spawnSync(["git", "cat-file", "-e", `${sha}^{commit}`], { cwd }).exitCode === 0,
+    hasCommit: (sha, cwd) => gitResult(cwd, ["cat-file", "-e", `${sha}^{commit}`]).code === 0,
     mergeTree(base, head, cwd) {
-      const merged = Bun.spawnSync(["git", "merge-tree", "--write-tree", base, head], { cwd, stdout: "pipe", stderr: "pipe" });
-      return { exitCode: merged.exitCode, stdout: new TextDecoder().decode(merged.stdout) };
+      const merged = gitResult(cwd, ["merge-tree", "--write-tree", base, head]);
+      return { exitCode: merged.code, stdout: merged.stdout };
     },
     write: (path, text) => Bun.write(path, text),
     run(command) {

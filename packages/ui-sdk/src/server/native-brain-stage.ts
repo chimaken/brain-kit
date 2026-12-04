@@ -1,8 +1,16 @@
 /** Fixed privileged OverlayFS setup and metadata inspection for the native broker. */
-import { NATIVE_CHECKPOINT_READER_PROGRAM, type NativeCheckpointReadRequest } from "./native-checkpoint-reader.js";
+import {
+  NATIVE_CHECKPOINT_READER_PROGRAM,
+  type NativeCheckpointReadRequest,
+} from "./native-checkpoint-reader.js";
 import { readFileSync } from "node:fs";
 import { parseProcStat } from "./proc-identity.js";
-import { NativeBrainManagerError, NATIVE_CONTROL_BYTES, type NativeStage, type NativeStageChange } from "./native-brain-manager-protocol.js";
+import {
+  NativeBrainManagerError,
+  NATIVE_CONTROL_BYTES,
+  type NativeStage,
+  type NativeStageChange,
+} from "./native-brain-manager-protocol.js";
 
 // No repository code, caller program, environment, path discovery or shell
 // evaluation. Mount authority exists only during this root-owned setup.
@@ -109,81 +117,254 @@ function processStart(pid: number): string {
 }
 
 /** The response identifies a fixed keeper, never a requester-selected PID or mount. */
-export async function startNativeStage(options: { id: string; checkpointId: string; checkpointUuid: string; sourceUuid: string;
-  path: string; lower: string; appUid: number; appGid: number; workerUid?: number; allowanceBytes: number; timeoutMs: number; signal?: AbortSignal }) {
+export async function startNativeStage(options: {
+  id: string;
+  checkpointId: string;
+  checkpointUuid: string;
+  sourceUuid: string;
+  path: string;
+  lower: string;
+  appUid: number;
+  appGid: number;
+  workerUid?: number;
+  allowanceBytes: number;
+  timeoutMs: number;
+  signal?: AbortSignal;
+}) {
   if (/[,:\\]/.test(options.path) || /[,:\\]/.test(options.lower))
-    throw new NativeBrainManagerError("unsupported", "Trusted OverlayFS requires managed paths without mount-option delimiters.");
-  const child = Bun.spawn(["/usr/bin/unshare", "--mount", "/usr/bin/python3", "-I", "-S", "-c", STAGE_PROGRAM,
-    options.path, options.lower, String(options.appUid), String(options.appGid), String(options.allowanceBytes), String(options.workerUid ?? 0), NATIVE_CHECKPOINT_READER_PROGRAM, String(options.timeoutMs / 1000)], {
-    cwd: "/", env: {}, stdin: "pipe", stdout: "pipe", stderr: "pipe",
-  });
-  const reader = child.stdout.getReader(); let pending = new Uint8Array(0), closed = false, failed = false;
-  const errors = new Response(child.stderr).text(); void errors.catch(() => {});
+    throw new NativeBrainManagerError(
+      "unsupported",
+      "Trusted OverlayFS requires managed paths without mount-option delimiters.",
+    );
+  const child = Bun.spawn(
+    [
+      "/usr/bin/unshare",
+      "--mount",
+      "/usr/bin/python3",
+      "-I",
+      "-S",
+      "-c",
+      STAGE_PROGRAM,
+      options.path,
+      options.lower,
+      String(options.appUid),
+      String(options.appGid),
+      String(options.allowanceBytes),
+      String(options.workerUid ?? 0),
+      NATIVE_CHECKPOINT_READER_PROGRAM,
+      String(options.timeoutMs / 1000),
+    ],
+    {
+      cwd: "/",
+      env: {},
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  const reader = child.stdout.getReader();
+  let pending = new Uint8Array(0),
+    closed = false,
+    failed = false;
+  const errors = new Response(child.stderr).text();
+  void errors.catch(() => {});
   async function line(): Promise<string> {
     for (;;) {
       const at = pending.indexOf(10);
-      if (at >= 0) { if (at > NATIVE_CONTROL_BYTES) throw new NativeBrainManagerError("capacity", "Trusted stage metadata line exceeded its bound."); const bytes = pending.slice(0, at); pending = pending.slice(at + 1); return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-      if (pending.byteLength > NATIVE_CONTROL_BYTES) throw new NativeBrainManagerError("capacity", "Trusted stage metadata line exceeded its bound.");
+      if (at >= 0) {
+        if (at > NATIVE_CONTROL_BYTES)
+          throw new NativeBrainManagerError(
+            "capacity",
+            "Trusted stage metadata line exceeded its bound.",
+          );
+        const bytes = pending.slice(0, at);
+        pending = pending.slice(at + 1);
+        return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      }
+      if (pending.byteLength > NATIVE_CONTROL_BYTES)
+        throw new NativeBrainManagerError(
+          "capacity",
+          "Trusted stage metadata line exceeded its bound.",
+        );
       const item = await reader.read();
-      if (item.done) throw new NativeBrainManagerError("unavailable", `Trusted stage helper exited before completion: ${(await errors).slice(0, 300)}`);
-      const joined = new Uint8Array(pending.byteLength + item.value.byteLength); joined.set(pending); joined.set(item.value, pending.byteLength); pending = joined;
+      if (item.done)
+        throw new NativeBrainManagerError(
+          "unavailable",
+          `Trusted stage helper exited before completion: ${(await errors).slice(0, 300)}`,
+        );
+      const joined = new Uint8Array(pending.byteLength + item.value.byteLength);
+      joined.set(pending);
+      joined.set(item.value, pending.byteLength);
+      pending = joined;
     }
   }
   async function bounded<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined, stop: (() => void) | undefined;
     const failure = new Promise<never>((_resolve, reject) => {
-      stop = () => { failed = true; child.kill("SIGKILL"); reject(new NativeBrainManagerError("unknown", "Trusted stage operation was interrupted; outputs are unavailable until ownership cleanup.")); };
-      timer = setTimeout(stop, options.timeoutMs); signal?.addEventListener("abort", stop, { once: true });
+      stop = () => {
+        failed = true;
+        child.kill("SIGKILL");
+        reject(
+          new NativeBrainManagerError(
+            "unknown",
+            "Trusted stage operation was interrupted; outputs are unavailable until ownership cleanup.",
+          ),
+        );
+      };
+      timer = setTimeout(stop, options.timeoutMs);
+      signal?.addEventListener("abort", stop, { once: true });
       if (signal?.aborted) stop();
     });
-    try { return await Promise.race([fn(), failure]); }
-    finally { clearTimeout(timer); if (stop) signal?.removeEventListener("abort", stop); }
+    try {
+      return await Promise.race([fn(), failure]);
+    } finally {
+      clearTimeout(timer);
+      if (stop) signal?.removeEventListener("abort", stop);
+    }
   }
   let stage: NativeStage, mountNamespaceInode: string, mergedDevice: string, mergedInode: string;
   try {
     const ready = JSON.parse(await bounded(line, options.signal));
-    if (!Number.isSafeInteger(ready.pid) || ready.pid <= 0 || !/^[1-9][0-9]*$/.test(ready.start) || processStart(ready.pid) !== ready.start)
-      throw new NativeBrainManagerError("unavailable", "Stage keeper identity could not be verified in this PID namespace.");
-    if (!/^[1-9][0-9]*$/.test(ready.mergedDevice) || !/^[1-9][0-9]*$/.test(ready.mergedInode) || !/^[1-9][0-9]*$/.test(ready.mountNamespaceInode) || !/^[1-9][0-9]*$/.test(ready.device) || !/^[1-9][0-9]*$/.test(ready.inode))
-      throw new NativeBrainManagerError("unknown", "Stage helper did not return its fixed mounted-root identity.");
-    mountNamespaceInode = ready.mountNamespaceInode; mergedDevice = ready.mergedDevice; mergedInode = ready.mergedInode;
-    stage = { id: options.id, checkpointId: options.checkpointId, checkpointUuid: options.checkpointUuid, sourceUuid: options.sourceUuid,
-      path: options.path, namespacePid: ready.pid, namespaceStart: ready.start, appUid: options.appUid, appGid: options.appGid,
-      allowanceBytes: options.allowanceBytes, rootDevice: ready.device, rootInode: ready.inode };
-  } catch (error) { child.kill("SIGKILL"); await child.exited; throw error; }
-  return { stage, mountNamespaceInode, mergedDevice, mergedInode,
-    async read(request: { id: string; token: string; socketPath: string; request: NativeCheckpointReadRequest }, signal?: AbortSignal) {
-      if (!options.workerUid || closed || failed || processStart(stage.namespacePid) !== stage.namespaceStart)
-        throw new NativeBrainManagerError("unavailable", "Stage reader requires a live owned stage and fixed worker identity.");
+    if (
+      !Number.isSafeInteger(ready.pid) ||
+      ready.pid <= 0 ||
+      !/^[1-9][0-9]*$/.test(ready.start) ||
+      processStart(ready.pid) !== ready.start
+    )
+      throw new NativeBrainManagerError(
+        "unavailable",
+        "Stage keeper identity could not be verified in this PID namespace.",
+      );
+    if (
+      !/^[1-9][0-9]*$/.test(ready.mergedDevice) ||
+      !/^[1-9][0-9]*$/.test(ready.mergedInode) ||
+      !/^[1-9][0-9]*$/.test(ready.mountNamespaceInode) ||
+      !/^[1-9][0-9]*$/.test(ready.device) ||
+      !/^[1-9][0-9]*$/.test(ready.inode)
+    )
+      throw new NativeBrainManagerError(
+        "unknown",
+        "Stage helper did not return its fixed mounted-root identity.",
+      );
+    mountNamespaceInode = ready.mountNamespaceInode;
+    mergedDevice = ready.mergedDevice;
+    mergedInode = ready.mergedInode;
+    stage = {
+      id: options.id,
+      checkpointId: options.checkpointId,
+      checkpointUuid: options.checkpointUuid,
+      sourceUuid: options.sourceUuid,
+      path: options.path,
+      namespacePid: ready.pid,
+      namespaceStart: ready.start,
+      appUid: options.appUid,
+      appGid: options.appGid,
+      allowanceBytes: options.allowanceBytes,
+      rootDevice: ready.device,
+      rootInode: ready.inode,
+    };
+  } catch (error) {
+    child.kill("SIGKILL");
+    await child.exited;
+    throw error;
+  }
+  return {
+    stage,
+    mountNamespaceInode,
+    mergedDevice,
+    mergedInode,
+    async read(
+      request: {
+        id: string;
+        token: string;
+        socketPath: string;
+        request: NativeCheckpointReadRequest;
+      },
+      signal?: AbortSignal,
+    ) {
+      if (
+        !options.workerUid ||
+        closed ||
+        failed ||
+        processStart(stage.namespacePid) !== stage.namespaceStart
+      )
+        throw new NativeBrainManagerError(
+          "unavailable",
+          "Stage reader requires a live owned stage and fixed worker identity.",
+        );
       await child.stdin.write("reader " + JSON.stringify(request) + "\n");
       const receipt = JSON.parse(await bounded(line, signal));
-      if (receipt.reader !== request.id) throw new NativeBrainManagerError("unknown", "Stage reader identity differs from its request.");
+      if (receipt.reader !== request.id)
+        throw new NativeBrainManagerError(
+          "unknown",
+          "Stage reader identity differs from its request.",
+        );
       let stopped = false;
-      return { async close() {
-        if (stopped || closed || failed) return; stopped = true;
-        await child.stdin.write("cancel-reader " + request.id + "\n");
-        const receipt = JSON.parse(await bounded(line));
-        if (receipt.closed !== request.id) throw new NativeBrainManagerError("unknown", "Stage reader cleanup identity differs.");
-      } };
+      return {
+        async close() {
+          if (stopped || closed || failed) return;
+          stopped = true;
+          await child.stdin.write("cancel-reader " + request.id + "\n");
+          const receipt = JSON.parse(await bounded(line));
+          if (receipt.closed !== request.id)
+            throw new NativeBrainManagerError("unknown", "Stage reader cleanup identity differs.");
+        },
+      };
     },
     async *inspect(signal?: AbortSignal): AsyncGenerator<NativeStageChange> {
       if (closed || failed || processStart(stage.namespacePid) !== stage.namespaceStart)
-        throw new NativeBrainManagerError("unavailable", "Trusted stage keeper is unavailable; discard outputs and reconcile its ownership.");
-      await child.stdin.write("inspect\n"); let entries = 0, complete = false;
-      try { for (;;) {
-        const raw = await bounded(line, signal), row = JSON.parse(raw);
-        if (row.done === true) { if (row.entries !== entries) throw Error("Stage inspection count mismatch"); complete = true; return; }
-        if (++entries > 200_000 || Object.keys(row).sort().join(",") !== "kind,pathHex" || !["entry", "whiteout", "opaque"].includes(row.kind)
-          || typeof row.pathHex !== "string" || !/^(?:[0-9a-f]{2})+$/.test(row.pathHex)) throw Error("Invalid stage metadata");
-        yield row;
-      } } finally { if (!complete) { failed = true; child.kill("SIGKILL"); await child.exited; } }
+        throw new NativeBrainManagerError(
+          "unavailable",
+          "Trusted stage keeper is unavailable; discard outputs and reconcile its ownership.",
+        );
+      await child.stdin.write("inspect\n");
+      let entries = 0,
+        complete = false;
+      try {
+        for (;;) {
+          const raw = await bounded(line, signal),
+            row = JSON.parse(raw);
+          if (row.done === true) {
+            if (row.entries !== entries) throw Error("Stage inspection count mismatch");
+            complete = true;
+            return;
+          }
+          if (
+            ++entries > 200_000 ||
+            Object.keys(row).sort().join(",") !== "kind,pathHex" ||
+            !["entry", "whiteout", "opaque"].includes(row.kind) ||
+            typeof row.pathHex !== "string" ||
+            !/^(?:[0-9a-f]{2})+$/.test(row.pathHex)
+          )
+            throw Error("Invalid stage metadata");
+          yield row;
+        }
+      } finally {
+        if (!complete) {
+          failed = true;
+          child.kill("SIGKILL");
+          await child.exited;
+        }
+      }
     },
     async close() {
-      if (closed) return; closed = true;
-      if (!failed) { try { await child.stdin.write("release\n"); await child.stdin.end(); } catch { child.kill("SIGKILL"); } }
-      else child.kill("SIGKILL");
-      const code = await bounded(() => child.exited); await reader.cancel();
-      if (!failed && code !== 0) throw new NativeBrainManagerError("unknown", `Trusted stage cleanup exited ${code}: ${(await errors).slice(0,300)}`);
+      if (closed) return;
+      closed = true;
+      if (!failed) {
+        try {
+          await child.stdin.write("release\n");
+          await child.stdin.end();
+        } catch {
+          child.kill("SIGKILL");
+        }
+      } else child.kill("SIGKILL");
+      const code = await bounded(() => child.exited);
+      await reader.cancel();
+      if (!failed && code !== 0)
+        throw new NativeBrainManagerError(
+          "unknown",
+          `Trusted stage cleanup exited ${code}: ${(await errors).slice(0, 300)}`,
+        );
     },
   };
 }

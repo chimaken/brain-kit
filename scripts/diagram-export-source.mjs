@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {chmodSync,existsSync,lstatSync,mkdirSync,readFileSync,readdirSync,realpathSync,symlinkSync,writeFileSync} from "node:fs";
 import {dirname,join,resolve} from "node:path";
 import {diagramInstallationIdentity} from "./diagram-export-installation.mjs";
-const workspaceNames=Object.freeze({common:"@schlessera/brain-common",core:"@schlessera/brain",geo:"@schlessera/brain-geo","module-diagrams":"@schlessera/brain-module-diagrams","render-template":"@schlessera/brain-render-template","ui-render-puppeteer":"@schlessera/brain-render-puppeteer"});
+const workspaceNames=Object.freeze({apify:"@schlessera/brain-apify",common:"@schlessera/brain-common",core:"@schlessera/brain",geo:"@schlessera/brain-geo","module-diagrams":"@schlessera/brain-module-diagrams","render-template":"@schlessera/brain-render-template","ui-render-puppeteer":"@schlessera/brain-render-puppeteer"});
 export const diagramSourceDomains=Object.freeze(Object.keys(workspaceNames));
 export const diagramSourceSetup=Object.freeze(["package.json","bun.lock","tsconfig.json","bunfig.toml","scripts/test-network-child-preload.ts","scripts/test-network-guard.ts","scripts/workspace-lease.mjs","scripts/diagram-export-source.mjs","scripts/prepare-diagram-export-source.mjs","scripts/visual.mjs", "scripts/browser-offline-entry.py","scripts/diagram-export-installation.mjs","scripts/diagram-export-producer.mjs"]);
 /** @type {(path:string)=>boolean} */

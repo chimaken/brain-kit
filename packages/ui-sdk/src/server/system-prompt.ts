@@ -237,7 +237,11 @@ export interface SurfaceTools {
  */
 const SURFACE_TOOL_KEYS: Record<BridgeToolName, keyof SurfaceTools> = {
   propose_policy_change: "policyChange",
-  inbox_list: "inboxList", inbox_get: "inboxGet", inbox_add: "inboxAdd", resolve_action: "resolveAction", complete_share: "completeShare",
+  inbox_list: "inboxList",
+  inbox_get: "inboxGet",
+  inbox_add: "inboxAdd",
+  resolve_action: "resolveAction",
+  complete_share: "completeShare",
   [ASK_USER_CONTRACT.name]: "askUser",
   [ASK_USER_LIST_CONTRACT.name]: "askUserList",
   [ASK_USER_RANK_CONTRACT.name]: "askUserRank",
@@ -248,9 +252,15 @@ const SURFACE_TOOL_KEYS: Record<BridgeToolName, keyof SurfaceTools> = {
   [QUERY_ACTIVITY_CONTRACT.name]: "activity",
   [SHOW_BLOCK_CONTRACT.name]: "block",
   [TURN_TEMP_CONTRACT.name]: "turnTemp",
-  reference_source: "referenceSource", reference_worktree: "referenceWorktree", reference_read: "referenceRead",
-  brain_compute_health: "computeHealth", brain_compute_plan: "computePlan", brain_compute_run: "computeRun",
-  brain_compute_status: "computeStatus", brain_compute_cancel: "computeCancel", brain_compute_collect: "computeCollect",
+  reference_source: "referenceSource",
+  reference_worktree: "referenceWorktree",
+  reference_read: "referenceRead",
+  brain_compute_health: "computeHealth",
+  brain_compute_plan: "computePlan",
+  brain_compute_run: "computeRun",
+  brain_compute_status: "computeStatus",
+  brain_compute_cancel: "computeCancel",
+  brain_compute_collect: "computeCollect",
 };
 
 /**
@@ -260,9 +270,16 @@ const SURFACE_TOOL_KEYS: Record<BridgeToolName, keyof SurfaceTools> = {
  * carries its own brief and this function cannot skip one. `tests/` asserts
  * that every contract in `BRIDGE_TOOL_CONTRACTS` reaches the prompt.
  */
-function toolSection(tools: SurfaceTools, webSearch?: WebSearchBrief, webTools?: boolean, githubTools?: GithubToolsBrief, googleTools?: GoogleToolsBrief): string {
-  const lines = toolBriefLines(BRIDGE_TOOL_CONTRACTS, (contract) =>
-    tools[SURFACE_TOOL_KEYS[contract.name as BridgeToolName]]
+function toolSection(
+  tools: SurfaceTools,
+  webSearch?: WebSearchBrief,
+  webTools?: boolean,
+  githubTools?: GithubToolsBrief,
+  googleTools?: GoogleToolsBrief,
+): string {
+  const lines = toolBriefLines(
+    BRIDGE_TOOL_CONTRACTS,
+    (contract) => tools[SURFACE_TOOL_KEYS[contract.name as BridgeToolName]],
   );
   if (webTools) lines.push(webToolsLine());
   if (githubTools) lines.push(githubToolsLine(githubTools));
@@ -278,8 +295,12 @@ function toolSection(tools: SurfaceTools, webSearch?: WebSearchBrief, webTools?:
  * tools' own descriptions carry their parameters.
  */
 function webToolsLine(): string {
-  const deferred = WEB_TOOL_UNAVAILABLE_FEATURES.filter((feature) => feature.kind === "deferred").map((feature) => feature.label);
-  const excluded = WEB_TOOL_UNAVAILABLE_FEATURES.filter((feature) => feature.kind === "excluded").map((feature) => feature.label);
+  const deferred = WEB_TOOL_UNAVAILABLE_FEATURES.filter(
+    (feature) => feature.kind === "deferred",
+  ).map((feature) => feature.label);
+  const excluded = WEB_TOOL_UNAVAILABLE_FEATURES.filter(
+    (feature) => feature.kind === "excluded",
+  ).map((feature) => feature.label);
   return `- **Web tools run on the host.** \`web_search\`, \`fetch_content\`,
   \`get_search_content\` and \`source_check\` use the provider the host configured;
   omit \`provider\` unless the reader asks for one. Not available here, and
@@ -289,7 +310,12 @@ function webToolsLine(): string {
 }
 
 /** The host GitHub tools' names as this backend's model sees them (#3791). */
-export interface GithubToolsBrief { read: string; search: string; create: string; comment: string }
+export interface GithubToolsBrief {
+  read: string;
+  search: string;
+  create: string;
+  comment: string;
+}
 
 /**
  * GitHub goes through the host tools (#3791): the worker never holds a GitHub
@@ -309,7 +335,14 @@ function githubToolsLine(tools: GithubToolsBrief): string {
 }
 
 /** The host Gmail tools' names as this backend's model sees them (#4207). */
-export interface GoogleToolsBrief { search: string; read: string; modify: string; trash: string; draft: string; send: string }
+export interface GoogleToolsBrief {
+  search: string;
+  read: string;
+  modify: string;
+  trash: string;
+  draft: string;
+  send: string;
+}
 
 /**
  * Gmail goes through the host tools (#4207): the worker never holds a Google
@@ -399,7 +432,7 @@ export function describeClient(env: ClientEnvironment): string {
     has.push(
       env.shareFiles
         ? "the OS share sheet, files included"
-        : "the OS share sheet, but for text and links only — not files"
+        : "the OS share sheet, but for text and links only — not files",
     );
   } else {
     lacks.push("any OS share sheet — shared output arrives as a download");
@@ -415,7 +448,7 @@ export function describeClient(env: ClientEnvironment): string {
       env.viewportWidth < 700
         ? `The reading column is about ${env.viewportWidth}px wide, so a table ` +
             `past three or four columns will not fit.`
-        : `The reading column is about ${env.viewportWidth}px wide.`
+        : `The reading column is about ${env.viewportWidth}px wide.`,
     );
   }
   if (env.locale || env.timeZone) {
@@ -455,7 +488,7 @@ export function buildSystemPromptAppend(
     githubTools?: GithubToolsBrief;
     /** The session lists the host Gmail tools (#4207) under these names; the brief sends Gmail through them. */
     googleTools?: GoogleToolsBrief;
-  } = {}
+  } = {},
 ): string {
   const device = opts.client ? describeClient(opts.client) : UNKNOWN_DEVICE;
   return `${BRAIN_UI_SYSTEM_PROMPT_APPEND}${turnLifecycleSection(opts.turnBudgetMs, opts.execution)}${toolSection(opts.tools ?? {}, opts.webSearch, opts.webTools, opts.githubTools, opts.googleTools)}

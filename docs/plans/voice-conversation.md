@@ -25,9 +25,9 @@ chat transcript remains the record. Voice attaches to one selected chat session;
 background sessions have visual notifications, not competing voices.
 
 The current input seam mints a dictation session (`SpeechProvider`,
-`packages/ui-sdk/src/server/speech.ts:26-44`). The phase-1 driver guards against
+`packages/ui-sdk/src/server/speech.ts`). The phase-1 driver guards against
 late starts after cancellation
-(`useDictation`, `packages/ui-react/src/voice/use-dictation.ts:26-40`). That path
+(`useDictation`, `packages/ui-react/src/voice/use-dictation.ts`). That path
 continues to mean capture, review, send. Conversation is a separate explicit
 choice beside Dictate; it does not change Dictate's default or settle #91's
 desktop-sheet sizing.
@@ -49,7 +49,7 @@ The binding constraints are:
 - A single-question `ask_user` may consume a composer answer. Multiple
   questions and `ask_user_list` do not. The current guard is
   (`questionForTypedAnswer`,
-  `packages/ui-react/src/lib/ask-user-typed.ts:33-35`). The
+  `packages/ui-react/src/lib/ask-user-typed.ts`). The
   [list contract](../integration-contract/mcp.md#ask_user_list-additive-in-0400)
   requires a reader and withholds the tool under `noGrantSurface`; voice does
   not widen it.
@@ -207,7 +207,7 @@ existing pronunciation overrides only as disclosed text correction, retaining
 the distinction between recognized words and submitted text. The present
 `AsrEvent` carries partial/final text and `endsTurn`, not confidence, overlap
 evidence or an output transcript (`AsrEvent`,
-`packages/ui-sdk/src/protocol.ts:2272`). #317 must resolve those gaps rather
+`packages/ui-sdk/src/protocol.ts`). #317 must resolve those gaps rather
 than pretending that dictation supplies them.
 
 Assistant text remains the generated answer; playback progress is a separate
@@ -356,7 +356,7 @@ require their own live window and are not silently added to an earlier snapshot.
 Send each denial using the existing `tool_denial`, `toolUseId`, echoed `turnId`,
 `channel: "voice"` and a message naming the recognized phrase and ambiguity
 where applicable (`ClientToolDenial`,
-`packages/ui-sdk/src/protocol.ts:802-810`). Before transmitting or playing a
+`packages/ui-sdk/src/protocol.ts`). Before transmitting or playing a
 queued announcement, recheck liveness. Duplicate/late events do not decide a
 replacement request. "brain, stop" outside a pending window is ordinary
 transcript text, including as a possible single-question answer.
@@ -377,10 +377,10 @@ once, using the host outcome as truth.
 
 Silence produces no reminder. At expiry the server denies and removes pending
 requests (`drainPendingForTurn`,
-`packages/ui-server/src/ws/turns.ts:711-745`). Clear the correlated card's
+`packages/ui-server/src/ws/turns.ts`). Clear the correlated card's
 actionable state on the host terminal outcome even if no `tool_result` arrives;
 the current terminal-frame contract is (`ServerResultMessage`,
-`packages/ui-sdk/src/protocol.ts:1211-1221`). Keep the existing card/receipt in
+`packages/ui-sdk/src/protocol.ts`). Keep the existing card/receipt in
 the transcript with "Expired · denied" and no live approval controls. Speak
 once: "I stopped without doing it. Ask me again when you can look at a screen."
 Cancellation similarly resolves only the requests of the cancelled turn.

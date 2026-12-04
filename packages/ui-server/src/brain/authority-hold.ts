@@ -27,7 +27,10 @@ export interface AuthorityHold {
 
 /** A check found authority held rather than revoked: nothing was committed, and the route may wait and retry. */
 export class AuthorityHeld extends Error {
-  constructor() { super("This turn's changes are held by a journal observation or a scope pause."); this.name = "AuthorityHeld"; }
+  constructor() {
+    super("This turn's changes are held by a journal observation or a scope pause.");
+    this.name = "AuthorityHeld";
+  }
 }
 
 /**
@@ -37,25 +40,39 @@ export class AuthorityHeld extends Error {
  * subscribed to once at a time, so rechecks never pile reactions onto a
  * stalled journal.
  */
-export async function waitWhile(pending: () => boolean, settled: () => Promise<unknown>, signal: AbortSignal, deadline: number): Promise<boolean> {
-  let subscribed = false, wake: (() => void) | undefined;
+export async function waitWhile(
+  pending: () => boolean,
+  settled: () => Promise<unknown>,
+  signal: AbortSignal,
+  deadline: number,
+): Promise<boolean> {
+  let subscribed = false,
+    wake: (() => void) | undefined;
   while (pending()) {
     const remaining = deadline - Date.now();
     if (signal.aborted || remaining <= 0) return false;
     if (!subscribed) {
       subscribed = true;
-      const done = () => { subscribed = false; wake?.(); };
+      const done = () => {
+        subscribed = false;
+        wake?.();
+      };
       void settled().then(done, done);
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await new Promise<void>(resolve => {
-        wake = () => resolve(); timer = setTimeout(wake, Math.min(remaining, AUTHORITY_RECHECK_MS));
+      await new Promise<void>((resolve) => {
+        wake = () => resolve();
+        timer = setTimeout(wake, Math.min(remaining, AUTHORITY_RECHECK_MS));
         signal.addEventListener("abort", wake, { once: true });
       });
-    } finally { clearTimeout(timer); if (wake) signal.removeEventListener("abort", wake); wake = undefined; }
+    } finally {
+      clearTimeout(timer);
+      if (wake) signal.removeEventListener("abort", wake);
+      wake = undefined;
+    }
     // A settlement that is already due must not spin through microtasks.
-    if (!subscribed) await new Promise(resolve => setImmediate(resolve));
+    if (!subscribed) await new Promise((resolve) => setImmediate(resolve));
   }
   return true;
 }
@@ -65,8 +82,17 @@ export async function waitWhile(pending: () => boolean, settled: () => Promise<u
  * passes. True when no hold remains or authority is gone; the caller still
  * rechecks authority synchronously, in the tick its effect starts.
  */
-export function waitForAuthority(hold: AuthorityHold, signal: AbortSignal, deadline: number): Promise<boolean> {
-  return waitWhile(() => hold.active(), () => hold.settled(), signal, deadline);
+export function waitForAuthority(
+  hold: AuthorityHold,
+  signal: AbortSignal,
+  deadline: number,
+): Promise<boolean> {
+  return waitWhile(
+    () => hold.active(),
+    () => hold.settled(),
+    signal,
+    deadline,
+  );
 }
 
 /**
@@ -74,10 +100,17 @@ export function waitForAuthority(hold: AuthorityHold, signal: AbortSignal, deadl
  * `AuthorityHeld`: then it waits like `retryHeld`. A caller's synchronous
  * prefix stays synchronous while no hold is active.
  */
-export function admitHeld(hold: AuthorityHold | undefined, signal: AbortSignal, check: () => void, expired: () => never,
-  budget: { deadline?: number } = {}): Promise<void> | undefined {
-  try { check(); return undefined; }
-  catch (error) {
+export function admitHeld(
+  hold: AuthorityHold | undefined,
+  signal: AbortSignal,
+  check: () => void,
+  expired: () => never,
+  budget: { deadline?: number } = {},
+): Promise<void> | undefined {
+  try {
+    check();
+    return undefined;
+  } catch (error) {
     if (!(error instanceof AuthorityHeld) || !hold) throw error;
     return retryHeld(hold, signal, check, expired, budget);
   }
@@ -89,14 +122,20 @@ export function admitHeld(hold: AuthorityHold | undefined, signal: AbortSignal, 
  * or the turn is cancelled; an attempt that reports a hold has committed
  * nothing. Calls that share `budget` share one bound.
  */
-export async function retryHeld<T>(hold: AuthorityHold | undefined, signal: AbortSignal, attempt: () => T | Promise<T>, expired: () => never,
-  budget: { deadline?: number } = {}): Promise<T> {
+export async function retryHeld<T>(
+  hold: AuthorityHold | undefined,
+  signal: AbortSignal,
+  attempt: () => T | Promise<T>,
+  expired: () => never,
+  budget: { deadline?: number } = {},
+): Promise<T> {
   for (;;) {
-    try { return await attempt(); }
-    catch (error) {
+    try {
+      return await attempt();
+    } catch (error) {
       if (!(error instanceof AuthorityHeld) || !hold) throw error;
       budget.deadline ??= Date.now() + hold.waitMs;
-      if (!await waitForAuthority(hold, signal, budget.deadline) || signal.aborted) expired();
+      if (!(await waitForAuthority(hold, signal, budget.deadline)) || signal.aborted) expired();
     }
   }
 }
