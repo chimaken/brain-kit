@@ -24,6 +24,7 @@ type Options = {
 function fixture(options: Options = {}) {
   const writes: string[][] = [], outs: string[] = [], errs: string[] = [], published: RedMainRecord[] = [];
   let merged = false, dispatched = 0, readied = false;
+  let elapsed = NOW;
   const pull = () => ({ state: "open", draft: true, merged, merge_commit_sha: merged ? SQUASH : null, body: receiptBlock(RECEIPT), milestone: { title: "0.45.0" },
     head: { sha: options.liveHead ?? HEAD, repo: { full_name: REPO } }, base: { ref: "main", sha: BASE, repo: { full_name: REPO } } });
   const replies: Record<string, () => unknown> = {
@@ -78,7 +79,8 @@ function fixture(options: Options = {}) {
         if (args[0] === "diff") return options.core ? "packages/core/src/raft.ts\nraft.md" : "raft.md";
         return "";
       } }),
-    now: () => NOW, sleep: async () => {}, out: line => outs.push(line), err: line => errs.push(line),
+    // Each wait advances the clock, so a wait that never completes reaches its bound instead of spinning.
+    now: () => elapsed, sleep: async ms => { elapsed += ms; }, out: line => outs.push(line), err: line => errs.push(line),
     hasCommit: () => true, mergeTree: () => ({ exitCode: 0, stdout: `${TREE}\n` }),
     isAncestor: () => options.red ?? false,
     reviewGate: async () => options.review ?? null,
@@ -199,4 +201,14 @@ test("a fix head whose probe is still red is refused after its evidence and neve
   expect(await runLand(io)).toBe(1);
   expect(errs.join("\n")).toContain("Expedited fix proof refused: the failing tests were not shown green on the fix head");
   expect(writes.some(args => args[1] === "merge"), "NO_MERGE").toBe(false);
+});
+
+test("expedited evidence that never completes is refused at its bound, never merged", async () => {
+  const { io, writes, errs } = fixture({ fix: "test", red: true, env: EXPEDITED });
+  const write = io.ghWrite;
+  // The probes are dispatched but never appear.
+  io.ghWrite = async (...args) => args[0] === "api" ? "" : write(...args);
+  expect(await runLand(io)).toBe(1);
+  expect(errs.join("\n")).toContain("Expedited fix evidence did not complete within 75 minutes");
+  expect(writes.some(args => args[1] === "merge")).toBe(false);
 });
