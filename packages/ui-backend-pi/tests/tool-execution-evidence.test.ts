@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import { createKeyedLock, type ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { createPiBackend } from "../src/backend";
 

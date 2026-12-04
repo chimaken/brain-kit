@@ -2,14 +2,21 @@
   "extends": "../../tsconfig.json",
   "compilerOptions": {
     "noEmit": false,
+    "composite": true,
+    "incremental": true,
+    "tsBuildInfoFile": "tsconfig.build.tsbuildinfo",
     "declaration": true,
     "declarationMap": true,
     "sourceMap": true,
     "outDir": "dist",
     "rootDir": "src",
     "allowImportingTsExtensions": false,
+    "customConditions": [],
     "types": []
   },
   "include": ["src/**/*.ts", "src/**/*.tsx"],
-  "exclude": ["src/**/*.stories.ts", "src/**/*.stories.tsx"]
+  "exclude": ["src/**/*.stories.ts", "src/**/*.stories.tsx"],
+  "references": [
+    { "path": "../render-template/tsconfig.build.json" }
+  ]
 }

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { createClaudeBackend, type InferenceProfile } from "../packages/ui-backend-claude/src/index";
-import { WORKER_SCRATCH } from "@schlessera/brain-ui-sdk/internal";
+import { WORKER_SCRATCH } from "@schlessera/brain-host-runtime/internal";
 import { createWorkerEffectWitness } from "./worker-effect-witness.js";
 import { CLEARED_API_CREDENTIALS } from "../packages/ui-backend-claude/src/subscription";
 const entry = Bun.resolveSync("@anthropic-ai/claude-agent-sdk", join(import.meta.dir, "../packages/ui-backend-claude/src"));

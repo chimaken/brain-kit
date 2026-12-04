@@ -14,7 +14,7 @@ import { dirname, join, resolve } from "path";
 
 import { createUiDb } from "../src/db/client";
 import { resolveCronConfig } from "../src/config/env.js";
-import { MAINTENANCE_HOME } from "@schlessera/brain-ui-sdk/internal";
+import { MAINTENANCE_HOME } from "@schlessera/brain-host-runtime/internal";
 
 import { createNativeAppFixture } from "./helpers/native-app-fixture.js";
 

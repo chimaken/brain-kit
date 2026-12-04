@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ledgerChildLine } from "../../ui-sdk/tests/maintenance-temp-ledger-protocol";
+import { ledgerChildLine } from "../../host-runtime/tests/maintenance-temp-ledger-protocol";
 
 const roots: string[] = [];
 const children: Bun.Subprocess<"ignore", "pipe", "pipe">[] = [];

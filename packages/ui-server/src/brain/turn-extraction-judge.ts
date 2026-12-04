@@ -16,7 +16,7 @@
  * Whatever stops the call leaves the band on the card.
  */
 import type { EffectiveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
-import type { ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
+import type { ProviderRelayReceipt } from "@schlessera/brain-host-runtime/internal";
 import type { JevClient } from "../classification/jev-client.js";
 import {
   createExtractionJudge,

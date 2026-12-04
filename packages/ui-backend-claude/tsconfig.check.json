@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "outDir": "../../node_modules/.cache/brain-typecheck/ui-backend-claude",
+    "tsBuildInfoFile": "../../node_modules/.cache/brain-typecheck/ui-backend-claude.tsbuildinfo",
+    "customConditions": ["bun"]
+  },
+  "references": [
+    { "path": "../common/tsconfig.check.json" },
+    { "path": "../core/tsconfig.check.json" },
+    { "path": "../host-runtime/tsconfig.check.json" },
+    { "path": "../ui-sdk/tsconfig.check.json" }
+  ]
+}

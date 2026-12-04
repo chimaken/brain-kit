@@ -5,7 +5,7 @@
  * worker-UID reader. Its changes feed the existing journal and scope owner;
  * the brain's checkpoints never cover a worktree.
  */
-import type { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import type { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import type { NativeJournalManager } from "./native-journal-observer.js";
 
 type Client = ReturnType<typeof createNativeBrainManagerClient>;

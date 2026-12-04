@@ -4,6 +4,11 @@ import { join, resolve } from "node:path";
 import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS, PROOF_SHARDS, shardNumbers, type ShardedDomain } from "./proof-shards";
 import { FEEDBACK_AGGREGATE } from "./heavy-feedback";
 import { CATEGORY_JOBS, FEEDBACK_GROUP, renderHeavyFeedbackWorkflow, sameWorkflow } from "./heavy-feedback-workflow";
+
+/** The categories that run built packages and unpack the run's one workspace build (#5257). */
+export const WORKSPACE_BUILD_CONSUMERS = ["pack", "browser", "layout", "endurance", "browser_determinism"] as const;
+/** The build job's artifact: a tar uploaded unzipped, so the bins keep their modes. */
+export const WORKSPACE_BUILD_ARTIFACT = "workspace-build.tar";
 import { actionPinProblems, pinned } from "./action-pins";
 import { listTree } from "./lib/source";
 
@@ -111,7 +116,7 @@ export function workflowProblems(text: string, file: string): string[] {
   if (JSON.stringify(workflow.permissions) !== JSON.stringify(permissions)) fail("workflow permissions must be the specified read-only contents/actions scope");
   const expectedTriggers = file === "ci.yml" ? ["pull_request", "push", "schedule", "workflow_dispatch"] : ["pull_request"];
   if (JSON.stringify(Object.keys(workflow.on ?? {}).sort()) !== JSON.stringify(expectedTriggers)) fail("unexpected contribution triggers");
-  const expectedJobs = file === "ci.yml" ? ["browser", "browser_determinism", "captures", "changeset", "determinism", "endurance", "layout", "pack", "proof", "runtime", "runtime_host", "unit", "verify"] : ["contract"];
+  const expectedJobs = file === "ci.yml" ? ["browser", "browser_determinism", "build", "captures", "changeset", "determinism", "endurance", "layout", "pack", "proof", "runtime", "runtime_host", "unit", "verify"] : ["contract"];
   if (JSON.stringify(Object.keys(workflow.jobs ?? {}).sort()) !== JSON.stringify(expectedJobs)) fail("missing or unexpected CI jobs");
   for (const [name, job] of Object.entries(workflow.jobs ?? {})) {
     if (job["runs-on"] !== "ubuntu-24.04") fail(`${name}: unmapped GitHub-hosted runner`);
@@ -134,12 +139,43 @@ export function workflowProblems(text: string, file: string): string[] {
     const names = ["verify", "pack", "unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance", "determinism", "browser_determinism"];
     for (const name of names) {
       const job = workflow.jobs?.[name];
-      if (job?.needs !== "changeset") fail(`${name}: independent proof must depend only on metadata`);
+      // The categories that run built packages consume the run's one workspace build (#5257);
+      // every other category depends only on metadata.
+      const consumer = (WORKSPACE_BUILD_CONSUMERS as readonly string[]).includes(name);
+      if (JSON.stringify(job?.needs) !== JSON.stringify(consumer ? ["changeset", "build"] : "changeset")) {
+        fail(consumer ? `${name}: proof must depend only on metadata and the shared workspace build` : `${name}: independent proof must depend only on metadata`);
+      }
       // The planner's selection alone decides: no second output may skip a selected category (#4107).
       const selection = `needs.changeset.outputs.${name} == 'true'`;
       // Main pushes run selected proof even when the metadata job fails (#2942);
-      // PR proof still requires a successful metadata job.
-      if (job?.if !== `\${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && ${selection} }}`) fail(`${name}: proof must run on its explicit planner selection alone`);
+      // PR proof still requires a successful metadata job. A failed or skipped build skips the
+      // consumer, and the aggregate refuses a selected category that did not pass.
+      if (job?.if !== `\${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && ${selection}${consumer ? " && needs.build.result == 'success'" : ""} }}`) fail(`${name}: proof must run on its explicit planner selection alone`);
+      if (consumer) {
+        const steps = job?.steps ?? [];
+        if (steps.some(step => /\bbun run build\b|scripts\/build\.ts/.test(step.run ?? ""))) fail(`${name}: must unpack the shared workspace build, not build again`);
+        const download = steps.find(step => step.uses?.startsWith("actions/download-artifact@"));
+        if (download?.with?.name !== WORKSPACE_BUILD_ARTIFACT || download.with?.path !== "tmp") fail(`${name}: must download the shared workspace build into tmp`);
+        const unpacks = name === "pack"
+          ? steps.some(step => step.run === `bun scripts/workspace-build-artifact.ts unpack tmp/${WORKSPACE_BUILD_ARTIFACT}`)
+          : steps.some(step => step.run?.startsWith(`bun scripts/ci-proof.ts ${name}`) && step.env?.BRAIN_WORKSPACE_BUILD === `tmp/${WORKSPACE_BUILD_ARTIFACT}`);
+        if (!unpacks || steps.indexOf(download!) > steps.findIndex(step => step.run?.includes("workspace-build-artifact.ts unpack") || step.run?.startsWith("bun scripts/ci-proof.ts"))) {
+          fail(`${name}: must unpack the downloaded workspace build before its proof`);
+        }
+      }
+    }
+    // The one workspace build runs whenever any consumer is selected, and uploads the archive they unpack.
+    const build = workflow.jobs?.build;
+    const anyConsumer = WORKSPACE_BUILD_CONSUMERS.map(name => `needs.changeset.outputs.${name} == 'true'`).join(" || ");
+    if (build?.needs !== "changeset" || build?.if !== `\${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && (${anyConsumer}) }}`) {
+      fail("build: must run on metadata whenever a consumer of the shared workspace build is selected");
+    }
+    const buildSteps = build?.steps ?? [];
+    const packStep = buildSteps.findIndex(step => step.run === `bun scripts/workspace-build-artifact.ts pack tmp/${WORKSPACE_BUILD_ARTIFACT}`);
+    const upload = buildSteps.findIndex(step => step.uses?.startsWith("actions/upload-artifact@") && step.with?.path === `tmp/${WORKSPACE_BUILD_ARTIFACT}` &&
+      step.with?.archive === false && step.with?.["if-no-files-found"] === "error");
+    if (!buildSteps.some(step => /\bbun run build --jobs=2\b/.test(step.run ?? "")) || packStep < 0 || upload < packStep) {
+      fail("build: must build, pack and upload the unzipped workspace build archive");
     }
     const verify = workflow.jobs?.verify;
     const verifySteps = verify?.steps ?? [];

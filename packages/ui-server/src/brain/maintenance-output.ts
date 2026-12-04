@@ -2,7 +2,7 @@
 import {
   prepareNativeWorkerOutput,
   type WorkerStartupView,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 export async function prepareMaintenanceOutput(
   brain: string,
   options: {

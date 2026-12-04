@@ -40,7 +40,7 @@ import { createSessionCatalog } from "../src/ws/session-catalog";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { testAuthorization } from "./helpers/principal";
 import { requestToolPermission } from "@schlessera/brain-ui-sdk/server";
-import { NativeFileVersions } from "@schlessera/brain-ui-sdk/internal";
+import { NativeFileVersions } from "@schlessera/brain-host-runtime/internal";
 import { handleToolApproval, handleToolDenial } from "../src/ws/handlers/tool-permission";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 import {createPermissions} from "../src/ws/bridge-capabilities/permissions";

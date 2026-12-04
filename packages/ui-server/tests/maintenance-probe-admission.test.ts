@@ -3,10 +3,10 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hostMaintenanceTempLimits } from "@schlessera/brain-ui-sdk/internal";
-import { reserveMaintenanceTemp } from "../../ui-sdk/src/server/maintenance-temp-budget";
+import { hostMaintenanceTempLimits } from "@schlessera/brain-host-runtime/internal";
+import { reserveMaintenanceTemp } from "../../host-runtime/src/server/maintenance-temp-budget";
 import { installNativeHostFixtures } from "./helpers/native-host-fixture.js";
-import { createFixtureMaintenanceHost } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureMaintenanceHost } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 const { createFixtureHostBoundary: createHostBoundary } = installNativeHostFixtures();
 

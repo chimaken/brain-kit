@@ -354,14 +354,17 @@ describe("the publishable package list", () => {
     }
   });
 
-  test("the CI pack job runs the table-driven script after the build", () => {
+  test("the CI pack job runs the table-driven script after unpacking the run's one build (#5257)", () => {
     const workflow = Bun.YAML.parse(CI_YML) as {
-      jobs: { pack: { steps: { run?: string }[] } };
+      jobs: Record<"pack" | "build", { needs?: unknown; steps: { run?: string }[] }>;
     };
     const commands = workflow.jobs.pack.steps.map((step) => step.run ?? "");
-    const build = commands.indexOf("bun run build --jobs=2");
-    expect(build).toBeGreaterThan(commands.indexOf("bun install --frozen-lockfile"));
-    expect(commands.slice(build + 1)).toEqual(["bun scripts/ci-pack.ts"]);
+    const unpack = commands.indexOf("bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar");
+    expect(unpack).toBeGreaterThan(commands.indexOf("bun install --frozen-lockfile"));
+    expect(commands.slice(unpack + 1)).toEqual(["bun scripts/ci-pack.ts"]);
+    expect(workflow.jobs.pack.needs).toEqual(["changeset", "build"]);
+    const build = workflow.jobs.build.steps.map((step) => step.run ?? "");
+    expect(build.some((command) => command.includes("bun run build --jobs=2"))).toBe(true);
   });
 });
 

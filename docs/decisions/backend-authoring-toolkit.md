@@ -1,5 +1,11 @@
 # The supported backend-authoring toolkit
 
+> **2026-12-03:** `handleRequestImageMask` and `ImageMaskHandlerOptions` moved
+> from `@schlessera/brain-ui-sdk/server` to `@schlessera/brain-host-runtime`
+> under the [maintainer's ruling on #5256](https://github.com/schlessera/brain-kit/issues/5256#issuecomment-7390799303),
+> so that bridge tool is the one exception to building a backend from
+> `/server` names alone ([the package split](daemon-rule-package-split.md)).
+
 The maintainer's [2026-09-28 ruling on #343, question 2](https://github.com/schlessera/brain-kit/issues/343#issuecomment-5865700133)
 chooses a small documented toolkit, including approval requests and edited-input
 validation, with all types reachable through its public signatures. Question 1

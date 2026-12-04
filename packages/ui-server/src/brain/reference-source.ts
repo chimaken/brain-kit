@@ -25,7 +25,7 @@ import { dirname } from "node:path";
 import type {
   createNativeBrainManagerClient,
   NativePoolRecord,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import type { Logger } from "@opentelemetry/api-logs";
 import {
   coveringReferenceGrant,

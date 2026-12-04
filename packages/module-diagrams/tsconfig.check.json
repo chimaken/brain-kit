@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "outDir": "../../node_modules/.cache/brain-typecheck/module-diagrams",
+    "tsBuildInfoFile": "../../node_modules/.cache/brain-typecheck/module-diagrams.tsbuildinfo",
+    "customConditions": ["bun"]
+  },
+  "references": [
+    { "path": "../core/tsconfig.check.json" },
+    { "path": "../ui-kit/tsconfig.check.json" },
+    { "path": "../ui-react/tsconfig.check.json" },
+    { "path": "../ui-sdk/tsconfig.check.json" }
+  ]
+}

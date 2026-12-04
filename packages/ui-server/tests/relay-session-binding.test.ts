@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { request } from "node:http";
 import { resolveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
-import { startInferenceRelay, startProviderRelay } from "@schlessera/brain-ui-sdk/internal";
+import { startInferenceRelay, startProviderRelay } from "@schlessera/brain-host-runtime/internal";
 import { createUiDb } from "../src/db/client";
 import { openSqliteWriter } from "../src/db/write-worker";
 import { createGovernanceWrites } from "../src/governance/event-writes";

@@ -1,4 +1,4 @@
-import { createFixtureMaintenanceHost } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureMaintenanceHost } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 /** Hand-driven SDK hooks, with actual offline fake-git execution as the negative control. */
 import { afterEach, expect } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { HookCallback } from "@anthropic-ai/claude-agent-sdk";
 import { createKeyedLock, type BackendActivityEvent, type PermissionDecision, type PermissionRequest } from "@schlessera/brain-ui-sdk/server";
-import type { WorkerSandbox } from "@schlessera/brain-ui-sdk/internal";
+import type { WorkerSandbox } from "@schlessera/brain-host-runtime/internal";
 import { createPermissionWiring } from "../../src/permission-hooks";
 import { createTurnLockBinding } from "../../src/turn-lock";
 import { MUTATING_TOOL_MATCHER } from "../../src/tool-policy";

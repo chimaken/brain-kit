@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, spyOn } from "bun:test";
 import { mkdirSync, mkdtempSync } from "node:fs";
-import * as nativeStartup from "../../ui-sdk/src/server/worker-startup-view.js";
-import * as nativeOutput from "../../ui-sdk/src/server/worker-native-output.js";
+import * as nativeStartup from "../../host-runtime/src/server/worker-startup-view.js";
+import * as nativeOutput from "../../host-runtime/src/server/worker-native-output.js";
 import { join } from "path";
 import { tmpdir } from "os";
 import { rmSync } from "fs";

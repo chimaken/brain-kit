@@ -3,7 +3,7 @@ import { installFixtureNativeStartupViews } from "./helpers/fixture-native-start
 installFixtureNativeStartupViews();
 const nativeCleanup: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of nativeCleanup.splice(0)) await close(); });
-import { workerPrivateStateProviders } from "../../ui-sdk/src/server/worker-private-state";
+import { workerPrivateStateProviders } from "../../host-runtime/src/server/worker-private-state";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -26,8 +26,8 @@ import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createSessionCatalog } from "../src/ws/session-catalog.js";
 import { handleChatMessage } from "../src/ws/run-session.js";
 import { testAuthorization } from "./helpers/principal.js";
-import * as nativeStartup from "../../ui-sdk/src/server/worker-startup-view.js";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import * as nativeStartup from "../../host-runtime/src/server/worker-startup-view.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 const { createFixtureHostBoundary } = installNativeHostFixtures();
 

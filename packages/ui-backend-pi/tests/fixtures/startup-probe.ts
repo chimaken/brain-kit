@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createPiBackend } from "../../src/backend.js";
 import { savePiSession, readPiSession } from "../../src/session-storage.js";
-import { prepareWorkerSandbox } from "../../../ui-sdk/src/server/worker-launcher.js";
+import { prepareWorkerSandbox } from "../../../host-runtime/src/server/worker-launcher.js";
 import { startFixtureTurn } from "../../../../tests/fixtures/worker-input-fixture.js";
 
 const root = process.argv[2]!;

@@ -2,12 +2,12 @@ import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js"
 import { installFixtureNativeStartupViews } from "./helpers/fixture-native-startup.js";
 installFixtureNativeStartupViews();
 import { expect, spyOn, test } from "bun:test";
-import * as startup from "../../ui-sdk/src/server/worker-startup-view.js";
+import * as startup from "../../host-runtime/src/server/worker-startup-view.js";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { observeOutwardPlan, prepareOutwardPlan } from "@schlessera/brain-ui-sdk/internal";
-import { workerCommand } from "../../ui-sdk/src/server/worker-launcher";
+import { observeOutwardPlan, prepareOutwardPlan } from "@schlessera/brain-host-runtime/internal";
+import { workerCommand } from "../../host-runtime/src/server/worker-launcher";
 import { createUiDb } from "../src/db/client";
 import { createActivityStore } from "../src/activity/store";
 import { createActivityStream } from "../src/activity/stream";

@@ -37,6 +37,11 @@ export { MODULE_STATE_DIR, ModuleStateError, moduleStateDir, moduleStatePath } f
 
 // Frontmatter and generated regions
 export { splitFrontmatterBlock, rewriteGeneratedRegion, inertGeneratedText } from "./lib/generated-regions.js";
+// Cache-free frontmatter parsing (#5256): the one parser every package uses,
+// which never reads or writes gray-matter's process-wide cache
+// (docs/decisions/frontmatter-parsing.md).
+export { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
+export type { FrontmatterParseOptions, ParsedFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 
 // Taxonomy, the corpus walk and the index registry
 export { buildTaxonomy } from "./lib/taxonomy.js";

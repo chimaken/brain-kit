@@ -89,6 +89,31 @@ jobs:
           HEAD_SHA: "${{ inputs.head_sha }}"
           FEEDBACK_PR: "${{ inputs.pr }}"
         run: bun scripts/ci-plan.ts
+  build:
+    needs: changeset
+    if: "${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && (needs.changeset.outputs.pack == 'true' || needs.changeset.outputs.browser == 'true' || needs.changeset.outputs.layout == 'true' || needs.changeset.outputs.endurance == 'true' || needs.changeset.outputs.browser_determinism == 'true') }}"
+    timeout-minutes: 10
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          ref: "${{ inputs.head_sha }}"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - name: "Build every package once, with its peak memory"
+        run: "if [ -x /usr/bin/time ]; then /usr/bin/time -v bun run build --jobs=2; else bun run build --jobs=2; fi\n"
+      - name: Pack dist/ and build info for the downstream jobs
+        run: bun scripts/workspace-build-artifact.ts pack tmp/workspace-build.tar
+      - name: Shared workspace build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: tmp/workspace-build.tar
+          archive: false
+          if-no-files-found: error
+          retention-days: 1
   verify:
     needs: changeset
     if: "${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.verify == 'true' }}"
@@ -129,8 +154,10 @@ jobs:
           CI_COMMAND_RECEIPTS: tmp/verify-commands.jsonl
         run: bun scripts/ci-verify-summary.ts
   pack:
-    needs: changeset
-    if: "${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.pack == 'true' }}"
+    needs:
+      - changeset
+      - build
+    if: "${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.pack == 'true' && needs.build.result == 'success' }}"
     timeout-minutes: 5
     runs-on: ubuntu-24.04
     env:
@@ -148,7 +175,13 @@ jobs:
         with:
           node-version: "24"
       - run: bun install --frozen-lockfile
-      - run: bun run build --jobs=2
+      - name: Download the shared workspace build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: workspace-build.tar
+          path: tmp
+      - name: Unpack the shared workspace build
+        run: bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar
       - name: "Pack, install and probe every publishable package"
         run: bun scripts/ci-pack.ts
   unit:
@@ -311,8 +344,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   browser:
-    needs: changeset
-    if: "${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.browser == 'true' }}"
+    needs:
+      - changeset
+      - build
+    if: "${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.browser == 'true' && needs.build.result == 'success' }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -332,6 +367,11 @@ jobs:
         with:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
+      - name: Download the shared workspace build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: workspace-build.tar
+          path: tmp
       - name: Recompute affected proof on the actual checkout
         env:
           BASE_SHA: "${{ needs.changeset.outputs.base_sha }}"
@@ -339,6 +379,8 @@ jobs:
           FEEDBACK_PR: "${{ inputs.pr }}"
         run: bun scripts/ci-plan.ts
       - name: Complete browser proof
+        env:
+          BRAIN_WORKSPACE_BUILD: tmp/workspace-build.tar
         run: "bun scripts/ci-proof.ts browser --shard=${{ matrix.shard }}/3"
       - name: Proof receipts and failure diagnostics
         if: always()
@@ -350,8 +392,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   layout:
-    needs: changeset
-    if: "${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.layout == 'true' }}"
+    needs:
+      - changeset
+      - build
+    if: "${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.layout == 'true' && needs.build.result == 'success' }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -371,6 +415,11 @@ jobs:
         with:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
+      - name: Download the shared workspace build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: workspace-build.tar
+          path: tmp
       - name: Recompute affected proof on the actual checkout
         env:
           BASE_SHA: "${{ needs.changeset.outputs.base_sha }}"
@@ -378,6 +427,8 @@ jobs:
           FEEDBACK_PR: "${{ inputs.pr }}"
         run: bun scripts/ci-plan.ts
       - name: Complete layout proof
+        env:
+          BRAIN_WORKSPACE_BUILD: tmp/workspace-build.tar
         run: "bun scripts/ci-proof.ts layout --shard=${{ matrix.shard }}/3"
       - name: Proof receipts and failure diagnostics
         if: always()
@@ -421,8 +472,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   endurance:
-    needs: changeset
-    if: "${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.endurance == 'true' }}"
+    needs:
+      - changeset
+      - build
+    if: "${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.endurance == 'true' && needs.build.result == 'success' }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -435,6 +488,11 @@ jobs:
         with:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
+      - name: Download the shared workspace build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: workspace-build.tar
+          path: tmp
       - name: Recompute affected proof on the actual checkout
         env:
           BASE_SHA: "${{ needs.changeset.outputs.base_sha }}"
@@ -442,6 +500,8 @@ jobs:
           FEEDBACK_PR: "${{ inputs.pr }}"
         run: bun scripts/ci-plan.ts
       - name: Complete endurance proof
+        env:
+          BRAIN_WORKSPACE_BUILD: tmp/workspace-build.tar
         run: bun scripts/ci-proof.ts endurance
       - name: Proof receipts and failure diagnostics
         if: always()
@@ -508,8 +568,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   browser_determinism:
-    needs: changeset
-    if: "${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.browser_determinism == 'true' }}"
+    needs:
+      - changeset
+      - build
+    if: "${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.browser_determinism == 'true' && needs.build.result == 'success' }}"
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -526,6 +588,11 @@ jobs:
         with:
           bun-version: 1.4.2
       - run: bun install --frozen-lockfile
+      - name: Download the shared workspace build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: workspace-build.tar
+          path: tmp
       - name: Recompute affected proof on the actual checkout
         env:
           BASE_SHA: "${{ needs.changeset.outputs.base_sha }}"
@@ -536,6 +603,7 @@ jobs:
         timeout-minutes: 20
         env:
           BROWSER_REPEAT_SHARDS: "${{ strategy.job-total }}"
+          BRAIN_WORKSPACE_BUILD: tmp/workspace-build.tar
         run: "bun scripts/ci-proof.ts browser_determinism --shard=${{ matrix.shard }}/\"$BROWSER_REPEAT_SHARDS\""
       - name: Proof receipts and failure diagnostics
         if: always()

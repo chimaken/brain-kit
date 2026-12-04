@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { Logger } from "@opentelemetry/api-logs";
 import type { ExecWrapperConfig } from "@schlessera/brain-ui-sdk/server";
-import type { WorkerHostProbe, WorkerStateLimits } from "@schlessera/brain-ui-sdk/internal";
+import type { WorkerHostProbe, WorkerStateLimits } from "@schlessera/brain-host-runtime/internal";
 import {
   assertOperationalStateOutsideBrain,
   type OperationalStateLayout,

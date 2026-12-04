@@ -6,6 +6,10 @@ import { join } from "node:path";
 // The public-toolkit check below imports the ordinary package entry, never a
 // source path or `/internal`, so it sees exactly what a third-party author does.
 import * as publicServer from "@schlessera/brain-ui-sdk/server";
+// The one exception (#5256, maintainer ruling option A): `request_image_mask`
+// can run the Linux worker runtime, so its handler is public on the host
+// runtime's ordinary entry instead of `/server`.
+import { handleRequestImageMask } from "@schlessera/brain-host-runtime";
 
 import { assertTurnPosture, BackendRequestError, type AgentBackend } from "../src/server/backend";
 import { defineBackendModule, type BackendModule } from "../src/server/backend-module";
@@ -131,7 +135,9 @@ test("a descriptor that rejects a valid profile fails the shared descriptor case
 // A test-only, third-party-style backend. Its scripted runtime calls every
 // bridge tool once; the adapter dispatches each call through the SDK's public
 // handlers and turns a thrown error into an error result, as a real adapter
-// must. Nothing here imports `/internal` or a source path.
+// must. Nothing here imports `/internal` or a source path. Since #5256 the
+// mask handler comes from `@schlessera/brain-host-runtime`'s public entry,
+// the only bridge tool a backend cannot build from `/server` names alone.
 
 const publicRoots: string[] = [];
 afterEach(() => { for (const root of publicRoots.splice(0)) rmSync(root, { recursive: true, force: true }); });
@@ -180,7 +186,7 @@ function publicOnlyBackend(brainPath: string, calls: readonly PublicCall[]): Age
         reverseGeocodeConfig: { enabled: true, url: "https://geocode.example.invalid", userAgent: "public-only-fixture/1.0" },
         reverseGeocode: async () => ({ displayName: "Harbour, Ithaca, Greece", summary: "Harbour, Ithaca", address: { town: "Ithaca" } }),
       });
-      case "request_image_mask": return sdk.handleRequestImageMask(input, bridge, {
+      case "request_image_mask": return handleRequestImageMask(input, bridge, {
         brainPath,
         maskFilename: (submitted) => submitted.replace(/\.png$/, ".mask.png"),
         reportMaskPath: (_brain, maskPath) => maskPath,

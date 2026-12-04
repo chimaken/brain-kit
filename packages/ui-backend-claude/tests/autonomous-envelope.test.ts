@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { INFERENCE_PLACEHOLDER, WORKER_INFERENCE_SOCKET } from "@schlessera/brain-ui-sdk/internal";
+import { INFERENCE_PLACEHOLDER, WORKER_INFERENCE_SOCKET } from "@schlessera/brain-host-runtime/internal";
 import { createClaudeSdkTurn } from "../src/sdk-options.js";
 
 const brains: string[] = [];

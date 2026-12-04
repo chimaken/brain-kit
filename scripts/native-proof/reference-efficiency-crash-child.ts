@@ -9,7 +9,7 @@ import { createUiDb } from "../../packages/ui-server/src/db/client.js";
 import { createReferenceSources } from "../../packages/ui-server/src/brain/reference-source.js";
 import { createReferenceTransport } from "../../packages/ui-server/src/brain/reference-transport.js";
 import { referenceWorktreeDependents } from "../../packages/ui-server/src/brain/reference-worktrees.js";
-import { createNativeBrainManagerClient } from "../../packages/ui-sdk/src/server/native-brain-manager-client.js";
+import { createNativeBrainManagerClient } from "../../packages/host-runtime/src/server/native-brain-manager-client.js";
 
 const [dbPath, socketPath, repository, principalId, clock] = process.argv.slice(2) as [string, string, string, string, string];
 const db = createUiDb(dbPath);

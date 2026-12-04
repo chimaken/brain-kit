@@ -22,7 +22,7 @@ import {
   prepareMaintenanceGitInput,
   runMaintenanceWorker,
   type MaintenanceCommand,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import type { prepareMaintenanceOutput } from "./maintenance-output.js";
 import {
   collectOwnedGitAttributes,

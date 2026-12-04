@@ -9,7 +9,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { workerOutwardNote } from "@schlessera/brain-ui-sdk/internal";
+import { workerOutwardNote } from "@schlessera/brain-host-runtime/internal";
 import { inputTaintSource, outputTaintSignals, searchOutputContext } from "../src/activity/ingestion-taint";
 import { createPrincipal, type Principal } from "../src/db/principals";
 import { queryGovernanceEvents } from "../src/governance/events";

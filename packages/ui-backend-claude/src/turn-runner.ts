@@ -1,11 +1,11 @@
 import { probeBrainBridgeInventory } from "./brain-tool-forwarder.js";
-import { launchLimits, resolveTurnTempLimits } from "@schlessera/brain-ui-sdk/internal";
+import { launchLimits, resolveTurnTempLimits } from "@schlessera/brain-host-runtime/internal";
 import { retainNativeRouteInputs } from "./native-route-inputs.js";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import type { AccountInfo, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { FollowUpRequest, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { safeStartupTiming, assertTurnPosture, autonomousYieldLatch, BackendBusyError, BackendRequestError } from "@schlessera/brain-ui-sdk/server";
-import { NativeFileVersions, requireWorkerHostAsync } from "@schlessera/brain-ui-sdk/internal";
+import { NativeFileVersions, requireWorkerHostAsync } from "@schlessera/brain-host-runtime/internal";
 
 import type { ClaudeBackendOptions, BackendLogFn } from "./options.js";
 import { getProfile, type InferenceProfile } from "./profiles.js";
@@ -29,7 +29,7 @@ import { reportTurnRuntime, turnActivityReporter, WorkerLimitReporter } from "./
 import { runTurnStream } from "./turn-stream.js";
 import { TurnFailureEscape, TurnFrames, TurnTerminal } from "./turn-terminal.js";
 
-import type { SessionRetirement } from "@schlessera/brain-ui-sdk/internal";
+import type { SessionRetirement } from "@schlessera/brain-host-runtime/internal";
 
 const BACKEND_ID = "claude";
 

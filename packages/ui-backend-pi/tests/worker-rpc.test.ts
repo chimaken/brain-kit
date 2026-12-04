@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { NativeFileVersions } from "@schlessera/brain-ui-sdk/internal";
+import type { NativeFileVersions } from "@schlessera/brain-host-runtime/internal";
 import { bashLockKey, compileConfirmPatterns, DEFAULT_CONFIRM_BASH_PATTERNS, type BackendBridge, type KeyedLock } from "@schlessera/brain-ui-sdk/server";
 
 import type { SessionCaps } from "../src/backend-options";

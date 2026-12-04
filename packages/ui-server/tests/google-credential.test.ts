@@ -26,7 +26,7 @@ import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-op
 import { createGoogleMcpClient } from "@schlessera/brain-common/internal/google-mcp";
 import * as envelope from "../../common/src/google/token/envelope.ts";
 import { GOOGLE_TOKEN_FILE, GoogleTokenError, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
-import { workerSystemPaths } from "@schlessera/brain-ui-sdk/internal";
+import { workerSystemPaths } from "@schlessera/brain-host-runtime/internal";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { fakeMcp } from "../../common/tests/support/google-mcp.ts";
 import { createApp } from "../src/app.js";
@@ -51,7 +51,7 @@ import { createRecordingObservability } from "../src/observability/index.js";
 import type { WSContext } from "../src/ws/clients.js";
 import { createWsHandlers } from "../src/ws/connection.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
-import { workerCommand } from "../../ui-sdk/src/server/worker-launcher.js";
+import { workerCommand } from "../../host-runtime/src/server/worker-launcher.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const KEY = "penelope-weaves-by-day-unweaves-by-night-0123";

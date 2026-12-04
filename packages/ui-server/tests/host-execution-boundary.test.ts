@@ -17,7 +17,7 @@ import {
   cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { createNativeBrainManagerClient, probeWorkerHost } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient, probeWorkerHost } from "@schlessera/brain-host-runtime/internal";
 import type { SystemStatus } from "@schlessera/brain-ui-sdk/protocol";
 import { boundaryPlanner, createBrainApplication } from "../src/brain/application";
 import { createBrainClient } from "../src/brain/client";

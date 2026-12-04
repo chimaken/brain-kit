@@ -698,6 +698,7 @@ first-party modules do not use it either.
 | Keep a path inside the brain | `safeResolve`, `resolveWritable`: a path relative to the root, never absolute and without `..`; dangling and out-and-back links are refused ([0.45.0](integration-contract/package-api.md#strictest-path-containment-answers-breaking-before-10-0450-3422)). A path argument from the command line goes through `brainRelativeArgument(root, arg)` first, which makes an absolute path inside the brain brain-relative |
 | Write a document atomically | `writeFileSafely` (`replace: false` refuses an existing name with `WriteRefusedError`, `code: "EEXIST"`) |
 | Intermediate files that are never canonical | `SCRATCH_DIR`, `scratchName`, `writeScratchFile`, `assertScratchWritable`, `isInScratch`, `isWriteRefusal`, `pruneScratch` |
+| Parse a document's frontmatter | `parseFrontmatter` (with `FrontmatterParseOptions`, `ParsedFrontmatter`): the cache-free parser core uses; never import gray-matter or `@schlessera/brain-common` ([decision](decisions/frontmatter-parsing.md)) |
 | Rewrite a generated region, keeping the rest of the file | `splitFrontmatterBlock`, `rewriteGeneratedRegion`, `inertGeneratedText` |
 | Walk the corpus or regenerate registry indexes | `buildTaxonomy`, `getMarkdownFiles`, `runRegistry`, `ValidationIssue` |
 | Call the configured completion provider | `resolveCompletionProvider(ctx.completions)`, `geminiCompletions`, `GEMINI_FLASH_MODEL` |

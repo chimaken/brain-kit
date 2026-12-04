@@ -6,7 +6,7 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
-import { startEgressProxy } from "@schlessera/brain-ui-sdk/internal";
+import { startEgressProxy } from "@schlessera/brain-host-runtime/internal";
 import type { TrustRule } from "@schlessera/brain-common/internal/governance-policy";
 import { createUiDb } from "../src/db/client";
 import { createReferenceGrant, revokeReferenceGrant } from "../src/db/reference-grants";

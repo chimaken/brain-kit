@@ -945,7 +945,9 @@ in the [CI and merge reference](../../.agents/skills/work-issue/references/ci-an
   the request. Main pushes retain full affected proof; scheduled/manual runs
   remain exhaustive and have a distinct aggregate name.
 - Keep drafts cheap and batch intermediate pushes. After cheap gates, run
-  independent proof categories concurrently. Preserve per-browser file bounds;
+  independent proof categories concurrently; the categories that run built
+  packages share the run's one workspace build
+  ([shared-ci-build.md](../decisions/shared-ci-build.md)). Preserve per-browser file bounds;
   measure queue/elapsed time and cancellation/repeated work before adding
   shards. Different PRs never share cancellation groups. Metadata edits do not
   launch heavy proof, and every main SHA retains independent evidence.

@@ -13,12 +13,12 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import { BackendBusyError, type ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { createPiBackend, type PiSessionLike } from "../src/backend.js";
 import * as sessions from "../src/worker-session.js";
 import { savePiSession } from "../src/session-storage.js";
-import { prepareFixtureWorkerSandbox } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { prepareFixtureWorkerSandbox } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { ownedWorkerFifos } from "../../ui-sdk/tests/helpers/work-pool.js";
 import { startFixtureTurn } from "../../../tests/fixtures/worker-input-fixture.js";
 

@@ -23,8 +23,15 @@ import { findEnvKeys } from "@earendil-works/pi-ai/compat";
 import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import { ModelRuntime, readStoredCredential } from "@earendil-works/pi-coding-agent";
 import type { CredentialStore } from "@earendil-works/pi-ai";
-import { AGENT_INFERENCE_CREDENTIAL_ENV, INFERENCE_PLACEHOLDER, startInferenceRelay, WORKER_EGRESS_DIR,
-  type InferenceRelay } from "@schlessera/brain-ui-sdk/internal";
+import {
+  AGENT_INFERENCE_CREDENTIAL_ENV,
+} from "@schlessera/brain-ui-sdk/server";
+import {
+  INFERENCE_PLACEHOLDER,
+  startInferenceRelay,
+  WORKER_EGRESS_DIR,
+  type InferenceRelay,
+} from "@schlessera/brain-host-runtime/internal";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 import { operatorAdmittedEnvNames, readEnvVar } from "./config/env.js";
 

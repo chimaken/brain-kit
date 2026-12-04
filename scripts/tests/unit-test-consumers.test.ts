@@ -326,7 +326,7 @@ test("the whole cross-workspace source class retains every independently discove
     "ui-backend-claude -> ui-server", "ui-backend-pi -> ui-backend-claude", "ui-kit -> ui-react",
     "ui-react -> common", "ui-react -> core", "ui-react -> geo", "ui-react -> module-diagrams",
     "ui-react -> render-template", "ui-react -> ui-backend-claude", "ui-react -> ui-server",
-    "ui-sdk -> ui-backend-claude", "ui-sdk -> ui-backend-pi", "ui-sdk -> ui-server",
+    "ui-sdk -> ui-backend-claude", "ui-sdk -> ui-backend-pi", "host-runtime -> ui-server",
     "ui-server -> module-jobs", "ui-server -> ui-react",
   ]) expect(pairs, `CURRENT_SOURCE_PAIR: ${pair}`).toContain(pair);
   const graph = discoverUnitImports(ROOT), packages = workspaces(ROOT), view = new TreeView(ROOT), inventories = new Map<string, Set<string>>();

@@ -1,5 +1,6 @@
 /** One live read for enforcement; ordinary governance remains turn-bound. */
-import { sameAuthority, type AdmissionSafety } from "@schlessera/brain-ui-sdk/internal";
+import { sameAuthority } from "@schlessera/brain-ui-sdk/internal";
+import { type AdmissionSafety } from "@schlessera/brain-ui-sdk/server";
 import type { Database } from "bun:sqlite";
 import { readSnapshot } from "../db/write-worker.js";
 import type { GovernanceWrites } from "./event-writes.js";

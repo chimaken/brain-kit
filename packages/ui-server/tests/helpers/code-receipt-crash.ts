@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import * as policy from "../../src/brain/native-journal-policy.js";
 import { journalDatabasePath } from "../../src/db/journal-database.js";
 import { createNativeJournalFixture } from "./native-journal-fixture.js";
-import { createFixtureMaintenanceHost } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureMaintenanceHost } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 const [root, phase] = process.argv.slice(2) as [string, string];
 const brain = join(root, "brain"), dbPath = join(root, "ui.db");

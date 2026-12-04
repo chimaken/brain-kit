@@ -1,4 +1,4 @@
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 import { installFixtureNativeStartupViews } from "./helpers/fixture-native-startup.js";
 installFixtureNativeStartupViews();
@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { workerCommand } from "../../ui-sdk/src/server/worker-launcher";
+import { workerCommand } from "../../host-runtime/src/server/worker-launcher";
 import { createClaudeBackend } from "../../ui-backend-claude/src/backend";
 import { createPiBackend } from "../../ui-backend-pi/src/backend";
 import { createUiDb } from "../src/db/client";

@@ -2,8 +2,8 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { MaintenanceCommand } from "@schlessera/brain-ui-sdk/internal";
-import type { runMaintenanceWorker } from "@schlessera/brain-ui-sdk/internal";
+import type { MaintenanceCommand } from "@schlessera/brain-host-runtime/internal";
+import type { runMaintenanceWorker } from "@schlessera/brain-host-runtime/internal";
 
 export const gitEnv = { PATH: "/usr/bin:/bin", HOME: "/nonexistent", GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_TERMINAL_PROMPT: "0", GIT_ASKPASS: "/bin/false", GIT_AUTHOR_NAME: "Odysseus", GIT_AUTHOR_EMAIL: "odysseus@ithaca.example",

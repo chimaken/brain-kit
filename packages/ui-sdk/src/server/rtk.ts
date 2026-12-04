@@ -22,6 +22,8 @@ import { execFile } from "node:child_process";
  * src/hooks/hook_check.rs::warning_text):
  * https://github.com/rtk-ai/rtk/blob/v0.50.0/src/core/config.rs#L283-L291
  * Keep the original command output and exit code, rather than filtering it.
+ *
+ * @experimental Backend toolkit (#5256); may change before 1.0.
  */
 export const RTK_WORKER_ENV = { RTK_SUPPRESS_HOOK_WARNING: "1" } as const;
 

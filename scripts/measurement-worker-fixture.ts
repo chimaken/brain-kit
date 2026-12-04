@@ -1,8 +1,8 @@
 /** Explicit copied execution inputs for offline, non-storage runtime measurements. */
 import { spyOn } from "bun:test";
-import * as workerOutput from "../packages/ui-sdk/src/server/worker-native-output.js";
-import { prepareWorkerSandbox } from "../packages/ui-sdk/src/server/worker-launcher.js";
-import { createFixtureMaintenanceHost, createFixtureWorkerStartupView, prepareFixtureNativeWorkerOutput } from "../packages/ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import * as workerOutput from "../packages/host-runtime/src/server/worker-native-output.js";
+import { prepareWorkerSandbox } from "../packages/host-runtime/src/server/worker-launcher.js";
+import { createFixtureMaintenanceHost, createFixtureWorkerStartupView, prepareFixtureNativeWorkerOutput } from "../packages/host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 /** Keep the real launcher, tool hooks and inference transport; only storage acquisition is a fixture. */
 export function createMeasurementWorkerFixture(brain: string) {

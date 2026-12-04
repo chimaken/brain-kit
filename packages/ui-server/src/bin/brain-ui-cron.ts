@@ -8,7 +8,7 @@ import { resolveCronConfig, type CronConfig } from "../config/env.js";
 import { createTurnBudgets } from "../brain/turn-budgets.js";
 import { maintenanceProviderMeter } from "../brain/provider-meter.js";
 import { createModelPricing } from "../pricing/model-pricing.js";
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createNativeBrainLeaseManager } from "../brain/native-brain-leases.js";
 import { assertOperationalStateOutsideBrain, privateStateLayout } from "../brain/operational-state.js";
 import { runDigest } from "../cron/digest.js";
