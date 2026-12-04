@@ -39,6 +39,19 @@ interface PushSubscriptionRow {
   timeZone: string | null;
 }
 
+/** One `push_subscriptions` row. */
+interface PushSubscriptionDbRow {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  label: string | null;
+  created_at: number;
+  last_used_at: number | null;
+  principal_id: string | null;
+  time_zone: string | null;
+  time_zone_reported_at: number | null;
+}
+
 export interface PushSender {
   publicKey(): string;
   /** Bind (or re-bind) an endpoint only while the registering principal is live. */
@@ -163,7 +176,7 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
   // between delivery passes and the public-key route.
   const admin = options.writer ? createPushWrites(db, options.writer) : inlinePushWrites(db);
 
-  function mapRows(dbRows: any[]): PushSubscriptionRow[] {
+  function mapRows(dbRows: PushSubscriptionDbRow[]): PushSubscriptionRow[] {
     return (
       dbRows
     ).map((r) => ({
@@ -187,7 +200,7 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
              WHERE principal_id = ? ORDER BY created_at`
           )
           .all(principalId);
-    return mapRows(dbRows as any[]);
+    return mapRows(dbRows as PushSubscriptionDbRow[]);
   }
 
   function deliverableRows(now: number): PushSubscriptionRow[] {
@@ -201,7 +214,7 @@ export function createPushSender(db: Database, options: CreatePushSenderOptions 
              AND p.expires_at > ?
            ORDER BY s.created_at`
         )
-        .all(now) as any[]
+        .all(now) as PushSubscriptionDbRow[]
     );
   }
 
