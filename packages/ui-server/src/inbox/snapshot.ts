@@ -1,6 +1,7 @@
 /** Complete operational backup. Content Markdown and brain.db are never opened. */
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
+import { deserializeSqlite, openSqlite } from "../db/open.js";
 import { readSnapshot } from "../db/write-worker.js";
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fsyncSync } from "node:fs";
@@ -59,7 +60,7 @@ function image(db: Database): Buffer {
     // The whole UI database includes the journal's own file (#2789). It
     // travels in the image's UI database, where releases before the split
     // kept it; a restored database moves it out again on its first start.
-    const copy = Database.deserialize(bytes);
+    const copy = deserializeSqlite(bytes);
     try {
       copy.exec("PRAGMA foreign_keys = OFF");
       copy.transaction(() => {
@@ -319,7 +320,7 @@ function checkStaging(db: Database, staging: Pick<InboxBackup, "directories" | "
 export async function exportInboxSnapshot(db: Database, brainRoot: string, at = Date.now()): Promise<InboxBackup> {
   attachJournalFile(db);
   assertInboxRecoveryReady(db);
-  const database = image(db), copy = Database.deserialize(database);
+  const database = image(db), copy = deserializeSqlite(database);
   try {
     validateDatabase(copy);
     const root = await stagingRoot(brainRoot), staging = await collect(root);
@@ -339,7 +340,7 @@ function validateSnapshot(input: unknown): { snapshot: InboxBackup; db: Database
     throw new Error("inbox_snapshot_version");
   const snapshot = snapshotSchema.parse(input), { checksum, ...body } = snapshot;
   if (hash(JSON.stringify(body)) !== checksum) throw new Error("inbox_snapshot_checksum");
-  const db = Database.deserialize(decode(snapshot.database));
+  const db = deserializeSqlite(decode(snapshot.database));
   try { validateDatabase(db); assertInboxRecoveryReady(db); checkStaging(db, snapshot); return { snapshot, db }; }
   catch (error) { db.close(); throw error; }
 }
@@ -456,7 +457,7 @@ export async function restoreInboxSnapshot(input: unknown, dbPath: string, brain
     if (at < snapshot.createdAt) throw new Error("inbox_restore_clock");
     try {
       if (!(await lstat(target)).isFile()) throw new Error("inbox_restore_nonempty");
-      const existing = new Database(target, { readwrite: true });
+      const existing = openSqlite(target, { readwrite: true });
       try {
         attachJournalFile(existing);
         const state = existing.query("SELECT * FROM inbox_recovery_state WHERE id = 1").get() as { status: string; snapshot_checksum: string; brain_root: string } | null;
@@ -479,7 +480,7 @@ export async function restoreInboxSnapshot(input: unknown, dbPath: string, brain
       db.query("INSERT INTO inbox_recovery_state VALUES (1, ?, ?, 'pending', NULL) ON CONFLICT(id) DO UPDATE SET snapshot_checksum = excluded.snapshot_checksum, brain_root = excluded.brain_root, status = 'pending', restored_at = NULL")
         .run(snapshot.checksum, brain);
       await publish(target, image(db), false);
-      db.close(); db = new Database(target, { readwrite: true });
+      db.close(); db = openSqlite(target, { readwrite: true });
     }
     db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000");
     await restoreStaging(snapshot, brainRoot);

@@ -307,7 +307,7 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
           .query(
             "SELECT * FROM notification_intents WHERE acknowledged = 0 ORDER BY created_at DESC LIMIT ?"
           )
-          .all(limit) as any[]
+          .all(limit) as IntentDbRow[]
       ).map(rowToIntent);
     },
 
@@ -324,7 +324,7 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
                     OR (status = 'send_failed' AND send_attempts < ? AND updated_at < ?))
              ORDER BY created_at LIMIT ?`
           )
-          .all(MAX_SEND_ATTEMPTS, Date.now() - SEND_RETRY_BACKOFF_MS, limit) as any[]
+          .all(MAX_SEND_ATTEMPTS, Date.now() - SEND_RETRY_BACKOFF_MS, limit) as IntentDbRow[]
       ).map(rowToIntent);
     },
 
@@ -369,7 +369,23 @@ function ageLabel(ms: number): string {
   return days === 1 ? "1 day" : `${days} days`;
 }
 
-function rowToIntent(r: any): NotificationIntent {
+/** One `notification_intents` row. */
+interface IntentDbRow {
+  id: number;
+  run_id: string;
+  span_id: string | null;
+  kind: IntentKind;
+  tag: string;
+  title: string;
+  body: string;
+  status: NotificationIntent["status"];
+  acknowledged: number;
+  created_at: number;
+  updated_at: number;
+  send_attempts: number;
+}
+
+function rowToIntent(r: IntentDbRow): NotificationIntent {
   return {
     id: r.id,
     runId: r.run_id,

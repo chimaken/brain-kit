@@ -1,6 +1,7 @@
 /** Concrete native-root ownership across app/cron crashes, separate from UI database creation. */
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
-import { Database, type SQLQueryBindings } from "bun:sqlite";
+import type { Database, SQLQueryBindings } from "bun:sqlite";
+import { openSqlite } from "../db/open.js";
 import { randomUUID } from "node:crypto";
 import {
   constants,
@@ -46,6 +47,54 @@ type Lease = {
   owner_pid_namespace: string;
   state: "creating" | "sealed" | "deleting";
 };
+
+/** The lease file's schema, recorded in `PRAGMA user_version` (#5262). */
+const NATIVE_LEASE_SCHEMA_VERSION = 1;
+const POOL_LEASES = `CREATE TABLE native_pool_leases (id TEXT PRIMARY KEY,purpose TEXT NOT NULL CHECK(purpose IN ('source','worktree','staging','checkpoint')),from_id TEXT,allowance INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('creating','held','releasing')))`;
+const ROOT_LEASES = `CREATE TABLE native_root_leases (id TEXT PRIMARY KEY,owner_pid INTEGER NOT NULL,owner_start TEXT NOT NULL,owner_generation TEXT NOT NULL,owner_boot TEXT NOT NULL,owner_pid_namespace TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('creating','sealed','deleting')),kind TEXT NOT NULL DEFAULT 'checkpoint' CHECK(kind IN ('checkpoint','stage','tree')),checkpoint_uuid TEXT,stage_lower_id TEXT,stage_allowance INTEGER)`;
+
+/**
+ * Brings the lease file to the current schema by its recorded version, never
+ * by reading table SQL. Version 0 is a new file or one written before the
+ * version was recorded: whatever it holds, its root lease columns are added
+ * where missing and both lease tables are rebuilt with the current checks,
+ * keeping every row (pool purposes widened for worktree checkpoints, #2430;
+ * root kinds for turn trees, #2911). The rebuild and the version commit
+ * together, so an interrupted upgrade runs again from version 0. A newer
+ * version is left as it is.
+ */
+function migrateNativeLeaseSchema(db: Database): void {
+  db.exec(`CREATE TABLE IF NOT EXISTS native_lease_store (id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,brain TEXT NOT NULL,fsid TEXT NOT NULL,brain_uuid TEXT NOT NULL);
+    ${POOL_LEASES.replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS")};
+    ${ROOT_LEASES.replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS")};`);
+  const version = (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+  if (version >= NATIVE_LEASE_SCHEMA_VERSION) return;
+  // Earlier root leases of this feature are checkpoint leases.
+  const columns = new Set(
+    (db.query("PRAGMA table_info(native_root_leases)").all() as { name: string }[]).map(
+      (column) => column.name,
+    ),
+  );
+  for (const [name, definition] of [
+    ["kind", "TEXT NOT NULL DEFAULT 'checkpoint'"],
+    ["checkpoint_uuid", "TEXT"],
+    ["stage_lower_id", "TEXT"],
+    ["stage_allowance", "INTEGER"],
+  ] as const)
+    if (!columns.has(name))
+      db.exec(`ALTER TABLE native_root_leases ADD COLUMN ${name} ${definition}`);
+  db.transaction(() => {
+    db.exec(`ALTER TABLE native_pool_leases RENAME TO native_pool_leases_v0;
+      ${POOL_LEASES};
+      INSERT INTO native_pool_leases SELECT id,purpose,from_id,allowance,state FROM native_pool_leases_v0;
+      DROP TABLE native_pool_leases_v0;
+      ALTER TABLE native_root_leases RENAME TO native_root_leases_v0;
+      ${ROOT_LEASES};
+      INSERT INTO native_root_leases SELECT id,owner_pid,owner_start,owner_generation,owner_boot,owner_pid_namespace,state,kind,checkpoint_uuid,stage_lower_id,stage_allowance FROM native_root_leases_v0;
+      DROP TABLE native_root_leases_v0;
+      PRAGMA user_version = ${NATIVE_LEASE_SCHEMA_VERSION};`);
+  }).immediate();
+}
 
 export async function createNativeBrainLeaseManager(
   raw: Client,
@@ -132,7 +181,7 @@ export async function createNativeBrainLeaseManager(
     info.mode & 0o077
   )
     throw Error("Native root lease state must be one protected app-owned file.");
-  const db = new Database(options.statePath);
+  const db = openSqlite(options.statePath);
   try {
     db.exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;");
     if (
@@ -142,57 +191,7 @@ export async function createNativeBrainLeaseManager(
       throw Error(
         "Native lease state requires durable SQLite WAL/FULL mode before any manager request.",
       );
-    db.exec(`CREATE TABLE IF NOT EXISTS native_lease_store (id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL,brain TEXT NOT NULL,fsid TEXT NOT NULL,brain_uuid TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS native_pool_leases (id TEXT PRIMARY KEY,purpose TEXT NOT NULL CHECK(purpose IN ('source','worktree','staging','checkpoint')),from_id TEXT,allowance INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('creating','held','releasing')));
-      CREATE TABLE IF NOT EXISTS native_root_leases (id TEXT PRIMARY KEY,owner_pid INTEGER NOT NULL,owner_start TEXT NOT NULL,owner_generation TEXT NOT NULL,owner_boot TEXT NOT NULL,owner_pid_namespace TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('creating','sealed','deleting')),kind TEXT NOT NULL DEFAULT 'checkpoint' CHECK(kind IN ('checkpoint','stage','tree')),checkpoint_uuid TEXT,stage_lower_id TEXT,stage_allowance INTEGER);`);
-    // Pool leases recorded before worktree checkpoints (#2430) keep every row; only the purpose check widens.
-    if (
-      !(
-        db
-          .query("SELECT sql FROM sqlite_master WHERE type='table' AND name='native_pool_leases'")
-          .get() as { sql: string }
-      ).sql.includes("'checkpoint'")
-    )
-      db.transaction(() =>
-        db.exec(`ALTER TABLE native_pool_leases RENAME TO native_pool_leases_v1;
-        CREATE TABLE native_pool_leases (id TEXT PRIMARY KEY,purpose TEXT NOT NULL CHECK(purpose IN ('source','worktree','staging','checkpoint')),from_id TEXT,allowance INTEGER NOT NULL,state TEXT NOT NULL CHECK(state IN ('creating','held','releasing')));
-        INSERT INTO native_pool_leases SELECT id,purpose,from_id,allowance,state FROM native_pool_leases_v1;
-        DROP TABLE native_pool_leases_v1;`),
-      ).immediate();
-    // Earlier records in this same new feature are checkpoint leases.
-    if (
-      !(db.query("PRAGMA table_info(native_root_leases)").all() as { name: string }[]).some(
-        (column) => column.name === "kind",
-      )
-    )
-      db.exec(
-        "ALTER TABLE native_root_leases ADD COLUMN kind TEXT NOT NULL DEFAULT 'checkpoint' CHECK(kind IN ('checkpoint','stage'))",
-      );
-    for (const [name, type] of [
-      ["checkpoint_uuid", "TEXT"],
-      ["stage_lower_id", "TEXT"],
-      ["stage_allowance", "INTEGER"],
-    ] as const)
-      if (
-        !(db.query("PRAGMA table_info(native_root_leases)").all() as { name: string }[]).some(
-          (column) => column.name === name,
-        )
-      )
-        db.exec(`ALTER TABLE native_root_leases ADD COLUMN ${name} ${type}`);
-    // Leases recorded before turn trees (#2911) keep every row; only the kind check widens.
-    if (
-      !(
-        db
-          .query("SELECT sql FROM sqlite_master WHERE type='table' AND name='native_root_leases'")
-          .get() as { sql: string }
-      ).sql.includes("'tree'")
-    )
-      db.transaction(() =>
-        db.exec(`ALTER TABLE native_root_leases RENAME TO native_root_leases_v1;
-        CREATE TABLE native_root_leases (id TEXT PRIMARY KEY,owner_pid INTEGER NOT NULL,owner_start TEXT NOT NULL,owner_generation TEXT NOT NULL,owner_boot TEXT NOT NULL,owner_pid_namespace TEXT NOT NULL,state TEXT NOT NULL CHECK(state IN ('creating','sealed','deleting')),kind TEXT NOT NULL DEFAULT 'checkpoint' CHECK(kind IN ('checkpoint','stage','tree')),checkpoint_uuid TEXT,stage_lower_id TEXT,stage_allowance INTEGER);
-        INSERT INTO native_root_leases SELECT id,owner_pid,owner_start,owner_generation,owner_boot,owner_pid_namespace,state,kind,checkpoint_uuid,stage_lower_id,stage_allowance FROM native_root_leases_v1;
-        DROP TABLE native_root_leases_v1;`),
-      ).immediate();
+    migrateNativeLeaseSchema(db);
     const bind = db.transaction(() => {
       const old = db.query("SELECT * FROM native_lease_store WHERE id=1").get() as {
         version: number;

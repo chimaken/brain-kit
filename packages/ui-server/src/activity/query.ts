@@ -15,7 +15,7 @@ import type { ActivityQuery, ActivityQueryResult } from "@schlessera/brain-ui-sd
 import { queryRoadblockReport } from "../governance/roadblock-report.js";
 import { latestActivityDigest } from "./digest.js";
 import type { ActivityNotifier } from "./notify.js";
-import { rowToRunRollup, summarizeRollups, type AwaitableActivityStore, type SpanRow } from "./store.js";
+import { rowToRunRollup, summarizeRollups, type AwaitableActivityStore, type RunRollupDbRow, type SpanRow } from "./store.js";
 
 export function runActivityQuery(
   db: Database,
@@ -42,7 +42,7 @@ export function runActivityQuery(
           .query(
             "SELECT * FROM activity_run_rollups WHERE started_at >= ? ORDER BY started_at DESC LIMIT ?"
           )
-          .all(since, limit) as any[]
+          .all(since, limit) as RunRollupDbRow[]
       ).map(rowToRunRollup);
       return {
         windowHours: hoursBack,
@@ -82,7 +82,7 @@ export function runActivityQuery(
         // yet, and unknown must never read as $0.
         const rollupRow = db
           .query("SELECT * FROM activity_run_rollups WHERE run_id = ?")
-          .get(query.runId) as any;
+          .get(query.runId) as RunRollupDbRow | null;
         const liveRollup = rollupRow ? rowToRunRollup(rollupRow) : null;
         return {
           runId: query.runId,
@@ -112,7 +112,7 @@ export function runActivityQuery(
       }
       const row = db
         .query("SELECT * FROM activity_run_rollups WHERE run_id = ?")
-        .get(query.runId) as any;
+        .get(query.runId) as RunRollupDbRow | null;
       if (!row) return lifecycle ? { runId: query.runId } : { error: `unknown run ${query.runId}` };
       const rollup = rowToRunRollup(row);
       return {
@@ -140,7 +140,7 @@ export function runActivityQuery(
       const rows = (
         db
           .query("SELECT * FROM activity_run_rollups WHERE started_at >= ?")
-          .all(since) as any[]
+          .all(since) as RunRollupDbRow[]
       ).map(rowToRunRollup);
       const digest = latestActivityDigest(db);
       const summary = summarizeRollups(rows);
