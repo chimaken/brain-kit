@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { z } from "zod";
 import { googleAccountsMatch, isGoogleAccountAddress } from "@schlessera/brain-common/internal/google-operations";
-import { GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, sealGoogleEnvelope, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
+import { GOOGLE_GENERATION_FILE, GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, sealGoogleEnvelope, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
 import type { GoogleConnectInput } from "./standalone.js";
 
 const AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -243,9 +243,21 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
     const account = identity(body.id_token, pending.client.client_id, address, now());
     const connectedAt = new Date(now()).toISOString();
     context.checkHome();
+    // Unknown during publication: even a failed token/marker write must never
+    // leave the previous generation authorizing cached labels or cursors.
+    const generationPath = join(home, GOOGLE_GENERATION_FILE);
+    try { unlinkSync(generationPath); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
     await writeGoogleTokenFile(home, { version: 1, clientId: pending.client.client_id,
       ...(pending.client.client_secret ? { clientSecret: pending.client.client_secret } : {}), refreshToken: body.refresh_token,
       account, scopes: granted, connectedAt }, key);
+    context.checkHome();
+    const temporary = join(home, `.generation-${randomBytes(12).toString("hex")}.tmp`);
+    try {
+      writeFileSync(temporary, `${randomBytes(16).toString("hex")}\n`, { flag: "wx", mode: 0o600 });
+      chmodSync(temporary, 0o600);
+      renameSync(temporary, generationPath);
+    } finally { try { unlinkSync(temporary); } catch { /* Renamed or never created. */ } }
     return { account: account.email, scopes: granted, home, connectedAt };
   } finally { listener?.close(); }
 }
