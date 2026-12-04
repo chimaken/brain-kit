@@ -19,6 +19,7 @@ import { visibleToolName, type ToolCallView, type ToolRenderer } from "@schlesse
 import { revealInvisibles } from "@schlessera/brain-ui-kit";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { GMAIL_TOOL_NAMES } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { drawnText } from "../../../ui-kit/tests/_drawn-text.js";
 import { resetToolRenderers, resolveToolRenderer } from "../../../ui-sdk/src/client/renderers.js";
 import { MessageBubble } from "../../src/components/chat/message-bubble.js";
 import { GENERIC_RENDERER, registerBuiltinRenderers } from "../../src/components/chat/renderers/index.js";
@@ -263,7 +264,14 @@ describe("search, both views", () => {
     expect(view.container.querySelector("[data-gmail-footnote]")?.textContent).toBe("Gmail has more matches. Ask Brain for the next page.");
     // The kit reveals a hidden character in what a sender wrote; the mapping passes it on as written.
     expect(HIDDEN_SUBJECT, "the fixture carries the override").toContain("\u{202E}");
+    // The chip's name, which says nothing about what the chip draws.
     expect(rows[2]!.querySelector("[data-hidden-char]")?.getAttribute("data-hidden-char")).toBe("‹U+202E›");
+    // What a sighted reader sees in the row: the sender, subject and snippet, the marker drawn where the override was.
+    expect([...rows[2]!.querySelectorAll("[data-untrusted-field]")].map(drawnText), "CONTENT_ROW_DRAWN: the sender, subject and snippet as drawn").toEqual([
+      "Antinous",
+      "Gifts for the queen‹U+202E›txt.exe",
+      "A robe, twelve brooches and a necklace of amber.",
+    ]);
   });
 
   test("a last page says nothing about more", () => {

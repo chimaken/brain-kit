@@ -30,6 +30,7 @@ import { createGoogleReadApprovals, type GoogleReadApprovalStorage } from "../..
 import { createGoogleReadGrants } from "../../../ui-server/src/google/read-grants.js";
 import { createGoogleReadGrantRoutes } from "../../../ui-server/src/routes/google-read-grants.js";
 import { HALL, ithacaMail } from "../../../ui-server/tests/fixtures/google-host-fixture.js";
+import { drawnText } from "../../../ui-kit/tests/_drawn-text.js";
 import { ChatPage } from "../../src/components/chat/chat-page.js";
 import { GoogleReadGrantsPanel } from "../../src/components/chat/google-read-answered.js";
 import { PageBoundary } from "../../src/components/layout/page-boundary.js";
@@ -306,7 +307,12 @@ describe("answered Google reads in the open chat (#5215)", () => {
       await act(flushPromises);
       const summary = page.lines()[0]!.querySelector<HTMLElement>("[data-google-answered-summary]")!;
       expect(summary.querySelectorAll("a, img").length, "TRANSCRIPT_LINE_NO_LINK").toBe(0);
+      // The chip's name, which says nothing about what the chip draws.
       expect(summary.querySelector("[data-hidden-char]")?.getAttribute("data-hidden-char"), "TRANSCRIPT_LINE_BIDI_VISIBLE").toBe("‹U+202E›");
+      // What a sighted reader sees of Google's words: the first line of `record`'s message, without its bold marks,
+      // the marker drawn where the override was. The subject's own trailing space stays, so two spaces come before " · Penelope".
+      expect(drawnText(summary.querySelector("[data-untrusted-field]")!), "TRANSCRIPT_LINE_BIDI_DRAWN: Google's words as drawn")
+        .toBe("Read the thread Wool for the shroud ‹U+202E›txt.exe · see [the ledger](https://ithaca-steward.example/ledger)  · Penelope · 12 Jul");
       expect(summary.textContent).not.toContain("\u202E");
       openAll(page.view.container);
       const messages = JSON.stringify(root.stores.chat.getState().buffers[SESSION]!.messages);
