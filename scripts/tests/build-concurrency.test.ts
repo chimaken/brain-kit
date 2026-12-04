@@ -41,13 +41,18 @@ async function compilerDrain(storageFailure?: StorageFailure) {
     mkdirSync(join(root, "node_modules/.bin"), { recursive: true });
     const wrapper = join(root, "node_modules/.bin/tsc");
     writeFileSync(wrapper, `#!${process.execPath}
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 const args=process.argv.slice(2), directory=dirname(args[args.indexOf("-p")+1]), name=basename(directory);
-writeFileSync(join(${JSON.stringify(root)},name+"-started"), String(process.pid));
+// Publish contents before existence signals that a PID or exit code is readable.
+const started=join(${JSON.stringify(root)},name+"-started");
+writeFileSync(started+".writing", String(process.pid));
+renameSync(started+".writing",started);
 const compiler=Bun.spawn([process.execPath,${JSON.stringify(join(repo, "node_modules/typescript/bin/tsc"))},...args],{stdout:"inherit",stderr:"inherit"});
 const code=await compiler.exited;
-writeFileSync(join(${JSON.stringify(root)},name+"-exited"),String(code));
+const exited=join(${JSON.stringify(root)},name+"-exited");
+writeFileSync(exited+".writing",String(code));
+renameSync(exited+".writing",exited);
 if(name==="beta" && code===0){writeFileSync(join(${JSON.stringify(root)},"peer-ready"),"");while(!existsSync(${JSON.stringify(release)})) await Bun.sleep(10);writeFileSync(join(${JSON.stringify(root)},"peer-drained"),"");}
 process.exitCode=code;
 `);
