@@ -17,6 +17,7 @@ import { SpanEventBlock } from "../../src/components/activity/span-bits.js";
 import { ActivityPage } from "../../src/components/activity/activity-page.js";
 import { ToolCallTimeline } from "../../src/components/chat/tool-call-timeline.js";
 import { ChatPage } from "../../src/components/chat/chat-page.js";
+import { MessageBubble } from "../../src/components/chat/message-bubble.js";
 import type { ToolCall } from "../../src/stores/chat-store.js";
 import { ApprovalCard, approvalOutcome } from "../../src/components/activity/approval-card.js";
 import { BrainUiProvider } from "../../src/root-context.js";
@@ -656,8 +657,13 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
   };
   const ID = "google-read-loom";
 
-  /** Wire delivery retains the causing step independently of the synthetic card id. */
-  function subagentCard(location: "main" | "subagent") {
+  /**
+   * Wire delivery retains the causing step independently of the synthetic card id.
+   * `"transcript"` draws the last message the way the chat page does (`MessageBubble`, each step in a
+   * `ToolCallTimelineCell`); `"main"` draws the bare timeline. With `composer`, the chat's composer
+   * follows, where focus goes once the card is answered.
+   */
+  function subagentCard(location: "main" | "transcript" | "subagent", composer = false) {
     installActivityFetch();
     globalThis.WebSocket = PageSocket as unknown as typeof WebSocket;
     const root = createBrainUiRoot({ storage: null });
@@ -682,12 +688,16 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     const decide = (id: string, approved: boolean, always?: boolean, google?: { choice: string; forSession?: boolean }) =>
       replyToToolApproval(root, null, frame => root.connection.send(frame), id, approved, always, google);
     function Pending() {
-      const calls = useChatStore(s => activeChat(s).messages.at(-1)?.toolCalls ?? []);
-      return location === "main" ? <ToolCallTimeline live toolCalls={calls} onApproval={decide} /> : <PermissionSubagentView spanId={agent.spanId} onApproval={decide} />;
+      const last = useChatStore(s => activeChat(s).messages.at(-1));
+      const calls = last?.toolCalls ?? [];
+      const surface = location === "main" ? <ToolCallTimeline live toolCalls={calls} onApproval={decide} />
+        : location === "transcript" ? (last ? <MessageBubble message={last} onToolApproval={decide} onAskUserSubmit={() => {}} onAskUserCancel={() => {}} onAskUserListSubmit={() => {}} /> : null)
+        : <PermissionSubagentView spanId={agent.spanId} onApproval={decide} />;
+      return composer ? <>{surface}<textarea data-composer aria-label="continue" /></> : surface;
     }
     const view = render(<BrainUiProvider root={root}><Pending /></BrainUiProvider>);
     const sent = () => socket.sent.map(frame => JSON.parse(frame)).filter(frame => frame.type === "tool_approval" || frame.type === "tool_denial");
-    return { root, view, raise, sent, done: () => { view.unmount(); release(); root.dispose(); } };
+    return { root, view, raise, sent, socket, done: () => { view.unmount(); release(); root.dispose(); } };
   }
 
   test("a Google read raised during a subagent step is answerable in its drill-in (#5288)", () => {
@@ -936,11 +946,23 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
   });
 
   /**
-   * A refused answer on the Actions pane, one row per control (#5355, #5366):
-   * each Google choice `READ` offers, and the "Don't allow" the card falls
-   * back to when its input does not parse. Each row's send is refused once,
-   * then retried with the socket open. The frame, resolution and receipt are
-   * what `approvalOutcome` and `googleReceipt` give that control.
+   * `READ` with three more choices (#5375): the two Always values Google
+   * documents that no other fixture offers, which take Brain's labels whatever
+   * Google calls them, and a value Brain does not know, drawn with Google's label.
+   */
+  const MORE_CHOICES = {
+    ...READ,
+    choices: [...READ.choices, "ALLOW_OWNER_ALWAYS", "ALLOW_AUDIENCE_ALWAYS", "ALLOW_UNTIL_ITHACA"],
+    labels: [...READ.labels, "Always allow this owner", "Always allow this audience", "Allow until the ship reaches Ithaca"],
+  };
+
+  /**
+   * A refused answer on the Actions pane, one row per control (#5355, #5366,
+   * #5375): each Google choice `READ` offers, the "Don't allow" the card falls
+   * back to when its input does not parse, and the choices only
+   * `MORE_CHOICES` offers. Each row's send is refused once, then retried with
+   * the socket open. The frame, resolution and receipt are what
+   * `approvalOutcome` and `googleReceipt` give that control.
    */
   const REFUSED_ACTIONS_ANSWERS: ReadonlyArray<{
     /** The row's tag in every assertion name. */
@@ -996,6 +1018,27 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       frame: { type: "tool_denial", toolUseId: ID, message: "Denied by user", channel: "card" },
       status: "denied", answer: undefined,
       receipt: { text: "Denied", target: "brain_google_gmail_read", effect: "tool_denial" },
+    },
+    {
+      row: "ALLOW_OWNER_ALWAYS", control: "Always allow this owner's items, Google account", input: MORE_CHOICES,
+      title: "the Actions pane keeps a Google read card and its focus when \"Always allow this owner's items\" cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_OWNER_ALWAYS" }, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_OWNER_ALWAYS" },
+      receipt: { text: "Always allowed", target: "brain_google_gmail_read", effect: "google_read" },
+    },
+    {
+      row: "ALLOW_AUDIENCE_ALWAYS", control: "Always allow for this audience, Google account", input: MORE_CHOICES,
+      title: "the Actions pane keeps a Google read card and its focus when \"Always allow for this audience\" cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_AUDIENCE_ALWAYS" }, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_AUDIENCE_ALWAYS" },
+      receipt: { text: "Always allowed", target: "brain_google_gmail_read", effect: "google_read" },
+    },
+    {
+      row: "ALLOW_UNTIL_ITHACA", control: "Allow until the ship reaches Ithaca, Google's words", input: MORE_CHOICES,
+      title: "the Actions pane keeps a Google read card and its focus when a choice Brain does not know cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_UNTIL_ITHACA" }, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_UNTIL_ITHACA" },
+      receipt: { text: "Answered", target: "brain_google_gmail_read", effect: "google_read" },
     },
   ];
 
@@ -1085,6 +1128,159 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       expect(listToasts().map(receiptOf), named("GOOGLE_ACTIONS_RECEIPT")).toEqual([row.receipt]);
       expect(replies(), named("closing the second card sends nothing more")).toHaveLength(1);
     } finally { page?.unmount(); release(); root.dispose(); }
+  });
+
+  /** What the transcript's answered line says after its first words: the operation and the first line of Google's message. */
+  const LINE_AFTER = " · Read thread · Read the thread The loom, again · Penelope · 12 Jul";
+
+  /**
+   * A refused answer on the transcript and in a subagent's drill-in (#5375),
+   * one row per control. Both draw `GoogleReadApproval`, answered through
+   * `replyToToolApproval` and the root's shared send, as the chat page does.
+   * Each row's send is refused once, then retried with the socket open. A
+   * choice's frame is what `googleReadApprovalFrame` gives it, with the turn
+   * the client echoes from the request it received; the fallback's is the
+   * plain denial, and its card never came through the client, so no turn is
+   * echoed. The line is what the kit card's `answeredWords` gives the choice,
+   * or `Chose` and the drawn label for a value Brain does not know. The
+   * drill-in draws only pending cards and the fallback draws nothing once
+   * answered: no line.
+   */
+  const REFUSED_CARD_ANSWERS: ReadonlyArray<{
+    surface: "transcript" | "drill-in";
+    /** The row's tag in every assertion name, after its surface. */
+    row: string;
+    title: string;
+    control: string;
+    input: Record<string, unknown>;
+    /** The wire refuses a Google card whose input does not parse, so this row's card is put in the store. */
+    fromStore?: true;
+    frame: Extract<PermissionReply, { type: "tool_approval" | "tool_denial" }>;
+    status: "approved" | "denied";
+    answer: { choice: string; forSession?: boolean } | undefined;
+    /** The answered line drawn in the card's place, or `null` where the surface draws none. */
+    line: string | null;
+  }> = [
+    {
+      surface: "transcript", row: "ALLOW_ONCE forSession", control: "Allow for this session, Brain", input: READ,
+      title: "the transcript keeps a Google read card and its focus when \"Allow for this session\" cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_approval", toolUseId: ID, turnId: "turn-ithaca", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_ONCE", forSession: true }, line: `Allowed for this session${LINE_AFTER}`,
+    },
+    {
+      surface: "transcript", row: "ALLOW_RESOURCE_ALWAYS", control: "Always allow this thread, Google account", input: READ,
+      title: "the transcript keeps a Google read card and its focus when \"Always allow this thread\" cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_approval", toolUseId: ID, turnId: "turn-ithaca", updatedInput: { choice: "ALLOW_RESOURCE_ALWAYS" }, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_RESOURCE_ALWAYS" }, line: `Always allowed this thread${LINE_AFTER}`,
+    },
+    {
+      surface: "transcript", row: "ALLOW_TOOL_ALWAYS", control: "Always allow reading any thread, Google account", input: READ,
+      title: "the transcript keeps a Google read card and its focus when \"Always allow reading any thread\" cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_approval", toolUseId: ID, turnId: "turn-ithaca", updatedInput: { choice: "ALLOW_TOOL_ALWAYS" }, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_TOOL_ALWAYS" }, line: `Always allowed reading any thread${LINE_AFTER}`,
+    },
+    {
+      surface: "transcript", row: "DENY_ONCE", control: "Don't allow", input: READ,
+      title: "the transcript keeps a Google read card and its focus when \"Don't allow\" cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_approval", toolUseId: ID, turnId: "turn-ithaca", updatedInput: { choice: "DENY_ONCE" }, channel: "card" },
+      status: "denied", answer: { choice: "DENY_ONCE" }, line: `Not allowed${LINE_AFTER}`,
+    },
+    {
+      surface: "transcript", row: "fallback Don't allow", control: "Don't allow", input: { ...READ, choices: [] }, fromStore: true,
+      title: "the transcript keeps a malformed Google read card and its focus when its fallback \"Don't allow\" cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_denial", toolUseId: ID, message: "Denied by user", channel: "card" },
+      status: "denied", answer: undefined, line: null,
+    },
+    {
+      surface: "transcript", row: "ALLOW_OWNER_ALWAYS", control: "Always allow this owner's items, Google account", input: MORE_CHOICES,
+      title: "the transcript keeps a Google read card and its focus when \"Always allow this owner's items\" cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_approval", toolUseId: ID, turnId: "turn-ithaca", updatedInput: { choice: "ALLOW_OWNER_ALWAYS" }, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_OWNER_ALWAYS" }, line: `Always allowed this owner's items${LINE_AFTER}`,
+    },
+    {
+      surface: "transcript", row: "ALLOW_AUDIENCE_ALWAYS", control: "Always allow for this audience, Google account", input: MORE_CHOICES,
+      title: "the transcript keeps a Google read card and its focus when \"Always allow for this audience\" cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_approval", toolUseId: ID, turnId: "turn-ithaca", updatedInput: { choice: "ALLOW_AUDIENCE_ALWAYS" }, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_AUDIENCE_ALWAYS" }, line: `Always allowed for this audience${LINE_AFTER}`,
+    },
+    {
+      surface: "transcript", row: "ALLOW_UNTIL_ITHACA", control: "Allow until the ship reaches Ithaca, Google's words", input: MORE_CHOICES,
+      title: "the transcript keeps a Google read card and its focus when a choice Brain does not know cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_approval", toolUseId: ID, turnId: "turn-ithaca", updatedInput: { choice: "ALLOW_UNTIL_ITHACA" }, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_UNTIL_ITHACA" }, line: `Chose Allow until the ship reaches Ithaca${LINE_AFTER}`,
+    },
+    {
+      surface: "drill-in", row: "ALLOW_ONCE forSession", control: "Allow for this session, Brain", input: READ,
+      title: "a subagent's drill-in keeps a Google read card and its focus when \"Allow for this session\" cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_approval", toolUseId: ID, turnId: "turn-ithaca", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_ONCE", forSession: true }, line: null,
+    },
+    {
+      surface: "drill-in", row: "fallback Don't allow", control: "Don't allow", input: { ...READ, choices: [] }, fromStore: true,
+      title: "a subagent's drill-in keeps a malformed Google read card and its focus when its fallback \"Don't allow\" cannot be sent, and sends the retry once (#5375)",
+      frame: { type: "tool_denial", toolUseId: ID, message: "Denied by user", channel: "card" },
+      status: "denied", answer: undefined, line: null,
+    },
+  ];
+
+  for (const row of REFUSED_CARD_ANSWERS) test(row.title, async () => {
+    const named = (name: string) => `${name}: ${row.surface} ${row.row}`;
+    const card = subagentCard(row.surface === "transcript" ? "transcript" : "subagent", true);
+    try {
+      // 1. The row's Google read card, raised during the subagent's step.
+      if (row.fromStore) {
+        // What the socket handler would store, had the wire let the card through.
+        act(() => {
+          const chat = card.root.stores.chat.getState();
+          chat.requestToolApproval(chat.activeSessionId, ID, "brain_google_gmail_read", row.input, undefined, "google", undefined, "turn-ithaca", undefined, { sourceToolUseId: "step-loom" });
+        });
+      } else {
+        card.raise(ID, "step-loom", row.input);
+      }
+      /** The card as its surface draws it: pending, or answered in its place. */
+      const own = () => card.view.container.querySelector<HTMLElement>(`[data-tool-use-id="${ID}"]`);
+      const line = () => own()?.querySelector("[data-google-answered-line]")?.textContent ?? null;
+      const tool = () => activeChat(card.root.stores.chat.getState()).messages.flatMap(m => m.toolCalls).find(t => t.id === ID)!;
+      expect(own(), named("the card is drawn on its surface")).not.toBeNull();
+      if (row.fromStore) {
+        expect(own()!.querySelector("[data-google-read-approval]"), named("input that does not parse draws no kit card")).toBeNull();
+        expect([...own()!.querySelectorAll('[role="button"]')].map(b => b.textContent), named("the fallback offers only Don't allow")).toEqual(["Don't allow"]);
+      } else {
+        expect(own()!.querySelector("[data-google-read-approval]"), named("the kit card is drawn")).not.toBeNull();
+      }
+      const pressed = card.view.getByRole("button", { name: row.control });
+      expect(own()!.contains(pressed), named("the pressed control is on the Google card")).toBe(true);
+      pressed.id = "google-choice";
+      card.view.getByLabelText("continue").id = "google-next";
+
+      // 2. The socket closes: the shared WS send refuses every frame.
+      card.socket.readyState = 3;
+      // 3. The row's control is pressed.
+      pressed.focus();
+      fireEvent.click(pressed);
+      // 4. Nothing sent, nothing recorded, no answered line, the card still pending, focus kept.
+      expect(card.sent(), named("a refused Google answer puts nothing on the wire")).toEqual([]);
+      expect(tool().status, named("GOOGLE_CARD_REFUSED_STAYS_PENDING")).toBe("pending_approval");
+      expect(tool().googleAnswer, named("a refused Google answer records no answer")).toBeUndefined();
+      // The answered line takes the card's own place, so the card being drawn is where it would show.
+      expect(own(), named("the card is still drawn where its answered line would be")).not.toBeNull();
+      expect(line(), named("GOOGLE_CARD_REFUSED_NO_RECEIPT")).toBeNull();
+      expect(card.view.getByRole("button", { name: row.control }), named("the same control is still there")).toBe(pressed);
+      expect(document.activeElement?.id, named("GOOGLE_CARD_REFUSED_KEEPS_FOCUS")).toBe("google-choice");
+
+      // 5. The socket reopens, and the same control is pressed again.
+      card.socket.readyState = 1;
+      fireEvent.click(pressed);
+      await act(flushPromises);
+      // 6. Exactly one frame with the row's payload, its resolution and line, focus on the composer.
+      expect(card.sent(), named("GOOGLE_CARD_RETRY_SENT_ONCE")).toEqual([row.frame]);
+      expect(tool().status, named("the accepted answer resolves the card")).toBe(row.status);
+      expect(tool().googleAnswer, named("the resolution records exactly the chosen value")).toEqual(row.answer);
+      expect(card.view.container.querySelectorAll("[data-approval-card]"), named("nothing is left to answer")).toHaveLength(0);
+      expect(document.activeElement?.id, named("GOOGLE_CARD_ACCEPTED_MOVES_FOCUS")).toBe("google-next");
+      if (row.line === null) expect(own(), named("the surface draws no answered line")).toBeNull();
+      else expect(line(), named("GOOGLE_CARD_RECEIPT")).toBe(row.line);
+    } finally { card.done(); }
   });
 
   test("the transcript card's banner follows the open chat's restriction, held through a disconnect", () => {
