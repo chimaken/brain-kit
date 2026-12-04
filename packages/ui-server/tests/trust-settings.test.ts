@@ -998,21 +998,60 @@ test("close() stops the policy watch: an out-of-band edit after close starts no 
   } finally { unsubscribe(); }
 });
 
-test("close() cancels a failed recovery's retry timer", async () => {
+/** The recovery retry timers a reader arms (TRUST_RECOVERY_RETRY_MS) and the handles cleared, observed on the globals. */
+function observeRetryTimers() {
+  const armed: unknown[] = [], cleared: unknown[] = [];
+  const realTimeout = globalThis.setTimeout, realClear = globalThis.clearTimeout;
+  const arm = spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => {
+    const handle = realTimeout(fn, ms);
+    if (ms === 1_000) armed.push(handle);
+    return handle;
+  }) as typeof setTimeout);
+  const clear = spyOn(globalThis, "clearTimeout").mockImplementation(((handle?: Parameters<typeof clearTimeout>[0]) => {
+    cleared.push(handle);
+    realClear(handle);
+  }) as typeof clearTimeout);
+  return { armed, cleared, restore() { arm.mockRestore(); clear.mockRestore(); } };
+}
+
+/** Hold the projection lock across an out-of-band edit, so one live read's recovery waits and fails. */
+async function failingRecovery() {
   const f = await fixture({ originEnforcement: true, recoveryWaitMs: 50 });
   await f.commit(await f.prepare());
-  const before = durableRevision(f.db);
   const waits: Promise<unknown>[] = [], original = f.lock.withLock.bind(f.lock);
   f.lock.withLock = (key, fn, options) => { const pending = original(key, fn, options); if (key === TRUST_PROJECTION_LOCK_KEY) waits.push(pending); return pending; };
   const release = await f.lock.acquire(TRUST_PROJECTION_LOCK_KEY);
+  writeFileSync(f.path, initial);
+  expect(f.settings.live.read().rules).toEqual([]);
+  expect(waits.length).toBe(1);
+  return { f, waits, release };
+}
+
+test("close() clears a failed recovery's armed retry timer", async () => {
+  const timers = observeRetryTimers();
   try {
-    writeFileSync(f.path, initial);
-    expect(f.settings.live.read().rules).toEqual([]);
-    expect(waits.length).toBe(1);
-    expect((await Promise.allSettled(waits)).map(result => result.status), "RECOVERY_FAILED_AND_SCHEDULED_ITS_RETRY").toEqual(["rejected"]);
-  } finally { release(); }
-  f.settings.close();
-  await Bun.sleep(PAST_WATCH_AND_RETRY_MS);
-  expect(waits.length, "CLOSED_TRUST_SETTINGS_RETRY_NEVER_FIRES").toBe(1);
-  expect(durableRevision(f.db), "CLOSED_TRUST_SETTINGS_RETRY_WRITES_NO_REVISION").toBe(before);
+    const { f, waits, release } = await failingRecovery();
+    const before = durableRevision(f.db);
+    try {
+      expect((await Promise.allSettled(waits)).map(result => result.status), "RECOVERY_FAILED").toEqual(["rejected"]);
+    } finally { release(); }
+    expect(timers.armed.length, "FAILED_RECOVERY_ARMS_ONE_RETRY").toBe(1);
+    f.settings.close();
+    expect(timers.cleared, "CLOSE_CLEARS_THE_ARMED_RETRY_TIMER").toContain(timers.armed[0]);
+    await Bun.sleep(PAST_WATCH_AND_RETRY_MS);
+    expect(waits.length, "CLOSED_TRUST_SETTINGS_RETRY_NEVER_FIRES").toBe(1);
+    expect(durableRevision(f.db), "CLOSED_TRUST_SETTINGS_RETRY_WRITES_NO_REVISION").toBe(before);
+  } finally { timers.restore(); }
+});
+
+test("a recovery that fails after close() arms no retry timer", async () => {
+  const timers = observeRetryTimers();
+  try {
+    const { f, waits, release } = await failingRecovery();
+    try {
+      f.settings.close();
+      expect((await Promise.allSettled(waits)).map(result => result.status), "RECOVERY_FAILED_AFTER_CLOSE").toEqual(["rejected"]);
+    } finally { release(); }
+    expect(timers.armed, "CLOSED_READER_ARMS_NO_RETRY").toEqual([]);
+  } finally { timers.restore(); }
 });

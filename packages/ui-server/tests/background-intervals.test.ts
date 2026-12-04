@@ -7,8 +7,9 @@
  * misses one clear never exits. `.unref?.()` makes the handle stop counting
  * towards that without changing when it fires.
  *
- * AST-based: each `setInterval(...)` call's handle must have an `.unref` call
- * on the same name in the same file. A call whose handle has no name (a timer
+ * AST-based: each `setInterval(...)` call, bare or through an object such as
+ * an injected `timers.setInterval(...)`, must have its handle's `.unref` call
+ * in the same enclosing function. A call whose handle has no name (a timer
  * factory that returns it) is exempt only with the reason its caller unrefs.
  */
 import { describe, expect, test } from "bun:test";
@@ -22,12 +23,22 @@ const EXEMPT: Record<string, string> = {
   "inbox/runtime.ts": "the injected timer factory returns the handle; arm() unrefs it",
 };
 
-/** The handle name each `setInterval(...)` call is assigned to, or null when it has none. */
-function intervalHandles(file: string, text: string): { line: number; handle: string | null }[] {
+const isIntervalCall = (node: ts.CallExpression) =>
+  ts.isIdentifier(node.expression) ? node.expression.text === "setInterval"
+    : ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "setInterval";
+
+/** The function (or file) whose body must unref a handle created inside it. */
+function enclosingScope(node: ts.Node): ts.Node {
+  for (let at = node.parent; at; at = at.parent) if (ts.isFunctionLike(at)) return at;
+  return node.getSourceFile();
+}
+
+/** Each `setInterval(...)` call: its handle name (null when it has none) and the scope that must unref it. */
+function intervalHandles(file: string, text: string): { line: number; handle: string | null; scope: string }[] {
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.ESNext, true);
-  const found: { line: number; handle: string | null }[] = [];
+  const found: { line: number; handle: string | null; scope: string }[] = [];
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "setInterval") {
+    if (ts.isCallExpression(node) && isIntervalCall(node)) {
       let outer: ts.Node = node;
       while (ts.isAsExpression(outer.parent) || ts.isParenthesizedExpression(outer.parent)) outer = outer.parent;
       const parent = outer.parent;
@@ -36,7 +47,7 @@ function intervalHandles(file: string, text: string): { line: number; handle: st
         : ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.EqualsToken && parent.right === outer
           ? parent.left.getText(source)
           : null;
-      found.push({ line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, handle });
+      found.push({ line: source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, handle, scope: enclosingScope(node).getText(source) });
     }
     ts.forEachChild(node, visit);
   };
@@ -47,7 +58,7 @@ function intervalHandles(file: string, text: string): { line: number; handle: st
 /** `file:line` of each interval that is not unref'd. */
 function referencedIntervals(file: string, text: string, exempt: boolean): string[] {
   return intervalHandles(file, text)
-    .filter(({ handle }) => handle === null ? !exempt : !text.includes(`${handle}.unref`))
+    .filter(({ handle, scope }) => handle === null ? !exempt : !scope.includes(`${handle}.unref`))
     .map(({ line, handle }) => `${file}:${line} (${handle ?? "unnamed handle"})`);
 }
 
@@ -60,11 +71,16 @@ describe("background intervals", () => {
       const released = setInterval(() => {}, 100);
       released.unref?.();
       const factory = () => setInterval(() => {}, 100);
+      function watch() { const timer = setInterval(() => {}, 100); timer.unref?.(); }
+      function poll() { const timer = setInterval(() => {}, 100); }
+      const injected = timers.setInterval(() => {}, 100);
+      const owned = globalThis.setInterval(() => {}, 100);
+      owned.unref();
     `;
     expect(referencedIntervals("f.ts", fixture, false)).toEqual([
-      "f.ts:2 (kept)", "f.ts:4 (poll)", "f.ts:7 (unnamed handle)",
+      "f.ts:2 (kept)", "f.ts:4 (poll)", "f.ts:7 (unnamed handle)", "f.ts:9 (timer)", "f.ts:10 (injected)",
     ]);
-    expect(referencedIntervals("f.ts", fixture, true)).toEqual(["f.ts:2 (kept)", "f.ts:4 (poll)"]);
+    expect(referencedIntervals("f.ts", fixture, true)).toEqual(["f.ts:2 (kept)", "f.ts:4 (poll)", "f.ts:9 (timer)", "f.ts:10 (injected)"]);
   });
 
   test("no interval in src keeps the process alive", () => {
