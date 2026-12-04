@@ -11,9 +11,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { GoogleReadApproval } from "@schlessera/brain-ui-sdk/tool-contracts";
 
 import {
-  messageHostile, messageLong, noSessionGrant, searchRead, threadRead, threadReadNoResource, unknownChoiceBare, unknownChoiceLabelled,
+  draftRead, itemCut, itemHostile, itemMessage, itemMissing, itemThread, itemUnknown, labelsList, messageHostile, messageLong, messageReadRepeatsQuestion,
+  messageRepeatsQuestion, noSessionGrant, searchRead, threadRead, threadReadNoResource, unknownChoiceBare, unknownChoiceLabelled,
 } from "../fixtures/google-read-approvals.js";
-import { GoogleReadApprovalCard, type GoogleReadRequest } from "../src/google/GoogleReadApprovalCard.js";
+import { GoogleReadApprovalCard, type GoogleReadItem, type GoogleReadRequest } from "../src/google/GoogleReadApprovalCard.js";
 
 function draw(element: ReactElement): Document {
   const { document } = new Window();
@@ -174,5 +175,94 @@ describe("the taint banner and the answered line", () => {
     }
     const both = draw(<GoogleReadApprovalCard request={threadRead} answer={{ choice: "ALLOW_ONCE" }} closed="ended" />);
     expect(both.querySelector("[data-google-answered-line]")?.textContent, "an answer given here wins").toMatch(/^Allowed once · /);
+  });
+});
+
+describe("the item line names the mail from this chat's own results (#5268)", () => {
+  /** The card's own children, in order: where the item sits between Brain's question and Google's message. */
+  const order = (doc: Document) => [...doc.querySelector("[data-google-read-approval]")!.children].map((el) =>
+    el.matches("h3") ? "question" : el.matches("[data-google-item]") ? "item" : el.matches("[data-google-message]") ? "google" : null).filter(Boolean);
+
+  test("a thread read names its subject, sender and date under Brain's question and before Google's message", () => {
+    const doc = draw(<GoogleReadApprovalCard request={messageRepeatsQuestion} item={itemThread} onAnswer={() => {}} />);
+    const item = doc.querySelector("[data-google-item]");
+    expect(item?.getAttribute("data-google-item"), "ITEM_NAMED").toBe("named");
+    expect(order(doc), "ITEM_UNDER_QUESTION_BEFORE_GOOGLE").toEqual(["question", "item", "google"]);
+    expect(item!.querySelector("figcaption")?.textContent).toBe("From this chat's results");
+    expect(item!.querySelector("[data-google-item-subject]")?.textContent, "ITEM_SUBJECT").toBe("The loom, again");
+    expect(item!.querySelector("[data-google-item-sender]")?.textContent, "ITEM_SENDER").toBe("Penelope");
+    const time = item!.querySelector("time");
+    expect(time?.textContent, "ITEM_DATE").toBe("Sun 12 Jul 18:02");
+    expect(time?.getAttribute("datetime")).toBe("2026-07-12T18:02:00Z");
+  });
+
+  test("a message read names its email the same way", () => {
+    const item = draw(<GoogleReadApprovalCard request={messageReadRepeatsQuestion} item={itemMessage} />).querySelector("[data-google-item]")!;
+    expect(item, "ITEM_DRAWN").not.toBeNull();
+    expect(item.getAttribute("data-google-item")).toBe("named");
+    expect(item.querySelector("[data-google-item-subject]")?.textContent).toBe("Pigs, and a stranger at the hut");
+    expect(item.querySelector("[data-google-item-sender]")?.textContent).toBe("Eumaeus");
+    expect(item.querySelector("time")?.textContent).toBe("Fri 10 Jul 07:40");
+  });
+
+  test("an id this chat's results never returned says so plainly and names nothing", () => {
+    for (const [request, noun] of [[messageRepeatsQuestion, "thread"], [messageReadRepeatsQuestion, "email"]] as const) {
+      const doc = draw(<GoogleReadApprovalCard request={request} item={itemUnknown} />);
+      const item = doc.querySelector("[data-google-item]");
+      expect(item?.getAttribute("data-google-item"), `ITEM_UNKNOWN: ${noun}`).toBe("unknown");
+      expect(item!.textContent, "ITEM_UNKNOWN_WORDS").toBe(`Not from this chat's results. Brain can't say which ${noun} this is.`);
+      expect(item!.querySelector("[data-untrusted-field], time"), "nothing named, nothing untrusted").toBeNull();
+      expect(order(doc)).toEqual(["question", "item", "google"]);
+    }
+  });
+
+  test("the item is inert: a link, an image and a tag stay the text, and each direction-changing character is drawn as its marker", () => {
+    const item = draw(<GoogleReadApprovalCard request={messageRepeatsQuestion} item={itemHostile} />).querySelector("[data-google-item]")!;
+    expect(item, "ITEM_DRAWN").not.toBeNull();
+    expect(item.querySelectorAll("a, img, button, [role='link']").length, "ITEM_NO_LINK_OR_IMAGE").toBe(0);
+    const subject = item.querySelector("[data-google-item-subject]")!.textContent ?? "";
+    const sender = item.querySelector("[data-google-item-sender]")!.textContent ?? "";
+    expect(subject, "ITEM_LINK_AS_TEXT").toContain("[the ledger](https://ithaca-steward.example/ledger)");
+    expect(subject, "ITEM_IMAGE_AS_TEXT").toContain("![seal](https://ithaca-steward.example/seal.png)");
+    expect(sender).toContain("[the steward](https://ithaca-steward.example/)");
+    expect(sender).toContain('<img src="https://ithaca-steward.example/pixel.png">');
+    expect([...item.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char")), "ITEM_BIDI_VISIBLE")
+      .toEqual(["‹U+202E›", "‹U+2067›", "‹U+2069›", "‹U+200F›"]);
+    for (const char of ["\u202E", "\u2067", "\u2069", "\u200F"]) expect(item.textContent, "ITEM_BIDI_REMOVED").not.toContain(char);
+    expect(item.querySelectorAll("[data-google-item-subject] [data-untrusted-field], [data-google-item-sender] [data-untrusted-field]").length,
+      "subject and sender each sit in an untrusted field").toBe(2);
+  });
+
+  test("a missing subject or sender says so, as a Gmail row does", () => {
+    const none = draw(<GoogleReadApprovalCard request={messageRepeatsQuestion} item={itemMissing} />).querySelector("[data-google-item]")!;
+    expect(none, "ITEM_DRAWN").not.toBeNull();
+    expect(none.querySelector("[data-google-item-subject]")?.textContent, "ITEM_NO_SUBJECT").toBe("— no subject");
+    expect(none.querySelector("[data-google-item-sender]")?.textContent, "ITEM_NO_SENDER").toBe("— sender not given");
+    expect(none.querySelector("time")?.textContent).toBe("Sun 12 Jul 18:02");
+    const undated = draw(<GoogleReadApprovalCard request={messageRepeatsQuestion} item={{ ...itemThread, sender: null, date: null }} />).querySelector("[data-google-item]")!;
+    expect(undated.querySelector("[data-google-item-subject]")?.textContent).toBe("The loom, again");
+    expect(undated.querySelector("[data-google-item-meta]")?.textContent, "no date, no separator").toBe("— sender not given");
+  });
+
+  test("a subject or sender the host cut says so", () => {
+    const item = draw(<GoogleReadApprovalCard request={messageRepeatsQuestion} item={itemCut} />).querySelector("[data-google-item]")!;
+    expect(item, "ITEM_DRAWN").not.toBeNull();
+    expect(item.querySelector("[data-google-item-subject]")?.textContent, "ITEM_CUT").toBe("The loom, again (cut)");
+    expect(item.querySelector("[data-google-item-sender]")?.textContent).toBe("Penelope (cut)");
+  });
+
+  test("a search, draft or label read is unchanged, whatever item it is given", () => {
+    for (const request of [searchRead, draftRead, labelsList]) {
+      const plain = renderToStaticMarkup(<GoogleReadApprovalCard request={request} onAnswer={() => {}} />);
+      expect(renderToStaticMarkup(<GoogleReadApprovalCard request={request} item={itemThread} onAnswer={() => {}} />), `ITEM_ONLY_FOR_READS: ${request.operation}`).toBe(plain);
+    }
+    expect(draw(<GoogleReadApprovalCard request={threadRead} />).querySelector("[data-google-item]"), "no item given, none drawn").toBeNull();
+  });
+
+  test("answered, the one line keeps its words (D7) whatever the item", () => {
+    const line = (item?: GoogleReadItem) =>
+      draw(<GoogleReadApprovalCard request={threadRead} item={item} answer={{ choice: "ALLOW_ONCE" }} />).querySelector("[data-google-answered-line]")?.textContent;
+    expect(line(itemThread), "ANSWERED_LINE_UNCHANGED").toBe(line());
+    expect(line(itemUnknown)).toBe(line());
   });
 });

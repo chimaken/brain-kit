@@ -9,6 +9,9 @@ import { createGoogleReadGrants, GOOGLE_READ_ANSWER_REPLAY_LIMIT } from "../src/
 import { createUiDb } from "../src/db/client.js";
 import { createPrincipal } from "../src/db/principals.js";
 import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
+import type { McpMessage } from "@schlessera/brain-common/internal/google-mcp";
+import type { Step } from "../../common/tests/support/google-mcp.js";
+import { identical } from "../../../tests/helpers/provider-history.js";
 import { HALL, HALL_REPLY, ithacaMail } from "./fixtures/google-host-fixture.js";
 
 const dispose: Array<() => void | Promise<void>> = [];
@@ -18,17 +21,18 @@ const AT = Date.parse("2026-07-12T09:00:00Z");
 const CHOICES = ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "ALLOW_RESOURCE_ALWAYS", "ALLOW_OWNER_ALWAYS", "LOOM_CUSTOM", "DENY_ONCE"];
 const LABELS = ["One voyage", "Every voyage", "This loom", "This household", "Penelope's custom choice", "Keep weaving"];
 
-function harness(options: { dialog?: ReturnType<typeof prompt>; incompleteSearch?: boolean } = {}) {
+function harness(options: { dialog?: ReturnType<typeof prompt>; incompleteSearch?: boolean; record?: boolean; edit?: (mail: Record<string, Step>) => void } = {}) {
   const db = createUiDb(":memory:"); dispose.push(() => db.close());
   const owner = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 86400 * 365 });
   const store = createGoogleReadGrants(db);
-  const state = { now: AT, hash: "ithaca-policy", epoch: "ithaca-host", owner: true, current: true, tainted: false,
+  const state = { now: AT, hash: "ithaca-policy", epoch: "ithaca-host", owner: true, current: true, tainted: false, taintFails: false,
     status: { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true },
       account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus };
   const cards: PermissionRequest[] = [], events: GoogleReadAnswered[] = [], audits: GoogleCallAudit[] = [];
   let decide: (card: PermissionRequest) => Promise<PermissionDecision> = async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } });
   const mail = ithacaMail();
   if (options.incompleteSearch) mail.search_threads = { data: { threads: [{ id: HALL }] } };
+  options.edit?.(mail);
   const counts = new Map<string, number>();
   const fake = fakeMcp({ respond: (name, args) => {
     const response = mail[`${name} ${args.threadId ?? args.messageId ?? args.draftId}`] ?? mail[name];
@@ -38,8 +42,10 @@ function harness(options: { dialog?: ReturnType<typeof prompt>; incompleteSearch
     return n % 2 === 0 ? { result: options.dialog ?? prompt(CHOICES, LABELS) } : response;
   } }); dispose.push(() => fake.stop());
   const host = () => createGoogleToolsHost({ credential: { status: async () => structuredClone(state.status), accessToken: async () => "loom", onInvalidToken: async () => false },
-    fetch: fake.fetch, principal: () => state.owner ? "owner" : "none", now: () => state.now, untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
-    readApprovals: { store, brainId: "ithaca", hostEpoch: state.epoch, policyHash: () => state.hash, answered: answer => events.push(answer) } });
+    fetch: fake.fetch, principal: () => state.owner ? "owner" : "none", now: () => state.now, audit: (_scope, event) => { audits.push(event); },
+    untrusted: async () => { if (state.taintFails) throw new Error("The taint ledger is full."); },
+    // Without the record (#5268): a host with no chat state to keep names in, so nothing can name a later read's mail.
+    readApprovals: options.record === false ? undefined : { store, brainId: "ithaca", hostEpoch: state.epoch, policyHash: () => state.hash, answered: answer => events.push(answer) } });
   let tools = host();
   const turn = (overrides: Partial<GoogleToolsTurn> = {}): GoogleToolsTurn => {
     const hash = state.hash;
@@ -357,4 +363,105 @@ test("google answered records: an unreadable one is skipped, and replay keeps th
   const replay = h.store.answers("session-ithaca");
   expect(replay, "GOOGLE_REPLAY_BOUNDED").toHaveLength(GOOGLE_READ_ANSWER_REPLAY_LIMIT);
   expect(replay.at(-1)!.id, "GOOGLE_REPLAY_NEWEST").toBe(`loom-${GOOGLE_READ_ANSWER_REPLAY_LIMIT + 99}`);
+});
+
+// ── #5268: the card names the mail a read is for, from this chat's own results ──
+
+/** The hall thread as its newest message names it, and that message itself. */
+const HALL_ITEM = { known: true, subject: "Suitors at the hall", sender: "Telemachus", date: "2026-07-12T09:00:00.000Z" };
+const readMessage = (h: ReturnType<typeof harness>, overrides: Partial<GoogleToolsTurn> = {}) =>
+  h.tools.call(h.turn(overrides), { tool: "brain_google_gmail_read", input: { target: "message", id: HALL_REPLY, view: "structured" } });
+const itemOf = (card: PermissionRequest | undefined) => (card?.input as GoogleReadApproval | undefined)?.item;
+
+test("a read of a thread an earlier search in this chat returned names its subject, sender and date", async () => {
+  const h = harness();
+  expect(await h.search(), "GOOGLE_SEARCH_OK").toMatchObject({ ok: true });
+  expect(await h.read(), "GOOGLE_READ_OK").toMatchObject({ ok: true });
+  expect(h.cards.map(card => (card.input as GoogleReadApproval).operation)).toEqual(["gmail.search", "gmail.thread.get"]);
+  expect(itemOf(h.cards[1]), "GOOGLE_ITEM_NAMED_FROM_SEARCH").toEqual(HALL_ITEM);
+  expect(itemOf(h.cards[0]), "a search card names no item").toBeUndefined();
+  expect(GOOGLE_READ_APPROVAL_SCHEMA.safeParse(h.cards[1]!.input).success, "the named card is a valid payload").toBe(true);
+});
+
+test("a read of a message an earlier thread read in this chat returned names it", async () => {
+  const h = harness();
+  expect(await h.read()).toMatchObject({ ok: true });
+  expect(itemOf(h.cards[0]), "GOOGLE_ITEM_UNKNOWN_BEFORE_ANY_RESULT").toEqual({ known: false });
+  expect(await readMessage(h)).toMatchObject({ ok: true });
+  expect(itemOf(h.cards[1]), "GOOGLE_ITEM_NAMED_FROM_THREAD").toEqual(HALL_ITEM);
+});
+
+for (const source of ["another session", "a failed result", "a result the host withheld", "another tool's input"] as const)
+  test(`an id from ${source} names nothing and is flagged unknown`, async () => {
+    const h = harness();
+    if (source === "another session") expect(await h.search({ sessionId: () => "session-aeaea" }), "the other chat's search succeeded").toMatchObject({ ok: true });
+    if (source === "a failed result") {
+      h.decide(async () => ({ behavior: "deny", message: "Not this voyage", userDenied: true }));
+      expect(await h.search(), "the search failed").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+      h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } }));
+    }
+    if (source === "a result the host withheld") {
+      // Google answered the thread, but its taint could not be recorded, so the content never reached the session.
+      h.state.taintFails = true;
+      expect(await h.tools.call(h.turn(), { tool: "brain_google_gmail_read", input: { target: "thread", id: HALL, view: "content" } }), "the content read was withheld")
+        .toMatchObject({ ok: false, error: { code: "recording_unavailable" } });
+      h.state.taintFails = false;
+      expect(await readMessage(h)).toMatchObject({ ok: true });
+      expect(itemOf(h.cards.at(-1)), "GOOGLE_ITEM_UNKNOWN: a result the host withheld").toEqual({ known: false });
+      return;
+    }
+    if (source === "another tool's input")
+      expect(await h.tools.call(h.turn(), { tool: "brain_google_gmail_modify", input: { thread_ids: [HALL], remove_label_ids: ["INBOX"] } }), "the modify call named the thread")
+        .toMatchObject({ ok: false, error: { reason: "writes_unavailable" } });
+    expect(await h.read()).toMatchObject({ ok: true });
+    const card = h.cards.at(-1)!.input as GoogleReadApproval;
+    expect(card.operation).toBe("gmail.thread.get");
+    expect(card.item, `GOOGLE_ITEM_UNKNOWN: ${source}`).toEqual({ known: false });
+  });
+
+/**
+ * One voyage through the mail: a search, a content read of a thread it returned, and a message that read returned.
+ * The search is a last page, so no host cursor is minted: a cursor is random by design and would differ between runs.
+ */
+const lastPage = (mail: Record<string, Step>) => { delete (mail.search_threads!.data as { nextPageToken?: string }).nextPageToken; };
+async function voyage(h: ReturnType<typeof harness>) {
+  const results = [await h.search(), await h.tools.call(h.turn(), { tool: "brain_google_gmail_read", input: { target: "thread", id: HALL, view: "content" } }), await readMessage(h)];
+  return { results, audits: structuredClone(h.audits), items: h.cards.map(card => itemOf(card) ?? null), calls: [...h.fake.calls] };
+}
+
+test("the record never reaches the model: every result is byte-identical with and without it", async () => {
+  const kept = await voyage(harness({ edit: lastPage })), none = await voyage(harness({ record: false, edit: lastPage }));
+  expect(kept.items, "GOOGLE_ITEMS_NAMED: the record is there to leak").toEqual([null, HALL_ITEM, HALL_ITEM]);
+  expect(none.items, "without the record nothing is named").toEqual([null, null, null]);
+  expect(kept.results.every(result => result.ok), "every call returned a result").toBe(true);
+  identical(none.results, kept.results, "GOOGLE_RESULTS_IDENTICAL");
+  identical(none.audits, kept.audits, "GOOGLE_AUDITS_IDENTICAL");
+  expect(JSON.stringify(kept.results), "GOOGLE_DISPLAY_NAME_NOT_MODEL: only the record holds the display name").not.toContain("Telemachus");
+});
+
+test("naming an item sends nothing to Google: the fake MCP server sees exactly the calls the reads need", async () => {
+  const kept = await voyage(harness({ edit: lastPage })), none = await voyage(harness({ record: false, edit: lastPage }));
+  expect(kept.items[1], "the read was named").toEqual(HALL_ITEM);
+  expect(kept.calls, "GOOGLE_NO_EXTRA_CALL").toEqual(["search_threads", "list_labels", "search_threads", "get_thread", "get_thread", "get_message", "get_message"]);
+  expect(none.calls).toEqual(kept.calls);
+});
+
+test("the record is bounded like the card's other untrusted text, cut on code points", async () => {
+  const h = harness({ edit: mail => {
+    const reply = mail[`get_message ${HALL_REPLY}`]!.data as McpMessage;
+    reply.subject = `${"s".repeat(511)}\u{1f6f6} and the rest of the suitors`;
+    reply.addressDisplayNames = [{ emailAddress: "telemachus@example.com", displayName: `${"t".repeat(255)}\u{1f6f6}machus` }];
+  } });
+  await h.search(); await h.read();
+  expect(itemOf(h.cards[1]), "GOOGLE_ITEM_BOUNDED").toEqual({ known: true, subject: "s".repeat(511), subjectTruncated: true, sender: "t".repeat(255), senderTruncated: true, date: HALL_ITEM.date });
+});
+
+test("a sender with no display name, and a thread with no subject, are named as not given", async () => {
+  const h = harness({ edit: mail => {
+    for (const message of (mail[`get_thread ${HALL}`]!.data as { messages: McpMessage[] }).messages) {
+      message.subject = ""; message.addressDisplayNames = []; delete message.internalDate; message.date = "Sun, 12 Jul 2026 09:00:00 +0000";
+    }
+  } });
+  await h.search(); await h.read();
+  expect(itemOf(h.cards[1]), "GOOGLE_ITEM_FIELDS_NOT_GIVEN").toEqual({ known: true, subject: null, sender: null, date: null });
 });

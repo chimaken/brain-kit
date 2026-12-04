@@ -1,10 +1,22 @@
 import { useRef } from "react";
-import { Button, GoogleReadApprovalCard } from "@schlessera/brain-ui-kit";
-import { GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { Button, GoogleReadApprovalCard, type GoogleReadItem } from "@schlessera/brain-ui-kit";
+import { GOOGLE_READ_APPROVAL_SCHEMA, type GoogleReadApproval as GoogleReadApprovalPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { awaitsDecision, type ToolCall } from "../../stores/chat-store.js";
 import { focusAfterDecision } from "../../lib/single-key.js";
 import type { GoogleReadChoice } from "../../lib/tool-approval.js";
 import { useActiveChatTainted } from "./chat-policy.js";
+import { gmailDate } from "./renderers/gmail-mapping.js";
+
+/**
+ * The mail the host named for a thread or message read (#5268), in the kit's
+ * terms: its strings passed on as written, for the kit to show inert, and its
+ * instant formatted for the reader, with the time, as a message header is.
+ */
+export function googleReadItem(item: GoogleReadApprovalPayload["item"]): GoogleReadItem | undefined {
+  if (!item) return undefined;
+  if (!item.known) return { known: false };
+  return { ...item, date: gmailDate(item.date, { time: true }) };
+}
 
 /** A card's answer callback: the ordinary three arguments, and a Google read card's choice. `false` means nothing was sent. */
 export type ApprovalHandler = (toolUseId: string, approved: boolean, always?: boolean, google?: GoogleReadChoice) => unknown;
@@ -58,6 +70,7 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
     <div ref={card} data-approval-card={pending ? "" : undefined} data-google-read-row="" data-tool-use-id={toolCall.id} tabIndex={-1} className="rounded-[14px] outline-none">
       <GoogleReadApprovalCard
         request={request.data}
+        item={googleReadItem(request.data.item)}
         tainted={tainted}
         answer={toolCall.googleAnswer}
         closed={closed}

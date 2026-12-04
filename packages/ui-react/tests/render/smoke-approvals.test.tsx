@@ -756,6 +756,45 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     }
   });
 
+  test("the item the host named reaches the card wherever it is drawn: the transcript, a subagent's view and the Actions pane (#5268)", () => {
+    const NAMED = { ...READ, message: "Allow Brain to run get_thread?", item: { known: true, subject: "The loom, again", sender: "Penelope", date: "2026-07-12T18:02:00.000Z" } };
+    const UNKNOWN = { ...READ, message: "Allow Brain to run get_thread?", item: { known: false } };
+    /** One pending card holding `input`, drawn in `place`. */
+    function draw(place: "transcript" | "subagent" | "actions", input: Record<string, unknown>) {
+      if (place === "actions") {
+        const tool = { id: ID, name: "brain_google_gmail_read", input, inputJson: "{}", status: "pending_approval", approvalKind: "google" } as ToolCall;
+        const view = render(<ApprovalCard tool={tool} origin="this conversation" keys onDecide={() => {}} />);
+        return { view, done: () => view.unmount() };
+      }
+      if (place === "transcript") { const card = mount(input); return { view: card.view, done: () => { card.view.unmount(); card.root.dispose(); } }; }
+      const root = createBrainUiRoot({ storage: null });
+      root.stores.chat.getState().requestToolApproval(null, ID, "brain_google_gmail_read", input, "Allow Google to complete this mail read?", "google");
+      const span = { spanId: "loom-agent", runId: "loom-run", sessionId: "loom-session", origin: "session" as const, kind: "subagent" as const, name: "Agent", startedAt: 0 };
+      const child = { ...span, spanId: ID, parentSpanId: span.spanId, kind: "tool" as const, name: "brain_google_gmail_read" };
+      root.stores.activity.setState({ spans: { [span.runId]: { [span.spanId]: span, [child.spanId]: child } }, spanRun: { [span.spanId]: span.runId, [child.spanId]: child.runId } });
+      const view = render(<BrainUiProvider root={root}><PermissionSubagentView spanId={span.spanId} onApproval={() => {}} /></BrainUiProvider>);
+      return { view, done: () => { view.unmount(); root.dispose(); } };
+    }
+    for (const place of ["transcript", "subagent", "actions"] as const) {
+      const named = draw(place, NAMED);
+      try {
+        expect(named.view.container.querySelectorAll("[data-google-read-approval]"), `${place}: the kit card`).toHaveLength(1);
+        const item = named.view.container.querySelector("[data-google-item]");
+        expect(item?.getAttribute("data-google-item"), `ITEM_REACHES_CARD: ${place}`).toBe("named");
+        expect(item!.querySelector("[data-google-item-subject]")?.textContent).toBe("The loom, again");
+        expect(item!.querySelector("[data-google-item-sender]")?.textContent).toBe("Penelope");
+        const time = item!.querySelector("time")!;
+        expect(time.getAttribute("datetime"), "the host's instant, formatted for the reader").toBe("2026-07-12T18:02:00.000Z");
+        expect(time.textContent, "ITEM_DATE_FORMATTED: a reader's date with its time, as a message header shows").toMatch(/^[A-Z][a-z]{2} \d{1,2} [A-Z][a-z]{2}( \d{4})? \d{2}:\d{2}$/);
+      } finally { named.done(); }
+      const unknown = draw(place, UNKNOWN);
+      try {
+        expect(unknown.view.container.querySelector("[data-google-item]")?.textContent, `ITEM_UNKNOWN_REACHES_CARD: ${place}`)
+          .toBe("Not from this chat's results. Brain can't say which thread this is.");
+      } finally { unknown.done(); }
+    }
+  });
+
   test("the Actions pane draws the same card and builds the same frame", () => {
     const tool = { id: ID, name: "brain_google_gmail_read", input: READ, inputJson: "{}", status: "pending_approval", approvalKind: "google" } as ToolCall;
     const decided: unknown[][] = [];

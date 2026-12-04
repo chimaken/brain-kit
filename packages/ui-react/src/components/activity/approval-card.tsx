@@ -7,6 +7,7 @@ import { offersAlwaysAllow, type ToolCall } from "../../stores/chat-store.js";
 import { formatNetworkOriginLabel } from "../../stores/chat-slices/approvals.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
 import { effectOf, getToolLabel, getToolSummary } from "../chat/tool-views.js";
+import { googleReadItem } from "../chat/google-read-approval.js";
 import { KeyCap } from "../layout/key-cap.js";
 import { useFinePointer } from "../../hooks/use-fine-pointer.js";
 
@@ -183,7 +184,7 @@ export function ApprovalCard(p: ApprovalCardProps) {
     return (
       <div data-approval-card="" tabIndex={-1} className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
         {request.success ? (
-          <GoogleReadApprovalCard request={request.data} tainted={p.tainted} onAnswer={sending ? undefined : (answer) => decide(cardOf(), true, undefined, undefined, answer)} />
+          <GoogleReadApprovalCard request={request.data} item={googleReadItem(request.data.item)} tainted={p.tainted} onAnswer={sending ? undefined : (answer) => decide(cardOf(), true, undefined, undefined, answer)} />
         ) : (
           <Button label="Don't allow" icon="deny" tone="danger" size="sm" center block={false} disabled={sending} style={DENY_MOUNT} onClick={() => decide(cardOf(), false)} />
         )}

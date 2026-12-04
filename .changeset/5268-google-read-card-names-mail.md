@@ -1,0 +1,8 @@
+---
+"@schlessera/brain-ui-sdk": minor
+"@schlessera/brain-ui-server": minor
+"@schlessera/brain-ui-kit": minor
+"@schlessera/brain-ui-react": minor
+---
+
+Google's read approval card names the mail a thread or message read is for (#5268), from the chat's own earlier results, whatever Google's message says. When the host returns a successful Gmail search or read to a session, it records the subject, the sender's display name and the date of each thread and message that result returned, from what Google answered, whichever view the model got. The record is display data kept with the chat's state (migration `107_google_read_items.sql`, at most 1000 items per chat), scrubbed when the chat is deleted and never copied by handoff; it never enters a tool result, provider history or an audit line, and nothing is fetched to name an item. A thread or message read's `GoogleReadApproval` payload gains the optional `item` (`GOOGLE_READ_APPROVAL_ITEM_SCHEMA`): `{ known: true, subject, sender, date }`, the subject bounded to 512 and the sender to 256 UTF-16 code units with `subjectTruncated` and `senderTruncated`, or `{ known: false }` when none of the chat's successful results returned the id; a failed call, another session's result and an id another tool named name nothing. `GoogleReadApprovalCard` gains the `item` prop and shows it under Brain's question, before Google's message: the subject, the sender and the date, inert, captioned "From this chat's results", or "Not from this chat's results. Brain can't say which thread this is." A search card, and the answered one-line state, are unchanged. The transcript, a subagent's view and the Actions pane pass the payload's item to the card, its date formatted for the reader.

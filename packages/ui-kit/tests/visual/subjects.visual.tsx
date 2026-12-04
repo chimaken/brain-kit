@@ -691,6 +691,16 @@ const GOOGLE_READ: [story: unknown, name: string, width: 320 | 760 | 1280, heigh
   [gReadApproval.GoogleRequestOpenNarrow, "google-read-request-open-phone", 320, 1200],
   [gReadApproval.AnsweredOnce, "google-read-answered", 760, 120],
   [gReadApproval.AnsweredOpenNarrow, "google-read-answered-open-phone", 320, 1200],
+  // #5268: the mail a read is for, named from this chat's own results.
+  [gReadApproval.ItemThread, "google-read-item-thread", 760, 700],
+  [gReadApproval.ItemThreadNarrow, "google-read-item-thread-phone", 320, 880],
+  [gReadApproval.ItemMessage, "google-read-item-message", 760, 700],
+  [gReadApproval.ItemUnknownNarrow, "google-read-item-unknown-phone", 320, 820],
+  [gReadApproval.ItemLongSubjectNarrow, "google-read-item-long-subject-phone", 320, 1040],
+  [gReadApproval.ItemHostile, "google-read-item-hostile", 760, 720],
+  [gReadApproval.ItemHostileNarrow, "google-read-item-hostile-phone", 320, 960],
+  [gReadApproval.ItemMissingNarrow, "google-read-item-missing-phone", 320, 880],
+  [gReadApproval.SearchIgnoresItemNarrow, "google-read-item-search-phone", 320, 760],
 ];
 /** Like `inViewport`, with the outer window grown to fit, so a tall card is captured at 1:1 rather than scaled down. */
 async function inTallViewport(width: number, height: number, body: () => Promise<void>) {

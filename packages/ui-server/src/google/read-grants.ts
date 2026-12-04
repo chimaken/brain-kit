@@ -1,7 +1,11 @@
-/** Session-only read authority. Deliberately independent of write allowances and taint. */
+/**
+ * Session-only read authority. Deliberately independent of write allowances and taint.
+ * The chat's Google read display state lives beside it, owned by the chat the same way:
+ * the answered dialog, and the names its own Gmail results gave (#5268).
+ */
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
-import { GOOGLE_READ_OPERATIONS, GOOGLE_READ_ANSWERED_SCHEMA, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { GOOGLE_READ_APPROVAL_ITEM_SCHEMA, GOOGLE_READ_OPERATIONS, GOOGLE_READ_ANSWERED_SCHEMA, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
 import { assertLive } from "../ws/chat-lifecycle.js";
 
@@ -16,6 +20,15 @@ interface GrantRow {
   operation: Operation; host_epoch: string; policy_hash: string; granted_at: number; expires_at: number; answered_count: number;
 }
 const scope = (c: GoogleReadGrantContext) => [c.sessionId, c.principalId, c.brainId, c.accountIdentity] as const;
+
+/** At most this many named items are kept per chat; the oldest go first (#5268). */
+export const GOOGLE_READ_ITEM_LIMITS = Object.freeze({ perSession: 1000 });
+const namedItem = GOOGLE_READ_APPROVAL_ITEM_SCHEMA.options[0];
+export type GoogleReadNamedItem = z.infer<typeof namedItem>;
+const itemKind = z.enum(["thread", "message"]);
+const itemRecord = z.strictObject({ kind: itemKind, id: z.string().min(1).max(256), item: namedItem });
+/** One thread or message a chat's own successful Gmail result returned, with the names it gave. */
+export type GoogleReadItemRecord = z.infer<typeof itemRecord>;
 const where = "session_id=? AND principal_id=? AND brain_id=? AND account_identity=?";
 
 function currentPrincipal(db: Database, c: GoogleReadGrantContext): boolean {
@@ -83,6 +96,21 @@ export function setup(db: Database) {
       db.query("INSERT INTO google_read_answers (id,session_id,turn_id,at,answer_json) VALUES(?,?,?,?,?)")
         .run(answer.id, answer.sessionId, answer.turnId, answer.at, JSON.stringify(answer));
     },
+    /** What one successful result named; a newer result's names for the same id win. Display data only. */
+    recordItems(sessionId: string, raw: GoogleReadItemRecord[], at: number): void {
+      id.parse(sessionId); z.number().int().nonnegative().parse(at);
+      const records = z.array(itemRecord).max(GOOGLE_READ_ITEM_LIMITS.perSession).parse(raw);
+      if (records.length === 0) return;
+      db.transaction(() => {
+        assertLive(db, [["session", sessionId]]);
+        const upsert = db.query(`INSERT INTO google_read_items (session_id,kind,item_id,seen_at,item_json) VALUES(?,?,?,?,?)
+          ON CONFLICT(session_id,kind,item_id) DO UPDATE SET seen_at=excluded.seen_at,item_json=excluded.item_json`);
+        for (const record of records) upsert.run(sessionId, record.kind, record.id, at, JSON.stringify(record.item));
+        db.query(`DELETE FROM google_read_items WHERE session_id=? AND rowid NOT IN
+          (SELECT rowid FROM google_read_items WHERE session_id=? ORDER BY seen_at DESC, rowid DESC LIMIT ?)`)
+          .run(sessionId, sessionId, GOOGLE_READ_ITEM_LIMITS.perSession);
+      }).immediate();
+    },
   };
 }
 
@@ -100,6 +128,17 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
     end: (sessionId: string, principalId: string, brainId: string, grantId: string) => call("end", sessionId, principalId, brainId, grantId),
     discardAnswer: (sessionId: string, answerId: string) => call("discardAnswer", sessionId, answerId),
     recordAnswer: (answer: GoogleReadAnswered) => call("recordAnswer", answer),
+    recordItems: (sessionId: string, items: GoogleReadItemRecord[], at: number) => call("recordItems", sessionId, items, at),
+    /**
+     * The names this chat's own results gave `itemId` (#5268), or null when none of them returned it.
+     * Throws when that cannot be said (a retired chat, an unreadable record): the caller then names nothing.
+     */
+    item(sessionId: string, kind: "thread" | "message", itemId: string): GoogleReadNamedItem | null {
+      id.parse(sessionId); itemKind.parse(kind); assertLive(db, [["session", sessionId]]);
+      const row = db.query<{ item_json: string }, [string, string, string]>(
+        "SELECT item_json FROM google_read_items WHERE session_id=? AND kind=? AND item_id=?").get(sessionId, kind, itemId);
+      return row ? namedItem.parse(JSON.parse(row.item_json)) : null;
+    },
     list(raw: GoogleReadGrantContext) {
       const c = contextSchema.parse(raw);
       if (!currentPrincipal(db, c)) return [];

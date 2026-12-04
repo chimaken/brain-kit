@@ -14,10 +14,12 @@ export const HALL_TEXT = ["Suitors at the hall", "penelope@example.com"];
 export function ithacaMail(): Record<string, Step> {
   const first: McpMessage = { id: HALL, threadId: HALL, labelIds: ["INBOX", "CATEGORY_PERSONAL"],
     subject: HALL_TEXT[0], sender: HALL_TEXT[1], toRecipients: ["odysseus@example.com"],
-    date: "2026-07-12T08:00:00Z", internalDate: "1783843200000", plaintextBody: "The suitors are still at the hall.", snippet: "Penelope waits." };
+    date: "2026-07-12T08:00:00Z", internalDate: "1783843200000", plaintextBody: "The suitors are still at the hall.", snippet: "Penelope waits.",
+    addressDisplayNames: [{ emailAddress: HALL_TEXT[1], displayName: "Penelope" }, { emailAddress: "odysseus@example.com", displayName: "Odysseus" }] };
   const reply: McpMessage = { id: HALL_REPLY, threadId: HALL, labelIds: ["INBOX", "UNREAD", "Label_12"],
     subject: HALL_TEXT[0], sender: "telemachus@example.com", toRecipients: ["penelope@example.com"],
-    date: "2026-07-12T09:00:00Z", internalDate: "1783846800000", plaintextBody: "I will sail for Pylos.", snippet: "The ship is ready." };
+    date: "2026-07-12T09:00:00Z", internalDate: "1783846800000", plaintextBody: "I will sail for Pylos.", snippet: "The ship is ready.",
+    addressDisplayNames: [{ emailAddress: "telemachus@example.com", displayName: "Telemachus" }] };
   const swine: McpMessage = { id: SWINE, threadId: SWINE, labelIds: ["INBOX", "STARRED"],
     subject: "The swine are fed", sender: "eumaeus@example.com", plaintextBody: "The swine are safe." };
   const hall = { id: HALL, messages: [first, reply], messageCount: 2 };

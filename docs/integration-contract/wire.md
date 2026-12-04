@@ -4089,15 +4089,34 @@ enters provider history.
 `GoogleReadApproval` (`@schlessera/brain-ui-sdk/tool-contracts`), validated on
 receipt: `request: "read"`, `operation` (one of the five Gmail reads), `tool`
 (the MCP tool), `arguments`, `choices` in Google's order, optional parallel
-`labels`, optional `message` and `question`, and `sessionGrant: boolean`.
+`labels`, optional `message` and `question`, `sessionGrant: boolean`, and,
+for a thread or message read only, an optional `item` (below).
 Display arguments whitelist `query`, `pageSize`, `threadId`, `messageId`,
 `draftId` and `messageFormat`; Google's page token is never included.
 
 `GOOGLE_READ_APPROVAL_LIMITS` bounds choices to 16, each value to 128 UTF-16
 code units, message to 4096, question to 512, each label to 256, query to 2048,
-ids to 256 and format to 64. Display strings are cut at code-point boundaries,
-with `messageTruncated`, `questionTruncated`, parallel `labelsTruncated` or
-`argumentsTruncated` when cut. Choice values are never cut; an oversized choice
+ids to 256, format to 64, the item's subject to 512 and its sender to 256.
+Display strings are cut at code-point boundaries, with `messageTruncated`,
+`questionTruncated`, parallel `labelsTruncated`, `argumentsTruncated`,
+`subjectTruncated` or `senderTruncated` when cut.
+
+`item` (`GOOGLE_READ_APPROVAL_ITEM_SCHEMA`, additive, #5268) names the mail
+the read is for from the chat's own earlier results, whatever Google's message
+says. `{ known: true, subject, sender,
+date }` carries what a successful Gmail search or read the host returned to
+that session gave for the id the read names: `subject` and `sender` (the
+sender's display name, never the address) are untrusted strings or `null`,
+and `date` is an RFC 3339 instant or `null`. `{ known: false }` says no such
+result returned the id: a failed call, another session's result and an id
+another tool named all name nothing. Only `gmail.thread.get` and
+`gmail.message.get` payloads carry it (`GOOGLE_READ_ITEM_OPERATIONS`); an
+absent `item` means the host could not say, never that the id is unknown.
+The host never asks Google, or any other source, to name an item. The record
+behind it is display data kept with the chat's state, at most 1000 items per
+chat, the oldest dropped first; it never enters a tool result, provider
+history or an audit payload. A client that ignores `item` draws the card as
+before. Choice values are never cut; an oversized choice
 or count refuses the read without a card or answer. Google text is untrusted
 owner display data, never provider history or an audit payload.
 
@@ -4124,6 +4143,6 @@ session grant.
 record before dispatch and emits it once live. A reload replays the same ids;
 clients deduplicate by `answer.id`. These are selected answers, not Google
 acceptance receipts. They do not enter canonical dialogue or provider history.
-Only the owner of the chat receives them. Deleting that chat scrubs them;
-handoff, fork and import do not copy them. The card and answered/grant UI are
+Only the owner of the chat receives them. Deleting that chat scrubs them and
+its item record; handoff, fork and import copy neither. The card and answered/grant UI are
 separate work (#5208, #5215).

@@ -92,6 +92,25 @@ export function createGoogleReadApprovals(options: {
     return c.authorized && turn.policyHash?.() === hash ? c : null;
   }
 
+  /**
+   * The mail a thread or message read is for (#5268): the names this chat's
+   * own successful results gave the id the read names, or `known: false` when
+   * none returned it. Undefined when the host cannot say, and the card then
+   * names nothing. Nothing is fetched to name it.
+   */
+  function itemFor(request: McpApproval, turn: GoogleToolsTurn): GoogleReadApproval["item"] {
+    const kind = request.operation === "gmail.thread.get" ? "thread" : request.operation === "gmail.message.get" ? "message" : null;
+    const id = kind && request.arguments[kind === "thread" ? "threadId" : "messageId"];
+    if (!storage || !kind || typeof id !== "string") return undefined;
+    try {
+      const sessionId = turn.sessionId();
+      return sessionId ? storage.store.item(sessionId, kind, id) ?? { known: false } : undefined;
+    } catch {
+      report("Google read card names no mail: this chat's record of its results could not be read.");
+      return undefined;
+    }
+  }
+
   async function approve(request: McpApproval, turn: GoogleToolsTurn | undefined, audit: GoogleReadApprovalAudit[], signal: AbortSignal): Promise<string | null> {
     const entry: GoogleReadApprovalAudit = { tool: request.tool, answeredBy: "none", choice: null, reason: null };
     audit.push(entry);
@@ -156,6 +175,8 @@ export function createGoogleReadApprovals(options: {
       }
       if (turn.posture !== "interactive" || !turn.requestPermission || !stable()) return decline("no_card");
       approval.sessionGrant = !!c && !!storage && approval.choices.includes("ALLOW_ONCE");
+      const item = itemFor(request, turn);
+      if (item) approval.item = item;
       const decision = await turn.requestPermission({ kind: "google", toolUseId: `google-read-${randomUUID()}`,
         toolName: turn.toolName?.(request.operation === "gmail.search" ? "brain_google_gmail_search" : "brain_google_gmail_read")
           ?? (request.operation === "gmail.search" ? "brain_google_gmail_search" : "brain_google_gmail_read"),

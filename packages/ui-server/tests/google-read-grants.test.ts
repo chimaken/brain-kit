@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../src/app-env.js";
 import { createUiDb } from "../src/db/client.js";
 import { createPrincipal, resolvePrincipal } from "../src/db/principals.js";
-import { createGoogleReadGrants, type GoogleReadGrantContext } from "../src/google/read-grants.js";
+import { createGoogleReadGrants, GOOGLE_READ_ITEM_LIMITS, type GoogleReadGrantContext } from "../src/google/read-grants.js";
 import { createGoogleReadGrantRoutes } from "../src/routes/google-read-grants.js";
 import { createSessionCatalog } from "../src/ws/session-catalog.js";
 import { createChatDeletion } from "../src/ws/chat-deletion.js";
@@ -25,6 +25,9 @@ function fixture() {
     approval: { request: "read", operation: "gmail.search", tool: "search_threads", arguments: { query: "from:penelope" }, choices: ["ALLOW_ONCE"], message: "Penelope waits at the loom", sessionGrant: false } };
   return { db, owner, store, catalog, context, answer };
 }
+/** What one chat's Gmail result named (#5268). */
+const LOOM_ITEM = { kind: "thread" as const, id: "19a0c3d2e4f50601", item: { known: true as const, subject: "The loom, again", sender: "Penelope", date: "2026-07-12T08:00:00.000Z" } };
+const items = (db: ReturnType<typeof createUiDb>) => db.query("SELECT session_id FROM google_read_items ORDER BY session_id").all();
 
 test("google read grant HTTP list and end are owner-only, session-owned and never grant authority", async () => {
   const h = fixture();
@@ -55,13 +58,17 @@ test("google read grants and answered dialog are scrubbed by chat deletion, pres
   await h.store.grant(h.context, "gmail.search", "grant-loom"); await h.store.recordAnswer(h.answer);
   await h.store.grant({ ...h.context, sessionId: "aeaea" }, "gmail.search", "grant-island");
   await h.store.recordAnswer({ ...h.answer, id: "answered-island", sessionId: "aeaea" });
+  await h.store.recordItems("voyage", [LOOM_ITEM], AT); await h.store.recordItems("aeaea", [LOOM_ITEM], AT);
   const backend = { ...makeFakeBackend({ id: "fake", capabilities: { historyRemoval: true } }), removeSessionHistory: async () => ({ outcome: "removed" as const }) };
   const deletion = createChatDeletion({ catalog: h.catalog, backends: async () => [backend], busy: () => false, retired: () => {} });
   const result = await deletion.delete({ operationId: "delete-voyage", principalId: h.owner.id, target: { sessionId: "voyage" }, expected: { backendId: "fake", generation: 1 } });
   expect(result, "GOOGLE_DELETE_COMPLETE").toMatchObject({ status: "retired", receipt: { status: "removed" } });
   expect(h.db.query("SELECT session_id FROM google_read_grants").all(), "GOOGLE_GRANT_SCRUBBED").toEqual([{ session_id: "aeaea" }]);
   expect(h.db.query("SELECT session_id FROM google_read_answers").all(), "GOOGLE_DIALOG_SCRUBBED").toEqual([{ session_id: "aeaea" }]);
+  expect(items(h.db), "GOOGLE_ITEMS_SCRUBBED").toEqual([{ session_id: "aeaea" }]);
   await expect(h.store.recordAnswer({ ...h.answer, id: "late-loom" }), "GOOGLE_DELETE_FENCES_LATE_DIALOG").rejects.toThrow();
+  await expect(h.store.recordItems("voyage", [LOOM_ITEM], AT + 1), "GOOGLE_DELETE_FENCES_LATE_ITEMS").rejects.toThrow();
+  expect(() => h.store.item("voyage", "thread", LOOM_ITEM.id), "a deleted chat names nothing").toThrow();
   await expect(h.store.grant(h.context, "gmail.search", "late-grant"), "GOOGLE_DELETE_FENCES_LATE_GRANT").rejects.toThrow();
 });
 
@@ -69,8 +76,10 @@ test("google handoff carries neither a read grant nor an answered dialog", async
   const h = fixture();
   for (const session of ["voyage", "handoff-voyage"]) h.catalog.persistSessionStub(session, "Penelope waits", null, "fake", h.owner.id);
   await h.catalog.settled!();
-  await h.store.grant(h.context, "gmail.search", "grant-loom"); await h.store.recordAnswer(h.answer);
+  await h.store.grant(h.context, "gmail.search", "grant-loom"); await h.store.recordAnswer(h.answer); await h.store.recordItems("voyage", [LOOM_ITEM], AT);
   expect(await h.catalog.recordHandoff!("handoff-voyage", "handoff-loom", "voyage", 1), "GOOGLE_HANDOFF_RECORDED").toBe(true);
+  expect(items(h.db), "GOOGLE_HANDOFF_NO_ITEMS").toEqual([{ session_id: "voyage" }]);
+  expect(h.store.item("handoff-voyage", "thread", LOOM_ITEM.id), "the new chat's results named nothing").toBeNull();
   // Nothing is copied under any key: the tables still hold only the source chat's rows.
   expect(h.db.query("SELECT session_id FROM google_read_grants").all(), "GOOGLE_HANDOFF_NO_GRANT").toEqual([{ session_id: "voyage" }]);
   expect(h.db.query("SELECT session_id FROM google_read_answers").all(), "GOOGLE_HANDOFF_NO_DIALOG").toEqual([{ session_id: "voyage" }]);
@@ -97,4 +106,24 @@ test("google grant store checks current durable principal authority at reservati
   expect(await h.store.reserve(h.context, "gmail.search"), "GOOGLE_DURABLE_REVOCATION").toBeNull();
   h.db.query("UPDATE principals SET revoked_at=NULL WHERE id=?").run(h.owner.id);
   expect(h.store.list(h.context), "GOOGLE_REVOCATION_NO_RESURRECTION").toEqual([]);
+});
+
+test("google read items are one chat's own, bounded per chat with the oldest going first, and unreadable rows name nothing (#5268)", async () => {
+  const h = fixture();
+  await h.store.recordItems("voyage", [LOOM_ITEM, { ...LOOM_ITEM, kind: "message", id: "19a0c3d2e4f50602" }], AT);
+  expect(h.store.item("voyage", "thread", LOOM_ITEM.id), "GOOGLE_ITEM_RECORDED").toEqual(LOOM_ITEM.item);
+  expect(h.store.item("voyage", "message", LOOM_ITEM.id), "a thread id is no message id").toBeNull();
+  expect(h.store.item("aeaea", "thread", LOOM_ITEM.id), "GOOGLE_ITEM_OTHER_CHAT").toBeNull();
+  // A newer result names the same thread again: its newer names win.
+  await h.store.recordItems("voyage", [{ ...LOOM_ITEM, item: { ...LOOM_ITEM.item, subject: "Re: The loom, again" } }], AT + 1);
+  expect(h.store.item("voyage", "thread", LOOM_ITEM.id)?.subject).toBe("Re: The loom, again");
+  const many = Array.from({ length: GOOGLE_READ_ITEM_LIMITS.perSession }, (_, i) => ({ ...LOOM_ITEM, id: `19a0c3d2e4f5${(0x1000 + i).toString(16)}` }));
+  await h.store.recordItems("voyage", many, AT + 2);
+  const count = (h.db.query("SELECT COUNT(*) AS n FROM google_read_items WHERE session_id='voyage'").get() as { n: number }).n;
+  expect(count, "GOOGLE_ITEMS_BOUNDED").toBe(GOOGLE_READ_ITEM_LIMITS.perSession);
+  expect(h.store.item("voyage", "thread", LOOM_ITEM.id), "GOOGLE_ITEMS_OLDEST_FIRST").toBeNull();
+  expect(h.store.item("voyage", "thread", many.at(-1)!.id)).toEqual(LOOM_ITEM.item);
+  await expect(h.store.recordItems("voyage", [{ ...LOOM_ITEM, item: { ...LOOM_ITEM.item, subject: "x".repeat(513) } }], AT + 3), "an unbounded name is refused").rejects.toThrow();
+  h.db.query("UPDATE google_read_items SET item_json='{\"known\":true}' WHERE session_id='voyage' AND item_id=?").run(many.at(-1)!.id);
+  expect(() => h.store.item("voyage", "thread", many.at(-1)!.id), "GOOGLE_ITEM_UNREADABLE: neither named nor unknown").toThrow();
 });
