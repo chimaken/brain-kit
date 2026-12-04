@@ -935,7 +935,72 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     } finally { page?.unmount(); release(); root.dispose(); }
   });
 
-  test("the Actions pane keeps a Google read card and its focus when the answer cannot be sent, and sends the retry once (#5355)", async () => {
+  /**
+   * A refused answer on the Actions pane, one row per control (#5355, #5366):
+   * every Google choice, and the "Don't allow" the card falls back to when its
+   * input does not parse. Each row's send is refused once, then retried with
+   * the socket open. The frame, resolution and receipt are what
+   * `approvalOutcome` and `googleReceipt` give that control.
+   */
+  const REFUSED_ACTIONS_ANSWERS: ReadonlyArray<{
+    /** The row's tag in every assertion name. */
+    row: string;
+    title: string;
+    control: string;
+    input: Record<string, unknown>;
+    /** The wire refuses a Google card whose input does not parse, so this row's card is put in the store. */
+    fromStore?: true;
+    frame: Extract<PermissionReply, { type: "tool_approval" | "tool_denial" }>;
+    status: "approved" | "denied";
+    answer: { choice: string; forSession?: boolean } | undefined;
+    receipt: { text: string; target: string; effect: string };
+  }> = [
+    {
+      row: "ALLOW_ONCE forSession", control: "Allow for this session, Brain", input: READ,
+      title: "the Actions pane keeps a Google read card and its focus when the answer cannot be sent, and sends the retry once (#5355)",
+      frame: { type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_ONCE" }, forSession: true, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_ONCE", forSession: true },
+      receipt: { text: "Allowed for this session", target: "brain_google_gmail_read", effect: "google_read" },
+    },
+    {
+      row: "ALLOW_ONCE", control: "Allow once", input: READ,
+      title: "the Actions pane keeps a Google read card and its focus when \"Allow once\" cannot be sent, and sends the retry once (#5366)",
+      frame: { type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_ONCE" }, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_ONCE" },
+      receipt: { text: "Allowed once", target: "brain_google_gmail_read", effect: "google_read" },
+    },
+    {
+      row: "ALLOW_RESOURCE_ALWAYS", control: "Always allow this thread, Google account", input: READ,
+      title: "the Actions pane keeps a Google read card and its focus when \"Always allow this thread\" cannot be sent, and sends the retry once (#5366)",
+      frame: { type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_RESOURCE_ALWAYS" }, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_RESOURCE_ALWAYS" },
+      receipt: { text: "Always allowed", target: "brain_google_gmail_read", effect: "google_read" },
+    },
+    {
+      row: "ALLOW_TOOL_ALWAYS", control: "Always allow reading any thread, Google account", input: READ,
+      title: "the Actions pane keeps a Google read card and its focus when \"Always allow reading any thread\" cannot be sent, and sends the retry once (#5366)",
+      frame: { type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_TOOL_ALWAYS" }, channel: "card" },
+      status: "approved", answer: { choice: "ALLOW_TOOL_ALWAYS" },
+      receipt: { text: "Always allowed", target: "brain_google_gmail_read", effect: "google_read" },
+    },
+    {
+      row: "DENY_ONCE", control: "Don't allow", input: READ,
+      title: "the Actions pane keeps a Google read card and its focus when \"Don't allow\" cannot be sent, and sends the retry once (#5366)",
+      frame: { type: "tool_approval", toolUseId: ID, updatedInput: { choice: "DENY_ONCE" }, channel: "card" },
+      status: "denied", answer: { choice: "DENY_ONCE" },
+      receipt: { text: "Not allowed", target: "brain_google_gmail_read", effect: "google_read" },
+    },
+    {
+      row: "fallback Don't allow", control: "Don't allow", input: { ...READ, choices: [] }, fromStore: true,
+      title: "the Actions pane keeps a malformed Google read card and its focus when its fallback \"Don't allow\" cannot be sent, and sends the retry once (#5366)",
+      frame: { type: "tool_denial", toolUseId: ID, message: "Denied by user", channel: "card" },
+      status: "denied", answer: undefined,
+      receipt: { text: "Denied", target: "brain_google_gmail_read", effect: "tool_denial" },
+    },
+  ];
+
+  for (const row of REFUSED_ACTIONS_ANSWERS) test(row.title, async () => {
+    const named = (name: string) => `${name}: ${row.row}`;
     // A run's detail is open, so its evidence rail draws the last decision's
     // receipt even while cards are still pending in the list.
     installActivityFetch((url) => url.includes("/activity/runs/run-5355?") ? Response.json(activityDetail("run-5355", "Loom thread read")) : undefined);
@@ -946,62 +1011,79 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     let page: ReturnType<typeof render> | undefined;
     try {
       const socket = PageSocket.instances.at(-1)!;
-      // 1. A Google read card, then a second approval card for focus to move on to.
+      // 1. The row's Google read card, then a second approval card for focus to move on to.
       act(() => {
         socket.open();
         socket.deliver({ type: "text_delta", text: "Reading the loom thread." });
         root.connection.flushChatDeltas();
-        socket.deliver({ type: "tool_approval_request", toolUseId: ID, toolName: "brain_google_gmail_read", input: READ, kind: "google", description: "Allow Google to complete this mail read?" });
+        const chat = root.stores.chat.getState();
+        if (row.fromStore) chat.requestToolApproval(chat.activeSessionId, ID, "brain_google_gmail_read", row.input, "Allow Google to complete this mail read?", "google");
+        else socket.deliver({ type: "tool_approval_request", toolUseId: ID, toolName: "brain_google_gmail_read", input: row.input, kind: "google", description: "Allow Google to complete this mail read?" });
         socket.deliver({ type: "tool_approval_request", toolUseId: "t2", toolName: "Write", input: {}, kind: "tool" });
       });
       page = render(<BrainUiProvider root={root}><ActivityPage /></BrainUiProvider>);
       await act(flushPromises);
       const cards = page.container.querySelectorAll<HTMLElement>("[data-approval-card]");
-      expect(cards).toHaveLength(2);
-      expect(cards[0]!.querySelector("[data-google-read-approval]"), "the Google read card comes first").not.toBeNull();
-      const pressed = page.getByRole("button", { name: "Allow for this session, Brain" });
-      expect(cards[0]!.contains(pressed)).toBe(true);
+      expect(cards, named("both cards are listed")).toHaveLength(2);
+      if (row.fromStore) {
+        expect(cards[0]!.querySelector("[data-google-read-approval]"), named("input that does not parse draws no kit card")).toBeNull();
+        expect([...cards[0]!.querySelectorAll('[role="button"]')].map(b => b.textContent), named("the fallback offers only Don't allow")).toEqual(["Don't allow"]);
+      } else {
+        expect(cards[0]!.querySelector("[data-google-read-approval]"), named("the Google read card comes first")).not.toBeNull();
+      }
+      const pressed = page.getByRole("button", { name: row.control });
+      expect(cards[0]!.contains(pressed), named("the pressed control is on the Google card")).toBe(true);
       pressed.id = "google-choice";
       cards[1]!.id = "google-next";
-      const replies = () => socket.sent.map(f => JSON.parse(f) as Record<string, unknown>).filter(f => f.type === "tool_approval" || f.type === "tool_denial");
+      const replies = () => socket.sent.map(f => JSON.parse(f) as PermissionReply).filter(f => f.type === "tool_approval" || f.type === "tool_denial");
       const tool = () => activeChat(root.stores.chat.getState()).messages.flatMap(m => m.toolCalls).find(t => t.id === ID)!;
       const evidence = () => page!.container.querySelector<HTMLElement>('aside[aria-label="Run evidence"]')?.textContent ?? null;
-      expect(evidence(), "the run's evidence rail is drawn").toContain("Trace");
-      expect(evidence(), "no decision yet").not.toContain("Last decision");
+      /** A receipt as `InlineToast` prints it: the words, what they name, the effect. */
+      const receiptOf = (toast: Element | undefined) => {
+        const words = toast?.children[1];
+        return { text: words?.firstChild?.textContent, target: words?.lastElementChild?.textContent, effect: toast?.children[2]?.textContent };
+      };
+      const rail = 'aside[aria-label="Run evidence"]';
+      /** The rail's last-decision receipt. */
+      const lastDecision = () => receiptOf([...page!.container.querySelectorAll(`${rail} [aria-live="polite"]`)].at(-1));
+      /** The list's own toasts, outside the rail, which repeats the same receipt. */
+      const listToasts = () => [...page!.container.querySelectorAll('[aria-live="polite"]')].filter(el => !el.closest(rail));
+      expect(evidence(), named("the run's evidence rail is drawn")).toContain("Trace");
+      expect(evidence(), named("no decision yet")).not.toContain("Last decision");
 
       // 2. The socket closes: the shared WS send refuses every frame.
       socket.readyState = 3;
-      // 3. A nontrivial Google choice: Allow once, recorded for the session.
+      // 3. The row's control is pressed.
       pressed.focus();
       fireEvent.click(pressed);
       // 4. Nothing sent, nothing recorded, no receipt, the card still pending, focus kept.
-      expect(replies(), "a refused Google answer puts nothing on the wire").toEqual([]);
-      expect(tool().status, "GOOGLE_ACTIONS_REFUSED_STAYS_PENDING").toBe("pending_approval");
-      expect(tool().googleAnswer, "a refused Google answer records no answer").toBeUndefined();
-      expect(evidence(), "GOOGLE_ACTIONS_REFUSED_NO_RECEIPT").not.toContain("Last decision");
-      expect(page.container.querySelectorAll("[data-approval-card]"), "both cards stay").toHaveLength(2);
-      expect(page.getByRole("button", { name: "Allow for this session, Brain" }), "the same control is still there").toBe(pressed);
-      expect(document.activeElement?.id, "GOOGLE_ACTIONS_REFUSED_KEEPS_FOCUS").toBe("google-choice");
+      expect(replies(), named("a refused Google answer puts nothing on the wire")).toEqual([]);
+      expect(tool().status, named("GOOGLE_ACTIONS_REFUSED_STAYS_PENDING")).toBe("pending_approval");
+      expect(tool().googleAnswer, named("a refused Google answer records no answer")).toBeUndefined();
+      expect(evidence(), named("GOOGLE_ACTIONS_REFUSED_NO_RECEIPT")).not.toContain("Last decision");
+      expect(page.container.querySelectorAll("[data-approval-card]"), named("both cards stay")).toHaveLength(2);
+      expect(page.getByRole("button", { name: row.control }), named("the same control is still there")).toBe(pressed);
+      expect(document.activeElement?.id, named("GOOGLE_ACTIONS_REFUSED_KEEPS_FOCUS")).toBe("google-choice");
 
       // 5. The socket reopens, and the same control is pressed again.
       socket.readyState = 1;
       fireEvent.click(pressed);
       await act(flushPromises);
-      // 6. Exactly one frame with the chosen value, its resolution, focus on the next card.
-      expect(replies(), "GOOGLE_ACTIONS_RETRY_SENT_ONCE").toEqual([{ type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_ONCE" }, forSession: true, channel: "card" }]);
-      expect(tool().status, "the accepted answer resolves the card").toBe("approved");
-      expect(tool().googleAnswer, "the resolution records exactly the chosen value").toEqual({ choice: "ALLOW_ONCE", forSession: true });
-      expect(page.container.querySelectorAll("[data-approval-card]"), "only the second card is left").toHaveLength(1);
-      expect(document.activeElement?.id, "GOOGLE_ACTIONS_ACCEPTED_MOVES_FOCUS").toBe("google-next");
-      expect(evidence(), "the evidence rail draws the accepted answer's receipt").toContain("Allowed for this session");
+      // 6. Exactly one frame with the row's payload, its resolution and receipt, focus on the next card.
+      expect(replies(), named("GOOGLE_ACTIONS_RETRY_SENT_ONCE")).toEqual([row.frame]);
+      expect(tool().status, named("the accepted answer resolves the card")).toBe(row.status);
+      expect(tool().googleAnswer, named("the resolution records exactly the chosen value")).toEqual(row.answer);
+      expect(page.container.querySelectorAll("[data-approval-card]"), named("only the second card is left")).toHaveLength(1);
+      expect(document.activeElement?.id, named("GOOGLE_ACTIONS_ACCEPTED_MOVES_FOCUS")).toBe("google-next");
+      expect(lastDecision(), named("the evidence rail draws the accepted answer's receipt")).toEqual(row.receipt);
       // The receipt is drawn once the list drains: the reader stays on Needs
-      // you, the second card is answered elsewhere, and the toast names the Google answer.
+      // you, the second card is answered elsewhere, and the toast names the answer.
       fireEvent.click(page.getByRole("tab", { name: /^needs you/ }));
       act(() => socket.deliver({ type: "tool_resolution", toolUseId: "t2", outcome: "granted" }));
       await act(flushPromises);
-      expect(page.container.querySelectorAll("[data-approval-card]")).toHaveLength(0);
-      expect(page.container.textContent, "GOOGLE_ACTIONS_RECEIPT").toContain("Allowed for this session");
-      expect(replies(), "closing the second card sends nothing more").toHaveLength(1);
+      expect(page.container.querySelectorAll("[data-approval-card]"), named("the list drains once the second card closes")).toHaveLength(0);
+      expect(listToasts().map(receiptOf), named("GOOGLE_ACTIONS_RECEIPT")).toEqual([row.receipt]);
+      expect(replies(), named("closing the second card sends nothing more")).toHaveLength(1);
     } finally { page?.unmount(); release(); root.dispose(); }
   });
 
