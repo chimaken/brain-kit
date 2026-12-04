@@ -602,7 +602,9 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
 
   const jobRow = async (jobId: string): Promise<JobRow | null> => {
     await writes.tail();
-    return db.query("SELECT * FROM compute_hosted_jobs WHERE job_id = ?").get(jobId) as JobRow | null;
+    return db
+      .query("SELECT * FROM compute_hosted_jobs WHERE job_id = ?")
+      .get(jobId) as JobRow | null;
   };
   const callerOf = (row: JobRow): ComputeCaller => ({
     kind: "hosted",
@@ -1258,8 +1260,11 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
             // this job; a record that fails leaves the reservation to
             // recovery's orphan settlement.
             const { settled_at: _settled, observed: _observed, ...record } = row;
-            writes.call("created", record).catch((error: unknown) =>
-              log("ERROR", `compute job ${jobId} was not recorded: ${String(error)}`));
+            writes
+              .call("created", record)
+              .catch((error: unknown) =>
+                log("ERROR", `compute job ${jobId} was not recorded: ${String(error)}`),
+              );
             startRun(row, {
               "brain.compute.provider": instance?.provider ?? null,
               "brain.compute.lease_seconds":
@@ -1333,7 +1338,10 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
     },
 
     async cancelSession(sessionId) {
-      await cancelRows(await openRows(" AND session_id = ?", sessionId), "the conversation was deleted");
+      await cancelRows(
+        await openRows(" AND session_id = ?", sessionId),
+        "the conversation was deleted",
+      );
     },
 
     async recover() {
