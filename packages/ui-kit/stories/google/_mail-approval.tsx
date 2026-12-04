@@ -6,6 +6,7 @@ import type { KeyboardEvent } from "react";
 import { expect } from "storybook/test";
 
 import { GoogleMailApprovalCard, googleApprovalKeys, type GoogleMailApprovalCardProps } from "../../src/index.js";
+import { drawnText } from "../../tests/_drawn-text.js";
 import { containment, escapes, narrow as gmailNarrow, smallTargets, targets } from "./_gmail.js";
 
 export { desktop, widthOf } from "./_gmail.js";
@@ -72,19 +73,6 @@ export async function holds(canvasElement: HTMLElement, width: "narrow" | "deskt
   await expect(targets(card).length, "Allow and Deny are there to measure").toBeGreaterThanOrEqual(2);
   await expect(smallTargets(card), "every control is a 24px box with a 44px touch reach, both ways").toEqual([]);
   await expect(containment(card, untrusted), "untrusted text is on screen, and only inside a field or text block").toEqual({ unguarded: [], guarded: untrusted });
-}
-
-/** A node's text as drawn: text as written, each hidden-character chip as the marker it shows (never its `data-hidden-char`), gutter numbers and screen-reader words left out. */
-export function drawnText(el: Element): string {
-  let out = "";
-  for (const child of el.childNodes) {
-    if (child.nodeType === Node.TEXT_NODE) out += child.nodeValue ?? "";
-    if (child.nodeType !== Node.ELEMENT_NODE) continue;
-    const e = child as Element;
-    if (e.hasAttribute("data-line-number") || e.classList.contains("bk-sr-only")) continue;
-    out += drawnText(e);
-  }
-  return out;
 }
 
 /** A body's drawn lines, as text: what the recipient gets, hidden characters as their markers. */

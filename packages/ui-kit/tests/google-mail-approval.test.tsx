@@ -26,30 +26,12 @@ import {
   lineCount, linesBelow, modifyActions, modifyWords, standingLabel,
 } from "../src/google/mail-approval.js";
 import type { GmailLabel } from "../src/google/shared.js";
+import { drawnText } from "./_drawn-text.js";
 
 function draw(element: ReactElement): Document {
   const { document } = new Window();
   document.body.innerHTML = renderToStaticMarkup(element);
   return document as unknown as Document;
-}
-
-/**
- * What a body container draws, read as text: each text node as written, a
- * hidden-character chip as the marker it shows (its visible child, never its
- * `data-hidden-char`), the gutter's numbers and the screen reader's words left
- * out. It reads whatever the container holds, so a body drawn some other way
- * is read as it is drawn.
- */
-function drawnText(el: Element): string {
-  let out = "";
-  for (const child of el.childNodes) {
-    if (child.nodeType === 3) out += child.nodeValue ?? "";
-    if (child.nodeType !== 1) continue;
-    const e = child as Element;
-    if (e.hasAttribute("data-line-number") || e.classList.contains("bk-sr-only")) continue;
-    out += drawnText(e);
-  }
-  return out;
 }
 
 /** The body as drawn: its drawn lines joined by "\n", or, with none, all the container draws. */
