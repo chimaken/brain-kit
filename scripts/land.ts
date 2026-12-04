@@ -208,7 +208,7 @@ type Landing = {
  * client path does. The next main run, which includes the red set, is the complete backstop.
  */
 async function landExpedited(io: LandIO, request: ReturnType<typeof landRequest> & { fixesRun: number }, landing: Landing): Promise<number> {
-  const { ctx, api, store, repository, desired, clock, live, leaseRefusal, pass, gates } = landing;
+  const { ctx, api, store, repository, desired, clock, live, pass, gates } = landing;
   const refuse = (refusal: string | null) => { if (refusal) throw new Error(refusal); };
   const tests = expeditedTests(store.read().redMain, request.fixesRun);
   pass(`expedited fix of the open red-main record's failing test files (${tests.join(", ")})`);
