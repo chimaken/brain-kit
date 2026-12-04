@@ -86,7 +86,7 @@ issues.
 - **The generated workflow keeps the comments.** `heavy-feedback.yml` is
   rendered from `ci.yml`, and rendering drops comments;
   `annotateActionPins` restores them from the table
-  (`annotateActionPins`, `scripts/action-pins.ts`).
+  ([`annotateActionPins`](https://github.com/schlessera/brain-kit/blob/082648066ae5844f1a15330d750f17b024e60f16/scripts/action-pins.ts)).
 
 This pins what was already in use: no action moved to a newer release.
 [Bumping a pin](../process/testing.md#bumping-an-action-pin) is a reviewed

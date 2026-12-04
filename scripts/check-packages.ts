@@ -3,12 +3,15 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import { runCommands } from "./ci-runner";
+import { expandSteps, loadActions } from "./workflow-actions";
 
 function packCommands(root: string): Array<{ name: string; run: string }> {
   const workflow = Bun.YAML.parse(readFileSync(join(root, ".github/workflows/ci.yml"), "utf8")) as {
     jobs: { pack: { steps: Array<{ name?: string; run?: string }> } };
   };
-  const commands = workflow.jobs.pack.steps.flatMap(step => step.run ? [{ name: step.name ?? step.run, run: step.run }] : []);
+  // The job's shared setup action (#5259) runs its install here too.
+  const steps = expandSteps(workflow.jobs.pack.steps, loadActions(root));
+  const commands = steps.flatMap(step => step.run ? [{ name: step.name ?? step.run, run: step.run }] : []);
   if (!commands.length) throw new Error("The pack job has no executable checks");
   if (commands.some(command => command.run.includes("${{"))) throw new Error("Local pack commands cannot interpolate CI expressions");
   return commands;

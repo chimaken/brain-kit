@@ -1709,7 +1709,7 @@ the PR number and that SHA. It prints the run URL, or the run identity with
 `--json`. A dispatch can only start a workflow file that exists on the default
 branch, so the request always runs main's admission code.
 
-- **Same jobs and pins.** `scripts/heavy-feedback-workflow.ts` generates the
+- **Same jobs and pins.** [`scripts/heavy-feedback-workflow.ts`](https://github.com/schlessera/brain-kit/blob/082648066ae5844f1a15330d750f17b024e60f16/scripts/heavy-feedback-workflow.ts) generates the
   workflow from `ci.yml`. It copies the category jobs and replaces only their
   checkout ref, which becomes the requested head, and their planner
   environment. `bun run lint` refuses a stale copy, so a change to a
@@ -1740,7 +1740,7 @@ branch, so the request always runs main's admission code.
 - **Red main.** The refusal while main is red is the red-main gate from
   [#2942](https://github.com/schlessera/brain-kit/issues/2942). The admission
   job runs it on the requested head after admission
-  (`redMain.name`, `scripts/heavy-feedback-workflow.ts`), so feedback is
+  ([`redMain.name`](https://github.com/schlessera/brain-kit/blob/082648066ae5844f1a15330d750f17b024e60f16/scripts/heavy-feedback-workflow.ts)), so feedback is
   refused only when that head contains the bad commit and the PR is not a
   declared fix ([#3321](https://github.com/schlessera/brain-kit/issues/3321)).
 
