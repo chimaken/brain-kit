@@ -32,7 +32,8 @@ interface ApprovalCardProps {
   /** Where it came from, for the foot line. */
   origin: string;
   keys: boolean;
-  onDecide: (approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope) => void;
+  /** False means the answer was not sent; keep the original control focused. */
+  onDecide: (approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope) => boolean | void;
 }
 
 const APPROVAL_CARD = "[data-approval-card]";
@@ -135,8 +136,11 @@ export function ApprovalCard(p: ApprovalCardProps) {
   const sending = p.tool.approvalSending === true;
   function decide(card: HTMLElement | null, approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope) {
     if (sending) return;
+    const focused = document.activeElement;
     if (card) focusAfterDecision(card, APPROVAL_CARD, "[data-needs-you-heading]");
-    p.onDecide(approved, always, networkScope);
+    if (p.onDecide(approved, always, networkScope) === false) {
+      if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
+    }
   }
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (!p.keys || sending) return;
