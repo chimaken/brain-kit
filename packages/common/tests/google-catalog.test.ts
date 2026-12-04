@@ -218,6 +218,35 @@ describe("Gmail text encoding", () => {
   }
 });
 
+describe("Gmail text limits count Unicode code points", () => {
+  // U+1F600 is one code point and two UTF-16 code units, so an astral text at a
+  // limit in code points is twice that limit in code units.
+  const texts = [["ascii", "a"], ["astral", "\u{1F600}"]] as const;
+  const fields = [
+    ["body", GMAIL_LIMITS.draftBodyChars, GMAIL_TOOL_NAMES.draft, "gmail.draft.save"],
+    ["subject", GMAIL_LIMITS.subjectChars, GMAIL_TOOL_NAMES.draft, "gmail.draft.save"],
+    ["query", GMAIL_LIMITS.queryChars, GMAIL_TOOL_NAMES.search, "gmail.search"],
+  ] as const;
+  for (const [field, max, tool, operation] of fields) {
+    const input = (value: string) => field === "query" ? { query: value } : {
+      action: "create", to: ["penelope@example.com"], subject: "Home", body: "Soon.", [field]: value,
+    };
+    for (const [kind, character] of texts) {
+      const label = `${field.toUpperCase()}_${kind.toUpperCase()}`;
+      test(`${field} accepts ${max} ${kind} code points and refuses ${max + 1}`, () => {
+        const atLimit = character.repeat(max);
+        expect([[...atLimit].length, atLimit.length], `${label}_LENGTHS`).toEqual([max, kind === "astral" ? 2 * max : max]);
+        const accepted = parseGoogleToolCall(tool, input(atLimit));
+        expect(accepted.ok ? accepted.call.operation : `refused: ${accepted.issues.join("; ")}`, `${label}_AT_LIMIT_ACCEPTED`).toBe(operation);
+        expect(accepted.ok ? (accepted.call.input as Record<string, unknown>)[field] : null, `${label}_AT_LIMIT_UNCHANGED`).toBe(atLimit);
+        const over = parseGoogleToolCall(tool, input(character.repeat(max + 1)));
+        expect(over.ok ? "accepted" : over.error.code, `${label}_OVER_LIMIT_REFUSED`).toBe("invalid_input");
+        expect(over.ok ? [] : over.issues, `${label}_OVER_LIMIT_ISSUE`).toEqual([`${field}: Too big: expected string to have <=${max} characters`]);
+      });
+    }
+  }
+});
+
 describe("modify approval entities", () => {
   test("each label change names its action", () => {
     expect(gmailModifyActions({
