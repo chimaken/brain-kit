@@ -381,7 +381,7 @@ export function installNetworkGuard(): { assertNoEscapes(): void; disposeGuardDi
       // The trusted worker bootstrap refuses inherited authority. Keep the
       // actual output owner in its ancestor, never pass its writable lock fd
       // into a pipe-only boundary. This is test coordination, not a worker flag.
-      const pipeOnly = /\/ui-sdk\/(src|dist)\/server\/worker-entry\.(ts|js)$/.test(cmd[1] ?? "");
+      const pipeOnly = /\/host-runtime\/(src|dist)\/server\/worker-entry\.(ts|js)$/.test(cmd[1] ?? "");
       const options = (Array.isArray(first) ? args[1] ?? {} : args[0]) as { env?: Record<string, string | undefined> };
       // Fixture helpers often replace env completely, including provider-history
       // probes. Carry test Git policy through those children as well as shells.

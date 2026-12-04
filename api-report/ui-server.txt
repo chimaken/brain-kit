@@ -1706,7 +1706,7 @@ signatures (every public export and the types it is made of)
     const MIN_BRAIN_CLI_VERSION: "0.44.0";
   MIN_BRAIN_SCHEMA_VERSION (packages/ui-server/src/db/brain-db.ts)
     const MIN_BRAIN_SCHEMA_VERSION: 3;
-  MaintenanceHost (packages/ui-sdk/src/server/maintenance-worker.ts)
+  MaintenanceHost (packages/ui-sdk/src/server/host-types.ts)
     export interface MaintenanceHost {
         tempLimits?: WorkerStateLimits;
         tempDomain?: MaintenanceTempDomain;
@@ -1718,7 +1718,7 @@ signatures (every public export and the types it is made of)
         assertAuthorized?: () => void;
         bounded?: boolean;
     }
-  MaintenanceTempDomain (packages/ui-sdk/src/server/maintenance-temp-budget.ts)
+  MaintenanceTempDomain (packages/ui-sdk/src/server/host-types.ts)
     export interface MaintenanceTempDomain {
         statePath: string;
     }
@@ -1744,7 +1744,7 @@ signatures (every public export and the types it is made of)
     }
   ModelDiscoverySource (packages/ui-server/src/agent/backend.ts)
     export type ModelDiscoverySource = BackendModelSource;
-  NativeCheckpoint (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativeCheckpoint (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativeCheckpoint {
         id: string;
         sourceUuid: string;
@@ -1755,7 +1755,7 @@ signatures (every public export and the types it is made of)
         transaction: string;
         readOnly: true;
     }
-  NativeCheckpointFile (packages/ui-sdk/src/server/native-brain-manager-client.ts)
+  NativeCheckpointFile (packages/host-runtime/src/server/native-brain-manager-client.ts)
     export interface NativeCheckpointFile {
         workerUid: number;
         stream: ReadableStream<Uint8Array>;
@@ -1764,7 +1764,7 @@ signatures (every public export and the types it is made of)
             workerUid: number;
         }>;
     }
-  NativeCheckpointMetadata (packages/ui-sdk/src/server/native-brain-manager-client.ts)
+  NativeCheckpointMetadata (packages/host-runtime/src/server/native-brain-manager-client.ts)
     export interface NativeCheckpointMetadata {
         path: string;
         kind: "directory" | "file" | "symlink" | "other";
@@ -1774,7 +1774,7 @@ signatures (every public export and the types it is made of)
         inode: string;
         target?: string;
     }
-  NativeDeltaStream (packages/ui-sdk/src/server/native-brain-manager-client.ts)
+  NativeDeltaStream (packages/host-runtime/src/server/native-brain-manager-client.ts)
     export interface NativeDeltaStream {
         stream: ReadableStream<Uint8Array>;
         completed: Promise<{
@@ -1811,7 +1811,7 @@ signatures (every public export and the types it is made of)
         failed: number;
         retainedBytes: number;
     }
-  NativeManagerReady (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativeManagerReady (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativeManagerReady {
         brainPath: string;
         brainUuid: string;
@@ -1829,22 +1829,22 @@ signatures (every public export and the types it is made of)
             diagnosticsPath: string;
         };
     }
-  NativePoolAccess (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolAccess (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolAccess {
         access: string;
         path: string;
         roots: string[];
     }
-  NativePoolCheckpoint (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolCheckpoint (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolCheckpoint extends NativePoolRecord {
         purpose: "checkpoint";
         state: "sealed";
         transaction: string;
         readOnly: true;
     }
-  NativePoolCreatePurpose (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolCreatePurpose (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export type NativePoolCreatePurpose = Exclude<NativePoolRecord["purpose"], "checkpoint">;
-  NativePoolGrowth (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolGrowth (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolGrowth {
         basis: "btrfs-space-info-disk-used+simple-quota-owner";
         state: "available" | "unavailable";
@@ -1861,7 +1861,7 @@ signatures (every public export and the types it is made of)
         flags: NativePoolGrowthFlag[];
         omitted: number;
     }
-  NativePoolGrowthComparison (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolGrowthComparison (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolGrowthComparison {
         id: string;
         from: string;
@@ -1872,7 +1872,7 @@ signatures (every public export and the types it is made of)
         state: "available" | "unavailable";
         flagged: boolean;
     }
-  NativePoolGrowthFlag (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolGrowthFlag (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolGrowthFlag {
         kind: "worktree" | "refresh" | "retained-sources";
         subject: string;
@@ -1881,7 +1881,7 @@ signatures (every public export and the types it is made of)
         threshold: number;
         observedCount: number | null;
     }
-  NativePoolGrowthSources (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolGrowthSources (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolGrowthSources {
         name: string;
         roots: {
@@ -1892,7 +1892,7 @@ signatures (every public export and the types it is made of)
         ownerBytes: number | null;
         flagged: boolean;
     }
-  NativePoolRecord (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolRecord (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolRecord {
         id: string;
         publicationRevoked?: boolean;
@@ -1907,13 +1907,13 @@ signatures (every public export and the types it is made of)
         view: string | null;
         access: string | null;
     }
-  NativePoolRootIdentity (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolRootIdentity (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolRootIdentity {
         rootId: string;
         uuid: string;
         otransid: string;
     }
-  NativePoolSpace (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolSpace (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolSpace {
         profile: "single" | "dup";
         diskUsed: number;
@@ -1923,9 +1923,9 @@ signatures (every public export and the types it is made of)
         bytesMayUse: number;
         bytesPinned: number;
     }
-  NativePoolState (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolState (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export type NativePoolState = "reserved" | "writable" | "sealed" | "deleting" | "deleted" | "reclaimed";
-  NativePoolStatus (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolStatus (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolStatus {
         qualified: boolean;
         refusal: {
@@ -1976,7 +1976,7 @@ signatures (every public export and the types it is made of)
         counts: Record<NativePoolState, number>;
         identities: number;
     }
-  NativeRecoveryRecord (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativeRecoveryRecord (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativeRecoveryRecord {
         id: string;
         state: "creating" | "sealed" | "deleting" | "deleted";
@@ -1992,7 +1992,7 @@ signatures (every public export and the types it is made of)
             allowanceBytes: number;
         };
     }
-  NativeStage (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativeStage (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativeStage {
         id: string;
         checkpointId: string;
@@ -2007,19 +2007,19 @@ signatures (every public export and the types it is made of)
         rootDevice: string;
         rootInode: string;
     }
-  NativeStageChange (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativeStageChange (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativeStageChange {
         pathHex: string;
         kind: "entry" | "whiteout" | "opaque";
     }
-  NativeStageInspection (packages/ui-sdk/src/server/native-brain-manager-client.ts)
+  NativeStageInspection (packages/host-runtime/src/server/native-brain-manager-client.ts)
     export interface NativeStageInspection {
         checkpointId: string;
         checkpointUuid: string;
         changes: AsyncIterable<NativeStageChange>;
         completed: NativeDeltaStream["completed"];
     }
-  NativeTurnTree (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativeTurnTree (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativeTurnTree {
         id: string;
         path: string;
@@ -2077,7 +2077,7 @@ signatures (every public export and the types it is made of)
     }) & {
         readonly ms?: Readonly<Record<string, number>>;
     };
-  ProtectedWorkerPath (packages/ui-sdk/src/server/worker-sandbox.ts)
+  ProtectedWorkerPath (packages/ui-sdk/src/server/host-types.ts)
     export interface ProtectedWorkerPath {
         readonly rel: string;
         readonly reason: string;
@@ -2525,7 +2525,7 @@ signatures (every public export and the types it is made of)
         keytermLimit: number;
         cacheDir: string;
     }
-  WORKER_AREAS (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WORKER_AREAS (packages/ui-sdk/src/server/host-types.ts)
     const WORKER_AREAS: {
         readonly scratch: ".brain/scratch";
         readonly workspaces: "workspaces";
@@ -2545,38 +2545,38 @@ signatures (every public export and the types it is made of)
         origins: string[];
         allowLoopbackOrigin: boolean;
     }
-  WorkerArea (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerArea (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerArea {
         readonly name: WorkerAreaName;
         readonly rel: string;
         readonly mount: WorkerMount;
     }
-  WorkerAreaName (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerAreaName (packages/ui-sdk/src/server/host-types.ts)
     export type WorkerAreaName = keyof typeof WORKER_AREAS;
-  WorkerCommandPolicy (packages/ui-sdk/src/server/command-policy.ts)
+  WorkerCommandPolicy (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerCommandPolicy {
-        readonly outwardAllow?: readonly import("./outward-policy.js").WorkerOutwardRule[];
+        readonly outwardAllow?: readonly WorkerOutwardRule[];
         readonly hash: string | null;
         readonly deny: readonly WorkerCommandRule[];
         readonly confirm: readonly WorkerCommandRule[];
     }
-  WorkerCommandRule (packages/ui-sdk/src/server/command-policy.ts)
+  WorkerCommandRule (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerCommandRule {
         readonly pattern: string;
         readonly reason?: string;
         readonly index: number;
     }
-  WorkerDataTree (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerDataTree (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerDataTree {
         readonly root: string;
         readonly index: string;
         readonly masked?: readonly string[];
     }
-  WorkerHome (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerHome (packages/ui-sdk/src/server/host-types.ts)
     export type WorkerHome = {
         mode: "xdg";
     };
-  WorkerMount (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerMount (packages/ui-sdk/src/server/host-types.ts)
     export type WorkerMount = {
         writable: true;
         path: string;
@@ -2586,20 +2586,20 @@ signatures (every public export and the types it is made of)
         missing?: true;
         readOnlyPath?: string;
     };
-  WorkerOutwardRule (packages/ui-sdk/src/server/outward-policy.ts)
+  WorkerOutwardRule (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerOutwardRule {
         readonly command: string;
         readonly remotes: readonly string[];
         readonly index: number;
     }
-  WorkerProfile (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerProfile (packages/ui-sdk/src/server/host-types.ts)
     export type WorkerProfile = "governed" | "strict" | "restricted";
-  WorkerProtection (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerProtection (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerProtection {
         readonly paths: readonly ProtectedWorkerPath[];
         readonly ancestors: readonly string[];
     }
-  WorkerSandbox (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerSandbox (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerSandbox {
         readonly scopePolicy?: {
             max_files_changed: number;
@@ -2607,7 +2607,7 @@ signatures (every public export and the types it is made of)
             max_tool_calls: number;
             max_bytes_written: number;
         };
-        readonly commandPolicy?: import("./command-policy.js").WorkerCommandPolicy;
+        readonly commandPolicy?: WorkerCommandPolicy;
         readonly brain: string;
         readonly codeChanges?: boolean;
         readonly restricted: boolean;
@@ -2621,21 +2621,21 @@ signatures (every public export and the types it is made of)
         readonly scratchAliasesRemoved: readonly string[];
         readonly home?: WorkerHome;
     }
-  WorkerStartupStorage (packages/ui-sdk/src/server/worker-startup-view.ts)
+  WorkerStartupStorage (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerStartupStorage {
         readonly root: string;
         retain(): void;
         release(): void | Promise<void>;
         readonly cleanupPid?: number;
     }
-  WorkerStartupView (packages/ui-sdk/src/server/worker-startup-view.ts)
+  WorkerStartupView (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerStartupView {
         readonly brain: string;
         readonly root: string;
         readonly storage: WorkerStartupStorage;
         cleanup(): void | Promise<void>;
     }
-  WorkerStateLimits (packages/ui-sdk/src/server/worker-state-limits.ts)
+  WorkerStateLimits (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerStateLimits {
         allowanceBytes: number;
         budgetBytes: number;
@@ -2646,7 +2646,7 @@ signatures (every public export and the types it is made of)
         readonly journal?: import("../brain/turn-journal.js").TurnJournal;
         readonly brainPath?: string;
         readonly governedTurns?: import("../brain/governed-turn.js").GovernedTurns;
-        readonly maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+        readonly maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
         readonly cliProviderOrigins?: ReadonlyMap<string, readonly string[]>;
         readonly askUserFormLimits: AskUserFormLimits;
         readonly registry: BackendRegistry;
@@ -2664,7 +2664,7 @@ signatures (every public export and the types it is made of)
   WsHostOptions (packages/ui-server/src/ws/host.ts)
     export interface WsHostOptions {
         governedTurns?: import("../brain/governed-turn.js").GovernedTurns;
-        maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+        maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
         brainPath?: string;
         askUserFormLimits?: Partial<AskUserFormLimits>;
         registry: BackendRegistry;
@@ -2754,7 +2754,7 @@ signatures (every public export and the types it is made of)
     export function createInMemoryMeterProvider(): InMemoryMeterProvider;
   createLabeller (packages/ui-server/src/labels/labeller.ts)
     export function createLabeller(deps: CreateLabellerDeps): Labeller;
-  createNativeBrainManagerClient (packages/ui-sdk/src/server/native-brain-manager-client.ts)
+  createNativeBrainManagerClient (packages/host-runtime/src/server/native-brain-manager-client.ts)
     export function createNativeBrainManagerClient(input: {
         socketPath: string;
         timeoutMs?: number;

@@ -9,7 +9,7 @@
  * `BrainKit.__mount`, so the card shows exactly what Storybook shows.
  */
 import { Glob } from "bun";
-import { existsSync, readFileSync } from "fs";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 
 /** Components whose stories live in another component's file. */
@@ -127,7 +127,16 @@ export function buildCards(
 /** The emitted declarations concatenated into one file for reading; not type-checked. */
 export function buildIndexDts(kitDir: string, tmpDir: string): string {
   const outDir = join(tmpDir, "dts");
-  const tsc = Bun.spawnSync(["bunx", "tsc", "-p", join(kitDir, "tsconfig.build.json"), "--emitDeclarationOnly", "--declarationMap", "false", "--sourceMap", "false", "--outDir", outDir], {
+  // The kit's build config is a composite project that reads its references'
+  // emitted dist/ (#5257). This read-only copy needs no prior build and must
+  // not touch the kit's build info: it drops the references (`extends` does
+  // not inherit them) and reads sibling sources through the "bun" condition.
+  const config = join(tmpDir, "tsconfig.dts.json");
+  writeFileSync(config, JSON.stringify({
+    extends: join(kitDir, "tsconfig.build.json"),
+    compilerOptions: { composite: false, incremental: false, customConditions: ["bun"] },
+  }));
+  const tsc = Bun.spawnSync([process.execPath, "run", "tsc", "-p", config, "--emitDeclarationOnly", "--declarationMap", "false", "--sourceMap", "false", "--outDir", outDir], {
     cwd: kitDir,
     stderr: "pipe",
     stdout: "pipe",

@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "outDir": "../../node_modules/.cache/brain-typecheck/ui-render-puppeteer",
+    "tsBuildInfoFile": "../../node_modules/.cache/brain-typecheck/ui-render-puppeteer.tsbuildinfo",
+    "customConditions": ["bun"]
+  },
+  "references": [
+    { "path": "../render-template/tsconfig.check.json" }
+  ]
+}

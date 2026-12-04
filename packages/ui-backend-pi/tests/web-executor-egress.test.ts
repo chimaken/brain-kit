@@ -8,7 +8,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
-import { startEgressProxy } from "@schlessera/brain-ui-sdk/internal";
+import { startEgressProxy } from "@schlessera/brain-host-runtime/internal";
 import { prepareWebExecutorState } from "../src/internal.js";
 import { webExecutorBoundary } from "../src/web-executor.js";
 

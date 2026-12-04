@@ -8,7 +8,7 @@ import { observationHold } from "./observation-hold.js";
 import assert from "node:assert/strict";
 import { watchdogMs } from "../test-deadlines.js";
 import { createInterface } from "node:readline";
-import { launchAgentWorker } from "../../packages/ui-sdk/src/server/worker-launcher.js";
+import { launchAgentWorker } from "../../packages/host-runtime/src/server/worker-launcher.js";
 import type { TurnJournal } from "../../packages/ui-server/src/brain/turn-journal.js";
 import type { GovernedTurns } from "../../packages/ui-server/src/brain/governed-turn.js";
 

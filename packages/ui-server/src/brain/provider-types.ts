@@ -30,7 +30,7 @@ import { isAbsolute, join, normalize, resolve } from "node:path";
 import { z } from "zod";
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 import { INDEX_DIR } from "@schlessera/brain-common/internal/index-location";
-import type { WorkerStartupView } from "@schlessera/brain-ui-sdk/internal";
+import type { WorkerStartupView } from "@schlessera/brain-host-runtime/internal";
 import { protectedPaths } from "@schlessera/brain-common/internal/protected-paths";
 import { taxonomyArgv } from "./client.js";
 import type { EffectiveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";

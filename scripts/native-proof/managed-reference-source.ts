@@ -9,9 +9,9 @@ import { createTrustGitHubIdentity } from "../../packages/ui-server/src/brain/tr
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
-import type { createNativeBrainManagerClient } from "../../packages/ui-sdk/src/server/native-brain-manager-client.js";
-import { startEgressProxy } from "../../packages/ui-sdk/src/server/egress-proxy.js";
-import { runMaintenanceWorker } from "../../packages/ui-sdk/src/server/maintenance-worker.js";
+import type { createNativeBrainManagerClient } from "../../packages/host-runtime/src/server/native-brain-manager-client.js";
+import { startEgressProxy } from "../../packages/host-runtime/src/server/egress-proxy.js";
+import { runMaintenanceWorker } from "../../packages/host-runtime/src/server/maintenance-worker.js";
 import { createUiDb } from "../../packages/ui-server/src/db/client.js";
 import { createPrincipal } from "../../packages/ui-server/src/db/principals.js";
 import { createReferenceGrant, revokeReferenceGrant } from "../../packages/ui-server/src/db/reference-grants.js";

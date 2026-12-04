@@ -12,7 +12,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { createClaudeSdkTurn } from "../../src/sdk-options.js";
-import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { replaceNativeStartupAcquisitionForFixture } from "../../../ui-server/tests/helpers/fixture-native-startup.js";
 import { APIFY_INPUT, APIFY_LIMITS, apifyPolicy, fakeApify, fixtureApifyHost } from "../../../ui-server/tests/fixtures/apify-host-fixture.js";
 import { fixtureBrain } from "../../../../tests/fixtures/provider-history-brain.js";

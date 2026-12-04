@@ -13,7 +13,7 @@
  * The one exception is a Gemini Files lifecycle attempt, which the provider
  * does not charge for (#2738).
  */
-import type { ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
+import type { ProviderRelayReceipt } from "@schlessera/brain-host-runtime/internal";
 import { priceUsage, type RollupPricing } from "../activity/store.js";
 
 /**

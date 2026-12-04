@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
-import type { NativePoolRecord } from "@schlessera/brain-ui-sdk/internal";
+import type { NativePoolRecord } from "@schlessera/brain-host-runtime/internal";
 import { createUiDb } from "../src/db/client";
 import { createPrincipal } from "../src/db/principals";
 import { createReferenceReads } from "../src/brain/reference-read";

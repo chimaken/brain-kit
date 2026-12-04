@@ -9,7 +9,7 @@ import { createBrainClient } from "../packages/ui-server/src/brain/client";
 import { createBrainRoutes } from "../packages/ui-server/src/routes/brain";
 import { createHostBoundary } from "../packages/ui-server/src/brain/host-boundary.js";
 import { createNativeAppFixture } from "../packages/ui-server/tests/helpers/native-app-fixture.js";
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 
 let root: string;
 let client: Client;

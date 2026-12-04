@@ -1,12 +1,12 @@
 /** The real host boundary and native publisher, with copied input and mocked worker execution. */
 import {expect,spyOn,test} from "bun:test";
-import * as sdk from "@schlessera/brain-ui-sdk/internal";
+import * as sdk from "@schlessera/brain-host-runtime/internal";
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {createHostBoundary,type BrainExecution} from "../src/brain/host-boundary.js";
 import * as gitPreparation from "../src/brain/maintenance-git.js";
-import {nativeOutputFixture} from "../../ui-sdk/tests/helpers/native-output-fixture.js";
+import {nativeOutputFixture} from "../../host-runtime/tests/helpers/native-output-fixture.js";
 
 for(const method of ["run","launch"] as const)for(const kind of ["ordinary","maintain","pack"] as const)test(`nonzero ${kind} ${method} keeps Git publication scoped to maintenance`,async()=>{
  const root=mkdtempSync(join(tmpdir(),"odysseus-publication-scope-")),brain=join(root,"brain");

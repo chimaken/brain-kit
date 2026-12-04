@@ -20,7 +20,7 @@ import {
   REFERENCE_POOL_CHECKPOINT_BYTES,
   type createNativeBrainManagerClient,
   type NativePoolRecord,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import { processAlive, SELF } from "./writer-gate.js";
 import { openSqliteWriter, type SqliteWriter } from "../db/write-worker.js";
 import * as nativeLeaseStore from "./native-lease-store.js";

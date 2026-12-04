@@ -162,8 +162,8 @@ print(json.dumps(result))`;
   const tree = treeSizes ? seedObservationTree(brain, join(dir, "ui.db.journal"), treeSizes) : undefined;
   const git = Bun.spawnSync(["git", "init", "--quiet", brain], { env: { PATH: "/usr/bin:/bin", HOME: join(dir, "home") } });
   expect(git.exitCode, "OFFLINE_FIXTURE_GIT_INITIALIZED").toBe(0);
-  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager.ts"));
-  const { hostOutputStagingLimits } = await import(join(SOURCE, "packages/ui-sdk/src/server/worker-state-limits.ts"));
+  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager.ts"));
+  const { hostOutputStagingLimits } = await import(join(SOURCE, "packages/host-runtime/src/server/worker-state-limits.ts"));
   // The app child supplies no staging overrides; use the same existing defaults.
   const staging = hostOutputStagingLimits({});
   const show = Bun.spawnSync(["btrfs", "subvolume", "show", brain], { stdout: "pipe", stderr: "pipe" }); expect(show.exitCode).toBe(0);
@@ -178,7 +178,7 @@ print(json.dumps(result))`;
   const service = await serveNativeBrainManager({ storePath: "/brain-fixture", devicePath: "/dev/brain-native-proof-loop", fsid, brainUuid, socketPath: socket,
     appUid: APP_UID, appGid: APP_UID, stageAllowanceBytes: staging.allowanceBytes, stageBudgetBytes: staging.budgetBytes,
     capacityBytes: 4 * 1024 ** 3, recoveryReserveBytes: 16 * 1024 ** 2 }, OBSERVATION_TIMING ? { trace: (span: ManagerSpan) => { managerSpans.push(span); } } : {});
-  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager-client.ts"));
+  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager-client.ts"));
   const admitted = await createNativeBrainManagerClient({ socketPath: socket }).ready();
   expect(admitted.privatePaths, "NATIVE_ADMITTED_EXACT_BACKING_PRIVATE_PATH").toContain("/native-backing/fixture.img");
   writeFileSync(join(ARTIFACTS, "native-ready.json"), JSON.stringify(admitted, null, 2));
@@ -720,7 +720,7 @@ print(json.dumps(result))`;
         const hostClosed = finalEvents.filter(row => row.kind === "google_host_closed");
         expect(hostClosed.map(row => ({ environHoldsKey: row.environHoldsKey, start: row.start, servedBeforeScan: googleReady.host.at < maintenanceGoogle.scanStartedAt, closedAfterScan: row.wallAt > maintenanceGoogle.scanEndedAt })),
           "NATIVE_MAINTENANCE_HOST_HELD_THE_KEY_THROUGH_SCAN").toEqual([{ environHoldsKey: true, start: googleReady.host.start, servedBeforeScan: true, closedAfterScan: true }]);
-        const workerLaunches = finalEvents.filter(row=>row.kind==="app_spawn_start"&&row.tail.some((value:string)=>value.endsWith("/ui-sdk/src/server/worker-entry.ts")));
+        const workerLaunches = finalEvents.filter(row=>row.kind==="app_spawn_start"&&row.tail.some((value:string)=>value.endsWith("/host-runtime/src/server/worker-entry.ts")));
         expect(workerLaunches.length, "NATIVE_REAL_AGENT_AND_MAINTENANCE_WORKERS_LAUNCHED").toBeGreaterThanOrEqual(3);
         expect(workerLaunches.every(row=>row.kernelUid===APP_UID), "NATIVE_WORKERS_KEEP_FIXED_KERNEL_UID").toBe(true);
         writeFileSync(join(ARTIFACTS, "worker-authority.json"), JSON.stringify({maintenance: maintenanceAuthority, agents: [1,2,3].map(attempt => JSON.parse(readFileSync(join(brain, `.brain/worker-authority-${attempt}.json`), "utf8")))}, null, 2));
@@ -742,7 +742,7 @@ print(json.dumps(result))`;
           try { expect(ledger.query("SELECT count(*) AS count FROM reservations WHERE released=0").get(), "NORMAL_CLOSE_RELEASED_MAINTENANCE_RESERVATIONS").toEqual({ count: 0 }); }
           finally { ledger.close(); }
         }
-        const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager-client.ts"));
+        const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager-client.ts"));
         const { createNativeJournalCapture } = await import(join(SOURCE, "packages/ui-server/src/brain/native-journal-capture.ts"));
         const first = "notes/linked-odysseus.md", alias = "notes/linked-athena.md"; writeFileSync(join(brain, first), "Odysseus original linked notes\n"); linkSync(join(brain, first), join(brain, alias));
         let retainedCalls = 0; const capture = createNativeJournalCapture(createNativeBrainManagerClient({ socketPath: socket }), async (fd: number, bytes: number) => { retainedCalls++; const value = readFileSync(`/proc/self/fd/${fd}`); expect(value.length).toBe(bytes); return createHash("sha256").update(value).digest("hex"); });
@@ -783,8 +783,8 @@ print(json.dumps(result))`;
 // One fixed backend/UID cell owns this backend-independent root-lifetime control.
 if (BACKEND === "pi" && APP_UID === 0) for (const held of ["descriptor", "cwd"] as const) test(`a retained native checkpoint ${held} records the actual release interruption and reconciles the same root`, async () => {
   const brain = "/brain-fixture/brain", name = "notes/worker-1.md";
-  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager.ts"));
-  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager-client.ts"));
+  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager.ts"));
+  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager-client.ts"));
   const show = Bun.spawnSync(["/usr/bin/btrfs", "subvolume", "show", brain]); expect(show.exitCode).toBe(0);
   const brainUuid = /^\s*UUID:\s*([0-9a-f-]+)/m.exec(show.stdout.toString())![1]!.replaceAll("-", "");
   const fs = Bun.spawnSync(["/usr/bin/btrfs", "inspect-internal", "dump-super", "/dev/brain-native-proof-loop"]); expect(fs.exitCode, fs.stderr.toString()).toBe(0);
@@ -826,8 +826,8 @@ if (BACKEND === "pi" && APP_UID === 0) for (const held of ["descriptor", "cwd"] 
 // next transaction-kthread pass, which equals the release deadline (#1967).
 if (BACKEND === "pi" && APP_UID === 0) test("a native checkpoint descriptor released just after its delete still completes release", async () => {
   const brain = "/brain-fixture/brain", name = "notes/worker-1.md";
-  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager.ts"));
-  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager-client.ts"));
+  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager.ts"));
+  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager-client.ts"));
   const show = Bun.spawnSync(["/usr/bin/btrfs", "subvolume", "show", brain]); expect(show.exitCode).toBe(0);
   const brainUuid = /^\s*UUID:\s*([0-9a-f-]+)/m.exec(show.stdout.toString())![1]!.replaceAll("-", "");
   const fs = Bun.spawnSync(["/usr/bin/btrfs", "inspect-internal", "dump-super", "/dev/brain-native-proof-loop"]); expect(fs.exitCode, fs.stderr.toString()).toBe(0);
@@ -865,9 +865,9 @@ if (BACKEND === "pi" && APP_UID === 0) test("a native checkpoint descriptor rele
 // each operation still refuses a changed identity, immutability or qualification.
 if (BACKEND === "pi" && APP_UID === 0) test("every native manager check still refuses through one identity inspector", async () => {
   const brain = "/brain-fixture/brain", nested = join(brain, "nested-voyage");
-  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager.ts"));
-  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-brain-manager-client.ts"));
-  const { createNativeIdentityInspector, NATIVE_ROOT_INSPECTION, NATIVE_LOOP_INSPECTION } = await import(join(SOURCE, "packages/ui-sdk/src/server/native-identity-inspector.ts"));
+  const { serveNativeBrainManager } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager.ts"));
+  const { createNativeBrainManagerClient } = await import(join(SOURCE, "packages/host-runtime/src/server/native-brain-manager-client.ts"));
+  const { createNativeIdentityInspector, NATIVE_ROOT_INSPECTION, NATIVE_LOOP_INSPECTION } = await import(join(SOURCE, "packages/host-runtime/src/server/native-identity-inspector.ts"));
   const btrfs = (...args: string[]) => { const result = Bun.spawnSync(["/usr/bin/btrfs", ...args]); expect(result.exitCode, `btrfs ${args.join(" ")}: ${result.stderr}`).toBe(0); return result.stdout.toString(); };
   const brainUuid = /^\s*UUID:\s*([0-9a-f-]+)/m.exec(btrfs("subvolume", "show", brain))![1]!.replaceAll("-", "");
   const fsid = /^fsid\s+([0-9a-f-]+)/m.exec(btrfs("inspect-internal", "dump-super", "/dev/brain-native-proof-loop"))![1]!;

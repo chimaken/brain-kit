@@ -17,7 +17,7 @@
 
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
+import { parseFrontmatter } from "@schlessera/brain/module";
 import { type AuditIssue, type HygieneContext } from "@schlessera/brain";
 import { safeResolve, splitFrontmatterBlock, writeFileSafely } from "@schlessera/brain/module";
 

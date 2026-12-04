@@ -457,7 +457,7 @@ journal header and changed database bytes before its original copy, committed
 row recovery, integrity and writeability checks. The five-second readiness
 limit, per-test deadline, product preparer, isolation and offline guards are
 unchanged (`killRollbackWriter`,
-`packages/ui-sdk/tests/maintenance-index-input.test.ts`). Removing the
+`packages/host-runtime/tests/maintenance-index-input.test.ts`). Removing the
 journal before recovery fails the original row-sum assertion, and thirty
 sequential repetitions pass under both twenty and forty busy loops on four
 CPUs.

@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
-import { createWorkerFileObserver, workerHostBoundary } from "@schlessera/brain-ui-sdk/internal";
+import { createWorkerFileObserver, workerHostBoundary } from "@schlessera/brain-host-runtime/internal";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { createClaudeBackend } from "../src/backend";
 import * as workerSpawn from "../src/worker-spawn";

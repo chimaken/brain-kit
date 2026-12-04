@@ -8,7 +8,7 @@ import { createReferenceSources } from "../packages/ui-server/src/brain/referenc
 import { createReferenceTransport, referenceRevision, ReferenceTransportError } from "../packages/ui-server/src/brain/reference-transport";
 import { referencePoolDouble } from "../packages/ui-server/tests/helpers/reference-pool-double";
 import { candidateRelay, checked, git, immutableBlob, localRunner, matches, origin, receipts, scratch } from "./git-read-qualification";
-import type { MaintenanceCommand } from "@schlessera/brain-ui-sdk/internal";
+import type { MaintenanceCommand } from "@schlessera/brain-host-runtime/internal";
 
 const fixture = scratch(), TOKEN = "fixture-loom-acquisition-only", path = "/penelope/loom.git";
 const publicWork = fixture.dir("navigation"), privateWork = fixture.dir("loom");

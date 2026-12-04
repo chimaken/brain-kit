@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MaintenanceTempBusyError, reserveMaintenanceTemp } from "@schlessera/brain-ui-sdk/internal";
+import { MaintenanceTempBusyError, reserveMaintenanceTemp } from "@schlessera/brain-host-runtime/internal";
 import { createBrainClient, requeueWhenBusy } from "../src/brain/client.js";
 import { FAKE_INDEX_ENVELOPE } from "./helpers/fake-brain-cli.js";
 import type { BrainExecution, HostBoundary } from "../src/brain/host-boundary.js";

@@ -9,13 +9,14 @@ import { randomUUID } from "node:crypto";
 import { safeResolve } from "@schlessera/brain/internal";
 import { admitToolDispatch, BRAIN_APPLICATION_TOOLS, brainApplicationInput, brainReadBaseInput, bashLockKey, BRAIN_LOCK_KEY, isCompletedAutonomousToolCall,
   type BackendBridge, type compileConfirmPatterns, type KeyedLock } from "@schlessera/brain-ui-sdk/server";
-import type { LaunchedWorker, NativeFileVersions, WorkerSandbox } from "@schlessera/brain-ui-sdk/internal";
+import type { LaunchedWorker, NativeFileVersions, WorkerSandbox } from "@schlessera/brain-host-runtime/internal";
 
 import type { SessionCaps } from "./backend-options.js";
 import { createPiBridgeTools, REQUEST_IMAGE_MASK_INPUT_SCHEMA } from "./bridge-tools.js";
 import { decidePiToolPermission } from "./permission-gate.js";
 import { pendingPiAdmission, revalidatePiAdmission, forgetPiAdmission } from "./tool-admission.js";
-import { workspaceWriteRefusal, safetyAdmissionRefusal } from "@schlessera/brain-ui-sdk/internal";
+import { workspaceWriteRefusal } from "@schlessera/brain-host-runtime";
+import { safetyAdmissionRefusal } from "@schlessera/brain-ui-sdk/server";
 
 import { syncPiAuth } from "./session-storage.js";
 import type { TurnContext } from "./turn-context.js";

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import type { BackendBridge, PermissionRequest, ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { createClaudeSdkTurn } from "../../ui-backend-claude/src/sdk-options.js";
 import { createPiBackend } from "../../ui-backend-pi/src/backend.js";

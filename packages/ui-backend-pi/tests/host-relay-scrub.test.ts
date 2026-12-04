@@ -7,7 +7,7 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import { request } from "node:http";
-import { ANTHROPIC_INFERENCE_ROUTES, startInferenceRelay } from "@schlessera/brain-ui-sdk/internal";
+import { ANTHROPIC_INFERENCE_ROUTES, startInferenceRelay } from "@schlessera/brain-host-runtime/internal";
 import { publicHeaders } from "../src/host-inference.js";
 
 const KEY = "sk-odysseus-relay-0123456789";

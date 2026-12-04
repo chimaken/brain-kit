@@ -9,15 +9,14 @@ import type {
   EffectiveGovernancePolicy,
   TrustMatch,
 } from "@schlessera/brain-common/internal/governance-policy";
+import { sameAuthority, STALE_SAFETY_ADMISSION } from "@schlessera/brain-ui-sdk/internal";
 import {
   startEgressProxy,
   canonicalEgressHost,
   validatedEgressProvenance,
   EgressAdmissionRefused,
-  sameAuthority,
-  STALE_SAFETY_ADMISSION,
   type EgressRecord,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import {
   requestToolPermission,
   type BackendActivityEvent,

@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.build.json",
+  "compilerOptions": {
+    "emitDeclarationOnly": true,
+    "declarationMap": false,
+    "sourceMap": false,
+    "outDir": "../../node_modules/.cache/brain-typecheck/module-jobs",
+    "tsBuildInfoFile": "../../node_modules/.cache/brain-typecheck/module-jobs.tsbuildinfo",
+    "customConditions": ["bun"]
+  },
+  "references": [
+    { "path": "../core/tsconfig.check.json" },
+    { "path": "../scrape/tsconfig.check.json" }
+  ]
+}

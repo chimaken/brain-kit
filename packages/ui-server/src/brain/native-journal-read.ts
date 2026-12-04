@@ -1,7 +1,7 @@
 /** Descriptor-relative access to a pinned sealed root, never to live brain paths. */
 import { constants } from "node:fs";
 import { open, type FileHandle } from "node:fs/promises";
-import type { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import type { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 
 export interface NativeJournalReadContext {
   checkpointId: string;

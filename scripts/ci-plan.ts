@@ -111,6 +111,15 @@ export const FILE_INPUT_TESTS: Readonly<Record<string, readonly RegExp[]>> = {
   "tests/manual-only-skills.test.ts": [/^packages\/[^/]+\/skills\//],
   "tests/module-public-imports.test.ts": [/^packages\/module-[^/]+\//],
   "tests/bin-modes.test.ts": [/^packages\/[^/]+\/package\.json$/],
+  // Build and check configs mirror the manifests; core's source holds the one exempt edge.
+  "tests/build-references.test.ts": [
+    /^packages\/[^/]+\/(?:package|tsconfig\.build|tsconfig\.check)\.json$/, /^tsconfig\.(?:build|check(?:\.[a-z-]+)?)\.json$/,
+    /^packages\/core\/src\//, /^scripts\/typecheck\.ts$/,
+  ],
+  // The typecheck's projects must cover every tracked source file.
+  "tests/typecheck-coverage.test.ts": [
+    /^packages\/[^/]+\/tsconfig\.(?:build|check)\.json$/, /^tsconfig(?:\.check(?:\.[a-z-]+)?)?\.json$/, /^scripts\/typecheck\.ts$/,
+  ],
   "tests/first-party-failure-classes.test.ts": [/^packages\/[^/]+\/src\//],
   "tests/check-sqlite-prepare.test.ts": [/^packages\/ui-server\/src\//],
   "tests/runtime-build-selection.test.ts": [/^packages\/ui-react\/tests\//],

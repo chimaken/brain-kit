@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createFixtureWorkerStartupView, prepareFixtureWorkerOutput as prepareWorkerOutput, prepareFixtureWorkerSandbox as prepareWorkerSandbox } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView, prepareFixtureWorkerOutput as prepareWorkerOutput, prepareFixtureWorkerSandbox as prepareWorkerSandbox } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { installFixtureNativeStartupViews } from "../../ui-server/tests/helpers/fixture-native-startup.js";
 installFixtureNativeStartupViews();
 import { createWorkerSpawn } from "../src/worker-spawn.js";

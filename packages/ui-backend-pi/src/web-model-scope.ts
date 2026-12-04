@@ -17,7 +17,7 @@
  * credential. A request that names any other model is refused before it is
  * sent: the executor's model always matches the admitted one.
  */
-import { INFERENCE_PLACEHOLDER, WORKER_EGRESS_DIR } from "@schlessera/brain-ui-sdk/internal";
+import { INFERENCE_PLACEHOLDER, WORKER_EGRESS_DIR } from "@schlessera/brain-host-runtime/internal";
 import type { WebModelGrant } from "@schlessera/brain-ui-sdk/tool-contracts";
 
 export type { WebModelGrant };

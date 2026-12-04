@@ -7,7 +7,7 @@ import { createClaudeSdkTurn } from "../../src/sdk-options.js";
 import { createClaudeBackend } from "../../src/backend.js";
 import { DEFAULT_PROFILES } from "../../src/profiles.js";
 import { historyHost } from "../../../../tests/fixtures/provider-history-host.js";
-import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { replaceNativeStartupAcquisitionForFixture } from "../../../ui-server/tests/helpers/fixture-native-startup.js";
 import { changeRepository, fixtureBrain, turnDataTree } from "../../../../tests/fixtures/provider-history-brain.js";
 import type { Captures, HistoryCapture } from "../../../../tests/helpers/provider-history.js";

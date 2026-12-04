@@ -4,7 +4,7 @@ import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { directory, regular } from "./worker-state.js";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { sessionPromptContext, sessionPromptContextLocation } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContext, sessionPromptContextLocation } from "@schlessera/brain-ui-sdk/server";
 import { envSnapshot } from "./config/env.js";
 /** Content-free provenance survives loss of the append file or its directory. */
 export function claudePromptContextProvenanceLocation(brainPath: string, sessionId: string, env = envSnapshot()) {

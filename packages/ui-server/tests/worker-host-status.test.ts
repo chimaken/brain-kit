@@ -6,16 +6,16 @@
  */
 import { dirname, join } from "node:path";
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
-import { prepareWorkerSandbox } from "../../ui-sdk/src/server/worker-launcher.js";
+import { prepareWorkerSandbox } from "../../host-runtime/src/server/worker-launcher.js";
 import { mockQualifiedIdentityHelper } from "./helpers/qualified-identity-helper";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { openSqliteWriter } from "../src/db/write-worker.js";
-import { WorkerStateError, workerHostBoundary, type WorkerHostProbe } from "@schlessera/brain-ui-sdk/internal";
+import { WorkerStateError, workerHostBoundary, type WorkerHostProbe } from "@schlessera/brain-host-runtime/internal";
 import type { SystemStatus, WorkerHostStatus } from "@schlessera/brain-ui-sdk/protocol";
 
 import * as nativeLeases from "../src/brain/native-brain-leases.js";
-import * as startup from "../../ui-sdk/src/server/worker-startup-view.js";
+import * as startup from "../../host-runtime/src/server/worker-startup-view.js";
 import { hostExecution } from "../src/brain/host-boundary";
 import { createRuntimeStatus } from "../src/activity/runtime-status";
 import { INBOX_DISPATCH_FIXTURE } from "../src/inbox/dispatch-fixture";

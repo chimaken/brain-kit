@@ -5,7 +5,7 @@ import { createUiDb } from "../packages/ui-server/src/db/client.js";
 import { createActivityStore } from "../packages/ui-server/src/activity/store.js";
 import { createTurnLifecycle } from "../packages/ui-server/src/activity/turn-lifecycle.js";
 import { createTurnRecorder } from "../packages/ui-server/src/activity/recorder.js";
-import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/internal";
+import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/server";
 
 function record(): ActivityTurnLifecycle {
   return { hostEvents: [], skippedPhases: [], lifecycleId: "lifecycle:ithaca", turnId: "ithaca", sessionId: "odysseus", backendRunId: "ithaca",

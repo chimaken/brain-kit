@@ -15,7 +15,7 @@
 
 import { resolve, join, relative } from "path";
 import { readFileSync, existsSync, readdirSync, statSync } from "fs";
-import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
+import { parseFrontmatter } from "@schlessera/brain/module";
 
 import { inertGeneratedText, rewriteGeneratedRegion, safeResolve, splitFrontmatterBlock, writeFileSafely } from "@schlessera/brain/module";
 

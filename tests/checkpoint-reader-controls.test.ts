@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { NATIVE_CHECKPOINT_READER_PROGRAM, NATIVE_CHECKPOINT_CLIENT_PROGRAM } from "../packages/ui-sdk/src/server/native-checkpoint-reader";
+import { NATIVE_CHECKPOINT_READER_PROGRAM, NATIVE_CHECKPOINT_CLIENT_PROGRAM } from "../packages/host-runtime/src/server/native-checkpoint-reader";
 
 const control = resolve(import.meta.dir, "../scripts/native-proof/checkpoint-reader-controls.py");
 

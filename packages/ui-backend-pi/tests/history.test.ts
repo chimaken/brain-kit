@@ -8,7 +8,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/server";
 
-import { sessionPromptContext, sessionPromptContextLocation } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContext, sessionPromptContextLocation } from "@schlessera/brain-ui-sdk/server";
 import { normalizeMessages, getPiHistory, listPiSessions } from "../src/history";
 
 describe("normalizeMessages (pure)", () => {

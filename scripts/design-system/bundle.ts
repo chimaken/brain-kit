@@ -136,7 +136,7 @@ export async function buildLibs(projectDir: string): Promise<string> {
 /** The kit's precompiled stylesheet, plus the two rules the previews add. */
 export async function buildCss(kitDir: string, projectDir: string, tmpDir: string): Promise<void> {
   const out = join(tmpDir, "styles.css");
-  const proc = Bun.spawnSync(["bunx", "-p", "@tailwindcss/cli", "tailwindcss", "-i", join(kitDir, "src/styles.css"), "-o", out, "--minify"], {
+  const proc = Bun.spawnSync([process.execPath, "run", "tailwindcss", "-i", join(kitDir, "src/styles.css"), "-o", out, "--minify"], {
     cwd: kitDir,
     stderr: "pipe",
   });

@@ -8,7 +8,7 @@ import { createHostExecution } from "../src/brain/host-execution.js";
 import { createHostBoundary } from "../src/brain/host-boundary.js";
 import { HostFallbackRefusedError } from "../src/brain/writer-gate.js";
 import { createGovernedTurns } from "../src/brain/governed-turn.js";
-import { launchAgentWorker } from "../../ui-sdk/src/server/worker-launcher.js";
+import { launchAgentWorker } from "../../host-runtime/src/server/worker-launcher.js";
 installFixtureNativeStartupViews();
 async function collect(stream: NodeJS.ReadableStream) { let text = ""; for await (const chunk of stream as AsyncIterable<Buffer>) text += chunk.toString(); return text; }
 // Before #2284 this host started under the existing policy, recorded its

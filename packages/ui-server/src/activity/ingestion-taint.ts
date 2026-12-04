@@ -3,7 +3,7 @@ import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { z } from "zod";
 import type {InputSafetyOutputStatus} from "@schlessera/brain-ui-sdk/server";
 import { posix } from "node:path";
-import { WORKER_AREA_ROOT, WORKER_REFERENCE_ROOT, WORKER_WORKTREE_ROOT } from "@schlessera/brain-ui-sdk/internal";
+import { WORKER_AREA_ROOT, WORKER_REFERENCE_ROOT, WORKER_WORKTREE_ROOT } from "@schlessera/brain-host-runtime/internal";
 import { commandTaintSource } from "./command-taint.js";
 
 type IngestionSource = "web_fetch" | "web_search" | "staged_share" | "chat_attachment" | "workspace_read" | "mcp_document"

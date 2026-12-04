@@ -35,7 +35,7 @@ import {
 import { assertTargetContained, createScheduleFiles, ScheduleContainmentError, TEMPORARY_REAP_AGE_MS, ScheduleFileConflictError, type ScheduleFiles } from "./files.js";
 import { isoInstant, latestCronInstant, nextCronInstant, parseCron, parseInstant, SCHEDULE_FRESHNESS_MS } from "./time.js";
 import { createHostBoundary, type HostBoundary } from "../brain/host-boundary.js";
-import { WorkerStateError } from "@schlessera/brain-ui-sdk/internal";
+import { WorkerStateError } from "@schlessera/brain-host-runtime/internal";
 import { subprocessEnv } from "../config/env.js";
 
 const PROPOSAL_TTL_MS = 15 * 60_000;

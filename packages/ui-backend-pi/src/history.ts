@@ -1,4 +1,4 @@
-import { sessionPromptContext, sessionReplay } from "@schlessera/brain-ui-sdk/internal";
+import { sessionPromptContext, sessionReplay } from "@schlessera/brain-ui-sdk/server";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 /**
@@ -35,7 +35,7 @@ import { textOfParts } from "@schlessera/brain-ui-sdk/server";
 
 import { failureFromPiError } from "./turn-failure.js";
 import { isPiSessionId, piSessionHeader } from "./session-storage.js";
-import type { SessionRetirement } from "@schlessera/brain-ui-sdk/internal";
+import type { SessionRetirement } from "@schlessera/brain-host-runtime/internal";
 
 /** List the pi sessions rooted at this brain repo, newest activity first. */
 export async function listPiSessions(

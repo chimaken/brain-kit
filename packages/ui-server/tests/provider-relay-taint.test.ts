@@ -11,7 +11,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { request as httpRequest } from "node:http";
 import { connect } from "node:net";
 import { resolveGovernancePolicy, type GovernancePolicyInput } from "@schlessera/brain-common/internal/governance-policy";
-import { startProviderRelay, type ProviderRelayOptions, type ProviderRelayRefusal } from "@schlessera/brain-ui-sdk/internal";
+import { startProviderRelay, type ProviderRelayOptions, type ProviderRelayRefusal } from "@schlessera/brain-host-runtime/internal";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
 import type { Database } from "bun:sqlite";
 import {connectedSafetySession} from "./helpers/connected-safety";

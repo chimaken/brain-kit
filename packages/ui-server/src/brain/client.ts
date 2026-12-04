@@ -10,12 +10,12 @@ import {
 import { isAbsolute, join } from "path";
 import type { Logger } from "@opentelemetry/api-logs";
 import { ambientExecConfig, subprocessEnv } from "../config/env.js";
+import { VERSION_PROBE_TIMEOUT_MS } from "@schlessera/brain-ui-sdk/internal";
 import {
   MaintenanceTempBusyError,
   privateStateRefusalOf,
-  VERSION_PROBE_TIMEOUT_MS,
   type WorkerPrivateStateError,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import {
   probeVersionCommand,
   assertVersionRequirements,

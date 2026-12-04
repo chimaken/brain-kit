@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { WORKER_EGRESS_DIR } from "@schlessera/brain-ui-sdk/internal";
+import { WORKER_EGRESS_DIR } from "@schlessera/brain-host-runtime/internal";
 
 const root = resolve(import.meta.dir, "../../..");
 async function probe(scenario: "plain" | "webfetch") {

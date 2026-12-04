@@ -1,6 +1,6 @@
 import { TURN_TEMP_INPUT_SCHEMA, type TurnTempInput } from "../../tool-contracts/index.js";
 import type { BackendActivityEvent } from "../backend.js";
-import { purgeTurnTemp, turnTempUsage, type TurnTempAccess } from "../worker-turn-temp.js";
+import { purgeTurnTemp, turnTempUsage, type TurnTempAccess } from "../turn-temp-access.js";
 
 /** At most this many paths of each list go into the governance record. */
 const RECORD_PATHS = 50;

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Database } from "bun:sqlite";
-import { MaintenanceTempBusyError, reserveMaintenanceTemp, type MaintenanceCommand } from "@schlessera/brain-ui-sdk/internal";
+import { MaintenanceTempBusyError, reserveMaintenanceTemp, type MaintenanceCommand } from "@schlessera/brain-host-runtime/internal";
 import type { ReferenceToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createUiDb } from "../src/db/client";
 import { createPrincipal } from "../src/db/principals";

@@ -1,4 +1,4 @@
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 /**
  * With `CLAUDE_CODE_PATH` unset, a turn runs the Agent SDK's built-in Claude
  * Code binary (#213, docs/decisions/claude-code-runtime.md, "The decision").

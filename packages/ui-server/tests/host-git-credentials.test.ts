@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createNativeBrainManagerClient, runMaintenanceWorker } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient, runMaintenanceWorker } from "@schlessera/brain-host-runtime/internal";
 import { zipSync, strToU8 } from "fflate";
 import { createHostBoundary } from "../src/brain/host-boundary.js";
 import { syncTransportCommand } from "../src/brain/sync-mirror.js";

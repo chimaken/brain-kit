@@ -13,7 +13,7 @@ import { boundaryPlanner } from "../src/brain/application.js";
 import { createBrainClient, IndexUnreadableError, MIN_BRAIN_CLI_VERSION } from "../src/brain/client.js";
 import { indexFailure, indexFailureLog } from "../src/brain/index-failure.js";
 import { createBrainRoutes } from "../src/routes/brain.js";
-import { MaintenanceTempBusyError } from "@schlessera/brain-ui-sdk/internal";
+import { MaintenanceTempBusyError } from "@schlessera/brain-host-runtime/internal";
 import { brainCommandClass, type BrainExecution, type HostBoundary } from "../src/brain/host-boundary.js";
 import { recordIndexUpdate, type IndexUpdateReceipt } from "../src/brain/index-update-receipt.js";
 

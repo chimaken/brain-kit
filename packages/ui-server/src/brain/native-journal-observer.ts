@@ -6,8 +6,8 @@ import { isJournalSteeringPath } from "./journal-steering.js";
 import { randomUUID } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
 import { open, lstat, readdir, readlink, type FileHandle } from "node:fs/promises";
-import { parseNativeBrainDelta } from "@schlessera/brain-ui-sdk/internal";
-import type { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { parseNativeBrainDelta } from "@schlessera/brain-host-runtime/internal";
+import type { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { nativeJournalPermissionDenied } from "./native-journal-read.js";
 import type { PhaseTimer } from "../activity/turn-lifecycle.js";
 

@@ -234,7 +234,7 @@ async function server(): Promise<void> {
   const { createPrincipal } = await import("../../packages/ui-server/src/db/principals.js");
   const { runAutonomousTurn } = await import("../../packages/ui-server/src/inbox/autonomous-turn.js");
   const { createBrainApplication } = await import("../../packages/ui-server/src/brain/application.js");
-  const { workerHostBoundary } = await import("../../packages/ui-sdk/src/server/worker-launcher.js");
+  const { workerHostBoundary } = await import("../../packages/host-runtime/src/server/worker-launcher.js");
   const { createClaudeBackend } = await import("../../packages/ui-backend-claude/src/backend.js");
   const { createPiBackend } = await import("../../packages/ui-backend-pi/src/backend.js");
   type Frame = Record<string, any>;
@@ -359,7 +359,7 @@ async function server(): Promise<void> {
   // also writes its report to the worker's scratch, which the host reads
   // through the launcher's retained handle on the worker's private turn temp.
   const { spyOn } = await import("bun:test");
-  const workers = await import("@schlessera/brain-ui-sdk/internal");
+  const workers = await import("@schlessera/brain-host-runtime/internal");
   const scratches: string[] = [], scanned = new Set<string>();
   const launchWorker = workers.launchAgentWorkerAsync;
   spyOn(workers, "launchAgentWorkerAsync").mockImplementation(async input => {

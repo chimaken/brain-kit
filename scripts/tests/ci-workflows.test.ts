@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { CI_WORKFLOWS, checkCIWorkflows, publicationWorkflowProblems, workflowProblems } from "../check-ci-workflows.ts";
+import { CI_WORKFLOWS, checkCIWorkflows, publicationWorkflowProblems, WORKSPACE_BUILD_ARTIFACT, WORKSPACE_BUILD_CONSUMERS, workflowProblems } from "../check-ci-workflows.ts";
 import { ACTION_PINS, actionPinProblems, annotateActionPins, pinned } from "../action-pins.ts";
 import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS } from "../proof-shards.ts";
 import { git } from "../../packages/core/tests/git-fixture";
@@ -31,7 +31,7 @@ const pullRequest = (headRepo: string | null, extra: Obj = {}): Obj => ({
 });
 function runs(workflow: Workflow, job: Job, context: Obj): boolean {
   return String(context.event_name) in workflow.on && (job.if === undefined || evaluate(job.if, {
-    github: context, needs: { changeset: { result: "success", outputs: { verify: "true", pack: "true", unit: "true", runtime: "true", runtime_host: "true", browser: "true", layout: "true", captures: "true", endurance: "true", determinism: "true", browser_determinism: "true" } }, pack: { result: "success" } },
+    github: context, needs: { changeset: { result: "success", outputs: { verify: "true", pack: "true", unit: "true", runtime: "true", runtime_host: "true", browser: "true", layout: "true", captures: "true", endurance: "true", determinism: "true", browser_determinism: "true" } }, pack: { result: "success" }, build: { result: "success" } },
   }) === true);
 }
 function evaluate(expression: string, context: Obj): Json {
@@ -133,7 +133,7 @@ describe("the authoritative jobs retain their important phases", () => {
     expect(ci.name).toBe("CI");
     expect(ci.on.push).toEqual({ branches: ["main"] });
     expect(ci.on.pull_request).toEqual({ types: ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"] });
-    expect(Object.keys(ci.jobs)).toEqual(["changeset", "verify", "pack", "unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance", "determinism", "browser_determinism", "proof"]);
+    expect(Object.keys(ci.jobs)).toEqual(["changeset", "verify", "build", "pack", "unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance", "determinism", "browser_determinism", "proof"]);
     // The planner step is the only source of a metadata output: no later step can deselect a category (#4107).
     expect(ci.jobs.changeset!.outputs).toEqual(Object.fromEntries(["verify", "pack", "unit", "browser", "layout", "captures", "runtime", "runtime_host", "endurance", "determinism", "browser_determinism", "cadence", "unit_shards", "determinism_shards", "browser_determinism_shards", "red_main_oid"].map(name => [name, `\${{ steps.plan.outputs.${name} }}`])));
     const metadata = ci.jobs.changeset!.steps.filter(s => s.run).map(s => s.run);
@@ -253,12 +253,21 @@ describe("CI concurrency configuration (live scheduler proof remains separate)",
 });
 
 describe("independent hosted proof after cheap gates", () => {
-  const context = (selected = "true", result = "success") => ({ needs: { changeset: { result, outputs: { verify: selected, pack: selected, unit: selected, runtime: selected, runtime_host: selected, browser: selected, layout: selected, captures: selected, endurance: selected, determinism: selected, browser_determinism: selected } } } });
-  test("all independent categories depend only on metadata", () => {
+  const context = (selected = "true", result = "success", build = "success") => ({ needs: { changeset: { result, outputs: { verify: selected, pack: selected, unit: selected, runtime: selected, runtime_host: selected, browser: selected, layout: selected, captures: selected, endurance: selected, determinism: selected, browser_determinism: selected } }, build: { result: build } } });
+  test("independent categories depend only on metadata; the built-package categories also on the one workspace build (#5257)", () => {
     for (const name of ["verify", "pack", "unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance", "determinism", "browser_determinism"]) {
-      expect(ci.jobs[name]!.needs).toBe("changeset");
+      const consumer = (WORKSPACE_BUILD_CONSUMERS as readonly string[]).includes(name);
+      expect(ci.jobs[name]!.needs).toEqual(consumer ? ["changeset", "build"] : "changeset");
       expect(evaluate(ci.jobs[name]!.if!, context())).toBe(true);
       expect(evaluate(ci.jobs[name]!.if!, context("false"))).toBe(false);
+      // A failed or skipped build skips a consumer; the aggregate then refuses the selected category.
+      for (const build of ["failure", "skipped", "cancelled"]) expect(evaluate(ci.jobs[name]!.if!, context("true", "success", build)), `BUILD_${build}:${name}`).toBe(!consumer);
+    }
+    expect(ci.jobs.build!.needs).toBe("changeset");
+    expect(evaluate(ci.jobs.build!.if!, context("false"))).toBe(false);
+    for (const name of WORKSPACE_BUILD_CONSUMERS) {
+      const one = context("false"); (one.needs.changeset.outputs as Record<string, string>)[name] = "true";
+      expect(evaluate(ci.jobs.build!.if!, one), `BUILD_FOR:${name}`).toBe(true);
     }
   });
   test("the aggregate observes every category even after an intentional skip or failed prerequisite", () => {
@@ -276,7 +285,8 @@ describe("independent hosted proof after cheap gates", () => {
   });
   test("a selected category runs on the planner's selection alone; no other output can skip it (#4107)", () => {
     for (const name of ["verify", "pack", "unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance", "determinism", "browser_determinism"]) {
-      expect(ci.jobs[name]!.if, `SELECTION_ALONE:${name}`).toBe(`\${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.${name} == 'true' }}`);
+      const build = (WORKSPACE_BUILD_CONSUMERS as readonly string[]).includes(name) ? " && needs.build.result == 'success'" : "";
+      expect(ci.jobs[name]!.if, `SELECTION_ALONE:${name}`).toBe(`\${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.${name} == 'true'${build} }}`);
       // The outputs retention used to set are gone; their absence must not skip a selected job.
       const selected = context();
       Object.assign(selected.needs.changeset.outputs, { run_browser: "false", run_layout: "false" });
@@ -818,7 +828,7 @@ test("the browser repetition job enters the pinned container as the browser jobs
     expect(runs(job.steps), `CONTAINER_PREREQUISITE:${command}`).toContain(command);
   }
   expect(runs(job.steps)).toEqual(["bun install --frozen-lockfile", "bun scripts/ci-plan.ts", REPEAT]);
-  expect(job.if).toBe("${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.browser_determinism == 'true' }}");
+  expect(job.if).toBe("${{ !cancelled() && (needs.changeset.result == 'success' || github.event_name == 'push') && needs.changeset.outputs.browser_determinism == 'true' && needs.build.result == 'success' }}");
   expect((ci.jobs.changeset!.outputs as Obj).browser_determinism).toBe("${{ steps.plan.outputs.browser_determinism }}");
   const feedback = Bun.YAML.parse(read("heavy-feedback.yml")) as Workflow;
   expect(runs(feedback.jobs.browser_determinism!.steps), "DRAFT_HEAVY_FEEDBACK_REPEATS_TOO").toContain(REPEAT);
@@ -827,7 +837,7 @@ test("the browser repetition job enters the pinned container as the browser jobs
   expect(ci.jobs.proof!.needs).toContain("browser_determinism");
   expect(workflowProblems(original.replace("endurance, determinism, browser_determinism]", "endurance, determinism]"), "ci.yml"), "PROOF_MUST_OBSERVE_IT").toContain("ci.yml: proof: aggregate must observe every selected category");
   expect(workflowProblems(original.replace(`run: ${REPEAT}\n`, "run: echo omitted\n"), "ci.yml")).toContain("ci.yml: browser_determinism: complete proof command is missing");
-  expect(workflowProblems(original.replace("needs.changeset.outputs.browser_determinism == 'true' }}", "needs.changeset.outputs.browser == 'true' }}"), "ci.yml")).toContain("ci.yml: browser_determinism: proof must run on its explicit planner selection alone");
+  expect(workflowProblems(original.replace("needs.changeset.outputs.browser_determinism == 'true' && needs.build.result == 'success' }}", "needs.changeset.outputs.browser == 'true' && needs.build.result == 'success' }}"), "ci.yml")).toContain("ci.yml: browser_determinism: proof must run on its explicit planner selection alone");
   const withoutJob = original.slice(0, original.indexOf("  browser_determinism:\n    # A changed")) + original.slice(original.indexOf("  proof:\n"));
   expect(workflowProblems(withoutJob, "ci.yml"), "THE_JOB_IS_REQUIRED").toContain("ci.yml: missing or unexpected CI jobs");
 });
@@ -917,4 +927,39 @@ describe("workflow actions are pinned by commit (#4111)", () => {
     expect(annotateActionPins(bare)).toBe(`      - uses: ${pinned("oven-sh/setup-bun@v2")} # v2\n      - uses: ${pinned("actions/checkout@v7")} # v7\n`);
     expect(actionPinProblems(read("heavy-feedback.yml"), "heavy-feedback.yml")).toEqual([]);
   });
+});
+
+test("one workspace build per run feeds every built-package category, which never builds again (#5257)", () => {
+  const original = read("ci.yml");
+  expect(workflowProblems(original, "ci.yml")).toEqual([]);
+  const build = ci.jobs.build!;
+  expect(build.steps.filter(s => s.run).map(s => s.run)).toEqual(["bun install --frozen-lockfile",
+    "if [ -x /usr/bin/time ]; then /usr/bin/time -v bun run build --jobs=2; else bun run build --jobs=2; fi\n",
+    `bun scripts/workspace-build-artifact.ts pack tmp/${WORKSPACE_BUILD_ARTIFACT}`]);
+  const upload = build.steps.find(s => s.uses === pinned("actions/upload-artifact@v7"))!;
+  expect(upload.with, "AN_UNZIPPED_TAR_KEEPS_THE_BIN_MODES").toEqual({ path: `tmp/${WORKSPACE_BUILD_ARTIFACT}`, archive: false, "if-no-files-found": "error", "retention-days": 1 });
+  for (const name of WORKSPACE_BUILD_CONSUMERS) {
+    const steps = ci.jobs[name]!.steps;
+    const download = steps.find(s => s.uses === pinned("actions/download-artifact@v8"));
+    expect(download?.with, `DOWNLOADS:${name}`).toEqual({ name: WORKSPACE_BUILD_ARTIFACT, path: "tmp" });
+    expect(steps.some(s => /\bbun run build\b/.test(s.run ?? "")), `NO_SECOND_BUILD:${name}`).toBe(false);
+  }
+  const feedback = Bun.YAML.parse(read("heavy-feedback.yml")) as Workflow;
+  expect(feedback.jobs.build, "DRAFT_HEAVY_FEEDBACK_BUILDS_ONCE_TOO").toBeDefined();
+  for (const [label, from, to, refusal] of [
+    ["CONSUMER_BUILDS_AGAIN", "      - name: Unpack the shared workspace build\n        run: bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar\n",
+      "      - name: Unpack the shared workspace build\n        run: bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar\n      - run: bun run build --jobs=2\n",
+      "pack: must unpack the shared workspace build, not build again"],
+    ["CONSUMER_SKIPS_THE_UNPACK", "        run: bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar\n", "        run: echo skipped\n",
+      "pack: must unpack the downloaded workspace build before its proof"],
+    ["PROOF_WITHOUT_THE_ARCHIVE", "          BRAIN_WORKSPACE_BUILD: tmp/workspace-build.tar\n        run: bun scripts/ci-proof.ts endurance\n",
+      "          BRAIN_WORKSPACE_BUILD: tmp/other.tar\n        run: bun scripts/ci-proof.ts endurance\n", "endurance: must unpack the downloaded workspace build before its proof"],
+    ["BUILD_MISSES_A_CONSUMER", " || needs.changeset.outputs.endurance == 'true' || ", " || ", "build: must run on metadata whenever a consumer of the shared workspace build is selected"],
+    ["ZIPPED_UPLOAD", "          archive: false\n", "", "build: must build, pack and upload the unzipped workspace build archive"],
+    ["CONSUMER_IGNORES_A_FAILED_BUILD", "needs.changeset.outputs.layout == 'true' && needs.build.result == 'success' }}", "needs.changeset.outputs.layout == 'true' }}",
+      "layout: proof must run on its explicit planner selection alone"],
+  ] as const) {
+    expect(original.includes(from), `FIXTURE:${label}`).toBe(true);
+    expect(workflowProblems(original.replace(from, to), "ci.yml"), label).toContain(`ci.yml: ${refusal}`);
+  }
 });

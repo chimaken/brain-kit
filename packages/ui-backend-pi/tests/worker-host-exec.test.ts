@@ -6,10 +6,10 @@
 import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import * as autonomous from "../src/autonomous-envelope.js";
 import { openPiWorkerSession } from "../src/worker-session.js";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 const caps = { askUser: false, askUserList: false, askUserRank: false, location: false, activity: false, mask: false };
 const restrictedTurn = { autonomous: { origin: "autonomous" as const, persistence: "none" as const, containment: "restricted" as const,

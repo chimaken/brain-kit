@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { cleanup, keylessEnv as harnessEnv, makeTempBrain, runCli as harnessCli } from "../../core/tests/cli-harness";
 import { withoutSigning } from "../../core/tests/git-fixture";
-import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
+import { parseFrontmatter } from "@schlessera/brain/module";
 import { configSchema } from "../src/module";
 import { jobsSettings, planScoringMigration } from "../src/settings";
 import { loadScoringConfig, parseScoringConfig, scoreJob } from "../src/score";
