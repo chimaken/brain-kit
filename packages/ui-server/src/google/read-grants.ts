@@ -152,16 +152,17 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
     recordAnswer: (answer: GoogleReadAnswered) => call("recordAnswer", answer),
     recordItems: (sessionId: string, items: GoogleReadItemRecord[], at: number, cut = 0) => call("recordItems", sessionId, items, at, cut),
     /**
-     * The names this chat's own results gave `itemId` (#5268); `not_returned` when none of them returned it and
-     * the chat's record is whole; `unavailable` when the record has a gap (review F1). Throws when it cannot be
-     * read (a retired chat, an unreadable row): the caller then says it cannot name the mail.
+     * The names this chat's own results gave `itemId` (#5268) from its saved record: `not_returned` when no saved
+     * row names it and no gap is saved; `unavailable` when a saved gap exists (review F1). A gap still held in
+     * memory is the caller's to add (`itemFor`). Throws when the record cannot be read (a retired chat, an
+     * unreadable row): the caller then says it cannot name the mail.
      */
     item(sessionId: string, kind: "thread" | "message", itemId: string): GoogleReadApprovalItem {
       id.parse(sessionId); itemKind.parse(kind); assertLive(db, [["session", sessionId]]);
       const row = db.query<{ item_json: string }, [string, string, string]>(
         "SELECT item_json FROM google_read_items WHERE session_id=? AND kind=? AND item_id=?").get(sessionId, kind, itemId);
       if (row) return namedItem.parse(JSON.parse(row.item_json));
-      // A missing row proves the mail was not returned only while the chat's record is whole.
+      // A missing row reads as not returned only while no gap is saved; `itemFor` adds the one held in memory.
       const gap = db.query<{ cause: string }, [string]>("SELECT cause FROM google_read_item_gaps WHERE session_id=?").get(sessionId);
       return { known: false, reason: gap ? "unavailable" : "not_returned" };
     },

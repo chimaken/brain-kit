@@ -80,9 +80,10 @@ export interface GoogleReadAnswer {
 /**
  * The mail a thread or message read is for, as Brain recorded it from this
  * chat's own earlier results (#5268), or `known: false` with why it is not
- * named: `not_returned`, none of those results returned the id, or
- * `unavailable`, Brain cannot be sure of that because its record of the
- * chat's results is incomplete. `subject` and `sender` (the display name) are
+ * named: `not_returned`, Brain's record of those results has no entry for
+ * the id and no gap, or `unavailable`, that record has a gap or cannot be
+ * read (`GOOGLE_READ_ITEM_UNKNOWN_REASONS` states the one residual). `subject`
+ * and `sender` (the display name) are
  * untrusted; `null` is not given. The date arrives formatted: the kit never
  * computes a time.
  */

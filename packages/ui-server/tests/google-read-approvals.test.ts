@@ -513,7 +513,7 @@ test("a sender with no display name, and a thread with no subject, are named as 
   expect(itemOf(h.cards[1]), "GOOGLE_ITEM_FIELDS_NOT_GIVEN").toEqual({ known: true, subject: null, sender: null, date: null });
 });
 
-// ── #5268 review F1: an unknown never reads as "not from this chat" ──
+// ── #5268 review F1: a chat with a gap, saved or held in memory, never reads as "not from this chat" ──
 
 const UNAVAILABLE = { known: false, reason: "unavailable" } as const;
 const NOT_RETURNED = { known: false, reason: "not_returned" } as const;

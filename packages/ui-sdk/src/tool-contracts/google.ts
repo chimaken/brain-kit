@@ -306,12 +306,14 @@ export const GOOGLE_READ_OPERATIONS = ["gmail.search", "gmail.thread.get", "gmai
 export const GOOGLE_READ_ITEM_OPERATIONS = ["gmail.thread.get", "gmail.message.get"] as const;
 
 /**
- * Why a read's mail is not named (#5268): `not_returned`, none of this chat's
- * own successful Gmail results returned the id; `unavailable`, the host cannot
- * be sure of that, because the chat's record of its results is incomplete (a
- * name that could not be recorded, one dropped by the per-chat bound, a chat
- * older than the record) or could not be read. An unknown is never shown as
- * `not_returned`.
+ * Why a read's mail is not named (#5268): `not_returned`, the chat's saved
+ * record of its Gmail results has no entry for the id and the chat has no gap,
+ * saved or held in memory; `unavailable`, there is such a gap (a name that
+ * could not be recorded, one the per-chat bound dropped or cut, a chat older
+ * than the record) or the record could not be read. One residual: a gap the
+ * host could not save is lost if it restarts before retrying, and a later card
+ * may then say `not_returned` for mail a result returned. It names nothing; it
+ * never names the wrong mail.
  */
 export const GOOGLE_READ_ITEM_UNKNOWN_REASONS = ["not_returned", "unavailable"] as const;
 
