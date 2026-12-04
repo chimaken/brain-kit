@@ -437,6 +437,7 @@ for (const theme of ["dark", "light"] as const) for (const width of [320, 1280])
   const parkedElement = document.elementFromPoint(parked.x, parked.y);
   expect(parkedElement, "the parked pointer is inside the viewport").not.toBeNull();
   expect(parkedElement!.closest(".bk-status-indicator-btn"), "the parked pointer is clear of every status trigger").toBeNull();
+  expect(host!.querySelectorAll(".bk-status-indicator-btn:hover").length, "no status trigger is hovered").toBe(0);
   await expect.poll(tooltip, { message: "the rows capture has no hover tooltip" }).toBeNull();
   await commands.statusCapture(`${name}-rows`);
   triggers()[2]!.focus();
