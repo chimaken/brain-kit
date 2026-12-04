@@ -13,8 +13,10 @@ registerGoogleReadAnsweredDom();
 
 import { installSmokeHarness, PageSocket, flushPromises, render } from "./smoke-harness.js";
 import { afterEach, describe, expect, test, vi } from "bun:test";
-import { act, fireEvent, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { Hono } from "hono";
+import { clearTimeout as nodeClearTimeout, setTimeout as nodeSetTimeout } from "node:timers";
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
@@ -359,7 +361,22 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
       advanceTo: (instant: number) => act(() => { vi.advanceTimersByTime(instant - Date.now()); }),
     };
   }
-  afterEach(() => { vi.useRealTimers(); });
+  /**
+   * Back to real time (#5385). happy-dom runs every zero-delay `setTimeout` from one batch timer of its
+   * own, and clearing a zero-delay timer only takes it out of the batch: the batch timer stays armed. On
+   * this clock that timer is fake, and restoring real time alone drops it unrun, so the batch never
+   * empties and every later zero-delay timer in the file joins it, `waitFor`'s last step included. So
+   * the test's components are unmounted first (its own `finally` has usually done that already), then
+   * the timers pending at that moment run once, inside `act`: the batch's included, and none that a
+   * mounted component could arm again. Real time comes back whatever that throws.
+   */
+  afterEach(() => {
+    if (!vi.isFakeTimers()) return;
+    try {
+      cleanup();
+      act(() => { vi.runOnlyPendingTimers(); });
+    } finally { vi.useRealTimers(); }
+  });
 
   test("an older success from the main read does not undo a newer empty list from the lapse timer", async () => {
     const clock = ownClock();
@@ -1020,6 +1037,31 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
       expect(gets(), "RENEWED_LAPSE_READS_ONCE").toBe(3);
     } finally { p.done(); }
   });
+
+  // The teardown's canary (#5385), two tests that run in this order: the first leaves happy-dom's
+  // zero-delay batch armed on the owned clock, as a cleared zero-delay lapse timer would, and the
+  // second, on real time, needs a zero-delay timer and a `waitFor` to complete. Run alone, the second
+  // proves nothing.
+  test("a zero-delay timer cleared on the owned clock leaves happy-dom's batch timer armed", () => {
+    ownClock();
+    let ran = false;
+    const timer = setTimeout(() => { ran = true; }, 0);
+    clearTimeout(timer);
+    expect(vi.getTimerCount(), "BATCH_TIMER_STILL_ARMED").toBe(1);
+    expect(ran, "the cleared timer has not run").toBe(false);
+  });
+
+  test("after a test on the owned clock, a zero-delay timer and a waitFor complete on real time", async () => {
+    expect(vi.isFakeTimers(), "the clock is real again").toBe(false);
+    // Bounded by Node's own timer, which happy-dom does not batch: a batch left unrun fails here, by name.
+    let watchdog: ReturnType<typeof nodeSetTimeout> | undefined;
+    const stranded = new Promise<"stranded">((resolve) => { watchdog = nodeSetTimeout(() => resolve("stranded"), watchdogMs(5_000)); });
+    const outcome = (work: Promise<unknown>) => Promise.race([work.then(() => "completed" as const), stranded]);
+    try {
+      const [zeroDelay, waited] = await Promise.all([outcome(new Promise<void>((resolve) => { setTimeout(resolve, 0); })), outcome(waitFor(() => {}))]);
+      expect({ zeroDelay, waitFor: waited }, "ZERO_DELAY_TIMER_AND_WAITFOR_COMPLETE").toEqual({ zeroDelay: "completed", waitFor: "completed" });
+    } finally { nodeClearTimeout(watchdog); }
+  });
 });
 
 describe("a failed End leaves the grant live and its End ready to press again (#5377)", () => {
@@ -1090,6 +1132,177 @@ describe("a failed End leaves the grant live and its End ready to press again (#
         } finally { page.done(); }
       });
     }
+  }
+});
+
+describe("the grant list's other answers from the host (#5384)", () => {
+  // An hour from the real clock these tests run on, as in #5377's block: no lapse read of the grants'
+  // own comes between a step and what the test checks after it.
+  const threads = () => ({ id: "grant-threads", operation: "gmail.thread.get", grantedAt: AT - 60_000, expiresAt: Date.now() + 3_600_000, answeredCount: 3, limit: 100 });
+  const searches = () => ({ id: "grant-search", operation: "gmail.search", grantedAt: AT - 120_000, expiresAt: Date.now() + 3_600_000, answeredCount: 7, limit: 100 });
+  /** One macrotask turn on Bun's own `setImmediate`: every read and End answer here settles in microtasks. */
+  const settle = () => act(() => new Promise<void>((resolve) => { setImmediate(resolve); }));
+  /** A real 2xx answer cut off mid-body, and a real proxy error page: `.json()` rejects on both. */
+  const cutOff = (text: string) => new Response(text, { status: 200, headers: { "Content-Type": "application/json" } });
+  const proxyPage = () => new Response("<html><title>502 Bad Gateway</title></html>", { status: 502, headers: { "Content-Type": "text/html" } });
+  const decodes = (response: Response) => response.json().then(() => "decoded", () => "undecodable");
+
+  /** Each End drawn in `at`, for whichever grant it names. */
+  const endsOn = (at: HTMLElement | undefined): string[] =>
+    (at ? within(at).queryAllByRole("button", { name: /^End this chat's grant for / }).map((el) => (el.getAttribute("aria-disabled") === "true" ? "disabled" : "enabled")) : []);
+  type Standing = {
+    list: boolean;
+    unconfirmed: boolean;
+    rows: { id: string | undefined; state: string | undefined; end: string[] }[];
+    lines: { by: string | undefined; end: string[]; ended: boolean }[];
+    store: { verified: boolean; grants: string[] | null; ending: readonly string[]; ended: string[] } | undefined;
+  };
+  /** The grants as the list, every answered line and the store each draw or hold them. */
+  function standing(page: ReturnType<typeof openChat>, root: ReturnType<typeof createBrainUiRoot>): Standing {
+    const { container } = page.view;
+    const view = root.stores.chat.getState().googleReadGrants[SESSION];
+    return {
+      list: container.querySelector("[data-google-read-grants]") !== null,
+      unconfirmed: container.querySelector("[data-google-grants-unverified]") !== null,
+      rows: [...container.querySelectorAll<HTMLElement>("[data-google-read-grant]")].map((el) => ({ id: el.dataset.googleReadGrant, state: el.dataset.state, end: endsOn(el) })),
+      lines: page.lines().map((line) => ({ by: line.dataset.answeredBy, end: endsOn(line), ended: line.querySelector("[data-google-grant-ended]") !== null })),
+      store: view && { verified: view.verified, grants: view.grants?.map((g) => g.id) ?? null, ending: view.ending, ended: view.ended.map((r) => r.id) },
+    };
+  }
+  const LINE_LIVE = { by: "grant", end: ["enabled"], ended: false };
+  const LINE_UNKNOWN = { by: "grant", end: [], ended: false };
+  const LINE_ENDED = { by: "grant", end: [], ended: true };
+  const THREADS_LIVE = {
+    list: true, unconfirmed: false, rows: [{ id: "grant-threads", state: "live", end: ["enabled"] }], lines: [LINE_LIVE],
+    store: { verified: true, grants: ["grant-threads"], ending: [], ended: [] },
+  };
+  const row = (page: ReturnType<typeof openChat>, id: string) => page.view.container.querySelector<HTMLElement>(`[data-google-read-grant='${id}']`);
+
+  /** One line answered by `grant-threads` in the open chat, then the wait until the list names it live. */
+  async function answeredLive(page: ReturnType<typeof openChat>) {
+    page.say("t1", "Reading the loom thread.");
+    page.answered(record("a1", "t1", AT + 1, "The loom, again", GRANT));
+    await waitFor(() => expect(row(page, "grant-threads")?.dataset.state, "the list names the grant").toBe("live"));
+    await settle();
+  }
+
+  // #5384's cases 1, 2 and 6, for a read: each takes the failed read's path, as a 503 does.
+  const FAILED_READS: { answer: string; fail: () => Response | Promise<Response>; undecodable?: true }[] = [
+    { answer: "rejected by the network", fail: () => Promise.reject(new TypeError("Failed to fetch")) },
+    { answer: "answered 2xx with no grants array", fail: () => Response.json({}) },
+    { answer: "answered 2xx with a body that cannot be decoded", fail: () => cutOff("{\"grants\":[{\"id\":\"grant-thr"), undecodable: true },
+    { answer: "answered non-2xx with a body that cannot be decoded", fail: proxyPage, undecodable: true },
+  ];
+  for (const { answer, fail, undecodable } of FAILED_READS) {
+    test(`a read after a success ${answer} leaves the listed grant unconfirmed, with no End on the list or the line`, async () => {
+      if (undecodable) expect(await decodes(await fail()), "the body cannot be decoded").toBe("undecodable");
+      let failing = false;
+      const { root, gets } = pageRoot(() => (failing ? fail() : Response.json({ grants: [threads()] })));
+      const page = openChat(root);
+      try {
+        await answeredLive(page);
+        expect(standing(page, root), "the grant is listed live, its End ready on the list and the line").toEqual(THREADS_LIVE);
+        const before = gets();
+        failing = true;
+        page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+        await settle();
+        expect(standing(page, root), `FAILED_READ_LEAVES_THE_GRANT_UNCONFIRMED: ${answer}`).toEqual({
+          list: true, unconfirmed: true, rows: [{ id: "grant-threads", state: "unverified", end: [] }], lines: [LINE_UNKNOWN, LINE_UNKNOWN],
+          store: { verified: false, grants: ["grant-threads"], ending: [], ended: [] },
+        });
+        expect(gets(), `ONE_FAILED_READ: ${answer}`).toBe(before + 1);
+      } finally { page.done(); }
+    });
+  }
+
+  test("a first read that fails before any success draws no list, and the line offers no End until a read succeeds", async () => {
+    // An older host, with no grant routes: every read is refused until it has them.
+    let failing = true;
+    const { root, gets } = pageRoot(() => (failing ? Response.json({ error: "Not found" }, { status: 404 }) : Response.json({ grants: [threads()] })));
+    const page = openChat(root);
+    try {
+      page.say("t1", "Reading the loom thread.");
+      page.answered(record("a1", "t1", AT + 1, "The loom, again", GRANT));
+      await waitFor(() => expect(page.lines(), "the answered line is drawn").toHaveLength(1));
+      await settle();
+      expect(gets(), "the panel's first read and the answer's, both refused").toBe(2);
+      expect(standing(page, root), "FIRST_READ_FAILED_DRAWS_NO_LIST_AND_NO_END").toEqual({
+        list: false, unconfirmed: false, rows: [], lines: [LINE_UNKNOWN], store: undefined,
+      });
+      failing = false;
+      page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+      await settle();
+      expect(standing(page, root), "FIRST_SUCCESS_DRAWS_THE_GRANT_LIVE").toEqual({ ...THREADS_LIVE, lines: [LINE_LIVE, LINE_LIVE] });
+    } finally { page.done(); }
+  });
+
+  test("an End whose own read then fails keeps the ended grant ended and leaves the rest unconfirmed", async () => {
+    let posted = false;
+    const { root, gets, ends } = pageRoot((_url, init) => {
+      if (init?.method === "POST") { posted = true; return Response.json({ ended: true }); }
+      return posted ? Response.json({ error: "Google read grant storage is temporarily unavailable." }, { status: 503 }) : Response.json({ grants: [threads(), searches()] });
+    });
+    const page = openChat(root);
+    try {
+      await answeredLive(page);
+      expect(standing(page, root), "both grants are listed live").toEqual({
+        list: true, unconfirmed: false, rows: [{ id: "grant-threads", state: "live", end: ["enabled"] }, { id: "grant-search", state: "live", end: ["enabled"] }],
+        lines: [LINE_LIVE], store: { verified: true, grants: ["grant-threads", "grant-search"], ending: [], ended: [] },
+      });
+      const before = gets();
+      fireEvent.click(within(row(page, "grant-threads")!).getByRole("button", { name: END }));
+      expect(ends(), "END_SENT_ONCE").toEqual([{ id: "grant-threads" }]);
+      await settle();
+      expect(standing(page, root), "FAILED_READ_AFTER_END_KEEPS_IT_ENDED_AND_THE_REST_UNCONFIRMED").toEqual({
+        list: true, unconfirmed: true, rows: [{ id: "grant-search", state: "unverified", end: [] }, { id: "grant-threads", state: "ended", end: [] }],
+        lines: [LINE_ENDED], store: { verified: false, grants: ["grant-search"], ending: [], ended: ["grant-threads"] },
+      });
+      expect(gets(), "THE_END_READS_THE_LIST_ONCE").toBe(before + 1);
+    } finally { page.done(); }
+  });
+
+  test("an End answered ended: false, a grant that had already lapsed, ends it all the same", async () => {
+    let posted = false;
+    // The grant lapsed between the host's last list and the End: it answers that it ended nothing, and lists nothing after.
+    const { root, gets, ends } = pageRoot((_url, init) => {
+      if (init?.method === "POST") { posted = true; return Response.json({ ended: false }); }
+      return Response.json({ grants: posted ? [] : [threads()] });
+    });
+    const page = openChat(root);
+    try {
+      await answeredLive(page);
+      expect(standing(page, root), "the grant is listed live, its End ready on the list and the line").toEqual(THREADS_LIVE);
+      const before = gets();
+      fireEvent.click(within(page.lines()[0]!).getByRole("button", { name: END }));
+      expect(ends(), "END_SENT_ONCE").toEqual([{ id: "grant-threads" }]);
+      await settle();
+      expect(standing(page, root), "ENDED_FALSE_ENDS_THE_GRANT").toEqual({
+        list: true, unconfirmed: false, rows: [{ id: "grant-threads", state: "ended", end: [] }], lines: [LINE_ENDED],
+        store: { verified: true, grants: [], ending: [], ended: ["grant-threads"] },
+      });
+      expect(gets(), "THE_END_READS_THE_LIST_ONCE").toBe(before + 1);
+    } finally { page.done(); }
+  });
+
+  // #5384's case 6, for an End: the End's failure path, as a 503 or a rejected fetch takes it (#5377).
+  const UNDECODABLE_ENDS = [["a 2xx answer", () => cutOff("{\"ended\":")], ["a non-2xx answer", proxyPage]] as const;
+  for (const [answer, undecodable] of UNDECODABLE_ENDS) {
+    test(`an End given ${answer} with a body that cannot be decoded leaves the grant live and its End ready`, async () => {
+      expect(await decodes(undecodable()), "the body cannot be decoded").toBe("undecodable");
+      const { root, gets, ends } = pageRoot((_url, init) => (init?.method === "POST" ? undecodable() : Response.json({ grants: [threads()] })));
+      const page = openChat(root);
+      try {
+        await answeredLive(page);
+        expect(standing(page, root), "the grant is listed live, its End ready on the list and the line").toEqual(THREADS_LIVE);
+        const before = gets();
+        fireEvent.click(within(row(page, "grant-threads")!).getByRole("button", { name: END }));
+        expect(ends(), `UNDECODABLE_END_SENT_ONCE: ${answer}`).toEqual([{ id: "grant-threads" }]);
+        await settle();
+        expect(standing(page, root), `UNDECODABLE_END_LEAVES_THE_GRANT_LIVE: ${answer}`).toEqual(THREADS_LIVE);
+        expect(gets(), `UNDECODABLE_END_READS_NOTHING: ${answer}`).toBe(before);
+        expect(ends(), `UNDECODABLE_END_SENDS_NOTHING_MORE: ${answer}`).toEqual([{ id: "grant-threads" }]);
+      } finally { page.done(); }
+    });
   }
 });
 
