@@ -309,15 +309,17 @@ async function grantSession(h: ReturnType<typeof harness>) {
 
 // #5380, #5381: a declined thread read ends locally. The reason lives only in the owner's audit; Google gets no
 // answer for the read, and the host records and delivers nothing for it. `before` is what an earlier read left:
-// its answer to Google, and the grants left live, so none this read made outlives it.
-function expectReadDeclined(h: ReturnType<typeof harness>, result: unknown, reason: string, before: { answers: number; grants: string[] } = { answers: 0, grants: [] }) {
-  expect(h.audits.at(-1)?.approvals, "GOOGLE_READ_DECLINE_REASON").toEqual([{ tool: "get_thread", answeredBy: "none", choice: null, reason }]);
-  expect(h.answers().slice(before.answers), "GOOGLE_READ_DECLINE_NO_ANSWER").toEqual([]);
+// its answer to Google, and the grants left live, so none this read made outlives it. `row` names the issue row
+// a test pins (#5389), and is appended to each assertion's name.
+function expectReadDeclined(h: ReturnType<typeof harness>, result: unknown, reason: string, before: { answers: number; grants: string[] } = { answers: 0, grants: [] }, row?: string) {
+  const name = (assertion: string) => row ? `${assertion} [${row}]` : assertion;
+  expect(h.audits.at(-1)?.approvals, name("GOOGLE_READ_DECLINE_REASON")).toEqual([{ tool: "get_thread", answeredBy: "none", choice: null, reason }]);
+  expect(h.answers().slice(before.answers), name("GOOGLE_READ_DECLINE_NO_ANSWER")).toEqual([]);
   // Counted across every chat: a row left under another session is still a recorded answer.
-  expect(h.db.query("SELECT COUNT(*) AS n FROM google_read_answers").get(), "GOOGLE_READ_DECLINE_NOTHING_RECORDED").toEqual({ n: 0 });
-  expect(h.events, "GOOGLE_READ_DECLINE_NOTHING_DELIVERED").toEqual([]);
-  expect(grantIds(h), "GOOGLE_READ_DECLINE_NO_LIVE_GRANT").toEqual(before.grants);
-  expect(result, "GOOGLE_READ_DECLINE_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+  expect(h.db.query("SELECT COUNT(*) AS n FROM google_read_answers").get(), name("GOOGLE_READ_DECLINE_NOTHING_RECORDED")).toEqual({ n: 0 });
+  expect(h.events, name("GOOGLE_READ_DECLINE_NOTHING_DELIVERED")).toEqual([]);
+  expect(grantIds(h), name("GOOGLE_READ_DECLINE_NO_LIVE_GRANT")).toEqual(before.grants);
+  expect(result, name("GOOGLE_READ_DECLINE_DENIED")).toMatchObject({ ok: false, error: { code: "approval_denied" } });
 }
 
 // ── #5380: a throw no inner handler owns reaches the approval's fail-closed catch, which ends the read ──
@@ -472,6 +474,157 @@ test("an uncertain commit while a grant's answer is recorded discards it and sen
     expectReadDeclined(h, result, "approval_storage_unavailable", before);
   } finally { fault.mockRestore(); }
 });
+
+// ── #5389: declines a later check would otherwise stand in for. Each test asserts its own reason, so removing
+// its check fails it even where the read would still be declined. Every assertion's name carries its row. ──
+
+const choicesOf = (h: ReturnType<typeof harness>) => h.cards.map(card => (card.input as GoogleReadApproval).choices);
+const sessionChoicesOf = (h: ReturnType<typeof harness>) => h.cards.map(card => (card.input as GoogleReadApproval).sessionGrant);
+
+test("an owner's denial of a card that offers no DENY_ONCE ends the read unanswered (#5389 row 1)", async () => {
+  const offered = ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS"];
+  const h = harness({ dialog: prompt(offered) });
+  h.decide(async () => ({ behavior: "deny", message: "Keep the loom closed", userDenied: true }));
+  const result = await h.read();
+  expect(choicesOf(h), "GOOGLE_DENY_NOT_OFFERED_CARD [row 1]").toEqual([offered]);
+  // Google offered no DENY_ONCE, so none is sent, and the audit does not say the card answered with one.
+  expectReadDeclined(h, result, "unanswered", undefined, "row 1");
+});
+
+test("an owner's answer that is not a well-formed choice is declined as invalid (#5389 row 2)", async () => {
+  const h = harness();
+  // A choice the card offered, carried with a field no answer has: the answer as a whole is refused.
+  h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE", shroud: "unwoven at night" } }));
+  const result = await h.read();
+  expect(choicesOf(h), "GOOGLE_MALFORMED_ANSWER_CARD [row 2]").toEqual([CHOICES]);
+  expectReadDeclined(h, result, "invalid_answer", undefined, "row 2");
+});
+
+test("an owner's choice the card did not offer is declined as invalid, not audited as the card's answer (#5389 row 3)", async () => {
+  const h = harness();
+  h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "UNRAVEL_AT_NIGHT" } }));
+  const result = await h.read();
+  expect(choicesOf(h), "GOOGLE_UNOFFERED_CHOICE_CARD [row 3]").toEqual([CHOICES]);
+  expectReadDeclined(h, result, "invalid_answer", undefined, "row 3");
+});
+
+test("a session choice on a card that offered none is declined as invalid (#5389 row 4)", async () => {
+  const h = harness(); h.decide(SESSION_CHOICE);
+  // A turn with no chat forms no grant context, so its card offers no session choice.
+  const result = await h.read({ sessionId: () => null });
+  expect(sessionChoicesOf(h), "GOOGLE_SESSION_NOT_OFFERED_CARD [row 4]").toEqual([false]);
+  expectReadDeclined(h, result, "invalid_answer", undefined, "row 4");
+});
+
+// A session grant the read cannot stand behind is deleted, counted across every chat; the in-memory
+// withdrawal only covers this process until a restart invalidates the grant's epoch.
+const grantCount = (h: ReturnType<typeof harness>) => h.db.query("SELECT COUNT(*) AS n FROM google_read_grants").get();
+
+test("a session grant that commits before its write fails is ended, not only withdrawn in memory (#5389 row 5)", async () => {
+  const h = harness(); h.decide(SESSION_CHOICE);
+  const grant = h.store.grant.bind(h.store);
+  let written: string[] = [];
+  const fault = spyOn(h.store, "grant").mockImplementation(async (...args) => {
+    await grant(...args);
+    written = grantIds(h);
+    throw new Error("The loom ledger reply was lost");
+  });
+  try {
+    const result = await h.read();
+    expect(written, "GOOGLE_UNCERTAIN_GRANT_WRITTEN [row 5]").toEqual([expect.any(String)]);
+    expect(grantCount(h), "GOOGLE_UNCERTAIN_GRANT_ENDED [row 5]").toEqual({ n: 0 });
+    expectReadDeclined(h, result, "grant_storage_failed", undefined, "row 5");
+  } finally { fault.mockRestore(); }
+});
+
+test("a session grant that goes stale as it commits and cannot be ended answers no later read (#5389 row 6)", async () => {
+  const h = harness(); h.decide(SESSION_CHOICE);
+  const grant = h.store.grant.bind(h.store);
+  let written: string[] = [];
+  // The grant commits and the turn ends, so the recheck fails; ending the grant then fails too.
+  const granting = spyOn(h.store, "grant").mockImplementation(async (...args) => {
+    await grant(...args);
+    written = grantIds(h);
+    h.state.current = false;
+  });
+  const ending = spyOn(h.store, "end").mockRejectedValue(new Error("The loom ledger is busy"));
+  let first: unknown, ends = 0;
+  try { first = await h.read(); ends = ending.mock.calls.length; } finally { granting.mockRestore(); ending.mockRestore(); }
+  expect(written, "GOOGLE_STALE_GRANT_WRITTEN [row 6]").toEqual([expect.any(String)]);
+  expect(ends, "GOOGLE_STALE_GRANT_END_TRIED [row 6]").toBe(1);
+  expect(first, "GOOGLE_STALE_GRANT_DENIED [row 6]").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+  // The failed end leaves the row; only this process's memory withdraws it.
+  expect(grantIds(h), "GOOGLE_STALE_GRANT_ROW_LEFT [row 6]").toEqual(written);
+  // A later turn that can raise no card: only the left grant could answer it.
+  h.state.current = true; h.resetPrompts();
+  const result = await h.read({ posture: "voice" });
+  expectReadDeclined(h, result, "no_card", { answers: 0, grants: written }, "row 6");
+});
+
+for (const change of ["turn end", "policy edit", "chat change"] as const)
+  test(`a session grant that goes stale (${change}) as it commits is ended (#5389 row 7)`, async () => {
+    const h = harness(); h.decide(SESSION_CHOICE);
+    let session = "session-ithaca";
+    const grant = h.store.grant.bind(h.store);
+    let written: string[] = [];
+    const granting = spyOn(h.store, "grant").mockImplementation(async (...args) => {
+      await grant(...args);
+      written = grantIds(h);
+      if (change === "turn end") h.state.current = false;
+      if (change === "policy edit") h.state.hash = "ithaca-policy-next";
+      if (change === "chat change") session = "session-ithaca-fork";
+    });
+    try {
+      const result = await h.read({ sessionId: () => session });
+      expect(written, "GOOGLE_STALE_GRANT_WRITTEN [row 7]").toEqual([expect.any(String)]);
+      expect(grantCount(h), "GOOGLE_STALE_GRANT_ENDED [row 7]").toEqual({ n: 0 });
+      expectReadDeclined(h, result, "stale_authority", undefined, "row 7");
+    } finally { granting.mockRestore(); }
+  });
+
+// The turn's own identity, its policy hash (row 8) and its chat (row 9), changing during the call. Without a grant
+// context only the baseline check sees the change. With one, a change before the baseline is taken leaves only
+// the check against the context.
+for (const identity of ["policy hash", "chat"] as const) {
+  const row = identity === "policy hash" ? "row 8" : "row 9";
+  const change = (turn: { hash: string; session: string }) => {
+    if (identity === "policy hash") turn.hash = "ithaca-policy-next"; else turn.session = "session-ithaca-fork";
+  };
+
+  test(`a turn whose own ${identity} changes while its card without grant context waits sends nothing (#5389 ${row})`, async () => {
+    const h = harness();
+    const turn = { hash: "ithaca-policy", session: "session-ithaca" };
+    // The other half of the turn's identity leaves it without a grant context: a turn with no chat, or a turn
+    // whose policy was edited earlier in the turn.
+    const overrides: Partial<GoogleToolsTurn> = identity === "policy hash"
+      ? { sessionId: () => null, policyHash: () => turn.hash }
+      : { sessionId: () => turn.session, policyHash: () => "ithaca-policy-older" };
+    h.decide(async () => { change(turn); return { behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } }; });
+    const result = await h.read(overrides);
+    expect(sessionChoicesOf(h), `GOOGLE_TURN_IDENTITY_CONTEXTLESS_CARD [${row}]`).toEqual([false]);
+    expectReadDeclined(h, result, "stale_authority", undefined, row);
+  });
+
+  test(`a turn whose own ${identity} changes once the approval holds its grant context raises no card (#5389 ${row})`, async () => {
+    const h = harness();
+    const turn = { hash: "ithaca-policy", session: "session-ithaca" };
+    // The approval forms its grant context from the turn and reconciles grants with it. The change lands at the
+    // turn's next check, before the approval takes its baseline, so only the context still names the old turn.
+    let holding = false;
+    const reconcile = h.store.reconcile.bind(h.store);
+    const reconciling = spyOn(h.store, "reconcile").mockImplementation(async c => {
+      await reconcile(c);
+      if (h.fake.calls.includes("get_thread")) holding = true;
+    });
+    try {
+      const result = await h.read({ policyHash: () => turn.hash, sessionId: () => turn.session,
+        isCurrent: () => { if (holding) change(turn); return h.state.current; } });
+      expect(turn, `GOOGLE_TURN_IDENTITY_CHANGED [${row}]`).not.toEqual({ hash: "ithaca-policy", session: "session-ithaca" });
+      expect(h.cards, `GOOGLE_TURN_IDENTITY_NO_CARD [${row}]`).toEqual([]);
+      expectReadDeclined(h, result, "no_card", undefined, row);
+    } finally { reconciling.mockRestore(); }
+  });
+}
 
 test("google grant storage failure refuses only that read before any answer", async () => {
   const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
