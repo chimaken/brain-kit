@@ -547,6 +547,70 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
     });
   }
 
+  test("another chat's closed span under a reused id never settles this chat's cause: its own result still reads the list", async () => {
+    const OTHER = "ithaca-swine";
+    const reads: { session: string; resolve: (response: Response) => void }[] = [];
+    const sessionOf = (url: URL) => decodeURIComponent(url.pathname.split("/sessions/")[1]!.split("/")[0]!);
+    const { root } = pageRoot((url, init) => init?.method === "POST" ? Response.json({ ended: true })
+      : new Promise<Response>((resolve) => { reads.push({ session: sessionOf(url), resolve }); }));
+    const p = panel(root);
+    const answer = async (index: number, session: string, response: Response) => {
+      await waitFor(() => expect(reads.length).toBeGreaterThan(index));
+      expect(reads[index]!.session).toBe(session);
+      await act(async () => { reads[index]!.resolve(response); await flushPromises(); });
+    };
+    const frame = (sessionId: string, msg: Record<string, unknown>) =>
+      act(() => { root.connection.handleServerMessage({ sessionId, turnId: "t1", ...msg } as never); root.connection.flushChatDeltas(); });
+    try {
+      await answer(0, SESSION, Response.json({ grants: [] }));
+      // Chat A's own step under the id `toolu-cause` has closed, and its span stays in the activity store.
+      act(() => root.connection.handleServerMessage({ type: "activity_delta", runId: "run-loom", seq: 1, span: { spanId: "toolu-cause", runId: "run-loom",
+        sessionId: SESSION, origin: "session", kind: "tool", name: "brain_google_gmail_read", startedAt: AT, outcome: "success", endedAt: AT + 900 } } as never));
+      // Chat B reuses that id for its own step.
+      act(() => { root.stores.chat.getState().setMessages(OTHER, []); root.stores.chat.getState().setActiveSession(OTHER); });
+      await answer(1, OTHER, Response.json({ grants: [] }));
+      frame(OTHER, { type: "text_delta", text: "Reading the swineherd's thread." });
+      await answer(2, OTHER, Response.json({ grants: [] }));
+      frame(OTHER, { type: "tool_approval_request", toolUseId: "google-read-swine", toolName: "brain_google_gmail_read", input: CARD_INPUT, kind: "google",
+        description: "Allow Google to complete this mail read?", sourceToolUseId: "toolu-cause" });
+      act(() => root.stores.chat.getState().resolveToolApproval(OTHER, "google-read-swine", true, { choice: "ALLOW_ONCE", forSession: true }));
+      // B's early read, before the host stores its grant.
+      await answer(3, OTHER, Response.json({ grants: [] }));
+      // B's own step result arrives, with no activity frame of B's.
+      frame(OTHER, { type: "tool_result", toolUseId: "toolu-cause", output: "{\"ok\":true}", isError: false });
+      await waitFor(() => expect(reads.length, "REUSED_CAUSE_OWN_RESULT_READS_LIST").toBe(5));
+      await answer(4, OTHER, Response.json({ grants: [{ ...LIVE_GRANT(), id: "grant-swine" }] }));
+      expect(p.view.container.querySelector("[data-google-read-grant='grant-swine']")?.getAttribute("data-state"), "REUSED_CAUSE_GRANT_LISTED").toBe("live");
+    } finally { p.done(); }
+  });
+
+  test("an activity-only settled cause pruned by unrelated terminal runs reads nothing", async () => {
+    const { held, p, cause } = await sessionGrantFromStep("subagent");
+    const span = (runId: string, seq: number, extra: Record<string, unknown>) => act(() => held.root.connection.handleServerMessage({ type: "activity_delta", runId, seq,
+      span: { runId, sessionId: SESSION, origin: "session", startedAt: AT, ...extra } } as never));
+    try {
+      span("loom-run", 1, { spanId: "toolu-agent", kind: "subagent", name: "Agent" });
+      span("loom-run", 2, { spanId: cause, parentSpanId: "toolu-agent", kind: "tool", name: "brain_google_gmail_read" });
+      span("loom-run", 3, { spanId: cause, parentSpanId: "toolu-agent", kind: "tool", name: "brain_google_gmail_read", outcome: "success", endedAt: AT + 900 });
+      await waitFor(() => expect(held.reads, "the cause settles through activity alone").toHaveLength(4));
+      await held.answer(3, Response.json({ grants: [LIVE_GRANT()] }));
+      expect(p.row()?.dataset.state).toBe("live");
+      // The Agent's run ends, then fifty later runs in other chats end too: the mirror prunes the oldest terminal run.
+      span("loom-run", 4, { spanId: "toolu-agent", kind: "subagent", name: "Agent", outcome: "success", endedAt: AT + 1_000 });
+      act(() => {
+        for (let i = 0; i < 50; i++) {
+          held.root.connection.handleServerMessage({ type: "activity_delta", runId: `harbour-run-${i}`, seq: 1, span: { spanId: `harbour-agent-${i}`, runId: `harbour-run-${i}`,
+            sessionId: `harbour-chat-${i}`, origin: "session", kind: "subagent", name: "Agent", startedAt: AT + 10_000 + i, outcome: "success", endedAt: AT + 20_000 + i } } as never);
+        }
+      });
+      expect(held.root.stores.activity.getState().spans["loom-run"], "the cause's run was pruned").toBeUndefined();
+      await act(flushPromises);
+      await act(flushPromises);
+      expect(held.reads.length, "EVICTION_NO_READ").toBe(4);
+      expect(p.row()?.dataset.state, "the list stays as it was").toBe("live");
+    } finally { p.done(); }
+  });
+
   test("an End's read for one chat never discards another chat's read", async () => {
     const OTHER = "ithaca-swine";
     const reads: { session: string; resolve: (response: Response) => void }[] = [];

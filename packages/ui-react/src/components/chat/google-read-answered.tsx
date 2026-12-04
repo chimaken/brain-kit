@@ -18,12 +18,12 @@
  * call to the host's end route. Only the host's latest successful list is
  * shown as live; after a failed read the rows say they are unconfirmed.
  */
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { GoogleReadAnsweredLine, GoogleReadGrantList, type GoogleReadGrant, type GoogleReadGrantState } from "@schlessera/brain-ui-kit";
 import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { useBrainUiRoot, useRootStore } from "../../root-context.js";
 import type { BrainUiRoot } from "../../root.js";
-import { spanForTool } from "../../stores/activity-store.js";
+import type { ActivityState } from "../../stores/activity-store-types.js";
 import { activeChat, useChatStore, type GoogleReadGrantRow, type SessionChat } from "../../stores/chat-store.js";
 import { gmailDate } from "./renderers/gmail-mapping.js";
 
@@ -173,6 +173,20 @@ const grantCauses = (chat: SessionChat) =>
 const idKey = (list: Iterable<string>) => [...new Set(list)].sort().join("\n");
 const splitIds = (key: string) => (key ? key.split("\n") : []);
 
+/**
+ * Whether the activity store holds this session's own closed span for `id`.
+ * Its reverse index is keyed by id alone, and the last run applied wins, so
+ * the runs are searched for a span of this session: another chat's span
+ * under a reused id never counts.
+ */
+function closedInSession(state: ActivityState, sessionId: string, id: string): boolean {
+  for (const run of Object.values(state.spans)) {
+    const span = run[id];
+    if (span && span.sessionId === sessionId && span.outcome !== undefined) return true;
+  }
+  return false;
+}
+
 /** Which of those calls have a result in the chat: a flat call's output, or a subagent step's result the chat remembered. */
 function causesSettledInChat(chat: SessionChat, causes: string): string {
   if (!causes) return "";
@@ -222,16 +236,31 @@ export function GoogleReadGrantsPanel() {
   const granted = useChatStore((s) => sessionGrantAnswers(activeChat(s)));
   const causes = useChatStore((s) => grantCauses(activeChat(s)));
   const inChat = useChatStore((s) => causesSettledInChat(activeChat(s), causes));
-  // A subagent's step may be known only to the activity store: its span closes when it settles.
-  const inActivity = useRootStore("activity", (s) => idKey(splitIds(causes).filter((id) => spanForTool(s, id)?.outcome !== undefined)));
-  // One signal per cause, by identity: the list reads again when a cause joins the settled set. A cause
-  // a second source also reports (its result, then its closed span) is already in it and changes nothing.
+  // A subagent's step may be known only to the activity store: this chat's own span closes when it settles.
+  const inActivity = useRootStore("activity", (s) => (sessionId ? idKey(splitIds(causes).filter((id) => closedInSession(s, sessionId, id))) : ""));
+  // One signal per cause, by identity. A cause a second source also reports (its result, then its
+  // closed span) is already in the set and changes nothing.
   const settled = useMemo(() => idKey([...splitIds(inChat), ...splitIds(inActivity)]), [inChat, inActivity]);
   const results = useChatStore((s) => resultsAfterUnnamedSessionGrant(activeChat(s)));
-  // A newer read supersedes this one by revision; nothing else cancels it.
+  // The causes seen settled, per session, and the other triggers as last seen. One read per commit: when
+  // any other trigger changed, or when a cause joined the settled set. A cause that leaves the set (its run
+  // pruned from the activity store, a history replaced) triggers nothing, and one that comes back is not
+  // new. A session's first sight of its settled causes is covered by the read its own change starts.
+  const seen = useRef(new Map<string, Set<string>>());
+  const last = useRef<readonly unknown[] | null>(null);
   useEffect(() => {
-    if (sessionId) refreshGoogleReadGrants(root, sessionId);
-  }, [root, sessionId, records, histories, sockets, running, granted, settled, results]);
+    if (!sessionId) return;
+    const triggers = [root, sessionId, records, histories, sockets, running, granted, results] as const;
+    const changed = !last.current || triggers.some((value, i) => !Object.is(value, last.current![i]));
+    last.current = triggers;
+    let known = seen.current.get(sessionId);
+    const first = !known;
+    if (!known) seen.current.set(sessionId, (known = new Set()));
+    const joined = splitIds(settled).filter((id) => !known.has(id));
+    for (const id of joined) known.add(id);
+    // A newer read supersedes this one by revision; nothing else cancels it.
+    if (changed || (!first && joined.length > 0)) refreshGoogleReadGrants(root, sessionId);
+  }, [root, sessionId, records, histories, sockets, running, granted, results, settled]);
   // The host lists only live grants: past the earliest lapse, ask again.
   const lapse = view?.verified && view.grants?.length ? Math.min(...view.grants.map((g) => g.expiresAt)) : null;
   useEffect(() => {
