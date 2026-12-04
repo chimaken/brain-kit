@@ -12,7 +12,7 @@ import {
   type ActivityRunSummary,
 } from "@schlessera/brain-ui-sdk/protocol";
 
-import { rowToRunRollup, type AwaitableActivityStore } from "../activity/store.js";
+import { rowToRunRollup, type AwaitableActivityStore, type RunRollupDbRow } from "../activity/store.js";
 import { COMPUTE_RUN_PREFIX, toWireEvent, toWireRollup, toWireSpan } from "../activity/stream.js";
 import type { ActivityNotifier } from "../activity/notify.js";
 import { noticeClientId } from "../inbox/notify.js";
@@ -230,7 +230,7 @@ export function createActivityRoutes(deps: {
               `SELECT * FROM activity_run_rollups WHERE ${filters.join(" AND ")}
                ORDER BY started_at DESC LIMIT ?`
             )
-            .all(...(params as never[]), limit) as any[]
+            .all(...(params as never[]), limit) as RunRollupDbRow[]
         )
           .map(rowToRunRollup)
           // The wire mapping (explicit-null vs omit) lives in toWireRollup;
@@ -260,7 +260,7 @@ export function createActivityRoutes(deps: {
         const snapshot = store.snapshotRun(runId);
         const row = db
           .query("SELECT * FROM activity_run_rollups WHERE run_id = ?")
-          .get(runId) as any;
+          .get(runId) as RunRollupDbRow | null;
         const lifecycleSnapshot = store.lifecycleSnapshot?.(runId);
         const scoped = lifecycleSnapshot ? undefined : store.snapshotLifecycles?.({ turnId: runId });
         // A legacy store may use another SQLite connection. Read its floor
@@ -332,7 +332,7 @@ export function createActivityRoutes(deps: {
                     input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens
              FROM activity_run_rollups WHERE started_at >= ?`
           )
-          .all(since) as any[];
+          .all(since) as RollupDayRow[];
         const byDay = new Map<string, ActivityAggregate>();
         for (const r of rows) {
           add(byDay, dayOf(r.started_at), r);
@@ -414,7 +414,11 @@ function groupedAggregates(
     .all(since) as Array<ActivityAggregate & { key: string }>;
 }
 
-function add(map: Map<string, ActivityAggregate>, key: string, r: any): void {
+/** The `activity_run_rollups` columns the per-day fold reads. */
+type RollupDayRow = Pick<RunRollupDbRow, "started_at" | "outcome" | "duration_ms" | "cost_usd" | "effective_cost_usd"
+  | "input_tokens" | "output_tokens" | "cache_read_tokens" | "cache_creation_tokens">;
+
+function add(map: Map<string, ActivityAggregate>, key: string, r: RollupDayRow): void {
   const a =
     map.get(key) ??
     ({
