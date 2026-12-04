@@ -1,7 +1,7 @@
 import { mkdtempSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import {
   OUTPUT_TAIL_CHARS,
@@ -11,7 +11,9 @@ import {
 } from "../src/cron/run-job";
 import { createUiDb } from "../src/db/client";
 import { brainCommandClass, type HostBoundary } from "../src/brain/host-boundary";
-import { emitCrontab, TRUSTED_JOB_NAMES } from "../src/cron/emit";
+import { emitCrontab, SYNC_JOB_COMMAND, TRUSTED_JOB_NAMES } from "../src/cron/emit";
+import * as uiDbClient from "../src/db/client";
+import * as spanSink from "../src/activity/span-sink";
 import { BRAIN_BIN, cleanup, keylessEnv, makeTempBrain } from "../../core/tests/cli-harness";
 import { git, initRepo } from "../../core/tests/git-fixture";
 
@@ -674,5 +676,115 @@ describe("a read-only write in a worker job (#3380)", () => {
         { sinkPath: join(dir, "sink.jsonl") });
       expect(err.read()).not.toContain("[cron-run]");
     } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+});
+
+/** Tracking failures the job runs past are reported on stderr, never silently swallowed (#5263). */
+describe("cron tracking diagnostics", () => {
+  const job = (dbPath: string, sinkPath: string, stderr: { write(chunk: string): void }, removeSink?: (path: string) => void) => runJob(
+    { jobName: "fixture", command: ["job"], dbPath, childEnv: {}, exec: {}, stdout: textSink().sink, stderr },
+    { sinkPath, ...(removeSink ? { removeSink } : {}),
+      spawn: () => ({ stdout: stream("voyage log\n"), stderr: stream(), exited: Promise.resolve(5), signalCode: null }) });
+
+  test("a failed job_output SQLite write emits a diagnostic and the run still records its outcome", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "brain-ui-cron-diagnostics-"));
+    const dbPath = join(dir, "brain-ui.db");
+    try {
+      const seed = createUiDb(dbPath);
+      seed.exec("CREATE TRIGGER refuse_job_output BEFORE INSERT ON activity_events WHEN NEW.event_type = 'job_output' BEGIN SELECT RAISE(ABORT, 'the scroll is full'); END");
+      seed.close();
+      const stderr = textSink();
+      expect(await job(dbPath, join(dir, "sink.jsonl"), stderr.sink), "DIAGNOSTIC_KEEPS_THE_CHILD_EXIT_CODE").toBe(5);
+      expect(stderr.read(), "CRON_JOB_OUTPUT_FAILURE_IS_REPORTED")
+        .toContain("[cron-run] tracking job_output event failed (job continues): the scroll is full\n");
+      const db = createUiDb(dbPath);
+      const root = db.query("SELECT outcome FROM activity_spans WHERE parent_span_id IS NULL").get() as { outcome: string } | null;
+      const run = db.query("SELECT error_message FROM cron_runs WHERE job_name = 'fixture'").get() as { error_message: string } | null;
+      db.close();
+      expect(root?.outcome, "ROOT_SPAN_STILL_CLOSES_AFTER_THE_DIAGNOSTIC").toBe("error");
+      expect(run?.error_message).toBe("exit code 5");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("a span sink that cannot be removed is reported; one that was never written is not", async () => {
+    const refused = textSink(), absent = textSink();
+    expect(await job(":memory:", "/tmp/odysseus-sink.jsonl", refused.sink, () => { throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" }); })).toBe(5);
+    expect(refused.read(), "CRON_SINK_REMOVAL_FAILURE_IS_REPORTED")
+      .toContain("[cron-run] failed to remove the span sink /tmp/odysseus-sink.jsonl: EACCES: permission denied\n");
+    expect(await job(":memory:", "/tmp/odysseus-sink.jsonl", absent.sink, () => { throw Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT" }); })).toBe(5);
+    expect(absent.read(), "A_NEVER_WRITTEN_SINK_IS_NOT_A_FAILURE").not.toContain("span sink");
+  });
+});
+
+/** Every swallowed tracking failure has its line, and a repeating one has exactly one (#5263). */
+describe("cron tracking diagnostics, each stage", () => {
+  const lines = (text: string, stage: string) => text.split("\n").filter(line => line.startsWith(`[cron-run] tracking ${stage} failed (job continues): `));
+
+  test("a failing heartbeat and span-sink ingest each report once per message while the job runs on", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "brain-ui-cron-heartbeat-"));
+    const dbPath = join(dir, "brain-ui.db");
+    const seed = createUiDb(dbPath);
+    seed.exec("CREATE TRIGGER dark_beacon BEFORE UPDATE OF last_heartbeat_at ON activity_spans WHEN NEW.outcome IS NULL BEGIN SELECT RAISE(ABORT, 'the beacon is dark'); END");
+    seed.close();
+    let beat: (() => void) | undefined;
+    const realInterval = globalThis.setInterval;
+    const intervals = spyOn(globalThis, "setInterval").mockImplementation(((fn: () => void, ms: number) => {
+      if (ms === 30_000) beat = fn;
+      return realInterval(fn, ms);
+    }) as typeof setInterval);
+    const ingest = spyOn(spanSink, "ingestSpanSink").mockImplementation(() => { throw new Error("the sink is salted"); });
+    const stderr = textSink();
+    try {
+      const code = await runJob({ jobName: "fixture", command: ["job"], dbPath, childEnv: {}, exec: {}, stdout: textSink().sink, stderr: stderr.sink },
+        { sinkPath: join(dir, "sink.jsonl"), spawn: () => {
+          // Three heartbeats while the job runs: the same failure each time.
+          for (let i = 0; i < 3; i++) beat!();
+          return { stdout: stream(), stderr: stream(), exited: Promise.resolve(4), signalCode: null };
+        } });
+      expect(code, "DIAGNOSTICS_KEEP_THE_CHILD_EXIT_CODE").toBe(4);
+      expect(lines(stderr.read(), "heartbeat"), "CRON_HEARTBEAT_FAILURE_IS_REPORTED_ONCE").toEqual(["[cron-run] tracking heartbeat failed (job continues): the beacon is dark"]);
+      // Ingested by each heartbeat and once more when the run finishes.
+      expect(lines(stderr.read(), "span-sink ingest"), "CRON_INGEST_FAILURE_IS_REPORTED_ONCE").toEqual(["[cron-run] tracking span-sink ingest failed (job continues): the sink is salted"]);
+    } finally {
+      intervals.mockRestore();
+      ingest.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("a failing event write is reported", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "brain-ui-cron-event-"));
+    const dbPath = join(dir, "brain-ui.db");
+    const seed = createUiDb(dbPath);
+    seed.exec("CREATE TRIGGER refuse_publication BEFORE INSERT ON activity_events WHEN NEW.event_type = 'git_publication' BEGIN SELECT RAISE(ABORT, 'the harbour is closed'); END");
+    seed.close();
+    const stderr = textSink();
+    try {
+      expect(await runJob({ jobName: "fixture", command: ["job"], dbPath, childEnv: {}, exec: {}, stdout: textSink().sink, stderr: stderr.sink },
+        { sinkPath: join(dir, "sink.jsonl"), spawn: () => ({ stdout: stream(), stderr: stream(), exited: Promise.resolve(0), signalCode: null,
+          gitPublication: { state: "published", reason: null } }) })).toBe(0);
+      expect(lines(stderr.read(), "git_publication event"), "CRON_EVENT_FAILURE_IS_REPORTED").toEqual(["[cron-run] tracking git_publication event failed (job continues): the harbour is closed"]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("a database that cannot be closed after a failed start is reported, and the job still runs", async () => {
+    const broken = { query() { throw new Error("no such table: cron_runs"); }, close() { throw new Error("the database is busy"); } };
+    const open = spyOn(uiDbClient, "openSharedUiDb").mockReturnValue(broken as never);
+    const stderr = textSink();
+    try {
+      expect(await runJob({ jobName: "fixture", command: ["job"], dbPath: "/tmp/odysseus-unused.db", childEnv: {}, exec: {}, stdout: textSink().sink, stderr: stderr.sink },
+        { sinkPath: "/tmp/odysseus-unused-sink.jsonl", removeSink() {}, spawn: () => ({ stdout: stream(), stderr: stream(), exited: Promise.resolve(6), signalCode: null }) })).toBe(6);
+      expect(lines(stderr.read(), "database close"), "CRON_DATABASE_CLOSE_FAILURE_IS_REPORTED").toEqual(["[cron-run] tracking database close failed (job continues): the database is busy"]);
+      expect(stderr.read()).toContain("[cron-run] tracking unavailable (job runs anyway): no such table: cron_runs");
+    } finally { open.mockRestore(); }
+  });
+
+  test("a sync report that cannot be written is reported", async () => {
+    const stderr = textSink();
+    const result = JSON.stringify({ schema_version: 1, ok: true });
+    expect(await runJob({ jobName: "sync", command: [...SYNC_JOB_COMMAND], dbPath: ":memory:", childEnv: {}, exec: {},
+      stdout: { write() { throw new Error("the scribe has left"); } }, stderr: stderr.sink },
+      { startRecord: async () => null, removeSink() {}, spawn: () => ({ stdout: stream(`${result}\n`), stderr: stream(), exited: Promise.resolve(0), signalCode: null }) })).toBe(0);
+    expect(stderr.read(), "CRON_SYNC_REPORT_FAILURE_IS_REPORTED").toContain("[cron-run] failed to write the sync report: the scribe has left\n");
   });
 });

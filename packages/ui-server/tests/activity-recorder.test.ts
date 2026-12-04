@@ -6,7 +6,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { createTurnRecorder } from "../src/activity/recorder";
-import { createActivityStore, rowToRunRollup } from "../src/activity/store";
+import { createActivityStore, rowToRunRollup, type RunRollupDbRow } from "../src/activity/store";
 import { createUiDb } from "../src/db/client";
 
 function setup(
@@ -57,7 +57,7 @@ describe("principal attribution", () => {
     expect(store.getSpan("turn-actor:turn")!.principalId).toBe("principal-a");
     expect(
       rowToRunRollup(
-        db.query("SELECT * FROM activity_run_rollups WHERE run_id = 'turn-actor'").get()
+        db.query("SELECT * FROM activity_run_rollups WHERE run_id = 'turn-actor'").get() as RunRollupDbRow
       )
     ).toMatchObject({
       principalId: "principal-a",
@@ -83,7 +83,7 @@ describe("principal attribution", () => {
     expect(store.snapshotRun("turn-pruned")).toBeNull();
     expect(
       rowToRunRollup(
-        db.query("SELECT * FROM activity_run_rollups WHERE run_id = 'turn-pruned'").get()
+        db.query("SELECT * FROM activity_run_rollups WHERE run_id = 'turn-pruned'").get() as RunRollupDbRow
       )
     ).toMatchObject({
       principalId: "principal-agent",
@@ -104,7 +104,7 @@ describe("turn recorder terminal precedence", () => {
       recorder.finish(outcome, reason);
       const expected = reason.slice(0, 500);
       expect(store.getSpan(`turn-reason-${outcome}:turn`)).toMatchObject({ outcome, outcomeReason: expected });
-      expect(rowToRunRollup(db.query("SELECT * FROM activity_run_rollups WHERE run_id = ?").get(`turn-reason-${outcome}`)))
+      expect(rowToRunRollup(db.query("SELECT * FROM activity_run_rollups WHERE run_id = ?").get(`turn-reason-${outcome}`) as RunRollupDbRow))
         .toMatchObject({ outcome, failureReason: expected });
     } finally { db.close(); }
   });
@@ -116,7 +116,7 @@ describe("turn recorder terminal precedence", () => {
         failure: { errorClass: "server_error", message: "Stale backend reason" } });
       recorder.finish(outcome, "Stale host reason");
       expect(store.getSpan(`turn-no-reason-${outcome}:turn`)!.outcomeReason).toBeNull();
-      expect(rowToRunRollup(db.query("SELECT * FROM activity_run_rollups WHERE run_id = ?").get(`turn-no-reason-${outcome}`))).toMatchObject({ outcome, failureReason: null });
+      expect(rowToRunRollup(db.query("SELECT * FROM activity_run_rollups WHERE run_id = ?").get(`turn-no-reason-${outcome}`) as RunRollupDbRow)).toMatchObject({ outcome, failureReason: null });
     } finally { db.close(); }
   });
 

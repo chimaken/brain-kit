@@ -168,6 +168,7 @@ export function createStorageRemoval(db: Database, options: {
     const timeout = setTimeout(() => controller.abort(), STORAGE_REMOVAL_LIMITS.milliseconds);
     const check = () => { controller.signal.throwIfAborted(); authorize(row.principal_id); if ((db.query("SELECT cancel_requested FROM turn_journal_storage_operations WHERE id=?").get(row.id) as {cancel_requested: number}).cancel_requested) throw Error("cancelled"); };
     const revoked = setInterval(() => { try { check(); } catch { controller.abort(); } }, 100);
+    revoked.unref?.();
     let journalStarted = false, effects = false, unresolved = false;
     try {
       check();

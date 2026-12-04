@@ -130,7 +130,23 @@ function messageOf(error: unknown): string {
 }
 
 function writeLine(sink: TextSink, text: string): void {
+  // The diagnostic channel itself failed: there is nowhere left to report it.
   try { sink.write(`${text}\n`); } catch { /* Logging cannot stop the job. */ }
+}
+
+/**
+ * Report a tracking failure the job runs past (#5263), once per stage and
+ * message, so a failure that repeats every heartbeat cannot flood the log.
+ * Reporting never changes what the failure does to the run.
+ */
+function trackingDiagnostics(stderr: TextSink): (stage: string, error: unknown) => void {
+  const reported = new Set<string>();
+  return (stage, error) => {
+    const line = `[cron-run] tracking ${stage} failed (job continues): ${messageOf(error)}`;
+    if (reported.has(line)) return;
+    reported.add(line);
+    writeLine(stderr, line);
+  };
 }
 
 /** Forward a stream verbatim while exposing decoded chunks for tail capture. */
@@ -188,6 +204,7 @@ async function startRecord(
   stderr: TextSink
 ): Promise<RunRecorder | null> {
   let db: ReturnType<typeof openSharedUiDb> | undefined;
+  const trackingFailed = trackingDiagnostics(stderr);
   try {
     db = openSharedUiDb(dbPath);
     const openedDb = db;
@@ -205,23 +222,26 @@ async function startRecord(
           sinkOffset
         );
         sinkOffset = result.offset;
-      } catch {
+      } catch (error) {
         // Sink lines are best-effort enrichment.
+        trackingFailed("span-sink ingest", error);
       }
     };
 
     const heartbeat = setInterval(() => {
       try {
         store.heartbeat(rootSpanId);
-      } catch {
+      } catch (error) {
         // Tracking remains fail-open after startup too.
+        trackingFailed("heartbeat", error);
       }
       ingest();
     }, HEARTBEAT_MS);
+    heartbeat.unref?.();
 
     return {
       event(type, payload) {
-        try { store.appendEvent(rootSpanId, type, payload); } catch { /* Enrichment only. */ }
+        try { store.appendEvent(rootSpanId, type, payload); } catch (error) { trackingFailed(`${type} event`, error); }
       },
       finish(error, output, exitCode, attrs) {
         record.finish(error);
@@ -230,8 +250,9 @@ async function startRecord(
           if (output) {
             try {
               store.appendEvent(rootSpanId, "job_output", output, undefined, OUTPUT_TAIL_CHARS);
-            } catch {
+            } catch (error) {
               // Output capture is enrichment; never fail a run over it.
+              trackingFailed("job_output event", error);
             }
           }
           store.endSpan(rootSpanId, {
@@ -257,7 +278,7 @@ async function startRecord(
       },
     };
   } catch (error) {
-    try { db?.close(); } catch { /* Preserve fail-open tracking. */ }
+    try { db?.close(); } catch (closeError) { trackingFailed("database close", closeError); }
     writeLine(
       stderr,
       `[cron-run] tracking unavailable (job runs anyway): ${messageOf(error)}`
@@ -396,7 +417,9 @@ export async function runJob(
       const result = text === null ? null : parseSyncResult(text);
       const readable = result ? `${syncMessage(result)}\n` : text ?? "";
       if (readable) {
-        try { await stdout.write(readable); } catch { /* Logging cannot stop the job. */ }
+        try { await stdout.write(readable); } catch (error) {
+          writeLine(stderr, `[cron-run] failed to write the sync report: ${messageOf(error)}`);
+        }
       }
       // Past the cap it was written as it came; its tail still belongs in the record.
       outputTail = appendTail(outputTail, text === null ? stdoutTail : readable, OUTPUT_TAIL_CHARS);
@@ -444,8 +467,10 @@ export async function runJob(
 
   try {
     (dependencies.removeSink ?? unlinkSync)(sinkPath);
-  } catch {
-    // Never emitted, or already gone.
+  } catch (error) {
+    // Never emitted, or already gone, is the normal case; anything else is not.
+    if ((error as NodeJS.ErrnoException | undefined)?.code !== "ENOENT")
+      writeLine(stderr, `[cron-run] failed to remove the span sink ${sinkPath}: ${messageOf(error)}`);
   }
 
   return exitCode;

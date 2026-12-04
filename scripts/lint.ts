@@ -21,6 +21,7 @@ const LINTS = [
   "check-raw-buttons.ts", // raw <button> in ui-react needs a kit control or a raw-button marker (#1379)
   "check-icon-imports.ts", // ui-react names lucide-react only in components/icons.ts, which re-exports only used glyphs (#4737)
   "check-sqlite-prepare.ts", // ui-server db.prepare() with fixed SQL text, which recompiles on every call, outside its allow list (#4808)
+  "check-sqlite-open.ts", // ui-server constructs bun:sqlite connections only under src/db/ (#5262)
   "check-kit-purity.ts", // ui-kit stays prop-driven: no store, no I/O, no ambient globals
   "check-module-casts.ts", // `as` casts papering over the module config contract
   "check-invisibles.ts", // raw control/invisible characters in tracked source
@@ -54,7 +55,7 @@ export const IN_PROCESS = new Set([
   "check-env-access.ts", "check-frontmatter-parse.ts", "check-inline-containment.ts", "check-module-casts.ts",
   "check-kit-purity.ts", "check-raw-buttons.ts", "check-root-stores.ts", "check-layer-direction.ts",
   "check-unused-exports.ts", "check-import-cycles.ts", "check-icon-imports.ts", "check-sqlite-prepare.ts",
-  "check-test-helpers.ts",
+  "check-sqlite-open.ts", "check-test-helpers.ts",
 ]);
 
 type Gate = { lintGate(root: string): number };

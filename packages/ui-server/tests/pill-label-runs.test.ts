@@ -7,7 +7,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { createActivityStore, rowToRunRollup, summarizeRollups, type RunRollupRow } from "../src/activity/store";
+import { createActivityStore, rowToRunRollup, summarizeRollups, type RunRollupDbRow, type RunRollupRow } from "../src/activity/store";
 import { createUiDb } from "../src/db/client";
 import {
   createLabeller,
@@ -38,7 +38,7 @@ function rig(provider: LabelCompletionProvider, billing?: LabellerOptions["billi
     activity: { store, onWrite: () => { writes++; } },
   });
   const runs = (): RunRollupRow[] =>
-    db.query("SELECT * FROM activity_run_rollups ORDER BY started_at, run_id").all().map(rowToRunRollup);
+    (db.query("SELECT * FROM activity_run_rollups ORDER BY started_at, run_id").all() as RunRollupDbRow[]).map(rowToRunRollup);
   return { db, store, labeller, runs, writes: () => writes };
 }
 

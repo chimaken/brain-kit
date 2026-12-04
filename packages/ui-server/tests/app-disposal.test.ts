@@ -24,6 +24,7 @@ import * as uiDb from "../src/db/client.js";
 import * as indexBatches from "../src/brain/index-batch.js";
 import * as webHost from "../src/web-tools/host.js";
 import * as storageCoordinator from "../src/storage/coordinator.js";
+import * as trustSettingsModule from "../src/brain/trust-settings.js";
 
 function fixture(db: "file" | "ephemeral", env: Record<string, string> = {}) {
   const root = mkdtempSync(join(tmpdir(), "odysseus-app-disposal-")), brain = join(root, "brain"), path = join(root, "ui.sqlite");
@@ -201,6 +202,27 @@ test("normal close closes the host web tools and removes their ephemeral executo
     journal.restore();
     await app?.close().catch(() => {});
     if (journal.root) rmSync(`${journal.root}.web-executor`, { recursive: true, force: true });
+    await f.close();
+  }
+});
+
+test("normal close closes the trust settings reader and its policy timers", async () => {
+  const f = fixture("file");
+  const create = trustSettingsModule.createTrustSettings;
+  let closes = 0;
+  const settings = spyOn(trustSettingsModule, "createTrustSettings").mockImplementation(options => {
+    const created = create(options), close = created.close.bind(created);
+    created.close = () => { closes++; close(); };
+    return created;
+  });
+  let app: Awaited<ReturnType<typeof createApp>> | undefined;
+  try {
+    app = await createApp(f);
+    await app.close();
+    expect(closes, "APP_CLOSE_CLOSES_TRUST_SETTINGS").toBe(1);
+  } finally {
+    settings.mockRestore();
+    await app?.close().catch(() => {});
     await f.close();
   }
 });
