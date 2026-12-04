@@ -967,6 +967,132 @@ without it the output is unchanged. Shapes are documented in
 `google_call` kind and the `taint` source `google_result`
 ([governance events](../http-api.md)). No existing export changes.
 
+## Google read approvals
+
+Google's hosted Gmail MCP server asks before every mail read. The host relays
+each request as a `google` approval card and records each read it answers
+without a card. These exports carry that payload and draw it; what the host
+sends and accepts is in [the wire component](wire.md#google-read-approvals-additive-4207),
+and the grant list's routes are in [the HTTP component](http.md#google-read-grants-additive-4207).
+
+`@schlessera/brain-ui-sdk/tool-contracts` (re-exported from `/server` and
+`/client`) exports the payload:
+
+- The read operations (`GOOGLE_READ_OPERATIONS`,
+  `packages/ui-sdk/src/tool-contracts/google.ts`): `"gmail.search"`,
+  `"gmail.thread.get"`, `"gmail.message.get"`, `"gmail.draft.get"` and
+  `"gmail.labels.list"`. `GOOGLE_READ_ITEM_OPERATIONS` holds the two reads
+  whose card names its mail, `"gmail.thread.get"` and `"gmail.message.get"`.
+- The display bounds (`GOOGLE_READ_APPROVAL_LIMITS`,
+  `packages/ui-sdk/src/tool-contracts/google.ts`): `{ choices: 16,
+  choiceChars: 128, messageChars: 4096, questionChars: 512, labelChars: 256,
+  queryChars: 2048, idChars: 256, formatChars: 64, subjectChars: 512,
+  senderChars: 256 }`, where `choices` is a count and each `…Chars` bound is
+  in UTF-16 code units.
+- `GoogleReadApproval` (`GOOGLE_READ_APPROVAL_SCHEMA`,
+  `packages/ui-sdk/src/tool-contracts/google.ts`): strict `{ request: "read",
+  operation, tool, arguments, argumentsTruncated?, choices, labels?,
+  labelsTruncated?, message?, messageTruncated?, question?,
+  questionTruncated?, sessionGrant, item? }`, where `tool` is
+  `"search_threads" | "get_thread" | "get_message" | "get_draft" |
+  "list_labels"`, `arguments` is `{ query?, pageSize? (1–25), threadId?,
+  messageId?, draftId?, messageFormat? }` and `choices` holds 1 to 16 values.
+  The schema refuses `labels` not parallel to `choices`, `labelsTruncated` not
+  parallel to `labels`, `sessionGrant: true` without an `ALLOW_ONCE` choice,
+  and `item` on any read but a thread or message read.
+- `GoogleReadApprovalItem` (`GOOGLE_READ_APPROVAL_ITEM_SCHEMA`,
+  `packages/ui-sdk/src/tool-contracts/google.ts`): `{ known: true, subject,
+  subjectTruncated?, sender, senderTruncated?, date }`, where `subject` and
+  `sender` are strings or `null` and `date` is an RFC 3339 instant or `null`,
+  or `{ known: false, reason }`, where `reason` is one of
+  `GOOGLE_READ_ITEM_UNKNOWN_REASONS` (`"not_returned"`, `"unavailable"`).
+- The owner's answer (`GOOGLE_READ_ANSWER_SCHEMA`,
+  `packages/ui-sdk/src/tool-contracts/google.ts`): strict `{ choice }`, a
+  string of 1 to 128 UTF-16 code units, the shape of a read card's
+  `tool_approval.updatedInput`. It has no exported type.
+- `GoogleReadAnswered` (`GOOGLE_READ_ANSWERED_SCHEMA`,
+  `packages/ui-sdk/src/tool-contracts/google.ts`): strict `{ id, sessionId,
+  turnId, at, operation, tool, choice: "ALLOW_ONCE", answeredBy, approval }`,
+  where `at` is epoch milliseconds, `answeredBy` is `{ kind: "grant", id } |
+  { kind: "search" }` and `approval` is a `GoogleReadApproval`.
+
+The string arguments, `labels`, `message`, `question` and the item's
+`subject` and `sender` are marked `untrusted: true` in their JSON Schema.
+
+Other `@schlessera/brain-ui-sdk` entry points carry the card and the answered
+reads:
+
+- `ServerGoogleReadAnswered` (`ServerGoogleReadAnswered`,
+  `packages/ui-sdk/src/protocol.ts`), from `/protocol` and `/server`: a
+  `ServerMessage` member, `{ type: "google_read_answered", answer }` with the
+  session scope, where `answer` is a `GoogleReadAnswered`. It is display only.
+  `/schemas` parses it with `serverGoogleReadAnsweredSchema`
+  (`serverGoogleReadAnsweredSchema`, `packages/ui-sdk/src/schemas.ts`).
+- On the wire types (`ClientToolApproval`, `packages/ui-sdk/src/protocol.ts`):
+  `ServerToolApprovalRequest.kind` includes `"google"`, and
+  `ClientToolApproval.forSession` asks for a session grant, valid only with
+  `ALLOW_ONCE` on a card whose `sessionGrant` is `true`.
+- On the backend seam (`GooglePermissionRequest`,
+  `packages/ui-sdk/src/server/backend.ts`), from `/server`:
+  `GooglePermissionRequest` is a `PermissionRequest` with `kind: "google"` and
+  a `GoogleReadApproval` as its `input`. `PermissionRequest.kind` and the
+  `permission_denied` activity event's `requestKind` include `"google"`.
+  `PermissionDecision`'s allow branch gains `forSession?`, and its deny branch
+  gains `userDenied?`, set when the owner answered a Google card with a deny.
+  A deny without it, or on a card that offers no `DENY_ONCE`, is declined as
+  unanswered.
+
+`@schlessera/brain-ui-kit` exports the components that draw it. They take
+props and callbacks only: no client, fetch or store. Every date arrives
+formatted as a `GmailDate`, and Google's text is drawn inert, with every hidden
+character shown as its marker.
+
+- `GoogleReadApprovalCard` (`GoogleReadApprovalCardProps`,
+  `packages/ui-kit/src/google/GoogleReadApprovalCard.tsx`): `request`
+  (`GoogleReadRequest`), optional `item` (`GoogleReadItem`), `tainted`,
+  `answer` (`GoogleReadAnswer`), `closed` (`GoogleReadClosure`) and
+  `onAnswer(answer)`. `GoogleReadRequest` is the payload's `operation`
+  (`GoogleReadOperation`, the five read operations), `tool`, `arguments`,
+  `choices`, `labels`, `message`, `question`, their `…Truncated` flags and
+  `sessionGrant`. `GoogleReadItem` is `{ known: true, subject,
+  subjectTruncated?, sender, senderTruncated?, date: GmailDate | null }` or
+  `{ known: false, reason: "not_returned" | "unavailable" }`.
+  `GoogleReadAnswer` is `{ choice, forSession? }`. `GoogleReadClosure` is
+  `"answered" | "expired" | "ended" | "revoked" | "unlisted"`.
+- `GoogleReadAnsweredLine` (`GoogleReadAnsweredLineProps`,
+  `packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx`): `entries`
+  (`GoogleReadAnsweredEntry[]`, each `{ id, request, choice }`), `answeredBy`
+  (`GoogleReadAnsweredBy`, `{ kind: "grant", grant: GoogleReadGrantState } |
+  { kind: "search" }`) and optional `onEndGrant()`. `GoogleReadGrantState` is
+  `"live" | "ending" | "ended" | "unknown"`.
+- `GoogleReadGrantList` (`GoogleReadGrantListProps`,
+  `packages/ui-kit/src/google/GoogleReadGrantList.tsx`): `grants`
+  (`GoogleReadGrant[]`) and optional `onEnd(id)`. `GoogleReadGrant` is `{ id,
+  operation, grantedAt, expiresAt, answeredCount, limit, state? }`, where both
+  times are a `GmailDate` and `state` is `"live" | "ending" | "ended" |
+  "unverified"` (absent means live).
+
+`@schlessera/brain-ui-react` adds no export name; three of its exported types
+carry the read approvals:
+
+- `BrainApi` (`listGoogleReadGrants`,
+  `packages/ui-react/src/lib/api-client.ts`):
+  `listGoogleReadGrants(sessionId)` resolves `{ grants: [{ id, operation,
+  grantedAt, expiresAt, answeredCount, limit }] }`, with times in epoch
+  milliseconds, and `endGoogleReadGrant(sessionId, id)` resolves
+  `{ ended: boolean }`, where `false` means the grant had already lapsed.
+- `ToolCall` and `SessionChat` (`googleReadAnswers`,
+  `packages/ui-react/src/stores/chat-state.ts`): `ToolCall.approvalKind`
+  includes `"google"`. The rest is display data only:
+  `ToolCall.googleAnswer` (`{ choice, forSession? }`) is the owner's answer on
+  a read card, `ToolCall.googleClosed` (`"answered" | "expired" |
+  "unlisted"`) marks a card settled without an answer from this screen,
+  `SessionChat.googleReadAnswers` (`GoogleReadAnswered[]`, oldest first) holds
+  the reads the host answered without a card, and
+  `SessionChat.googleGrantCallsSettled` (`string[]`) names the subagent calls
+  whose result arrived after they caused a card answered "Allow for this
+  session"; the grant list reads again on each.
+
 ## Per-review line-comment counts (additive, 0.45.0, #4147)
 
 `@schlessera/brain-ui-sdk/tool-contracts` adds the optional, nullable
