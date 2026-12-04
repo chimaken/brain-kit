@@ -101,6 +101,29 @@ export function textsOf(m: ChatMessage): string[] {
  * messages after them are reconciled. The rules below that look at the whole
  * replay still see every message.
  */
+/**
+ * A pending approval omitted by a history replay is deliberately kept as
+ * `restored` with `approvalTurnId: undefined` (#1013, #5404): its pre-reconnect
+ * turn has not been re-confirmed by the host, so clearing it keeps
+ * `closureFromEnvelope` returning `"unlisted"` instead of guessing
+ * answered/ended from stale turn attribution, and ensures a reply without a
+ * known turn is refused under `PROTOCOL_REV_CLIENT_ECHO` (#5391) rather than
+ * sent and locally resolved until a fresh `tool_approval_request` supplies one.
+ */
+function retainOmittedApproval(t: ToolCall): ToolCall {
+  return t.status === "pending_approval" ? { ...t, restored: true as const, approvalTurnId: undefined } : t;
+}
+
+function retainOmittedMessage(m: ChatMessage): ChatMessage {
+  const hasPending = m.toolCalls.some((t) => t.status === "pending_approval");
+  if (!m.isStreaming && !hasPending) return m;
+  return {
+    ...m,
+    ...(m.isStreaming ? { turnId: undefined, streamTurnId: m.turnId ?? m.streamTurnId } : {}),
+    ...(hasPending ? { toolCalls: m.toolCalls.map(retainOmittedApproval) } : {}),
+  };
+}
+
 function keepDrawnMessages(next: ChatMessage[], previous: Pick<SessionChat, "messages" | "isStreaming">, partial = true, kept: ChatMessage[] = []): Pick<SessionChat, "messages" | "isStreaming"> {
   // Only the transcript's tail can still be streaming: a message after it
   // (a follow-up that started) means its turn is over.
@@ -119,7 +142,10 @@ function keepDrawnMessages(next: ChatMessage[], previous: Pick<SessionChat, "mes
       content: unclippedContent,
       thinking: keepUnclippedText(received.thinking, old.thinking),
       parts: restoreClippedParts(received.parts.filter((part) => !boundedTools || part.kind !== "text" || part.text !== toolsElided![0]), old),
-      toolCalls: [...received.toolCalls, ...(boundedTools ? old.toolCalls.filter((t) => !received.toolCalls.some((n) => n.id === t.id)) : [])].map((tool) => ({
+      toolCalls: [
+        ...received.toolCalls,
+        ...(boundedTools ? old.toolCalls.filter((t) => !received.toolCalls.some((n) => n.id === t.id)).map(retainOmittedApproval) : []),
+      ].map((tool) => ({
         ...tool, output: keepUnclippedText(tool.output, old.toolCalls.find((t) => t.id === tool.id)?.output),
       })),
     };
@@ -190,15 +216,14 @@ function keepDrawnMessages(next: ChatMessage[], previous: Pick<SessionChat, "mes
     // A chunk can stop at the inserted user. Keep the answer mounted until
     // its chunk arrives, including any deltas received between the chunks.
     if (partial && next.length === previous.messages.length) {
-      return { messages: [...messages, { ...live, turnId: undefined, streamTurnId: live.turnId ?? live.streamTurnId }], isStreaming: true };
+      return { messages: [...messages, retainOmittedMessage(live)], isStreaming: true };
     }
   }
   // The first frame can be only a prefix. Keep its matching drawn suffix
   // until the host's post-history status settles the replay: otherwise a
   // painted frame between WS tasks unmounts it and loses the scroll anchor.
   if (partial && next.length < previous.messages.length) {
-    const suffix = previous.messages.slice(next.length).map((m) => m.isStreaming
-      ? { ...m, turnId: undefined, streamTurnId: m.turnId ?? m.streamTurnId } : m);
+    const suffix = previous.messages.slice(next.length).map(retainOmittedMessage);
     return { messages: [...messages, ...suffix], isStreaming: previous.isStreaming };
   }
   // A backend may keep an answer only once it ends, so a replay mid-turn can
@@ -206,7 +231,7 @@ function keepDrawnMessages(next: ChatMessage[], previous: Pick<SessionChat, "mes
   // answer is still being written, and stays (the turn's end replays again).
   if (previous.isStreaming && live?.role === "assistant" && live.isStreaming
     && next.length === previous.messages.length - 1 && messages.every((m, i) => m.id === previous.messages[i]!.id)) {
-    return { messages: [...messages, { ...live, turnId: undefined, streamTurnId: live.turnId ?? live.streamTurnId }], isStreaming: true };
+    return { messages: [...messages, retainOmittedMessage(live)], isStreaming: true };
   }
   return { messages, isStreaming: streaming };
 }
@@ -230,17 +255,11 @@ function mergeLive(old: ChatMessage, m: ChatMessage): ChatMessage {
   const other = base === old ? m : old;
   const theirs = new Map(other.toolCalls.map((t) => [t.id, t]));
   // A tool the other copy saw finish is that copy's, state and all: an
-  // approval the host settled meanwhile is not offered again. A pending
-  // approval omitted by the history replay is deliberately kept as `restored`
-  // with `approvalTurnId: undefined` (#1013, #5404): its pre-reconnect turn
-  // has not been re-confirmed by the host, so clearing it keeps
-  // `closureFromEnvelope` returning `"unlisted"` instead of guessing
-  // answered/ended from stale turn attribution, and ensures a reply without a
-  // known turn is refused under `PROTOCOL_REV_CLIENT_ECHO` (#5391) rather
-  // than sent and locally resolved until the host re-announces the request.
+  // approval the host settled meanwhile is not offered again. An omitted
+  // pending approval is normalized by `retainOmittedApproval` above (#5404).
   const toolCalls = base.toolCalls.map((t) => {
     const o = theirs.get(t.id);
-    if (!o && t.status === "pending_approval") return { ...t, restored: true as const, approvalTurnId: undefined };
+    if ((!o || o.status === "pending_approval") && t.status === "pending_approval") return retainOmittedApproval(t);
     return o && ((o.output !== undefined && t.output === undefined) || ((t.status === "streaming" || t.status === "pending_approval") && o.status !== t.status)) ? o : t;
   });
   let parts = [...base.parts];
@@ -280,9 +299,8 @@ function mergeLive(old: ChatMessage, m: ChatMessage): ChatMessage {
     }
     // Same deliberate clearing as the drawn-base branch above (#5404): an
     // omitted pending approval kept from `old` has no host-confirmed turn
-    // until recovery or a fresh `tool_approval_request` supplies one.
-    toolCalls.push(other === old && t.status === "pending_approval"
-      ? { ...t, restored: true as const, approvalTurnId: undefined } : t);
+    // until a fresh `tool_approval_request` supplies one.
+    toolCalls.push(other === old ? retainOmittedApproval(t) : t);
   }
   // The union's flat order must agree with its drawn chronology: the next
   // replay compares this list too, including a tool inserted in an old gap.

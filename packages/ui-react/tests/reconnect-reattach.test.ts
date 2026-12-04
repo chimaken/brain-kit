@@ -235,6 +235,39 @@ describe("a reconnect while the turn in view runs", () => {
     expect(buffer(root).messages.at(-1)!.toolCalls[0]!.status).toBe("approved");
   });
 
+  for (const mode of ["user-only", "bounded-tools"] as const) test(`after reconnect ${mode} replay omits a pending approval, answering before host re-announcement is refused`, () => {
+    const { root, socket } = running();
+    socket.deliver({ type: "tool_approval_request", sessionId: "s1", turnId: "turn-1", toolUseId: "wax-1", toolName: "Bash", input: { command: "check wax" }, description: "Check the wax" });
+    const mid = reconnect(root, socket);
+    mid.deliver({ type: "session_history", sessionId: "s1", messages: [history(SIRENS)[0], { role: "assistant", content: SIRENS, toolCalls: [] }] });
+    mid.deliver({ type: "tool_approval_request", sessionId: "s1", turnId: "turn-1", toolUseId: "wax-1", toolName: "Bash", input: { command: "check wax" }, description: "Check the wax" });
+    expect(buffer(root).messages.at(-1)!.toolCalls[0]!.approvalTurnId).toBe("turn-1");
+
+    const next = reconnect(root, mid);
+    next.deliver({ type: "server_hello", protocolRev: PROTOCOL_REV_CLIENT_ECHO, capabilities: {} });
+    if (mode === "user-only") {
+      next.deliver({ type: "session_history", sessionId: "s1", messages: [history(SIRENS)[0]] });
+    } else {
+      next.deliver({
+        type: "session_history",
+        sessionId: "s1",
+        messages: [
+          history(SIRENS)[0],
+          { role: "assistant", content: `${SIRENS}\n…[1 tool calls elided]`, toolCalls: [], parts: [{ kind: "text", text: SIRENS }, { kind: "text", text: "\n…[1 tool calls elided]" }] },
+        ],
+      });
+    }
+    const retained = buffer(root).messages.at(-1)!.toolCalls[0]!;
+    expect(retained.restored, `${mode} replay marks retained approval restored`).toBe(true);
+    expect(retained.approvalTurnId, `${mode} replay clears pre-reconnect approvalTurnId`).toBeUndefined();
+    expect(
+      replyToToolApproval(root, "s1", (message) => root.connection.send(message), "wax-1", true),
+      `${mode} replay refuses reply without a host-confirmed turn`
+    ).toBe(false);
+    expect(next.frames().filter((f) => f.type === "tool_approval" || f.type === "tool_denial")).toEqual([]);
+    expect(buffer(root).messages.at(-1)!.toolCalls[0]!.status).toBe("pending_approval");
+  });
+
   test("longer but lagging history cannot erase newer drawn text", () => {
     const { root, socket } = running();
     const chat = root.stores.chat.getState();
