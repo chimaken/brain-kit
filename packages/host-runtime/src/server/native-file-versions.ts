@@ -151,6 +151,19 @@ export class NativeFileVersions {
     this.observed.set(key, after);
     return this.persist();
   }
+  /**
+   * Whether `restore` would rebuild exactly this state (#5263): it was
+   * retained, its newest save landed, and nothing is pending. Read after
+   * `settled()`; an unretained or failed state lives only in memory.
+   */
+  restorable(): boolean {
+    return (
+      this.storage !== undefined &&
+      !this.storageFailed &&
+      this.pendingReads.size === 0 &&
+      this.pendingWrites.size === 0
+    );
+  }
   hasObservation(key: string): boolean {
     return this.observed.has(key);
   }

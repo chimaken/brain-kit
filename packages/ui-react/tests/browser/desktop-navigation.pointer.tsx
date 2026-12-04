@@ -338,6 +338,13 @@ for (const theme of ["dark", "light"] as const) {
       await expect.poll(dialog, { message: "Enter opens" }).not.toBeNull();
       await userEvent.keyboard("{Escape}");
       expect(document.activeElement).toBe(all);
+      // Space activates a native button on keyup, and only while it is still
+      // :active. A tap leaves its own :active on the button and every ancestor
+      // until the next hover update or Chromium's ~150 ms tap interval ends it,
+      // and that release clears a held Space's :active too. Under load the
+      // release can land between Space's keydown and keyup (#5225), so Space
+      // waits until the pointer's press has ended.
+      await expect.poll(() => document.querySelector(":active"), { message: "the pointer's press has ended" }).toBeNull();
       await userEvent.keyboard(" ");
       await expect.poll(dialog, { message: "space opens" }).not.toBeNull();
       await userEvent.keyboard("{Escape}");

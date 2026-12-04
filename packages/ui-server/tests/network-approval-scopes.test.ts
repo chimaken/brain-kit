@@ -1089,4 +1089,78 @@ describe("network approval scopes (#3595)", () => {
       await h.close();
     }
   });
+
+  test("grant changes without a capable client track only sessions with grants to tell or a told grant to retract (#5263)", async () => {
+    const h = await openScopeHarness();
+    const tA = await h.openTurn({ turnId: "t-5263-a", sessionId: "session-5263-a", createSession: true });
+    const island = Bun.serve({ hostname: "127.0.0.2", port: 0, fetch: () => new Response("5263-ok") });
+    try {
+      await h.addTaint("t-5263-a", "session-5263-a", "web_fetch");
+      await h.writer.idle();
+      const request = fetchViaProxy(tA.egress.socketPath, new URL("/a", island.url));
+      await waitFor(() => h.cards().length === 1, "card A");
+      await h.approve(h.cards()[0]!, "origin");
+      expect((await request).status).toBe(200);
+
+      // Every capable client leaves; grant changes keep arriving for many sessions.
+      h.host.clients.closeAll(1000, "test");
+      const internalHost = h.host as unknown as { trackedGrantSessions: Set<string> };
+      for (let i = 0; i < 200; i++) h.host.broadcastNetworkGrants(`session-5263-gone-${i}`);
+      h.host.broadcastNetworkGrants("session-5263-a");
+      expect([...internalHost.trackedGrantSessions], "ONLY_SESSIONS_WITH_GRANTS_STAY_TRACKED").toEqual(["session-5263-a"]);
+
+      // Its grant is revoked while nobody is connected: the told grant still needs retracting.
+      const listed = await (await h.routes.request("/api/sessions/session-5263-a/network-grants")).json() as { grants: Array<{ grantId: string }> };
+      await h.writes.record({ kind: "network_grant_revoked", sessionId: "session-5263-a", turnId: null, actor: "interactive", model: null, profile: "governed",
+        payload: { grantId: listed.grants[0]!.grantId, principalId: h.principal.id } });
+      await h.writer.idle();
+      h.host.broadcastNetworkGrants("session-5263-a");
+      expect(internalHost.trackedGrantSessions.has("session-5263-a"), "A_TOLD_GRANT_STAYS_TRACKED_FOR_RETRACTION").toBe(true);
+
+      const frames: ServerMessage[] = [];
+      const capableWs = { send(text: string) { frames.push(JSON.parse(text) as ServerMessage); } };
+      h.host.clients.add(capableWs as never, h.principal.id);
+      h.host.clients.setCapabilities(capableWs as never, { networkGrants: true });
+      (h.host as unknown as { syncNetworkGrants(sessionId?: string | null): void }).syncNetworkGrants();
+      const retraction = frames.find(m => m.type === "network_grants" && m.sessionId === "session-5263-a");
+      expect(retraction?.type === "network_grants" ? retraction.grants : undefined, "NEXT_SYNC_RETRACTS_THE_TOLD_GRANT").toEqual([]);
+      expect(internalHost.trackedGrantSessions.size, "RETRACTED_SESSION_IS_FORGOTTEN").toBe(0);
+    } finally {
+      await tA.stop();
+      island.stop(true);
+      await h.close();
+    }
+  });
+
+  test("a grant no capable client was ever told is forgotten once it is revoked (#5263)", async () => {
+    const h = await openScopeHarness();
+    const tA = await h.openTurn({ turnId: "t-5263-b", sessionId: "session-5263-b", createSession: true });
+    const island = Bun.serve({ hostname: "127.0.0.2", port: 0, fetch: () => new Response("5263-ok") });
+    try {
+      await h.addTaint("t-5263-b", "session-5263-b", "web_fetch");
+      await h.writer.idle();
+      const internalHost = h.host as unknown as { trackedGrantSessions: Set<string>; lastGrantSnapshots: Map<string, string> };
+      const request = fetchViaProxy(tA.egress.socketPath, new URL("/b", island.url));
+      await waitFor(() => h.cards().length === 1, "card B");
+      await h.approve(h.cards()[0]!, "origin");
+      expect((await request).status).toBe(200);
+      // Stand in for a grant made while no capable client was connected: none holds it.
+      h.host.clients.closeAll(1000, "test");
+      internalHost.trackedGrantSessions.clear();
+      internalHost.lastGrantSnapshots.clear();
+      h.host.broadcastNetworkGrants("session-5263-b");
+      expect([...internalHost.trackedGrantSessions], "AN_UNTOLD_GRANT_IS_KEPT_FOR_THE_NEXT_SYNC").toEqual(["session-5263-b"]);
+      const listed = await (await h.routes.request("/api/sessions/session-5263-b/network-grants")).json() as { grants: Array<{ grantId: string }> };
+      await h.writes.record({ kind: "network_grant_revoked", sessionId: "session-5263-b", turnId: null, actor: "interactive", model: null, profile: "governed",
+        payload: { grantId: listed.grants[0]!.grantId, principalId: h.principal.id } });
+      await h.writer.idle();
+      h.host.broadcastNetworkGrants("session-5263-b");
+      expect(internalHost.trackedGrantSessions.size, "A_NEVER_TOLD_REVOKED_GRANT_IS_FORGOTTEN").toBe(0);
+      expect(internalHost.lastGrantSnapshots.size).toBe(0);
+    } finally {
+      await tA.stop();
+      island.stop(true);
+      await h.close();
+    }
+  });
 });
