@@ -117,7 +117,9 @@ export const FILE_INPUT_TESTS: Readonly<Record<string, readonly RegExp[]>> = {
     /^packages\/core\/src\//, /^scripts\/typecheck\.ts$/,
   ],
   // The typecheck's projects must cover every tracked source file.
-  "tests/typecheck-coverage.test.ts": [/^packages\/[^/]+\/tsconfig\.(?:build|check)\.json$/],
+  "tests/typecheck-coverage.test.ts": [
+    /^packages\/[^/]+\/tsconfig\.(?:build|check)\.json$/, /^tsconfig(?:\.check(?:\.[a-z-]+)?)?\.json$/, /^scripts\/typecheck\.ts$/,
+  ],
   "tests/first-party-failure-classes.test.ts": [/^packages\/[^/]+\/src\//],
   "tests/check-sqlite-prepare.test.ts": [/^packages\/ui-server\/src\//],
   "tests/runtime-build-selection.test.ts": [/^packages\/ui-react\/tests\//],
