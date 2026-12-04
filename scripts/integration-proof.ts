@@ -8,18 +8,23 @@ import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS, MAX_UNIT_PARTIT
 import { coveredCategories } from "./check-receipt";
 import type { Category } from "./red-main";
 
+/** Non-proof jobs in `.github/workflows/ci.yml` that `verifyIntegrationProof` accounts for directly (#5371). */
+export const HANDLED_WORKFLOW_JOBS = ["changeset", "build", "proof"] as const;
+/** Proof categories whose selection runs `.github/workflows/ci.yml`'s shared `build` job (#5257, #5371). */
+export const BUILD_CONSUMERS = ["pack", "browser", "layout", "endurance", "browser_determinism"] as const;
+
 /** Proof jobs whose matrix the planner publishes, with the receipt field that carries the published set and its largest size. */
 const PLANNED_MATRICES = {
   determinism: { field: "determinismShards", max: DETERMINISM_PARTITIONS.max },
   browser_determinism: { field: "browserDeterminismShards", max: BROWSER_DETERMINISM_PARTITIONS.max },
 } as const;
 /**
- * The most jobs one run can list: metadata, the aggregate and every proof job
- * at its widest matrix. The inventory is bounded by this rather than by a
- * literal, so a new matrix or a wider one cannot make a complete run look
- * malformed (#4163).
+ * The most jobs one run can list: metadata, the shared build, the aggregate and
+ * every proof job at its widest matrix. The inventory is bounded by this rather
+ * than by a literal, so a new matrix or a wider one cannot make a complete run
+ * look malformed (#4163, #5371).
  */
-export const MAX_RUN_JOBS = 2 + PROOF_JOBS.reduce((jobs, name) => jobs + (name === "unit" ? MAX_UNIT_PARTITIONS :
+export const MAX_RUN_JOBS = HANDLED_WORKFLOW_JOBS.length + PROOF_JOBS.reduce((jobs, name) => jobs + (name === "unit" ? MAX_UNIT_PARTITIONS :
   name in PLANNED_MATRICES ? PLANNED_MATRICES[name as keyof typeof PLANNED_MATRICES].max :
   name in PROOF_SHARDS ? PROOF_SHARDS[name as keyof typeof PROOF_SHARDS] : 1), 0);
 
@@ -71,7 +76,7 @@ export function contractReadiness(run: any, head: string): ContractReadiness {
 function inventoryDiagnostic(inventory: any, run: any, head: string): string {
   const number = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : "invalid";
   const choice = (value: unknown, choices: readonly string[]) => typeof value === "string" && choices.includes(value) ? value : "unrecognized";
-  const names = ["changeset", "proof", ...PROOF_JOBS,
+  const names = [...HANDLED_WORKFLOW_JOBS, ...PROOF_JOBS,
     ...["browser", "layout"].flatMap(name => shardNumbers(name as "browser" | "layout").map(shard => `${name} (${shard})`)),
     ...Array.from({ length: MAX_UNIT_PARTITIONS }, (_, index) => `unit (${index + 1})`),
     ...Object.entries(PLANNED_MATRICES).flatMap(([name, matrix]) => Array.from({ length: matrix.max }, (_, index) => `${name} (${index + 1})`))];
@@ -132,7 +137,8 @@ export async function verifyIntegrationProof(root: string, repository: string, c
   if (selected.retained !== undefined && (!Array.isArray(selected.retained) || selected.retained.length)) throw new Error("Retained proof is retired: every selected category must run fresh");
   const needs = { changeset: { result: "success", outputs: selected.selections }, ...Object.fromEntries(PROOF_JOBS.map(name => [name, { result: selected.results[name] }])) };
   if (proofProblems(needs).length) throw new Error("Selected proof did not satisfy the aggregate policy");
-  const expected = ["changeset:success", "proof:success"];
+  const buildSelected = BUILD_CONSUMERS.some(name => selected.selections[name] === "true");
+  const expected = ["changeset:success", `build:${buildSelected ? "success" : "skipped"}`, "proof:success"];
   for (const name of PROOF_JOBS) {
     const fresh = selected.selections[name] === "true";
     if (fresh && (name === "browser" || name === "layout")) expected.push(...shardNumbers(name).map(shard => `${name} (${shard}):success`));
