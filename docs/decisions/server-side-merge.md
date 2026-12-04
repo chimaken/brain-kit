@@ -1,5 +1,9 @@
 # Server-side merge workflow and shared CI steps
 
+> **2026-12-04:** the merge app's token also carries Actions write, for the
+> expedited fix path now in `merge.yml`:
+> [merge-workflow-expedited-fixes.md](merge-workflow-expedited-fixes.md).
+
 **2026-12-03, maintainer Re-ruling 10 ([epic #5253](https://github.com/schlessera/brain-kit/issues/5253), [#5259](https://github.com/schlessera/brain-kit/issues/5259)),
 with the [2026-12-04 decisions on #5259](https://github.com/schlessera/brain-kit/issues/5259#issuecomment-7405233097).**
 It supersedes, in part, the client-side serialization of

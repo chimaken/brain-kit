@@ -341,8 +341,10 @@ runs; product candidates and declared red-main fixes are never held
 ([proof-system lane](../../../../docs/decisions/ci-utility.md#lane-and-qualification-gates)).
 
 While main is red, a declared fix for the open record, forward fix or
-targeted revert alike, may use `bun scripts/integrate.ts confirm <pr>
---fixes-main-run <run-id> --issues owner/repo#N,...`. It dispatches fix probes
+targeted revert alike, may dispatch the merge workflow with
+`-f fixes_main_run=<run-id>` ([decision](../../../../docs/decisions/merge-workflow-expedited-fixes.md)).
+The fallback until the lease retires is `bun scripts/integrate.ts confirm <pr>
+--fixes-main-run <run-id> --issues owner/repo#N,...`. Either one dispatches fix probes
 that must show the record's failing test files red on the exact base and green
 on the exact head, waits for the exact-head fast invariants and squashes under
 the reservation. It refuses category-level failures; use ordinary confirmation
@@ -424,10 +426,16 @@ squashes:
 - the fast-lane evidence, or exact-head confirmation for a core-package PR.
   Add `-f confirm=true` to have the workflow request confirmation and wait for
   it inside the queue.
+- For a declared red-main fix, `-f fixes_main_run=<run-id>` replaces the last
+  four gates with the expedited fix proof: fix probes red on the base and green
+  on the head, plus the head's fast invariants.
 
 Leave `dry_run` at its default to see the decision without merging.
 
-A refusal fails the run, and its log names the gate. A moved head or base
+A refusal fails the run, and its log names the gate. After a merge, the log's
+`issues` field lists the closing issues GitHub closed, and any it left `open`.
+Close an open one by hand once delivery is verified, and report the gap: the
+merge app needs Issues write (added 2026-12-04) for GitHub to close them. A moved head or base
 means: merge main, push, and dispatch again. A real merge runs only from main,
 and only once the merge app's secrets exist. Then verify the squash as in
 **Merge and verify** below.

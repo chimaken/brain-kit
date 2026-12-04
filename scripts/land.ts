@@ -5,7 +5,13 @@
  * (`scripts/merge-gates.ts`), refuses while a client-side lease is live, and
  * squash-merges the exact head with the merge app's token.
  *
- *   PR=<n> HEAD_SHA=<sha> ISSUES=owner/repo#N,... [CONFIRM=true] [DRY_RUN=true] bun scripts/land.ts
+ *   PR=<n> HEAD_SHA=<sha> ISSUES=owner/repo#N,... [CONFIRM=true | FIXES_MAIN_RUN=<run>] [DRY_RUN=true] bun scripts/land.ts
+ *
+ * `FIXES_MAIN_RUN` is the expedited red-main fix (#2940, ported from
+ * `integrate.ts confirm --fixes-main-run`): it declares the PR a fix of the
+ * open record, dispatches fix probes at the exact base and head, requests the
+ * head's fast invariants, waits for them inside the merge queue, and records
+ * the expedited squash on the red-main record.
  *
  * Reads use `GH_TOKEN` (the workflow's read-only token). Only the ready
  * transition and the merge use `BRAIN_MERGE_TOKEN`, the app installation token:
@@ -15,7 +21,9 @@
  */
 import { verifyIntegrationProof as provedIntegration, contractReadiness, latestIntegrationRun } from "./integration-proof";
 import { GitReservationStore, liveLease, reservationServerTime, RENEW_MS, sameCandidate, type Candidate } from "./integration-reservation";
-import { checkMilestones, exactMainCandidate, proofSystemRefusal, redMainRefusal, reviewRefusal, type GateContext } from "./merge-gates";
+import { checkMilestones, exactMainCandidate, expeditedEvidence, probeRuns, proofSystemRefusal, redMainRefusal, reviewRefusal, updateRedMain, type GateContext } from "./merge-gates";
+import { expeditedTests } from "./red-main-expedite";
+import { declareFix, recordExpedited } from "./red-main";
 import { receiptFromBody, receiptRefusal } from "./check-receipt";
 import { touchesCorePackages } from "./fast-lane";
 import { CATEGORIES, type Category } from "./red-main";
@@ -29,6 +37,12 @@ import type { API } from "./proof-api";
 
 /** How long a `CONFIRM` run waits for the candidate confirmation it requested, inside the workflow's 90-minute limit. */
 export const CONFIRM_WAIT_MS = 75 * 60_000;
+/**
+ * How long a merge waits for GitHub to close the PR's closing issues. GitHub closes them
+ * asynchronously after a merge, and skips them without an error when the merging app lacks
+ * Issues write (#5259).
+ */
+export const CLOSE_WAIT = { attempts: 6, ms: 10_000 };
 /** How long it waits for a pending exact-head contract run before requesting confirmation (#3573). */
 const CONTRACT_WAIT_MS = 10 * RENEW_MS;
 
@@ -39,6 +53,8 @@ export interface LandIO {
   /** `gh` with the merge app's token; called only for the ready transition and the merge. */
   ghWrite(...args: string[]): Promise<string>;
   store(): Pick<GitReservationStore, "root" | "git" | "read">;
+  /** The coordination store pushing with the merge app's token; used only for red-main record writes in a real expedited fix. */
+  writeStore(repository: string): Pick<GitReservationStore, "read" | "publishRedMain">;
   now(): number;
   sleep(ms: number): Promise<unknown>;
   out(line: string): void;
@@ -68,7 +84,13 @@ export function landRequest(env: Record<string, string | undefined>) {
     if (value !== "true" && value !== "false") throw new Error(`${name} must be true or false`);
     return value === "true";
   };
-  return { pr, head, issues, dryRun: flag("DRY_RUN"), confirm: flag("CONFIRM") };
+  const fixes = env.FIXES_MAIN_RUN ?? "";
+  if (fixes && (!/^[1-9]\d{0,15}$/.test(fixes) || !Number.isSafeInteger(Number(fixes)))) throw new Error("FIXES_MAIN_RUN must be the open red-main record's main CI run ID");
+  const confirm = flag("CONFIRM");
+  if (fixes && confirm) throw new Error("FIXES_MAIN_RUN and CONFIRM exclude each other: an expedited fix requests its own evidence");
+  const dispatcher = Number(env.DISPATCHER_ID);
+  return { pr, head, issues, dryRun: flag("DRY_RUN"), confirm, fixesRun: fixes ? Number(fixes) : undefined,
+    dispatcher: Number.isSafeInteger(dispatcher) && dispatcher > 0 ? dispatcher : undefined };
 }
 
 /** Hosted categories a fast-lane run's successful jobs proved, by job name (`unit (3)` is `unit`). */
@@ -133,6 +155,7 @@ export async function runLand(io: LandIO): Promise<number> {
 
     const desired = await live(); pass("exact-head candidate on main's tip");
     refuse(await leaseRefusal()); pass("no live client-side lease");
+    if (request.fixesRun !== undefined) return await landExpedited(io, { ...request, fixesRun: request.fixesRun }, { ctx, api, store, repository, desired, clock, live, leaseRefusal, pass, gates });
     refuse(redMainRefusal(ctx, desired)); pass("main is not red for this candidate");
     await checkMilestones(ctx, desired.pr, request.issues); pass("release milestones");
     const body = (await api.json(`pulls/${desired.pr}`)).body;
@@ -168,24 +191,120 @@ export async function runLand(io: LandIO): Promise<number> {
       return 0;
     }
     // Read everything that can change once more, immediately before the merge.
-    if (!sameCandidate(await live(), desired)) throw new Error("Candidate changed before merge");
-    refuse(await leaseRefusal());
-    refuse(redMainRefusal(ctx, desired));
-    if ((await api.json(`pulls/${desired.pr}`)).draft) await io.ghWrite("pr", "ready", String(desired.pr), "--repo", repository);
-    await io.ghWrite("pr", "merge", String(desired.pr), "--repo", repository, "--squash", "--match-head-commit", desired.head);
-    const merged = await api.json(`pulls/${desired.pr}`);
-    if (!merged.merged || !merged.merge_commit_sha) throw new Error("Merge not complete; no delivery claim");
-    const commit = await api.json(`git/commits/${merged.merge_commit_sha}`);
-    if (commit.parents?.length !== 1 || commit.parents[0]?.sha !== desired.base || commit.tree?.sha !== tree) throw new Error("Actual squash parent/tree differ; reconcile actual main before claiming completion");
-    store.git(["fetch", "origin", "main"]); store.git(["merge-base", "--is-ancestor", merged.merge_commit_sha, "origin/main"]);
-    await checkMilestones(ctx, desired.pr, request.issues);
-    io.out(JSON.stringify({ merged: true, sha: merged.merge_commit_sha, pr: desired.pr, head: desired.head, base: desired.base, lane, proofRun: proofRun ?? null, gates,
+    const squash = await squashMerge(io, { ctx, api, store, repository, desired, clock, live, leaseRefusal, pass, gates }, tree!, request.issues);
+    const issues = await closingIssueStates(io, ctx, desired.pr);
+    io.out(JSON.stringify({ merged: true, sha: squash, pr: desired.pr, issues, head: desired.head, base: desired.base, lane, proofRun: proofRun ?? null, gates,
       mainProof: "pending; the squash's own main-push run is the post-merge proof" }));
     return 0;
   } catch (error) {
     io.err(`Merge refused after ${gates.length ? gates.join(", ") : "no gate"}: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }
+}
+
+type Landing = {
+  ctx: GateContext; api: API; store: Pick<GitReservationStore, "root" | "git" | "read">; repository: string; desired: Candidate;
+  clock(): Promise<number>; live(): Promise<Candidate>; leaseRefusal(): Promise<string | null>; pass(gate: string): void; gates: string[];
+};
+
+/**
+ * The expedited red-main fix (#2940, ruling 7 of #2938), ported from `integrate.ts confirm
+ * --fixes-main-run`: a declared fix of the open record's test-level failures merges once fix
+ * probes show those files red on the exact base and green on the exact head, and the head's
+ * fast invariants pass. It skips the receipt, review and proof-system gates exactly as the
+ * client path does. The next main run, which includes the red set, is the complete backstop.
+ */
+async function landExpedited(io: LandIO, request: ReturnType<typeof landRequest> & { fixesRun: number }, landing: Landing): Promise<number> {
+  const { ctx, api, store, repository, desired, clock, live, pass, gates } = landing;
+  const refuse = (refusal: string | null) => { if (refusal) throw new Error(refusal); };
+  const tests = expeditedTests(store.read().redMain, request.fixesRun);
+  pass(`expedited fix of the open red-main record's failing test files (${tests.join(", ")})`);
+  if (request.dryRun) {
+    // Evaluate the red gate as it will read once this PR is declared; write nothing.
+    const declared = declareFix(store.read().redMain, desired.pr, await clock());
+    refuse(redMainRefusal({ ...ctx, store: { ...store, read: () => ({ ...store.read(), redMain: declared }) } }, desired));
+  } else {
+    if (!request.dispatcher) throw new Error("An expedited fix records its dispatcher's numeric GitHub ID (DISPATCHER_ID)");
+    await updateRedMain(io.writeStore(repository), clock, ms => io.sleep(ms), (record, now) => declareFix(record, desired.pr, now));
+    refuse(redMainRefusal(ctx, desired));
+  }
+  pass("declared fix of the open red-main record");
+  await checkMilestones(ctx, desired.pr, request.issues); pass("release milestones");
+  if (request.dryRun) {
+    pass("would dispatch fix probes at the exact base and head, request the head's fast invariants and wait for them");
+    io.out(JSON.stringify({ dryRun: true, wouldMerge: true, expedited: { fixesMainRun: request.fixesRun, tests }, pr: desired.pr, head: desired.head, base: desired.base, gates }));
+    return 0;
+  }
+  const after = { probe: Math.max(0, ...(await probeRuns(ctx)).map(run => run.id)), run: (await latestIntegrationRun(api, "ci.yml", desired))?.id ?? 0 };
+  for (const sha of [desired.base, desired.head]) await io.ghWrite("api", "--method", "POST", `repos/${repository}/actions/workflows/red-main-probe.yml/dispatches`,
+    "-f", "ref=main", "-f", "inputs[purpose]=fix", "-f", `inputs[source_run]=${request.fixesRun}`, "-f", `inputs[sha]=${sha}`, "-f", `inputs[tests]=${JSON.stringify(tests)}`);
+  // A fresh ready request runs the exact-head affected fast invariants; the rest of that run is not waited for.
+  if (!(await api.json(`pulls/${desired.pr}`)).draft) await io.ghWrite("pr", "ready", String(desired.pr), "--repo", repository, "--undo");
+  await io.ghWrite("pr", "ready", String(desired.pr), "--repo", repository);
+  let evidence: Awaited<ReturnType<typeof expeditedEvidence>> | undefined;
+  for (const started = io.now(); ; await io.sleep(RENEW_MS)) {
+    if (io.now() - started >= CONFIRM_WAIT_MS) throw new Error(`Expedited fix evidence did not complete within ${CONFIRM_WAIT_MS / 60_000} minutes`);
+    if (!sameCandidate(await live(), desired)) throw new Error("Candidate changed while its expedited evidence ran");
+    evidence = await expeditedEvidence(ctx, desired, request.fixesRun, after);
+    const pending = [evidence.baseProbe, evidence.headProbe].some(probe => probe?.status !== "completed") || !evidence.feedback ||
+      evidence.feedback.changeset === null || (evidence.feedback.changeset === "success" && evidence.feedback.verify === null);
+    if (!pending) break;
+  }
+  if (evidence.problems.length) throw new Error(`Expedited fix proof refused: ${evidence.problems.join("; ")}`);
+  pass("fix probes red on the exact base and green on the exact head, and the head's fast invariants");
+  // The squash must equal the exact base merged with the exact probed head.
+  const merged = io.mergeTree(desired.base, desired.head, store.root);
+  if (merged.exitCode !== 0) throw new Error("The fix head does not merge cleanly onto the exact base");
+  const squash = await squashMerge(io, landing, merged.stdout.split("\n")[0]!.trim(), request.issues);
+  await updateRedMain(io.writeStore(repository), clock, ms => io.sleep(ms), (record, now) => recordExpedited(record, { pr: desired.pr, head: desired.head, base: desired.base, squash,
+    baseProbe: evidence!.baseProbe!.run, headProbe: evidence!.headProbe!.run, feedbackRun: evidence!.feedback!.run, actor: request.dispatcher!, at: now }, now));
+  const issues = await closingIssueStates(io, ctx, desired.pr);
+  io.out(JSON.stringify({ merged: true, sha: squash, pr: desired.pr, issues, head: desired.head, base: desired.base, lane: "expedited",
+    expedited: { fixesMainRun: request.fixesRun, baseProbe: evidence.baseProbe!.run, headProbe: evidence.headProbe!.run, feedbackRun: evidence.feedback!.run,
+      backstop: "the next main run includes the open red set; only its green result clears the record" }, gates }));
+  return 0;
+}
+
+/**
+ * The PR's closing issues after its merge, once GitHub has had a bounded wait to close them.
+ * An issue still open is reported, never claimed as delivered.
+ */
+export async function closingIssueStates(io: LandIO, ctx: GateContext, pr: number): Promise<{ closed: string[]; open: string[] }> {
+  const closing = JSON.parse(await ctx.gh("pr", "view", String(pr), "--repo", ctx.repository, "--json", "closingIssuesReferences")).closingIssuesReferences ?? [];
+  const refs: string[] = closing.map((issue: { url: string }) => {
+    const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/([1-9]\d*)$/.exec(issue.url);
+    if (!match) throw new Error("Unknown closing-issue identity"); return `${match[1]}#${match[2]}`;
+  });
+  for (let attempt = 0; ; attempt++) {
+    const open: string[] = [];
+    for (const ref of refs) {
+      const [repo, number] = ref.split("#");
+      if (JSON.parse(await ctx.gh("api", `repos/${repo}/issues/${number}`)).state !== "closed") open.push(ref);
+    }
+    if (!open.length || attempt === CLOSE_WAIT.attempts) {
+      if (open.length) io.err(`Merged, but GitHub has not closed ${open.join(", ")}; no delivery is claimed for them. Close them by hand and check the merge app's Issues write`);
+      return { closed: refs.filter(ref => !open.includes(ref)), open };
+    }
+    await io.sleep(CLOSE_WAIT.ms);
+  }
+}
+
+/** Rereads what can change, squash-merges the exact head with the app token, and verifies parent, tree, ancestry and milestones; returns the squash. */
+async function squashMerge(io: LandIO, landing: Landing, tree: string, issues: string[]): Promise<string> {
+  const { ctx, api, store, repository, desired, live, leaseRefusal } = landing;
+  const refuse = (refusal: string | null) => { if (refusal) throw new Error(refusal); };
+  if (!sameCandidate(await live(), desired)) throw new Error("Candidate changed before merge");
+  refuse(await leaseRefusal());
+  refuse(redMainRefusal(ctx, desired));
+  if ((await api.json(`pulls/${desired.pr}`)).draft) await io.ghWrite("pr", "ready", String(desired.pr), "--repo", repository);
+  await io.ghWrite("pr", "merge", String(desired.pr), "--repo", repository, "--squash", "--match-head-commit", desired.head);
+  const merged = await api.json(`pulls/${desired.pr}`);
+  if (!merged.merged || !merged.merge_commit_sha) throw new Error("Merge not complete; no delivery claim");
+  const commit = await api.json(`git/commits/${merged.merge_commit_sha}`);
+  if (commit.parents?.length !== 1 || commit.parents[0]?.sha !== desired.base || commit.tree?.sha !== tree) throw new Error("Actual squash parent/tree differ; reconcile actual main before claiming completion");
+  store.git(["fetch", "origin", "main"]); store.git(["merge-base", "--is-ancestor", merged.merge_commit_sha, "origin/main"]);
+  await checkMilestones(ctx, desired.pr, issues);
+  return merged.merge_commit_sha;
 }
 
 /**
@@ -223,6 +342,8 @@ function processLandIo(): LandIO {
     gh: read,
     ghWrite: (...args) => runGh(args, { trim: true, env: { GH_TOKEN: process.env.BRAIN_MERGE_TOKEN ?? "" }, error: (_args, _code, stderr) => stderr.trim() }),
     store: () => new GitReservationStore(process.cwd()),
+    // The checkout keeps no credentials; only a red-main record write pushes, with the app token.
+    writeStore: repository => new GitReservationStore(process.cwd(), `https://x-access-token:${process.env.BRAIN_MERGE_TOKEN ?? ""}@github.com/${repository}.git`),
     now: () => Date.now(), sleep: ms => Bun.sleep(ms),
     out: line => console.log(line), err: line => console.error(line),
     hasCommit: (sha, cwd) => gitResult(cwd, ["cat-file", "-e", `${sha}^{commit}`]).code === 0,

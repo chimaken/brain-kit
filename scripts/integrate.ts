@@ -6,14 +6,14 @@ import { GitReservationStore, assertLease, holderToken, holds, LEASE_MS, liveLea
 import { contractReadiness, latestIntegrationRun, verifyIntegrationProof as provedIntegration } from "./integration-proof";
 import { declareFix, recordExpedited, type RedMainRecord } from "./red-main";
 import { isAncestor as gitAncestor } from "./red-main-cli";
-import { expeditedProblems, expeditedTests, fixProbeTitle, probeReceipt, type FeedbackEvidence, type ProbeEvidence } from "./red-main-expedite";
+import { expeditedTests } from "./red-main-expedite";
 import { receiptFromBody, receiptRefusal } from "./check-receipt";
 import { reviewGate as recordedReview } from "./review-receipt";
 import { gitResult } from "./lib/git";
 import type { API } from "./proof-api";
 import { classify as classifyProofSystem } from "./proof-system";
 import { checkQualification as qualify, laneRefusal, readLane as laneAt } from "./proof-system-lane";
-import { checkMilestones, exactMainCandidate, mainRunAt as mainRunOf, proofSystemRefusal, redMainRefusal, reviewRefusal as recordedReviewRefusal,
+import { checkMilestones, exactMainCandidate, expeditedEvidence as expeditedFixEvidence, probeRuns as recentProbeRuns, updateRedMain, mainRunAt as mainRunOf, proofSystemRefusal, redMainRefusal, reviewRefusal as recordedReviewRefusal,
   type GateContext } from "./merge-gates";
 import { gh } from "./lib/gh";
 
@@ -135,16 +135,8 @@ export async function runIntegrate(argv: readonly string[], io: IntegrateIO): Pr
     const refusal = redMainRefusal(gates(), desired);
     if (refusal) throw new Error(refusal);
   }
-  async function changeRedMain(update: (record: RedMainRecord, now: number) => RedMainRecord) {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const snapshot = store!.read(), record = update(snapshot.redMain, await clock());
-      if (record === snapshot.redMain) return record;
-      if (scanText("coordination", JSON.stringify(record)).length) throw new Error("Public coordination state failed the leakage gate");
-      if (store!.publishRedMain(snapshot, record)) return record;
-      await io.sleep(100 * 2 ** attempt);
-    }
-    throw new Error("Concurrent coordination update; bounded retries exhausted");
-  }
+  /** Red-main record writes (`updateRedMain`, `scripts/merge-gates.ts`). */
+  const changeRedMain = (update: (record: RedMainRecord, now: number) => RedMainRecord) => updateRedMain(store!, clock, ms => io.sleep(ms), update);
   /** Durable record of an expedited fix: the red-main record (coordination ref history) and a ci-timings event. */
   async function recordExpeditedFix(desired: Candidate, fixesRun: number, squash: string, evidence: Awaited<ReturnType<typeof expeditedEvidence>>) {
     try {
@@ -208,36 +200,9 @@ export async function runIntegrate(argv: readonly string[], io: IntegrateIO): Pr
   const reviewRefusal = (desired: Candidate) => recordedReviewRefusal(gates(), desired);
   async function stopHeartbeat() { if (timer) io.clearInterval(timer); timer = undefined; await pending; }
   const milestones = (pr: number, issueRefs: string[]) => checkMilestones(gates(), pr, issueRefs);
-  async function probeRuns(): Promise<any[]> {
-    return (await api.json(`actions/workflows/red-main-probe.yml/runs?event=workflow_dispatch&per_page=50`)).workflow_runs ?? [];
-  }
-  async function fixProbe(source: number, sha: string, after = 0): Promise<ProbeEvidence | null> {
-    const run = (await probeRuns()).filter(r => r.display_title === fixProbeTitle(source, sha) && r.id > after).sort((a, b) => b.id - a.id)[0];
-    if (!run) return null;
-    if (run.status !== "completed") return { run: run.id, status: run.status, conclusion: null, receipt: null };
-    const jobs = (await api.json(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`)).jobs ?? [];
-    const job = jobs.find((entry: { name: string }) => entry.name === "probe");
-    return { run: run.id, status: "completed", conclusion: run.conclusion, receipt: job ? probeReceipt(await api.log(job.id)) : null };
-  }
-  async function feedbackEvidence(desired: Candidate): Promise<FeedbackEvidence | null> {
-    const run = await latestIntegrationRun(api, "ci.yml", desired);
-    if (!run) return null;
-    const jobs = (await api.json(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`)).jobs ?? [];
-    const find = (name: string) => jobs.find((job: { name: string }) => job.name === name);
-    const done = (job: any) => job?.status === "completed" ? job.conclusion as string : null;
-    const changeset = find("changeset");
-    const cadence = done(changeset) ? /"cadence":\s*"(\w+)"/.exec(await api.log(changeset.id))?.[1] ?? null : null;
-    return { run: run.id, cadence, changeset: done(changeset), verify: done(find("verify")) };
-  }
-  /** Expedited fix evidence for the exact candidate; throws the ruling's refusals. */
-  async function expeditedEvidence(desired: Candidate, fixesRun: number, after = { probe: 0, run: 0 }) {
-    const tests = expeditedTests(store!.read().redMain, fixesRun);
-    for (const sha of [desired.head, desired.base]) if (!io.hasCommit(sha, store!.root)) store!.git(["fetch", "origin", sha]);
-    const deleted = store!.git(["diff", "--name-only", "--no-renames", "--diff-filter=D", `${desired.base}...${desired.head}`]).split("\n").filter(Boolean);
-    const run = await feedbackEvidence(desired), feedback = run && run.run > after.run ? run : null;
-    const [baseProbe, headProbe] = [await fixProbe(fixesRun, desired.base, after.probe), await fixProbe(fixesRun, desired.head, after.probe)];
-    return { tests, baseProbe, headProbe, feedback, problems: expeditedProblems({ tests, base: desired.base, head: desired.head, deleted, baseProbe, headProbe, feedback }) };
-  }
+  const probeRuns = () => recentProbeRuns(gates());
+  /** Expedited fix evidence for the exact candidate (`expeditedEvidence`, `scripts/merge-gates.ts`); throws the ruling's refusals. */
+  const expeditedEvidence = (desired: Candidate, fixesRun: number, after = { probe: 0, run: 0 }) => expeditedFixEvidence(gates(), desired, fixesRun, after);
   async function merge(issueRefs: string[], fixesRun?: number, after?: { probe: number; run: number }) {
     if (!own) throw new Error("Explicit owned reservation required");
     heartbeat();

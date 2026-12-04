@@ -368,9 +368,16 @@ needs exact-head ready confirmation; add `-f confirm=true` and the workflow
 requests that confirmation and waits for it in the queue. The workflow then
 squash-merges with a GitHub App token, so the squash gets its main-push run.
 
+While main is red, `-f fixes_main_run=<run-id>` takes a declared fix through the
+[expedited fix proof](../decisions/merge-workflow-expedited-fixes.md).
+
 A dry run, the default, evaluates every gate and merges nothing. A real merge
 runs only from main and needs the merge app's secrets, `MERGE_APP_CLIENT_ID`
-and `MERGE_APP_PRIVATE_KEY`. A refusal fails the run and the log names the
+and `MERGE_APP_PRIVATE_KEY`. The app has contents, pull requests, workflows, Actions
+and Issues write. Actions write, added on 2026-12-04, dispatches the fix probes.
+Issues write, added the same day, lets GitHub close a merged PR's closing
+issues; without it GitHub skips them silently. The run reports any closing
+issue still open after the merge. A refusal fails the run and the log names the
 gate.
 
 ## Stacked pull requests

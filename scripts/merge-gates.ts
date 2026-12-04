@@ -6,7 +6,10 @@
  */
 import type { GitReservationStore, Candidate } from "./integration-reservation";
 import type { API } from "./proof-api";
-import { gateDecision } from "./red-main";
+import { scanText } from "./check-leakage";
+import { latestIntegrationRun } from "./integration-proof";
+import { gateDecision, type RedMainRecord } from "./red-main";
+import { expeditedProblems, expeditedTests, fixProbeTitle, probeReceipt, type FeedbackEvidence, type ProbeEvidence } from "./red-main-expedite";
 import type { isAncestor as gitAncestor } from "./red-main-cli";
 import type { reviewGate as recordedReview } from "./review-receipt";
 import type { classify as classifyProofSystem } from "./proof-system";
@@ -114,4 +117,55 @@ export async function checkMilestones(ctx: GateContext, pr: number, issueRefs: s
     const [repo, number] = ref.split("#"), issue = JSON.parse(await ctx.gh("api", `repos/${repo}/issues/${number}`));
     if (issue.milestone?.title !== live.milestone.title) throw new Error(`Release milestone mismatch: ${ref}`);
   }
+}
+
+/** Writes the red-main record on the coordination ref, rereading and retrying a concurrent update; a record that fails the leakage gate is never published. */
+export async function updateRedMain(store: Pick<GitReservationStore, "read" | "publishRedMain">, clock: () => Promise<number>, sleep: (ms: number) => Promise<unknown>,
+  update: (record: RedMainRecord, now: number) => RedMainRecord): Promise<RedMainRecord> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const snapshot = store.read(), record = update(snapshot.redMain, await clock());
+    if (record === snapshot.redMain) return record;
+    if (scanText("coordination", JSON.stringify(record)).length) throw new Error("Public coordination state failed the leakage gate");
+    if (store.publishRedMain(snapshot, record)) return record;
+    await sleep(100 * 2 ** attempt);
+  }
+  throw new Error("Concurrent coordination update; bounded retries exhausted");
+}
+
+/** The newest fifty fix, flake and bisect probe dispatches (#2940). */
+export async function probeRuns(ctx: GateContext): Promise<any[]> {
+  return (await ctx.api.json(`actions/workflows/red-main-probe.yml/runs?event=workflow_dispatch&per_page=50`)).workflow_runs ?? [];
+}
+
+async function fixProbe(ctx: GateContext, source: number, sha: string, after = 0): Promise<ProbeEvidence | null> {
+  const run = (await probeRuns(ctx)).filter(r => r.display_title === fixProbeTitle(source, sha) && r.id > after).sort((a, b) => b.id - a.id)[0];
+  if (!run) return null;
+  if (run.status !== "completed") return { run: run.id, status: run.status, conclusion: null, receipt: null };
+  const jobs = (await ctx.api.json(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`)).jobs ?? [];
+  const job = jobs.find((entry: { name: string }) => entry.name === "probe");
+  return { run: run.id, status: "completed", conclusion: run.conclusion, receipt: job ? probeReceipt(await ctx.api.log(job.id)) : null };
+}
+
+async function feedbackEvidence(ctx: GateContext, desired: Candidate): Promise<FeedbackEvidence | null> {
+  const run = await latestIntegrationRun(ctx.api, "ci.yml", desired);
+  if (!run) return null;
+  const jobs = (await ctx.api.json(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`)).jobs ?? [];
+  const find = (name: string) => jobs.find((job: { name: string }) => job.name === name);
+  const done = (job: any) => job?.status === "completed" ? job.conclusion as string : null;
+  const changeset = find("changeset");
+  const cadence = done(changeset) ? /"cadence":\s*"(\w+)"/.exec(await ctx.api.log(changeset.id))?.[1] ?? null : null;
+  return { run: run.id, cadence, changeset: done(changeset), verify: done(find("verify")) };
+}
+
+/**
+ * Expedited fix evidence for the exact candidate (#2940): fix probes newer than `after` red at the
+ * exact base and green at the exact head, and the exact head's fast invariants. Throws the ruling's refusals.
+ */
+export async function expeditedEvidence(ctx: GateContext, desired: Candidate, fixesRun: number, after = { probe: 0, run: 0 }) {
+  const tests = expeditedTests(ctx.store.read().redMain, fixesRun);
+  for (const sha of [desired.head, desired.base]) if (!ctx.hasCommit(sha, ctx.store.root)) ctx.store.git(["fetch", "origin", sha]);
+  const deleted = ctx.store.git(["diff", "--name-only", "--no-renames", "--diff-filter=D", `${desired.base}...${desired.head}`]).split("\n").filter(Boolean);
+  const run = await feedbackEvidence(ctx, desired), feedback = run && run.run > after.run ? run : null;
+  const [baseProbe, headProbe] = [await fixProbe(ctx, fixesRun, desired.base, after.probe), await fixProbe(ctx, fixesRun, desired.head, after.probe)];
+  return { tests, baseProbe, headProbe, feedback, problems: expeditedProblems({ tests, base: desired.base, head: desired.head, deleted, baseProbe, headProbe, feedback }) };
 }

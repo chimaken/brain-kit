@@ -3,7 +3,7 @@
 # the workflow's own token starts no `push` run, and every main gate reads the
 # main-push ci.yml run, so only the app token merges.
 #
-#   gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,... [-f confirm=true] -f dry_run=false
+#   gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,... [-f confirm=true | -f fixes_main_run=<run>] -f dry_run=false
 #
 # `dry_run` (the default) evaluates every gate and merges nothing; it needs no
 # app secret, so it also runs from a branch. A real merge runs only from main.
@@ -30,6 +30,11 @@ on:
         required: false
         type: boolean
         default: false
+      fixes_main_run:
+        description: Expedited red-main fix of this open record's main CI run (fix probes, then a squash)
+        required: false
+        type: string
+        default: ""
       dry_run:
         description: Evaluate every gate and merge nothing
         required: false
@@ -75,6 +80,8 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
           permission-workflows: write
+          permission-actions: write
+          permission-issues: write
       - name: Evaluate every merge gate, then squash-merge the exact head
         env:
           GH_TOKEN: ${{ github.token }}
@@ -83,5 +90,7 @@ jobs:
           HEAD_SHA: ${{ inputs.head_sha }}
           ISSUES: ${{ inputs.issues }}
           CONFIRM: ${{ inputs.confirm }}
+          FIXES_MAIN_RUN: ${{ inputs.fixes_main_run }}
+          DISPATCHER_ID: ${{ github.event.sender.id }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: bun scripts/land.ts
