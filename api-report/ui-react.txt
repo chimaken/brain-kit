@@ -801,6 +801,7 @@ signatures (every public export and the types it is made of)
         networkApprovals?: PendingNetworkApproval[];
         networkReceipts?: NetworkApprovalReceipt[];
         googleReadAnswers?: GoogleReadAnswered[];
+        googleGrantCallsSettled?: string[];
         isStreaming: boolean;
         askUser: AskUserExchange | null;
         lastTouched: number;
