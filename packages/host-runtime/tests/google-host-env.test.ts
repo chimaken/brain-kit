@@ -9,8 +9,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { HOST_ONLY_ENV_PREFIXES, HOST_ONLY_SECRET_ENV, SUBPROCESS_ENV, isHostOnlyEnv } from "../src/internal";
-import { filterSubprocessEnv, parseSubprocessEnvExtra } from "../src/server";
+import { HOST_ONLY_ENV_PREFIXES, HOST_ONLY_SECRET_ENV, SUBPROCESS_ENV, isHostOnlyEnv } from "@schlessera/brain-ui-sdk/internal";
+import { filterSubprocessEnv, parseSubprocessEnvExtra } from "@schlessera/brain-ui-sdk/server";
 import { maintenanceLaunch } from "../src/server/maintenance-worker.js";
 import { workerCommand, type WorkerLaunch } from "../src/server/worker-launcher.js";
 
