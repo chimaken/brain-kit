@@ -22,6 +22,7 @@ type ApprovalsSliceSlice = Pick<ChatState,
   | "addGoogleReadAnswer"
   | "googleReadGrants"
   | "setGoogleReadGrants"
+  | "markGoogleReadGrantsUnverified"
   | "markGoogleReadGrant"
   | "markNetworkApprovalSending"
   | "resetNetworkApprovalSending"
@@ -118,7 +119,7 @@ function appendReceipt(
 
 /** The answered Google read records a chat keeps: the host's own replay bound (`GOOGLE_READ_ANSWER_REPLAY_LIMIT`). */
 const GOOGLE_READ_ANSWERS_KEPT = 500;
-const NO_GOOGLE_READ_GRANTS = { grants: null, ending: [], ended: [] } as const satisfies ChatState["googleReadGrants"][string];
+const NO_GOOGLE_READ_GRANTS = { grants: null, verified: false, ending: [], ended: [] } as const satisfies ChatState["googleReadGrants"][string];
 
 export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice {
   const { set, get, nextId, mutateBuffer, mutateToolHolder } = ctx;
@@ -135,8 +136,9 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
       mutateBuffer(key, (chat) => {
         const list = chat.googleReadAnswers ?? [];
         if (list.some((item) => item.id === answer.id)) return {};
-        const next = [...list, answer].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-        return { googleReadAnswers: next.slice(-GOOGLE_READ_ANSWERS_KEPT) };
+        const next = [...list, answer].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(-GOOGLE_READ_ANSWERS_KEPT);
+        // A replayed record older than every kept one changes nothing, so a new array means a new record.
+        return next.includes(answer) ? { googleReadAnswers: next } : {};
       }),
     googleReadGrants: {},
     setGoogleReadGrants: (sessionId, grants) =>
@@ -144,7 +146,13 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
         const current = state.googleReadGrants[sessionId] ?? NO_GOOGLE_READ_GRANTS;
         // An ended grant is never listed live again, even by a list that was on its way before the end.
         const ended = new Set(current.ended.map((row) => row.id));
-        return { googleReadGrants: { ...state.googleReadGrants, [sessionId]: { ...current, grants: grants.filter((g) => !ended.has(g.id)) } } };
+        return { googleReadGrants: { ...state.googleReadGrants, [sessionId]: { ...current, verified: true, grants: grants.filter((g) => !ended.has(g.id)) } } };
+      }),
+    markGoogleReadGrantsUnverified: (sessionId) =>
+      set((state) => {
+        const current = state.googleReadGrants[sessionId] ?? NO_GOOGLE_READ_GRANTS;
+        if (!current.verified) return state;
+        return { googleReadGrants: { ...state.googleReadGrants, [sessionId]: { ...current, verified: false } } };
       }),
     markGoogleReadGrant: (sessionId, grantId, mark) =>
       set((state) => {
@@ -158,7 +166,7 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           if (!ended.some((r) => r.id === grantId)) ended = [...ended, row ?? { id: grantId, operation: null, grantedAt: 0, expiresAt: 0, answeredCount: 0, limit: 0 }];
           grants = grants ? grants.filter((g) => g.id !== grantId) : grants;
         }
-        return { googleReadGrants: { ...state.googleReadGrants, [sessionId]: { grants, ending, ended } } };
+        return { googleReadGrants: { ...state.googleReadGrants, [sessionId]: { ...current, grants, ending, ended } } };
       }),
 
     markNetworkApprovalSending: (key, toolUseId, scope) =>

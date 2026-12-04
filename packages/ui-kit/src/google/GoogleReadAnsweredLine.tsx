@@ -21,6 +21,8 @@ import { CAPS, Field, META } from "./shared.js";
  * - **One line per request, or one for a run of them** from one call
  *   ("Google asked to read 3 threads: allowed for this session"). The line
  *   says what answered: the session grant, or the search the reads belong to.
+ *   Pass a run only when the records name the same call; a consumer that
+ *   cannot tell passes one entry per line.
  * - **Its details are Google's dialog as the payload carries it**, inert as
  *   on the card: each request's message (bold and line breaks only, a link
  *   or an image stays text, every hidden character drawn as its marker,
@@ -50,7 +52,7 @@ export type GoogleReadGrantState = "live" | "ending" | "ended" | "unknown";
 export type GoogleReadAnsweredBy = { kind: "grant"; grant: GoogleReadGrantState } | { kind: "search" };
 
 export interface GoogleReadAnsweredLineProps {
-  /** The answered requests, oldest first: one, or a run of them from one call, all for one tool. */
+  /** The answered requests, oldest first: one, or a run that names one call, all for one tool. */
   entries: readonly GoogleReadAnsweredEntry[];
   answeredBy: GoogleReadAnsweredBy;
   /** Ends the grant that answered. Offered only for a live grant; a search's reads have none. */

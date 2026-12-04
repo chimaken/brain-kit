@@ -108,6 +108,17 @@ describe("the grant list", () => {
     expect(row.querySelector("[data-google-grant-ended]")!.textContent).toBe("Ended");
   });
 
+  test("an unverified grant offers no control and the list says its check failed", () => {
+    const doc = draw(<GoogleReadGrantList grants={[{ ...threadGrant, state: "unverified" }, messageGrantEnded]} onEnd={() => {}} />);
+    const [stale] = [...doc.querySelectorAll("[data-google-read-grant]")];
+    expect(stale!.getAttribute("data-state")).toBe("unverified");
+    expect(stale!.querySelector("[data-bk-button]"), "LIST_UNVERIFIED_NO_CONTROL").toBeNull();
+    expect(stale!.querySelector("[data-google-grant-unverified]")!.textContent).toBe("Unconfirmed");
+    expect(doc.querySelector("[data-google-grants-unverified]"), "LIST_UNVERIFIED_NOTICE").not.toBeNull();
+    const live = draw(<GoogleReadGrantList grants={[threadGrant]} onEnd={() => {}} />);
+    expect(live.querySelector("[data-google-grants-unverified]"), "a confirmed list carries no notice").toBeNull();
+  });
+
   test("no grants: the empty state", () => {
     const doc = draw(<GoogleReadGrantList grants={[]} onEnd={() => {}} />);
     expect(doc.querySelector("[data-google-grants-empty]")).not.toBeNull();

@@ -696,25 +696,37 @@ const GOOGLE_READ: [story: unknown, name: string, width: 320 | 760 | 1280, heigh
 ];
 
 // Google's reads answered without a card and the chat's read grants (#5215),
-// the card's quieter siblings, on the same matrix: one answered line at rest
-// and opened to Google's dialog, a search's reads grouped and opened, a long
-// dialog unfolded, hostile text in the dialog, a line whose grant ended, and
-// the grant list live, near its limit, with an ended row and empty. These
-// catch a line that grew a second row, a list row that lost its meter or a
-// quote rule that went missing; inertness and the one-press end are the
-// stories' own play functions.
+// the card's quieter siblings, on the same matrix: every state at both widths.
+// The answered line at rest and opened to Google's dialog, a long dialog
+// unfolded, hostile text in the dialog, a line whose grant ended; the grouped
+// line for a search's reads (the design for records that carry an explicit
+// call identity: ui-react draws one line per record until they do); and the
+// grant list live, near its limit, with an ended row, unconfirmed after a
+// failed check, and empty. These catch a line that grew a second row, a list
+// row that lost its meter or a quote rule that went missing; inertness and the
+// one-press end are the stories' own play functions.
 const GOOGLE_READ_ANSWERED: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
   [gReadAnswered.SingleAnswered, "google-read-answered-line", 760, 120],
+  [gReadAnswered.SingleAnsweredNarrow, "google-read-answered-line-phone", 320, 120],
+  [gReadAnswered.SingleAnsweredOpen, "google-read-answered-line-open", 760, 380],
   [gReadAnswered.SingleAnsweredOpenNarrow, "google-read-answered-line-open-phone", 320, 440],
   [gReadAnswered.SearchGrouped, "google-read-answered-search-grouped", 760, 840],
   [gReadAnswered.SearchGroupedNarrow, "google-read-answered-search-grouped-phone", 320, 980],
+  [gReadAnswered.LongDialog, "google-read-answered-long", 760, 520],
   [gReadAnswered.LongDialogNarrow, "google-read-answered-long-phone", 320, 660],
+  [gReadAnswered.HostileDialog, "google-read-answered-hostile", 760, 420],
   [gReadAnswered.HostileDialogNarrow, "google-read-answered-hostile-phone", 320, 500],
+  [gReadAnswered.EndedGrant, "google-read-answered-ended", 760, 120],
   [gReadAnswered.EndedGrantNarrow, "google-read-answered-ended-phone", 320, 120],
   [gReadGrants.Live, "google-read-grants", 760, 320],
   [gReadGrants.LiveNarrow, "google-read-grants-phone", 320, 360],
+  [gReadGrants.NearLimit, "google-read-grants-near-limit", 760, 240],
   [gReadGrants.NearLimitNarrow, "google-read-grants-near-limit-phone", 320, 240],
+  [gReadGrants.Ended, "google-read-grants-ended", 760, 320],
   [gReadGrants.EndedNarrow, "google-read-grants-ended-phone", 320, 340],
+  [gReadGrants.Unverified, "google-read-grants-unverified", 760, 360],
+  [gReadGrants.UnverifiedNarrow, "google-read-grants-unverified-phone", 320, 400],
+  [gReadGrants.Empty, "google-read-grants-empty", 760, 200],
   [gReadGrants.EmptyNarrow, "google-read-grants-empty-phone", 320, 200],
 ];
 /** Like `inViewport`, with the outer window grown to fit, so a tall card is captured at 1:1 rather than scaled down. */

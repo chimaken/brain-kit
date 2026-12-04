@@ -16,7 +16,9 @@ import { META, When, type GmailDate } from "./shared.js";
  * answers Google's requests for that one operation with Allow once, for up
  * to 24 hours or 100 requests. Each row says which operation, when it was
  * granted, when it lapses and how many of its requests it has answered, and
- * ends it in one press. Presentational only: times arrive formatted, as
+ * ends it in one press. A row the consumer could not confirm with the host
+ * (`unverified`) is shown as what the host last said, offers no end, and the
+ * list says its check failed. Presentational only: times arrive formatted, as
  * every Gmail component's do; the kit never computes a time.
  */
 
@@ -30,8 +32,12 @@ export interface GoogleReadGrant {
   answeredCount: number;
   /** The most it answers: the host's 100. */
   limit: number;
-  /** Absent means live. `ending` while the end is on its way; `ended` once it is. */
-  state?: "live" | "ending" | "ended";
+  /**
+   * Absent means live. `ending` while the end is on its way; `ended` once it
+   * is; `unverified` when the latest check with the host failed, so the row is
+   * only what the host last said: it offers no end and claims nothing live.
+   */
+  state?: "live" | "ending" | "ended" | "unverified";
 }
 
 export interface GoogleReadGrantListProps {
@@ -56,8 +62,9 @@ const rowTitle: CSSProperties = { flex: 1, minWidth: 0, font: `600 13px/1.35 ${f
 function Row({ grant, onEnd }: { grant: GoogleReadGrant; onEnd?: (id: string) => void }) {
   const state = grant.state ?? "live";
   const ended = state === "ended";
+  const unverified = state === "unverified";
   const left = Math.max(0, grant.limit - grant.answeredCount);
-  const near = !ended && grant.limit > 0 && grant.answeredCount >= grant.limit * NEAR;
+  const near = state === "live" || state === "ending" ? grant.limit > 0 && grant.answeredCount >= grant.limit * NEAR : false;
   const pct = grant.limit > 0 ? Math.round((grant.answeredCount / grant.limit) * 100) : 0;
   return (
     <li
@@ -67,9 +74,11 @@ function Row({ grant, onEnd }: { grant: GoogleReadGrant; onEnd?: (id: string) =>
       data-near={near ? "" : undefined}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0, minHeight: 28 }}>
-        <span style={{ ...rowTitle, color: ended ? color.inkMute : color.ink }}>{SENTENCE[grant.operation]}</span>
+        <span style={{ ...rowTitle, color: ended || unverified ? color.inkMute : color.ink }}>{SENTENCE[grant.operation]}</span>
         {ended ? (
           <span style={{ ...META, flex: "none" }} data-google-grant-ended="">Ended</span>
+        ) : unverified ? (
+          <span style={{ ...META, flex: "none" }} data-google-grant-unverified="">Unconfirmed</span>
         ) : onEnd ? (
           <Button
             label="End"
@@ -94,7 +103,7 @@ function Row({ grant, onEnd }: { grant: GoogleReadGrant; onEnd?: (id: string) =>
           {`${grant.answeredCount} of ${grant.limit} requests answered`}
           {near ? ` · ${left} left` : ""}
         </span>
-        {ended ? null : (
+        {ended || unverified ? null : (
           <span aria-hidden="true" style={{ flex: "1 1 80px", minWidth: 60, display: "flex" }}>
             <Meter value={pct} tone={near ? "gold" : "teal"} height={4} />
           </span>
@@ -111,6 +120,12 @@ export function GoogleReadGrantList(p: GoogleReadGrantListProps) {
         <Icon icon="repeat" size={14} color={accent.amber.ink} />
         <span style={{ flex: 1, minWidth: 0 }}>Gmail · read grants</span>
       </div>
+      {p.grants.some((grant) => grant.state === "unverified") ? (
+        <p role="status" style={{ ...note, display: "flex", gap: 6, alignItems: "flex-start", color: accent.gold.ink }} data-google-grants-unverified="">
+          <span style={{ flex: "none", display: "inline-flex", paddingTop: 2 }}><Icon icon="attention" size={12} color={accent.gold.ink} /></span>
+          <span>Brain couldn't check these grants with the host just now. Any of them may have ended; none can be ended from here until the check succeeds.</span>
+        </p>
+      ) : null}
       {p.grants.length === 0 ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 4 }} data-google-grants-empty="">
           <p style={{ margin: 0, font: `500 12.5px/1.5 ${font.body}`, color: color.inkDim }}>No read grants in this chat.</p>

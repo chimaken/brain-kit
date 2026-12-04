@@ -375,11 +375,18 @@ export interface GoogleReadGrantRow {
 
 /**
  * A session's Google read grants (#5215): the host's last list (`null` until
- * one answers), the ends on their way from this screen, and the grants this
- * screen ended, kept as the host last listed them so their rows can say so.
+ * one answers), whether the latest read of it succeeded, the ends on their
+ * way from this screen, and the grants this screen ended, kept as the host
+ * last listed them so their rows can say so.
  */
 export interface GoogleReadGrantsView {
   grants: readonly GoogleReadGrantRow[] | null;
+  /**
+   * The latest read of the list succeeded, so `grants` is the host's current
+   * word. False after a failed read: `grants` is then only the last evidence,
+   * and nothing in it is shown as live or offers an end until a read succeeds.
+   */
+  verified: boolean;
   ending: readonly string[];
   /** A grant ended from a line before any list named it has no `operation`: no row draws it. */
   ended: readonly (Omit<GoogleReadGrantRow, "operation"> & { operation: GoogleReadGrantRow["operation"] | null })[];
@@ -585,6 +592,8 @@ export interface ChatState {
   /** The session's Google read grants as the host last listed them, and the ends this screen sent (#5215). */
   googleReadGrants: Record<string, GoogleReadGrantsView>;
   setGoogleReadGrants: (sessionId: string, grants: GoogleReadGrantRow[]) => void;
+  /** The latest read of the list failed: what it last said is kept, unverified (#5215). */
+  markGoogleReadGrantsUnverified: (sessionId: string) => void;
   /** `ending` while this screen's end is on its way, `ended` once the host answered it, `live` when it failed. */
   markGoogleReadGrant: (sessionId: string, grantId: string, state: "ending" | "ended" | "live") => void;
   markNetworkApprovalSending: (key: ChatKey, toolUseId: string, scope?: NetworkApprovalScope) => void;

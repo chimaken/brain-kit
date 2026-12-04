@@ -78,6 +78,26 @@ export const Empty = meta.story({
 });
 export const EmptyNarrow = Empty.extend({ ...narrow });
 
+const UNVERIFIED_NOTE =
+  "Brain couldn't check these grants with the host just now. Any of them may have ended; none can be ended from here until the check succeeds.";
+
+/** The latest check with the host failed: what it last said stays, unconfirmed, with nothing to press; an ended row stays ended. */
+export const Unverified = meta.story({
+  args: { grants: [{ ...searchGrantNearLimit, state: "unverified" }, messageGrantEnded] },
+  ...desktop,
+  play: async ({ canvasElement, parameters }) => {
+    const [stale, ended] = rows(canvasElement);
+    await expect(stale!.dataset.state).toBe("unverified");
+    await expect(stale!.querySelector("[data-bk-button]"), "UNVERIFIED_NO_CONTROL").toBeNull();
+    await expect(stale!.querySelector("[data-google-grant-unverified]")!.textContent).toBe("Unconfirmed");
+    await expect(stale!.hasAttribute("data-near"), "an unconfirmed count claims no urgency").toBe(false);
+    await expect(ended!.dataset.state).toBe("ended");
+    await expect(canvasElement.querySelector("[data-google-grants-unverified]")!.textContent).toBe(UNVERIFIED_NOTE);
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 0 });
+  },
+});
+export const UnverifiedNarrow = Unverified.extend({ ...narrow });
+
 /** Each End sends its own grant's id, once per press; a row being ended is inert. */
 export const EndOnce = meta.story({
   args: { grants: [threadGrant, { ...searchGrantNearLimit, state: "ending" }] },
