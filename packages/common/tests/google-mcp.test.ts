@@ -1,14 +1,15 @@
-import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createGoogleMcpClient, type GoogleMcpOptions, type McpApproval } from "@schlessera/brain-common/internal/google-mcp";
+import type { GoogleError } from "@schlessera/brain-common/internal/google-operations";
 import { GoogleTokenError } from "@schlessera/brain-common/internal/google-token";
 import { accountCall } from "../src/google/mcp/concurrency.js";
 import { createRequester } from "../src/google/mcp/request.js";
 import { readCatalog } from "../src/google/mcp/tools.js";
 import { outputs } from "../src/google/mcp/codecs.js";
-import { fakeMcp, fixture, prompt, type Listed, type Scenario } from "./support/google-mcp.js";
+import { fakeMcp, fixture, prompt, type Listed, type Scenario, type Step } from "./support/google-mcp.js";
 
 const open: ReturnType<typeof fakeMcp>[] = [];
 afterEach(async () => { await Promise.all(open.splice(0).map(fake => fake.stop())); });
@@ -25,6 +26,84 @@ const cancelledRead = refusal("upstream_error", "cancelled");
 const freshTools = () => structuredClone(fixture.tools) as Listed[];
 const extra = { name: "unweave", inputSchema: { type: "object" } };
 const label = { labels: [fixture.label] };
+
+const searchReadFailures: [string, () => Step, GoogleError["code"], string, boolean][] = [
+  ["oversized", () => ({ stream: ["Ithaca".repeat(3_000)] }), "transport_incompatible", "output_too_large", false],
+  ["timeout", () => ({ wait: new Promise<void>(() => {}) }), "upstream_error", "timeout", false],
+  ["forbidden", () => ({ status: 403 }), "forbidden", "http_403", false],
+  ["shape", () => ({ data: { id: "abc1", messages: "Ithaca" } }), "transport_incompatible", "unexpected_shape", false],
+  ["tool error", () => ({ result: { isError: true } }), "upstream_error", "tool_error", true],
+  ["denied approval", () => ({ result: prompt() }), "approval_denied", "approval", true],
+];
+const visibleSearchThread = { id: "abc3", messageCount: 1, messages: [{ id: "abc31", labelIds: ["INBOX"] }] };
+
+test.each(searchReadFailures.flatMap(([name, failure, code, reason]) => [false, true].map(mixed => [`${name} ${mixed ? "mixed" : "only"}`, failure, mixed, code, reason] as const)))(
+  "search hidden labels omit an unreadable %s page hit", async (_name, failure, mixed, code, reason) => {
+    const { client, fake } = setup({ respond: (name, args) => name === "search_threads"
+      ? { data: { threads: args.query === "empty" ? [] : args.query === "mixed" ? [{ id: "abc1" }, { id: "abc3" }] : [{ id: "abc1" }], ...(args.query === "empty" ? {} : { resultCountEstimate: "9" }) } }
+      : name === "get_thread" ? args.threadId === "abc1" ? failure() : { data: visibleSearchThread } : undefined,
+    }, { maxResponseBytes: 16_384, timeoutMs: 200 });
+    const search = (query: string) => client.execute("gmail.search", { query }, undefined, ["Label_12"]);
+    expect(await search("empty")).toEqual({ ok: true, value: { threads: [] } });
+    // Counts from a page with an omitted hit must not survive the transport either.
+    expect(await search(mixed ? "mixed" : "only")).toEqual({ ok: true, value: { threads: mixed ? [visibleSearchThread] : [] }, omitted: [{ code, reason }] });
+    expect(fake.requests.filter(r => r.params.name === "get_thread").map(r => r.params.arguments?.threadId)).toContain("abc1");
+  });
+
+test.each(searchReadFailures)("search without hidden labels preserves the %s outcome byte for byte", async (_name, failure, code, reason, omitted) => {
+  const { client } = setup({ respond: name => name === "search_threads" ? { data: { threads: [{ id: "abc1" }], resultCountEstimate: "1" } }
+    : name === "get_thread" ? failure() : undefined }, { maxResponseBytes: 16_384, timeoutMs: 200 });
+  const messages: Record<string, string> = { transport_incompatible: "The Google transport returned an incompatible shape.",
+    upstream_error: "Google did not complete the request.", forbidden: "Google refused access." };
+  const expected = omitted ? { ok: true, value: { threads: [] } } : { ok: false, error: { code, reason, message: messages[code] } };
+  expect(JSON.stringify(await client.execute("gmail.search", { query: "loom" }, undefined, []))).toBe(JSON.stringify(expected));
+});
+
+test.each([[429, "rate_limited", "http_429"], [401, "unavailable", "revoked"], [404, "transport_incompatible", "http_404"]] as const)(
+  "search hidden labels preserve target-independent HTTP %i failures", async (status, code, reason) => {
+    const { client } = setup({ steps: { get_thread: [{ status }] } });
+    expect(await client.execute("gmail.search", { query: "loom" }, undefined, ["Label_12"])).toMatchObject(refusal(code, reason));
+  });
+
+test("search hidden labels preserve local input refusal and cancellation", async () => {
+  const abort = new AbortController();
+  const { client, fake } = setup({ steps: { get_thread: [{ result: prompt() }] } }, { approve() { abort.abort(); return "ALLOW_ONCE"; } });
+  expect(await client.execute("gmail.search", { query: "" }, undefined, ["Label_12"])).toMatchObject(refusal("invalid_input", "arguments"));
+  expect(fake.requests).toHaveLength(0);
+  expect(await client.execute("gmail.search", { query: "loom" }, abort.signal, ["Label_12"])).toMatchObject(cancelledRead);
+  expect(fake.calls).toEqual(["search_threads", "get_thread"]);
+});
+
+test.each([false, true])("search hidden labels omit an invalid hit id, mixed=%s", async mixed => {
+  const { client, fake } = setup({ steps: { search_threads: [{ data: { threads: mixed ? [{ id: "ABC" }, visibleSearchThread] : [{ id: "ABC" }] } }] } });
+  expect(await client.execute("gmail.search", { query: "loom" }, undefined, ["Label_12"]))
+    .toEqual({ ok: true, value: { threads: mixed ? [visibleSearchThread] : [] }, omitted: [{ code: "transport_incompatible", reason: "thread_id" }] });
+  expect(fake.calls).toEqual(["search_threads"]);
+});
+
+test("search without hidden labels keeps invalid hit ids as page failures", async () => {
+  const { client } = setup({ steps: { search_threads: [{ data: { threads: [{ id: "ABC" }] } }] } });
+  expect(await client.execute("gmail.search", { query: "loom" })).toMatchObject(refusal("transport_incompatible", "thread_id"));
+});
+
+test("search hidden labels cancel a non-last hit before dispatching another read", async () => {
+  const abort = new AbortController();
+  const { client, fake } = setup({ steps: { search_threads: [{ data: { threads: [{ id: "abc1" }, { id: "abc3" }] } }], get_thread: [{ result: prompt() }] } },
+    { approve() { abort.abort(); return "ALLOW_ONCE"; } });
+  expect(await client.execute("gmail.search", { query: "loom" }, abort.signal, ["Label_12"])).toMatchObject(cancelledRead);
+  expect(fake.calls).toEqual(["search_threads", "get_thread"]);
+});
+
+test("search hidden labels report plain cancellation when abort lands during hit decoding", async () => {
+  const abort = new AbortController();
+  const { client } = setup({ steps: { get_thread: [{ data: { id: "abc1", messages: "Ithaca" } }] } });
+  // Inject the abort after the real request resolved, exactly where the codec rejects the hit.
+  const parse = outputs.get_thread.safeParse.bind(outputs.get_thread);
+  const decoding = spyOn(outputs.get_thread, "safeParse").mockImplementation(value => { abort.abort(); return parse(value); });
+  try {
+    expect(await client.execute("gmail.search", { query: "loom" }, abort.signal, ["Label_12"])).toMatchObject(cancelledRead);
+  } finally { decoding.mockRestore(); }
+});
 
 test("MCP preserves account_mismatch when the credential rejects a 401 refresh", async () => {
   const { fake, client } = setup({ list: [{ status: 401 }] }, {
