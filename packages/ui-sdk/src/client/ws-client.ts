@@ -26,7 +26,7 @@
  * Bun and Node 22+ all provide. State belongs to the consumer; this owns the
  * socket.
  */
-import { ACTIVITY_COMPUTE_CAPABILITY, APPROVAL_UPDATES_CAPABILITY, ASK_RECEIPTS_CAPABILITY, ATTACHMENT_READS_CAPABILITY, FOLLOW_UP_QUEUE_CAPABILITY, IMAGE_MARKUP_CAPABILITY, NETWORK_APPROVAL_SCOPES_CAPABILITY, NETWORK_GRANTS_CAPABILITY, SESSION_SAFETY_CAPABILITY, LIVENESS_CAPABILITY, PROTOCOL_REV } from "../protocol.js";
+import { ACTIVITY_COMPUTE_CAPABILITY, APPROVAL_UPDATES_CAPABILITY, ASK_RECEIPTS_CAPABILITY, ATTACHMENT_READS_CAPABILITY, FOLLOW_UP_QUEUE_CAPABILITY, IMAGE_MARKUP_CAPABILITY, NETWORK_APPROVAL_SCOPES_CAPABILITY, NETWORK_GRANTS_CAPABILITY, SESSION_SAFETY_CAPABILITY, LIVENESS_CAPABILITY, PROTOCOL_REV, PROTOCOL_REV_CLIENT_ECHO } from "../protocol.js";
 import type { ClientMessage, ConsumerServerMessage } from "../protocol.js";
 import { parseServerMessage } from "../schemas.js";
 
@@ -162,9 +162,16 @@ const REPLY_KEYS: Readonly<Record<string, "toolUseId" | "requestId">> = {
 };
 
 /**
- * Cap on remembered requests. A turn that raises thousands of approvals
- * without answering them must not grow this without bound; the oldest are
- * dropped, which costs an echo, not correctness.
+ * Cap on remembered pending requests (#5391). Answered replies (including those
+ * carrying an explicit `turnId`) and host-closed requests (`tool_resolution`,
+ * `tool_result`, non-pending `ask_answer_receipt`) release their entries so
+ * ordinary traffic never hits this cap. If a runaway turn still exceeds 256
+ * simultaneously tracked requests, the oldest entry is evicted to keep memory
+ * bounded. Under `PROTOCOL_REV_CLIENT_ECHO`, a host discards any reply without
+ * a `turnId`, so eviction is not free: `send()` fails closed (sends nothing
+ * and returns `false`) when a reply has neither an explicit nor a remembered
+ * turn on a rev-3+ connection, leaving the card pending until the caller
+ * supplies a turn or the host re-announces the request.
  */
 const MAX_TRACKED_REQUESTS = 256;
 
@@ -355,13 +362,22 @@ export class BrainUiClient {
       });
     }
 
+    // Release tracked entries when the host closes a request (#5391).
+    if (frame.type === "tool_resolution" || frame.type === "tool_result") {
+      this.turnByRequest.delete(frame.toolUseId);
+    } else if (frame.type === "ask_answer_receipt" && frame.state !== "pending") {
+      this.turnByRequest.delete(frame.requestId);
+    }
+
     // Remember which turn raised this request, so its reply echoes THAT turn.
     const requestKey = REQUEST_KEYS[frame.type];
     const turnId = (frame as { turnId?: string }).turnId;
     if (requestKey && typeof turnId === "string" && turnId) {
       const id = (frame as unknown as Record<string, unknown>)[requestKey];
       if (typeof id === "string" && id) {
-        if (this.turnByRequest.size >= MAX_TRACKED_REQUESTS) {
+        if (this.turnByRequest.has(id)) {
+          this.turnByRequest.delete(id);
+        } else if (this.turnByRequest.size >= MAX_TRACKED_REQUESTS) {
           const oldest = this.turnByRequest.keys().next().value;
           if (oldest !== undefined) this.turnByRequest.delete(oldest);
         }
@@ -398,7 +414,9 @@ export class BrainUiClient {
    */
   send(msg: ClientMessage): boolean {
     if (this.ws?.readyState !== 1) return false;
-    const { frame, settles } = this.withTurnId(msg);
+    const prepared = this.withTurnId(msg);
+    if (!prepared) return false;
+    const { frame, settles } = prepared;
     try {
       this.ws.send(JSON.stringify(frame));
     } catch {
@@ -410,16 +428,25 @@ export class BrainUiClient {
     return true;
   }
 
-  /** Stamp the turn id of the request this frame replies to, if known, and name that request. */
-  private withTurnId(msg: ClientMessage): { frame: ClientMessage; settles?: string } {
-    if ("turnId" in msg && msg.turnId) return { frame: msg }; // an explicit id wins
+  /**
+   * Stamp the turn id of the request this frame replies to, if known, and name
+   * that request so a successful send releases its map entry. Returns `null`
+   * when speaking `PROTOCOL_REV_CLIENT_ECHO` and no turn is known, refusing to
+   * send a turnless reply that the host would silently discard (#5391).
+   */
+  private withTurnId(msg: ClientMessage): { frame: ClientMessage; settles?: string } | null {
     const replyKey = REPLY_KEYS[msg.type];
     if (!replyKey) return { frame: msg };
     const id = (msg as unknown as Record<string, unknown>)[replyKey];
-    if (typeof id !== "string" || !id) return { frame: msg };
-    const turnId = this.turnByRequest.get(id);
-    if (!turnId) return { frame: msg };
-    return { frame: { ...msg, turnId } as ClientMessage, settles: id };
+    const settles = typeof id === "string" && id ? id : undefined;
+    if ("turnId" in msg && msg.turnId) return { frame: msg, settles }; // an explicit id wins and still releases its entry
+    if (!settles) return { frame: msg };
+    const turnId = this.turnByRequest.get(settles);
+    if (!turnId) {
+      if (this.protocolRev !== null && this.protocolRev >= PROTOCOL_REV_CLIENT_ECHO) return null;
+      return { frame: msg };
+    }
+    return { frame: { ...msg, turnId } as ClientMessage, settles };
   }
 
   close(): void {
