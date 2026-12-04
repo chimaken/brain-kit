@@ -71,13 +71,13 @@ packages; the third covers all eight.
 
 | Scenario | Wall | Peak RSS |
 | --- | --- | --- |
-| Today: `tsc -p` per package, main's configs, the pilot packages in build order, cold | 14.1–14.5 s for 7, 15.0 s for 8 (sum; core 4.3–4.5 s, ui-sdk 5.2–5.3 s) | 1,070–1,079 MiB (ui-sdk) |
+| Today: `tsc -p` per package, the configs at [`9d08dc182`](https://github.com/schlessera/brain-kit/tree/9d08dc182458bd2042d827e301a5c542277f72e7) (7) and [`ad5634394`](https://github.com/schlessera/brain-kit/tree/ad5634394df34524e15ff7a549b4e661b89aedec) (8), the pilot packages in build order, cold | 14.1–14.5 s for 7, 15.0 s for 8 (sum; core 4.3–4.5 s, ui-sdk 5.2–5.3 s) | 1,070–1,079 MiB (ui-sdk) |
 | Pilot `tsc -b`, cold (no `dist/`, no build info) | 10.2–11.5 s | 1,195–1,470 MiB |
 | Pilot `tsc -b`, nothing changed | 0.08 s | 85–87 MiB |
 | Body-only edit in `common` (its `.d.ts` unchanged) | 0.6–0.7 s | 281–303 MiB |
 | API edit in `common` (its `.d.ts` changes) | 5.1–5.3 s | 845–854 MiB |
 | Body-only edit in `ui-sdk` | 1.2 s | 415–427 MiB |
-| `bun run build`, all 20 packages before `apify`, main's configs | 78.1 s | 1,666 MiB |
+| `bun run build`, all 20 packages before `apify`, the configs at [`9d08dc182`](https://github.com/schlessera/brain-kit/tree/9d08dc182458bd2042d827e301a5c542277f72e7) | 78.1 s | 1,666 MiB |
 | `bun run build`, all 20 packages before `apify`, pilot configs | 78.1 s | 1,653 MiB |
 | `bun run build`, all 21 packages, pilot configs with `apify` | 79.5 s | 1,659 MiB |
 
@@ -109,8 +109,11 @@ printf '\n// probe\n' >> $U
 /usr/bin/time -v node_modules/.bin/tsc -b --verbose $B               # body edit, ui-sdk
 git checkout -- $U && node_modules/.bin/tsc -b $B
 node_modules/.bin/tsc -b --extendedDiagnostics $B                    # per-project detail
-# Today's baseline: check out main's tsconfig.build.json for the eight
-# packages, delete their dist/, then run `tsc -p` on each in the order above.
+# Today's baseline: check out the packages' tsconfig.build.json at
+# ad5634394df34524e15ff7a549b4e661b89aedec for the eight packages, or at
+# 9d08dc182458bd2042d827e301a5c542277f72e7 for the seven (drop apify from P),
+# e.g. git show <sha>:packages/$p/tsconfig.build.json > packages/$p/tsconfig.build.json,
+# delete their dist/, then run `tsc -p` on each in the order above.
 ```
 
 ## Findings
