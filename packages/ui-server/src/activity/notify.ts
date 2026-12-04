@@ -69,6 +69,8 @@ export interface ActivityNotifier {
   acknowledgeAll(): number | Promise<number>;
   /** Retention: delete acknowledged intents untouched for longer than this. */
   pruneAcknowledged(olderThanMs: number): number | Promise<number>;
+  /** @internal How many still-stuck runs this notifier remembers flagging (#5263). */
+  flaggedStuckRuns?(): number;
 }
 
 /** Global cap on intents CREATED per hour — failure-storm circuit. */
@@ -89,7 +91,11 @@ const DEFAULT_STUCK_THRESHOLD_MS = 45 * 60 * 1000;
 export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNotifier {
   const { db, store, isWatched, log } = deps;
   const cursorKey = "activity.notify.cursor";
-  /** Runs already flagged as stuck this process lifetime (tag also guards). */
+  /**
+   * Runs flagged as stuck that are still stuck (tag also guards). A run that
+   * leaves the stuck scan has ended and is forgotten (#5263); the stored
+   * intent still refuses a second stuck notice for it.
+   */
   const stuckFlagged = new Set<string>();
 
   function latestCursor(database: Database): number {
@@ -226,6 +232,7 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
   }
 
   return {
+    flaggedStuckRuns: () => stuckFlagged.size,
     tick(tickAt) {
       const now = tickAt ?? Date.now();
       try {
@@ -268,7 +275,10 @@ export function createActivityNotifier(deps: ActivityNotifierDeps): ActivityNoti
           (v): v is number => typeof v === "number" && v > 0
         );
         const scanThreshold = Math.min(defaultThreshold, ...overrideValues);
-        for (const span of store.findStuck(scanThreshold, now)) {
+        const stuck = store.findStuck(scanThreshold, now);
+        const stillStuck = new Set(stuck.map(span => span.runId));
+        for (const runId of stuckFlagged) if (!stillStuck.has(runId)) stuckFlagged.delete(runId);
+        for (const span of stuck) {
           if (stuckFlagged.has(span.runId) || isPillLabel(span)) continue;
           const threshold = span.jobName ? (overrides[span.jobName] ?? defaultThreshold) : defaultThreshold;
           if (now - span.startedAt < threshold) continue;
