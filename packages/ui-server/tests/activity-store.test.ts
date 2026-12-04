@@ -14,6 +14,7 @@ import { createTurnLifecycle } from "../src/activity/turn-lifecycle.js";
 import {
   createActivityStore,
   rowToRunRollup,
+  type RunRollupDbRow,
   type ActivityStore,
   type RollupPricing,
 } from "../src/activity/store.js";
@@ -946,7 +947,7 @@ describe("activity store: effective cost (migration 010)", () => {
     }
 
     const mapped = rowToRunRollup(
-      db.query("SELECT * FROM activity_run_rollups WHERE run_id = 'pre'").get()
+      db.query("SELECT * FROM activity_run_rollups WHERE run_id = 'pre'").get() as RunRollupDbRow
     );
     expect(mapped.effectiveCostUsd).toBeNull();
     expect(mapped.billingMode).toBeNull();
@@ -967,7 +968,7 @@ describe("activity store: effective cost (migration 010)", () => {
     db.close();
 
     // ...and a value that got written around them degrades to null on read.
-    expect(rowToRunRollup({ run_id: "x", billing_mode: "free" }).billingMode).toBeNull();
+    expect(rowToRunRollup({ run_id: "x", billing_mode: "free" } as Partial<RunRollupDbRow> as RunRollupDbRow).billingMode).toBeNull();
   });
 
   /** Seed one finished cron run with per-child usage and roll it up. */

@@ -30,6 +30,7 @@ const PLANTED: Record<string, { files: Record<string, string>; needles: string[]
   "check-unused-exports.ts": { files: { "packages/ui-server/src/probe.ts": "export const probe = 1;\n" }, needles: ["packages/ui-server/src/probe.ts:1: `probe`"] },
   "check-icon-imports.ts": { files: { "packages/ui-react/src/raw-icon.tsx": 'import { Sun } from "lucide-react";\nexport const Dawn = Sun;\n' }, needles: ["packages/ui-react/src/raw-icon.tsx:1:"] },
   "check-sqlite-prepare.ts": { files: { "packages/ui-server/src/ledger.ts": 'export const crew = (db: { prepare(sql: string): unknown }) => db.prepare("SELECT name FROM crew");\n' }, needles: ["packages/ui-server/src/ledger.ts:1:"] },
+  "check-sqlite-open.ts": { files: { "packages/ui-server/src/harbour.ts": 'import { Database } from "bun:sqlite";\nexport const harbour = () => new Database(":memory:");\n' }, needles: ["packages/ui-server/src/harbour.ts:1:"] },
   "check-import-cycles.ts": { files: { "packages/core/src/ithaca.ts": 'import { troy } from "./troy";\nexport const ithaca = () => troy;\n',
     "packages/core/src/troy.ts": 'import { ithaca } from "./ithaca";\nexport const troy = () => ithaca;\n' }, needles: ["packages/core/src/ithaca.ts\n  packages/core/src/troy.ts"] },
   // Joined so that this file holds no tmp-path site of its own.

@@ -1,4 +1,4 @@
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { readSnapshot } from "../db/write-worker.js";
 import type {
   HygieneAction,
