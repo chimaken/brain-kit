@@ -49,15 +49,16 @@ written. The deletion of the dormant isolated CI build operation stands.
 ## Measured
 
 Host: 16 cores, 30 GB, TypeScript 6.0.3, Bun 1.4.4, one run at a time; all
-22 packages.
+22 packages; two series. Before this ruling every `bun run build`, repeat or
+not, rebuilt all 22 packages (71.6 s on the same host).
 
 | `bun run build` | Wall | Peak RSS |
 | --- | --- | --- |
-| After `bun run clean` | 50.1 s | 1,044 MiB |
-| Nothing changed | 0.40–0.43 s | 86 MiB |
-| One-line edit in a leaf (`ui-server`) | 8.1 s (one package) | 1,041 MiB |
-| One-line edit in `common` (every dependent updates through `tsc -b`) | 11.4 s | 576 MiB |
-| `--force` | 49.6 s | 1,044 MiB |
+| After `bun run clean` | 49.5–50.1 s | 1,041–1,044 MiB |
+| Nothing changed | 0.40–0.43 s | 75–86 MiB |
+| One-line edit in a leaf (`ui-server`) | 8.1 s (one package) | 1,041–1,047 MiB |
+| One-line edit in `common` (18 packages: `common` from clean, every dependent through `tsc -b`) | 11.3–11.4 s | 576–587 MiB |
+| `--force` | 49.4–49.6 s | 1,041–1,044 MiB |
 
 ## Why
 
