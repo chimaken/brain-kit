@@ -163,6 +163,20 @@ process.exit(code);
     expect(existsSync(join(root, "packages/odysseus/dist/index.js")), "DIST_EMITTED").toBe(true);
   });
 
+  test("no script under scripts/ launches bunx or requires it on PATH (#5257)", () => {
+    // build-repeat-observation.ts only observes the launcher for a receipt; a
+    // missing bunx leaves that observation unknown and never fails a build.
+    const observesOnly = new Set(["build-repeat-observation.ts"]);
+    // Any string that is, or starts a shell command with, bunx: an argv entry,
+    // a spawn or exec command name, or a `which` lookup. Comment lines are not code.
+    const launches = /["'`]bunx(?:["'`]|\s)/;
+    const code = (text: string) => text.split("\n").filter(line => !/^\s*(?:\/\/|\/?\*)/.test(line)).join("\n");
+    const offenders = [...new Bun.Glob("**/*.{ts,tsx,mjs,cjs,js}").scanSync(join(ROOT, "scripts"))]
+      .filter(file => !file.startsWith("tests/") && !observesOnly.has(file))
+      .filter(file => launches.test(code(readFileSync(join(ROOT, "scripts", file), "utf8"))));
+    expect(offenders, "SCRIPTS_LAUNCH_BUNX").toEqual([]);
+  });
+
   test("root package.json typecheck sets the 6 GB Node heap limit", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
       scripts?: Record<string, string>;
