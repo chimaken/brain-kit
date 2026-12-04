@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { actionProblems, CI_WORKFLOWS, checkCIWorkflows, publicationWorkflowProblems, WORKSPACE_BUILD_ARTIFACT, WORKSPACE_BUILD_CONSUMERS, workflowProblems } from "../check-ci-workflows.ts";
+import { actionProblems, CI_WORKFLOWS, checkCIWorkflows, mergeWorkflowProblems, publicationWorkflowProblems, WORKSPACE_BUILD_ARTIFACT, WORKSPACE_BUILD_CONSUMERS, workflowProblems } from "../check-ci-workflows.ts";
 import { ACTION_PINS, actionPinProblems, pinned } from "../action-pins.ts";
 import { expandWorkflow, loadActions } from "../workflow-actions.ts";
 import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS } from "../proof-shards.ts";
@@ -1049,4 +1049,27 @@ test("one workspace build per run feeds every built-package category, which neve
     expect(original.includes(from), `FIXTURE:${label}`).toBe(true);
     expect(workflowProblems(original.replace(from, to), "ci.yml"), label).toContain(`ci.yml: ${refusal}`);
   }
+});
+
+describe("the server-side merge workflow (#5259)", () => {
+  const text = read("merge.yml");
+  test("the workflow in the tree passes", () => { expect(mergeWorkflowProblems(text)).toEqual([]); });
+  for (const [label, from, to, problem] of [
+    ["PULL_REQUEST_TRIGGER", "on:\n  workflow_dispatch:\n", "on:\n  pull_request_target:\n  workflow_dispatch:\n", "a merge runs only on a manual dispatch"],
+    ["REAL_MERGE_BY_DEFAULT", "        description: Evaluate every gate and merge nothing\n        required: false\n        type: boolean\n        default: true\n",
+      "        description: Evaluate every gate and merge nothing\n        required: false\n        type: boolean\n        default: false\n", "default to a dry run"],
+    ["WRITE_TOKEN", "  contents: read\n  actions: read\n", "  contents: write\n  actions: read\n", "the workflow token must stay read-only"],
+    ["CANCELLABLE_QUEUE", "  cancel-in-progress: false\n", "  cancel-in-progress: true\n", "never cancel each other"],
+    ["PER_PR_GROUP", "  group: merge-main\n", "  group: merge-${{ inputs.pr }}\n", "the one merge-main group"],
+    ["PR_HEAD_CODE", "          persist-credentials: false\n          fetch-depth: 0\n", "          persist-credentials: false\n          fetch-depth: 0\n          ref: ${{ inputs.head_sha }}\n", "never a PR head"],
+    ["NO_BRANCH_GUARD", "        if: ${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}\n", "        if: ${{ !inputs.dry_run && false }}\n", "refuse any ref but main"],
+    ["TOKEN_IN_A_DRY_RUN", "        id: token\n        if: ${{ !inputs.dry_run }}\n", "        id: token\n", "secrets may only mint the merge app's scoped token"],
+    ["WIDER_TOKEN", "          permission-workflows: write\n", "          permission-workflows: write\n          permission-administration: write\n", "secrets may only mint the merge app's scoped token"],
+    ["SECRET_ELSEWHERE", "          GH_TOKEN: ${{ github.token }}\n", "          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n", "secrets may only mint the merge app's scoped token"],
+    ["TOKEN_LEAKS_TO_A_STEP", "      - uses: ./.github/actions/setup\n", "      - uses: ./.github/actions/setup\n      - name: Ithaca\n        env:\n          T: ${{ steps.token.outputs.token }}\n        run: echo sailing\n", "the merge token may reach scripts/land.ts only"],
+    ["INTERPOLATED_INPUT", "          exit 1\n", "          echo ${{ inputs.pr }}\n          exit 1\n", "untrusted expression in run script: inputs.pr"],
+  ] as const) test(`refuses ${label}`, () => {
+    expect(text.split(from), `ONE_SITE:${label}`).toHaveLength(2);
+    expect(mergeWorkflowProblems(text.replace(from, to)).join("\n"), label).toContain(problem);
+  });
 });
