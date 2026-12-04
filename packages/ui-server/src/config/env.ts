@@ -777,14 +777,14 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
       "`brain google connect` writes it from the host's shell, run with the same BRAIN_UI_GOOGLE_TOKEN_KEY as the server; connect never creates the home. " +
       "It must exist before the server starts, as a directory with mode 0700 owned by the user the server runs as, neither inside nor holding the brain, the database directory, a host path workers see " +
       "(the server's HOME, the Bun runtime, the system directories and the /etc files workers bind, /proc, /dev) or a temp area (/tmp, /var/tmp, /dev/shm, TMPDIR). " +
-      "It is checked at first use and on every later use, never at boot: a home that fails a check makes the Google tools answer unavailable with the reason, and the server boots and serves chats as usual. " +
+      "It is checked at first use and on every later use, never at boot: a home that fails a check makes Google reads answer unavailable with the reason, and the server boots and serves chats as usual. " +
       "Every worker's view covers it as it resolved at boot, a cron job's included (the cron runner reads it from the emitted environment for that alone), but only where a mask is safe for every launcher to lay: " +
       "an existing directory neither inside nor holding the brain, holding none of the other areas, inside no host path workers see except the server's HOME, and below none of /tmp, /proc and /dev, so a misplaced setting never stops a worker from starting. " +
       "A home strictly inside the server's HOME (but not inside what the SSH sync transport binds, which no mask reaches), the database directory or another temp area is still covered while its check refuses it; " +
       "with a separate worker identity (BRAIN_UI_WORKER_IDENTITY_HELPER), a home behind a directory that identity cannot search gets no mask, because no worker can reach it. " +
       "A home created, replaced or moved after the server started is refused until a restart. " +
       "The standalone `brain google` default home under the server's HOME (~/.local/share/brain/google) is covered by the same rules, where it exists at boot. Never passed to any subprocess or worker.",
-    default: "(unset — the Google tools answer unavailable)",
+    default: "(unset — Google reads answer unavailable)",
     required: false,
   },
   {
@@ -793,15 +793,15 @@ export const ENV_VARS: readonly EnvVarDescriptor[] = [
       "The secret the token file in BRAIN_UI_GOOGLE_HOME is encrypted with (scrypt, then AES-256-GCM), used verbatim; at least 32 characters. Generate one with `openssl rand -base64 32`, " +
       "and keep it: a token file sealed with another key does not open, and the account must be connected again. " +
       "Read once at boot and handed only to the host's Google credential; never passed to any subprocess, worker, prompt, log or response. " +
-      "Unset or shorter than 32 characters, while BRAIN_UI_GOOGLE_HOME is set, the Google tools answer unavailable with the reason and the server boots as usual.",
-    default: "(unset — the Google tools answer unavailable)",
+      "Unset or shorter than 32 characters, while BRAIN_UI_GOOGLE_HOME is set, Google reads answer unavailable with the reason and the server boots as usual.",
+    default: "(unset — Google reads answer unavailable)",
     required: false,
   },
   {
     name: "BRAIN_GOOGLE_LEDGER",
     description:
       "Absolute path of the shared Google ledger, private to the host user and outside every brain. " +
-      "Read once at boot and kept host-only. Remembered Google approvals and send replay evidence use this file; sends refuse without it. Deleting or restoring this ledger can re-enable sending bytes already sent; standalone approval management (`brain google approvals` / `revoke`) " +
+      "Read once at boot and kept host-only. It retains remembered Google approvals and historical send replay evidence. Every real-host Gmail write refuses as transport_incompatible/writes_unavailable until #4213 and #4214 port writes to MCP, regardless of this file; deleting or restoring it cannot enable sending. Standalone approval management (`brain google approvals` / `revoke`) " +
       "requires this same absolute path explicitly. The file is private (0600) in a host-owned directory that is not group- or other-writable. An in-memory database requires an explicit absolute BRAIN_GOOGLE_LEDGER, otherwise remembered approvals are unavailable. Never passed to a worker.",
     default: "DB_PATH.google-ledger.sqlite; unset with an in-memory database",
     required: false,

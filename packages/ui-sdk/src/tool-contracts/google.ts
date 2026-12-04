@@ -9,8 +9,9 @@
  * account, a credential or an endpoint. Names, descriptions and schemas are
  * fixed whatever the host's configuration, so configuring Google never
  * changes a session's tools (D44): every tool is always listed and decides
- * availability when it is called. The four write tools answer `unavailable`
- * until concrete Gmail writes land (#4213/#4214).
+ * availability when it is called. The four write tools answer
+ * `transport_incompatible/writes_unavailable` until writes are ported to MCP
+ * (#4213/#4214). The transport-neutral write engine and mail cards are retained.
  *
  * Two views. A `structured` payload carries only host-validated typed values:
  * Gmail-minted ids, label ids and the owner's label names (escaped), RFC 3339

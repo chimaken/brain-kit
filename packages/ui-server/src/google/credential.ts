@@ -10,7 +10,7 @@
  * The home and the token file are checked at first use and again on every
  * later use, a cached token's included, never at boot. A home that fails a
  * check, a missing or short key, or a token file that is gone or does not
- * open makes Google answer `unavailable` with the reason, and nothing else
+ * open makes Google reads answer `unavailable` with the reason, and nothing else
  * on the host changes: the server boots and serves chats as before. Each
  * call looks at the home and the file as they are now, so a repair, a
  * reconnect or a disconnect is seen on the next call.

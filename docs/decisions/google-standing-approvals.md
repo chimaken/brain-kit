@@ -1,35 +1,18 @@
-# Google standing approval authority
+# Google standing approval storage and continuity
 
-Rulings for [#4212](https://github.com/schlessera/brain-kit/issues/4212),
-carried forward from the G2 integration work as a short record under
-[Re-ruling 2](short-immutable-records.md). Complements the
-[Google Workspace decision](google-workspace.md): a standing grant must keep
-its account binding and may never revive after its restricted interval ends.
-Current transport availability belongs in the
-[Google integration contract](../integration-contract/wire.md#google-write-results-and-admission-additive-4211).
+**2026-11-26, G2 ruling recorded in [#4632](https://github.com/schlessera/brain-kit/pull/4632) for [#4212](https://github.com/schlessera/brain-kit/issues/4212).**
+The date is when the sections were written on G2. Carries the
+[original storage and continuity ruling](https://github.com/schlessera/brain-kit/blob/874eab413c3ce6c684b0ec737a7ff014d589e5e1/docs/decisions/google-workspace.md#standing-approval-storage-and-continuity-4212)
+as a short record under [Re-ruling 2](short-immutable-records.md), alongside
+the [account-resolution dispatch window](google-account-dispatch-window.md).
+Current storage details belong in the
+[standing admission contract](../integration-contract/wire.md#google-standing-admission-additive-4212).
 
-## Account-resolution dispatch window (#4212)
+## Ruling and rationale
 
-The host resolves the verified credential's account before preparing a write
-and again as the last await before execution. Grants and inverses use the
-lowercased resolved address. A changed address refuses that call; a missing or
-unreadable identity is unavailable. The final admission callback stays
-synchronous and rereads local grant liveness (`createGoogleWriteEngine`,
-`packages/ui-server/src/google/write-engine.ts`).
-
-Every pre-read and write request must bind to that same resolved account.
-This prevents a credential identity change during preparation from silently
-retargeting a standing approval. It does not prevent another mail client
-changing labels or a draft between a pre-read and the write: Google supplies
-no compare-and-swap protection for that interval. Live disposable-account
-write proof remains a maintainer-run release qualification.
-
-## Standing approval storage and continuity (#4212)
-
-Remembered approvals use the host-only `BRAIN_GOOGLE_LEDGER`, defaulting on the
-server to `DB_PATH.google-ledger.sqlite`. Standalone management requires that
-same path explicitly, as Apify does. The ledger lives outside every brain and
-is masked from workers, including its WAL/SHM files. It does not live in the
+Remembered approvals use the host-only `BRAIN_GOOGLE_LEDGER`. Standalone
+management requires that same path explicitly, as Apify does. The ledger lives
+outside every brain and is masked from workers, including its WAL/SHM files. It does not live in the
 Google credential home. Server and CLI use one shared hash of the canonical
 brain root. Reopening on each operation prevents stale authority after deletion
 or replacement; missing-file reads are empty and only a grant creates a file.
@@ -37,7 +20,7 @@ or replacement; missing-file reads are empty and only a grant creates a file.
 A standing grant is written only after the post-card account read agrees.
 Session grants await a transaction and then recheck identity again; mismatch
 withdraws that new grant. Failure to store the standing part preserves the
-owner's exact once-only approval and returns `standingChoice: "not_kept"`.
+owner's exact once-only approval.
 Reservation failure still refuses because the finite budget could not be charged.
 
 Normal-state invalidation is enforced on the safety projection's underlying
@@ -55,12 +38,10 @@ not detectable from the stored policy hashes.
 
 Governance events can be read by authenticated non-owners. Standing-store
 diagnostics therefore contain only a fixed message and error class; detailed
-credential-redacted causes stay in host logs. Listing allowances never writes.
+credential-redacted causes stay in host logs.
 
 Continuity checks run only on changes that can restore normal state, scoped
 to the changed collection's session and canonical owner/generation group.
-Collection, record and pending lookups use persistent indexes. Old-epoch
-allowances are cleared at host startup, even when concrete writes are disabled.
 
 Continuity and the safety projection share one rule for a record payload or a
 detector acknowledgement: a value that SQLite's single-argument `json_valid`
@@ -74,19 +55,13 @@ or not, and keeps its allowances. The projection throws for that scope instead
 of reading trust from the value. While the value remains, the scope never reads
 as normal, so no normal interval can pass unseen, and an allowance kept there
 cannot admit a call. Valid JSON that is not an array acknowledges no detector
-in either reader. Nothing here needs SQLite newer than single-argument
-`json_valid`: Bun on macOS uses the system SQLite.
+in either reader.
 
 A session restricted only by a pending reservation loses its allowance when
 that reservation commits: the safety commit (`safetyCommit`,
-`packages/ui-server/src/governance/safety-store.ts`) releases the reservation
+`packages/ui-server/src/governance/event-writes.ts`) releases the reservation
 before inserting the occurrence, so the database briefly becomes normal inside the
 transaction. This fail-closed case deliberately preserves safety-store ordering.
-
-The ledger directory may be 0755: it must be host-owned and not writable by
-group or others, matching Apify; the ledger itself remains private (0600).
-An ephemeral UI database needs an explicit absolute `BRAIN_GOOGLE_LEDGER`;
-without it remembered approvals are unavailable.
 
 A lost session-grant reply or failed account-change withdrawal schedules
 idempotent cleanup by card ID. Pending-withdrawal cards are immediately excluded

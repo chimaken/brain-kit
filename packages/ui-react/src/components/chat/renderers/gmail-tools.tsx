@@ -10,8 +10,9 @@
 // account's label list) reach the fallback, which is safe for text a
 // stranger wrote.
 //
-// The four write tools are not bound here: they answer `unavailable` until
-// the write engine lands (#4211), and their cards are #4216's.
+// The four write tools are not bound here: they answer
+// `transport_incompatible/writes_unavailable` until the MCP port (#4213/#4214).
+// The retained write engine and mail cards are wired separately (#4216).
 
 import { useMemo } from "react";
 import { parseToolPayload, visibleToolName, type RendererPack, type ToolCallView, type ToolRenderer } from "@schlessera/brain-ui-sdk/client";

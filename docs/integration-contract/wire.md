@@ -3724,8 +3724,10 @@ owner can revoke it in Apify settings.
 
 ### Google mail approval (additive, #4211)
 
-`tool_approval_request.kind` additionally accepts `google`. Its `input` must
-validate as the strict `GoogleMailApproval` schema. Every card has `operation`,
+The retained mail branch of `tool_approval_request.kind: "google"` validates
+`input` as the strict `GoogleMailApproval` schema; read approvals use the
+disjoint read schema. Real-host writes refuse before raising a card until
+#4213/#4214 port them to MCP. Every mail card has `operation`,
 `effect: "reversible" | "irreversible"`, `tainted`, `entities`, strict
 `offers: { allow_always, allow_for_session }` booleans and a prepared `payload`:
 
@@ -3755,7 +3757,8 @@ Google choices are forwarded distinctly as `PermissionDecision`, including
 when `updatedInput` is present; other kinds retain their existing behavior.
 Neither a generic tool grant nor a generic Always allow answer authorizes or
 persists a Google grant. Additively (#4212), the Google ledger retains remembered approvals and the
-UI-server database retains session allowances; dedicated UI remains separate.
+UI-server database retains session allowances; dedicated mail cards and
+allowance management are present.
 The write host must validate offered choices, unchanged input and current
 authority before dispatch. Decline retains the existing `tool_denial` shape.
 
@@ -4177,6 +4180,17 @@ The shared ledger uses `BRAIN_GOOGLE_LEDGER` (server default:
 outside the brain and masked from workers. Brain identities are opaque hashes of
 canonical brain paths, shared by host and CLI. Operations reopen the ledger,
 so deletion reads empty and replacement cannot leave old approvals live.
+The ledger file is private (0600); its host-owned directory may be 0755 but
+must not be group- or other-writable. An in-memory UI database needs an
+explicit absolute ledger path, otherwise remembered approvals are unavailable.
+Listing allowances never writes. Collection, record and pending lookups use
+persistent indexes; old-epoch allowances are cleared at host startup even
+while concrete writes are disabled.
+
+Continuity and the safety projection both treat payloads rejected by SQLite's
+single-argument `json_valid` as unreadable, including JSON5, JSONB and
+over-depth JSON. No newer SQLite feature is required: Bun on macOS uses
+the system SQLite.
 
 Durable normal transitions clear allowances at the underlying safety tables,
 including recorder-latch recovery and reservation release, even with no Google

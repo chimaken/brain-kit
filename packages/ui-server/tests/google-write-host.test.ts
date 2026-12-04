@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { openGoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
 import { createGoogleAllowances } from "../src/google/allowances.js";
 import { watchdogMs } from "../../../scripts/test-deadlines.js";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, mock, test } from "bun:test";
 import { createUiDb } from "../src/db/client.js";
 import { createGoogleStateWrites, isDraftSendLocked } from "../src/google/state-writes.js";
 import { createGoogleToolsHost, type GoogleToolsTurn } from "../src/google/host.js";
@@ -51,16 +51,20 @@ function fixture(mode: "ask" | "allow" = "ask", limit?: number) {
   if (limit !== undefined) policy = { ...policy, limits: { ...policy.limits, reversible_per_turn: limit } };
   const frozen = structuredClone(policy);
   safety = { ...safety, policyHash: JSON.stringify(policy) };
+  const audit = mock<NonNullable<Parameters<typeof createGoogleToolsHost>[0]["audit"]>>(async (scope, event) => {
+    if (!event.standingFailures?.length) return;
+    const { insertGovernanceEvent, governanceEventRow } = await import("../src/governance/events.js");
+    insertGovernanceEvent(db, governanceEventRow({ kind: "google_call", payload: event, ...scope, model: null, profile: null }));
+  });
   const host = createGoogleToolsHost({ credential: { status: async () => { throw new Error("No credential reads in write-engine tests"); }, accessToken: async () => { throw new Error("No token reads in write-engine tests"); }, onInvalidToken: async () => false },
     principal: () => owner ? "owner" : "not_owner", untrusted: async () => {},
-    audit: async (scope, event) => { if (!event.standingFailures?.length) return; const { insertGovernanceEvent, governanceEventRow } = await import("../src/governance/events.js");
-      insertGovernanceEvent(db, governanceEventRow({ kind: "google_call", payload: event, ...scope, model: null, profile: null })); }, now: () => clock,
+    audit, now: () => clock,
     writes: { brainId: "brain", hostEpoch: epoch, ledger: () => ledger, allowances, resolveAccount: async () => ({ ok: true, value: identity }), currentPolicyHash: () => JSON.stringify(policy), state, ready: () => true, currentPolicy: () => policy,
       isDraftLocked: (account, draft, epoch, at) => isDraftSendLocked(db, "brain", account, draft, epoch, at),
       preparedWrites: { "gmail.modify": (_, call) => prepare(call), "gmail.draft.send": (_, call) => prepare(call),
         "gmail.draft.save": (_, call) => prepare(call), "gmail.draft.delete": (_, call) => prepare(call) } } });
   cleanup.unshift(() => host.close?.());
-  return { db, state, ledger, allowances, turn, host, controller, cards,
+  return { db, state, ledger, allowances, turn, host, controller, cards, audit,
     setPolicy: (next: typeof policy) => { policy = next; safety = { ...safety, policyHash: JSON.stringify(next) }; },
     identity: (next: string) => { identity = next; }, clock: (next: number) => { clock = next; }, now: () => clock,
     tainted: (next: boolean) => { tainted = next; }, owner: (next: boolean) => { owner = next; }, dispatched: () => dispatched, prepares: () => prepares,
@@ -77,7 +81,10 @@ test("google missing write factory uses the transport availability refusal", asy
   const result = await f.host.call(f.turn, { tool: "brain_google_gmail_trash", input: { message_ids: ["19a0c3d2e4f50601"] } });
   expect(result, "GOOGLE_MISSING_FACTORY_REFUSAL").toMatchObject({ ok: false, error: { code: "transport_incompatible", reason: "writes_unavailable" } });
   expect([f.prepares(), f.dispatched(), f.cards.length]).toEqual([0, 0, 0]);
-  expect(f.db.query("SELECT COUNT(*) n FROM governance_events").get()).toEqual({ n: 0 });
+  expect(f.audit, "GOOGLE_MISSING_FACTORY_NO_AUDIT").not.toHaveBeenCalled();
+  // Control: this spy observes an ordinary engine call's audit callback.
+  expect(await f.call()).toMatchObject({ ok: true });
+  expect(f.audit, "GOOGLE_AVAILABLE_FACTORY_AUDITED").toHaveBeenCalledTimes(1);
 });
 
 test("google remembers an unedited always answer for the next reversible call", async () => {

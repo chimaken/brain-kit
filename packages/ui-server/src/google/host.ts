@@ -127,7 +127,8 @@ interface GoogleToolsHostOptions {
    */
   untrusted: (turn: GoogleToolsTurn, event: { tool: GmailReadToolName; detail: string }) => Promise<void>;
   /**
-   * Records one audit line per Google call (plan §6 step 13): the governance
+   * Records one audit line per Google call except write availability refusals
+   * (plan §6 step 13): the governance
    * event `google_call`, which the safety projection never reads. Awaited, but
    * never load-bearing: a failure to record it is reported and changes no
    * answer.
@@ -440,6 +441,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         result = refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, { code: "upstream_error", reason: null, message: "The Gmail read failed." });
       }
       const answer = result;
+      if (!answer.ok && answer.error.code === "transport_incompatible" && answer.error.reason === "writes_unavailable") return answer;
       await audited(() => {
         let sessionId: string | null = null;
         try { sessionId = turn.sessionId(); } catch { /* Unbound. */ }

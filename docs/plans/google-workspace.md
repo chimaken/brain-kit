@@ -14,16 +14,18 @@ The plan exists because the work spans `brain-common`, `brain-ui-sdk`,
 CLI. The units have a required order, and an approval layer built on the wrong
 effect model would have to be rebuilt for every later service.
 
-The real host currently refuses all five Gmail write operations at availability
+The real host and standalone CLI currently refuse all five Gmail write operations at availability
 with `transport_incompatible/writes_unavailable`, before a card, decision,
-inverse, digest, journal effect or request. The transport-neutral engine and
+inverse, digest, journal effect or request. A `writes_unavailable` refusal
+records no `google_call` audit, including when the engine lacks a factory.
+The transport-neutral engine and
 its stub-backed tests retain the following contracts for the MCP port in
 #4213 and #4214. Production writes remain unavailable until those MCP ports.
 
 ## 1. Outcome
 
-A hosted chat turn can search and read your mail, triage it, prepare drafts,
-and send a message after you approve it. It can read your calendars, find free
+The target is a hosted chat turn that can search and read your mail, triage it,
+prepare drafts, and send a message after you approve it. It can read your calendars, find free
 time, create events, and invite people after you approve it. The credential
 stays with the host. The worker never holds it, cannot read it and cannot
 reach Google as you except through a host tool.
@@ -376,9 +378,10 @@ google:
   owner keeps, say, security mail out of the model provider's reach (§14 Q11).
 - **`standalone.reversible`** is separate because a terminal has no session, so
   no taint and no card: an owner who allows card-less archives in hosted turns
-  has not thereby allowed a local agent to do them. Default `deny`. It admits
-  only where the operation's effective mode is also `allow`, because `ask`
-  refuses in a terminal.
+  has not thereby allowed a local agent to do them. Default `deny`. The MCP
+  port target admits only where the operation's effective mode is also `allow`,
+  because `ask` refuses in a terminal. The key is currently validated and
+  reported by `brain google status`, but enables no write before #4213/#4214.
 - **Search results are filtered on per-thread labels.** A search hit lists at
   most five of its thread's messages, each with its label ids, and the thread's
   `messageCount`, but no thread-level labels (Google's `search_threads`
@@ -738,9 +741,10 @@ above that line and did not change with the transport.
 
 **Tools.** Nine tools, in every interactive roster on both backends, as the GitHub
 tools are: always present, always loaded, deciding availability at call time.
-G1b registers the six Gmail tools, the write tools answering `unavailable` until
-G2 lands (as the GitHub write tools were declared before they were wired); C1
-registers the three Calendar tools. So the roster changes twice, not at every
+G1b registers the six Gmail tools. The G2 integration retains their schemas
+but refuses every real-host write with `transport_incompatible/writes_unavailable`
+until #4213 and #4214 port writes to MCP; the write engine and cards are present.
+C1 registers the three Calendar tools. So the roster changes twice, not at every
 landing. Sessions retained from before a change see the new tools on their next
 turn, as happened when the GitHub tools shipped; their retained append keeps its
 earlier bytes. Every interactive session pays the schemas and the brief line from
@@ -803,6 +807,10 @@ and training confirmations with revoke, disconnect, and policy edits through
 policy proposals.
 
 ## 10. Postures, front doors and the credential boundary
+
+The write columns below are MCP port targets. Every current real-host and
+standalone Gmail write refuses with `transport_incompatible/writes_unavailable`;
+policy `allow` and standing grants cannot enable one before #4213/#4214.
 
 | Surface | Read | Reversible | Irreversible |
 | --- | --- | --- | --- |
@@ -897,11 +905,14 @@ When a local coding agent runs as the same OS user as the brain CLI, it can
 reach the encrypted standalone token file and its key. A same-user process with
 both can act within the granted scopes, and nothing brain-kit does can stop it. The standalone CLI therefore uses its own home (`BRAIN_GOOGLE_HOME`,
 default under `$XDG_DATA_HOME/brain/google/`, never inside a brain repository;
-`brain doctor` fails if it is), connects read-only unless `--write` is given,
-admits only modify and draft create, under `standalone.reversible: allow` (a
-draft update needs a snapshot store it does not have, so it escalates), never
-runs irreversible operations, and says in its docs and in `brain google status`
-that a local agent with shell access is inside the boundary.
+`brain doctor` fails if it is), and connects read-only. `connect --write`
+refuses until write scopes are decided. Even with `standalone.reversible: allow`, every Gmail write
+currently refuses with `transport_incompatible/writes_unavailable` until
+#4213/#4214. The port target admits only modify and draft create under that
+key and an effective mode of `allow`; draft update needs a snapshot store the
+standalone CLI does not have, so it escalates. Irreversible operations still
+need a hosted owner card. The docs and `brain google status` say that a local
+agent with shell access is inside the boundary.
 
 ### Disconnect, revocation and where Google data lives
 
@@ -1035,6 +1046,10 @@ epic. Until a brain's policy has a `google` block the features are off, but from
 G1b every interactive session carries the tools and the brief line.
 
 ### Gmail
+
+These are delivery targets. G2 retains the engine, cards and allowance
+management; concrete hosted and standalone writes require the MCP ports in
+#4213/#4214 and refuse at availability until those ports.
 
 | Landing | Contents |
 | --- | --- |
