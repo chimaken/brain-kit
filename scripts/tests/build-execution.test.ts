@@ -177,6 +177,15 @@ process.exit(code);
     expect(offenders, "SCRIPTS_LAUNCH_BUNX").toEqual([]);
   });
 
+  test("typecheck flags reach only the compilers that accept them (#5257)", async () => {
+    const { PARTITIONS, typecheckRuns } = await import("../typecheck");
+    const [checkJs, packages, ...partitions] = typecheckRuns(["--force", "--verbose", "--extendedDiagnostics"]);
+    expect(checkJs!.args, "CHECKJS_TAKES_NO_BUILD_FLAG").toEqual(["--noEmit", "-p", "scripts/tsconfig.mjs.json", "--extendedDiagnostics"]);
+    expect(packages!.args, "PACKAGES_TAKE_EVERY_FLAG").toEqual(["-b", "tsconfig.check.json", "--force", "--verbose", "--extendedDiagnostics"]);
+    // Two partitions run at once and share the package projects: neither may force a rebuild of them.
+    expect(partitions.map(run => run.args), "PARTITIONS_NEVER_FORCE").toEqual(PARTITIONS.map(config => ["-b", config, "--verbose", "--extendedDiagnostics"]));
+  });
+
   test("root package.json typecheck runs the partitioned typecheck (#5257)", () => {
     const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
       scripts?: Record<string, string>;
