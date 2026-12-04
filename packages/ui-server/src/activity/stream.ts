@@ -203,6 +203,7 @@ export function createActivityStream(store: AwaitableActivityStore, log?: Logger
   function ensurePolling() {
     if (pollHandle || subscriptions.size === 0) return;
     pollHandle = setInterval(() => pump(), POLL_INTERVAL_MS);
+    pollHandle.unref?.();
   }
 
   function stopPollingIfIdle() {

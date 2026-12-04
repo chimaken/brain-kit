@@ -278,6 +278,7 @@ export function createBrainRoutes(deps: BrainRoutesDeps): Hono<AppEnv> {
         keepalive = setInterval(() => {
           stream.write(": keepalive\n\n").catch(() => {});
         }, 15_000);
+        keepalive.unref?.();
 
         // Merge stderr into stdout — brain sync spawns a nested Claude Code
         // process whose output goes to stderr. The command comes from
