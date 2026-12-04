@@ -29,8 +29,9 @@ const LOCAL_CAPTURE_STOP_TIMEOUT_MS = 3000;
 
 /**
  * Why a recording ended. `interrupted` is the browser ending it on its own:
- * the track ended (an OS interruption, the device went away) or the recorder
- * failed.
+ * the track ended (an OS interruption, the device went away), the recorder
+ * failed, or it did not report its stop within 3 s, so its last chunk may be
+ * missing.
  */
 export type LocalCaptureStopReason = "user" | "limit" | "storage" | "auth" | "interrupted";
 
@@ -52,7 +53,11 @@ export interface LocalCaptureSink {
   /** Once, before the first chunk, with the container the recorder chose. */
   begin?(info: { mimeType: LocalCaptureMimeType; stop?: (reason: LocalCaptureStopReason) => Promise<LocalCaptureStopReason> }): void | Promise<void>;
   chunk(chunk: LocalCaptureChunk): void | Promise<void>;
-  /** Once, after the final chunk and after the microphone was released. */
+  /**
+   * Once, after the last chunk it is handed and after the microphone was
+   * released. A recorder that did not report its stop in time may have had a
+   * final chunk it never handed over: the reason is then `interrupted`.
+   */
   end?(reason: LocalCaptureStopReason): void | Promise<void>;
 }
 
@@ -61,7 +66,10 @@ export interface LocalCapture {
   /**
    * Ends the recording. Resolves once the final chunk was handed to the sink
    * (and its call settled) and every track of the MediaStream has ended. A
-   * second call returns the first call's promise and keeps its reason.
+   * second call returns the first call's promise and keeps its reason. A
+   * recorder that does not report it stopped within 3 s is not waited for:
+   * the tracks end, a later chunk is not kept, and the reason becomes
+   * `interrupted` (#5264).
    */
   stop(reason: LocalCaptureStopReason): Promise<LocalCaptureStopReason>;
   /** Settles with the reason once the recording ended, however it ended. */

@@ -312,7 +312,10 @@ cannot record on the device (`detectLocalCaptureSupport`) each say so in place
 of the capture panel; the latter draws no mic. Without the option the mic
 dictates online and offline exactly as before. The engine is also exported:
 `startLocalCapture({ sink })` returns a capture whose `stop(reason)` resolves
-once the final chunk was handed over and the microphone released.
+once the final chunk was handed over and the microphone released. A recorder
+that does not report it stopped within 3 seconds is not waited for longer: the
+microphone is released anyway, any chunk it delivers later is not kept, and
+the capture resolves with `interrupted` instead of the reason it was given.
 
 ## Track files
 
