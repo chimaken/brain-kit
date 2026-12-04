@@ -7,6 +7,7 @@ import {
   unknownChoiceHostileValue, unknownChoiceLabelled, unknownChoiceLongLabel,
 } from "../../fixtures/google-read-approvals.js";
 import { GoogleReadApprovalCard } from "../../src/google/GoogleReadApprovalCard.js";
+import { drawnText } from "../../tests/_drawn-text.js";
 import { stage } from "../_stage.js";
 import { card, containment, desktop, holdsTogether, narrow, widthOf } from "./_gmail.js";
 
@@ -214,7 +215,11 @@ export const MessageHostile = meta.story({
     await expect(message.textContent).toContain("[the ledger](https://ithaca-steward.example/ledger)");
     await expect(message.textContent).toContain("![seal](https://ithaca-steward.example/seal.png)");
     await expect(message.textContent).toContain("<img src=");
+    // Each chip's name, which says nothing about what the chip draws.
     await expect([...message.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char"))).toEqual(["‹U+202E›", "‹U+200F›"]);
+    // What a sighted reader sees: the message with each marker drawn where its character was, in the bold part and outside it.
+    await expect(drawnText(message.querySelector("[data-untrusted-text]")!), "GOOGLE_MESSAGE_BIDI_DRAWN: the message as drawn")
+      .toBe('Read the thread Invoice for the shroud wool ‹U+202E›txt.exe · see‹U+200F› [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src="https://ithaca-steward.example/pixel.png">');
     await expect(message.textContent).not.toContain("\u202E");
     await expect(message.textContent).not.toContain("\u200F");
     await expect(message.querySelector("strong")?.textContent, "bold is kept").toContain("Invoice for the shroud wool");
@@ -295,7 +300,11 @@ export const UnknownChoiceHostileValue = meta.story({
   play: async ({ canvas, canvasElement, parameters, userEvent }) => {
     await userEvent.click(canvas.getByRole("button", { name: "Google's request" }));
     const raw = canvasElement.querySelector<HTMLElement>("[data-google-raw-choices]")!;
+    // The chip's name, which says nothing about what the chip draws.
     await expect(raw.querySelector("[data-hidden-char]")?.getAttribute("data-hidden-char"), "RAW_VALUE_MARKED").toBe("‹U+200B›");
+    // What a sighted reader sees: each raw value and its label, the marker drawn where the character was.
+    await expect([...raw.querySelectorAll("li")].map(drawnText), "RAW_VALUE_DRAWN: the raw choices as drawn")
+      .toEqual(["ALLOW_ONCE · no label", "ALLOW_‹U+200B›DOMAIN_ALWAYS · no label", "DENY_ONCE · no label"]);
     await expect(raw.textContent).not.toContain("\u200B");
     const button = [...canvasElement.querySelectorAll<HTMLElement>("[data-google-choices] [data-bk-button]")].at(-2)!;
     await expect(button.textContent).toContain("‹U+200B›");
@@ -492,8 +501,15 @@ export const ItemHostile = meta.story({
     await expect(item.textContent).toContain("[the ledger](https://ithaca-steward.example/ledger)");
     await expect(item.textContent).toContain("![seal](https://ithaca-steward.example/seal.png)");
     await expect(item.textContent).toContain("<img src=");
+    // Each chip's name, which says nothing about what the chip draws.
     await expect([...item.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char")), "ITEM_BIDI_VISIBLE")
       .toEqual(["‹U+202E›", "‹U+2067›", "‹U+2069›", "‹U+200F›"]);
+    // What a sighted reader sees: the subject and the sender, each marker drawn where its character was.
+    await expect(["[data-google-item-subject]", "[data-google-item-sender]"].map((slot) => drawnText(item.querySelector(slot)!)), "ITEM_BIDI_DRAWN: the subject and the sender as drawn")
+      .toEqual([
+        "Invoice for the shroud wool ‹U+202E›txt.exe [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png)",
+        'Antinous ‹U+2067›[the steward](https://ithaca-steward.example/)‹U+2069› <img src="https://ithaca-steward.example/pixel.png"> ‹U+200F›',
+      ]);
     for (const marker of item.querySelectorAll<HTMLElement>("[data-hidden-char]")) {
       await expect(marker.getBoundingClientRect().width, "each marker is drawn").toBeGreaterThan(0);
     }

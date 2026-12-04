@@ -13,6 +13,7 @@ import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts
 import { answeredHostile, answeredThread, messageGrantEnded, searchGrantNearLimit, searchHits, threadGrant } from "../fixtures/google-read-answered.js";
 import { GoogleReadAnsweredLine, type GoogleReadAnsweredEntry, type GoogleReadGrantState } from "../src/google/GoogleReadAnsweredLine.js";
 import { GoogleReadGrantList } from "../src/google/GoogleReadGrantList.js";
+import { drawnText } from "./_drawn-text.js";
 
 function draw(element: ReactElement): Document {
   const { document } = new Window();
@@ -68,7 +69,11 @@ describe("the answered line", () => {
     const doc = draw(<GoogleReadAnsweredLine entries={[answeredHostile]} answeredBy={{ kind: "grant", grant: "live" }} />);
     const line = doc.querySelector("[data-google-answered-summary]")!;
     expect(line.querySelectorAll("a, img").length, "LINE_NO_LINK_OR_IMAGE").toBe(0);
+    // Each chip's name, which says nothing about what the chip draws.
     expect([...line.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char")), "LINE_BIDI_VISIBLE").toEqual(["‹U+202E›", "‹U+200F›"]);
+    // What a sighted reader sees: Google's first line, without its bold marks, each marker drawn where its character was.
+    expect(drawnText(line.querySelector("[data-untrusted-field]")!), "LINE_BIDI_DRAWN: Google's words as drawn")
+      .toBe('Read the thread Invoice for the shroud wool ‹U+202E›txt.exe · see‹U+200F› [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src="https://ithaca-steward.example/pixel.png">');
     expect(line.textContent).not.toContain("\u202E");
     expect(line.textContent).toContain("[the ledger](https://ithaca-steward.example/ledger)");
   });

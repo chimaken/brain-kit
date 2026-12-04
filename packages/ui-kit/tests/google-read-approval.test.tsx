@@ -15,6 +15,7 @@ import {
   messageRepeatsQuestion, noSessionGrant, searchRead, threadRead, threadReadNoResource, unknownChoiceBare, unknownChoiceLabelled,
 } from "../fixtures/google-read-approvals.js";
 import { GoogleReadApprovalCard, type GoogleReadItem, type GoogleReadRequest } from "../src/google/GoogleReadApprovalCard.js";
+import { drawnText } from "./_drawn-text.js";
 
 function draw(element: ReactElement): Document {
   const { document } = new Window();
@@ -48,8 +49,12 @@ describe("Google's message is inert (D2)", () => {
   });
 
   test("each direction-changing character, in bold or not, is drawn as its marker and never reaches the page", () => {
+    // Each chip's name, which says nothing about what the chip draws.
     expect([...message.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char")), "GOOGLE_MESSAGE_BIDI_VISIBLE")
       .toEqual(["‹U+202E›", "‹U+200F›"]);
+    // What a sighted reader sees: the message with each marker drawn where its character was, in the bold part and outside it.
+    expect(drawnText(message.querySelector("[data-untrusted-text]")!), "GOOGLE_MESSAGE_BIDI_DRAWN: the message as drawn")
+      .toBe('Read the thread Invoice for the shroud wool ‹U+202E›txt.exe · see‹U+200F› [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src="https://ithaca-steward.example/pixel.png">');
     expect(message.textContent, "GOOGLE_MESSAGE_BIDI_REMOVED").not.toContain("\u202E");
     expect(message.textContent).not.toContain("\u200F");
   });
@@ -238,8 +243,15 @@ describe("the item line names the mail from this chat's own results (#5268)", ()
     expect(subject, "ITEM_IMAGE_AS_TEXT").toContain("![seal](https://ithaca-steward.example/seal.png)");
     expect(sender).toContain("[the steward](https://ithaca-steward.example/)");
     expect(sender).toContain('<img src="https://ithaca-steward.example/pixel.png">');
+    // Each chip's name, which says nothing about what the chip draws.
     expect([...item.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char")), "ITEM_BIDI_VISIBLE")
       .toEqual(["‹U+202E›", "‹U+2067›", "‹U+2069›", "‹U+200F›"]);
+    // What a sighted reader sees: the subject and the sender, each marker drawn where its character was.
+    expect(["[data-google-item-subject]", "[data-google-item-sender]"].map((slot) => drawnText(item.querySelector(slot)!)), "ITEM_BIDI_DRAWN: the subject and the sender as drawn")
+      .toEqual([
+        "Invoice for the shroud wool ‹U+202E›txt.exe [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png)",
+        'Antinous ‹U+2067›[the steward](https://ithaca-steward.example/)‹U+2069› <img src="https://ithaca-steward.example/pixel.png"> ‹U+200F›',
+      ]);
     for (const char of ["\u202E", "\u2067", "\u2069", "\u200F"]) expect(item.textContent, "ITEM_BIDI_REMOVED").not.toContain(char);
     expect(item.querySelectorAll("[data-google-item-subject] [data-untrusted-field], [data-google-item-sender] [data-untrusted-field]").length,
       "subject and sender each sit in an untrusted field").toBe(2);
