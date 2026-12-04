@@ -334,7 +334,8 @@ export function checkCIWorkflows(root: string): string[] {
   if (files.includes("heavy-feedback.yml")) expected.push("heavy-feedback.yml");
   if (files.includes("ci-evidence-archive.yml")) expected.push("ci-evidence-archive.yml");
   if (files.includes("ci-evidence-report.yml")) expected.push("ci-evidence-report.yml");
-  if (JSON.stringify(files) !== JSON.stringify(expected.sort())) problems.push("GitHub must contain only authoritative CI, contract, project-sync, red-main coordination and optional Pages/timing/archive/report/heavy-feedback workflows");
+  if (files.includes("merge.yml")) expected.push("merge.yml");
+  if (JSON.stringify(files) !== JSON.stringify(expected.sort())) problems.push("GitHub must contain only authoritative CI, contract, project-sync, red-main coordination and optional Pages/timing/archive/report/heavy-feedback/merge workflows");
   // Every workflow, authoritative or not, runs only reviewed action commits (#4111).
   for (const file of files.filter(file => /\.ya?ml$/.test(file))) problems.push(...actionPinProblems(readFileSync(join(directory, file), "utf8"), file));
   if (depotFiles.some(file => /\.ya?ml$/.test(file))) problems.push("Active Depot CI workflow definitions must be removed");
@@ -356,6 +357,8 @@ export function checkCIWorkflows(root: string): string[] {
   if (existsSync(archive)) problems.push(...archiveWorkflowProblems(readFileSync(archive, "utf8")));
   const report = join(directory, "ci-evidence-report.yml");
   if (existsSync(report)) problems.push(...reportWorkflowProblems(readFileSync(report, "utf8")));
+  const merge = join(directory, "merge.yml");
+  if (existsSync(merge)) problems.push(...mergeWorkflowProblems(readFileSync(merge, "utf8"), actions));
   return problems;
 }
 
@@ -481,6 +484,65 @@ export function heavyFeedbackWorkflowProblems(text: string, ciText: string, acti
       for (const match of (step.run ?? "").matchAll(/\$\{\{\s*([^}]*?)\s*\}\}/g)) if (!RUN_EXPRESSIONS.has(match[1]!)) fail(`${name}: untrusted expression in run script: ${match[1]}`);
     }
   }
+  return errors;
+}
+
+/** The merge app's token: minted only for a real merge, scoped to what a squash of any PR needs. */
+export const MERGE_TOKEN_STEP = {
+  uses: pinned("actions/create-github-app-token@v3"),
+  if: "${{ !inputs.dry_run }}",
+  with: {
+    "client-id": "${{ secrets.MERGE_APP_CLIENT_ID }}",
+    "private-key": "${{ secrets.MERGE_APP_PRIVATE_KEY }}",
+    "permission-contents": "write",
+    "permission-pull-requests": "write",
+    // A squash that changes .github/workflows/ needs it.
+    "permission-workflows": "write",
+  },
+};
+
+/**
+ * The server-side merge (#5259): a manual dispatch serialized in one
+ * never-cancelled group, running the dispatch ref's code (main's, for a real
+ * merge) with a read-only workflow token. Its one secret use mints the app
+ * token, only outside a dry run, and that token reaches only `scripts/land.ts`.
+ */
+export function mergeWorkflowProblems(text: string, actions: Actions = ownActions()): string[] {
+  const errors: string[] = [], fail = (message: string) => errors.push(`merge.yml: ${message}`);
+  let workflow: Workflow & { concurrency?: Record<string, unknown> };
+  try { workflow = Bun.YAML.parse(text) as typeof workflow; }
+  catch { return ["merge.yml: invalid YAML"]; }
+  if (!workflow || typeof workflow !== "object") return ["merge.yml: workflow must be a mapping"];
+  if (/\bpull_request(?:_target)?\b|\bworkflow_run\b/.test(text)) fail("a merge runs only on a manual dispatch");
+  if (JSON.stringify(Object.keys(workflow.on ?? {})) !== JSON.stringify(["workflow_dispatch"])) fail("a merge runs only on a manual dispatch");
+  const inputs = (workflow.on?.workflow_dispatch as any)?.inputs ?? {};
+  if (!["pr", "head_sha", "issues"].every(name => inputs[name]?.required === true) || inputs.dry_run?.type !== "boolean" || inputs.dry_run?.default !== true || inputs.confirm?.type !== "boolean") {
+    fail("dispatch must name the PR, its exact head and its issues, and default to a dry run");
+  }
+  if (JSON.stringify(workflow.permissions) !== JSON.stringify({ contents: "read", actions: "read", "pull-requests": "read", issues: "read" })) fail("the workflow token must stay read-only; only the app token writes");
+  if (workflow.concurrency?.group !== "merge-main" || workflow.concurrency?.["cancel-in-progress"] !== false) fail("merges must queue in the one merge-main group and never cancel each other");
+  if (JSON.stringify(Object.keys(workflow.jobs ?? {})) !== JSON.stringify(["merge"])) fail("the workflow must contain only the merge job");
+  const job = workflow.jobs?.merge;
+  if (job?.["runs-on"] !== "ubuntu-24.04" || job?.permissions !== undefined || job?.needs !== undefined) fail("the merge job runs on its declared hosted runner with the workflow token");
+  const raw = job?.steps ?? [];
+  const steps = expanded({ jobs: { merge: { steps: raw } } } as Workflow, actions, fail).jobs!.merge!.steps!;
+  const checkouts = steps.filter(step => step.uses?.startsWith("actions/checkout@"));
+  if (checkouts.length !== 1 || ["ref", "repository", "path"].some(key => checkouts[0]?.with?.[key] !== undefined) || checkouts[0]?.with?.["persist-credentials"] !== false) {
+    fail("the merge must check out the dispatch ref's own code once, without credentials, never a PR head");
+  }
+  const guard = raw.findIndex(step => step.if === "${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}" && /exit 1/.test(step.run ?? ""));
+  if (guard < 0 || guard > raw.findIndex(step => step.uses?.startsWith("actions/checkout@"))) fail("a real merge must refuse any ref but main before checking out");
+  const secretSteps = raw.filter(step => /\bsecrets\./.test(JSON.stringify(step)));
+  if (/\bsecrets\./.test(JSON.stringify({ ...workflow, jobs: { merge: { ...job, steps: raw.filter(step => !secretSteps.includes(step)) } } })) ||
+      secretSteps.length !== 1 || !Bun.deepEquals({ uses: secretSteps[0]!.uses, if: secretSteps[0]!.if, with: secretSteps[0]!.with }, MERGE_TOKEN_STEP, true) || secretSteps[0]!.id !== "token") {
+    fail("secrets may only mint the merge app's scoped token, outside a dry run");
+  }
+  const land = raw.at(-1);
+  if (land?.run !== "bun scripts/land.ts" || land.env?.BRAIN_MERGE_TOKEN !== "${{ steps.token.outputs.token }}" || land.env?.GH_TOKEN !== "${{ github.token }}" || land.if !== undefined) {
+    fail("the last step must run scripts/land.ts with the read token and the merge token");
+  }
+  if (raw.slice(0, -1).some(step => JSON.stringify(step).includes("steps.token.outputs"))) fail("the merge token may reach scripts/land.ts only");
+  for (const step of steps) for (const match of (step.run ?? "").matchAll(/\$\{\{\s*([^}]*?)\s*\}\}/g)) fail(`untrusted expression in run script: ${match[1]}`);
   return errors;
 }
 
