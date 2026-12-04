@@ -64,8 +64,6 @@ export function createGoogleReadApprovals(options: {
 }) {
   const storage = options.storage;
   const report = (message: string) => { try { options.report?.(message); } catch { /* Dropped. */ } };
-  // An uncertain grant commit cannot silently authorize a later read in this process.
-  const withdrawn = new Set<string>();
   const current = (turn: GoogleToolsTurn, signal?: AbortSignal): boolean => {
     try { return !signal?.aborted && !turn.signal?.aborted && turn.isCurrent?.() === true && options.principal(turn.principalId) === "owner"; }
     catch { return false; }
@@ -164,8 +162,9 @@ export function createGoogleReadApprovals(options: {
       if (approval.choices.includes("ALLOW_ONCE")) {
         if (request.operation === "gmail.search" && request.tool === "get_thread") answeredBy = { kind: "search" };
         else if (storage && c) {
+          // The store skips a grant this host withdrew.
           const grant = await storage.store.reserve(c, request.operation);
-          if (grant && !withdrawn.has(grant.id)) { answeredBy = { kind: "grant", id: grant.id }; grantExpiresAt = grant.expires_at; }
+          if (grant) { answeredBy = { kind: "grant", id: grant.id }; grantExpiresAt = grant.expires_at; }
         }
       }
       if (answeredBy) {
@@ -223,14 +222,18 @@ export function createGoogleReadApprovals(options: {
         choice = answer.data.choice;
         if (decision.forSession) {
           const grantId = randomUUID();
+          // A grant this read cannot stand behind is withdrawn in the store before its end, so no reader of the
+          // store lists or uses it when the end fails too (#5433). After a restart its old epoch keeps it out.
           try { await storage!.store.grant({ ...c!, now: options.now() }, request.operation, grantId); }
           catch {
-            withdrawn.add(grantId);
-            try { await storage!.store.end(c!.sessionId, c!.principalId, c!.brainId, grantId); } catch { /* Withdrawn in memory until restart invalidates its epoch. */ }
+            storage!.store.withdraw(grantId);
+            try { await storage!.store.end(c!.sessionId, c!.principalId, c!.brainId, grantId); } catch { /* Withdrawn until the host restarts. */ }
             return decline("grant_storage_failed");
           }
-          if (!await credentialsCurrent()) {
-            withdrawn.add(grantId);
+          // A check that throws (a credential that cannot be read, or grants that cannot be voided) withdraws it too.
+          let kept = false;
+          try { kept = await credentialsCurrent(); } finally { if (!kept) storage!.store.withdraw(grantId); }
+          if (!kept) {
             await storage!.store.end(c!.sessionId, c!.principalId, c!.brainId, grantId);
             return decline("stale_authority");
           }
