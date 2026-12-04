@@ -124,7 +124,7 @@ test("scheduled seeded collection fetches only new, incomplete and rerun attempt
     expect(f.json("collection.json").seed, "COORDINATOR_OBSERVATION_SEEDED").toEqual({ run: 99, artifact: 77, snapshots: 2, pulls: 1, coordinator: 1, error: null });
     expect(f.json("coordinator-900-attempt-1.json").cancelled).toEqual([12]);
     // The red-main ref is unreachable here: red-main evidence is an explicit gap, not a quiet main.
-    expect(f.json("red-main.json").error).toContain("Red-main ref unavailable");
+    expect(f.json("red-main.json").error).toContain("Red-main history unavailable");
     expect(f.json("summary.json").redMain.acquisition.complete, "RED_MAIN_GAP_REPORTED").toBe(false);
     expect(f.json("summary.json").coverage.runAttempts).toBe(4);
     expect(f.json("summary.json").coverage.incompleteAttempts).toBe(0);
