@@ -31,12 +31,7 @@ export function createFollowUpPlacement(
       started.requestId ? { requestId: started.requestId, ...(started.thinkingLevel !== undefined ? { thinkingLevel: started.thinkingLevel } : {}) } : undefined,
       started.files
     );
-    if (!started.attachments?.length && started.attachmentCount) {
-      const current = root.stores.chat.getState().buffers[started.sessionId]!;
-      const messages = [...current.messages];
-      messages[messages.length - 1] = { ...messages.at(-1)!, attachmentCount: started.attachmentCount };
-      root.stores.chat.setState({ buffers: { ...root.stores.chat.getState().buffers, [started.sessionId]: { ...current, messages } } });
-    }
+    if (!started.attachments?.length && started.attachmentCount) chat.noteAttachmentCount(started.sessionId, started.attachmentCount);
     chat.startAssistantMessage(started.sessionId, started.turnId, started.requestId);
     // Another client's message: the report counts its files but cannot carry
     // what they are, and may carry only the head of a long text. History has
@@ -59,15 +54,7 @@ export function createFollowUpPlacement(
     if (!buffer || queued.size === 0) return;
     const drawn = buffer.messages.filter((m) => m.role === "user" && m.requestId && queued.has(m.requestId));
     if (drawn.length === 0) return;
-    const opened = (m: (typeof buffer.messages)[number]) =>
-      m.role === "assistant" && !m.turnId && !m.content && !m.thinking && m.toolCalls.length === 0 && Boolean(m.requestId && queued.has(m.requestId));
-    const messages = buffer.messages.filter((m) => !drawn.includes(m) && !opened(m));
-    root.stores.chat.setState({
-      buffers: {
-        ...chat.buffers,
-        [report.sessionId]: { ...buffer, messages, isStreaming: buffer.isStreaming && messages.some((m) => m.role === "assistant" && m.isStreaming) },
-      },
-    });
+    chat.withdrawQueued(report.sessionId, queued);
     for (const m of drawn) {
       root.stores.followUp.getState().addLocal(report.sessionId, {
         requestId: m.requestId!,

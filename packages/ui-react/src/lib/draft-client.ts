@@ -1,7 +1,7 @@
 import { COMPOSER_FILES_CAPABILITY, type ClientMessage, type Draft, type ServerMessage, type SessionDraftLimits } from "@schlessera/brain-ui-sdk/protocol";
 import type { BrainUiServices } from "../root.js";
 import { createDraftApi, type DraftApi, type DraftCallResult } from "./draft-api.js";
-import { bindableFiles, draftSnapshots, hasContent, holdsSnapshots, snapshotSaveList, type ComposerDraft, type ComposerSnapshot, type DraftSend } from "../stores/draft-state.js";
+import { bindableFiles, draftSnapshots, hasContent, holdsSnapshots, snapshotSaveList, type ComposerDraft, type ComposerSnapshot, type DraftSend, type DraftStoreState } from "../stores/draft-state.js";
 import { detectClientEnvironment } from "./client-environment.js";
 import { restorationOf } from "../stores/chat-state.js";
 import type { PendingAttachment } from "./image-attachments.js";
@@ -42,6 +42,12 @@ const SAVE_DELAY_MS = 800;
 const FULL_RECHECK_MS = 15_000;
 /** Backoff for a save that got no answer or a transient refusal. */
 const RETRY_MS = [2_000, 4_000, 8_000, 16_000, 30_000, 60_000];
+/**
+ * Reads a refresh keeps out at once (#5264): a reconnect that finds many
+ * drafts changed elsewhere neither waits on one read at a time nor asks for
+ * all of them together.
+ */
+const REFRESH_READS = 4;
 /**
  * At most this many calls for one edit of a draft end in a 400 (#4566). A
  * 400 is the host's answer to the body, and it gives the same answer to
@@ -310,7 +316,7 @@ export function createDraftClient(root: BrainUiServices, options: DraftClientOpt
       // The lost save created revision 1. A later one is another device's
       // edit since: never deleted unseen, it is a conflict on the empty draft.
       if (read.ok && read.value.revision > 1) {
-        drafts.setState((s) => (s.drafts[d.draftId] ? { drafts: { ...s.drafts, [d.draftId]: { ...s.drafts[d.draftId]!, uncertain: false, host: { revision: read.value.revision, edit: -1, sessionId: read.value.sessionId, attachmentIds: read.value.attachments.map((a) => a.attachmentId), ...(read.value.files ? { fileIds: read.value.files.map((f) => f.fileId) } : {}), updatedAt: read.value.updatedAt } } } } : s));
+        drafts.getState().hostHolds(d.draftId, read.value);
         drafts.getState().conflictWith(d.draftId, read.value, true);
         return;
       }
@@ -705,17 +711,27 @@ export function createDraftClient(root: BrainUiServices, options: DraftClientOpt
         drafts.getState().hostGone(d.draftId);
         freed = true;
       }
-      for (const summary of result.value.drafts) {
+      // Each read starts once the drafts before it are within reach, and is
+      // applied in the host's order, as a read one at a time would be.
+      const summaries = result.value.drafts;
+      const reads: Array<{ draftId: string; seq: number; full: Promise<DraftCallResult<Draft>> } | null> = [];
+      const read = (summary: (typeof summaries)[number]) => {
         const local = drafts.getState().drafts[summary.draftId];
-        if (local?.host && local.host.revision >= summary.revision) continue;
-        if (local?.conflict?.sameId && local.conflict.other.revision >= summary.revision) continue;
-        if (busy.has(summary.draftId) || deleting.has(summary.draftId)) continue;
-        const seq = hostSeq.get(summary.draftId) ?? 0;
-        const full = await api.get(summary.draftId);
+        if (local?.host && local.host.revision >= summary.revision) return null;
+        if (local?.conflict?.sameId && local.conflict.other.revision >= summary.revision) return null;
+        if (busy.has(summary.draftId) || deleting.has(summary.draftId)) return null;
+        return { draftId: summary.draftId, seq: hostSeq.get(summary.draftId) ?? 0, full: api.get(summary.draftId) };
+      };
+      for (let i = 0; i < summaries.length; i++) {
+        while (reads.length < summaries.length && reads.length < i + REFRESH_READS) reads.push(read(summaries[reads.length]!));
+        const out = reads[i];
+        if (!out) continue;
+        const { draftId, seq } = out;
+        const full = await out.full;
         if (disposed) return;
         // Something here changed what the host holds while the read was out
         // (a save, a delete, a send that consumed it): the read is stale.
-        if ((hostSeq.get(summary.draftId) ?? 0) !== seq || (before.get(summary.draftId) ?? 0) !== seq || busy.has(summary.draftId) || deleting.has(summary.draftId)) continue;
+        if ((hostSeq.get(draftId) ?? 0) !== seq || (before.get(draftId) ?? 0) !== seq || busy.has(draftId) || deleting.has(draftId)) continue;
         if (full.ok) drafts.getState().restore(full.value);
         else if (transient(full.status)) readFailed = true;
       }
@@ -763,7 +779,7 @@ export function createDraftClient(root: BrainUiServices, options: DraftClientOpt
     const draftId = drafts.getState().sendDraftId(send.requestId) ?? send.draftId;
     if (c.activeSessionId !== null || drafts.getState().fresh !== draftId || c.pendingDraftId !== null) {
       c.clearMessages();
-      drafts.setState({ fresh: draftId });
+      drafts.getState().showNewChat(draftId);
     }
   }
 
@@ -783,8 +799,29 @@ export function createDraftClient(root: BrainUiServices, options: DraftClientOpt
     if (!(buffer?.isStreaming ?? false)) c.startAssistantMessage(key, undefined, send.requestId);
   }
 
-  // Changes to a draft's content schedule its save.
+  // Changes to a draft's content schedule its save. A change made while one
+  // is being handled (adopting a restored snapshot, taking orphans) is
+  // handled after it, against the state that one was handled to (#5264):
+  // never inside it, where the rest of it would act on a state already gone.
+  let handling = false;
+  let queued: { state: DraftStoreState; prev: DraftStoreState } | null = null;
   const unsubscribeDrafts = drafts.subscribe((state, prev) => {
+    if (handling) { queued = { state, prev: queued?.prev ?? prev }; return; }
+    handling = true;
+    try {
+      let next: { state: DraftStoreState; prev: DraftStoreState } | null = { state, prev };
+      while (next) {
+        queued = null;
+        draftsChanged(next.state, next.prev);
+        next = queued;
+      }
+    } finally {
+      handling = false;
+      queued = null;
+    }
+  });
+
+  function draftsChanged(state: DraftStoreState, prev: DraftStoreState) {
     for (const [id, d] of Object.entries(state.drafts)) if (d.deviceEpoch !== undefined && d.deviceEpoch !== prev.drafts[id]?.deviceEpoch) {
       deviceSeq.set(id, (deviceSeq.get(id) ?? 0) + 1);
       bumpHost(id);
@@ -823,7 +860,7 @@ export function createDraftClient(root: BrainUiServices, options: DraftClientOpt
     if (state.sends !== prev.sends) for (const d of Object.values(state.drafts)) if ((!hasContent(d) || holdsSnapshots(d)) && owed(d)) schedule(d.draftId, 0);
     if (state.snapshotsOn) adoptRestored(state);
     if (state.orphans.length > 0 && state.orphans !== prev.orphans) flushOrphans();
-  });
+  }
 
   /**
    * A dispatched snapshot this page did not send (a reload, another tab's):
@@ -1003,10 +1040,7 @@ export function createDraftClient(root: BrainUiServices, options: DraftClientOpt
       const next = drafts.getState().resend(requestId, nextRequestId);
       if (!next) return false;
       // The session's tracker waits on the request now sent, not the one replaced.
-      root.stores.trackers.setState((s) => {
-        const rekey = (map: Record<string, string>) => Object.fromEntries(Object.entries(map).map(([k, v]) => [k, v === requestId ? nextRequestId : v]));
-        return { unconfirmed: rekey(s.unconfirmed), createdFor: rekey(s.createdFor) };
-      });
+      root.stores.trackers.getState().rekeyRequest(requestId, nextRequestId);
       restoreRows(next, next.sessionId);
       const correlation = next.sessionId ? undefined : chat.getState().startDraftTurn();
       const message = { ...next.message, ...(correlation ? { draftId: correlation } : {}) };
@@ -1082,12 +1116,9 @@ export function createDraftClient(root: BrainUiServices, options: DraftClientOpt
       options.noteTurnSend?.(nextRequestId);
       const { draftRef: _r, attachmentRefs: _a, ...template } = send.message;
       store.resendSnapshot(draftId, send.snapshotId, { snapshotId: crypto.randomUUID(), requestId: nextRequestId, message: { ...template, requestId: nextRequestId } });
-      root.stores.trackers.setState((s) => {
-        const rekey = (map: Record<string, string>) => Object.fromEntries(Object.entries(map).map(([k, v]) => [k, v === requestId ? nextRequestId : v]));
-        return { unconfirmed: rekey(s.unconfirmed), createdFor: rekey(s.createdFor) };
-      });
+      root.stores.trackers.getState().rekeyRequest(requestId, nextRequestId);
       // The old request is abandoned here: an answer for it now finds nothing.
-      drafts.setState((st) => { const sends = { ...st.sends }; delete sends[requestId]; return { sends }; });
+      drafts.getState().abandonSend(requestId);
       schedule(draftId, 0);
       return true;
     },

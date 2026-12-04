@@ -56,6 +56,8 @@ export interface ConnectionState {
   setWsStatus: (status: WsStatus) => void;
   /** `accountKey` is what an authenticated probe named; absent means none. */
   setVpnStatus: (status: VpnStatus, accountKey?: string | null) => void;
+  /** The account a sign-in established, before the next probe names it. */
+  setAccountKey: (accountKey: string | null) => void;
   recordWsClose: (opened: boolean, code: number) => void;
   /** A socket reached `open`: the refusal evidence so far is spent. */
   noteSocketOpen: () => void;
@@ -86,6 +88,7 @@ export function createConnectionStore() {
     socketOpens: 0,
     lastError: null,
     setWsStatus: (wsStatus) => set({ wsStatus }),
+    setAccountKey: (accountKey) => set({ accountKey }),
     setVpnStatus: (vpnStatus, accountKey) => set((state) => {
       const next = vpnStatus === "connected" ? { vpnStatus, accountKey: accountKey ?? null }
         : vpnStatus === "unauthorized" || vpnStatus === "forbidden" ? { vpnStatus, accountKey: null }

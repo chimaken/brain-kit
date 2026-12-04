@@ -92,6 +92,11 @@ export interface VoiceState {
   resetCapture: () => void;
   setLocal: (local: LocalCapturePhase) => void;
   setLocalNotice: (notice: "denied" | null) => void;
+  /** A take's gate, target and startup flags, changed together. */
+  setDictationFlow: (patch: Partial<Pick<VoiceState, "dictationGate" | "dictationTarget" | "dictationNotice" | "connecting" | "micPrompt" | "quiet">>) => void;
+  setDiscovery: (discovery: VoiceState["discovery"]) => void;
+  /** Merge into where the dictation choice's writes stand. */
+  patchDictationSave: (patch: Partial<DictationSaveState>) => void;
 }
 
 /** opening: waiting on the microphone; stopping: the final chunk is on its way. */
@@ -153,5 +158,8 @@ export function createVoiceStore(env?: Pick<StoreEnvironment, "storage" | "stora
       set({ partial: "", finalText: "", audioLevel: 0, quiet: false, micPrompt: false, error: null, dictationNotice: null }),
     setLocal: (local) => set({ local }),
     setLocalNotice: (localNotice) => set({ localNotice }),
+    setDictationFlow: (patch) => set(patch),
+    setDiscovery: (discovery) => set({ discovery }),
+    patchDictationSave: (patch) => set((s) => ({ dictationSave: { ...s.dictationSave, ...patch } })),
   }));
 }
