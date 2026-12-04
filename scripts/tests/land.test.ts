@@ -1,0 +1,135 @@
+/** The server-side merge (#5259): every gate integrate.ts reads, a live lease honoured, writes only with the app token. */
+import { expect, test } from "bun:test";
+import { emptyReservation } from "../integration-reservation";
+import { emptyRedMain, openRed } from "../red-main";
+import { receiptBlock, type CheckReceipt } from "../check-receipt";
+import { fastLaneCoverage, landRequest, runLand, type LandIO } from "../land";
+
+const REPO = "odysseus/brain-kit", URL = `https://github.com/${REPO}`;
+const HEAD = "a".repeat(40), BASE = "b".repeat(40), SQUASH = "c".repeat(40), TREE = "d".repeat(40), PROOF_TREE = "e".repeat(40);
+const NOW = Date.parse("2026-07-12T00:00:00Z");
+const RECEIPT: CheckReceipt = { version: 1, kind: "brain-check-pr-receipt", head: HEAD, base: "origin/main", mode: "focused", startedAt: "2026-07-12T00:00:00Z", finishedAt: "2026-07-12T00:01:00Z",
+  checks: [{ name: "all lint and leakage gates", categories: ["changeset"], outcome: "passed" }, { name: "affected fast invariants", categories: ["verify", "unit"], outcome: "passed" }] };
+const run = (id: number, extra: Record<string, unknown> = {}) => ({ id, run_attempt: 1, event: "pull_request", head_sha: HEAD, status: "completed", conclusion: "success",
+  repository: { html_url: URL }, head_repository: { html_url: URL }, pull_requests: [{ number: 7 }], ...extra });
+const job = (name: string, conclusion: string) => ({ name, status: "completed", conclusion });
+
+type Options = {
+  env?: Record<string, string>; lease?: boolean; red?: boolean; core?: boolean; liveHead?: string; issueMilestone?: string;
+  jobs?: ReturnType<typeof job>[]; proof?: () => Promise<any>; review?: string | null; squashTree?: string;
+};
+function fixture(options: Options = {}) {
+  const writes: string[][] = [], outs: string[] = [], errs: string[] = [];
+  let merged = false;
+  const pull = () => ({ state: "open", draft: true, merged, merge_commit_sha: merged ? SQUASH : null, body: receiptBlock(RECEIPT), milestone: { title: "0.45.0" },
+    head: { sha: options.liveHead ?? HEAD, repo: { full_name: REPO } }, base: { ref: "main", sha: BASE, repo: { full_name: REPO } } });
+  const replies: Record<string, () => unknown> = {
+    "pulls/7": pull,
+    "git/ref/heads/main": () => ({ object: { sha: BASE } }),
+    "issues/9": () => ({ milestone: { title: options.issueMilestone ?? "0.45.0" } }),
+    [`actions/workflows/contract.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=10`]: () => ({ workflow_runs: [run(18)] }),
+    [`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=10`]: () => ({ workflow_runs: [run(17)] }),
+    "actions/runs/17/attempts/1/jobs?per_page=100": () => {
+      const jobs = options.jobs ?? [job("changeset", "success"), job("verify", "success"), job("unit (1)", "success"), job("pack", "skipped"), job("proof", "failure")];
+      return { total_count: jobs.length, jobs };
+    },
+    [`git/commits/${SQUASH}`]: () => ({ parents: [{ sha: BASE }], tree: { sha: options.squashTree ?? (options.core ? PROOF_TREE : TREE) } }),
+  };
+  const lease = { id: "1".repeat(32), actor: 101, candidate: { repository: URL, pr: 9, head: HEAD, base: BASE }, acquired: NOW - 60_000, expires: NOW + 240_000, cap: NOW + 3_000_000 };
+  const redMain = options.red ? openRed(emptyRedMain(), { firstBad: BASE, run: 11, failures: [{ test: "tests/raft.test.ts", category: "unit", verdict: "real", reasons: ["in-affected-closure"], run: 11, sha: BASE }] }, NOW) : emptyRedMain();
+  const io: LandIO = {
+    env: { PR: "7", HEAD_SHA: HEAD, ISSUES: `${REPO}#9`, DRY_RUN: "true", GITHUB_REF: "refs/heads/main", ...options.env },
+    async gh(...args) {
+      if (args[0] === "repo") return REPO;
+      if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ closingIssuesReferences: [{ url: `${URL}/issues/9` }] });
+      if (args.includes("--include")) return `HTTP/2 200\r\ndate: ${new Date(NOW).toUTCString()}\r\n\r\n{}`;
+      const path = args.at(-1)!.replace(`repos/${REPO}/`, "");
+      if (!(path in replies)) throw new Error(`Unexpected read ${path}`);
+      return JSON.stringify(replies[path]!());
+    },
+    async ghWrite(...args) { writes.push(args); if (args[1] === "merge") merged = true; return ""; },
+    store: () => ({ root: "/odysseus", read: () => ({ oid: null, state: { ...emptyReservation(), active: options.lease ? lease : null }, redMain }) as any,
+      git(args: string[]) {
+        if (args[0] === "remote") return URL;
+        if (args[0] === "diff") return options.core ? "packages/core/src/raft.ts\nraft.md" : "raft.md";
+        return "";
+      } }),
+    now: () => NOW, sleep: async () => {}, out: line => outs.push(line), err: line => errs.push(line),
+    hasCommit: () => true, mergeTree: () => ({ exitCode: 0, stdout: `${TREE}\n` }),
+    isAncestor: () => options.red ?? false,
+    reviewGate: async () => options.review ?? null,
+    classify: () => ({ base: BASE, head: HEAD, proofSystem: false, reasons: [] }) as any,
+    checkQualification: async () => { throw new Error("UNEXPECTED_QUALIFICATION"); },
+    readLane: async () => { throw new Error("UNEXPECTED_LANE_READ"); },
+    verifyIntegrationProof: options.proof ?? (async () => ({ run: 21, checkout: { tree: PROOF_TREE } as any, covered: new Set(["changeset", "verify", "unit"] as const) })),
+  };
+  return { io, writes, outs, errs };
+}
+
+test("a dry run evaluates every gate, says what it would merge and writes nothing", async () => {
+  const { io, writes, outs } = fixture();
+  expect(await runLand(io)).toBe(0);
+  expect(writes, "NO_WRITE_IN_A_DRY_RUN").toEqual([]);
+  const result = JSON.parse(outs[0]!);
+  expect(result).toMatchObject({ dryRun: true, wouldMerge: true, pr: 7, head: HEAD, base: BASE, lane: "fast", proofRun: 17, tree: TREE });
+  expect(result.gates).toEqual(["exact-head candidate on main's tip", "no live client-side lease", "main is not red for this candidate", "release milestones",
+    "recorded independent review where required", "proof-system lane", "fast lane", "exact-head CI, contract run and check:pr receipt"]);
+});
+
+test("a real merge from main marks the draft ready, squashes the exact head with the app token and verifies parent and tree", async () => {
+  const { io, writes, outs } = fixture({ env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" } });
+  expect(await runLand(io)).toBe(0);
+  expect(writes).toEqual([["pr", "ready", "7", "--repo", REPO], ["pr", "merge", "7", "--repo", REPO, "--squash", "--match-head-commit", HEAD]]);
+  expect(JSON.parse(outs[0]!)).toMatchObject({ merged: true, sha: SQUASH, lane: "fast" });
+});
+
+test("a squash whose tree differs from the proved one is never claimed", async () => {
+  const { io, errs } = fixture({ env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" }, squashTree: "f".repeat(40) });
+  expect(await runLand(io)).toBe(1);
+  expect(errs.join("\n")).toContain("Actual squash parent/tree differ");
+});
+
+for (const [label, options, refusal] of [
+  ["REAL_MERGE_FROM_A_BRANCH", { env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus", GITHUB_REF: "refs/heads/odyssey" } }, "A real merge runs only from main's workflow"],
+  ["REAL_MERGE_WITHOUT_THE_APP_TOKEN", { env: { DRY_RUN: "false" } }, "needs the merge app's token"],
+  ["LIVE_CLIENT_LEASE", { lease: true }, "A client-side integration lease is live (PR #9"],
+  ["HEAD_MOVED", { liveHead: "9".repeat(40) }, `its head is ${"9".repeat(40)}, not the requested ${HEAD}`],
+  ["RED_MAIN", { red: true }, "only a declared fix may confirm or merge"],
+  ["MILESTONE_MISMATCH", { issueMilestone: "0.46.0" }, `Release milestone mismatch: ${REPO}#9`],
+  ["MISSING_REVIEW", { review: "No recorded independent review" }, "No recorded independent review"],
+  ["FAILED_FAST_LANE_JOB", { jobs: [job("changeset", "success"), job("unit (2)", "failure"), job("proof", "failure")] }, "has failed, cancelled or unfinished jobs: unit (2) (failure)"],
+  ["CANCELLED_FAST_LANE_JOB", { jobs: [job("changeset", "success"), job("verify", "cancelled")] }, "verify (cancelled)"],
+  ["CORE_PACKAGE_WITHOUT_CONFIRMATION", { core: true, proof: async () => { throw new Error("Missing complete candidate aggregate"); } }, "Missing complete candidate aggregate"],
+] as const) test(`refuses before any write: ${label}`, async () => {
+  const { io, writes, errs, outs } = fixture(options as Options);
+  expect(await runLand(io), label).toBe(1);
+  expect(errs.join("\n"), label).toContain(refusal);
+  expect(writes, `${label}_NO_WRITE`).toEqual([]);
+  expect(outs).toEqual([]);
+});
+
+test("a core-package candidate merges on its exact-head confirmation proof, never on the fast lane's evidence", async () => {
+  const { io, outs } = fixture({ core: true });
+  expect(await runLand(io)).toBe(0);
+  expect(JSON.parse(outs[0]!)).toMatchObject({ lane: "full", proofRun: 21, tree: PROOF_TREE });
+  // A dry run that would request confirmation evaluates every other gate and requests nothing.
+  const confirming = fixture({ core: true, env: { CONFIRM: "true" }, proof: async () => { throw new Error("UNEXPECTED_PROOF_READ"); } });
+  expect(await runLand(confirming.io)).toBe(0);
+  expect(JSON.parse(confirming.outs[0]!).gates).toContain("would request ready confirmation and wait for it");
+  expect(confirming.writes).toEqual([]);
+});
+
+test("the request names a PR, its exact head and every issue, and flags only true or false", () => {
+  const env = { PR: "7", HEAD_SHA: HEAD, ISSUES: `${REPO}#9, ${REPO}#10` };
+  expect(landRequest(env)).toEqual({ pr: 7, head: HEAD, issues: [`${REPO}#9`, `${REPO}#10`], dryRun: false, confirm: false });
+  expect(() => landRequest({ ...env, PR: "7; true" })).toThrow("positive pull request number");
+  expect(() => landRequest({ ...env, HEAD_SHA: "main" })).toThrow("exact 40-character head SHA");
+  expect(() => landRequest({ ...env, ISSUES: "" })).toThrow("ISSUES must list");
+  expect(() => landRequest({ ...env, ISSUES: "ithaca" })).toThrow("ISSUES must list");
+  expect(() => landRequest({ ...env, DRY_RUN: "yes" })).toThrow("DRY_RUN must be true or false");
+});
+
+test("fast-lane coverage counts only the categories whose jobs passed", () => {
+  expect([...fastLaneCoverage([job("unit (1)", "success"), job("browser (2)", "failure"), job("pack", "skipped"), job("determinism (1)", "success")])].sort())
+    .toEqual(["changeset", "unit"]);
+});

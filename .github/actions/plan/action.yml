@@ -1,0 +1,37 @@
+name: Recompute the affected selection
+description: >-
+  Reruns the planner on a proof job's own checkout (#4675). The defaults are
+  the CI event's candidate; draft heavy feedback passes its admitted PR base,
+  requested head and PR number instead.
+inputs:
+  base-sha:
+    description: The pull request base the selection is planned against.
+    required: false
+    default: ${{ github.event.pull_request.base.sha }}
+  before-sha:
+    description: The commit a main push replaced.
+    required: false
+    default: ${{ github.event.before }}
+  head-sha:
+    description: The candidate head.
+    required: false
+    default: ${{ github.event.pull_request.head.sha || github.sha }}
+  red-main-oid:
+    description: The metadata job's red-main coordination snapshot, so every job of one run reads the same one.
+    required: false
+    default: ""
+  feedback-pr:
+    description: The draft PR whose heavy feedback this run is (#3272); empty for CI.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        BASE_SHA: ${{ inputs.base-sha }}
+        BEFORE_SHA: ${{ inputs.before-sha }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        RED_MAIN_OID: ${{ inputs.red-main-oid }}
+        FEEDBACK_PR: ${{ inputs.feedback-pr }}
+      run: bun scripts/ci-plan.ts

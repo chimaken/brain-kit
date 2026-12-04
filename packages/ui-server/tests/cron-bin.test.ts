@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   rmSync,
+  realpathSync,
   symlinkSync,
   writeFileSync,
 } from "fs";
@@ -22,9 +23,9 @@ const BIN = resolve(import.meta.dir, "../src/bin/brain-ui-cron.ts");
 const PRELOAD = resolve(import.meta.dir, "fixtures/cron-native-startup-preload.ts");
 const nativeCleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of nativeCleanup.splice(0)) await close(); });
-function nativeProcess(brain: string, args: string[], env: Record<string, string | undefined>, cwd?: string) {
+function nativeProcess(brain: string, args: string[], env: Record<string, string | undefined>, cwd?: string, preload = PRELOAD) {
   const fixture = createNativeAppFixture(brain); nativeCleanup.push(fixture.close);
-  return Bun.spawn([process.execPath, "--config=/dev/null", "--no-env-file", "--preload", PRELOAD, BIN, ...args], {
+  return Bun.spawn([process.execPath, "--config=/dev/null", "--no-env-file", "--preload", preload, BIN, ...args], {
     env: { ...env, BRAIN_PATH: brain, ...fixture.env }, ...(cwd ? { cwd } : {}), stdout: "pipe", stderr: "pipe" });
 }
 let directory: string;
@@ -50,6 +51,24 @@ describe("brain-ui-cron subprocess", () => {
     for (const [key, value] of Object.entries(settings)) expect(output, "NATIVE_CRON_RUNNER_CONTROL_ENV_PRESERVED").toContain(`${key}="${value}"\n`);
     expect(errors).toBe("");
   });
+  test("Google server masks reach the cron production boundary", async () => {
+    const parent = resolve(import.meta.dir, "../../../tmp"); mkdirSync(parent, { recursive: true });
+    const root = realpathSync(mkdtempSync(join(parent, "odysseus-cron-google-")));
+    const brain = join(root, "brain"), home = join(root, "google-home");
+    const serverHome = join(root, "server-home"), standalone = join(serverHome, ".local/share/brain/google");
+    for (const path of [brain, home, standalone]) mkdirSync(path, { recursive: true, mode: 0o700 });
+    const proc = nativeProcess(brain, ["run", "odysseus-google", "--", process.execPath, "--no-install", "-e", "console.log('Ithaca')"],
+      { PATH: process.env.PATH, HOME: serverHome, DB_PATH: dbPath, BRAIN_UI_GOOGLE_HOME: home }, undefined,
+      resolve(import.meta.dir, "fixtures/google-cron-masks-preload.ts"));
+    nativeCleanup.push(async () => { rmSync(root, { recursive: true, force: true }); });
+    const [code, output, errors] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    expect(code, errors).toBe(0);
+    expect(output).toBe("Ithaca\n");
+    const witness = errors.split("\n").find(line => line.startsWith('{"googleServerMasks":'));
+    expect(witness, "CRON_BOUNDARY_RECEIVES_SERVER_MASKS").toBeDefined();
+    expect(JSON.parse(witness!).googleServerMasks, "CRON_BOUNDARY_RECEIVES_BOTH_EXACT_HOMES").toEqual([home, standalone]);
+  });
+
   test("run records a row and returns the child's exit code", async () => {
     const bun = Bun.which("bun");
     if (!bun) throw new Error("bun executable not found");

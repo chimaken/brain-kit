@@ -1,0 +1,47 @@
+name: Proof receipts and failure diagnostics
+description: >-
+  Uploads a proof job's receipts and failure diagnostics, even after a failed
+  step. The shared path list lives only here (#4675, #5259); a job names its
+  own additions. Negations come last: they exclude only what a glob before
+  them matched.
+inputs:
+  name:
+    description: The artifact name, unique per job and partition.
+    required: true
+  paths:
+    description: The job's own paths, one per line, uploaded before the shared list.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      if: always()
+      with:
+        name: ${{ inputs.name }}
+        path: |
+          ${{ inputs.paths }}
+          tmp/proof-checkout.json
+          tmp/proof-resources.json
+          tmp/unit-report.xml
+          tmp/docker-driver-*
+          tmp/unit-timings.json
+          tmp/measure-claude-*.json
+          tmp/*-probe.json
+          tmp/feature-capture-verification/
+          packages/ui-kit/.vitest-attachments/
+          packages/ui-react/.vitest-attachments/
+          .vitest-attachments/
+          tmp/diagram-renderer-proof/
+          tmp/mermaid-renderer-proof/
+          tmp/diagram-export-proof/
+          tmp/cold-capture/
+          tmp/share-review/
+          tmp/svg-proof/
+          packages/ui-kit/**/__screenshots__/**/*-[0-9]*.png
+          packages/ui-react/**/__screenshots__/**/*-[0-9]*.png
+          !packages/ui-kit/**/__screenshots__/**/*-linux.png
+          !packages/ui-react/**/__screenshots__/**/*-linux.png
+        include-hidden-files: true
+        if-no-files-found: warn
+        retention-days: 7
