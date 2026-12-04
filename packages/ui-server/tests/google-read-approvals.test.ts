@@ -575,6 +575,32 @@ for (const cause of ["the select's reply is lost", "the turn ends during the sel
       tool: "get_thread", choice: "ALLOW_ONCE", answeredBy: { kind: "grant", id: expect.any(String) } })]);
   });
 
+// The credential can change while the select waits. It is checked again after the select: a lost credential, or
+// a reconnection that replaced it, declines the read. The selected answer is deleted, or withheld by this host when
+// its delete fails too (the residual a restart can show).
+for (const path of ["grant", "search hit"] as const) for (const change of ["is lost", "is reconnected"] as const) for (const deleteFails of [false, true])
+  test(`a ${path}'s answer whose credential ${change} during the select is declined, and ${deleteFails ? "withheld when its delete fails" : "deleted"} (#5388)`, async () => {
+    const h = harness({ incompleteSearch: path === "search hit" });
+    if (path === "grant") await grantSession(h);
+    h.state.onSelect = () => {
+      if (change === "is lost") h.state.status.state = "unavailable";
+      else h.state.status.connectedAt = "2026-07-12T10:00:00Z";
+    };
+    const discarding = deleteFails ? spyOn(h.store, "discardAnswer").mockRejectedValue(REFUSED_DELETE()) : null;
+    try {
+      const result = path === "grant" ? await h.read() : await h.search();
+      expect(h.audits.at(-1)?.approvals?.at(-1), "GOOGLE_5388_SELECT_CREDENTIAL_DECLINED").toEqual({ tool: "get_thread", answeredBy: "none", choice: null,
+        reason: deleteFails ? "approval_storage_unavailable" : "stale_authority" });
+      expect(result, "GOOGLE_5388_SELECT_CREDENTIAL_READ_DECLINED").toMatchObject(path === "grant" ? { ok: false, error: { code: "approval_denied" } } : { ok: true, result: { kind: "search", threads: [] } });
+      expect(h.answers().map(p => p.name), "GOOGLE_5388_SELECT_CREDENTIAL_NO_ALLOW_ONCE_SENT").toEqual(path === "grant" ? ["get_thread"] : ["search_threads"]);
+      expect(h.db.query("SELECT selected FROM google_read_answers").all(), "GOOGLE_5388_SELECT_CREDENTIAL_ROW").toEqual(deleteFails ? [{ selected: 1 }] : []);
+      expect(h.store.answers("session-ithaca"), "GOOGLE_5388_SELECT_CREDENTIAL_NOT_SERVED").toEqual([]);
+      expect(h.events, "GOOGLE_5388_SELECT_CREDENTIAL_NOTHING_DELIVERED").toEqual([]);
+      // A changed credential voids every read grant of the brain.
+      expect(h.rows(), "GOOGLE_5388_SELECT_CREDENTIAL_GRANTS_VOID").toEqual([]);
+    } finally { discarding?.mockRestore(); }
+  });
+
 test("an answer is not served while its select is in flight, and is served once its read is answered (#5388)", async () => {
   const h = harness();
   await grantSession(h);

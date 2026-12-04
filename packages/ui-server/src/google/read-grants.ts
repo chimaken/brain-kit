@@ -37,6 +37,11 @@ export type GoogleReadItemRecord = z.infer<typeof itemRecord>;
 export const GOOGLE_READ_ITEM_GAP_CAUSES = ["record_failed", "evicted", "predates_record"] as const;
 export type GoogleReadItemGapCause = typeof GOOGLE_READ_ITEM_GAP_CAUSES[number];
 const where = "session_id=? AND principal_id=? AND brain_id=? AND account_identity=?";
+/**
+ * The `code` of a select refused because no matching answer was pending (#5388). The refusal writes nothing,
+ * and an error's own fields cross the write worker, so the caller can tell it from a lost reply.
+ */
+const NOT_PENDING = "google_read_answer_not_pending";
 
 function currentPrincipal(db: Database, c: GoogleReadGrantContext): boolean {
   return c.authorized && !!db.query(`SELECT 1 FROM principals WHERE id=? AND kind IN ('owner','ambient')
@@ -111,12 +116,12 @@ export function setup(db: Database) {
       db.query("INSERT INTO google_read_answers (id,session_id,turn_id,at,answer_json,selected) VALUES(?,?,?,?,?,0)")
         .run(answer.id, answer.sessionId, answer.turnId, answer.at, JSON.stringify(answer));
     },
-    /** Marks a pending answer selected. Throws unless exactly that pending row changed. */
+    /** Marks a pending answer selected. Unless exactly that pending row changed, throws with `NOT_PENDING`. */
     selectAnswer(sessionId: string, answerId: string): void {
       id.parse(sessionId); id.parse(answerId);
       assertLive(db, [["session", sessionId]]);
       if (db.query("UPDATE google_read_answers SET selected=1 WHERE session_id=? AND id=? AND selected=0").run(sessionId, answerId).changes !== 1)
-        throw new Error("Google read answer is not pending");
+        throw Object.assign(new Error("Google read answer is not pending"), { code: NOT_PENDING });
     },
     /**
      * What one successful result named; a newer result's names for the same id win. Display data only. `cut` is
@@ -156,9 +161,9 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
   const call = procedureCaller(db, { url, setup }, undefined, writer);
   /**
    * Answers this host has selected, or is selecting, but has not served (#5388). An id stays here from just
-   * before its select until `serveAnswer`, or until a delete of its row succeeds. If the approval declines the
-   * read and that delete fails, the id stays until the process ends. After a restart the selected row is
-   * shown again, as an answered read.
+   * before its select until `serveAnswer`, or until a delete of its row succeeds. A select refused as not
+   * pending leaves the set as it was. If the approval declines the read and the delete fails, the id stays
+   * until the process ends. After a restart the selected row is shown again, as an answered read.
    */
   const withheld = new Set<string>();
   return {
@@ -174,9 +179,16 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
     },
     recordAnswer: (answer: GoogleReadAnswered) => call("recordAnswer", answer),
     /** Withheld from the owner until `serveAnswer`: its commit can succeed even when its reply is lost. */
-    selectAnswer: (sessionId: string, answerId: string) => {
+    selectAnswer: async (sessionId: string, answerId: string) => {
+      const held = withheld.has(answerId);
       withheld.add(answerId);
-      return call("selectAnswer", sessionId, answerId);
+      try { await call("selectAnswer", sessionId, answerId); }
+      catch (error) {
+        // Refused, so nothing was selected: an answer already served stays served. Any other failure may follow
+        // a commit whose reply was lost, so the answer stays withheld.
+        if ((error as { code?: unknown } | null)?.code === NOT_PENDING && !held) withheld.delete(answerId);
+        throw error;
+      }
     },
     /** The approval's last check passed after the select: the owner may now see the answer. */
     serveAnswer(answerId: string): void { withheld.delete(answerId); },

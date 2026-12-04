@@ -185,7 +185,8 @@ export function createGoogleReadApprovals(options: {
           // The store withholds a selected answer until it is served below. If this read is declined and the
           // delete fails, it stays withheld until the host restarts.
           await storage.store.selectAnswer(answer.sessionId, answer.id);
-          if (!stable()) {
+          // The credential may have been lost or replaced while the select waited; this check ends with `stable()`.
+          if (!await credentialsCurrent()) {
             await storage.store.discardAnswer(answer.sessionId, answer.id);
             return decline("stale_authority");
           }
