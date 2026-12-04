@@ -14,6 +14,8 @@ import { join, resolve } from "node:path";
 import { FEEDBACK_AGGREGATE } from "./heavy-feedback";
 
 export const CATEGORY_JOBS = ["verify", "pack", "unit", "runtime", "runtime_host", "browser", "layout", "captures", "endurance", "determinism", "browser_determinism"] as const;
+/** Jobs the category jobs need that are not categories themselves: the run's one workspace build (#5257). */
+export const SUPPORT_JOBS = ["build"] as const;
 export const FEEDBACK_GROUP = "heavy-feedback-${{ github.event.pull_request.number || inputs.pr }}";
 const HEAD = "${{ inputs.head_sha }}";
 const DISPATCH = "github.event_name == 'workflow_dispatch'";
@@ -87,7 +89,7 @@ export function renderHeavyFeedbackWorkflow(ciText: string): string {
             env: { BASE_SHA: "${{ steps.admit.outputs.base_sha }}", HEAD_SHA: HEAD, FEEDBACK_PR: "${{ inputs.pr }}" }, run: "bun scripts/ci-plan.ts" },
         ],
       },
-      ...Object.fromEntries(CATEGORY_JOBS.map(name => [name, categoryJob(ci.jobs[name]!)])),
+      ...Object.fromEntries([...SUPPORT_JOBS, ...CATEGORY_JOBS].map(name => [name, categoryJob(ci.jobs[name]!)])),
       aggregate: {
         name: FEEDBACK_AGGREGATE,
         needs: ["changeset", ...CATEGORY_JOBS],

@@ -65,6 +65,9 @@ export async function updateRecord(io: Pick<CoordinatorIO, "read" | "publish" | 
 
 function jobCategory(name: string): Category | null {
   const base = name.split(" ")[0]!;
+  // The run's one workspace build (#5257) is the compile the pack job used to start with; a
+  // broken build skips every consumer, so it counts as pack's failure and blocks merges as before.
+  if (base === "build") return "pack";
   return CATEGORIES.includes(base as Category) ? base as Category : null;
 }
 
