@@ -28,6 +28,10 @@ function fixture() {
     approval: { request: "read", operation: "gmail.search", tool: "search_threads", arguments: { query: "from:penelope" }, choices: ["ALLOW_ONCE"], message: "Penelope waits at the loom", sessionGrant: false } };
   return { db, owner, store, catalog, context, answer };
 }
+/** An answer as an approval that passed its last check leaves it: recorded, selected and served (#5388). */
+async function answered(store: ReturnType<typeof fixture>["store"], answer: GoogleReadAnswered) {
+  await store.recordAnswer(answer); await store.selectAnswer(answer.sessionId, answer.id); store.serveAnswer(answer.id);
+}
 /** What one chat's Gmail result named (#5268). */
 const LOOM_ITEM = { kind: "thread" as const, id: "19a0c3d2e4f50601", item: { known: true as const, subject: "The loom, again", sender: "Penelope", date: "2026-07-12T08:00:00.000Z" } };
 const items = (db: ReturnType<typeof createUiDb>) => db.query("SELECT session_id FROM google_read_items ORDER BY session_id").all();
@@ -81,7 +85,7 @@ test("google handoff carries neither a read grant nor an answered dialog", async
   const h = fixture();
   for (const session of ["voyage", "handoff-voyage"]) h.catalog.persistSessionStub(session, "Penelope waits", null, "fake", h.owner.id);
   await h.catalog.settled!();
-  await h.store.grant(h.context, "gmail.search", "grant-loom"); await h.store.recordAnswer(h.answer); await h.store.recordItems("voyage", [LOOM_ITEM], AT);
+  await h.store.grant(h.context, "gmail.search", "grant-loom"); await answered(h.store, h.answer); await h.store.recordItems("voyage", [LOOM_ITEM], AT);
   expect(await h.catalog.recordHandoff!("handoff-voyage", "handoff-loom", "voyage", 1), "GOOGLE_HANDOFF_RECORDED").toBe(true);
   expect(items(h.db), "GOOGLE_HANDOFF_NO_ITEMS").toEqual([{ session_id: "voyage" }]);
   expect(h.store.item("handoff-voyage", "thread", LOOM_ITEM.id), "the new chat's results named nothing").toEqual({ known: false, reason: "not_returned" });
@@ -103,6 +107,29 @@ for (const path of ["fork", "import"] as const) test(`google native ${path} disc
   expect(h.db.query("SELECT session_id FROM google_read_grants").all(), "GOOGLE_NATIVE_NO_GRANT").toEqual([{ session_id: "voyage" }]);
   expect(h.db.query("SELECT session_id FROM google_read_answers").all(), "GOOGLE_NATIVE_NO_DIALOG").toEqual([{ session_id: "voyage" }]);
   expect(h.store.list(h.context)).toHaveLength(1);
+});
+
+test("an answer is recorded pending and served only once selected and served; a select needs that chat's pending answer (#5388)", async () => {
+  const h = fixture();
+  await h.store.recordAnswer(h.answer);
+  expect(h.store.answers("voyage"), "GOOGLE_PENDING_NOT_SERVED").toEqual([]);
+  // Without a writer the select commits as it is called. The owner is not shown it before its reply is read.
+  const selecting = h.store.selectAnswer("voyage", h.answer.id);
+  expect(h.db.query("SELECT selected FROM google_read_answers").all(), "GOOGLE_SELECT_COMMITTED").toEqual([{ selected: 1 }]);
+  expect(h.store.answers("voyage"), "GOOGLE_SELECTED_WITHHELD_BEFORE_ITS_REPLY").toEqual([]);
+  await selecting;
+  expect(h.store.answers("voyage"), "GOOGLE_SELECTED_WITHHELD_UNTIL_SERVED").toEqual([]);
+  h.store.serveAnswer(h.answer.id);
+  expect(h.store.answers("voyage"), "GOOGLE_SELECTED_AND_SERVED").toEqual([h.answer]);
+  // A select needs that chat's own row, still pending.
+  const pending = { ...h.answer, id: "answered-pending" };
+  await h.store.recordAnswer(pending);
+  await expect(h.store.selectAnswer("voyage", "answered-elsewhere"), "GOOGLE_SELECT_NEEDS_ITS_ROW").rejects.toThrow();
+  await expect(h.store.selectAnswer("aeaea", pending.id), "GOOGLE_SELECT_NEEDS_ITS_CHAT").rejects.toThrow();
+  await expect(h.store.selectAnswer("voyage", h.answer.id), "GOOGLE_SELECT_ONLY_A_PENDING_ANSWER").rejects.toThrow();
+  // Host start keeps every selected answer and removes only pending ones.
+  await h.store.clearOldEpochs("loom-host-next");
+  expect(h.db.query("SELECT id, selected FROM google_read_answers").all(), "GOOGLE_HOST_START_KEEPS_SELECTED").toEqual([{ id: "answered-loom", selected: 1 }]);
 });
 
 test("google grant store checks current durable principal authority at reservation", async () => {

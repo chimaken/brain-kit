@@ -174,9 +174,18 @@ export function createGoogleReadApprovals(options: {
         if (!storage || !c) return decline("answer_recording_unavailable");
         const answer: GoogleReadAnswered = { id: randomUUID(), sessionId: c.sessionId, turnId: turn.turnId, at: options.now(),
           operation: request.operation, tool: request.tool, choice: "ALLOW_ONCE", answeredBy, approval };
+        // Recorded pending, and selected only once the credential's check passes (#5388): a failure before the
+        // select leaves a row the owner is never shown, even when its delete fails too.
         try {
           await storage.store.recordAnswer(answer);
           if (!await credentialsCurrent()) {
+            await storage.store.discardAnswer(answer.sessionId, answer.id);
+            return decline("stale_authority");
+          }
+          // The store withholds a selected answer until it is served below. If this read is declined and the
+          // delete fails, it stays withheld until the host restarts.
+          await storage.store.selectAnswer(answer.sessionId, answer.id);
+          if (!stable()) {
             await storage.store.discardAnswer(answer.sessionId, answer.id);
             return decline("stale_authority");
           }
@@ -184,6 +193,7 @@ export function createGoogleReadApprovals(options: {
           await storage.store.discardAnswer(answer.sessionId, answer.id);
           return decline("approval_storage_unavailable");
         }
+        storage.store.serveAnswer(answer.id);
         // The committed item is the answer selected for dispatch, not a Google receipt.
         // A disconnected client replays it from storage; delivery failure cannot change the choice.
         try { storage.answered(answer); } catch { /* Replay uses the committed record. */ }

@@ -14,11 +14,14 @@ CREATE TABLE google_read_grants (
   UNIQUE (session_id, principal_id, brain_id, account_identity, operation)
 );
 CREATE INDEX google_read_grants_brain ON google_read_grants(brain_id);
+-- An answer is recorded pending and selected only once the approval's last check passes (#5388).
+-- Only selected answers are shown to the owner, so a declined read's row whose delete failed never is.
 CREATE TABLE google_read_answers (
   id TEXT PRIMARY KEY,
   session_id TEXT NOT NULL,
   turn_id TEXT NOT NULL,
   at INTEGER NOT NULL,
-  answer_json TEXT NOT NULL
+  answer_json TEXT NOT NULL,
+  selected INTEGER NOT NULL DEFAULT 0 CHECK (selected IN (0, 1))
 );
 CREATE INDEX google_read_answers_session ON google_read_answers(session_id, at, id);

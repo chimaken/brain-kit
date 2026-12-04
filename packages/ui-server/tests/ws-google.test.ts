@@ -21,6 +21,8 @@ import { installFixtureNativeStartupViews } from "./helpers/fixture-native-start
 installFixtureNativeStartupViews();
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 import { afterEach, expect, spyOn, test } from "bun:test";
+import { generateSignedCookie } from "hono/cookie";
+import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -44,6 +46,7 @@ import { HALL, HALL_TEXT, SWINE, createIthacaMcp, GOOGLE_TEST_KEY, googleTokenFe
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const SESSION = "sess-ithaca-gmail";
+const COOKIE_SECRET = "odysseus-gmail-cookie-secret-0123456789";
 type Result = { ok: boolean; tool: string; result?: Record<string, unknown>; error?: { code: string; reason: string | null; message: string } };
 type Call = (tool: string, input: unknown) => Promise<Result>;
 // The toolkit handler both backends call, read from the namespace so its absence fails an assertion, not the module load.
@@ -65,7 +68,8 @@ function googleHome(): string {
 async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridge: BackendBridge) => Promise<void>,
   options: { scenario?: Record<string, Step | Step[]>; answer?: (frame: ServerMessage, resend: () => void) => ClientMessage | undefined;
     policy?: string; principal?: "owner" | "agent"; exposure?: { visible: string; hidden: string };
-    inspect?: (app: Awaited<ReturnType<typeof createApp>>, reload: () => Promise<void>, frames: string[]) => void | Promise<void>; prepare?: (app: Awaited<ReturnType<typeof createApp>>) => void } = {}) {
+    inspect?: (app: Awaited<ReturnType<typeof createApp>>, reload: () => Promise<void>, frames: string[], principal: ReturnType<typeof createPrincipal>) => void | Promise<void>;
+    prepare?: (app: Awaited<ReturnType<typeof createApp>>) => void } = {}) {
   const root = await mkdtemp(), brain = resolve(root, "brain");
   await createFixtureBrain(ROOT, brain);
   await mkdir(resolve(brain, "context/policies"), { recursive: true });
@@ -104,7 +108,7 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
   const native = createNativeJournalFixture(brain, root), broker = native.serve();
   const app = await createApp({ config: testServerConfig({ brain, db: resolve(root, "ui.db") }, { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
     AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
-    COOKIE_SECRET: "odysseus-gmail-cookie-secret-0123456789", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
+    COOKIE_SECRET, BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
     registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability(), googleOverrides: { fetch: googleTokenFetch }, googleMcpFetch: fake.fetch } as Parameters<typeof createApp>[0]);
   const sent: string[] = [];
   try {
@@ -127,7 +131,7 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
       const before = sent.length;
       await handlers.onMessage({ data: JSON.stringify({ type: "session_resume", sessionId: SESSION }) } as MessageEvent, ws);
       await until(() => sent.slice(before).some(text => { const frame = JSON.parse(text); return frame.type === "error" || (frame.type === "status" && frame.detail === "Session loaded"); }), () => sent.slice(before));
-    }, sent);
+    }, sent, principal);
     const taint = queryGovernanceEvents(app.db, { kinds: ["taint"], limit: 20 }).sort((a, b) => a.id - b.id);
     const audit = queryGovernanceEvents(app.db, { kinds: ["google_call"], limit: 20 }).sort((a, b) => a.id - b.id);
     return { fake, sent, taint, audit, mcp: () => fake.calls };
@@ -318,3 +322,85 @@ test("google WebSocket denial sends DENY_ONCE and returns approval_denied", asyn
   expect(outcome.fake.requests.filter(r => r.params.inputResponses).map(r => r.params.inputResponses), "GOOGLE_WS_DENY_SENT")
     .toEqual([{ approval_choice: { action: "accept", content: { approval_choice: "DENY_ONCE" } } }]);
 }, 60_000);
+
+// ── #5388: the owner sees an answered item only for a read the host answered: live, on resume, and from the
+// session route. A read it declined shows none, even when the delete of its recorded answer fails. ──
+
+/** The chat as the session route returns it to the signed-in owner. */
+async function routeAnswers(app: Awaited<ReturnType<typeof createApp>>, principal: ReturnType<typeof createPrincipal>) {
+  const cookie = (await generateSignedCookie("brain_ui_session", principal.id, COOKIE_SECRET)).split(";")[0]!;
+  const response = await app.fetch(new Request(`http://127.0.0.1/api/sessions/${SESSION}`, { headers: { cookie } }));
+  expect(response.status, "GOOGLE_ROUTE_OK").toBe(200);
+  return ((await response.json()) as { googleReadAnswers?: GoogleReadAnswered[] }).googleReadAnswers;
+}
+type Answered = { live: GoogleReadAnswered[]; replayed: GoogleReadAnswered[]; routed: GoogleReadAnswered[] | undefined; rows: unknown };
+const answeredFrames = (frames: string[]) => frames.map(text => JSON.parse(text) as ServerMessage)
+  .flatMap(frame => frame.type === "google_read_answered" ? [frame.answer as GoogleReadAnswered] : []);
+/**
+ * One read answered by a session grant (a thread read twice: the owner's card grants the session, the grant
+ * answers the second read), or one search hit's read answered by its search. `prepare` installs a fault.
+ */
+async function answeredRead(path: "grant" | "search hit", prepare?: (app: Awaited<ReturnType<typeof createApp>>) => void) {
+  const mail = ithacaMail()[`get_thread ${HALL}`]!;
+  const results: Result[] = [];
+  const seen: Answered = { live: [], replayed: [], routed: undefined, rows: undefined };
+  const outcome = await hostedTurn("pi", async call => {
+    if (path === "grant") for (let i = 0; i < 2; i++) results.push(await call("brain_google_gmail_read", { target: "thread", id: HALL, view: "structured" }));
+    else results.push(await call("brain_google_gmail_search", { query: "from:penelope", view: "structured" }));
+  }, {
+    scenario: path === "grant" ? { [`get_thread ${HALL}`]: [{ result: prompt() }, mail, { result: prompt() }, mail] }
+      : { search_threads: [{ result: prompt() }, { data: { threads: [{ id: HALL }] } }], [`get_thread ${HALL}`]: [{ result: prompt() }, mail] },
+    answer: frame => frame.type === "tool_approval_request" ? { type: "tool_approval", toolUseId: frame.toolUseId, turnId: frame.turnId,
+      updatedInput: { choice: "ALLOW_ONCE" }, forSession: path === "grant", channel: "card" } : undefined,
+    prepare,
+    inspect: async (app, reload, frames, principal) => {
+      seen.rows = app.db.query("SELECT COUNT(*) AS n FROM google_read_answers").get();
+      seen.live = answeredFrames(frames);
+      const before = frames.length; await reload();
+      seen.replayed = answeredFrames(frames.slice(before));
+      seen.routed = await routeAnswers(app, principal);
+    },
+  });
+  return { ...seen, results, approvals: outcome.audit.flatMap(event => (event.payload as { approvals?: unknown[] }).approvals ?? []) };
+}
+
+for (const path of ["grant", "search hit"] as const)
+  test(`google ${path} answer is delivered live, replayed on resume and returned by the session route (#5388)`, async () => {
+    const seen = await answeredRead(path);
+    const kind = path === "grant" ? "grant" : "search";
+    expect(seen.approvals.at(-1), "GOOGLE_WS_5388_ANSWERED_AUDIT").toEqual({ tool: "get_thread", answeredBy: kind, choice: "ALLOW_ONCE", reason: null });
+    expect(seen.rows, "GOOGLE_WS_5388_ONE_ROW").toEqual({ n: 1 });
+    expect(seen.live, "GOOGLE_WS_5388_LIVE").toEqual([expect.objectContaining({ tool: "get_thread", choice: "ALLOW_ONCE", answeredBy: expect.objectContaining({ kind }) })]);
+    expect(seen.replayed, "GOOGLE_WS_5388_REPLAYED").toEqual(seen.live);
+    expect(seen.routed, "GOOGLE_WS_5388_ROUTED").toEqual(seen.live);
+  }, 60_000);
+
+for (const path of ["grant", "search hit"] as const) for (const fault of ["credential loss", "uncertain commit"] as const)
+  test(`google ${path} answer declined after ${fault} with a failed delete is neither replayed nor returned by the session route (#5388)`, async () => {
+    const seen = await answeredRead(path, app => {
+      const store = app.wsHost.googleReadGrants!, google = app.wsHost.google!;
+      const record = store.recordAnswer.bind(store), status = google.status.bind(google);
+      let lost = false;
+      const spies = [
+        spyOn(store, "recordAnswer").mockImplementation(async answer => {
+          await record(answer);
+          if (fault === "credential loss") lost = true;
+          else throw new Error("The loom ledger reply was lost");
+        }),
+        // The host's credential lapses once the answer is recorded.
+        spyOn(google, "status").mockImplementation(async (...args) => {
+          const current = await status(...args);
+          return lost ? { ...current, state: "unavailable" as const, reason: "home_unset" as const } : current;
+        }),
+        // The delete is refused before it removes anything: the row stays.
+        spyOn(store, "discardAnswer").mockRejectedValue(new Error("The loom ledger refused the delete")),
+      ];
+      cleanups.push(() => { for (const spy of spies) spy.mockRestore(); });
+    });
+    expect(seen.approvals.at(-1), "GOOGLE_WS_5388_DECLINE_REASON").toEqual({ tool: "get_thread", answeredBy: "none", choice: null, reason: "approval_storage_unavailable" });
+    expect(seen.results.at(-1), "GOOGLE_WS_5388_READ_DECLINED").toMatchObject(path === "grant" ? { ok: false, error: { code: "approval_denied" } } : { ok: true, result: { kind: "search", threads: [] } });
+    expect(seen.rows, "GOOGLE_WS_5388_ROW_LEFT").toEqual({ n: 1 });
+    expect(seen.live, "GOOGLE_WS_5388_NOTHING_LIVE").toEqual([]);
+    expect(seen.replayed, "GOOGLE_WS_5388_NOTHING_REPLAYED").toEqual([]);
+    expect(seen.routed, "GOOGLE_WS_5388_NOTHING_ROUTED").toEqual([]);
+  }, 60_000);
