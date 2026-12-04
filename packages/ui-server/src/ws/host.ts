@@ -265,6 +265,13 @@ export interface ToolPermissions {
 }
 
 /**
+ * Grant snapshots of a change no client has been sent yet, with and without
+ * an earlier grant clients were told and may still show. No grant list
+ * encodes to either, so the next sync publishes the session.
+ */
+const UNTOLD_GRANTS = "", UNPUBLISHED_TOLD_GRANTS = "told";
+
+/**
  * Everything one WebSocket coordinator instance owns: turn state, the session
  * catalog, the backend registry, the attached client sockets, branding copy,
  * and the frame senders. Handlers receive this host explicitly — there is no
@@ -665,8 +672,17 @@ export class WsHost {
     const db = this.activity?.governanceDb;
     if (!db) return;
     if (!this.clients.anyDeclares(NETWORK_GRANTS_CAPABILITY)) {
-      this.trackedGrantSessions.add(sessionId);
-      this.lastGrantSnapshots.delete(sessionId);
+      // Nobody can be told now. Keep a session for the next sync only while
+      // it has grants to tell, or a told grant to retract (#5263).
+      const read = this.readSessionNetworkGrants(sessionId), last = this.lastGrantSnapshots.get(sessionId);
+      const told = last !== undefined && last !== UNTOLD_GRANTS;
+      if (read?.grants.length) {
+        this.trackedGrantSessions.add(sessionId);
+        this.lastGrantSnapshots.set(sessionId, told ? UNPUBLISHED_TOLD_GRANTS : UNTOLD_GRANTS);
+      } else if (!read || !told) {
+        this.trackedGrantSessions.delete(sessionId);
+        this.lastGrantSnapshots.delete(sessionId);
+      }
       return;
     }
     const read = this.readSessionNetworkGrants(sessionId);

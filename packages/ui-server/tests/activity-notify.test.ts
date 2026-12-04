@@ -306,6 +306,25 @@ describe("activity notifier", () => {
     expect(store.getSpan("slow:root")!.outcome).toBeNull();
   });
 
+  test("the watchdog forgets a flagged run once it ends, and remembers one still stuck (#5263)", () => {
+    const { db, store, notifier } = setup();
+    setSetting(db, "activity.watchdog.thresholdMs", 10 * 60 * 1000);
+    const startedAt = Date.now() - 20 * 60 * 1000;
+    const stuckRun = (runId: string) => store.startSpan({ spanId: `${runId}:root`, runId, name: "cron sync", kind: "cron", origin: "cron", jobName: "sync", startedAt });
+    stuckRun("voyage");
+    for (let i = 0; i < 64; i++) {
+      stuckRun(`island-${i}`);
+      notifier.tick();
+      store.endSpan(`island-${i}:root`, { outcome: "success" });
+      notifier.tick();
+    }
+    expect(notifier.flaggedStuckRuns?.(), "ENDED_STUCK_RUNS_ARE_FORGOTTEN").toBe(1);
+    notifier.tick();
+    const stuck = notifier.inbox(200).filter((i) => i.kind === "stuck");
+    expect(stuck.filter((i) => i.runId === "voyage"), "A_STILL_STUCK_RUN_IS_FLAGGED_ONCE").toHaveLength(1);
+    expect(stuck).toHaveLength(65);
+  });
+
   test("a per-job watchdog override below the default threshold still fires", () => {
     const { db, store, notifier } = setup();
     setSetting(db, "activity.watchdog.thresholdMs", 45 * 60 * 1000);
