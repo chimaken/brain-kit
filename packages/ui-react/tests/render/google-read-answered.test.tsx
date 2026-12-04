@@ -485,6 +485,68 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
     } finally { p.done(); }
   });
 
+  test("the 101st settled named cause still reads the list again: no settled cause is forgotten", async () => {
+    const held = heldRoutes();
+    const p = panel(held.root);
+    const chat = () => held.root.stores.chat.getState();
+    const frame = (msg: Record<string, unknown>) => act(() => { held.root.connection.handleServerMessage({ sessionId: SESSION, turnId: "t1", ...msg } as never); held.root.connection.flushChatDeltas(); });
+    const description = "Allow Google to complete this mail read?";
+    try {
+      await waitFor(() => expect(held.reads).toHaveLength(1));
+      await held.answer(0, Response.json({ grants: [] }));
+      frame({ type: "text_delta", text: "Sending researchers through the mail." });
+      await waitFor(() => expect(held.reads).toHaveLength(2));
+      await held.answer(1, Response.json({ grants: [] }));
+      // A hundred earlier session-grant cards, each named after a subagent step, and each step settled.
+      act(() => {
+        for (let i = 0; i < 100; i++) {
+          chat().requestToolApproval(SESSION, `google-read-${i}`, "brain_google_gmail_read", CARD_INPUT, description, "google", undefined, "t1", undefined, { sourceToolUseId: `toolu-step-${i}` });
+          chat().resolveToolApproval(SESSION, `google-read-${i}`, true, { choice: "ALLOW_ONCE", forSession: true });
+          chat().noteGoogleGrantCallResult(SESSION, `toolu-step-${i}`);
+        }
+      });
+      await waitFor(() => expect(held.reads).toHaveLength(3));
+      await held.answer(2, Response.json({ grants: [] }));
+      expect(chat().buffers[SESSION]!.googleGrantCallsSettled).toHaveLength(100);
+      // The next named card, answered for the session; its early read finds no grant yet.
+      frame({ type: "tool_approval_request", toolUseId: "google-read-new", toolName: "brain_google_gmail_read", input: CARD_INPUT, kind: "google", description, sourceToolUseId: "toolu-step-new" });
+      act(() => chat().resolveToolApproval(SESSION, "google-read-new", true, { choice: "ALLOW_ONCE", forSession: true }));
+      await waitFor(() => expect(held.reads).toHaveLength(4));
+      await held.answer(3, Response.json({ grants: [] }));
+      // Its step's result, with no activity frame at all.
+      frame({ type: "tool_result", toolUseId: "toolu-step-new", output: "{\"ok\":true}", isError: false });
+      await waitFor(() => expect(held.reads.length, "CAUSE_101_READS_LIST").toBe(5));
+      await held.answer(4, Response.json({ grants: [LIVE_GRANT()] }));
+      expect(p.row()?.dataset.state, "CAUSE_101_GRANT_LISTED").toBe("live");
+    } finally { p.done(); }
+  });
+
+  for (const order of ["result first", "span first"] as const) {
+    test(`one cause settling in both stores reads the list once (${order})`, async () => {
+      const { held, p, frame, cause } = await sessionGrantFromStep("subagent");
+      const span = (seq: number, extra: Record<string, unknown>) => act(() => held.root.connection.handleServerMessage({ type: "activity_delta", runId: "loom-run", seq,
+        span: { runId: "loom-run", sessionId: SESSION, origin: "session", startedAt: AT, ...extra } } as never));
+      const result = () => frame({ type: "tool_result", toolUseId: cause, output: "{\"ok\":true}", isError: false });
+      const close = () => span(3, { spanId: cause, parentSpanId: "toolu-agent", kind: "tool", name: "brain_google_gmail_read", outcome: "success", endedAt: AT + 900 });
+      try {
+        span(1, { spanId: "toolu-agent", kind: "subagent", name: "Agent" });
+        span(2, { spanId: cause, parentSpanId: "toolu-agent", kind: "tool", name: "brain_google_gmail_read" });
+        await act(flushPromises);
+        expect(held.reads, "a running step reads nothing").toHaveLength(3);
+        (order === "result first" ? result : close)();
+        await waitFor(() => expect(held.reads, "the first report of the cause reads the list").toHaveLength(4));
+        await held.answer(3, Response.json({ grants: [LIVE_GRANT()] }));
+        expect(p.row()?.dataset.state).toBe("live");
+        // The same cause, reported by the other store after a render and an effect flush.
+        (order === "result first" ? close : result)();
+        await act(flushPromises);
+        await act(flushPromises);
+        expect(held.reads.length, `ONE_READ_PER_CAUSE: ${order}`).toBe(4);
+        expect(p.row()?.dataset.state, "the list stays as the one read left it").toBe("live");
+      } finally { p.done(); }
+    });
+  }
+
   test("an End's read for one chat never discards another chat's read", async () => {
     const OTHER = "ithaca-swine";
     const reads: { session: string; resolve: (response: Response) => void }[] = [];

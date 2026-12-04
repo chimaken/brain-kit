@@ -412,7 +412,8 @@ export interface SessionChat {
   /**
    * Calls the flat transcript does not hold (a subagent's steps) whose result
    * arrived after they caused a Google card answered "Allow for this session"
-   * (#5215, #5288). The grant list reads again on each. Display bookkeeping only.
+   * (#5215, #5288). The grant list reads again on each. Display bookkeeping only;
+   * one id per answered session-grant card at most, so the chat's cards bound it.
    */
   googleGrantCallsSettled?: string[];
   isStreaming: boolean;

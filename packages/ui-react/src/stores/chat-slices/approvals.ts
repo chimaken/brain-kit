@@ -120,8 +120,6 @@ function appendReceipt(
 
 /** The answered Google read records a chat keeps: the host's own replay bound (`GOOGLE_READ_ANSWER_REPLAY_LIMIT`). */
 const GOOGLE_READ_ANSWERS_KEPT = 500;
-/** Settled session-grant calls a chat keeps: far above the grants one chat can hold. */
-const GOOGLE_GRANT_CALLS_KEPT = 100;
 const NO_GOOGLE_READ_GRANTS = { grants: null, verified: false, ending: [], ended: [] } as const satisfies ChatState["googleReadGrants"][string];
 
 export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice {
@@ -154,13 +152,16 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
     // A subagent's step is not a flat tool call, so its result changes no
     // message: it is kept here, once, only when it settles the call that
     // caused a card answered "Allow for this session" (#5288's source id).
+    // No cap: an id is kept only for such a card's cause, so the chat's own
+    // answered cards bound the list (one id per card at most), and evicting
+    // one would make a later cause look already seen.
     noteGoogleGrantCallResult: (key, toolUseId) =>
       mutateBuffer(key, (chat) => {
         if (chat.googleGrantCallsSettled?.includes(toolUseId)) return {};
         const calls = chat.messages.flatMap((m) => m.toolCalls);
         if (calls.some((t) => t.id === toolUseId)) return {};
         if (!calls.some((t) => t.approvalKind === "google" && t.googleAnswer?.forSession && (t.approvalSourceToolUseId ?? t.id) === toolUseId)) return {};
-        return { googleGrantCallsSettled: [...(chat.googleGrantCallsSettled ?? []), toolUseId].slice(-GOOGLE_GRANT_CALLS_KEPT) };
+        return { googleGrantCallsSettled: [...(chat.googleGrantCallsSettled ?? []), toolUseId] };
       }),
     markGoogleReadGrantsUnverified: (sessionId) =>
       set((state) => {

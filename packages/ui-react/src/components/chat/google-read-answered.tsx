@@ -169,14 +169,18 @@ const grantCauses = (chat: SessionChat) =>
   chat.messages.flatMap((m) => m.toolCalls.filter((t) => t.approvalKind === "google" && t.googleAnswer?.forSession)
     .map((t) => t.approvalSourceToolUseId ?? t.id)).join("\n");
 
-/** How many of those calls have a result in the chat: a flat call's output, or a subagent step's result kept by the chat. */
-function causesSettledInChat(chat: SessionChat, causes: string): number {
-  if (!causes) return 0;
-  const ids = new Set(causes.split("\n"));
-  let settled = 0;
-  for (const m of chat.messages) for (const t of m.toolCalls) if (ids.has(t.id) && t.output !== undefined) settled++;
-  for (const id of chat.googleGrantCallsSettled ?? []) if (ids.has(id)) settled++;
-  return settled;
+/** Sorted ids, one per line: a stable primitive for a selector, so equal sets never re-render. */
+const idKey = (list: Iterable<string>) => [...new Set(list)].sort().join("\n");
+const splitIds = (key: string) => (key ? key.split("\n") : []);
+
+/** Which of those calls have a result in the chat: a flat call's output, or a subagent step's result the chat remembered. */
+function causesSettledInChat(chat: SessionChat, causes: string): string {
+  if (!causes) return "";
+  const watched = new Set(splitIds(causes));
+  const settled: string[] = [];
+  for (const m of chat.messages) for (const t of m.toolCalls) if (watched.has(t.id) && t.output !== undefined) settled.push(t.id);
+  for (const id of chat.googleGrantCallsSettled ?? []) if (watched.has(id)) settled.push(id);
+  return idKey(settled);
 }
 
 /**
@@ -217,14 +221,17 @@ export function GoogleReadGrantsPanel() {
   const running = useChatStore((s) => activeChat(s).isStreaming);
   const granted = useChatStore((s) => sessionGrantAnswers(activeChat(s)));
   const causes = useChatStore((s) => grantCauses(activeChat(s)));
-  const settled = useChatStore((s) => causesSettledInChat(activeChat(s), causes));
+  const inChat = useChatStore((s) => causesSettledInChat(activeChat(s), causes));
   // A subagent's step may be known only to the activity store: its span closes when it settles.
-  const closed = useRootStore("activity", (s) => (causes ? causes.split("\n").filter((id) => spanForTool(s, id)?.outcome !== undefined).length : 0));
+  const inActivity = useRootStore("activity", (s) => idKey(splitIds(causes).filter((id) => spanForTool(s, id)?.outcome !== undefined)));
+  // One signal per cause, by identity: the list reads again when a cause joins the settled set. A cause
+  // a second source also reports (its result, then its closed span) is already in it and changes nothing.
+  const settled = useMemo(() => idKey([...splitIds(inChat), ...splitIds(inActivity)]), [inChat, inActivity]);
   const results = useChatStore((s) => resultsAfterUnnamedSessionGrant(activeChat(s)));
   // A newer read supersedes this one by revision; nothing else cancels it.
   useEffect(() => {
     if (sessionId) refreshGoogleReadGrants(root, sessionId);
-  }, [root, sessionId, records, histories, sockets, running, granted, settled, closed, results]);
+  }, [root, sessionId, records, histories, sockets, running, granted, settled, results]);
   // The host lists only live grants: past the earliest lapse, ask again.
   const lapse = view?.verified && view.grants?.length ? Math.min(...view.grants.map((g) => g.expiresAt)) : null;
   useEffect(() => {
