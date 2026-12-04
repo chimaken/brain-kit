@@ -9,8 +9,9 @@ import {
 } from "../../fixtures/gmail-approval.js";
 import { GOOGLE_SEND_RECIPIENT_REFUSAL, GoogleMailApprovalCard, type GoogleMailApprovalCardProps } from "../../src/index.js";
 import { color, font } from "../../src/tokens.js";
+import { drawnText } from "../../tests/_drawn-text.js";
 import { stage } from "../_stage.js";
-import { Hosted, MARKUP, cardIn, desktop, drawnBody, drawnLines, drawnRow, drawnText, holds, narrow, noStandingChoice, printed, widthOf } from "./_mail-approval.js";
+import { Hosted, MARKUP, cardIn, desktop, drawnBody, drawnLines, drawnRow, holds, narrow, noStandingChoice, printed, widthOf } from "./_mail-approval.js";
 
 /**
  * The approval card for one Gmail write (#4215; brief of 2026-11-20, rulings

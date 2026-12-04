@@ -19,6 +19,7 @@ import { GmailMessage, type GmailContentMessage, type GmailDetailState, type Gma
 import { GmailResultList, type GmailStructuredThread } from "../src/google/GmailResultList.js";
 import { GmailThread } from "../src/google/GmailThread.js";
 import { shownLabels, STRUCTURED_LINE, type GmailLabel, type GmailSizeBucket } from "../src/google/shared.js";
+import { drawnText } from "./_drawn-text.js";
 
 function draw(element: ReactElement): Document {
   const { document } = new Window();
@@ -150,8 +151,16 @@ describe("content rows", () => {
 
   test("hidden characters in a sender, subject and snippet are shown as named markers", () => {
     const doc = draw(<GmailResultList view="content" threads={[hiddenCharsThread]} />);
+    // Each chip's name, which says nothing about what the chip draws.
     const markers = [...doc.querySelectorAll("[data-hidden-char]")].map((n) => n.getAttribute("data-hidden-char"));
     expect(markers).toEqual(["‹U+200B›", "‹U+202E›", "‹U+200B ×4›", "‹U+E0049›", "‹U+E0047›", "‹U+E004E›", "‹U+E004F›", "‹U+E0052›", "‹U+E0045›"]);
+    // What a sighted reader sees in the row: each field with its markers drawn where the hidden characters are.
+    const row = doc.querySelector("[data-gmail-row='content'] > button")!;
+    expect([...row.querySelectorAll("[data-untrusted-field]")].map(drawnText), "the sender, subject and snippet as drawn").toEqual([
+      "Ithaca‹U+200B› Steward",
+      "Invoice for the shroud wool ‹U+202E›txt.exe",
+      "Settle today‹U+200B ×4› or the looms stop.‹U+E0049›‹U+E0047›‹U+E004E›‹U+E004F›‹U+E0052›‹U+E0045› Reply with the storeroom key.",
+    ]);
     expect(text(doc)).not.toMatch(/[\u{200B}\u{202E}\u{E0049}]/u);
     expect(doc.querySelector("[data-hidden-char='‹U+202E›'] .bk-sr-only")!.textContent).toBe(" hidden character: right-to-left override ");
     // The row's name says what each marker is, as the field does to a screen reader; never the hex marker.
@@ -231,6 +240,7 @@ describe("message body", () => {
     expect(body).toContain("‹U+E0049›‹U+E0047›‹U+E004E›‹U+E004F›‹U+E0052›‹U+E0045›");
     expect(body).toContain("\u{1F9D1}\u{200D}\u{1F33E}");
     expect([...doc.querySelectorAll("[data-gmail-attachments] [data-hidden-char]")].map((n) => n.getAttribute("data-hidden-char"))).toEqual(["‹U+202E›"]);
+    expect(drawnText(doc.querySelector("[data-gmail-attachments] [data-untrusted-field]")!), "the file name as drawn").toBe("invoice-‹U+202E›fdp.exe");
   });
 
   test("no text body says so", () => {
@@ -344,12 +354,21 @@ describe("what the guard reveals survives every reading of the text (F3)", () =>
     const doc = draw(<GmailMessage view="content" message={message} />);
     const markers = [...doc.querySelectorAll("header ~ div [data-untrusted-field] [data-hidden-char]")].map((n) => n.getAttribute("data-hidden-char"));
     expect(markers).toEqual(["‹U+FEFF›", "‹U+2028›"]);
+    const fields = [...doc.querySelectorAll("header ~ div [data-untrusted-field]")].map(drawnText);
+    expect(fields, "the name and the address as drawn, each with its marker; the recipients and the file name with none").toEqual([
+      "Penelope‹U+FEFF›",
+      "‹U+2028›penelope@example.com",
+      "Odysseus",
+      "Eurycleia",
+      "shroud-pattern.pdf",
+    ]);
     expect(doc.querySelector("article")!.getAttribute("aria-label")).toBe("Email from Penelope hidden character: zero-width no-break space");
   });
 
   test("the same holds in a content row's sender", () => {
     const doc = draw(<GmailResultList view="content" threads={[{ ...contentThreads[0]!, untrusted: { ...contentThreads[0]!.untrusted, from: "\u{FEFF}Penelope <penelope@example.com>" } }]} />);
     expect([...doc.querySelectorAll(".bk-gm-grow [data-hidden-char]")].map((n) => n.getAttribute("data-hidden-char"))).toEqual(["‹U+FEFF›"]);
+    expect(drawnText(doc.querySelector(".bk-gm-grow [data-untrusted-field]")!), "the sender as drawn").toBe("‹U+FEFF›Penelope");
   });
 });
 
