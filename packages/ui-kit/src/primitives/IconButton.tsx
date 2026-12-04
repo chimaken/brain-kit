@@ -15,6 +15,15 @@ export interface IconButtonProps {
   haspopup?: "menu" | "dialog";
   controls?: string;
   tabIndex?: number;
+  /**
+   * Keep a `sm` button's 28px paint under a coarse pointer and extend its
+   * tap target to 44px past the paint instead (`.bk-hit`, #3252, #5243), as
+   * `Button`'s `reach` does. Without it, D55 grows a `sm` button's paint to
+   * 44px under a coarse pointer. The caller keeps the gap the reach needs:
+   * 8px to a neighbour that does not reach, 16px to one that does. A `md`
+   * button is already 44px and gains nothing.
+   */
+  reach?: boolean;
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   /** Host positioning only, merged last. Wrap the control for host visibility rules. */
   style?: CSSProperties;
@@ -23,7 +32,7 @@ export interface IconButtonProps {
 
 /** A native icon control; DiscButton remains reserved for transcript discs. */
 export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(function IconButton(
-  { name, icon, glyph, tone = "mute", size = "md", disabled, expanded, haspopup, controls, tabIndex, onClick, style, ...data },
+  { name, icon, glyph, tone = "mute", size = "md", disabled, expanded, haspopup, controls, tabIndex, reach, onClick, style, ...data },
   ref,
 ) {
   if ((icon !== undefined) === (glyph !== undefined)) {
@@ -34,9 +43,10 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       {...data}
       ref={ref}
       type="button"
-      className="bk-control bk-icon-btn"
+      className={reach ? "bk-control bk-icon-btn bk-hit" : "bk-control bk-icon-btn"}
       data-tone={tone}
       data-size={size}
+      data-reach={reach ? "" : undefined}
       aria-label={name}
       title={name}
       disabled={disabled}

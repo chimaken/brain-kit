@@ -54,7 +54,7 @@ export const LongPath = Enqueue.extend({
 /** Past 12 lines the input collapses; the reveal names how much is hidden. */
 export const LongInput = meta.story({
   args: { input: longInput, onReveal: fn() },
-  render: (args) => {
+  render: function LongInputStory(args) {
     const [revealed, setRevealed] = useState(false);
     return <EffectPreview {...args} revealed={revealed} onReveal={() => { setRevealed(true); args.onReveal?.(); }} />;
   },

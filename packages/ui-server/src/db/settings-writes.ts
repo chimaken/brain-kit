@@ -53,7 +53,7 @@ export function createSettingsWrites(db: Database, writer?: SqliteWriter, log?: 
   if (!writer) return operations(db, log);
   const call = procedureCaller(db, { url, setup }, undefined, writer);
   const invoke = <K extends keyof Procedures>(name: K, args: Parameters<Procedures[K]>) =>
-    call<{ value: ReturnType<Procedures[K]>; records: LogRecord[] }>("write", name, args).then(result => {
+    call("write", name, args).then(result => {
       for (const record of result.records) log?.emit(record);
       return result.value;
     });

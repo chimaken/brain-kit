@@ -20,11 +20,13 @@ same-commit update of the index or relevant authoritative component. How they ar
 
 The reasoning is in [decisions/contract-versioning.md](decisions/contract-versioning.md).
 
-## UI-kit Google journal calls (additive, 0.46.0, #4216)
-
-`GoogleJournalCalls`, its row and props types, and `googleOperationWords`
-add a presentational list of reversible Google decisions and shared operation
-words. See [the package API](integration-contract/package-api.md#ui-kit-google-journal-calls-additive-0460-4216).
+**The contract describes the current state** ([Re-ruling 2](decisions/short-immutable-records.md),
+2026-12-03). A contract change edits the affected component in place so it says
+what is true now, and its changeset names the change and its version; the
+reasoning goes in a short decision record. New dated per-PR sections are not
+added. The dated sections below are a frozen history of changes before that
+ruling, folded into the components as they are next touched. Code is cited by
+symbol and path, never by line ([Re-ruling 1](decisions/symbol-citations.md)).
 
 ## Tool renderers choose what Copy output copies (additive, 0.46.0, #4210)
 
@@ -47,27 +49,37 @@ tools in their fixed roster, always loaded: `brain_google_gmail_search`,
 `brain_google_gmail_send` (`mcp__brain-ui__*` on Claude, plain on pi). The
 roster never depends on configuration; each read is decided by the host under
 the turn's frozen `google` policy block (the owner account only, Google enabled,
-routing as the provider-policy recipient `google`). Additively (#4213), modify and draft save (create, reply, update) execute
-through recorded inverses and host-composed payloads. Additively (#4214), send, draft delete and trash execute only after an exact
-card. Send binds the full parsed preview to retained raw bytes and a durable
-account-scoped digest; cleanup failure cannot authorize a resend. See
-[irreversible Gmail writes](integration-contract/wire.md#irreversible-gmail-writes-4214). The #4211 engine provides exact Google permission cards, a strict structured
-write-success envelope, commit-confirmed decision/inverse storage and journal
-receipts. It rechecks live authority, safety and the current Google block;
-card-less writes re-evaluate admission and G2 routing to recipient `google`
-at dispatch. Additively (#4212), reversible cards offer remembered approval in
-untainted sessions or a bounded session allowance in tainted sessions. Startup cleanup failure contains only writes and recovers
-automatically. Production registers concrete Gmail write factories. See
+routing as the provider-policy recipient `google`). Read approvals use the
+owner's Google read card and bounded session grants. The write engine, exact
+mail cards, approvals, allowances, inverse storage and journal contracts remain
+available for the MCP port, but the real host refuses every Gmail write at
+availability with `transport_incompatible/writes_unavailable`. This happens
+before any card, decision, inverse, digest, journal effect or Google request.
+#4213 and #4214 supply the future MCP write implementations. The retained
+`GoogleJournalCalls` component presents reversible admission decisions; see
+[the package API](integration-contract/package-api.md#ui-kit-google-journal-calls-additive-0460-4216). See
 [write admission and results](integration-contract/wire.md#google-write-results-and-admission-additive-4211). Results are typed
 payloads in two views: `structured`, only host-validated ids, label ids and
 names, timestamps, counts, size buckets and flags, which taints nothing; and
 `content`, which adds the untrusted text, marked in the schema, and taints the
 session with the new governance taint source `google_result` before it
-returns, withholding the result when that record fails; every call the host
-decides records the new governance event `google_call`, never safety
-evidence. `hidden_labels` keeps
-a thread out of every search and makes every read of it `not_found`. Search
-pages carry a host cursor, never Google's page token. The fixed system brief
+returns, withholding the result when that record fails. Read calls record the
+governance event `google_call`, never safety evidence; write availability
+refusals record no event. `hidden_labels` keeps
+a thread out of every search and makes every read of it `not_found`. While any
+label is hidden, a search omits each hit whose thread read fails in a
+target-dependent way, keeping visible hits; account, rate-limit and local-call
+failures still fail the page. This applies to the host tools and standalone
+CLI (#4553); no-hidden-label search behaviour is unchanged. Search
+pages carry a host cursor, never Google's page token. Label caches and cursors
+are bound to the current token's stored identity and the home's connection
+generation (#4568). Reconnect invalidates both on the next call; an earlier
+cursor refuses `unavailable` / `connection_changed` and asks for a fresh search.
+A missing marker uses a stable legacy generation, preserving caching and
+pagination while still binding them to the stored identity. An unreadable or
+invalid marker disables cache reuse and returns no cursor; fresh reads remain
+available, and one owner warning names connect as the repair. Observed changes
+discard earlier page tokens immediately. The fixed system brief
 gains one line naming the tools; a session retained earlier keeps its append.
 The SDK gains the contracts, payload and result schemas, `handleGoogleTool`,
 `BackendBridge.google` and the brief option `googleTools`; the internal route
@@ -86,20 +98,159 @@ Google standing approvals (#4212) add shared canonical ledger scope,
 `standingChoice: "not_kept"` on successful write receipts. Their storage and
 wire behavior is specified in the CLI, package API and wire components.
 
-`brain google status`, `connect`, `approvals`, `revoke <approval-id>` and
-`gmail search|read|labels|modify` and `gmail draft create|update` print the
-envelope `{ ok, operation, data }` or `{ ok: false, operation, error: { code,
-reason, message } }` and exit `0` or `1`. The reads return the Google
-operations' structured or content results in the standalone posture, with no
-taint and no card; `status` reports the home, the pin, the policy, the alias
-and its scopes, warns on a grant broader than the policy can use, and says
-that a local agent with shell access is inside the standalone boundary. `brain doctor` gains the `google-home` check. See
+`brain google status`, `connect`, `approvals`, `revoke <approval-id>` and `gmail search|read|labels` print
+`{ ok, operation, data }` or `{ ok: false, operation, error: { code, reason,
+message } }` with `--json` and exit `0` or `1`. Status reports local policy,
+home, token, identity and scope facts. Connect runs Desktop OAuth PKCE and
+stores a sealed token; reads enforce the common policy and projections over
+Workspace MCP. `brain doctor` checks the standalone home's placement. See
 [the CLI component](integration-contract/cli.md#google-commands-additive-0460-4208).
-Standalone modify and draft create require both `standalone.reversible: allow`
-and effective operation mode `allow`, plus `BRAIN_GOOGLE_LEDGER` for their
-body-free inverses. Standalone update refuses as
-`policy_denied/standalone_update_requires_card`.
-This ships in a minor; no breaking ruling is required.
+Every standalone Gmail write (`gmail.modify`, `gmail.trash`, `gmail.draft.save`,
+`gmail.draft.delete`, `gmail.draft.send`) refuses with
+`transport_incompatible/writes_unavailable` before policy, credential or storage
+access until #4213 and #4214 port writes to MCP. The engine, mail cards,
+approvals, allowances and inverse/digest storage remain present; no policy
+setting enables a real write before that port.
+
+## Explicitly typed `@schlessera/brain-ui-sdk/schemas` exports (breaking, 0.45.0, #5138)
+
+Every `*Schema` exported from `@schlessera/brain-ui-sdk/schemas` is now
+explicitly typed as `z.ZodType<T>` rather than exposing Zod's concrete builder
+types (`ZodObject`, `ZodDiscriminatedUnion`, `ZodEnum`). Runtime validation
+behaviour and `z.ZodType` methods (`.parse()`, `.safeParse()`, `.optional()`,
+`.nullable()`, `.refine()`) are unchanged; TypeScript access to concrete
+builder internals such as `.shape`, `.options` and `.extend` on public
+`./schemas` exports is removed. See
+[the package API](integration-contract/package-api.md#explicitly-typed-schlesserabrain-ui-sdkschemas-exports-breaking-0450-5138)
+and [the export boundary decision](decisions/public-export-boundary.md).
+Before 1.0 this ships in a minor with the `breaking` label and changeset.
+
+## Stable, scoped network approvals and truthful expiry attribution (additive, 0.45.0, #4966, #1763, #3595, #4967)
+
+Tainted-destination `Network` approval cards stay open across parallel
+connections and further occurrences of already-shown taint classes, update in
+place with a new `revision` digest and 500 ms arming window when a new taint
+class arrives, and expire with `operation_cancelled` if their waiting
+connection closes before the user answers. Approval expiry attribution now
+distinguishes `timeout`, `host_stopped` and safety/turn expiry from explicit
+user `denied` across `tool_resolution` (`outcome: "expired"`, optional
+`expiryCause`), Activity spans (`outcome: "timeout" | "cancelled"`) and
+roadblock accounting. Interactive `Network` cards support explicit
+`once`, `origin` and `session` scopes (managed GitHub acquisitions keep `once`
+only), backed by persisted per-session `network_grant` records that suspend on
+any new taint class and are inspectable/revocable via
+`GET /api/sessions/:id/network-grants` and
+`DELETE /api/sessions/:id/network-grants/:grantId`. Governance events add
+`network_grant` and `network_grant_revoked`, plus optional `approvalScope` on
+`egress_connection` and `operation_cancelled` on `safety_admission_expired`.
+`@schlessera/brain-ui-kit` adds `NetworkApprovalCard` and `ApprovalStack`.
+See [the wire component](integration-contract/wire.md#stable-scoped-network-approvals-and-expiry-attribution-additive-0450-4966-1763-3595),
+[the HTTP component](integration-contract/http.md#session-network-grants-additive-0450-3595)
+and [the package API](integration-contract/package-api.md#stable-scoped-network-approvals-additive-0450-4966-3595-4967).
+This ships in a minor.
+
+## Turn rule helpers (additive, 0.45.0, #4721)
+
+`@schlessera/brain-ui-sdk/server` exports the `@experimental` backend toolkit
+helpers `isSessionUuid(id)`, `autonomousYieldLatch(options)` and
+`usageTokenCount(value)`, which both
+first-party backends now use. The Pi backend refuses to save or append a
+transcript under a session id that is not a UUID. See
+[the package API](integration-contract/package-api.md#turn-rule-helpers-additive-0450-4721).
+This ships in a minor.
+
+## Content text helpers (additive, 0.45.0, #4720)
+
+`@schlessera/brain-ui-sdk/server` exports the `@experimental` backend toolkit
+helpers `textParts(content)` and `textOfParts(content, separator)`, which both
+first-party backends use to read the text parts of a runtime content array. A
+replayed Claude tool result of several text blocks now joins them with the
+newline it had live. See
+[the package API](integration-contract/package-api.md#content-text-helpers-additive-0450-4720).
+This ships in a minor.
+
+## Final tool-dispatch admission helper (additive, 0.45.0, #4767)
+
+`@schlessera/brain-ui-sdk/server` exports the `@experimental` backend toolkit
+helper `admitToolDispatch(admission)` and its input type
+`ToolDispatchAdmission`: the host's last admission step for one tool call over
+the bridge's `inputSafety`, which both first-party backends now call. See
+[the package API](integration-contract/package-api.md#final-tool-dispatch-admission-helper-additive-0450-4767).
+
+## Schema 16: an index on `documents(indexed_at)` (additive, 0.45.0, #4787)
+
+`schema_version` goes from 15 to 16. The migration adds only the index
+`idx_documents_indexed_at`, built from the rows already there, so the newest
+index run is a lookup instead of a read of every document body. No table or
+column changed: a direct SQL reader that accepts 15 reads 16 unchanged, and an
+upgraded brain needs no reindex. As with every bump, a reader from an older
+package refuses a database at the newer version. See
+[the index read contract](integration-contract/frontmatter.md#braindb-direct-sql-reads).
+This ships in a minor.
+
+## Robots.txt cache lifetime (additive, 0.45.0, #4813)
+
+`RobotsCacheOptions` gains optional `maxAgeMs` (default 24 hours),
+`failureMaxAgeMs` (default 5 minutes), `maxEntries` (default 1,000) and `now`.
+A `RobotsCache` fetches an origin's robots.txt again once its answer is older
+than its age, and drops the least recently used origin past `maxEntries`. A
+failed fetch stays permissive. See
+[the package API](integration-contract/package-api.md#robots-txt-cache-lifetime-additive-0450-4813).
+This ships in a minor.
+
+## Track coverage counts comparisons performed (additive, 0.45.0, #4814)
+
+`trackCoverage` finds each sample's candidate edges of B through a spatial grid,
+so the 5,000,000-comparison bound now counts comparisons performed and refuses
+only when that count is reached. Inputs that returned
+`unknown: ["analysis_limit_exceeded"]` for the product of samples and edges now
+return a ratio; wherever a result was returned before it is exactly the same.
+Both limit values, every output field and every reason are unchanged. See
+[the package API](integration-contract/package-api.md#shared-geo-library-additive-525).
+This ships in a minor.
+
+## Per-session fast output (additive, 0.45.0, #4310)
+
+`chat_message.outputSpeed?: "standard" | "fast"` chooses a NEW conversation's
+output speed. The host stores it with the session, and every turn of that
+session runs at it, resumes included. A resumed session ignores the field.
+`fast` is priced as real spend at the fast rate on every billing mode and is
+never priced from standard rates. A route, profile or backend that cannot
+serve it refuses the turn with failure class `fast_output_unavailable`; the
+route is the effective one the runtime uses: qualified by the relay on a
+relayed turn, and on a direct turn enforced by the runtime's own first-party
+provider policy, which must be proven in force. It never falls back to standard, and a turn the runtime dropped to standard
+speed mid-turn ends with that class instead of a plain success. The SDK gains `OutputSpeed`, `OUTPUT_SPEEDS`,
+`isOutputSpeed`, `StartTurnRequest.outputSpeed`,
+`BackendCapabilities.fastOutput` and `FastOutputUnavailableError`. See
+[the wire component](integration-contract/wire.md#per-session-output-speed-additive-4310)
+and [the package API](integration-contract/package-api.md#per-session-output-speed-additive-4310).
+
+## Coverage excerpt line ranges (additive, 0.45.0, #3683)
+
+A scoped `brain_context` coverage excerpt may carry `lines: [start, end]`,
+the 1-based source file lines it holds, both inclusive. Only a search excerpt
+widened to a folded chunk's span carries it: a hit whose best chunk is made of
+whole sections, a short one merged into its neighbour, and whose match no
+single section holds. The span is read from the chunk's source lines, which
+the index now records (`chunks.start_line`, `chunks.end_line`, schema 17,
+additive); a piece of a split section records none and keeps its snippet.
+Any search hit whose file changed since the last index run now keeps its
+snippet instead of growing from the changed file.
+Every other excerpt has no field, so a reader must treat it as optional.
+`budgetExhausted` is now also true when such a span, or a hit's section, did
+not fit and the hit kept its snippet. See
+[the MCP component](integration-contract/mcp.md#scoped-context-additive-0450-3644).
+This ships in a minor.
+
+## Storage events timeline (additive, 0.45.0, #4541)
+
+`GET /api/storage/events` returns a bounded, per-kind timeline of warning
+episodes, owner refusals, scope changes and the caller's own maintenance runs,
+paged by recording order with `since`. The SDK gains `StorageEventsResponse`
+and its event types. Existing storage shapes are unchanged. See
+[the HTTP component](integration-contract/http.md#storage-events-timeline-additive-0450-4541).
+This ships in a minor.
 
 ## Per-review line-comment counts (additive, 0.45.0, #4147)
 
@@ -117,11 +268,11 @@ This ships in a minor.
 ## Google policy block (additive, 0.45.0, #4204)
 
 The governance policy gains an optional top-level `google` block: `enabled`,
-the gog `account` alias (never `auto` or an address), `services`, one mode per
-effect class (`irreversible` takes only `deny` or `ask`), per-operation
-overrides (`allow` refused on an irreversible operation), `gmail.send_to`,
-`gmail.max_recipients`, `gmail.hidden_labels`, `standalone.reversible` and
-`limits`. Absent, Google is disabled. Every object is strict, so a malformed
+`account`, the connected account's address (never `auto`, an alias or a list),
+`services`, one mode per effect class (`irreversible` takes only `deny` or
+`ask`), per-operation overrides (`allow` refused on an irreversible operation),
+`gmail.send_to`, `gmail.max_recipients`, `gmail.hidden_labels`,
+`standalone.reversible` and `limits`. Absent, Google is disabled. Every object is strict, so a malformed
 block makes the policy invalid like any other key, and `brain policy check
 --json` reports `effective.google` and each error with its path. The host
 Gmail tools (#4207) and `brain google` (#4208) read it. See [the supported input](supported-inputs.md#governance-policy),
@@ -568,8 +719,10 @@ Both first-party backends gain one host-executed bridge tool, `read_attachment`
 interactive session's fixed roster whether or not the session has
 attachments. It reads one original that a message of the calling session was
 sent: PDF text by page, at most 20 pages per call, or a text file by byte
-range, at most 65,536 bytes per call and 262,144 per turn, with a `next`
-cursor for the rest. Its result names its outcome (`read`, `partial`,
+range. Text-file pages on Claude allow 40,000 bytes per call to keep the
+cursor inline. Other reads allow 65,536 bytes per call. Both backends allow
+262,144 bytes per turn and return a `next` cursor for the rest. Its result
+names its outcome (`read`, `partial`,
 `no_text`, `encrypted`, `malformed`, `failed`, `unavailable`, `changed` or
 `refused`) and exactly what it covers; contents are quoted as data. New
 messages' `<brain-attachments>` block names the tool; messages recorded before
@@ -801,6 +954,29 @@ outcome as a finished `modules` job: one `cron_runs` row, so authenticated
 Activity. A skipped module cron is an `error` whose reason starts
 `module cron skipped:`; a successful discovery is a `success`. The crontab's
 bytes do not change. See [wire semantics](integration-contract/wire.md#module-discovery-outcome-additive-0450-3381).
+This ships in a minor; no breaking ruling is required.
+
+## Host stops (additive, 0.45.0, #4565)
+
+A turn the host itself stopped, because its safety checks, change journal, an
+approval's outcome, the chat's inbox shares or its network requests could not
+be recorded, now says
+so instead of reading as a timeout: `result.outcomeDetail: "host_stop:<cause>"`
+on its cancelled result, `detail: "Stopped by the host"` on its
+`status: cancelled`, and `tool_result.hostStop` on the result of a tool it cut
+short, whose `output` the model already received is unchanged. Its Activity
+run ends `error` with a reason naming the cause, and the interrupted tool's
+span records the cause's host-stop reason. A host stop no longer records `timeout`; the
+host's elapsed-time limit and a runtime's own max-turns or max-budget stop
+still do, and `timeout` keeps its meaning. A `policy_confirm` governance event
+pending when the host stopped the turn records the new `decision:
+"host_stopped"` (also on the SDK's `BackendActivityEvent`), not `timed_out`,
+and that kind's `schema_version` becomes 2. The SDK exports
+`HostStopCause`, `HOST_STOP_CAUSES`, `HOST_STOP_OUTCOME_DETAIL_PREFIX`,
+`hostStopOutcomeDetail` and `hostStopFromOutcomeDetail`;
+`@schlessera/brain-ui-react` adds `TurnNotice` cause `host_stop` with
+`hostStop`, `ToolCall.hostStop`, and `AskUserExchange.endedBy: "host_stop"`
+for a question the stop closed. See [wire](integration-contract/wire.md#host-stops-additive-in-0450).
 This ships in a minor; no breaking ruling is required.
 
 ## Turn timeouts and runtime stop notices (additive, 0.45.0, #3356)
@@ -1997,3 +2173,19 @@ archived discussion. Optional negotiated history paging/provenance fields are
 additive; the retention/privacy meaning change is a pre-1.0 breaking minor.
 See [durable dialogue](integration-contract/wire.md#durable-live-dialogue-breaking-retention-supersession-3177).
 Historical provider input remains separate #3178 work.
+
+
+## Collected search output status (additive, 0.45.0, #4275)
+
+The host input collector accepts optional, explicit completeness and process
+status for search output. Incomplete evidence remains restrictive without
+rewriting the result text. See the
+[package API](integration-contract/package-api.md#collected-search-output-status-additive-0450-4275).
+
+## Causal tool admission view (additive, 0.45.0, #4271)
+
+The SDK's optional host-owned causal view distinguishes an outward tool's own
+input and its exact pending reservations from independent evidence during
+final dispatch waits. Optional host-owned dispatch tickets separate asynchronous
+preparation from the synchronous final allowance. See
+[the package API contract](integration-contract/package-api.md#causal-tool-admission-view-additive-0450-4271).

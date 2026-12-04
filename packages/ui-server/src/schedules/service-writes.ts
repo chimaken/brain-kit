@@ -1,8 +1,8 @@
 /** Schedule ledger steps; SQL stays ordered around the app's file/Git work (#3003). */
 import type { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
-import { isUsablePrincipal, resolvePrincipal, type Principal } from "../db/principals.js";
-import { procedureCaller, type SqliteWriter, type WireError, type WriteProcedures } from "../db/write-worker.js";
+import { isHumanOwner, isUsablePrincipal, resolvePrincipal, type Principal } from "../db/principals.js";
+import { procedureCaller, registerWireError, reviveWireError, type SqliteWriter, type WireError } from "../db/write-worker.js";
 import { canonicalJson, scheduleFingerprint, sha256Hex } from "./canonical.js";
 import type { StoredDefinition } from "./definition.js";
 import { ScheduleError, type ScheduleErrorCode } from "./errors.js";
@@ -13,20 +13,16 @@ import type { ApprovalRow, ExecutionPolicy, ProposalRow, TaskRow } from "./servi
 export const url = import.meta.url;
 interface Root { path: string; identity: string }
 
-function revive(error: WireError): Error | undefined {
-  if (error.name === "ScheduleError")
-    return new ScheduleError(error.fields.code as ScheduleErrorCode, error.message, error.fields.status as number);
-  return undefined;
-}
+registerWireError("ScheduleError", error =>
+  new ScheduleError(error.fields.code as ScheduleErrorCode, error.message, error.fields.status as number));
 
-export function setup(db: Database, root: Root): WriteProcedures {
+export function setup(db: Database, root: Root) {
   // Production reads its clock inside the worker's transaction. Tests can
   // supply the service's injected clock without sending a closure to a worker.
   let suppliedNow: number | undefined;
   const now = () => suppliedNow ?? Date.now();
   const rootInfo = () => root;
   const newId = (prefix: string) => `${prefix}_${randomBytes(16).toString("hex")}`;
-  const isOperator = (principal: Principal) => principal.kind === "owner" || principal.kind === "ambient";
   function usable(id: string): Principal | null {
     const current = resolvePrincipal(db, id);
     return current && isUsablePrincipal(current, now()) ? current : null;
@@ -49,7 +45,7 @@ export function setup(db: Database, root: Root): WriteProcedures {
     const approval = db.query("SELECT approver_principal_id, approver_kind FROM schedule_approvals WHERE id = ?")
       .get(row.approval_id) as { approver_principal_id: string; approver_kind: string } | null;
     const approver = approval ? usable(approval.approver_principal_id) : null;
-    return Boolean(approver && isOperator(approver) && approver.kind === approval!.approver_kind);
+    return Boolean(approver && isHumanOwner(approver) && approver.kind === approval!.approver_kind);
   }
   function finished(row: TaskRow, at: number): boolean {
     const { when } = JSON.parse(row.definition_json) as StoredDefinition;
@@ -98,7 +94,7 @@ export function setup(db: Database, root: Root): WriteProcedures {
         if (proposal.expires_at <= at) throw new ScheduleError("approval_expired", "This approval expired before publication; propose again with a new key.");
         assertWritable();
         const approver = usable(approval.approver_principal_id);
-        if (!approver || !isOperator(approver) || approver.kind !== approval.approver_kind)
+        if (!approver || !isHumanOwner(approver) || approver.kind !== approval.approver_kind)
           throw new ScheduleError("unauthorized", "The approving operator is no longer usable.");
         if (approval.fingerprint !== proposal.fingerprint || proposal.root_identity !== rootInfo().identity)
           throw new ScheduleError("definition_conflict", "The approval no longer matches this proposal.");
@@ -191,7 +187,7 @@ export function setup(db: Database, root: Root): WriteProcedures {
     },
     reopen(actor: Principal, row: TaskRow, key: string, before: TaskRow, drifted: boolean,
       policyResult: { value: ExecutionPolicy } | { error: WireError }) {
-      const policy = "error" in policyResult ? revive(policyResult.error) ?? new Error(policyResult.error.message) : policyResult.value;
+      const policy = "error" in policyResult ? reviveWireError(policyResult.error) ?? new Error(policyResult.error.message) : policyResult.value;
       const replay = () => {
         const receipt = db.query("SELECT task_id FROM schedule_reconciliations WHERE principal_id = ? AND request_key = ?")
           .get(actor.id, key) as { task_id: string } | null;
@@ -235,5 +231,5 @@ export function setup(db: Database, root: Root): WriteProcedures {
 
 /** Each call posts at once and settles only after this ledger step commits. */
 export function scheduleWrites(db: Database, root: Root, writer?: SqliteWriter) {
-  return procedureCaller(db, { url, setup }, root, writer, revive);
+  return procedureCaller(db, { url, setup }, root, writer);
 }

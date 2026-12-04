@@ -3,12 +3,12 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { closeSync, constants, mkdirSync, mkdtempSync, openSync, readdirSync, readlinkSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { createPiBackend, type PiSessionLike } from "../src/backend.js";
 import * as sessions from "../src/worker-session.js";
 import { savePiSession } from "../src/session-storage.js";
-import { prepareFixtureWorkerSandbox } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { prepareFixtureWorkerSandbox } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { ownedWorkerFifos } from "../../ui-sdk/tests/helpers/work-pool.js";
 import { startFixtureTurn } from "../../../tests/fixtures/worker-input-fixture.js";
 
@@ -72,6 +72,7 @@ for (const phase of ["new acquisition", "resumed acquisition", "before prompt"] 
       exitWorker = () => kill("SIGKILL");
       // Hold the owned real process alive after cancellation's signal request.
       child.kill = () => { killed.resolve(); };
+      child.killAsync = async () => { killed.resolve(); };
       child.turnTemp = { root, space: () => ({ total: 0, free: 0 }), close() { throw new Error("PI_SYNC_CLOSE_ON_ASYNC_LIFECYCLE"); },
         async closeAsync() { closeCalls++; closing.resolve(); await closed.promise; if (refuseClose) throw cleanupRefusal; await turnTemp?.closeAsync(); } };
       child.released = async () => { releaseCalls++; releasing.resolve(); await released.promise; await release(); };

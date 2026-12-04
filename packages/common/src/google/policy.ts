@@ -8,8 +8,10 @@
  * key and the host keeps its last valid policy in force. Absent, or without
  * `enabled: true`, Google is disabled.
  *
- * - `account` names the gog alias the host uses, never an address and never
- *   gog's `auto`, which would let gog pick an account itself.
+ * - `account` names the connected account by one plain address, read through
+ *   the address parser. `auto`, an alias, a display name and a list are
+ *   refused. The account's identity comes from its token (#4208), and the host
+ *   compares the two at call time.
  * - `modes` sets one mode per effect class. `read` takes `deny` or `allow`
  *   (there is no card for a read), `reversible` takes `deny`, `ask` or
  *   `allow`, and `irreversible` takes `deny` or `ask`: an irreversible call
@@ -24,8 +26,10 @@
  *   (`self`, `*@domain`, or one address). An empty list opens no send.
  * - `gmail.hidden_labels` holds Gmail label ids whose threads no tool may see
  *   or touch.
- * - `standalone.reversible` is what the standalone `brain google` CLI may do
- *   without a card; it admits only where the effective mode is also `allow`.
+ * - `standalone.reversible` defines the card-less policy for the MCP write port;
+ *   it admits only where the effective mode is also `allow`. The CLI validates
+ *   and reports it, but every write refuses `transport_incompatible/writes_unavailable`
+ *   until #4213/#4214 provide MCP writes.
  * - `limits` bounds ids per call (never above the catalog's own cap) and the
  *   card-less reversible items one turn may use before admission becomes ask.
  *
@@ -35,7 +39,7 @@
  * Pure, like the rest of the module: zod and its own files only.
  */
 import { z } from "zod";
-import { parseGoogleAllowListEntry } from "./address.js";
+import { parseGoogleAllowListEntry, type GoogleAddressRefusal } from "./address.js";
 import {
   GMAIL_LIMITS, GOOGLE_OPERATION_SPECS, GOOGLE_OPERATIONS, GOOGLE_SERVICES,
   type GoogleEffectClass, type GoogleOperation, type GoogleService,
@@ -75,15 +79,29 @@ export const GOOGLE_POLICY_BOUNDS = Object.freeze({
 });
 
 /**
- * A gog account alias: letters, digits, dots, dashes and underscores, starting
- * with a letter or digit. An address has an `@` and is refused: the address
- * behind the alias lives only in the host's gog home.
+ * Why `account` is not one plain address, or null when it is. The address
+ * parser reads it as an allow-list entry would, and only its plain-address
+ * form passes: `self`, `*@domain`, a display name, a list and anything
+ * unparseable are refused, and so is `auto` in any case.
  */
-export const GOOGLE_ACCOUNT_ALIAS_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+function googleAccountRefusal(value: unknown): GoogleAddressRefusal | "auto" | "not_an_address" | null {
+  if (typeof value !== "string") return "not_an_address";
+  if (value.toLowerCase() === "auto") return "auto";
+  const parsed = parseGoogleAllowListEntry(value);
+  if (!parsed.ok) return parsed.reason;
+  return parsed.entry.kind === "address" ? null : "not_an_address";
+}
 
-const accountAlias = z.string()
-  .regex(GOOGLE_ACCOUNT_ALIAS_PATTERN, "Use the gog account alias the host uses (letters, digits, dots, dashes and underscores, at most 64), never an address")
-  .refine(alias => alias.toLowerCase() !== "auto", "auto is refused: name the one account alias the host uses");
+/** Whether `value` is an `account` the schema accepts: one plain address. */
+export const isGoogleAccountAddress = (value: unknown): value is string => googleAccountRefusal(value) === null;
+
+const accountAddress = z.string().superRefine((account, context) => {
+  const refusal = googleAccountRefusal(account);
+  if (refusal === null) return;
+  context.addIssue({ code: "custom", message: refusal === "auto"
+    ? "auto is refused: name the one connected account by its address"
+    : `Use the connected account's address, such as odysseus@example.com: one plain address, with no display name, alias or list (refused: ${refusal})` });
+});
 
 const sendToEntry = z.string().superRefine((entry, context) => {
   const parsed = parseGoogleAllowListEntry(entry);
@@ -112,7 +130,7 @@ const operations = z.partialRecord(z.enum(GOOGLE_OPERATIONS, { error: "Use an op
 
 export const GooglePolicySchema = z.strictObject({
   enabled: z.boolean().optional(),
-  account: accountAlias.optional(),
+  account: accountAddress.optional(),
   services: z.array(z.enum(GOOGLE_SERVICES, { error: `Use a service with Google operations: ${GOOGLE_SERVICES.join(", ")}` })).max(GOOGLE_SERVICES.length * 4).optional(),
   modes: z.strictObject({
     read: z.enum(GOOGLE_CLASS_MODES.read, { error: "Use deny or allow: a read has no card to ask with" }).optional(),
@@ -136,7 +154,7 @@ export type GooglePolicyInput = z.output<typeof GooglePolicySchema>;
 /** The resolved block: every field present, defaults filled in. */
 export interface GooglePolicy {
   enabled: boolean;
-  /** The gog alias, or null when the block names none (Google is then unavailable). */
+  /** The connected account's address, or null when the block names none (Google is then unavailable). */
   account: string | null;
   services: GoogleService[];
   modes: { read: GoogleReadMode; reversible: GoogleReversibleMode; irreversible: GoogleIrreversibleMode };

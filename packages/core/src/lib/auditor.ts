@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { Glob } from "bun";
+import { createHash } from "crypto";
 import { readFileSync, existsSync, closeSync, constants, fstatSync, openSync } from "fs";
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 import { join, posix } from "path";
@@ -53,6 +54,14 @@ export interface AuditOptions {
    * module's name, so `brain hygiene` can record which module found it.
    */
   onModuleIssue?: (issue: AuditIssue, module: string) => void;
+  /**
+   * Every indexed markdown row, as `loadAuditDocs` returns them and before
+   * `exclude`, when the caller has loaded them already. Without it the audit
+   * loads them itself. The rows are read, never changed.
+   */
+  docs?: AuditDoc[];
+  /** The registry plan for `root` as of the audit's day, when the caller has planned it already. */
+  registry?: ReturnType<typeof planRegistry>;
 }
 
 /** One indexed markdown document, as the audit checks see it. */
@@ -553,13 +562,18 @@ export function findDuplicateTitles(docs: AuditDoc[]): Array<{ doc: AuditDoc; ot
  * and counts only when one of its top-level paragraph blocks is the candidate.
  */
 export function findRepeatedText(docs: AuditDoc[]): RepeatedText[] {
-  const seen = new Map<string, Set<AuditDoc>>();
+  // Keyed by a hash of the text, not the text: a map keyed by every long
+  // paragraph held a second copy of most of the corpus. The text itself is
+  // kept once a second document carries it, for the confirmation below.
+  const seen = new Map<string, { text?: string; where: Set<AuditDoc> }>();
   for (const doc of docs) {
     for (const text of candidateParagraphs(doc.content)) {
       if (text.length < REPEATED_TEXT_MIN_CHARS) continue;
-      let where = seen.get(text);
-      if (!where) seen.set(text, (where = new Set()));
-      where.add(doc);
+      const key = createHash("sha256").update(text).digest("base64");
+      let entry = seen.get(key);
+      if (!entry) seen.set(key, (entry = { where: new Set() }));
+      entry.where.add(doc);
+      if (entry.where.size >= Math.min(2, REPEATED_TEXT_MIN_DOCS)) entry.text ??= text;
     }
   }
 
@@ -578,8 +592,8 @@ export function findRepeatedText(docs: AuditDoc[]): RepeatedText[] {
   };
 
   const repeated: RepeatedText[] = [];
-  for (const [text, where] of seen) {
-    if (where.size < REPEATED_TEXT_MIN_DOCS) continue;
+  for (const { text, where } of seen.values()) {
+    if (where.size < REPEATED_TEXT_MIN_DOCS || text === undefined) continue;
     const paths = [...where].filter((doc) => paragraphsIn(doc).has(text)).map((doc) => doc.path);
     if (paths.length >= REPEATED_TEXT_MIN_DOCS) repeated.push({ text, paths: paths.sort() });
   }
@@ -669,7 +683,7 @@ export function audit(
   const now = (opts.now ?? new Date()).getTime();
 
   const exclude = opts.exclude;
-  const indexed = loadAuditDocs(db);
+  const indexed = opts.docs ?? loadAuditDocs(db);
   const docs = exclude ? indexed.filter((d) => !exclude(d.path)) : indexed;
 
   // ---------------------------------------------------------------
@@ -753,7 +767,7 @@ export function audit(
   // root that is given but missing is a check that could not run.
   const rootMissing = !!opts.root && !existsSync(opts.root);
   if (rootMissing) opts.onCheckFailed?.("index-stale");
-  const registry = opts.root && !rootMissing ? planRegistry(opts.root, taxonomy, isoDay(now)) : null;
+  const registry = opts.root && !rootMissing ? (opts.registry ?? planRegistry(opts.root, taxonomy, isoDay(now))) : null;
   const generated = new Set([
     ...(registry?.indexes.map((i) => i.path) ?? []),
     ...(registry?.problems.map((p) => p.path) ?? []),
@@ -871,12 +885,14 @@ export function audit(
   // ---------------------------------------------------------------
   for (const { text, paths } of findRepeatedText(docs)) {
     const shown = paths.slice(0, 3).join(", ") + (paths.length > 3 ? ", …" : "");
+    const snippet = `${text.slice(0, 80)}${text.length > 80 ? "…" : ""}`;
     issues.push({
       path: "(corpus)",
       severity: "info",
       category: "repeated-text",
-      message: `A paragraph appears in ${paths.length} documents (${shown}): "${text.slice(0, 80)}${text.length > 80 ? "…" : ""}"`,
+      message: `A paragraph appears in ${paths.length} documents (${shown}): "${snippet}"`,
       suggestion: "Keep the text in one document and link to it from the others; each copy is embedded on its own",
+      evidence: snippet,
     });
   }
 
@@ -890,6 +906,7 @@ export function audit(
       category: "duplicate-title",
       message: `Title "${doc.title}" is also the title of ${others.join(", ")}`,
       suggestion: "Give each a title that says how it differs; search results and links show titles, not paths",
+      evidence: doc.title.trim(),
     });
   }
 
@@ -963,6 +980,7 @@ export function audit(
         category: "type-mismatch",
         message: `Document type "${doc.type}" expected in ${expectedDirs.join(" or ")}, found at ${doc.path}`,
         suggestion: `Move to ${expectedDirs[0]} or change type`,
+        evidence: doc.type,
       });
     }
   }
@@ -990,6 +1008,7 @@ export function audit(
       category: "budget",
       message: `~${tokens} tokens, over the ${maxTokens}-token budget for canonical "${key}"`,
       suggestion: `Move finished or reference material out of ${doc.path}, or raise taxonomy.canonicalPolicy.${key}.maxTokens`,
+      evidence: key,
     });
   }
 
@@ -1025,6 +1044,7 @@ export function audit(
         category: "past-date",
         message: `${where} names ${date}, before today (${today}): ${text}`,
         suggestion: "Finish, reschedule or remove the item if that date has passed",
+        evidence: `${date}: ${text}`,
       });
     }
   }
@@ -1037,12 +1057,14 @@ export function audit(
   // Drift it could not look for is not drift that went away.
   if (factsUnread) opts.onCheckFailed?.("fact-drift");
   for (const { doc, key, found, canonical, source } of drift) {
+    const displayFound = found === "" ? '""' : found;
     issues.push({
       path: doc.path,
       severity: "warning",
       category: "fact-drift",
-      message: `${key}: found ${found === "" ? '""' : found}, canonical ${canonical}`,
+      message: `${key}: found ${displayFound}, canonical ${canonical}`,
       suggestion: `Update it to match ${source}, or add ${key} to facts_ignore if it is right as a record of the past`,
+      evidence: `${key}=${displayFound}`,
     });
   }
 
@@ -1064,11 +1086,13 @@ export async function auditWithModules(
   brain: { taxonomy: Taxonomy; root: string; modules: LoadedModule[]; config?: BrainConfig | null },
   opts: AuditOptions = {}
 ): Promise<AuditIssue[]> {
-  const issues = audit(db, brain.taxonomy, { root: brain.root, propagationConfig: brain.config?.hygiene?.propagation, ...opts });
+  // One load for the core audit and the diagrams check below.
+  const docs = opts.docs ?? loadAuditDocs(db);
+  const issues = audit(db, brain.taxonomy, { root: brain.root, propagationConfig: brain.config?.hygiene?.propagation, ...opts, docs });
   // Missing modules cannot contribute their own hygiene checks. This concrete
   // built-in diagnostic reads data only and never imports an absent pack.
   if (!brain.modules.some(mod => mod.state !== "dormant" && mod.manifest.name === "diagrams")) {
-    for (const doc of loadAuditDocs(db)) {
+    for (const doc of docs) {
       if (opts.exclude?.(doc.path) || doc.status === "archived") continue;
       const root = opts.root ?? brain.root, absolute = safeResolve(root, doc.path);
       try {
@@ -1107,6 +1131,7 @@ export async function auditWithModules(
           severity: "warning",
           category: "module-hygiene",
           message: `hygiene check from module "${mod.manifest.name}" failed: ${e instanceof Error ? e.message : String(e)}`,
+          evidence: mod.manifest.name,
         };
         opts.onModuleIssue?.(failure, mod.manifest.name);
         issues.push(failure);

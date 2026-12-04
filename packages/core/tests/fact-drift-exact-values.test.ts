@@ -103,7 +103,8 @@ describe("exact keyed fact values through indexed detection and audit", () => {
       expect(audit(f.db, f.taxonomy, { root: f.root, now: NOW }).filter(i => i.category === "fact-drift"))
         .toEqual([{ path: RESTATEMENT, severity: "warning", category: "fact-drift",
           message: `count: found ${found}, canonical ${canonical}`,
-          suggestion: `Update it to match ${SOURCE}, or add count to facts_ignore if it is right as a record of the past` }]);
+          suggestion: `Update it to match ${SOURCE}, or add count to facts_ignore if it is right as a record of the past`,
+          evidence: `count=${found}` }]);
       f.unchanged();
     });
   }
@@ -168,7 +169,8 @@ describe("exact keyed fact values through indexed detection and audit", () => {
     expect(out.issues.filter((i: { category: string }) => i.category === "fact-drift")).toEqual(equal ? [] : [
       { path: RESTATEMENT, severity: "warning", category: "fact-drift",
         message: `count: found ${found}, canonical ${canonical}`,
-        suggestion: `Update it to match ${SOURCE}, or add count to facts_ignore if it is right as a record of the past` },
+        suggestion: `Update it to match ${SOURCE}, or add count to facts_ignore if it is right as a record of the past`,
+        evidence: `count=${found}` },
     ]);
     expect(Object.keys(out).sort()).toEqual(["errors", "informational", "infos", "issues", "mustFix", "warnings"]);
     if (!equal) expect(out.warnings).toBeGreaterThan(0);

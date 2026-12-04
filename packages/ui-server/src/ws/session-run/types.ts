@@ -4,10 +4,11 @@ import type {
   DraftRef,
   LocalExchange,
   MessageSource,
+  OutputSpeed,
   ThinkingLevel,
 } from "@schlessera/brain-ui-sdk/protocol";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
-import type { ProviderRelay, WorkerNoteFacts } from "@schlessera/brain-ui-sdk/internal";
+import type { ProviderRelay, WorkerNoteFacts } from "@schlessera/brain-host-runtime/internal";
 import type { createTurnLifecycle } from "../../activity/turn-lifecycle.js";
 import type { TurnRecorder } from "../../activity/recorder.js";
 import type { prepareTurnEgress } from "../../brain/turn-egress.js";
@@ -33,6 +34,8 @@ export type RunSessionInput = {
   files?: import("@schlessera/brain-ui-sdk/protocol").SharedFileMeta[];
   attachmentFiles?: import("../../attachments/context.js").MessageAttachment[];
   providerId?: string;
+  /** The client's speed for a NEW session; resumes use the stored one (#4310). */
+  outputSpeed?: OutputSpeed;
   client?: ClientEnvironment;
   source?: MessageSource;
   thinkingLevel?: ThinkingLevel;
@@ -120,6 +123,8 @@ export interface TurnRun {
   /** The turn's identity as it started; the slot re-mints it for the next request. */
   readonly turnId: string;
   readonly lifecycle: TurnLifecycle | undefined;
+  /** Host cleanup is complete; receipt persistence may still be pending. */
+  clientReceiptEligible?: boolean;
   readonly abortController: AbortController;
   readonly timeoutHandle: ReturnType<typeof setTimeout>;
   readonly billing: RunBilling;

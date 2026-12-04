@@ -142,7 +142,7 @@ when its artifact is null.
 | Command | Does | Notes |
 |---|---|---|
 | `search "q"` ⚖ | Hybrid FTS + vector search | `{results, warnings}`; `--mode fts\|vector\|hybrid`, `--rerank none\|heuristic\|jev` (default: local heuristic; configured provider when `reranker.enabled` is true and available), `--rerank-dry-run` (print the reranker's request to stderr, send nothing), `--chunks` (each result's matching chunks), `--type/--tag/--relevance/--status/--include-archived/--assets-only/--limit`; date filters `--updated-since/--updated-before/--deadline-from/--deadline-to <YYYY-MM-DD>` (inclusive), `--sort score\|updated\|deadline`, `--upcoming` (= `--deadline-from <today> --sort deadline`); degrades to FTS with a warning when embeddings are unavailable, and to the retrieval order with a warning when the reranker does not run |
-| `context "q"` ⚖ | Assemble a markdown context block for agent consumption | `--max-tokens N`; `--include <path>` and `--exclude <path>`, repeatable (an exact file, or a folder ending in `/`; an exclusion wins), keep every lane inside the scope and add a `### Coverage` note of what was left out ([scoped context](integration-contract/mcp.md#scoped-context-additive-0450-3644)); includes identity/current-focus canonicals when configured, first as their summary and lead, so a larger budget never holds fewer search hits; each search hit is placed as its snippet, then, with the budget left after every hit is placed, grown in rank order into the whole `##` section its best-matching chunk comes from, read from the file (a hit takes at most 40% of the budget; a longer section is cut at a block boundary; one with no block that fits stays a snippet); budget left after that grows identity and focus towards their whole body, and what is left after that goes to a `### Related` list of the top hits' neighbours (directory `_index.md`, then linked docs), summary lines only |
+| `context "q"` ⚖ | Assemble a markdown context block for agent consumption | `--max-tokens N`; `--include <path>` and `--exclude <path>`, repeatable (an exact file, or a folder ending in `/`; an exclusion wins), keep every lane inside the scope and add a `### Coverage` note of what was left out ([scoped context](integration-contract/mcp.md#scoped-context-additive-0450-3644)); includes identity/current-focus canonicals when configured, first as their summary and lead, so a larger budget never holds fewer search hits; each search hit is placed as its snippet, then, with the budget left after every hit is placed, grown in rank order into the whole `##` section its best-matching chunk comes from, read from the file (a hit takes at most 40% of the budget; a longer section is cut at a block boundary; one with no block that fits stays a snippet), or, for a chunk made of whole sections the indexer merged a short one into whose match no single section holds, into every section of that chunk in source order, read from the source lines the index recorded for it, whole or not at all (a piece of a split section keeps its snippet); a hit whose file changed since the last index run keeps its snippet, so no text the index has not seen is shown; budget left after that grows identity and focus towards their whole body, and what is left after that goes to a `### Related` list of the top hits' neighbours (directory `_index.md`, then linked docs), summary lines only |
 | `eval` ⚖ | Score a retrieval query set against this brain's index: hit@k, MRR@10 and an oracle row, overall and per class | `--set <file>` (default `evals/retrieval.jsonl`), `--mode fts\|vector\|hybrid\|all` (default hybrid), `--rerank none\|heuristic\|jev` (`meta.reranker` names the judgment reranker; an explicit `jev` flag or environment request while disabled or unavailable refuses the run), `--k 1,3,10` (at most 1000), `--now <ISO date>` (when the set's header does not pin one; selectors and recency use it), `--context` with `--budgets 1000,4000,8000` (also run each query through `brain context` at each budget: answer present, budget used), `--out <file>` (inside the brain; paths resolve against the brain root), `--strict` (refuse when an indexed document quotes the set's queries; without it they are `warnings`), `--lint` (validate the set and report `paraphrase` queries that share a word with an expected document's title, without scoring or the index), `--baseline <file>` (compare per query against a stored run: lost/gained per k and class; `--max-net-loss 2`, `--must-pass <classes>`, `--allow-set-change`; exit `1` when the gate fails, `3` when not comparable), `--redact` (no query text or paths); exits `2` on a usage error (unlike other commands, so `1` is only the gate) and without a score when a validity gate fails (missing set or path, a selector that selects nothing, stale index, a degraded lane). See [evaluating-search.md](evaluating-search.md) |
 | `storage inventory` | Bounded metadata inventory of the explicit brain root and approved local Git stores | Requires `BRAIN_ROOT`; hidden/ignored attachments, object deduplication, 200-entry hierarchy pages, qualified allocation/capacity and explicit partial coverage. See the [storage JSON contract](integration-contract/cli.md#storage-inventory-additive-2009). No config evaluation, database open, attachment reads or cleanup. |
 | `stats` ⚖ | Corpus counts, health figures and sizes | carries `health` (broken-link rate, embedding coverage, stale/orphan/untagged, the thresholds in force) and `size` (corpus bytes+files, `brain.db` bytes and row counts, free space); stale and orphan mean what `audit` means; an unmeasurable figure is `null`, never `0` — `embeddings` included, which is `null` when a vector table exists but could not be counted (sqlite-vec did not load) and `0` when there is no vector table; warn levels come from the [`stats` config block](configuration.md#stats). Human output prints health above the inventory and caps each breakdown at the top 5 by count plus a `+N more` remainder; `--all` prints every row. `--all` is human-only — `--json` always carries the full, uncapped breakdowns |
@@ -402,60 +402,101 @@ approval can be reused across sessions, subject to current policy and budgets.
 
 ## Google
 
-`brain google` connects one Google account and reads its Gmail, with the same
-operations, policy and decision the hosted `brain_google_*` tools use. It is
-off until `context/policies/governance.md` has a `google` block with
-`enabled: true`, the gog `account` alias and `services: [gmail]`
-([policy fields](supported-inputs.md#governance-policy)). It drives the pinned
-gog release ([gogcli](https://github.com/openclaw/gogcli) v0.48.1) through the
-same transport as the server.
+`brain google` connects one Google account and reads Gmail through the same
+policy, hidden-label checks and projections as the hosted tools.
 
-| Command | Does | Notes |
-|---|---|---|
-| `google status` | The home, the pinned gog, the policy, the connected alias and its scopes | warns on a grant broader than the policy can use; never prints the address |
-| `google connect <address> [--write]` | Connects the policy's alias through gog's OAuth flow | read-only scopes, or with `--write` exactly `gmail.readonly` and `gmail.modify`; a broader grant is removed and refused; forgets every search cursor |
-| `google connect <address> --remote [--auth-url URL]` | The same, for a machine without a browser | prints a URL to open elsewhere; run it again with `--auth-url` and the URL the browser landed on |
-| `google gmail search <query…>` | One page of threads (Gmail search syntax) | `--limit N` (1–25, default 10), `--cursor C` from the previous page's `next_cursor` |
-| `google gmail read thread\|message\|draft <id>` | One thread, message or draft | |
-| `google gmail labels` | The account's labels | always structured |
+| Command | Behavior |
+|---|---|
+| `google status` | Local policy, home and token-file checks, connected identity and granted scopes; warns on broader scopes |
+| `google connect [address] [--credentials FILE] [--remote [--auth-url URL]] [--write]` | OAuth PKCE connect; `--write` refuses while write scopes remain undecided |
+| `google gmail search <query…>` | One page of threads; accepts `--view structured\|content` and `--limit` (default 10, maximum 25) |
+| `google gmail read thread\|message\|draft <id>` | Reads one target; accepts `--view structured\|content` |
+| `google gmail labels` | Structured labels, with hidden labels omitted |
 
-`--view content`, the default, adds senders, recipients, subjects, snippets
-and bodies, each under an `untrusted` key; `--view structured` returns only ids,
-label ids and names, dates, counts, size buckets and flags. Threads carrying a
-label in `google.gmail.hidden_labels` are left out of every search and read as
-a miss. `connect --credentials FILE` stores your Google Cloud **Desktop** OAuth
-client in the home first. With `--json` each command prints one
-`{ ok, operation, data }` or `{ ok: false, operation, error }` envelope;
-without it a success prints `data` and a refusal its message on stderr. Every
-command exits `0` or `1`
+With `--json`, each command prints one `{ ok, operation, data }` or
+`{ ok: false, operation, error }` envelope. Without it, successes print their
+data and refusals print their message on stderr. Commands exit `0` or `1`
 ([the contract](integration-contract/cli.md#google-commands-additive-0460-4208)).
+Human and JSON output escape terminal controls, including C1, formatting and
+Unicode line separators. JSON escapes preserve the values after parsing.
 
-**What standalone means.** The process has no chat session, so nothing it reads
-taints anything and nothing is ever asked: there is no card and no remembered
-approval, and a read runs only where the policy's read mode is `allow`. The
-`untrusted` text is still third-party text, and whatever reads it, a local
-agent included, should treat it so. A local agent with shell access runs as
-you and is inside this boundary: it can run gog or read its keyring itself, and
-brain google holds it to the policy only for what it asks brain google to do.
-Read-only scopes are the only enforcement there, which is why `connect` asks
-for them unless you pass `--write`.
+**Connect.** Bring your own Desktop OAuth client JSON from Google Cloud,
+created in personal mode and flagged “Use this client for an AI-powered agent”.
+Pass it with `--credentials FILE`; a reconnect can reuse the client from an
+existing token record that opens. The address defaults to `google.account` in
+the governance policy. Connect prints an authorization URL on stderr without
+launching a browser. Open it to consent to Gmail read-only plus `openid` and
+`email`. An invalid address answers `invalid_input` / `account_invalid`. The returned identity must match the requested address; a refusal names both addresses so the policy can be corrected. A missing or
+broader scope grant refuses without storing a token. Calendar's three read
+scopes join when the Calendar increment enables its policy service.
 
-The home is `BRAIN_GOOGLE_HOME`, by default `$XDG_DATA_HOME/brain/google`,
-with its file keyring's password in `BRAIN_GOOGLE_KEYRING_PASSWORD` and the
-pinned binary in `BRAIN_GOOGLE_GOG_PATH`. It must lie outside every brain
-repository (`brain doctor` fails otherwise), be private to you, and sit below
-directories only you or root can change (a sticky directory such as `/tmp`
-counts). Inside a user namespace that does not map root, such as an
-unprivileged sandbox, root's directories show the kernel's overflow uid
-(usually 65534), which also stands for every other user the namespace does not
-map, so brain google refuses them and says which uid it saw. Set
-`BRAIN_GOOGLE_ROOT_UID` to that uid only where you know it is root: directories
-it owns above the home then count as root's. In an
-operator's shell on a host that sets `BRAIN_UI_GOOGLE_HOME`, brain google uses
-the server's home, `BRAIN_UI_GOOGLE_KEYRING_PASSWORD` and `BRAIN_UI_GOG_PATH`
-instead, which is how `brain google connect --remote` connects a hosted
-install. A chat worker holds none of these variables, so its `brain google`
-answers `unavailable`.
+For a remote shell, `connect --remote` prints the URL and saves an encrypted,
+mode-0600 attempt for ten minutes. Finish with
+`connect --remote --auth-url 'http://127.0.0.1:PORT/?state=…&code=…'`, pasting
+the redirected URL even if the browser could not reach that loopback address.
+An attempt is single-use, including refusals. `--write` refuses before OAuth:
+its scopes await the write-tool decisions (#4213, #4214).
+
+A completed connect publishes a new connection generation beside the sealed
+token, including when reconnecting the same account. A running host reads that
+generation and the token's stored identity on its next call: cached label names
+are reloaded and earlier search cursors refuse `unavailable` /
+`connection_changed`, telling the model to search again without the cursor.
+Starting a pending remote attempt does not change the generation. Before token
+publication, connect replaces the old generation with an invalid `connecting`
+marker; a failed token or generation publication leaves it unknown, so the host
+cannot reuse earlier cache state. A missing marker uses a stable legacy
+generation: homes connected before this change retain caching and pagination,
+bound to the token's stored identity, until their next completed connect.
+An unreadable, malformed, symlinked or oversized marker keeps fresh reads
+available but reloads the MCP catalog and labels on every call and offers no
+cursor. The host warns once on entering that state, naming `brain google connect`
+as the repair. Completing connect restores caching and pagination without a
+server restart. When the host observes changed keys or a missing token, it drops
+the previous account's page tokens immediately.
+The host never writes the generation file. Replacing a token file by hand is
+unsupported: restart the server or wait for the five-minute label cache and
+30-minute cursor lifetime to expire.
+
+**Reads.** The default view is `content`; `structured` withholds mail text.
+Google's approval requests and display choices appear on the controlling
+terminal; without one the CLI declines, without retry. Prompts are serialized
+and decline after five minutes without an answer. Message lines are preserved
+and untrusted terminal controls are escaped. A search's own thread reads are
+answered Allow once and each prints an answered line on the controlling
+terminal only. Without a terminal, these automatic answers print nothing.
+Standalone has no session taint or remembered grants. Search returns one page
+with `next_cursor: null`; `--cursor` refuses because host cursors belong to a
+conversation in server memory. Narrow the query or change `--limit`.
+
+**Standalone boundary.** A local agent with shell access runs as you and can
+read your token store and its key. Policy applies only to calls through
+`brain google`. The home is `BRAIN_GOOGLE_HOME`, by default
+`$XDG_DATA_HOME/brain/google` or `~/.local/share/brain/google`.
+`BRAIN_UI_GOOGLE_HOME`, when set, takes precedence for all commands. Set
+`BRAIN_GOOGLE_TOKEN_KEY` for standalone, or `BRAIN_UI_GOOGLE_TOKEN_KEY` for the
+host home: at least 32 characters. For a standalone home, generate a key with
+`openssl rand -base64 32`. For a host home, run connect with the same
+`BRAIN_UI_GOOGLE_TOKEN_KEY` the server runs with; a different key makes the
+server report `token_key_mismatch`. Connect creates a missing standalone home
+with mode 0700. A host home must already exist before the server boots; connect
+refuses to create it. Connect writes an encrypted,
+mode-0600 token file. No OS keyring is used. Status never contacts Google;
+it reports an identity mismatch as `account_mismatch`, and reads refuse it.
+For a host home, status explicitly reports `hostCheck: "not_checked"`: the CLI
+checks placement and permissions, while only the server can check its worker
+masks, mounts, temp areas and boot-time home identity. The server fixes its
+worker masks and the home's identity at boot and checks the home's placement on
+every use, so its own status is authoritative for a host home.
+
+The home must lie outside every brain repository (`brain doctor` fails
+otherwise), be private to you, and sit below directories only you or root can
+change (a sticky directory such as `/tmp` counts). In a user namespace that
+does not map root, root's directories show the kernel's overflow uid, which
+also stands for other unmapped users. The placement check refuses this
+uncertain ownership and reports the uid. Set `BRAIN_GOOGLE_ROOT_UID` to that
+uid only where you know it is root; directories it owns above the home then
+count as root's.
 
 ## Queue intake on a UI server
 

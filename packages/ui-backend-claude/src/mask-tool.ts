@@ -8,11 +8,13 @@ import {
 import {
   claudeMaskFilename,
   claudeReportedMaskPath,
-} from "@schlessera/brain-ui-sdk/internal";
+} from "@schlessera/brain-host-runtime/internal";
 import {
   BRIDGE_TOOL_POSTURE,
-  handleRequestImageMask,
 } from "@schlessera/brain-ui-sdk/server";
+import {
+  handleRequestImageMask,
+} from "@schlessera/brain-host-runtime";
 
 /** Bridges the tool to the host's mask provider (`BackendBridge.requestMask`). */
 export type MaskHandler = (

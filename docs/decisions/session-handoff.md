@@ -135,11 +135,11 @@ conversation before it is full. This one stays available.` Both numbers,
 percentage, agent context and quiet history event derive from the same actual
 server observation. No second warning band or capacity change was selected.
 The common threshold and copy are (`stateRoomWarning`,
-`packages/ui-sdk/src/state-room.ts:4-6`) and (`stateRoomCopy`,
-`packages/ui-sdk/src/state-room.ts:9-13`). Claude observes the completed actual
-copy (`populate(root) {`, `packages/ui-backend-claude/src/worker-state.ts:231-253`);
+`packages/ui-sdk/src/state-room.ts`) and (`stateRoomCopy`,
+`packages/ui-sdk/src/state-room.ts`). Claude observes the completed actual
+copy (`populate(root) {`, `packages/ui-backend-claude/src/worker-state.ts`);
 Pi retains its existing payload/reserve admission (`checkSessionSize`,
-`packages/ui-backend-pi/src/worker-protocol.ts:28-33`).
+`packages/ui-backend-pi/src/worker-protocol.ts`).
 
 The notice labels the measurement `As of the last turn` with its age, including
 historical/offline replay. Unknown measurements show no invented percentage.
@@ -158,9 +158,9 @@ disabled; active-reply/history failures follow the existing review. An actual
 size refusal takes precedence over the notice, and shared-budget busy keeps
 its distinct retry treatment. Nothing archives, purges or automatically sends.
 The notice's presentation and actions are (`StateRoomNotice`,
-`packages/ui-react/src/components/chat/state-room-notice.tsx:22-100`); the host
+`packages/ui-react/src/components/chat/state-room-notice.tsx`); the host
 keeps the measurement and first quiet event (`const onResult`,
-`packages/ui-server/src/ws/bridge-capabilities/emission.ts:203-229`).
+`packages/ui-server/src/ws/bridge-capabilities/emission.ts`).
 
 ### Historical state directories remain untouched
 
@@ -179,7 +179,7 @@ cleanup or normal cleanup. Runtime proof observes actual filesystem creation
 calls without listing a real installation, retains owned unknown-state fixtures,
 and checks admission release after both successful and failed runtime starts
 (`STATE_ROOM_NO_NEW_LEGACY_HOST_DIRECTORY`,
-`packages/ui-backend-claude/tests/state-room-warning.test.ts:60-62`). Capacity,
+`packages/ui-backend-claude/tests/state-room-warning.test.ts`). Capacity,
 saved-state authority and the private-mount lifecycle remain unchanged.
 
 ## Known limits

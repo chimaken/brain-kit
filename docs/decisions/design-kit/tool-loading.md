@@ -250,7 +250,7 @@ That `schedule` miss carries one fact worth having before #157 is worked. The
 clause the model failed to follow is stated **twice**, in near-identical words:
 the brief says "`schedule` for what is coming", and the description says
 "schedule: what is coming, grouped by day" (`schedule: what is coming`,
-`packages/ui-sdk/src/tool-contracts/blocks.ts:727`, where it sits in the same
+`packages/ui-sdk/src/tool-contracts/blocks.ts`, where it sits in the same
 sentence as the `timeline` clause). The model drew the wrong one 4 of 4 with
 both surfaces saying nearly the same thing. **Saying it twice did not fix the
 miss** — which is evidence for the description-overlap arm on #157 and against
@@ -275,7 +275,7 @@ Two things stop that residue being read as a like-for-like gap, and both cut
 against reading pi as a second replication of the brief result. pi is on a
 different harness driving the model directly, and — this is the one that matters
 — **pi has no no-brief arm and no supported way to have one.**
-`block: "show_block"`, `packages/ui-backend-pi/src/session-resources.ts:214`
+`block: "show_block"`, `packages/ui-backend-pi/src/session-resources.ts`
 passes the block brief into `buildSystemPromptAppend` unconditionally, not
 behind a capability check like `askUser`, `location`, `activity` and `mask` on
 the lines above it. So every pi number was measured with the brief present. The
@@ -405,3 +405,100 @@ startup wait set — is now the `d44-always-load-reaches-the-model` case of
 `MEASURED_RUNTIME` names. The latency and rate halves still need a live
 model: `bun scripts/measure-show-block.ts --both-arms` runs both load modes in
 one invocation and records the Claude Code version of every turn.
+
+## 2026-11-20 — Core reads and relayed discovery (#4306)
+
+The five common brain reads (`brain_search`, `brain_context`, `brain_read`,
+`brain_list`, `brain_read_many`) carry `_meta["anthropic/alwaysLoad"] = true`,
+just as the bridge tools do. They are needed without paying a discovery step.
+Other core definitions remain eligible for native deferral.
+
+The relay replaces the runtime's first-party base URL with a local transport.
+Features gated on that URL need explicit qualification and pins, both in the
+inference environment and the flag-settings overlay, limited to a selected
+first-party upstream. SDK 0.3.293 / CLI 2.1.293 demonstrates deferral with
+`ENABLE_TOOL_SEARCH=true`, including a successful tool-reference round trip.
+Its discovery inserts definitions into a sorted group. The maintainer permits
+that insertion only for definitions actually referenced by a successful tool
+search, with every earlier definition's bytes and relative order preserved.
+Nothing is removed or edited; ordinary tool round trips require exact equality,
+as do system and earlier-message bytes. Production non-blocking project MCP startup fails this rule: its first request
+omits the core reads and a graph-only discovery adds all six core definitions.
+Search therefore stays off for new interactive sessions on every route, in env
+and flag settings. The prompt gate checks native effective settings and refuses
+managed-policy overrides. Legacy sessions retain their original SDK input,
+including an inherited tool-search value, without adding a flag pin. The [provider-history rule](../provider-history.md#2026-11-20--referenced-deferred-discovery-4306)
+and keyless capture guard the first discovery and every subsequent transition.
+Insertion shortens the unchanged tool-array byte prefix versus append; keyless
+captures cannot establish actual provider cache hits or cost.
+
+## 2026-11-21 — Static hosted brain read bridge (#4325)
+
+New hosted Claude sessions override the project `brain` MCP entry with an
+in-process SDK server. Its six read definitions come from core's static,
+versioned definitions, shared with the standalone server without loading a
+brain or its configuration. Five common reads carry `anthropic/alwaysLoad`;
+`brain_graph` remains deferred. Existing host application, compute and Apify
+tools keep their own authority routes.
+
+The forwarder starts one `brain mcp` process at backend invocation, alongside
+runtime startup, using the same sandbox, immutable startup view, data tree,
+provider masks and limits as the turn. Host code relays MCP requests and
+results only. Readiness is awaited only by an early call, for at most 30
+seconds; each forwarded request also has a 30-second bound. Failure is a named
+tool result, never a host content read. The process and its reservation are
+owned until turn cleanup confirms release. It is not retained between turns.
+
+The internal session snapshot records bridge version 1 for new hosted
+sessions. Previous snapshots, including version 4 selection records, keep the
+stdio path and their search pin unchanged. New first-party-origin relayed
+sessions pin tool search on in environment and flag settings; other routes
+keep it off, and the effective-setting gate remains mandatory. The approved
+sorted insertion rule still requires exact earlier definitions and relative
+order. Provider cache hits and cost require live provider measurements.
+
+Pi retains its current in-worker reads. Its bridge carries host tool RPCs,
+but its native tool contract has no MCP transport or deferred-definition/tool
+reference discovery mechanism. Its existing sandboxed reads have no project
+MCP startup race; switching their schemas and execution to a second process
+would be a separate session-roster change.
+
+Module MCP tools have no static inventory yet (#4381). Every new hosted
+session resolves its inventory in a credential-filtered sandbox worker with
+the same turn view, before retaining its roster. The host reads no brain bytes,
+resolves no brain paths and keeps no cache: the maintainer's 2026-11-21 ruling
+rejects host-side configuration hashing, because its input set cannot prove
+that executable configuration selects the same modules and reading those
+inputs on the host bypasses the worker boundary. The helper first requires the
+project `brain` entry to be exactly `bun node_modules/.bin/brain mcp`, with no
+environment, working directory or other option, since the bridge reproduces
+only that entry; the project's Claude settings must not turn that server off;
+and the brain's installed `@schlessera/brain` must be the host's own version,
+whose static definitions the bridge advertises. It then runs
+`brain module list --json` under the tool-search setting the bridged session
+pins. A proven empty module-tool inventory permits
+the bridge. Another project entry, config-selected module tools, helper
+failure, timeout or malformed output retain the original project stdio entry
+and pin search off. The owner log records `brain_bridge_fallback_module_tools`
+or `brain_bridge_fallback_inventory_unavailable`; neither diagnostic enters the
+provider conversation. A turn whose host login lies inside the brain skips the
+helper, so brain configuration never runs before the prompt gate refuses it.
+Resumes use their retained selection and skip the helper. The extra command is
+not a `brain mcp` process. Pi keeps its existing in-worker reads.
+
+The forwarding worker serves read tools only. It keeps the turn's profile,
+startup view, data tree and masks but is launched read-only on every profile:
+the brain itself is mounted read-only (a governed worker would otherwise get
+the live brain writable), and no writable area, workspace or worktree is
+bound, so it stages no output. A strict worker's writable areas are aliased
+outside the brain root that `brain mcp` reads, and a second output stage would
+take a staging slot the runtime needs. Its cleanup ends the server's input
+before killing it and waits for exit within a bound; an exit it cannot confirm
+keeps the worker's allowance held by the cleanup reconciler. No brain process
+starts before the prompt gate while the host login lies inside the brain.
+
+The pinned runtime can start a project stdio server even when an SDK server
+uses the same name. Bridge sessions therefore reject only the project `brain`
+entry with `disabledMcpjsonServers: ["brain"]` in flag settings. The prompt gate
+checks that rejection in effective native settings before releasing input;
+other project MCP servers retain their existing startup behavior.

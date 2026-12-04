@@ -72,6 +72,27 @@ describe("reclaim", () => {
       expect(short.problem).toContain("runner provisioning failure");
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
+  test("skips toolchain removal when initial headroom already satisfies floor + reserve (#5163)", async () => {
+    const root = mkdtempSync(join(tmpdir(), "odysseus-disk-sufficient-"));
+    try {
+      const removedCalls: string[][] = [];
+      const plenty = 80 * 1024 ** 3;
+      const record = await reclaim({ root, path: "/tmp", exists: () => true,
+        statfs: statfsOf(120 * 1024 ** 3, plenty),
+        remove: async paths => { removedCalls.push(paths); } });
+      expect(removedCalls, "RECLAIM_SKIPPED_WHEN_HEADROOM_SATISFIED").toEqual([]);
+      expect(record.removed).toEqual([]);
+      expect(record.reclaimedBytes).toBe(0);
+      expect(record.problem).toBeNull();
+      expect(record.before.availableBytes).toBe(plenty);
+      expect(record.after.availableBytes).toBe(plenty);
+      const written = JSON.parse(readFileSync(join(root, "tmp/runner-disk.json"), "utf8"));
+      expect(written.removed).toEqual([]);
+      expect(written.before.availableBytes).toBe(plenty);
+      expect(written.after.availableBytes).toBe(plenty);
+      expect(written.problem).toBeNull();
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
   test("never removes a path the proof uses", () => {
     for (const path of RECLAIMABLE) {
       expect(path).toMatch(/^\/(usr|opt)\//);
@@ -89,6 +110,10 @@ describe("wiring", () => {
     expect(reclaimAt).toBeGreaterThan(0);
     expect(reclaimAt).toBeLessThan(setup.indexOf("sudo apt-get update"));
     expect(setup.lastIndexOf('if [ "${1:-}" != "--native" ]; then', reclaimAt)).toBeGreaterThan(0);
+    // Overlapping reclaim and apt must wait and propagate non-zero exit from either (#5163).
+    expect(setup, "RECLAIM_WAIT_AND_PROPAGATE").toContain('wait "$RECLAIM_PID"');
+    expect(setup, "APT_STATUS_PROPAGATE").toContain('if [ "$APT_STATUS" -ne 0 ]; then exit "$APT_STATUS"; fi');
+    expect(setup, "RECLAIM_STATUS_PROPAGATE").toContain('if [ "$RECLAIM_STATUS" -ne 0 ]; then exit "$RECLAIM_STATUS"; fi');
   });
   test("proof records the fixtures' disk and names a dip below the floor", () => {
     const proof = readFileSync(join(root, "scripts/ci-proof.ts"), "utf8");

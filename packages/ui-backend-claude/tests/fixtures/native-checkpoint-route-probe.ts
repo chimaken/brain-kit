@@ -2,8 +2,8 @@
 import { expect } from "bun:test";
 import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readlinkSync, readdirSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createNativeBrainManagerClient } from "../../../ui-sdk/src/server/native-brain-manager-client.js";
-import { prepareNativeWorkerStartupView, type WorkerStartupView } from "../../../ui-sdk/src/server/worker-startup-view.js";
+import { createNativeBrainManagerClient } from "../../../host-runtime/src/server/native-brain-manager-client.js";
+import { prepareNativeWorkerStartupView, type WorkerStartupView } from "../../../host-runtime/src/server/worker-startup-view.js";
 import { retainNativeRouteInputs } from "../../src/native-route-inputs.js";
 
 export async function qualifyNativeCheckpointRoutes(brain: string, socketPath: string) {

@@ -77,6 +77,7 @@ type Scene = { ui: BrainUiRoot; host: HTMLDivElement; writes: string[]; signal: 
 
 let styles: HTMLStyleElement | undefined;
 let viewport: { width: number; height: number };
+let outerViewport: { width: number; height: number } | undefined;
 /** The size the frame was last given: a mount at the same size skips two browser round trips. */
 let sized: string | undefined;
 
@@ -89,10 +90,15 @@ beforeAll(async () => {
 afterAll(async () => {
   styles?.remove();
   await page.viewport(viewport.width, viewport.height);
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
 });
 afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
   document.documentElement.dataset.theme = "dark";
+  localStorage.removeItem("brain-ui:notice-client");
   vi.unstubAllGlobals();
 });
 
@@ -128,7 +134,8 @@ async function mount(ctx: TestContext, start: Start, opts: { width?: number; hei
   if (sized !== `${width}x${height}`) {
     sized = undefined;
     await page.viewport(width, height);
-    await commands.formViewport(width, height);
+    const previous = await commands.formViewport(width, height);
+    outerViewport ??= previous;
     sized = `${width}x${height}`;
   }
   ctx.signal.throwIfAborted();
@@ -369,7 +376,7 @@ for (const theme of ["dark", "light"]) for (const [width, height] of [[320, 640]
     expect(ui$(s).searchPanelOpen).toBe(true);
     await expect.poll(() => document.activeElement?.closest('[aria-label="Search"], [data-panel="Search"], .fixed')?.textContent?.includes("Search") ?? false,
       { message: "focus moves into the Search panel" }).toBe(true);
-    if (width === 320 && height === 640 && mode === "mixed") await page.screenshot({ element: s.host, path: `../../.vitest-attachments/phone-navigation/${theme}-320-occupied.png` });
+    if (width === 320 && height === 640 && mode === "coarse") await page.screenshot({ element: s.host, path: `../../.vitest-attachments/phone-navigation/${theme}-320-occupied.png` });
   });
 
   test(`empty Chat at ${width}×${height} (${theme}): briefing, Search and Add chips, no discs`, async (ctx) => {
@@ -384,11 +391,14 @@ for (const theme of ["dark", "light"]) for (const [width, height] of [[320, 640]
     expect(s.host.textContent).not.toContain("Brain stats");
     for (const c of chips) {
       const r = rect(c);
-      if (mode !== "fine") expect(r.height, `44px coarse chip: ${c.textContent}`).toBeGreaterThanOrEqual(44);
+      // Subpixel placement can measure a 44px box a hair short (43.99997 was
+      // seen on a hosted run once the chat policy disc's spacer moved the
+      // chips): the same 43.5 floor the other 44px target checks use.
+      if (mode !== "fine") expect(r.height, `44px coarse chip: ${c.textContent}`).toBeGreaterThanOrEqual(43.5);
     }
     await activate(s, chips[0]!, mode);
     expect(ui$(s).whatsupPanelOpen, "a disabled briefing chip does not run").toBe(false);
-    if (width === 320 && height === 640 && mode === "mixed") await page.screenshot({ element: s.host, path: `../../.vitest-attachments/phone-navigation/${theme}-320-empty.png` });
+    if (width === 320 && height === 640 && mode === "coarse") await page.screenshot({ element: s.host, path: `../../.vitest-attachments/phone-navigation/${theme}-320-empty.png` });
     await activate(s, chips[2]!, mode);
     expect(ui$(s).addPanelOpen, "Add opens offline: it is REST").toBe(true);
     expect(s.writes, "opening Add writes nothing").toEqual([]);
@@ -440,7 +450,7 @@ for (const theme of ["dark", "light"]) for (const [width, height] of [[320, 640]
       await userEvent.keyboard("{Escape}");
       await settle(s);
     }
-    if (width === 320 && height === 640 && mode === "mixed") {
+    if (width === 320 && height === 640 && mode === "coarse") {
       await activate(s, must(s, /^More/, "tab"), mode);
       await page.screenshot({ element: s.host, path: `../../.vitest-attachments/phone-navigation/${theme}-320-more.png` });
     }

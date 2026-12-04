@@ -54,6 +54,17 @@ thread waits for it.
   deferred snapshot never takes the write lock. Making every app transaction
   immediate was tried and rejected: it held the write lock through read-only
   snapshots, and the inbox's foreign-writer convergence test failed.
+- **Pure-read snapshots use `readSnapshot(db, fn)` (#5130).** Leaving
+  `db.transaction(fn).deferred` guarded by `takeTurns` protects any deferred
+  transaction that might upgrade to a write, but would make a guaranteed
+  read-only snapshot block in `Atomics.wait` behind the write worker's
+  `synchronous=FULL` commits. `readSnapshot(db, fn)`
+  (`packages/ui-server/src/db/write-worker.ts`) opens a deferred snapshot
+  through the unwrapped SQLite handle without taking the write turn, enables
+  `PRAGMA query_only = ON`, and checks `total_changes()` before and after so
+  any attempted mutation is refused and rolled back. Pure-read snapshots use
+  `readSnapshot(db, fn)` instead of `Database.prototype.transaction.call`
+  bypasses or default `db.transaction()`.
 - **Further database files join the same connection.** `openSqliteWriter(db,
   { attach })` attaches each file to the worker connection and checks FULL on
   all of them before every commit. That is how the worker owns the journal's own
@@ -296,11 +307,11 @@ are in [the governed-workers decision](governed-writable-workers.md#admitted-obj
 - **Storage scans and maintenance followed** (#3028, part of #2850).
   Shared scan acquisition, reaping, collector registration and unregistration,
   cancellation and completion commit on the worker
-  (`setup`, `packages/ui-server/src/storage/shared-scan-writes.ts:30-107`). The lease commits
+  (`setup`, `packages/ui-server/src/storage/shared-scan-writes.ts`). The lease commits
   before collection starts; collector bookkeeping settles before the process
   wrapper returns, and completion commits before the coordinator serves its
   result. Maintenance insertion, receipt updates and cancellation use the same
-  worker (`setup`, `packages/ui-server/src/storage/maintenance-writes.ts:8-39`). Routes await
+  worker (`setup`, `packages/ui-server/src/storage/maintenance-writes.ts`). Routes await
   their durable receipts; staging cleanup awaits each item's intent before
   removal, and cancellation commits before aborting its owner. Receipt readers
   wait for submitted writes, and refusals retain their class and status. Without
@@ -349,7 +360,7 @@ are in [the governed-workers decision](governed-writable-workers.md#admitted-obj
   keeps its whole immediate transaction, and settings consumers await the
   commit before their dependent reads or replies. Without a writer, the same
   operations still run inline, including the cron digest job; the notifier's
-  cursor and the unhosted detail-retention setter keep their existing paths.
+  cursor keeps its existing path.
 - **Reference sources and managed worktrees followed** (#2999, part of #2850).
   Checkpoint ownership, worktree allocation, grants, renewal, release, generation
   boundaries and cleanup receipts, reference-source publication and leases, and
@@ -387,7 +398,7 @@ termination; this is not a production thread-join guarantee.
 A storage operation may never return from native I/O. During application
 cleanup, the app observes real outstanding native requests on both its shared
 UI/journal writer and its separate native-lease writer
-(`guardSqliteCleanup`, `packages/ui-server/src/db/write-worker.ts:206-234`).
+(`guardSqliteCleanup`, `packages/ui-server/src/db/write-worker.ts`).
 Request identities and settlement remain local to each concrete writer; one
 writer becoming idle cannot clear another writer's deadline. Native manager
 RPCs are not SQLite requests and do not acquire this deadline.

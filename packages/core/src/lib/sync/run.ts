@@ -434,7 +434,15 @@ export const MAX_PULLS = 4;
 
 /** Push main, or say there is nothing to push. */
 function pushMain(root: string): PushEnvelope {
-  if (git(root, ["rev-parse", "HEAD"]).stdout === git(root, ["rev-parse", "-q", "--verify", "origin/main"]).stdout) {
+  const head = git(root, ["rev-parse", "HEAD"]);
+  if (head.code !== 0 || !head.stdout) {
+    return { status: "rejected", detail: `could not resolve HEAD: ${head.stderr || head.stdout || `exit code ${head.code}`}` };
+  }
+  const remote = git(root, ["rev-parse", "-q", "--verify", "origin/main"]);
+  if (remote.code !== 0 || !remote.stdout) {
+    return { status: "rejected", detail: `could not resolve origin/main: ${remote.stderr || remote.stdout || `exit code ${remote.code}`}` };
+  }
+  if (head.stdout === remote.stdout) {
     return { status: "up-to-date", detail: "HEAD is origin/main" };
   }
   const pushed = git(root, ["push", "origin", "main"]);

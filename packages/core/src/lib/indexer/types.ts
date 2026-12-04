@@ -52,6 +52,13 @@ export interface IndexOptions {
   /** Rebuild the derived graph tables at the end of the run. Default: true. */
   graph?: boolean;
   /**
+   * Prune unreachable lines from the sidecar caches under the brain root at
+   * the end of the run. Default: true. An index that is not the brain's own
+   * (a hygiene repair's in-memory projection) passes false: it must change
+   * no file under the root.
+   */
+  pruneCaches?: boolean;
+  /**
    * Exact repo-relative markdown paths that changed since the index was last
    * complete. Only these files are read and written; every corpus-wide
    * structure (link resolution, the link graph, supersedes, the graph tables)
@@ -78,7 +85,9 @@ export interface IndexRun {
   enrichment?: Enrichment;
   /** ISO timestamp stamped on every row this run writes. One per run, so a
    *  run's documents share an `indexed_at` and staleness comparisons are
-   *  stable regardless of how long the run took. */
+   *  stable regardless of how long the run took. It is the run's start
+   *  rounded up to the next millisecond, and the run reads no file before the
+   *  clock has passed it. */
   now: string;
   /** Frozen policy and concrete recipient for this embedding run. */
   embeddingRouting?: { rules: import("@schlessera/brain-common/internal/governance-policy").EffectiveGovernancePolicy["providers"]; recipient?: string; excludedDocuments: number[] };
@@ -91,11 +100,12 @@ export interface IndexRun {
    */
   ftsRebuilt?: boolean;
   /**
-   * Markdown vectors a `--force` run held on to before wiping, by a hash of
-   * the text they were embedded from. Set only when the configured provider
-   * is the one that produced them; see `vectors.ts`.
+   * Whether a `--force` run carried its markdown vectors before wiping them,
+   * into the connection's carry table keyed by a hash of the text they were
+   * embedded from. Set only when the configured provider is the one that
+   * produced them; see `vectors.ts`.
    */
-  carriedVectors?: Map<string, Float32Array>;
+  carriedVectors?: boolean;
   /** Progress line, suppressed by `quiet`. */
   report(message: string): void;
   /** Warning line on stderr, including in quiet/JSON mode. */
@@ -116,6 +126,8 @@ export interface ParsedFile {
 /** The document rows already in the index, keyed by path, as the run found them. */
 export interface ExistingDoc {
   id: number;
+  /** `markdown`, or the asset kind; decides which scan the row is swept against. */
+  asset_type: string;
   content_hash: string | null;
   /** The chunker version the document's chunks came from; null before versions were recorded. */
   chunker_version: number | null;
@@ -133,11 +145,13 @@ export interface ParseResult {
   aliasMap: Map<string, string[]>;
 }
 
-/** An asset whose bytes changed (or whose description needs a retry). */
+/**
+ * An asset whose bytes changed (or whose description needs a retry). It
+ * carries no bytes: the description step reads the file and checks it
+ * against `hash`.
+ */
 export interface AssetTask {
   asset: Asset;
-  /** Bytes, when already read; null means "read lazily at describe time". */
-  raw: Buffer | null;
   docId: number;
   hash: string;
 }

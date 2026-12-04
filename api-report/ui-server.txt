@@ -115,7 +115,8 @@ signatures (every public export and the types it is made of)
     };
   ActivityStore (packages/ui-server/src/activity/store.ts)
     export interface ActivityStore {
-        writeLifecycle(record: ActivityTurnLifecycle): void;
+        writeLifecycle(record: ActivityTurnLifecycle, principalId?: string): void;
+        writeClientReceipt?(turnId: string, principalId: string, timing: import("@schlessera/brain-ui-sdk/protocol").ClientTurnTiming): boolean;
         lifecycleChangesSince(cursor: number, limit?: number): Array<{
             changeId: number;
             runId: string;
@@ -124,7 +125,19 @@ signatures (every public export and the types it is made of)
             lifecycle: ActivityTurnLifecycle;
         }>;
         lifecycle(turnId: string): ActivityTurnLifecycle | null;
+        lifecycleSnapshot?(turnId: string): {
+            lifecycle: ActivityTurnLifecycle;
+            highWaterSeq: number;
+        } | null;
         lifecycles(sessionId?: string, limit?: number): ActivityTurnLifecycle[];
+        snapshotLifecycles?(scope: {
+            turnId?: string;
+            sessionId?: string;
+            limit?: number;
+        }): {
+            lifecycles: ActivityTurnLifecycle[];
+            highWaterSeq: Record<string, number>;
+        };
         readonly writer: string;
         startSpan(input: StartSpanInput): SpanRow;
         endSpan(spanId: string, input: EndSpanInput): boolean;
@@ -147,7 +160,7 @@ signatures (every public export and the types it is made of)
             span: SpanRow;
         }>;
         latestChangeCursor(): number;
-        snapshotRun(runId: string): RunSnapshot | null;
+        snapshotRun(runId: string, rootOnly?: boolean): RunSnapshot | null;
         runHighWaterSeq(runId: string): number;
         getSpan(spanId: string): SpanRow | null;
         previousSessionRoot?(spanId: string, sessionId: string): SpanRow | null;
@@ -174,7 +187,7 @@ signatures (every public export and the types it is made of)
         close(): void;
     }
   ActivityWriteMethod (packages/ui-server/src/activity/store.ts)
-    export type ActivityWriteMethod = "writeLifecycle" | "startSpan" | "endSpan" | "patchSpan" | "appendEvent" | "heartbeat" | "cascadeClose" | "sweepOwnOrphans" | "sweepStale" | "rollupRun" | "prune";
+    export type ActivityWriteMethod = "writeClientReceipt" | "writeLifecycle" | "startSpan" | "endSpan" | "patchSpan" | "appendEvent" | "heartbeat" | "cascadeClose" | "sweepOwnOrphans" | "sweepStale" | "rollupRun" | "prune";
   AgentConfig (packages/ui-server/src/config/env.ts)
     export interface AgentConfig {
         backend: string | null;
@@ -241,7 +254,9 @@ signatures (every public export and the types it is made of)
     type Awaitable<T> = T | Promise<T>;
   AwaitableActivityStore (packages/ui-server/src/activity/store.ts)
     export type AwaitableActivityStore = Omit<ActivityStore, ActivityWriteMethod> & {
-        [K in ActivityWriteMethod]: (...args: Parameters<ActivityStore[K]>) => Awaitable<ReturnType<ActivityStore[K]>>;
+        [K in Exclude<ActivityWriteMethod, "writeClientReceipt">]: (...args: Parameters<ActivityStore[K]>) => Awaitable<ReturnType<ActivityStore[K]>>;
+    } & {
+        writeClientReceipt?: (...args: Parameters<NonNullable<ActivityStore["writeClientReceipt"]>>) => Awaitable<ReturnType<NonNullable<ActivityStore["writeClientReceipt"]>>>;
     };
   BackendBootFailure (packages/ui-server/src/agent/backend.ts)
     export interface BackendBootFailure {
@@ -518,6 +533,7 @@ signatures (every public export and the types it is made of)
         versionRequirements?: HostVersionRequirements;
         config?: ServerConfig;
         staticRoot?: string;
+        staticImmutablePrefix?: string;
         appName?: string;
         dbPath?: string;
         renderer?: AppRenderer;
@@ -682,8 +698,20 @@ signatures (every public export and the types it is made of)
                     http_wire_bound: "http_wire_bound";
                     opaque_bytes: "opaque_bytes";
                 }>;
+                admitMs: z.ZodOptional<z.ZodNumber>;
+                approvalScope: z.ZodOptional<z.ZodEnum<{
+                    legacy: "legacy";
+                    once: "once";
+                    origin: "origin";
+                    session: "session";
+                }>>;
+                bodyMs: z.ZodOptional<z.ZodNumber>;
                 bytes: z.ZodNumber;
+                cacheCreationTokens: z.ZodOptional<z.ZodNumber>;
+                cacheReadTokens: z.ZodOptional<z.ZodNumber>;
                 connectionId: z.ZodOptional<z.ZodString>;
+                credentialMs: z.ZodOptional<z.ZodNumber>;
+                dispatchMs: z.ZodOptional<z.ZodNumber>;
                 dispatched: z.ZodOptional<z.ZodBoolean>;
                 durationMs: z.ZodNumber;
                 failureReason: z.ZodOptional<z.ZodEnum<{
@@ -693,8 +721,12 @@ signatures (every public export and the types it is made of)
                     safety_changed: "safety_changed";
                     unavailable: "unavailable";
                 }>>;
+                firstChunkMs: z.ZodOptional<z.ZodNumber>;
+                headersMs: z.ZodOptional<z.ZodNumber>;
                 host: z.ZodString;
                 inference: z.ZodOptional<z.ZodLiteral<true>>;
+                inputTokens: z.ZodOptional<z.ZodNumber>;
+                loopLagMaxMs: z.ZodOptional<z.ZodNumber>;
                 managedReference: z.ZodOptional<z.ZodLiteral<true>>;
                 method: z.ZodString;
                 outcome: z.ZodEnum<{
@@ -742,6 +774,17 @@ signatures (every public export and the types it is made of)
                     remembered_approval: "remembered_approval";
                     session_allowance: "session_allowance";
                 }>>>;
+                approvals: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    answeredBy: z.ZodEnum<{
+                        card: "card";
+                        grant: "grant";
+                        none: "none";
+                        search: "search";
+                    }>;
+                    choice: z.ZodNullable<z.ZodString>;
+                    reason: z.ZodNullable<z.ZodString>;
+                    tool: z.ZodString;
+                }, z.core.$strict>>>;
                 callId: z.ZodOptional<z.ZodString>;
                 code: z.ZodNullable<z.ZodString>;
                 decision: z.ZodOptional<z.ZodEnum<{
@@ -756,6 +799,13 @@ signatures (every public export and the types it is made of)
                     read: "read";
                     reversible: "reversible";
                 }>>;
+                omitted: z.ZodOptional<z.ZodObject<{
+                    causes: z.ZodArray<z.ZodObject<{
+                        code: z.ZodString;
+                        reason: z.ZodNullable<z.ZodString>;
+                    }, z.core.$strict>>;
+                    count: z.ZodNumber;
+                }, z.core.$strict>>;
                 operation: z.ZodNullable<z.ZodString>;
                 outcome: z.ZodEnum<{
                     refused: "refused";
@@ -816,6 +866,39 @@ signatures (every public export and the types it is made of)
                 tainted: z.ZodBoolean;
                 target: z.ZodNullable<z.ZodString>;
                 tool: z.ZodString;
+            }, z.core.$strict>;
+            version: number;
+        };
+        readonly network_grant: {
+            payload: z.ZodObject<{
+                grantId: z.ZodString;
+                grantedClasses: z.ZodArray<z.ZodString>;
+                historyGeneration: z.ZodString;
+                host: z.ZodOptional<z.ZodString>;
+                origin: z.ZodOptional<z.ZodString>;
+                port: z.ZodOptional<z.ZodNumber>;
+                principalId: z.ZodString;
+                scheme: z.ZodOptional<z.ZodEnum<{
+                    connect: "connect";
+                    http: "http";
+                    https: "https";
+                }>>;
+                scope: z.ZodEnum<{
+                    origin: "origin";
+                    session: "session";
+                }>;
+                toolUseId: z.ZodString;
+                transport: z.ZodOptional<z.ZodEnum<{
+                    connect: "connect";
+                    http: "http";
+                }>>;
+            }, z.core.$strict>;
+            version: number;
+        };
+        readonly network_grant_revoked: {
+            payload: z.ZodObject<{
+                grantId: z.ZodString;
+                principalId: z.ZodString;
             }, z.core.$strict>;
             version: number;
         };
@@ -902,6 +985,7 @@ signatures (every public export and the types it is made of)
                     approved: "approved";
                     cancelled: "cancelled";
                     declined: "declined";
+                    host_stopped: "host_stopped";
                     timed_out: "timed_out";
                 }>;
                 input: z.ZodString;
@@ -1119,6 +1203,7 @@ signatures (every public export and the types it is made of)
                 evidenceRevision: z.ZodString;
                 reason: z.ZodEnum<{
                     grant_storage_failed: "grant_storage_failed";
+                    operation_cancelled: "operation_cancelled";
                     safety_changed: "safety_changed";
                     turn_ended: "turn_ended";
                 }>;
@@ -1138,6 +1223,7 @@ signatures (every public export and the types it is made of)
                 }>;
                 frozen: z.ZodBoolean;
                 limit: z.ZodNumber;
+                measurement: z.ZodOptional<z.ZodLiteral<"unknown">>;
                 observed: z.ZodNumber;
                 outcome: z.ZodEnum<{
                     continued: "continued";
@@ -1147,6 +1233,7 @@ signatures (every public export and the types it is made of)
                     voice_stopped: "voice_stopped";
                 }>;
                 overshoot: z.ZodNumber;
+                result: z.ZodOptional<z.ZodLiteral<"index_capacity">>;
                 source: z.ZodEnum<{
                     default: "default";
                     policy: "policy";
@@ -1333,6 +1420,10 @@ signatures (every public export and the types it is made of)
     }
   GooglePolicyMode (packages/common/src/google/policy.ts)
     export type GooglePolicyMode = typeof GOOGLE_POLICY_MODES[number];
+  GoogleReadGrantContext (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadGrantContext = z.infer<typeof contextSchema>;
+  GoogleReadGrants (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadGrants = ReturnType<typeof createGoogleReadGrants>;
   GoogleReadMode (packages/common/src/google/policy.ts)
     export type GoogleReadMode = "deny" | "allow";
   GoogleReversibleMode (packages/common/src/google/policy.ts)
@@ -1606,6 +1697,7 @@ signatures (every public export and the types it is made of)
     }
   GovernedTurnRoute (packages/ui-server/src/brain/governed-turn.ts)
     export interface GovernedTurnRoute {
+        readonly codeChanges?: boolean;
         readonly inferenceOrigin?: string;
         readonly sessionId?: string;
         readonly inherit?: readonly string[];
@@ -1620,8 +1712,22 @@ signatures (every public export and the types it is made of)
             policyProfile: "governed" | "strict";
             policy: TurnGovernancePolicy;
         };
-        refresh(lock: KeyedLock): void;
+        refresh(lock: KeyedLock, turnId?: string): void;
         close(): Promise<void>;
+    }
+  GrantRow (packages/ui-server/src/google/read-grants.ts)
+    interface GrantRow {
+        id: string;
+        session_id: string;
+        principal_id: string;
+        brain_id: string;
+        account_identity: string;
+        operation: Operation;
+        host_epoch: string;
+        policy_hash: string;
+        granted_at: number;
+        expires_at: number;
+        answered_count: number;
     }
   HostChatStore (packages/ui-server/src/ws/chat-store-cleanup.ts)
     export type HostChatStore = Exclude<ChatStore, "native">;
@@ -1641,6 +1747,14 @@ signatures (every public export and the types it is made of)
         emergencyTurns: number;
         timeZone: string;
         unpricedUsdPerToken: number;
+    }
+  JournalHold (packages/ui-server/src/brain/turn-journal.ts)
+    export interface JournalHold {
+        records: Map<string, ActivityTurnHold>;
+        stoppedTurns: Set<string>;
+        paths: Map<string, Set<string>>;
+        inferenceInFlight(turnId: string): boolean | null;
+        participant(turnId: string): ActivityTurnHold | undefined;
     }
   JournalStatement (packages/ui-server/src/brain/journal-store.ts)
     export type JournalStatement = {
@@ -1730,7 +1844,7 @@ signatures (every public export and the types it is made of)
     const MIN_BRAIN_CLI_VERSION: "0.44.0";
   MIN_BRAIN_SCHEMA_VERSION (packages/ui-server/src/db/brain-db.ts)
     const MIN_BRAIN_SCHEMA_VERSION: 3;
-  MaintenanceHost (packages/ui-sdk/src/server/maintenance-worker.ts)
+  MaintenanceHost (packages/ui-sdk/src/server/host-types.ts)
     export interface MaintenanceHost {
         tempLimits?: WorkerStateLimits;
         tempDomain?: MaintenanceTempDomain;
@@ -1742,7 +1856,7 @@ signatures (every public export and the types it is made of)
         assertAuthorized?: () => void;
         bounded?: boolean;
     }
-  MaintenanceTempDomain (packages/ui-sdk/src/server/maintenance-temp-budget.ts)
+  MaintenanceTempDomain (packages/ui-sdk/src/server/host-types.ts)
     export interface MaintenanceTempDomain {
         statePath: string;
     }
@@ -1768,7 +1882,7 @@ signatures (every public export and the types it is made of)
     }
   ModelDiscoverySource (packages/ui-server/src/agent/backend.ts)
     export type ModelDiscoverySource = BackendModelSource;
-  NativeCheckpoint (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativeCheckpoint (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativeCheckpoint {
         id: string;
         sourceUuid: string;
@@ -1779,7 +1893,7 @@ signatures (every public export and the types it is made of)
         transaction: string;
         readOnly: true;
     }
-  NativeCheckpointFile (packages/ui-sdk/src/server/native-brain-manager-client.ts)
+  NativeCheckpointFile (packages/host-runtime/src/server/native-brain-manager-client.ts)
     export interface NativeCheckpointFile {
         workerUid: number;
         stream: ReadableStream<Uint8Array>;
@@ -1788,7 +1902,7 @@ signatures (every public export and the types it is made of)
             workerUid: number;
         }>;
     }
-  NativeCheckpointMetadata (packages/ui-sdk/src/server/native-brain-manager-client.ts)
+  NativeCheckpointMetadata (packages/host-runtime/src/server/native-brain-manager-client.ts)
     export interface NativeCheckpointMetadata {
         path: string;
         kind: "directory" | "file" | "symlink" | "other";
@@ -1798,7 +1912,7 @@ signatures (every public export and the types it is made of)
         inode: string;
         target?: string;
     }
-  NativeDeltaStream (packages/ui-sdk/src/server/native-brain-manager-client.ts)
+  NativeDeltaStream (packages/host-runtime/src/server/native-brain-manager-client.ts)
     export interface NativeDeltaStream {
         stream: ReadableStream<Uint8Array>;
         completed: Promise<{
@@ -1835,7 +1949,7 @@ signatures (every public export and the types it is made of)
         failed: number;
         retainedBytes: number;
     }
-  NativeManagerReady (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativeManagerReady (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativeManagerReady {
         brainPath: string;
         brainUuid: string;
@@ -1853,22 +1967,22 @@ signatures (every public export and the types it is made of)
             diagnosticsPath: string;
         };
     }
-  NativePoolAccess (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolAccess (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolAccess {
         access: string;
         path: string;
         roots: string[];
     }
-  NativePoolCheckpoint (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolCheckpoint (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolCheckpoint extends NativePoolRecord {
         purpose: "checkpoint";
         state: "sealed";
         transaction: string;
         readOnly: true;
     }
-  NativePoolCreatePurpose (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolCreatePurpose (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export type NativePoolCreatePurpose = Exclude<NativePoolRecord["purpose"], "checkpoint">;
-  NativePoolGrowth (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolGrowth (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolGrowth {
         basis: "btrfs-space-info-disk-used+simple-quota-owner";
         state: "available" | "unavailable";
@@ -1885,7 +1999,7 @@ signatures (every public export and the types it is made of)
         flags: NativePoolGrowthFlag[];
         omitted: number;
     }
-  NativePoolGrowthComparison (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolGrowthComparison (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolGrowthComparison {
         id: string;
         from: string;
@@ -1896,7 +2010,7 @@ signatures (every public export and the types it is made of)
         state: "available" | "unavailable";
         flagged: boolean;
     }
-  NativePoolGrowthFlag (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolGrowthFlag (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolGrowthFlag {
         kind: "worktree" | "refresh" | "retained-sources";
         subject: string;
@@ -1905,7 +2019,7 @@ signatures (every public export and the types it is made of)
         threshold: number;
         observedCount: number | null;
     }
-  NativePoolGrowthSources (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolGrowthSources (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolGrowthSources {
         name: string;
         roots: {
@@ -1916,7 +2030,7 @@ signatures (every public export and the types it is made of)
         ownerBytes: number | null;
         flagged: boolean;
     }
-  NativePoolRecord (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolRecord (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolRecord {
         id: string;
         publicationRevoked?: boolean;
@@ -1931,13 +2045,13 @@ signatures (every public export and the types it is made of)
         view: string | null;
         access: string | null;
     }
-  NativePoolRootIdentity (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolRootIdentity (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolRootIdentity {
         rootId: string;
         uuid: string;
         otransid: string;
     }
-  NativePoolSpace (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolSpace (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolSpace {
         profile: "single" | "dup";
         diskUsed: number;
@@ -1947,9 +2061,9 @@ signatures (every public export and the types it is made of)
         bytesMayUse: number;
         bytesPinned: number;
     }
-  NativePoolState (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolState (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export type NativePoolState = "reserved" | "writable" | "sealed" | "deleting" | "deleted" | "reclaimed";
-  NativePoolStatus (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativePoolStatus (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativePoolStatus {
         qualified: boolean;
         refusal: {
@@ -2000,7 +2114,7 @@ signatures (every public export and the types it is made of)
         counts: Record<NativePoolState, number>;
         identities: number;
     }
-  NativeRecoveryRecord (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativeRecoveryRecord (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativeRecoveryRecord {
         id: string;
         state: "creating" | "sealed" | "deleting" | "deleted";
@@ -2016,7 +2130,7 @@ signatures (every public export and the types it is made of)
             allowanceBytes: number;
         };
     }
-  NativeStage (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativeStage (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativeStage {
         id: string;
         checkpointId: string;
@@ -2031,19 +2145,19 @@ signatures (every public export and the types it is made of)
         rootDevice: string;
         rootInode: string;
     }
-  NativeStageChange (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativeStageChange (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativeStageChange {
         pathHex: string;
         kind: "entry" | "whiteout" | "opaque";
     }
-  NativeStageInspection (packages/ui-sdk/src/server/native-brain-manager-client.ts)
+  NativeStageInspection (packages/host-runtime/src/server/native-brain-manager-client.ts)
     export interface NativeStageInspection {
         checkpointId: string;
         checkpointUuid: string;
         changes: AsyncIterable<NativeStageChange>;
         completed: NativeDeltaStream["completed"];
     }
-  NativeTurnTree (packages/ui-sdk/src/server/native-brain-manager-protocol.ts)
+  NativeTurnTree (packages/host-runtime/src/server/native-brain-manager-protocol.ts)
     export interface NativeTurnTree {
         id: string;
         path: string;
@@ -2067,8 +2181,10 @@ signatures (every public export and the types it is made of)
     export interface OpenBrainDbOptions {
         minSchemaVersion?: number;
     }
+  Operation (packages/ui-server/src/google/read-grants.ts)
+    type Operation = typeof GOOGLE_READ_OPERATIONS[number];
   PhaseTimer (packages/ui-server/src/activity/turn-lifecycle.ts)
-    export type PhaseTimer = (name: string) => () => void;
+    export type PhaseTimer = (name: string, details?: StepDetails) => StepEnd;
   Principal (packages/ui-server/src/db/principals.ts)
     export interface Principal {
         id: string;
@@ -2101,7 +2217,17 @@ signatures (every public export and the types it is made of)
     }) & {
         readonly ms?: Readonly<Record<string, number>>;
     };
-  ProtectedWorkerPath (packages/ui-sdk/src/server/worker-sandbox.ts)
+  ProcedureArgs (packages/ui-server/src/db/write-worker.ts)
+    export type ProcedureArgs<P extends WriteProcedures, K extends ProcedureName<P>> = NonNullable<P[K]> extends (...args: infer A) => unknown ? A : never;
+  ProcedureCall (packages/ui-server/src/db/write-worker.ts)
+    export type ProcedureCall<P extends WriteProcedures = WriteProcedures> = <K extends ProcedureName<P>>(name: K, ...args: string extends keyof P ? unknown[] : ProcedureArgs<P, K>) => Promise<string extends keyof P ? unknown : ProcedureResult<P, K>>;
+  ProcedureName (packages/ui-server/src/db/write-worker.ts)
+    export type ProcedureName<P extends WriteProcedures> = {
+        [K in keyof P & string]: K extends "close" ? never : NonNullable<P[K]> extends WriteProcedure ? K : never;
+    }[keyof P & string];
+  ProcedureResult (packages/ui-server/src/db/write-worker.ts)
+    export type ProcedureResult<P extends WriteProcedures, K extends ProcedureName<P>> = NonNullable<P[K]> extends (...args: never[]) => infer R ? Awaited<R> : never;
+  ProtectedWorkerPath (packages/ui-sdk/src/server/host-types.ts)
     export interface ProtectedWorkerPath {
         readonly rel: string;
         readonly reason: string;
@@ -2290,6 +2416,7 @@ signatures (every public export and the types it is made of)
         cliProviderOrigins?: ReadonlyMap<string, readonly string[]>;
         host: string;
         sourceCommit: string;
+        buildRevision?: string;
         allowedOrigins: string[];
         maxConcurrentSessions: number;
         attachmentPoolBytes: number;
@@ -2341,20 +2468,23 @@ signatures (every public export and the types it is made of)
             billingMode?: BillingMode;
             pricingRoute?: PricingRoute;
             principalId?: string;
+            outputSpeed?: "fast";
         }): number | undefined;
         recordStateRoom?(sessionId: string, observation: StateRoomObservation): void;
         readStateRoom?(sessionId: string): StateRoomObservation | undefined;
-        recordScratchPins?(sessionId: string, backendId: string, messages: SessionHistoryMessage[]): void;
-        recordTurnFailure?(sessionId: string, backendId: string, record: RecordedTurnFailure): void;
+        recordScratchPins?(sessionId: string, backendId: string, messages: SessionHistoryMessage[]): boolean | void | Promise<boolean | void>;
+        recordTurnFailure?(sessionId: string, backendId: string, record: RecordedTurnFailure): boolean | void | Promise<boolean | void>;
         attachTurnFailures?(sessionId: string, messages: SessionHistoryMessage[]): SessionHistoryMessage[];
         settled?(): Promise<void>;
+        submitted?(): Promise<void>;
         acceptWork?(sessionId: string, requestId: string | null, backendId: string | null, settled?: (stored: boolean) => void): number | null;
         dispatchWork?(sessionId: string, revision: number, turnId: string, backendId: string, startedAt: number): void;
         latestWork?(sessionId: string): work.AcceptedWork | null;
         hasSession?(sessionId: string): boolean;
-        recordTurnBoundary?(sessionId: string, backendId: string, boundary: work.TurnBoundary): void;
+        recordTurnBoundary?(sessionId: string, backendId: string, boundary: work.TurnBoundary): boolean | void | Promise<boolean | void>;
         attachTurnBoundaries?(sessionId: string, messages: SessionHistoryMessage[]): SessionHistoryMessage[];
         getStoredProviderId(sessionId: string): string | null;
+        getStoredOutputSpeed?(sessionId: string): OutputSpeed | null;
         saveRetryRequest?(sessionId: string, turnId: string, principalId: string, request: ClientChatMessage, prompt: string, failure: TurnFailure): boolean;
         clearRetryRequest?(sessionId: string): void;
         peekRetry?(sessionId: string): retries.RetainedRetry | null;
@@ -2367,7 +2497,7 @@ signatures (every public export and the types it is made of)
         retryReceipt?(sessionId: string, requestId: string, principalId: string): ServerRetryReceipt;
         attachRetryRequest?(sessionId: string, messages: SessionHistoryMessage[]): SessionHistoryMessage[];
         getStoredBackendId(sessionId: string): string | null;
-        persistSessionStub(sessionId: string, promptText: string, providerId: string | null, backendId: string, ownerPrincipalId?: string, creatorTurnId?: string): void;
+        persistSessionStub(sessionId: string, promptText: string, providerId: string | null, backendId: string, ownerPrincipalId?: string, creatorTurnId?: string, outputSpeed?: OutputSpeed): void;
         persistSession(msg: ServerResultMessage, promptText: string, providerId: string | null, backendId: string): void;
         recordMessageSource?(sessionId: string, text: string, source: MessageSource, effort?: {
             thinkingLevel?: ThinkingLevel;
@@ -2438,6 +2568,13 @@ signatures (every public export and the types it is made of)
         costUsd?: number;
         model?: string;
     }
+  SqliteWriter (packages/ui-server/src/db/write-worker.ts)
+    export interface SqliteWriter {
+        readonly offloop: boolean;
+        channel<O, P extends WriteProcedures = WriteProcedures>(module: WriteModule<O, P>, options: O, revive?: WireErrorReviver): WriteChannel<P>;
+        idle(): Promise<void>;
+        close(): Promise<void>;
+    }
   StartSpanInput (packages/ui-server/src/activity/store.ts)
     export interface StartSpanInput {
         spanId: string;
@@ -2452,6 +2589,12 @@ signatures (every public export and the types it is made of)
         attrs?: Record<string, unknown>;
         startedAt?: number;
     }
+  StepDetails (packages/ui-server/src/activity/turn-lifecycle.ts)
+    type StepDetails = Pick<ActivityTurnOpenSubPhase, "aliasScan" | "queueAhead" | "indexSettle">;
+  StepEnd (packages/ui-server/src/activity/turn-lifecycle.ts)
+    type StepEnd = (() => void) & {
+        annotate?(details: StepDetails): void;
+    };
   StorageSettlementIndeterminate (packages/ui-server/src/db/settlement.ts)
     export class StorageSettlementIndeterminate extends Error {
         constructor(readonly operation: string, readonly cleanup?: Promise<unknown>);
@@ -2521,6 +2664,10 @@ signatures (every public export and the types it is made of)
         capBytes?: number;
         now?: () => number;
         nativeManager: NativeJournalManager;
+        codeChanges?: {
+            maintenance: MaintenanceHost;
+            prepare?: (signal?: AbortSignal) => Promise<WorkerStartupView>;
+        };
         referencePool?: ReferenceWorktreeJournalPool;
         referenceCheckpoints?: ReferenceWorktreeCheckpointLedger;
         changed?: (turnId: string, sessionId: string, summary: TurnJournalSummary) => void;
@@ -2535,7 +2682,7 @@ signatures (every public export and the types it is made of)
         keytermLimit: number;
         cacheDir: string;
     }
-  WORKER_AREAS (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WORKER_AREAS (packages/ui-sdk/src/server/host-types.ts)
     const WORKER_AREAS: {
         readonly scratch: ".brain/scratch";
         readonly workspaces: "workspaces";
@@ -2555,38 +2702,46 @@ signatures (every public export and the types it is made of)
         origins: string[];
         allowLoopbackOrigin: boolean;
     }
-  WorkerArea (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WireError (packages/ui-server/src/db/write-worker.ts)
+    export interface WireError {
+        name: string;
+        message: string;
+        fields: Record<string, unknown>;
+    }
+  WireErrorReviver (packages/ui-server/src/db/write-worker.ts)
+    export type WireErrorReviver = (error: WireError) => Error | undefined;
+  WorkerArea (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerArea {
         readonly name: WorkerAreaName;
         readonly rel: string;
         readonly mount: WorkerMount;
     }
-  WorkerAreaName (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerAreaName (packages/ui-sdk/src/server/host-types.ts)
     export type WorkerAreaName = keyof typeof WORKER_AREAS;
-  WorkerCommandPolicy (packages/ui-sdk/src/server/command-policy.ts)
+  WorkerCommandPolicy (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerCommandPolicy {
-        readonly outwardAllow?: readonly import("./outward-policy.js").WorkerOutwardRule[];
+        readonly outwardAllow?: readonly WorkerOutwardRule[];
         readonly hash: string | null;
         readonly deny: readonly WorkerCommandRule[];
         readonly confirm: readonly WorkerCommandRule[];
     }
-  WorkerCommandRule (packages/ui-sdk/src/server/command-policy.ts)
+  WorkerCommandRule (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerCommandRule {
         readonly pattern: string;
         readonly reason?: string;
         readonly index: number;
     }
-  WorkerDataTree (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerDataTree (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerDataTree {
         readonly root: string;
         readonly index: string;
         readonly masked?: readonly string[];
     }
-  WorkerHome (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerHome (packages/ui-sdk/src/server/host-types.ts)
     export type WorkerHome = {
         mode: "xdg";
     };
-  WorkerMount (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerMount (packages/ui-sdk/src/server/host-types.ts)
     export type WorkerMount = {
         writable: true;
         path: string;
@@ -2594,21 +2749,22 @@ signatures (every public export and the types it is made of)
         writable: false;
         reason: string;
         missing?: true;
+        readOnlyPath?: string;
     };
-  WorkerOutwardRule (packages/ui-sdk/src/server/outward-policy.ts)
+  WorkerOutwardRule (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerOutwardRule {
         readonly command: string;
         readonly remotes: readonly string[];
         readonly index: number;
     }
-  WorkerProfile (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerProfile (packages/ui-sdk/src/server/host-types.ts)
     export type WorkerProfile = "governed" | "strict" | "restricted";
-  WorkerProtection (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerProtection (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerProtection {
         readonly paths: readonly ProtectedWorkerPath[];
         readonly ancestors: readonly string[];
     }
-  WorkerSandbox (packages/ui-sdk/src/server/worker-sandbox.ts)
+  WorkerSandbox (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerSandbox {
         readonly scopePolicy?: {
             max_files_changed: number;
@@ -2616,8 +2772,9 @@ signatures (every public export and the types it is made of)
             max_tool_calls: number;
             max_bytes_written: number;
         };
-        readonly commandPolicy?: import("./command-policy.js").WorkerCommandPolicy;
+        readonly commandPolicy?: WorkerCommandPolicy;
         readonly brain: string;
+        readonly codeChanges?: boolean;
         readonly restricted: boolean;
         readonly profile?: WorkerProfile;
         readonly fallbackReason?: string;
@@ -2629,32 +2786,52 @@ signatures (every public export and the types it is made of)
         readonly scratchAliasesRemoved: readonly string[];
         readonly home?: WorkerHome;
     }
-  WorkerStartupStorage (packages/ui-sdk/src/server/worker-startup-view.ts)
+  WorkerStartupStorage (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerStartupStorage {
         readonly root: string;
         retain(): void;
         release(): void | Promise<void>;
         readonly cleanupPid?: number;
     }
-  WorkerStartupView (packages/ui-sdk/src/server/worker-startup-view.ts)
+  WorkerStartupView (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerStartupView {
         readonly brain: string;
         readonly root: string;
         readonly storage: WorkerStartupStorage;
         cleanup(): void | Promise<void>;
     }
-  WorkerStateLimits (packages/ui-sdk/src/server/worker-state-limits.ts)
+  WorkerStateLimits (packages/ui-sdk/src/server/host-types.ts)
     export interface WorkerStateLimits {
         allowanceBytes: number;
         budgetBytes: number;
     }
+  WriteChannel (packages/ui-server/src/db/write-worker.ts)
+    export interface WriteChannel<P extends WriteProcedures = WriteProcedures> {
+        readonly ready: Promise<void>;
+        call: ProcedureCall<P>;
+        close(): Promise<void>;
+    }
+  WriteModule (packages/ui-server/src/db/write-worker.ts)
+    export interface WriteModule<O, P extends WriteProcedures = WriteProcedures> {
+        url: string;
+        setup(db: Database, options: O): P;
+    }
+  WriteProcedure (packages/ui-server/src/db/write-worker.ts)
+    export type WriteProcedure = (...args: never[]) => unknown;
+  WriteProcedures (packages/ui-server/src/db/write-worker.ts)
+    export type WriteProcedures = {
+        [name: string]: WriteProcedure | undefined;
+        close?: () => void;
+    };
   WsHost (packages/ui-server/src/ws/host.ts)
     export class WsHost {
         chatDeletion?: import("./chat-deletion.js").ChatDeletion;
         readonly journal?: import("../brain/turn-journal.js").TurnJournal;
         readonly brainPath?: string;
         readonly governedTurns?: import("../brain/governed-turn.js").GovernedTurns;
-        readonly maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+        readonly googleOwner?: (principal: Principal) => boolean;
+        readonly googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+        readonly maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
         readonly cliProviderOrigins?: ReadonlyMap<string, readonly string[]>;
         readonly askUserFormLimits: AskUserFormLimits;
         readonly registry: BackendRegistry;
@@ -2666,12 +2843,15 @@ signatures (every public export and the types it is made of)
         readonly liveProviders: LiveProviderRegistry;
         readonly dialogue: DialogueJournal;
         constructor(options: WsHostOptions);
+        broadcastNetworkGrants(sessionId: string): void;
         close(): Promise<void>;
     }
   WsHostOptions (packages/ui-server/src/ws/host.ts)
     export interface WsHostOptions {
         governedTurns?: import("../brain/governed-turn.js").GovernedTurns;
-        maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+        googleOwner?: (principal: Principal) => boolean;
+        googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+        maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
         brainPath?: string;
         askUserFormLimits?: Partial<AskUserFormLimits>;
         registry: BackendRegistry;
@@ -2741,6 +2921,17 @@ signatures (every public export and the types it is made of)
         sessionId: z.ZodNullable<z.ZodString>;
         turnId: z.ZodNullable<z.ZodString>;
     }, z.core.$strict>;
+  contextSchema (packages/ui-server/src/google/read-grants.ts)
+    const contextSchema: z.ZodObject<{
+        accountIdentity: z.ZodString;
+        authorized: z.ZodBoolean;
+        brainId: z.ZodString;
+        hostEpoch: z.ZodString;
+        now: z.ZodNumber;
+        policyHash: z.ZodString;
+        principalId: z.ZodString;
+        sessionId: z.ZodString;
+    }, z.core.$strict>;
   createApp (packages/ui-server/src/app.ts)
     export function createApp(options?: CreateAppOptions): Promise<BrainUiApp>;
   createBrainClient (packages/ui-server/src/brain/client.ts)
@@ -2755,13 +2946,33 @@ signatures (every public export and the types it is made of)
     export function createConsoleLoggerProvider(options?: ConsoleLoggerProviderOptions): LoggerProvider;
   createGeminiConversationProvider (packages/ui-server/src/voice/gemini-conversation.ts)
     export function createGeminiConversationProvider(apiKey: string): LiveConversationProvider;
+  createGoogleReadGrants (packages/ui-server/src/google/read-grants.ts)
+    export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, report?: (message: string) => void): {
+        answers(sessionId: string): GoogleReadAnswered[];
+        clearOldEpochs: (epoch: string) => Promise<void>;
+        discardAnswer: (sessionId: string, answerId: string) => Promise<void>;
+        end: (sessionId: string, principalId: string, brainId: string, grantId: string) => Promise<boolean>;
+        grant: (c: GoogleReadGrantContext, operation: Operation, grantId: string) => Promise<void>;
+        invalidate: (brainId: string) => Promise<void>;
+        list(raw: GoogleReadGrantContext): {
+            answeredCount: number;
+            expiresAt: number;
+            grantedAt: number;
+            id: string;
+            limit: 100;
+            operation: "gmail.draft.get" | "gmail.labels.list" | "gmail.message.get" | "gmail.search" | "gmail.thread.get";
+        }[];
+        reconcile: (c: GoogleReadGrantContext) => Promise<void>;
+        recordAnswer: (answer: GoogleReadAnswered) => Promise<void>;
+        reserve: (c: GoogleReadGrantContext, operation: Operation) => Promise<GrantRow | null>;
+    };
   createGptLiveConversationProvider (packages/ui-server/src/voice/gpt-live-conversation.ts)
     export function createGptLiveConversationProvider(apiKey: string): LiveConversationProvider;
   createInMemoryMeterProvider (packages/ui-server/src/observability/meter.ts)
     export function createInMemoryMeterProvider(): InMemoryMeterProvider;
   createLabeller (packages/ui-server/src/labels/labeller.ts)
     export function createLabeller(deps: CreateLabellerDeps): Labeller;
-  createNativeBrainManagerClient (packages/ui-sdk/src/server/native-brain-manager-client.ts)
+  createNativeBrainManagerClient (packages/host-runtime/src/server/native-brain-manager-client.ts)
     export function createNativeBrainManagerClient(input: {
         socketPath: string;
         timeoutMs?: number;
@@ -2857,6 +3068,9 @@ signatures (every public export and the types it is made of)
             policyHash: null | string;
             profile: "governed" | "strict";
             sessionId: null | string;
+            workspaceMissing?: boolean;
+            workspaceReadOnly?: boolean;
+            workspacesWritable?: boolean;
         }, stop: (error: Error) => void, signal?: AbortSignal, timing?: PhaseTimer): Promise<void>;
         bindModel(turnId: string, sessionId: null | string, model: string): boolean;
         bindSession(turnId: string, sessionId: string): Promise<void>;
@@ -2871,26 +3085,41 @@ signatures (every public export and the types it is made of)
             retained: import("./native-journal-observer.js").NativeJournalReleaseAccounting;
         };
         close(): Promise<void>;
+        codePreview(sessionId: string, turnId: string, checkout: string): Promise<{
+            diff?: string;
+            inline: boolean;
+            reason?: string;
+        }>;
         configurationCoverage(): ConfigurationCoverageRead;
         coverPaths(turnId: string, paths: readonly string[]): void;
         details(sessionId: string, turnId: string): TurnJournalDetails | null;
-        finish(turnId: string): Promise<void>;
+        evidence(turnId: string, record?: (hold: ActivityTurnHold) => void, inference?: () => boolean): void;
+        finish(turnId: string, lifecycle?: PhaseTimer): Promise<void>;
         finishReserved(turnId: string): Promise<void>;
         hasRetainedVersion(turnId: string, selected: JournalVersion): boolean;
         idle(): Promise<void>;
+        inferenceInFlight(turnId: string): boolean | null;
         isHeld(): boolean;
         maintain: () => Promise<void>;
-        observe(): Promise<void>;
+        observe(cause?: {
+            hold?: ActivityTurnHold;
+            toolUseId?: string;
+            turnId: string;
+        }): Promise<void>;
         observeSettingsPolicy(_operationId: string, operation: (publish?: (write: () => void) => Promise<void>) => Promise<void> | void): Promise<void>;
         observeUserPolicy(turnId: string, approvedWrite: () => void): Promise<void>;
         onObservation(observer: (turnId: string, facts: {
             changedPaths: number;
+            checkoutBytes?: number;
+            indexBytes?: null | number;
+            observationChangedPaths?: number;
+            observationToolUseId?: string;
             observedBytes: number;
             partial: boolean;
             workspacePaths: number;
         }) => void, periodic?: {
-            after(completed: boolean): void;
-            before(): void;
+            after(completed: boolean, hold?: JournalHold): void;
+            before(hold?: JournalHold): void;
         }): () => boolean;
         persistClaudeMemory(turnId: string, change: null | {
             after: Uint8Array;
@@ -2907,10 +3136,14 @@ signatures (every public export and the types it is made of)
             note: string;
         }, before: JournalVersion | null, after: JournalVersion | null): Promise<void>;
         recoveryStatus(): JournalRecoveryStatus;
+        releaseWorktree(turnId: string, worktreeId: string): Promise<void>;
         releasesSettled(): Promise<void>;
         removalCoverage(paths: readonly string[], signal?: AbortSignal, absent?: boolean): Promise<boolean[]>;
         reserveRevert(turnId: string, sourceTurnId: string, versions: readonly (JournalVersion | null)[]): Promise<void>;
+        restrictedCheckouts(turnId: string): string[];
         retainBefore(turnId: string, path: string, signal?: AbortSignal): Promise<JournalVersion | null>;
+        scopeHold(turnId: string, requestedAt: number, toolUseId?: string, changedPaths?: null | number): ActivityTurnHold | undefined;
+        summaries: (turnIds: readonly string[]) => Map<string, TurnJournalSummary>;
         summary: (turnId: string) => TurnJournalSummary;
         toolEnded(turnId: string, toolUseId: string): Promise<void>;
         toolExecuted(turnId: string, toolUseId: string, path: ToolExecutionPath): void;
@@ -2923,6 +3156,7 @@ signatures (every public export and the types it is made of)
                 bytes: number;
             }>;
         };
+        withCodeEvidence<T>(sessionId: string, turnId: string, checkout: string, operation: (receipt: CodeChangeReceipt, pack: string) => Promise<T>): Promise<T>;
         withRetainedRemoval<T>(turnId: string, selected: JournalVersion, apply: (copy: (fd: number) => void) => T): Promise<T>;
         withRetainedVersion<T>(selected: JournalVersion | null, apply: (copy: (fd: number) => void) => T): Promise<T>;
         worktrees(turnId: string): string[];
@@ -3048,6 +3282,8 @@ signatures (every public export and the types it is made of)
     };
   resolveServerConfig (packages/ui-server/src/config/env.ts)
     export function resolveServerConfig(env?: EnvRecord): ServerConfig;
+  summaries (packages/ui-server/src/brain/turn-journal.ts)
+    function summaries(turnIds: readonly string[]): Map<string, TurnJournalSummary>;
   summary (packages/ui-server/src/brain/turn-journal.ts)
     function summary(turnId: string): TurnJournalSummary;
   unfinishedChatRetirements (packages/ui-server/src/ws/chat-lifecycle.ts)

@@ -1,9 +1,11 @@
+import { GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { googleSendRefusal } from "./google-mail-approval.js";
 import { PolicyChangeCard } from "./policy-change-card.js";
+import { GoogleReadApproval, type ApprovalHandler } from "./google-read-approval.js";
 import { ToolSafetyIndicator } from "./safety-indicator.js";
 import { useBrainUiRoot } from "../../root-context.js";
 import { TextButton } from "@schlessera/brain-ui-kit";
-import { useState, useEffect, useRef, type CSSProperties } from "react";
+import { memo, useMemo, useState, useEffect, useRef, type CSSProperties } from "react";
 import {
   Check,
   X,
@@ -11,7 +13,7 @@ import {
   ChevronDown,
   ChevronRight,
   FileText,
-} from "lucide-react";
+} from "../icons.js";
 import { awaitsDecision, useChatStore, type ToolCall } from "../../stores/chat-store.js";
 import { restoredApprovalWord } from "../../lib/restored-approvals.js";
 import { cn } from "../../lib/utils.js";
@@ -20,6 +22,7 @@ import { ClampedPre, getToolLabel, getTouchedFile, formatTokenCount } from "./to
 import { formatDuration } from "../../lib/duration.js";
 import { fallbackRenderer, registerBuiltinRenderers, GENERIC_RENDERER } from "./renderers/index.js";
 import type { ToolRenderer, ToolRendererRegistry } from "@schlessera/brain-ui-sdk/client";
+import { linkToolView } from "./renderers/payload-cache.js";
 import { useShallow } from "zustand/react/shallow";
 import { ToolPermissionCard } from "./tool-permission-card.js";
 import { ToolRendererBoundary } from "./tool-renderer-boundary.js";
@@ -28,6 +31,7 @@ import { useUIStore } from "../../stores/ui-store.js";
 import { useNow } from "../../hooks/use-now.js";
 import { SpanStatusDot } from "../activity/span-bits.js";
 import { CopyButton, EnclosingCopyControl } from "./copy-button.js";
+import { clockTime } from "../../lib/format-time.js";
 
 // Sessions that predate backend stamping (old servers, cleared stores) scope
 // to the shipped default backend.
@@ -42,6 +46,11 @@ function useBackendId(): string {
   );
 }
 
+/** The collapsed summary row. Under a coarse pointer a safety mark reaches
+ * 8px past its paint (#5243), so a row carrying one keeps 8px clear of the
+ * answer text above and below it. */
+const SUMMARY_ROW = "flex min-w-0 items-center any-pointer-coarse:has-[[data-safety-indicator]]:py-[8px]";
+
 export function ToolCallTimeline({
   toolCalls,
   onApproval,
@@ -49,7 +58,7 @@ export function ToolCallTimeline({
   turnId,
 }: {
   toolCalls: ToolCall[];
-  onApproval: (toolUseId: string, approved: boolean, always?: boolean, forSession?: boolean) => void;
+  onApproval: ApprovalHandler;
   /** Parent message still streaming — keep the timeline open while work runs. */
   live?: boolean;
   turnId?: string;
@@ -77,11 +86,11 @@ export function ToolCallTimeline({
 
   if (effectiveCollapsed) {
     return (
-      <div className="flex min-w-0 items-center"><TimelineSummaryRow
+      <div className={SUMMARY_ROW}><TimelineSummaryRow
         toolCalls={toolCalls}
         backendId={backendId}
         onExpand={() => setCollapsed(false)}
-      /><ToolSafetyIndicator turnId={turnId} toolIds={toolCalls.map(t=>t.id)}/></div>
+      /><ToolSafetyIndicator turnId={turnId} toolCalls={toolCalls}/></div>
     );
   }
 
@@ -91,9 +100,9 @@ export function ToolCallTimeline({
         <TextButton tone="meta" label="Hide steps" glyph={<ChevronDown />} onClick={() => setCollapsed(true)} style={{ marginBottom: 4 }} />
       )}
       <div className="relative ml-1 border-l-2 border-border/40 pl-4 space-y-1.5">
-        {toolCalls.map((tool) => (
+        {toolCalls.map((tool, index) => (
           <ToolCallEntry
-            key={tool.id}
+            key={toolCalls.findIndex((t) => t.id === tool.id) === index ? `id:${tool.id}` : `repeat:${index}:${tool.id}`}
             toolCall={tool}
             backendId={backendId}
             onApproval={onApproval}
@@ -111,7 +120,7 @@ export function ToolCallTimelineCell({
 }: {
   toolCalls: ToolCall[];
   toolIndex: number;
-  onApproval: (toolUseId: string, approved: boolean, always?: boolean, forSession?: boolean) => void;
+  onApproval: ApprovalHandler;
   live: boolean;
   collapsed: boolean;
   onExpand: () => void;
@@ -129,7 +138,7 @@ export function ToolCallTimelineCell({
       marginTop: first ? undefined : 0,
       marginBottom: toolIndex === toolCalls.length - 1 ? undefined : 0,
     }}>
-      {first && effectiveCollapsed && <div className="flex min-w-0 items-center"><TimelineSummaryRow toolCalls={toolCalls} backendId={backendId} onExpand={onExpand} /><ToolSafetyIndicator turnId={turnId} toolIds={toolCalls.map(t=>t.id)}/></div>}
+      {first && effectiveCollapsed && <div className={SUMMARY_ROW}><TimelineSummaryRow toolCalls={toolCalls} backendId={backendId} onExpand={onExpand} /><ToolSafetyIndicator turnId={turnId} toolCalls={toolCalls}/></div>}
       {first && !effectiveCollapsed && !live && !hasPending && (
         <TextButton tone="meta" label="Hide steps" glyph={<ChevronDown />} onClick={onCollapse} style={{ marginBottom: 4 }} />
       )}
@@ -201,11 +210,16 @@ function TimelineSummaryRow({
 type EntryProps = {
   toolCall: ToolCall;
   backendId: string;
-  onApproval: (toolUseId: string, approved: boolean, always?: boolean, forSession?: boolean) => void;
+  onApproval: ApprovalHandler;
   turnId?: string;
 };
 
-function ToolCallEntry(props: EntryProps) {
+/**
+ * Memoized (#4748): the store keeps a tool call's object identity until that
+ * call changes, and the other props are stable, so a frame that only grows
+ * the answer's text re-renders no completed row.
+ */
+const ToolCallEntry = memo(function ToolCallEntry(props: EntryProps) {
   const { toolCall } = props;
   // Above the boundary: a caught throw remounts the row, and the row a user
   // just opened should stay open in its generic view.
@@ -236,7 +250,7 @@ function ToolCallEntry(props: EntryProps) {
       )}
     </ToolRendererBoundary>
   );
-}
+});
 
 /** A resolution inside the error fallback, where a throwing predicate must not escape. */
 function resolveQuietly(renderers: ToolRendererRegistry, toolCall: ToolCall, backendId: string): ToolRenderer | null {
@@ -259,13 +273,17 @@ function ToolCallEntryView({
   // span itself (a stable reference) rather than a derived timing object
   // keeps every other entry from re-rendering on every activity delta.
   const span = useActivityStore((s) => spanForTool(s, toolCall.id));
-  const timed: ToolCall = span
-    ? {
+  // Memoized with its source, so a re-render that changed nothing hands the
+  // renderer the same object; linked, so a payload parsed for the header is
+  // the one the expanded output reads from the store object.
+  const timed: ToolCall = useMemo(() => span
+    ? linkToolView({
         ...toolCall,
         startedAt: span.waitUntil ?? span.startedAt,
         ...(span.endedAt !== undefined ? { endedAt: span.endedAt } : {}),
-      }
-    : toolCall;
+      }, toolCall)
+    : toolCall, [toolCall, span]);
+  const ownCall = useMemo(() => [toolCall], [toolCall]);
   // Resolve the renderer for this tool (backend-scoped exact -> global exact ->
   // shape-sniffing predicate). Falls back to the generic renderer. After a
   // renderer failed, a renderer with `copyText` keeps its shown text instead.
@@ -292,14 +310,37 @@ function ToolCallEntryView({
   const Output = renderer.Output;
   const googleRefusal = googleSendRefusal(toolCall);
 
-  if (toolCall.policyChange) return <div data-tool-call={toolCall.id}><ToolSafetyIndicator turnId={turnId} toolIds={[toolCall.id]}/><PolicyChangeCard toolCall={toolCall} onApproval={onApproval} /></div>;
+  // A coarse pointer's 8px mark reach (#5243) needs 8px clear of the card
+  // below and the step above; nothing is added when there is no mark.
+  if (toolCall.policyChange) return <div data-tool-call={toolCall.id}><div className="any-pointer-coarse:has-[[data-safety-indicator]]:py-[8px]"><ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/></div><PolicyChangeCard toolCall={toolCall} onApproval={onApproval} /></div>;
+  // Google's approval of a read is its own row (#5208): no tool ran under this id, and no result follows.
+  if (toolCall.approvalKind === "google" && GOOGLE_READ_APPROVAL_SCHEMA.safeParse(toolCall.input).success) return <div data-tool-call={toolCall.id}><GoogleReadApproval toolCall={toolCall} onApproval={onApproval} /></div>;
   return (
     <div className="relative" data-tool-call={toolCall.id}>
+      {/* Header row. Under a coarse pointer a safety mark reaches 8px past
+          its 28px paint (#5243). Below it, 8px of padding: what follows may
+          be the next cell's rail, which owns the gap. Above it, 8px less the
+          step gap above (at least 2px), so the reach stops at the step
+          above, and two marked steps meet at no less than 16px. */}
+      <div className="flex min-w-0 items-center any-pointer-coarse:has-[[data-safety-indicator]]:pt-[max(2px,calc(8px_-_0.375rem))] any-pointer-coarse:has-[[data-safety-indicator]]:pb-[8px]">
+      {/* The dot's anchor: exactly the button's box, but not the button, so
+          the dot stays a passive mark with no press state. `w-full` sizes it
+          as the button was sized on its own: capped at the row, never below
+          contents that fit. */}
+      <div className="relative w-full">
       {/* Timeline dot: a bare mark with no content, so it takes the MARK
-          weight — a fill sits at 1.3-1.8:1 on paper at any diameter. */}
-      <div
+          weight — a fill sits at 1.3-1.8:1 on paper at any diameter.
+          Anchored to the header button's box, not the entry (#5242): the
+          row centres the button when a taller sibling grows it, and the
+          dot must stay on the first text line. The button top-aligns its
+          parts, each centred on one line (1lh), so the first line always
+          starts at the padding: 0.375rem padding + 0.5lh - half the
+          0.625rem dot. `text-xs` gives the dot the button's line height. */}
+      <span
+        aria-hidden="true"
+        data-timeline-dot=""
         className={cn(
-          "absolute -left-[21px] top-2 h-2.5 w-2.5 rounded-full border-2 border-background",
+          "absolute -left-[21px] text-xs top-[calc(0.375rem_+_0.5lh_-_0.3125rem)] h-2.5 w-2.5 rounded-full border-2 border-background",
           toolCall.status === "streaming" && "bg-primary-mark animate-pulse",
           isPending && "bg-primary-mark",
           toolCall.status === "approved" && "bg-accent-mark",
@@ -315,21 +356,21 @@ function ToolCallEntryView({
             : undefined
         }
       />
-
-      {/* Header row */}
-      <div className="flex min-w-0 items-center">
       <button
         // raw-button: row — tool header with icon, mono label and summary
         style={{ "--hv-bg": "var(--bk-hover-veil-strong)" } as CSSProperties}
         onClick={() => setExpanded(!expanded)}
         className={cn(
-          "bk-row flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
+          "bk-row flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
           toolCall.isError
             ? "text-destructive/80 hover:text-destructive"
             : "text-muted-foreground hover:text-foreground"
         )}
       >
-        <Icon className="h-3.5 w-3.5 shrink-0" />
+        {/* The bare icon, as before, centred on the first line by its top
+            margin: (line - 0.875rem icon) / 2. No wrapper, so an icon that
+            draws nothing or hides itself takes no gap. */}
+        <Icon className="mt-[calc((1lh_-_0.875rem)_/_2)] h-3.5 w-3.5 shrink-0" />
         <span className={cn("font-[family-name:var(--font-mono)] font-medium", toolCall.approvalKind === "google" && "min-w-0 break-all")}>
           {label}
         </span>
@@ -343,7 +384,7 @@ function ToolCallEntryView({
             {summary}
           </span>
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-2">
+        <span className="ml-auto flex min-h-[1lh] shrink-0 items-center gap-2">
           {/* R3 (D52 §4): the host handed this pending card back after a
               reload; it is the original request, not a new one. */}
           {(isPending || closed) && toolCall.restored && (
@@ -365,7 +406,8 @@ function ToolCallEntryView({
           )}
         </span>
       </button>
-      <ToolSafetyIndicator turnId={turnId} toolIds={[toolCall.id]}/>
+      </div>
+      <ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/>
       </div>
 
       {/* Why a restored card is read-only (D52 §4 R3), on its own line so the
@@ -379,7 +421,7 @@ function ToolCallEntryView({
         </p>
       )}
 
-      {toolCall.voicePermission?.word && <p data-voice-permission-receipt="" className="px-2 text-xs text-foreground">{toolCall.voicePermission.word}{toolCall.voicePermission.heardAt && <span> · heard “brain, stop” · {new Date(toolCall.voicePermission.heardAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>}</p>}
+      {toolCall.voicePermission?.word && <p data-voice-permission-receipt="" className="px-2 text-xs text-foreground">{toolCall.voicePermission.word}{toolCall.voicePermission.heardAt && <span> · heard “brain, stop” · {clockTime(toolCall.voicePermission.heardAt)}</span>}</p>}
 
       {/* Live subagent state for tool fan-outs, fed by the activity stream. */}
       {renderer.subagentRows && <SubagentEntryRows agentToolUseId={toolCall.id} />}

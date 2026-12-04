@@ -118,17 +118,15 @@ export function setup(db: Database) {
 
 export function createGoogleStateWrites(db: Database, writer?: SqliteWriter) {
   const call = procedureCaller(db, { url, setup }, undefined, writer);
-  const invoke = <K extends keyof ReturnType<typeof setup>>(name: K, ...args: Parameters<ReturnType<typeof setup>[K]>) =>
-    call<ReturnType<ReturnType<typeof setup>[K]>>(name, ...args);
   return {
-    acquireSendLock: (lock: GoogleSendLock) => invoke("acquireSendLock", lock),
-    releaseSendLock: (sessionId: string, cardId: string, requireLive = false) => invoke("releaseSendLock", sessionId, cardId, requireLive),
-    clearSendLocksAtHostStart: () => invoke("clearSendLocksAtHostStart"),
-    commitGoogleDecision: (event: GoogleDecisionEvent, inverse: GoogleInversePrepared | null) => invoke("commitGoogleDecision", event, inverse),
-    confirmInverse: (sessionId: string, inverseId: string, result?: GoogleInverseResult) => invoke("confirmInverse", sessionId, inverseId, result),
-    withdrawInverse: (sessionId: string, inverseId: string) => invoke("withdrawInverse", sessionId, inverseId),
-    markInverseUnknown: (sessionId: string, inverseId: string) => invoke("markInverseUnknown", sessionId, inverseId),
-    pruneExpiredInverses: (now: number) => invoke("pruneExpiredInverses", now),
+    acquireSendLock: (lock: GoogleSendLock) => call("acquireSendLock", lock),
+    releaseSendLock: (sessionId: string, cardId: string, requireLive = false) => call("releaseSendLock", sessionId, cardId, requireLive),
+    clearSendLocksAtHostStart: () => call("clearSendLocksAtHostStart"),
+    commitGoogleDecision: (event: GoogleDecisionEvent, inverse: GoogleInversePrepared | null) => call("commitGoogleDecision", event, inverse),
+    confirmInverse: (sessionId: string, inverseId: string, result?: GoogleInverseResult) => call("confirmInverse", sessionId, inverseId, result),
+    withdrawInverse: (sessionId: string, inverseId: string) => call("withdrawInverse", sessionId, inverseId),
+    markInverseUnknown: (sessionId: string, inverseId: string) => call("markInverseUnknown", sessionId, inverseId),
+    pruneExpiredInverses: (now: number) => call("pruneExpiredInverses", now),
   };
 }
 

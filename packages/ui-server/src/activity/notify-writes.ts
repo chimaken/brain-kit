@@ -11,7 +11,7 @@
 import type { Database } from "bun:sqlite";
 import type { LogRecord, Logger } from "@opentelemetry/api-logs";
 
-import { procedureCaller, type SqliteWriter, type WriteProcedures } from "../db/write-worker.js";
+import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
 import { createActivityNotifier, type ActivityNotifier } from "./notify.js";
 import { createActivityStore } from "./store.js";
 
@@ -26,7 +26,7 @@ export function watchedBy(scopes: WatchedScopes) {
     || (scope.sessionId !== undefined && scopes.sessions.includes(scope.sessionId));
 }
 
-export function setup(db: Database): WriteProcedures {
+export function setup(db: Database) {
   let watched: WatchedScopes = { index: false, runs: [], sessions: [] };
   const records: LogRecord[] = [];
   // Reads only: the notifier joins terminal changes and stuck runs on this connection.
@@ -71,21 +71,21 @@ export function createOffloopNotifier(db: Database, writer: SqliteWriter, option
   const notifier: ActivityNotifier = {
     tick(now) {
       if (ticking) return ticking;
-      ticking = call<LogRecord[]>("tick", now ?? Date.now(), options.watched())
+      ticking = call("tick", now ?? Date.now(), options.watched())
         .then(records => { for (const record of records) options.log?.emit(record); }, failed)
         .finally(() => { ticking = undefined; });
       return ticking;
     },
     inbox: limit => reads.inbox(limit),
     pending: limit => reads.pending(limit),
-    markDelivered: (id, status) => call<void>("markDelivered", id, status),
-    acknowledge: id => call<boolean>("acknowledge", id),
-    acknowledgeAll: () => call<number>("acknowledgeAll"),
-    pruneAcknowledged: olderThanMs => call<number>("pruneAcknowledged", olderThanMs),
+    markDelivered: (id, status) => call("markDelivered", id, status),
+    acknowledge: id => call("acknowledge", id),
+    acknowledgeAll: () => call("acknowledgeAll"),
+    pruneAcknowledged: olderThanMs => call("pruneAcknowledged", olderThanMs),
   };
   const push: PushWrites = {
-    touch: (endpoint, at, principalId) => call<void>("touchSubscription", endpoint, at, principalId),
-    drop: endpoint => call<void>("dropSubscription", endpoint),
+    touch: (endpoint, at, principalId) => call("touchSubscription", endpoint, at, principalId),
+    drop: endpoint => call("dropSubscription", endpoint),
   };
   return { notifier, push };
 }

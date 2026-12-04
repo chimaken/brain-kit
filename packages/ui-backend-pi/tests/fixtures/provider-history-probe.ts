@@ -1,37 +1,24 @@
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 /** Native Pi workers and Responses serialization, inside the caller's offline namespace. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPiBackend } from "../../src/backend.js";
-import { prepareFixtureWorkerSandbox } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { startFixtureTurn } from "../../../../tests/fixtures/worker-input-fixture.js";
 import { changeRepository, fixtureBrain, turnDataTree } from "../../../../tests/fixtures/provider-history-brain.js";
 import { historyHost } from "../../../../tests/fixtures/provider-history-host.js";
 import type { Captures, HistoryCapture } from "../../../../tests/helpers/provider-history.js";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/server";
-import type { ComputeToolCall, ReferenceToolCall } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { REFERENCE_ACTIONS, REFERENCE_SCENARIOS, TOOL_SCENARIOS, hostToolHandlers } from "../../../../tests/fixtures/provider-history-scenarios.js";
 
 const scratch = process.argv[2]!;
 const captures: Captures = {};
 let capture: HistoryCapture;
 let turnIndex = 0, sequence = 0, turnOpen = false;
-/** The reference lifecycle (#2432): each turn calls the worktree tool through the worker pipe, and the host's answer changes between turns. */
-const REFERENCE_ACTIONS = [{ action: "request", repository: "https://github.com/odysseus/ithaca", revision: "main" },
-  { action: "renew", worktreeId: "raft-worktree" }, { action: "release", worktreeId: "raft-worktree" }];
-/** #2751: shared source moves to a newer commit, then a failed refresh reports the same commit as stale. */
-const SOURCE_FRESHNESS = [{ commit: "1".repeat(40), freshness: "fresh", hour: 0, error: null }, { commit: "2".repeat(40), freshness: "fresh", hour: 1, error: null },
-  { commit: "2".repeat(40), freshness: "stale", hour: 1, error: "The Ithaca remote did not answer." }] as const;
-/** Scenarios whose every turn calls a reference tool: `reference` withholds the handler on turn 1, the others answer every turn. */
-const REFERENCE_SCENARIOS = ["reference", "renewal", "freshness", "immutable"];
-/**
- * External compute (#3108): every turn asks the host for one job's status. Turn 1
- * has no host handler (compute disabled), and the host's answer changes
- * between the other turns; tools, system and earlier history stay put.
- */
-const COMPUTE_STATES = ["running", "running", "succeeded"] as const;
-/** Scenarios whose every turn calls a host bridge tool. */
-const TOOL_SCENARIOS = [...REFERENCE_SCENARIOS, "compute"];
 /** #4207: the brief a session retained before the host Gmail tools existed; it names no Gmail tool. */
 const RETAINED_BRIEF = "Retained brief from before the host Gmail tools: GitHub goes through the host tools.";
+/** The exact prior Gmail guidance is retained while new sessions get read approval guidance. */
+const RETAINED_READ_BRIEF = "- **Gmail goes through the host tools.** This worker holds no Google\n  credential, so `gog`, `curl` and WebFetch cannot act as the user on Google.\n  Search and read mail with `brain_google_gmail_search` and `brain_google_gmail_read`; ask for\n  view structured when ids, labels and dates are enough to act on, which keeps\n  this session untainted, and content only to read what was written. Change\n  mail only with `brain_google_gmail_modify`, `brain_google_gmail_trash`, `brain_google_gmail_draft` and\n  `brain_google_gmail_send`. If these tools answer unavailable or policy_denied, tell the\n  user what they said and stop.";
 let scenario = "", brain = "";
 const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
   const path = new URL(request.url).pathname;
@@ -65,8 +52,9 @@ writeFileSync(join(process.env.PI_CODING_AGENT_DIR!, "models.json"), JSON.string
 // credential only to an origin the operator lists for it: here, the loopback stub.
 process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS = `openai=${server.url.origin}`;
 try {
-  for (scenario of ["control", "repository", "facts", "promotion", "reference", "renewal", "freshness", "immutable", "datatree", "compute", "safety", "retained"]) {
+  for (scenario of ["control", "repository", "facts", "promotion", "reference", "renewal", "freshness", "immutable", "datatree", "compute", "safety", "retained", "retained_read"]) {
     brain = fixtureBrain(scratch, scenario);
+    if (scenario === "facts") mkdirSync(join(brain, "workspaces/ithaca"), { recursive: true });
     capture = captures[scenario] = { sessions: [], exchanges: [], appends: [] };
     let backend = createPiBackend({ brainPath: brain, sessionDir: join(scratch, `sessions-${scenario}`), loadExtensions: false,
       profiles: [{ id: "fixture", label: "Fixture", vendor: "openai", model: "gpt-4o-mini", thinkingLevel: "off" }], confirmBashPatterns: [] });
@@ -77,16 +65,16 @@ try {
         systemPromptAppend: turnIndex === 0 ? "Legacy safety policy: this session stays restricted." : "Reviewed safety policy: finalized individual verdicts may restore normal.",
         profiles: [{ id: "fixture", label: "Fixture", vendor: "openai", model: "gpt-4o-mini", thinkingLevel: "off" }], confirmBashPatterns: [] });
       // #4207: `retained` opens its session under a brief from before the Gmail tools, then resumes under the current one.
-      if (scenario === "retained") backend = createPiBackend({ brainPath: brain, sessionDir: join(scratch, `sessions-${scenario}`), loadExtensions: false,
-        ...(turnIndex === 0 ? { systemPromptAppend: RETAINED_BRIEF } : {}),
+      if (scenario === "retained" || scenario === "retained_read") backend = createPiBackend({ brainPath: brain, sessionDir: join(scratch, `sessions-${scenario}`), loadExtensions: false,
+        ...(turnIndex === 0 ? { systemPromptAppend: scenario === "retained_read" ? RETAINED_READ_BRIEF : RETAINED_BRIEF } : {}),
         profiles: [{ id: "fixture", label: "Fixture", vendor: "openai", model: "gpt-4o-mini", thinkingLevel: "off" }], confirmBashPatterns: [] });
       turnOpen = true;
       if (scenario === "repository" && turnIndex) changeRepository(brain, turnIndex);
       const facts = scenario === "facts" ? turnIndex : 0;
       const controller = new AbortController();
-      const sandbox = prepareFixtureWorkerSandbox(brain, { profile: "strict", ...(scenario === "promotion" ? {} : { areas: [] }) });
+      const sandbox = prepareFixtureWorkerSandbox(brain, { profile: "strict", ...(scenario === "facts" ? { areas: ["workspaces"], codeChanges: turnIndex === 1 } : scenario === "promotion" ? {} : { areas: [] }) });
       const frames: ServerMessage[] = [];
-      const timer = setTimeout(() => controller.abort(), 30_000);
+      const timer = setTimeout(() => controller.abort(), watchdogMs(30_000));
       try {
         await startFixtureTurn(backend, brain, { prompt: `Odysseus checks voyage step ${turnIndex}.`, profileId: "fixture", sessionId,
           signal: controller.signal, turnId: `odysseus-${turnIndex}`,
@@ -95,31 +83,7 @@ try {
             ...(scenario === "datatree" ? { dataTree: turnDataTree(scratch, brain, scenario, turnIndex) } : {}) },
           client: { formFactor: facts === 1 ? "phone" : "tablet", viewportWidth: 800 + facts * 100, camera: facts !== 1 }, turnBudgetMs: 60_000 + facts * 1000,
           bridge: { emit(frame) { frames.push(frame); }, async requestPermission() { return { behavior: "allow" as const }; },
-            ...(scenario === "compute" && turnIndex !== 1 ? { async compute(call: ComputeToolCall) {
-              (capture.calls ??= []).push(call);
-              return { ok: true as const, job: { id: "cj_ithaca", instance: "boat-small", provider: "boat", state: COMPUTE_STATES[turnIndex]!,
-                cleanup: { state: turnIndex === 2 ? "released" : "none" }, cost: { estimate: { usd: null, basis: "none" }, actual: { usd: null, coverage: "unknown", source: "none" } } } };
-            } } : {}),
-            // The second turn has no host handler: the tool refuses, and the roster must not change.
-            ...(REFERENCE_SCENARIOS.includes(scenario) && (scenario !== "reference" || turnIndex !== 1) ? { async referenceAccess(call: ReferenceToolCall) {
-              (capture.calls ??= []).push(call);
-              if (scenario === "immutable") {
-              const content = ["Odysseus charts Ithaca.", "Penelope checks the chart.", "Telemachus stores the chart."][turnIndex]!;
-              return { ok: true as const, guidance: "Fixture immutable read.", read: { repository: "https://github.com/odysseus/ithaca", revision: "main", commit: String(turnIndex + 1).repeat(40),
-                path: "README.md", offset: 0, length: Buffer.byteLength(content), totalBytes: Buffer.byteLength(content), encoding: "utf8" as const, content } };
-            }
-            if (scenario === "freshness") {
-                const step = SOURCE_FRESHNESS[turnIndex]!;
-                return { ok: true as const, guidance: "Fixture source step.", source: { repository: "https://github.com/odysseus/ithaca", revision: "main", domain: "public" as const,
-                  commit: step.commit, path: "/tmp/brain-reference/public/ithaca", freshness: step.freshness, refreshedAt: new Date(Date.UTC(2026, 6, 12, step.hour)).toISOString(),
-                  validatedAt: new Date(Date.UTC(2026, 6, 12, turnIndex)).toISOString(), error: step.error } };
-              }
-              const worktree = { id: "raft-worktree", repository: "https://github.com/odysseus/ithaca", revision: "main", domain: "public" as const,
-                startingCommit: "1".repeat(40), state: turnIndex === 2 ? "released" as const : "active" as const, path: turnIndex === 2 ? null : "/tmp/brain-worktrees/raft-worktree",
-                lastActivityAt: new Date(Date.UTC(2026, 6, 12, turnIndex)).toISOString(), expiresAt: new Date(Date.UTC(2026, 6, 15, turnIndex)).toISOString(),
-                releasedAt: turnIndex === 2 ? new Date(Date.UTC(2026, 6, 12, 2)).toISOString() : null, allowanceBytes: 2 ** 31 };
-              return { ok: true as const, action: REFERENCE_ACTIONS[turnIndex]!.action as "request", worktree, guidance: "Fixture lifecycle step." };
-            } } : {}) },
+            ...hostToolHandlers(scenario, turnIndex, capture) },
         });
         const result = frames.findLast(f => f.type === "result");
         if (!result || result.outcome !== "success") throw new Error(JSON.stringify(frames));
@@ -141,6 +105,7 @@ try {
   voiceCapture.voiceRefusal = { message, before, after: requestCount() };
   scenario = "budget";
   brain = fixtureBrain(scratch, scenario);
+    if (scenario === "facts") mkdirSync(join(brain, "workspaces/ithaca"), { recursive: true });
   capture = captures[scenario] = { sessions: [], exchanges: [], appends: [] };
   sequence = 0;
   const hosted = historyHost(brain, createPiBackend({ brainPath: brain, sessionDir: join(scratch, "sessions-budget"), loadExtensions: false,

@@ -33,7 +33,7 @@ or bypass the host's permission and turn machinery.
 `createApp({ speechProvider })` supplies an implementation by value. It wins
 over automatic Deepgram discovery. An explicit `config.voice.provider` must
 match its id; a mismatch fails instead of choosing either implementation
-(`createSpeechProviderRegistry`, `packages/ui-server/src/voice/speech-providers.ts:174-242`).
+(`createSpeechProviderRegistry`, `packages/ui-server/src/voice/speech-providers.ts`).
 Without the value, existing selection remains: explicit built-ins, automatic
 Deepgram only when its key is present, otherwise failure. Browser speech is an
 explicit opt-in; it never becomes a fallback after a missing key or provider
@@ -113,8 +113,8 @@ permission and send no chat message.
 
 Local capture opens the microphone only on an explicit start and sends encoded
 chunks to the durable sink without a network call
-(`startLocalCapture`, `packages/ui-react/src/voice/local-capture.ts:95-117`;
-`const deliver`, `packages/ui-react/src/voice/local-capture.ts:149-166`).
+(`startLocalCapture`, `packages/ui-react/src/voice/local-capture.ts`;
+`const deliver`, `packages/ui-react/src/voice/local-capture.ts`).
 Online streaming dictation remains its separate path; a connection transition
 never converts a running take between the two. Provider-ended streaming words
 reach review exactly once through the existing dictation ending path, as
@@ -129,10 +129,10 @@ path through the brain server under these rulings: recognition of playback via
 a live track remains a browser path, and on-device recognition is outside the
 baseline. Thus Deepgram is the only built-in saved-audio implementation;
 external providers may omit the optional method on the existing seam
-(`transcribeRecording?`, `packages/ui-sdk/src/server/speech.ts:40-45`).
+(`transcribeRecording?`, `packages/ui-sdk/src/server/speech.ts`).
 The server derives the advertised capability from that method, rather than
 trusting a flag disconnected from its executor
-(`speechCapabilities`, `packages/ui-server/src/voice/speech-providers.ts:153-155`).
+(`speechCapabilities`, `packages/ui-server/src/voice/speech-providers.ts`).
 An absent capability keeps playback, typing and retention available, with the
 tray's explicit unavailable explanation.
 
@@ -151,7 +151,7 @@ Reconnection, reload and sign-in do not upload or retry audio. Status recovery
 uses read-only queries; an explicit earlier accept/discard may also flush its
 queued receipt deletion. Missing status after a lost reply is not proof that
 nothing was sent (`async syncTranscriptions`,
-`packages/ui-react/src/lib/recordings.ts:806-854`). The transcript commits locally
+`packages/ui-react/src/lib/recordings.ts`). The transcript commits locally
 before review. Add to draft commits a hash-bound draft receipt before deleting
 the audio; acceptance stays device-local and resumes ordinary host draft
 workflow only after a subsequent user edit or explicit Send
@@ -163,7 +163,7 @@ transaction winning a claim dispatches; a concurrent/plain repeat reuses the
 result or reports the existing state. Accept/discard erases receipt text but
 leaves a tombstone; startup converts an unfinished dispatch to terminal
 `outcome_unknown` (`createTranscriptionStore`,
-`packages/ui-server/src/voice/transcription-store.ts:30-111`). A receipt TTL was
+`packages/ui-server/src/voice/transcription-store.ts`). A receipt TTL was
 rejected because expiry could make an old upload call the provider again. The
 guarantee depends on retaining the host's operational database, not `brain.db`.
 
@@ -173,13 +173,13 @@ transient/capacity rejection: provider errors, rate limits and definitive
 provider timeouts. Unknown outcomes stay terminal. Audio/media, parameter,
 validation and authentication failures do not offer Retry. Classification and
 attempt counts belong to the receipt, not an automatic client retry loop
-(`transcriptionFailure`, `packages/ui-server/src/routes/transcriptions.ts:22-37`).
+(`transcriptionFailure`, `packages/ui-server/src/routes/transcriptions.ts`).
 This qualified rule supersedes an unqualified promise of one call even after
 an explicit retry. Plain repeats and uncertain outcomes never redispatch.
 
 The upload budget is **10,041,155 bytes**, a derived policy value rather than a
 duration check (`MAX_TRANSCRIPTION_BYTES`,
-`packages/ui-server/src/routes/transcriptions.ts:15-19`). The
+`packages/ui-server/src/routes/transcriptions.ts`). The
 [October 8 bitrate finding](https://github.com/schlessera/brain-kit/issues/1021#issuecomment-6055498109)
 reran the V1 probe's track-ended case three times per desktop engine, with
 Chromium 153.0.8010.12 and Firefox 155.0 in Playwright 1.63.0's Ubuntu 24.04.4

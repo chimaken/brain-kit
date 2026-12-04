@@ -1,6 +1,6 @@
 import { useMemo, useState, type Ref } from "react";
 import { IconButton } from "@schlessera/brain-ui-kit";
-import { ArrowLeft, Bot, ChevronRight } from "lucide-react";
+import { ArrowLeft, Bot, ChevronRight } from "../icons.js";
 import { motion } from "framer-motion";
 import { useShallow } from "zustand/react/shallow";
 import { isFailureOutcome } from "@schlessera/brain-ui-sdk/protocol";
@@ -14,6 +14,7 @@ import { formatDuration } from "../../lib/duration.js";
 import { ToolPermissionCard } from "./tool-permission-card.js";
 import { ToolRendererBoundary } from "./tool-renderer-boundary.js";
 import { GENERIC_RENDERER } from "./renderers/index.js";
+import type { ApprovalHandler } from "./google-read-approval.js";
 import { SpanPayload, SpanStatusDot, spanToolLabel } from "../activity/span-bits.js";
 
 /**
@@ -36,7 +37,7 @@ export function SubagentView({
 }: {
   spanId: string;
   backRef?: Ref<HTMLButtonElement>;
-  onApproval?: (toolUseId: string, approved: boolean, always?: boolean, forSession?: boolean) => void;
+  onApproval?: ApprovalHandler;
 }) {
   const popSubagentView = useUIStore((s) => s.popSubagentView);
   const pushSubagentView = useUIStore((s) => s.pushSubagentView);

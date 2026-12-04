@@ -18,8 +18,11 @@ import type {
   ChatImageAttachment,
   ClientEnvironment,
   DraftRef,
+  HostStopCause,
   LocalExchange,
   MessageSource,
+  NetworkApprovalOffer,
+  NetworkApprovalScope,
   QueuedFollowUpView,
   ThinkingLevel,
 } from "@schlessera/brain-ui-sdk/protocol";
@@ -197,11 +200,13 @@ export function queuedBytes(turn: Pick<RunningTurn, "queue">): number {
 }
 
 /**
- * One RUNNING session slot. `abortController`/`timeoutHandle` belong to the
- * turn currently executing; a queued follow-up runs as the next turn in the
- * same slot (same sessionId) after the current one resolves.
+ * The members of a {@link RunningTurn} that belong to the turn currently
+ * executing in its slot, not to the slot. What each turn boundary does to
+ * every one of them is written in `session-run/turn-state.ts`; a new member
+ * does not compile until the boundary that takes the next request off the
+ * queue says whether it is reset or carried.
  */
-export interface RunningTurn {
+export interface TurnFields {
   shareId?: string;
   /** Chat correlation for the current turn; replaced on dequeue. */
   requestId?: string;
@@ -230,19 +235,10 @@ export interface RunningTurn {
   isManualRetry?: boolean;
   /** Activity recorder for the CURRENT turn, once startup reaches the backend. */
   recorder?: TurnRecorder;
-  /**
-   * Cancelling actors accepted before the recorder exists (while billing is
-   * resolving). Drained into immutable activity events at recorder creation.
-   */
-  pendingCancellationPrincipalIds: string[];
-  sessionId: string | null; // null until session_info resolves it (new session)
   /** Host-minted id of the CURRENT turn in this slot; re-minted per queued follow-up. */
   turnId: string;
-  providerId: string | null;
-  backend: AgentBackend;
   abortController: AbortController;
   timeoutHandle: ReturnType<typeof setTimeout>;
-  queue: QueuedFollowUp[];
   /**
    * The entry taken off `queue` to run next, until its turn reaches the
    * backend (#1002). Routing and billing are awaited in between, and the
@@ -250,7 +246,6 @@ export interface RunningTurn {
    * inside it must still see the pill.
    */
   handingOver?: QueuedFollowUp;
-  cancelled: boolean;
   /**
    * The turn the host's hard elapsed-time limit ended (#3356). Set by the
    * timeout itself, never inferred from an aborted signal, so a cancel or a
@@ -259,6 +254,13 @@ export interface RunningTurn {
    */
   timedOutTurnId?: string;
   /**
+   * What made the host itself stop the turn `turnId` (#4565): neither a
+   * cancel nor the time limit. Set by the stopping owner through
+   * `stopTurnForHost`, before its abort, and only when nothing else had
+   * ended the turn first. Keyed like `timedOutTurnId`.
+   */
+  hostStop?: { readonly turnId: string; readonly cause: HostStopCause };
+  /**
    * Terminal disposition of the CURRENT turn's `result` frame, when one has
    * streamed. Backends RESOLVE startTurn for runtime failures (the failure
    * rides the result frame as outcome "error"), so completion accounting must
@@ -266,6 +268,29 @@ export interface RunningTurn {
    * Reset when a queued follow-up becomes the next turn.
    */
   lastResult: "success" | "error" | "cancelled" | null;
+}
+
+/**
+ * One RUNNING session slot. `abortController`/`timeoutHandle` belong to the
+ * turn currently executing; a queued follow-up runs as the next turn in the
+ * same slot (same sessionId) after the current one resolves.
+ */
+export interface RunningTurn extends TurnFields {
+  /**
+   * Cancelling actors accepted before the recorder exists (while billing is
+   * resolving). Drained into immutable activity events at recorder creation.
+   */
+  pendingCancellationPrincipalIds: string[];
+  sessionId: string | null; // null until session_info resolves it (new session)
+  providerId: string | null;
+  /**
+   * The session's fixed output speed (#4310): the new session's choice, or
+   * the speed a resumed session started with. Null predates the choice.
+   */
+  outputSpeed?: import("@schlessera/brain-ui-sdk/protocol").OutputSpeed | null;
+  backend: AgentBackend;
+  queue: QueuedFollowUp[];
+  cancelled: boolean;
   /**
    * Live follow-ups handed to the backend whose delivery has not settled. A
    * refused one rejoins the queue (#1063), so the slot lets them settle
@@ -280,6 +305,20 @@ export interface RunningTurn {
   draftId: string | null;
 }
 
+export type ApprovalExpiryCause = "safety_changed" | "turn_ended" | "grant_storage_failed" | "operation_cancelled";
+
+/** Map a host expiry cause + turn state to its truthful Activity span outcome (#1763). */
+export function expirySpanOutcome(
+  turn: Pick<RunningTurn, "timedOutTurnId">,
+  turnId: string,
+  cause: ApprovalExpiryCause,
+  reason: string
+): "timeout" | "cancelled" {
+  return cause === "turn_ended" && (turn.timedOutTurnId === turnId || reason === "Turn timed out")
+    ? "timeout"
+    : "cancelled";
+}
+
 // Pending interactive requests are tagged with their turn so a per-session
 // cancel/disconnect can drain only that session's pending entries, and with
 // the turnId that raised them (the slot's id mutates across queued follow-ups).
@@ -292,13 +331,16 @@ export interface PendingApproval {
    * locks; an approval must survive that and reappear, not silently die.
    */
   request: PermissionRequest;
+  /** When this card's revision was last updated in place (#4966 arming window). */
+  revisionUpdatedAt?: number;
   /** Final synchronous revalidation, including after a grant-store wait. */
   revalidate?: () => string | null;
   /** Retain the terminal fact before resolving a safety-aware backend wait. */
-  expire?: (reason: string, cause: "safety_changed" | "turn_ended" | "grant_storage_failed") => void;
+  expire?: (reason: string, cause: ApprovalExpiryCause) => void;
   resolve: (
     decision: PermissionDecision,
-    response?: { principalId: string; always?: boolean; channel?: ApprovalChannel }
+    response?: { principalId: string; always?: boolean; channel?: ApprovalChannel; networkScope?: NetworkApprovalScope },
+    expired?: { cause: ApprovalExpiryCause; reason: string; outcome: "timeout" | "cancelled" }
   ) => void;
 }
 
@@ -310,10 +352,21 @@ export interface PendingApproval {
  */
 interface ToolResolutionRecord {
   outcome: "granted" | "denied" | "expired";
+  expiryCause?: ApprovalExpiryCause;
   turnId: string;
   sessionId: string | null;
   channel?: ApprovalChannel;
   reason?: string;
+  networkScope?: NetworkApprovalScope;
+  grantedByGrant?: boolean;
+}
+
+/** Provisional expiry state held while durable withdrawal writes commit (#4966). */
+interface ExpiringApprovalRecord {
+  turnId: string;
+  sessionId: string | null;
+  reason: string;
+  expiryCause: ApprovalExpiryCause;
 }
 
 /** Settled outcomes retained for late replies; the oldest is evicted first. */
@@ -491,7 +544,7 @@ export class TurnCoordinator {
   readonly #pendingApprovals = new Map<string, PendingApproval>();
   /** A client owns the answer, but invalidation/teardown still own its lifetime. */
   readonly #claimedApprovals = new Map<string, PendingApproval>();
-  readonly #expiringApprovals = new Set<string>();
+  readonly #expiringApprovals = new Map<string, ExpiringApprovalRecord>();
   readonly #resolvedApprovals = new Map<string, ToolResolutionRecord>();
   readonly #asks = new Map<string, PendingAsk>();
   readonly #pendingLocation = new Map<string, PendingLocation>();
@@ -542,6 +595,11 @@ export class TurnCoordinator {
   /** Permission requests waiting for an answer, by toolUseId. */
   get pendingApprovals(): ReadonlyMap<string, PendingApproval> {
     return this.#pendingApprovals;
+  }
+
+  /** Approvals currently writing their durable expiry fact (#4966 no ghost window). */
+  get expiringApprovals(): ReadonlyMap<string, ExpiringApprovalRecord> {
+    return this.#expiringApprovals;
   }
 
   /** Settled permission outcomes by toolUseId, bounded by MAX_RESOLVED_APPROVALS. */
@@ -826,34 +884,115 @@ export class TurnCoordinator {
     return p;
   }
 
+  /** Update a pending approval card in place under the same toolUseId (#4966). */
+  updateApproval(
+    toolUseId: string,
+    update: { revision: string; description?: string; network?: NetworkApprovalOffer }
+  ): PendingApproval | undefined {
+    const p = this.#pendingApprovals.get(toolUseId);
+    if (!p) return undefined;
+    p.request = {
+      ...p.request,
+      revision: update.revision,
+      ...(update.description !== undefined ? { description: update.description } : {}),
+      ...(update.network !== undefined ? { network: update.network } : {}),
+    };
+    p.revisionUpdatedAt = Date.now();
+    return p;
+  }
+
+  /** Settle a pending Network approval host-side as granted by a sibling or standing grant (#4966, #3595). */
+  settleApprovalByGrant(
+    toolUseId: string,
+    scope: NetworkApprovalScope | undefined,
+    reason: string,
+    grantedClasses?: readonly string[]
+  ): boolean {
+    const p = this.#pendingApprovals.get(toolUseId);
+    if (!p) return false;
+    if (p.request.networkCard?.signal?.aborted) {
+      this.expireApproval(toolUseId, "The network request stopped waiting.", "operation_cancelled", entry => entry === p);
+      return false;
+    }
+    const refusal = p.revalidate?.();
+    if (refusal) {
+      this.expireApproval(toolUseId, refusal, "safety_changed", entry => entry === p);
+      return false;
+    }
+    this.#pendingApprovals.delete(toolUseId);
+    p.request.networkCard?.onGrantedByGrant?.(scope, grantedClasses);
+    this.recordApprovalOutcome(toolUseId, {
+      outcome: "granted",
+      turnId: p.turnId,
+      sessionId: p.turn.sessionId,
+      ...(scope ? { networkScope: scope } : {}),
+      grantedByGrant: true,
+      reason,
+    });
+    p.resolve({ behavior: "allow", ...(scope ? { networkScope: scope } : {}), grantedByGrant: true });
+    return true;
+  }
+
+  /** Settle every pending non-managed Network approval in `sessionId` (or `sourceTurnId` when unbound) matching `predicate`. */
+  settleSiblingNetworkApprovals(
+    sessionId: string | null,
+    sourceTurnId: string,
+    excludeToolUseId: string,
+    predicate: (req: PermissionRequest) => boolean,
+    scope: NetworkApprovalScope | undefined,
+    reason: string,
+    grantedClasses?: readonly string[]
+  ): number {
+    let settled = 0;
+    for (const [id, p] of [...this.#pendingApprovals]) {
+      if (id === excludeToolUseId) continue;
+      if (sessionId !== null ? p.turn.sessionId !== sessionId : p.turnId !== sourceTurnId) continue;
+      if (p.request.toolName !== "Network" || !p.request.networkCard) continue;
+      if (p.request.network?.managedReference) continue;
+      if (!predicate(p.request)) continue;
+      if (this.settleApprovalByGrant(id, scope, reason, grantedClasses)) settled++;
+    }
+    return settled;
+  }
+
   /** Expire a waiting or claimed answer; late handlers can no longer settle it. */
-  expireApproval(toolUseId: string, reason: string, cause: "safety_changed" | "turn_ended" | "grant_storage_failed",
+  expireApproval(toolUseId: string, reason: string, cause: ApprovalExpiryCause,
     accepts: (p: PendingApproval) => boolean = () => true): boolean {
     const p = this.#pendingApprovals.get(toolUseId) ?? this.#claimedApprovals.get(toolUseId);
     if (!p || !accepts(p)) return false;
     this.#pendingApprovals.delete(toolUseId);
     this.#claimedApprovals.delete(toolUseId);
-    this.#expiringApprovals.add(toolUseId);
+    this.#expiringApprovals.set(toolUseId, {
+      turnId: p.turnId,
+      sessionId: p.turn.sessionId,
+      reason,
+      expiryCause: cause,
+    });
     if (p.expire) p.expire(reason, cause);
     else {
-      this.recordApprovalOutcome(toolUseId, { outcome: "expired", turnId: p.turnId, sessionId: p.turn.sessionId, reason });
-      p.resolve({ behavior: "deny", message: reason });
+      this.recordApprovalOutcome(toolUseId, { outcome: "expired", turnId: p.turnId, sessionId: p.turn.sessionId, expiryCause: cause, reason });
+      p.resolve({ behavior: "deny", message: reason }, undefined, { cause, reason, outcome: expirySpanOutcome(p.turn, p.turnId, cause, reason) });
     }
     return true;
   }
 
-  /** Answer a claimed permission request and record its outcome. */
+  /** Whether `claimed` is still the live claimed approval for `toolUseId`. */
+  isApprovalClaimed(toolUseId: string, claimed: PendingApproval): boolean {
+    return this.#claimedApprovals.get(toolUseId) === claimed;
+  }
+
+  /** Answer a claimed permission request and record its outcome. Returns true iff settled. */
   settleApproval(
     toolUseId: string,
     claimed: PendingApproval,
     decision: PermissionDecision,
-    response: { principalId: string; always?: boolean; channel?: ApprovalChannel }
-  ): void {
-    if (this.#claimedApprovals.get(toolUseId) !== claimed) return;
+    response: { principalId: string; always?: boolean; channel?: ApprovalChannel; networkScope?: NetworkApprovalScope }
+  ): boolean {
+    if (this.#claimedApprovals.get(toolUseId) !== claimed) return false;
     const refusal = decision.behavior === "allow" ? claimed.revalidate?.() : null;
     if (refusal) {
       this.expireApproval(toolUseId, refusal, "safety_changed", p => p === claimed);
-      return;
+      return false;
     }
     this.#claimedApprovals.delete(toolUseId);
     this.recordApprovalOutcome(toolUseId, {
@@ -861,8 +1000,10 @@ export class TurnCoordinator {
       turnId: claimed.turnId,
       sessionId: claimed.turn.sessionId,
       ...(response.channel ? { channel: response.channel } : {}),
+      ...(response.networkScope ? { networkScope: response.networkScope } : {}),
     });
     claimed.resolve(decision, response);
+    return true;
   }
 
   /** Open a location request unless another turn holds its id; says whether it opened. */
@@ -1077,14 +1218,24 @@ export class TurnCoordinator {
       dropped: { entries: handingOver ? [handingOver, ...taken] : taken, reason },
     });
     clearTimeout(turn.timeoutHandle);
-    turn.abortController.abort();
+    // Drain before abort listeners run so pending cards retain cancellation reason (#1763).
     this.drainPendingForTurn(turn, reason);
+    turn.abortController.abort();
   }
 
   /** Record now, or retain the actor across the pre-recorder startup window. */
   recordCancellation(turn: RunningTurn, principalId: string): void {
     if (turn.recorder) turn.recorder.recordCancellation(principalId);
     else turn.pendingCancellationPrincipalIds.push(principalId);
+  }
+
+  /** The terminal host receipt distinguishes a superseded card from an owner denial. */
+  networkRefusal(turnId:string,toolUseId:string): false | "superseded" | "expired" | "unconfirmed" {
+    const record = this.#resolvedApprovals.get(toolUseId);
+    if (record?.turnId !== turnId) return "unconfirmed";
+    if (record.outcome === "denied") return false;
+    if (record.outcome !== "expired" || record.expiryCause === "grant_storage_failed") return "unconfirmed";
+    return record.expiryCause === "safety_changed" ? "superseded" : "expired";
   }
 
   /** Record a settled permission outcome and tell the host. */
@@ -1124,10 +1275,11 @@ export class TurnCoordinator {
   }
 
   /** Resolve/reject every pending interactive request belonging to one turn. */
-  drainPendingForTurn(turn: RunningTurn, reason: string): void {
-    // A drain of an aborted turn ends its interactive requests; every such
-    // caller aborts first. The first one's reason is the one kept.
-    if (turn.abortController?.signal.aborted && this.#drained.get(turn)?.turnId !== turn.turnId)
+  drainPendingForTurn(turn: RunningTurn, reason: string, options?: { terminal?: boolean }): void {
+    // Timeout and budget stops drain cards before abort listeners run, so the
+    // card and any later question retain the same terminal reason.
+    const ended = options?.terminal === true || turn.timedOutTurnId === turn.turnId || turn.hostStop?.turnId === turn.turnId || turn.cancelled || turn.abortController?.signal.aborted;
+    if (ended && this.#drained.get(turn)?.turnId !== turn.turnId)
       this.#drained.set(turn, { turnId: turn.turnId, reason });
     for (const [id, p] of [...this.#pendingApprovals, ...this.#claimedApprovals]) {
       if (p.turn !== turn) continue;

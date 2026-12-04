@@ -1,5 +1,5 @@
-import { ingest } from "../../lib/ingestion.js";
 import { openDatabase } from "../../lib/db.js";
+import { addDocument, splitTags } from "../../lib/ops/write.js";
 import type { CoreCommand } from "../types.js";
 import { stringFlag } from "../flags.js";
 import { emit, parseArgs, UsageError } from "../io.js";
@@ -14,9 +14,15 @@ const HELP = `brain add "<content>" — quick-capture content into the brain
 
 export const addCommand: CoreCommand = {
   summary: "Quick-add content to the brain",
+  flags: { boolean: ["dry-run", "smart"], value: ["tags", "title", "type"] },
   helpBlock: HELP,
   async run(args, cli) {
     const { args: pos, flags } = parseArgs(args);
+    // The global vocabulary accepts --dry-run on every command, but add has no
+    // preview: refuse it before anything is written (#5249).
+    if (flags["dry-run"] === true) {
+      throw new UsageError("brain add has no --dry-run: it always writes the document. Run it without --dry-run to capture.");
+    }
     const content = pos.join(" ");
     if (!content) {
       throw new UsageError('Usage: brain add "<content>" [--type X] [--title X] [--tags a,b] [--smart]');
@@ -36,22 +42,15 @@ export const addCommand: CoreCommand = {
     const type = stringFlag(flags, "type");
     const title = stringFlag(flags, "title");
     const tagList = stringFlag(flags, "tags");
-    const tags = tagList ? tagList.split(",").map((t) => t.trim()) : undefined;
+    // As for brain_add: trimmed, empties dropped, and no tags left means none given.
+    const split = tagList ? splitTags(tagList) : [];
+    const tags = split.length > 0 ? split : undefined;
 
     const db = openDatabase(cli.brain.dbPath);
     try {
-      // ingest() reindexes internally (incremental, no embeddings) via its
-      // injected reindex → indexAll hook.
-      const result = await ingest(
-        {
-          content,
-          type,
-          title,
-          tags,
-        },
-        db,
-        { root: cli.brain.root, taxonomy: cli.brain.taxonomy }
-      );
+      // The operation behind brain_add: classify, write, and reindex
+      // (incremental, no embeddings).
+      const result = await addDocument({ db, root: cli.brain.root, taxonomy: cli.brain.taxonomy }, { content, type, title, tags });
 
       emit(cli.json, result, () => {
         console.log(`${result.action}: ${result.path}`);

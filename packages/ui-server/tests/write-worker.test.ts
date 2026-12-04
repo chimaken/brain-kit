@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client.js";
-import { openSqliteWriter } from "../src/db/write-worker.js";
+import { openSqliteWriter, procedureCaller, readSnapshot, registerWireError, trackedCaller, type ProcedureCall } from "../src/db/write-worker.js";
+import { createInboxStore } from "../src/inbox/store.js";
 import * as probe from "./fixtures/write-worker-probe.js";
 
 /** A flag a held probe procedure sets once it runs, and a promise for that moment. */
@@ -27,7 +28,7 @@ test("a file database commits on the write worker while the event loop keeps run
     expect(f.writer.offloop, "WRITE_WORKER_OFFLOOP_FOR_FILES").toBe(true);
     let last = performance.now(), worst = 0;
     const timer = setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; }, 5);
-    try { expect(await voyage.call<number>("slow", "Ithaca", 400)).toBe(1); } finally { clearInterval(timer); }
+    try { expect(await voyage.call("slow", "Ithaca", 400)).toBe(1); } finally { clearInterval(timer); }
     // An inline commit holds the loop for the whole 400 ms; the worker's leaves it free.
     expect(worst, "WRITE_WORKER_COMMIT_LEAVES_EVENT_LOOP").toBeLessThan(300);
     expect(f.log()).toEqual(["Ithaca"]);
@@ -38,12 +39,12 @@ test("every write-worker commit runs at synchronous=FULL and a lowered commit is
   const f = fixture();
   try {
     const voyage = f.writer.channel(probe, { table: "odysseus_log" }); await voyage.ready;
-    expect(await voyage.call<number>("level"), "WRITE_WORKER_CONNECTION_FULL").toBe(2);
+    expect(await voyage.call("level"), "WRITE_WORKER_CONNECTION_FULL").toBe(2);
     await voyage.call("log", "Troy");
     await expectRejection(voyage.call("lowered", "Calypso"), "SQLITE_WRITE_BELOW_FULL", "WRITE_WORKER_REFUSES_TRANSACTION_BELOW_FULL");
     expect(f.log(), "WRITE_WORKER_REFUSED_COMMIT_ROLLED_BACK").toEqual(["Troy"]);
     await expectRejection(voyage.call("loweredAutocommit", "Circe"), "SQLITE_WRITE_BELOW_FULL", "WRITE_WORKER_REPORTS_AUTOCOMMIT_BELOW_FULL");
-    expect(await voyage.call<number>("level"), "WRITE_WORKER_RESTORES_FULL").toBe(2);
+    expect(await voyage.call("level"), "WRITE_WORKER_RESTORES_FULL").toBe(2);
     await voyage.call("log", "Ithaca");
     expect(f.log().at(-1)).toBe("Ithaca");
   } finally { await f.close(); }
@@ -89,7 +90,7 @@ test("app writes, autocommit or not, never land while a worker procedure runs", 
   const f = fixture();
   try {
     const voyage = f.writer.channel(probe, { table: "odysseus_log" }); await voyage.ready;
-    const worker = entry(), gap = voyage.call<[number, number]>("gap", 300, worker.flag);
+    const worker = entry(), gap = voyage.call("gap", 300, worker.flag);
     await worker.entered();
     f.db.query("INSERT INTO odysseus_log (label) VALUES ('Aeolus')").run();
     f.db.transaction(() => f.db.query("INSERT INTO odysseus_log (label) VALUES ('Circe')").run())();
@@ -123,13 +124,13 @@ test("an attached database file is owned by the same write connection, at FULL",
   const writer = openSqliteWriter(db, { attach: [{ schema: "harbour", path: harbourPath }] });
   try {
     const voyage = writer.channel(probe, { table: "harbour.odysseus_log" }); await voyage.ready;
-    expect(await voyage.call<number>("levelOf", "harbour"), "WRITE_WORKER_ATTACHED_FULL").toBe(2);
+    expect(await voyage.call("levelOf", "harbour"), "WRITE_WORKER_ATTACHED_FULL").toBe(2);
     await voyage.call("log", "Ithaca");
     const separate = new Database(harbourPath, { readonly: true });
     try { expect((separate.query("SELECT label FROM odysseus_log").all() as { label: string }[]).map(row => row.label), "WRITE_WORKER_COMMITS_ATTACHED_FILE").toEqual(["Ithaca"]); }
     finally { separate.close(); }
     await expectRejection(voyage.call("loweredIn", "harbour", "Calypso"), "SQLITE_WRITE_BELOW_FULL", "WRITE_WORKER_REFUSES_ATTACHED_BELOW_FULL");
-    expect(await voyage.call<number>("levelOf", "harbour"), "WRITE_WORKER_RESTORES_ATTACHED_FULL").toBe(2);
+    expect(await voyage.call("levelOf", "harbour"), "WRITE_WORKER_RESTORES_ATTACHED_FULL").toBe(2);
     expect((db.query("SELECT label FROM harbour.odysseus_log").all() as { label: string }[]).map(row => row.label)).toEqual(["Ithaca"]);
   } finally { await writer.close(); db.close(); rmSync(root, { recursive: true, force: true }); }
 });
@@ -160,4 +161,175 @@ await voyage.call("log", "Ithaca"); console.log("committed");\n`);
     expect(exited, "WRITE_WORKER_IDLE_DOES_NOT_HOLD_PROCESS").toBe(0);
     expect(await new Response(child.stdout).text()).toBe("committed\n");
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+/** Runs every queued microtask and timer callback that is already due. */
+const drain = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+/**
+ * The write-tail contract (#4724): `settled()` waits for a write submitted
+ * while it waits. `writes` wraps `forward`, whose replies the test settles.
+ */
+async function settledWaitsForLateWrite(writes: (forward: ProcedureCall) => { call: ProcedureCall; settled(): Promise<void> }) {
+  const replies = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  let next = 0;
+  const tracked = writes((() => replies[next++]!.promise) as ProcedureCall);
+  void tracked.call("record", "Ithaca");
+  let settled = false;
+  const waiting = tracked.settled().then(() => { settled = true; });
+  void tracked.call("record", "Penelope").catch(() => {});
+  replies[0]!.resolve();
+  await drain();
+  expect(settled, "SETTLED_WAITS_FOR_WRITE_SUBMITTED_WHILE_WAITING").toBe(false);
+  replies[1]!.reject(new Error("refused"));
+  await waiting;
+  expect(settled, "SETTLED_ONCE_THE_LATE_WRITE_HAS_SETTLED").toBe(true);
+}
+
+test("a tracked caller's settled() waits for every write submitted before it settles, including one submitted while it waits", async () => {
+  await settledWaitsForLateWrite(forward => trackedCaller(forward));
+});
+
+test("a tracked caller turns a synchronous throw into a rejected write that does not poison the tail", async () => {
+  const tracked = trackedCaller(((_name: string, ..._args: unknown[]) => { throw new Error("no write channel for Ithaca"); }) as ProcedureCall);
+  await expectRejection(tracked.call("record", "Ithaca"), "no write channel for Ithaca");
+  await tracked.settled();
+  await tracked.tail();
+});
+
+// The tail is a set of the writes still pending, not a chain of every write
+// ever recorded (#5115): one write that stalls while 10,000 others settle,
+// rejected ones among them, leaves one outstanding write and a tail that still
+// waits for it, never poisoned by a rejection.
+test("a stalled write stays the only outstanding one while 10,000 others settle (#5115)", async () => {
+  const stall = Promise.withResolvers<void>();
+  const writes = trackedCaller(<T>(name: string, index?: unknown) => (name === "stall" ? stall.promise
+    : (index as number) % 7 === 0 ? Promise.reject(new Error("Scylla took this one")) : Promise.resolve()) as Promise<T>);
+  const stalled = writes.call("stall");
+  const others = Array.from({ length: 10_000 }, (_, index) => writes.call("oar", index).catch(() => {}));
+  await Promise.all(others);
+  expect(writes.outstanding(), "ONLY_THE_STALLED_WRITE_IS_OUTSTANDING").toBe(1);
+  const tail = writes.tail();
+  expect(writes.tail(), "TAIL_IS_ONE_PROMISE_UNTIL_THE_NEXT_WRITE").toBe(tail);
+  let settled = false; void tail.then(() => { settled = true; });
+  await Bun.sleep(0);
+  expect(settled, "TAIL_WAITS_FOR_THE_STALLED_WRITE").toBe(false);
+  stall.resolve(); await stalled; await tail;
+  expect(writes.outstanding(), "NOTHING_OUTSTANDING_ONCE_IT_SETTLES").toBe(0);
+});
+
+test("read-only app snapshots do not stall behind a held write-worker turn (#5130)", async () => {
+  const f = fixture();
+  try {
+    const voyage = f.writer.channel(probe, { table: "odysseus_log" }); await voyage.ready;
+    const inbox = createInboxStore(f.db);
+    const now = Date.now();
+    f.db.query(
+      "INSERT INTO inbox_threads (id, trust_class, source, status, stakes, created_at, last_seen_at) VALUES ('thread-ithaca', 'trusted', 'cli', 'open', 2, ?, ?)",
+    ).run(now, now);
+    const worker = entry(), commit = voyage.call("slow", "Ithaca", 400, worker.flag);
+    await worker.entered();
+    const started = performance.now();
+    const snap = inbox.snapshot();
+    const exported = inbox.exportState();
+    const projection = inbox.projectionForRun("thread-ithaca");
+    const elapsedMs = performance.now() - started;
+    await commit;
+    expect(snap.cursor).toBe(0);
+    expect(exported.inbox_items).toEqual([]);
+    expect(projection.thread.id).toBe("thread-ithaca");
+    // A 400 ms held worker turn stalls db.transaction() for ~400 ms; readSnapshot proceeds immediately.
+    expect(elapsedMs, "READ_ONLY_SNAPSHOT_DOES_NOT_STALL_ON_WORKER_TURN").toBeLessThan(200);
+  } finally { await f.close(); }
+});
+
+test("readSnapshot refuses writes, rolls back query_only bypasses, preserves WAL snapshot isolation, and supports nesting (#5130)", async () => {
+  const f = fixture();
+  try {
+    const voyage = f.writer.channel(probe, { table: "odysseus_log" }); await voyage.ready;
+    await voyage.call("log", "Troy");
+
+    // 1. Direct write inside readSnapshot throws and leaves the DB unchanged without stalling on worker turn.
+    const worker = entry(), commit = voyage.call("slow", "Ithaca", 400, worker.flag);
+    await worker.entered();
+    const started = performance.now();
+    expect(
+      () => readSnapshot(f.db, () => { f.db.query("INSERT INTO odysseus_log (label) VALUES ('Sirens')").run(); }),
+      "READ_SNAPSHOT_REFUSES_WRITE"
+    ).toThrow(/readonly/i);
+    expect(performance.now() - started, "READ_SNAPSHOT_WRITE_REFUSAL_DOES_NOT_WAIT_ON_WORKER").toBeLessThan(200);
+
+    // 2. Even toggling PRAGMA query_only = OFF via Database.prototype.exec is caught by total_changes() and rolled back.
+    expect(
+      () => readSnapshot(f.db, () => {
+        Database.prototype.exec.call(f.db, "PRAGMA query_only = OFF");
+        Database.prototype.exec.call(f.db, "INSERT INTO odysseus_log (label) VALUES ('Lotus')");
+      }),
+      "READ_SNAPSHOT_REFUSES_BYPASSED_WRITE"
+    ).toThrow(/mutated/i);
+    await commit;
+    expect(f.log(), "READ_SNAPSHOT_REFUSED_WRITES_NOT_COMMITTED").toEqual(["Troy", "Ithaca"]);
+
+    // 3. Snapshot isolation across a concurrent writer + nested readSnapshot + readSnapshot inside an outer write transaction.
+    const other = new Database(f.path); other.exec("PRAGMA busy_timeout = 0");
+    try {
+      const seen = readSnapshot(f.db, () => {
+        const first = f.log();
+        other.query("INSERT INTO odysseus_log (label) VALUES ('Phaeacia')").run();
+        const nested = readSnapshot(f.db, () => f.log());
+        return { first, nested };
+      });
+      expect(seen.first, "READ_SNAPSHOT_SEES_INITIAL_STATE").toEqual(["Troy", "Ithaca"]);
+      expect(seen.nested, "NESTED_READ_SNAPSHOT_KEEPS_ISOLATION").toEqual(["Troy", "Ithaca"]);
+      expect(f.log(), "CONCURRENT_WRITE_VISIBLE_AFTER_SNAPSHOT").toEqual(["Troy", "Ithaca", "Phaeacia"]);
+    } finally { other.close(); }
+
+    // 4. Calling readSnapshot inside an outer writing transaction blocks writes only inside readSnapshot and restores writability after.
+    f.db.transaction(() => {
+      const count = readSnapshot(f.db, () => {
+        expect(() => f.db.query("INSERT INTO odysseus_log (label) VALUES ('Charybdis')").run()).toThrow(/readonly/i);
+        return f.log().length;
+      });
+      expect(count).toBe(3);
+      f.db.query("INSERT INTO odysseus_log (label) VALUES ('Ogygia')").run();
+    }).immediate();
+    expect(f.log(), "OUTER_WRITE_TX_REMAINS_WRITABLE_AFTER_READ_SNAPSHOT").toEqual(["Troy", "Ithaca", "Phaeacia", "Ogygia"]);
+  } finally { await f.close(); }
+});
+
+test("typed procedureCaller checks procedure names/args at compile time and revives registered domain errors centrally (#5133)", async () => {
+  class RegisteredProbeError extends Error {
+    constructor(readonly reason: string, message: string) { super(message); }
+  }
+  registerWireError("OdysseusProbeError", wire => new RegisteredProbeError(String(wire.fields.reason ?? ""), wire.message));
+
+  const f = fixture();
+  try {
+    const call = procedureCaller(f.db, probe, { table: "odysseus_log" }, f.writer);
+    // Valid typed calls infer exact return types from probe.setup().
+    const logged: number = await call("log", "Ithaca");
+    expect(logged).toBe(1);
+    const level: number = await call("level");
+    expect(level).toBe(2);
+
+    // Compile-time checks: misspelled names and wrong argument types must fail tsc --noEmit.
+    const compileChecks = async () => {
+      // @ts-expect-error misspelled procedure name
+      await call("logg", "Ithaca");
+      // @ts-expect-error wrong argument type (number instead of string)
+      await call("log", 42);
+      // @ts-expect-error missing required argument
+      await call("log");
+      // @ts-expect-error return type mismatch (log returns number, not string)
+      const wrong: string = await call("log", "Ithaca");
+      return wrong;
+    };
+    void compileChecks;
+
+    // Centralized wire error registry revives registered errors with exact class and fields
+    // without passing a per-channel revive callback.
+    const revived = await expectRejection(call("refuseNamed", "Scylla blocks the strait"), RegisteredProbeError, "CENTRAL_CODEC_REVIVES_CLASS") as RegisteredProbeError;
+    expect(revived.reason, "CENTRAL_CODEC_PRESERVES_FIELDS").toBe("odysseus_refused");
+    expect(revived.message).toBe("Scylla blocks the strait");
+  } finally { await f.close(); }
 });

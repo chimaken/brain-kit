@@ -109,8 +109,8 @@ describe("structured rows show only what the structured view carries (G1)", () =
     const values = loomMessages.flatMap((m) => [m.untrusted.from, m.untrusted.to, m.untrusted.cc, m.untrusted.subject, m.untrusted.snippet, m.untrusted.body, ...m.untrusted.attachments.map((a) => a.filename)]).filter((v): v is string => !!v);
     expect(values.length).toBeGreaterThan(10);
     for (const element of [
-      <GmailThread view="structured" messages={loomMessages as unknown as GmailStructuredMessage[]} />,
-      <GmailMessage view="structured" message={loomMessages[4] as unknown as GmailStructuredMessage} />,
+      <GmailThread key="thread" view="structured" messages={loomMessages as unknown as GmailStructuredMessage[]} />,
+      <GmailMessage key="message" view="structured" message={loomMessages[4] as unknown as GmailStructuredMessage} />,
     ]) {
       const doc = draw(element);
       expect(doc.querySelectorAll("[data-gmail-row='structured']").length).toBeGreaterThan(0);
@@ -120,7 +120,7 @@ describe("structured rows show only what the structured view carries (G1)", () =
   });
 
   test("a structured thread and message carry the G1 line and no text a stranger wrote", () => {
-    for (const element of [<GmailThread view="structured" messages={structuredMessages} />, <GmailMessage view="structured" message={structuredMessages[4]!} />]) {
+    for (const element of [<GmailThread key="thread" view="structured" messages={structuredMessages} />, <GmailMessage key="message" view="structured" message={structuredMessages[4]!} />]) {
       const doc = draw(element);
       expect(doc.querySelector("[data-gmail-view-line]")!.textContent).toMatch(/^Structured view · dates, labels and counts only\. Brain didn't read th(ese messages|is message)\.$/);
       expect(doc.querySelectorAll("[data-untrusted-field], [data-untrusted-text]")).toHaveLength(0);

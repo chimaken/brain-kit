@@ -9,8 +9,8 @@ import { GOOGLE_OPERATIONS, type GoogleOperation } from "./catalog.js";
 import { PRE_REQUEST_FAILURES } from "./pre-request.js";
 
 // Only the pairs proven pre-request release a reservation (PRE_REQUEST_FAILURES,
-// with its sources). HTTP refusals may follow an earlier accepted attempt
-// inside gog's retry transport, and exit 2 may be a crash after the request.
+// with its sources). Historical rows from the retired process transport can
+// record an HTTP refusal after an accepted retry, or exit 2 after dispatch.
 // Never release an outcome_unknown code, even for a matching reason.
 const retryableSendCauses = PRE_REQUEST_FAILURES;
 const key = z.string().min(1).max(2048);

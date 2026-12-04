@@ -2,7 +2,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createPiBackend } from "../../src/backend.js";
-import { prepareFixtureWorkerSandbox } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { startFixtureTurn } from "../../../../tests/fixtures/worker-input-fixture.js";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/server";
 const scratch = process.argv[2]!;

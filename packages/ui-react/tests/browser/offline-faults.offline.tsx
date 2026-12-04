@@ -53,6 +53,7 @@ async function mountGate(ctx: TestContext, net: FaultNetwork) {
     flushSync(() => renderer.unmount());
     ui.dispose();
     host.remove();
+    localStorage.removeItem("brain-ui:notice-client");
   });
   flushSync(() =>
     renderer.render(

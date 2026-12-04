@@ -224,7 +224,7 @@ export const TruncatedLoadedNarrow = TruncatedLoaded.extend({ ...narrow });
  */
 export const TruncatedLoadsOnDemand = meta.story({
   ...desktop,
-  render: () => {
+  render: function LoadBody() {
     const [state, setState] = useState<GmailDetailState>("idle");
     return <GmailMessage view="content" message={{ ...herdsMessage, detail: { state, rest: state === "loaded" ? herdsRest : null, onLoad: () => { setState("loading"); setTimeout(() => setState("loaded"), 50); } } }} />;
   },

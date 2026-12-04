@@ -498,3 +498,112 @@ describe("a caller-supplied stateful RegExp", () => {
   });
 });
 
+describe("requestToolPermission networkCard live scope updates", () => {
+  test("validates decision.networkScope against the latest in-place evaluateChange() scopes", async () => {
+    const { requestToolPermission } = await import("../src/server/permission-gate.js");
+    const baseOffer = { transport: "http" as const, scheme: "https" as const, host: "ithaca.invalid", port: 443, classes: ["web_fetch"] };
+
+    // Upgrade ["once"] -> ["once", "origin", "session"] via evaluateChange() allows "origin".
+    const upgraded = await requestToolPermission(
+      {
+        async requestPermission(req) {
+          req.networkCard!.evaluateChange();
+          return { behavior: "allow", networkScope: "origin" };
+        },
+      },
+      {
+        toolUseId: "net-up",
+        toolName: "Network",
+        kind: "command",
+        input: { host: "ithaca.invalid", port: 443 },
+        network: { ...baseOffer, scopes: ["once"] },
+        networkCard: {
+          evaluateChange: () => ({
+            action: "update",
+            revision: "rev-2",
+            description: "Allow ithaca.invalid?",
+            network: { ...baseOffer, scopes: ["once", "origin", "session"] },
+          }),
+          revalidate: () => null,
+        },
+      }
+    );
+    expect(upgraded, "UPGRADED_SCOPES_ALLOW_ORIGIN").toEqual({ behavior: "allow", networkScope: "origin" });
+
+    // Downgrade ["once", "origin", "session"] -> ["once"] refuses "origin".
+    const downgraded = await requestToolPermission(
+      {
+        async requestPermission(req) {
+          req.networkCard!.evaluateChange();
+          return { behavior: "allow", networkScope: "origin" };
+        },
+      },
+      {
+        toolUseId: "net-down",
+        toolName: "Network",
+        kind: "command",
+        input: { host: "ithaca.invalid", port: 443 },
+        network: { ...baseOffer, scopes: ["once", "origin", "session"] },
+        networkCard: {
+          evaluateChange: () => ({
+            action: "update",
+            revision: "rev-2",
+            description: "Allow ithaca.invalid?",
+            network: { ...baseOffer, scopes: ["once"] },
+          }),
+          revalidate: () => null,
+        },
+      }
+    );
+    expect(downgraded.behavior, "DOWNGRADED_SCOPES_DENY_ORIGIN").toBe("deny");
+
+    // Non-Network tool carrying networkCard still enforces full safetySnapshotRefusal,
+    // and operationRecordingAvailable:false fails closed even when recordingPending is true.
+    const baseSnap = {
+      evidenceRevision: "1",
+      trustRevision: "1",
+      authorityEpoch: "1",
+      scope: "s1",
+      policyHash: null,
+      restricted: true,
+      recordingAvailable: false,
+      recordingPending: true,
+      operationRecordingAvailable: true,
+      authorityCurrent: true,
+    };
+    const nonNetworkDenied = await requestToolPermission(
+      {
+        admissionSafety: { read: () => baseSnap, subscribe: () => () => {} },
+        requestPermission: async () => ({ behavior: "allow" }),
+      },
+      {
+        toolUseId: "bash-spoof",
+        toolName: "Bash",
+        kind: "command",
+        input: { command: "echo hi" },
+        networkCard: { evaluateChange: () => "noop", revalidate: () => null },
+      }
+    );
+    expect(nonNetworkDenied.behavior, "NON_NETWORK_CANNOT_BYPASS_SAFETY_GATE").toBe("deny");
+
+    const opUnavailableDenied = await requestToolPermission(
+      {
+        admissionSafety: {
+          read: () => ({ ...baseSnap, operationRecordingAvailable: false }),
+          subscribe: () => () => {},
+        },
+        requestPermission: async () => ({ behavior: "allow", networkScope: "once" }),
+      },
+      {
+        toolUseId: "net-op-unavail",
+        toolName: "Network",
+        kind: "command",
+        input: { host: "ithaca.invalid", port: 443 },
+        network: { ...baseOffer, scopes: ["once"] },
+        networkCard: { evaluateChange: () => "noop", revalidate: () => null },
+      }
+    );
+    expect(opUnavailableDenied.behavior, "OP_RECORDING_UNAVAILABLE_DENIES_DESPITE_PENDING").toBe("deny");
+  });
+});
+

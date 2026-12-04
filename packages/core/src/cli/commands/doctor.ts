@@ -7,15 +7,12 @@ import { readEnvVar, resolveEnv } from "../../config/env.js";
 import {
   openDatabase,
   loadVecSupport,
-  migrateVecSchema,
-  storedVectorWidth,
   getMeta,
   embeddingIdentityMatches,
   SCHEMA_VERSION as EXPECTED_SCHEMA_VERSION,
   vecVersion,
   vectorCount,
 } from "../../lib/db.js";
-import { indexAll } from "../../lib/indexer.js";
 import { migrateSidecarCaches } from "../../lib/indexer/caches.js";
 import { indexStaleness } from "../../lib/ops/staleness.js";
 import { DEFAULT_INSTRUCTIONS_MAX_TOKENS } from "../../lib/config.js";
@@ -27,8 +24,8 @@ import { missingEmbeddingKey, rerankerKeyEnv, resolveReranker } from "../../lib/
 import { JEV_MODEL } from "../../lib/llm-defaults.js";
 import { relayedKey } from "@schlessera/brain-common/internal/provider-relay";
 import type { CoreCommand, CliContext } from "../types.js";
-import { emit, embeddingDims, parseArgs } from "../io.js";
-import { resolveEmitters } from "../skills-util.js";
+import { emit, parseArgs, reindexWithProviders } from "../io.js";
+import { resolveEmitters } from "../../lib/skills/resolve-emitters.js";
 import { GIT_MISSING, HOOK_NAMES, gitInstalled, installGitHooks, isGitRepo, packagedHooksDir } from "../hooks-util.js";
 import { isToolLeftover } from "../../lib/tool-leftovers.js";
 import { formatBytes, indexedFiles, isMediaPath, mediaPolicy, type IndexedFile } from "../../lib/media.js";
@@ -37,6 +34,7 @@ import { WriteRefusedError } from "../../lib/safe-path.js";
 import { builtFtsTokenizer, ftsTokenizer } from "../../lib/search-language.js";
 import { cachesWithoutPortableUnionMerge, cachesWithoutUnionMerge, unionMergeCaches } from "../../lib/cache-attributes.js";
 import { isGitWorkTree, looseObjects, originalRefs } from "../../lib/git-storage.js";
+import { gitConfig } from "../../lib/sync/git.js";
 import { INDEX_DB_PATH, LEGACY_INDEX_FAMILY } from "@schlessera/brain-common/internal/index-location";
 import { CACHE_DIR, LEGACY_SIDECAR_CACHES } from "@schlessera/brain-common/internal/cache-location";
 import { checkGoogleHome, standaloneGoogleHome } from "../../lib/google/home.js";
@@ -62,10 +60,6 @@ interface Check {
 /** Whether `cmd` is on PATH. Looked up, not spawned: a shell may be missing too. */
 function which(cmd: string): boolean {
   return Bun.which(cmd) !== null;
-}
-
-function gitConfig(root: string, key: string): string {
-  return new TextDecoder().decode(Bun.spawnSync(["git", "-C", root, "config", "--get", key]).stdout).trim();
 }
 
 function cmpSemver(a: number[], b: number[]): number {
@@ -474,6 +468,19 @@ function checkMcpRegistration(
   return { id: "mcp", status: "pass", detail: `registered in ${source}` };
 }
 
+function formatSubprocessFailure(proc: ReturnType<typeof Bun.spawnSync>): string {
+  const stderr = proc.stderr ? new TextDecoder().decode(proc.stderr).trim() : "";
+  if (proc.signalCode) {
+    return stderr ? `${stderr} (terminated by signal ${proc.signalCode})` : `terminated by signal ${proc.signalCode}`;
+  }
+  if (proc.exitCode !== null) {
+    return stderr ? `${stderr} (exit code ${proc.exitCode})` : `exit code ${proc.exitCode}`;
+  }
+  return stderr || "subprocess failed to start";
+}
+
+const GH_PRIVACY_TIMEOUT_MS = 15_000;
+
 function checkMcp(root: string): Check {
   const localMcp = join(root, ".mcp.json");
   if (existsSync(localMcp)) {
@@ -506,9 +513,15 @@ function checkMcp(root: string): Check {
     }
   }
   if (which("claude")) {
-    const out = new TextDecoder().decode(
-      Bun.spawnSync(["claude", "mcp", "list"], { timeout: 15_000 }).stdout
-    );
+    const proc = Bun.spawnSync(["claude", "mcp", "list"], { timeout: 15_000 });
+    if (proc.exitCode !== 0 || proc.signalCode) {
+      return {
+        id: "mcp",
+        status: "warn",
+        detail: `could not check MCP registration via \`claude mcp list\` (${formatSubprocessFailure(proc)})`,
+      };
+    }
+    const out = new TextDecoder().decode(proc.stdout);
     if (/\bbrain\b/.test(out)) return { id: "mcp", status: "pass", detail: "registered (claude mcp list)" };
     return { id: "mcp", status: "warn", detail: "brain MCP server not registered", fix: "run `claude mcp add brain -- bun node_modules/.bin/brain mcp`" };
   }
@@ -601,13 +614,19 @@ function checkEvalBaseline(root: string): Check {
   };
 }
 
-function checkPrivacy(root: string): Check {
+export function checkPrivacy(root: string, timeoutMs = GH_PRIVACY_TIMEOUT_MS): Check {
   if (!gitInstalled()) return { id: "privacy", status: "warn", detail: `${GIT_MISSING}, so the remote's visibility was not checked` };
-  const hasRemote = Bun.spawnSync(["git", "-C", root, "remote", "get-url", "origin"]).exitCode === 0;
+  const hasRemoteProc = Bun.spawnSync(["git", "-C", root, "remote", "get-url", "origin"]);
+  const hasRemote = hasRemoteProc.exitCode === 0 && !hasRemoteProc.signalCode;
   if (!hasRemote) return { id: "privacy", status: "pass", detail: "no git remote (nothing published)" };
   if (!which("gh")) return { id: "privacy", status: "warn", detail: "git remote exists but gh CLI unavailable — verify the repo is PRIVATE manually" };
-  const proc = Bun.spawnSync(["gh", "repo", "view", "--json", "visibility"], { cwd: root });
-  if (proc.exitCode !== 0) return { id: "privacy", status: "warn", detail: "could not query repo visibility via gh" };
+  const proc = Bun.spawnSync(["gh", "repo", "view", "--json", "visibility"], { cwd: root, timeout: timeoutMs });
+  if (proc.exitCode !== 0 || proc.signalCode) {
+    const detail = proc.signalCode
+      ? `could not query repo visibility via gh (${formatSubprocessFailure(proc)})`
+      : "could not query repo visibility via gh";
+    return { id: "privacy", status: "warn", detail };
+  }
   try {
     const visibility = String(JSON.parse(new TextDecoder().decode(proc.stdout)).visibility || "").toUpperCase();
     if (visibility === "PUBLIC") {
@@ -671,11 +690,6 @@ function checkSearchLanguage(cli: CliContext): Check {
   };
 }
 
-/**
- * The scratch area must be gitignored before anything writes there (#310),
- * or a render could land in the brain's history. Fixable: `--fix` adds the
- * line to `.gitignore`.
- */
 /** `path` as one shell word: single-quoted unless it is plainly safe. */
 function shellWord(path: string): string {
   return /^[\w./@+-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`;
@@ -691,8 +705,8 @@ function checkTrackedLeftovers(root: string): Check {
   if (!gitInstalled()) return { id: "tracked-leftovers", status: "warn", detail: GIT_MISSING };
   if (!isGitRepo(root)) return { id: "tracked-leftovers", status: "pass", detail: "not a git repository" };
   const proc = Bun.spawnSync(["git", "-C", root, "ls-files", "-z"]);
-  if (proc.exitCode !== 0) {
-    return { id: "tracked-leftovers", status: "warn", detail: `git ls-files failed: ${new TextDecoder().decode(proc.stderr).trim()}` };
+  if (proc.exitCode !== 0 || proc.signalCode) {
+    return { id: "tracked-leftovers", status: "warn", detail: `git ls-files failed: ${formatSubprocessFailure(proc)}` };
   }
   const leftovers = new TextDecoder()
     .decode(proc.stdout)
@@ -809,6 +823,11 @@ function checkLegacyCaches(root: string): Check {
   };
 }
 
+/**
+ * The scratch area must be gitignored before anything writes there (#310),
+ * or a render could land in the brain's history. Fixable: `--fix` adds the
+ * line to `.gitignore`.
+ */
 function checkScratch(root: string): Check {
   if (!gitInstalled()) {
     return { id: "scratch", status: "warn", detail: `${GIT_MISSING}, so whether ${SCRATCH_DIR}/ is gitignored was not checked` };
@@ -871,7 +890,7 @@ function checkCacheMerge(root: string): Check {
 
 /**
  * The standalone Google home (#4208, plan §10): `BRAIN_GOOGLE_HOME` or its
- * default must not lie inside, or hold, a brain repository, where gog's
+ * default must not lie inside, or hold, a brain repository, where its
  * credential would become part of the brain. Only its placement fails the
  * check; a placement it cannot establish (an unreadable or unsafe directory
  * above the home) warns; a home that does not exist yet passes, and its
@@ -881,7 +900,7 @@ export function checkGoogleStandaloneHome(root: string): Check {
   const env = resolveEnv().google;
   const home = standaloneGoogleHome(env);
   const placed = checkGoogleHome(home.path, root, { rootUid: env.rootUid });
-  const fix = "set BRAIN_GOOGLE_HOME to an absolute directory outside every brain repository, and move the gog home there";
+  const fix = "set BRAIN_GOOGLE_HOME to an absolute directory outside every brain repository, and move the Google home there";
   if (!placed.ok && ["home_invalid", "home_inside_brain", "home_holds_brain"].includes(placed.reason)) {
     return { id: "google-home", status: "fail", detail: `${home.path} (${home.source}): ${placed.detail}`, fix };
   }
@@ -905,10 +924,25 @@ export async function guarded(id: string, check: () => Check | Promise<Check>): 
   }
 }
 
-async function runChecks(cli: CliContext): Promise<Check[]> {
+/** A fix `applyFixes` can attempt, named by the id of the check it repairs. */
+type FixId = "git-hooks" | "scratch" | "cache-merge" | "symlinks" | "deps" | "db" | "embeddings" | "legacy-index" | "legacy-caches" | "mcp";
+
+/**
+ * One row of the battery: the check's id, the check, and the fixes that can
+ * change its result. A row without that list is affected by every fix, so a
+ * missing declaration re-runs the check after `--fix` rather than reusing a
+ * stale result. Declare a list only with the reason no other fix reaches what
+ * the check reads; `deps` runs an arbitrary `bun install`, `symlinks` also
+ * installs bin links, and the `db` fix's index run also migrates the legacy
+ * caches.
+ */
+type BatteryRow = [id: string, check: () => Check | Promise<Check>, affectedBy?: readonly FixId[]];
+
+async function runChecks(cli: CliContext, after?: { previous: Check[]; attempted: ReadonlySet<FixId> }): Promise<Check[]> {
   const root = cli.brain.root;
-  const battery: [string, () => Check | Promise<Check>][] = [
-    ["runtime", () => checkRuntime()],
+  const battery: BatteryRow[] = [
+    // The running Bun's own version.
+    ["runtime", () => checkRuntime(), []],
     ["git-hooks", () => checkGitHooks(root)],
     ["symlinks", () => checkSymlinks(root)],
     ["shadowed-commands", () => checkShadowedCommands(cli)],
@@ -919,14 +953,24 @@ async function runChecks(cli: CliContext): Promise<Check[]> {
     ["legacy-caches", () => checkLegacyCaches(root)],
     ["embeddings", () => checkEmbeddings(cli)],
     ["reranker", () => checkReranker(cli)],
-    ["mcp", () => checkMcp(root)],
+    // `claude mcp add` writes the registration; `bun install`, and the skill
+    // and bin links `symlinks` restores, can create the file a registration
+    // names.
+    ["mcp", () => checkMcp(root), ["mcp", "deps", "symlinks"]],
     ["deps", () => checkDeps(root)],
-    ["version", () => checkVersion()],
-    ["privacy", () => checkPrivacy(root)],
+    // The running package's own manifest. `deps` installs only into a brain
+    // with no node_modules, which therefore does not hold the running package.
+    ["version", () => checkVersion(), []],
+    // The remote's visibility on GitHub; no fix touches a remote.
+    ["privacy", () => checkPrivacy(root), []],
     ["eval-baseline", () => checkEvalBaseline(root)],
-    ["git-storage", () => checkGitStorage(root)],
-    ["tracked-leftovers", () => checkTrackedLeftovers(root)],
-    ["tracked-media", () => checkTrackedMedia(cli)],
+    // Loose objects and refs/original. Only `deps` can write a git object or
+    // a ref: `bun install` runs the brain's own lifecycle scripts.
+    ["git-storage", () => checkGitStorage(root), ["deps"]],
+    // Both read git's index; only those lifecycle scripts can stage into or
+    // out of it.
+    ["tracked-leftovers", () => checkTrackedLeftovers(root), ["deps"]],
+    ["tracked-media", () => checkTrackedMedia(cli), ["deps"]],
     ["scratch", () => checkScratch(root)],
     ["search-language", () => checkSearchLanguage(cli)],
     ["cache-merge", () => checkCacheMerge(root)],
@@ -934,27 +978,40 @@ async function runChecks(cli: CliContext): Promise<Check[]> {
     ["google-home", () => checkGoogleStandaloneHome(root)],
   ];
   const checks: Check[] = [];
-  for (const [id, check] of battery) checks.push(await guarded(id, check));
+  for (const [i, [id, check, affectedBy]] of battery.entries()) {
+    // After fixes, keep a first result no attempted fix can have changed.
+    const affected = after && (affectedBy === undefined ? after.attempted.size > 0 : affectedBy.some((fix) => after.attempted.has(fix)));
+    checks.push(after && !affected ? after.previous[i]! : await guarded(id, check));
+  }
   return checks;
 }
 
-/** Apply the auto-fixable checks currently not passing. Returns applied ids. */
-async function applyFixes(cli: CliContext, checks: Check[]): Promise<string[]> {
+/**
+ * Apply the auto-fixable checks currently not passing. Returns the ids of the
+ * fixes that took effect (`fixesApplied`) and of every fix it attempted,
+ * whether or not it succeeded.
+ */
+async function applyFixes(cli: CliContext, checks: Check[]): Promise<{ applied: string[]; attempted: Set<FixId> }> {
   const root = cli.brain.root;
   const applied: string[] = [];
+  const attempted = new Set<FixId>();
   const failing = new Set(checks.filter((c) => c.status !== "pass").map((c) => c.id));
 
   if (failing.has("git-hooks")) {
+    attempted.add("git-hooks");
     // installGitHooks throws when the packaged hooks are missing (e.g. a
     // source checkout before `bun run build`) — record the failed fix and
     // keep running the rest of the battery.
     try {
-      if (installGitHooks(root).installed) applied.push("git-hooks");
+      const result = installGitHooks(root);
+      if (result.installed) applied.push("git-hooks");
+      else if (result.skipped) console.error(`doctor --fix: git-hooks fix failed: ${result.skipped}`);
     } catch (e) {
       console.error(`doctor --fix: git-hooks fix failed: ${e instanceof Error ? e.message : e}`);
     }
   }
   if (failing.has("scratch") && gitInstalled()) {
+    attempted.add("scratch");
     // A symlinked scratch is not fixable by a line; the check already said so.
     // Without git, whether the line is needed cannot be asked.
     try {
@@ -967,6 +1024,7 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<string[]> {
     }
   }
   if (failing.has("cache-merge")) {
+    attempted.add("cache-merge");
     try {
       if (unionMergeCaches(root)) applied.push("cache-merge");
     } catch (e) {
@@ -974,6 +1032,7 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<string[]> {
     }
   }
   if (failing.has("symlinks")) {
+    attempted.add("symlinks");
     // A `.claude/skills` that is not a directory makes the sync throw; the
     // check already said what to do, so record it and keep going.
     try {
@@ -986,29 +1045,24 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<string[]> {
     }
   }
   if (failing.has("deps")) {
-    Bun.spawnSync(["bun", "install"], { cwd: root });
-    applied.push("deps");
+    attempted.add("deps");
+    const proc = Bun.spawnSync(["bun", "install"], { cwd: root });
+    if (proc.exitCode === 0 && !proc.signalCode) {
+      applied.push("deps");
+    } else {
+      console.error(`doctor --fix: deps fix failed: ${formatSubprocessFailure(proc)}`);
+    }
   }
   if (failing.has("db") || failing.has("embeddings")) {
-    const dims = embeddingDims(cli.embeddings);
-    const db = openDatabase(cli.brain.dbPath, { embeddingDimensions: dims });
-    await migrateVecSchema(db, storedVectorWidth(db, dims));
-    const wantEmbeddings = !!cli.embeddings;
-    await indexAll(db, {
-      root,
-      taxonomy: cli.brain.taxonomy,
-      force: false,
-      quiet: true,
-      embeddings: wantEmbeddings,
-      provider: wantEmbeddings ? cli.embeddings : undefined,
-      enrichment: wantEmbeddings ? cli.enrichment : undefined,
-    });
-    db.close();
+    if (failing.has("db")) attempted.add("db");
+    if (failing.has("embeddings")) attempted.add("embeddings");
+    await reindexWithProviders(cli);
     if (failing.has("db")) applied.push("db");
-    if (failing.has("embeddings") && wantEmbeddings) applied.push("embeddings");
+    if (failing.has("embeddings") && cli.embeddings) applied.push("embeddings");
   }
   // After the db fix, so the rebuilt index exists before the old copy goes.
   if (failing.has("legacy-index")) {
+    attempted.add("legacy-index");
     try {
       if (removeLegacyIndex(root)) applied.push("legacy-index");
     } catch (e) {
@@ -1016,6 +1070,7 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<string[]> {
     }
   }
   if (failing.has("legacy-caches")) {
+    attempted.add("legacy-caches");
     try {
       // The db fix's index run may already have moved them.
       migrateSidecarCaches(root);
@@ -1025,20 +1080,27 @@ async function applyFixes(cli: CliContext, checks: Check[]): Promise<string[]> {
       console.error(`doctor --fix: legacy-caches fix failed: ${e instanceof Error ? e.message : e}`);
     }
   }
-  if (failing.has("mcp") && which("claude")) {
+  const mcpCheck = checks.find((c) => c.id === "mcp");
+  if (mcpCheck && mcpCheck.status !== "pass" && mcpCheck.fix !== undefined && which("claude")) {
+    attempted.add("mcp");
     const brainBin = resolve(root, "node_modules/.bin/brain");
-    Bun.spawnSync(
+    const proc = Bun.spawnSync(
       ["claude", "mcp", "add", "brain", "--", "bun", brainBin, "mcp"],
       { cwd: root }
     );
-    applied.push("mcp");
+    if (proc.exitCode === 0 && !proc.signalCode) {
+      applied.push("mcp");
+    } else {
+      console.error(`doctor --fix: mcp fix failed: ${formatSubprocessFailure(proc)}`);
+    }
   }
 
-  return applied;
+  return { applied, attempted };
 }
 
 export const doctorCommand: CoreCommand = {
   summary: "Run the health check battery (add --fix to auto-repair)",
+  flags: { boolean: ["fix"], value: [] },
   helpBlock: HELP,
   async run(args, cli): Promise<void> {
     const { flags } = parseArgs(args);
@@ -1046,8 +1108,10 @@ export const doctorCommand: CoreCommand = {
     let checks = await runChecks(cli);
     let applied: string[] = [];
     if (flags.fix === true) {
-      applied = await applyFixes(cli, checks);
-      checks = await runChecks(cli); // re-run to reflect the repairs
+      const fixes = await applyFixes(cli, checks);
+      applied = fixes.applied;
+      // Re-run what an attempted fix can have changed, to reflect the repairs.
+      checks = await runChecks(cli, { previous: checks, attempted: fixes.attempted });
     }
 
     emit(cli.json, { checks, ...(flags.fix === true ? { fixesApplied: applied } : {}) }, () => {

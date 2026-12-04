@@ -1,15 +1,17 @@
+import { probeBrainBridgeInventory } from "./brain-tool-forwarder.js";
+import { launchLimits, resolveTurnTempLimits } from "@schlessera/brain-host-runtime/internal";
 import { retainNativeRouteInputs } from "./native-route-inputs.js";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import type { AccountInfo, Query, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { FollowUpRequest, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
-import { assertTurnPosture, BackendBusyError, BackendRequestError } from "@schlessera/brain-ui-sdk/server";
-import { NativeFileVersions, requireWorkerHostAsync } from "@schlessera/brain-ui-sdk/internal";
+import { safeStartupTiming, assertTurnPosture, autonomousYieldLatch, BackendBusyError, BackendRequestError } from "@schlessera/brain-ui-sdk/server";
+import { NativeFileVersions, requireWorkerHostAsync } from "@schlessera/brain-host-runtime/internal";
 
 import type { ClaudeBackendOptions, BackendLogFn } from "./options.js";
 import { getProfile, type InferenceProfile } from "./profiles.js";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { createClaudeSdkTurn, prepareClaudeTurnSandbox, turnEnv } from "./sdk-options.js";
+import { bridgedToolSearch, createClaudeSdkTurn, prepareClaudeTurnSandbox, turnEnv, turnChildEnvironment, computeToolRoster } from "./sdk-options.js";
 import { StreamAdapter } from "./stream-adapter.js";
 import { probeClaudeRuntime } from "./runtime-probe.js";
 import type { ActiveTurn, TurnLockBinding } from "./turn-lock.js";
@@ -27,9 +29,7 @@ import { reportTurnRuntime, turnActivityReporter, WorkerLimitReporter } from "./
 import { runTurnStream } from "./turn-stream.js";
 import { TurnFailureEscape, TurnFrames, TurnTerminal } from "./turn-terminal.js";
 
-export { FOLLOW_UP_ACK_GRACE_MS } from "./turn-stream.js";
-
-import type { SessionRetirement } from "@schlessera/brain-ui-sdk/internal";
+import type { SessionRetirement } from "@schlessera/brain-host-runtime/internal";
 
 const BACKEND_ID = "claude";
 
@@ -119,6 +119,7 @@ export function createClaudeTurnRunner(options: ClaudeTurnRunnerOptions): Claude
 }
 
 async function startTurn(runner: TurnRunnerState, req: StartTurnRequest): Promise<void> {
+  req = { ...req, startupTiming: safeStartupTiming(req.startupTiming) };
   const { options, activeTurns, fileVersionsBySession } = runner;
   // Before anything is claimed or emitted: a refused posture rejects, per
   // the startTurn contract, and leaves no turn behind.
@@ -166,12 +167,13 @@ async function startTurn(runner: TurnRunnerState, req: StartTurnRequest): Promis
   let turnEnvironment: ReturnType<typeof turnEnv> | undefined;
   let observationStorage: { directory: string; brainPath: string } | undefined;
   let fileVersions: NativeFileVersions | undefined;
-  let yielded = false;
   try {
     // Claim resumed input synchronously, then await collection before any
     // worker or SDK work. A refusal releases the claim through this catch.
     await req.bridge.inputSafety?.ready("claude",1);
+    const probed = req.startupTiming?.start("host_probe");
     workerHost = await requireWorkerHostAsync(options.backend.brainPath);
+    probed?.();
     profile = resolveProfile(options.resolveProfiles(), req.profileId);
     turnLock = createTurnLockBinding({
       turn,
@@ -182,13 +184,8 @@ async function startTurn(runner: TurnRunnerState, req: StartTurnRequest): Promis
         signal: abortController.signal,
         priority: req.autonomous ? "autonomous" : "interactive",
         yieldAfterMs: req.autonomous?.yieldAfterMs,
-        onYield: req.autonomous?.onYield ? (key) => {
-          if (yielded || abortController.signal.aborted) return;
-          yielded = true;
-          try { req.autonomous!.onYield!(key); }
-          catch { req.bridge.emit({ type: "error", code: "AUTONOMOUS_YIELD_FAILED", message: "Autonomous yield checkpoint failed." }); }
-          finally { abortController.abort(); }
-        } : undefined,
+        onYield: req.autonomous?.onYield ? autonomousYieldLatch({ onYield: req.autonomous.onYield, aborted: () => abortController.signal.aborted,
+          emit: (message) => req.bridge.emit(message), abort: () => abortController.abort() }) : undefined,
       },
     });
     turnEnvironment = req.autonomous ? undefined : turnEnv(profile);
@@ -241,29 +238,56 @@ async function runAdmittedTurn(runner: TurnRunnerState, claim: ClaimedTurn): Pro
     // A host without governed turns supplies no sandbox: Claude's own is
     // awaited here, from the inputs its options would have used (#2796).
     const own = await prepareClaudeTurnSandbox({ backend: options.backend, req, profile, turnEnvironment: claim.turnEnvironment });
-    const sdkTurn = buildSdkTurn(runner, claim, relay, own);
-    terminal.worker = { finishWorker: sdkTurn.finishWorker, workerFailure: sdkTurn.workerFailure,
-      workerStartFailure: sdkTurn.workerStartFailure };
+    // The inventory gates the roster decision, not independent runtime or
+    // route-input preparation. Join every owner before propagating a failure.
+    const sdkPreparation = buildSdkTurn(runner, claim, relay, own).then(turn => {
+      terminal.worker = { finishWorker: turn.finishWorker, workerFailure: turn.workerFailure,
+        workerStartFailure: turn.workerStartFailure };
+      // Once the roster decision is known, overlap brain startup with the
+      // remaining independent preparation too; cleanup already owns it.
+      // A login the worker could read is refused at the prompt gate: no brain
+      // process starts before that, on a resumed bridge session too (#4325 F11).
+      if (brainProcessesMayStart(relay?.hostLogin)) turn.startBrainTools?.();
+      return turn;
+    });
+    const runtimePreparation = (async () => {
+      if (runtimeRequirements.length) {
+        // Replaceable overrides are probed anew for BOTH new and resumed turns,
+        // before query() sees any user input. Capture uses the SDK's resolver.
+        const probeEnv = req.autonomous?.containment === "restricted"
+          ? (await sdkPreparation).options.env!
+          : turnChildEnvironment({ profile, turnEnvironment: own?.turnEnvironment ?? claim.turnEnvironment,
+            ...(relay!.egress ? { hostInference: { proxyDir: relay!.egress.dir, baseUrl: relay!.baseUrl,
+              ...(relay!.apiCredential ? { placeholders: relay!.apiCredential.placeholders } : {}) } } : {}) }, undefined).childEnv;
+        const report = await probeClaudeRuntime({
+          brainPath: options.backend.brainPath,
+          ...(options.backend.claudeCodePath !== undefined ? { claudeCodePath: options.backend.claudeCodePath } : {}),
+          env: probeEnv, exec: options.backend.exec ?? ambientExecConfig(),
+          versionRequirements: options.backend.versionRequirements, phase,
+          signal: abortController.signal, log: options.log,
+        });
+        const version = report.runtime.version;
+        assertClaudeRuntime(version, runtimeRequirements, phase);
+        abortController.signal.throwIfAborted();
+        return version;
+      }
+      return undefined;
+    })();
+    const routePreparation = (async () => {
+      relay!.routeInputs = relay!.egress ? await retainNativeRouteInputs(req.workerSandbox?.profile === "governed"
+        ? options.backend.brainPath : req.workerStartupView ?? options.backend.brainPath) : undefined;
+    })();
+    const [sdkResult, runtimeResult, routeResult] = await Promise.allSettled([sdkPreparation, runtimePreparation, routePreparation]);
+    if (sdkResult.status === "rejected") throw sdkResult.reason;
+    if (runtimeResult.status === "rejected") throw runtimeResult.reason;
+    if (routeResult.status === "rejected") throw routeResult.reason;
+    const sdkTurn = sdkResult.value, probedVersion = runtimeResult.value;
+
     frames.stateRoom = sdkTurn.workerStateRoom;
     archiveEnv = sdkTurn.options.env;
     limits.limits = sdkTurn.workerLimits;
     // Always a stream that stays open, so follow-ups can join the turn.
     claim.prompt.value = sdkTurn.prompt;
-    let probedVersion: string | undefined;
-    if (runtimeRequirements.length) {
-      // Replaceable overrides are probed anew for BOTH new and resumed turns,
-      // before query() sees any user input. Capture uses the SDK's resolver.
-      const report = await probeClaudeRuntime({
-        brainPath: options.backend.brainPath,
-        ...(options.backend.claudeCodePath !== undefined ? { claudeCodePath: options.backend.claudeCodePath } : {}),
-        env: sdkTurn.options.env ?? {}, exec: options.backend.exec ?? ambientExecConfig(),
-        versionRequirements: options.backend.versionRequirements, phase,
-        signal: abortController.signal, log: options.log,
-      });
-      probedVersion = report.runtime.version;
-      assertClaudeRuntime(probedVersion, runtimeRequirements, phase);
-      abortController.signal.throwIfAborted();
-    }
     let initialization: ReturnType<Query["initializationResult"]> | undefined;
     const initialize = (cli: Query) => initialization ??= Promise.resolve().then(() => cli.initializationResult());
     // Subscription policy and constrained runtime startup are checked INSIDE
@@ -272,24 +296,27 @@ async function runAdmittedTurn(runner: TurnRunnerState, claim: ClaimedTurn): Pro
     const queryHandle = new Promise<Query>((resolve) => {
       resolveQuery = resolve;
     });
-    const prompt = sdkTurn.subscriptionOnly || relay.egress || runtimeRequirements.length > 0
-      ? gatedPrompt(input.messages, promptGateCheck({ queryHandle, initialize, sdkTurn, relay, terminal, runtimeRequirements,
-          phase, abortController, profileId: profile.id, log: options.log, reportActivity, reportRuntime }))
-      : input.messages;
-    relay.routeInputs = relay.egress ? await retainNativeRouteInputs(req.workerSandbox?.profile === "governed"
-      ? options.backend.brainPath : req.workerStartupView ?? options.backend.brainPath) : undefined;
+    // Every interactive input passes the gate. The gate owns which native
+    // checks are required, including retained pins on direct API turns.
+    const prompt = gatedPrompt(input.messages, promptGateCheck({ queryHandle, initialize, sdkTurn, relay, terminal, runtimeRequirements,
+      phase, abortController, profileId: profile.id, log: options.log, reportActivity, reportRuntime }));
     const result = runner.queryFn({ prompt, options: { ...sdkTurn.options, ...(req.maxBudgetUsd !== undefined ? { maxBudgetUsd: req.maxBudgetUsd } : {}) } });
+    // Neither the handshake nor system/init reports these durations. Never
+    // substitute prompt handoff or relay receipt for an internal runtime mark.
+    for (const name of ["first_enqueue", "prompt_recorded", "mcp_connect:brain-ui"])
+      req.startupTiming?.missing(name);
     resolveQuery(result);
     // The account the CLI selected, for the per-turn report. The SDK answers
     // every call from the one handshake, so this and the gate agree.
     const account = (
       typeof result.initializationResult === "function"
-        ? initialize(result).then((init) => init.account, () => undefined)
+        ? initialize(result).then((init) => { sdkTurn.sdkInitialized(); return init.account; }, () => undefined)
         : Promise.resolve(undefined)
     ) as Promise<AccountInfo | undefined>;
     await runTurnStream({ stream: result, input, adapter, frames, terminal, req, backendId: BACKEND_ID, profileId: profile.id,
       account, reportActivity, reportRuntime, runtimeRequirements, probedVersion, turnLock: claim.turnLock, limits,
       observeAnswerText: sdkTurn.observeAnswerText, abortController, ackGrace,
+      ...(sdkTurn.outputSpeed ? { outputSpeed: sdkTurn.outputSpeed } : {}),
       adoptSessionId: (sessionId) => adoptSessionId(runner, claim, sessionId) });
   } catch (caught) {
     if (caught instanceof TurnFailureEscape) throw caught.cause;
@@ -300,9 +327,29 @@ async function runAdmittedTurn(runner: TurnRunnerState, claim: ClaimedTurn): Pro
   }
 }
 
+/**
+ * Whether a turn resolves the brain bridge inventory: only a new hosted,
+ * sandboxed, interactive session. A login the worker could read is refused at
+ * the prompt gate, and brain configuration never runs before that refusal
+ * (#4325 F18).
+ */
+export function checksBrainInventory(req: Pick<StartTurnRequest, "sessionId" | "autonomous" | "workerSandbox">,
+  hostLogin: { inBrain: boolean } | undefined, hosted: boolean): boolean {
+  return !req.sessionId && !req.autonomous && brainProcessesMayStart(hostLogin) && hosted && Boolean(req.workerSandbox);
+}
+
+/**
+ * Whether a turn may start any brain process before its prompt gate: never
+ * while the host login lies inside the brain, where brain code could read it
+ * before the gate refuses the turn, on new and resumed sessions alike (#4325 F11, F18).
+ */
+export function brainProcessesMayStart(hostLogin: { inBrain: boolean } | undefined): boolean {
+  return !hostLogin?.inBrain;
+}
+
 /** The SDK turn, from the claimed turn and its relay. */
-function buildSdkTurn(runner: TurnRunnerState, claim: ClaimedTurn, relay: TurnInferenceRelay,
-  own: Awaited<ReturnType<typeof prepareClaudeTurnSandbox>>): ReturnType<typeof createClaudeSdkTurn> {
+async function buildSdkTurn(runner: TurnRunnerState, claim: ClaimedTurn, relay: TurnInferenceRelay,
+  own: Awaited<ReturnType<typeof prepareClaudeTurnSandbox>>): Promise<ReturnType<typeof createClaudeSdkTurn>> {
   const { options } = runner;
   const { req, profile, workerHost } = claim;
   const egress = relay.egress;
@@ -312,16 +359,31 @@ function buildSdkTurn(runner: TurnRunnerState, claim: ClaimedTurn, relay: TurnIn
     req.autonomous?.allowedTools ??
     (req.posture === "voice" ? VOICE_ALLOWED_TOOLS : undefined) ??
     profile.allowedTools ?? options.backend.allowedTools ?? DEFAULT_ALLOWED_TOOLS;
+  const turnReq: StartTurnRequest = { ...req, signal: claim.abortController.signal, ...(own ? { workerSandbox: own.workerSandbox } : {}), ...(egress && req.workerSandbox ? { workerSandbox: { ...req.workerSandbox,
+      // The relay holds the login: hide the host's file wherever the host masks do not.
+      maskPaths: [...req.workerSandbox.maskPaths ?? [], ...relay.hostLogin?.mask ?? []] } } : {}) };
+  const hostInference = egress ? { proxyDir: egress.dir, baseUrl: relay.baseUrl,
+    ...(relay.apiCredential ? { placeholders: relay.apiCredential.placeholders } : {}) } : undefined;
+  const turnEnvironment = own?.turnEnvironment ?? claim.turnEnvironment;
+  let brainBridgeInventory: "core-only" | "module-tools" | "unavailable" | undefined;
+  if (checksBrainInventory(turnReq, relay.hostLogin, computeToolRoster(turnReq, allowedTools).hosted)) {
+    const environment = turnChildEnvironment({ profile, turnEnvironment, hostInference }, undefined);
+    // Configuration is evaluated under the setting the bridged session keeps.
+    const env = { ...environment.childEnv, ENABLE_TOOL_SEARCH: bridgedToolSearch(hostInference, environment.inheritedEnv) };
+    brainBridgeInventory = await probeBrainBridgeInventory({ brainPath: options.backend.brainPath, exec: options.backend.exec ?? ambientExecConfig(),
+      sandbox: turnReq.workerSandbox!, startupView: req.workerStartupView, env,
+      limits: launchLimits({}), turnTempLimits: resolveTurnTempLimits(options.backend.turnTemp ?? {}),
+      req: turnReq, egress: hostInference, credentialEnv: environment.credentialEnv }, claim.abortController.signal);
+  }
   return createClaudeSdkTurn({
     ...(egress ? { hostInference: { proxyDir: egress.dir, baseUrl: relay.baseUrl,
       ...(relay.apiCredential ? { placeholders: relay.apiCredential.placeholders } : {}) } } : {}),
     backend: options.backend,
+    brainBridgeInventory,
     ...(workerHost?.identity === "separate_uid" && workerHost.workerUid !== undefined ? { identity: { kind: "separate_uid" as const, workerUid: workerHost.workerUid } } : {}),
     turnEnvironment: own?.turnEnvironment ?? claim.turnEnvironment,
     fileVersions: claim.fileVersions,
-    req: { ...req, signal: claim.abortController.signal, ...(own ? { workerSandbox: own.workerSandbox } : {}), ...(egress && req.workerSandbox ? { workerSandbox: { ...req.workerSandbox,
-      // The relay holds the login: hide the host's file wherever the host masks do not.
-      maskPaths: [...req.workerSandbox.maskPaths ?? [], ...relay.hostLogin?.mask ?? []] } } : {}) },
+    req: turnReq,
     profile,
     abortController: claim.abortController,
     allowedTools,

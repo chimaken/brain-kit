@@ -26,6 +26,9 @@ bound copies: display/provenance, retained request/result text, local exchanges
 and positively bound drafts/attachments. Resolve provisional owners, aliases
 and native bindings through their actual owners; never infer ownership from
 matching text. Unrelated/unbound drafts and other chats remain intact.
+Session-keyed Google read authority (`google_read_grants`) and display-only
+approval dialog (`google_read_answers`) are bound copies: deletion scrubs
+both and fences late writes. Handoff, fork and import copy neither (#4207).
 
 Independent saved content, effects, Inbox/Activity/audit/journal records,
 handoff destinations, provider copies, exports, recordings and backups remain.
@@ -92,12 +95,12 @@ the host records which principal created it: a content-free
 `packages/ui-server/migrations/076_chat_session_owners.sql`). It holds no
 prompt, title, label or transcript text. The bridge offers the creator only on
 a new turn that is not host work and whose authorization is current
-(`const creator`, `packages/ui-server/src/ws/bridge-capabilities/emission.ts:143`). The write worker
+(`const creator`, `packages/ui-server/src/ws/bridge-capabilities/emission.ts`). The write worker
 binds it only in the transaction that first creates the session's row
-(`upsertSession(row: SessionRow)`, `packages/ui-server/src/ws/session-catalog-writes.ts:170-182`).
+(`upsertSession(row: SessionRow)`, `packages/ui-server/src/ws/session-catalog-writes.ts`).
 `resolveChat` counts the row as one more ownership record beside dialogue
 owners and voice epochs, so records of different accounts still refuse as
-ambiguous (`const creator`, `packages/ui-server/src/ws/chat-lifecycle.ts:102-103`). Like the
+ambiguous (`const creator`, `packages/ui-server/src/ws/chat-lifecycle.ts`). Like the
 permanent fences, the row is identity data and stays after a deletion cleans
 the chat's stores.
 
@@ -150,9 +153,9 @@ alone never grants deletion authority.
   dialogue owner, each recorded voice conversation epoch, the typed-creation
   binding and every safety collection a typed turn left under any of the
   chat's history owners before a session bound it, for a provisional chat and
-  a backend session's chat alike (`resolveChat`, `packages/ui-server/src/ws/chat-lifecycle.ts:87-146`).
+  a backend session's chat alike (`resolveChat`, `packages/ui-server/src/ws/chat-lifecycle.ts`).
   Each must prove the caller's account; one that does not refuses the whole chat
-  (`chatOwnedBy`, `packages/ui-server/src/ws/chat-lifecycle.ts:158-160`).
+  (`chatOwnedBy`, `packages/ui-server/src/ws/chat-lifecycle.ts`).
 - **What proves an account.** The record principal's current row, or the
   durable account the server stored beside the record when it wrote it
   (`principal_account`, migrations 089 and 091). Migration 091 adds that

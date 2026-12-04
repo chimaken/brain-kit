@@ -2,15 +2,15 @@
 /** Thin argv dispatcher for the ui-server's container cron jobs. */
 
 import { statSync, realpathSync } from "fs";
-import { join, resolve } from "path";
+import { join } from "path";
 
-import { resolveCronConfig, resolveStandalonePricingConfig, type CronConfig } from "../config/env.js";
+import { resolveCronConfig, type CronConfig } from "../config/env.js";
 import { createTurnBudgets } from "../brain/turn-budgets.js";
 import { maintenanceProviderMeter } from "../brain/provider-meter.js";
 import { createModelPricing } from "../pricing/model-pricing.js";
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createNativeBrainLeaseManager } from "../brain/native-brain-leases.js";
-import { assertOperationalStateOutsideBrain } from "../brain/operational-state.js";
+import { assertOperationalStateOutsideBrain, privateStateLayout } from "../brain/operational-state.js";
 import { runDigest } from "../cron/digest.js";
 import { cronJobRepositories } from "../cron/job-repositories.js";
 import {
@@ -20,7 +20,7 @@ import {
 } from "../cron/emit.js";
 import { discoverModules, persistModuleDiscovery, readModuleList } from "../cron/module-discovery.js";
 import { runJob } from "../cron/run-job.js";
-import { createUiDb } from "../db/client.js";
+import { openSharedUiDb } from "../db/client.js";
 import { createHostExecution } from "../brain/host-execution.js";
 import { cronWorkerMaskPaths } from "../google/home.js";
 import type { Reconciliation } from "../brain/governed-manifest.js";
@@ -102,6 +102,11 @@ function runOptions(args: string[]): {
   return { jobName, command, subprocessEnvExtraNames };
 }
 
+/** The server's private-state layout, derived the same way (#4498); an ephemeral database's journal is the server's alone. */
+function cronPrivateStateLayout(config: CronConfig) {
+  return privateStateLayout({ dbPath: config.dbPath, nativeLeasePath: config.nativeBrain?.leasePath, pokeTokenFile: config.inboxPokeTokenFile, compute: config.compute });
+}
+
 /**
  * The host execution boundary for this cron process (#1648), on the UI
  * database the server shares. Turns a dead server left mid-turn are
@@ -114,8 +119,7 @@ async function cronHostExecution(config: CronConfig, options: { gate: boolean })
   if (realpathSync(config.brainPath) !== ready.brainPath) throw Error("The native manager serves a different cron brain; no repository code can run.");
   const ephemeral = !config.dbPath || config.dbPath === ":memory:";
   if (ephemeral && !config.nativeBrain.leasePath) throw Error("Ephemeral cron UI state requires explicit BRAIN_UI_NATIVE_BRAIN_LEASE_PATH.");
-  const statePath = resolve(config.nativeBrain.leasePath ?? `${config.dbPath}.native-leases.sqlite`);
-  const privateStatePaths = [{ setting: "BRAIN_UI_NATIVE_BRAIN_LEASE_PATH", path: statePath }];
+  const { nativeLeasePath: statePath, privateStatePaths } = cronPrivateStateLayout(config);
   assertOperationalStateOutsideBrain({ brainPath: config.brainPath, dbPath: config.dbPath, privateStatePaths });
   const leases = await createNativeBrainLeaseManager(raw, { statePath, brainPath: ready.brainPath, fsid: ready.fsid, brainUuid: ready.brainUuid });
   try {
@@ -126,7 +130,7 @@ async function cronHostExecution(config: CronConfig, options: { gate: boolean })
   let relayBudgets: ReturnType<typeof createTurnBudgets> | undefined;
   const providerRelay = maintenanceProviderMeter({ brainPath: config.brainPath, origins: config.cliProviderOrigins, budgets: () => relayBudgets,
     report: message => process.stderr.write(`[brain-ui-cron] ${message}\n`) });
-  // Every job's worker view covers the host's gog home, as the server's do (#4206).
+  // Every job's worker view covers the host's Google home, as the server's do (#4206).
   const execution = createHostExecution({ nativeManager: leases.client, nativeMaskPaths: cronWorkerMaskPaths(config, ready.privatePaths), privateStatePaths, providerRelay,
     brainPath: config.brainPath, dbPath: config.dbPath, exec: config.exec, maintenanceTemp: config.maintenanceTemp, requireGate: options.gate });
   const report = (results: Reconciliation[]) => {
@@ -136,7 +140,7 @@ async function cronHostExecution(config: CronConfig, options: { gate: boolean })
         + `${result.failed.length ? `; could not move ${result.failed.map(f => f.path).join(", ")}` : ""}\n`);
     }
   };
-  let db: ReturnType<typeof createUiDb> | undefined;
+  let db: ReturnType<typeof openSharedUiDb> | undefined;
   let reconciled = true;
   try {
     // A job holds the gate on the database; emitting a crontab only needs
@@ -144,9 +148,9 @@ async function cronHostExecution(config: CronConfig, options: { gate: boolean })
     report(execution.reconcileExisting());
     await execution.boundary.prepare();
     if (options.gate) {
-      db = createUiDb(config.dbPath);
+      db = openSharedUiDb(config.dbPath);
       report(execution.attach(db));
-      relayBudgets = createTurnBudgets(db, createModelPricing(resolveStandalonePricingConfig()));
+      relayBudgets = createTurnBudgets(db, createModelPricing(config.pricing));
     }
   } catch (error) {
     reconciled = false;
@@ -209,7 +213,7 @@ if (subcommand === "crontab") {
       return await readModuleList(config.moduleDiscoveryEnv, host.boundary);
     } finally { await host.close(); }
   } });
-  persistModuleDiscovery({ brainPath: config.brainPath, dbPath: config.dbPath, hostQualified, outcome: discovery, report });
+  persistModuleDiscovery({ brainPath: config.brainPath, dbPath: config.dbPath, privateStatePaths: cronPrivateStateLayout(config).privateStatePaths, hostQualified, outcome: discovery, report });
   const modules: BrainModuleListPayload | null = discovery.modules;
   process.stdout.write(
     emitCrontab({

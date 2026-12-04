@@ -1,5 +1,64 @@
 # Integration contract — MCP tools
 
+The core definitions for `brain_search`, `brain_context`, `brain_read`,
+`brain_list` and `brain_read_many` include additive metadata
+`_meta: { "anthropic/alwaysLoad": true }`. This is the server's metadata
+guarantee. Whether those definitions are inline in a particular provider request
+depends on the client's support for the hint and when it loads the server;
+non-blocking startup can send a request before loading them. Names, input
+schemas, annotations and result envelopes are unchanged; other clients may
+ignore the metadata.
+
+New hosted Claude sessions with a proven core-only tool inventory register the six read definitions in an in-process
+`brain` bridge from the versioned definitions shipped with the core package.
+Their visible names remain `mcp__brain__brain_search`, `mcp__brain__brain_context`,
+`mcp__brain__brain_read`, `mcp__brain__brain_list`, `mcp__brain__brain_read_many`
+and `mcp__brain__brain_graph`. The first five are always loaded; graph is
+eligible for deferral. Existing host application, compute and Apify tools keep
+their names and authority routes. The runtime's project `brain` stdio entry is
+rejected through flag settings (`disabledMcpjsonServers: ["brain"]`) while the
+SDK bridge keeps that namespace. The effective-setting gate verifies the
+rejection before releasing a prompt, preventing a second brain server.
+
+The host forwards each read to one `brain mcp` worker started alongside runtime
+startup with the turn's sandbox, startup view, data tree and provider masks.
+It does not read brain content itself. Calls arriving before readiness wait up
+to 30 seconds; an individual forwarding request has the same 30-second bound.
+Failures return `isError: true` with `brain_tool_unavailable` or
+`brain_tool_timeout`, without disabling other tools or falling back to a host
+read. A timed-out early call may succeed later once startup finishes.
+The forwarder serves read tools only and runs read-only on every profile.
+The inventory helper and forwarder use the runtime's ordinary launch policy:
+its exec wrapper, worker PATH and shell-startup environment filtering. Runtime
+and forwarder divide one admitted turn-temp allowance between their private
+mounts; the runtime note and purge tool report its actual share. New sessions
+with less than two pages of turn temp preserve stdio and record
+`brain_bridge_fallback_temp_allowance`. Cleanup retains the shared reservation
+until both processes' storage has closed, including a rejected exit observer.
+
+Every new hosted session resolves `brain module list --json` in the turn
+sandbox before fixing its roster, and only when the project `brain` entry is
+exactly `bun node_modules/.bin/brain mcp` with no other option, not turned
+off by the project's Claude settings, and served by the host's own
+`@schlessera/brain` version; any other brain keeps that entry and search off. The host reads no brain bytes or resolves
+brain paths to select this verdict, and retains no inventory cache. The helper
+overlaps independent runtime-version and route-input preparation before
+`query()`; its verdict selects the SDK brain server, project-entry rejection
+and tool-search pin. Resumed sessions use their retained selection and skip
+the helper. Module tools, a helper failure, a timeout or malformed output keep
+the original project stdio entry and search off, with a named owner diagnostic
+outside provider history. Static module inventory is tracked by #4381.
+
+Only new first-party-origin relayed hosted sessions pin `ENABLE_TOOL_SEARCH`
+to `true`, in both environment and flag settings. Other routes pin it off.
+The effective-setting gate checks the runtime's selected value before releasing
+a prompt. Existing sessions retain their original stdio roster and tool-search
+selection; an internal retained bridge-version marker keeps resumes on the same
+execution path. A session that retained tool search on resumes only through its
+relay to the first-party origin; a resume without it is refused by name rather
+than run with a changed roster. Discovery may insert only a referenced deferred definition,
+with earlier definitions' bytes and relative order preserved.
+
 Authoritative component of the [integration contract](../integration-contract.md).
 Its [shared scope and versioning policy](../integration-contract.md) apply to every section below.
 
@@ -36,7 +95,7 @@ characters collapse to single spaces and it is capped at 80 characters, so a
 config value cannot add lines of its own. They point to `brain_search`,
 `brain_context`, `brain_read` and `brain_graph` for reading, and `brain_add`
 and `brain_update` for writing, and say that `brain.db` is never edited
-(`serverInstructions`, `packages/core/src/mcp-server.ts:95-109`). Since 0.45.0
+(`serverInstructions`, `packages/core/src/mcp-server.ts`). Since 0.45.0
 they add one sentence: the `brain_apify_*` tools reach Apify's paid remote
 extractors under the governance policy, are not web search, and discovering or
 inspecting an Actor never runs it. Tool descriptions are descriptive in the
@@ -104,9 +163,9 @@ warnings }` byte for byte.
 `brain_context` takes two optional path lists, `include` and `exclude`; `brain
 context` takes them as repeatable `--include` and `--exclude` flags and pi's
 `brain_context` as `include` and `exclude` parameters. All three call one
-assembler (`assembleContext`, `packages/core/src/lib/context-assembler.ts:346-567`),
+assembler (`assembleContext`, `packages/core/src/lib/context-assembler.ts`),
 which validates the scope (`parseContextScope`,
-`packages/core/src/lib/context-scope.ts:105-133`) before anything is read.
+`packages/core/src/lib/context-scope.ts`) before anything is read.
 
 - **Entries.** A repository-relative path. One ending in `/` is a folder
   prefix and covers everything under it at any depth; any other entry names
@@ -131,9 +190,25 @@ which validates the scope (`parseContextScope`,
   leaves it out. The scope only narrows: it never makes readable what the
   index, policy or provider masks leave out.
 - **Coverage.** A scoped call returns `coverage`: `{ exhaustive: false,
-  include, exclude, excerpts: [{ path, lane, form }], omitted: [{ path, reason
+  include, exclude, excerpts: [{ path, lane, form, lines? }], omitted: [{ path, reason
   }], omittedMore, budgetExhausted }`. `lane` is `identity`, `focus`, `search`
   or `related`; `form` is `whole`, `cut`, `section`, `snippet` or `summary`.
+  `lines` (additive in 0.45.0, #3683) is present only on a `search` excerpt
+  widened to a folded chunk's span: a hit whose best chunk is made of whole
+  sections, a short one merged into its neighbour, and whose match no single
+  section holds becomes every section of that chunk, in source order, taken
+  whole or not at all. The span is read from the source lines the index
+  recorded for the chunk ([schema 17](frontmatter.md)), never inferred: it
+  widens only when those lines are exactly a run of whole sections. A piece
+  of a section the indexer split over several chunks records no lines and
+  keeps its snippet, and so does a chunk whose index predates the lines. Any
+  search hit whose file changed since the last index run (its SHA-256 is not
+  the indexed one) keeps its snippet: no text the index has not seen is
+  shown for it. `lines` is `[start, end]`, the 1-based
+  file lines from the span's first heading (or first line) to its last line.
+  `budgetExhausted` is true when an in-scope candidate was cut or left out for
+  lack of budget, including a hit that kept its snippet because its section
+  or span did not fit.
   `reason` is `budget` (an in-scope candidate with no room), `unavailable`
   (named or canonical but not indexed, missing, unreadable or outside the
   root), `not_ranked` (an exactly included path the query did not select) or
@@ -159,7 +234,7 @@ which validates the scope (`parseContextScope`,
 MCP serves it as `brain_read_many`, pi registers a tool of the same name with
 the same input, and `brain read-many --json` prints the same envelope. All
 three run one core operation (`readMany`,
-`packages/core/src/lib/ops/read-many.ts:426-480`); the decision behind it is
+`packages/core/src/lib/ops/read-many.ts`); the decision behind it is
 [bounded-multi-read.md](../decisions/bounded-multi-read.md). `brain_read` is
 unchanged: its output, its whole-file default and its uncapped `max_tokens`
 threshold are what they were, and so is the hosted `brain_read_base`.
@@ -409,7 +484,19 @@ results through its existing tool-error path.
 
 CLI commands encountering `EROFS` exit 2. On Linux, known write forms also
 refuse a read-only brain mount before entering handlers which collect per-file
-errors; dry-run forms and read-only commands remain available. Since #2038,
+errors; dry-run forms and read-only commands remain available. Since #1460, a
+dry-run form is one whose handler suppresses its writes under the flag
+(`brain archive --dry-run`, `brain tags --apply --dry-run`, the `hygiene` and
+`config media` previews, `brain storage pack --dry-run`, `brain sync stash
+--dry-run`). A `--dry-run` the command ignores, as `index` and `process` do, is
+refused like the write it runs, and so is a
+`--dry-run` after a bare `--`, which is a literal argument. The same
+classification decides the refusal to modify a directory with no brain.config,
+read as the command parses: flags may come before the subcommand
+(`brain hygiene --json reconcile` is a reconcile). One exception keeps its
+earlier rule: `brain hygiene next` is refused there in every form, its
+`--dry-run` preview included, while on a read-only mount that preview runs
+like the other hygiene previews. Since #2038,
 `brain render` checks that its input is inside the brain and exists before this
 refusal: an outside or missing input is a usage error (exit 1), even on a
 read-only brain. Stdin (`-`) and reference forms have no input path to check.
@@ -580,6 +667,12 @@ browser. `query_activity`
 (read-only) reads the host's activity record — scopes `running` | `recent` |
 `run` | `rollups` | `inbox` | `roadblocks` (additive in 0.42.0); results are wrapped in a data-only delimiter
 (nonce-suffixed per call) because they can contain free text from past runs.
+Host turn lifecycle envelopes are excluded from every `query_activity` result:
+their milestones, phase arrays, host events and missing-evidence diagnostics
+remain on the owner-facing Activity API and stream. A lifecycle-only run query
+returns its `runId` without the envelope. This also removes the pre-existing
+admission/journal lifecycle fields from recent, full and pruned run queries;
+already recorded provider messages are never rewritten.
 The `roadblocks` scope reads retained governance episodes rather than prunable
 Activity details. Optional `hoursBack` is an integer from 1 to 2160 (default
 24), and `limit` is an integer from 1 to 100 (default 20), applied separately
@@ -1248,7 +1341,7 @@ field is invalid. The result is the envelope `{ ok, operation, data }` or
 violation is an error result without it, as for every core tool. Discovered
 Actor schemas, READMEs and results are returned as data marked
 `untrusted: true`; no tool is ever added or removed for an Actor, and the
-roster is fixed for a server process and for a chat session.
+roster is fixed for a server process and for a chat session. Inspection includes declared input shapes, and the run or status returns an optional `results.bounded_cursor` for the byte-bounded pages, item fragments and omission warnings described in the [CLI contract](cli.md).
 
 On the core server the operator's own policy, `APIFY_TOKEN` and
 `BRAIN_APIFY_LEDGER` apply, as for the CLI; the session is `default` and
@@ -1459,8 +1552,9 @@ text was returned, by the text inside an
 
 Every outcome except `read` and `partial` is a tool error. Text pages open with
 `[page N]`, or `[page N, continued]` when a cursor resumes inside a page. Text
-is cut on a code-point boundary at 65,536 UTF-8 bytes per call and 262,144 per
-turn; past the turn's budget the result is `partial` with an empty text and a
+is cut on a code-point boundary. Claude text-file results allow 40,000 UTF-8
+bytes per call so that the cursor stays inline. Other reads allow 65,536
+bytes per call. All reads share the 262,144-byte turn budget. Past that budget the result is `partial` with an empty text and a
 `next` for a later turn.
 
 Only originals a **message of the calling session** references are readable:
@@ -1751,10 +1845,10 @@ does not change when write implementations become available.
 |---|---|---|
 | `brain_google_gmail_search` | `query` (one line, 1–500 characters, Gmail search syntax), `view?` (`structured` or `content`, default `content`), `limit?` (1–25, default 10), `cursor?` (a `next_cursor` this conversation was given) | 0.46.0 (#4207) |
 | `brain_google_gmail_read` | `target` (`thread`, `message`, `draft` or `labels`), `id` (the thread, message or draft id; absent for `labels`), `view?` | 0.46.0 (#4207) |
-| `brain_google_gmail_modify` | exactly one of `message_ids` and `thread_ids` (1–25 each), `add_label_ids?`, `remove_label_ids?` (label ids, never names) | 0.46.0 (#4207); executed through the host write engine |
-| `brain_google_gmail_trash` | exactly one of `message_ids` and `thread_ids` | 0.46.0 (#4207); executed through the host write engine |
-| `brain_google_gmail_draft` | `action` (`create`, `reply`, `update`, `delete`) and that action's fields: `to`, `cc`, `bcc`, `subject`, `body`, `draft_id`, `message_id`, `reply_all`, `quote_message_id` | 0.46.0 (#4207); executed through the host write engine |
-| `brain_google_gmail_send` | `draft_id` | 0.46.0 (#4207); executed through the host write engine |
+| `brain_google_gmail_modify` | exactly one of `message_ids` and `thread_ids` (1–25 each), `add_label_ids?`, `remove_label_ids?` (label ids, never names) | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until the MCP port |
+| `brain_google_gmail_trash` | exactly one of `message_ids` and `thread_ids` | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until the MCP port |
+| `brain_google_gmail_draft` | `action` (`create`, `reply`, `update`, `delete`) and that action's fields: `to`, `cc`, `bcc`, `subject`, `body`, `draft_id`, `message_id`, `reply_all`, `quote_message_id` | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until the MCP port |
+| `brain_google_gmail_send` | `draft_id` | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until the MCP port |
 
 Inputs are strict objects; ids are checked against the shapes Gmail mints, and
 no field names an account, credential, endpoint, principal or session. Draft
@@ -1764,30 +1858,32 @@ rule (#4907). A malformed string is refused, never repaired; paired astral
 characters remain valid, so UTF-8 encoding preserves the approved text. The
 subject and body the host composes for a reply or an update meet the same
 rule; a composed text that breaks it is refused as `draft_not_displayable`. Each
-result is one JSON document, `{ ok: true, tool, result }` or
+result is one JSON document: a read's `{ ok: true, tool, result }`, a write
+success, which adds `operation`, `effect`, `admission` and an optional
+`standingChoice` (see the payloads below), or
 `{ ok: false, tool, error: { code, reason, message } }` (a tool error).
 `code` is one of the catalog's `GOOGLE_ERROR_CODES`: `invalid_input`,
-`unavailable`, `policy_denied`, `approval_declined`, `not_found`, `forbidden`,
+`unavailable`, `policy_denied`, `approval_declined`, `approval_denied`, `not_found`, `forbidden`,
 `rate_limited`, `upstream_error`, `already_sent`, `draft_not_displayable`, `draft_locked`,
 `recording_unavailable`, `transport_incompatible` or `outcome_unknown`.
 `reason` is the decision function's cause (`not_owner`, `no_principal`,
 `not_enabled`, `policy_invalid`, `no_account`, `service_not_enabled`,
 `class_denied`, `operation_denied`, `recipient_restricted`,
 `recipient_unproven`, …); a reason the host's credential gives for its
-configuration and home (`home_unset`, `keyring_password_unset`,
-`gog_path_unset`, `account_unset`, `account_invalid`, `home_overlaps_brain`
-and the other `home_*` reasons), with code `unavailable`; the transport's
-coded reason (`auth_required` or `config` with `unavailable` for an account
-the home holds no usable token for; `binary_missing`, `hash_not_pinned`,
-`version_mismatch` and the other pin reasons, `spawn_failed`, `usage` or
-`unexpected_shape` with `transport_incompatible`; `timeout` or `retryable`
-with `upstream_error`); or one of the host's own: `writes_unavailable` (a
-host without a configured write implementation), `no_host` (no host handler in this turn), `schema`
+configuration, home and token (`home_unset`, `token_key_unset`,
+`token_missing`, `token_key_mismatch`, `account_mismatch`, `revoked` and other credential reasons),
+with code `unavailable`; or the MCP transport's coded reason (`approval` with
+`approval_denied`, catalog and response-shape failures with
+`transport_incompatible`, cancellation and request failures with
+`upstream_error`); or one of the host's own: `writes_unavailable` (a
+real-host write refused as `transport_incompatible` until the MCP port), `no_host` (no host handler in this turn), `schema`
 (the input did not parse; the toolkit handler's message names the schema's
 field and the rule, never a value or an unknown key the call supplied; a
 backend runtime that validates the registered schema first answers in its own
 format), `cursor` (a cursor this
-conversation's search for this query did not return, or one that expired) and
+conversation's search for this query did not return, or one that expired),
+`connection_changed` with code `unavailable` (an earlier account identity or
+connection generation, or an unreadable generation; search again without the cursor) and
 `recording_unavailable` (below). A hidden thread answers exactly as a missing one does: `not_found`,
 `reason: null`, `message: "No such Gmail thread, message or draft was found."`.
 
@@ -1814,7 +1910,8 @@ reaches Google:
    answer the transport does not read, an unrecorded taint) returns no text
    either.
 
-A read needs no approval, so a voice turn reads as a typed one does.
+A read needs no brain-kit card, so a voice turn decides as a typed one does.
+Google's own approval requests are described under **Google approval** below.
 
 **Views.** `structured` carries only host-validated typed values: Gmail-minted
 thread, message and draft ids, label ids from the closed system list or
@@ -1836,14 +1933,22 @@ structured, whatever the view.
 `view`, `threads` (at most 25: `thread_id`, `message_count`, `labels`,
 `latest_internal_date`, `size_bucket`, `unread`, `starred`,
 `has_attachment`, and in `content` the newest message's untrusted from, to,
-cc, subject and snippet), `next_cursor` and `result_size_estimate`. A read
+cc, subject and snippet), `next_cursor` and `result_size_estimate` (Google's
+count, or null; always null while any label is hidden). A read
 returns `kind: "thread"` (`thread_id`, `message_count`, `messages`),
 `"message"` (`message`), `"draft"` (`draft_id`, `message` or null) or
 `"labels"` (`labels`: `id`, `name`, `type`, message and thread totals and
 unread counts). Each message has `message_id`, `thread_id`, `labels`
 (`{ id, name }`), `internal_date`, `size_bucket`, `unread`, `starred`,
 `has_attachment` and `attachment_count`, and in `content` its `untrusted`
-fields. The write tools have no success payload yet.
+fields. The write tools define success payloads
+(`GOOGLE_WRITE_SUCCESS_SCHEMA`, `packages/ui-sdk/src/tool-contracts/google.ts`)
+as `{ ok: true, tool, operation, effect, admission, result }`, with an
+operation-specific `result` and an optional `standingChoice: "not_kept"`; see
+[Google write results and admission](wire.md#google-write-results-and-admission-additive-4211)
+and [Google standing admission](wire.md#google-standing-admission-additive-4212).
+Real hosts return the availability refusal instead until #4213/#4214 port
+writes to MCP.
 
 **Hidden labels.** `google.gmail.hidden_labels` is enforced on results, never
 on the query. A search drops every hit whose thread has a message carrying a
@@ -1853,20 +1958,72 @@ reads its thread to see every message's labels); and the label list leaves the
 hidden labels out. While any label is hidden, a thread, message or draft
 whose labels could not be established reads as a miss too: a fetch that
 failed in a way that may be the target's own (a timeout, a refusal from
-Google, an answer too large or in a shape the codec refuses), an answer for
-another id, a draft with no message, or a thread that could not be read
-(`isTargetIndependentGogFailure` in common, the rule `brain google` uses).
-A failed fetch of the target itself keeps its code only when the failure says
-nothing about the target (the account unavailable or rate limited, the input
-or the binary refused); a failed read of its thread is always a miss. Pagination is Google's: a page is filtered
-after it is read, so a page can come back shorter than `limit`, or empty, with
+Google, a denied approval, an answer too large or in a shape the codec refuses), an answer for
+another id, a draft with no message, a thread that could not be read, or one
+that returned fewer messages than it reports or a message without label ids. A
+failed fetch keeps its code only when the failure says
+nothing about the target: the credential is unavailable, the endpoint is rate limited, or the
+input or catalog is refused. The same rule applies to the auxiliary thread read. A
+search hit whose thread is incomplete or has a message without label ids is
+dropped. While any label is hidden, a target-dependent failure of a hit's
+thread read also drops only that hit: an oversized response, timeout, tool
+error, access refusal, incompatible result, invalid hit id or denied approval. The page returns
+the remaining visible hits, or the same empty result as a page with no match.
+Account unavailability, rate limiting, local input or catalog refusal and a
+missing MCP endpoint still fail the page with their own code; cancellation
+still ends the search. With no hidden labels, the transport keeps its existing
+behaviour: only denied approvals and tool errors omit hits, and other read
+failures fail the page. While any
+label is hidden, a search page carries no result estimate: Google's count
+includes hidden threads. Pagination is Google's:
+a page is filtered after it is read, so a page can come back shorter than `limit`, or empty, with
 a `next_cursor`.
+
+Label names are cached for at most five minutes, keyed on the current token's
+stored account identity (email and subject) and the home's connection
+generation. The host reads both files on each admitted read. A reconnect through
+`brain google connect` invalidates cached names on the next call, even for the
+same account; the next result uses a freshly read label list. A missing marker
+uses a stable legacy generation, so homes connected before this change retain
+caching and pagination, still bound to their stored account identity. The next
+completed connect replaces legacy with a real generation.
+
+An unreadable, malformed, symlinked or oversized marker is unknown on every
+call: reads continue, but the host reloads both the MCP catalog and label list,
+reuses no cached state and returns `next_cursor: null`. On entering this state
+for an identity, the host reports one owner-visible warning naming
+`brain google connect` as the repair; repeated calls in that state do not
+repeat it. Recovery resets that warning. The host never writes the marker.
+The shared name and reader are `GOOGLE_GENERATION_FILE` and
+`readGoogleGeneration` (`packages/common/src/google/token/generation.ts`).
 
 **Cursors.** `next_cursor` is minted by the host (`gc_` and 24 base64url
 characters) and maps, on the host only, to Google's page token: the token
 never reaches the model. A cursor is bound to the conversation and the query
-that produced it and kept in memory for at most 30 minutes; the host keeps at
-most 512, dropping the oldest first, and forgets them at a restart.
+that produced it, the token's stored account identity and the connection
+generation, and kept in memory for at most 30 minutes; the host keeps at most
+512, dropping the oldest first, and forgets them at a restart. A cursor for
+this conversation and query that predates an identity or generation change
+refuses `unavailable` / `connection_changed` before any request reaches Google,
+with the instruction to search again without it. An unreadable generation
+also refuses earlier continuation; a fresh search remains available without a
+cursor. A missing token refuses reads before either cache can answer. On
+observing a changed identity or generation, or an unavailable credential, the
+host immediately drops the old page tokens. Only token-free conversation/query
+bindings remain within the same count and lifetime limits to explain the
+`connection_changed` refusal. Restoring the old keys cannot revive those tokens.
+Completing connect restores caching and pagination automatically.
+
+A page's cursor uses the keys captured at the start of its call. A delayed
+response offers no cursor if a later call has already observed a reconnect.
+This cache invalidation does not bind credentials for an in-flight request: a
+same-email reconnect with a different subject between cursor validation and
+access-token acquisition can still send the admitted request with the replacement
+token. Closing that window requires request-level credential binding; the next
+call rechecks the connection.
+
+Replacing the token file by hand outside `brain google connect` is unsupported:
+restart the server or wait for both cache lifetimes to pass.
 
 **Provenance.** Before a `content` result returns, the host records the
 session's taint with the new source `google_result`
@@ -1875,29 +2032,67 @@ result is withheld (`recording_unavailable`). A `structured` result records no
 safety occurrence: the call's result discharges its collector obligation with
 nothing to record, and the session's safety projection stays as it was.
 
-**Credential and host.** The host runs the pinned gog binary as the account
-alias the policy names, from its own credential home
-(`BRAIN_UI_GOOGLE_HOME`, [supported inputs](../supported-inputs.md)); no
-worker, maintenance or subprocess environment receives the home, the keyring
-password or any `GOG_*` name. A home, binary or account the host cannot use
-answers `unavailable` or `transport_incompatible` with its reason; it never
-stops the host.
+**Credential and host.** Every read uses Google's hosted Gmail MCP server,
+with the policy's configured `account` and the host credential's access-token
+and invalid-token callbacks. The encrypted token file is under
+`BRAIN_UI_GOOGLE_HOME`, sealed with `BRAIN_UI_GOOGLE_TOKEN_KEY`
+([supported inputs](../supported-inputs.md)); no worker, maintenance or
+subprocess environment receives the home or key. An unusable credential
+answers `unavailable` with its reason and never stops the host.
+
+**Google approval.** The host relays each of Google's read approval requests
+on a `google` permission card
+([wire contract](wire.md#google-read-approvals-additive-4207)). Only the owner
+answers it, and the value they choose goes to Google unchanged with the
+request state. Google's dialog is bounded owner display data and never model
+input: the model sees only the read's result or `error: { code:
+"approval_denied", reason: "approval", message: "Google approval was denied."
+}`. A card that expires or is withdrawn, and a turn that cannot show one (voice
+included) without a grant, send Google nothing, and so does an answer given
+after the turn, its owner's authority, its chat, the brain's policy or the
+Google credential changed while the card waited. While any label is hidden, a
+thread, message or draft read whose approval is denied, its own or its label
+pre-read's, answers `not_found` instead, as a missing target does; a search or
+label-list read still answers `approval_denied`.
+
+The card's session choice sends `ALLOW_ONCE` and keeps a session grant, scoped
+to the session, principal, brain, account identity and operation. It lasts at
+most 24 hours, never past the host process, and answers at most 100 later
+requests; a policy-hash change, a credential or account change and the loss of
+the principal's authority void it. It survives taint and answers voice reads.
+A search's own `get_thread` requests are answered `ALLOW_ONCE` without a card,
+because the search already ran; a model's `gmail.thread.get` still needs its
+own card or grant. Each request answered without a card records and emits one
+session-only `google_read_answered` item. The display-only message-body route
+still sends Google no answer.
 
 **Audit.** Every call the host decides, returned or refused, records one governance event
 `google_call` ([governance events](../http-api.md)) with the tool, the
 operation, the view of a returned result, the outcome and a refusal's code and
-reason. It holds nothing Google returned, is never safety evidence, and a
+reason. Optional `approvals` entries carry only `tool`, `answeredBy`
+(`card`, `grant`, `search` or `none`), `choice` (the value sent or null) and a
+host-owned `reason` (or null). A successful search that omits unreadable hits
+while labels are hidden also records optional `omitted: { count, causes }`:
+one `{ code, reason }` per omitted hit, at most 25, with `count` equal to the
+number of causes. Codes and nullable reasons use the event's existing
+64-character bounds. This owner-only diagnostic stays outside the tool result
+and provider history; it is absent when no labels are hidden or no read failed.
+No Google message, question, label or target id enters this event. It holds no
+mail content, is never safety evidence, and a
 failure to record it changes no answer. A call the backend runtime or the
 toolkit handler refuses for its input never reaches the host and records
 none.
 
 Both backends' fixed system brief, the append each interactive session retains
 once, gains one line: Gmail goes through these tools, under the backend's
-visible names; `gog`, `curl` and WebFetch cannot act as the user on Google;
-the `structured` view keeps a session untainted; and when the tools answer
-`unavailable` or `policy_denied`, the model is to tell the user and stop. A
-session retained before #4207 keeps its earlier append byte for byte, and
-lists the six tools from its next turn.
+visible names; `curl`, WebFetch and shell commands cannot act as the user on
+Google; the `structured` view keeps a session untainted, and `content` is for
+reading what was written; a read may wait for the owner's approval; notes take
+facts, a summary and short quotes from mail, and a whole mail only when the
+owner asks for it and approves its card; and when the tools answer
+`unavailable`, `policy_denied` or `approval_denied`, the model reports it and
+stops. A session retained before a change to this line keeps its earlier
+append byte for byte, and lists the six tools from its next turn.
 
 ## Host-owned web tools (additive, 0.45.0, #3685)
 
@@ -2036,9 +2231,11 @@ receipt; a changed input cannot borrow its identity or approval.
 ### Irreversible Gmail writes (#4214)
 
 The existing `brain_google_gmail_send`, `brain_google_gmail_trash` and
-`brain_google_gmail_draft` (`action: "delete"`) now execute on the host after
+`brain_google_gmail_draft` (`action: "delete"`) currently refuse at availability
+with `transport_incompatible/writes_unavailable`. The MCP port will require
 an exact card. Tool names and inputs are unchanged on Claude and pi. Send
-checks the parsed raw draft's recipients and binds approval to its digest;
+will check the draft recipients and bind approval to the explicit
+`send_message` fields, never `draftId`;
 recorded digests refuse resend. The send result adds optional `draft_deleted`
-(production always supplies it), and `already_sent` joins the refusal codes.
+(required of the future MCP factory), and `already_sent` joins the refusal codes.
 See [the wire behavior and refusal reasons](wire.md#irreversible-gmail-writes-4214).

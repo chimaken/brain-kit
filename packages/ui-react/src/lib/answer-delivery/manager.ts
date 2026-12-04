@@ -83,8 +83,14 @@ interface Entry {
   expiry?: unknown;
   /** Waiting for a status reply before (re)sending. */
   checking?: boolean;
+  /** Persisting sent/turnId before transmitting: prevent duplicate concurrent sends. */
+  sending?: boolean;
+  /** A pending receipt arrived while send() was in flight; retry if it does not transmit. */
+  pendingSend?: { learnedTurnId?: string };
   /** Cancel sending is removing it: nothing more may go out. */
   cancelling?: boolean;
+  /** Settled, cancelled, or signed out (distinct from dispose()): must never be rolled back into storage. */
+  removed?: boolean;
 }
 
 export function createAnswerDelivery(options: AnswerDeliveryOptions) {
@@ -189,10 +195,12 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
     }
     const readIn = epoch;
     if (tabs && storage) {
-      // The previous owner may have settled it just before letting go.
+      // The previous owner may have settled or rolled back an unsent write
+      // under the admission lock just before letting go.
+      const store = storage;
       let fresh: QueuedAnswer | null = null;
       try {
-        for (const raw of await storage.load()) {
+        for (const raw of await exclusive(() => store.load())) {
           const parsed = parseQueuedAnswer(raw);
           if (parsed?.submissionId === submissionId) fresh = parsed;
         }
@@ -204,6 +212,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       // A newer entry with the same id does not authorize this continuation.
       if (entries.get(submissionId) !== entry) return;
       if (!fresh) {
+        entry.removed = true;
         forget(entry);
         return;
       }
@@ -225,6 +234,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
 
   /** The submission's journey is over: remove it everywhere and show the outcome. */
   function settle(entry: Entry, patch: Partial<AnswerDelivery>): void {
+    entry.removed = true;
     forget(entry);
     void storage?.remove(entry.item.submissionId).catch(() => {});
     const delivery = viewOf(entry, { settledAt: now(), ...patch, mirror: undefined });
@@ -303,7 +313,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
   }
 
   /** First delivery of a fresh Submit. */
-  function deliver(entry: Entry): void {
+  async function deliver(entry: Entry): Promise<void> {
     if (!entry.owned || !usable(entry)) return;
     if (!entry.item.turnId) {
       // A card rebuilt from history may not know its turn yet: the host's
@@ -312,7 +322,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       askStatus(entry);
       return;
     }
-    send(entry);
+    await send(entry);
   }
 
   /** A queued or unconfirmed submission, after a reconnect or a takeover: status first. */
@@ -322,20 +332,138 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
     askStatus(entry);
   }
 
-  function send(entry: Entry): void {
-    const item = entry.item;
-    if (!item.turnId || entry.cancelling || overdue(entry)) return;
-    if (!item.sent) {
-      // Recorded before it leaves: from here on it may be delivered, so it
-      // can no longer be cancelled or edited, only confirmed.
-      entry.item = { ...item, sent: true };
-      void storage?.put(entry.item).catch(() => {});
-      tabs?.post({ type: "item", item: entry.item });
+  async function send(entry: Entry, learnedTurnId?: string): Promise<void> {
+    if (entry.cancelling || overdue(entry)) return;
+    if (entry.sending) {
+      entry.pendingSend = { learnedTurnId: learnedTurnId ?? entry.pendingSend?.learnedTurnId };
+      return;
     }
-    const ok = transport.send(answerFrame({ ...entry.item, turnId: item.turnId }));
-    entry.checking = false;
-    show(viewOf(entry), true);
-    if (ok) armWatchdog(entry);
+    const item = entry.item;
+    const turnId = item.turnId ?? learnedTurnId ?? null;
+    if (!turnId) return;
+    const needsTurnId = !item.turnId && Boolean(learnedTurnId);
+    const needsSent = !item.sent;
+    const submissionId = item.submissionId;
+    const sentIn = epoch;
+
+    const transmit = (nextItem: QueuedAnswer): void => {
+      entry.pendingSend = undefined;
+      entry.item = nextItem;
+      if (needsTurnId || needsSent) tabs?.post({ type: "item", item: entry.item });
+      const ok = transport.send(answerFrame({ ...entry.item, turnId }));
+      entry.checking = false;
+      show(viewOf(entry), true);
+      if (ok) armWatchdog(entry);
+    };
+
+    if (needsTurnId || needsSent) {
+      // Recorded before it leaves: from here on it may be delivered, so a reload
+      // cannot offer Cancel on an answer that already left this device (#5144).
+      // Run under the admission lock so cancel()/logout() serialize behind this
+      // write and cannot leave a resurrected record. If this durability update
+      // fails (e.g. quota exhaustion), fall through to transmit the already-
+      // admitted answer rather than stranding it (proportionate containment).
+      const updated: QueuedAnswer = { ...item, turnId, sent: true };
+      const store = storage;
+      if (store) {
+        let transmitted = false;
+        let callbackRan = false;
+        let lockFailed = false;
+        entry.sending = true;
+        entry.pendingSend = undefined;
+        try {
+          await exclusive(async () => {
+            callbackRan = true;
+            const transportUsable = () =>
+              transport.ready() &&
+              transport.supportsReceipts() &&
+              transport.principalKey() === entry.item.principalKey;
+            const live = () =>
+              !disposed &&
+              epoch === sentIn &&
+              entries.get(submissionId) === entry &&
+              entry.owned &&
+              !entry.cancelling &&
+              now() - entry.item.submittedAt < MAX_REPLAY_AGE_MS &&
+              transportUsable();
+            const wasRemoved = () =>
+              Boolean(entry.removed) ||
+              (!disposed && (epoch !== sentIn || entries.get(submissionId) !== entry));
+            // Re-check liveness and transport usability inside the lock so an
+            // entry settled, cancelled, expired, signed out, or disconnected
+            // while waiting for exclusive() is never marked sent or resurrected.
+            if (!live()) return;
+            let persisted = false;
+            try {
+              await store.put(updated);
+              persisted = true;
+            } catch {
+              // Durability update failed (e.g. quota exhaustion): fall through
+              // to transmit if still live (proportionate containment).
+            }
+            if (wasRemoved()) {
+              // settle(), logout(), or a cross-tab removal forgot this entry
+              // while put() was in flight (even if dispose() also ran before
+              // put() resolved): delete the just-written record before
+              // releasing the lock so it cannot stay resurrected.
+              if (persisted) await store.remove(submissionId).catch(() => {});
+              return;
+            }
+            if (!live()) {
+              // Cancelled, disposed, expired, or disconnected while put() was
+              // in flight: nothing will be transmitted, so restore sent: false
+              // before releasing the lock so Cancel sending stays honest on
+              // reload, takeover, or a failed cancel() removal. If settle() or
+              // logout() ran while rollback put() was in flight, delete the
+              // record immediately so rollback cannot resurrect it.
+              if (persisted && needsSent) {
+                await store.put(item).catch(() => {});
+                if (wasRemoved()) await store.remove(submissionId).catch(() => {});
+              }
+              return;
+            }
+            // Still live with zero awaits between this check and transport.send:
+            // commit in-memory state and transmit immediately.
+            transmitted = true;
+            transmit(updated);
+          }).catch(() => {
+            lockFailed = true;
+          });
+        } finally {
+          entry.sending = false;
+        }
+        const retry = ((e: Entry) => e.pendingSend)(entry);
+        entry.pendingSend = undefined;
+        const stillOwned =
+          !disposed &&
+          epoch === sentIn &&
+          entries.get(submissionId) === entry &&
+          entry.owned &&
+          !entry.cancelling;
+        if (!transmitted && !callbackRan && lockFailed && stillOwned && usable(entry)) {
+          transmit(updated);
+          return;
+        }
+        if (retry && stillOwned && usable(entry)) {
+          await send(entry, retry.learnedTurnId);
+          return;
+        }
+        if (!transmitted && stillOwned) {
+          usable(entry);
+        }
+        return;
+      }
+      if (disposed || epoch !== sentIn || entries.get(submissionId) !== entry || !entry.owned || entry.cancelling || !usable(entry)) {
+        return;
+      }
+      transmit(updated);
+      return;
+    }
+
+    if (disposed || !entry.owned || entry.cancelling || !usable(entry)) {
+      return;
+    }
+    transmit(entry.item);
   }
 
   // ---------------------------------------------------------------- inputs
@@ -457,14 +585,14 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
     applyToExchange(saved);
     if (!tabs) {
       entry.owned = true;
-      deliver(entry);
+      await deliver(entry);
       return "admitted";
     }
     // Claimed BEFORE the other tabs hear of it, so this tab is first in line
     // for its own submission and the lock is granted to it at once.
     entry.letGo = tabs.claim(saved.submissionId, () => {
       entry.owned = true;
-      deliver(entry);
+      void deliver(entry);
     });
     tabs.post({ type: "item", item: saved });
     return "admitted";
@@ -508,14 +636,14 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       settle(entry, { state: "closed", reason: "refused" });
       return;
     }
+    let learnedTurnId: string | undefined;
     if (!item.turnId && frame.turnId) {
-      entry.item = { ...item, turnId: frame.turnId };
-      void storage?.put(entry.item).catch(() => {});
+      learnedTurnId = frame.turnId;
     } else if (item.turnId && frame.turnId && frame.turnId !== item.turnId) {
       settle(entry, { state: "closed", reason: "refused" });
       return;
     }
-    send(entry);
+    void send(entry, learnedTurnId);
   }
 
   /**
@@ -541,6 +669,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       return;
     }
     if (disposed || epoch !== cancelledIn || entries.get(entry.item.submissionId) !== entry) return;
+    entry.removed = true;
     forget(entry);
     cancelled.set(entry.item.submissionId, entry.item);
     const delivery = viewOf(entry, { state: "cancelled", settledAt: now(), mirror: undefined });
@@ -668,7 +797,10 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
       }
       case "removed": {
         const entry = entries.get(message.submissionId);
-        if (entry && !entry.owned) forget(entry);
+        if (entry && !entry.owned) {
+          entry.removed = true;
+          forget(entry);
+        }
         if (message.delivery && !entry?.owned) {
           chat.getState().setDelivery(message.requestId, { ...message.delivery, mirror: true, focus: false });
         }
@@ -679,6 +811,7 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
         for (const entry of [...entries.values()]) {
           if (entry.owned) signOut(entry);
           else {
+            entry.removed = true;
             forget(entry);
             show(viewOf(entry, { state: "signedOut", settledAt: now(), mirror: true }), false);
           }
@@ -701,21 +834,22 @@ export function createAnswerDelivery(options: AnswerDeliveryOptions) {
   }
 
   async function restore(): Promise<void> {
-    if (!storage) return;
+    const store = storage;
+    if (!store) return;
     // A logout (here or in another tab) while this reads makes the snapshot
     // stale: what it holds was just cleared, and must not come back.
     const readIn = epoch;
     let raws: unknown[];
     try {
       if (principal === null) {
-        const storedPrincipal = await storage.getPrincipalKey();
+        const storedPrincipal = await store.getPrincipalKey();
         if (disposed || epoch !== readIn) return;
         // A hello may have established a newer principal while storage was
         // reading. Recheck after the await; its older snapshot cannot replace
         // that principal, including with an empty first-visit value.
         principal ??= storedPrincipal;
       }
-      raws = await storage.load();
+      raws = await exclusive(() => store.load());
     } catch {
       // Unreadable for now. Nothing is restored, a Submit still tries the
       // store itself (and says Not saved if it fails), and the next

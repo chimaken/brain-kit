@@ -1,19 +1,19 @@
 /**
- * The host's gog home (#4206; plan
+ * The host's Google home (#4206; plan
  * [`docs/plans/google-workspace.md`](../../../../docs/plans/google-workspace.md)
  * §10, "Hosted: an enforced boundary"): the checks a configured
- * `BRAIN_UI_GOOGLE_HOME` must pass before the host runs gog in it, and the
- * exact worker masks that keep it, and the default homes gog and `brain
- * google` use under the server's HOME, out of every worker's view.
+ * `BRAIN_UI_GOOGLE_HOME` must pass before the host reads its token file,
+ * and the exact worker masks that keep it, and the default home `brain
+ * google` uses under the server's HOME, out of every worker's view.
  *
- * Free of the transport, so the cron runner can lay the same masks without
- * loading gog's code.
+ * Free of the credential, so the cron runner can lay the same masks without
+ * loading the token code.
  */
 import { closeSync, constants, fstatSync, lstatSync, openSync, realpathSync, type Stats } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
-import { workerMaskCover, workerSystemPaths } from "@schlessera/brain-ui-sdk/internal";
+import { workerMaskCover, workerSystemPaths } from "@schlessera/brain-host-runtime/internal";
 import { serverInstallation } from "../brain/host-boundary.js";
 import { canonical } from "../brain/operational-state.js";
 import { sshTransportReads } from "../brain/sync-mirror.js";
@@ -317,31 +317,22 @@ export function googleHomeMask(home: string | undefined, areas: readonly GoogleH
 }
 
 /**
- * gog's own default directories under a HOME, where a gog run without
- * `GOG_HOME` or the XDG variables keeps its configuration, its keyring and
- * OAuth client (data, or the legacy config keyring), state and cache: gog
- * v0.48.1 `internal/config/layout.go` (`resolveKind`, `defaultBase`) and
- * `internal/config/layout_paths.go` (`KeyringDir`).
- */
-export const GOG_DEFAULT_DIRS: readonly string[] = Object.freeze([".config/gogcli", ".local/share/gogcli", ".local/state/gogcli", ".cache/gogcli"]);
-
-/**
  * The standalone `brain google` default home under a HOME:
  * `$XDG_DATA_HOME/brain/google` with `XDG_DATA_HOME`'s default
  * (plan §10, "Standalone: an advisory boundary").
  */
 export const BRAIN_GOOGLE_DEFAULT_DIR = ".local/share/brain/google";
 
-/** Every default home masked under the server's HOME: gog's own, then the standalone CLI's. */
-export const GOOGLE_DEFAULT_DIRS: readonly string[] = Object.freeze([...GOG_DEFAULT_DIRS, BRAIN_GOOGLE_DEFAULT_DIR]);
+/** Every default home masked under the server's HOME: the standalone CLI's. */
+export const GOOGLE_DEFAULT_DIRS: readonly string[] = Object.freeze([BRAIN_GOOGLE_DEFAULT_DIR]);
 
 /**
  * The default homes under the server's HOME, as masks: a credentialed
  * maintenance worker binds that HOME back read-only, so a token an operator
- * created there with a bare `gog` or `brain google` is otherwise in its view.
- * Each is the directory the default resolves to, its links resolved, so a
- * default linked elsewhere (outside HOME too) masks the directory gog would
- * open. It is laid only for an existing directory where a mask is safe
+ * created there with a bare `brain google` is otherwise in its view. Each is
+ * the directory the default resolves to, its links resolved, so a default
+ * linked elsewhere (outside HOME too) masks the directory `brain google`
+ * would open. It is laid only for an existing directory where a mask is safe
  * ({@link maskable}: never into the brain) and a worker can reach
  * ({@link reachable}).
  */
@@ -388,7 +379,7 @@ export function googleWorkerMasks(home: string | undefined, layout: GoogleHomeLa
 /**
  * The cron runner's worker masks: the native manager's private paths and the
  * Google masks for its brain, database and HOME, as the server lays them. It
- * runs no gog and checks no home, so it holds nothing open.
+ * calls no Google endpoint and checks no home, so it holds nothing open.
  */
 export function cronWorkerMaskPaths(config: Pick<CronConfig, "googleHome" | "brainPath" | "dbPath" | "moduleDiscoveryEnv" | "childEnv">, privatePaths: readonly string[]): string[] {
   // A sync job's SSH transport gets the job's environment.

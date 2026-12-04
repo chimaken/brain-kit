@@ -1,8 +1,9 @@
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
-import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
-import type { WorkerNoteFacts } from "@schlessera/brain-ui-sdk/internal";
+import { BackendRequestError, FastOutputUnavailableError } from "@schlessera/brain-ui-sdk/server";
+import type { WorkerNoteFacts } from "@schlessera/brain-host-runtime/internal";
 import { requireWorkerHostRecorded } from "../../agent/worker-host.js";
 import { createTurnRecorder, type TurnRecorder } from "../../activity/recorder.js";
+import { restrictFailedCheckouts } from "../../brain/checkout-restrictions.js";
 import { BudgetExceeded, BudgetUnavailable } from "../../brain/turn-budgets.js";
 import { withTurnScope } from "../frames.js";
 import type { WsHost } from "../host.js";
@@ -11,6 +12,7 @@ import type { HostWork, QueuedFollowUp, RunningTurn } from "../turns.js";
 import type { RunBilling } from "./billing.js";
 import { budgetAttribution, budgetEvent } from "./budget.js";
 import type { SessionSlot, TurnLifecycle, TurnRun } from "./types.js";
+import { hostStopOf, stopTurnForHost } from "../host-stop.js";
 
 type WorkerHostAdmission =
   | { readonly kind: "admitted"; readonly identity: WorkerNoteFacts["identity"] | undefined }
@@ -20,7 +22,8 @@ type WorkerHostAdmission =
  * The host check every interactive or voice turn repeats, before transcript,
  * source or failure recording and before any runtime initialization.
  */
-export async function admitWorkerHost(host: WsHost, backend: AgentBackend, work: HostWork | undefined): Promise<WorkerHostAdmission> {
+export async function admitWorkerHost(host: WsHost, backend: AgentBackend, work: HostWork | undefined,
+  outputSpeed?: import("@schlessera/brain-ui-sdk/protocol").OutputSpeed | null): Promise<WorkerHostAdmission> {
   try {
     const workerHost = await requireWorkerHostRecorded(host.brainPath ?? process.cwd(), "ordinary", host.activity?.runtime, { identitySentinelDirectory: host.identitySentinelDirectory });
     const identity: WorkerNoteFacts["identity"] | undefined = workerHost?.identity === "separate_uid" && workerHost.workerUid !== undefined
@@ -30,6 +33,9 @@ export async function admitWorkerHost(host: WsHost, backend: AgentBackend, work:
     // gains a voice posture, before any native maintenance workers start.
     if (backend.id === "pi" && work?.posture === "voice")
       throw new BackendRequestError("The pi backend declares no voice tool posture; a voice turn cannot run on it.");
+    // A fast session never runs at another speed (#4310): a backend without
+    // the mode is refused here, before any runtime starts.
+    if (outputSpeed === "fast" && !backend.capabilities.fastOutput) throw new FastOutputUnavailableError(`the ${backend.id} backend has no fast output mode`);
     return { kind: "admitted", identity };
   } catch (error) {
     return { kind: "denied", error };
@@ -45,6 +51,9 @@ export async function admitWorkerHost(host: WsHost, backend: AgentBackend, work:
  */
 export function armTurnTimeout(host: WsHost, turn: RunningTurn, abortController: AbortController): ReturnType<typeof setTimeout> {
   const timeoutHandle = setTimeout(() => {
+    // A host stop already ended this turn and drained it (#4565); the
+    // deadline passing while it unwinds is not a timeout.
+    if (hostStopOf(turn)) return;
     host.log.emit({
       severityText: "WARN",
       body: "turn timed out",
@@ -53,8 +62,8 @@ export function armTurnTimeout(host: WsHost, turn: RunningTurn, abortController:
       attributes: { ...turnLogAttributes(turn), "timeout.ms": host.turnTimeoutMs },
     });
     turn.timedOutTurnId = turn.turnId;
-    abortController.abort();
     host.coordinator.drainPendingForTurn(turn, "Turn timed out");
+    abortController.abort();
   }, host.turnTimeoutMs);
   turn.timeoutHandle = timeoutHandle;
   return timeoutHandle;
@@ -75,6 +84,7 @@ export function createRunRecorder(
   abortController: AbortController,
   work: HostWork | undefined
 ): TurnRecorder | undefined {
+  const turnId = turn.turnId;
   return host.activity
     ? createTurnRecorder(
         {
@@ -86,7 +96,9 @@ export function createRunRecorder(
           ...(host.activity.governanceDb ? { governanceDb: host.activity.governanceDb } : {}),
           ...(host.activity.governanceWrites ? { governanceWrites: host.activity.governanceWrites } : {}),
           ...(host.brainPath ? { brainPath: host.brainPath } : {}),
-          abort: error => abortController.abort(error),
+          // Every recorder stop is a safety-recording failure.
+          abort: error => stopTurnForHost(host, turn, turnId, abortController, "safety_recording", error),
+          hostStop: () => hostStopOf(turn, turnId),
         },
         {
           turnId: turn.turnId,
@@ -148,6 +160,7 @@ export async function admitGovernedTurn(run: TurnRun): Promise<GovernedAdmission
     throw new Error("A draft profile requires the matching first-send identity and correlation.");
   const preference = origin === "interactive"
     ? host.sessionProfiles?.preference(turn.principalId, resumeId, resumeId ? undefined : initial.profileDraftId) : undefined;
+  const codeChanges = host.sessionProfiles?.codeChanges(turn.principalId, resumeId, resumeId ? undefined : initial.profileDraftId) ?? false;
   if (host.governedTurns) lifecycle?.mark("governedStartedAt");
   else lifecycle?.skip("governed");
   // Only a backend whose turn runs on the host inference relay can name
@@ -162,14 +175,14 @@ export async function admitGovernedTurn(run: TurnRun): Promise<GovernedAdmission
   abortController.signal.throwIfAborted();
   const handoffSource = !resumeId && turn.turnId === slot.firstTurnId ? initial.handoffHooks?.sourceSessionId : undefined;
   held.governedHold = await host.governedTurns?.begin(turn.turnId, abortController.signal, origin, preference, {
-    ...(inferenceOrigin ? { inferenceOrigin } : {}), ...(resumeId ? { sessionId: resumeId } : {}), ...(handoffSource ? { inherit: [handoffSource] } : {}) }, governedTimer);
+    codeChanges, ...(inferenceOrigin ? { inferenceOrigin } : {}), ...(resumeId ? { sessionId: resumeId } : {}), ...(handoffSource ? { inherit: [handoffSource] } : {}) }, governedTimer);
   const governedHold = held.governedHold;
   if (governedHold) lifecycle?.mark("governedAcquiredAt");
   if (!governedHold || !host.budgets) lifecycle?.skip("budget");
   if (!governedHold || !host.journal) lifecycle?.skip("journal");
   if (governedHold && host.budgets) {
     lifecycle?.mark("budgetStartedAt");
-    try { await host.budgets.begin(turn.turnId, resumeId, governedHold.policy.policy, billing?.pricingRoute); }
+    try { await host.budgets.begin(turn.turnId, resumeId, governedHold.policy.policy, billing?.pricingRoute, turn.outputSpeed ?? undefined); }
     catch (error) { if (error instanceof BudgetExceeded) throw error; throw new BudgetUnavailable(); }
   }
   if (governedHold && host.budgets) lifecycle?.mark("budgetAdmittedAt");
@@ -179,17 +192,18 @@ export async function admitGovernedTurn(run: TurnRun): Promise<GovernedAdmission
   } catch { throw new BudgetUnavailable(); }
   if (governedHold) recorder?.setWorkerProfile(governedHold.sandbox.profile ?? "strict");
   if (governedHold && host.journal) {
+    host.journal.evidence?.(turn.turnId, lifecycle?.hold, () => run.held.turnEgress?.inferenceInFlight() ?? false);
     lifecycle?.mark("journalStartedAt");
     await host.journal.begin(turn.turnId, { sessionId: turn.sessionId ?? null,
       actor: origin, model: run.mainModel,
-      profile: heldProfile(run), policyHash: governedHold.policy.hash },
+      profile: heldProfile(run), workspacesWritable: codeChanges && governedHold.sandbox.areas.some(area => area.name === "workspaces" && area.mount.writable), workspaceMissing: governedHold.sandbox.areas.some(area => area.name === "workspaces" && !area.mount.writable && area.mount.missing), workspaceReadOnly: governedHold.sandbox.areas.some(area => area.name === "workspaces" && !area.mount.writable && !area.mount.missing), policyHash: governedHold.policy.hash },
     error => {
       // A real timeout/cancel already won; never relabel that terminal.
       if (abortController.signal.aborted || turn.cancelled) return;
       stops.journal = error;
-      abortController.abort(error);
-      host.coordinator.drainPendingForTurn(turn, error.message);
+      stopTurnForHost(host, turn, run.turnId, abortController, "change_journal", error);
     }, abortController.signal, journalTimer);
+    restrictFailedCheckouts(governedHold.sandbox, host.journal.restrictedCheckouts(turn.turnId));
     lifecycle?.mark("journalBeganAt");
   }
   abortController.signal.throwIfAborted();
@@ -244,6 +258,7 @@ async function beginTurnScope(run: TurnRun): Promise<void> {
   const governedHold = run.held.governedHold!;
   const work = current.work;
   await host.scope!.begin(scopeTurnId, { sessionId: turn.sessionId ?? null, principalId: turn.principalId,
+    liveIndexWritable: heldProfile(run) === "governed" && !governedHold.sandbox.providerMasks?.index && !governedHold.sandbox.dataTree,
     origin, model: () => run.mainModel, profile: heldProfile(run), policy: governedHold.policy.policy,
     source: governedHold.policy.source === "default" ? "default" : "policy", hardTimeoutMs: host.turnTimeoutMs,
     current: () => turn.turnId === scopeTurnId && !abortController.signal.aborted && current.authorization.valid && current.authorization.expiresAt > Date.now() && host.isPrincipalAuthorized(current.principalId),
@@ -252,6 +267,6 @@ async function beginTurnScope(run: TurnRun): Promise<void> {
       stops.scope = reason; turn.cancelled = true;
       const frame = withTurnScope({ type: "text_delta", text: reason }, turn, turn.turnId);
       host.sendToClients(frame); work?.observe(frame);
-      abortController.abort(new Error(reason)); host.coordinator.drainPendingForTurn(turn, reason);
+      host.coordinator.drainPendingForTurn(turn, reason); abortController.abort(new Error(reason));
     } });
 }

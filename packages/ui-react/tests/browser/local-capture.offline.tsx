@@ -15,6 +15,7 @@
  */
 import { afterEach, beforeAll, afterAll, expect, test, vi, type TestContext } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
+import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 import { flushSync } from "react-dom";
 import { installFaultNetwork, type FaultNetwork } from "./offline/fault-network.ts";
 import { createRoot, type Root } from "react-dom/client";
@@ -80,6 +81,7 @@ afterAll(() => {
 });
 afterEach(() => {
   navigator.mediaDevices.getUserMedia = realGetUserMedia;
+  localStorage.removeItem("brain-ui:notice-client");
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   FixtureAsr.started = 0;
@@ -219,7 +221,12 @@ test("offline, a tap records on the device: the sink gets ordered chunks and the
   expect(await commands.requestLog(), "no request on the browser's network").toEqual([]);
   // The log could see one: a request now shows up in it.
   await fetch("/__local-capture-probe").catch(() => undefined);
-  expect((await commands.requestLog()).some((url) => url.endsWith("/__local-capture-probe")), "the request log observes the page").toBe(true);
+  await expect
+    .poll(async () => (await commands.requestLog()).some((url) => url.endsWith("/__local-capture-probe")), {
+      timeout: watchdogMs(5_000),
+      message: "the request log observes the page",
+    })
+    .toBe(true);
   expect(s.net.requests.at(-1)?.url, "and so does the in-page spy").toMatch(/\/__local-capture-probe$/);
   new WebSocket("ws://local-capture.invalid/");
   expect(s.net.sockets.slice(before.sockets).filter((socket) => socket.url !== s.ui.wsUrl()).length, "and a socket of anyone else's").toBe(1);
@@ -315,6 +322,23 @@ test("a refused microphone shows the denial, keeps focus on the mic and leaves t
   expect(field(s).value).toBe("Ithaca");
   await settle(s);
   expect(s.gum.calls, "no second prompt").toBe(1);
+});
+
+test("dismissing the denial from the keyboard hands focus back to the mic (#4828)", async (ctx) => {
+  const s = await mount(ctx, { gum: async () => { throw new DOMException("Permission denied", "NotAllowedError"); } });
+  // Found by its place in the kit's mic slot, never by its accessible name:
+  // the composer's own focus return must not depend on the wording either.
+  const resting = () => s.host.querySelector<HTMLElement>("[data-composer] [data-composer-mic] button.bk-voice-mic");
+  await expect.poll(resting, { message: "the resting mic is drawn" }).not.toBe(null);
+  await userEvent.click(resting()!);
+  await expect.poll(() => notice(s)?.querySelector("[data-capture-message]")?.textContent, { message: "the denial copy" })
+    .toBe("Brain can't use the microphone. Allow it in your browser's site settings, then tap Record again.");
+  const dismiss = notice(s)!.querySelector<HTMLElement>('[aria-label="Dismiss capture notice"]')!;
+  dismiss.focus();
+  expect(document.activeElement, "Dismiss holds focus").toBe(dismiss);
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => notice(s)?.querySelector("[data-capture-message]") ?? null, { message: "the notice goes" }).toBe(null);
+  await expect.poll(() => document.activeElement, { message: "focus returns to the mic" }).toBe(resting());
 });
 
 test("a browser that cannot record on the device says so, with no mic claiming to", async (ctx) => {

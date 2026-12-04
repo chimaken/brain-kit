@@ -3,6 +3,61 @@
 Authoritative component of the [integration contract](../integration-contract.md).
 Its [shared scope and versioning policy](../integration-contract.md) apply to every section below.
 
+## Explicitly typed `@schlessera/brain-ui-sdk/schemas` exports (breaking, 0.45.0, #5138)
+
+- Every `*Schema` exported from `@schlessera/brain-ui-sdk/schemas` (protocol,
+  safety, track and trust-rule schemas) is now explicitly annotated as
+  `z.ZodType<T>` (where `T` is the schema's wire/protocol output type) instead
+  of exporting the inferred Zod builder AST (`ZodObject`,
+  `ZodDiscriminatedUnion`, `ZodEnum`, etc.).
+- **Breaking change:** TypeScript consumers that reached into Zod builder
+  internals on public `./schemas` exports (`.shape`, `.options`, `.extend`,
+  `.omit`, `.pick`) no longer type-check. Validate against the public schema's
+  `.parse()` / `.safeParse()` / `.refine()` methods instead, or import the
+  corresponding TypeScript interface from `@schlessera/brain-ui-sdk/protocol`.
+- Runtime validation semantics, strictness, defaults, refinements and error
+  messages are unchanged, and `packages/ui-sdk/tests/schema-parity.test-d.ts`
+  continues to enforce bidirectional structural parity between the backing
+  definitions and `./protocol.ts`.
+- `@schlessera/brain-ui-sdk/internal` adds three first-party sub-schemas
+  (`activityBackendMcpInitSchema`, `hygieneReviewCountsSchema`,
+  `turnFailureSchema`) for lockstep `@schlessera/brain-ui-server` callers; these
+  are internal implementation sharing with no external compatibility promise.
+
+## Stable, scoped network approvals (additive, 0.45.0, #4966, #3595, #4967)
+
+- `@schlessera/brain-ui-sdk/protocol` (and `.` / `./client` re-exports) adds
+  `APPROVAL_UPDATES_CAPABILITY`, `NETWORK_APPROVAL_SCOPES_CAPABILITY`,
+  `NETWORK_GRANTS_CAPABILITY`, `NetworkApprovalScope`, `NetworkApprovalOffer`,
+  `NetworkGrantView`, `SessionNetworkGrantsResponse`,
+  `ToolResolutionExpiryCause`, `ServerNetworkGrants` (member of `ServerMessage`
+  and `ConsumerServerMessage`), capability flag constants advertised in
+  `ClientHello.capabilities` and `ServerHello.capabilities`, and optional fields
+  on `ServerToolApprovalRequest`, `ClientToolApproval`, `ClientToolDenial` and
+  `ServerToolResolution`.
+- `@schlessera/brain-ui-sdk/schemas` exports `networkApprovalScopeSchema`,
+  `networkApprovalOfferSchema`, `networkGrantViewSchema`,
+  `sessionNetworkGrantsResponseSchema`, `serverNetworkGrantsSchema` and
+  `toolResolutionExpiryCauseSchema`, and validates the additive fields on
+  approval and capability frames.
+- `@schlessera/brain-ui-sdk/client` advertises `approvalUpdates`,
+  `networkApprovalScopes` and `networkGrants` in `client_hello` and accepts
+  the extended `ClientToolApproval` / `ClientToolDenial` frames via
+  `BrainUiClient.send`.
+- `@schlessera/brain-ui-sdk/server` exports `NetworkCardController` (whose
+  optional `signal` aborts orphaned waits), and adds optional `revision`,
+  `origin`, `network` and `networkCard` on `PermissionRequest` and
+  `networkScope` / `grantedByGrant` on `PermissionDecision`.
+- `@schlessera/brain-ui-kit` exports presentational `NetworkApprovalCard`
+  (`NetworkApprovalCardProps`, `NetworkApprovalState`,
+  `NetworkApprovalScopeChoice`, `defaultNetworkOutcomeLabel`) and
+  `ApprovalStack` (`ApprovalStackProps`).
+- `@schlessera/brain-ui-react` adds `BrainApi.listNetworkGrants(sessionId)` and
+  `BrainApi.revokeNetworkGrant(sessionId, grantId)`, extends approval state
+  with in-place revision updates, arming-window protection, sending state,
+  origin grouping and truthful expiry receipts. No existing export is removed
+  or narrowed.
+
 ## Event-loop-free worker checks (internal #2416)
 
 The SDK's `/internal` entry adds `probeWorkerHostAsync`,
@@ -23,6 +78,15 @@ maintenance admission included, still runs when it is called.
 This is internal compatibility wiring under the internal-entry classification
 below. It changes no ordinary package signature, CLI/MCP/HTTP envelope,
 frontmatter meaning or credential authority, and requires a patch changeset.
+
+
+Workspace inspection adds optional `legacyWorkspaceNote` preparation and
+`WorkerNoteFacts.legacyWorkspaces` qualification facts for first-party read-only
+handoffs (#4295). The historical note retains refused alias/scan-limit results;
+it never fabricates a writable mount or grants authority. Asynchronous
+preparation resolves this compatibility scan off the host event loop, within
+its existing preparation, and ordinary callers explicitly default to inspection.
+These are internal rendering facts, not provider input or a new extension seam.
 
 ## Native maintenance preparation (internal #2300 / #2343)
 
@@ -45,6 +109,29 @@ frontmatter meaning or credential authority, and requires a patch changeset
 rather than an additive public-contract feature.
 
 ## Tool execution evidence (internal #2834)
+
+The optional internal `StartTurnRequest.startupTiming` observer (#4285/#4286)
+offers `start(name)` (returns an end callback), `worker(name, durationMs)`,
+`missing(name)` and `received()`. Both first-party backends use the host-owned
+lifecycle timer, including startup before the first bridge frame. The observer
+is stripped from Pi's serialized init environment. It supplies no authority,
+never reaches provider inputs, and is optional for older hosts. The internal
+inference relay's optional `received(path)` notification runs after method and
+route checks, before admission/body reading; its exception is ignored.
+See [Host turn lifecycle](wire.md#host-turn-lifecycle-additive) for the persisted
+fields, clocks and missing-evidence semantics. New phases are persisted in
+`openSubPhases`; the legacy `subPhases` enum remains unchanged for older SDKs.
+
+The experimental toolkit helper `safeStartupTiming(observer)` preserves an
+optional observer's arguments and method receivers while suppressing exceptions
+from every method and returned step completion, including rejected promises
+and thenables. Diagnostic promises are consumed without awaiting them, so a
+pending sink cannot hold up observed work. Relay receipt and request-event
+diagnostics have the same boundary. Both first-party backends use
+it so unavailable diagnostics cannot refuse work or escape a worker's cleanup
+ownership. An initialization response observed before the deferred worker
+launch cannot start a later `runtime_to_sdk_init` interval; that stage is
+recorded as missing instead.
 
 `StartTurnRequest` adds optional `@internal toolExecution(toolUseId, path)`, a
 server-only callback a backend calls before a call's `tool_result` with where
@@ -297,6 +384,28 @@ session's row. A custom catalog that ignores the argument keeps today's
 behaviour, so typed-only chats stay undeletable. Semantics are in the
 [HTTP](../http-api.md#explicit-chat-deletion-additive-3230) component.
 
+<a id="per-session-output-speed-additive-4310"></a>
+
+## Per-session output speed (additive, #4310)
+
+`@schlessera/brain-ui-sdk/protocol` exports `OutputSpeed` (`"standard" |
+"fast"`), `OUTPUT_SPEEDS` and `isOutputSpeed`. `StartTurnRequest` adds optional
+`outputSpeed`: the session's fixed speed, which the host stores when the
+session starts and passes unchanged on every turn of it, resumes included;
+absent is a session that predates the choice. `BackendCapabilities` adds
+optional `fastOutput?: boolean`. A host refuses a fast session for a backend
+without it before the backend starts. `@schlessera/brain-ui-sdk/server`
+exports `FastOutputUnavailableError`, a `BackendRequestError` with
+`errorClass: "fast_output_unavailable"` and a named `reason`, which a backend
+throws instead of running a fast session at another speed. The Claude backend
+advertises the capability: it serves fast output only through a first-party
+upstream, pins the speed as a flag setting, and refuses before prompt release
+unless the runtime reports fast output on. A direct fast turn also runs under
+the runtime's own first-party provider policy (`managedSettings.allowedProviders`)
+and is admitted only when the runtime reports that policy in force; a relayed
+turn's route is qualified by the relay. The pi backend refuses fast
+sessions.
+
 ## Native history removal (additive, #3229)
 
 `BackendCapabilities` adds optional `historyRemoval?: boolean`, and
@@ -412,7 +521,7 @@ and draws nothing for it on a `plain` surface. Omitted, the row is unchanged.
 `StatusIndicator`, there. The indicator replaces the save line that was under
 the field
 ([the D52 amendment](../decisions/design-kit/sessions-and-drafts.md)).
-`DraftSaveLine`'s behaviour is unchanged where it is still used.
+The save line itself was removed once nothing drew it (#4679).
 
 `BrainUiConnection.drafts` gains `checkSave(draftId)`. It is Check again for a
 draft save whose answer was lost: one `GET /api/drafts/:draftId`, never a save.
@@ -741,6 +850,17 @@ Callers keep the gap to each interactive neighbour that the design-kit record
 states. The `.bk-hit` class is usable on any element with a handler, from the
 same stylesheet.
 
+## UI-kit IconButton reach (additive, 0.46.0, #5243)
+
+`IconButtonProps.reach?: boolean` adds the kit's `.bk-hit` class and a
+`data-reach` attribute. A reaching `sm` IconButton keeps its 28px paint under
+`any-pointer: coarse`, where it used to grow to 44px, and its target reaches
+44px on each axis, centred on that paint. Without the prop, or under a fine
+pointer, an IconButton renders and hit-tests exactly as before. A `md`
+IconButton is already 44px and is unchanged. Callers keep the gap to each
+interactive neighbour that the design-kit record states. This ships in a
+minor.
+
 ## UI-kit action accessibility and loading (additive #1756)
 
 `ButtonProps.ariaDescribedBy?: string` forwards the supplied element IDs to
@@ -968,7 +1088,10 @@ private member is.
 
 Entry points named `/internal` (`@schlessera/brain/internal`,
 `@schlessera/brain/internal/graph`, `@schlessera/brain/internal/apify` (additive, #3162),
-`@schlessera/brain-common/internal/apify` and `@schlessera/brain-common/internal/apify-operations` (additive, #3162),
+`@schlessera/brain/internal/read-definitions` (additive, #4325: the read tools' static definitions, loading no database),
+`@schlessera/brain-apify/internal` and `@schlessera/brain-apify/internal/catalog` (additive, #3162; moved out of `brain-common` by #5256),
+`@schlessera/brain-host-runtime/internal` (#5256),
+`@schlessera/brain-common/internal/module-settings-fields` (additive, #4716),
 `@schlessera/brain-scrape/internal`, `@schlessera/brain-render-template/internal`,
 `@schlessera/brain-ui-kit/internal`, `@schlessera/brain-ui-sdk/internal`,
 `@schlessera/brain-ui-sdk/internal/client`, `@schlessera/brain-ui-server/internal`,
@@ -1023,6 +1146,59 @@ uncertain, follow a maintainer ruling per item:
   `applyExportLinkPolicy` and `protectExportLinkDestinations`; geo's
   `MAX_ROUTE_BYTES`, in the new `@schlessera/brain-geo/internal`.
 
+**Breaking pre-1.0 (0.45.0, #5256): the host runtime package.** The Linux
+worker sandbox and launcher, the maintenance worker, the egress proxy, the
+provider and inference relays and the root-owned native Btrfs storage service
+ship in `@schlessera/brain-host-runtime`, which builds on the SDK
+([the package split](../decisions/daemon-rule-package-split.md), maintainer
+Re-ruling 7). Its ordinary entry exports `handleRequestImageMask` and
+`ImageMaskHandlerOptions`, `@experimental` until 1.0, which leave
+`@schlessera/brain-ui-sdk/server` under the
+[maintainer's ruling on #5256](https://github.com/schlessera/brain-kit/issues/5256#issuecomment-7390799303)
+(option A): a mask beside a scratch draft may be checked by `git check-ignore`
+in a sandboxed maintenance worker, which is host runtime. Its behaviour is
+unchanged. It is the one bridge tool a backend cannot build from `/server`
+names alone. The `brain-native-store` bin moves with the service: install
+`@schlessera/brain-host-runtime`, not `@schlessera/brain-ui-sdk`, to run it.
+The runtime's first-party names move from `@schlessera/brain-ui-sdk/internal`
+to `@schlessera/brain-host-runtime/internal`, apart from the type
+declarations the SDK's own `@internal` and `@experimental` fields name
+(`WorkerSandbox`, `WorkerStartupView`, `MaintenanceHost` and what they
+reach), which stay in the SDK and are re-exported by the host runtime.
+
+**Additive (0.45.0, #5256): the rest of the shared backend toolkit.** Under
+[the toolkit rule](../decisions/backend-authoring-toolkit.md) (a helper both
+shipped backends import is public; one backend's helper lives in that
+backend), what both backends still imported from
+`@schlessera/brain-ui-sdk/internal` is public and `@experimental` until 1.0:
+
+- on `@schlessera/brain-ui-sdk/server`: `describeClient`,
+  `promptPrefixFingerprint`, `sessionPromptContext`,
+  `sessionPromptContextLocation` and `SessionPromptFacts`, `sessionReplay` and
+  `sessionReplayLocation`, `projectConversationGuidance`,
+  `toolAdmissionSafety`, `safetyAdmissionRefusal`, `AdmissionSafety`,
+  `AdmissionSafetySnapshot` and `AGENT_INFERENCE_CREDENTIAL_ENV`;
+- on `@schlessera/brain-host-runtime`, the worker-execution and
+  sandbox-policy helpers: `compileWorkerCommandPolicy`, `denyWorkerCommand`,
+  `requestPolicyPermission`, `workerCommandPolicyNote` with
+  `CompiledWorkerCommandPolicy`, `WorkerCommandPolicy` and `WorkerCommandRule`,
+  and `workerExecHelpers`, `workerProviderCredentials`,
+  `workspaceWriteRefusal` and `RTK_WORKER_ENV`.
+
+Their behaviour is unchanged. They leave `/internal`, which carries no
+compatibility promise, as do the `/internal` copies of `handleTurnTemp`,
+`TurnTempPurgeRecord` and `TurnTempAccess`, already public on `/server`. The
+Claude backend's display-title helper `stripHostContextFromTitle` moved into
+that backend. A test (`packages/ui-sdk/tests/backend-toolkit.test.ts`) fails
+when a name on the SDK's `/internal` is imported by both backends, or by one
+backend alone without the SDK, the host server or the host runtime sharing it.
+
+**Additive (0.45.0, #5256): cache-free frontmatter parsing for modules.**
+`@schlessera/brain/module` exports `parseFrontmatter` with
+`FrontmatterParseOptions` and `ParsedFrontmatter`, the parser every package
+uses, which never reads or writes gray-matter's process-wide cache. The
+first-party modules use it instead of `@schlessera/brain-common`.
+
 **Additive in 0.42.0 (#1703):** `/server` exports `handleTurnTemp`,
 `TurnTempAccess` and `TurnTempPurgeRecord` for the scoped usage/purge tool.
 Its input contract is exported alongside the other bridge contracts; the
@@ -1035,8 +1211,7 @@ shipped backends need to give the host the same behavior and security posture
 is public on `@schlessera/brain-ui-sdk/server`, each declaration tagged
 `@experimental` until 1.0: the bridge-tool handlers (`handleAskUser`,
 `handleAskUserForm`, `handleAskUserList`, `handleAskUserRank`,
-`handleGetCurrentLocation`, `handleQueryActivity`, `handleRequestImageMask`,
-`handleShowBlock`, with `ImageMaskHandlerOptions` and
+`handleGetCurrentLocation`, `handleQueryActivity`, `handleShowBlock`, with
 `LocationHandlerOptions`) and `BRIDGE_TOOL_POSTURE`; the exec wrapper
 (`wrapCommand`, `validateExecWrapper`, `EXEC_WRAPPER_ENV`, `EXEC_KILLER_ENV`);
 the subprocess environment filter (`filterSubprocessEnv`,
@@ -1357,7 +1532,7 @@ The additive server-only `BackendActivityEvent` variants `policy_block` and
 `policy_confirm` (#1661) contain `{ toolUseId, payload }`. The payload names the
 Bash tool/input, truncation, original policy-file rule index/pattern/reason and
 captured policy hash; confirmation also records its approved, declined,
-cancelled or timed-out decision. Both adapters report these through the existing
+cancelled, timed-out or host-stopped (#4565) decision. Both adapters report these through the existing
 Activity callback. The host supplies turn/session/actor/profile attribution and
 keeps the validated governance receipt after Activity detail pruning. They add
 no client frame and confer no execution authority.
@@ -1713,6 +1888,18 @@ withhold input until the bounded SDK handshake completes. A contradictory
 later init version ends the turn through the existing error/result envelopes;
 compatibility adds no wire fields and changes no measured verdict.
 
+**Additive static cache policy (#4815):** `CreateAppOptions.staticImmutablePrefix?: string`
+names one URL path prefix under `staticRoot` (such as `"/assets/"`) whose files
+the build names by content hash. It has no default and no effect without
+`staticRoot`. `createApp` rejects a value that does not start and end with `/`,
+and `/` itself, before it creates any resource. A static file found under the
+prefix is served with `Cache-Control: public, max-age=31536000, immutable`;
+every other found file and the `index.html` deep-link fallback carry
+`Cache-Control: no-cache`. A `.br`, `.zst` or `.gz` sibling is served with
+`Content-Encoding` and `Vary: Accept-Encoding` to a request that accepts it.
+The `GET /*` row stays Internal in the HTTP inventory; the headers are
+described there but are not themselves a compatibility promise.
+
 <a id="html-renderer-budgets"></a>
 
 ## HTML renderer budgets
@@ -1786,7 +1973,84 @@ body. A refusal is a failed fetch and keeps the existing permissive
 outcome. `ScrapeClient` and `createBrowserSession` pass their User-Agent
 into the cache they construct. Every HTTP redirect to a URL with embedded
 credentials is now refused. All of this is additive and ships in a minor.
-Browser navigation has no address policy.
+Browser navigation had no address policy until
+[#5252](#browser-session-address-policy-5252).
+
+<a id="robots-txt-cache-lifetime-additive-0450-4813"></a>
+
+## Robots.txt cache lifetime (additive, 0.45.0, #4813)
+
+A `RobotsCache` keeps an origin's answer for a limited time instead of for
+its whole life. `RobotsCacheOptions` gains four optional fields: `maxAgeMs`
+(default 24 hours, RFC 9309's limit) for a definite answer, meaning a 200
+with or without rules or a 4xx; `failureMaxAgeMs` (default 5 minutes) for a
+failed fetch, meaning a 5xx, a thrown or timed-out fetch or an exceeded bound;
+`maxEntries` (default 1,000 origins, least recently used dropped first); and
+`now`, a millisecond clock for tests. An expired entry is fetched again on the
+next check, and concurrent checks still share one in-flight fetch, including
+that reload. What a failed fetch means is unchanged: it stays permissive. A
+cache that lives for one scrape run behaves as before; one held for days, like
+the hosted Apify site-permission checker's, now reads robots.txt again daily
+and retries a failed fetch after five minutes. Additive; ships in a minor.
+
+<a id="scrape-fetch-max-bytes-additive-4768"></a>
+
+## Bounded response bodies (additive, #4768)
+
+`FetchOptions` (`@schlessera/brain-scrape`) gains an optional `maxBytes`. When
+it is set, `ScrapeClient.getJson`, `getPage` and `getText` read at most that
+many bytes of a response body, including the body of a non-2xx response they
+quote in their error: a longer body is refused as it streams in, its stream
+is cancelled, and the call rejects (`response body exceeds N bytes`; a non-2xx
+error keeps its status and names the refusal in place of the body). Unset,
+the helpers read the whole body as before, and `get` always returns its
+`Response` unread and unbounded, with its final `url`. The default
+robots.txt fetcher refuses a body over its `maxBytes` through the same
+reader. Additive; ships in a minor.
+
+Valid bounds (#4963): `maxBytes` is a whole number of bytes, `0` or more.
+`getJson`, `getPage` and `getText` refuse any other value (`NaN`, `Infinity`,
+a negative or a fractional number) with a `RangeError` that names
+`FetchOptions.maxBytes`, before any request is made, and `RobotsCache` refuses
+such a `RobotsCacheOptions.maxBytes` when it is built. Before, `NaN` and
+`Infinity` read the whole body and a negative bound refused every non-empty
+one. `0` reads only an empty body. Every valid value keeps its meaning; ships
+in a patch.
+
+<a id="scrape-body-deadline-1817"></a>
+
+## Body reads within the request deadline (#1817)
+
+`ScrapeClient.getJson`, `getPage` and `getText` now read a response body
+within the final attempt's `timeoutMs`, which before stopped at the response
+headers. A body still arriving at the deadline, including the body of a
+non-2xx response they quote in their error, is cancelled and the call rejects
+with `response body not read within N ms` (a non-2xx error keeps its status
+and names the timeout in place of the body). A body timeout is not retried.
+`get` still returns its `Response` with an unread body that has no deadline.
+`FetchOptions.timeoutMs` gains documentation for both. A behaviour correction;
+ships in a patch.
+
+<a id="browser-session-address-policy-5252"></a>
+
+## Browser session address policy and draining close (additive, 0.45.0, #5252)
+
+`BrowserSessionOptions` (`@schlessera/brain-scrape`) gains optional
+`addressPolicy` (`"any" | "public-only"`, default `"any"`) and `lookup`.
+With `"public-only"`, every HTTP(S) request a page makes is checked against
+the HTTP client's address rules before robots.txt or pacing, and any other
+scheme except `data:`, `blob:` and `about:` is refused. A refused main-frame
+navigation rejects `load` with `NonPublicAddressError`; any other refused
+request is aborted and the page carries on. A supplied `robots` cache must
+carry the same policy, or `createBrowserSession` throws a `TypeError`.
+`runAdapters` passes its client's `addressPolicy` to the browser it
+constructs. The default policy changes nothing.
+
+`BrowserSession.close()` now lets loads already running finish, each within
+its page budget, before it closes or disconnects the browser; queued and new
+loads are still refused at once, and every call returns the same settlement.
+Before, it closed the browser under running loads. Additive; ships in a
+minor.
 
 <a id="browser-scraping-navigation-policy"></a>
 
@@ -1816,6 +2080,11 @@ preconstructed BrowserSession retains the policy state chosen by its caller.
 `RateLimiter.acquire(host, delayMs?, signal?)` and an injected clock's
 `sleep(ms, signal?)` accept cancellation without granting a request or
 letting another waiter overtake a preceding acquisition.
+`BrowserSessionOptions` also accepts an optional `queueTimeoutMs` wait budget
+(additive minor); `createBrowserSession` validates `concurrency` (positive
+integer) and `maxQueue` (non-negative integer or `Infinity`) synchronously,
+rejects `load()` calls and queued waiters after `close()`, and detaches
+`page.close()` so a wedged page teardown cannot retain semaphore capacity.
 
 `pageBudgetMs` bounds the whole page operation after concurrency admission,
 including acquisition, policy waits, navigation and extraction. A refusal
@@ -3219,7 +3488,9 @@ usable sections within tolerance of B's usable sections. Bounds use distance's
 1-Lipschitz property to expose uncertainty. The default spacing is
 `max(0.1,min(5,toleranceM/4))` metres; explicit spacing is >0 and ≤1,000 m.
 Tolerances are finite, nonnegative and at most Earth's half-circumference.
-100,000 samples / 5,000,000 comparisons bound analysis. Zero usable length in A,
+100,000 samples / 5,000,000 comparisons bound analysis; the comparison bound counts
+the edge comparisons performed, and an input is refused only when that count is
+reached (the sample bound still refuses before any comparison). Zero usable length in A,
 no usable line in B, ambiguous antipodal geometry and analysis-limit exhaustion
 return null ratio/covered length/bounds with reasons. Partial inputs remain partial;
 no gaps are filled and no denominator is invented. All helpers require validated
@@ -4653,7 +4924,8 @@ that the configured brain is the manager's authoritative live subvolume.
 Unsupported, absent or mismatched storage refuses startup with setup guidance;
 there is no full-copy fallback.
 
-The SDK ships the host-only `brain-native-store` launcher. It reads one fixed,
+The host runtime (`@schlessera/brain-host-runtime`, #5256) ships the host-only
+`brain-native-store` launcher. It reads one fixed,
 root-owned configuration file and serves a Unix socket; it cannot provision,
 format or resize storage. Its manager operations and checkpoint identities are
 internal implementation details, not a new general filesystem API.
@@ -4910,6 +5182,12 @@ and returns `NativePoolGrowth`:
   (null for a ratio).
 - `omitted` counts comparisons, groups or flags left out to keep one reply
   within the 64 KiB control bound. Unflagged detail goes first.
+
+The private request parser has a separate 512 KiB bound for worst-case escaped
+stat paths. It does not change the 64 KiB control reply, intent-file, stage-row
+or paginated-list limits. Metadata read operations return a small fixed-reader
+ticket over HTTP; stat/list data travels over the existing separately bounded
+reader stream, rather than being embedded in a control reply.
 
 The status is read-only. It neither reconciles, deletes, resets nor reserves
 anything, and nothing in it forecasts savings or freed capacity. It is
@@ -5188,6 +5466,9 @@ independent store/capacity measurements in the
 [maintenance HTTP contract](../http-api.md#storage-maintenance-additive-2011).
 They do not add an agent tool or generic executor. Existing automatic retention
 and owner APIs retain their previous defaults.
+Additive in #4540: the receipt and row `headroom` adds nullable
+`packingRequiredBytes`, core's pack preflight need on a `pack-git` receipt
+([pack headroom](http.md#storage-maintenance-pack-headroom-additive-4540)).
 
 ### Selected attachment application (additive, 0.44.0, #2012)
 
@@ -5231,6 +5512,72 @@ The component performs no I/O; callers own the bounded, deduplicated inventory
 and equivalent complete list. Unknown and nonpositive sizes have no tile area;
 small tiles have no activation target. It preserves one roving tab stop.
 
+### Storage breakdown ownership and rows (additive, #4544)
+
+`StorageMap` keeps its props and `StorageMapItem` shape. Its skin changes:
+ownership is tint, edge and label with no hatching (#4537 D8). Brain tiles
+draw a solid edge, App an inner dotted edge, Operator a dashed edge, and the
+`smaller` aggregate a neutral outline whatever its `owner`. Tiles of at least
+62 × 40 prefix their name with the owner's letter (`B ·`, `A ·`, `O ·`) at
+any width, and the legend decodes the letters. Neighbouring tiles are
+separated by a 2px gutter, with areas proportional before the trim and the
+label and target sizes measured on the drawn tile. It adds optional
+`highlightedId`, `onHighlight(id | null)` and `muted`. A tile's accessible
+name uses the owner word, and the aggregate's ends in "Open list.".
+
+`@schlessera/brain-ui-kit` also exports `StorageMapLegend`, `StorageConsumerList`,
+`StorageConsumerRow`, `StorageFilterRow`, `StorageSelectionBar`,
+`StorageBreadcrumb` and `StorageSummaryRow` with their props types, the types
+`StorageOwner`, `StorageMapLegendOwner`, `StorageSortKey`,
+`StorageSortDirection`, `StorageCrumb`, `StorageGitFacet` and
+`StorageEligibility`, `storageUnknownReason(reason)` and
+`STORAGE_PARTIAL_REASON`. They take pre-formatted strings, numbers and
+callbacks and perform no I/O. A row with a `null` size is the unknown row: a
+`?` mark, `? not measured` and its reason, never a bar or a zero. Rows have no
+Open action; the caller places Open in its inspect panel and the breadcrumb's
+`actions` slot.
+- `StorageConsumerRow` takes `action: "none"` (additive, #4549) for a row with
+  nothing to open, such as a folder's own metadata. It renders as text, with
+  no button, no glyph and no tab stop, in an interactive row's columns, and
+  `onActivate` is optional for it.
+
+### Storage volumes, history and tools (additive, #4542, #4543, #4545)
+
+`@schlessera/brain-ui-kit` exports `CapacityGauge`, `VolumeCard` and
+`VolumeGroup` with their props types and the types `CapacityLevel`,
+`VolumeGroupItem` and `VolumeStatus`. It also exports the gauge geometry:
+`capacityDrawable`, `capacitySegments`, `percentLabel`, `thresholdsValid`,
+`tickLayout`, `CapacityFigures`, `CapacitySegment`, `CapacitySegmentKind`,
+`CapacityThresholds` and `TickLayout`.
+- The gauge draws used → reserved → available against total, with Low and Very
+  low ticks at the fractions its caller passes.
+- An unknown total, or figures that do not add up, draws no bar and shows a
+  text mark.
+- `VolumeGroup` is a radio group with one tab stop.
+
+It exports `HistoryChart`, `EventList` and `Sparkline` with their props types,
+`SCENARIO_DASH`, `projectionReasonText`, and the types
+`HistoryEvidenceReason`, `HistoryMarker`, `HistoryPoint`, `HistoryScenario`,
+`HistoryScenarioWindow` and `HistoryThresholds`.
+- The chart is hand-rolled SVG with an equivalent data table.
+- A `null` point is a gap, never a zero.
+- Each qualified window is one dashed line (#4537 D9), and the chart never
+  forecasts: scenario endpoints and labels arrive as props.
+- `Sparkline` takes `showValue={false}` when its host row prints the value.
+
+It exports `ToolRow` and `ToolList` with their props types and the types
+`ToolRunState`, `ToolChange`, `ToolNotMeasuredReason`, `ToolOutcomeCounts`,
+`ToolHeadroom` and `ToolHeadroomFigure`.
+- A `ToolChange` is either a delta or a not-measured reason, never
+  "unknown → unknown".
+- A missing headroom estimate shows a `?` mark, never a bar.
+- Short headroom never disables Run, because the server decides admission.
+- `actionDisabled` (additive, #4549) holds the action button in place, inert,
+  while the caller has another request in flight, so a focused Run or Cancel
+  keeps focus. It reflects the caller's busy state, not headroom.
+
+All of these take pre-formatted strings, numbers and callbacks, and perform no I/O.
+
 The ui-react Settings selection accepts `storage`. `openSettings("storage")`
 and the existing palette open the same lazy pane after Modules; Models remains
 the default. This adds no main destination or keyboard shortcut. Requests and
@@ -5246,6 +5593,36 @@ authorized guidance read, preserves Settings leave guards and clears the link
 when Storage closes. These additions create no navigation destination, keyboard
 shortcut or new exported component. Evidence is isolated by root, account and
 authentication epoch; forbidden responses clear it.
+
+### Storage pressure policy constants (additive, #4539)
+
+`@schlessera/brain-ui-sdk/protocol` (and the package root) exports the pressure
+policy from the [storage guidance decision](../decisions/storage-guidance.md) as
+named numeric constants. The host's severity computation reads them, so a client
+drawing threshold ticks, bands or recovery copy stays in step with the severity
+`GET /api/storage/guidance` reports:
+
+| Constant | Value | Meaning |
+| --- | --- | --- |
+| `STORAGE_PRESSURE_LOW_PERCENT` | 10 | Low enters at or below this percentage of total available. |
+| `STORAGE_PRESSURE_CRITICAL_PERCENT` | 5 | Critical enters at or below this percentage. |
+| `STORAGE_PRESSURE_LOW_RECOVERY_PERCENT` | 12 | A Low capacity cause recovers only above this percentage. |
+| `STORAGE_PRESSURE_CRITICAL_RECOVERY_PERCENT` | 7 | A Critical capacity cause recovers to Low only above this percentage. |
+| `STORAGE_PRESSURE_LOW_FORECAST_DAYS` | 30 | Low enters when either qualified scenario is within this many days. |
+| `STORAGE_PRESSURE_CRITICAL_FORECAST_DAYS` | 7 | Critical enters when both qualified scenarios are within this many days. |
+| `STORAGE_PRESSURE_LOW_FORECAST_RECOVERY_DAYS` | 45 | A Low forecast cause recovers when both scenarios are beyond this. |
+| `STORAGE_PRESSURE_CRITICAL_FORECAST_RECOVERY_DAYS` | 10 | A Critical forecast cause recovers to Low when either scenario is beyond this. |
+| `STORAGE_PRESSURE_RECOVERY_OBSERVATIONS` | 2 | Consecutive qualifying fresh observations a recovery needs. |
+| `STORAGE_PRESSURE_RECOVERY_SPACING_MS` | 60000 | Minimum time from the first to the last of those observations. |
+| `STORAGE_PRESSURE_EVIDENCE_WINDOW_MS` | 21600000 | Evidence or a refusal older than this (six hours) is not current. |
+
+Percentages compare caller-available bytes with the capacity total. Entry is
+inclusive and recovery strict; a non-depleting scenario counts as beyond every
+recovery horizon. Every active cause must recover, and an owner no-space refusal
+still enters Critical independently of these values. The thresholds are not wire
+fields: no HTTP or wire payload changes, and a client derives threshold bytes
+from a capacity's `total`. A future change to a value is a change of meaning and
+follows the breaking rule.
 
 ### Claude cumulative usage evidence (additive, #2025)
 
@@ -5463,6 +5840,34 @@ Its reads are the `ActivityStore` reads. Its writes may return promises that
 settle after their commit. An `ActivityStore`, whose writes all commit before
 they return, satisfies it. Refusal classes and transaction order are
 unchanged. These shapes change at a pre-1.0 minor under that ruling.
+
+The optional `ActivityStore.lifecycleSnapshot(turnId)` returns a lifecycle and
+its `highWaterSeq` from one read transaction, or null when absent. The built-in
+store provides it. Without either atomic lifecycle reader, REST and the stream
+read the sequence through the store before its lifecycle row; REST still returns
+that conservative `lifecycleSeq` for prior store implementations.
+`ActivityStore.snapshotRun(runId, rootOnly?)` optionally reads only open roots
+with the full run sequence from the same transaction. The index stream lowers
+that floor only before a run change above the shared pump cursor, whose normal
+delta will reach that socket. It keeps the full floor for already-passed
+changes, including reconnects. Older stores returning full run snapshots
+remain supported.
+
+The internal startup observer's `missing(name, omitted?)` accepts an optional
+positive omitted observation count. The safe observer wrapper forwards that
+count without allowing diagnostics to fail a turn. This supports bounded SDK
+sampling and the lifecycle's additive `backendEvidenceOmitted` count.
+
+### Consistent Activity lifecycle snapshots
+
+`ActivityStore` adds optional `snapshotLifecycles({ turnId?, sessionId?, limit? })`,
+returning `{ lifecycles, highWaterSeq }` from one read transaction. Each lifecycle
+includes its separately stored client receipt, and each sequence belongs to that
+same database snapshot. `AwaitableActivityStore` inherits this synchronous read.
+Prior store implementations need not provide it: the Activity stream reads a
+conservative sequence floor before re-reading lifecycle data, permitting replay
+without losing a receipt delta. Existing methods and factory return shapes remain
+compatible. This additive API ships in a minor release.
 
 ### Late Activity session association
 
@@ -5898,9 +6303,9 @@ The live trust projection retains last-valid rules on invalid policy, reports
 an error, and increments its decimal uint64 revision only for trust-list changes.
 Exhausted revisions refuse both new reviews and publication of retained reviews
 before any protected policy write; request revisions above uint64 also refuse.
-The composed host shares its live trust revision with proxy and backend admission. The protected policy proposal publisher refreshes the same projection under the shared brain lock before reporting updated; qualified turn preparation refreshes it too. A synchronous anchored trust-list check refuses stale disk/projection matches during that refresh gap. Invalid policy retains last-valid rules with an error. Ordinary turn budgets, commands and profiles retain their admitted snapshots.
+The composed host shares its live trust revision with proxy and backend admission. The protected policy proposal publisher refreshes the same projection while it holds the shared brain lock, before reporting updated; qualified turn preparation refreshes it too. A synchronous anchored trust-list check never serves stale disk/projection matches during that refresh gap. When stable verified `trusted_sources` differ from the durable projection, such as after a hand edit or sync during an active turn, a live read serves a restricted view rather than refusing (#4352). It keeps the durable revision and policy hash and only the rules the edit left byte-identical. It keeps a source instance only where that rule's selector and `incomingContent` are unchanged. So a removed, retargeted or disabled source fails its own fence with `source_trust_changed`, an added or edited rule authorizes nothing until projected, and unrelated sources, recipients and model relays continue. A read whose anchored verification itself changed still refuses (`stale_revision`). Either case schedules one background reconciliation per reader under the trust projection lock. It waits at most ten seconds and retries by timer one second after a failure, and no turn waits on it. Each reader notifies its own subscribers whenever the view it serves changes: on the restricted view, and when any reader's durable projection lands. While a turn subscribes, the reader also checks the policy's metadata generation every second. An edit is therefore fenced and reconciled without another admission, a Settings read, a new turn or a restart. An owner-policy snapshot is never taken from a restricted view. Invalid policy retains last-valid rules with an error. Ordinary turn budgets, commands and profiles retain their admitted snapshots.
 
-`OriginTrust.refresh` returns without the brain lock when the observed policy hash equals the durable projection's hash and the projection carries no error; otherwise it queues the lock as before, cancellable on turn abort.
+`OriginTrust.refresh` returns without taking a lock when the observed policy hash equals the durable projection's hash and the projection carries no error. Otherwise it queues the trust projection lock (`trust-projection`), never the brain lock (`BRAIN_LOCK_KEY`), cancellable on turn abort, so a changed policy is projected while an index holds the brain lock (#4404). Every durable trust projection write holds the trust projection lock. Lock order: a holder of the brain lock may take the trust projection lock; a holder of the trust projection lock never waits for the brain lock. Settings list, read, prepare, snapshot and repository-approval reads take it inside the brain lock for their refresh only. A Settings commit holds it from its base check through publication and its own post-publication projection, so no other refresh writes a revision between them and the publication proof's `expectedTrustRevision + 1` stays exact. The policy proposal publisher takes it only for its post-publication refresh; a turn refresh that projects the published bytes first leaves that refresh unchanged.
 
 The HTTP boundary admits at most 32 concurrent requests per principal and 256
 for the served brain, including lock waiters; excess requests return retryable
@@ -6144,21 +6549,24 @@ There is no retry queue or persisted mutation authority. A lost commit response
 remains unknown until a new read; reconnect and reload never send a verdict.
 
 The React transcript renders host-owned sidecars independently of chat message
-objects. An explicit turn/tool correlation places a 44px safety indicator on
-that entry and on its collapsed run. Uncorrelated input has a named turn event.
-Persistent details expose source, observation time, provenance, finalization and
-individual human verdicts. The narrow review is **Only this trigger**; a safe
-shield means **Marked safe by you**, never objective verification or removal of
-provider context. Standing-rule choices remain absent. Receipt projections
-never replace newer live evidence; only complete, zero-unresolved, healthy
-coverage can display **Normal policy restored**. Auth loss, selection changes
+objects. Since D59 (#5092) the chat's policy state is a disc at the top-left of
+the transcript, and every review happens in the one chat policy panel it opens.
+An explicit turn/tool correlation places a 44px safety mark on that entry and
+on its collapsed run; tapping it opens the panel at that entry's inputs.
+Uncorrelated input is listed in the panel. The panel exposes source,
+observation time, provenance, finalization and individual human verdicts. The
+default review accepts only that input; an accepted input reads **Accepted by
+you**, never objective verification or removal of provider context, and the
+wire verdict stays `safe`. Receipt projections never replace newer live
+evidence; only complete, zero-unresolved, healthy coverage shows **Normal
+policy**. Auth loss, selection changes
 and retirement discard pending authority. Any retained detail during a same-chat
 refresh is read-only until the new snapshot completes.
 
 
 Transport loss retains already read evidence as **last read**, with review
 capability, pending request authority and normal-policy claims removed. The
-notice and entry indicators keep their geometry while the same owner obtains
+disc and the entry marks keep their geometry while the same owner obtains
 a fresh snapshot. This display cache is partitioned by the host's opaque
 principal key, active session and auth epoch; a missing principal key creates
 a new partition at every hello. It grants no authority. New principals, auth
@@ -6198,8 +6606,11 @@ current accounting and historical diagnostic record exposed as
 the configured allowance. The manager tests each stage's actual allowance
 before classifying its refusal. `JournalRecoveryStatus` and optional
 `SystemStatus.journalRecovery` expose the count and first cause of unresolved
-object reservations from boot. The journal host adds `recoveryStatus()` returning
-that summary. Fields and recovery semantics are in the
+reservations after startup or the latest idle-maintenance recovery. Temporary
+reservations carry `hash: ""` because they have no content identity. Idle
+maintenance refreshes both the summary and its contribution to `healthy`
+without a restart. The journal host adds `recoveryStatus()` returning that
+latest summary. Fields and recovery semantics are in the
 [HTTP contract](http.md#staging-refusal-and-unresolved-journal-recovery-additive-3826).
 
 ## GitHub tools system brief (additive, 0.45.0, #3799)
@@ -6259,7 +6670,7 @@ approval changes are `safety_changed`, denied recipient/destination policy is
 client cancellation is `cancelled`. Their statuses are 403, 403, 503 and 499
 respectively; disconnected transports may have no response status. Inference/provider uploads, headers, streams and managed GitHub
 wire metering consume this result. `OriginTrust.refresh(signal?)` cancels a
-queued brain-lock acquisition on turn abort; it never releases another holder. `OriginTrust.refresh` returns without the brain lock when the observed policy hash equals the durable projection's hash and the projection carries no error; otherwise it queues the lock as before, cancellable on turn abort.
+queued trust-projection-lock acquisition on turn abort; it never releases another holder and never waits for the brain lock.
 Turn startup rechecks abort before creating egress resources and normal turn
 teardown releases its own governed hold and concurrency slot.
 
@@ -6303,7 +6714,11 @@ Inference and provider relays share response accounting: observed headers debit
 before redirect/status handling, every observed chunk debits before response
 size checks, and EOF revalidates live admission before completion. Incoming
 bytes beyond the remaining turn allowance consume the available allowance and
-refuse the excess. Files cleanup drains through the same metered reader.
+refuse the excess. A Gemini Files lifecycle response whose body exceeds the
+relay's 1 MiB Files response bound while still within the turn byte allowance
+is refused with HTTP 502, reason `response_too_large`, and a `failed` attempt
+receipt (rather than `upstream_unreachable`). Files cleanup drains through the
+same metered reader.
 
 `WebModelEgress.remainingBytes()` and the reader on governed relay `egress`
 options are optional additive minor-version fields. Existing operation-only
@@ -6320,6 +6735,23 @@ relay uploads/responses share the same saturating allowance accounting.
 Preparation and exposure notifications are separate: proxy `preparing` and
 provider relay `preparing` run before the last send fence; `committed` and
 provider `observe({outcome:"dispatched",...})` report an actual transport start.
+A provider attempt receipt of any outcome follows only such a start (#4370):
+an ordinary relay, Files or Files-cleanup attempt refused at preparation, at
+the final charge/egress fence, at `dispatch(send)` or by a synchronous request
+constructor throw publishes no `dispatched` and no terminal receipt, so the
+host books no usage for it. Its caller refusal and `refused` diagnostic are
+unchanged. A started attempt still reports `dispatched` and exactly one
+terminal outcome under its `attemptId`, including when the dispatch fails after
+its request started and when a host `pendingRecording()` wait rejects after its
+response headers or during a body read (503 where no response was sent yet,
+terminal `cancelled`, never `failed`). A recording wait that rejects at the final fence,
+before the request starts, keeps its earlier answer: 502 with
+`upstream_unreachable` to `refused`, and no receipt; the Files cleanup DELETE
+keeps its `failed`/`upstream_unreachable` proxy record there. Each post-dispatch recording check and
+the header, body or end charge after it run in one synchronous segment, with no
+await between them, on the headers, Files answer, empty body and stream
+fences. Observers that counted those pre-dispatch `cancelled`
+receipts now see none.
 Relayed operations expose `prepare()` and `dispatch(send)` in place of this
 change's provisional `commit()` method. A pending terminal decision during a
 synchronous transport handoff joins its final dispatched fact before audit only
@@ -6338,8 +6770,11 @@ A synchronous transport-handoff throw is classified by the same caller path
 as an asynchronous upstream rejection. A synchronous throw publishes no
 dispatched fact or contacted-host grant. Dispatch does not abort or store an
 admission refusal before the caller classifies
-that transport error. Both report failed upstream attempts (502 before response
-headers), with provider receipt status 0 when no upstream response was seen.
+that transport error. Both answer the caller as failed upstream attempts (502
+before response headers). Only the asynchronous rejection, whose request
+started, publishes provider receipts: `dispatched`, then `failed` with status 0
+when no upstream response was seen. A synchronous constructor throw publishes
+none (#4370, above).
 The final fence and transport invocation remain synchronous. Proxy HTTP and
 CONNECT use their ordinary upstream-failure handler for either failure order.
 
@@ -6373,6 +6808,58 @@ available. No trusted source fact or terminal exposure is published for a
 missing occurrence. Legacy recorder adapters await their write result; an
 otherwise unacknowledged trusted write must be present in the safety ledger.
 
+On a turn whose collection began restricted, the occurrence writer tolerates
+a lost occurrence or terminal exposure with `{id:0, recorded:false}`: that
+permanent gap already records the loss, and it stays visible (#4351). There
+an ordinary untrusted proxy input proceeds under the restricted recipient
+policy it already passed, without source trust. A tolerated terminal-exposure
+loss stops neither its operation nor the turn. A source-trusted input still
+needs its durable occurrence, and any other lost write, including a refused
+write such as a full recording queue, a lost connection audit or any loss
+outside a permanent gap, keeps its containment. Such a turn raises no
+approval card and uses none it holds, because a card's marker cannot see the
+losses it tolerates (maintainer ruling on #4351, 2026-11-27). A connection
+that would need a Network card, an ordinary destination or a managed GitHub
+fetch, or an outward card is refused without one as `egress_connection`
+`reason: "recording_gap"`, with a 403 whose refusal `cause` is
+`recording_gap`. The proxy reads its `recordingGap()` option whenever a card
+would be raised, Network or outward, before invoking that approval callback,
+so no host callback can raise or answer a card there. It asks the new
+synchronous `outwardCovered()` option first: an outward host that a call in
+progress already covers needs no card and still connects. Covered traffic binds
+to no card's evidence marker; the proxy asks `outwardCovered()` again before
+every send, and a connection that lost its cover is refused, as
+`recording_gap` on a gapped turn and otherwise as `safety_changed` so a retry
+can ask. Both checks run before any card's evidence marker is read. A
+destination that comes to need a Network card before dispatch, such as one
+whose standing recipient rule was withdrawn, is refused as `recording_gap`.
+The extraction classifier (`taint.classifier: heuristics`) reads the same
+predicate: an `ask` verdict raises no card and refuses the call, an answer
+that arrives after the gap opened is not used, and an `allow` never counts a
+new host as contacted. A call such a card approved stays bound to it: the
+proxy's new `hostCard()` option names its hosts, compared in the proxy's
+canonical form, and the proxy binds a connection to that card when it is
+admitted, for the connection's whole life. Its connections, even to an
+already-contacted host and after the call ended, are refused as
+`recording_gap` before dispatch once a gap opens. A gap the host cannot read,
+or a stored `restricted_begin` other than exactly 0 or 1, is unknown, not a
+gap: card paths refuse as `egress_unavailable` (503) without new-turn advice.
+Only the writer's exact `{id:0, recorded:false}` acknowledges a tolerated
+loss. A positive id is a durable replay and keeps its evidence: never a
+tolerated loss, on the hosted writer as on a legacy recorder. One strict
+parser reads every reply, at the hosted writer, the legacy recorder adapter,
+the audit check and the tool-result collector's terminal record (#5038): a non-negative integer `id` with a boolean `recorded`,
+`true`, or, from a legacy recorder only, no reply at all. Any other reply,
+bare `false`, `{id:0}` without `recorded`, a non-boolean `recorded` or an
+explicit `{error}` reply included, is malformed: a 503 for an occurrence, a
+stopped turn for a terminal exposure, with or without a gap. A card pending when the gap appeared,
+or answered before it, is never used: its connection, of either kind, is
+refused as `recording_gap` before dispatch. Allow-listed and already-contacted
+destinations need no card and still connect, and a new turn restores
+approvals. An unreadable gap raises no card. A managed GitHub acquisition
+refused this way tells its caller about the gap and that a new turn restores
+approvals.
+
 Network approval markers exclude only the approved operation’s own occurrence
 and, when it creates the turn’s first collection, that same collection-start
 metadata. Independent inputs, pending writes, failures, bindings and authority
@@ -6380,8 +6867,14 @@ changes still invalidate the decision. An unknown collection does not become
 clean through this exclusion.
 
 An operation-specific recorder failure is 503 egress_unavailable. A different
-recorder’s loss or an independent pending input changes the safety context and
-refuses with 403 safety_changed. The internal optional
+recorder’s loss changes the safety context and refuses with 403 safety_changed.
+When an independent evidence reservation is the only recording block, the
+proxy, managed references, inference and paid-provider relays, and Claude and
+Pi tool admissions wait up to two seconds and check the settled evidence and
+current authority before proceeding. The paid-provider host checks recording
+both before and after budget admission. Managed acquisition checks it at entry,
+after metadata and Git waits, and before publishing the result. A reservation
+still pending at the deadline retains the stale-safety refusal. The internal optional
 AdmissionSafetySnapshot.operationRecordingAvailable distinguishes the two;
 legacy snapshots without that detail retain conservative unavailable behavior.
 
@@ -6395,6 +6888,12 @@ matching and the corresponding Network-card identity.
 
 
 ## Google write engine contracts (additive, #4211)
+
+The real host currently refuses all five Gmail write operations at availability
+with `transport_incompatible/writes_unavailable`, before a card, decision,
+inverse, digest, journal effect or request. The transport-neutral engine and
+its stub-backed tests retain the following contracts for the MCP port in
+#4213 and #4214. Production writes remain unavailable until those MCP ports.
 
 `@schlessera/brain-ui-sdk/tool-contracts` exports `GoogleMailApproval`,
 `GoogleApprovalMessage`, `GOOGLE_MAIL_APPROVAL_SCHEMA` and
@@ -6425,9 +6924,8 @@ The internal common subpath `@schlessera/brain-common/internal/google-ledger`
 exports `openGoogleLedger`, `googleBrainId`, `googleLedgerPath`, `GoogleLedger`, `GoogleApproval` and
 `GoogleApprovalScope`. The concrete ledger lists, remembers and revokes
 principal/brain/account/operation/entity approvals. It is private host state,
-not an extension seam or brain index. `GogTransport.resolveAccount()` is an
-internal host-only read returning `GogResult<string>` from the validated alias
-list; the returned lowercased address never enters a model-facing result.
+not an extension seam or brain index. Credential account resolution reads the
+verified token identity; it never consults an alias or enters model output.
 
 UI-server's internal allowance writer uses migration 099's session-owned
 rows; migration 100 adds authority/policy invalidation triggers and migration
@@ -6448,14 +6946,11 @@ its standing grant failed to persist.
 
 ## Reversible Gmail implementation (additive, #4213)
 
-The host registers concrete `gmail.modify` and `gmail.draft.save` factories.
-No tools or input/result schemas change; the previously declared success
-shapes now have implementations. The internal `google-gog` transport accepts
-those operations with a host-resolved `accountIdentity` and synchronous
-`finalAdmission`, evaluated after its semaphore/pin waits immediately before
-spawn. Shared preparation reads labels, composes replies, classifies draft
-updates from current and recorded fingerprints, and prepares snapshots and
-inverses. Write codecs are source-derived from pinned gog 44364d31.
+The MCP port will implement `gmail.modify` through one `update_message_labels`
+call per message and `gmail.draft.save` through `create_draft` / `update_draft`.
+Existing success schemas, inverse storage and draft fingerprints are retained.
+Preparation must include Google's appended reply quote and preserve partial
+modify inverses. There is no registered production write factory yet.
 
 `GoogleLedger` additively provides `prepareStandalone` and
 `settleStandalone` for body-free standalone inverses. The session store also
@@ -6470,10 +6965,238 @@ without its card. These are internal concrete facilities, not extension seams.
 
 `GoogleErrorCode` and `GOOGLE_ERROR_CODES` add `already_sent`.
 `GOOGLE_WRITE_SUCCESS_SCHEMA` and its inferred send result add optional
-`draft_deleted: boolean | null`; the concrete host supplies it on every successful
+`draft_deleted: boolean | null`; the MCP port must supply it on every successful
 send. `null` means draft cleanup has an unknown outcome, while the send itself
 is confirmed; it never permits resending (see [the wire contract](wire.md#irreversible-gmail-writes-4214)). The send approval payload adds optional `account_alias` and `recipient_matches`
-(`{ field, address, entry }[]`); production supplies both for the card renderer.
-Raw bytes remain host-only.
-Internal gog exports add irreversible preparation and transport codecs;
-internal ledger methods reserve and confirm account-scoped send digests.
+(`{ field, address, entry }[]`); these legacy optional fields remain compatible for card producers. The MCP
+port binds explicit `send_message` fields, never raw bytes or `draftId`.
+Internal ledger methods reserve and confirm account-scoped send digests.
+
+## Collected search output status (additive, 0.45.0, #4275)
+
+`BackendBridge.inputSafety.result` in `@schlessera/brain-ui-sdk/server`
+accepts an optional sixth argument, `outputStatus`, after the existing
+`segments` argument. The exported `InputSafetyOutputStatus` type has readonly required `complete: boolean`
+and optional `exitCode: number`, `stderr: boolean`, `truncated: boolean`.
+`stderr` records presence, never the error bytes. This is host-only evidence,
+not a provider-facing tool definition or a permission grant.
+
+Omission grants no success or empty-search exemption: Pi grep without explicit
+process status retains unknown evidence. Other observations preserve their
+existing behavior or become stricter. `complete: false`, a
+failed search exit, stderr or truncation retains an unknown search remainder
+alongside every identifiable source. It is independent of the existing
+`finalized` exposure argument; incomplete evidence cannot prove a managed
+reference read. Pi carries the original tool status through its result hook
+and worker RPC. Exit 1 with empty stdout and no stderr is its only empty
+sentinel; exit 0 requires matches. The shipped tool records zero stdout bytes
+in host-only observation metadata; matching sentinel text is never that proof.
+Missing search status or zero-byte proof is restrictive.
+Every wrapper forwards the complete typed callback tuple. Extraction also
+withholds its relaxation when result evidence is incomplete. Status identity
+uses canonical key order, and host frames have an independent byte bound;
+clipping that frame retains unknown instead of overflowing collection.
+Pi keeps NUL filename framing in host-only result details; provider text retains
+the advertised `path:line:content` format, with the existing trim-then-clip
+pipeline. Hidden frame separators do not consume the delivered text budget;
+an inconsistent frame cannot replace the paths in delivered text. Display-only
+result frames cannot establish the verified empty-search exemption.
+Neither metadata nor completeness is
+encoded by changing result text, and
+neither changes prior provider history. The same-commit API report records
+the additive argument.
+
+## Causal tool admission view (additive, 0.45.0, #4271)
+
+`BackendBridge.inputSafety` accepts an optional `forAdmission` callback of
+exported type `InputSafetyAdmissionView` in `@schlessera/brain-ui-sdk/server`.
+It takes the exact tool-use ID, tool name and root admission safety facade,
+and returns a host-owned live facade. Backends cache that exact facade through
+approval, input collection, rewrite and lock waits, then compare evidence and
+trust revisions again in the final dispatch continuation. Under the 2026-11-26
+maintainer ruling on #4271, an explicit card may survive the exact independent
+sibling occurrences whose recording the host awaited and verified as committed.
+The final check still applies settled recording, authority, trust and recipient
+policy. Pending evidence at the existing deadline refuses; other independent
+revisions invalidate the card. This host-only settlement proof never enters
+provider history or grants a standing rule an own-input exemption.
+
+The host excludes only the exact logical call's immutable input occurrences
+and the pending reservations for those same input occurrences. This includes
+parallel hooks reading the shared view during input collection. Independent
+occurrences, reservations, results, decisions, collection/binding changes, lost
+evidence, trust revisions and authority changes remain visible. Reused, completed, refused or ambiguous identities cannot acquire an
+exclusion. The view derives restriction, pending state and revision after excluding that
+exact input; the ordinary chat projection still records and restricts it.
+The exclusion is usable at dispatch only to retain an exact owner-approved
+per-use outward card. Standing `outward.allow` authority always checks the full
+root safety state, including the current call's own tainting input; it cannot
+borrow this exclusion. This is neither permission nor an outward-authority exemption.
+Without the callback the backend uses the unfiltered root facade, preserving
+strict revision checks and granting no exclusion. Provider tool definitions,
+prompts and earlier conversation bytes are unchanged. The same-commit API
+report records the additive callback type.
+
+
+The optional `inputSafety.allowed(toolUseId, validate?)` argument uses exported
+`InputSafetyAdmissionCheck`, a synchronous host-only refusal check returning a
+reason or null. The collector invokes it inside the serialized allowance step,
+before marking a call allowed. A refusal leaves a unique never-dispatched call
+eligible for discharge instead of inventing a missing result. Omission preserves
+the existing allowance behavior. Backends also check before entering that step.
+Bash on Pi records allowance at its final execution admission after rewrites and
+locks; an earlier permission ticket alone is not evidence that Bash ran.
+
+
+`inputSafety.prepareDispatch(toolUseId)` is an additive optional asynchronous
+preparation method returning exported `InputSafetyDispatchTicket`. Preparation
+waits for admission recording but does not record dispatch. The backend checks
+all evidence, trust and cancellation state after that await, then invokes the
+host-owned ticket's synchronous `commit(validate?)` immediately before exposing
+allowance or spawning. No await follows commit on that dispatching path.
+Each ticket captures its immutable input generation synchronously when
+`prepareDispatch()` is invoked, before serialized preparation runs. Every later `begin()`
+invalidates it, even when its input bytes repeat; a queued begin invalidates
+the previous preparation before it can commit. Commit is single-use, rechecks
+the current operation and turn, and runs the
+optional final validator before marking dispatch. A repeat, cancelled, refused
+or stale commit refuses. `refused()` invalidates outstanding tickets
+synchronously, before its queued durable discharge settles. Host-routed calls may prepare before backend-local input collection because
+the host owns that later boundary. Their tickets still bind the captured
+operation absence and synchronous refusal state; a begin before commit
+invalidates the earlier preparation. A ticket itself grants no authority. `cancel()` closes an unused ticket and settles the
+backend refusal; a unique never-dispatched call discharges without a false
+missing-result gap. Cancel after successful dispatch does not erase its result
+obligation. Tickets stay on the host and never enter worker RPC or provider
+history.
+
+Compatibility: `allowed()` retains its existing conservative dispatch meaning
+for old backends. Updated backends prefer `prepareDispatch`; a genuinely old
+host without it uses `allowed()` plus a final backend check. If that old host
+records allowance before a late refusal, it may conservatively retain a gap;
+no compatibility fallback permits a stale dispatch or clears possible exposure.
+
+<a id="final-tool-dispatch-admission-helper-additive-0450-4767"></a>
+
+## Final tool-dispatch admission helper (additive, 0.45.0, #4767)
+
+`@schlessera/brain-ui-sdk/server` exports `admitToolDispatch(admission)` and
+`ToolDispatchAdmission`, `@experimental` backend toolkit until 1.0. It performs
+the sequence above for one call: wait for the call site's pending safety
+recordings, run its synchronous validator, take a `prepareDispatch` ticket (on
+a host without it, `allowed(toolUseId, validate)`), wait again, validate again,
+`commit(validate)`, then run the optional synchronous `expose` callback with no
+await after the commit. `dispatchesNow: false` skips the ticket and `allowed`
+for a call that dispatches at a later admission step (Pi `bash`). A refusal
+reason is thrown as an `Error`; any throw before `expose` cancels the ticket
+and propagates, and recording the refusal stays with the caller. A throw from
+`expose` propagates and leaves the committed ticket alone. The helper is the
+first supported consumer of the `@internal` `inputSafety` members
+`prepareDispatch` and `allowed`; their tags and the bridge contract are
+unchanged. Both first-party backends call it at every final admission; the Pi
+in-process gate and the Claude `canUseTool` callback now also wait for pending
+recordings before the first validation. Provider requests are unchanged.
+
+<a id="content-text-helpers-additive-0450-4720"></a>
+
+## Content text helpers (additive, 0.45.0, #4720)
+
+`@schlessera/brain-ui-sdk/server` exports `textParts(content): string[]` and
+`textOfParts(content, separator): string`, `@experimental` backend toolkit
+until 1.0. A part counts when its `type` is `"text"` and its `text` is a
+string; anything else, including a non-array `content`, yields no parts.
+Both first-party backends read content arrays through them, each site passing
+the separator it used before. The one visible change: the Claude backend's
+session history joins a replayed tool result's text blocks with `"\n"`, as
+its live stream always did, where it joined them with `""`. Stored
+transcripts are not rewritten, no wire type changes, and the sites that compare
+text with the prompt as sent keep their separator, so provider requests are
+unchanged.
+
+<a id="turn-rule-helpers-additive-0450-4721"></a>
+
+## Turn rule helpers (additive, 0.45.0, #4721)
+
+`@schlessera/brain-ui-sdk/server` exports, `@experimental` backend toolkit
+until 1.0:
+
+- `isSessionUuid(id): boolean`, the anchored, case-insensitive UUID test both
+  backends apply to a session id. The Claude `isSessionId` and Pi
+  `isPiSessionId` names remain as aliases of it, and Pi's `savePiSession` and
+  `appendPiSession` now refuse an id it rejects (they accepted any 36
+  characters of `[a-f0-9-]`; their callers pass server-minted UUIDs).
+- `autonomousYieldLatch({ onYield, aborted, emit, abort })`, returning the
+  `onYield` wrapper both
+  backends hand their runtimes: the first yield of a live turn calls
+  `onYield`, emits an `AUTONOMOUS_YIELD_FAILED` error frame when it throws,
+  then calls the runtime's own `abort`; later yields and a yield after
+  `aborted()` do nothing.
+- `usageTokenCount(value): number | null`, the token check of the
+  `first_request_cache` activity event: a non-negative safe integer, or `null`.
+
+Wire frames, activity events and provider requests are unchanged.
+
+<a id="catalog-submitted-writes-additive-0450-3763"></a>
+
+## Catalog submitted writes (additive, 0.45.0, #3763)
+
+`SessionCatalog` gains optional `submitted(): Promise<void>`. It settles once
+every catalog write submitted before the call has settled, whatever order they
+settle in. That includes the governance events and bindings the catalog
+records, a chat retirement from the moment it is requested, and the failure
+write a synchronously refused governance event starts (#5115). It never
+follows a write submitted after the call, while `settled()` keeps following
+later writes until the catalog is quiet. Settled means committed, failed or not
+recorded: a rejected insert or a governance recorder that answers
+`{ id: 0, recorded: false }` settles with no row to read, so a reader still
+checks what it reads.
+
+The host captures `submitted()` when a turn announces its session. That turn's
+binding wait (its approvals, host relays and the worker's own proxied
+connections) therefore does not wait for catalog writes submitted after the
+announcement. Two cases still delay it, up to the admission bound, after which
+the connection is refused:
+- An earlier write that stalls on the shared writer.
+- A taint event submitted before the announcement. It writes in two steps, a
+  reservation and then a commit, and the commit is queued only when the
+  reservation returns, so a write queued after the announcement can run
+  between the two steps.
+
+A catalog without `submitted()` falls back to `settled()`, which waits for
+every write, later ones included. A catalog with neither gives the host
+nothing to wait on. On a host that records safety, a connection is then
+admitted only once its turn's binding has committed, and refused as
+`session_binding_unavailable` until then. No route, wire frame or other export
+changes; `api-report/` records the added member.
+
+<a id="chat-policy-disc-and-panel-additive-0450-5094"></a>
+
+## Chat policy disc and panel (additive, 0.45.0, #5094)
+
+`@schlessera/brain-ui-kit` exports the presentational pieces of the chat
+policy indicator ([D59](../decisions/design-kit/components-and-interactions.md#2026-11-29--d59-the-chat-policy-disc-and-panel-5092)):
+
+- `ChatPolicyState` (`normal`, `review`, `recording`, `restricted`,
+  `unknown`), `CHAT_POLICY_GLYPH`, and `chatPolicyTitle(state, { count?,
+  strict? })` and `chatPolicyName(...)`, the state words and the disc's
+  accessible name ("Chat policy: restricted for this chat, 2 inputs to
+  review").
+- `PolicyDisc` (`PolicyDiscProps`: `state`, `count?`, `strict?`, `expanded`,
+  `controls?`, `onClick`, `style?`), forwarding its button ref.
+- `ChatPolicyPanel` (`ChatPolicyPanelProps`): `open`, `phone` (a bottom sheet
+  below 480px, otherwise a popover anchored to `anchor`), `state`, `count?`,
+  `strict?`, `title?`, `reason?`, the slots `effects?`, `review?`,
+  `accepted?`, `chat?` and `footer?`, `headingRef?`, `initialFocus?`,
+  `returnFocus?` (read on close; `null` leaves focus to the consumer) and
+  `onClose(reason)`. Escape and an outside press request close. Focus that
+  was in the panel, or on nothing, returns to `anchor` unless `returnFocus`
+  says otherwise; focus the user moved to another control stays there.
+- `ChatProfileGroup` (`ChatProfileGroupProps`: `chat`) and
+  `ChatProfileFacts`, the This chat radio group and Limits disclosure that
+  `ModelPicker` draws for `chat`. `ModelPickerProps.chat?` is now typed as
+  `ChatProfileFacts`, the same shape, and its DOM is unchanged.
+
+`DiscButtonProps` gains optional `tone: "amber"`, `anchor: "start"`, `badge?`,
+`pip?`, `ring?` (`pending` or `dashed`), `expanded?`, `controls?` and
+`buttonRef?` (the button element). `DiscButton` stays a function component. Omitting them draws the existing discs
+unchanged. `IconName` gains `policy-recording` and `policy-restricted`.

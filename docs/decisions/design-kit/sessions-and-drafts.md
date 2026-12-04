@@ -315,7 +315,7 @@ acknowledges nothing.
 
 **The stored record holds identifiers only**, under the root's own prefix:
 `${storagePrefix}:trackers:v1`, through the root's `storageKey`
-(`const prefix = options.storagePrefix`, `packages/ui-react/src/root.ts:182-188`).
+(`const prefix = options.storagePrefix`, `packages/ui-react/src/root.ts`).
 There is no global key.
 
 ```ts
@@ -359,7 +359,7 @@ event deletes the whole set. Draft content never enters this record (§5).
   null, no time is printed.
 - **`lastActiveAt` and `lastTouched` are never read.** A newer
   `lastActiveAt` can mean that a new turn started
-  (`export interface ChatSession`, `packages/ui-sdk/src/protocol.ts:1753-1783`),
+  (`export interface ChatSession`, `packages/ui-sdk/src/protocol.ts`),
   and `lastTouched` is LRU bookkeeping for buffer eviction.
 
 **Merging snapshots and live frames.**
@@ -382,7 +382,7 @@ active; Chat is in the foreground with no panel or other view over it;
 `document.visibilityState` is `visible`; history has a message whose
 host-proven `turnId` equals `latest.turnId`; and that message's last line is
 in the viewport at the bottom, by the same `< 20px` test the transcript uses
-(`const handleScroll`, `packages/ui-react/src/components/chat/chat-page.tsx:319-323`),
+(`const handleScroll`, `packages/ui-react/src/components/chat/chat-page.tsx`),
 with the scroll disc not drawn. An older key never clears a newer tracker.
 Selecting the session, being scrolled up, a hidden tab, a background buffer
 and the bottom of a replay without the linked turn do not count.
@@ -553,6 +553,7 @@ Nothing is sent and no host session is created.
 | unavailable | `draft · this host doesn't keep drafts · kept on this device` | capability absent |
 | too large | `draft · too large to save (8 MB max) · kept on this device` | 413 |
 | full | `draft · 100 drafts saved · delete one to save this` | 507 |
+| refused | `draft · not saved · refused by the brain · kept on this device` | a 400 the host gives again for the same edit: one recovery is tried (re-upload images, re-read a refused snapshot list, leave out originals it no longer stores), then nothing is sent until the content changes (#4566) |
 
 Content is always kept locally and is never dropped to fit a limit. Nothing
 claims host durability for an unacknowledged save.
@@ -572,8 +573,8 @@ claims host durability for an unacknowledged save.
 > and keeps its slot. The `saving…` delay of 600ms no longer applies: an
 > unacknowledged edit shows the active glyph at once. Only that glyph
 > animates (the amendment above), and reduced motion keeps it still. The
-> line itself remains `DraftSaveLine` for the voice conversation strip,
-> which this amendment does not change. The record is
+> line itself is gone too: the voice conversation strip stopped drawing it
+> in #3735, and its component was removed in #4679. The record is
 > [chat attachments](../chat-attachments.md#what-3155-built-so-far).
 
 **Conflict.** `Compare drafts` shows this device's and the other device's
@@ -756,6 +757,17 @@ reload context, while draft records remain shared and account-partitioned.
 
 Only after transaction commit does the stale writer show
 `Another tab changed this draft · Both versions kept`, with `Open other version`.
+That action ends at the other version's content or says why not (#4567). A
+version a rotation moved opens where it lives now. One with no chat, or whose
+chat's restore answers that it is gone, opens on its own in the new-chat view
+with the hint `Other version · not in a chat yet`; one whose chat is gone moves
+to a new draft of no chat first. Outgoing messages belong to that chat and
+stay with it, untouched; the composer's content is copied, and the branch's
+other version becomes that copy. A version holding nothing but outgoing messages
+whose chat is gone returns the reader to their branch with "The other
+version's chat is gone; its unsent messages stay there". A switch cancelled by a change of view, a
+failed device read, or a version found nowhere leaves the reader where they
+are and adds the reason to the indicator's summary and facts.
 Both versions remain reachable through the draft/session surfaces after a
 reload, including a fresh third tab. A failed write leaves editable content
 in memory and uses the existing storage-failure copy; it makes no retention
@@ -901,13 +913,16 @@ Read from the source, not inferred from the drawings:
   `cost`. Those props are **new**, and chips get a 44px minimum under a
   coarse pointer (#945).
 - The scroll-to-bottom disc is a bare 32px button with only a `title`
-  (`{showScrollButton && (`, `packages/ui-react/src/components/chat/chat-page.tsx:812-820`).
+  (`{showScrollButton && (`, `packages/ui-react/src/components/chat/chat-page.tsx`).
   It has no 44px box and no accessible name, so it joins `DiscButton`.
 - **`DiscButton`** is a 32px paint in a 44px box, with `tone: ink | mute`
-  and an optional label that expands leftward. It draws exactly three
+  and an optional label that expands leftward. It draws the transcript
   discs: the phone Search disc, New chat below 1280
-  (`{hasMessages && !wide && (`, `packages/ui-react/src/components/chat/chat-page.tsx:703-710`)
-  and scroll-to-latest. It is not used for rail rows, pills or chips. Both
+  (`{hasMessages && !wide && (`, `packages/ui-react/src/components/chat/chat-page.tsx`),
+  scroll-to-latest and, since
+  [D59](components-and-interactions.md#2026-11-29--d59-the-chat-policy-disc-and-panel-5092)
+  (2026-11-29), the chat policy disc top-left, whose label expands
+  rightward. It is not used for rail rows, pills or chips. Both
   overlay boxes share one vertical range, so #628's resting spacer (`pt-10`
   below an 888px container, not the 880px in the drawings) still clears
   them, and #779's geometry work is untouched.
@@ -1206,12 +1221,13 @@ makes its own keys live as a Tab to it would.
 
 **Where it lives.** The store records a press of the destination already
 shown, with no DOM (`pressDestination`,
-`packages/ui-react/src/stores/ui-state.ts:254-265`). The mounted destination
+`packages/ui-react/src/stores/ui-state.ts`). The mounted destination
 answers it (`useDestinationPress`,
-`packages/ui-react/src/hooks/use-destination-press.ts:18-33`) with the shared
-reveal (`focusFirst`, `packages/ui-react/src/lib/destination-start.ts:46-58`).
+`packages/ui-react/src/hooks/use-destination-press.ts`) with the shared
+reveal (`focusFirst`, `packages/ui-react/src/lib/destination-start.ts`).
 The cells are `packages/ui-react/tests/browser/destination-press.pointer.tsx`,
-run in the kit's `rail-fine`, `rail-coarse` and `rail-mixed` projects.
+run in the kit's `rail-fine` and `rail-coarse` projects (with pure-keyboard
+chord cases running once in `rail-fine`).
 
 > **2026-10-06 — #950's Working group exists.** Below 1280 the Sessions row
 > of the table now starts at the first Working row, then the session in

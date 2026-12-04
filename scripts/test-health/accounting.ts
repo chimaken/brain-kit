@@ -6,8 +6,8 @@
  *
  * - **Declarations**, from git, for every tier. Each test title present before
  *   a change and absent after it must be named by a fixed finding: as a
- *   removal (which needs an obligation map and a killed mutation) or as a
- *   rename. One declared removal accounts for exactly one disappearance, so a
+ *   removal (which needs a coverage justification, and strict proof when it
+ *   guards security or containment) or as a rename. One declared removal accounts for exactly one disappearance, so a
  *   legitimate removal cannot cover for a second, unnoticed one.
  * - **Executed cases**, from the runner's report, for Bun tiers. A file's count
  *   of passing cases may fall only by the number its findings declare. This
@@ -34,7 +34,7 @@ export function declaredFor(file: string, findings: readonly Finding[]): Declare
   return declared;
 }
 
-export interface StaticAccounting {
+interface StaticAccounting {
   before: number;
   after: number;
   /** Titles present before and absent after, once per missing occurrence. */
@@ -73,7 +73,7 @@ export function staticAccounting(before: readonly string[], after: readonly stri
 
 export interface CaseSummary { name: string; state: "passed" | "failed" | "skipped"; assertions: number | null }
 
-export interface RuntimeAccounting {
+interface RuntimeAccounting {
   casesBefore: number;
   casesAfter: number;
   assertionsBefore: number;

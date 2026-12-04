@@ -290,10 +290,30 @@ source modules. A removed internal name was never supported, so the third
 migration path applies.
 
 First-party additions for the video module (#1205):
-`@schlessera/brain/internal` shares `getContext`, `resolveCompletionProvider`,
+`@schlessera/brain/internal` shares `resolveCompletionProvider`,
 `geminiCompletions` and `GEMINI_FLASH_MODEL`. They do not expand the supported
 public API. The video package supports its manifest, schema and config type;
 its watch implementation and CLI remain implementation details.
+
+Amended 2026-11-27 (#4690): the list above also named the process-wide context
+getter. It was removed with the module-level state it read: the video module
+never imported it, and every consumer passes the context `initContext` returns.
+
+Later dropped from `@schlessera/brain/internal` because no other package
+imported them from it (#4691, 2026-11-27): `COMPUTE_JOB_ID`,
+`ComputeStateError`, `GEMINI_FLASH_MODEL`, `GovernancePolicySchema`,
+`WriteRefusedError`, `assertScratchWritable`, `collectModuleRenderers`,
+`collectStats`, `computeBrainKey`, `computeJobView`, `createComputeDriver`,
+`geminiCompletions`, `inertGeneratedText`, `isInScratch`, `isWriteRefusal`,
+`jobOutput`, `jobSettled`, `loadComputePackage`, `resolveComputeStateDir`,
+`resolveWritable`, `rewriteGeneratedRegion`, `runRegistry`, `scratchName` and
+`splitFrontmatterBlock`. The modules, the video module included, take the
+helpers they use from `@schlessera/brain/module`. The declarations stay in
+their source modules, and the third migration path applies.
+
+Later dropped from `@schlessera/brain/internal` for the same reason (#4930,
+2026-11-27): `resolveCompletionProvider`. The video module takes it from
+`@schlessera/brain/module`, which keeps it.
 
 An internal-only package (#1396): `@schlessera/brain-common` has no root
 entry. Its entries, `./internal/env`, `./internal/frontmatter` and
@@ -324,3 +344,22 @@ bridge-tool handlers with `ImageMaskHandlerOptions` and
 They left `/internal`; `/internal/client` keeps its browser copies of the two
 protocol helpers. The
 [toolkit record](backend-authoring-toolkit.md#inventory) classifies each.
+
+Amended 2026-12-02 (#5138, Option O2): every schema exported from
+`@schlessera/brain-ui-sdk/schemas` is explicitly typed as `z.ZodType<T>` (its
+protocol or safety output type) rather than exposing Zod's concrete builder AST
+(`ZodObject`, `ZodDiscriminatedUnion`, `ZodEnum`). Concrete builder properties
+such as `.shape`, `.options` and `.extend` are removed from the public
+`./schemas` TypeScript surface while runtime validation behaviour is unchanged.
+The backing unannotated definitions live in `packages/ui-sdk/src/schemas-definitions.ts`
+(and `safety.ts` / `packages/common/src/taint-trust.ts`), and
+`packages/ui-sdk/tests/schema-parity.test-d.ts` checks both directions of
+structural equality between every backing definition and `./protocol.ts` as well
+as asserting that every public `./schemas` export carries the exact narrowed
+`z.ZodType<T>` type (rejecting leaked Zod builder types or widened `unknown`).
+`api-report/ui-sdk.txt` records the explicit `z.ZodType<T>` bindings and every
+protocol/safety type they reach, so any wire-shape change still fails
+`tests/api-surface.test.ts`. First-party internal sub-schemas needed by
+`@schlessera/brain-ui-server` (`activityBackendMcpInitSchema`,
+`hygieneReviewCountsSchema`, `turnFailureSchema`) are shared via
+`@schlessera/brain-ui-sdk/internal`.

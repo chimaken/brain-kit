@@ -30,6 +30,13 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // Claude subscription billing guard and #2506 symlink-safe path
   // containment, each with its own issue. Further helpers still need theirs.
   "@schlessera/brain-common": { dependencies: [], optionalPeers: [] },
+  // #5256 (maintainer Re-ruling 7, 2026-12-03): the Apify control plane left
+  // brain-common for its own internal-only package. It reads the governance
+  // policy through brain-common and depends on nothing else internal. Core
+  // (the `brain apify` CLI and MCP tools), the hosted server (the bridge
+  // tools, which must work without core) and the SDK's tool contracts (the
+  // browser-safe operation catalog) each import it directly.
+  "@schlessera/brain-apify": { dependencies: ["@schlessera/brain-common"], optionalPeers: [] },
   // core owns the render template (the CLI's `brain render` uses it); the
   // Puppeteer renderer is heavyweight and optional, so it may never be hard.
   // #3330 (maintainer ruling 2026-11-02): core depends on scrape, hard, so the
@@ -43,7 +50,7 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // through a non-literal specifier only when an instance names it, so Boat
   // transport never ships to an install that does not ask for it.
   "@schlessera/brain": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain-render-template", "@schlessera/brain-geo", "@schlessera/brain-scrape"],
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain-apify", "@schlessera/brain-render-template", "@schlessera/brain-geo", "@schlessera/brain-scrape"],
     optionalPeers: ["@schlessera/brain-render-puppeteer", "@schlessera/brain-compute-boat"],
   },
   // #3106 (ruling 3 of docs/decisions/external-compute.md): Boat transport
@@ -55,7 +62,7 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // #2094 approved client/static pack uses the public renderer seam and concrete UI helpers as optional peers.
   "@schlessera/brain-module-diagrams": { dependencies: ["@schlessera/brain"], optionalPeers: ["@schlessera/brain-ui-sdk", "@schlessera/brain-ui-react", "@schlessera/brain-ui-kit"] },
   // Content modules extend core; concrete web imports also share scrape below.
-  "@schlessera/brain-module-finance": { dependencies: ["@schlessera/brain-common", "@schlessera/brain"], optionalPeers: [] },
+  "@schlessera/brain-module-finance": { dependencies: ["@schlessera/brain"], optionalPeers: [] },
   "@schlessera/brain-module-images": { dependencies: ["@schlessera/brain-common", "@schlessera/brain"], optionalPeers: [] },
   // #1205's approved module-images pattern uses core's manifest, command
   // context and concrete Gemini completion implementation at runtime.
@@ -65,7 +72,7 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // jobs fetches public boards through the polite scraping base.
   // `puppeteer-core` stays optional underneath it.
   "@schlessera/brain-module-jobs": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain", "@schlessera/brain-scrape"],
+    dependencies: ["@schlessera/brain", "@schlessera/brain-scrape"],
     optionalPeers: [],
   },
   "@schlessera/brain-module-speaking": { dependencies: ["@schlessera/brain"], optionalPeers: [] },
@@ -83,14 +90,25 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // Chrome also verifies its destination text in the final media/layout.
   "@schlessera/brain-render-puppeteer": { dependencies: ["@schlessera/brain-render-template"], optionalPeers: [] },
   // The SDK's `show_block` handler rejects a link block whose address the
-  // kit's link policy refuses, and it calls the kit's own `classifyLink` to do
-  // it, so the handler and the card that draws the link can never disagree
-  // (maintainer ruling on schlessera/brain-kit#43, D48). The edge reaches only
-  // `@schlessera/brain-ui-kit/links`, which is pure and imports no React.
+  // link policy refuses, and it calls the same `classifyLink` the kit's card
+  // re-exports, so the handler and the card that draws the link can never
+  // disagree (maintainer ruling on schlessera/brain-kit#43, D48). #5254: it
+  // imports the classifier from its leaf, `@schlessera/brain-render-template/links`,
+  // not through the kit, so ui-sdk never depends on ui-kit (which dev-depends
+  // on ui-sdk) and the workspace graph stays a DAG for `tsc -b`.
   // #1396: the worker-bootstrap env chokepoint reads through brain-common's
   // shared env core; only `./internal/env`, which loads no parser.
   "@schlessera/brain-ui-sdk": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain-ui-kit", "@schlessera/brain-geo"],
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain-apify", "@schlessera/brain-render-template", "@schlessera/brain-geo"],
+    optionalPeers: [],
+  },
+  // #5256 (maintainer Re-ruling 7 and the option A ruling on #5256): the
+  // Linux worker runtime and the root-owned native storage service left the
+  // SDK for their own package. It builds on the SDK (the wire protocol, the
+  // backend seam types and the shared rules), so the SDK never depends back;
+  // only the hosted server and the two backends depend on it.
+  "@schlessera/brain-host-runtime": {
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain-ui-sdk"],
     optionalPeers: [],
   },
   // The scraping base is infrastructure, not a content domain: it knows
@@ -98,13 +116,13 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // core. An edge here would mean scraping logic had started reasoning about
   // what it was scraping, which is the consuming module's job.
   "@schlessera/brain-scrape": { dependencies: ["@schlessera/brain-common"], optionalPeers: [] },
-  // Agent backends implement the SDK seam; pi additionally embeds core.
+  // #4325: both backends consume core; Claude imports its static MCP definitions.
   "@schlessera/brain-backend-claude": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain-ui-sdk"],
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain", "@schlessera/brain-ui-sdk", "@schlessera/brain-host-runtime"],
     optionalPeers: [],
   },
   "@schlessera/brain-backend-pi": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain", "@schlessera/brain-ui-sdk"],
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain", "@schlessera/brain-ui-sdk", "@schlessera/brain-host-runtime"],
     optionalPeers: [],
   },
   // #558 Option B shares the existing pure classifier through template/links,
@@ -131,7 +149,7 @@ export const ALLOWED_EDGES: Record<string, Edges> = {
   // The edge is one way — core never imports the UI protocol — and a host
   // that uses neither feature does not install core.
   "@schlessera/brain-ui-server": {
-    dependencies: ["@schlessera/brain-common", "@schlessera/brain-render-template", "@schlessera/brain-ui-sdk", "@schlessera/brain-geo"],
+    dependencies: ["@schlessera/brain-common", "@schlessera/brain-apify", "@schlessera/brain-render-template", "@schlessera/brain-ui-sdk", "@schlessera/brain-geo", "@schlessera/brain-host-runtime"],
     optionalPeers: ["@schlessera/brain", "@schlessera/brain-backend-claude", "@schlessera/brain-backend-pi"],
   },
 };

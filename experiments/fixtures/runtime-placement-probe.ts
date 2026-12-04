@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { captureSurface } from "../../scripts/capture-turn-surface.js";
 import { observedSkills } from "../../scripts/turn-surface-skills.js";
-import { requireWorkerHostAsync } from "../../packages/ui-sdk/src/server/worker-launcher.js";
+import { requireWorkerHostAsync } from "../../packages/host-runtime/src/server/worker-launcher.js";
 
 const networkInterfaces = readFileSync("/proc/net/dev", "utf8").trim().split("\n").slice(2).map(line => line.split(":")[0]!.trim());
 assert.deepEqual(networkInterfaces, ["lo"], "OWNED_CLAUDE_REQUIRES_OFFLINE_NAMESPACE");

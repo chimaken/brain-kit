@@ -11,6 +11,7 @@ import type {
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
 import type { WSContext } from "./clients.js";
 import { withSessionId, withTurnScope } from "./frames.js";
+import { HOST_STOP_REASONS, hostStopOf } from "./host-stop.js";
 import { withLocalContext } from "./local-exchanges.js";
 import { acceptDraft } from "./drafts.js";
 import { acceptRequest } from "./recovery.js";
@@ -64,7 +65,7 @@ export async function runSession(host: WsHost, initial: RunSessionInput): Promis
   const turnId = crypto.randomUUID();
   if(initial.historyOwnerId && initial.authorization.valid) host.dialogue.adoptTurn(turnId,initial.historyOwnerId,initial.authorization.principalId);
   const releaseAuthorization = initial.authorization.retain();
-  const lifecycle = host.activity ? createTurnLifecycle(host.activity.store, turnId, initial.sessionId ?? null, Date.now(), () => host.activity!.stream.pump()) : undefined;
+  const lifecycle = host.activity ? createTurnLifecycle(host.activity.store, turnId, initial.sessionId ?? null, Date.now(), () => host.activity!.stream.pump(), undefined, initial.authorization.principalId, { buildRevision: host.activity.buildRevision }) : undefined;
   const task = runRetainedSession(host, initial, turnId, lifecycle);
   host.turnTasks.add(task);
   try {
@@ -101,15 +102,19 @@ async function runRetainedSession(
 ): Promise<void> {
   const starting = beginSlotStart(host, initial);
   let target: Awaited<ReturnType<typeof resolveTurnTarget>>;
+  let storedOutputSpeed: import("@schlessera/brain-ui-sdk/protocol").OutputSpeed | null = null;
   try {
     target = await resolveTurnTarget(host.registry, host.catalog, initial.sessionId, initial.providerId);
+    // A resume's stored speed is read here, where a failed read is a routing
+    // failure that settles every queued follow-up (#4310, round 3 F9).
+    if (initial.sessionId) storedOutputSpeed = host.catalog.getStoredOutputSpeed?.(initial.sessionId) ?? null;
   } catch (err) {
     reportRoutingFailure(host, initial, starting, err, initialLifecycle);
     return;
   } finally {
     host.coordinator.endStarting(initial.sessionId, starting);
   }
-  const slot = registerSessionSlot(host, initial, starting, target, initialTurnId);
+  const slot = registerSessionSlot(host, initial, starting, target, initialTurnId, storedOutputSpeed);
   if (!slot) return;
   const { turn } = slot;
   let next: QueuedFollowUp | null = firstRequest(initial);
@@ -120,6 +125,7 @@ async function runRetainedSession(
       const lifecycle = requestLifecycle(slot, current, initialLifecycle);
       activeLifecycle = lifecycle;
       if (current.queuedAt !== undefined) lifecycle?.mark("dequeuedAt");
+      else lifecycle?.startAdmission();
       slot.releaseActive = current.releaseAuthorization;
       if (bindRequest(slot, current, lifecycle) === "revoked") {
         dropHandedOver(slot, current, REVOKED_REASON);
@@ -142,7 +148,8 @@ async function runRetainedSession(
         next = dequeueRequest(turn);
         continue;
       }
-      publishTurnStatus(slot, result.outcome);
+      publishTurnStatus({ ...slot, clientReceiptEligible: result.clientReceiptEligible }, result.outcome);
+      if (!result.outcome.cancelledBeforeStart && turn.sessionId) lifecycle?.mark("idleEmittedAt");
 
       // Subsequent (queued) turns resume the now-known session and keep its
       // pin. turn.providerId is the resolved profile (set from initial routing
@@ -159,8 +166,10 @@ async function runRetainedSession(
       if (!turn.cancelled) next = dequeueRequest(turn);
     }
   } catch (error) {
-    activeLifecycle?.finish(turn.cancelled ? "cancelled" : turn.abortController?.signal.aborted ? "timeout" : "error",
-      error instanceof Error ? error.message : String(error));
+    // A host stop is recorded before any cancel and is never a timeout (#4565).
+    const stopped = hostStopOf(turn);
+    activeLifecycle?.finish(stopped ? "error" : turn.cancelled ? "cancelled" : turn.abortController?.signal.aborted ? "timeout" : "error",
+      stopped ? HOST_STOP_REASONS[stopped] : error instanceof Error ? error.message : String(error));
     throw error;
   } finally {
     closeSessionSlot(slot, next);
@@ -253,7 +262,7 @@ function queueFollowUp(host: WsHost, ws: WSContext, sessionId: string, slot: { q
   entry.queuedAt = Date.now();
   if (host.activity && !entry.lifecycle) {
     entry.lifecycleTurnId = crypto.randomUUID();
-    entry.lifecycle = createTurnLifecycle(host.activity.store, entry.lifecycleTurnId, sessionId, entry.queuedAt, () => host.activity!.stream.pump());
+    entry.lifecycle = createTurnLifecycle(host.activity.store, entry.lifecycleTurnId, sessionId, entry.queuedAt, () => host.activity!.stream.pump(), undefined, entry.principalId, { buildRevision: host.activity.buildRevision, queuedAt: entry.queuedAt });
     const release = entry.releaseAuthorization;
     entry.releaseAuthorization = () => { entry.lifecycle?.finish("cancelled", "Removed from the queue before completion"); release(); };
   }
@@ -301,6 +310,8 @@ export async function handleChatMessage(
   files?: import("@schlessera/brain-ui-sdk/protocol").SharedFileMeta[];
     attachmentFiles?: import("../attachments/context.js").MessageAttachment[];
     providerId?: string;
+    /** Only a new conversation chooses its speed (#4310). */
+    outputSpeed?: import("@schlessera/brain-ui-sdk/protocol").OutputSpeed;
     client?: ClientEnvironment;
     source?: MessageSource;
     thinkingLevel?: ThinkingLevel;
@@ -494,7 +505,7 @@ export async function handleChatMessage(
     // Accepted for a known session: it takes the next revision now, before
     // routing, so anything sent after it orders after it (#964).
     revision = acceptRequest(host, sessionId, requestId, host.catalog.getStoredBackendId(sessionId));
-    host.sendToClients(withSessionId({ type: "status", status: "thinking" }, sessionId));
+    host.sendToClients(withSessionId({ type: "status", status: "thinking", ...(requestId ? { requestId } : {}) }, sessionId));
   }
   const running = runSession(host, {
     authorization,
@@ -508,6 +519,7 @@ export async function handleChatMessage(
     ...(files?.length ? { files } : {}),
     ...(attachmentFiles?.length ? { attachmentFiles } : {}),
     providerId: requestedProviderId,
+    ...(msg.outputSpeed && !sessionId ? { outputSpeed: msg.outputSpeed } : {}),
     ...(client ? { client } : {}),
     ...(source ? { source } : {}),
     ...(thinkingLevel !== undefined ? { thinkingLevel } : {}),

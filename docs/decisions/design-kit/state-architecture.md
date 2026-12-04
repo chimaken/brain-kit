@@ -140,8 +140,8 @@ component `.tsx` files, so "17 non-component files" is wrong. Outside
 
 **Attach the whole store API, not just getState/setState.** Tests already call
 `.getInitialState()` in three places (`getInitialState()`,
-`render-smoke.test.tsx:145,146`, `getInitialState()`,
-`graph-store.test.ts:105`). `Object.assign(hook, store)` covers it; a
+`realGraphFetchMeta`, `packages/ui-react/tests/render/smoke-harness.tsx`, `getInitialState()`,
+`graph-store.test.ts`). `Object.assign(hook, store)` covers it; a
 hand-picked two-method shim would not.
 
 **D3's premise was overstated.** Only **two of four** Pi bridge tools return
@@ -149,12 +149,12 @@ hand-picked two-method shim would not.
 `get_current_location`. `query_activity` returns prose with nonce-delimited JSON
 inside, and `request_image_mask` returns a human-readable sentence with the
 structure in `details`. Worse: **the Pi adapter sends text content only and drops
-`details`** (`type: "tool_result"`, `event-adapter.ts:34`; `toolResultText`,
-`:46`), and Claude uses MCP `content` arrays via a different path
-(`const output =`, `stream-adapter.ts:203`). So "JSON payload in the output
+`details`** (`type: "tool_result"`, `event-adapter.ts`; `toolResultText`,
+`event-adapter.ts`), and Claude uses MCP `content` arrays via a different path
+(`const output =`, `stream-adapter.ts`). So "JSON payload in the output
 string" is a *convention we would be establishing*, not one we are following.
 The no-bump conclusion still holds — `Additions never bump it`,
-`packages/ui-sdk/src/protocol.ts:57` states additions do not bump the rev, only semantics changes
+`packages/ui-sdk/src/protocol.ts` states additions do not bump the rev, only semantics changes
 do — and `ToolCallView.output?: string` already lets a renderer parse
 locally. Turning `output` itself into an object would be a different, breaking
 change.
@@ -199,7 +199,7 @@ fresh-process import of `src/index.ts` with `window`/`localStorage` absent and
 reset → register → resolve (**null**). `registered` in
 `components/chat/renderers/index.ts:10` is never cleared by
 `resetToolRenderers()` (`resetToolRenderers`,
-`ui-sdk/src/client/renderers.ts:194`). The existing
+`ui-sdk/src/client/renderers.ts`). The existing
 `registration-on-mount.test.tsx` sidesteps it by running in separate Bun child
 processes — an isolation workaround, not a test of recovery. Fix this in S1.
 

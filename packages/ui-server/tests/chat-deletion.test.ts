@@ -500,7 +500,7 @@ test("google chat deletion inventory covers every session-keyed Google table", (
     const tables = (db.query("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB 'google_*'").all() as { name: string }[])
       .filter(({ name }) => (db.query(`PRAGMA table_info(${name})`).all() as { name: string }[]).some(column => column.name === "session_id"))
       .map(({ name }) => name).sort();
-    expect(tables).toEqual(GOOGLE_TABLES);
+    expect(tables).toEqual([...GOOGLE_TABLES, "google_read_answers", "google_read_grants"].sort());
     for (const table of tables) expect(PROJECTION_TABLES as readonly string[], `GOOGLE_TABLE_SCRUBBED: ${table}`).toContain(table);
   } finally { db.close(); }
 });

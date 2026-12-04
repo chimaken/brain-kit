@@ -1,12 +1,14 @@
 import { emitTurnError } from "../bridge.js";
+import { hostStopOf } from "../host-stop.js";
 import type { QueuedFollowUp } from "../turns.js";
 import { recordPendingCancellations } from "./cancellations.js";
 import { admitGovernedTurn, admitWorkerHost, announceTurnStart, armTurnTimeout, confirmAdmission, createRunRecorder } from "./admission.js";
 import { openTurnBridge, prepareRelayedEgress, turnRequest } from "./backend-entry.js";
-import { resolveRunBilling } from "./billing.js";
+import { outputSpeedBilling, resolveRunBilling } from "./billing.js";
 import { budgetAttribution, budgetEvent, createTurnBudget, settleBudgetWrites } from "./budget.js";
 import { AdmissionRevoked, classifyCompletedTurn, classifyFailedTurn, UNCLASSIFIED_OUTCOME, type TurnOutcome } from "./outcome.js";
 import { teardownTurn } from "./teardown.js";
+import { releaseRevokedRequest } from "./turn-state.js";
 import type { SessionSlot, TurnLifecycle, TurnRun } from "./types.js";
 
 /**
@@ -16,7 +18,7 @@ import type { SessionSlot, TurnLifecycle, TurnRun } from "./types.js";
  * synchronous run as its next dequeue or its close.
  */
 type SlotTurnResult =
-  | { readonly kind: "ran"; readonly outcome: TurnOutcome }
+  | { readonly kind: "ran"; readonly outcome: TurnOutcome; readonly clientReceiptEligible?: boolean }
   | { readonly kind: "revoked" }
   | { readonly kind: "denied"; readonly error: unknown };
 
@@ -29,10 +31,10 @@ export async function runSlotTurn(slot: SessionSlot, current: QueuedFollowUp, li
   // admission, as one accepted during billing does.
   const abortController = new AbortController();
   turn.abortController = abortController;
-  const workerHost = await admitWorkerHost(host, backend, work);
+  const workerHost = await admitWorkerHost(host, backend, work, turn.outputSpeed);
   if (workerHost.kind === "denied") return { kind: "denied", error: workerHost.error };
   const timeoutHandle = armTurnTimeout(host, turn, abortController);
-  const billing = await resolveRunBilling(host.registry, backend.id, slot.profileId);
+  const billing = outputSpeedBilling(await resolveRunBilling(host.registry, backend.id, slot.profileId), turn.outputSpeed);
   const failureRecording = await host.failureReplay.begin(backend, slot.resumeId, turn.turnId, abortController.signal);
   // Revocation can land while routing or billing is in flight. This is the
   // final await boundary before startTurn, so an invalid principal never
@@ -45,9 +47,11 @@ export async function runSlotTurn(slot: SessionSlot, current: QueuedFollowUp, li
   // enforces revocation, so the timer only has to close the socket.
   host.expireAuthorizationContexts();
   if (!turn.authorization.valid) {
+    lifecycle?.stopAdmission();
     host.budgets?.end(turn.turnId);
-    turn.revision = undefined;
-    await failureRecording.finish();
+    releaseRevokedRequest(turn);
+    const failureEnd = lifecycle?.timer("closing", {}, { lateEnd: true })("failure_recording");
+    await failureRecording.finish(undefined, () => failureEnd?.());
     clearTimeout(timeoutHandle);
     // A cancellation accepted while billing was in flight is already a
     // decision someone made; losing it because the turn's own principal
@@ -81,12 +85,18 @@ export async function runSlotTurn(slot: SessionSlot, current: QueuedFollowUp, li
     stops: {}, budgetWrites: new Set(), held: { referenceViews: null, referenceTurn: false, enteredBackend: false },
   };
   announceTurnStart(slot, current, run.startedAt);
-  return { kind: "ran", outcome: await executeTurn(run) };
+  return { kind: "ran", outcome: await executeTurn(run), ...(run.clientReceiptEligible ? { clientReceiptEligible: true } : {}) };
+}
+
+/** Who ended an aborted turn, sampled once it has stopped. */
+function abortFacts({ turn, turnId, abortController }: TurnRun) {
+  return { cancelled: turn.cancelled, aborted: abortController.signal.aborted,
+    timedOut: turn.timedOutTurnId === turnId, hostStop: hostStopOf(turn, turnId) };
 }
 
 /** Admit, enter the backend, classify the outcome and tear the turn down. */
 async function executeTurn(run: TurnRun): Promise<TurnOutcome> {
-  const { host, turn, backend, lifecycle, abortController, recorder, held, stops } = run;
+  const { host, turn, backend, lifecycle, recorder, held, stops } = run;
   let outcome: TurnOutcome = UNCLASSIFIED_OUTCOME;
   turn.backendStarted = false;
   try {
@@ -98,36 +108,44 @@ async function executeTurn(run: TurnRun): Promise<TurnOutcome> {
     held.enteredBackend = true;
     turn.backendStarted = true;
     lifecycle?.mark("backendInvokedAt");
-    await backend.startTurn(turnRequest(run, prompt, bridge));
+    try { await backend.startTurn(turnRequest(run, prompt, bridge)); }
+    finally { lifecycle?.backendExit(); }
     turn.backendStarted = false;
     await held.settleIndex?.();
     // Every relayed attempt reports before the turn's accounting closes.
+    const egressEnd = held.providerRelay || held.turnEgress ? lifecycle?.timer("closing")("egress_settle") : undefined;
     await held.providerRelay?.stop();
     held.turnEgress?.stop();
     // Every egress record commits, or fails the turn, before its outcome (#2850).
     await held.turnEgress?.settled();
+    try { if (!held.turnEgress?.recordingFailure()) egressEnd?.(); } catch { /* A missing timing mark cannot fail cleanup. */ }
     const egressFailure = held.turnEgress?.recordingFailure();
     if (egressFailure) throw egressFailure;
     // Final observation is part of this host outcome, after worker writes
     // stop and before its Activity terminal, quarantine or gate release.
     // A worktree generation retires first: no grant can follow that observation.
     if (held.worktreeGeneration) await host.referenceWorktrees!.retireGeneration(held.worktreeGeneration.id);
-    await host.journal?.finish(turn.turnId);
+    const journalEnd = host.journal ? lifecycle?.timer("closing")("journal_finish") : undefined;
+    await host.journal?.finish(turn.turnId, lifecycle?.timer("closing"));
+    journalEnd?.();
     await settleBudgetWrites(run);
     if (stops.budget) throw stops.budget;
     if (stops.journal) throw stops.journal;
-    const completed = classifyCompletedTurn({ cancelled: turn.cancelled, aborted: abortController.signal.aborted, lastResult: turn.lastResult, stops });
+    const completed = classifyCompletedTurn({ ...abortFacts(run), lastResult: turn.lastResult, stops });
     if (completed.resultFailed) host.reportTurnFailed("BACKEND_RESULT_ERROR", turn);
     else host.reportTurnCompleted(turn, Date.now() - run.startedAt);
     outcome = completed;
-    recorder?.finish(completed.recorder);
+    // A host stop's reason outranks the runtime's own cancelled result.
+    recorder?.finish(completed.recorder, completed.recorderReason);
   } catch (err) {
     lifecycle?.mark("failureObservedAt");
     await held.settleIndex?.();
+    const egressEnd = held.turnEgress ? lifecycle?.timer("closing")("egress_settle") : undefined;
     await held.turnEgress?.settled();
+    try { if (!held.turnEgress?.recordingFailure()) egressEnd?.(); } catch { /* A missing timing mark cannot fail cleanup. */ }
     await settleBudgetWrites(run);
     const failed = classifyFailedTurn({
-      cancelled: turn.cancelled, aborted: abortController.signal.aborted, lastResult: turn.lastResult, stops,
+      ...abortFacts(run), lastResult: turn.lastResult, stops,
       error: err, egressFailure: held.turnEgress?.recordingFailure(), enteredBackend: held.enteredBackend,
     });
     if (failed.admissionBlock) {
@@ -138,7 +156,7 @@ async function executeTurn(run: TurnRun): Promise<TurnOutcome> {
     turn.backendStarted = false;
     if (failed.delivery === "reported") emitTurnError(host, turn, failed.terminal);
     outcome = failed;
-    recorder?.finish(failed.recorder);
+    recorder?.finish(failed.recorder, failed.recorderReason);
   } finally {
     await teardownTurn(run, outcome);
   }

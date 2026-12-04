@@ -73,7 +73,7 @@ prototype batch, each repeated five times:
   corpus. A recording wrapper on the client transport logs every JSON-RPC
   message. The prototype is not a served tool, so its response uses the
   framing the server's structured tools use (`structuredResult`,
-  `packages/core/src/mcp-server.ts:165-168`). Its latency is in-process.
+  `packages/core/src/mcp-server.ts`). Its latency is in-process.
 - **Pi**: `runAgentLoop` from `pi-agent-core` with `pi-ai`'s faux provider,
   executing the curated `brain_read` from `createBrainTools`. The faux provider
   is **scripted**. Its tool choices and request count show runtime mechanics
@@ -147,11 +147,11 @@ parallel default, with concurrency 1.
 ### Journal, cancellation and errors
 
 - **Journal.** No backend proves where `brain_read` ran: Pi's
-  (`provenToolExecution`, `packages/ui-backend-pi/src/worker-session.ts:29-37`)
+  (`provenToolExecution`, `packages/ui-backend-pi/src/worker-session.ts`)
   proves only `read_file`, `write_file` and `edit_file`. So
-  (`toolObservation`, `packages/ui-server/src/brain/tool-observation.ts:37-42`)
+  (`toolObservation`, `packages/ui-server/src/brain/tool-observation.ts`)
   calls it `unproven`, and
-  (`toolEnded`, `packages/ui-server/src/brain/turn-journal.ts:614-621`)
+  (`toolEnded`, `packages/ui-server/src/brain/turn-journal.ts`)
   observes every result and marks the turn lasting. Four reads made four
   observations, sequential or parallel. One batch call made one. That is a
   real host-side saving, small in time (8.3 ms against 1.4 ms on the fixture).
@@ -177,9 +177,9 @@ parallel default, with concurrency 1.
   individual MCP result. A batch would carry it once. Along the way the spike
   found that `brain index` counts a same-content rewrite as unchanged and
   keeps its old `indexed_at`, so
-  (`indexStaleness`, `packages/core/src/lib/ops/staleness.ts:25-44`) keeps
+  (`indexStaleness`, `packages/core/src/lib/ops/staleness.ts`) keeps
   flagging the file until `brain index --force`.
-- **Units.** Pi's (`clip`, `packages/ui-backend-pi/src/tool-kit.ts:29-32`)
+- **Units.** Pi's (`clip`, `packages/ui-backend-pi/src/tool-kit.ts`)
   measures `string.length`, UTF-16 code units, but its limits are named
   `MAX_READ_BYTES` and `MAX_OUTPUT_BYTES` and its note says "bytes". The mixed-scripts
   document is 3,978 units and 5,118 bytes.
@@ -189,9 +189,9 @@ parallel default, with concurrency 1.
 Unchanged, and the harness asserts it. With only a path, `brain_read` returns
 the whole file however large: 70,612 chars for the huge line, over MCP. Pi
 clips it at 100,000 chars
-(`brainReadTool`, `packages/ui-backend-pi/src/brain-tools.ts:210-254`). The
+(`brainReadTool`, `packages/ui-backend-pi/src/brain-tools.ts`). The
 `max_tokens` option stays a threshold, not a cap
-(`readDocumentPart`, `packages/core/src/lib/document-parts.ts:152-199`): a
+(`readDocumentPart`, `packages/core/src/lib/document-parts.ts`): a
 100-token threshold on the crew ledger returns a 20,190-char outline, almost
 all of it frontmatter. #383 deliberately left those calls uncapped. The new
 tool does not change them.
@@ -223,7 +223,7 @@ decision. #3642 should check it again before adding more description text.
 Every size below is counted in **UTF-16 code units of the serialized JSON
 result**: `JSON.stringify(result).length`. That includes field names,
 metadata, quoting and escaping. It is the unit
-(`brainReadBaseResult`, `packages/ui-sdk/src/server/brain-read-base.ts:58-100`)
+(`brainReadBaseResult`, `packages/ui-sdk/src/server/brain-read-base.ts`)
 already budgets in. It is also the unit the Claude Agent SDK's 50,000-char
 persistence threshold and its `length / 4` MCP token estimate count. UTF-8
 bytes can reach three times that count and are reported only as measurements.
@@ -354,7 +354,7 @@ execution proof.
 
 #3642 ships the contract above as `brain_read_many` on MCP and pi and as
 `brain read-many --json`, over one core operation
-(`readMany`, `packages/core/src/lib/ops/read-many.ts:426-480`). The
+(`readMany`, `packages/core/src/lib/ops/read-many.ts`). The
 integration contract is
 [Bounded multi-read](../integration-contract/mcp.md#bounded-multi-read-additive-0450-3642).
 The harness now drives that operation, calls the served tool over stdio and

@@ -1,4 +1,4 @@
-import { createFixtureWorkerStartupView } from "../../packages/ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../packages/host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { replaceNativeStartupAcquisitionForFixture } from "../../packages/ui-server/tests/helpers/fixture-native-startup.js";
 const restoreNativeInputs = replaceNativeStartupAcquisitionForFixture();
 process.on("exit", restoreNativeInputs);
@@ -12,9 +12,9 @@ process.on("exit", restoreNativeInputs);
 import { mkdirSync, readdirSync, readFileSync, statfsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SpawnedProcess } from "@anthropic-ai/claude-agent-sdk";
-import type { WorkerStateLimits } from "@schlessera/brain-ui-sdk/internal";
+import type { WorkerStateLimits } from "@schlessera/brain-host-runtime/internal";
 import { createWorkerSpawn } from "../../packages/ui-backend-claude/src/worker-spawn.js";
-import { processStateLedger } from "../../packages/ui-backend-claude/src/worker-state-budget.js";
+import { processStateLedger } from "../../packages/host-runtime/src/server/worker-state-budget.js";
 
 const [scenario, root] = process.argv.slice(2) as [string, string];
 const MiB = 1024 * 1024;

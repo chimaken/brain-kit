@@ -20,14 +20,15 @@ inspecting CI on a PR live in the `work-issue` skill's
   permit `localhost`, IPv4 loopback addresses in `127.0.0.0/8`, IPv6 `::1`,
   Unix sockets and adoption of existing sockets. Real HTTP(S) fetches permit
   only the parsed hosts `localhost`, `127.0.0.1` and `[::1]`; every followed
-  redirect is checked before dispatch, and explicit proxies are refused. Real
-  curl execution is refused, including absolute executable paths and both
-  spawn argument forms. So is any executable named `gog`, whose home holds a
-  Google credential, unless the test registered it as its own fake
-  (`registerFakeGog`, which `packages/common/tests/support/fake-gog.ts`
-  calls): the guard checks the executable and the file it resolves to, the
-  words `env` runs, every word of a shell's `-c` script and Bun Shell
-  templates, so `node:child_process` shell forms are covered too. Attempts
+  redirect is checked before dispatch, and explicit proxies are refused. A
+  fetch to Google's Workspace MCP endpoints or its OAuth token endpoint is
+  refused by name before that check. Real curl execution is refused, including absolute executable paths and both
+  spawn argument forms. No test process holds its host's credentials: before
+  any test code loads, the guard drops every host-only name it inherited
+  (ui-sdk's `HOST_ONLY_SECRET_ENV` and `HOST_ONLY_ENV_PREFIXES`, the Google
+  home and token key included) and points each XDG base it inherited at an
+  empty directory of its own, so a `brain google` a test starts finds no
+  standalone home of the host's. Attempts
   are recorded: test hooks fail even when a
   client catches/retries the error. Saved originals and restored spies refer
   to the guarded functions; install mocks after preload and restore them in
@@ -61,6 +62,36 @@ inspecting CI on a PR live in the `work-issue` skill's
   configuration. This includes Bun's `node:child_process` path, inherited shell
   commands and explicitly preloaded child probes. Production invocations keep
   their own policy. The startup-view copier still refuses concurrent changes.
+
+`bun run test` enters a command-scoped Linux network/mount namespace before
+taking its lease or preparing builds. Ordinary commands have only loopback;
+commands selected by `runtimeBuildSelection` also get the route-free browser indicator.
+Nested commands reuse isolation only after checking interfaces, routes and hidden
+managed settings. Mixed ordinary/browser/Docker selections run separately, with
+separate reports merged into the requested JUnit and timing paths. `/etc/claude-code` is covered, inherited provider credentials are
+removed, and HOME/config storage is private. Setup uses unprivileged namespaces
+when UID and GID match. Supplementary groups may display as the overflow group
+inside that namespace; the kernel still uses the caller’s real supplementary
+groups for permission checks. This is a documented reduction: group names shown
+inside the boundary are not the host’s. If unprivileged namespace setup fails before the command starts (including
+mount or loopback setup denied by host policy), the launcher retries with
+passwordless sudo for setup, followed by restoration of
+UID/GID/groups. Both paths remove capabilities. A failed setup
+refuses only that command with exit 125 and `OFFLINE_SETUP_REFUSAL` on stderr;
+the next command retries setup. Descendants inherit the namespaces. This is a
+small test harness, not a filesystem sandbox: the checkout remains available.
+See the [minimal-boundary ruling](https://github.com/schlessera/brain-kit/issues/4313#issuecomment-7164849270).
+
+Docker-driving Bun files run in their own CI step with their original assertions;
+their real containers keep `--network=none`. Browser/layout/endurance commands
+also use network-disabled containers. Online browser projects use an initializer holding only NET_ADMIN,
+SETUID, SETGID and SETPCAP to create an address-only dummy link without routes,
+then restores the caller UID/GID, clears all capability sets and sets
+no_new_privs before Node. Layout/endurance retain their existing offline indicator. The pinned image is unchanged. `runtime_host` keeps its existing native
+container path. No child qualification service or copied source closure is used.
+The runtime proof is `scripts/offline-command-proof.py`: network, managed-settings
+and credential negatives, one mutation each, plus setup refusal and cause logging.
+Run it as root on a disposable runner, naming its test UID/GID/groups.
 
 The shared test preload assigns a fresh disposable `HOME` and
 `CLAUDE_CONFIG_DIR`, including when a caller inherited a real Claude config
@@ -480,7 +511,7 @@ const watchdog = setTimeout(stopChildren, watchdogMs(27_000));
 `watchdogMs` works in Bun and Vitest browser specs. It multiplies by
 `BRAIN_TEST_DEADLINE_FACTOR`, which
 `scripts/test-determinism.ts` sets to the gate's factor of eight
-(`DETERMINISM_PARTITIONS.deadlineFactor`, `scripts/proof-shards.ts`) for the
+(`deadlineFactor` of `DETERMINISM_PARTITIONS`, `scripts/proof-shards.ts`) for the
 tests it repeats. The browser repetition runner sets its own factor of three
 (`BROWSER_DETERMINISM_PARTITIONS.deadlineFactor`) in each project's `test.env`,
 which Vitest exposes as `import.meta.env` in a spec. In ordinary runs the
@@ -582,8 +613,8 @@ boundary, the reasons and the file- and assertion-level inventory are in
   contract, the native runtime, an offline boundary or release/CI tooling
   stays in product proof, whatever experiment it came from. Split a mixed file:
   move each product block verbatim into a product test and keep its assertions.
-- **Discovery.** `bun run test` passes `./packages ./tests` to Bun as directory
-  roots, so `experiments/` is excluded by construction from the default run,
+- **Discovery.** `bun run test` passes `./packages ./tests ./scripts/tests` to
+  Bun as directory roots, so `experiments/` is excluded by construction from the default run,
   every `check:pr` mode and hosted unit shards. New files in either domain are
   discovered without a list.
 - **Running it.** `bun run test:experiments` runs the complete tier offline
@@ -598,14 +629,53 @@ boundary, the reasons and the file- and assertion-level inventory are in
   with `OWNED_CLAUDE_NESTED_WORKER_HOST_REQUIRED`, the probe's cause and the
   current AppArmor label when available. Use a qualified isolated proof host;
   neither a skipped placement nor disabling either boundary supplies proof.
-- **The release gate.** Release preparation runs the tier after
-  `bun run version` and before `bun run release` (the
-  [release skill](../../.agents/skills/release/SKILL.md) has the sequence).
+- **No release gate.** The tier runs on demand and does not gate
+  `bun run release` ([Re-ruling 9](../decisions/experiment-release-decoupling.md)).
   Only a run with no failure, skip or todo that executed every inventoried file
-  writes `tmp/experiment-tier-receipt.json`; `scripts/publish.ts` refuses to
-  publish unless it names the current working-tree content, `bun.lock`,
-  experiment inventory and Bun version. A failing experiment test is a failing
-  release check, not a skip.
+  writes `tmp/experiment-tier-receipt.json`, naming the working-tree content,
+  `bun.lock`, experiment inventory and Bun version it covered. A failing
+  experiment test is a finding to fix or file, not a skip.
+
+## The tooling test root
+
+Tests whose subject is a script under `scripts/` or a workflow under
+`.github/` live in `scripts/tests/`. Root `tests/` keeps the tests that run
+product package code and the repository-wide invariants a package or
+documentation change can break: leakage, the contract and API surface, the
+seam list, the release manifest, labels, citations, environment parity,
+dependency edges, documentation paths and the like. When the subject is
+unclear, a test stays in `tests/`
+([the decision](../decisions/tooling-test-root.md)).
+
+- **When it runs.** A global plan, which any change under `scripts/`, `tests/`
+  or `.github/workflows/`, a root manifest, lockfile or configuration file
+  selects, runs the whole root, and so does a bare `bun run test`. A plan for
+  package changes leaves it out of the package floor, the reverse reference
+  closure over `tests/` and the import-graph consumers, so a tooling test
+  never rides along on product proof. The fast tooling tests a plan names
+  itself (the `tooling` group of `FAST_TESTS`, `scripts/ci-plan.ts`) still run in its unit
+  inventory. A changed tooling test is a leaf and repeats under load like any
+  other changed test. `TOOLING_ROOT` (`scripts/test-shards.ts`) names the root
+  once.
+- **What it costs you.** A product change that breaks a tooling test is found
+  by the next global run, not by the product PR. If a product change can break
+  your test, it belongs in `tests/`.
+- **Running it.** `bun run test ./scripts/tests` or a single file, with the
+  same offline preload and timeout as every other root; the root carries its
+  own `bunfig.toml` for a run from inside it.
+
+## Consolidating and pruning tests
+
+A redundant or implementation-coupled test may be consolidated or removed with
+a concise coverage justification: name the retained tests that still make its
+claims. The per-assertion obligation map and a killed mutation on the retained
+owner are required only when the test that goes guards security or a
+containment boundary. A new or strengthened invariant still needs its mutation
+([Re-ruling 3](../decisions/tooling-test-root.md)). Every test that disappears
+is still declared, by title and executed case count, so nothing goes by
+accident. The `test-health` audit enforces this in its worksheet
+(`validateWorksheet`, `scripts/test-health/worksheet.ts`); a removal outside the
+audit states the same justification in its PR.
 
 ## The skill tooling tier
 
@@ -614,8 +684,9 @@ Tests of the scripts behind the repo-local agent skills live under
 `scripts/test-health.ts` and its modules, `scripts/issue-queue.ts` and
 `scripts/pr-status.ts`.
 
-They are deliberately not product proof. Default discovery walks `./packages`
-and `./tests`, so every `check:pr` mode, the hosted unit shards that accompany
+They are deliberately not product proof. Default discovery walks `./packages`,
+`./tests` and `./scripts/tests`, never `./scripts/skill-tests`, so every
+`check:pr` mode, the hosted unit shards that accompany
 each package change, and the release's experiment tier exclude them by
 construction. A failure there never blocks a product change or a release. The
 `test-health` skill runs the tier as its first step and stops its own run when
@@ -752,6 +823,10 @@ in the [CI and merge reference](../../.agents/skills/work-issue/references/ci-an
   that resolved a conflict needs a new review.
   `bun scripts/review-receipt.ts check <pr>` prints the merge path's decision. The review is proof that someone else read the change, not a
   substitute for any check above. An expedited red-main fix is exempt.
+- Local preflight needs Linux, Python 3, `unshare`, `ip` and `setpriv`, with
+  user/network/mount namespaces permitted; if unprivileged user namespaces are
+  unavailable, setup needs root or passwordless `sudo -n`. Supplementary groups
+  alone do not require sudo.
 - Run `bun run check:pr --base origin/main` before opening or marking ready,
   and paste the receipt block it prints into the PR body. Record a check you
   cannot finish with `--check-timeout=<seconds>` or `--skip <check name>`
@@ -795,7 +870,7 @@ in the [CI and merge reference](../../.agents/skills/work-issue/references/ci-an
   explains when feedback is skipped and how to enable it. Bun includes
   committed, staged, unstaged and untracked changes; no affected test files
   prints its reason and succeeds with `--pass-with-no-tests`. Directory roots
-  remain `./packages ./tests`, and the optional changed value uses `=`. This
+  remain `./packages ./tests ./scripts/tests`, and the optional changed value uses `=`. This
   feedback misses spawned commands and inputs read from disk or named as
   strings; complete hosted discovery remains the required proof. Full/all
   modes retain their existing suites without this extra step. Every worker
@@ -854,7 +929,7 @@ in the [CI and merge reference](../../.agents/skills/work-issue/references/ci-an
   artifact. Optional `check:pr --full` runs complete affected local proof;
   `--all` retains every local release/diagnostic category. The one exception
   to default discovery is [the experiment tier](#the-experiment-tier), which
-  release preparation runs instead of PR proof. Scheduled
+  runs on demand instead of in PR proof. Scheduled
   exhaustive CI is additional coverage, not a replacement for selected
   pre-merge proof.
 - Drafts run cheap gates, plus the `determinism` job when the change adds or
@@ -870,7 +945,9 @@ in the [CI and merge reference](../../.agents/skills/work-issue/references/ci-an
   the request. Main pushes retain full affected proof; scheduled/manual runs
   remain exhaustive and have a distinct aggregate name.
 - Keep drafts cheap and batch intermediate pushes. After cheap gates, run
-  independent proof categories concurrently. Preserve per-browser file bounds;
+  independent proof categories concurrently; the categories that run built
+  packages share the run's one workspace build
+  ([shared-ci-build.md](../decisions/shared-ci-build.md)). Preserve per-browser file bounds;
   measure queue/elapsed time and cancellation/repeated work before adding
   shards. Different PRs never share cancellation groups. Metadata edits do not
   launch heavy proof, and every main SHA retains independent evidence.
@@ -1031,9 +1108,13 @@ Screenshot evidence includes kit, consumer and repository-root attachment
 directories. Hygiene commands keep their local scratch captures and retain the
 same bytes in separate `tmp/hygiene-proof/capture-*` directories for the layout
 artifact. Browser artifacts also retain exactly the prepared native diagram
-`release.svg/png/pdf`, `origin.svg/png/pdf` and `producer.json` files under each
-preparation session and engine. This preserves the producer's checkout,
-source, installation and runtime identity even if a later browser case fails.
+`release.svg/png/pdf`, `origin.svg/png/pdf` and version 2 shared-producer
+`producer.json` files under `<session>/shared/`
+(`tmp/diagram-export-native-prepared/<session>/shared/`) whenever the shard
+executes `diagrams-export.layout.tsx` (#5181; shards proven to own zero
+diagram-export specs omit producer preparation). This preserves the producer's
+checkout, source, installation, covered browser engines, and runtime identity
+even if a later browser case fails.
 
 The other consumer screenshot destinations have these explicit boundaries:
 
@@ -1042,29 +1123,29 @@ The other consumer screenshot destinations have these explicit boundaries:
   `packages/ui-react/.vitest-attachments/artifact-recovery/capture-*`, preserving
   the original scratch captures and fixture teardown. Unique directories keep
   repeated names from replacing earlier evidence (`artifactRecoveryCapture`,
-  `packages/ui-react/tests/fixtures/artifact-recovery-capture.ts:5-12`). The
+  `packages/ui-react/tests/fixtures/artifact-recovery-capture.ts`). The
   existing unit-worker attachment handoff and unit artifact upload collect
   these copies even after a later assertion fails and the fixture is removed.
 - Opt-in external captures stay **local-only**: `BRAIN_ARTIFACT_SCREENSHOTS`
   directs additional artifact captures to a caller-chosen directory
   (`if (process.env.BRAIN_ARTIFACT_SCREENSHOTS)`,
-  `packages/ui-react/tests/artifact-recovery-runtime.test.ts:333-333`), while
+  `packages/ui-react/tests/artifact-recovery-runtime.test.ts`), while
   `BRAIN_REVIEW_CAPTURES` does the same for association/signout review
   (`if (process.env.BRAIN_REVIEW_CAPTURES)`,
-  `packages/ui-react/tests/association-signout-runtime.test.ts:231-231`;
+  `packages/ui-react/tests/association-signout-runtime.test.ts`;
   `if (process.env.BRAIN_REVIEW_CAPTURES)`,
-  `packages/ui-react/tests/association-signout-runtime.test.ts:265-265`). Hosted
+  `packages/ui-react/tests/association-signout-runtime.test.ts`). Hosted
   proof sets neither variable. These are optional manual review exports;
   collectors do not search arbitrary external directories.
 - Standalone navigation/software diagnostics stay **local-only**. The manual
   navigation probe writes `navigation-*.png` to its caller-supplied output or
   `/tmp/brain-navigation-recovery` (`const output`,
-  `scripts/probes/navigation-recovery/harness.ts:22-22`;
-  `await p.screenshot`, `scripts/probes/navigation-recovery/navigation.ts:124-130`).
+  `scripts/probes/navigation-recovery/harness.ts`;
+  `await p.screenshot`, `scripts/probes/navigation-recovery/navigation.ts`).
   It is outside default test discovery and is not invoked by hosted proof.
   The selected software-identity tests still run normally; their
   `/tmp/brain-kit-software-*.png` exports occur only after every case assertion
-  has passed (`expect(result.values)`, `tests/stats-answer-render.test.tsx:192-197`).
+  has passed (`expect(result.values)`, `tests/stats-answer-render.test.tsx`).
   Those successful-state review conveniences cannot diagnose an earlier failed
   assertion and are not automatic failure screenshots. Keep their local paths;
   do not collect broad `/tmp` contents as hosted failure evidence.

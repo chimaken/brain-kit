@@ -187,10 +187,10 @@ test('review F1: prepared status never exposes the unpublished verdict handle',a
  }finally{await f.close();}
 });
 test('review F2: legacy SDK can parse the real owner hello and retains individual review',async()=>{
- const {z}=await import('zod'),{safetyCapabilitiesSchema}=await import('@schlessera/brain-ui-sdk/schemas');
+ const {safetyCapabilitiesSchema}=await import('@schlessera/brain-ui-sdk/schemas');
  const f=await fixture();try{f.reviews!.enableFutureRules(f.settings);const socket=await f.connect();
  if(socket.hello.type!=='server_hello')throw new Error('Missing hello');
- const legacy=safetyCapabilitiesSchema.extend({originRules:z.literal(false),recipientRules:z.literal(false)}).safeParse(socket.hello.safetyCapabilities);
+ const legacy=safetyCapabilitiesSchema.refine(c=>c.originRules===false&&c.recipientRules===false).safeParse(socket.hello.safetyCapabilities);
  expect(legacy.success,'F2_OLD_SDK_RETAINS_SAFETY_CAPABILITIES').toBe(true);
  if(!legacy.success)throw legacy.error;expect(legacy.data).toMatchObject({read:true,review:true});
  expect(socket.hello.capabilities?.sessionSafetyFutureRules).toBe(true);

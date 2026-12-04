@@ -34,10 +34,9 @@ function binary(root: string, path: string): Buffer {
   } finally { for (const fd of fds.reverse()) closeSync(fd); }
 }
 
-import type { WriteProcedures } from "../db/write-worker.js";
 
 export const url = import.meta.url;
-export function setup(db: Database, { root }: { root: string }): WriteProcedures {
+export function setup(db: Database, { root }: { root: string }) {
   const store = createInboxStore(db);
   const lives = new Map<string, ReturnType<typeof acquireInboxRunLifetime>>();
   const bindingFor = (sessionId: string) => db.query("SELECT * FROM inbox_interactive_shares WHERE session_id = ?").get(sessionId) as Binding | null;

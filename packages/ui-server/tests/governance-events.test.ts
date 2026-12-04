@@ -8,7 +8,7 @@ import { createActivityStore } from "../src/activity/store.js";
 import { createSessionCatalog } from "../src/ws/session-catalog.js";
 import {
   bindTurnEvents,
-  GOVERNANCE_EVENT_KINDS,
+  governanceEventRow,
   GOVERNANCE_EVENT_SCHEMAS,
   GOVERNANCE_PAYLOAD_MAX_BYTES,
   GovernanceEventError,
@@ -22,8 +22,24 @@ import {
 import { httpSpecification } from "./helpers/http-spec";
 import { handleTurnTemp } from "@schlessera/brain-ui-sdk/server";
 
+/** Every kind the schema table declares, in declaration order. */
+const EVENT_KINDS = Object.keys(GOVERNANCE_EVENT_SCHEMAS) as GovernanceEventKind[];
 const NOW = 1_800_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
+
+test("google_call omission diagnostics retain bounded codes and reasons without mail fields", () => {
+  const cause = { code: "transport_incompatible", reason: "unexpected_shape" };
+  const payload = { tool: "brain_google_gmail_search", operation: "gmail.search", view: "structured", outcome: "returned", code: null, reason: null } as const;
+  const spec = GOVERNANCE_EVENT_SCHEMAS.google_call.payload;
+  const row = governanceEventRow({ kind: "google_call", payload: { ...payload, omitted: { count: 25, causes: Array(25).fill(cause) } },
+    actor: "interactive", sessionId: "sess-ithaca", turnId: "turn-ithaca", model: null, profile: null, at: Date.parse("2026-07-12T09:00:00Z") });
+  expect(JSON.parse(row.payload).omitted).toEqual({ count: 25, causes: Array(25).fill(cause) });
+  for (const omitted of [
+    { count: 26, causes: Array(26).fill(cause) }, { count: 0, causes: [] }, { count: 2, causes: [cause] },
+    { count: 1, causes: [{ ...cause, id: "abc1" }] }, { count: 1, causes: [{ ...cause, message: "Penelope waits" }] },
+    { count: 1, causes: [{ code: "x".repeat(65), reason: null }] }, { count: 1, causes: [{ ...cause, reason: "x".repeat(65) }] },
+  ]) expect(spec.safeParse({ ...payload, omitted }).success).toBe(false);
+});
 
 /** One valid v1 payload per kind, in the Odysseus world. */
 const SAMPLE_PAYLOADS: { [K in GovernanceEventKind]: GovernanceEventPayload<K> } = {
@@ -32,6 +48,8 @@ const SAMPLE_PAYLOADS: { [K in GovernanceEventKind]: GovernanceEventPayload<K> }
   google_reversible_action: { callId: "call-ithaca", tool: "gmail_modify", operation: "gmail.modify", effect: "reversible", target: "abcdef123", tainted: false, decision: "approved", admission: null, inverseId: "inverse-ithaca" },
   google_call: { tool: "brain_google_gmail_search", operation: "gmail.search", view: "structured", outcome: "returned", code: null, reason: null },
   egress_connection: { host: "ithaca.invalid", port: 443, method: "CONNECT", bytes: 100, accounting: "opaque_bytes", durationMs: 5, outcome: "completed" },
+  network_grant: { grantId: "ng_ithaca", scope: "origin", origin: "https://ithaca.invalid:443", transport: "http", scheme: "https", host: "ithaca.invalid", port: 443, grantedClasses: ["web_fetch"], historyGeneration: "1", toolUseId: "ithaca-card", principalId: "principal-ithaca" },
+  network_grant_revoked: { grantId: "ng_ithaca", principalId: "principal-ithaca" },
   policy_change: { requestId: "policy-ithaca", baseHash: null, proposedHash: "a".repeat(64), sections: ["profiles.interactive"], outcome: "updated" },
   state_room_warning: { usedBytes: 51 * 1024 * 1024, allowanceBytes: 64 * 1024 * 1024, observedAt: Date.UTC(2026, 6, 12) },
   scratch_overage: { bytes: 1_200_000_000, pinnedFiles: 3, pinnedBytes: 1_200_000_000, overageBytes: 126_258_176 },
@@ -106,16 +124,17 @@ describe("governance event writer", () => {
   test("every kind accepts its documented sample and stores kind, version and attribution", () => {
     const d = db();
     session(d, "sess-ithaca");
-    for (const kind of GOVERNANCE_EVENT_KINDS) {
+    for (const kind of EVENT_KINDS) {
       if(kind==="taint_exposure"){
         const occurrence=d.query("SELECT id FROM safety_records WHERE kind='occurrence' LIMIT 1").get() as {id:string};
         expect(recordGovernanceEvent(d,event(kind,{payload:{occurrenceId:occurrence.id,state:"interrupted_unknown"}})).recorded).toBe(true);
       }else expect(recordGovernanceEvent(d, event(kind)).recorded).toBe(true);
     }
     const events = queryGovernanceEvents(d, { limit: 100 });
-    expect(events.map((e) => e.kind)).toEqual(GOVERNANCE_EVENT_KINDS);
+    expect(events.map((e) => e.kind)).toEqual(EVENT_KINDS);
     for (const e of events) {
-      expect(e).toMatchObject({ sessionId: "sess-ithaca", turnId: "turn-ithaca", at: NOW, actor: "interactive", model: "claude-opus-5", profile: "governed", schemaVersion: 1 });
+      // policy_confirm is at version 2 since it gained `host_stopped` (#4565).
+      expect(e).toMatchObject({ sessionId: "sess-ithaca", turnId: "turn-ithaca", at: NOW, actor: "interactive", model: "claude-opus-5", profile: "governed", schemaVersion: e.kind === "policy_confirm" ? 2 : 1 });
       if(e.kind==="taint_exposure")expect(e.payload.state).toBe("interrupted_unknown");
       else expect(e.payload).toEqual(SAMPLE_PAYLOADS[e.kind as GovernanceEventKind]);
     }
@@ -266,7 +285,7 @@ test("the kinds and their fields are exactly the ones docs/http-api.md specifies
   expect(start).toBeGreaterThan(-1);
   const section = httpSpecification.slice(start);
   const rows = [...section.matchAll(/^\| `([a-z_]+)` \| (\d+) \| ([^|]+) \|/gm)];
-  expect(rows.map((r) => r[1])).toEqual(GOVERNANCE_EVENT_KINDS);
+  expect(rows.map((r) => r[1])).toEqual(EVENT_KINDS);
   for (const [, kind, version, fields] of rows) {
     const spec = GOVERNANCE_EVENT_SCHEMAS[kind as GovernanceEventKind];
     expect({ kind, version: Number(version) }).toEqual({ kind: kind!, version: spec.version });

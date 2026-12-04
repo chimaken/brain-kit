@@ -108,6 +108,14 @@ export { ActionCard, type ActionCardProps } from "./decisions/ActionCard.js";
 export { EffectPreview, effectLineCount, type EffectPreviewProps } from "./decisions/EffectPreview.js";
 export { DispositionBar, type DispositionBarProps, type DispositionControl } from "./decisions/DispositionBar.js";
 export { ApprovalCard, type ApprovalCardProps } from "./decisions/ApprovalCard.js";
+export {
+  NetworkApprovalCard,
+  defaultNetworkOutcomeLabel,
+  type NetworkApprovalCardProps,
+  type NetworkApprovalScopeChoice,
+  type NetworkApprovalState,
+} from "./decisions/NetworkApprovalCard.js";
+export { ApprovalStack, type ApprovalStackProps } from "./decisions/ApprovalStack.js";
 export { AskUserCard, type AskUserCardProps, type AskUserOption, type AskUserState } from "./decisions/AskUserCard.js";
 export { AskUserGroupCard, type AskUserGroupCardProps, type AskUserGroupQuestion } from "./decisions/AskUserGroupCard.js";
 export {
@@ -282,6 +290,17 @@ export {
   type WorkingState,
 } from "./chrome/SessionStrip.js";
 export { ModelPicker, type ModelPickerProps } from "./chrome/ModelPicker.js";
+export { ChatProfileGroup, type ChatProfileFacts, type ChatProfileGroupProps } from "./chrome/ChatProfileGroup.js";
+export {
+  CHAT_POLICY_GLYPH,
+  ChatPolicyPanel,
+  PolicyDisc,
+  chatPolicyName,
+  chatPolicyTitle,
+  type ChatPolicyPanelProps,
+  type ChatPolicyState,
+  type PolicyDiscProps,
+} from "./chrome/ChatPolicy.js";
 export { MessageBubble, type MessageBubbleProps } from "./chrome/MessageBubble.js";
 export { ScreenBody, type ScreenBodyProps } from "./chrome/ScreenBody.js";
 export { ScreenHeader, type ScreenHeaderProps } from "./chrome/ScreenHeader.js";
@@ -390,6 +409,15 @@ export {
   type GmailStructuredMessage,
 } from "./google/GmailMessage.js";
 export { GmailLabels, type GmailLabelsProps } from "./google/GmailLabels.js";
+/* Google's approval of a read, answered on the owner's card (#5208, ruling 8, D1–D7). */
+export {
+  GoogleReadApprovalCard,
+  type GoogleReadAnswer,
+  type GoogleReadApprovalCardProps,
+  type GoogleReadClosure,
+  type GoogleReadOperation,
+  type GoogleReadRequest,
+} from "./google/GoogleReadApprovalCard.js";
 export type { GmailDate, GmailFlags, GmailLabel, GmailSizeBucket } from "./google/shared.js";
 /* The shared pure helper every Google component reveals hidden characters with (G4). */
 export { invisibleSegments, revealInvisibles, type InvisibleSegment } from "./google/reveal-invisibles.js";
@@ -415,3 +443,59 @@ export {
   type GoogleStandingOffers,
 } from "./google/GoogleMailApprovalCard.js";
 export { GOOGLE_SEND_RECIPIENT_REFUSAL, googleApprovalKeys, type GoogleEffect } from "./google/mail-approval.js";
+
+/* Storage volumes: one gauge per capacity scope, and the cards that select one (#4542). */
+export { CapacityGauge, type CapacityGaugeProps, type CapacityLevel } from "./storage/CapacityGauge.js";
+export {
+  VolumeCard,
+  VolumeGroup,
+  type VolumeCardProps,
+  type VolumeGroupItem,
+  type VolumeGroupProps,
+  type VolumeStatus,
+} from "./storage/VolumeCard.js";
+export {
+  capacityDrawable,
+  capacitySegments,
+  percentLabel,
+  thresholdsValid,
+  tickLayout,
+  type CapacityFigures,
+  type CapacitySegment,
+  type CapacitySegmentKind,
+  type CapacityThresholds,
+  type TickLayout,
+} from "./storage/capacity-geometry.js";
+/* Storage history (#4543): the available-space chart, its event legend and a sparkline. */
+export { HistoryChart, SCENARIO_DASH, type HistoryChartProps } from "./storage/HistoryChart.js";
+export { EventList, type EventListProps } from "./storage/EventList.js";
+export { Sparkline, type SparklineProps } from "./storage/Sparkline.js";
+export {
+  projectionReasonText,
+  type HistoryEvidenceReason,
+  type HistoryMarker,
+  type HistoryPoint,
+  type HistoryScenario,
+  type HistoryScenarioWindow,
+  type HistoryThresholds,
+} from "./storage/history-geometry.js";
+/* Storage breakdown: ownership by tint, edge and label, legend and rows (#4544). */
+export { type StorageOwner } from "./storage/storage-geometry.js";
+export { StorageMapLegend, type StorageMapLegendOwner, type StorageMapLegendProps } from "./storage/StorageMapLegend.js";
+export { StorageConsumerList, type StorageConsumerListProps, type StorageSortDirection, type StorageSortKey } from "./storage/StorageConsumerList.js";
+export { StorageConsumerRow, StorageFilterRow, type StorageConsumerRowProps, type StorageFilterRowProps } from "./storage/StorageConsumerRow.js";
+export { StorageSelectionBar, type StorageSelectionBarProps } from "./storage/StorageSelectionBar.js";
+export { StorageBreadcrumb, type StorageBreadcrumbProps, type StorageCrumb } from "./storage/StorageBreadcrumb.js";
+export { StorageSummaryRow, type StorageSummaryRowProps } from "./storage/StorageSummaryRow.js";
+export { STORAGE_PARTIAL_REASON, storageUnknownReason, type StorageEligibility, type StorageGitFacet } from "./storage/storage-copy.js";
+/* Storage maintenance tools: one row per owner-supported tool, and the list
+ * with its single footnote (#4545). */
+export { ToolList, ToolRow, type ToolListProps, type ToolRowProps } from "./storage/ToolRow.js";
+export {
+  type ToolChange,
+  type ToolHeadroom,
+  type ToolHeadroomFigure,
+  type ToolNotMeasuredReason,
+  type ToolOutcomeCounts,
+  type ToolRunState,
+} from "./storage/tool-row-model.js";

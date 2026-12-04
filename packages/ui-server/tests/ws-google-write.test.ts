@@ -1,9 +1,8 @@
-import { writesScenario, FIRST, SECOND, DRAFT } from "../../common/tests/support/gmail-write-fixtures.js";
+import { createIthacaMcp, seedGoogleToken, GOOGLE_TEST_KEY, googleTokenFetch } from "./fixtures/google-host-fixture.js";
 import { existsSync } from "node:fs";
 import { generateSignedCookie } from "hono/cookie";
 import { runCli } from "../../core/tests/cli-harness.js";
 import { googleBrainId } from "@schlessera/brain-common/internal/google-ledger";
-import { createFakeGog } from "../../common/tests/support/fake-gog.js";
 import { watchdogMs } from "../../../scripts/test-deadlines.js";
 /** Both first-party simulated backends through the real WebSocket bridge. No
  * executable Google transport, credentials, network or ambient Google homes. */
@@ -19,7 +18,7 @@ import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 import { createApp } from "../src/app.js";
 import { createUiDb } from "../src/db/client.js";
-import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
 import * as home from "../src/google/home.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
@@ -55,19 +54,20 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   await createFixtureBrain(resolve(import.meta.dir, "../../.."), brain);
   await mkdir(resolve(brain, "context/policies"), { recursive: true });
-  await writeFile(resolve(brain, "context/policies/governance.md"), `---\nschema_version: 1\ngoogle:\n  enabled: true\n  account: ithaca\n  services: [gmail]\n  modes: { reversible: ask }\n${options.googlePolicy ?? ""}---\nIthaca's mail rules.\n`);
-  const fake = createFakeGog({ ...(options.concrete ? writesScenario() : {}), "auth.alias.list": { stdout: { aliases: { ithaca: "odysseus@example.com" } } } });
-  fake.environment.home = resolve(root, "google-home");
-  await mkdir(fake.environment.home, { mode: 0o700 });
-  cleanups.push(() => fake.dispose());
+  await writeFile(resolve(brain, "context/policies/governance.md"), `---\nschema_version: 1\ngoogle:\n  enabled: true\n  account: odysseus@example.com\n  services: [gmail]\n  modes: { reversible: ask }\n${options.googlePolicy ?? ""}---\nIthaca's mail rules.\n`);
+  const fake = createIthacaMcp();
+  const googleHome = resolve(root, "google-home");
+  await mkdir(googleHome, { mode: 0o700 });
+  await seedGoogleToken(googleHome);
+  cleanups.push(() => fake.stop());
   // The fake resolves identity; no real credential is ever opened.
   const layout = spyOn(home, "googleHostLayout").mockImplementation(input => ({ brainPath: input.brainPath, dbPath: input.dbPath, workerMounts: [], transportReads: [] }));
   cleanups.push(() => layout.mockRestore());
   const previous = process.env.BRAIN_UI_GOOGLE_HOME;
-  process.env.BRAIN_UI_GOOGLE_HOME = fake.environment.home;
-  const password = process.env.BRAIN_UI_GOOGLE_KEYRING_PASSWORD;
-  process.env.BRAIN_UI_GOOGLE_KEYRING_PASSWORD = fake.environment.keyringPassword;
-  cleanups.push(() => { if (password === undefined) delete process.env.BRAIN_UI_GOOGLE_KEYRING_PASSWORD; else process.env.BRAIN_UI_GOOGLE_KEYRING_PASSWORD = password; });
+  process.env.BRAIN_UI_GOOGLE_HOME = googleHome;
+  const password = process.env.BRAIN_UI_GOOGLE_TOKEN_KEY;
+  process.env.BRAIN_UI_GOOGLE_TOKEN_KEY = GOOGLE_TEST_KEY;
+  cleanups.push(() => { if (password === undefined) delete process.env.BRAIN_UI_GOOGLE_TOKEN_KEY; else process.env.BRAIN_UI_GOOGLE_TOKEN_KEY = password; });
   cleanups.push(() => { if (previous === undefined) delete process.env.BRAIN_UI_GOOGLE_HOME; else process.env.BRAIN_UI_GOOGLE_HOME = previous; });
   await mkdir(resolve(root, "data"), { mode: 0o755 });
   const dbPath = resolve(root, "data/ui.db");
@@ -102,10 +102,10 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
     finally { bridge.emit({ type: "result", sessionId: SESSION, outcome: "success", durationMs: 1, numTurns: 1, isError: false }); finished = true; }
   } });
   const native = createNativeJournalFixture(brain, root), broker = native.serve();
-  app = await createApp({ config: resolveServerConfig({ BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath, BRAIN_PATH: brainPath, DB_PATH: dbPath,
+  app = await createApp({ config: testServerConfig({ brain: brainPath, db: dbPath }, { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
     HOST: "127.0.0.1", AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("Odysseus strings the bow"),
     COOKIE_SECRET: "odysseus-google-write-cookie-secret", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
-    googleBinary: fake.binary, registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability(),
+    googleMcpFetch: fake.fetch, googleOverrides: { fetch: googleTokenFetch }, registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability(),
     googlePreparedWrites: options.concrete ? undefined : { "gmail.modify": async (_, call) => {
       prepares++;
       return googleModifyPrepared(call, () => {
@@ -116,19 +116,6 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
       });
     } } });
   cleanups.push(async () => { await app.close(); broker.close(); await native.close(); });
-  const inverseAtSpawn: unknown[] = [];
-  let restoreSpawn = () => {};
-  if (options.concrete) {
-    const spawn = Bun.spawn;
-    const spy = spyOn(Bun, "spawn").mockImplementation(((...args: Parameters<typeof Bun.spawn>) => {
-      const argv = args[0];
-      if (Array.isArray(argv) && argv[0] === fake.executable && argv.includes("--enable-commands-exact=gmail.batch.modify"))
-        inverseAtSpawn.push(app.db.query("SELECT state,inverse_json FROM google_inverses WHERE state='prepared'").all());
-      return Reflect.apply(spawn, Bun, args);
-    }) as typeof Bun.spawn);
-    restoreSpawn = () => spy.mockRestore();
-    cleanups.push(restoreSpawn);
-  }
   options.prepare?.(app);
   const owner = createPrincipal(app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 60 });
   const principal = options.principal === "agent" ? createPrincipal(app.db, { authMethod: "delegated", label: "Eurylochus", ttlSeconds: 60, createdBy: owner.id }) : owner;
@@ -167,9 +154,8 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
     await Bun.sleep(20);
     expect(dispatches, "GOOGLE_LATE_APPROVAL_AFTER_STOP_CANNOT_DISPATCH").toBe(0);
   }
-  restoreSpawn();
   if (scriptError) throw scriptError;
-  return { app, result, cards, dispatches, prepares, sent, brain, brainPath, dbPath, ledgerPath, owner, fake, inverseAtSpawn };
+  return { app, result, cards, dispatches, prepares, sent, brain, brainPath, dbPath, ledgerPath, owner, fake };
 }
 for (const backend of ["claude", "pi"] as const) {
   test(`google ${backend} WebSocket exact card commits decision and inverse before one invocation`, async () => {
@@ -218,10 +204,7 @@ test("google real app startup clears abandoned send locks before admitting a wri
   expect(f.result).toMatchObject({ ok: true });
 }, 60_000);
 test("google real app startup failure contains writes, leaves reads usable, and retries cleanup", async () => {
-  const f = await hosted("pi", { seed: seedLock, startupFailure: true, prepare: app => {
-    const transport = spyOn(app.wsHost.google!, "transport").mockReturnValue({ ok: true, transport: { execute: async () => ({ ok: true, value: [] }) } } as never);
-    cleanups.push(() => transport.mockRestore());
-  }, script: async bridge => {
+  const f = await hosted("pi", { seed: seedLock, startupFailure: true, script: async bridge => {
     expect(await bridge.google!({ tool: "brain_google_gmail_read", input: { target: "labels", view: "structured" } }), "GOOGLE_STARTUP_FAILURE_READS_WORK").toMatchObject({ ok: true });
     return bridge.google!(GOOGLE_MODIFY);
   } });
@@ -295,52 +278,20 @@ test("google real app removes old allowances before its first turn", async () =>
   });
 });
 
-for (const backend of ["claude", "pi"] as const) test(`google ${backend} concrete structured search then archive is card-less; content read then archive asks`, async () => {
-  const results: GoogleToolResult[] = [];
-  const archive = { tool: "brain_google_gmail_modify" as const, input: { message_ids: [FIRST, SECOND], remove_label_ids: ["INBOX"] } };
-  const f = await hosted(backend, { concrete: true, googlePolicy: "  operations: { gmail.modify: allow }\n", script: async bridge => {
-    const search = await bridge.google!({ tool: "brain_google_gmail_search", input: { query: "in:inbox", view: "structured" } });
-    expect(search, "WS_STRUCTURED_SEARCH").toMatchObject({ ok: true, result: { view: "structured" } });
-    results.push(await bridge.google!(archive));
-    expect(await bridge.google!({ tool: "brain_google_gmail_read", input: { target: "message", id: FIRST, view: "content" } })).toMatchObject({ ok: true });
-    return bridge.google!(archive);
-  } });
-  expect(f.inverseAtSpawn, "WS_CONCRETE_INVERSE_AT_SPAWN").toEqual([
-    [{ state: "prepared", inverse_json: expect.any(String) }], [{ state: "prepared", inverse_json: expect.any(String) }],
-  ]);
-  expect(results[0], "WS_CONCRETE_CARDLESS").toMatchObject({ ok: true, admission: "policy" });
-  expect(f.result, "WS_CONTENT_REQUIRES_CARD").toMatchObject({ ok: true, admission: "card" });
-  expect(f.cards).toHaveLength(1); expect(f.fake.callsOf("gmail.batch.modify")).toHaveLength(2);
-  const rows = f.app.db.query("SELECT state,inverse_json FROM google_inverses ORDER BY decision_event_id").all() as { state: string; inverse_json: string }[];
-  expect(rows.map(row => row.state)).toEqual(["confirmed", "confirmed"]);
-  expect(JSON.parse(rows[0]!.inverse_json).changes).toEqual([{ message_id: FIRST, add_label_ids: ["INBOX"], remove_label_ids: [] }]);
-}, 60_000);
 
-test("google concrete WebSocket hidden targets and item limits refuse, turn limit asks", async () => {
-  const archive = { tool: "brain_google_gmail_modify" as const, input: { message_ids: [FIRST, SECOND], remove_label_ids: ["INBOX"] } };
-  for (const extra of ["  gmail: { hidden_labels: [Label_12] }\n", "  limits: { items_per_call: 1 }\n"]) {
-    const f = await hosted("pi", { concrete: true, googlePolicy: "  operations: { gmail.modify: allow }\n" + extra, script: bridge => bridge.google!(archive) });
-    expect(f.result, "WS_CONCRETE_HIDDEN_LIMIT_REFUSAL").toMatchObject({ ok: false, error: extra.includes("hidden_labels") ? { code: "not_found", reason: null } : { code: "policy_denied", reason: "items_per_call" } });
-    expect(f.fake.callsOf("gmail.batch.modify")).toHaveLength(0); expect(f.cards).toHaveLength(0);
-  }
-  const f = await hosted("pi", { concrete: true, googlePolicy: "  operations: { gmail.modify: allow }\n  limits: { reversible_per_turn: 2 }\n", script: async bridge => {
-    expect(await bridge.google!(archive)).toMatchObject({ ok: true, admission: "policy" });
-    return bridge.google!(archive);
-  } });
-  expect(f.result, "WS_CONCRETE_TURN_LIMIT").toMatchObject({ ok: true, admission: "card" }); expect(f.cards).toHaveLength(1);
-}, 60_000);
-
-for (const backend of ["pi", "claude"] as const) test(`google ${backend} concrete send crosses the WebSocket approval once`, async () => {
-  const f = await hosted(backend, { concrete: true, googlePolicy: '  gmail: { send_to: ["*@example.com"] }\n',
-    script: async bridge => {
-      const tool = "brain_google_gmail_send", input = { draft_id: DRAFT }, safety = bridge.inputSafety!, id = "toolu_ithaca_send";
-      safety.admitting?.(id, tool); await safety.begin(id, tool, input); await safety.allowed?.(id);
-      const answer = await handleGoogleTool(tool, input, bridge);
-      await safety.result(id, tool, answer.text, true);
-      return JSON.parse(answer.text);
-    } });
-  expect(f.result, "GOOGLE_WS_SEND_SUCCESS").toMatchObject({ ok: true, operation: "gmail.draft.send", admission: "card", result: { message_id: SECOND, draft_deleted: true } });
-  expect(f.cards, "GOOGLE_WS_ONE_SEND_CARD").toHaveLength(1);
-  expect(f.fake.callsOf("gmail.send"), "GOOGLE_WS_ONE_SEND").toHaveLength(1);
-  expect(f.fake.callsOf("gmail.drafts.delete")).toHaveLength(1);
+for (const [operation, call] of [
+  ["gmail.modify", GOOGLE_MODIFY],
+  ["gmail.trash", { tool: "brain_google_gmail_trash", input: { message_ids: ["19a0c3d2e4f50601"] } }],
+  ["gmail.draft.save", { tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } }],
+  ["gmail.draft.delete", { tool: "brain_google_gmail_draft", input: { action: "delete", draft_id: "r123" } }],
+  ["gmail.draft.send", { tool: "brain_google_gmail_send", input: { draft_id: "r123" } }],
+] as const) test(`google real host MCP availability refuses ${operation} before any write effect`, async () => {
+  const f = await hosted("pi", { concrete: true, script: async bridge => bridge.google!(call as import("@schlessera/brain-ui-sdk/tool-contracts").GoogleToolCall) });
+  expect(f.result, "MCP_WRITE_AVAILABILITY_FIRST").toMatchObject({ ok: false, error: { code: "transport_incompatible", reason: "writes_unavailable" } });
+  expect(f.cards, "MCP_WRITE_NO_CARD").toEqual([]);
+  expect(f.fake.requests, "MCP_WRITE_NO_REQUEST").toEqual([]);
+  expect(queryGovernanceEvents(f.app.db, { kinds: ["google_call", "google_reversible_action", "outward_action"], limit: 100 }), "MCP_WRITE_NOTHING_RECORDED").toEqual([]);
+  for (const table of ["google_inverses", "google_send_locks", "google_session_allowances"])
+    expect(f.app.db.query(`SELECT COUNT(*) n FROM ${table}`).get(), "MCP_WRITE_NO_STATE").toEqual({ n: 0 });
+  expect(existsSync(f.ledgerPath), "MCP_WRITE_NO_DIGEST_LEDGER").toBe(false);
 });

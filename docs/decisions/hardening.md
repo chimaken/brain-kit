@@ -46,7 +46,7 @@ instead, and treat 8 as the question it was answering.
    epoch. Logout and passkey revocation bump it **and close every open
    WebSocket** (new `ClientSet.closeAll`). **The bump requires a valid
    epoch-bearing session**: logout is a public route today
-   (`/auth/logout`, `packages/ui-server/src/middleware/auth.ts:796`,
+   (`/auth/logout`, `packages/ui-server/src/middleware/auth.ts`,
    mounted before the guard), and a public epoch bump would let anyone log
    the owner out of everything in a loop. The epoch accessor is strict, not
    the fail-open settings getter: first initialization is distinguished from
@@ -144,9 +144,9 @@ instead, and treat 8 as the question it was answering.
     releases.** Dispatcher, store and page splits (U33) ship in the 0.34.x
     train, never in the container release. Because U28 changes frame
     production (`adapter.adapt(msg)`,
-    `packages/ui-backend-claude/src/turn-stream.ts:103`) and U33 changes frame
+    `packages/ui-backend-claude/src/turn-stream.ts`) and U33 changes frame
     consumption
-    (`handleServerMessage`, `packages/ui-react/src/ws-client/inbound.ts:214`), the
+    (`handleServerMessage`, `packages/ui-react/src/ws-client/inbound.ts`), the
     same symptom could come from either, so they are **0.34.0** (seam) and **0.34.1** (splits), each its own
     image. For the same reason the cron bin and emitters (U13/U14) ship as
     **0.33.0** with the denylist unchanged and the allowlist (U21) as

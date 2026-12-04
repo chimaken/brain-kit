@@ -9,7 +9,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepareWorkerSandbox, workerCommand } from "../../ui-sdk/src/server/worker-launcher.js";
+import { prepareWorkerSandbox, workerCommand } from "../../host-runtime/src/server/worker-launcher.js";
 import { createUiDb } from "../src/db/client";
 import { createWriterGate, HostFallbackRefusedError, markUnpinnedHostWriter, processAlive, processStart } from "../src/brain/writer-gate";
 

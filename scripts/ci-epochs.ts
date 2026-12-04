@@ -6,6 +6,7 @@
  * so a comparison never silently spans a policy change. */
 import { percentage, seconds } from "./ci-timing-stats";
 import { classify, loadPathSet, parsePathSet, type PathSet } from "./proof-system";
+import { git, gitResult } from "./lib/git";
 
 const PATH_SET = "scripts/proof-system-paths.json";
 
@@ -22,12 +23,6 @@ export const UNBOUNDED = "unbounded";
 /** Commits classified beyond the window's oldest commit while looking for the epoch it starts in. */
 export const DEFAULT_LOOKBACK = 2000;
 
-function git(cwd: string, args: string[]): string {
-  const result = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
-  if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")} failed (${result.exitCode}): ${result.stderr.toString().trim()}`);
-  return result.stdout.toString();
-}
-
 /** First-parent history of `ref` in a local checkout. Each squash is classified
  * with the path set in force when it merged, read from its first parent; history
  * from before `scripts/proof-system-paths.json` existed uses the current file. */
@@ -40,9 +35,9 @@ export function gitEpochSource(cwd: string, ref: string): EpochSource {
     });
     const current = loadPathSet(), sets = new Map<string, PathSet>();
     const pathSetAt = (commit: string): PathSet => {
-      const blob = Bun.spawnSync(["git", "rev-parse", "--verify", "--quiet", `${commit}:${PATH_SET}`], { cwd, stdout: "pipe", stderr: "pipe" });
-      if (blob.exitCode !== 0) return current;
-      const id = blob.stdout.toString().trim();
+      const blob = gitResult(cwd, ["rev-parse", "--verify", "--quiet", `${commit}:${PATH_SET}`], { trim: true });
+      if (blob.code !== 0) return current;
+      const id = blob.stdout;
       if (!sets.has(id)) sets.set(id, parsePathSet(git(cwd, ["cat-file", "blob", id]), `${commit}:${PATH_SET}`));
       return sets.get(id)!;
     };

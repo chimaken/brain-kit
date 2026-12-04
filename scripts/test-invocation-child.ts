@@ -1,6 +1,9 @@
 /** Private build/test process-group lifetime. No persistent or product API. */
 import { closeSync, readdirSync, readFileSync } from "node:fs";
+import { watchdogMs } from "./test-deadlines";
 import { inheritWorkspaceLease, processIdentity } from "./workspace-lease.mjs";
+
+export const INVOCATION_DRAIN_CAP_MS = 1_000;
 
 type Usage = { cpuTime: { user: number; system: number }; maxRSS: number } | undefined;
 type Message = { kind: "anchor"; start: string } | { kind: "started"; pid: number } |
@@ -58,7 +61,7 @@ export function invocationChild(command: string[], options: { cwd?: string; env?
         return false;
       }
     });
-    const end = Date.now() + 1_000;
+    const end = Date.now() + watchdogMs(INVOCATION_DRAIN_CAP_MS);
     while (liveMembers() && Date.now() < end) await Bun.sleep(10);
     if (liveMembers()) throw new Error("Invocation process group cleanup incomplete");
   })();

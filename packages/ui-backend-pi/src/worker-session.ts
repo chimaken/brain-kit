@@ -1,8 +1,10 @@
-import { sessionPromptContext, describeClient, NativeFileVersions, workerExecHelpers } from "@schlessera/brain-ui-sdk/internal";
+import { workerExecHelpers } from "@schlessera/brain-host-runtime";
+import { sessionPromptContext, describeClient } from "@schlessera/brain-ui-sdk/server";
+import { NativeFileVersions } from "@schlessera/brain-host-runtime/internal";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { getAgentDir, SessionManager, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
-import { BackendRequestError, compileConfirmPatterns, DEFAULT_CONFIRM_BASH_PATTERNS } from "@schlessera/brain-ui-sdk/server";
+import { safeStartupTiming, BackendRequestError, compileConfirmPatterns, DEFAULT_CONFIRM_BASH_PATTERNS, isSessionUuid } from "@schlessera/brain-ui-sdk/server";
 
 import { piRelayOrigin } from "./host-inference.js";
 import type { CreatePiBackendOptions, PiSessionLike, SessionEnv } from "./backend-options.js";
@@ -18,10 +20,8 @@ import { createPiWorkerReceipts } from "./worker-receipts.js";
 import { createPiWorkerRpcDispatcher, type PiWorkerRpc } from "./worker-rpc.js";
 import { discoversPiExtensions } from "./extension-inspection.js";
 
-export { savedModel } from "./worker-launch.js";
-
 /** What the host saw one call do: the RPCs it made, under the name it ran as (#2834). */
-export type CallExecution = { name: string; host: boolean; lock: boolean; phases: Set<string> };
+export type CallExecution = { name: string; host: boolean; lock: boolean; phases: Set<string>; input?: Record<string, unknown> };
 /**
  * The execution path one completed call proved, from the host's own record of
  * its RPCs. Only an extension-free worker's calls are ever passed here: its
@@ -46,7 +46,7 @@ export async function piInferenceOrigin(backend: CreatePiBackendOptions, session
   try {
     let ref: { provider: string; id: string } | undefined;
     if (req.sessionId) {
-      if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(req.sessionId)) return undefined;
+      if (!isSessionUuid(req.sessionId)) return undefined;
       ref = savedModel(readPiSession(join(sessionDir, `${req.sessionId}.jsonl`)));
     } else {
       const declared = toModel(resolveModelSpec(backend, req.profileId));
@@ -59,6 +59,8 @@ export async function piInferenceOrigin(backend: CreatePiBackendOptions, session
 export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessionDir: string,
   env: SessionEnv, profileId?: string, resumeId?: string, nativeSessions = new Map<string, NativeFileVersions>()) {
   const startupStarted = performance.now();
+  env = { ...env, startupTiming: safeStartupTiming(env.startupTiming) };
+  const prepared = env.startupTiming?.start("preparation");
   env.workerSignal?.throwIfAborted();
   const declared = resumeId ? undefined : toModel(resolveModelSpec(backend, profileId));
   const restricted = env.autonomous?.containment === "restricted";
@@ -70,7 +72,7 @@ export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessi
   if (resumeId) {
     // Current server-owned transcripts have fixed UUID names. Opening one must
     // not parse every unrelated conversation just to discover that known path.
-    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(resumeId)) {
+    if (!isSessionUuid(resumeId)) {
       throw new BackendRequestError(`Cannot resume unknown session: ${resumeId}`);
     }
     try { entries = readPiSession(join(sessionDir, `${resumeId}.jsonl`)); }
@@ -115,9 +117,18 @@ export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessi
   if (admission.webModel) turnContext.webModel = admission.webModel;
   const { workerSandbox, workerLock, workerSignal, toolExecution } = admission.hostEnv;
   const { child, sandbox, sandboxNote, turnTemp } = await launchPiWorker({ backend, env, admission, restricted, resumeId, execHelpers, confirmPatterns,
-    startupStarted, turnContext });
+    startupStarted, turnContext, prepared });
   const { closeTurnTemp, releases, claimTurnTempClose, teardown, diagnostic, reportLimitHits, limitEnded, send, stdioReleased } = superviseWorker({ child, reservation,
     turnTemp, env, turnContext, admission, answerText: () => receipts.answerText() });
+  let killSent = false;
+  function killWorkerOnce(): void {
+    if (killSent) return;
+    killSent = true;
+    try {
+      if (child.killAsync) void child.killAsync("SIGKILL").catch(() => { /* Exit is still awaited. */ });
+      else child.kill("SIGKILL");
+    } catch { /* Exit is still awaited. */ }
+  }
   function live(): void {
     if (!state.active || state.ended || !turnContext.bridge || !turnContext.signal || turnContext.signal.aborted) {
       throw new Error("Pi worker RPC refused: turn is inactive, cancelled or revoked.");
@@ -130,7 +141,7 @@ export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessi
     nativeVersions.cancelPending();
     state.ended = true;
     ready.reject(state.error); done.reject(state.error);
-    child.kill("SIGKILL");
+    killWorkerOnce();
   }
   // Extension code runs on every tool event and can write at any time (#2834):
   // only a worker that loads none can prove a call's execution path. A
@@ -147,7 +158,7 @@ export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessi
     observeFile: path => child.observeFile?.(path), nativeVersions, relayed: Boolean(hostInference), agentDir, agentFiles, allowedTools,
     confirmPatterns, bridgeTools, capabilities: env.caps, receipts });
   const received = readPiWorkerProtocol({ child, state, ready, done, sessionId, backend, startupStarted, promptContext,
-    sessionBudgetLimits: env.sessionBudgetLimits, autonomous: Boolean(env.autonomous), resumed: Boolean(resumeId), turnContext, nativeVersions,
+    startupTiming: env.startupTiming, sessionBudgetLimits: env.sessionBudgetLimits, autonomous: Boolean(env.autonomous), resumed: Boolean(resumeId), turnContext, nativeVersions,
     receipts, resumedIds, listeners, proof, toolExecution, dispatch, send, fail, reportLimitHits, limitEnded, diagnostic }).catch(async error => {
     // A worker a limit killed mid-message ends the protocol with a partial
     // message: if the worker is gone, settle the limit before blaming the
@@ -207,7 +218,7 @@ export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessi
       state.ownedPrompt = preparedPrompt ? { ...preparedPrompt, images: Boolean(options?.images?.length) } : undefined;
       try { send({ type: "prompt", text: state.ownedPrompt?.text ?? text, options }); await done.promise; }
       finally {
-        child.stdin.end(); child.kill("SIGKILL");
+        child.stdin.end(); killWorkerOnce();
         await teardown(async () => {
           try { await child.exited; await received; await receipts.promote({ turnTemp, sandbox, closeTurnTemp }); }
           finally { try { await closeTurnTemp(); } finally { await stdioReleased(); } }
@@ -220,7 +231,7 @@ export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessi
       // and the runner must join even if the first abort already set it (#2880).
       return aborting ??= (async () => {
         if (!state.active) {
-          state.ended = true; claimTurnTempClose(); child.stdin.end(); child.kill("SIGKILL");
+          state.ended = true; claimTurnTempClose(); child.stdin.end(); killWorkerOnce();
           await teardown(async () => {
             try { await child.exited; await received; }
             finally { try { await closeTurnTemp(); } finally { await stdioReleased(); } }
@@ -229,13 +240,13 @@ export async function openPiWorkerSession(backend: CreatePiBackendOptions, sessi
         }
         if (state.ended) return;
         send({ type: "abort" });
-        const deadline = setTimeout(() => { state.ended = true; done.resolve(); child.kill("SIGKILL"); }, 1000);
+        const deadline = setTimeout(() => { state.ended = true; done.resolve(); killWorkerOnce(); }, 1000);
         try { await done.promise.catch(() => {}); }
-        finally { clearTimeout(deadline); child.kill("SIGKILL"); await child.exited; }
+        finally { clearTimeout(deadline); killWorkerOnce(); await child.exited; }
       })().catch((error: unknown) => { aborting = undefined; throw error; });
     },
     getSessionStats: () => ({ cost: state.cost }),
-    dispose() { state.ended = true; child.stdin.end(); child.kill("SIGKILL"); },
+    dispose() { state.ended = true; child.stdin.end(); killWorkerOnce(); },
   };
   return { session, turnContext };
 }

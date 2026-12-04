@@ -23,7 +23,9 @@
       "@schlessera/brain-module-video",
       "@schlessera/brain-common",
       "@schlessera/brain-module-diagrams",
-      "@schlessera/brain-compute-boat"
+      "@schlessera/brain-compute-boat",
+      "@schlessera/brain-apify",
+      "@schlessera/brain-host-runtime"
     ]
   ],
   "linked": [],

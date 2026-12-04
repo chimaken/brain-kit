@@ -11,16 +11,16 @@ no configuration option or runtime behavior.
 A Markdown chunk is embedded as `[title] [heading]`, a newline, its optional
 context and then its content. Title, heading and context remain part of the
 input; the ruling does not remove them
-(`chunkTextForEmbedding`, `packages/core/src/lib/chunker.ts:449-456`).
+(`chunkTextForEmbedding`, `packages/core/src/lib/chunker.ts`).
 
 Incremental indexing matches old chunks by title, heading and content,
 retaining their context and vector when they match
-(`const reusable =`, `packages/core/src/lib/indexer/persist.ts:215-225`).
+(`const reusable =`, `packages/core/src/lib/indexer/persist.ts`).
 For a force rebuild, carried-vector reuse hashes the exact formatted input,
 including context, and applies only within the matching provider and
 dimensions
-(`embeddingTextKey`, `packages/core/src/lib/indexer/vectors.ts:59-61`),
-(`carryMarkdownVectors`, `packages/core/src/lib/indexer/vectors.ts:75-99`).
+(`embeddingTextKey`, `packages/core/src/lib/indexer/vectors.ts`),
+(`carryMarkdownVectors`, `packages/core/src/lib/indexer/vectors.ts`).
 
 A metadata prefix would make a routine status, tag or date edit change the
 embedding input of every chunk in the document. Reusing those old vectors
@@ -33,23 +33,23 @@ tradeoff, not a measured claim that prefixes cannot improve retrieval.
 
 Type, status, tag, update-date and deadline filters operate on stored
 document fields
-(`buildFilters`, `packages/core/src/lib/search-engine.ts:135-190`).
+(`buildFilters`, `packages/core/src/lib/search-engine.ts`).
 The document-level keyword lane searches title, summary, tags and aliases
 with BM25 weights, alongside the separate chunk lane
-(`const byDocument =`, `packages/core/src/lib/search-engine.ts:448-459`).
+(`const byDocument =`, `packages/core/src/lib/search-engine.ts`).
 When enabled, the judgment reranker receives type and tags as candidate
 fields, and status, relevance and updated as lifecycle attributes
-(`toRerankCandidate`, `packages/core/src/lib/search-engine.ts:1149-1161`),
-(`lifecycleAttributes`, `packages/core/src/lib/search-engine.ts:1164-1170`).
+(`toRerankCandidate`, `packages/core/src/lib/search-engine.ts`),
+(`lifecycleAttributes`, `packages/core/src/lib/search-engine.ts`).
 These paths can use current metadata without serializing it into every
 chunk's vector input. Stored vector filter columns are also synchronized
 with type and archived status
-(`syncVectorFilters`, `packages/core/src/lib/indexer/vectors.ts:145-162`).
+(`syncVectorFilters`, `packages/core/src/lib/indexer/vectors.ts`).
 
 The decision does not strip metadata words from prose or context. Uncached
 context falls back to the frontmatter summary for a single-chunk document
 or a run without enrichment, and generated context can also use the summary
-(`generateChunkContexts`, `packages/core/src/lib/indexer/contexts.ts:38-93`).
+(`generateChunkContexts`, `packages/core/src/lib/indexer/contexts.ts`).
 It does not promise that every metadata edit leaves context or vector
 eligibility unchanged; [type eligibility](embedding-eligibility.md) remains
 a separate policy.

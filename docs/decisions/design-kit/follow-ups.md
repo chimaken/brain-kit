@@ -23,7 +23,7 @@ does a replayed session show?
    two suggestions per answer. None is a valid answer, and generic filler is
    not offered.
 2. **The payload is the kit's data, minus tone.** The schema
-   (`suggestionsBlock`, `packages/ui-sdk/src/tool-contracts/blocks.ts:603-630`) carries the row's
+   (`suggestionsBlock`, `packages/ui-sdk/src/tool-contracts/blocks.ts`) carries the row's
    `label` and `items[1..2]{label, icon?}`: `SuggestionItem` without `onClick`,
    which is a callback, and without `tone`, because a suggestion carries no
    effect and so is never amber. `packages/ui-react/tests/block-contract.test-d.ts`
@@ -45,12 +45,12 @@ does a replayed session show?
    last call that parses is lifted to the answer's closing row, after the text
    and the share menu. At its call position `groupParts` draws nothing
    (`payload?.block.kind === "suggestions"`,
-   `packages/ui-react/src/components/chat/message-bubble.tsx:317`), and shares
+   `packages/ui-react/src/components/chat/message-bubble.tsx`), and shares
    and prints leave it out. This also amends D37 §8's "chips while live,
    `FeedbackRow` later": #41 closed as not planned, so the closing row is
    suggestions or nothing.
 5. **Replay draws what live drew.** One pure function decides the row
-   (`visibleSuggestions`, `packages/ui-react/src/lib/answer-suggestions.ts:118-139`).
+   (`visibleSuggestions`, `packages/ui-react/src/lib/answer-suggestions.ts`).
    It reads only the transcript and state that is current either way. The
    flip (D38 §8) is any message after this one. S1 is the session's run
    state, which a resume sets from the status frame the server sends after
@@ -75,7 +75,7 @@ does a replayed session show?
    loaded (D44) it measured no effect on the call rate. The description, which
    D44 puts in every prompt, carries a `suggestions:` line. The brief's
    "names every kind" assertion exempts `suggestions` by name
-   (`BRIEF_EXEMPT`, `packages/ui-sdk/tests/tool-contracts.test.ts:141-145`).
+   (`BRIEF_EXEMPT`, `packages/ui-sdk/tests/tool-contracts.test.ts`).
 9. **It merges before it is measured, and the release waits.** #550 runs the
    keyed measurement on both backends: the suggestion rate, the rate when the
    answer ends in a question, the drop rate, the added tokens, and a read of
@@ -84,7 +84,7 @@ does a replayed session show?
 
 **Targets.** A one-line chip paints about 29px. Its target reaches 8px past
 the paint on every side (`.answer-chip::before`,
-`packages/ui-react/src/theme.css:678-682`), and the chips sit 16px apart on
+`packages/ui-react/src/theme.css`), and the chips sit 16px apart on
 both axes, which is D34's half-the-gap limit. The hairline is an inset shadow,
 not a border, so the reach is measured from the paint.
 `tests/answer-suggestions-targets.test.tsx` lays the row out in real Chrome

@@ -4,13 +4,16 @@
  * The two directory scans are exported because `okf export` and `brain doctor`
  * need the same view of the corpus without running an index.
  */
-import { Glob } from "bun";
+import { discoveryFiles } from "../discovery-walk.js";
 import type { Database } from "bun:sqlite";
-import { statSync } from "fs";
+import { readFileSync, statSync } from "fs";
+import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 import { resolve } from "path";
 
 import { CHUNKER_VERSION } from "../chunker.js";
-import { gitIgnoredMatcher } from "../git-ignore.js";
+import { gitIgnoredMatcher, isAssetPath } from "../git-ignore.js";
+import { nameKey } from "../name-key.js";
+import { aliasKeys } from "./parse.js";
 import { ASSET_EXTENSIONS } from "../types.js";
 import type { Asset } from "../types.js";
 import type { Taxonomy } from "../taxonomy.js";
@@ -20,10 +23,9 @@ import type { ExistingDoc, IndexOptions, IndexRun, ParseResult } from "./types.j
  * Scan `root` for *.md files, excluding configured dirs and files.
  */
 export function getMarkdownFiles(root: string, taxonomy: Taxonomy): string[] {
-  const glob = new Glob("**/*.md");
   const files: string[] = [];
-  for (const path of glob.scanSync({ cwd: root })) {
-    if (!taxonomy.isExcludedPath(path)) {
+  for (const path of discoveryFiles(root, path => taxonomy.isExcludedDirectory(path))) {
+    if (path.endsWith(".md") && !taxonomy.isExcludedPath(path)) {
       files.push(path);
     }
   }
@@ -50,15 +52,12 @@ const MIME_TYPES: Record<string, string> = {
  * is not filtered this way: gitignored local notes stay searchable.
  */
 export function getAssetFiles(root: string, taxonomy: Taxonomy): Asset[] {
-  // Include both lowercase and uppercase extensions (.jpg and .JPG, etc.)
-  const exts = ASSET_EXTENSIONS.map((e) => e.slice(1));
-  const allExts = [...exts, ...exts.map((e) => e.toUpperCase())];
-  const pattern = `**/*.{${allExts.join(",")}}`;
-  const glob = new Glob(pattern);
   const assets: Asset[] = [];
-  const ignored = gitIgnoredMatcher(root);
+  const candidates=[...discoveryFiles(root,path=>taxonomy.isExcludedDirectory(path))]
+    .filter(path=>!taxonomy.isExcludedPath(path));
+  const ignored = gitIgnoredMatcher(root,candidates.filter(isAssetPath));
 
-  for (const path of glob.scanSync({ cwd: root })) {
+  for (const path of candidates) {
     // The path as it is on disk, the way the markdown scan, the stats corpus
     // walk and the MCP listing test it: exclude entries are literal. Only the
     // extension below is case-folded. Lowercasing here made `dirs: ["drafts"]`
@@ -69,7 +68,11 @@ export function getAssetFiles(root: string, taxonomy: Taxonomy): Asset[] {
     // Skip Zone.Identifier files (Windows WSL metadata)
     if (path.includes(":Zone.Identifier")) continue;
 
-    const ext = "." + path.split(".").pop()!.toLowerCase();
+    const dot = path.lastIndexOf(".");
+    if (dot <= path.lastIndexOf("/")) continue;
+    const suffix = path.slice(dot + 1);
+    if (!ASSET_EXTENSIONS.some(ext => suffix === ext.slice(1) || suffix === ext.slice(1).toUpperCase())) continue;
+    const ext = "." + suffix.toLowerCase();
     const mimeType = MIME_TYPES[ext];
     if (!mimeType) continue;
 
@@ -96,19 +99,21 @@ export function getAssetFiles(root: string, taxonomy: Taxonomy): Asset[] {
 /**
  * Every document row already in the index, keyed by path.
  *
- * Loaded once per run and used for three different things, which is why it is
+ * Loaded once per run and used for four different things, which is why it is
  * read even on a `--force` rebuild: change detection, the `accepted_mtime`
  * carry-over (a force rebuild that dropped it would silently reset every
- * silent-edit baseline), and the asset stat-fingerprint fast path.
+ * silent-edit baseline), the asset stat-fingerprint fast path, and the
+ * candidates of the deletion sweep. A targeted run plans from it too.
  */
 export function loadExistingDocs(db: Database): Map<string, ExistingDoc> {
   const rows = db
-    .prepare("SELECT id, path, content_hash, chunker_version, accepted_mtime, stat_fingerprint FROM documents")
+    .prepare("SELECT id, path, asset_type, content_hash, chunker_version, accepted_mtime, stat_fingerprint FROM documents")
     .all() as (ExistingDoc & { path: string })[];
   const existing = new Map<string, ExistingDoc>();
   for (const row of rows) {
     existing.set(row.path, {
       id: row.id,
+      asset_type: row.asset_type,
       content_hash: row.content_hash,
       chunker_version: row.chunker_version,
       accepted_mtime: row.accepted_mtime,
@@ -148,38 +153,97 @@ function isScannedMarkdown(root: string, taxonomy: Taxonomy, path: string): bool
  */
 export function targetedScan(run: IndexRun, options: IndexOptions, existingDocs: Map<string, ExistingDoc>): TargetedScan | undefined {
   if (!options.paths || run.force || run.wantEmbeddings || run.ftsRebuilt) return undefined;
-  const rows = run.db.prepare("SELECT path, asset_type FROM documents").all() as { path: string; asset_type: string }[];
-  const markdown = rows.filter((row) => row.asset_type === "markdown").map((row) => row.path);
-  if (markdown.length === 0) return undefined;
-  for (const path of markdown) {
-    const existing = existingDocs.get(path)!;
+  const markdown: string[] = [];
+  const assetsIndexed = new Set<string>();
+  for (const [path, existing] of existingDocs) {
+    if (existing.asset_type !== "markdown") {
+      assetsIndexed.add(path);
+      continue;
+    }
     if (existing.content_hash === null || existing.chunker_version !== CHUNKER_VERSION) return undefined;
+    markdown.push(path);
   }
+  if (markdown.length === 0) return undefined;
   const named = new Set(options.paths);
   return {
     present: [...named].filter((path) => isScannedMarkdown(run.root, run.taxonomy, path)).sort(),
     unnamed: markdown.filter((path) => !named.has(path)),
-    assetsIndexed: new Set(rows.filter((row) => row.asset_type !== "markdown").map((row) => row.path)),
+    assetsIndexed,
   };
 }
 
+/** A row as `completeCorpusMaps` reads it. */
+interface CorpusRow {
+  path: string;
+  title: string;
+  aliases: string | null;
+  /** The row's `name_keys`, one per line; read only when `aliases` spans lines. */
+  name_keys: string | null;
+}
+
 /**
- * Add the corpus the targeted parse did not read to its maps: every unnamed
- * row's title and aliases, as the index recorded them from that row's own
- * frontmatter. Link resolution then sees the same corpus a complete run does.
+ * Could one of a row's aliases span lines? An alias that does is a run of
+ * two or more adjacent lines, and its name key (whitespace, line breaks
+ * included, collapsed to one space) is among the row's name keys, which were
+ * written from the whole aliases. No such run means every line is an alias of
+ * its own. A run that matches may also be a separate alias or the title that
+ * happens to equal those lines joined; that costs one file read, never a
+ * wrong key.
  */
-export function completeCorpusMaps(run: IndexRun, parsed: ParseResult, unnamed: readonly string[]): ParseResult {
-  const read = run.db.prepare(
-    "SELECT d.title, f.aliases FROM documents d LEFT JOIN documents_fts f ON f.rowid = d.id WHERE d.path = ?"
-  );
+function mayHoldMultiLineAlias(lines: readonly string[], storedKeys: ReadonlySet<string>): boolean {
+  for (let first = 0; first < lines.length - 1; first++) {
+    for (let last = first + 1; last < lines.length; last++) {
+      if (storedKeys.has(nameKey(lines.slice(first, last + 1).join("\n")))) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * A row's alias keys, as a parse of its file gives them.
+ *
+ * The `aliases` column holds one alias per line, so an alias that itself
+ * holds a line break reads back as two. When one may (see
+ * `mayHoldMultiLineAlias`), the aliases are read from the file itself, as a
+ * fresh build reads them; a file that is gone or no longer parses leaves the
+ * lines, for the run that reads it next.
+ */
+function storedAliasKeys(run: IndexRun, row: CorpusRow): string[] {
+  const lines = (row.aliases ?? "").split("\n");
+  if (row.name_keys !== null && mayHoldMultiLineAlias(lines, new Set(row.name_keys.split("\n")))) {
+    try {
+      return aliasKeys(parseFrontmatter(readFileSync(resolve(run.root, row.path), "utf-8"), { dataOnly: true }).data.aliases);
+    } catch {
+      // Gone or unparseable: the lines are what the index has.
+    }
+  }
+  return aliasKeys(lines);
+}
+
+/**
+ * Add the corpus the parse did not read to its maps: the title and aliases of
+ * every row in `fromIndex` (a targeted run's unnamed rows, and any file the parse
+ * found unchanged), as the index recorded them from that row's own
+ * frontmatter. Link resolution then sees the same corpus a full parse does.
+ */
+export function completeCorpusMaps(run: IndexRun, parsed: ParseResult, fromIndex: readonly string[]): ParseResult {
+  const wanted = new Set(fromIndex);
   const titles = new Map(parsed.fileMap);
   const aliases = new Map<string, string[]>();
   for (const [alias, paths] of parsed.aliasMap) for (const path of paths) aliases.set(path, [...(aliases.get(path) ?? []), alias]);
-  for (const path of unnamed) {
-    const row = read.get(path) as { title: string; aliases: string | null } | null;
-    if (!row) continue;
+  // One statement for the whole corpus, not one per row it fills. Name keys
+  // are read only for a row whose aliases span lines.
+  const rows = run.db.prepare<CorpusRow, []>(
+    `SELECT d.path, d.title, f.aliases,
+       CASE WHEN instr(f.aliases, char(10)) > 0
+         THEN (SELECT group_concat(k.key, char(10)) FROM name_keys k WHERE k.document_id = d.id) END AS name_keys
+     FROM documents d LEFT JOIN documents_fts f ON f.rowid = d.id WHERE d.asset_type = 'markdown'`
+  );
+  for (const row of rows.iterate()) {
+    const path = row.path;
+    if (!wanted.has(path)) continue;
     titles.set(path, row.title);
-    const keys = (row.aliases ?? "").split("\n").map((alias) => alias.toLowerCase().trim()).filter(Boolean);
+    const keys = storedAliasKeys(run, row);
     if (keys.length) aliases.set(path, keys);
   }
   // In scan order, as a complete run fills them.

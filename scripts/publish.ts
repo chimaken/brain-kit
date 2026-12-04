@@ -4,7 +4,6 @@ import { assertPublishArtifacts } from "./check-dist.js";
 import { assertPublishPins } from "./check-publish-pins.js";
 import { publishTemplate } from "./publish-template.js";
 import { listPublishablePackages } from "./publishable-packages.ts";
-import { assertExperimentReceipt } from "./test-experiments.ts";
 
 const root = resolve(import.meta.dir, "..");
 
@@ -48,7 +47,7 @@ export interface ReleaseEntry {
   version: string;
 }
 
-export interface ReleaseStep extends ReleaseEntry {
+interface ReleaseStep extends ReleaseEntry {
   action: "publish" | "skip";
 }
 
@@ -131,13 +130,39 @@ export async function awaitPublished(
 }
 
 /**
+ * How the release runs Changesets: the root `changeset` script, through the Bun
+ * executing this file. A standalone `bunx` on PATH is not required (#5247), and
+ * `bun run` never downloads a missing CLI the way `bun x` can.
+ */
+export function changesetArgv(args: readonly string[], bun: string = process.execPath): string[] {
+  return [bun, "run", "changeset", ...args];
+}
+
+/**
+ * Pre-flight for the tag step: Changesets must run in `cwd` before any package
+ * is published. `bun scripts/publish.ts` used to look for `bunx` only after
+ * publishing every package, so a missing one left the release live but untagged.
+ */
+export function assertReleaseTooling(cwd: string, bun: string = process.execPath): void {
+  const probe = Bun.spawnSync(changesetArgv(["--version"], bun), { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  if (probe.exitCode !== 0) {
+    const detail = probe.stderr.toString().trim().split("\n").at(-1) ?? "";
+    throw new Error(
+      `Release refused: \`bun run changeset --version\` exited ${probe.exitCode}${detail ? ` (${detail})` : ""}, ` +
+        "so `changeset tag` could not run after publishing. Run `bun install`, then release again; " +
+        "nothing has been published."
+    );
+  }
+}
+
+/**
  * What a release publishes, in order: every non-private workspace package,
  * dependencies first (scripts/publishable-packages.ts). Publishing a dependent
  * before its dependency leaves the dependent uninstallable in the window
  * between the two `bun publish` calls. The npm name comes from each manifest —
  * directory names and package names diverge (core → @schlessera/brain).
  */
-export function releaseEntries(packagesRoot: string = root): ReleaseEntry[] {
+function releaseEntries(packagesRoot: string = root): ReleaseEntry[] {
   return listPublishablePackages(packagesRoot).map(({ dir, name, version }) => ({
     dir,
     name,
@@ -161,25 +186,23 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // The release gate, ahead of the pre-flights below and of anything read
-  // from the registry: the experiment tier (#1386). Measurement-harness tests
-  // are outside product proof, so release preparation runs all of them with
-  // `bun run test:experiments`, which records a receipt only for a complete,
-  // clean run. Refuse unless that receipt names this exact candidate: the
-  // working tree, bun.lock (refreshed by `bun run version`), the experiment
-  // test inventory and the Bun version. Local and offline; --dry-run above
-  // stays a plain listing.
-  try {
-    assertExperimentReceipt(root);
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exit(1);
-  }
+  // The experiment tier does not gate publication (Re-ruling 9,
+  // docs/decisions/experiment-release-decoupling.md): it proves measurement
+  // harnesses, not what ships, and `bun run test:experiments` stays on demand.
 
   // Check every package before publishing any of them, avoiding a partial
   // release when a required artifact is missing.
   const entries = releaseEntries();
   for (const entry of entries) assertPublishArtifacts(resolve(root, "packages", entry.dir), entry.name);
+
+  // The tag step's tooling, checked before anything is published: finding it
+  // missing only after the last publish left a released, untagged version.
+  try {
+    assertReleaseTooling(root);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
 
   // Second pre-flight: verify what `bun publish` will actually write for the
   // workspace:* cross-dependencies (the 0.2.0 stale-lockfile failure). The probe
@@ -238,16 +261,8 @@ async function main(): Promise<void> {
     await awaitPublished(published, isPublished);
   }
 
-  const bunx = Bun.which("bunx");
-  if (!bunx) {
-    console.error(
-      "Release failed after publishing packages: could not find `bunx` to run `changeset tag`."
-    );
-    process.exit(1);
-  }
-
   console.log("Tagging the release with Changesets...");
-  const tag = Bun.spawn([bunx, "changeset", "tag"], {
+  const tag = Bun.spawn(changesetArgv(["tag"]), {
     cwd: root,
     stdout: "inherit",
     stderr: "inherit",

@@ -25,7 +25,7 @@ import { createMarkupRoutes } from "../src/routes/markup.js";
 import type { RunningTurn } from "../src/ws/turns.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { testAuthorization } from "./helpers/principal.js";
-import { createFixtureMaintenanceHost } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureMaintenanceHost } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { markupProblem } from "../../module-images/src/markup.js";
 import { jpegWithOrientation, png } from "./helpers/markup-images.js";
 

@@ -54,7 +54,7 @@ export const Fragment = R.Fragment;`,
 };
 
 /** Story files the bundle carries, keyed by their Storybook title. */
-export function storyFiles(kitDir: string): { title: string; file: string }[] {
+function storyFiles(kitDir: string): { title: string; file: string }[] {
   const out: { title: string; file: string }[] = [];
   for (const file of [...new Glob("stories/**/*.stories.tsx").scanSync(kitDir)].sort()) {
     const text = readFileSync(join(kitDir, file), "utf8");
@@ -136,7 +136,7 @@ export async function buildLibs(projectDir: string): Promise<string> {
 /** The kit's precompiled stylesheet, plus the two rules the previews add. */
 export async function buildCss(kitDir: string, projectDir: string, tmpDir: string): Promise<void> {
   const out = join(tmpDir, "styles.css");
-  const proc = Bun.spawnSync(["bunx", "-p", "@tailwindcss/cli", "tailwindcss", "-i", join(kitDir, "src/styles.css"), "-o", out, "--minify"], {
+  const proc = Bun.spawnSync([process.execPath, "run", "tailwindcss", "-i", join(kitDir, "src/styles.css"), "-o", out, "--minify"], {
     cwd: kitDir,
     stderr: "pipe",
   });

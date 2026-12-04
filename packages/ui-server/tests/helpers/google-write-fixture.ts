@@ -1,6 +1,6 @@
 import { resolveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
 import type { GoogleMailApproval, GoogleToolCall } from "@schlessera/brain-ui-sdk/tool-contracts";
-import type { AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/internal";
+import type { AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/server";
 import type { PreparedGoogleWrite } from "../../src/google/write-engine.js";
 
 export const GOOGLE_MODIFY: GoogleToolCall = { tool: "brain_google_gmail_modify", input: { message_ids: ["19a0c3d2e4f50601"], remove_label_ids: ["INBOX"] } };
@@ -10,7 +10,7 @@ export const GOOGLE_CARD: Extract<GoogleMailApproval, { operation: "gmail.modify
 export const GOOGLE_SAFETY: AdmissionSafetySnapshot = { evidenceRevision: "0", trustRevision: "0", authorityEpoch: "0", scope: "ithaca",
   policyHash: "ithaca", restricted: false, recordingAvailable: true, authorityCurrent: true };
 export const googlePolicy = (mode: "ask" | "allow" = "ask") => resolveGovernancePolicy({ schema_version: 1,
-  google: { enabled: true, account: "ithaca", services: ["gmail"], modes: { reversible: mode, irreversible: "ask" }, gmail: { send_to: ["*@example.com"] } } }).google!;
+  google: { enabled: true, account: "odysseus@example.com", services: ["gmail"], modes: { reversible: mode, irreversible: "ask" }, gmail: { send_to: ["*@example.com"] } } }).google!;
 export function googleModifyPrepared(call: GoogleToolCall = GOOGLE_MODIFY, dispatch: () => void = () => {}): PreparedGoogleWrite {
   if (call.tool !== "brain_google_gmail_modify") throw new Error("Expected modify input");
   return { operation: "gmail.modify", input: call.input, facts: { items: 1, target_label_ids: ["INBOX"] },

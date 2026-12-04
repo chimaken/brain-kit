@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import { APIFY_TOOL_NAMES, BRAIN_APPLICATION_TOOLS, BRIDGE_TOOL_POSTURE, GITHUB_READ_TOOL_NAMES, GITHUB_TOOL_CONTRACTS, GITHUB_TOOL_NAME_LIST, GITHUB_TOOL_NAMES, READ_ATTACHMENT_TOOL_NAME, toolInputJsonSchema } from "@schlessera/brain-ui-sdk/server";
 import * as sdkServer from "@schlessera/brain-ui-sdk/server";
 // Read from the namespace, so a missing export fails an assertion rather than the module load.

@@ -10,7 +10,7 @@ compatibility guarantee. Authentication requirements are a separate property.
 A public liveness probe can be supported; an authenticated settings route can
 be internal.
 
-The inventory includes the additive Queue intake, poke, scheduled-task, session-draft, composer-file, session-recovery, attachment-read, interactive HTML preview, saved-audio transcription, human-started hygiene-review, governance-event, roadblock-report, reference-grant, Apify-state, Apify-policy, retained-journal/user-revert, untrusted-mark, chat-deletion, individual and combined future-source safety-review, safety-recording recovery, GitHub detail-page, Gmail message-body, Google approval and chat-allowance management, live-persona and markup-upload, human trust Settings and sync policy-review routes (whose `/api/settings/voice` also carries the live-service default) mounted by `createApp`: 204 unique declared
+The inventory includes the additive Queue intake, poke, scheduled-task, session-draft, composer-file, session-recovery, attachment-read, interactive HTML preview, saved-audio transcription, human-started hygiene-review, governance-event, roadblock-report, reference-grant, session network-grant, Apify-state, Apify-policy, retained-journal/user-revert, untrusted-mark, chat-deletion, individual and combined future-source safety-review, safety-recording recovery, GitHub detail-page, Gmail message-body, Google read-grant, Google approval and chat-allowance management, live-persona and markup-upload, human trust Settings, sync policy-review and storage-events routes (whose `/api/settings/voice` also carries the live-service default) mounted by `createApp`: 217 unique declared
 method/path pairs, plus the conditional SPA fallback. It describes the current
 implementation, including limitations, rather than a proposed redesign.
 Unknown response fields must be tolerated. There is no HTTP API revision
@@ -39,6 +39,7 @@ client code has a gap. Source owners are listed after the table.
 | DELETE | `/api/storage/maintenance/:id` | S | Request cancellation of remaining work | Existing committed effects remain in the receipt. |
 | GET | `/api/storage/history` | S | Read bounded aggregate history | Current human-owner access; no scan on read. |
 | GET | `/api/storage/guidance` | S | Read pressure, scenarios and delivery evidence | Current human-owner access; no scan on read. |
+| GET | `/api/storage/events` | S | Read the bounded storage events timeline | Current human-owner access; maintenance events of the caller's own receipts only. |
 | GET | `/api/storage` | S | Read current bounded inventory state | Human-owner Storage inspection; no delegated or worker access. |
 | POST | `/api/storage/scans` | S | Refresh configured stores | Human-owner Storage inspection; no delegated or worker access. |
 | DELETE | `/api/storage/scans/:id` | S | Cancel an active scan | Human-owner Storage inspection; no delegated or worker access. |
@@ -55,6 +56,7 @@ client code has a gap. Source owners are listed after the table.
 | GET | `/api/activity/runs` | S | List live roots and paginated history | Independent monitoring; preserve activity README, SDK wire shapes and detailed stats contract. |
 | GET | `/api/activity/runs/:runId` | S | Read retained run detail or pruned rollup | Independent monitoring; preserve activity README, SDK wire shapes and detailed stats contract. |
 | GET | `/api/activity/stats` | S | Read labeled runtime statistics and coverage | Independent monitoring; preserve activity README, SDK wire shapes and detailed stats contract. |
+| GET | `/api/activity/turn-timings/summary` | S | Compare turn timings by build | Owner diagnostics for the documented lifecycle timing contract. |
 | POST | `/api/auth/login` | S | Verify password and issue owner cookie | Independent client access; preserve principal README and SDK PasskeySummary promises. |
 | POST | `/api/auth/logout` | S | Revoke cookie session(s) and clear cookie | Independent client access; preserve principal README and SDK PasskeySummary promises. |
 | GET | `/api/auth/methods` | S | Report available login methods | Independent client access; preserve principal README and SDK PasskeySummary promises. |
@@ -80,6 +82,8 @@ client code has a gap. Source owners are listed after the table.
 | GET | `/api/brain/stats/history` | S | Read recorded corpus-stat series | Independent corpus clients; preserve CLI pass-through, capture recovery and sync lifetime promises. |
 | POST | `/api/brain/sync` | S | Stream a serialized repository sync | Independent corpus clients; preserve CLI pass-through, capture recovery and sync lifetime promises. |
 | GET | `/api/drafts` | S | List live session drafts | Paired composer and independent clients (#979, D52); preserve revisions, receipts, tombstones, limits and the no-execution boundary. |
+| GET | `/api/drafts/:id/code-changes` | S | Read the durable next-admission workspace write preference | Authenticated session clients; defaults off, principal-scoped drafts (#4295). |
+| PUT | `/api/drafts/:id/code-changes` | S | Save `{ enabled: boolean }` for workspace changes | Durable before acknowledgement; no active-turn effect; preserves profile restrictions (#4295). |
 | GET | `/api/drafts/:id/profile` | S | Read confirmed worker profile and enforced facts | Independent session clients; preserve policy lower bounds, principal scope and truthful unknown limits (#1663). |
 | PUT | `/api/drafts/:id/profile` | S | Save a next-turn tightening preference | Independent session clients; preserve confirmed saves, current-turn profile and voice read-only authority (#1663). |
 | GET | `/api/drafts/:draftId` | S | Read a draft's text and images | Paired composer and independent clients (#979, D52); preserve revisions, receipts, tombstones, limits and the no-execution boundary. |
@@ -143,6 +147,8 @@ client code has a gap. Source owners are listed after the table.
 | POST | `/api/push/unsubscribe` | S | Remove caller-owned subscription | SDK push renewal and custom PWA clients; preserve principal ownership and private-key exclusion. |
 | POST | `/api/render` | S | Render supplied document to PNG or PDF | Independent share/render clients; preserve RenderRequest, renderer seam and 501 without renderer. |
 | GET | `/api/sessions` | S | List backend sessions with partial availability | Independent session clients; preserve SDK ChatSession/history shapes and partial-backend availability behavior. |
+| GET | `/api/sessions/:id/code-changes` | S | Read the durable next-admission workspace write preference | Authenticated session clients; defaults off, principal-scoped drafts (#4295). |
+| PUT | `/api/sessions/:id/code-changes` | S | Save `{ enabled: boolean }` for workspace changes | Durable before acknowledgement; no active-turn effect; preserves profile restrictions (#4295). |
 | GET | `/api/sessions/:id/profile` | S | Read confirmed worker profile and enforced facts | Independent session clients; preserve policy lower bounds, principal scope and truthful unknown limits (#1663). |
 | PUT | `/api/sessions/:id/profile` | S | Save a next-turn tightening preference | Independent session clients; preserve confirmed saves, current-turn profile and voice read-only authority (#1663). |
 | GET | `/api/sessions/:id` | S | Read owning-backend session transcript | Independent session clients; preserve SDK ChatSession/history shapes and partial-backend availability behavior. |
@@ -155,6 +161,9 @@ client code has a gap. Source owners are listed after the table.
 | GET | `/api/sessions/:sessionId/turns/:turnId/journal` | S | Read retained turn observations | Exact session/turn ownership; nullable unknown facts and explicit expiry. |
 | GET | `/api/sessions/:sessionId/turns/:turnId/journal/:sequence/preview` | S | Read a bounded text preview | Raw UTF-8 bytes; explicit size/line/binary fallback, no coercion. |
 | GET | `/api/sessions/:sessionId/turns/:turnId/journal/:sequence/:side` | S | Download a retained raw version | Before/after only; durable read lease, no direct hash access. |
+| GET | `/api/sessions/:sessionId/turns/:turnId/journal/code/preview` | S | Preview one checkout's owned endpoint diff | Exact session/turn/checkout; no source object-store dependency. |
+| POST | `/api/sessions/:sessionId/turns/:turnId/journal/code/revert` | S | Confirm a checkout revert | Current owner, stable operation identity and fresh matching endpoint; otherwise conflict. |
+| GET | `/api/sessions/:sessionId/turns/:turnId/journal/code/revert/:id` | S | Reconcile a checkout history action | Principal/session/turn-bound read; never repeats effects. |
 | GET | `/api/journal/configuration-coverage` | S | Read the brain's current untraced configuration-input set | Latest complete inventoried turn only; explicit `unknown`, never an empty list. |
 | GET | `/api/agent-policy` | I | Read shared admission policy and reported enforcing limits | Read-only Devices & agents facts; no editor or duplicate policy cache. |
 | GET | `/api/policy-proposals/:turnId/:requestId` | I | Read one principal-owned policy request receipt | Same-request reconciliation only; never writes or reactivates approval. |
@@ -168,6 +177,8 @@ client code has a gap. Source owners are listed after the table.
 | POST | `/api/sessions/:id/safety/reviews/future/prepare` | S | Prepare one selected verdict and optional future source rule | Live password-mode human owner, exact Origin and bounded JSON; host-attested origin/tunnel and exact evidence revision; no publication or verdict yet (#3611). |
 | POST | `/api/sessions/:id/safety/reviews/future/commit` | S | Publish the reviewed rule then commit its original selected verdict | Same live owner/session authority; exact review ID and reviewed-bytes hash; durable publication proof precedes verdict; retries never republish (#3611). |
 | POST | `/api/sessions/:id/safety/reviews/future/status` | S | Read retained combined completion and current rule presence | Same live owner, exact Origin and bounded JSON session/occurrence; read-only, redacted uncommitted verdict handles, JSON null for unretained receipts (#3611). |
+| GET | `/api/sessions/:id/network-grants` | S | List active standing network grants for a chat | Authenticated owner of the session's account (#3595); read-only, `Cache-Control: no-store`, reflects live taint-class suspension. |
+| DELETE | `/api/sessions/:id/network-grants/:grantId` | S | Revoke one standing network grant for a chat | Authenticated owner of the session's account (#3595); records `network_grant_revoked`, `Cache-Control: no-store`, affects later connections only. |
 | GET | `/api/sessions/:id/github/:owner/:repo/:number/:part` | I | Page one part of a GitHub object a session's GitHub tool result returned | Chat GitHub components (#3796, #3795); owner account only, display data never provider context, no compatibility guarantee. |
 | GET | `/api/sessions/:id/github/avatars/:login` | I | Serve the avatar of a login in a session's GitHub results from this origin | Chat GitHub components (#3796, #3795); owner account only, magic-byte image check, bounded in-memory cache, every failure 404. |
 | GET | `/api/sessions/:id/google/gmail/messages/:message/body` | I | Serve the whole text body of a Gmail message a session's Gmail read returned | Chat Gmail components (#4207); owner account only, decided again under the current policy and hidden labels, display data never provider context, no compatibility guarantee. |
@@ -175,6 +186,9 @@ client code has a gap. Source owners are listed after the table.
 | POST | `/api/google/approvals/revoke` | I | Revoke one remembered Google approval | Google approval management (#4212); matches only this principal, brain and approval id. |
 | GET | `/api/sessions/:id/google/allowances` | I | List the live Google allowances of one owned chat | Google approval management (#4212); current chat owner only, old epochs, expired grants, changed policies and normal-policy chats excluded. |
 | POST | `/api/sessions/:id/google/allowances/revoke` | I | Revoke every entity granted on one card in one owned chat | Google approval management (#4212); current chat owner only, matches this principal's session and card. |
+
+| GET | `/api/sessions/:id/google/read-grants` | I | List the live Google read grants of one owned chat | Google read approvals (#4207); current Google owner who owns the chat, `private, no-store`, never creates authority ([section](integration-contract/http.md#google-read-grants-additive-4207)). |
+| POST | `/api/sessions/:id/google/read-grants/end` | I | End one Google read grant of one owned chat | Google read approvals (#4207); same owner rule, strict JSON `{ id }`, matches only this session, principal, brain and grant id. |
 | GET | `/api/sessions/:id/attachment-reads` | S | Read a session's recorded attachment reads, outcome and scope only | Sent-row read states (#3589, #3155); preserve the session and message-reference filters, no text and no provider path. |
 | GET | `/api/sessions/:id/recovery` | S | Read a session's latest accepted work and pending interactions | Trackers and independent session clients (#964, D52); preserve the revision ordering, Activity terminal proof, honest unknown and the no-execution boundary. |
 | POST | `/api/queue` | S | Queue authenticated CLI intake without filing content | CLI and independent intake clients; preserve explicit key, provenance and queue receipt. |
@@ -237,7 +251,7 @@ Authentication factories live in [auth.ts](../packages/ui-server/src/middleware/
 [passkeys.ts](../packages/ui-server/src/middleware/passkeys.ts) and
 [principals.ts](../packages/ui-server/src/middleware/principals.ts).
 [app.ts](../packages/ui-server/src/app.ts) owns prefixing and middleware order.
-All 204 declared endpoints are mounted regardless of backend, renderer or
+All 217 declared endpoints are mounted regardless of backend, renderer or
 speech-provider availability: unavailable capabilities return the responses
 below rather than removing their handlers. Only static serving is conditional.
 
@@ -265,7 +279,13 @@ supported POST retains origin policy and its independent token/socket checks.
 checks to the management families after authentication. Public login ceremonies
 are mounted earlier. `ALL /*` supplies logging and security headers; with
 `staticRoot`, another `ALL /*` serves files and then normalized `GET /*` (declared as `"*"`) serves index.html
-for unresolved deep links. Missing index.html yields 404. That fallback can
+for unresolved deep links. Missing index.html yields 404. A file that is found
+carries `Cache-Control: no-cache`, or `public, max-age=31536000, immutable` when
+its path starts with the embedder's `staticImmutablePrefix`; the index.html
+fallback is always `no-cache`, so a missing hashed file never becomes
+immutable. A `.br`, `.zst` or `.gz` sibling is served with `Content-Encoding`
+and `Vary: Accept-Encoding` when the request accepts that encoding. There are
+no `ETag` or `Last-Modified` validators. That fallback can
 also answer an unmatched authenticated GET API path with HTML; clients must
 check status and content type. Without static serving, unmatched paths use
 Hono's 404. Wildcard middleware is not an additional independent resource API.
@@ -717,6 +737,13 @@ returns `TurnJournalDetails`: summary, ordered observations, overlapping turn
 IDs and missing-detail reasons. No retained turn in that session is JSON 404.
 An expired summary is still readable, with no raw detail or review actions.
 
+Journal details additionally expose optional `codeChanges` checkout receipts
+(#4297). The receipt fields and preview/revert/status routes are defined in the
+[checkout receipt contract](integration-contract/http.md#checkout-change-receipts-4297).
+For covered checkouts, this replaces new turns' per-file change rows; retained
+legacy rows remain readable. Notes keep their before-images. Each entry offers
+a bounded endpoint diff and an owner-confirmed revert that refuses later work.
+
 Journal details additionally expose outward admission receipts (#1664) through
 optional `outwardActions` and `outwardActionsTruncated`. Rows include event
 id/time, tool, action, nullable target, decision, history-rewrite status and
@@ -806,6 +833,7 @@ empty directory metadata is not invented.
 | GET `/api/activity/runs/:runId` | Run ID; `include=payloads` opts into tool_input/tool_output events; a `compute:` run needs `activityCompute=1` and is an unknown run without it (#3108) | `ActivityRunDetail`: retained `{ runId, detailPruned:false, spans, events, highWaterSeq, rollup? }`; after pruning `{ runId, detailPruned:true, rollup }`. Same wire mappers and accounting semantics as activity WS frames. | Never-existed run 404 `{ error: "Unknown run" }`; read failures 500 `{ error }`. Pruned detail is a successful resolution, not a missing run. |
 | GET `/api/activity/rollups` | days: truncate Number, zero/NaN/absent → 7, clamp 1–90 | `ActivityRollups`: `{ timeZone, days, jobs, sessions }`, aggregates over runs started at/after now−days. Days newest-first, in configured timezone (default UTC); invalid timezone grouping degrades to UTC. Root-only sums; unknown list cost is a floor, unknown effective cost is counted by unpricedRuns. | Read failures 500 `{ error }`. No upper bound is applied by this older aggregate route. Both cost axes round each completed group sum to four decimals at the response boundary; stored costs retain their original precision. |
 | GET `/api/activity/stats` | days: truncate Number, zero/NaN/absent → 30, clamp 1–90 | Full `ActivityRuntimeStats`, specified in the [runtime-stats contract](integration-contract/http.md#runtime-stats-get-apiactivitystats-additive-in-0370). Closed window, labeled coverage, raw sums, independent unpriced counters and nullable incomplete averages. | Read/computation failures 500 `{ error }`. Does not read brain.db. |
+| GET `/api/activity/turn-timings/summary` | Positive integer `limit` (default 100, capped at 200), epoch-millisecond bounds `since` and `before`, optional `origin` and `outcome` | Returns `{ limit, groups }` with per-build timings and counts of open and absent observations. See the [turn timing summary contract](integration-contract/wire.md#turn-timing-summary). | Invalid limit or window returns 400. Requires owner authorization. |
 
 For fractional/negative finite values these rules produce whole-day windows;
 query conversion does not produce a validation 400. Aggregate arrays and
@@ -1567,7 +1595,8 @@ up to `GMAIL_DETAIL_LIMITS.bodyChars` (1,048,576 characters), marked
 untrusted, or `null` when the message has none. Failures are `{ error: { code,
 reason, message } }` (`GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA`) with the tools'
 codes: 503 `unavailable` or `transport_incompatible`, 429 `rate_limited`, 403
-`policy_denied` or `forbidden`, 404 `not_found` and 502 `upstream_error`. A
+`policy_denied`, `forbidden` or `approval_denied` (Google asked for an approval
+this host cannot give yet), 404 `not_found` and 502 `upstream_error`. A
 revoked or expired login gets the guard's 401.
 
 **Display data only.** A response is never added to the session's provider
@@ -1992,8 +2021,11 @@ read by any authenticated principal.
 
 | Kind | Version | Fields | Meaning |
 | --- | --- | --- | --- |
-| `safety_admission_expired` | 1 | `toolUseId`, `evidenceRevision`, `trustRevision`, `authorityEpoch`, `reason` | A waiting or claimed safety-bound approval was withdrawn before dispatch. The server commits this terminal fact before settling the backend wait or publishing the coordinator's `expired` result. Revisions describe the card's original host snapshot; `reason` is `safety_changed`, `turn_ended` or `grant_storage_failed`. Storage failure stops the turn with an explicit failed terminal outcome, without claiming durable withdrawal. This grants no replay and changes no historical approval. |
-| `egress_connection` | 1 | `connectionId` (optional), `dispatched` (optional), `failureReason` (optional), `recipientAdmission` (optional), `recipientApproved` (optional), `standingRecipient` (optional), `trustedSource` (optional), `host`, `port`, `method`, `path` (optional), `bytes`, `accounting`, `durationMs`, `outcome`, `inference` (optional), `provider` (optional, #3246), `managedReference` (optional, #3613), `reason` (optional) | A completed, denied, failed or cancelled proxy connection. HTTP has a path and conservative wire accounting; opaque CONNECT has no path or plaintext claim. Only the concrete inference relay sets `inference: true`, only a validated provider-relay operation sets `provider: true`, and only the fixed host GitHub acquisition wire sets `managedReference: true`. Each operation supplies its own exclusive tag. These host records grant no contacted-host authority to a tainted session's worker traffic. Managed acquisition retains ordinary recipient restrictions and claims no model-content delivery or repository trust. Headers, query strings and content are absent. |
+| `safety_admission_expired` | 1 | `toolUseId`, `evidenceRevision`, `trustRevision`, `authorityEpoch`, `reason` | A waiting or claimed safety-bound approval was withdrawn before dispatch. The server commits this terminal fact before settling the backend wait or publishing the coordinator's `expired` result. Revisions describe the card's original root host snapshot (never the causal view's local revision); `reason` is `safety_changed`, `turn_ended`, `grant_storage_failed` or `operation_cancelled` (the underlying network connection closed before the user answered, #4966). Storage failure stops the turn with an explicit failed terminal outcome, without claiming durable withdrawal. This grants no replay and changes no historical approval. |
+| `egress_connection` | 1 | `connectionId` (optional), `dispatched` (optional), `failureReason` (optional), `recipientAdmission` (optional), `recipientApproved` (optional), `approvalScope` (optional, #3595), `standingRecipient` (optional), `trustedSource` (optional), `host`, `port`, `method`, `path` (optional), `bytes`, `accounting`, `durationMs`, optional inference clocks (`admitMs`, `bodyMs`, `credentialMs`, `dispatchMs`, `headersMs`, `firstChunkMs`, `loopLagMaxMs`), optional provider usage (`inputTokens`, `cacheReadTokens`, `cacheCreationTokens`), `outcome`, `inference` (optional), `provider` (optional, #3246), `managedReference` (optional, #3613), `reason` (optional) | A completed, denied, failed or cancelled proxy connection. HTTP has a path and conservative wire accounting; opaque CONNECT has no path or plaintext claim. Only the concrete inference relay sets `inference: true`, only a validated provider-relay operation sets `provider: true`, and only the fixed host GitHub acquisition wire sets `managedReference: true`. Optional `approvalScope` (`once`, `origin`, `session` or `legacy`) records which tainted-destination approval scope admitted the connection; a connection admitted with `once`, `origin` or `session` does not pollute `contactedHosts`. Each operation supplies its own exclusive tag. These host records grant no contacted-host authority to a tainted session's worker traffic. Managed acquisition retains ordinary recipient restrictions and claims no model-content delivery or repository trust. Headers, query strings and content are absent. |
+| `network_grant` | 1 | `grantId`, `scope`, `origin` (optional), `transport` (optional), `scheme` (optional), `host` (optional), `port` (optional), `grantedClasses`, `historyGeneration`, `toolUseId`, `principalId` | A host-owned standing `origin` or `session` network grant created by approving a tainted-destination `Network` card while safety coverage is complete (#3595). Active for the chat's current `historyGeneration` while safety coverage remains complete (`coverage.state === "complete"`), unresolved taint classes remain a subset of `grantedClasses` and no `network_grant_revoked` event exists for `grantId`. Never overrides `network.deny`, voice restrictions or managed GitHub acquisition isolation. |
+| `network_grant_revoked` | 1 | `grantId`, `principalId` | Explicit owner revocation of a session's standing network grant via `DELETE /api/sessions/:id/network-grants/:grantId` (#3595). Affects later connections only. |
+
 | `steering_change` | 1 | `path`, `sequence`, `beforeHash`, `afterHash`, `taintSourceEventId`, `overlappingTurnIds`, `tainted` (optional) | One observed steering change, attributed to its turn. Hashes identify retained regular-file versions or are `null`; the source is the current unresolved taint event or `null`. New observations may carry `tainted: true` for effective restriction, including unknown coverage without an attributable source. Historical rows retain their original attribution. Shared windows remain shared, not exclusive writer claims. |
 | `policy_change` | 1 | `requestId`, `baseHash`, `proposedHash`, `sections`, `outcome` | Explicit user-approved policy publication. Actor is `user`; outcome is `updated`; hashes identify the exact reviewed and written bytes. |
 | `scratch_overage` | 1 | `bytes`, `pinnedFiles`, `pinnedBytes`, `overageBytes` | Scratch remains above its cap after a prune that preserved retained links. Counts are remaining bytes and pinned files/bytes; `overageBytes` is the excess. A background pass has actor `server` and no session or turn; unbound retention applies. |
@@ -2001,7 +2033,7 @@ read by any authenticated principal.
 | `promotion_refused` | 1 | `source`, `originalLink`, `reason`, `bytes`, `limitBytes` | A linked turn-temp file was not copied and its link was left unchanged. `reason` is `file_too_large`, `turn_too_large`, `not_regular_file`, `symlink`, `multiple_links`, `missing`, `io_error` or `scratch_unavailable` (`.brain/scratch/` was not usable for the turn); `bytes` and `limitBytes` may be `null`. |
 | `turn_temp_purge` | 1 | `truncated`, `all`, `force`, `paths`, `removedEntries`, `freedBytes`, `skippedLinked`, `skippedOther`, `usedBytes`, `limitBytes` | The agent purged its turn temp with the `turn_temp` tool (#1703). `truncated` states whether the bounded walk stopped early, leaving paths for another call. `all` is a purge of everything rather than of the named `paths` (the first 50, as the agent wrote them; empty with `all`); `force` removed named files the answer links. `skippedLinked` names the linked files kept for promotion (the first 50), `skippedOther` counts paths not removed for another reason (outside turn temp, missing, unreadable), and `usedBytes` and `limitBytes` are the turn temp's use and allowance after the purge. |
 | `policy_block` | 1 | `tool`, `input`, `inputTruncated`, `rule`, `policyHash` | A tool call refused by a `commands.deny` rule. |
-| `policy_confirm` | 1 | `tool`, `input`, `inputTruncated`, `rule`, `decision`, `policyHash` | A tool call that matched a `commands.confirm` rule. `decision` is `approved`, `declined`, `timed_out` or `cancelled`. |
+| `policy_confirm` | 2 | `tool`, `input`, `inputTruncated`, `rule`, `decision`, `policyHash` | A tool call that matched a `commands.confirm` rule. `decision` is `approved`, `declined`, `timed_out`, `cancelled` or, from version 2, `host_stopped` (the host itself stopped the turn while it waited; #4565). Version 1 rows never carry `host_stopped`. |
 | `read_only_refusal` | 1 | `path`, `protection`, `code`, `tool`, `alternative` | A write refused because the path is protected or the profile is read-only. `protection` is `tier_a`, `tier_b`, `policy_protect`, `strict_profile` or `restricted_profile`; `code` is `EROFS`, `EACCES`, `EBUSY` or `null`; `alternative` is the allowed route the refusal named. |
 | `provider_mask_refusal` | 1 | `tool`, `path`, `rule`, `policyHash` | A host bridge tool refused a path that the turn's provider folder masks hide: a document read (`brain_read_base`), an application or share completion, an image mask, an inbox addition or a policy proposal. `tool` is the tool as the agent called it, `path` the brain-relative path it named, and `rule` the `providers` entry whose selector maps onto the masked folder (`list` is `providers`; `pattern` is the folder path selector, or `type <name>` for a type translated onto the folder). One event per refused call; nothing was read or written ([decision](decisions/governed-writable-workers.md#data-to-provider-routing-g2)). |
 | `quarantine` | 1 | `path`, `tier`, `entry`, `bytes`, `trigger`, `objectId` | A protected file that appeared during a turn was moved into the journal quarantine. `tier` is `A` or `B`; `entry` is `file`, `directory`, `symlink` or `other`; `trigger` is `turn_end` or `boot_recovery`; `objectId` names the quarantined copy. |
@@ -2009,7 +2041,7 @@ read by any authenticated principal.
 | `budget_warning` | 1 | `scope`, `unit`, `limit`, `observed`, `source` | A warn limit was crossed. `scope` is `turn`, `session` or `day`; `unit` is `usd` or `tokens`. |
 | `state_room_warning` | 1 | `usedBytes`, `allowanceBytes`, `observedAt` | A resumed conversation's measured state reached its existing 75% warning threshold. The numbers and Unix-millisecond timestamp are the same observation sent with its result and history. One quiet event per session, backend and allowance; it does not change admission or start a continuation. |
 | `budget_block` | 1 | `scope`, `unit`, `limit`, `observed`, `source`, `stage` | A block limit was reached. `stage` is `admission`, `mid_turn` or `sdk_backstop`. |
-| `scope_cap` | 1 | `cap`, `limit`, `observed`, `overshoot`, `frozen`, `outcome`, `source` | A per-turn cap was reached. `cap` is `files_changed`, `minutes`, `tool_calls`, `free_space_floor` or `turn_bytes`; `overshoot` is how far past the cap the turn went, in the cap's unit; `outcome` is `paused`, `continued`, `stopped`, `voice_stopped` or `turn_ended`. `paused` records the confirmed freeze before the user decides; retained turn scope receipts record its eventual decision or interruption. A free-space overshoot is the measured deficit below its floor. |
+| `scope_cap` | 1 | `cap`, `limit`, `observed`, `overshoot`, `frozen`, `outcome`, `source`, `measurement` (optional), `result` (optional) | A per-turn cap was reached. `cap` is `files_changed`, `minutes`, `tool_calls`, `free_space_floor` or `turn_bytes`; `overshoot` is how far past the cap the turn went, in the cap's unit; `outcome` is `paused`, `continued`, `stopped`, `voice_stopped` or `turn_ended`. `paused` records the confirmed freeze before the user decides; retained turn scope receipts record its eventual decision or interruption. A free-space overshoot is the measured deficit below its floor. Optional `result: "index_capacity"` identifies the independent host-default index ceiling, with `source: "default"`; the existing `cap` enum stays unchanged. Optional `measurement: "unknown"` identifies an unreadable index size; `observed` and `overshoot` are then zero compatibility placeholders, not measurements. |
 | `egress_denial` | 1 | `host`, `port`, `method`, `reason`, `bytes` | The egress proxy refused a connection. `method` is set for plain HTTP; `reason` is `denied_host`, `not_allowlisted`, `byte_cap` or `taint_allowlist`; `taint_allowlist` includes a tainted destination the user declined (#3430). |
 | `strict_fallback` | 1 | `path`, `reason` | A turn ran under `strict` instead of `governed` because a protected path is a `symlink`, a `hardlink` or a `mount_point`. |
 | `revert_conflict` | 1 | `conflicts`, `restored` | A revert skipped paths that changed after the reverted turn. Each conflict is `{ path, state }`, with `state` one of `changed`, `deleted`, `created` or `type_changed`; `restored` counts the paths it did restore. |
@@ -2017,7 +2049,7 @@ read by any authenticated principal.
 | `google_reversible_action` | 1 | `callId`, `tool`, `operation`, `effect`, `target`, `tainted`, `decision`, `admission`, `inverseId` | Reversible Google admission, never completion: effect is reversible; decision is allowed, approved, declined or refused. Allowed requires policy, remembered_approval or session_allowance admission; every other decision has null admission. Allowed/approved requires an inverseId; declined/refused requires null. Metadata only; snapshots live in session-owned storage. Refusals count as roadblocks; these receipts never change safety. |
 | `taint` | 1 | `source`, `tool`, `detail`, `occurrence` (optional) | Each independent observed untrusted-input signal, including later signals while already restricted. A host identity deduplicates only exact delivery retries; changed-body reuse refuses. `legacy_unknown` denotes unknown search-result provenance. `source` is `web_fetch`, `web_search`, `staged_share`, `chat_attachment`, `workspace_read`, `mcp_document`, `user_marked`, `egress_connection`, `fetching_command`, `unclassified_command`, additively since #3162 `apify_result` (Apify catalog text or Actor results returned to a turn; `tool` names the `brain_apify_*` operation), additively since #3797 `github_result` (issue, pull request or search text a host GitHub tool returned; `tool` names the `brain_github_*` tool), additively since #4207 `google_result` (mail text a host Gmail tool returned in its `content` view; `tool` names the `brain_google_gmail_*` tool, `detail` the operation and, for a read, its target, such as `gmail.thread.get thread`; a `structured` result records nothing), or `compute_output` (a collected external compute job's output, #3108). Additively since #3685, Pi's host-owned `get_search_content` records `web_fetch` and `source_check` records `web_search`. |
 | `taint_exposure` | 1 | `occurrenceId`, `state` | A separate terminal observation for an open occurrence: `finalized` only after a completed bounded HTTP response, otherwise `interrupted_unknown`. Opaque CONNECT closure never establishes source finalization. This observation authorizes no safe verdict. |
-| `google_call` | 1 | `tool`, `operation`, `view`, `outcome`, `code`, `reason`, `callId` (optional), `effect` (optional), `target` (optional), `decision` (optional), `admission` (optional), `decisionEventId` (optional), `standingFailures` (optional) | Additively since #4212, bounded fixed-message standing-store diagnostics report a card fallback or an unkept standing choice; sensitive detail remains in host logs. Additively since #4211, optional correlation and decision metadata links a call to its decision receipt; absent legacy fields remain unknown. Additively since #4207: one host Google call and how it ended, recorded after it answered, for every call the host decides: a model's `brain_google_gmail_*` call (`actor` `interactive` or `voice`) or the owner's [Gmail message body](#gmail-message-body-internal-0460-4207) read (`tool` `gmail_message_body`, `actor` `user`, no turn). `operation` is the catalog operation (`gmail.search`, `gmail.thread.get`, …), or null when the call's input did not parse; `view` is the view a returned result carried (`structured` or `content`), null for a refusal; `outcome` is `returned` or `refused`, with the refusal's `code` and `reason`. It records nothing Google returned, is never safety evidence (the safety projection reads only `taint` records), and a failure to record it changes no answer. |
+| `google_call` | 1 | `tool`, `operation`, `view`, `outcome`, `code`, `reason`, `approvals` (optional), `callId` (optional), `effect` (optional), `target` (optional), `decision` (optional), `admission` (optional), `decisionEventId` (optional), `standingFailures` (optional), `omitted` (optional) | Additively since #4212, bounded fixed-message standing-store diagnostics report a card fallback or an unkept standing choice; sensitive detail remains in host logs. Additively since #4211, optional correlation and decision metadata links a call to its decision receipt; absent legacy fields remain unknown. Additively since #4207: one host Google call and how it ended, recorded after it answered, for every call the host decides: a model's `brain_google_gmail_*` call (`actor` `interactive` or `voice`) or the owner's [Gmail message body](#gmail-message-body-internal-0460-4207) read (`tool` `gmail_message_body`, `actor` `user`, no turn). `operation` is the catalog operation (`gmail.search`, `gmail.thread.get`, …), or null when the call's input did not parse; `view` is the view a returned result carried (`structured` or `content`), null for a refusal; `outcome` is `returned` or `refused`, with the refusal's `code` and `reason`. Optional `approvals` contains metadata-only read answers: `tool`, `answeredBy` (`card`, `grant`, `search`, `none`), `choice` (sent value or null) and host-owned `reason` (or null). Write availability refusals (`transport_incompatible/writes_unavailable`), including a missing engine factory, record no event. Optional `omitted` records unreadable hits withheld from a successful search while labels are hidden: `{ count, causes: [{ code, reason }] }`, with 1–25 causes and an equal count; each code uses the existing lowercase/underscore format (1–64 characters), and each nullable reason is at most 64 characters. It is absent without hidden labels or omitted reads, carries no target ids, and stays outside model-facing results and provider history. It records no mail content, is never safety evidence (the safety projection reads only `taint` records), and a failure to record it changes no answer. |
 | `provider_unavailable` | 1 | `provider`, `capability`, `command`, `degradedTo` | A worker command needed a provider whose key the host withheld from the worker. Recorded from the token the CLI prints ([CLI contract](integration-contract/cli.md#withheld-provider-keys-additive-0440-1666)), one event per distinct token in a tool result and at most 20 per turn. `capability` is `embeddings`, `completions`, `reranking` or `image`; `command` is the shell command, or the tool's name for any other tool; `degradedTo` names the fallback used (`keyword_search`, `keyword_index`, `lifecycle_order`) or is `null`. The token is text in tool output, so the event is a diagnostic, not proof. |
 | `resource_limit` | 1 | `limits`, `fatal` | A worker hit a resource limit. Each limit is `{ limit, source, value, events }`: `limit` is `processes`, `memory`, `pids`, `file_size`, `data`, `cpu` or `open_files`; `source` is `rlimit` or `cgroup`; `value` is the configured limit; `events` counts the hits the source reported, or is `null`. `fatal` says whether the worker died of it. |
 | `roadblock` | 1 | `category`, `family`, `signature`, `failures`, `resolution`, `remedy`, `waste`, `eventIds` | One classified roadblock episode, written when its turn ends ([classification](decisions/governed-writable-workers.md#roadblocks)). An episode opens at a failed step and closes at the next successful call of the same `family`, or at turn end. `family` is the tool family: `shell:<program>` (with the subcommand for multi-command programs, such as `shell:git push`), `file_write`, `file_read`, `search`, `web`, `brain_write`, `subagent`, `mcp:<server>:<tool>` or `tool:<name>`; a governance event with no call has `budget`, `scope`, `network`, `policy` or `outward`. `category` is `tool_error`, `shell_nonzero`, `fs_denied`, `permission_denied`, `policy_block`, `budget`, `scope_cap`, `network_refused` or `retry`. It is `retry` when the episode repeated a near-identical failed input, and otherwise the first failure's category. `signature` is the grouping key `<family>\|<target>\|<category> <detail>` of the first failure, for example `file_write\|.brain/*\|fs_denied EROFS .brain/*`. The target is the command's program and, for multi-command programs, its subcommand (`<script>` for a program run by path); the directory a path sits in, by its last name, when that is one of the brain's structural or write areas (`<dir>` otherwise); or a URL's scheme (`https-url`). A signature therefore never carries file names, arguments, hosts, user-chosen directory names or absolute roots. The detail after the category is the error code and target area, `exit <code>`, or the deciding rule or limit, so equal signatures mean the same roadblock. Each failure is `{ toolCallId, signature, category }`, where `toolCallId` is `null` for a governance event with no call. `resolution` is `{ toolCallId, signature }` or `null`. `remedy` is `guidance` when a call the turn could already make resolved the episode. It is `abandoned` for exactly one unresolved failure with no retry followed by an eligible later success; repeated unresolved failures or turn-temp workarounds remain `capability`. `waste` is `{ tokens, costUsd, ms }`, measured from the first failed call's start to the resolving call's start; unresolved waste stops at the first successful call starting strictly after the last failure was known, otherwise at turn end. That accounting boundary does not create semantic resolution. Usage is sampled at that boundary; final usage cannot fill an earlier bound. Unknown tokens or cost are `null`, never 0. `eventIds` names the governance events the episode drew on. |
@@ -2195,7 +2227,10 @@ Before/after observations separately retain affected stores and capacities,
 coverage and basis. They explicitly permit concurrent writers. File counts and
 packed-object counts are never converted into reclaimed bytes. Unknown headroom
 is null; old/new Git packs may coexist and required temporary bytes are workload
-dependent. Existing worker admission controls its temporary space. A known zero
+dependent. `headroom.requiredBytes` is always null. A `pack-git` receipt adds
+core's conservative preflight need as `headroom.packingRequiredBytes`, reported
+by that run; every other case, including a row's own headroom, carries null
+([pack headroom](integration-contract/http.md#storage-maintenance-pack-headroom-additive-4540)). Existing worker admission controls its temporary space. A known zero
 capacity refuses packing, and receipt admission failure starts no owner action.
 No other recovery store is purged to make room.
 
@@ -2356,6 +2391,70 @@ are the maximum, with one/five-minute delays only after known non-delivery.
 Restored episodes never regain notification authority. See
 [Storage history](storage-history.md) for sampling, recovery and physical costs.
 
+## Storage events timeline
+
+`GET /api/storage/events?identity=&since=` returns SDK `StorageEventsResponse`,
+version 1: a bounded timeline of storage events for the chart's markers. It
+requires the same current human-owner authority as history, uses
+`Cache-Control: private, no-store` and never collects inventory. Unauthenticated
+callers receive 401 and delegated principals 403. The only options are
+`identity`, a 32-character lowercase capacity identity, and `since`, a
+non-negative integer; anything else is 400.
+
+Each event has `seq`, `at`, `kind` and `phase`:
+
+- `pressure` (`start`, `step`, `recovery-started`, `end`): a warning episode on
+  one capacity, with the severity after the event and `episode`, the `seq` of
+  its `start`. `recovery-started` is the first recovery attempt after a start
+  or step.
+- `refusal` (`refused`, `succeeded`): an owning operation's write refusal on a
+  capacity, recorded once until a matching successful write resolves it.
+- `scope` (`changed`): the capacity's opaque store scope and the scope it was
+  last observed with, whether or not that observation was fresh evidence.
+- `maintenance` (`requested`, `finished`): one of the caller's own maintenance
+  receipts. `finished` carries the receipt's terminal `state` and `reason`.
+
+`at` is the time of the observation, owner report or receipt that caused the
+event, not the time it was stored, so an episode's start stays its real start.
+Owner reports that wait for the same history write are replayed for the
+timeline one by one in time order: a refusal opens its target's refusal, a
+later success resolves it, and a warning they start begins at the first
+refusal on the capacity. A success that arrives before its target has any
+refusal is not evidence. A report older than a refusal already committed for
+its target, such as another writer's late flush, changes nothing, so a
+resolution always follows the refusal it closes, and a resolution the
+pressure state does not hold after the write is not emitted. When one write receives more than 512 owner reports,
+refusal and pressure events are paused instead of timed from partial evidence.
+Events are recorded when they happen. An episode already open before the host
+recorded events is not emitted, and no start time is invented for it. The
+same holds for anything else open by then: a refusal is never resolved and a
+maintenance receipt never finished without its recorded opening event, and a
+capacity's first scope observed afterwards is its starting point, not a change.
+
+`seq` is the recording order. Responses list every retained event with `seq`
+greater than `since` (default 0) in `seq` order, and `next` is the greatest
+`seq` returned, or `since` when none is. Pass `next` as the following `since`;
+an event recorded later with an earlier `at` still arrives. With `identity`,
+the response holds that capacity's pressure, refusal and scope events plus all
+of the caller's maintenance events, which have no capacity. Sort by `at` to
+plot.
+
+Each kind keeps at most 256 pressure, 128 refusal, 64 scope and 512 maintenance
+events per brain (256 runs), chosen so the worst case, every kind full with
+16-digit numbers, a 96-character receipt identity and a 64-character reason,
+stays within the 262,144-byte payload cap. A kind at its limit, or paused for
+dropped owner evidence, stops recording: `paused` marks it true, every earlier
+event remains, and the other kinds, pressure policy and maintenance keep
+working. Nothing is deleted to make room.
+
+A maintenance run can appear in the timeline, in `GET /api/storage/maintenance`
+(the latest receipt per operation) and in `GET /api/storage/maintenance/:id`.
+Match them by the event's `receipt`, which is the receipt's `id`, and `phase`:
+`requested` is the receipt's `requestedAt` and `finished` its `completedAt`.
+Never match by time. Distinct events can share an `at` (an owner refusal and
+the warning it starts do, and two runs can), but never a `seq`, and a receipt
+has at most one event per phase.
+
 ### Session safety sidecars
 
 `GET /api/sessions/:id/safety?limit=50&cursor=...` is an authenticated,
@@ -2510,6 +2609,18 @@ unavailable; origin/tunnel capabilities are independently advertised.
 Removal/readback remain available for existing rules. Revision exhaustion refuses
 before protected publication. No historical trigger is resolved by these routes.
 
+### Session code changes (#4295)
+
+The session/draft `code-changes` GET/PUT routes are specified in the
+[integration contract](integration-contract/http.md#default-workspace-inspection-and-code-changes-preference-4295).
+They use the same authenticated identity and principal-scoped draft binding as
+profile preferences. PUT accepts exactly `{ enabled: boolean }`; all replies
+are `Cache-Control: no-store`. Existing sessions default to false. Saves
+survive resume and apply only to the next admission; enabled sessions retain
+the existing writable-workspace protections. Ordinary workspace files keep
+per-file journaling; covered Git checkouts retain one endpoint receipt per
+checkout, as defined by the [history contract](integration-contract/http.md#checkout-change-receipts-4297).
+
 ### Combined selected-trigger and future-source review
 
 The three supported POST endpoints under
@@ -2551,3 +2662,26 @@ absent or foreign grant returns false without exposing its existence.
 These display/management responses never become provider history.
 
 Google allowance listing is read-only: it filters invalid or unrestricted sessions without deleting stored grants. Its taint signal includes the same pending and lost-in-scope state as engine admission.
+
+### Session network grants (#3595)
+
+`GET /api/sessions/:id/network-grants` lists the non-revoked standing (`origin`
+or `session`) tainted-destination network grants for the authenticated owner's
+session: `{ sessionId, grants }` (`SessionNetworkGrantsResponse`), where each
+grant is a `NetworkGrantView` (`grantId`, `scope`, optional `origin`,
+`transport`, `scheme`, `host`, `port`, `grantedClasses`, `suspended`,
+`createdAt`). Grants from an older history generation and revoked grants are
+omitted; grants whose `grantedClasses` no longer cover the session's current
+unresolved taint classes, or whose session safety coverage is incomplete
+(`coverage.state !== "complete"`), carry `suspended: true`.
+
+`DELETE /api/sessions/:id/network-grants/:grantId` revokes one active grant for
+that session, records a `network_grant_revoked` governance event, broadcasts an
+updated `network_grants` frame to subscribed connections and answers `200` with
+`{ revoked: true, grantId }`. Revocation affects later connections only; already
+dispatched connections are not recalled.
+
+Both routes require an authenticated live principal belonging to the session's
+account (`401` unauthenticated/revoked, `400` malformed identifier, `403`
+another account's session, `404` unknown/retired session or unknown/inactive
+grant) and return `Cache-Control: no-store`.

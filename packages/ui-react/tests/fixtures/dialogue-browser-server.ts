@@ -1,5 +1,5 @@
 import { storageDeadlineClock } from "../../../ui-server/tests/helpers/storage-deadline-clock.js";
-import { workerHostBoundary } from "../../../ui-sdk/src/server/worker-launcher.js";
+import { workerHostBoundary } from "../../../host-runtime/src/server/worker-launcher.js";
 // Scripted in-process inference launches no worker. Containment has separate
 // native proof; keep actual host admission, adapters and storage here.
 workerHostBoundary.probe = () => ({ ok: true });
@@ -34,7 +34,7 @@ const sent: unknown[] = [],
 let tasks = 0;
 let providerOpens=0;
 let quotaApplied = false, pressureApplied = false;
-let heldWrites: {control:Int32Array;done:Promise<unknown>;channel:import("../../../ui-server/src/db/write-worker.js").WriteChannel}|undefined;
+let heldWrites: {control:Int32Array;done:Promise<unknown>;channel:{close():Promise<void>}}|undefined;
 let deadlineClock:ReturnType<typeof storageDeadlineClock>|undefined;
 async function releaseHeldWrites() {
   if (!heldWrites) return;

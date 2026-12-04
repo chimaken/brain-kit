@@ -135,6 +135,14 @@ running under the tainted policy, not refusing.
   discharge commit together. A collection that ends owing one, however it
   ended, and an obligation still open at boot, leave the same permanent
   gap.
+- For a refused web fetch, the collector may prove non-delivery when the
+  backend denied the sole admission before allowing execution. The host
+  appends that fact to the exact fetch inputs and discharges the obligation
+  in one transaction. The attempts remain in history, contribute zero
+  unresolved inputs, and receive no owner verdict. A later result supersedes
+  that fact. A proxy refusal, interrupted connection, timeout, error message
+  or missing result alone cannot prove whether the fetch delivered input.
+  Independent proxy observations retain their own disposition.
 - **Evidence store unwritable** (the chat fact cannot commit): the brain
   latches through the emergency reserve, or, when even that fails, in the
   host process. New turns still begin, each with a permanent
@@ -264,8 +272,11 @@ history adoption and local pending/loss changes advance admission even when the
 global cursor does not. Pending-input overlays and capacity grouping use the
 same retained aliases. The history/review cursor keeps its existing meaning.
 
-A host relay joins its own announced session binding before taking a fresh
-admission snapshot. The wait is bounded and abortable, and a drained catalog
+A host relay, and since #3763 a worker's own proxied connection, joins its
+turn's announced session binding before taking a fresh admission snapshot.
+Without that, a new chat's binding committing between the snapshot and
+dispatch changes the admission scope and refuses a healthy request as
+`safety_changed`. The wait is bounded and abortable, and a drained catalog
 queue alone does not prove that the binding committed. Failed or indeterminate
 binding refuses. This ordering never exempts independent pending input or retries
 a provider request; the final synchronous safety and authority fences still apply.
@@ -276,6 +287,41 @@ new active-turn dispatch before its enforcing receipt; ongoing input must split
 or stop at the removed-rule boundary. Invalid publication retains last-valid
 policy with an honest error. No retroactive recall or automatic operation replay
 is implied; stale cards terminate through the existing coordinator.
+
+### Stable tainted network cards and session-scoped grants (#4966, #3595)
+
+Amended for `toolName: "Network"` tainted-destination cards (2026-11-27):
+
+- **Card revision vs. evidence revision (#4966).** A `Network` taint card stays
+  open across further occurrences of already-shown taint classes and across
+  in-flight safety-ledger writes (`recordingPending`) while the host recorder
+  stays healthy. Its card revision hashes `(origin.key, method, restricted,
+  sorted taint classes, coverage.state, non-pending loss/coverage reasons)`, not
+  the global `evidenceRevision`. When a new taint class arrives while a card is
+  waiting, the card updates in place with a new `revision` string and a brief
+  arming window (500 ms) rather than withdrawing; stale-revision and
+  during-arming revisionless replies are refused without settling the card and
+  the host redelivers the current card. If the session clears to unrestricted or
+  a trust-policy rule now allows the destination, the waiting card settles
+  allowed; authority revocation, a non-pending recording/coverage failure, turn
+  end, or closing the underlying proxy connection before the click
+  (`operation_cancelled`) withdraws the card immediately. Outward, policy, actor
+  and ordinary tool cards keep the strict withdrawal rule unchanged.
+- **Scoped network grants (#3595).** Interactive network cards offer `once`,
+  `origin` (exact `(transport, scheme, canonical host, port)`), and `session`
+  (any non-denied destination in that chat) scopes; managed GitHub acquisition
+  (`managedReference`) keeps `once` only and never joins or creates a standing
+  grant. A `once` approval permits exactly that one connection and never adds
+  the host to `contactedHosts`. An `origin` or `session` grant is persisted as
+  a host-owned `network_grant` governance event bound to `(sessionId,
+  historyGeneration, grantedClasses)`, survives further occurrences of its
+  granted taint classes, suspends immediately when a new taint class arrives
+  (requiring a fresh approval card that includes the new class), never overrides
+  `network.deny` or voice restrictions, and is inspectable and revocable through
+  `GET /api/sessions/:id/network-grants` and
+  `DELETE /api/sessions/:id/network-grants/:grantId` (recording
+  `network_grant_revoked` and affecting later connections only). Nothing enters
+  provider history.
 
 Deny/allowlist rules, byte ceilings, credentials, provider routing, Git writes
 and force-push approval, outward effects and voice authority remain independent.

@@ -1,4 +1,4 @@
-/** Owner-shell management only: this never grants and never invokes gog. */
+/** Owner-shell management only: this never grants or makes a Google request. */
 import { googleBrainId, googleLedgerPath, openGoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
 import { resolveEnv } from "../../config/env.js";
 import type { GoogleEnvelope } from "./standalone.js";

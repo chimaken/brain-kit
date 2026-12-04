@@ -8,7 +8,7 @@ import { createUiDb } from "../src/db/client.js";
 import { createHostExecution } from "../src/brain/host-execution.js";
 import { createHostBoundary } from "../src/brain/host-boundary.js";
 import { createGovernedTurns } from "../src/brain/governed-turn.js";
-import { launchAgentWorker } from "../../ui-sdk/src/server/worker-launcher.js";
+import { launchAgentWorker } from "../../host-runtime/src/server/worker-launcher.js";
 installFixtureNativeStartupViews();
 async function collect(stream: NodeJS.ReadableStream) { let text = ""; for await (const chunk of stream as AsyncIterable<Buffer>) text += chunk.toString(); return text; }
 test("a never-governed host fallback cannot evade peer accounting during transition", async () => {

@@ -1,11 +1,11 @@
 /** Real locked CLI, fake loopback Messages origin, offline namespace supplied by caller. */
-import { createFixtureWorkerStartupView } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { createClaudeSdkTurn } from "../../src/sdk-options.js";
 import { buildSessionHistory } from "../../src/history.js";
-import { prepareFixtureWorkerSandbox } from "../../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 const scratch = process.argv[2]!;
 const nativeSnapshot = process.argv[3] !== "snapshot-off";
@@ -35,7 +35,7 @@ try {
   for (let index = 0; index < 6; index++) {
     const abortController = new AbortController();
     const workerStartupView = createFixtureWorkerStartupView(brainPath, { omitGit: true });
-    const sandbox = prepareFixtureWorkerSandbox(brainPath, { home: process.env.HOME, profile: index === 0 || index === 3 ? "strict" : "governed", areas: [] });
+    const sandbox = prepareFixtureWorkerSandbox(brainPath, { profile: index === 0 || index === 3 ? "strict" : "governed", areas: [] });
     const turn = createClaudeSdkTurn({ backend: { brainPath, ...(!nativeSnapshot ? { systemPromptAppend: `Odysseus surface revision ${index}` } : {}) },
       req: { workerStartupView, workerSandbox: { ...sandbox, noteFacts: { ...sandbox.noteFacts, history: { journal: index > 0, userRevert: index > 0 && index !== 3 } } },
         sessionId, prompt: original[index]!, signal: abortController.signal, turnBudgetMs: index === 0 ? 60000 : 120000,

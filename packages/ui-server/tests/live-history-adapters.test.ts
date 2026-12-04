@@ -4,7 +4,7 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import { BRAIN_UI_SYSTEM_PROMPT_APPEND } from "@schlessera/brain-ui-sdk/server";
-import { projectConversationGuidance } from "@schlessera/brain-ui-sdk/internal";
+import { projectConversationGuidance } from "@schlessera/brain-ui-sdk/server";
 import { projectLiveHistory } from "../src/ws/live-history";
 import type { LiveConversationProvider, LiveConversationOpenOptions, LiveConversationSession } from "@schlessera/brain-ui-sdk/server";
 import { createGeminiConversationProvider } from "../src/voice/gemini-conversation";

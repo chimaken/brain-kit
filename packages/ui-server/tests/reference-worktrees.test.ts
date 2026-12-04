@@ -11,7 +11,7 @@ import type { ReferenceTransport } from "../src/brain/reference-transport";
 import { createReferenceWorktrees, recordReferenceWorktreeCheckpoint, referenceWorktreeDependents, referenceWorktreeOwner, REFERENCE_WORKTREE_INACTIVITY_MS } from "../src/brain/reference-worktrees";
 import { referencePoolDouble } from "./helpers/reference-pool-double";
 
-import { NativeBrainManagerError } from "@schlessera/brain-ui-sdk/internal";
+import { NativeBrainManagerError } from "@schlessera/brain-host-runtime/internal";
 import { CHANGING_POOL, settledWorktreeRelease } from "../../../scripts/native-proof/reference-worktree-release";
 
 const BRAIN = "ithaca-brain", DAY = 86_400, TOKEN = "fixture-reference-token";

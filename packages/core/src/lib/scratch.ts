@@ -49,6 +49,7 @@ import { basename, dirname, join, relative, resolve, sep } from "path";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { BRAIN_SCRATCH_DIR } from "@schlessera/brain-common/internal/worker-areas";
 import { modeOf, WriteRefusedError, writeExclusive, writeFileSafely } from "./safe-path.js";
+import { isGitRepo } from "./sync/git.js";
 
 /**
  * Repo-relative scratch directory. Every mechanism that needs it reads this;
@@ -81,10 +82,6 @@ export class ScratchRedirectedError extends Error {
     super(`${SCRATCH_DIR}/ is redirected by a symlink, so nothing is written to or pruned from it: ${detail}`);
     this.name = "ScratchRedirectedError";
   }
-}
-
-function isGitRepo(root: string): boolean {
-  return existsSync(join(root, ".git")) || Bun.spawnSync(["git", "-C", root, "rev-parse", "--git-dir"]).exitCode === 0;
 }
 
 let emptyGitDir: string | null = null;
@@ -200,17 +197,6 @@ export function isInScratch(root: string, path: string): boolean {
   const rootReal = canonicalRoot(root);
   const rel = relative(rootReal, resolve(rootReal, path)).split("\\").join("/");
   return isWithin(SCRATCH_DIR, rel);
-}
-
-/**
- * Make sure the scratch area may be written: not redirected by a symlink,
- * ignored by git, and present. Throws rather than writing where a commit
- * would pick the file up or a link would send it.
- */
-export function ensureScratch(root: string): string {
-  const dir = scratchDir(root);
-  if (!scratchIgnored(root)) throw new ScratchNotIgnoredError();
-  return dir;
 }
 
 /**

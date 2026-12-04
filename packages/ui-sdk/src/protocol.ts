@@ -1,5 +1,5 @@
 export type { SafetyFuturePrepare, SafetyFutureCommit, SafetyFuturePrepared } from "./safety.js";
-export { SESSION_SAFETY_CAPABILITY, SAFETY_READ_CAPABILITIES } from "./safety.js";
+export { SESSION_SAFETY_CAPABILITY, SAFETY_READ_CAPABILITIES } from "./safety-capabilities.js";
 export type { SafetyReviewBody, SafetyReviewReceipt, SafetyReviewResponse, SafetySessionKey, SafetyTarget, SafetyIdentity, SafetyHistoryProjection, SafetyRecord, SafetyPage, SafetyUpdate, SafetyUnavailable, SafetyCapabilities, ClientSafetyRead, ClientSafetySubscribe, ClientSafetyUnsubscribe, ServerSafetyHistory, ServerSafetyUpdate, ServerSafetyUnavailable } from "./safety.js";
 import type { ClientSafetyRead, ClientSafetySubscribe, ClientSafetyUnsubscribe, ServerSafetyHistory, ServerSafetyUpdate, ServerSafetyUnavailable, SafetyCapabilities } from "./safety.js";
 // ============================================================
@@ -47,10 +47,12 @@ export interface SessionScoped {
   sessionId?: string;
   /**
    * Host-generated id of the turn this frame belongs to (rev 2, additive).
-   * Multi-session hosts stamp it on every scoped frame; clients MAY echo it
-   * on interactive replies (approvals, ask-user, location) so round-trips
-   * correlate by `turnId + requestId`. RESERVED for now: servers stamp it,
-   * but no shipped client echoes it back yet — hosts must not require it.
+   * Hosts stamp it on every scoped frame. A client that declares protocol
+   * revision {@link PROTOCOL_REV_CLIENT_ECHO} (3) or later in its
+   * `client_hello` MUST echo it on every interactive reply (approvals,
+   * ask-user, location), so round-trips correlate by `turnId + requestId`;
+   * a host refuses such a reply without it. A client that declares nothing
+   * is treated as revision 2 and is not required to echo.
    */
   turnId?: string;
 }
@@ -105,6 +107,80 @@ export const FOLLOW_UP_QUEUE_CAPABILITY = "followUpQueue";
  */
 export const ACTIVITY_COMPUTE_CAPABILITY = "activityCompute";
 
+/**
+ * `server_hello` capability (additive, #4966): the host updates pending
+ * Network taint approval cards in place under the same `toolUseId` with a new
+ * `revision`, accepts `revision` echoes on approval replies, and emits
+ * `operation_cancelled` expiry causes.
+ */
+export const APPROVAL_UPDATES_CAPABILITY = "approvalUpdates";
+
+/**
+ * `server_hello` capability (additive, #3595): tainted Network approval cards
+ * advertise `once`, `origin` and `session` scopes and replies may select one
+ * via `networkScope`.
+ */
+export const NETWORK_APPROVAL_SCOPES_CAPABILITY = "networkApprovalScopes";
+
+/**
+ * `server_hello` / `client_hello` capability (additive, #3595): the host
+ * serves `GET /api/sessions/:id/network-grants` and
+ * `DELETE /api/sessions/:id/network-grants/:grantId`, and pushes
+ * `network_grants` frames to connections declaring the flag.
+ */
+export const NETWORK_GRANTS_CAPABILITY = "networkGrants";
+
+/** Host-advertised scope choices for a tainted Network approval (#3595). */
+export type NetworkApprovalScope = "once" | "origin" | "session";
+
+/** Why a pending approval expired on the host (additive, #4966). */
+export type ToolResolutionExpiryCause =
+  | "safety_changed"
+  | "turn_ended"
+  | "grant_storage_failed"
+  | "operation_cancelled";
+
+/** Structured host offer on a tainted Network approval request (additive, #3595). */
+export interface NetworkApprovalOffer {
+  transport: "http" | "connect";
+  scheme: "http" | "https" | "connect";
+  host: string;
+  port: number;
+  managedReference?: boolean;
+  scopes: NetworkApprovalScope[];
+  /** True when a standing origin/session grant was suspended by a new untrusted-input class. */
+  suspendedGrant?: boolean;
+  /** Untrusted-input classes active when this card revision was built. */
+  classes?: string[];
+}
+
+/** One active network grant for a chat session (#3595). */
+export interface NetworkGrantView {
+  grantId: string;
+  scope: "origin" | "session";
+  origin?: string;
+  transport?: "http" | "connect";
+  scheme?: "http" | "https" | "connect";
+  host?: string;
+  port?: number;
+  grantedClasses: string[];
+  suspended: boolean;
+  createdAt: number;
+}
+
+/** `GET /api/sessions/:id/network-grants` (#3595). */
+export interface SessionNetworkGrantsResponse {
+  sessionId: string;
+  grants: NetworkGrantView[];
+}
+
+/** Server → Client (additive, #3595): active network grants for one session changed. */
+export interface ServerNetworkGrants {
+  type: "network_grants";
+  sessionId: string;
+  grants: NetworkGrantView[];
+}
+
 /** `error.code` for an ask answer the host refused because it carried no `submissionId`. */
 export const ASK_ANSWER_UPDATE_REQUIRED = "ASK_ANSWER_UPDATE_REQUIRED";
 
@@ -124,6 +200,7 @@ export type ClientMessage =
   | ClientSafetyRead | ClientSafetySubscribe | ClientSafetyUnsubscribe
   | ClientScopeDecision
   | ClientHello
+  | ClientTurnReceipt
   | ClientRetryTurn
   | ClientRetryStatus
   | ClientChatMessage
@@ -160,6 +237,22 @@ export type ClientMessage =
   | ClientConversationCommit
   | ClientConversationPlayback
   | ClientConversationStop;
+
+/** Client-monotonic frame-arrival pairs, in milliseconds; never presentation timings. */
+export interface ClientTurnTiming {
+  sendToFirstHostFrameMs: number;
+  sendToFirstContentFrameMs?: number;
+  lastContentFrameToIdleMs?: number;
+  /** Absent until phase-specific status frames are supported. */
+  sendToFirstPhaseStatusFrameMs?: number;
+}
+
+/** Best-effort, once after idle; cannot update the host lifecycle. */
+export interface ClientTurnReceipt {
+  type: "client_turn_receipt";
+  turnId: string;
+  timing: ClientTurnTiming;
+}
 
 /**
  * Client → Server. First frame a client sends after the socket opens (rev 3,
@@ -208,6 +301,14 @@ export interface ClientChatMessage {
    * to the profile they started on.
    */
   providerId?: string;
+  /**
+   * Output speed for a NEW conversation (#4310). Like `providerId`, only
+   * honored when starting one: a resumed session keeps the speed it started
+   * with, and this field is ignored there. Absent means `standard`. A host
+   * whose backend, profile or upstream cannot serve `fast` refuses the turn
+   * with `fast_output_unavailable`; it never falls back to standard.
+   */
+  outputSpeed?: OutputSpeed;
   attachments?: ChatImageAttachment[];
   /** Server validates these staged file references and derives their measurements. */
   files?: ChatFileAttachment[];
@@ -863,6 +964,10 @@ export interface ClientToolApproval {
   channel?: ApprovalChannel;
   /** Echo of the request's turnId (rev 2, additive) for host-side correlation. */
   turnId?: string;
+  /** Echo of the card's `revision` (additive, #4966); stale revisions are not applied. */
+  revision?: string;
+  /** Explicit scope chosen on a tainted Network card (additive, #3595). */
+  networkScope?: NetworkApprovalScope;
 }
 
 export interface ClientToolDenial {
@@ -873,6 +978,8 @@ export interface ClientToolDenial {
   channel?: ApprovalChannel;
   /** Echo of the request's turnId (rev 2, additive) for host-side correlation. */
   turnId?: string;
+  /** Echo of the card's `revision` (additive, #4966); stale revisions are not applied. */
+  revision?: string;
 }
 
 export interface ClientCancelRequest {
@@ -934,6 +1041,7 @@ export type ServerMessage =
   | ServerToolUseComplete
   | ServerToolResult
   | ServerToolApprovalRequest
+  | ServerGoogleReadAnswered
   | ServerResultMessage
   | ServerError
   | ServerStatus
@@ -971,7 +1079,8 @@ export type ServerMessage =
   | ServerUsage
   | ServerChatRetired
   | ServerAttachmentRead
-  | ServerLiveSettings;
+  | ServerLiveSettings
+  | ServerNetworkGrants;
 
 /**
  * The frames `BrainUiClient` hands its consumer: every {@link ServerMessage}
@@ -1027,7 +1136,8 @@ export interface ServerHello {
    * advertises resumable stop plus start/open/close request identity echoes.
    * `sessionDrafts: true` means the `/api/drafts` routes store drafts;
    * `sessionDraftLimits` then carries their bounds. `sessionRecovery: true`
-   * means `GET /api/sessions/:id/recovery` answers (#964). */
+   * means `GET /api/sessions/:id/recovery` answers (#964).
+   * `clientTurnReceipts: true` accepts best-effort client frame-arrival reports. */
   capabilities?: Record<string, boolean>;
   /**
    * Draft storage bounds (additive; #979). Present exactly when
@@ -1274,6 +1384,14 @@ export interface ServerToolResult extends SessionScoped {
   toolUseId: string;
   output: string;
   isError: boolean;
+  /**
+   * Set when the host itself stopped this tool's turn before the tool
+   * finished (additive; #4565). `output` is still the runtime's own text,
+   * which the model received as written; for a Claude turn it reads as the
+   * user refusing the tool. A client shows the host's stop instead. Absent
+   * means the host did not stop the turn while the tool ran.
+   */
+  hostStop?: HostStopCause;
 }
 
 export interface ServerToolApprovalRequest extends SessionScoped {
@@ -1309,6 +1427,12 @@ export interface ServerToolApprovalRequest extends SessionScoped {
    * card shows its neutral state instead and the approval works as before.
    */
   display?: ApprovalDisplay;
+  /** Card revision hash for in-place Network card updates (additive, #4966). */
+  revision?: string;
+  /** Canonical origin grouping key (`[managed:]scheme://host:port`, additive, #4966). */
+  origin?: string;
+  /** Host-advertised scopes and destination tuple for a tainted Network card (additive, #3595). */
+  network?: NetworkApprovalOffer;
 }
 
 /** Host-verified facts an approval card may show (#4154). Display only. */
@@ -1385,6 +1509,43 @@ export interface ServerResultMessage {
 export const HOST_TIMEOUT_OUTCOME_DETAIL = "host_timeout";
 
 /**
+ * Why the host itself stopped a turn, when neither the user nor the turn's
+ * time limit did (additive; #4565):
+ *
+ * - `safety_recording`: the host could not record the turn's safety checks.
+ * - `change_journal`: the host could not record the turn's changes.
+ * - `approval_record`: the host could not keep an approval's outcome.
+ * - `inbox_share`: the host could not bind the chat's inbox shares.
+ * - `egress_record`: the host could not record the turn's network requests.
+ *
+ * A new cause is additive; a client that does not know one shows a generic
+ * host stop.
+ */
+export const HOST_STOP_CAUSES = ["safety_recording", "change_journal", "approval_record", "inbox_share", "egress_record"] as const;
+export type HostStopCause = (typeof HOST_STOP_CAUSES)[number];
+
+/** The prefix of every host-stop `result.outcomeDetail`. */
+export const HOST_STOP_OUTCOME_DETAIL_PREFIX = "host_stop:";
+
+/**
+ * `result.outcomeDetail` on an `outcome: "cancelled"` turn that the host
+ * stopped for `cause` (additive; #4565): `host_stop:<cause>`.
+ */
+export function hostStopOutcomeDetail(cause: HostStopCause): string {
+  return `${HOST_STOP_OUTCOME_DETAIL_PREFIX}${cause}`;
+}
+
+/**
+ * Read a host stop from `result.outcomeDetail`. `null` is a host stop whose
+ * cause this client does not know; `undefined` is no host stop.
+ */
+export function hostStopFromOutcomeDetail(detail: string | undefined): HostStopCause | null | undefined {
+  if (!detail?.startsWith(HOST_STOP_OUTCOME_DETAIL_PREFIX)) return undefined;
+  const cause = detail.slice(HOST_STOP_OUTCOME_DETAIL_PREFIX.length);
+  return (HOST_STOP_CAUSES as readonly string[]).includes(cause) ? cause as HostStopCause : null;
+}
+
+/**
  * A provider or API failure that ended a turn (additive; #575), normalised
  * across backends. It rides the turn's terminal frame — `result`, or the bare
  * `error` of a turn that failed before it had a session — and the replayed
@@ -1418,53 +1579,7 @@ export interface TurnFailure {
   authAction?: SubscriptionAuthAction;
 }
 
-type FirstPartyFailureClass =
-  | "authentication_failed" | "oauth_org_not_allowed" | "account_on_hold"
-  | "verification_required" | "billing_error" | "subscription_required"
-  | "host_refused" | "auth_failure" | "rate_limit" | "overloaded" | "server_error"
-  | "invalid_request" | "model_not_found" | "max_output_tokens"
-  | "cloud_credential_error" | "worker_host_unsupported" | "session_too_large" | "worker_resource_limit"
-  | "worker_state_busy" | "worker_state_exceeded" | "worker_state_save_refused" | "journal_capacity" | "journal_unavailable" | "budget_exceeded" | "budget_unavailable" | "input_safety_unavailable" | "safety_recording_unavailable" | "safety_recording_paused" | "safety_recording_chat_full" | "safety_recording_brain_full" | "unknown";
-
-/**
- * First-party failure classes, shared by emitters and reviewed diagnostics.
- * Keys and values match so emitters can name a class without a separate literal
- * list. TurnFailure.errorClass remains free-form; unregistered classes must not
- * enter the default outgoing diagnostic text.
- */
-export const FIRST_PARTY_FAILURE_CLASSES: Readonly<{ [Class in FirstPartyFailureClass]: Class }> = Object.freeze({
-  authentication_failed: "authentication_failed",
-  oauth_org_not_allowed: "oauth_org_not_allowed",
-  account_on_hold: "account_on_hold",
-  verification_required: "verification_required",
-  billing_error: "billing_error",
-  subscription_required: "subscription_required",
-  host_refused: "host_refused",
-  auth_failure: "auth_failure",
-  rate_limit: "rate_limit",
-  overloaded: "overloaded",
-  server_error: "server_error",
-  invalid_request: "invalid_request",
-  model_not_found: "model_not_found",
-  max_output_tokens: "max_output_tokens",
-  cloud_credential_error: "cloud_credential_error",
-  worker_host_unsupported: "worker_host_unsupported",
-  session_too_large: "session_too_large",
-  worker_resource_limit: "worker_resource_limit",
-  worker_state_busy: "worker_state_busy",
-  worker_state_exceeded: "worker_state_exceeded",
-  worker_state_save_refused: "worker_state_save_refused",
-  budget_exceeded: "budget_exceeded",
-  budget_unavailable:"budget_unavailable",
-  journal_capacity: "journal_capacity",
-  journal_unavailable: "journal_unavailable",
-  input_safety_unavailable: "input_safety_unavailable",
-  safety_recording_unavailable: "safety_recording_unavailable",
-  safety_recording_paused: "safety_recording_paused",
-  safety_recording_chat_full: "safety_recording_chat_full",
-  safety_recording_brain_full: "safety_recording_brain_full",
-  unknown: "unknown",
-});
+export { FIRST_PARTY_FAILURE_CLASSES } from "./failure-classes.js";
 
 /**
  * A model call that failed and will be retried (additive; #575), on a
@@ -1586,6 +1701,8 @@ export interface ServerError extends SessionScoped {
 }
 
 export interface ServerStatus extends SessionScoped {
+  /** Host-only final idle after cleanup; receipt persistence may finish later. Never a backend idle. */
+  hostTurnComplete?: true;
   type: "status";
   status: "thinking" | "tool_executing" | "idle" | "cancelled" | "queued";
   detail?: string;
@@ -1764,6 +1881,22 @@ export interface SetBillingOverridesRequest {
   billing: Record<string, BillingMode>;
 }
 
+/**
+ * A session's output speed (#4310). Chosen once when a conversation starts
+ * and fixed for its whole life: a resumed session keeps the speed it started
+ * with, because a different speed is a different provider request shape and
+ * cache. `fast` is the provider's faster output mode, priced as real spend
+ * at its own rate on every billing mode.
+ */
+export type OutputSpeed = "standard" | "fast";
+
+export const OUTPUT_SPEEDS: readonly OutputSpeed[] = ["standard", "fast"];
+
+/** THE membership check for {@link OutputSpeed} at validation boundaries. */
+export function isOutputSpeed(v: unknown): v is OutputSpeed {
+  return typeof v === "string" && (OUTPUT_SPEEDS as readonly string[]).includes(v);
+}
+
 /** Reasoning-effort levels (mirror of the pi SDK's ThinkingLevel union). */
 export type ThinkingLevel =
   | "off"
@@ -1934,7 +2067,7 @@ export interface WorkerLimitsStatus {
 }
 
 /** Why `governed` cannot run on a server (#1648). */
-export type GovernedUnavailableReason = "server_cwd_in_brain" | "database_in_brain" | "private_state_in_brain" | "worker_host_unavailable";
+export type GovernedUnavailableReason = "server_cwd_in_brain" | "database_in_brain" | "private_state_in_brain" | "private_state_unverified" | "private_state_exposed" | "worker_host_unavailable";
 
 export type GovernedStatus = {
   hostExecution: "worker" | "host";
@@ -1952,17 +2085,29 @@ export type GovernedStatus = {
    * those turns keep their current network and `detail` says so.
    */
   egress?: { active: boolean; detail: string };
+  /**
+   * How turn admission proves host private state stays out of the brain, and
+   * what launch qualification last saw (#4301). `mode: "walk"` is today's
+   * alias walk on every admission; `checkedAt` is the last admission check
+   * (epoch ms), `null` before the first. `lastRefusal` is the last launch this
+   * process refused for private state; `ownershipOnly` lists live names that
+   * were reported but released because the sandbox's UIDs cannot open them.
+   * Diagnostics only: no admission or launch reads them.
+   */
+  stateBoundary?: { mode: "boundary" | "walk"; reason?: string; checkedAt: number | null;
+    lastRefusal?: { at: number; reason: string; path?: string }; ownershipOnly?: string[] };
 }
   & ({ available: true } | { available: false; reason: GovernedUnavailableReason; detail: string });
 
-/** Unresolved object verification at journal boot; charges remain reserved. */
+/** Unresolved journal reservations after startup or the latest idle recovery; charges remain reserved. */
 export interface JournalRecoveryStatus {
   unresolvedRecords: number;
+  /** Temporary reservations have no content identity and carry hash: "". */
   firstCause: { reservationId: string; hash: string; at: number; errorClass: string; message: string; site: string } | null;
 }
 
 export interface SystemStatus {
-  /** Journal I/O recovery at server boot; only on authenticated status. */
+  /** Journal I/O recovery refreshed at startup and by idle maintenance; only on authenticated status. */
   journalRecovery?: JournalRecoveryStatus;
   /** Native quarantine reported at server boot; only on authenticated status. */
   nativeRecovery?: { quarantinedIntents: number; stagingChargedBytes: number | null; stagingRefusal?: string; diagnosticsPath: string };
@@ -2765,6 +2910,12 @@ export interface ServerToolResolution extends SessionScoped {
   /** Channel of the decision that settled it, when one did. */
   channel?: ApprovalChannel;
   reason?: string;
+  /** Host cause when `outcome === "expired"` (additive, #4966). Absent on provisional replies. */
+  expiryCause?: ToolResolutionExpiryCause;
+  /** Host-confirmed network scope when granted on a tainted Network card (additive, #3595). */
+  networkScope?: NetworkApprovalScope;
+  /** True when settled by a sibling or standing network grant (additive, #3595). */
+  grantedByGrant?: boolean;
 }
 
 /**
@@ -3886,11 +4037,13 @@ export function isPricingRoute(v: unknown): v is PricingRoute {
 }
 
 /**
- * One timed step inside the governed-admission or journal-begin phase (#3355).
+ * One timed step inside the original governed or journal phases.
  * `name` is open vocabulary: consumers tolerate names they do not know.
  */
 export interface ActivityTurnSubPhase {
   phase: "governed" | "journal";
+  queueAhead?: { count: number; kinds: Array<ActivityTurnHold["cause"] | "refresh" | "worktree" | "memory"> };
+  aliasScan?: { scans: number; entries: number };
   name: string;
   startedAt: number;
   /** Null while running; an unfinished step of a terminal record measures to its failure boundary. */
@@ -3898,8 +4051,52 @@ export interface ActivityTurnSubPhase {
   elapsedMs: number | null;
 }
 
+/** Additive phases use an open vocabulary so older SDKs can retain the frame. */
+export interface ActivityTurnOpenSubPhase extends Omit<ActivityTurnSubPhase, "phase"> {
+  phase: string;
+  pending?: boolean;
+  indexSettle?: { queuedPaths: number; updates: number; firstAlreadyRunning: boolean; updateMs: number;
+    lastOutcome: "complete" | "failed" | "index_capacity" | "cancelled" | null };
+  /** Worker durations use an independent clock; timestamps are host receipt, not worker start/end. */
+  timeBase?: "worker";
+  workerElapsedMs?: number;
+}
+
+/** One observation hold as seen by this turn; other owners are counted, never identified. */
+export interface ActivityTurnHold {
+  holdId: string;
+  cause: "begin" | "finish" | "tool" | "periodic" | "scope";
+  causeTurnId: string | null;
+  toolUseId?: string;
+  requestedAt: number;
+  stoppedAt: number | null;
+  resumedAt: number | null;
+  changedPaths: number | null;
+  otherTurnsStopped: number;
+  inferenceInFlight: boolean | null;
+}
+
 /** Host-owned envelope; never contributes inference usage or cost. */
 export interface ActivityTurnLifecycle {
+  /** Running server identity; absent on historical records. */
+  holds?: ActivityTurnHold[];
+  stoppedTime?: { totalMs: number; intervals: number; sharedHolds: number; openHolds: number;
+    inferenceMs: number; noInferenceMs: number; unknownMs: number };
+  admissionLoad?: {
+    atDequeue?: { load1?: number; cpuCount?: number };
+    atBackendStart?: { load1?: number; cpuCount?: number };
+    eventLoopMaxMs?: number;
+    eventLoopP99Ms?: number;
+  };
+  packageVersion?: string;
+  buildRevision?: string;
+  runtimeVersion?: string;
+  recorderSettledAt?: number | null;
+  idleEmittedAt?: number | null;
+  /** Separate owner-bound receipt joined on read; absent when unobserved or lost. */
+  clientTiming?: ClientTurnTiming;
+  /** The separate receipt is retained but invalid; host lifecycle remains usable. */
+  clientTimingUnavailable?: "invalid_receipt";
   hostEvents: Array<{ principalId: string; kind: "turn_cancelled" | "ask_user_cancelled" | "principal_revoked" | "follow_up"; observedAt: number }>;
   skippedPhases: Array<"governed" | "budget" | "journal">;
   lifecycleId: string;
@@ -3907,6 +4104,8 @@ export interface ActivityTurnLifecycle {
   sessionId: string | null;
   backendRunId: string | null;
   acceptedAt: number;
+  /** Present from enqueue, including when the follow-up never dequeues. */
+  queuedAt?: number;
   dequeuedAt: number | null;
   governedStartedAt: number | null;
   governedAcquiredAt: number | null;
@@ -3915,6 +4114,17 @@ export interface ActivityTurnLifecycle {
   journalStartedAt: number | null;
   journalBeganAt: number | null;
   backendInvokedAt: number | null;
+  /** Absent on historical records, null until the first inference relay request is observed. */
+  firstRelayRequestAt?: number | null;
+  /** SDK stages unavailable to the host; never inferred from another mark. */
+  backendMissingEvidence?: string[];
+  backendMcpInit?: Array<{
+    name: string;
+    status: "connected" | "failed" | "needs-auth" | "pending" | "disabled" | "other";
+    source: "sdk" | "plugin" | "user" | "project" | "local" | "dynamic" | "managed" | "enterprise" | "claudeai" | "agent" | "other";
+  }>;
+  /** Backend step/diagnostic observations omitted by count or encoded-byte limits. */
+  backendEvidenceOmitted?: number;
   firstFrameAt: number | null;
   failureObservedAt: number | null;
   endedAt: number | null;
@@ -3927,8 +4137,10 @@ export interface ActivityTurnLifecycle {
   budgetAdmissionMs: number | null;
   journalBeginMs: number | null;
   backendStartupMs: number | null;
-  /** Additive (#3355): steps of the governed and journal phases, in start order. Absent on older records. */
+  /** Original governed/journal steps, in start order. The closed phase enum is frozen. */
   subPhases?: ActivityTurnSubPhase[];
+  /** New phases, including backend startup, in start order; tolerate unknown phase names. */
+  openSubPhases?: ActivityTurnOpenSubPhase[];
 }
 
 export interface ActivityRunSummary {
@@ -4690,7 +4902,7 @@ export interface QueueStagingManifest extends ShareIntakeResult {
   source: "cli";
 }
 
-export type { JournalObservationReference, TurnHistoryAction, ConflictVersionSelection, TurnRevertRequest, JournalVersion, TurnJournalSummary, TurnJournalChange, TurnJournalDetails, TurnRevertPath, TurnRevertPlan, TurnRevertReceipt, JournalOutwardAction, JournalGoogleAction, ConfigurationCoverageRead } from "./turn-journal.js";
+export type { JournalObservationReference, TurnHistoryAction, ConflictVersionSelection, TurnRevertRequest, JournalVersion, TurnJournalSummary, TurnJournalChange, TurnJournalDetails, CodeChangeReceipt, TurnRevertPath, TurnRevertPlan, TurnRevertReceipt, JournalOutwardAction, JournalGoogleAction, ConfigurationCoverageRead } from "./turn-journal.js";
 
 /** Durable journal progress can arrive after the terminal result without reopening the turn. */
 export interface ServerTurnJournal extends SessionScoped {
@@ -4743,9 +4955,11 @@ export interface ServerScopeDecisionReceipt {
 }
 export type { ScopeCapReceipt, ScopeDimension, TurnScopeSummary } from "./turn-journal.js";
 
+export type { StorageEventKind, StoragePressureEvent, StorageRefusalEvent, StorageScopeEvent, StorageMaintenanceEvent, StorageEvent, StorageEventsResponse } from "./storage-events.js";
 export type { StorageCoverage, StorageOwner, StorageBytes, StorageRoot, StorageCapacityView, StorageFileEntry, StorageSnapshot, StorageStatus, StoragePage, StorageFilter, StorageReferenceEvidence, StorageMaintenanceKind, StorageMaintenanceRequest, StorageMaintenanceItem, StorageMaintenanceObservation, StorageMaintenanceReceipt, StorageMaintenanceRow, StorageTreeNode, StorageTreeFilter, StorageTreePage } from "./storage.js";
 export type { StorageRemovalInspection, StorageRemovalReviewRequest, StorageRemovalStartRequest, StorageRemovalUndoRequest, StorageRemovalFile, StorageRemovalReview, StorageRemovalItem, StorageRemovalReceipt, StorageRemovalCapability } from "./storage-removal.js";
 export type { StorageHistoryTier, StorageSeverity, StorageEvidenceReason, StorageObservedRate, StorageScenario, StorageCapacityEvidence, StorageHistoryCapacity, StorageHistoryObservation, StorageHistoryResponse, StoragePressureView, StorageGuidanceResponse } from "./storage-guidance.js";
+export { STORAGE_PRESSURE_LOW_PERCENT, STORAGE_PRESSURE_CRITICAL_PERCENT, STORAGE_PRESSURE_LOW_RECOVERY_PERCENT, STORAGE_PRESSURE_CRITICAL_RECOVERY_PERCENT, STORAGE_PRESSURE_LOW_FORECAST_DAYS, STORAGE_PRESSURE_CRITICAL_FORECAST_DAYS, STORAGE_PRESSURE_LOW_FORECAST_RECOVERY_DAYS, STORAGE_PRESSURE_CRITICAL_FORECAST_RECOVERY_DAYS, STORAGE_PRESSURE_RECOVERY_OBSERVATIONS, STORAGE_PRESSURE_RECOVERY_SPACING_MS, STORAGE_PRESSURE_EVIDENCE_WINDOW_MS } from "./storage-guidance.js";
 
 /** Retained text evidence, never a provider-native transcript or replay instruction. */
 export type DialogueEvidence =
@@ -4793,4 +5007,10 @@ export interface ClientDialogueRead {
 export interface ServerDialogueHistory extends DialoguePage {
   type: "dialogue_history";
   requestId?: string;
+}
+
+/** Display only; id deduplicates live delivery and session-resume replay. */
+export interface ServerGoogleReadAnswered extends SessionScoped {
+  type: "google_read_answered";
+  answer: import("./tool-contracts/google.js").GoogleReadAnswered;
 }

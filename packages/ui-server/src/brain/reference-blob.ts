@@ -30,14 +30,29 @@ export interface ReferenceBlob {
 }
 
 export function validReferenceBlobInput(input: ReferenceBlobInput): boolean {
-  return typeof input.root === "string" && isAbsolute(input.root) && !input.root.includes("\0")
-    && typeof input.commit === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(input.commit)
-    && typeof input.tree === "string" && input.tree.length === input.commit.length && /^[0-9a-f]+$/.test(input.tree)
-    && typeof input.path === "string" && Buffer.byteLength(input.path) <= 4096 && !/[\\\u0000-\u001f\u007f]/u.test(input.path)
-    && Buffer.from(input.path).toString("utf8") === input.path
-    && input.path.split("/").every(part => part && part !== "." && part !== ".." && part.toLowerCase() !== ".git")
-    && Number.isSafeInteger(input.offset) && input.offset >= 0 && input.offset <= REFERENCE_BLOB_MAXIMUM
-    && Number.isSafeInteger(input.maximum) && input.maximum >= 1 && input.maximum <= REFERENCE_BLOB_RANGE_MAXIMUM;
+  return (
+    typeof input.root === "string" &&
+    isAbsolute(input.root) &&
+    !input.root.includes("\0") &&
+    typeof input.commit === "string" &&
+    /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(input.commit) &&
+    typeof input.tree === "string" &&
+    input.tree.length === input.commit.length &&
+    /^[0-9a-f]+$/.test(input.tree) &&
+    typeof input.path === "string" &&
+    Buffer.byteLength(input.path) <= 4096 &&
+    !/[\\\u0000-\u001f\u007f]/u.test(input.path) &&
+    Buffer.from(input.path).toString("utf8") === input.path &&
+    input.path
+      .split("/")
+      .every((part) => part && part !== "." && part !== ".." && part.toLowerCase() !== ".git") &&
+    Number.isSafeInteger(input.offset) &&
+    input.offset >= 0 &&
+    input.offset <= REFERENCE_BLOB_MAXIMUM &&
+    Number.isSafeInteger(input.maximum) &&
+    input.maximum >= 1 &&
+    input.maximum <= REFERENCE_BLOB_RANGE_MAXIMUM
+  );
 }
 
 /**
@@ -91,18 +106,45 @@ except Exception:
 
 /** Treat the worker's envelope as untrusted; JSON decoding must preserve exact bytes. */
 export function parseReferenceBlob(text: string, input: ReferenceBlobInput): ReferenceBlob {
-  if (Buffer.byteLength(text) > 2 * REFERENCE_BLOB_RANGE_MAXIMUM + 4096) throw Error("Immutable reference receipt exceeds its bound");
+  if (Buffer.byteLength(text) > 2 * REFERENCE_BLOB_RANGE_MAXIMUM + 4096)
+    throw Error("Immutable reference receipt exceeds its bound");
   const value = JSON.parse(text);
-  if (!value || Object.keys(value).sort().join(",") !== "base64,blob,digest,length,mode,offset,totalBytes,tree,version"
-    || value.version !== 1 || typeof value.blob !== "string" || value.blob.length !== input.commit.length || !/^[0-9a-f]+$/.test(value.blob)
-    || !["100644", "100755"].includes(value.mode) || value.tree !== input.tree || value.offset !== input.offset
-    || !Number.isSafeInteger(value.totalBytes) || value.totalBytes < input.offset || value.totalBytes > REFERENCE_BLOB_MAXIMUM
-    || value.length !== Math.min(input.maximum, value.totalBytes - input.offset)
-    || typeof value.digest !== "string" || !/^[0-9a-f]{64}$/.test(value.digest) || typeof value.base64 !== "string"
-    || value.base64.length > Math.ceil(REFERENCE_BLOB_RANGE_MAXIMUM / 3) * 4) throw Error("Invalid immutable reference byte evidence");
+  if (
+    !value ||
+    Object.keys(value).sort().join(",") !==
+      "base64,blob,digest,length,mode,offset,totalBytes,tree,version" ||
+    value.version !== 1 ||
+    typeof value.blob !== "string" ||
+    value.blob.length !== input.commit.length ||
+    !/^[0-9a-f]+$/.test(value.blob) ||
+    !["100644", "100755"].includes(value.mode) ||
+    value.tree !== input.tree ||
+    value.offset !== input.offset ||
+    !Number.isSafeInteger(value.totalBytes) ||
+    value.totalBytes < input.offset ||
+    value.totalBytes > REFERENCE_BLOB_MAXIMUM ||
+    value.length !== Math.min(input.maximum, value.totalBytes - input.offset) ||
+    typeof value.digest !== "string" ||
+    !/^[0-9a-f]{64}$/.test(value.digest) ||
+    typeof value.base64 !== "string" ||
+    value.base64.length > Math.ceil(REFERENCE_BLOB_RANGE_MAXIMUM / 3) * 4
+  )
+    throw Error("Invalid immutable reference byte evidence");
   const bytes = Buffer.from(value.base64, "base64");
-  if (bytes.length !== value.length || bytes.toString("base64") !== value.base64 || createHash("sha256").update(bytes).digest("hex") !== value.digest)
+  if (
+    bytes.length !== value.length ||
+    bytes.toString("base64") !== value.base64 ||
+    createHash("sha256").update(bytes).digest("hex") !== value.digest
+  )
     throw Error("Invalid immutable reference range digest");
-  return { bytes, blob: value.blob, mode: value.mode, tree: value.tree, totalBytes: value.totalBytes,
-    offset: value.offset, length: value.length, digest: value.digest };
+  return {
+    bytes,
+    blob: value.blob,
+    mode: value.mode,
+    tree: value.tree,
+    totalBytes: value.totalBytes,
+    offset: value.offset,
+    length: value.length,
+    digest: value.digest,
+  };
 }

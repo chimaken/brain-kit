@@ -58,19 +58,22 @@ if(process.argv[1]===entry){
  assert(!existsSync(join(root,"settings")),"NATIVE_EXPORT_NO_SETTINGS_OVERRIDE");
  assertNativeExportInput(root,filename);
  assert.equal(realpathSync(join(root,"node_modules")),realpathSync(join(sourceRoot,"node_modules")),"NATIVE_EXPORT_OWNED_RESOLUTION_ROOT");
- for(const [name,packageName]of Object.entries({common:"@schlessera/brain-common",core:"@schlessera/brain",geo:"@schlessera/brain-geo","module-diagrams":"@schlessera/brain-module-diagrams","render-template":"@schlessera/brain-render-template","ui-render-puppeteer":"@schlessera/brain-render-puppeteer"})){
+ for(const [name,packageName]of Object.entries({apify:"@schlessera/brain-apify",common:"@schlessera/brain-common",core:"@schlessera/brain",geo:"@schlessera/brain-geo","module-diagrams":"@schlessera/brain-module-diagrams","render-template":"@schlessera/brain-render-template","ui-render-puppeteer":"@schlessera/brain-render-puppeteer"})){
   const packageRoot=join(sourceRoot,"packages",name),manifest=JSON.parse(readFileSync(join(packageRoot,"package.json"),"utf8"));
   assert.equal(manifest.name,packageName,"NATIVE_EXPORT_FIXED_WORKSPACE_NAMES");
-  const resolved=realpathSync(Bun.resolveSync(packageName+(name==="common"?"/internal/env":""),root));
+  const resolved=realpathSync(Bun.resolveSync(packageName+(name==="common"?"/internal/env":name==="apify"?"/internal":""),root));
   assert(resolved.startsWith(packageRoot+"/"),"NATIVE_EXPORT_OWNED_WORKSPACE_RESOLUTION");
  }
  assertNativeExportOverrides(process.env);
  const attempts:string[]=[];
  const {CORE_COMMANDS}=await import("../../../core/src/cli/commands/index.js");
- // buildRegistry reads cmd.run after this preload. Exact source auditing also
- // checks aliases and early dispatch branches; shared library helpers keep
- // their ordinary behavior and initialization executes normally.
- for(const [name,command]of Object.entries(CORE_COMMANDS))Object.defineProperty(command,"run",{
+ // Load every core command here and replace run on the shared module
+ // instances: the registry reads run from the loaded command at dispatch, and
+ // early dispatch imports storage, policy and apify by path, which reaches the
+ // same instances. Exact source auditing also checks aliases and early
+ // dispatch branches; shared library helpers keep their ordinary behavior and
+ // initialization executes normally.
+ for(const [name,entry]of Object.entries(CORE_COMMANDS))Object.defineProperty(await entry.load(),"run",{
   configurable:false,writable:false,value:async()=>{attempts.push(name);throw Error(`NATIVE_EXPORT_CORE_COMMAND_ACTIVATED: ${name}`);}
  });
  process.on("exit",()=>{

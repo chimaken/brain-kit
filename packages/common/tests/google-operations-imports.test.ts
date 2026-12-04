@@ -15,25 +15,23 @@ function sources(dir: string): string[] {
   });
 }
 
-// The gog transport (gog/, #4205) and the approval ledger (ledger.ts,
-// `internal/google-ledger`, #4212) are their own Bun-only entry points; the
-// pure module never imports either.
-const HOST_ONLY = (file: string) => file.startsWith(join(MODULE, "gog") + "/") || file === join(MODULE, "ledger.ts");
-const files = sources(MODULE).filter(file => !HOST_ONLY(file));
+// Token custody and the approval ledger are separate host-only entries.
+const HOST_ONLY = (file: string) => file.startsWith(join(MODULE, "token") + "/") || file === join(MODULE, "ledger.ts");
+const browserFiles = sources(MODULE).filter(file => !HOST_ONLY(file));
+
+const files = browserFiles.filter(file => !file.startsWith(join(MODULE, "mcp") + "/"));
 
 describe("@schlessera/brain-common/internal/google-operations is pure", () => {
   test("it has the files of the module", () => {
     expect(files.map(file => relative(MODULE, file)).sort()).toEqual(
-      ["address.ts", "catalog.ts", "classify.ts", "decision.ts", "encoding.ts", "ids.ts", "index.ts", "mime.ts", "policy.ts", "pre-request.ts", "projection.ts", "records.ts"]);
+      ["address.ts", "catalog.ts", "classify.ts", "credential-error.ts", "decision.ts", "encoding.ts", "ids.ts", "index.ts", "policy.ts", "pre-request.ts", "projection.ts", "write-preparation.ts"]);
   });
 
   test("it imports nothing but its own files and zod: no Node built-in, no Bun module", () => {
-    const outside = files.flatMap(file => transpiler.scanImports(readFileSync(file, "utf8")).flatMap(({ path }) => {
+    const outside = browserFiles.flatMap(file => transpiler.scanImports(readFileSync(file, "utf8")).flatMap(({ path }) => {
       if (path.startsWith(".")) {
         const target = resolve(dirname(file), path);
-        const bare = target.replace(/\.js$/, "");
-        const inside = target.startsWith(`${MODULE}/`) && !HOST_ONLY(`${bare}.ts`) && !HOST_ONLY(`${bare}/`);
-        return inside ? [] : [`${relative(MODULE, file)} -> ${path}`];
+        return target.startsWith(`${MODULE}/`) && !HOST_ONLY(target.replace(/\.js$/, ".ts")) ? [] : [`${relative(MODULE, file)} -> ${path}`];
       }
       const name = path.startsWith("@") ? path.split("/").slice(0, 2).join("/") : path.split("/")[0]!;
       const runtime = path.startsWith("node:") || path.startsWith("bun:") || path === "bun" || BUILTINS.has(name);
@@ -53,6 +51,9 @@ describe("@schlessera/brain-common/internal/google-operations is pure", () => {
 
   test("the export map serves its source to bun and its build to everything else", () => {
     const manifest = JSON.parse(readFileSync(join(PACKAGE, "package.json"), "utf8"));
+    expect(manifest.exports["./internal/google-mcp"]).toEqual({
+      bun: "./src/google/mcp/index.ts", types: "./dist/google/mcp/index.d.ts", default: "./dist/google/mcp/index.js",
+    });
     expect(manifest.exports["./internal/google-operations"]).toEqual({
       bun: "./src/google/index.ts",
       types: "./dist/google/index.d.ts",

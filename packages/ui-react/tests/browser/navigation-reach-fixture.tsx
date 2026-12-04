@@ -45,6 +45,7 @@ import { ActivityPage } from "../../src/components/activity/activity-page.js";
 import { GraphPage } from "../../src/components/graph/graph-page.js";
 import { useUIStore } from "../../src/stores/ui-store.js";
 import { OWNED, edgeOwners } from "./hit-reach.js";
+import { DESKTOP, PALETTE_ROWS, TARGET_PALETTE_LABELS, allowed, startsAt, wideAt, type Start, type TargetName } from "./navigation-reach-matrix.js";
 
 declare module "vitest" {
   interface ProvidedContext { railPointer: "fine" | "coarse" | "mixed"; }
@@ -93,6 +94,7 @@ let styles: HTMLStyleElement | undefined;
 let viewport: { width: number; height: number };
 /** The size the frame was last given: a mount at the same size skips two browser round trips. */
 let sized: string | undefined;
+let outerViewport: { width: number; height: number } | undefined;
 
 beforeAll(async () => {
   viewport = { width: window.innerWidth, height: window.innerHeight };
@@ -103,10 +105,15 @@ beforeAll(async () => {
 afterAll(async () => {
   styles?.remove();
   await page.viewport(viewport.width, viewport.height);
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
 });
 afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
   document.documentElement.dataset.theme = "dark";
+  localStorage.removeItem("brain-ui:notice-client");
   vi.unstubAllGlobals();
 });
 
@@ -129,8 +136,6 @@ const settle = async (s: Scene, n = 3) => {
 };
 const rect = (el: Element) => el.getBoundingClientRect();
 
-type Start = "empty" | "occupied" | "sessions" | "actions" | "graph" | "files" | "settings";
-
 /** Mounts the shell for one test. The test's own end unmounts it. */
 async function mount(ctx: TestContext, start: Start, opts: { width: number; height?: number; theme?: "dark" | "light"; connected?: boolean }): Promise<Scene> {
   const { width } = opts;
@@ -140,7 +145,8 @@ async function mount(ctx: TestContext, start: Start, opts: { width: number; heig
   if (sized !== `${width}x${height}`) {
     sized = undefined;
     await page.viewport(width, height);
-    await commands.formViewport(width, height);
+    const previous = await commands.formViewport(width, height);
+    outerViewport ??= previous;
     sized = `${width}x${height}`;
   }
   ctx.signal.throwIfAborted();
@@ -248,7 +254,6 @@ const onlyPanel = (s: Scene, key: string) => {
   return PANELS.every((k) => state[k] === (k === key));
 };
 const pane = (s: Scene) => s.host.querySelector<HTMLElement>("section[data-sessions-pane]");
-const wideAt = (width: number) => width >= 1280;
 
 /** Whether `el` is on screen and is what a press at its upper middle hits. */
 function onScreen(el: Element | null | undefined) {
@@ -324,91 +329,49 @@ const session: Step = { name: "Raft supplies for Ogygia", find: (s) => s.host.qu
  * the press landed.
  */
 type Target = { reached: (s: Scene) => boolean; path: (start: Start, width: number) => Step[]; palette: string | null };
-const targets: Record<string, Target> = {
-  Chat: { reached: (s) => ui$(s).activeView === "chat" && onlyPanel(s, "none"), path: () => [tab("Chat")], palette: "Chat" },
+const targets: Record<TargetName, Target> = {
+  Chat: { reached: (s) => ui$(s).activeView === "chat" && onlyPanel(s, "none"), path: () => [tab("Chat")], palette: TARGET_PALETTE_LABELS.Chat },
   Sessions: {
     // From 1280 Sessions is the pane: Chat stays the view and focus moves into it (D52 §2).
     reached: (s) => wideAt(s.width) ? ui$(s).activeView === "chat" && onlyPanel(s, "none") && (pane(s)?.contains(document.activeElement) ?? false) : onlyPanel(s, "sessionPanelOpen"),
-    path: () => [tab("Sessions")], palette: "Sessions",
+    path: () => [tab("Sessions")], palette: TARGET_PALETTE_LABELS.Sessions,
   },
-  Actions: { reached: (s) => ui$(s).activeView === "activity" && onlyPanel(s, "none"), path: () => [tab("Actions")], palette: "Actions" },
-  Files: { reached: (s) => onlyPanel(s, "filePanelOpen"), path: () => [tab("Files")], palette: "Files" },
-  Settings: { reached: (s) => onlyPanel(s, "settingsPanelOpen"), path: () => [tab("Settings")], palette: "Settings" },
-  Graph: { reached: (s) => ui$(s).activeView === "graph" && onlyPanel(s, "none"), path: () => palette("Graph"), palette: "Graph" },
+  Actions: { reached: (s) => ui$(s).activeView === "activity" && onlyPanel(s, "none"), path: () => [tab("Actions")], palette: TARGET_PALETTE_LABELS.Actions },
+  Files: { reached: (s) => onlyPanel(s, "filePanelOpen"), path: () => [tab("Files")], palette: TARGET_PALETTE_LABELS.Files },
+  Settings: { reached: (s) => onlyPanel(s, "settingsPanelOpen"), path: () => [tab("Settings")], palette: TARGET_PALETTE_LABELS.Settings },
+  Graph: { reached: (s) => ui$(s).activeView === "graph" && onlyPanel(s, "none"), path: () => palette("Graph"), palette: TARGET_PALETTE_LABELS.Graph },
   "New chat": {
     reached: (s) => ui$(s).activeView === "chat" && chat$(s).draft === null && chat$(s).activeSessionId === null && onlyPanel(s, "none"),
     path: (start, width) => wideAt(width)
       ? (start === "empty" ? [] : start === "occupied" ? [button("New conversation")] : [tab("Sessions"), button("New conversation")])
       : (start === "empty" ? [] : start === "occupied" ? [button("New chat")] : start === "sessions" ? [button("New conversation")] : [tab("Chat"), button("New chat")]),
-    palette: "New chat",
+    palette: TARGET_PALETTE_LABELS["New chat"],
   },
-  Search: { reached: (s) => ui$(s).searchPanelOpen, path: () => [act("Search the brain")], palette: "Search the brain" },
-  "Add a note": { reached: (s) => ui$(s).addPanelOpen, path: () => [act("Add a note")], palette: "Add a note" },
+  Search: { reached: (s) => ui$(s).searchPanelOpen, path: () => [act("Search the brain")], palette: TARGET_PALETTE_LABELS.Search },
+  "Add a note": { reached: (s) => ui$(s).addPanelOpen, path: () => [act("Add a note")], palette: TARGET_PALETTE_LABELS["Add a note"] },
   "Daily briefing": {
     reached: (s) => ui$(s).whatsupPanelOpen,
     // Expanded rail: a row of its own. Collapsed: the empty chat's chip, else All commands.
     path: (start, width) => width >= 900 ? [act("Daily briefing")] : start === "empty" ? [button(/^What's new\?/)] : palette("Daily briefing"),
-    palette: "Daily briefing",
+    palette: TARGET_PALETTE_LABELS["Daily briefing"],
   },
-  Sync: { reached: (s) => ui$(s).syncPanelOpen, path: () => palette("Sync the brain"), palette: "Sync the brain" },
-  Stats: { reached: (s) => (chat$(s).draft?.messages ?? []).some((m) => m.role === "user" && m.content === "Stats"), path: () => palette("Brain statistics"), palette: "Brain statistics" },
+  Sync: { reached: (s) => ui$(s).syncPanelOpen, path: () => palette("Sync the brain"), palette: TARGET_PALETTE_LABELS.Sync },
+  Stats: { reached: (s) => (chat$(s).draft?.messages ?? []).some((m) => m.role === "user" && m.content === "Stats"), path: () => palette("Brain statistics"), palette: TARGET_PALETTE_LABELS.Stats },
   "Open a session": {
     reached: (s) => chat$(s).activeSessionId === "odysseus-B" && ui$(s).activeView === "chat",
     path: (start, width) => wideAt(width)
       ? (["empty", "occupied"].includes(start) ? [session] : [tab("Sessions"), session])
       : start === "sessions" ? [session] : [tab("Sessions"), session],
-    palette: null,
+    palette: TARGET_PALETTE_LABELS["Open a session"],
   },
 };
-
-const COLLAPSED_STARTS: Start[] = ["empty", "occupied", "sessions", "actions", "graph", "files", "settings"];
-/** From 1280 Sessions is a pane in Chat, not a start of its own. */
-const WIDE_STARTS: Start[] = ["empty", "occupied", "actions", "graph", "files", "settings"];
-const startsAt = (width: number) => wideAt(width) ? WIDE_STARTS : COLLAPSED_STARTS;
-
-/**
- * D52 §2's desktop tables, as counts per start. Collapsed is 480–899,
- * expanded 900–1279 (the briefing is one press from anywhere), and 1280 up.
- * `Open a session` is not a row of the two narrower tables; its count there
- * is Sessions (1) and the row (1), as their "any destination" row implies.
- */
-function allowed(target: string, start: Start, width: number): number {
-  const current: Partial<Record<string, Start>> = { Sessions: "sessions", Actions: "actions", Files: "files", Settings: "settings" };
-  const chatStart = start === "empty" || start === "occupied";
-  if (wideAt(width)) {
-    switch (target) {
-      case "Chat": return chatStart ? 0 : 1;
-      case "Sessions": case "Actions": case "Files": case "Settings": return current[target] === start ? 0 : 1;
-      case "Graph": return start === "graph" ? 0 : 2;
-      case "New chat": return start === "empty" ? 0 : start === "occupied" ? 1 : 2;
-      case "Search": case "Add a note": case "Daily briefing": return 1;
-      case "Sync": case "Stats": return 2;
-      case "Open a session": return chatStart ? 1 : 2;
-    }
-  }
-  switch (target) {
-    case "Chat": return chatStart ? 0 : 1;
-    case "Sessions": case "Actions": case "Files": case "Settings": return current[target] === start ? 0 : 1;
-    case "Graph": return start === "graph" ? 0 : 2;
-    case "New chat": return start === "empty" ? 0 : start === "occupied" || start === "sessions" ? 1 : 2;
-    case "Search": case "Add a note": return 1;
-    case "Daily briefing": return width >= 900 || start === "empty" ? 1 : 2;
-    case "Sync": case "Stats": return 2;
-    case "Open a session": return start === "sessions" ? 1 : 2;
-  }
-  throw new Error(`no count for ${target}`);
-}
 
 /** The palette's rows, as the mounted palette lists them, without printed keys. */
 function paletteRows(s: Scene): string[] {
   return [...s.host.querySelectorAll<HTMLElement>('[role="dialog"][aria-label="Command palette"] [role="option"]')]
     .map((o) => (o.textContent ?? "").replace(/⏎/g, "").replace(/⌘\d$/, "").replace(/(spends|sync|a turn is running|needs the host)+$/g, "").trim());
 }
-// Specialized Storage and Hygiene flows have their own real-browser proof;
-// this D52 destination matrix still inventories both keyless palette rows.
-const PALETTE_ROWS = [...Object.values(targets).flatMap((t) => (t.palette ? [t.palette] : [])), "Storage", "Start hygiene review"];
 
-const DESKTOP = [480, 900, 1279, 1280, 1440] as const;
 /** The cells' themes alternate by start, so each width is drawn in both. */
 const themeOf = (start: Start): "dark" | "light" => (["empty", "sessions", "graph", "settings"].includes(start) ? "dark" : "light");
 
@@ -449,7 +412,8 @@ async function mountHandoff(ctx: TestContext, width: number, theme: "dark" | "li
   if (sized !== `${width}x${height}`) {
     sized = undefined;
     await page.viewport(width, height);
-    await commands.formViewport(width, height);
+    const previous = await commands.formViewport(width, height);
+    outerViewport ??= previous;
     sized = `${width}x${height}`;
   }
   document.documentElement.dataset.theme = theme;

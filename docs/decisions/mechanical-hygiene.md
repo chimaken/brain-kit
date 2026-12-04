@@ -36,10 +36,10 @@ scratch state are excluded from source-byte scoring; an input hygiene file
 remains protected.
 
 The prototype reuses table detection (`indexTableLag`,
-`packages/core/src/lib/hygiene.ts:577-619`), scalar table rendering
-(`renderRegistry`, `packages/core/src/lib/index-registry.ts:117-185`) and
+`packages/core/src/lib/hygiene.ts`), scalar table rendering
+(`renderRegistry`, `packages/core/src/lib/index-registry.ts`) and
 the surgical frontmatter editor (`editFrontmatter`,
-`packages/core/src/lib/frontmatter-edit.ts:232-240`). It intentionally refuses
+`packages/core/src/lib/frontmatter-edit.ts`). It intentionally refuses
 wiki links and an entire index containing an unsafe row.
 
 ## Held-out quality and reliability
@@ -79,7 +79,7 @@ Claude checked all 44 original goldens against their complete files and the
 skill. It accepted 42 and disputed two. Both were corrected before scored runs:
 
 - `ambiguous-wiki-link`: the shipped resolver uniquely resolves `[[raft]]`
-  (`createWikiLinkResolver`, `packages/core/src/lib/indexer/links.ts:46-105`).
+  (`createWikiLinkResolver`, `packages/core/src/lib/indexer/links.ts`).
   The Status repair is eligible.
 - `mixed-safe-and-ambiguous-rows`: repair the safe Raft row and preserve the
   Mast row with its additional Title disagreement. Phase 3 works per row.
@@ -134,7 +134,7 @@ one explicit providerless CLI planner/apply operation
 for this supported grammar, with `--json` and dry-run output, followed by the
 existing reconciliation. Re-read every consulted input and use the existing
 unchanged-source writer (`replaceIfUnchanged`,
-`packages/core/src/lib/hygiene.ts:1282-1292`) before application. Keep registry
+`packages/core/src/lib/hygiene.ts`) before application. Keep registry
 ownership, inbox/archive exclusions and all unhandled cases visible as log-only.
 The skill delegates these two mechanical operations; canonical judgment remains
 with it. That follow-up needs the additive contract documentation and normal

@@ -5,8 +5,6 @@ import { afterEach, expect, test } from "bun:test";
 import { chmodSync, statSync, mkdirSync, mkdtempSync, rmSync, existsSync, renameSync } from "node:fs";
 import { resolve } from "node:path";
 import { openGoogleLedger } from "../src/google/ledger.js";
-import { createGogTransport } from "../src/google/gog/index.js";
-import { createFakeGog } from "./support/fake-gog.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => { for (const close of cleanups.splice(0).reverse()) close(); });
@@ -26,19 +24,6 @@ test("Google ledger persists scoped approvals and revokes across connections", (
   expect(second.revoke("ithaca", id, "odysseus")).toBe(true);
   expect(first.approvals(scope), "GOOGLE_LEDGER_REVOKED").toHaveLength(0);
 });
-test("Google identity comes from the alias-list answer and is reread without cache", async () => {
-  const fake = createFakeGog({ "auth.alias.list": { stdout: { aliases: { ithaca: "Odysseus@EXAMPLE.COM" } } } }); cleanups.push(() => fake.dispose());
-  fake.environment.home = scratch();
-  const transport = createGogTransport({ binary: fake.binary, account: "ithaca", environment: fake.environment });
-  expect(await transport.resolveAccount(), "GOOGLE_RESOLVED_ADDRESS").toEqual({ ok: true, value: "odysseus@example.com" });
-  fake.setScenario({ "auth.alias.list": { stdout: { aliases: { ithaca: "penelope@example.com" } } } });
-  expect(await transport.resolveAccount()).toEqual({ ok: true, value: "penelope@example.com" });
-  fake.setScenario({ "auth.alias.list": { stdout: { aliases: {} } } });
-  expect(await transport.resolveAccount(), "GOOGLE_MISSING_ALIAS_REFUSED").toMatchObject({ ok: false, error: { code: "unavailable", reason: "account_unresolved" } });
-  fake.setScenario({ "auth.alias.list": { stdout: { aliases: { ithaca: 12 } } } });
-  expect(await transport.resolveAccount()).toMatchObject({ ok: false, error: { code: "transport_incompatible" } });
-  expect(fake.calls().every(call => call.command === "auth.alias.list")).toBe(true);
-});
 
 test("Google ledger deletion and replacement never retain old authority", () => {
   const root = scratch(), path = resolve(root, "ledger.sqlite"), ledger = openGoogleLedger(path);
@@ -55,6 +40,33 @@ test("Google ledger deletion and replacement never retain old authority", () => 
   renameSync(replacement, path);
   expect(ledger.approvals(scope).map(r => r.entity), "GOOGLE_REPLACED_LEDGER_CURRENT").toEqual(["label:IMPORTANT"]);
 });
+test("Google v1 ledger upgrades on remember without losing approvals", () => {
+  const path = resolve(scratch(), "ledger.sqlite");
+  const scope = { brain_id: "ithaca", principal_id: "odysseus", account_identity: "odysseus@example.com" };
+  const old = new Database(path);
+  try {
+    old.exec(`CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT);
+      INSERT INTO meta VALUES('schema_version','1');
+      CREATE TABLE remembered_approvals(id TEXT PRIMARY KEY,principal_id TEXT,brain_id TEXT,account_identity TEXT,
+        operation TEXT,entity TEXT,approved_at INTEGER,UNIQUE(principal_id,brain_id,account_identity,operation,entity));
+      INSERT INTO remembered_approvals VALUES('kept','odysseus','ithaca','odysseus@example.com','gmail.modify','archive',1);`);
+  } finally { old.close(); }
+  chmodSync(path, 0o600);
+  const ledger = openGoogleLedger(path); cleanups.push(() => ledger.close());
+  ledger.remember(scope, "gmail.modify", ["label:STARRED"], 2);
+  expect(ledger.approvals(scope), "GOOGLE_V1_LEDGER_APPROVALS_KEPT").toEqual(expect.arrayContaining([
+    { id: "kept", ...scope, operation: "gmail.modify", entity: "archive", approved_at: 1 },
+    { id: expect.any(String), ...scope, operation: "gmail.modify", entity: "label:STARRED", approved_at: 2 },
+  ]));
+  const db = new Database(path, { readonly: true });
+  try {
+    expect(db.query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all(), "GOOGLE_V1_LEDGER_NEW_TABLES").toEqual([
+      { name: "meta" }, { name: "remembered_approvals" }, { name: "sent_digests" }, { name: "standalone_inverses" },
+    ]);
+    expect(db.query("SELECT value FROM meta WHERE key='schema_version'").get()).toEqual({ value: "1" });
+  } finally { db.close(); }
+});
+
 test("Google ledger refuses incompatible schema versions", () => {
   const path = resolve(scratch(), "ledger.sqlite"), ledger = openGoogleLedger(path);
   cleanups.push(() => ledger.close());
@@ -63,7 +75,7 @@ test("Google ledger refuses incompatible schema versions", () => {
   expect(() => ledger.list("ithaca"), "GOOGLE_LEDGER_SCHEMA_GATE").toThrow("schema version");
 });
 test("Google decision independently ignores remembered grants under taint", () => {
-  const decision = decideGoogleCall(resolveGooglePolicy({ enabled: true, account: "ithaca", services: ["gmail"] }),
+  const decision = decideGoogleCall(resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"] }),
     { operation: "gmail.modify", input: { message_ids: ["19a0c3d2e4f50601"], remove_label_ids: ["INBOX"] } },
     { principal: "owner", posture: "voice", tainted: true, routing: "allowed", turn_reversible_items: 0,
       remembered_approvals: [{ operation: "gmail.modify", entity: "archive" }] });

@@ -1,7 +1,9 @@
 # Decisions
 
-Why things are the way they are. One file per body of work, each carrying the
-alternatives that were rejected and the measurements that decided between them.
+Why things are the way they are. One short file per ruling, each carrying the
+alternatives that were rejected and the measurements that decided between them
+([short immutable records](short-immutable-records.md)). The older umbrella
+records that grew one section per change are frozen as history.
 
 A decision record is not a status file. Nothing here says what is done or what
 is next — that is the issue tracker's job, and
@@ -15,14 +17,23 @@ somebody already learn the hard way?*
 | [github-actions-ci.md](github-actions-ci.md) | GitHub Actions as the sole CI provider, with preserved automatic/local guarantees and safe fork execution. |
 | [ci-utility.md](ci-utility.md) | Complete affected hosted proof, cheap local feedback and concurrent ready-PR scheduling without removing tests or blocking unrelated merges. |
 | [ci-evidence.md](ci-evidence.md) | Permanent append-only CI measurements, monthly versioned records, pinned-issue delivery, daily/weekly cadence and job-scoped publication permissions. |
+| [tooling-test-root.md](tooling-test-root.md) | Why tests of `scripts/` and the workflows run from their own root only when the tooling changes, and why pruning a redundant test needs only a coverage justification outside security and containment. Supersedes the removal proof of test-health.md. |
 | [test-health.md](test-health.md) | Why existing tests are kept in shape by a recurring scripted audit that lands unreviewed per-package batches behind mechanical proof, with its ledger on a separate ref and a full-pass wrapper that adds only scale. |
-| [isolated-ci-build.md](isolated-ci-build.md) | Dormant fixed CI build operation, explicit activation deferral and conservative ordinary-build fallback. |
+| [symbol-citations.md](symbol-citations.md) | Why code is cited by symbol and path rather than line, checked by `bun run lint` on every PR, with commit-pinned permalinks for history. Supersedes the line-range citation rule. |
+| [short-immutable-records.md](short-immutable-records.md) | Why each ruling is one short file that is never edited, umbrella records are frozen, and current behaviour lives in living specs and a current-state contract. |
+| [daemon-rule-package-split.md](daemon-rule-package-split.md) | Why the local CLI and core never need a daemon while the optional governed mode's root storage service ships in its own host-runtime package, and why Apify leaves `brain-common` (Re-ruling 7). |
+| [incremental-build.md](incremental-build.md) | Why a repeat `bun run build` reuses a package whose recorded fingerprint of its inputs and outputs still matches, what the fingerprint covers and how it fails closed. Supersedes part of ci-build-cache-removal.md. |
+| [ci-build-cache-removal.md](ci-build-cache-removal.md) | Why the dormant isolated CI build cache was deleted rather than qualified, and what replaces it. Supersedes isolated-ci-build.md. |
+| [tsc-build-references.md](tsc-build-references.md) | Why build configs drop the `"bun"` condition and read siblings' emitted `.d.ts` through incremental `tsc -b` project references, what the three-package pilot measured on TypeScript 6.0.3, and what the repo-wide rollout must adjust. |
+| [shared-ci-build.md](shared-ci-build.md) | Why one CI job builds every package once and the packaging, browser, layout, endurance and browser-repetition jobs unpack its archive instead of compiling again. |
+| [isolated-ci-build.md](isolated-ci-build.md) | Superseded historical record: the dormant fixed CI build operation, its activation deferral and ordinary-build fallback. |
 | [tag-aliases.md](tag-aliases.md) | No-go for the tested semantic alias pipeline: Jev recognizes the aliases, but candidate retrieval misses one found by the shipped audit skill. |
 | [example-corpus.md](example-corpus.md) | Odysseus as the sole example world across core, CLI, docs and presentation; separate technical representations and historical evidence. |
 | [design-kit.md](design-kit.md) | The design kit and the chat surface: D1–D53, dated. Component API, tokens, the light theme, the accessibility gate, the in-chat tool contracts, the classification pass, how the bridge tools reach the model, what a model-authored link may show, the follow-ups a model may offer, recoverable turn failures, the navigation, session-tracker and per-session draft design, ghost-text loading, and offline continuity with committed recording boundaries and measured browser limits. |
 | [public-website.md](public-website.md) | Why the product site uses static Astro, canonical Markdown with stable routes and verified automatic repository-controlled GitHub Pages updates. |
 | [public-visitor-paths.md](public-visitor-paths.md) | Why outbound visitor paths coexist with optional Buttondown release signup, and how the selected form, confirmation, cleanup and manual sending remain separate from launch authorization. |
 | [subject-baseline-isolation.md](subject-baseline-isolation.md) | Why incumbent composed-story pixels use a separate browser after failure captures were measured to change the actual mono fallback. |
+| [deterministic-baseline-raster.md](deterministic-baseline-raster.md) | Why every Chromium browser project draws grayscale text and the subject baselines are captured at full painted scale, after both flipped between `browser_determinism` passes (#5291). |
 | [visual-fonts.md](visual-fonts.md) | Why every native browser project loads and verifies checksum-pinned design faces before baseline comparisons. |
 | [contact-card-facts.md](contact-card-facts.md) | Why complete ContactCard fact keys share a capped growing column, how supplied minimum widths behave, and why glyph measurements and fitting captures govern the layout. |
 | [approval-capture-raster.md](approval-capture-raster.md) | The original one-channel underline mismatch, bounded native non-reproduction controls and why strict equality and causal limits remain. |
@@ -54,10 +65,12 @@ somebody already learn the hard way?*
 | [sqlite-write-worker.md](sqlite-write-worker.md) | Why journal, Activity and native-lease commits run at `synchronous=FULL` on a per-database write worker thread, in submission order, while the event loop awaits them. |
 | [cost-tracking.md](cost-tracking.md) | List price versus effective cost, and why unknown cost is never rendered as zero. |
 | [apify-capability.md](apify-capability.md) | Explicit Apify activation and discovery consent, pinned upstream evidence, and the selected bounded execution contract. |
-| [google-workspace.md](google-workspace.md) | Why Gmail and Google Calendar reach hosted turns only through governed host tools driven by a pinned gog: per-call effect classes, structured reads that do not taint, session allowances, the G5/G6 amendment, standalone limits and integration-branch delivery. |
+| [google-workspace.md](google-workspace.md) | Why Gmail and Google Calendar reach hosted turns only through governed host tools over Google's Workspace MCP servers: per-call effect classes, structured reads that do not taint, session allowances, the G5/G6 amendment, standalone limits, integration-branch delivery, Google's data rules and its read approvals. |
+| [google-standing-approvals.md](google-standing-approvals.md) | Private shared Google approval storage and session-allowance continuity through safety changes. |
 | [external-compute.md](external-compute.md) | Why external compute is a public `ComputeProvider` seam with explicit provider instances, host-owned job lifecycle, finite leases, unknown-cost admission and Boat as a separate first package. |
 | [design-feedback.md](design-feedback.md) | The design defects building the kit found, the measurement behind each, and the ruling that settled it. Cited by section number from `packages/ui-kit` source. |
 | [geo-operations.md](geo-operations.md) | Why one independent concrete geo library owns shared operations, with strict travel compatibility and explicit recovered-track evidence. |
+| [geo-admission-lock.md](geo-admission-lock.md) | Why geo admission is an OS-reclaimed SQLite lock (`bun:sqlite` under Bun, `node:sqlite` under Node) that a crashed owner releases by dying; supersedes geo-operations.md's lock paragraph (Re-ruling 8). |
 | [map-geometry.md](map-geometry.md) | Why `MapView` draws committed OpenStreetMap geometry rather than fetching tiles, and how the `map` block draws places the model names on the same geometry. |
 | [voice-permission.md](voice-permission.md) | What a tool approval is in a spoken conversation: the voice tool posture, why voice may refuse but never grant, and what that shares with the restricted execution profile. |
 | [chat-attachments.md](chat-attachments.md) | Generic composer attachments: one source-to-processing pipeline, filesystem originals owned by acknowledged drafts and conversations, the 10/25 MB/50 MB envelope inside a 1 GiB pool, one-hour and seven-day cleanup, and a shared local reader delivering PDF/text contents on demand; policy approved before implementation. |
@@ -85,7 +98,8 @@ somebody already learn the hard way?*
 | [interpreted-briefing.md](interpreted-briefing.md) | No-go for Jev-selected Haiku briefings: synthesis adds omissions, invented counts and clock confusion despite repeatable Choice labels. |
 | [bounded-multi-read.md](bounded-multi-read.md) | Why a bounded `brain_read_many` is a distinct tool justified by caps, versions and completeness rather than savings: same-content batches measured larger than parallel reads, the exact contract #3642 builds, and real-model usability left unmeasured. |
 | [measurement-archive.md](measurement-archive.md) | Why historical measurement outputs and spikes live on a commit-pinned archive branch while active fixtures and goldens stay in place, with the file-level inventory behind #1385. |
-| [experiment-tier.md](experiment-tier.md) | Why measurement-harness tests live under `experiments/`, outside product discovery, and run as a receipt-checked gate before each release, with the file- and assertion-level inventory behind #1386. |
+| [experiment-tier.md](experiment-tier.md) | Why measurement-harness tests live under `experiments/`, outside product discovery, with the file- and assertion-level inventory behind #1386. Its release gate is superseded by experiment-release-decoupling.md. |
+| [experiment-release-decoupling.md](experiment-release-decoupling.md) | Why the experiment tier runs on demand and no longer gates `bun run release`, and why the tag tooling is checked before the first publish. |
 | [runtime-requirements.md](runtime-requirements.md) | Why package ranges and package/host runtime minimums compose, which loaded/executed identities are checked, how unknown versions and overrides behave, and why compatibility stays separate from measurement. |
 | [codex-subscription-auth.md](codex-subscription-auth.md) | Why pi and the Codex CLI use separate ChatGPT OAuth grants, the source-based no-sharing ruling, and the observed separate-login limits. |
 | [session-prompt-context.md](session-prompt-context.md) | Why the exact session append is retained, changed facts use owned new-tail context, and replay preserves the actual user text. |
@@ -118,6 +132,7 @@ somebody already learn the hard way?*
 | [renderer-budgets.md](renderer-budgets.md) | Why queue waiting, browser acquisition and rendering have separate deadlines, the cold-start measurements behind their defaults, and who owns late resources and shutdown. |
 | [travel-module.md](travel-module.md) | Why travel owns journeys, trips and places, canonical visit identity and unknown values, and the explicit lossless speaking configuration migration. |
 | [frontmatter-parsing.md](frontmatter-parsing.md) | Why every frontmatter parse goes through one cache-free helper, copied into each package that parses, with a lint gate instead of a convention. |
+| [code-formatting.md](code-formatting.md) | Why the repository adopts `oxfmt` via a staged directory rollout starting with high-risk security/runtime directories, paired with citation sync and `.git-blame-ignore-revs`. |
 
 ## Writing one
 
@@ -141,7 +156,16 @@ What makes these useful is the part most records leave out:
   than either half: the container privilege record (now in brain-hosting-template)
   exists because `hardening.md`'s decision 8 was written before the spike ran.
 
-Keep them append-only. Supersede an entry; do not rewrite one.
+**One ruling, one short file, never edited after it merges**
+([Re-ruling 2](short-immutable-records.md)). Aim for about 200 lines. A later
+ruling that changes it is a new file that says what it supersedes, plus a dated
+supersession pointer at the top of the old one; typo and link fixes are the only
+other edits. Do not add a section to an umbrella record such as
+[governed-writable-workers.md](governed-writable-workers.md) or
+[ci-utility.md](ci-utility.md): those are frozen archives. What they describe
+as current behaviour moves, piece by piece, into living specs (the guides under
+`docs/` and the current-state [integration contract](../integration-contract.md)),
+which are edited in place to say what is true now rather than logging each PR.
 
 These files are inside the leakage gate, like the whole tree. Repo-relative
 paths, and attribute a ruling to "the maintainer" rather than by name.
@@ -183,80 +207,55 @@ logs. When the record lives in another public repository, make the correction
 there or link a concrete counterpart issue; do not copy it back into this tree.
 Keep any necessary citation exception narrow and explained. A note or immutable
 link does not exempt the rest of the record from the citation checks below.
-The checker reads line fragments in links too: a commit-pinned historical
-permalink needs its own exact exception, verified against that commit's source.
+A link with a line fragment passes the checker only as a GitHub permalink
+pinned to a full 40-character commit SHA, which needs no exception.
 
 ## Citing code
 
-A `path:line` citation goes stale silently. When a PR inserts lines above cited
-code, the pointer comes to name the neighbouring code, and a reader who follows
-it is told something confidently wrong. So name what you point at, and let the
-range follow it:
+([Re-ruling 1](symbol-citations.md).) A `path:line` citation goes stale
+silently: when a PR inserts lines above cited code, the pointer comes to name
+the neighbouring code, and a reader who follows it is told something
+confidently wrong. So name the symbol and the file, and no line:
 
 ```md
-(`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts:289-330`)
+(`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts`)
 ```
 
-- **The anchor** is the code span immediately before the citation, joined to it
-  by a comma. It is text from the **first line** of the cited range: a
-  declaration's name, a `case "tool_denial"`, a distinctive comment phrase. The
-  range starts on that line. Pick text that appears few times in the file,
-  because it is what the next reader searches for when the number is wrong.
-- **A list** of ranges in one citation needs every element to start on its
-  anchor. When the elements share no text, split the list into separate
-  anchored citations. A citation that is only a colon and a line number
-  continues the file cited before it.
+- **The anchor** is the code span immediately before the path, joined to it by
+  a comma: a declaration's name, a `case "tool_denial"`, a distinctive phrase.
+  Pick text that appears few times in the file (`async function send(` rather
+  than `send`), because it is what the next reader searches for.
 - **A shortened path** (`permission-hooks.ts`) is fine when exactly one file in
   the tree ends with it, or when the record names that file in full somewhere.
   Otherwise write the full path.
-- **Verify a range by its anchor, not by arithmetic.** Arithmetic is what
-  produced the drift.
+- **Historical "before" evidence** is a GitHub permalink pinned to a full
+  40-character commit SHA, `https://github.com/schlessera/brain-kit/blob/<sha>/<path>`,
+  with a line fragment if useful. It never
+  drifts, so it needs no exception. When a change removes or reverses the code
+  a record describes, link it that way; do not re-point the citation at code
+  the record never described.
 
-**A PR that moves lines under a citation owns that citation.** That includes
-citations in source comments and in other records, not only the record the PR
-is editing, and it applies even when everything the PR changed is correct.
-Before merging a change to a file, look for what cites it:
+**`bun run lint` checks every citation under `docs/` on every PR**
+(`scripts/check-citations.ts`). A symbol-only citation passes while its file
+exists and contains its anchor, so moving code within a file never fails a
+merge, and renaming or deleting the symbol, or moving the file, does. It fails:
 
-```sh
-git grep -n 'permission-hooks.ts:' -- docs packages
-```
+- **A `path:line` into a live tree file**, in a code span or in prose, and a
+  line fragment in any link that is not a pinned permalink.
+  `bun scripts/check-citations.ts --write` converts each line citation whose
+  file still contains its anchor; repair the rest by hand.
+- **An anchor its file no longer contains**, and a path it cannot resolve.
+- **A citation into a private repository**, in any spelling, including a
+  pinned permalink, whatever an exception says: a public record never cites a
+  repository outside the open-source project. `[brain-hosting-template]
+  path:line` and `[brain-template] path:line` cite the project's other public
+  repositories; they are accepted and not verified.
 
-**Citations are checked at release, not at merge** (maintainer ruling,
-2026-11-03). Any PR that moves lines in a cited file drifts other PRs'
-citations, so failing every merge on drift turned main red for documentation
-alone. `experiments/decision-citations.test.ts` fails when a citation anywhere
-under `docs/` no longer starts on its anchor, names no anchor, or names a file
-it cannot find. It runs in the experiment tier, which `bun run release`
-requires on the exact tree it publishes, so no release ships a drifted record.
-`tests/decision-citations.test.ts` still runs on every merge, but only for the
-checker's own rules and the one tree-wide rule that cannot drift: no citation
-into a private repository. `bun scripts/check-citations.ts` prints the full
-report on its own, including where each drifted anchor now is; run it before
-versioning and fix what it reports. What it does **not** check:
-
-- **The end of a range.** A range that grows or shrinks around its first line
-  still passes.
-- **Source comments and repository-root documentation.** They follow the
-  same convention, and the grep above is the check. All Markdown under
-  `docs/`, including plans and historical investigations, is checked.
-- **Citations inside fenced code blocks**, which are examples and command
-  output, not pointers.
-- **A line named in words** ("line 12 of `auth.ts`"), or a second line number
-  in plain text after a citation. Write each line as its own citation.
-- **Citations into another repository.** `[brain-hosting-template] path:line`
-  or `[brain-template] path:line`: the public repositories of the project,
-  which this tree cannot read, so the citation is accepted and not verified.
-  A citation of any other repository fails, and no exception can excuse it:
-  a public record never cites a repository outside the open-source project.
-- **Citations it cannot resolve.** A dependency's installed source, a
-  quotation, and code the record describes as it was before the change it
-  decided. Each of these is listed in `CITATION_EXCEPTIONS` in
-  `scripts/check-citations.ts` with its reason. An unlisted one fails the
-  test, and so does an entry that no longer matches a citation.
-
-When a later change removes or reverses the code a record describes, do not
-re-point the citation at code the record never described. List it as an
-exception, saying what happened to the code.
-
-Pair that exception with the local dated note and verified historical link
-described above, so the reader can see what the old citation meant.
+What it does not check: whether the record's claim about the code still holds;
+citations inside fenced code blocks, which are examples and command output;
+and source comments and repository-root documentation, which follow the same
+convention without a gate. A line citation it cannot resolve (a dependency's
+installed source, a quotation, code a record describes as it was before the
+change it decided) fails unless `CITATION_EXCEPTIONS` in
+`scripts/check-citations.ts` lists it with its reason; an entry that no longer
+matches a citation fails too. Prefer a pinned permalink to a new exception.

@@ -52,13 +52,13 @@ packages. Coordinated runtime invocations freshly build their selected package
 closure once before tests; hooks verify that same live invocation, checkout,
 exclusive lease and successful build before omitting duplicate compilation.
 Direct or unattested hooks rebuild. Source edits made during a run take effect
-on the next invocation. Ordinary explicit builds still rebuild every selected
-package. Watch/hot runs remain unattested. Persistent build-output reuse is
-disabled
-until its effective configuration, installed toolchain, runtime and stylesheet
-inputs can be qualified; package versions and symlink target strings are not
-complete input identities. `bun scripts/build.ts --force` remains accepted and
-follows the same rebuild path. Old files under `node_modules/.cache/brain-build/`
+on the next invocation. An explicit build reuses a package only while the
+fingerprint recorded beside its build info still matches the contents of its
+sources, configs, referenced declarations, lockfile, builder scripts, compiler
+and outputs, and nothing it references was rebuilt; anything missing or
+unreadable rebuilds ([incremental-build.md](docs/decisions/incremental-build.md)).
+`bun scripts/build.ts --force` rebuilds every selected package from clean.
+Watch/hot runs remain unattested. Old files under `node_modules/.cache/brain-build/`
 are inert and are not read. Browser ownership is acquired inside the pinned
 container against the
 same bind-mounted lock file. Nested builds reuse an inherited descriptor, or
@@ -116,7 +116,7 @@ network is needed. The local pre-PR command checks these prerequisites and runs 
 bun install
 bun run test        # all packages — NOT bare `bun test`
 bun run test packages/scrape   # only the paths you name, same timeout
-bun run typecheck   # strict tsc, no emit
+bun run typecheck   # strict tsc -b per partition; declarations only, under node_modules/.cache
 bun run lint        # refuses raw control/invisible characters in source
 ```
 
@@ -125,13 +125,14 @@ and the CLI onboarding tests spawn a real `brain` process per assertion, which
 does not fit the 5s default — bare `bun test` fakes timeout failures.
 Paths narrow the run (`bun run test packages/ui-server tests/foo.test.ts`), and
 flags pass through (`bun run test --shard=1/3`, `bun run test -t "name"`); with
-no path it runs `./packages` and `./tests` and nothing else. A `--timeout` of
+no path it runs `./packages`, `./tests` and the tooling root `./scripts/tests`
+and nothing else. A `--timeout` of
 your own overrides the script's, because the last one wins. A flag whose value
 is optional (`--changed`) takes it only as `--changed=<ref>`.
 
 Tests that exercise only a measurement or eval harness live under
 `experiments/`, not `tests/`. Default discovery, `check:pr` and hosted CI never
-select them; release preparation runs all of them with `bun run test:experiments`
+select them; `bun run test:experiments` runs all of them on demand
 (see [Releasing](#releasing)), and `bun run test experiments/<file>` runs one
 through the same offline guard while you work on it. A test belongs there only
 when everything it asserts is about the harness. A test that protects shipped
@@ -187,7 +188,7 @@ bun run check:pr --base origin/main --full  # optional complete affected local f
 bun run check:pr --all                      # complete local release/diagnostic inventory
 ```
 
-None of these runs the `experiments/` tier; release preparation does.
+None of these runs the `experiments/` tier; `bun run test:experiments` does, on demand.
 
 Preflight includes committed, staged, unstaged and untracked changes. It runs
 lint/leakage, environment documentation, changeset checks and affected fast
@@ -438,7 +439,7 @@ with a standard XML parser and inspect its testcase names and counts.
    as binary and drop it from every search; escaping leaves the runtime value
    untouched. `bun run lint` is the gate.
 7. Versioning is lockstep across `@schlessera/brain-*` as a single changesets
-   `fixed` group: all twenty packages, including packages whose own code did
+   `fixed` group: all 22 packages, including packages whose own code did
    not change and receive only a dependency bump. This is a deliberate pre-1.0 solo-maintainer
    tradeoff, not an oversight. Add a changeset to any user-visible change. Keep
    the changeset itself short — what was added / changed / removed, in one line
@@ -466,6 +467,14 @@ entry point's own exports and the declarations its api-report signatures
 record are exempt. Anything else that has to stay exported, such as a type
 that another file's declaration emit infers, gets an allowlist entry with a
 one-line reason in that script.
+
+A test's import is not a production use. The same gate also refuses a
+function, class, enum or variable that only tests, fixtures, stories or evals
+import and that its own file never references, because no production path
+can run it: delete it with its tests, or wire it in. A deliberate test seam
+stays with a `kind: "test-only"` allowlist entry. An entry waiting for another
+issue to remove or wire its name names that issue as its `owner`, and goes
+stale when that change lands.
 
 The invisible-character and leakage gates here are brain-kit's own. A
 deployment keeps its own copies with its own patterns, and a copy that runs
@@ -545,19 +554,20 @@ An export that only first-party packages need belongs in the owning package's
 ## Releasing
 
 `bun run version` (changesets), then the post-version build, typecheck and
-tests, then `bun run test:experiments`, then `bun run release`. The step-by-step
+tests, then `bun run release`. The step-by-step
 checklist is the repo-local `release` skill (`.agents/skills/release/`), which
 agents load automatically; what follows is why it says what it says.
 
-The experiment tier runs at release time rather than on every PR because its
-tests prove harnesses, not what ships (#1386). It still has to pass on the
-exact candidate: `bun run test:experiments` writes
-`tmp/experiment-tier-receipt.json` only after a complete run with no failure,
-skip or todo, and `scripts/publish.ts` refuses to publish unless that receipt
-names the current working-tree content, `bun.lock` hash, experiment inventory
-and Bun version. That is why it runs after `bun run version`: the lock refresh
-there changes the candidate. The build, typecheck, product test, packaging and
-runtime requirements of a release are unchanged.
+The experiment tier gates neither a PR nor a release, because its tests prove
+harnesses, not what ships (#1386;
+[Re-ruling 9](docs/decisions/experiment-release-decoupling.md)). Run it on
+demand: `bun run test:experiments` writes `tmp/experiment-tier-receipt.json`
+only after a complete run with no failure, skip or todo, naming the
+working-tree content, `bun.lock` hash, experiment inventory and Bun version it
+covered. The build, typecheck, product test, packaging and runtime
+requirements of a release are unchanged. `scripts/publish.ts` checks that
+Changesets runs, through the executing Bun, before it publishes the first
+package, so a release can no longer go out untagged for want of `bunx`.
 
 `bun run version` chains `rm bun.lock && bun install` after `changeset version`,
 and that second half is not optional: bun resolves `workspace:*` pins from the

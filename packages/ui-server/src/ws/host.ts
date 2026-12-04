@@ -3,8 +3,11 @@ import { DialogueJournal } from "./dialogue.js";
 import type { DialogueOwner } from "./dialogue-storage.js";
 import { type AskUserFormLimits } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { resolveAskUserFormLimits } from "@schlessera/brain-ui-sdk/internal/client";
-import { CHAT_DELETION_CAPABILITY, FOLLOW_UP_QUEUE_CAPABILITY, type ServerMessage, type ServerSessionQueue } from "@schlessera/brain-ui-sdk/protocol";
-import { ChatRetiredError, type RetiredChatIdentities } from "./chat-lifecycle.js";
+import { CHAT_DELETION_CAPABILITY, FOLLOW_UP_QUEUE_CAPABILITY, NETWORK_GRANTS_CAPABILITY, type ServerMessage, type ServerSessionQueue } from "@schlessera/brain-ui-sdk/protocol";
+import { listActiveNetworkGrants, resolveSessionOwner } from "../governance/network-grants.js";
+import { safetyProjectionWithOverlay, sessionHistoryGeneration, unresolvedTaintClasses } from "../governance/safety-store.js";
+import { sameAccount } from "../middleware/account-partition.js";
+import { assertLive, ChatRetiredError, type RetiredChatIdentities } from "./chat-lifecycle.js";
 import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { TurnClassifier } from "../classification/classify-turn.js";
 import { ClientSet, sendTo, type WSContext } from "./clients.js";
@@ -18,7 +21,7 @@ import type { ActivityStream } from "../activity/stream.js";
 import type { AwaitablePushSender } from "../activity/push-sender.js";
 import type { RuntimeStatus } from "../activity/runtime-status.js";
 import type { GovernanceEventInput } from "../governance/events.js";
-import { notifySafetyChanged } from "../governance/safety-queue.js";
+import { notifySafetyChanged, safetyQueue } from "../governance/safety-queue.js";
 import type { Principal } from "../db/principals.js";
 import type { createInboxBridgeTools } from "../inbox/bridge-tools.js";
 import type { InboxStream } from "../inbox/stream.js";
@@ -38,6 +41,7 @@ import type { LivePersonaService } from "../voice/personas.js";
 
 /** The activity record and its live stream, when the host records activity. */
 export interface ActivityRuntime {
+  buildRevision?: string;
   store: AwaitableActivityStore;
   stream: ActivityStream;
   /** Push bindings invalidated through the same principal-revocation boundary. */
@@ -123,9 +127,9 @@ export interface WsHostOptions {
   googleState?: ReturnType<typeof import("../google/state-writes.js").createGoogleStateWrites>;
   /** @internal The host Gmail tools: interactive turns call them through the bridge. */
   googleTools?: import("../google/host.js").GoogleToolsHost;
-  /** @internal Whether a principal is the brain's owner to the Google tools; only an owner answers a Google card. */
   googleOwner?: (principal: Principal) => boolean;
-  maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+  googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+  maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   /** @internal Concrete authenticated session preference store, supplied by createApp. */
   sessionProfiles?: import("./session-profiles.js").SessionProfiles;
   /** @internal Concrete list-price inference control. */
@@ -327,11 +331,11 @@ export class WsHost {
   readonly googleState?: ReturnType<typeof import("../google/state-writes.js").createGoogleStateWrites>;
   /** @internal The host Gmail tools. */
   readonly googleTools?: import("../google/host.js").GoogleToolsHost;
-  /** @internal Only an owner answers a Google card; unset, only the turn's own principal does. */
   readonly googleOwner?: (principal: Principal) => boolean;
+  readonly googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
   /** @internal The open worker generation of each running turn. */
   readonly referenceWorktreeGenerations: Map<string, import("../brain/reference-worktrees.js").ReferenceWorktreeGeneration> = new Map();
-  readonly maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+  readonly maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   /** @internal Host-owned confirmed preferences; no replaceable policy authority. */
   readonly sessionProfiles?: import("./session-profiles.js").SessionProfiles;
   /** @internal Host-owned inference accounting, not a replaceable budget provider. */
@@ -424,6 +428,9 @@ export class WsHost {
   /** @internal Browser-only individual verdict service. */
   readonly ownerSafetyReviews?: import("../governance/owner-safety-reviews.js").OwnerSafetyReviews;
   private readonly historyReads = new Set<{ sessionId: string; changed: boolean; resultTurnId?: string }>();
+  private readonly trackedGrantSessions = new Set<string>();
+  private readonly lastGrantSnapshots = new Map<string, string>();
+  private readonly releaseSafetyGrantsListener?: () => void;
 
   constructor(options: WsHostOptions) {
     this.safetyTrust = options.safetyTrust;
@@ -452,6 +459,7 @@ export class WsHost {
     this.googleTools = options.googleTools;
     this.googleState = options.googleState;
     this.googleOwner = options.googleOwner;
+    this.googleReadGrants = options.googleReadGrants;
     this.maintenance = options.maintenance;
     this.sessionProfiles = options.sessionProfiles;
     this.budgets = options.budgets;
@@ -482,6 +490,9 @@ export class WsHost {
           turnId: record.turnId,
           ...(record.channel ? { channel: record.channel } : {}),
           ...(record.reason ? { reason: record.reason } : {}),
+          ...(record.expiryCause ? { expiryCause: record.expiryCause } : {}),
+          ...(record.networkScope ? { networkScope: record.networkScope } : {}),
+          ...(record.grantedByGrant ? { grantedByGrant: true } : {}),
         });
       },
       // Every change to a session's pending follow-ups reaches the connections
@@ -551,11 +562,141 @@ export class WsHost {
     this.connectionsRefused = meter.createCounter("ws.connections.refused", {
       description: "WebSocket connections refused before admission",
     });
+    const grantDb = this.activity?.governanceDb;
+    if (grantDb) {
+      try {
+        const rows = grantDb.query<{ session_id: string }, []>(
+          "SELECT DISTINCT g.session_id FROM governance_events g INNER JOIN sessions s ON s.id = g.session_id WHERE g.kind = 'network_grant' AND g.session_id IS NOT NULL"
+        ).all();
+        for (const row of rows) {
+          try {
+            assertLive(grantDb, [["session", row.session_id]]);
+            this.trackedGrantSessions.add(row.session_id);
+          } catch { /* Retired session: do not track or broadcast grants. */ }
+        }
+      } catch { /* Unmigrated or minimal test db. */ }
+      const onSafetyChanged = (sessionId?: string | null) => { this.syncNetworkGrants(sessionId); };
+      safetyQueue(grantDb).listeners.add(onSafetyChanged);
+      this.releaseSafetyGrantsListener = () => { safetyQueue(grantDb).listeners.delete(onSafetyChanged); };
+    }
     this.authorizationExpiryTimer = setInterval(
-      () => { this.expireAuthorizationContexts(); this.safetyHistory?.poll(); },
+      () => { this.expireAuthorizationContexts(); this.safetyHistory?.poll(); this.syncNetworkGrants(); },
       AUTHORIZATION_EXPIRY_SWEEP_MS
     );
     this.authorizationExpiryTimer.unref?.();
+  }
+
+  /** Compute active network grants for one session and its owning principal (#3595). */
+  private readSessionNetworkGrants(sessionId: string): { owner: NonNullable<ReturnType<typeof resolveSessionOwner>>; grants: ReturnType<typeof listActiveNetworkGrants> } | null {
+    const db = this.activity?.governanceDb;
+    if (!db) return null;
+    try {
+      assertLive(db, [["session", sessionId]]);
+      if (!db.query("SELECT 1 FROM sessions WHERE id=?").get(sessionId)) return null;
+      const owner = resolveSessionOwner(db, sessionId);
+      if (!owner) return null;
+      const generation = sessionHistoryGeneration(db, null, sessionId);
+      const classes = unresolvedTaintClasses(db, null, sessionId);
+      const coverageComplete = (this.activity?.governanceWrites?.safety(null, sessionId) ?? safetyProjectionWithOverlay(db, null, sessionId)).coverage.state === "complete";
+      const grants = listActiveNetworkGrants(db, sessionId, generation, classes, coverageComplete);
+      return { owner, grants };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Send active network grants for one session to a single reconnecting/resuming socket (#3595).
+   * @internal Host wiring (#3595).
+   */
+  sendNetworkGrants(ws: WSContext, sessionId: string, principalId: string): void {
+    const db = this.activity?.governanceDb;
+    if (!db) return;
+    const read = this.readSessionNetworkGrants(sessionId);
+    if (!read || !sameAccount(db, read.owner, principalId)) return;
+    if (read.grants.length > 0) {
+      this.trackedGrantSessions.add(sessionId);
+      this.lastGrantSnapshots.set(sessionId, JSON.stringify(read.grants));
+    }
+    this.sendMessage(ws, {
+      type: "network_grants",
+      sessionId,
+      grants: read.grants,
+    });
+  }
+
+  /** Re-broadcast network grants for tracked sessions whenever taint, coverage or history generation changes (#3595, #5131). */
+  private syncNetworkGrants(changedSessionId?: string | null): void {
+    if (this.trackedGrantSessions.size === 0 || this.#closing || !this.clients.anyDeclares(NETWORK_GRANTS_CAPABILITY)) return;
+    const targets = changedSessionId
+      ? (this.trackedGrantSessions.has(changedSessionId) ? [changedSessionId] : [])
+      : [...this.trackedGrantSessions];
+    for (const sessionId of targets) {
+      const read = this.readSessionNetworkGrants(sessionId);
+      if (!read) {
+        this.trackedGrantSessions.delete(sessionId);
+        this.lastGrantSnapshots.delete(sessionId);
+        continue;
+      }
+      const encoded = JSON.stringify(read.grants);
+      if (this.lastGrantSnapshots.get(sessionId) === encoded) {
+        if (read.grants.length === 0) {
+          this.trackedGrantSessions.delete(sessionId);
+          this.lastGrantSnapshots.delete(sessionId);
+        }
+        continue;
+      }
+      this.publishNetworkGrants(sessionId, read, encoded);
+    }
+  }
+
+  private publishNetworkGrants(
+    sessionId: string,
+    read: NonNullable<ReturnType<WsHost["readSessionNetworkGrants"]>>,
+    encoded: string = JSON.stringify(read.grants),
+  ): void {
+    const db = this.activity?.governanceDb;
+    if (!db) return;
+    const { owner, grants } = read;
+    if (grants.length > 0) {
+      this.trackedGrantSessions.add(sessionId);
+      this.lastGrantSnapshots.set(sessionId, encoded);
+    } else {
+      this.trackedGrantSessions.delete(sessionId);
+      this.lastGrantSnapshots.delete(sessionId);
+    }
+    const msg: ServerMessage = {
+      type: "network_grants",
+      sessionId,
+      grants,
+    };
+    this.observeHistoryProgress(msg);
+    this.clients.broadcast(
+      msg,
+      () => {
+        this.framesDropped.add(1, { reason: "broadcast_send_failed", direction: "outbound" });
+      },
+      NETWORK_GRANTS_CAPABILITY,
+      (principalId) => sameAccount(db, owner, principalId)
+    );
+  }
+
+  /** Broadcast active network grants for one session to capable clients of that session's account (#3595). */
+  broadcastNetworkGrants(sessionId: string): void {
+    const db = this.activity?.governanceDb;
+    if (!db) return;
+    if (!this.clients.anyDeclares(NETWORK_GRANTS_CAPABILITY)) {
+      this.trackedGrantSessions.add(sessionId);
+      this.lastGrantSnapshots.delete(sessionId);
+      return;
+    }
+    const read = this.readSessionNetworkGrants(sessionId);
+    if (!read) {
+      this.trackedGrantSessions.delete(sessionId);
+      this.lastGrantSnapshots.delete(sessionId);
+      return;
+    }
+    this.publishNetworkGrants(sessionId, read);
   }
 
   /**
@@ -731,8 +872,16 @@ export class WsHost {
     if (this.catalog.chatRetired?.({ sessionId })) throw new ChatRetiredError();
     // Turn ids first: boundaries were observed on the backend's own messages.
     messages = this.catalog.attachTurnBoundaries?.(sessionId, messages) ?? messages;
-    if (this.journal) messages = messages.map(message => message.role === "assistant" && message.turnId
-      ? { ...message, journal: { ...this.journal!.summary(message.turnId), ...(this.budgets?.saved(message.turnId) ? {budget:this.budgets.saved(message.turnId)} : {}) } } : message);
+    if (this.journal) {
+      // One batched read per kind for the whole chat, not one per turn (#4800).
+      const turnIds = messages.flatMap(message => message.role === "assistant" && message.turnId ? [message.turnId] : []);
+      const summaries = this.journal.summaries(turnIds), receipts = this.budgets?.savedReceipts(turnIds);
+      messages = messages.map(message => {
+        if (message.role !== "assistant" || !message.turnId) return message;
+        const budget = receipts?.get(message.turnId);
+        return { ...message, journal: { ...summaries.get(message.turnId)!, ...(budget ? { budget } : {}) } };
+      });
+    }
     messages = this.policyProposals?.attachHistory(sessionId, messages) ?? messages;
     messages = this.catalog.attachTurnFailures?.(sessionId, messages) ?? messages;
     const exchanges = this.catalog.loadLocalExchanges?.(sessionId) ?? [];
@@ -763,6 +912,10 @@ export class WsHost {
    * @internal Host wiring.
    */
   chatRetired(principalId: string, retirement: { identities: RetiredChatIdentities; generation: number }): void {
+    for (const retiredSessionId of retirement.identities.sessions) {
+      this.trackedGrantSessions.delete(retiredSessionId);
+      this.lastGrantSnapshots.delete(retiredSessionId);
+    }
     this.safetyHistory?.retire(retirement.identities.sessions,retirement.identities.dialogueOwners);
     this.conversations?.retire(retirement.identities);
     const sessionId = retirement.identities.sessions[0];
@@ -935,6 +1088,7 @@ export class WsHost {
   /** Stop host-owned timers during application/test teardown. */
   close(): Promise<void> {
     this.beginClosing();
+    this.releaseSafetyGrantsListener?.();
     this.coordinator.cancelAll("Server shutting down");
     clearInterval(this.authorizationExpiryTimer);
     this.safetyHistory?.close();

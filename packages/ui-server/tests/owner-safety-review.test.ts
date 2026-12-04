@@ -11,7 +11,6 @@ import { retireChat } from "../src/ws/chat-lifecycle";
 import { OwnerSafetyReviews } from "../src/governance/owner-safety-reviews";
 import * as reviewClock from "./fixtures/safety-review-clock";
 import * as slowWriter from "./fixtures/write-worker-probe";
-import type { SafetyReviewReceipt } from "../src/governance/safety-reviews";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { Hono } from "hono";
@@ -38,7 +37,7 @@ async function prepared(f: Fixture, id: string) {
 }
 async function hold(f: Fixture) {
   const channel = f.writer.channel(held,undefined); await channel.ready;
-  expect(await channel.call<number>("level")).toBe(2);
+  expect(await channel.call("level")).toBe(2);
   const entered = new Int32Array(new SharedArrayBuffer(4)), release = new Int32Array(new SharedArrayBuffer(4));
   const pending = channel.call("hold",entered,release), wait = Atomics.waitAsync(entered,0,0,5000);
   if (wait.async) await wait.value;
@@ -347,7 +346,7 @@ test("a prepared browser handle expiring behind a FULL transaction cannot commit
     const {id,kind,authMethod,credentialId,createdAt,expiresAt} = f.principal;
     const actor = {principalId:id,channel:"owner_history" as const,authority:{id,kind,authMethod,credentialId,createdAt,expiresAt,brainKey:f.brainKey}};
     const issuedAt = Date.now()-899000;
-    const handle = (await clock.call<SafetyReviewReceipt>("safetyPrepareReview",body,actor,issuedAt)).requestId!;
+    const handle = (await clock.call("safetyPrepareReview",body,actor,issuedAt)).requestId!;
     await f.get(); await f.writer.idle();
     const entered = new Int32Array(new SharedArrayBuffer(4));
     const holding = slow.call("slow","Odysseus",1400,entered), wait = Atomics.waitAsync(entered,0,0,5000);

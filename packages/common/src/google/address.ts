@@ -325,3 +325,10 @@ export function matchesAllowList(addresses: readonly string[], entries: readonly
   if (addresses.length === 0) return false;
   return matchGoogleAllowList(addresses, entries, self).every(match => match.entry !== null);
 }
+
+/** Identity checks share the mailbox parser's exact local-part and normalized-domain comparison. */
+export function googleAccountsMatch(expected: string | null | undefined, actual: string | null | undefined): boolean {
+  if (!expected || !actual) return false;
+  const a = parseGoogleMailbox(expected), b = parseGoogleMailbox(actual);
+  return a.ok && b.ok && a.mailbox.address === b.mailbox.address;
+}

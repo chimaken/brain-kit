@@ -34,8 +34,7 @@ export class DeepgramClient implements AsrClient {
   private pending: Blob[] = [];
   private closed = false;
   private drainResolve: (() => void) | null = null;
-  private wakeLock: WakeLockSentinel | null = null;
-  private wakeLockHandler: (() => void) | null = null;
+  private recorderStopResolve: (() => void) | null = null;
 
   constructor(opts: DeepgramClientOptions) {
     this.opts = opts;
@@ -58,7 +57,6 @@ export class DeepgramClient implements AsrClient {
     }
     this.stream = stream;
 
-    void this.acquireWakeLock();
     this.startAudioLevelMeter(this.stream);
 
     // Record from the moment the mic is live — chunks buffer in `pending` until
@@ -110,6 +108,7 @@ export class DeepgramClient implements AsrClient {
     this.recorder.ondataavailable = (evt) => {
       if (evt.data.size === 0) return;
       if (this.ws?.readyState === WebSocket.OPEN) {
+        this.flushPending();
         this.ws.send(evt.data);
       } else {
         this.pending.push(evt.data);
@@ -156,46 +155,6 @@ export class DeepgramClient implements AsrClient {
     }
   }
 
-  // Keep the screen on for the duration of capture so the phone doesn't sleep
-  // mid-sentence and clip the audio. The lock is released when the page becomes
-  // hidden, so re-acquire on visibility return.
-  private async acquireWakeLock(): Promise<void> {
-    if (typeof navigator === "undefined" || !("wakeLock" in navigator)) {
-      return;
-    }
-    try {
-      this.wakeLock = await navigator.wakeLock.request("screen");
-      this.wakeLock.addEventListener("release", () => {
-        this.wakeLock = null;
-      });
-      if (!this.wakeLockHandler) {
-        this.wakeLockHandler = () => {
-          if (
-            document.visibilityState === "visible" &&
-            !this.closed &&
-            !this.wakeLock
-          ) {
-            void this.acquireWakeLock();
-          }
-        };
-        document.addEventListener("visibilitychange", this.wakeLockHandler);
-      }
-    } catch (err) {
-      console.warn("[voice] Wake lock request failed:", err);
-    }
-  }
-
-  private releaseWakeLock(): void {
-    if (this.wakeLockHandler) {
-      document.removeEventListener("visibilitychange", this.wakeLockHandler);
-      this.wakeLockHandler = null;
-    }
-    if (this.wakeLock) {
-      this.wakeLock.release().catch(() => {});
-      this.wakeLock = null;
-    }
-  }
-
   private startAudioLevelMeter(stream: MediaStream) {
     if (!this.opts.onAudioLevel) return;
     try {
@@ -230,28 +189,85 @@ export class DeepgramClient implements AsrClient {
     this.cleanup();
   }
 
-  // Graceful stop: tells Deepgram to flush any buffered audio, waits for the
-  // remaining final results, then closes. Use this for "Done" — it preserves
-  // the tail of an utterance that hasn't been finalized yet.
+  // Graceful stop: awaits MediaRecorder's final audio chunk, tells Deepgram to
+  // flush any buffered audio, waits for the remaining final results or socket
+  // close, then cleans up. Use this for "Done" — it preserves the tail of an
+  // utterance that hasn't been finalized yet.
   async drainAndStop(maxWaitMs = 2000): Promise<void> {
     this.closed = true;
-    if (this.recorder && this.recorder.state === "recording") {
-      try {
-        this.recorder.stop();
-      } catch {}
+    const deadline = Date.now() + maxWaitMs;
+    const remainingMs = () => Math.max(0, deadline - Date.now());
+    const recorder = this.recorder;
+    if (recorder && recorder.state === "recording") {
+      // MediaRecorder emits its final `dataavailable` asynchronously before
+      // `stop`. Wait for `stop` (bounded by a short safety cap) whenever the
+      // recorder exposes a stop-event surface (`onstop` or `addEventListener`,
+      // always present on native browser MediaRecorder) so tail audio is
+      // captured before Finalize/CloseStream without stalling minimal fakes
+      // that implement no event surface (#5143).
+      const supportsStopEvent =
+        Reflect.has(recorder, "onstop") || typeof recorder.addEventListener === "function";
+      if (supportsStopEvent) {
+        await new Promise<void>((resolve) => {
+          let settled = false;
+          const prevOnStop = recorder.onstop;
+          const prevOnError = recorder.onerror;
+          const hasListeners = typeof recorder.addEventListener === "function";
+          const onEvent = () => done();
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (this.recorderStopResolve === done) this.recorderStopResolve = null;
+            recorder.onstop = prevOnStop;
+            recorder.onerror = prevOnError;
+            if (hasListeners) {
+              recorder.removeEventListener?.("stop", onEvent);
+              recorder.removeEventListener?.("error", onEvent);
+            }
+            resolve();
+          };
+          this.recorderStopResolve = done;
+          const timer = setTimeout(done, Math.min(remainingMs(), 500));
+          recorder.onstop = function (this: MediaRecorder, ev: Event) {
+            prevOnStop?.call(this, ev);
+            done();
+          };
+          recorder.onerror = function (this: MediaRecorder, ev: ErrorEvent) {
+            prevOnError?.call(this, ev);
+            done();
+          };
+          if (hasListeners) {
+            recorder.addEventListener("stop", onEvent, { once: true });
+            recorder.addEventListener("error", onEvent, { once: true });
+          }
+          try {
+            recorder.stop();
+          } catch {
+            done();
+          }
+        });
+      } else {
+        try {
+          recorder.stop();
+        } catch {}
+      }
     }
     // If the socket is still connecting, give it a moment to open so the
     // buffered head of the utterance can still be delivered and transcribed.
     if (this.ws && this.ws.readyState === WebSocket.CONNECTING) {
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, maxWaitMs);
-        const settle = () => {
-          clearTimeout(timer);
-          resolve();
-        };
-        this.ws!.addEventListener("open", settle, { once: true });
-        this.ws!.addEventListener("close", settle, { once: true });
-      });
+      const waitMs = remainingMs();
+      if (waitMs > 0) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, waitMs);
+          const settle = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          this.ws!.addEventListener("open", settle, { once: true });
+          this.ws!.addEventListener("close", settle, { once: true });
+        });
+      }
     }
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       this.cleanup();
@@ -263,11 +279,11 @@ export class DeepgramClient implements AsrClient {
       const finish = () => {
         if (done) return;
         done = true;
-        this.drainResolve = null;
+        if (this.drainResolve === finish) this.drainResolve = null;
         clearTimeout(timer);
         resolve();
       };
-      const timer = setTimeout(finish, maxWaitMs);
+      const timer = setTimeout(finish, remainingMs());
       this.drainResolve = finish;
       try {
         // Finalize emits final results for buffered audio without closing.
@@ -282,7 +298,12 @@ export class DeepgramClient implements AsrClient {
   }
 
   private cleanup() {
-    this.releaseWakeLock();
+    const resolveRecorderStop = this.recorderStopResolve;
+    this.recorderStopResolve = null;
+    resolveRecorderStop?.();
+    const resolveDrain = this.drainResolve;
+    this.drainResolve = null;
+    resolveDrain?.();
     if (this.levelRaf !== null) {
       cancelAnimationFrame(this.levelRaf);
       this.levelRaf = null;

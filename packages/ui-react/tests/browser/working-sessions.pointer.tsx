@@ -87,6 +87,7 @@ type Scene = { ui: BrainUiRoot; host: HTMLDivElement; socket: FixtureSocket; wid
 
 let styles: HTMLStyleElement | undefined;
 let viewport: { width: number; height: number };
+let outerViewport: { width: number; height: number } | undefined;
 let sized: string | undefined;
 
 beforeAll(async () => {
@@ -98,10 +99,15 @@ beforeAll(async () => {
 afterAll(async () => {
   styles?.remove();
   await page.viewport(viewport.width, viewport.height);
+  if (outerViewport) {
+    await commands.formViewport(outerViewport.width - 100, outerViewport.height - 120);
+    outerViewport = undefined;
+  }
 });
 afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
   document.documentElement.dataset.theme = "dark";
+  localStorage.removeItem("brain-ui:notice-client");
   vi.unstubAllGlobals();
 });
 
@@ -129,7 +135,8 @@ async function resize(width: number, height: number) {
   if (sized === `${width}x${height}`) return;
   sized = undefined;
   await page.viewport(width, height);
-  await commands.formViewport(width, height);
+  const previous = await commands.formViewport(width, height);
+  outerViewport ??= previous;
   sized = `${width}x${height}`;
 }
 

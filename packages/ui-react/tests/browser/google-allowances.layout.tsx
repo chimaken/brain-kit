@@ -1,10 +1,12 @@
 /**
- * #4212: a restricted chat's Gmail allowances inside the chat's safety notice
- * (`SessionSafety`), in the chat column as the Chat page lays it out, at a
- * phone and a desktop width in both themes. The list must sit inside the
- * notice without widening the column, Revoke must name the granting card, and
- * the list must show the host's fresh read afterwards. Captures are review
- * images for the placement sign-off, not baselines.
+ * #4212: a restricted chat's Gmail allowances inside the chat policy panel
+ * (`ChatPolicyControl`, D59), with the disc where the Chat page draws it, at a
+ * phone and a desktop width in both themes. The page picks the panel's shell
+ * by width: the bottom sheet below 480px, the popover from it. The list must
+ * sit in the panel's "While restricted" section, never in the transcript,
+ * without widening the panel, the column or the page; Revoke must name the
+ * granting card, and the list must show the host's fresh read afterwards.
+ * Captures are review images for the placement sign-off, not baselines.
  */
 import { expect, test, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
@@ -13,12 +15,29 @@ import { flushSync } from "react-dom";
 import type { SafetyHistoryProjection } from "@schlessera/brain-ui-sdk/protocol";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot } from "../../src/root.js";
-import { SessionSafety } from "../../src/components/chat/safety-indicator.js";
+import { ChatPolicyControl } from "../../src/components/chat/chat-policy.js";
 import { MessageBubble } from "../../src/components/chat/message-bubble.js";
 import type { ChatMessage } from "../../src/stores/chat-store.js";
 
 const SESSION = "ithaca", ODYSSEUS = "odysseus@example.com";
 const noop = () => {};
+const policyController = { open: true, target: null, openAt() {}, close() {} };
+/**
+ * The Chat page's pane (`chat-page.tsx`): the open policy panel, its disc
+ * top-left over the scroller, in the shell the page picks at this width, and
+ * the reading column holding the conversation.
+ */
+function ChatPane({ width, message }: { width: number; message: ChatMessage }) {
+  return <div style={{ position: "relative" }}>
+    <ChatPolicyControl controller={policyController} phone={width < 480} onNewChat={noop} canShow={() => false} onShow={noop}
+      style={{ position: "absolute", left: 16, top: 10, zIndex: 10 }} />
+    <div className="px-4 pb-6 pt-10 md:px-6 @min-[888px]:pt-0">
+      <div data-reading-column className="mx-auto max-w-3xl divide-y divide-border/20">
+        <MessageBubble message={message} journalVisible={false} onToolApproval={noop} onAskUserSubmit={noop} onAskUserCancel={noop} onAskUserListSubmit={noop} />
+      </div>
+    </div>
+  </div>;
+}
 const message: ChatMessage = { id: "odysseus-answer", turnId: "voyage", role: "assistant", content: "Archived the suitors' letters and saved a draft to Telemachus.",
   isStreaming: false, timestamp: new Date(2026, 6, 12, 9, 40).getTime(), toolCalls: [], parts: [{ kind: "text", text: "Archived the suitors' letters and saved a draft to Telemachus." }] };
 const projection: SafetyHistoryProjection = {
@@ -35,8 +54,36 @@ const ALLOWANCES = [
   allowance("card-drafts", "gmail.draft.save", "drafts", 3, new Date(2026, 6, 12, 21, 40)),
 ];
 
+/**
+ * Where the list sits: in the panel, in its While restricted section (P2),
+ * where the transcript's old safety notice kept its restriction notices, and
+ * never loose in the transcript.
+ */
+function placement(panel: HTMLElement, column: HTMLElement, list: HTMLElement) {
+  return { panel: panel.contains(list), section: list.closest("[data-policy-slot]")?.getAttribute("data-policy-slot") ?? null, transcript: column.contains(list) };
+}
+const PLACED = { panel: true, section: "effects", transcript: false };
+
+/** The panel and every box inside it that holds the list: a clipping box among them would hide an overflow from the panel's own width. */
+const between = (panel: HTMLElement, list: HTMLElement) => [panel, ...panel.querySelectorAll<HTMLElement>("*")].filter(node => node !== list && node.contains(list));
+
+/**
+ * Grows the viewport until it shows the whole scene: the page, and the sheet
+ * or popover drawn over it with nothing left to scroll inside, so a capture
+ * of the viewport holds all of the panel. Both shells size to the viewport.
+ */
+async function showWhole(width: number, host: HTMLElement, panel: HTMLElement, list: HTMLElement) {
+  for (let step = 0; step < 6; step++) {
+    const scrollers = [panel, ...panel.querySelectorAll<HTMLElement>("*")].filter(node => node.contains(list) && getComputedStyle(node).overflowY !== "visible");
+    const hidden = Math.max(0, ...scrollers.map(node => node.scrollHeight - node.clientHeight));
+    const tall = Math.ceil(Math.max(host.scrollHeight, panel.getBoundingClientRect().bottom - host.getBoundingClientRect().top) + 16 + hidden);
+    if (hidden <= 0.5 && tall <= innerHeight) return;
+    await commands.formViewport(width, tall); await page.viewport(width, tall);
+  }
+}
+
 for (const width of [320, 1280]) for (const theme of ["dark", "light"] as const) {
-  test(`restricted chat: Gmail allowances in the safety notice at ${width} ${theme}`, async ctx => {
+  test(`restricted chat: Gmail allowances in the chat policy panel at ${width} ${theme}`, async ctx => {
     const before = { width: innerWidth, height: innerHeight, theme: document.documentElement.dataset.theme };
     // The fixtures' clock: "until 18:02" is today.
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -68,42 +115,36 @@ for (const width of [320, 1280]) for (const theme of ["dark", "light"] as const)
       if (before.theme === undefined) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = before.theme;
       await page.viewport(before.width, before.height); await commands.formViewport(outer.width - 100, outer.height - 120);
     });
-    // The Chat page's scroller and reading column (`chat-page.tsx`), holding the notice above the conversation.
-    flushSync(() => react.render(<BrainUiProvider root={ui}>
-      <div className="px-4 pb-6 pt-10 md:px-6 @min-[888px]:pt-0">
-        <div data-reading-column className="mx-auto max-w-3xl divide-y divide-border/20">
-          <SessionSafety />
-          <MessageBubble message={message} journalVisible={false} onToolApproval={noop} onAskUserSubmit={noop} onAskUserCancel={noop} onAskUserListSubmit={noop} />
-        </div>
-      </div>
-    </BrainUiProvider>));
+    flushSync(() => react.render(<BrainUiProvider root={ui}><ChatPane width={width} message={message} /></BrainUiProvider>));
     await expect.poll(() => document.querySelector("[data-google-allowances]")?.getAttribute("data-google-allowances")).toBe("ready");
 
     const column = host.querySelector<HTMLElement>("[data-reading-column]")!;
-    const notice = host.querySelector<HTMLElement>("[data-session-safety]")!;
-    const list = notice.querySelector<HTMLElement>("[data-google-allowances]")!;
-    expect(notice.contains(list), "GOOGLE_CHAT_INSIDE_SAFETY_NOTICE").toBe(true);
+    const panel = host.querySelector<HTMLElement>("[data-policy-panel]")!;
+    const list = host.querySelector<HTMLElement>("[data-google-allowances]")!;
+    expect(panel.getAttribute("data-policy-panel"), "the shell the Chat page picks at this width").toBe(width < 480 ? "sheet" : "popover");
+    expect(placement(panel, column, list), "GOOGLE_CHAT_INSIDE_POLICY_PANEL").toEqual(PLACED);
     const revokes = () => [...list.querySelectorAll<HTMLElement>("[data-bk-button][role=button]")];
     expect(revokes().map(button => button.getAttribute("aria-label")), "GOOGLE_CHAT_BROWSER_ROWS").toEqual(["Revoke Archive and Mark as read", "Revoke Save drafts"]);
     expect([...list.querySelectorAll("[data-google-meta]")].map(node => node.textContent)).toEqual(["84 of 100 changes left · until 18:02", "3 of 100 changes left · until 21:40"]);
 
-    // No horizontal overflow: not the page, not the column, not the notice, not a row.
+    // No horizontal overflow: not the page, not the column, not the panel, not the list, not a row.
     const fits = () => {
-      const c = column.getBoundingClientRect(), n = notice.getBoundingClientRect();
+      const n = panel.getBoundingClientRect();
       return {
         page: document.documentElement.scrollWidth <= innerWidth,
-        column: n.left >= c.left - 0.5 && n.right <= c.right + 0.5 && column.scrollWidth <= column.clientWidth + 0.5,
+        column: column.scrollWidth <= column.clientWidth + 0.5,
+        panel: n.left >= -0.5 && n.right <= innerWidth + 0.5 && between(panel, list).every(node => node.scrollWidth <= node.clientWidth + 0.5),
         list: list.scrollWidth <= list.clientWidth + 0.5,
         rows: [...list.querySelectorAll<HTMLElement>("li[data-google-target]")].every(row => { const r = row.getBoundingClientRect(); return r.left >= n.left - 0.5 && r.right <= n.right + 0.5; }),
       };
     };
-    expect(fits(), "GOOGLE_CHAT_NO_HORIZONTAL_OVERFLOW").toEqual({ page: true, column: true, list: true, rows: true });
+    expect(fits(), "GOOGLE_CHAT_NO_HORIZONTAL_OVERFLOW").toEqual({ page: true, column: true, panel: true, list: true, rows: true });
     if (width === 1280) expect(column.getBoundingClientRect().width, "the desktop reading column").toBe(768);
 
-    const tall = Math.ceil(host.scrollHeight + 16);
-    await commands.formViewport(width, tall); await page.viewport(width, tall);
-    await page.screenshot({ element: host, path: `../../.vitest-attachments/google-standing/chat-${theme}-${width}.png` });
-    expect(fits(), "GOOGLE_CHAT_NO_HORIZONTAL_OVERFLOW (tall)").toEqual({ page: true, column: true, list: true, rows: true });
+    await showWhole(width, host, panel, list);
+    // The viewport, not the host's box: the sheet and the popover are drawn over the page.
+    await page.screenshot({ path: `../../.vitest-attachments/google-standing/chat-${theme}-${width}.png` });
+    expect(fits(), "GOOGLE_CHAT_NO_HORIZONTAL_OVERFLOW (tall)").toEqual({ page: true, column: true, panel: true, list: true, rows: true });
 
     // Revoke names the card; the list then shows the host's fresh read.
     await userEvent.click(page.getByRole("button", { name: "Revoke Save drafts", exact: true }));
@@ -117,17 +158,17 @@ for (const width of [320, 1280]) for (const theme of ["dark", "light"] as const)
   });
 }
 
-// #4212 round 2: the kit's failed and partial states inside the safety notice
-// at a phone width. The failed state must draw the red error box and Try
-// again, and claim nothing is loading; the partial state must draw the count
-// notice under the cards and never "Nothing is allowed". Neither may widen the
-// column.
+// #4212 round 2: the kit's failed and partial states inside the chat policy
+// panel at a phone width, where it is the bottom sheet. The failed state must
+// draw the red error box and Try again, and claim nothing is loading; the
+// partial state must draw the count notice under the cards and never "Nothing
+// is allowed". Neither may widen the panel, the column or the page.
 const CALENDAR_CARD = allowance("card-calendar", "calendar.event.create", "events", 100, new Date(2026, 6, 12, 21, 40));
 for (const [kind, answer] of [
   ["failed", () => Response.json({ error: "Internal" }, { status: 500 })],
   ["partial", () => Response.json({ allowances: [...ALLOWANCES, CALENDAR_CARD] })],
 ] as const) for (const theme of ["dark", "light"] as const) {
-  test(`restricted chat: Gmail allowances, ${kind}, in the safety notice at 320 ${theme}`, async ctx => {
+  test(`restricted chat: Gmail allowances, ${kind}, in the chat policy panel at 320 ${theme}`, async ctx => {
     const width = 320;
     const before = { width: innerWidth, height: innerHeight, theme: document.documentElement.dataset.theme };
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -151,24 +192,19 @@ for (const [kind, answer] of [
       if (before.theme === undefined) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = before.theme;
       await page.viewport(before.width, before.height); await commands.formViewport(outer.width - 100, outer.height - 120);
     });
-    flushSync(() => react.render(<BrainUiProvider root={ui}>
-      <div className="px-4 pb-6 pt-10 md:px-6 @min-[888px]:pt-0">
-        <div data-reading-column className="mx-auto max-w-3xl divide-y divide-border/20">
-          <SessionSafety />
-          <MessageBubble message={message} journalVisible={false} onToolApproval={noop} onAskUserSubmit={noop} onAskUserCancel={noop} onAskUserListSubmit={noop} />
-        </div>
-      </div>
-    </BrainUiProvider>));
+    flushSync(() => react.render(<BrainUiProvider root={ui}><ChatPane width={width} message={message} /></BrainUiProvider>));
     await expect.poll(() => document.querySelector("[data-google-allowances]")?.getAttribute("data-google-allowances")).toBe(kind === "failed" ? "failed" : "ready");
 
     const column = host.querySelector<HTMLElement>("[data-reading-column]")!;
-    const notice = host.querySelector<HTMLElement>("[data-session-safety]")!;
-    const list = notice.querySelector<HTMLElement>("[data-google-allowances]")!;
+    const panel = host.querySelector<HTMLElement>("[data-policy-panel]")!;
+    const list = host.querySelector<HTMLElement>("[data-google-allowances]")!;
+    expect(panel.getAttribute("data-policy-panel"), "the shell the Chat page picks at this width").toBe("sheet");
+    expect(placement(panel, column, list), "GOOGLE_CHAT_STATE_INSIDE_POLICY_PANEL").toEqual(PLACED);
     expect(list.textContent, "GOOGLE_CHAT_BROWSER_NO_EMPTY_CLAIM").not.toContain("Nothing is allowed");
     if (kind === "failed") {
       expect(list.querySelector("[aria-busy]"), "GOOGLE_CHAT_BROWSER_FAILED_NOT_BUSY").toBeNull();
       expect(list.querySelector("[data-google-failed]")?.textContent).toContain("Couldn't load this chat's allowances.");
-      expect(notice.contains(page.getByRole("button", { name: "Try again" }).element()), "Try again sits in the notice").toBe(true);
+      expect(panel.contains(page.getByRole("button", { name: "Try again" }).element()), "Try again sits in the panel").toBe(true);
     } else {
       expect(list.querySelector("[data-google-unshown]")?.textContent, "GOOGLE_CHAT_BROWSER_PARTIAL").toBe("1 allowance in this chat can't be shown here. It still applies.");
       const rows = [...list.querySelectorAll<HTMLElement>("li[data-google-target]")];
@@ -176,17 +212,17 @@ for (const [kind, answer] of [
       expect(list.querySelector("[data-google-unshown]")!.getBoundingClientRect().top, "the notice is under the cards").toBeGreaterThanOrEqual(rows.at(-1)!.getBoundingClientRect().bottom);
     }
     const fits = () => {
-      const c = column.getBoundingClientRect(), n = notice.getBoundingClientRect();
+      const n = panel.getBoundingClientRect();
       return {
         page: document.documentElement.scrollWidth <= innerWidth,
-        column: n.left >= c.left - 0.5 && n.right <= c.right + 0.5 && column.scrollWidth <= column.clientWidth + 0.5,
+        column: column.scrollWidth <= column.clientWidth + 0.5,
+        panel: n.left >= -0.5 && n.right <= innerWidth + 0.5 && between(panel, list).every(node => node.scrollWidth <= node.clientWidth + 0.5),
         list: list.scrollWidth <= list.clientWidth + 0.5,
         children: [...list.querySelectorAll<HTMLElement>("*")].every(node => { const r = node.getBoundingClientRect(); return r.width === 0 || (r.left >= n.left - 0.5 && r.right <= n.right + 0.5); }),
       };
     };
-    expect(fits(), "GOOGLE_CHAT_STATE_NO_HORIZONTAL_OVERFLOW").toEqual({ page: true, column: true, list: true, children: true });
-    const tall = Math.ceil(host.scrollHeight + 16);
-    await commands.formViewport(width, tall); await page.viewport(width, tall);
-    await page.screenshot({ element: host, path: `../../.vitest-attachments/google-standing/chat-${kind}-${theme}-${width}.png` });
+    expect(fits(), "GOOGLE_CHAT_STATE_NO_HORIZONTAL_OVERFLOW").toEqual({ page: true, column: true, panel: true, list: true, children: true });
+    await showWhole(width, host, panel, list);
+    await page.screenshot({ path: `../../.vitest-attachments/google-standing/chat-${kind}-${theme}-${width}.png` });
   });
 }

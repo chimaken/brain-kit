@@ -16,9 +16,13 @@
  * Whatever stops the call leaves the band on the card.
  */
 import type { EffectiveGovernancePolicy } from "@schlessera/brain-common/internal/governance-policy";
-import type { ProviderRelayReceipt } from "@schlessera/brain-ui-sdk/internal";
+import type { ProviderRelayReceipt } from "@schlessera/brain-host-runtime/internal";
 import type { JevClient } from "../classification/jev-client.js";
-import { createExtractionJudge, EXTRACTION_JUDGE_RECIPIENT, type ExtractionJudge } from "../governance/extraction-judge.js";
+import {
+  createExtractionJudge,
+  EXTRACTION_JUDGE_RECIPIENT,
+  type ExtractionJudge,
+} from "../governance/extraction-judge.js";
 import { webRoutingRefusal } from "../web-tools/routing.js";
 import type { ProviderExposure } from "./governance-policy.js";
 import { BudgetExceeded, type TurnBudgets } from "./turn-budgets.js";
@@ -38,19 +42,28 @@ export function turnExtractionJudge(options: {
   observe(receipt: ProviderRelayReceipt): void;
 }): ExtractionJudge | undefined {
   const { client, policy } = options;
-  if (!client || policy.taint.classifier !== "heuristics" || policy.taint.judge.mode !== "jev") return undefined;
+  if (!client || policy.taint.classifier !== "heuristics" || policy.taint.judge.mode !== "jev")
+    return undefined;
   return createExtractionJudge({
-    client, floor: policy.taint.judge.floor, observe: options.observe,
+    client,
+    floor: policy.taint.judge.floor,
+    observe: options.observe,
     async admit() {
       const stopped = options.stopped();
       if (stopped) return stopped;
       // Before the conversation is named, nothing recorded says what it showed.
       const named = options.sessionId();
       const shown = named && options.exposures ? await options.exposures([named]) : undefined;
-      const routed = webRoutingRefusal(policy, options.typeFolders, shown, EXTRACTION_JUDGE_RECIPIENT);
+      const routed = webRoutingRefusal(
+        policy,
+        options.typeFolders,
+        shown,
+        EXTRACTION_JUDGE_RECIPIENT,
+      );
       if (routed) return routed.message;
       // Nothing to charge it to is no reason to send it.
-      if (!options.budgets) return "Budget accounting is unavailable for this turn, so nothing was sent.";
+      if (!options.budgets)
+        return "Budget accounting is unavailable for this turn, so nothing was sent.";
       const blocked = await options.budgets.providerAdmission(options.turnId, policy);
       return blocked ? new BudgetExceeded(blocked, "mid_turn").message : null;
     },

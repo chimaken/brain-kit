@@ -20,7 +20,10 @@ class FakeSocket {
   onerror: (() => void) | null = null;
   readonly sent: string[] = [];
   closedWith: number | null = null;
+  /** A socket the browser already considers gone throws from send. */
+  failSend = false;
   send(data: string) {
+    if (this.failSend) throw new DOMException("The socket is not open", "InvalidStateError");
     this.sent.push(data);
   }
   close(code = 1000, reason = "") {
@@ -123,7 +126,7 @@ function harness(capabilities: Record<string, boolean> = { liveness: true, askRe
 describe("the client hello", () => {
   test("declares receipt support", () => {
     const { sockets, client } = harness();
-    expect(sockets[0]!.frames("client_hello")[0].capabilities).toEqual({ askReceipts: true, followUpQueue: true, toolResolution: true, sessionDialogue: true, activityCompute: true, attachmentReads: true, imageMarkup: true, sessionSafetyHistory: true });
+    expect(sockets[0]!.frames("client_hello")[0].capabilities).toEqual({ askReceipts: true, followUpQueue: true, toolResolution: true, sessionDialogue: true, activityCompute: true, attachmentReads: true, imageMarkup: true, sessionSafetyHistory: true, approvalUpdates: true, networkApprovalScopes: true, networkGrants: true });
     client.close();
   });
 });
@@ -341,6 +344,54 @@ describe("an open socket that says nothing", () => {
     // Still silent: the next step is two seconds, not one.
     await clock.advance(1_000);
     expect(sockets).toHaveLength(2);
+    client.close();
+  });
+});
+
+describe("one live socket and sends that throw (#5250)", () => {
+  test("a re-entrant connect retires the earlier socket and cancels a pending retry", async () => {
+    const { client, sockets, openWithHello } = harness();
+    // The host drops the socket: a retry is now scheduled one second out.
+    sockets[0]!.readyState = 3;
+    sockets[0]!.onclose?.({ code: 1006, reason: "" } as CloseEvent);
+    client.connect();
+    expect(sockets).toHaveLength(2);
+    openWithHello(sockets[1]!);
+    // The retry was due in one second; two pass, well inside the idle probe.
+    await clock.advance(2_000);
+    expect(sockets, "CONNECT_CANCELS_A_PENDING_RECONNECT").toHaveLength(2);
+    // Connecting again while open closes the open socket instead of keeping both.
+    client.connect();
+    expect(sockets).toHaveLength(3);
+    expect(sockets[1]!.closedWith, "CONNECT_CLOSES_THE_EARLIER_SOCKET").toBe(1000);
+    await Promise.resolve();
+    openWithHello(sockets[2]!);
+    await clock.advance(2_000);
+    expect(sockets, "RETIRED_SOCKET_CLOSE_SCHEDULES_NO_RETRY").toHaveLength(3);
+    expect(client.isConnected).toBe(true);
+    client.close();
+  });
+
+  test("a send that throws returns false and keeps the request's turn for the retry", () => {
+    const { client, sockets } = harness();
+    sockets[0]!.deliver({ type: "tool_approval_request", toolUseId: "t1", toolName: "Write", input: {}, sessionId: "s1", turnId: "turn-9" });
+    sockets[0]!.failSend = true;
+    let sent: boolean | undefined;
+    expect(() => { sent = client.send({ type: "tool_approval", toolUseId: "t1" } as never); }, "SEND_NEVER_THROWS").not.toThrow();
+    expect(sent, "THROWING_SEND_REPORTS_FAILURE").toBe(false);
+    sockets[0]!.failSend = false;
+    expect(client.send({ type: "tool_approval", toolUseId: "t1" } as never)).toBe(true);
+    expect(sockets[0]!.frames("tool_approval"), "FAILED_SEND_KEEPS_THE_TURN").toEqual([{ type: "tool_approval", toolUseId: "t1", turnId: "turn-9" }]);
+    client.close();
+  });
+
+  test("a probe the socket cannot take replaces the socket at once", async () => {
+    const { client, sockets, events } = harness();
+    sockets[0]!.failSend = true;
+    client.checkLiveness();
+    expect(sockets, "UNSENDABLE_PROBE_REPLACES_AT_ONCE").toHaveLength(2);
+    expect(sockets[0]!.closedWith).toBe(4000);
+    expect(events.filter(event => event.type === "probe")).toEqual([]);
     client.close();
   });
 });

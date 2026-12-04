@@ -1,5 +1,11 @@
 # The supported backend-authoring toolkit
 
+> **2026-12-03:** `handleRequestImageMask` and `ImageMaskHandlerOptions` moved
+> from `@schlessera/brain-ui-sdk/server` to `@schlessera/brain-host-runtime`
+> under the [maintainer's ruling on #5256](https://github.com/schlessera/brain-kit/issues/5256#issuecomment-7390799303),
+> so that bridge tool is the one exception to building a backend from
+> `/server` names alone ([the package split](daemon-rule-package-split.md)).
+
 The maintainer's [2026-09-28 ruling on #343, question 2](https://github.com/schlessera/brain-kit/issues/343#issuecomment-5865700133)
 chooses a small documented toolkit, including approval requests and edited-input
 validation, with all types reachable through its public signatures. Question 1
@@ -50,6 +56,9 @@ only for first-party implementation sharing through an explicitly named
 | Claude `VOICE_ALLOWED_TOOLS` | Internal, Claude `/internal` | A tool list belongs to one runtime's names and permission posture. External authors must enforce or reject the documented turn posture, not copy this list as a universal policy. |
 | Claude `DEFAULT_ALLOWED_TOOLS`, `MUTATING_TOOLS` | Internal source; absent from the ordinary package entry point | Auto-allow and lock tables are runtime implementation policies. No additional cross-package export is needed. |
 | Pi `DEFAULT_PI_ALLOWED_TOOLS`, `TOOL_RISK` | Internal, Pi `/internal` | These are the pi runtime's default grant list and risk/lock classification. Pi has no separate exported voice list; voice uses the host-supplied restricted posture. |
+| `admitToolDispatch`, `ToolDispatchAdmission` | Public, SDK `/server`, `@experimental` (#4767) | Both backends end every tool admission with the same sequence over the bridge's `inputSafety`: wait for pending recordings, validate, take a dispatch ticket (or `allowed` on a host without tickets), wait, validate, commit, then expose the allowance synchronously. It was written out five times and drifted; a backend that skipped a wait or the second check could dispatch on stale safety state. The permission decision before it, the pending-recordings source and the refusal bookkeeping stay with each adapter. |
+| `textParts`, `textOfParts` | Public, SDK `/server`, `@experimental` (#4720) | Both backends take the text parts of a runtime content array for displays, safety records and prompt matching; written inline a dozen times, the copies picked different separators, so a Claude tool result replayed without the newlines it showed live. The separator stays an explicit argument: a site whose text is compared with the prompt as sent keeps the one it was sent with. |
+| `isSessionUuid`, `autonomousYieldLatch`, `usageTokenCount` | Public, SDK `/server`, `@experimental` (#4721) | Three rules both backends must apply alike: the session-id test (an anchored, case-insensitive UUID), the autonomous yield wrapper (latch once, call `onYield`, report `AUTONOMOUS_YIELD_FAILED` when it throws, then abort) and the token check of the `first_request_cache` event. Each was written once per backend, and Pi's transcript writer accepted any 36 characters of `[a-f0-9-]`. How each runtime aborts a turn stays its own: the latch takes it as `abort`. |
 
 `handleTurnTemp`, `TurnTempAccess` and `TurnTempPurgeRecord` join the public
 experimental `/server` toolkit in #1703. Both backends use the same scoped
@@ -62,12 +71,12 @@ by the package-wide inventory in [the public export boundary](public-export-boun
 sharing a server entry point with the toolkit does not classify them implicitly.
 
 The public permission implementation is the gate (`decideToolPermission`,
-`packages/ui-sdk/src/server/permission-gate.ts:63-97`), request construction
-(`createToolPermissionRequest`, `packages/ui-sdk/src/server/permission-gate.ts:206-220`),
-bridge operation (`requestToolPermission`, `packages/ui-sdk/src/server/permission-gate.ts:255-298`)
+`packages/ui-sdk/src/server/permission-gate.ts`), request construction
+(`createToolPermissionRequest`, `packages/ui-sdk/src/server/permission-gate.ts`),
+bridge operation (`requestToolPermission`, `packages/ui-sdk/src/server/permission-gate.ts`)
 and edited-input check (`checkEditedApproval`,
-`packages/ui-sdk/src/server/permission-gate.ts:149-181`). Pattern compilation is
-shared (`compileConfirmPatterns`, `packages/ui-sdk/src/server/confirm-patterns.ts:97-134`).
+`packages/ui-sdk/src/server/permission-gate.ts`). Pattern compilation is
+shared (`compileConfirmPatterns`, `packages/ui-sdk/src/server/confirm-patterns.ts`).
 
 ## Mask fallback containment
 

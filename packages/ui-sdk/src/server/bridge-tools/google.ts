@@ -1,4 +1,9 @@
-import { GOOGLE_TOOL_CONTRACTS, type GmailToolName, type GoogleToolCall, type GoogleToolResult } from "../../tool-contracts/google.js";
+import {
+  GOOGLE_TOOL_CONTRACTS,
+  type GmailToolName,
+  type GoogleToolCall,
+  type GoogleToolResult,
+} from "../../tool-contracts/google.js";
 import type { BackendBridge } from "../backend.js";
 
 /** Refusal messages stay bounded, whatever the input was. */
@@ -17,17 +22,47 @@ function bounded(text: string): string {
  *
  * @experimental Backend toolkit; may change before 1.0.
  */
-export async function handleGoogleTool(name: GmailToolName, input: unknown, bridge: Pick<BackendBridge, "google">): Promise<{ text: string; isError: boolean }> {
-  const contract = GOOGLE_TOOL_CONTRACTS.find(contract => contract.name === name)!;
+export async function handleGoogleTool(
+  name: GmailToolName,
+  input: unknown,
+  bridge: Pick<BackendBridge, "google">,
+): Promise<{ text: string; isError: boolean }> {
+  const contract = GOOGLE_TOOL_CONTRACTS.find((contract) => contract.name === name)!;
   const parsed = contract.input.safeParse(input);
   if (!parsed.success) {
     // Zod names an unknown key in its message; the model wrote it, but nothing it supplied is echoed back.
-    const message = parsed.error.issues.map(issue => `${issue.path.join(".") || "input"}: ${issue.code === "unrecognized_keys" ? "a field the tool does not take" : issue.message}`).join("; ");
-    return { isError: true, text: JSON.stringify({ ok: false, tool: name, error: { code: "invalid_input", reason: "schema", message: bounded(`The input was refused: ${message}.`) } } satisfies GoogleToolResult) };
+    const message = parsed.error.issues
+      .map(
+        (issue) =>
+          `${issue.path.join(".") || "input"}: ${issue.code === "unrecognized_keys" ? "a field the tool does not take" : issue.message}`,
+      )
+      .join("; ");
+    return {
+      isError: true,
+      text: JSON.stringify({
+        ok: false,
+        tool: name,
+        error: {
+          code: "invalid_input",
+          reason: "schema",
+          message: bounded(`The input was refused: ${message}.`),
+        },
+      } satisfies GoogleToolResult),
+    };
   }
   if (!bridge.google) {
-    return { isError: true, text: JSON.stringify({ ok: false, tool: name, error: { code: "unavailable", reason: "no_host",
-      message: "Gmail is not available in this conversation." } } satisfies GoogleToolResult) };
+    return {
+      isError: true,
+      text: JSON.stringify({
+        ok: false,
+        tool: name,
+        error: {
+          code: "unavailable",
+          reason: "no_host",
+          message: "Gmail is not available in this conversation.",
+        },
+      } satisfies GoogleToolResult),
+    };
   }
   const result = await bridge.google({ tool: name, input: parsed.data } as GoogleToolCall);
   return { isError: !result.ok, text: JSON.stringify(result) };

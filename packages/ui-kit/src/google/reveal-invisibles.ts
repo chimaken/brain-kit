@@ -278,8 +278,3 @@ export function revealInvisibles(text: string): string {
   for (const segment of invisibleSegments(text)) out += segment.kind === "text" ? segment.text : segment.marker;
   return out;
 }
-
-/** Whether the text holds anything `revealInvisibles` would reveal. */
-export function hasInvisibles(text: string): boolean {
-  return invisibleSegments(text).some((segment) => segment.kind === "hidden");
-}

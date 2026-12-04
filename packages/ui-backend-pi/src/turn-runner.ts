@@ -1,4 +1,4 @@
-import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/internal";
+import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/server";
 import type { AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type {
@@ -7,9 +7,9 @@ import type {
   StartTurnRequest,
   TurnFailure,
 } from "@schlessera/brain-ui-sdk/server";
-import { assertTurnPosture, BackendRequestError } from "@schlessera/brain-ui-sdk/server";
-import { WorkerResourceLimitError } from "@schlessera/brain-ui-sdk/internal";
-import type { SessionRetirement } from "@schlessera/brain-ui-sdk/internal";
+import { assertTurnPosture, autonomousYieldLatch, BackendRequestError, FastOutputUnavailableError, usageTokenCount } from "@schlessera/brain-ui-sdk/server";
+import { WorkerResourceLimitError } from "@schlessera/brain-host-runtime/internal";
+import type { SessionRetirement } from "@schlessera/brain-host-runtime/internal";
 import { FIRST_PARTY_FAILURE_CLASSES } from "@schlessera/brain-ui-sdk/protocol";
 import { resolveThinkingLevel } from "@schlessera/brain-ui-sdk/server";
 import type { CreatePiBackendOptions } from "./backend-options.js";
@@ -57,6 +57,8 @@ export function createPiTurnRunner(
     if (req.posture === "voice") {
       throw new BackendRequestError("The pi backend declares no voice tool posture; a voice turn cannot run on it.");
     }
+    // pi has no fast output mode (#4310); a fast session never runs at standard speed.
+    if (req.outputSpeed === "fast") throw new FastOutputUnavailableError("the pi backend has no fast output mode");
     // acquire() claims the session (per-session busy) and validates caller
     // input. Caller errors reject before frames; a session size refusal uses
     // the same classified terminal failure as an overflow during the turn.
@@ -98,14 +100,9 @@ export function createPiTurnRunner(
     turnContext.enforceAllowedTools = req.enforceAllowedTools === true;
     turnContext.noGrantSurface = req.noGrantSurface === true;
     turnContext.turnId = req.turnId;
-    let yielded = false;
-    turnContext.autonomous = req.autonomous ? { ...req.autonomous, onYield: req.autonomous.onYield ? (key) => {
-      if (yielded || req.signal.aborted) return;
-      yielded = true;
-      try { req.autonomous!.onYield!(key); }
-      catch { emit({ type: "error", code: "AUTONOMOUS_YIELD_FAILED", message: "Autonomous yield checkpoint failed." }); }
-      finally { cancelled = true; toolController.abort(); void session.abort().catch(() => {}); }
-    } : undefined } : undefined;
+    turnContext.autonomous = req.autonomous ? { ...req.autonomous, onYield: req.autonomous.onYield ? autonomousYieldLatch({ onYield: req.autonomous.onYield,
+      aborted: () => req.signal.aborted, emit,
+      abort: () => { cancelled = true; toolController.abort(); void session.abort().catch(() => {}); } }) : undefined } : undefined;
     // Everything from here on runs inside the try: a throw from subscribe() or
     // the first emit() would otherwise leave entry.running stuck true, bricking
     // this session id (later turns reject busy and eviction skips it).
@@ -258,7 +255,7 @@ function observeAssistantAnswers(req: StartTurnRequest, completedUsage: TurnUsag
 
     if (completed && !req.autonomous && !firstMainRequest) {
       firstMainRequest = true;
-      const token = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
+      const token = usageTokenCount;
       try { req.bridge.activity?.({ kind: "first_request_cache", usage: {
         inputTokens: token(message.usage?.input), cacheReadTokens: token(message.usage?.cacheRead),
         cacheCreationTokens: token(message.usage?.cacheWrite), source: "pi_main_message", coverage: "runtime_normalized",

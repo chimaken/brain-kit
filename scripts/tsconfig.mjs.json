@@ -1,0 +1,22 @@
+{
+  "//": "Type-checks the plain-JavaScript modules the pinned browser image runs under Node (#4672), the Node compiler probe, and the browser-runner fixture projects and specs (#5065). Their JSDoc is the declaration TypeScript callers read; bun run typecheck runs this project before the root one, so flags appended to the script (such as --extendedDiagnostics in hosted verify) still reach the root project. Catch variables stay untyped as in ordinary JavaScript.",
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "allowJs": true, "checkJs": true, "useUnknownInCatchVariables": false },
+  "include": [
+    "browser-determinism-inside.mjs",
+    "browser-shards.mjs",
+    "diagram-export-installation.mjs",
+    "diagram-export-producer.mjs",
+    "diagram-export-source.mjs",
+    "host-admission.mjs",
+    "prepare-diagram-export-source.mjs",
+    "proof-case-report.mjs",
+    "workspace-lease.mjs",
+    "ci-compiler-runtime.cjs",
+    "../tests/fixtures/browser-deadlines/vitest.config.mjs",
+    "../tests/fixtures/browser-deadlines/*.repeat.js",
+    "../tests/fixtures/browser-determinism/vitest.config.mjs",
+    "../tests/fixtures/browser-determinism/*.repeat.js",
+    "../packages/geo/tests/fixtures/admission-holder.mjs"
+  ]
+}

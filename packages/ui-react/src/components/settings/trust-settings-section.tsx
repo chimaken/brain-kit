@@ -38,7 +38,7 @@ function capabilitiesAllow(draft: Pick<Draft, "action" | "kind" | "incoming" | "
   return (!draft.incoming || caps.originRules) && (!draft.recipient || caps.recipientRules);
 }
 
-/** The transition table and its browser cases live in hit-reach.trust-settings.pointer.tsx. */
+/** The transition table and its browser cases live in trust-settings.layout.tsx (T01–T03 reach cells in hit-reach.trust-settings.pointer.tsx). */
 export function TrustSettingsSection({ active }: { active: boolean }) {
   const root = useBrainUiRoot(), api = root.api;
   const [readState, setReadState] = useState<{ root: object; epoch: number; value: TrustSettingsRead } | null>(null);
@@ -279,7 +279,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
           {draft.kind === "tunnel_authority" && <p className="text-xs">Trust covers the whole opaque connection, not verified HTTPS content.</p>}
         </>}
         <div role="group" aria-label="Independent trust permissions" className="space-y-4"><ChoiceOption multiple title="Trust future incoming content" selected={draft.incoming} disabled={busy || !!operation || draft.kind.startsWith("github_")} onClick={() => setDraft({ ...draft, incoming: !draft.incoming })} />
-        <ChoiceOption multiple title="Allow sending data while restricted" subtitle="Allows data to be sent to this destination even when another trigger restricts the chat. Independent deny rules, byte limits and credential checks still apply." selected={draft.recipient} disabled={busy || !!operation || draft.kind.startsWith("github_") || !read?.capabilities.recipientRules} onClick={() => setDraft({ ...draft, recipient: !draft.recipient })} /></div>
+        <ChoiceOption multiple title="Allow sending data while restricted" subtitle="Allows data to be sent to this destination even when another input restricts the chat. Independent deny rules, byte limits and credential checks still apply." selected={draft.recipient} disabled={busy || !!operation || draft.kind.startsWith("github_") || !read?.capabilities.recipientRules} onClick={() => setDraft({ ...draft, recipient: !draft.recipient })} /></div>
       </>}
       {operation && canMutate && <div className="space-y-3"><h4 data-trust-review tabIndex={-1} className="text-sm font-semibold">Review exact policy change</h4><p className="text-xs">Source trust and recipient permission are independent. Review both in these exact bytes before Save. This does not resolve historical events.</p><pre tabIndex={0} className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{operation.review.diff}</pre></div>}
       <div className="flex flex-wrap gap-4">

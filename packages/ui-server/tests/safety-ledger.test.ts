@@ -16,14 +16,14 @@ import { openDialogue, bindDialogue } from "../src/ws/dialogue-storage";
 function fixture(){const root=mkdtempSync(join(tmpdir(),"odysseus-safety-ledger-")),path=join(root,"ui.db");
  const db=createUiDb(path),writer=openSqliteWriter(db),writes=createGovernanceWrites(db,writer);
  return {root,path,db,writer,writes,async close(){await writer.close();db.close();rmSync(root,{recursive:true,force:true});}};}
-async function fresh(f:ReturnType<typeof fixture>,turnId="voyage",sessionId="ithaca"){
- const bindingId=crypto.randomUUID();await f.writes.safetyBegin({turnId,bindingId,sessionId:null,principalId:"odysseus",backendId:"claude",at:0});
- f.db.query("INSERT INTO sessions(id,created_at,last_active_at,backend_id) VALUES(?,0,0,'claude')").run(sessionId);
+async function fresh(f:ReturnType<typeof fixture>,turnId="voyage",sessionId="ithaca",backendId="claude"){
+ const bindingId=crypto.randomUUID();await f.writes.safetyBegin({turnId,bindingId,sessionId:null,principalId:"odysseus",backendId,at:0});
+ f.db.query("INSERT INTO sessions(id,created_at,last_active_at,backend_id) VALUES(?,0,0,?)").run(sessionId,backendId);
  f.db.query("INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES(?,'odysseus',0)").run(sessionId);
  safetyCatalogCreated(f.db,sessionId,"odysseus",turnId);
  await f.writes.bind(turnId,sessionId);
- const collector=createSafetyCollector(f.db,f.writes,{turnId,bindingId,sessionId:()=>sessionId,backendId:"claude",signal:new AbortController().signal,shellProxied:()=>true,brainPath:"/srv/ithaca"});
- await collector.ready("claude",1);return {bindingId,collector};
+ const collector=createSafetyCollector(f.db,f.writes,{turnId,bindingId,sessionId:()=>sessionId,backendId,signal:new AbortController().signal,shellProxied:()=>true,brainPath:"/srv/ithaca"});
+ await collector.ready(backendId,1);return {bindingId,collector};
 }
 const triggers=(f:ReturnType<typeof fixture>,sid="ithaca")=>safetyRecords(f.db,sid).filter(r=>r.kind==="occurrence");
 
@@ -73,10 +73,10 @@ test("real upgrade classifies old sessions both with and without first-taint row
  for(const {name} of triggers)f.db.exec(`DROP TRIGGER ${name}`);
  const tables=f.db.query("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'safety_%'").all() as {name:string}[];
  for(const {name} of tables)f.db.exec(`DROP TABLE ${name}`);
- // 085 and 089 extend the safety tables 081 recreates, so they replay with
- // them; 089's column on dialogue_owners goes too.
+ // 085, 089 and 104 extend the safety tables 081 recreates, so they replay
+ // with them; 089's column on dialogue_owners goes too.
  f.db.exec("ALTER TABLE dialogue_owners DROP COLUMN principal_account");
- f.db.query("DELETE FROM _migrations WHERE filename IN ('081_session_safety.sql','085_safety_recording_containment.sql','089_safety_durable_account.sql')").run();
+ f.db.query("DELETE FROM _migrations WHERE filename IN ('081_session_safety.sql','085_safety_recording_containment.sql','089_safety_durable_account.sql','104_safety_tool_reuse.sql')").run();
  f.db.exec("INSERT INTO sessions(id,created_at,last_active_at) VALUES('legacy-clean',0,0),('legacy-tainted',0,0); INSERT INTO dialogue_owners(id,principal_id,session_id,generation,coverage,created_at) VALUES('legacy-provisional','odysseus',NULL,1,'complete',0)");
  f.db.query("INSERT INTO governance_events(session_id,turn_id,at,kind,schema_version,actor,payload) VALUES('legacy-tainted','old-turn',0,'taint',1,'interactive',?)")
  .run(JSON.stringify({source:"web_fetch",tool:"WebFetch",detail:null}));
@@ -263,12 +263,14 @@ test("imported and legacy provisional histories remain unknown after new detecto
  expect(f.writes.safety(null,"imported").restriction).toBe("restricted");
  }finally{await f.close();}});
 
-test("detector overflow stops collection rather than silently truncating later paths",async()=>{
+test("detector overflow retains bounded known paths plus an unknown remainder",async()=>{
  const f=fixture();try{const {collector}=await fresh(f);
  await collector.begin("many","Grep",{path:"notes"});
- const output=Array.from({length:257},(_,i)=>`workspaces/voyage/map-${i}.md`).join("\n");
- await expectRejection(collector.result("many","Grep",output,true),"signal capacity");
- expect(f.writes.safety(null,"ithaca").reasons,"SAFETY_DETECTOR_OVERFLOW_LATCHED").toContain("recording_failed");
+ const output=JSON.stringify({numFiles:257,filenames:Array.from({length:257},(_,i)=>`workspaces/voyage/map-${i}.md`)});
+ await collector.result("many","Grep",output,true);
+ const recorded=f.db.query("SELECT source FROM safety_records WHERE kind='occurrence'").all() as {source:string}[];expect(recorded.filter(row=>row.source==="workspace_read")).toHaveLength(255);expect(recorded.filter(row=>row.source==="legacy_unknown")).toHaveLength(1);
+ expect(f.writes.safety(null,"ithaca").restriction).toBe("restricted");
+ expect(f.writes.safety(null,"ithaca").reasons,"DETECTOR_LIMIT_IS_UNKNOWN_NOT_RECORDING_LOSS").not.toContain("recording_failed");
  }finally{await f.close();}});
 
 test("Claude delivery hooks await real SQLite commits before tool contact and result delivery, and refuse recorder loss",async()=>{
@@ -338,17 +340,19 @@ test("a clean search input cannot suppress mixed JSON paths, an explicit mark or
  const f=fixture();try{const {collector}=await fresh(f);
  const {untrustedMarkOperations}=await import("../src/files/untrusted-marks");untrustedMarkOperations(f.db).mark("notes/voyage.md",null,0);
  await collector.begin("mixed","Grep",{path:"notes"});
- await collector.result("mixed","Grep",JSON.stringify({filenames:["workspaces/voyage/map.md","notes/voyage.md"],truncated:true}),true);
+ await collector.result("mixed","Grep",JSON.stringify({numFiles:2,filenames:["workspaces/voyage/map.md","notes/voyage.md"],totalFiles:3}),true);
  expect(triggers(f).map(r=>(r.payload as {source:string}).source),"SAFETY_CLEAN_INPUT_CANNOT_HIDE_UNTRUSTED_JSON_OUTPUT").toEqual(["workspace_read","user_marked","legacy_unknown"]);
  }finally{await f.close();}});
 
-test("an unsupported recorder stops and persists a gap when input detection exceeds its bound",async()=>{
+test("a display recorder retains unknown without aborting when an input path exceeds its bound",async()=>{
  const f=fixture();try{await fresh(f);
  const {createTurnRecorder}=await import("../src/activity/recorder"),{createActivityStore}=await import("../src/activity/store");let stopped:Error|undefined;
- const recorder=createTurnRecorder({store:createActivityStore(f.db,{writer:"test"}),governanceDb:f.db,governanceWrites:f.writes,governance:event=>f.writes.record(event),abort:error=>{stopped=error;}},{turnId:"voyage",sessionId:"ithaca",profile:"governed"});
+ const recorder=createTurnRecorder({store:createActivityStore(f.db,{writer:"test"}),governanceDb:f.db,governanceWrites:f.writes,governance:event=>f.writes.record(event),abort:error=>{stopped=error;}},{turnId:"display-limit",sessionId:"ithaca",profile:"governed"});
  recorder.observeFrame({type:"tool_use_complete",sessionId:"ithaca",toolUseId:"too-long",toolName:"Read",input:{file_path:`workspaces/${"x".repeat(1024)}.md`}});
- expect(stopped?.message,"SAFETY_FALLBACK_DETECTOR_OVERFLOW_STOPS_TURN").toContain("detection failed");
- await recorder.settled();expect(f.writes.safety(null,"ithaca").reasons).toContain("recording_failed");
+ recorder.observeFrame({type:"tool_result",sessionId:"ithaca",toolUseId:"too-long",output:"",isError:false});
+ await recorder.settled();expect(stopped,"UNPARSEABLE_INPUT_DOES_NOT_ABORT_THE_TURN").toBeUndefined();
+ expect(triggers(f).some(row=>(row.payload as {source:string}).source==="legacy_unknown")).toBe(true);expect(f.writes.safety(null,"ithaca").restriction).toBe("restricted");
+ recorder.finish("success");
  }finally{await f.close();}});
 
 test("an imported provisional alias binds its actual owner and generation without inventing complete past coverage",async()=>{
@@ -368,8 +372,8 @@ test("an imported provisional alias binds its actual owner and generation withou
 for(const excerpt of ["Odysseus omitted the mast.","Odysseus repairs the truncated mast.\n... results truncated ..."])test(`search path signals survive excerpt ${excerpt.split(".")[0]}`,async()=>{
  const f=fixture();try{const {collector}=await fresh(f);
  const {untrustedMarkOperations}=await import("../src/files/untrusted-marks");untrustedMarkOperations(f.db).mark("workspaces/voyage/raft.md",null,0);
- await collector.begin("excerpt","Grep",{path:"notes"});
- await collector.result("excerpt","Grep",`workspaces/voyage/raft.md:1: ${excerpt}`,true);
+ await collector.begin("excerpt","Grep",{path:"notes",output_mode:"content"});
+ await collector.result("excerpt","Grep",JSON.stringify({numFiles:0,filenames:[],content:`workspaces/voyage/raft.md:1: ${excerpt}`}),true);
  const sources=triggers(f).map(r=>(r.payload as {source:string}).source);
  expect(sources,"SAFETY_EXCERPT_NEVER_SUPPRESSES_PATH_SIGNALS").toEqual(expect.arrayContaining(["workspace_read","user_marked"]));
  if(excerpt.includes("..."))expect(sources).toContain("legacy_unknown");
@@ -495,11 +499,12 @@ for(const boundary of ["rows","bytes"] as const)for(const admission of ["collect
  else f.db.exec("UPDATE safety_meta SET used_bytes=536870912-scope_bytes-6244");
  peer=new Database(f.path);peer.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");peerWriter=openSqliteWriter(peer);
  const row=governanceEventRow({kind:"taint",turnId:"voyage",sessionId:"ithaca",actor:"interactive",model:null,profile:null,payload:{source:"web_fetch",tool:"WebFetch",detail:null}});
- const reserve=f.writer.channel(procedures,undefined);const scopes=peerWriter.channel(admission==="collection"?procedures:catalogProcedures,undefined);
- await Promise.all([reserve.ready,scopes.ready]);
+ const reserve=f.writer.channel(procedures,undefined);
+ const scopeChannel=admission==="collection"?{kind:"collection" as const,channel:peerWriter.channel(procedures,undefined)}:{kind:"catalog" as const,channel:peerWriter.channel(catalogProcedures,undefined)};
+ await Promise.all([reserve.ready,scopeChannel.channel.ready]);
  const results=await Promise.allSettled([
  reserve.call("safetyReserve",row,"racing-reservation",100),
- admission==="collection"?scopes.call("safetyBegin",{turnId:"racing-scope",bindingId:crypto.randomUUID(),sessionId:null,principalId:"odysseus",backendId:"claude",at:1}):scopes.call("upsertSession",{id:"racing-catalog",title:"Voyage",at:1,costUsd:0,turns:0,providerId:null,backendId:"claude"}),
+ scopeChannel.kind==="collection"?scopeChannel.channel.call("safetyBegin",{turnId:"racing-scope",bindingId:crypto.randomUUID(),sessionId:null,principalId:"odysseus",backendId:"claude",at:1}):scopeChannel.channel.call("upsertSession",{id:"racing-catalog",title:"Voyage",at:1,costUsd:0,turns:0,providerId:null,backendId:"claude"}),
  ]);
  expect(results.map(r=>r.status).sort(),"SAFETY_CONCURRENT_RESERVE_AND_SCOPE_SERIALIZE").toEqual(["fulfilled","rejected"]);
  const sum=f.db.query(`SELECT used_rows+scope_rows+COALESCE((SELECT SUM(rows) FROM safety_pending),0) rows,
@@ -547,4 +552,115 @@ test("google audit variants and action receipts leave safety unchanged across re
       expect(writes.safety(null, "ithaca").restriction).toBe("restricted");
     } finally { await writer.close(); reopened.close(); }
   } finally { await f.close(); }
+});
+
+test("concurrent same-tool admissions cannot let one result discharge an interrupted reused ID",async()=>{
+ const f=fixture();try{const {collector}=await fresh(f);
+ for(const url of ['https://example.com/odyssey','https://example.com/loom']){
+  collector.admitting!('reused_fetch','WebFetch');
+  await collector.begin('reused_fetch','WebFetch',{url});
+  await collector.allowed!('reused_fetch');
+ }
+ await collector.result('reused_fetch','WebFetch','Odysseus retained the first notice.',true);
+ await f.writes.safetyEnd('voyage');
+ expect(f.db.query("SELECT failure FROM safety_collections WHERE turn_id='voyage'").get(),'REUSED_ID_INTERRUPTED_CALL_REMAINS_A_DURABLE_GAP').toEqual({failure:'recording_failed'});
+ expect(f.writes.safety(null,'ithaca').coverage.state).toBe('incomplete');
+ const exposures=safetyRecords(f.db,'ithaca').filter(r=>r.kind==='exposure');
+ expect(exposures.every(r=>r.kind==='exposure'&&(r.payload as {state:string}).state!=='finalized'),'AMBIGUOUS_RESULT_CANNOT_FINALIZE_REUSED_ID_EXPOSURES').toBe(true);
+ }finally{await f.close();}
+});
+
+test("structured Glob paths preserve a marked colon filename",async()=>{
+ const f=fixture();try{const {collector}=await fresh(f);
+ const {untrustedMarkOperations}=await import('../src/files/untrusted-marks');
+ untrustedMarkOperations(f.db).mark('notes/voyage:home.md',null,Date.UTC(2026,6,12));
+ await collector.begin('colon_glob','Glob',{path:'.'});
+ await collector.result('colon_glob','Glob',JSON.stringify({durationMs:1,numFiles:1,filenames:['notes/voyage:home.md'],truncated:false}),true);
+ expect(triggers(f).map(r=>(r.payload as {source:string}).source),'STRUCTURED_COLON_PATH_RETAINS_EXPLICIT_MARK').toContain('user_marked');
+ }finally{await f.close();}
+});
+
+test("the Pi grep known empty result does not manufacture unknown input",async()=>{
+ const f=fixture();try{const {collector}=await fresh(f,'voyage','ithaca','pi');
+ await collector.begin('empty_grep','grep',{path:'.',pattern:'sirens'});
+ await collector.result('empty_grep','grep','No matches.',true,undefined,{complete:true,exitCode:1,stderr:false,truncated:false});
+ expect(triggers(f),'PI_EMPTY_GREP_CREATES_NO_SPURIOUS_TRIGGER').toHaveLength(0);
+ expect(f.writes.safety(null,'ithaca').restriction).toBe('normal');
+ }finally{await f.close();}
+});
+
+test('one logical admission retains input revisions without inventing concurrent calls',async()=>{
+ const f=fixture();try{const {collector}=await fresh(f);
+ collector.admitting!('revised_fetch','WebFetch');
+ await collector.begin('revised_fetch','WebFetch',{url:'https://example.com/odyssey'});
+ await collector.begin('revised_fetch','WebFetch',{url:'https://example.com/loom'});
+ await collector.result('revised_fetch','WebFetch','Odysseus retained the revised notice.',true);
+ expect(f.db.query('SELECT COUNT(*) n FROM safety_obligations').get()).toEqual({n:0});
+ const exposures=safetyRecords(f.db,'ithaca').filter(r=>r.kind==='exposure');
+ expect(exposures).toHaveLength(2);
+ expect(exposures.every(r=>(r.payload as {state:string}).state==='finalized')).toBe(true);
+ await f.writes.safetyEnd('voyage');expect(f.writes.safety(null,'ithaca').coverage.state).toBe('complete');
+ }finally{await f.close();}
+});
+
+for(const [name,tool,output,expected] of [
+ ['three overlapping delimiters','grep','notes/voyage:2:7:9:sirens',['user_marked','user_marked','legacy_unknown']],
+ ['zero line number','grep','notes/voyage:0:sirens',['legacy_unknown']],
+ ['padded wrapped Pi sentinel','grep',JSON.stringify([{type:'text',text:' No matches. '}]),['legacy_unknown']],
+ ['multiple Pi text blocks','grep',JSON.stringify([{type:'text',text:'No matches.'},{type:'text',text:''}]),['legacy_unknown']],
+ ['truncated Pi empty metadata','grep',JSON.stringify({content:[{type:'text',text:'No matches.'}],truncated:true}),['legacy_unknown']],
+ ['empty numeric candidate','grep',':2:7:sirens',['user_marked','legacy_unknown']],
+ ['overlapping numeric delimiters','grep','notes/voyage:2:7:sirens',['user_marked','legacy_unknown']],
+ ['Glob text content colon','Glob',JSON.stringify([{type:'text',text:'notes/voyage:2:home.md'}]),['legacy_unknown']],
+ ['clipped plain Glob path','Glob','notes/voy...',['legacy_unknown']],
+ ['clipped structured Glob text','Glob',JSON.stringify([{type:'text',text:'notes/voy...'}]),['legacy_unknown']],
+ ['padded Pi empty sentinel','grep',' No matches. ',['legacy_unknown']],
+ ['mixed Pi match and empty sentinel','grep','notes/voyage.md:1: sirens\nNo matches.',['legacy_unknown']],
+ ['wrapped mixed Pi match and empty sentinel','grep',JSON.stringify([{type:'text',text:'notes/voyage.md:1: sirens\nNo matches.'}]),['legacy_unknown']],
+ ['structured numeric colon','Glob',JSON.stringify({durationMs:1,numFiles:1,filenames:['notes/voyage:2:home.md'],truncated:false}),['user_marked']],
+ ['structured spaced colon','Glob',JSON.stringify({durationMs:1,numFiles:1,filenames:['notes/voyage home:map.md'],truncated:false}),['user_marked']],
+ ['plain colon grep','grep','notes/voyage:home.md:7: Odysseus',['user_marked','legacy_unknown']],
+ ['ambiguous numeric colon','grep','notes/voyage:2:home.md:7: Odysseus',['user_marked','legacy_unknown']],
+ ['malformed structured path','Glob',JSON.stringify({filenames:[123]}),['legacy_unknown']],
+ ['unsupported empty wording','Grep','No matches.',['legacy_unknown']],
+ ['empty plus malformed remainder','grep','No matches.\nunknown remainder',['legacy_unknown']],
+] as const)test(`search evidence format: ${name}`,async()=>{
+ const f=fixture();try{const {collector}=await fresh(f,'voyage','ithaca',tool==='grep'?'pi':'claude');
+ const {untrustedMarkOperations}=await import('../src/files/untrusted-marks');
+ for(const path of [':2','notes/voyage:home.md','notes/voyage:2','notes/voyage:2:7','notes/voyage:2:home.md','notes/voyage home:map.md'])untrustedMarkOperations(f.db).mark(path,null,Date.UTC(2026,6,12));
+ await collector.begin('format_search',tool,{path:'.',output_mode:'content'});await collector.result('format_search',tool,output,true);
+ expect(triggers(f).map(r=>(r.payload as {source:string}).source),'EXACT_PATH_OR_UNKNOWN_REMAINDER_IS_RETAINED').toEqual([...expected]);
+ }finally{await f.close();}
+});
+
+for(const [name,backend,tool,mode,output,expected] of [
+ ['Claude filename mode','claude','Grep','files_with_matches',JSON.stringify({numFiles:1,filenames:['notes/voyage:2:home.md']}),['user_marked']],
+ ['Claude count mode','claude','Grep','count',JSON.stringify({mode:'count',numFiles:1,filenames:[],content:'notes/voyage:2:7',numMatches:7}),['user_marked']],
+ ['invalid Claude mode','claude','Grep','unsupported','notes/voyage:2:7:sirens',['legacy_unknown']],
+ ['Pi sentinel cannot cross backend','claude','grep','content','No matches.',['legacy_unknown']],
+] as const)test(`search parser identity: ${name}`,async()=>{
+ const f=fixture();try{const {collector}=await fresh(f,'voyage','ithaca',backend);
+ const {untrustedMarkOperations}=await import('../src/files/untrusted-marks');
+ for(const path of ['notes/voyage:2','notes/voyage:2:home.md'])untrustedMarkOperations(f.db).mark(path,null,Date.UTC(2026,6,12));
+ await collector.begin('mode_search',tool,{path:'.',output_mode:mode});await collector.result('mode_search',tool,output,true);
+ expect(triggers(f).map(r=>(r.payload as {source:string}).source),'PARSER_FOLLOWS_ADMITTED_TOOL_AND_MODE').toEqual([...expected]);
+ }finally{await f.close();}
+});
+
+test('Pi empty output never suppresses an independent untrusted input signal',async()=>{
+ const f=fixture();try{const {collector}=await fresh(f,'voyage','ithaca','pi');
+ await collector.begin('empty_workspace','grep',{path:'workspaces',pattern:'sirens'});
+ await collector.result('empty_workspace','grep','No matches.',true,undefined,{complete:true,exitCode:1,stderr:false,truncated:false});
+ expect(triggers(f).map(r=>(r.payload as {source:string}).source)).toEqual(['workspace_read']);
+ }finally{await f.close();}
+});
+
+test('excessive grep delimiter ambiguity records an unknown remainder without a recording gap',async()=>{
+ const f=fixture();try{const {collector}=await fresh(f,'voyage','ithaca','pi');
+ await collector.begin('bounded_search','grep',{path:'.',pattern:'sirens'});
+ await collector.result('bounded_search','grep',`notes/voyage${':1'.repeat(300)}:sirens`,true);
+ expect(triggers(f).map(row=>(row.payload as {source:string}).source)).toEqual(['legacy_unknown']);
+ expect(f.db.query("SELECT failure FROM safety_collections WHERE turn_id='voyage'").get()).toEqual({failure:null});
+ expect(f.writes.safety(null,'ithaca').restriction).toBe('restricted');
+ }finally{await f.close();}
 });

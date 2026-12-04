@@ -43,7 +43,7 @@ function toBackendLog(log: Logger): BackendLogFn {
 export interface BackendRegistryOptions {
   /** Resolved host wrapper. Explicit {} disables wrapping; omission retains ambient compatibility. */
   exec?: import("@schlessera/brain-ui-sdk/server").ExecWrapperConfig;
-  maintenance?: import("@schlessera/brain-ui-sdk/internal").MaintenanceHost;
+  maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
   /** Explicit host minima forwarded to every active descriptor. */
   versionRequirements?: Readonly<Record<string, BackendVersionRequirements>>;
   brainPath: string;

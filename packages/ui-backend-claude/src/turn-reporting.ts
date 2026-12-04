@@ -1,7 +1,7 @@
 import { FIRST_PARTY_FAILURE_CLASSES } from "@schlessera/brain-ui-sdk/protocol";
 import type { AccountInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { BackendActivityEvent, StartTurnRequest, TurnFailure } from "@schlessera/brain-ui-sdk/server";
-import { createLimitTracker, limitFailureMessage, type WorkerLimitReport } from "@schlessera/brain-ui-sdk/internal";
+import { createLimitTracker, limitFailureMessage, type WorkerLimitReport } from "@schlessera/brain-host-runtime/internal";
 
 import type { BackendLogFn } from "./options.js";
 import type { InferenceProfile } from "./profiles.js";

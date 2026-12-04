@@ -10,8 +10,9 @@
 // account's label list) reach the fallback, which is safe for text a
 // stranger wrote.
 //
-// The four write tools are not bound here: they answer `unavailable` until
-// the write engine lands (#4211), and their cards are #4216's.
+// The four write tools are not bound here: they answer
+// `transport_incompatible/writes_unavailable` until the MCP port (#4213/#4214).
+// The retained write engine and mail cards are wired separately (#4216).
 
 import { useMemo } from "react";
 import { parseToolPayload, visibleToolName, type RendererPack, type ToolCallView, type ToolRenderer } from "@schlessera/brain-ui-sdk/client";
@@ -22,7 +23,7 @@ import {
   GMAIL_TOOL_NAMES,
   GOOGLE_RESULT_SCHEMAS,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
-import { Mail, MailSearch } from "lucide-react";
+import { Mail, MailSearch } from "../../icons.js";
 import { ClampedPre } from "../tool-views.js";
 import { GmailReadCard, GmailSearchCard } from "../tool-cards/gmail-cards.js";
 import { boundToolNames } from "./bind.js";

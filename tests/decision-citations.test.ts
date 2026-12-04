@@ -1,15 +1,15 @@
 // The rules of the citation checker, `scripts/check-citations.ts`, on in-memory
-// trees, plus the one tree-wide rule that cannot drift with code: no citation
-// into a private repository (#303).
+// trees, plus what holds for the real records: no citation into a private
+// repository, and the convention's own example is a citation that passes.
 //
-// Whether every real citation still starts on its anchor is a release check,
-// not a merge check (maintainer ruling, 2026-11-03): any PR that moves lines in
-// a cited file drifts some other PR's citations, so failing every merge on it
-// turned main red for documentation alone. That check is
-// `experiments/decision-citations.test.ts`, which the experiment tier runs
-// before every publish. The convention is in `docs/decisions/README.md`.
+// Code is cited by symbol and path, never by line (Re-ruling 1,
+// docs/decisions/symbol-citations.md). `bun run lint` runs the checker over
+// every record under docs/ on every PR; the convention is in
+// docs/decisions/README.md#citing-code.
 
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "path";
 import {
   checkRecords,
@@ -19,6 +19,7 @@ import {
   ROOT,
   type Tree,
   failing as failsCheck,
+  rewriteRecords,
   summarize,
 } from "../scripts/check-citations.ts";
 
@@ -41,11 +42,9 @@ function check(record: string, files: Record<string, string> = { "src/hooks.ts":
 }
 
 describe("all documentation", () => {
-  // Drift (a citation whose anchor moved, a stale exception, the convention's
-  // own example) is a release check, not a merge check: it lives in
-  // experiments/decision-citations.test.ts and runs in the experiment tier
-  // before every publish (docs/decisions/README.md#citing-code). What stays
-  // here cannot drift with code: a citation into a private repository.
+  // Whether every real citation still names its anchor is `bun run lint`'s
+  // job (scripts/lint.ts runs the checker). These hold for the real records
+  // whatever the lint does.
   const reports = checkRecords();
 
   test("no citation points into a private repository (#303)", () => {
@@ -58,69 +57,165 @@ describe("all documentation", () => {
   test("the check reads the records at all", () => {
     // A parser that found nothing would pass the test above trivially.
     expect(reports.filter((report) => report.verdict.kind === "anchored").length).toBeGreaterThan(
-      100,
+      1000,
     );
+  });
+
+  test("the convention's own example is a symbol-only citation that holds", () => {
+    for (const file of ["AGENTS.md", "docs/decisions/README.md", "scripts/check-citations.ts"]) {
+      const text = readFileSync(join(ROOT, file), "utf8");
+      const example = text.match(/\(`enforcementHook`, `[^`]+`\)/)?.[0];
+      expect({ file, example }).toEqual({ file, example: "(`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts`)" });
+      const [report] = checkRecords([{ doc: file, body: example! }], undefined, {});
+      expect({ file, verdict: report.verdict.kind }).toEqual({ file, verdict: "anchored" });
+    }
+  });
+
+  test("bun run lint runs the checker on every PR, which accepts the root lint passes", () => {
+    expect(readFileSync(join(ROOT, "scripts/lint.ts"), "utf8"), "CITATIONS_IN_LINT").toContain('"check-citations.ts"');
+    const run = Bun.spawnSync([process.execPath, join(ROOT, "scripts/check-citations.ts"), ROOT], { cwd: ROOT });
+    expect(run.stdout.toString().trim()).toBe(summarize(checkRecords()).join("\n").trim());
   });
 });
 
-describe("an anchored citation", () => {
-  test("passes while its range starts on the anchor", () => {
-    const [report] = check("(`enforcementHook`, `src/hooks.ts:2-4`)");
-    expect(report.verdict.kind).toBe("anchored");
+describe("a symbol-only citation", () => {
+  test("passes while its file contains the anchor", () => {
+    expect(check("(`enforcementHook`, `src/hooks.ts`)").map((r) => r.verdict), "SYMBOL_CITATION_PASSES").toEqual([{ kind: "anchored", file: "src/hooks.ts" }]);
   });
 
-  test("goes red when a blank line is inserted above the cited symbol", () => {
-    const shifted = SOURCE.replace("export function enforcementHook", "\nexport function enforcementHook");
-    const [report] = check("(`enforcementHook`, `src/hooks.ts:2-4`)", { "src/hooks.ts": shifted });
-    expect(report.verdict).toEqual({
-      kind: "drifted",
-      file: "src/hooks.ts",
-      range: "2-4",
-      found: [3],
-    });
-    // The message says where the anchor went, which is the whole point of
-    // naming it.
-    expect(describeReport(report)).toContain("it is at line 3");
+  test("still passes when lines are inserted above the symbol", () => {
+    const shifted = SOURCE.replace("export function enforcementHook", "\n\n\nexport function enforcementHook");
+    const [report] = check("(`enforcementHook`, `src/hooks.ts`)", { "src/hooks.ts": shifted });
+    expect(report.verdict.kind, "MOVED_CODE_KEEPS_SYMBOL_CITATION").toBe("anchored");
   });
 
-  test("goes red when the range starts inside the symbol rather than on it", () => {
-    const [report] = check("(`enforcementHook`, `src/hooks.ts:3-4`)");
-    expect(report.verdict.kind).toBe("drifted");
+  test("goes red when the anchor is renamed or deleted", () => {
+    const renamed = SOURCE.replace("enforcementHook", "permissionHook");
+    const reports = check("(`enforcementHook`, `src/hooks.ts`)", { "src/hooks.ts": renamed });
+    expect(reports.map((r) => r.verdict), "RENAMED_ANCHOR_FAILS").toEqual([{ kind: "missing", file: "src/hooks.ts" }]);
+    const [report] = reports;
+    expect(failsCheck(report)).toBe(true);
+    expect(describeReport(report)).toContain("names `enforcementHook`, which src/hooks.ts no longer contains");
   });
 
-  test("checks every range of a list against the same anchor", () => {
-    const [report] = check("(`export function`, `src/hooks.ts:2,6`)");
-    expect(report.verdict.kind).toBe("anchored");
-    const [broken] = check("(`export function`, `src/hooks.ts:2,5`)");
-    expect(broken.verdict.kind).toBe("drifted");
-  });
-
-  test("a bare `:line` continues the file cited before it", () => {
-    const reports = check("(`enforcementHook`, `src/hooks.ts:2`) and (`mutatingHook`, `:6`)");
-    expect(reports.map((report) => report.verdict.kind)).toEqual(["anchored", "anchored"]);
+  test("goes red when the file moves", () => {
+    const [report] = check("(`enforcementHook`, `src/hooks.ts`)", { "lib/hooks.ts": SOURCE });
+    expect(report.verdict.kind).toBe("unresolved");
   });
 
   test("a span wrapped onto the next line is still one span", () => {
-    // The newline is INSIDE the citation span, as markdown allows.
-    const [report] = check("(`export function`, `src/hooks.ts:2,\n6`)");
-    expect(report?.citation.ranges).toEqual([
-      { start: 2, end: 2 },
-      { start: 6, end: 6 },
-    ]);
+    const [report] = check("(`export function\nenforcementHook`, `src/hooks.ts`)");
     expect(report.verdict.kind).toBe("anchored");
   });
 
   test("a shortened path resolves when one file ends with it", () => {
-    const [report] = check("(`enforcementHook`, `hooks.ts:2`)");
+    const [report] = check("(`enforcementHook`, `hooks.ts`)");
     expect(report.verdict).toEqual({ kind: "anchored", file: "src/hooks.ts" });
   });
 
   test("an ambiguous short path resolves through the full path the record names", () => {
     const files = { "a/hooks.ts": SOURCE, "b/hooks.ts": "" };
-    const [ambiguous] = check("(`enforcementHook`, `hooks.ts:2`)", files);
+    const [ambiguous] = check("(`enforcementHook`, `hooks.ts`)", files);
     expect(ambiguous.verdict.kind).toBe("unresolved");
-    const reports = check("See `a/hooks.ts`. (`enforcementHook`, `hooks.ts:2`)", files);
+    const reports = check("See `a/hooks.ts`. (`enforcementHook`, `hooks.ts`)", files);
     expect(reports[0].verdict).toEqual({ kind: "anchored", file: "a/hooks.ts" });
+  });
+
+  test("an anchor too short to tell one line from another", () => {
+    const [report] = check("(`}`, `src/hooks.ts`)");
+    expect(report.verdict.kind).toBe("unanchored");
+  });
+
+  test("a file list, a path or a glob is not an anchor", () => {
+    for (const body of [
+      "`src/a.ts`, `src/hooks.ts`",
+      "`notes/voyage-*`, `src/hooks.ts`",
+      "`.git/config`, `src/hooks.ts`",
+      "`.mcp.json`, `src/hooks.ts`",
+      "`node_modules/`, `src/hooks.ts`",
+      "`/docs/`, `src/hooks.ts`",
+      "`kit/Side Rail.dc.html`, `src/hooks.ts`",
+    ]) {
+      expect({ body, reports: check(body) }).toEqual({ body, reports: [] });
+    }
+    // Code that merely looks dotted still anchors.
+    expect(check("(`redMain.name`, `src/hooks.ts`)", { "src/hooks.ts": "redMain.name\n" })[0]?.verdict.kind).toBe("anchored");
+  });
+
+  test("a dotted name that is no file is prose, not a citation", () => {
+    expect(check("`EXAMPLE`, `process.env` and `x`, `e.g`")).toEqual([]);
+  });
+});
+
+describe("a line citation", () => {
+  test("into a live file fails, and says how to cite the symbol", () => {
+    const reports = check("(`enforcementHook`, `src/hooks.ts:2-4`)");
+    expect(reports.map((r) => r.verdict), "LIVE_LINE_CITATION_FAILS").toEqual([{ kind: "line", file: "src/hooks.ts", found: [2] }]);
+    const [report] = reports;
+    expect(failsCheck(report)).toBe(true);
+    expect(describeReport(report)).toContain("cite the symbol instead: (`anchor`, `src/hooks.ts`)");
+    expect(describeReport(report)).toContain("--write` converts it");
+  });
+
+  test("fails however its range is written, and names what --write cannot fix", () => {
+    for (const body of ["(`export function`, `src/hooks.ts:2,6`)", "(`mutatingHook`, `src/hooks.ts:\n6`)", "See `src/hooks.ts:2`."]) {
+      expect({ body, kinds: check(body).map((r) => r.verdict.kind) }).toEqual({ body, kinds: ["line"] });
+    }
+    expect(describeReport(check("See `src/hooks.ts:2`.")[0])).toContain("it names no anchor");
+    expect(describeReport(check("(`gone`, `src/hooks.ts:2`)")[0])).toContain("its anchor `gone` is not in the file");
+  });
+
+  test("a bare `:line` continues the file cited before it", () => {
+    const reports = check("(`enforcementHook`, `src/hooks.ts:2`) and (`mutatingHook`, `:6`)");
+    expect(reports.map((report) => [report.verdict.kind, report.citation.writtenPath])).toEqual([
+      ["line", "src/hooks.ts"],
+      ["line", "src/hooks.ts"],
+    ]);
+  });
+});
+
+describe("a GitHub permalink pinned to a full commit SHA", () => {
+  const SHA = "96f52cc68f3af993b33878ee2ffcf62d1f8f083d";
+  const pinned = `https://github.com/schlessera/brain-kit/blob/${SHA}/src/hooks.ts#L2`;
+
+  test("passes with a line fragment and no exception, in any link spelling", () => {
+    for (const body of [
+      `See [the hook](${pinned}).`,
+      `See <a href="${pinned}">the hook</a>.`,
+      `[hook]: ${pinned}`,
+      `See \`${pinned}\`.`,
+      `See [the template](https://github.com/schlessera/brain-template/blob/${SHA}/brain.config.ts#L3).`,
+      `See [upstream](https://github.com/oven-sh/bun/blob/${SHA}/src/cli.zig#L12-L20).`,
+    ]) {
+      const reports = check(body);
+      expect({ body, kinds: reports.map((r) => r.verdict.kind), fails: reports.map(failsCheck) }).toEqual({ body, kinds: ["pinned"], fails: [false] });
+    }
+  });
+
+  test("a branch or short SHA is not pinned", () => {
+    for (const ref of ["main", SHA.slice(0, 12)]) {
+      const [report] = check(`See [the hook](https://github.com/schlessera/brain-kit/blob/${ref}/src/hooks.ts#L2).`);
+      expect({ ref, kind: report.verdict.kind }).toEqual({ ref, kind: "unanchored" });
+    }
+  });
+
+  test("into a private repository fails, whatever an exception says", () => {
+    for (const repo of ["brain-ui", "brain", "Brain-UI"]) {
+      const url = `https://github.com/schlessera/${repo}/blob/${SHA}/Dockerfile#L12`;
+      const reports = checkRecords([{ doc: "docs/decisions/x.md", body: `See [it](${url}).` }], tree({}), {
+        [`docs/decisions/x.md|${url}`]: "tried to excuse it",
+      });
+      expect({ repo, kinds: reports.map((r) => r.verdict.kind), fails: reports.map(failsCheck) }).toEqual({ repo, kinds: ["private"], fails: [true] });
+    }
+  });
+
+  test("an exception for a pinned permalink is stale", () => {
+    const body = `See [the hook](${pinned}).`;
+    const exceptions = { [`docs/decisions/x.md|${pinned}`]: "verified historical link" };
+    const reports = checkRecords([{ doc: "docs/decisions/x.md", body }], tree({}), exceptions);
+    expect(exceptionMismatches(reports, exceptions), "PINNED_NEEDS_NO_EXCEPTION").toEqual([
+      { key: `docs/decisions/x.md|${pinned}`, expected: 1, actual: 0 },
+    ]);
   });
 });
 
@@ -128,16 +223,8 @@ describe("what the check cannot verify is reported, not skipped", () => {
   test("a citation into a file that does not exist", () => {
     const [report] = check("(`enforcementHook`, `src/missing.ts:2`)");
     expect(report.verdict.kind).toBe("unresolved");
-  });
-
-  test("a citation with no anchor", () => {
-    const [report] = check("See `src/hooks.ts:2-4`.");
-    expect(report.verdict.kind).toBe("unanchored");
-  });
-
-  test("an anchor too short to tell one line from another", () => {
-    const [report] = check("(`}`, `src/hooks.ts:4`)");
-    expect(report.verdict.kind).toBe("unanchored");
+    const [symbol] = check("(`enforcementHook`, `src/missing.ts`)");
+    expect(symbol.verdict.kind).toBe("unresolved");
   });
 
   test("a citation written outside a code span", () => {
@@ -257,8 +344,10 @@ describe("what the check cannot verify is reported, not skipped", () => {
   });
 
   test("a citation of an extensionless file", () => {
-    const [report] = check("(`FROM oven/bun`, `Dockerfile:1`)", { Dockerfile: "FROM oven/bun\n" });
+    const [report] = check("(`FROM oven/bun`, `Dockerfile`)", { Dockerfile: "FROM oven/bun\n" });
     expect(report.verdict.kind).toBe("anchored");
+    const [line] = check("(`FROM oven/bun`, `Dockerfile:1`)", { Dockerfile: "FROM oven/bun\n" });
+    expect(line.verdict.kind).toBe("line");
     const [external] = check("(`FROM`, `[brain-hosting-template] Dockerfile:217-231`)");
     expect(external.verdict.kind).toBe("external");
   });
@@ -324,13 +413,13 @@ describe("what the check cannot verify is reported, not skipped", () => {
 
   test("a citation wrapped right after its colon is still read", () => {
     const [report] = check("(`enforcementHook`, `src/hooks.ts:\n2-4`)");
-    expect(report?.verdict.kind).toBe("anchored");
+    expect(report?.verdict.kind).toBe("line");
   });
 
   test("a bare line number continuing a citation is reported", () => {
     const reports = check("(`enforcementHook`, `src/hooks.ts:2`/`4`)");
     expect(reports.map((r) => [r.citation.text, r.verdict.kind])).toEqual([
-      ["src/hooks.ts:2", "anchored"],
+      ["src/hooks.ts:2", "line"],
       ["4", "unresolved"],
     ]);
   });
@@ -348,7 +437,7 @@ describe("what the check cannot verify is reported, not skipped", () => {
       ["(`enforcementHook`, `src/hooks.ts:2`) and later `:20\u201324`", [":20\u201324"]],
     ] as [string, string[]][]) {
       const reported = check(body)
-        .filter((r) => r.verdict.kind !== "anchored")
+        .filter((r) => r.verdict.kind !== "line")
         .map((r) => r.citation.text);
       expect({ body, reported }).toEqual({ body, reported: rest });
     }
@@ -375,7 +464,7 @@ describe("what the check cannot verify is reported, not skipped", () => {
       "(`enforcementHook`, `src/hooks.ts:2`) and `4`",
     ]) {
       const reported = check(body)
-        .filter((r) => r.verdict.kind !== "anchored")
+        .filter((r) => r.verdict.kind !== "line")
         .map((r) => r.citation.text);
       expect({ body, reported }).toEqual({ body, reported: ["4"] });
     }
@@ -406,6 +495,10 @@ describe("what the check cannot verify is reported, not skipped", () => {
     expect(check("Serve on `http://localhost:6006/mcp` or `https://example.invalid:8443/x`.")).toEqual(
       [],
     );
+  });
+
+  test("a bare host and port in log text is not a citation", () => {
+    expect(check("The card names it (`CONNECT to api.github.com:443`).")).toEqual([]);
   });
 
   test("CSS and ratios in code spans are not citations", () => {
@@ -442,5 +535,75 @@ describe("parseCitations", () => {
   test("does not take a span joined by anything but a comma for an anchor", () => {
     const [citation] = parseCitations("x.md", "`enforcementHook` in `src/hooks.ts:2`");
     expect(citation.anchor).toBeUndefined();
+  });
+});
+
+describe("--write converts line citations to symbol-only form", () => {
+  const tempDirs: string[] = [];
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("keeps the path as written, drops the lines, and leaves what a person must repair", () => {
+    const doc = [
+      "Range: (`enforcementHook`, `src/hooks.ts:2-4`).",
+      "Continuation: (`mutatingHook`, `:6`).",
+      "Short and wrapped: (`export function`, `hooks.ts:\n2,6`).",
+      "Excepted: (`enforcementHook`, `src/hooks.ts:2`).",
+      "Gone: (`retiredHook`, `src/hooks.ts:9`).",
+      "No anchor: `src/hooks.ts:6`.",
+      "Already symbol-only: (`mutatingHook`, `src/hooks.ts`).",
+    ].join("\n");
+    const result = rewriteRecords(
+      [{ doc: "docs/decisions/x.md", body: doc }],
+      tree({ "src/hooks.ts": SOURCE }),
+      { "docs/decisions/x.md|src/hooks.ts:2": "describes the hook before #1" },
+    );
+    expect(result.records[0]!.body, "CONVERTS_ONLY_ANCHORED_LINE_CITATIONS").toBe([
+      "Range: (`enforcementHook`, `src/hooks.ts`).",
+      "Continuation: (`mutatingHook`, `src/hooks.ts`).",
+      "Short and wrapped: (`export function`, `hooks.ts`).",
+      "Excepted: (`enforcementHook`, `src/hooks.ts:2`).",
+      "Gone: (`retiredHook`, `src/hooks.ts:9`).",
+      "No anchor: `src/hooks.ts:6`.",
+      "Already symbol-only: (`mutatingHook`, `src/hooks.ts`).",
+    ].join("\n"));
+    expect(result.rewrites.map((r) => [r.line, r.before, r.after])).toEqual([
+      [1, "src/hooks.ts:2-4", "src/hooks.ts"],
+      [2, ":6", "src/hooks.ts"],
+      [3, "hooks.ts: 2,6", "hooks.ts"],
+    ]);
+    expect(result.reportsAfter.filter((r) => r.citation.symbol).map((r) => r.verdict.kind)).toEqual(["anchored", "anchored", "anchored", "anchored"]);
+    expect(result.reportsAfter.filter(failsCheck).map((r) => r.citation.text)).toEqual(["src/hooks.ts:9", "src/hooks.ts:6"]);
+  });
+
+  test("the command rewrites files on disk and exits 0 only when nothing fails", () => {
+    const dir = mkdtempSync(join(tmpdir(), "odysseus-citations-write-"));
+    tempDirs.push(dir);
+    mkdirSync(join(dir, "docs/decisions"), { recursive: true });
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "src/voyage.ts"), ["// 1", "export function sailHome() {", "  return 'Ithaca';", "}"].join("\n") + "\n");
+    const docPath = join(dir, "docs/decisions/voyage.md");
+    writeFileSync(docPath, "See (`sailHome`, `src/voyage.ts:2-4`).\n");
+    expect(Bun.spawnSync(["git", "init", "--quiet"], { cwd: dir }).exitCode).toBe(0);
+    const run = (...args: string[]) =>
+      Bun.spawnSync([process.execPath, join(ROOT, "scripts/check-citations.ts"), ...args], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+
+    const read = run("--root", dir);
+    expect(read.exitCode, "READ_ONLY_EXITS_1_ON_A_LINE_CITATION").toBe(1);
+    expect(readFileSync(docPath, "utf8")).toBe("See (`sailHome`, `src/voyage.ts:2-4`).\n");
+
+    const write = run("--write", "--root", dir);
+    const out = write.stdout.toString();
+    expect(write.exitCode, `${out}${write.stderr.toString()}`).toBe(0);
+    expect(readFileSync(docPath, "utf8")).toBe("See (`sailHome`, `src/voyage.ts`).\n");
+    expect(out).toContain("Converted 1 citation(s) to symbol-only form");
+    expect(out).toContain("`src/voyage.ts:2-4` -> `src/voyage.ts`");
+    expect(run(dir).exitCode, "A_BARE_ROOT_IS_ACCEPTED").toBe(0);
+
+    writeFileSync(docPath, "See (`sailAway`, `src/voyage.ts:2`).\n");
+    const stuck = run("--write", "--root", dir);
+    expect(stuck.exitCode, "UNCONVERTIBLE_REMAINING_EXITS_1").toBe(1);
+    expect(readFileSync(docPath, "utf8")).toBe("See (`sailAway`, `src/voyage.ts:2`).\n");
   });
 });

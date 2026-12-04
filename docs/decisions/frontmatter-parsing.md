@@ -2,7 +2,7 @@
 
 Every frontmatter parse in the tree goes through one helper,
 `parseFrontmatter` (`parseFrontmatter`,
-`packages/common/src/frontmatter-parse.ts:34-38`), which always passes
+`packages/common/src/frontmatter-parse.ts`), which always passes
 gray-matter an options object. A lint gate refuses every other way of reaching
 gray-matter's parser. Issue #142 holds the reproductions and the ruling.
 
@@ -54,7 +54,7 @@ maintainer chose option B on #142 on 2026-09-28.
   - Rule 1: gray-matter may be loaded (`import`, `import type`, `export …
     from`, `import x = require()`, `require()`, `import()`, subpaths) only by
     the files in its `ALLOWED` list (`ALLOWED`,
-    `scripts/check-frontmatter-parse.ts:50-72`).
+    `scripts/check-frontmatter-parse.ts`).
   - Rule 2: inside those files, the default binding may only be called with an
     object literal where gray-matter takes its options, or named in a type.
     Aliases, re-exports, `matter.read`, `matter.cache` and variable options
@@ -70,7 +70,7 @@ maintainer chose option B on #142 on 2026-09-28.
 First-party Markdown inputs normally use YAML data. They set `{ dataOnly: true }` at
 this same boundary, which checks the delimiter-selected language before
 calling gray-matter (`assertDataLanguage`,
-`packages/common/src/frontmatter-parse.ts:41-53`). Unlabelled YAML and the
+`packages/common/src/frontmatter-parse.ts`). Unlabelled YAML and the
 case-insensitive `yaml`/`yml` declarations remain supported. Other declarations
 are refused before any engine callback, even on empty blocks. BOM, CRLF,
 custom delimiters and the dependency's no-newline selection are covered.
@@ -109,7 +109,7 @@ last-valid fallback. See the [file-layer contract](../integration-contract/front
 
 Finding the fences without parsing the YAML has one answer too:
 `frontmatterBlock` (`frontmatterBlock`,
-`packages/common/src/frontmatter-block.ts:42-55`), reached through
+`packages/common/src/frontmatter-block.ts`), reached through
 `@schlessera/brain-common/internal/frontmatter-block`. It returns the offsets
 of the opening fence, the inner YAML lines and the end of the block, plus
 whether a closing fence was found, by gray-matter's rule: an optional byte
@@ -136,7 +136,7 @@ write:
 | ui-react `splitFrontmatter` | BOM; a closing fence at the end of the file | the parser's, except that an unclosed block is shown as body rather than swallowed, so the viewer never hides text |
 | ui-server policy review `split` | accepted a `...` closer | the parser's boundary for existing bytes; proposed bytes require strict standalone fences (#3666) |
 
-Rule 3 of the gate (`scanFences`, `scripts/check-frontmatter-parse.ts:222-252`)
+Rule 3 of the gate (`scanFences`, `scripts/check-frontmatter-parse.ts`)
 refuses a hand-written detector in package source: a non-multiline regex
 anchored at a leading `---` (a BOM before it included), `startsWith("---…")`
 and `indexOf`/`lastIndexOf("\n---…")`. Files that emit or post-process a fence

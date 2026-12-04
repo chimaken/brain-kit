@@ -10,6 +10,7 @@
     "noEmit": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "allowJs": true,
     "resolveJsonModule": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
@@ -24,9 +25,19 @@
     "packages/*/stories/**/*.ts",
     "packages/*/stories/**/*.tsx",
     "packages/*/tools/**/*.ts",
+    "packages/*/scripts/**/*.ts",
+    "packages/*/evals/**/*.ts",
+    "packages/core/fixtures/corpus/*.ts",
+    "packages/ui-kit/.storybook/*.ts",
+    "packages/ui-kit/*.config.ts",
+    "packages/ui-kit/vitest.shims.d.ts",
     "scripts/**/*.ts",
+    "scripts/**/*.tsx",
     "tests/**/*.ts",
-    "experiments/**/*.ts"
+    "tests/**/*.tsx",
+    "experiments/**/*.ts",
+    "evals/**/*.ts",
+    "template/**/*.ts"
   ],
   "exclude": ["node_modules"]
 }

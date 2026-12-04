@@ -1,6 +1,6 @@
 /** Deliberately backlog fixture events until its explicit progress checkpoint. */
 import { Transform } from "node:stream";
-import type { launchAgentWorker } from "@schlessera/brain-ui-sdk/internal";
+import type { launchAgentWorker } from "@schlessera/brain-host-runtime/internal";
 
 export function scopePiProgress(worker: ReturnType<typeof launchAgentWorker>) {
   let pending = "", checkpoint: number | undefined, released = false, continued = false;

@@ -10,7 +10,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, Callout, Icon, IconButton, Overlay, Placeholder, TextButton } from "@schlessera/brain-ui-kit";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft } from "../icons.js";
 import type { BrainUiRoot } from "../../root.js";
 import { useBrainUiRoot } from "../../root-context.js";
 
@@ -189,6 +189,17 @@ type DialogPhase =
   | { kind: "failed"; text: string; retry: boolean }
   | { kind: "checking" } | { kind: "still-unknown" };
 
+/**
+ * What a restricted chat does, as the mark-untrusted confirmation states it.
+ * The chat policy panel (D59 P2) prints the first two and its own, fuller,
+ * egress line.
+ */
+export const RESTRICTION_EFFECTS = [
+  "Every outward action asks you first, even ones your policy allows.",
+  "Changes to skills, instructions or memory are flagged in the journal.",
+  "On turns that run through the egress proxy, web access is limited to the untrusted allow-list and sites this chat already contacted. Your other web rules still apply.",
+] as const;
+
 const COPY = {
   forbidden: "You don't have access to this file any more. Nothing was marked.",
   owner: "Only the owner can clear this mark. Nothing changed.",
@@ -196,7 +207,7 @@ const COPY = {
   unreachable: "Couldn't reach your brain. Nothing has changed yet.",
   checking: "Couldn't confirm the change. Checking…",
   stillUnknown: "Still couldn't check. Try again.",
-  proxy: "On turns that run through the egress proxy, web access is limited to the untrusted allow-list and sites this chat already contacted. Your other web rules still apply.",
+  proxy: RESTRICTION_EFFECTS[2],
 } as const;
 
 /**
@@ -282,9 +293,9 @@ function ConfirmDialog({ intent, path, missing, reader, returnTo, onCancel, onDo
         {intent === "mark" ? <>
           <p className="mt-3">From now on, a chat that opens this file with its file tools is treated as handling untrusted content until the chat ends:</p>
           <ul className="mt-2 list-disc space-y-1 pl-5">
-            <li>Every outward action asks you first, even ones your policy allows.</li>
-            <li>Changes to skills, instructions or memory are flagged in the journal.</li>
-            <li data-proxy-bullet="">{COPY.proxy}</li>
+            <li>{RESTRICTION_EFFECTS[0]}</li>
+            <li>{RESTRICTION_EFFECTS[1]}</li>
+            <li data-proxy-bullet="">{RESTRICTION_EFFECTS[2]}</li>
           </ul>
           <p className="mt-3">The agent can still read the file. Chats that already opened it don't change. If the file moves, the mark stays with this path.{reader ? " Only the owner can see or clear it then." : ""}</p>
           {reader ? <p className="mt-3">Only the owner can clear a mark.</p> : null}

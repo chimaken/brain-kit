@@ -1,7 +1,7 @@
 /** Case-18 S7 recovery only. Never repeat a tool call, grant, turn or case. */
 import { expect } from "bun:test";
 import { existsSync } from "node:fs";
-import { NativeBrainManagerError, type NativePoolRecord } from "../../packages/ui-sdk/src/server/native-brain-manager-protocol.js";
+import { NativeBrainManagerError, type NativePoolRecord } from "../../packages/host-runtime/src/server/native-brain-manager-protocol.js";
 import { createReferenceWorktrees, ReferenceWorktreeError } from "../../packages/ui-server/src/brain/reference-worktrees.js";
 import { CHANGING_POOL } from "./reference-worktree-release.js";
 

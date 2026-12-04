@@ -198,12 +198,16 @@ export function resolveWebSearchConfigPath(env: EnvRecord): string {
  * executor runs no credential command (credential exclusion A, 2026-10-15 on
  * #1863), so such a key is `command`: present, but never used.
  */
-export function webSearchKeySource(value: unknown, env: EnvRecord): "literal" | "env" | "command" | "missing" {
+export function webSearchKeySource(
+  value: unknown,
+  env: EnvRecord,
+): "literal" | "env" | "command" | "missing" {
   if (typeof value !== "string" || value.trim() === "") return "missing";
   const trimmed = value.trim();
   if (trimmed.startsWith("!")) return "command";
   const reference = /^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})$/.exec(trimmed);
-  if (reference) return (env[reference[1] ?? reference[2]!] ?? "").trim() !== "" ? "env" : "missing";
+  if (reference)
+    return (env[reference[1] ?? reference[2]!] ?? "").trim() !== "" ? "env" : "missing";
   return "literal";
 }
 
@@ -217,7 +221,7 @@ export function webSearchKeySource(value: unknown, env: EnvRecord): "literal" | 
 export function hasWebSearchCredential(
   spec: WebSearchProviderSpec,
   config: Record<string, unknown>,
-  env: EnvRecord
+  env: EnvRecord,
 ): boolean {
   if (spec.keyless) return true;
   const source = spec.keyField ? webSearchKeySource(config[spec.keyField], env) : "missing";
@@ -248,8 +252,16 @@ export const WEB_TOOL_UNAVAILABLE_FEATURES: readonly WebToolUnavailableFeature[]
   { id: "media", label: "image, video and YouTube analysis", kind: "deferred" },
   { id: "github-clone", label: "GitHub repository cloning", kind: "deferred" },
   { id: "commands", label: "the extension's commands and shortcuts", kind: "deferred" },
-  { id: "browser-cookies", label: "browser-cookie, browser-profile and keyring sign-in", kind: "excluded" },
-  { id: "credential-commands", label: "credential commands (a key written as `!command`)", kind: "excluded" },
+  {
+    id: "browser-cookies",
+    label: "browser-cookie, browser-profile and keyring sign-in",
+    kind: "excluded",
+  },
+  {
+    id: "credential-commands",
+    label: "credential commands (a key written as `!command`)",
+    kind: "excluded",
+  },
 ] as const satisfies readonly WebToolUnavailableFeature[]);
 
 /** The ordered chain currently written in a parsed config, if any. */
@@ -258,7 +270,9 @@ export function readWebSearchRouting(config: Record<string, unknown>): string[] 
   if (!routing || typeof routing !== "object" || Array.isArray(routing)) return [];
   const providers = (routing as Record<string, unknown>).providers;
   if (!Array.isArray(providers)) return [];
-  return providers.filter((id): id is string => typeof id === "string" && Boolean(webSearchProvider(id)));
+  return providers.filter(
+    (id): id is string => typeof id === "string" && Boolean(webSearchProvider(id)),
+  );
 }
 
 /**
@@ -270,7 +284,8 @@ export function readWebSearchOverride(config: Record<string, unknown>): string |
   for (const key of WEB_SEARCH_PROVIDER_KEYS) {
     const value = config[key];
     if (typeof value === "string" && value.trim() && value !== "auto") return value.trim();
-    if (Array.isArray(value) && value.length > 0) return value.filter((v) => typeof v === "string").join(", ");
+    if (Array.isArray(value) && value.length > 0)
+      return value.filter((v) => typeof v === "string").join(", ");
   }
   return null;
 }
@@ -294,13 +309,11 @@ export interface WebSearchBrief {
  */
 export function webSearchBrief(
   config: Record<string, unknown>,
-  opts: { toolName: string; env: EnvRecord }
+  opts: { toolName: string; env: EnvRecord },
 ): WebSearchBrief {
   const env = opts.env;
   const override = readWebSearchOverride(config);
-  const ids = override
-    ? override.split(",").map((s) => s.trim())
-    : readWebSearchRouting(config);
+  const ids = override ? override.split(",").map((s) => s.trim()) : readWebSearchRouting(config);
   const providers = ids
     .map((id) => webSearchProvider(id))
     .filter((spec): spec is WebSearchProviderSpec => Boolean(spec))

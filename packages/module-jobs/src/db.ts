@@ -1,6 +1,7 @@
-import { Database } from "bun:sqlite";
+import { Database, constants } from "bun:sqlite";
+import { statSync } from "node:fs";
 
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS jobs_metadata (
@@ -54,14 +55,11 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_jobs_fingerprint ON jobs(fingerprint);
-CREATE INDEX IF NOT EXISTS idx_jobs_company_normalized ON jobs(company_normalized);
-CREATE INDEX IF NOT EXISTS idx_jobs_title_normalized ON jobs(title_normalized);
 CREATE INDEX IF NOT EXISTS idx_jobs_review_status ON jobs(review_status);
 CREATE INDEX IF NOT EXISTS idx_jobs_relevance_score ON jobs(relevance_score DESC);
-CREATE INDEX IF NOT EXISTS idx_jobs_published_at ON jobs(published_at);
 CREATE INDEX IF NOT EXISTS idx_jobs_last_seen_at ON jobs(last_seen_at);
 CREATE INDEX IF NOT EXISTS idx_jobs_source ON jobs(source);
-CREATE INDEX IF NOT EXISTS idx_jobs_is_duplicate ON jobs(is_duplicate);
+CREATE INDEX IF NOT EXISTS idx_jobs_duplicate_of ON jobs(duplicate_of);
 
 CREATE VIRTUAL TABLE IF NOT EXISTS jobs_fts USING fts5(
   title, company, description_text, tags,
@@ -90,8 +88,13 @@ CREATE INDEX IF NOT EXISTS idx_scrape_runs_source ON scrape_runs(source);
  * Open (creating if needed) the jobs database at `path`. The path is supplied
  * by the caller — the CLI resolves it from module config (`dbPath`, default
  * `<root>/jobs.db`); tests pass `:memory:`.
+ *
+ * `readonly: true` opens an existing database for reading only: no journal-mode
+ * pragma and no schema work, so it works on a read-only file or mount. The read
+ * paths use no column a migration added, so an older schema reads as it is.
  */
-export function openDatabase(path: string, options: { create?: boolean } = {}): Database {
+export function openDatabase(path: string, options: { create?: boolean; readonly?: boolean } = {}): Database {
+  if (options.readonly) return openReadOnly(path);
   const db = new Database(path, { readwrite: true, create: options.create ?? true });
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA journal_mode = WAL");
@@ -103,20 +106,62 @@ export function openDatabase(path: string, options: { create?: boolean } = {}): 
   return db;
 }
 
-function initSchema(db: Database): void {
-  db.exec(SCHEMA_SQL);
+/**
+ * A WAL database needs its `-shm` index; where that file cannot be created (a
+ * read-only directory or mount) SQLite refuses even a read. When no `-wal`
+ * holds content beyond the main file, the main file is the whole database and
+ * is read as immutable. With `-wal` content the error stands: the main file
+ * alone would silently return older rows. An immutable read takes no lock, so
+ * a writer elsewhere changing the file mid-read can fail or skew that one
+ * read; it can never change the file.
+ */
+function openReadOnly(path: string): Database {
+  const db = new Database(path, { readonly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.query("SELECT 1 FROM sqlite_master LIMIT 1").get();
+    return db;
+  } catch (error) {
+    db.close();
+    const code = (error as { code?: unknown }).code;
+    if (code !== "SQLITE_READONLY_DIRECTORY" && code !== "SQLITE_CANTOPEN") throw error;
+    if ((statSync(`${path}-wal`, { throwIfNoEntry: false })?.size ?? 0) > 0) throw error;
+  }
+  const uri = `file:${path.replace(/[%?#]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}?immutable=1`;
+  return new Database(uri, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
+}
 
+function schemaVersion(db: Database): number | null {
+  const table = db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'jobs_metadata'").get();
+  if (!table) return null;
   const row = db.query("SELECT value FROM jobs_metadata WHERE key = 'schema_version'").get() as
     | { value: string }
     | null;
+  return row ? Number(row.value) : null;
+}
 
-  if (!row) {
+/**
+ * An up-to-date database is only read, so opening it takes no write lock
+ * (#4809). Creation and migration run in one immediate transaction: a second
+ * process migrating at the same time waits for it, then re-reads the version
+ * and finds nothing left to do.
+ */
+function initSchema(db: Database): void {
+  const current = schemaVersion(db);
+  if (current !== null && current >= SCHEMA_VERSION) return;
+  db.transaction(() => migrate(db)).immediate();
+}
+
+function migrate(db: Database): void {
+  db.exec(SCHEMA_SQL);
+
+  const version = schemaVersion(db);
+
+  if (version === null) {
     db.query("INSERT INTO jobs_metadata (key, value) VALUES ('schema_version', ?)").run(
       String(SCHEMA_VERSION)
     );
   } else {
-    const version = Number(row.value);
-
     // v2: scored_at column — NULL means "not yet scored". Replaces the old
     // relevance_score = 0 sentinel, which re-scored legitimately zero-scored
     // jobs on every run.
@@ -129,24 +174,21 @@ function initSchema(db: Database): void {
       db.exec("UPDATE jobs SET scored_at = scraped_at WHERE score_breakdown IS NOT NULL");
       db.query("UPDATE jobs_metadata SET value = ? WHERE key = 'schema_version'").run("2");
     }
+
+    // v3: without statistics the planner preferred the boolean
+    // `is_duplicate` index over `fingerprint`, so every dedup group read
+    // every non-duplicate row (#4810). That index and three no statement
+    // uses are dropped here, once; `SCHEMA_SQL` no longer names them, so an
+    // ordinary open of an up-to-date database performs no write (#4809).
+    // `SCHEMA_SQL` above has already created `idx_jobs_duplicate_of`.
+    if (version < 3) {
+      db.exec("DROP INDEX IF EXISTS idx_jobs_is_duplicate");
+      db.exec("DROP INDEX IF EXISTS idx_jobs_company_normalized");
+      db.exec("DROP INDEX IF EXISTS idx_jobs_title_normalized");
+      db.exec("DROP INDEX IF EXISTS idx_jobs_published_at");
+      db.query("UPDATE jobs_metadata SET value = ? WHERE key = 'schema_version'").run("3");
+    }
   }
-
-  // Seed neutral classification-threshold fallbacks (idempotent). These are
-  // overridden by the criteria file's `queueThreshold`/`dismissThreshold`.
-  const seedDefault = db.query("INSERT OR IGNORE INTO jobs_metadata (key, value) VALUES (?, ?)");
-  seedDefault.run("queue_threshold", "60");
-  seedDefault.run("dismiss_threshold", "35");
-}
-
-export function getMetadata(db: Database, key: string): string | null {
-  const row = db.query("SELECT value FROM jobs_metadata WHERE key = ?").get(key) as
-    | { value: string }
-    | null;
-  return row?.value ?? null;
-}
-
-export function setMetadata(db: Database, key: string, value: string): void {
-  db.query("INSERT OR REPLACE INTO jobs_metadata (key, value) VALUES (?, ?)").run(key, value);
 }
 
 export function getLastCursor(db: Database, source: string): string | null {

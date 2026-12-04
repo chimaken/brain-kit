@@ -38,6 +38,7 @@
 // adds the new ones and leaves the rest alone.
 
 import { labelsFor } from "./labels.ts";
+import { gh as ghCommand } from "./lib/gh";
 
 const OWNER = "schlessera";
 const TITLE = "brain-kit roadmap";
@@ -68,7 +69,8 @@ export const TRACKS: Record<string, { epics: number[]; also: number[]; repo: str
   ],
   Hardening: [{ epics: [1343, 1636, 1642, 1643, 1644, 1645, 1646, 1647, 1668, 1863, 2539, 2554, 2765, 3234, 3428, 3596, 3597, 3598, 3669, 3813], also: [38, 152, 251, 282, 1391], repo: "schlessera/brain-kit" }],
   Reliability: [{
-    epics: [89, 191, 366, 367, 577, 578, 735, 736, 902, 1342, 1344, 1346, 1347, 1392, 1767, 1777, 1779, 1849, 2045, 2540, 2542, 2565, 2587, 2753, 2850, 2934, 2948, 2963, 3133],
+    epics: [89, 191, 366, 367, 577, 578, 735, 736, 902, 1342, 1344, 1346, 1347, 1392, 1767, 1777, 1779, 1849, 2045, 2540, 2542, 2565, 2587, 2753, 2850, 2934, 2948, 2963, 3133,
+      4658, 4659, 4660, 4661, 4662, 4663, 4664, 4665, 4666, 4667, 4668],
     also: [30, 31, 58, 61, 65, 66, 72, 142, 210, 243, 254, 286, 290, 544, 547, 591, 598, 1152, 1365, 1366],
     repo: "schlessera/brain-kit",
   }],
@@ -104,25 +106,12 @@ interface ProjectField {
  * and run the real orchestration end to end without a network.
  */
 export const runtime = {
-  gh: spawnGh,
+  gh: (args: string[]) => ghCommand(args),
   log: (line: string) => console.log(line),
   error: (line: string) => console.error(line),
 };
 
-function gh(args: string[]): Promise<string> {
-  return runtime.gh(args);
-}
-
-async function spawnGh(args: string[]): Promise<string> {
-  const child = Bun.spawn(["gh", ...args], { stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  if (code !== 0) throw new Error(`gh ${args.join(" ")} failed (${code}):\n${stderr.trim()}`);
-  return stdout;
-}
+const gh = (args: string[]): Promise<string> => runtime.gh(args);
 
 interface Project {
   number: number;
@@ -373,17 +362,6 @@ export function statusFor(
 
 export type BlockerState = "open" | "closed";
 
-/**
- * The blockers an issue body names, as `owner/repo#number`.
- *
- * The convention is `Blocked by #N` on its own line (`docs/process/github.md`).
- * Prose that merely mentions being blocked names nothing a script can check,
- * and a line inside a code fence is an example, not a dependency.
- */
-export function blockersIn(body: string, repo: string): string[] {
-  return parseBlockers(body, repo).refs;
-}
-
 /** `#12`, `owner/repo#12`, or a GitHub issue or pull request URL. */
 const BLOCKER_REF =
   /^(?:([\w.-]+\/[\w.-]+)?#(\d+)|https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/(?:issues|pull)\/(\d+)(?:[#?]\S*?)?)(?=$|[\s,.;:)!?])/;
@@ -392,7 +370,12 @@ const BLOCKER_REF =
 const MENTIONS_BLOCKED_BY = /blocked[\s_*`~-]*by(?![a-z])/i;
 
 /**
- * The blockers an issue body names, and the declarations it could not read.
+ * The blockers an issue body names, as `owner/repo#number`, and the
+ * declarations it could not read.
+ *
+ * The convention is `Blocked by #N` on its own line (`docs/process/github.md`).
+ * Prose that merely mentions being blocked names nothing a script can check,
+ * and a line inside a code fence is an example, not a dependency.
  *
  * A declaration is a `Blocked by` line whose text starts with a list of
  * references (`#1`, `#1, #2`, `#1 and o/r#2`); anything after the list is

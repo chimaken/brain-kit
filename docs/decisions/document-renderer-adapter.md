@@ -9,14 +9,14 @@ interface and does not become one at 1.0.
 
 The type describes the PDF, PNG and shutdown operations core uses from the
 Puppeteer package (`DocumentRenderer`,
-`packages/core/src/providers/renderers/puppeteer.ts:12-16`). It lives beside
+`packages/core/src/providers/renderers/puppeteer.ts`). It lives beside
 that package's loader, marked `@internal`, rather than beside public provider
 seams. Its only internal consumer is the loader's return type.
 
 `resolveDocumentRenderer` dynamically imports that one optional package and
 returns its `createRenderer` result. If the import fails, it explains how to
 install the package and that HTML rendering works without it
-(`resolveDocumentRenderer`, `packages/core/src/providers/renderers/puppeteer.ts:37-56`).
+(`resolveDocumentRenderer`, `packages/core/src/providers/renderers/puppeteer.ts`).
 Core's public entry points do not export the adapter type or loader, and
 configuration has no passed-in renderer or renderer registry.
 

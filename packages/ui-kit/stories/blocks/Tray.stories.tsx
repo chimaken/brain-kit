@@ -187,7 +187,7 @@ export const Controlled = meta.story({
 
 /** A parent owning the value, the way the recordings tray does. */
 export const ControlledByParent = meta.story({
-  render: (args) => {
+  render: function ControlledByParentStory(args) {
     const [open, setOpen] = useState(false);
     return <Tray {...args} open={open} onOpenChange={setOpen} />;
   },

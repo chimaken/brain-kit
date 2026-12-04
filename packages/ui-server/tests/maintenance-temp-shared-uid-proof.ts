@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chmodSync, chownSync, existsSync, mkdirSync, mkdtempSync, lstatSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client";
-import { ledgerLine } from "../../ui-sdk/tests/maintenance-temp-ledger-protocol";
+import { ledgerLine } from "../../host-runtime/tests/maintenance-temp-ledger-protocol";
 assert.equal(process.getuid?.(),0,"this explicit UID proof requires a root fixture launcher");
 const previousMask=process.umask(0o007);
 // This proof starts as root: keep its shared state outside every ambient host mask.

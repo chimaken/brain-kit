@@ -1,6 +1,6 @@
 import { FIRST_PARTY_FAILURE_CLASSES } from "@schlessera/brain-ui-sdk/protocol";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { describeRetry } from "@schlessera/brain-ui-sdk/server";
+import { describeRetry, textOfParts, usageTokenCount } from "@schlessera/brain-ui-sdk/server";
 import type {
   BackendActivityEvent,
   ServerMessage,
@@ -12,6 +12,22 @@ import { usageLimitText } from "./usage-limit.js";
 import { hostRefusal } from "./host-refusal.js";
 import { AUTH_ERROR_CLASSES } from "./subscription.js";
 import { usageFromResult, CompletedResponseUsage } from "./usage.js";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function parseToolProgress(msg: unknown): { toolName: string; elapsedSeconds?: number } | null {
+  if (!isRecord(msg) || msg.type !== "tool_progress") return null;
+  if (typeof msg.tool_name !== "string" || msg.tool_name.trim().length === 0) return null;
+  const elapsed =
+    typeof msg.elapsed_time_seconds === "number" &&
+    Number.isFinite(msg.elapsed_time_seconds) &&
+    msg.elapsed_time_seconds >= 0
+      ? msg.elapsed_time_seconds
+      : undefined;
+  return { toolName: msg.tool_name, ...(elapsed !== undefined ? { elapsedSeconds: elapsed } : {}) };
+}
 
 /**
  * Stateful adapter that converts Claude SDK streaming messages to our
@@ -75,7 +91,7 @@ export class StreamAdapter {
             && !this.firstMainRequest && event.type === "message_start") {
           this.firstMainRequest = true;
           const u = event.message.usage;
-          const token = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : null;
+          const token = usageTokenCount;
           // Runtime title requests are not root stream events. Model equality
           // cannot establish provenance; child channels are excluded above.
           this.report({ kind: "first_request_cache", usage: { inputTokens: token(u.input_tokens),
@@ -145,10 +161,7 @@ export class StreamAdapter {
           this.usageLimitStop = true;
           this.apiError = this.failure(FIRST_PARTY_FAILURE_CLASSES.rate_limit, limitText, undefined);
         } else if (!parentToolUseId && msg.error) {
-          const text = msg.message.content
-            .map((block) => (block.type === "text" ? block.text : ""))
-            .join("")
-            .trim();
+          const text = textOfParts(msg.message.content, "").trim();
           if (!hostRefusal(text, statusFromText(text)) && AUTH_ERROR_CLASSES.has(msg.error)) {
             this.report({ kind: "auth_failure", errorClass: msg.error, ...(text ? { message: text } : {}) });
           }
@@ -197,18 +210,17 @@ export class StreamAdapter {
       case "user": {
         // User messages in the SDK stream contain tool_result blocks
         // (the output of tools that were executed)
-        const content = (msg as any).message?.content;
+        const rawMessage = (msg as { message?: { content?: unknown } }).message;
+        const content = rawMessage?.content;
         if (Array.isArray(content)) {
           for (const block of content) {
-            if (block.type === "tool_result") {
+            if (!isRecord(block)) continue;
+            if (block.type === "tool_result" && typeof block.tool_use_id === "string") {
               const output =
                 typeof block.content === "string"
                   ? block.content
                   : Array.isArray(block.content)
-                    ? block.content
-                        .filter((b: any) => b.type === "text")
-                        .map((b: any) => b.text)
-                        .join("\n")
+                    ? textOfParts(block.content, "\n")
                     : String(block.content ?? "");
 
               messages.push({
@@ -217,7 +229,7 @@ export class StreamAdapter {
                 output,
                 isError: block.is_error === true,
               });
-            } else if (block.type === "text" && parentToolUseId && block.text) {
+            } else if (block.type === "text" && parentToolUseId && typeof block.text === "string" && block.text) {
               this.report({
                 kind: "subagent_transcript",
                 toolUseId: parentToolUseId,
@@ -362,20 +374,20 @@ export class StreamAdapter {
         break;
       }
 
-      case "tool_progress" as any: {
-        const tp = msg as any;
-        // Subagent tool progress stays off the main status line.
-        if (parentToolUseId) break;
-        messages.push({
-          type: "status",
-          status: "tool_executing",
-          detail: `${tp.tool_name}... (${Math.round(tp.elapsed_time_seconds)}s)`,
-        });
+      default: {
+        const progress = parseToolProgress(msg);
+        if (progress && !parentToolUseId) {
+          messages.push({
+            type: "status",
+            status: "tool_executing",
+            detail:
+              progress.elapsedSeconds !== undefined
+                ? `${progress.toolName}... (${Math.round(progress.elapsedSeconds)}s)`
+                : `${progress.toolName}...`,
+          });
+        }
         break;
       }
-
-      default:
-        break;
     }
 
     return messages;
@@ -473,12 +485,4 @@ function errorDetail(subtype: string): string {
     default:
       return "execution";
   }
-}
-
-/**
- * Stateless convenience for tests and one-off message adaptation.
- * For production streaming, use a StreamAdapter instance instead.
- */
-export function adaptStreamEvent(msg: SDKMessage): ServerMessage[] {
-  return new StreamAdapter().adapt(msg);
 }

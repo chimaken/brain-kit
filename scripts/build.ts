@@ -3,14 +3,18 @@ import { executeBuild } from "./build-execution";
 import { selectBuildPackages } from "./publishable-packages.ts";
 import { advanceOutputGeneration, ensureWorkspaceLease } from "./workspace-lease.mjs";
 
-// Build order is not load-bearing: each package's tsconfig.build.json extends
-// the root tsconfig, whose customConditions ["bun"] resolve cross-package
-// imports to the sibling's src/, never to emitted .d.ts. What consumers get
-// from dist is checked separately, after this script, by
+// Every package's tsconfig.build.json is a composite project (#5255, #5257):
+// it clears the root tsconfig's customConditions ["bun"] and reads its
+// siblings' emitted .d.ts through project references that mirror its
+// manifest (tests/build-references.test.ts). Each package builds with
+// `tsc -b`, which builds a referenced project first when it is out of date,
+// so a project the publish order puts later is still compiled once, before
+// its dependent. The root tsconfig.build.json is the solution config that
+// references every package, for `tsc -b` over the whole graph. What consumers
+// get from dist is checked separately, after this script, by
 // scripts/check-dist-types.ts. The packages come from their manifests, in the
 // same dependency-first order the release publishes them
-// (scripts/publishable-packages.ts), so a future resolution change fails
-// loudly instead of subtly.
+// (scripts/publishable-packages.ts).
 //
 //   bun scripts/build.ts [--for <dir>[,<dir>…]] [--jobs=1|2] [--force] [--dry-run [root]]
 //
@@ -19,9 +23,10 @@ import { advanceOutputGeneration, ensureWorkspaceLease } from "./workspace-lease
 // --jobs=2 opts a single CI workspace into bounded dependency-level builds.
 // The default stays serial, including two concurrent private unit workspaces.
 //
-// Rebuild every selected package. Persistent reuse is unavailable until effective
-// configuration, installed producers and runtime inputs are qualified (#2319).
-// --force remains accepted; ordinary builds already follow the same safe path.
+// A package whose recorded build fingerprint still matches its inputs and
+// outputs, and none of whose references was rebuilt, is reused
+// (scripts/build-fingerprint.ts, docs/decisions/incremental-build.md).
+// --force rebuilds every selected package from a clean output.
 const args = process.argv.slice(2);
 let dryRun = false, force = false, dryRoot: string | undefined, directories: string[] | undefined;
 let jobs = 1, jobsSeen = false;
@@ -57,11 +62,4 @@ if (coordinated !== undefined) process.exit(coordinated);
 // Revoke any live invocation's build before the first output mutation, so a
 // failed or cancelled build here cannot leave an outer receipt describing dist.
 const generation = advanceOutputGeneration(root);
-// Intent requests this one operation; its independent qualification and actual
-// captured input/output checks supply authority. Unqualified contexts rebuild.
-if (process.env.BRAIN_CI_BUILD_OPERATION === "isolated-v1") {
-  const { attemptCiBuild } = await import("./ci-build-operation");
-  const code = await attemptCiBuild(root, { directories, jobs: jobs as 1 | 2, force });
-  if (code !== undefined) process.exit(code);
-}
-process.exitCode = await executeBuild(root, packages, jobs as 1 | 2, directories !== undefined, generation);
+process.exitCode = await executeBuild(root, packages, jobs as 1 | 2, directories !== undefined, generation, force);

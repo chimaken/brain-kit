@@ -5,15 +5,15 @@ import { approvalRequestFrame } from "../src/ws/frames.js";
  * confirmations (destructive-bash patterns) can neither be remembered nor
  * auto-answered — the seatbelt stays per-use. Plus the management routes.
  */
-import { describe, test, expect, beforeEach, afterEach } from "bun:test";
-import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
+import { describe, test, expect, beforeEach, afterEach, spyOn } from "bun:test";
 import type {
   AgentBackend,
   PermissionDecision,
   PermissionRequest,
 } from "@schlessera/brain-ui-sdk/server";
 import { createWsHandlers } from "../src/ws/connection";
-import type { WSContext } from "../src/ws/clients";
+import { resultFrame } from "./helpers/fake-backend";
+import { fakeClient } from "./helpers/fake-socket";
 import type { ToolPermissions } from "../src/ws/host";
 import { createToolPermissionRoutes } from "../src/routes/tool-permissions";
 import { getAutoAllowedTools, setAutoAllowedTools } from "../src/db/settings";
@@ -28,6 +28,7 @@ import {
 } from "./helpers/test-host";
 import { testAuthorization, testPrincipal } from "./helpers/principal";
 import { handleClientMessage as dispatchAs } from "../src/ws/dispatch";
+import { until as waitFor } from "../../../tests/helpers/until";
 
 interface TurnControl {
   request: (req: Omit<PermissionRequest, "toolUseId">, id: string) => Promise<PermissionDecision>;
@@ -59,15 +60,7 @@ function permissionBackend() {
       controls.push({
         request: (r, id) => req.bridge.requestPermission({ ...r, toolUseId: id }),
         finish: () => {
-          req.bridge.emit({
-            type: "result",
-            sessionId,
-            outcome: "success",
-            costUsd: 0,
-            durationMs: 1,
-            numTurns: 1,
-            isError: false,
-          });
+          req.bridge.emit(resultFrame(sessionId));
           resolveDone();
         },
       });
@@ -83,19 +76,6 @@ function permissionBackend() {
   return { backend, controls };
 }
 
-function fakeClient() {
-  const sent: ServerMessage[] = [];
-  const ws: WSContext = { send: (data: string) => sent.push(JSON.parse(data) as ServerMessage) };
-  return { ws, sent };
-}
-
-async function waitFor(cond: () => boolean): Promise<void> {
-  for (let i = 0; i < 200; i++) {
-    if (cond()) return;
-    await new Promise((r) => setTimeout(r, 5));
-  }
-  throw new Error("waitFor timed out");
-}
 
 /** In-memory grants store mirroring the app's db-backed one. */
 function memoryGrants(initial: string[] = []) {
@@ -287,20 +267,96 @@ describe("always-allow grants over the ws bridge", () => {
       void controls[0]!.request({ toolName: "gmail_modify", input: googleCard, kind: "google" }, "google-owner").then(value => { decision = value; });
       await waitFor(() => host.coordinator.pendingApprovals.size === 1);
       const frame = client.sent.find(frame => frame.type === "tool_approval_request") as { turnId: string };
-      const other = fakeClient();
-      for (const answer of [{ type: "tool_approval" as const }, { type: "tool_denial" as const, message: "No." }]) {
-        await dispatchAs(testHost(), other.ws, { ...answer, toolUseId: "google-owner", turnId: frame.turnId, channel: "card" },
-          { principal: testPrincipal("penelope"), authorization: testAuthorization("penelope") });
-      }
-      await new Promise(resolve => setTimeout(resolve, 20));
-      expect(decision, "GOOGLE_CARD_OWNER_ONLY_ANSWER").toBeNull();
-      expect(host.coordinator.pendingApprovals.size).toBe(1);
-      await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "google-owner", turnId: frame.turnId, channel: "card" });
-      await waitFor(() => decision !== null);
-      expect(decision as PermissionDecision | null).toEqual({ behavior: "allow" });
-      controls[0]!.finish();
+      const other = fakeClient(), emits = spyOn(host.log, "emit");
+      try {
+        for (const answer of [{ type: "tool_approval" as const }, { type: "tool_denial" as const, message: "No." }]) {
+          await dispatchAs(testHost(), other.ws, { ...answer, toolUseId: "google-owner", turnId: frame.turnId, channel: "card" },
+            { principal: testPrincipal("penelope"), authorization: testAuthorization("penelope") });
+        }
+        expect(emits.mock.calls.map(([record]) => record).filter(record => String(record.body).includes("from a non-owner ignored")), "GOOGLE_NON_OWNER_WARNINGS").toEqual([
+          { severityText: "WARN", body: "google card answer from a non-owner ignored", attributes: { "tool.name": "gmail_modify", "toolUse.id": "google-owner" } },
+          { severityText: "WARN", body: "google card denial from a non-owner ignored", attributes: { "tool.name": "gmail_modify", "toolUse.id": "google-owner" } },
+        ]);
+        expect(decision, "GOOGLE_CARD_OWNER_ONLY_ANSWER").toBeNull();
+        expect(host.coordinator.pendingApprovals.size).toBe(1);
+        await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "google-owner", turnId: frame.turnId, channel: "card" });
+        await waitFor(() => decision !== null);
+        expect(decision as PermissionDecision | null).toEqual({ behavior: "allow" });
+      } finally { emits.mockRestore(); controls[0]!.finish(); }
     });
   }
+  for (const shape of ["read", "mail"] as const) test(`google cross-answer refuses ${shape} pending shape`, async () => {
+    const { backend, controls } = permissionBackend(); setBackendForTests(backend);
+    const { host, client } = await startTurn(controls);
+    const input = shape === "read"
+      ? { request: "read", operation: "gmail.thread.get", tool: "get_thread", arguments: {}, choices: ["ALLOW_ONCE", "DENY_ONCE"], sessionGrant: true }
+      : googleCard;
+    let decision: PermissionDecision | null = null;
+    void controls[0]!.request({ toolName: "gmail", kind: "google", input }, "cross-answer").then(value => { decision = value; });
+    try {
+      await waitFor(() => host.coordinator.pendingApprovals.size === 1);
+      const frame = client.sent.find(frame => frame.type === "tool_approval_request") as { turnId: string };
+      await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "cross-answer", turnId: frame.turnId,
+        ...(shape === "read" ? { always: true } : { updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }) });
+      expect(host.coordinator.pendingApprovals.has("cross-answer"), "GOOGLE_CROSS_ANSWER_PENDING").toBe(true);
+      expect(decision, "GOOGLE_CROSS_ANSWER_NO_DECISION").toBeNull();
+      expect(client.sent.filter(frame => frame.type === "tool_approval_request").length, "GOOGLE_CROSS_ANSWER_REDELIVERED").toBe(2);
+    } finally { controls[0]!.finish(); }
+  });
+
+  test("google cards never use or populate toolAutoAllow and validate choices before claiming", async () => {
+    const { backend, controls } = permissionBackend(); setBackendForTests(backend);
+    const tool = "brain_google_gmail_read";
+    const { tp, set } = memoryGrants([tool]); setToolPermissionsForTests(tp);
+    const { host, client } = await startTurn(controls);
+    let decision: PermissionDecision | null = null;
+    const request = { toolName: tool, kind: "google" as const, input: { request: "read", operation: "gmail.thread.get", tool: "get_thread", arguments: { threadId: "19a0c3d2e4f50601" },
+      choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"], sessionGrant: true } };
+    const pending = controls[0]!.request(request, "google-card").then(value => { decision = value; });
+    try {
+      await waitFor(() => host.coordinator.pendingApprovals.size === 1 || decision !== null);
+      expect(decision, "GOOGLE_NOT_AUTO_ALLOWED").toBeNull();
+      const frame = client.sent.find(frame => frame.type === "tool_approval_request") as { turnId: string; rememberable?: boolean };
+      expect(frame.rememberable, "GOOGLE_NOT_REMEMBERABLE").toBe(false);
+      set.clear();
+      for (const extra of [{ updatedInput: { choice: "UNKNOWN" } }, { updatedInput: { choice: "ALLOW_TOOL_ALWAYS" }, forSession: true },
+        { updatedInput: { choice: "ALLOW_ONCE" }, forSession: true, channel: "voice" as const }]) {
+        await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "google-card", turnId: frame.turnId, ...extra });
+        expect(host.coordinator.pendingApprovals.size, "GOOGLE_INVALID_ANSWER_STAYS_PENDING").toBe(1);
+        expect(decision).toBeNull();
+      }
+      await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "google-card", turnId: frame.turnId, updatedInput: { choice: "ALLOW_ONCE" }, forSession: true, always: true });
+      await pending;
+      expect(decision as PermissionDecision | null, "GOOGLE_SESSION_CHOICE_REACHES_HOST").toEqual({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true, always: true });
+      expect([...set], "GOOGLE_NOT_REMEMBERED").toEqual([]);
+    } finally { controls[0]!.finish(); }
+  });
+
+  test("google only an owner can grant or deny and a real denial is marked", async () => {
+    const { backend, controls } = permissionBackend(); setBackendForTests(backend);
+    const { host, client } = await startTurn(controls);
+    const request = { toolName: "brain_google_gmail_read", kind: "google" as const, input: { request: "read", operation: "gmail.thread.get", tool: "get_thread", arguments: {},
+      choices: ["ALLOW_ONCE", "DENY_ONCE"], sessionGrant: false } };
+    let decision: PermissionDecision | null = null;
+    const pending = controls[0]!.request(request, "google-owner").then(value => { decision = value; });
+    try {
+      await waitFor(() => host.coordinator.pendingApprovals.size === 1);
+      const frame = client.sent.find(frame => frame.type === "tool_approval_request") as { turnId: string };
+      await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "google-owner", turnId: frame.turnId, updatedInput: { choice: "ALLOW_ONCE" }, forSession: true });
+      expect(host.coordinator.pendingApprovals.size, "GOOGLE_UNOFFERED_GRANT_STAYS_PENDING").toBe(1);
+      const stranger = fakeClient();
+      const handlers = createWsHandlers(host, { ...testPrincipal(), id: "eurylochus", kind: "agent", authMethod: "delegated" });
+      await handlers.onOpen(openEvt, stranger.ws);
+      for (const reply of [{ type: "tool_approval", updatedInput: { choice: "ALLOW_ONCE" } }, { type: "tool_denial", message: "Keep weaving" }]) {
+        await handlers.onMessage({ data: JSON.stringify({ ...reply, toolUseId: "google-owner", turnId: frame.turnId }) } as MessageEvent, stranger.ws);
+        expect(decision, "GOOGLE_NONOWNER_CANNOT_ANSWER").toBeNull();
+        expect(host.coordinator.pendingApprovals.size, "GOOGLE_NONOWNER_CARD_STAYS_PENDING").toBe(1);
+      }
+      await handleClientMessage(client.ws, { type: "tool_denial", toolUseId: "google-owner", turnId: frame.turnId, message: "Keep weaving" });
+      await pending;
+      expect(decision as PermissionDecision | null, "GOOGLE_OWNER_DENIAL_MARKED").toEqual({ behavior: "deny", message: "Keep weaving", userDenied: true });
+    } finally { controls[0]!.finish(); }
+  });
 
   test("Actor always approval reaches its consent service without remembering the generic execution tool", async () => {
     const { backend, controls } = permissionBackend();

@@ -84,7 +84,7 @@
 // which is `["bun"]`: the augmentation belongs to the two files that run in a
 // browser, not to every file in the repo.
 /// <reference types="@vitest/browser/matchers" />
-import { expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 import { page, commands } from "vitest/browser";
 
 import * as agentOrbit from "../../stories/agents/AgentOrbit.stories.js";
@@ -119,6 +119,7 @@ import * as gmThread from "../../stories/google/GmailThread.stories.js";
 import * as gmMessage from "../../stories/google/GmailMessage.stories.js";
 import * as googleApprovals from "../../stories/google/GoogleApprovalList.stories.js";
 import * as googleAllowances from "../../stories/google/GoogleAllowanceList.stories.js";
+import * as gReadApproval from "../../stories/google/GoogleReadApprovalCard.stories.js";
 import * as commandPalette from "../../stories/desktop/CommandPalette.stories.js";
 import * as sideRail from "../../stories/desktop/SideRail.stories.js";
 import * as iconButton from "../../stories/primitives/IconButton.stories.js";
@@ -132,6 +133,7 @@ import * as morningDigest from "../../stories/screens/MorningDigest.stories.js";
 import * as runDetail from "../../stories/screens/RunDetail.stories.js";
 import * as weeklyReview from "../../stories/screens/WeeklyReview.stories.js";
 import * as discButton from "../../stories/chrome/DiscButton.stories.js";
+import * as chatPolicy from "../../stories/chrome/ChatPolicy.stories.js";
 import * as suggestionChips from "../../stories/conversation/SuggestionChips.stories.js";
 
 /** What CSF Next hands back: a composed story that renders and plays itself.
@@ -179,8 +181,39 @@ interface ComposedStory {
  */
 const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
 
+/**
+ * Every subject is captured at full painted scale (#5291). Vitest fits its
+ * iframe into the outer page with a CSS scale, and Playwright's 1280×720 page
+ * held the default 414×896 frame at 0.8036. The capture then ended in a partly
+ * covered pixel column, which blended with the white page outside in one
+ * `browser_determinism` pass and not in the next: 720 pixels apart on every
+ * dark screen. The outer page is grown here to hold the frame whole, and
+ * `inViewport` and `inTallViewport` grow it for every larger frame, so each
+ * edge is a whole pixel. Restored after, as `storage-map.visual.tsx` does, so
+ * no later file inherits the size.
+ */
+let fileFrame: { width: number; height: number };
+let fileOuter: { width: number; height: number } | undefined;
+beforeAll(async () => {
+  fileFrame = { width: innerWidth, height: innerHeight };
+  fileOuter = await commands.formViewport(fileFrame.width, fileFrame.height);
+  await page.viewport(fileFrame.width, fileFrame.height);
+});
+// The outer page goes back first, then the frame: Vitest computes the frame's
+// scale when the frame is sized, against the outer page of that moment.
+afterAll(async () => {
+  if (fileOuter) await commands.formViewport(fileOuter.width - 100, fileOuter.height - 120);
+  await page.viewport(fileFrame.width, fileFrame.height);
+});
+
+/** A scaled frame is refused before it can become a baseline. */
+function expectFullScale() {
+  expect(window.frameElement!.getBoundingClientRect().width, "the subject is captured at full painted scale").toBe(innerWidth);
+}
+
 async function looksRight(story: unknown, name: string, globals?: Record<string, unknown>) {
   await (story as ComposedStory).run(globals ? { globals } : undefined);
+  expectFullScale();
   await expect(document.body).toMatchScreenshot(name, TOLERANCE);
 }
 
@@ -196,6 +229,7 @@ async function looksRightOnPaper(story: unknown, name: string) {
   await (story as ComposedStory).run({ globals: { theme: "light" } });
   expect(getComputedStyle(document.documentElement).colorScheme).toBe("light");
   expect(document.documentElement.dataset.theme).toBe("light");
+  expectFullScale();
   await expect(document.body).toMatchScreenshot(`${name}-light`, TOLERANCE);
 }
 
@@ -209,6 +243,7 @@ async function looksRightInPrint(story: unknown, name: string) {
   expect(document.documentElement.dataset.theme).toBe("print");
   expect(getComputedStyle(document.documentElement).colorScheme).toBe("light");
   expect(getComputedStyle(document.documentElement).getPropertyValue("--bk-color-canvas").trim()).toBe("#ffffff");
+  expectFullScale();
   await expect(document.body).toMatchScreenshot(name, TOLERANCE);
 }
 
@@ -450,12 +485,15 @@ for (const light of [false, true]) {
 
 async function inViewport(width: number, height: number, body: () => Promise<void>) {
   const before = { width: window.innerWidth, height: window.innerHeight };
-  await page.viewport(width, height);
+  const outer = await commands.formViewport(width, height);
   try {
+    await page.viewport(width, height);
     await body();
   } finally {
+    await commands.formViewport(outer.width - 100, outer.height - 120);
     await page.viewport(before.width, before.height);
   }
+  expectFullScale();
 }
 
 // The two failure tones, with the closed disclosure on a phone and the
@@ -515,11 +553,13 @@ async function formBaseline(story: unknown, name: string, theme: "dark" | "light
     expect(card.getBoundingClientRect().width).toBe(width);
     if (card.dataset.state === "pending") expect(card.querySelector("[data-form-submit]")).not.toBeNull();
     console.info(`form layout ${name} ${theme}: ${card.getBoundingClientRect().width}×${card.getBoundingClientRect().height} CSS px`);
+    expectFullScale();
     await expect(card).toMatchScreenshot(`${name}-${theme}`, TOLERANCE);
   } finally {
-    await page.viewport(frameBefore.width, frameBefore.height);
     await commands.formViewport(outerBefore.width - 100, outerBefore.height - 120);
+    await page.viewport(frameBefore.width, frameBefore.height);
   }
+  expectFullScale();
 }
 
 test("form: FormThreeLevels", async () => { await formBaseline(conditionalForm.FormThreeLevels, "formthreelevels", "dark"); await formBaseline(conditionalForm.FormThreeLevels, "formthreelevels", "light"); });
@@ -557,6 +597,22 @@ for (const light of [false, true]) {
       ? looksRightOnPaper(suggestionChips.Disabled, "conversation-chips-disabled")
       : looksRight(suggestionChips.Disabled, "conversation-chips-disabled"));
   });
+}
+
+// D59: the chat policy disc's six states, the top band with its label open
+// beside the right-hand discs, and the panel as a sheet and as a popover.
+for (const light of [false, true]) {
+  const paper = light ? ", on paper" : "";
+  for (const [story, name, width, height] of [
+    [chatPolicy.States, "chrome-policy-states", 320, 340],
+    [chatPolicy.TopBand, "chrome-policy-top-band", 320, 140],
+    [chatPolicy.PanelOpenSheet, "chrome-policy-panel-sheet", 390, 700],
+    [chatPolicy.PanelOpen, "chrome-policy-panel-popover", 900, 620],
+  ] as const) {
+    test(`chrome: ${name}${paper}`, async () => {
+      await inViewport(width, height, () => light ? looksRightOnPaper(story, name) : looksRight(story, name));
+    });
+  }
 }
 
 // D55: new native primitives, new baselines only, at the design's 320px width.
@@ -618,6 +674,26 @@ const GMAIL: [story: unknown, name: string, width: 320 | 760 | 1280, height: num
   [gmMessage.EveryDetailState, "gmail-detail-states-phone", 320, 2600],
   [gmLabels.OverflowExpandedNarrow, "gmail-labels-phone", 320, 160],
 ];
+
+// Google's read approval (#5208, card design D1–D7), on the same matrix:
+// Brain's question over Google's inert message, every choice as one tap with
+// the session choice after Allow once, the taint banner, Google's own label
+// with a hidden character, a long query, the collapsed request opened, and
+// the one-line answered state, closed and opened. These catch a choice that
+// lost its effect chip, a message that stopped clamping or a quote rule that
+// went missing; the inertness itself is the stories' own play functions.
+const GOOGLE_READ: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
+  [gReadApproval.ThreadRead, "google-read-thread", 760, 640],
+  [gReadApproval.ThreadReadNarrow, "google-read-thread-phone", 320, 760],
+  [gReadApproval.Search, "google-read-search", 760, 600],
+  [gReadApproval.LongQueryNarrow, "google-read-long-query-phone", 320, 860],
+  [gReadApproval.TaintedNarrow, "google-read-tainted-phone", 320, 820],
+  [gReadApproval.UnknownChoiceLabelledNarrow, "google-read-unknown-choice-phone", 320, 760],
+  [gReadApproval.MessageHostile, "google-read-hostile-message", 760, 640],
+  [gReadApproval.GoogleRequestOpenNarrow, "google-read-request-open-phone", 320, 1200],
+  [gReadApproval.AnsweredOnce, "google-read-answered", 760, 120],
+  [gReadApproval.AnsweredOpenNarrow, "google-read-answered-open-phone", 320, 1200],
+];
 /** Like `inViewport`, with the outer window grown to fit, so a tall card is captured at 1:1 rather than scaled down. */
 async function inTallViewport(width: number, height: number, body: () => Promise<void>) {
   const frameBefore = { width: window.innerWidth, height: window.innerHeight };
@@ -626,12 +702,13 @@ async function inTallViewport(width: number, height: number, body: () => Promise
     await page.viewport(width, height);
     await body();
   } finally {
-    await page.viewport(frameBefore.width, frameBefore.height);
     await commands.formViewport(outerBefore.width - 100, outerBefore.height - 120);
+    await page.viewport(frameBefore.width, frameBefore.height);
   }
+  expectFullScale();
 }
 for (const light of [false, true]) {
-  for (const [story, name, width, height] of [...GITHUB, ...GMAIL]) {
+  for (const [story, name, width, height] of [...GITHUB, ...GMAIL, ...GOOGLE_READ]) {
     test(`${name}${light ? ", on paper" : ""}`, async () => {
       await inTallViewport(width, height, async () => {
         await (light ? looksRightOnPaper(story, name) : looksRight(story, name));

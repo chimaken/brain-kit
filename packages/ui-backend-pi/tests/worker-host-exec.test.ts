@@ -6,10 +6,10 @@
 import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import * as worker from "@schlessera/brain-ui-sdk/internal";
+import * as worker from "@schlessera/brain-host-runtime/internal";
 import * as autonomous from "../src/autonomous-envelope.js";
 import { openPiWorkerSession } from "../src/worker-session.js";
-import { createFixtureWorkerStartupView } from "../../ui-sdk/tests/helpers/worker-startup-view-fixture.js";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 
 const caps = { askUser: false, askUserList: false, askUserRank: false, location: false, activity: false, mask: false };
 const restrictedTurn = { autonomous: { origin: "autonomous" as const, persistence: "none" as const, containment: "restricted" as const,
@@ -63,7 +63,7 @@ for (const profile of ["governed", "strict", "restricted"] as const) {
       expect(report.grep).toContain("voyage.md:1:The wine-dark sea");
       expect(report.bash).toBe("Ithaca");
       const wrapped = report.wrapperLog.split("\n");
-      expect(wrapped, "WORKER_TOOLS_USED_HOST_WRAPPER").toEqual(expect.arrayContaining(["-rInE", "wine-dark", "--noprofile", "--norc", "-c", "echo Ithaca", "sleep 30"]));
+      expect(wrapped, "WORKER_TOOLS_USED_HOST_WRAPPER").toEqual(expect.arrayContaining(["-rHInZE", "wine-dark", "--noprofile", "--norc", "-c", "echo Ithaca", "sleep 30"]));
       expect(report.cancel).toBe("AbortError");
       expect(report.killerLog, "WORKER_KILLER_CANCELLED_GROUP").toMatch(/^\d+ TERM\n$/);
       expect(report.cancelMs).toBeLessThan(10_000);

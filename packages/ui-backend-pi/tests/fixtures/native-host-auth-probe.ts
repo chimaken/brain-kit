@@ -1,4 +1,4 @@
-import { startInferenceRelay } from "@schlessera/brain-ui-sdk/internal";
+import { startInferenceRelay } from "@schlessera/brain-host-runtime/internal";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import {
   mkdtempSync,

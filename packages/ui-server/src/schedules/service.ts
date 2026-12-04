@@ -12,9 +12,9 @@ import type { Database } from "bun:sqlite";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { realpathSync } from "node:fs";
 
-import { isUsablePrincipal, resolvePrincipal, type Principal } from "../db/principals.js";
-import { encodeError, type SqliteWriter } from "../db/write-worker.js";
-import { scheduleWrites } from "./service-writes.js";
+import { isHumanOwner, isUsablePrincipal, resolvePrincipal, type Principal } from "../db/principals.js";
+import { encodeError, type ProcedureArgs, type ProcedureName, type ProcedureResult, type SqliteWriter } from "../db/write-worker.js";
+import { scheduleWrites, type setup as scheduleWriteSetup } from "./service-writes.js";
 import { ScheduleError } from "./errors.js";
 export { ScheduleError } from "./errors.js";
 import { canonicalJson, scheduleFingerprint, sha256Hex } from "./canonical.js";
@@ -35,7 +35,7 @@ import {
 import { assertTargetContained, createScheduleFiles, ScheduleContainmentError, TEMPORARY_REAP_AGE_MS, ScheduleFileConflictError, type ScheduleFiles } from "./files.js";
 import { isoInstant, latestCronInstant, nextCronInstant, parseCron, parseInstant, SCHEDULE_FRESHNESS_MS } from "./time.js";
 import { createHostBoundary, type HostBoundary } from "../brain/host-boundary.js";
-import { WorkerStateError } from "@schlessera/brain-ui-sdk/internal";
+import { WorkerStateError } from "@schlessera/brain-host-runtime/internal";
 import { subprocessEnv } from "../config/env.js";
 
 const PROPOSAL_TTL_MS = 15 * 60_000;
@@ -121,10 +121,6 @@ function newId(prefix: string): string {
   return `${prefix}_${randomBytes(16).toString("hex")}`;
 }
 
-function isOperator(principal: Principal): boolean {
-  return principal.kind === "owner" || principal.kind === "ambient";
-}
-
 /**
  * Git's own answer; outside a repository nothing is ignored. Git reads the
  * brain's configuration and ignore files, so while the host execution
@@ -155,13 +151,19 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
   let gitCheck: ((relativePath: string) => boolean | Promise<boolean>) | undefined;
   const gitIgnored = () => options.gitIgnored ?? (gitCheck ??= gitCheckIgnored(rootInfo().path));
 
+  type ScheduleProcedures = ReturnType<typeof scheduleWriteSetup>;
+  type ScheduleWriteArgs<K extends ProcedureName<ScheduleProcedures>> =
+    ProcedureArgs<ScheduleProcedures, K> extends [number | undefined, ...infer R] ? R : never;
   let writes: ReturnType<typeof scheduleWrites> | undefined;
-  function write<T = unknown>(name: string, ...args: unknown[]): Promise<T> {
+  function write<K extends ProcedureName<ScheduleProcedures>>(
+    name: K,
+    ...args: ScheduleWriteArgs<K>
+  ): Promise<ProcedureResult<ScheduleProcedures, K>> {
     if (!writes) {
       const { path, identity } = rootInfo();
       writes = scheduleWrites(db, { path, identity }, writer);
     }
-    return writes<T>(name, options.now?.(), ...args);
+    return writes(name, ...([options.now?.(), ...args] as ProcedureArgs<ScheduleProcedures, K>));
   }
 
   function rootInfo() {
@@ -221,7 +223,7 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     return current;
   }
   function canSee(principal: Principal, creatorId: string): boolean {
-    return isOperator(principal) || principal.id === creatorId;
+    return isHumanOwner(principal) || principal.id === creatorId;
   }
 
   async function currentPolicy(): Promise<ExecutionPolicy> {
@@ -317,7 +319,7 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     const approval = db.query("SELECT approver_principal_id, approver_kind FROM schedule_approvals WHERE id = ?")
       .get(row.approval_id) as { approver_principal_id: string; approver_kind: string } | null;
     const approver = approval ? usable(approval.approver_principal_id) : null;
-    return Boolean(approver && isOperator(approver) && approver.kind === approval!.approver_kind);
+    return Boolean(approver && isHumanOwner(approver) && approver.kind === approval!.approver_kind);
   }
 
   /** The host's current execution policy as canonical JSON, or null when it has none. */
@@ -426,7 +428,7 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
       }
       throw new ScheduleError("server_unavailable", "Schedule storage is unavailable; retry with the same key.");
     }
-    const activated = await write<boolean>("activate", id);
+    const activated = await write("activate", id);
     // A cancellation that won the race retires the file this call just wrote,
     // even when another publisher's retirement already completed before it.
     if (taskRow(id)?.state === "cancelled") {
@@ -513,7 +515,7 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     const fingerprint = scheduleFingerprint({ definition: materialized.definition, rootIdentity: identity,
       creatorPrincipalId: actor.id, executionPolicy: policy });
     const id = newId("proposal"), at = now();
-    const created = await write<ProposalRow | null>("propose", actor, {
+    const created = await write("propose", actor, {
       id, task_id: taskId, principal_id: actor.id, request_key: key, input_hash: inputHash,
       definition_json: canonicalJson(materialized.definition), zone_source: materialized.zoneSource,
       execution_policy_json: canonicalJson(policy), root_identity: identity, fingerprint,
@@ -537,10 +539,10 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     if (!proposal || !canSee(actor, proposal.principal_id)) throw new ScheduleError("not_found", "No such schedule proposal.");
     // Normal authentication is not operator approval: delegated agent
     // credentials can propose and query, never approve.
-    if (!isOperator(actor)) throw new ScheduleError("unauthorized", "Only the operator can approve a schedule.");
+    if (!isHumanOwner(actor)) throw new ScheduleError("unauthorized", "Only the operator can approve a schedule.");
     if (proposal.fingerprint !== fingerprint) throw new ScheduleError("definition_conflict", "The fingerprint does not match this proposal.");
     const policy = await currentPolicy();
-    return write<{ approvalId: string }>("approve", actor, proposal, fingerprint, policy);
+    return write("approve", actor, proposal, fingerprint, policy);
   }
 
   async function publish(principal: Principal, body: unknown): Promise<{ status: 200 | 201; created: boolean; task: ScheduleTask }> {
@@ -577,7 +579,7 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     const policy = await currentPolicy();
     assertWritable();
     await assertNotIgnored(proposal.task_id);
-    const taskId = await write<string | null>("publish", actor, proposal, approval, policy, definition, text);
+    const taskId = await write("publish", actor, proposal, approval, policy, definition, text);
     if (taskId === null) return publish(principal, body);
     await completePublication(taskId);
     return { status: 201, created: true, task: await taskView(taskRow(taskId)!) };
@@ -664,7 +666,7 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
       throw new ScheduleError("invalid_request", "Cancellation needs {key}.");
     const row = SCHEDULE_ID.test(taskId) ? taskRow(taskId) : null;
     if (!row || !canSee(actor, row.creator_principal_id)) throw new ScheduleError("not_found", "No such scheduled task.");
-    const changed = await write<boolean>("cancel", actor, row, key);
+    const changed = await write("cancel", actor, row, key);
     await completeRetirement(row.id);
     const running = (db.query(`SELECT * FROM schedule_occurrences WHERE task_id = ? AND state IN ('running', 'unwinding')
       ORDER BY due_at`).all(row.id) as OccurrenceRow[]).map(occurrenceView);
@@ -709,7 +711,7 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
       throw new ScheduleError("invalid_request", "Reconciliation needs {key, decision: \"reopen\"}.");
     const row = SCHEDULE_ID.test(taskId) ? taskRow(taskId) : null;
     if (!row || !canSee(actor, row.creator_principal_id)) throw new ScheduleError("not_found", "No such scheduled task.");
-    if (!isOperator(actor)) throw new ScheduleError("unauthorized", "Only the operator can reconcile a schedule.");
+    if (!isHumanOwner(actor)) throw new ScheduleError("unauthorized", "Only the operator can reconcile a schedule.");
     const replay = () => {
       const receipt = db.query("SELECT task_id FROM schedule_reconciliations WHERE principal_id = ? AND request_key = ?")
         .get(actor.id, key) as { task_id: string } | null;
@@ -727,7 +729,7 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     const policy = await currentPolicy().catch((error: unknown) => error as Error);
     const before = taskRow(row.id)!;
     const drifted = await fileDrifted(before);
-    const changed = await write<boolean>("reopen", actor, row, key, before, drifted,
+    const changed = await write("reopen", actor, row, key, before, drifted,
       policy instanceof Error ? { error: encodeError(policy) } : { value: policy });
     return { ok: true as const, changed, task: await taskView(taskRow(row.id)!) };
   }

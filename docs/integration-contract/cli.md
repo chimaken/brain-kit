@@ -5,41 +5,52 @@ Its [shared scope and versioning policy](../integration-contract.md) apply to ev
 
 ## Google commands (additive, 0.46.0, #4208)
 
-`brain google` runs the Gmail reads and selected reversible writes of the
-[Google operations](../plans/google-workspace.md#4-operation-catalog) in the
-standalone posture, and connects the account they read. Like `brain policy`,
-it reads the governance policy as data and never loads brain configuration or
-executes repository code.
+`brain google status`, `connect [address] [--credentials FILE]
+[--remote [--auth-url URL]] [--write]` and `gmail search|read|labels` return
+`{ ok: true, operation, data }` or
+`{ ok: false, operation, error: { code, reason, message } }` with `--json`, and
+exit `0` or `1`. Without `--json`, successes print the data and refusals print
+the message on stderr. OAuth URLs go to stderr; automatic answered-approval
+lines go only to the controlling terminal and print nothing without one.
+Human and JSON output escape C1 controls, Unicode formatting characters and
+U+2028/U+2029 as JSON-compatible Unicode escapes, preserving parsed values.
 
-| Command | Operation input |
-|---|---|
-| `brain google status` | none |
-| `brain google connect <address> [--write] [--remote [--auth-url URL]] [--credentials FILE]` | the account's plain address; `--auth-url` only with `--remote` |
-| `brain google gmail search <query…> [--view V] [--limit N] [--cursor C]` | `{ query, view?, limit?, cursor? }`: the words joined by single spaces, one line of at most 500 characters; `view` `content` (default) or `structured`; `limit` 1–25, default 10 |
-| `brain google gmail read thread\|message\|draft <id> [--view V]` | `{ target, id, view? }`: a Gmail thread, message or draft id |
-| `brain google gmail labels` | `{ target: "labels" }` |
+Write command names remain recognized, but every Gmail write refuses with
+`transport_incompatible/writes_unavailable` before credential access or storage.
 
-In JSON mode (`--json`, or stdout not a terminal) every command prints one
-envelope and a newline; otherwise a success prints `data` and a refusal its
-message on stderr. Every command exits `0` when `ok` is true and `1` when it
-is not; a usage error exits `1` with a message on stderr and nothing on
-stdout:
+`status` is local and reports `{ state: "available" | "unavailable", reason,
+boundary, statement, home, token, account, scopes, connectedAt, policy }`:
 
-```ts
-type GoogleCliOperation = "status" | "connect" | "gmail.search" | "gmail.thread.get" | "gmail.message.get" | "gmail.draft.get" | "gmail.labels.list";
-type GoogleCliEnvelope =
-  | { ok: true; operation: GoogleCliOperation; data: unknown }
-  | { ok: false; operation: GoogleCliOperation; error: { code: GoogleErrorCode; reason: string | null; message: string } };
-```
+- `home`: `{ path, source, exists, ok, reason, hostCheck }`. Existence is
+  independent of validity. `hostCheck` is `"not_checked"` for a host home,
+  otherwise `null`; only the server checks worker masks, mounts and boot-time
+  home identity. `ok` reports the CLI placement and permission check only.
+- `token`: `{ path, present, opens, reason }`. A failed home check stops token
+  inspection (`present: false`, `opens: false`, reason names the home failure).
+- `account`: `{ email, subject? }` from the sealed record, or `null`.
+- `scopes`: `{ granted, required, missing, broader, warning }`; `granted` is
+  `null` when the record could not be opened. `email` and Google's
+  `https://www.googleapis.com/auth/userinfo.email` compare as the same scope.
+  Broader grants produce a warning; missing grants make reads unavailable.
+- `connectedAt`: the record's connection timestamp, or `null`.
+- `policy`: `{ status, enabled, account, services, read, standalone_reversible }`.
 
-`GoogleErrorCode` is the Google operations' list (`invalid_input`,
-`unavailable`, `policy_denied`, `not_found`, `forbidden`, `rate_limited`,
-`upstream_error`, `transport_incompatible` and the write codes). `reason` is a
-short machine string that may grow (`not_enabled`, `policy_invalid`,
-`keyring_password_unset`, `gog_path_unset`, `not_connected`,
-`home_inside_brain`, `home_ancestor_unsafe`, `class_denied`, `recipient_unproven`, `cursor`, `connection_changed`,
-`scopes_broader`, `usage`, `unexpected_shape` and the like); `message` is fixed
-prose that never carries an address, a token, a password or gog's own text.
+An identity different from `policy.account` reports `account_mismatch` and
+refuses reads before any request. `statement` explains the standalone shell
+boundary, or the unchecked host rules. Status never contacts Google or
+evaluates repository configuration.
+
+`connect` succeeds with `{ account, scopes, home, connectedAt }`, where
+`account` is the verified address and `scopes` is the granted set. It requests
+Gmail read-only, `openid` and `email`, and only the planned Calendar read scopes
+when that service is enabled. Missing or extra scopes, invalid ID-token claims
+or another address refuse without storing a token. `--write` answers
+`unavailable` / `write_scopes_undecided` before OAuth. A missing client answers
+`credentials_required`; `--credentials` accepts only Desktop `installed` JSON.
+A reconnect may reuse the client in a record that opens. An invalid connect
+address answers `invalid_input` / `account_invalid`. An account mismatch
+names the returned and expected addresses. Failed exchanges report only an
+RFC 6749 §5.2 error code when present, never the description or other fields.
 
 Google `approvals` and `revoke` use `BRAIN_GOOGLE_LEDGER`, an explicit absolute
 path of the server's shared private ledger outside the brain. An unset value
@@ -47,50 +58,57 @@ refuses with `unavailable/ledger_unset`; an invalid or unreadable ledger with
 `unavailable/ledger_unavailable`. These commands do not resolve a Google home.
 Their `brain_id` is the shared opaque digest of the canonical root.
 
-`data` per command:
+`connect --remote` succeeds with `{ state: "pending", account, home, expiresAt }`.
+`--remote --auth-url URL` consumes the sealed attempt and exchanges the pasted
+redirect's code after validating its state. Pending attempts expire after ten
+minutes and are single-use on success or refusal (`pending_missing`,
+`pending_expired`, `pending_invalid`, `state_mismatch`). No code, token,
+verifier or client secret is returned.
 
-- `status` (always `ok: true`): `{ state: "available" | "unavailable", reason, boundary: "standalone" | "host", statement, home: { path, source, exists, ok, reason }, pin: { state: "verified" | "fake" | "refused" | "not_checked", version, commit, sha256, reason }, policy: { status, enabled, account, services, read, standalone_reversible }, account: { alias, connected }, scopes: { granted, needed, broader, missing, write }, warnings }`. `source` is `BRAIN_UI_GOOGLE_HOME`, `BRAIN_GOOGLE_HOME`, `XDG_DATA_HOME` or `HOME`. `statement` is, on the standalone boundary, the plain statement that a local agent with shell access is inside it, and `null` on a host. `granted` is the scopes gog recorded for the alias's grant, `null` when nothing is connected or gog's answer holds a value that is not a scope (`reason: "unexpected_shape"`); `broader` lists any beyond gog's identity scopes (`openid`, `email`, `userinfo.email`), `gmail.readonly` and, while the policy can admit any Gmail write, `gmail.modify`, and adds a warning; `needed` is `gmail.readonly` while the policy lists Gmail, and `missing` what of it the grant lacks. Status never contacts Google.
-- `connect`: `{ state: "connected", alias, write, boundary, home, scopes, warnings }`, or with `--remote` and no `--auth-url`, `{ state: "authorize", alias, auth_url, write, next }`, where `auth_url` is gog's authorization URL as gog built it. A grant broader than asked for is removed and refused as `policy_denied` / `scopes_broader` (the message says whether the removal failed); one lacking a scope asked for is `unavailable` / `scopes_missing`. Either way the alias is left unchanged. A step gog did not finish (a timeout or a signal) may or may not have taken effect. A successful connect forgets every search cursor and voids the next page of any search running meanwhile (`unavailable` / `connection_changed`); `warnings` says when the cursors could not be forgotten.
-- `gmail.search`: the operations' search result, `{ view, threads, next_cursor, result_size_estimate }`, each thread under `content` with an `untrusted` object. `next_cursor` is a host cursor (`gc_…`) for the same query and alias, valid for an hour, until 64 newer cursors exist, or until the next successful connect, and a search a connect overlaps returns no page (`connection_changed`); a cursor that is not is refused as `invalid_input` / `cursor`. Label names appear only where the policy admits `gmail.labels.list`, and are `null` otherwise.
-- `gmail.thread.get`, `gmail.message.get`, `gmail.draft.get`: `{ view, thread_id, message_count, messages }`, `{ view, message }`, `{ view, draft_id, message }`.
-- `gmail.labels.list`: `{ view: "structured", labels: [{ id, name, type, messages_total, messages_unread, threads_total, threads_unread }] }`.
+Read operations are `gmail.search`, `gmail.thread.get`, `gmail.message.get`,
+`gmail.draft.get` and `gmail.labels.list`. Their data uses the host's read
+projections, with `kind: "search" | "thread" | "message" | "draft" | "labels"`
+and `view: "content" | "structured"` (default content; labels always
+structured). Policy and hidden-label decisions are shared with the host.
+While any label is hidden, a target-dependent failure of a search hit's thread
+read omits only that hit, as described in the
+[host's hidden-label rules](mcp.md#host-gmail-tools-additive-0460-4207).
+Account unavailability, rate limiting and local input or catalog refusal
+still fail the page; with no hidden labels, search behaviour is unchanged.
+When a successful search omits unreadable hits while labels are hidden, one
+owner-facing line on stderr reports their count and host-owned codes/reasons,
+without target ids or mail text. This diagnostic is absent when nothing was
+omitted or no labels are hidden; `--json` stdout stays identical to the empty
+or visible-only page.
+Search returns one page, `next_cursor: null`; supplied cursors refuse with
+`invalid_input` / `cursor` because host cursors require a server conversation.
+Google approvals use the controlling terminal; without one a request ends as
+`approval_denied`, without retry. A search's own thread requests are answered
+Allow once and reported only on the controlling terminal. Prompts preserve
+message lines, escape untrusted controls, run one at a time and decline after
+five minutes without an answer. Policy refusals use `policy_denied`;
+missing credentials use `unavailable`; unreadable MCP shapes use
+`transport_incompatible`. Standalone has no session taint.
 
-The posture is standalone (ruling 4 of the
-[decision record](../decisions/google-workspace.md#rulings)): the principal is
-the local operator, there is no session, no taint and no remembered approval,
-and nothing is ever asked. Reads run where the policy's read mode admits them;
-a policy whose provider rules keep anything from recipient `google` refuses as
-`recipient_unproven`, since no conversation can be inspected. A thread with a
-`google.gmail.hidden_labels` label on any message is left out of a search and
-answers a read with the same `not_found` error, without a reason, as a real
-miss; while any label is hidden, so does a thread, message or draft whose
-labels could not be established: any failed fetch that may be the target's own
-(a timeout, a refusal from Google, an answer too large or in a shape the
-codec refuses, an answer for another id), a draft with no message, or one
-whose thread's labels could not be read. Only a failure that says nothing
-about the target (the account unavailable or rate limited, the input or the
-binary refused) keeps its code. A search still fails its whole page when a
-hit's thread cannot be read, which while a label is hidden can tell a hidden
-match from none (#4553, the shared transport's search). The process uses `BRAIN_UI_GOOGLE_HOME`, `BRAIN_UI_GOOGLE_KEYRING_PASSWORD`
-and `BRAIN_UI_GOG_PATH` when the first is set (an operator's shell on a host),
-else `BRAIN_GOOGLE_HOME` (default `$XDG_DATA_HOME/brain/google`),
-`BRAIN_GOOGLE_KEYRING_PASSWORD` and `BRAIN_GOOGLE_GOG_PATH`. A home inside or
-holding a brain repository, or below a directory another user owns or may
-write without the sticky bit, refuses `connect` and every read, and `status`
-reports it; `brain doctor` fails its `google-home` check for the first two and
-warns for the last. A directory above the home owned by any uid but 0 or the
-caller's is another user's, including the kernel's overflow uid that root's
-directories show inside a user namespace that does not map root; its refusal
-names the uid and, for the overflow uid, `BRAIN_GOOGLE_ROOT_UID`, which
-declares the uid root's directories show as. A declared uid counts as root's
-above the home only.
+The selected home is `BRAIN_UI_GOOGLE_HOME` when set, otherwise
+`BRAIN_GOOGLE_HOME`, otherwise `$XDG_DATA_HOME/brain/google` (absolute XDG
+paths only), otherwise `~/.local/share/brain/google`. The host key is
+`BRAIN_UI_GOOGLE_TOKEN_KEY`; the standalone key is `BRAIN_GOOGLE_TOKEN_KEY`.
+Both require at least 32 characters. Host-home connect requires the same key
+as the server and an already existing home (`home_missing` otherwise);
+only standalone connect creates a missing home. The server fixes its worker
+masks and the home's identity at boot and checks the home's placement on every
+use, so its status is authoritative for a host home. `brain doctor` retains the `google-home`
+placement check: the standalone home must be private and outside every brain
+repository. `BRAIN_GOOGLE_ROOT_UID` can declare the uid root's ancestors show
+as inside a user namespace.
 
 ## External compute (additive, 0.45.0, #3107)
 
 `brain compute` exposes the [external compute](../decisions/external-compute.md)
 operation set. The CLI and the [`brain_compute_*` MCP tools](mcp.md#external-compute-tools-additive-0450-3107)
 call one core implementation (`createComputeOps`,
-`packages/core/src/lib/ops/compute.ts:248-328`) and print the same envelopes.
+`packages/core/src/lib/ops/compute.ts`) and print the same envelopes.
 
 ```
 brain compute health [--provider ID]
@@ -230,10 +248,12 @@ type ApifyErrorCode =
 - `approvals`: `[{ actor_id, actor, approved_at, candidate }]`, scoped to this brain, principal and bound account. `approved_at` is Unix milliseconds. Additive in #3624, `candidate` is an opaque current-session reference accepted by `inspect`, so an approved Actor can be inspected and prepared without `discover`. It is `null` while the provider is unavailable; when more than 200 approvals exist, only the most recent 200 receive references. Older approvals remain listed with `candidate: null`. Listing starts no Actor and grants no execution permission; inspection retains discovery policy, routing and request checks, and execution rechecks the live approval and budgets. Like discovered references, later operations may evict the oldest beyond the session's 200-reference bound.
 - `revoke`: `{ revoked: true }`, idempotently removes that Actor's remembered approval.
 - `discover`: `{ candidates: [{ candidate, actor, title, description, developer, pricing_model, deprecated }], untrusted: true }`.
-- `inspect`: `{ candidate, actor_id, actor, title, description, build_id, build_number, build_tag, memory_mbytes?, schema_sha256, pricing_sha256, permission_level, pricing, input_fields, secret_fields, required_fields, profile_id, eligibility: { executable, reasons }, readme, untrusted: true }`.
+- `inspect`: `{ candidate, actor_id, actor, title, description, build_id, build_number, build_tag, memory_mbytes?, schema_sha256, pricing_sha256, permission_level, pricing, input_fields, input_types, input_shape, secret_fields, required_fields, profile_id, eligibility: { executable, reasons }, readme, untrusted: true }`.
+  `input_types` maps each top-level property to its declared JSON types, or null for a missing or unsupported declaration. A null map means the build supplied no property map. The list describes types only. The optional `input_shape` carries nested property types, required children, array items and the declared `oneOf`, `anyOf` and `allOf` branches. Its `limited` flag reports a size or depth cutoff or an omitted schema construct such as a reference. Actors may impose further constraints.
 - `prepare`: `{ proposal, review, admission: "grant" | "ask", expires_at }`; `review` is what an approval shows.
-- `run` and `status`: `{ run, state, results: { available, partial, expires_at }, abort, remote_outcome_unknown, warnings }`.
+- `run` and `status`: `{ run, state, results: { available, partial, expires_at, bounded_cursor? }, abort, remote_outcome_unknown, warnings }`.
 - `results`: `{ run, items, next_cursor, truncated, partial, warnings, untrusted: true }`.
+  A read without a cursor, or with an ordinary result cursor, returns whole items up to the run policy limits. Pass the optional `results.bounded_cursor` from this run or its status to opt into pages that bound the compact item array to 24,000 UTF-8 bytes. Continue with the returned cursor. A single large item within the transport limit is returned as `item_fragment: {offset, start_byte, total_bytes, json_text}`. Join that item’s JSON text in order. The signed cursor binds each continuation to its run and item contents. A multi-item response above the transport limit returns `dataset_response_too_large`. In bounded mode at limit 1, an oversized dataset response returns no content, an omission warning, `truncated: true` and a cursor past that offset if the policy permits it.
 - `abort`: the run view plus `outcome`: `requested`, `confirmed`, `unresolved` or `not_needed`. No outcome means nothing was charged.
 
 The last two codes are additive to the contract's list. `provider_unavailable`
@@ -360,15 +380,22 @@ called, from its built-in default or its existing endpoint override). The
 server decides whether that key may go to that origin, adds the key and
 forwards the request; the response comes back unchanged except that any copy
 of the key in it is replaced by `[redacted]`. A streamed request (`"stream":
-true`) is refused. A refusal is a `403` JSON error whose `error.type` is
-`budget_exceeded` once a budget scope is blocked, or `brain_provider_refused`
-otherwise. Neither is retried. Additively since #3431, `error.reason` names the
-cause: for a request the turn's egress proxy refused, one of `denied_host`,
-`not_allowlisted`, `byte_cap`, `taint_allowlist` or `outward_not_approved`,
-with `error.message` saying it in words; otherwise the relay's own refusal
-reason, such as `budget_exceeded` or `route_not_allowed`. The OpenAI image
-provider shows such a message without its account hint. A relay that is busy answers `503`, which the
-built-in providers retry as a transient error.
+true`) is refused. A blocked budget returns HTTP 403 with `error.type`
+`budget_exceeded`. Policy and authority refusals also return 403, with
+`error.type` `brain_provider_refused`. Built-in providers treat 403 as final.
+Since #3431, `error.reason` gives the specific cause and `error.message`
+explains it. Egress causes include `denied_host`, `not_allowlisted`, `byte_cap`,
+`taint_allowlist` and `outward_not_approved`. The relay can also report its
+own reason, such as `budget_exceeded` or `route_not_allowed`. The OpenAI image
+provider shows the message without its account hint.
+
+The host checks recording before and after budget admission. When only a
+sibling’s pending evidence write blocks recording, the host waits up to two
+seconds and rereads. A changed authority or expired wait returns 403 with
+`error.reason` `safety_changed`. Loss of the turn’s recording returns 503
+with `error.reason` `egress_unavailable`. Both use `error.type`
+`brain_provider_refused`. A busy relay also returns 503. Built-in providers
+apply their existing transient-error retry policy to 503 responses.
 
 A seam that is only available through the relay counts as configured: hybrid
 `brain search` embeds its query, `brain process` completes, `brain image` lists
@@ -413,15 +440,29 @@ guards; a governed host invokes it only inside its credential-free maintenance
 boundary. There are no arbitrary roots, commands or expiry options.
 
 The JSON result is `{schema_version: 1, action: "pack", state, packed, reason,
-headroom}`. `state` is `complete`, `refused` or `partial`; exit code is 0 for
+headroom, garbage}`. `state` is `complete`, `refused` or `partial`; exit code is 0 for
 complete and 2 otherwise. `packed` counts loose objects packed by the owner or
 is null when no complete count is known. It is not reclaimed bytes. `reason`
-is null, `no_space`, `not_a_git_worktree` or `git_maintenance_unavailable`.
+is null, `no_space`, `not_a_git_worktree` or `git_maintenance_unavailable`;
+these existing values remain unchanged.
 `headroom` is null before capacity inspection, or `{availableBytes, requiredBytes:
 null, reason}`. Availability is a nullable live statfs observation of the Git
-common store. Required temporary bytes depend on the workload; old/new packs
-can coexist, and this command reserves no space. Known zero availability
-refuses before packing. A failure after maintenance started is partial and
+objects filesystem (resolved by `git rev-parse --git-path objects`, which may
+differ from the common directory when objects are relocated). Additive in #4287/#4288: `headroom.packingRequiredBytes`
+is the conservative preflight need: page-rounded three times the sum of raw Git
+object sizes plus 128 bytes per object, and ref text plus 128 bytes per ref,
+plus 16 MiB. `requiredBytes` retains its
+historical null value. Old/new packs coexist; the standalone CLI reserves no
+space. Unknown availability or availability below the conservative need refuses
+before maintenance and adds optional `skipReason: "packing_headroom"`.
+The existing `reason` remains `no_space` for known insufficient space, or
+`git_maintenance_unavailable` for unknown capacity. Known zero retains `no_space`.
+Optional additive `garbage` is null before Git accounting, otherwise `{count, bytes}` from
+`git count-objects -v`'s `garbage` and `size-garbage` (KiB converted to bytes).
+It reports existing garbage; no existing garbage is deleted. Optional
+`brain storage pack --dry-run --json` returns this inspection without running
+Git maintenance (`state: complete`, `packed: null`, exit 0 when inspection
+succeeds); failure keeps the ordinary refused envelope and exit 2. A failure after maintenance started is partial and
 requires remeasurement; it is never reported as a rollback or success.
 
 ## Storage inventory (additive, #2009)
@@ -815,7 +856,14 @@ for the corpus-wide `tag-noise` check, `"(module)"` for a failing module check
 `suggestion`, a string present only when the check has one. Three optional
 fields are additive in 0.40.0, each present only on the categories named:
 `count` (a number) and `examples` (strings) on `todo` and `verify`, and
-`target` (a string, the wiki-link target as written) on `broken-link`. Core
+`target` (a string, the wiki-link target as written) on `broken-link`.
+Optional `evidence` (a string) is additive in 0.45.0 (#5150, #5151): core
+audit populates it directly on `type-mismatch` (the document type), `budget`
+(the canonical policy key), `past-date` (`<date>: <line text>`), `fact-drift`
+(`<key>=<found>`), `repeated-text` (the 80-character paragraph snippet),
+`module-hygiene` (the module name) and `duplicate-title` (the trimmed
+duplicate title) so `brain hygiene` computes `{category}|{path}|{evidence}`
+IDs without reverse-parsing English prose in `message`. Core
 categories are `staleness`, `propagation`, `index-lag`, `stale-draft`,
 `tag-noise`, `todo`, `verify`, `type-mismatch`, `orphan`, added in 0.38.0
 additively, `budget`, `review-overdue`, `past-date`, `fact-drift`,
@@ -855,7 +903,11 @@ never a `broken-link`, and on a current index the issues are the rows
 
 `duplicate-title` is a non-archived
 markdown document whose exact title another non-archived one shares, one
-`info` issue on each, with the others' paths in `message`.
+`info` issue on each, with the others' paths in `message` and the trimmed
+duplicate title in `evidence` (additive bug fix in 0.45.0, #5151: adding a
+third document with the same title keeps existing `duplicate-title` hygiene
+IDs unchanged; pre-0.45.0 `duplicate-title` dispositions re-surface once via
+`previousId`).
 `fact-drift` is a document that restates a keyed fact (`taxonomy.facts`) with a value other than
 the one in its source's `facts:` frontmatter, one issue per document per fact,
 `warning`, with `message: "<key>: found <x>, canonical <y>"`; the source is
@@ -1137,9 +1189,14 @@ stderr, never on stdout.
   // rebuild-cost figure, not a claim that it holds authoritative state.
   "size": {
     "corpus": { "bytes": 22231, "files": 29 },   // null when a directory under the
-                                                 // root could not be read
+                                                 // root could not be read, or a file
+                                                 // in it could not be stat'd (#5249)
     "db": {
-      "bytes": 453208,
+      "bytes": 453208,     // null when brain.db is not a file, or its write-ahead
+                           // log exists but could not be stat'd (#5249)
+      // A table that cannot be counted because this connection lacks it or its
+      // virtual-table module is left out. Any other failure (corruption, a busy
+      // database, an I/O error) fails the command instead (#5249).
       "tables": { "documents": 25, "links": 37 },
       // Live vectors against the slots sqlite-vec has allocated for them.
       // Deleted vectors leave slots it never reuses; `brain index --compact`
@@ -1552,6 +1609,20 @@ new model pass. Use the explicit `propagation --dry-run` to inspect prospective
 automation. The operation exits 0 after reporting outcomes, including unavailable
 and deferred cases; usage/configuration errors retain exit 1.
 
+
+Hosted routine maintenance selects Git output conservatively: only a zero exit
+and a complete JSON report with one successful Git step permit publication.
+The host requests JSON itself for routine maintain and preserves explicit human
+output using the CLI rendering. It drains at most 1 MiB into its result buffer,
+independently of the caller, and allows five seconds after exit for stdout EOF.
+Failed, skipped, malformed, oversized, unreadable or incomplete reports discard
+all `.git/` output while other validated maintenance areas publish. Cron records
+the host-owned publication result and named discard reason in maintenance
+Activity; missing or unusable reports use the existing error outcome. Ordinary
+non-maintenance commands retain coupled Git/worktree publication on nonzero
+exit.
+The successful-output publisher is unchanged by this selection rule.
+
 ### Google approval management (additive, #4212)
 
 `brain google approvals --json` lists remembered approvals for the current
@@ -1563,75 +1634,26 @@ identifier; `account_identity` is the host-resolved lowercased account address.
 
 `brain google revoke <approval-id> --json` returns
 `{ ok: true, operation: "revoke", data: { id, revoked: boolean } }`.
-An absent or other-brain id returns `revoked: false`. Both commands use the
-same selected Google home as connect/status, without invoking gog or opening
-a keyring. Owner-shell access is the standalone boundary. Neither command
+An absent or other-brain id returns `revoked: false`. Both commands use the explicit shared `BRAIN_GOOGLE_LEDGER`, without
+opening the credential home. Owner-shell access is the standalone boundary. Neither command
 creates approvals or manages hosted session allowances. Listing/revocation
-works even when Google is disconnected. Success exits 0; storage or home
+works even when Google is disconnected. Success exits 0; storage
 failure exits 1 with the existing `{ ok: false, operation, error: { code,
 reason, message } }` envelope (`unavailable / ledger_unavailable` for storage).
 
 
-### Reversible Gmail commands (additive, #4213)
+### Gmail write command availability (#4213, #4214)
 
-- `brain google gmail modify <message-id…> [--add LABELS] [--remove LABELS] --json`
-  takes at most 25 message ids and comma-separated label ids. INBOX, UNREAD,
-  STARRED and user labels are supported. Its operation is `gmail.modify` and
-  success data is `{ message_ids, add_label_ids, remove_label_ids }`; returned
-  message ids are only the targets whose labels changed.
-- `brain google gmail draft create --to ADDRESSES --subject TEXT --body TEXT
-  [--cc ADDRESSES] [--bcc ADDRESSES] --json` takes comma-separated bare
-  addresses. The transport receives the complete plain-text body through
-  stdin. Its operation is `gmail.draft.save`; success data is
-  `{ draft_id, fingerprint }`, with the SHA-256 of the confirmed raw draft.
-- `brain google gmail draft update <draft-id> --body TEXT --json` (also accepting
-  the other create fields) refuses before accessing the credential as
-  `policy_denied/standalone_update_requires_card`. Standalone has no update
-  snapshot store or approval card.
+`gmail modify`, `gmail trash`, `gmail draft create|reply|update|delete` and
+`gmail send` retain their command grammar and operation names. All refuse
+with `{ ok: false, operation, error: { code: "transport_incompatible", reason:
+"writes_unavailable", message } }`, exit 1, before any credential, inverse,
+lock or digest store is opened. No policy option enables them before the MCP ports in #4213 and #4214.
 
-Both implemented writes require `google.standalone.reversible: allow` and
-an effective operation mode of `allow`; default deny and ask refuse. They
-require `BRAIN_GOOGLE_LEDGER` outside the brain (`unavailable/ledger_unset`
-when absent). Each inverse commits before dispatch and contains no message
-body. The ledger holds the real account identity, the inverse, preconditions,
-state and seven-day expiry; draft creation adds the returned id/fingerprint
-on confirmation. It prunes expired standalone inverses on the next write.
-Concurrent standalone calls using the same ledger serialize through its
-adjacent `.write-lock.sqlite` mutex, which contains no data and releases on
-process exit. Ledger failure refuses just the call. Dispatch is never retried;
-an ambiguous result is `outcome_unknown`. No undo command is added here.
-
-Reversible-write preparation refusals (#4213): `invalid_input/draft_body_blank`
-rejects an empty or whitespace-only body before admission;
-`invalid_input/draft_subject_blank` rejects an existing blank subject on an
-update (gog requires a subject even when the caller only edits the body).
-Unchanged update recipients are omitted from argv; the existing subject is
-carried explicitly because gog does not preserve an omitted subject.
-`brain google gmail draft reply <message-id> --body TEXT --json` refuses as
-`policy_denied/standalone_reply_unsupported`, before credential access.
-
-The standalone mutex validates the ledger directory before creating or opening
-the lock. An unsafe directory or non-private, linked, foreign-owned or
-non-regular lock returns `unavailable/write_lock_unsafe`. Corrupt SQLite lock
-contents return `unavailable/write_lock_corrupt`: stop all writers using the
-ledger, remove only its adjacent `.write-lock.sqlite`, then retry. Automatic
-replacement could split the lock from a process still holding its old inode.
-A live lock held through the bounded wait returns `unavailable/write_busy`.
-
-The shared hosted preparation may also return
-`draft_not_displayable/composed_body_too_large` when the complete body,
-including any quote, exceeds 32,768 characters, `invalid_input/reply_no_recipient` when excluding the account
-leaves no recipient, or `draft_not_displayable/reply_threading_unreadable` when
-Message-ID/References cannot be represented exactly or the target is unsent.
-Standalone does not compose replies or expose quote input.
-
-
-### Irreversible Gmail command refusals (#4214)
-
-`brain google gmail send <draft-id>`, `brain google gmail draft delete
-<draft-id>` and `brain google gmail trash <message-id…>` return the normal
-error envelope with their operation (`gmail.draft.send`, `gmail.draft.delete`
-or `gmail.trash`), `code: "policy_denied"`, `reason:
-"standalone_irreversible"`, and exit 1. They never open a Google credential
-or dispatch a transport call. There is no terminal approval, opt-in or
-remembered grant that enables them; use a hosted conversation with a card.
+The MCP port targets `update_message_labels`, `create_draft`, `update_draft`,
+`delete_draft`, `send_message` and `update_message_labels` with TRASH added and
+INBOX removed. #4213 restores reversible preparation, exact target expansion,
+hidden-label checks, body-free inverses, fingerprint classification and safe
+standalone serialization; #4214 restores exact irreversible cards and digest
+replay protection. These are port requirements, not shipped write behavior.
+Standalone irreversible writes will still require a hosted owner card.

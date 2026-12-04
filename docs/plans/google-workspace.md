@@ -14,10 +14,14 @@ The plan exists because the work spans `brain-common`, `brain-ui-sdk`,
 CLI. The units have a required order, and an approval layer built on the wrong
 effect model would have to be rebuilt for every later service.
 
+The [Google write contract](../integration-contract/wire.md#google-write-results-and-admission-additive-4211)
+describes current availability and result schemas. This plan specifies the
+MCP write-port design for #4213 and #4214.
+
 ## 1. Outcome
 
-A hosted chat turn can search and read your mail, triage it, prepare drafts,
-and send a message after you approve it. It can read your calendars, find free
+The target is a hosted chat turn that can search and read your mail, triage it,
+prepare drafts, and send a message after you approve it. It can read your calendars, find free
 time, create events, and invite people after you approve it. The credential
 stays with the host. The worker never holds it, cannot read it and cannot
 reach Google as you except through a host tool.
@@ -29,11 +33,12 @@ asked for or admitted:
 | Effect class | Meaning | Gmail example | Calendar example |
 | --- | --- | --- | --- |
 | `read` | Changes nothing at Google. | Search, read a thread | List events, free/busy |
-| `reversible` | Changes only your own account, is invisible to anyone else, and brain-kit records an inverse it can execute to restore the prior state. | Create or edit a brain-made draft, archive, label, mark read, star | Create an event without guests on a calendar verified private |
+| `reversible` | Changes only your own account, is invisible to anyone else, and brain-kit records an inverse it can execute to restore the prior state. | Create or edit a brain-made draft, archive, label, mark read, star | None: no calendar can be verified private, so every calendar write shows a card (§4) |
 | `irreversible` | Visible to someone else, destroys data brain-kit cannot restore, or anything the classifier does not recognise. | Send, delete a draft, trash (until its inverse is proven) | Invite guests, RSVP, change or cancel an event with guests |
 
 The class belongs to **a call**, not a tool: the same tool can be reversible
-for one input and irreversible for another (an event with and without guests).
+for one input and irreversible for another (an update to a draft brain-kit
+made, and to a draft edited outside brain-kit since).
 The host computes it from the validated input and from facts it reads itself,
 and it can only escalate, never relax.
 
@@ -55,6 +60,21 @@ grants authority nor guarantees every effect can be undone).
 
 ## 2. What binds this design
 
+- **Google's Workspace MCP servers.** The maintainer's [2026-11-28
+  decision](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7237568741)
+  replaced the transport: the host calls Google's hosted Gmail and Calendar MCP
+  servers itself (§8). The [Workspace AI Tools Addendum](https://workspace.google.com/terms/ai-tools)
+  requires a Google MCP for an access tool that is or is driven by an AI agent,
+  with technical enforcement from 2027-02-01, so direct REST is closed too.
+- **Google's data rules.** The maintainer's [2026-11-30
+  rulings](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7271015119)
+  (ruling 7 in the decision record) bind every store that holds Google data:
+  mail and calendar data are user data, deleted on disconnect except in the
+  chats the owner keeps, and never used for training; what brain-kit learns
+  about Google's service is kept at most 30 days; a note normally holds owner
+  content, and a whole mail body only on the owner's explicit request and card
+  approval, after which it stays in git history. How each store meets them is
+  in §10.
 - **Host tools, not a relayed CLI.** The [host GitHub tools
   ruling](../decisions/governed-writable-workers.md) (2026-11-09, #3791) is the
   model: a fixed set of host MCP tools, a dedicated host-only credential with no
@@ -62,20 +82,20 @@ grants authority nor guarantees every effect can be undone).
   behind a policy allow-list and one exact-payload card per use, voice never
   approving, autonomous turns with no write surface.
 - **G5 and G6.** Mail and calendar effects are outward
-  (`MCP tools whose descriptors declare an external effect`, `governed-writable-workers.md:4086-4087`);
+  (`MCP tools whose descriptors declare an external effect`, `governed-writable-workers.md`);
   an outward action raises a card unless a rule lists it
-  (`An outward action raises the existing approval card`, `governed-writable-workers.md:4090-4091`)
+  (`An outward action raises the existing approval card`, `governed-writable-workers.md`)
   and is journaled as irreversible
-  (`Each outward action is recorded with its attribution`, `governed-writable-workers.md:4103-4104`);
+  (`Each outward action is recorded with its attribution`, `governed-writable-workers.md`);
   and a tainted session asks for every outward action even when a rule allows it
-  (`every outward action asks, even if`, `governed-writable-workers.md:4318`).
+  (`every outward action asks, even if`, `governed-writable-workers.md`).
   This plan amends both, narrowly, by the maintainer's 2026-11-17 ruling (§14):
   structured reads do not taint, and own-account reversible Google writes are a
   separate class with their own rules. Everything else applies as written.
 - **Operations live once, in common.** The [Apify front-door
   ruling](../decisions/apify-capability.md#front-doors-and-memberships-3162)
   puts operations, codecs and validated shapes in
-  `@schlessera/brain-common/internal/apify`, because the UI server reaches core
+  `@schlessera/brain-apify/internal`, because the UI server reaches core
   only as an optional peer. CLI and hosted bridge validate the same schemas and
   call the same functions. No new package, module, registry, plugin framework
   or daemon.
@@ -85,30 +105,33 @@ grants authority nor guarantees every effect can be undone).
   kept in trusted host storage, listable and revocable.
 - **The roster never depends on configuration.** Host tools are in every
   interactive roster and decide availability at call time
-  (`tool list never depends on configuration (provider-history.md)`, `packages/ui-backend-claude/src/sdk-options.ts:52`;
-  `Never in an autonomous roster`, `sdk-options.ts:606-611`); provider
+  (`tool list never depends on configuration (provider-history.md)`, `packages/ui-backend-claude/src/sdk-options.ts`;
+  `Never in an autonomous roster`, `sdk-options.ts`); provider
   history is append-only ([provider-history.md](../decisions/provider-history.md)).
 - **Every bridge tool is always loaded** ([D44](../decisions/design-kit/tool-loading.md)):
   deferral was measured to cost more than it saves.
 - **Session-safety coverage** ([session-safety-reviews.md](../decisions/session-safety-reviews.md)):
   coverage is per-epoch detector acknowledgement, and every safety occurrence
-  without a verdict restricts (`const aggregate=one`, `packages/ui-server/src/governance/safety-store.ts:490-496`).
+  without a verdict restricts (`const aggregate = one`, `packages/ui-server/src/governance/safety-store.ts`).
   So a structured read records no occurrence: the collector's obligation for
   the call is discharged with nothing to record, as for any result with nothing
   to record. A content read records `google_result` taint (§6).
 - **Proportionate containment** ([proportionate-containment.md](../decisions/proportionate-containment.md)).
-  A missing or unpinned gog, an unsafe credential home or an incompatible
-  version disables the Google tools and says why; it never stops the host.
+  An unsafe credential home, a missing or unreadable token file, or a revoked
+  account disables the Google tools and says why; a catalog mismatch disables
+  only the operations it touches. Neither stops the host.
 - **No new seams.** The transport boundary in §8 is internal and unexported. It
-  exists for tests and because a second implementation (direct REST) is
-  plausible within a year. It is not an extension interface.
+  keeps MCP messages out of the governance layer and lets tests inject a fake
+  server. It is not an extension interface.
 - **No agent writes policy** ([policy-write-boundary.md](../decisions/policy-write-boundary.md)).
 - **Skills orchestrate, the CLI executes.** In a hosted turn skills use the host
   tools; a worker's `brain google` has no credential. Standalone skills use
   `brain google … --json`.
 - **Odysseus is the only fixture world** ([example-corpus.md](../decisions/example-corpus.md)):
   the established cast on `example.com`, the pinned `2026-07-12` date, no real
-  data. The live check in §11 prints key paths, never values.
+  data. Test fixtures are written by hand from Google's public reference, never
+  recorded from a live call, and a live check (§11) prints key paths, never
+  values.
 
 ## 3. Architecture
 
@@ -116,14 +139,14 @@ grants authority nor guarantees every effect can be undone).
                    hosted turn (sandboxed worker)
   ┌───────────────────────────────────────────────────────────┐
   │ model ── brain_google_* (mcp__brain-ui__… / bare on pi)   │
-  │          no Google credential, no GOG_* env, no gog home  │
+  │          no Google credential, no token file, no key      │
   └───────────────┬───────────────────────────────────────────┘
                   │ worker bridge: { tool, input } only
   ┌───────────────▼───────────────────────────────────────────┐
   │ ui-server  google/host.ts                                 │
-  │  1 availability: owner, policy, account, transport pin    │
+  │  1 availability: owner, policy, account, catalog check    │
   │  2 strict input (common schemas)                          │
-  │  3 host pre-reads (raw draft, event, calendar ACL, labels)│
+  │  3 host pre-reads (draft, event, labels)                  │
   │  4 classify effect (common, pure)                         │
   │  5 decide (common, pure): mode → entities → limits →      │
   │    hidden labels → standing admission → card need →       │
@@ -133,31 +156,37 @@ grants authority nor guarantees every effect can be undone).
   │  8 execute through the transport, once, under locks       │
   │  9 provenance: structured (no taint) / google_result      │
   │ 10 project, validate, bound, mark untrusted               │
+  │    Google's approval request: the owner's card for a      │
+  │    read, the call's own approved card for a write         │
   └───────────────┬───────────────────────────────────────────┘
                   │ operation + validated input
   ┌───────────────▼───────────────────────────────────────────┐
-  │ common  google/transport (gog implementation)             │
-  │  pinned binary (exact version + sha256)                   │
-  │  argv from typed input; env allow-list; stdin bodies      │
-  │  --enable-commands-exact=<op> --readonly --gmail-no-send  │
-  │  exit codes → error codes; strict output codecs           │
+  │ common  google transport (stateless MCP client)           │
+  │  allow-list of catalog tools, checked against tools/list  │
+  │  2026-07-28 request layer: per-request _meta with the     │
+  │    elicitation capability, mirrored MCP-* headers         │
+  │  bearer access token from the host credential             │
+  │  approval retry; HTTP 401 invalid_token → credential      │
+  │  strict codecs over structuredContent                     │
   └───────────────┬───────────────────────────────────────────┘
-                  │ HTTPS from the host process
+                  │ Streamable HTTP from the host process
                   ▼
-           Google APIs (Gmail v1, Calendar v3, People v1, Tasks v1)
+     gmailmcp.googleapis.com/mcp/v1, calendarmcp.googleapis.com/mcp/v1
 ```
 
 The standalone front door (`brain google … --json`, §10) calls the same
 operations and decision function. A terminal has no card, so `ask` refuses
-there.
+there. #4208 proposes asking Google's own approval of a read on the controlling
+terminal and declining without one (§14).
 
 ### Where the code lives
 
 | Piece | Location | Notes |
 | --- | --- | --- |
-| Catalog, input schemas, limits, error codes, effect classifier, address and MIME parsing, structured projections | `packages/common/src/google/` → `@schlessera/brain-common/internal/google-operations` | Pure, like `apify-operations.ts`. |
+| Catalog, input schemas, limits, error codes, effect classifier, address parsing, structured projections | `packages/common/src/google/` → `@schlessera/brain-common/internal/google-operations` | Pure, like the Apify catalog (`packages/apify/src/catalog.ts`). No raw-message parser: no MCP read returns raw MIME (§8). |
 | Policy block and decision function | `google` key in `packages/common/src/governance-policy.ts`; `packages/common/src/google/decision.ts` | Pure: policy + call + host facts → decision. |
-| Transport (gog) | `packages/common/src/google/gog/` → `@schlessera/brain-common/internal/google-gog` | Pin check, runner, argv builders, codecs, schema snapshot. Bun only. |
+| Transport (MCP client) | Under `packages/common/src/google/`, as an internal subpath (#4205) | Request layer, tool allow-list, approval retry, codecs. |
+| Credential: home, token file, access-token refresh | `packages/ui-server/src/google/` | Host only (§10). |
 | Common ledger: remembered approvals, sent digests, standalone inverses | `packages/common/src/google/ledger.ts` | SQLite outside worker mounts and the index, shared by host and standalone processes like the Apify ledger. |
 | Session state: allowances, inverses and snapshots, send locks, calendar handles | `packages/ui-server/src/google/` (UI-server database tables) | Scrubbed with the session by chat-history deletion. |
 | Result and card payload schemas | `packages/ui-sdk/src/tool-contracts/google.ts` | Content-view strings marked `untrusted`, as in `github.ts`. |
@@ -188,7 +217,7 @@ account.
 | `gmail.trash` | `brain_google_gmail_trash` | irreversible | — (reversible only once its inverse is proven, §7) | — |
 | `gmail.draft.save` (create, reply, update) | `brain_google_gmail_draft` | reversible | updating a draft brain-kit did not create, or whose current fingerprint differs from brain-kit's last recorded post-write fingerprint | `drafts` |
 | `gmail.draft.delete` | `brain_google_gmail_draft` | irreversible | — | — |
-| `gmail.draft.send` | `brain_google_gmail_send` | irreversible | — | never remembered (Q2) |
+| `gmail.draft.send` | `brain_google_gmail_send` | irreversible | — | never remembered (§14 Q2) |
 
 - **Search and read take a view.** `structured` returns thread and message ids
   (Google-minted), label ids and names, internal dates, a size bucket (under
@@ -199,33 +228,39 @@ account.
   model to use `structured` when it only needs to act on what a query matched.
   `gmail.labels.list` is structured: label names count as the owner's
   configuration (ruling 5), capped at Gmail's 225 characters, with control,
-  bidirectional and zero-width characters escaped.
+  bidirectional and zero-width characters escaped. A thread's message count is
+  a hint, not the number of messages a read returns (§8).
 - **Modify works on message ids.** The host resolves a thread target to its
   message ids, pre-reads each message's labels under the account's write lock,
-  and writes with `gmail batch modify`. That gives an exact inverse and excludes
-  mail that arrives after the pre-read. At most 25 ids per call.
+  and writes the label change on exactly those messages. That gives an exact
+  inverse and excludes mail that arrives after the pre-read. At most 25 ids per
+  call.
 - **v1 drafts are plain text, without attachments.** `draft.save` takes a text
-  body through stdin. The host composes replies itself, resolving recipients and
-  the quoted text from the thread, rather than using gog's `--reply-all` and
-  `--quote`, so the card shows the composed result and brain-kit's drafts stay
-  text-only. A forward is a new text draft quoting the original text. Incoming
-  attachments are metadata only. Every write returns a structured result only
-  (ids, fingerprint, counts), never host-quoted text.
+  body. Replies and reply drafts go through the Gmail MCP server's reply and
+  draft tools, because no MCP read carries the Message-ID, In-Reply-To or
+  References header a client would need to thread a reply itself (§8). A
+  forward is a new text draft quoting the original text. Incoming attachments
+  are metadata only. Every write returns a structured result only (ids,
+  fingerprint, counts), never host-quoted text.
 
-**Send is bound to the exact approved bytes.** The model can only send a draft.
-The host retrieves the draft's raw RFC 822 message (gog supports raw draft
-retrieval since 0.41, #1126) and parses it in common. The card shows everything
-that will be sent: From and the send-as identity, To, Cc, Bcc, Reply-To,
-Subject, the thread it replies to, and the full text body. The host refuses
-(`draft_not_displayable`) a draft with an HTML part, an attachment, a body over
-the card's full-display bound, or headers the parser cannot read. Gmail's web
-composer always writes an HTML part, so drafts written there are sent from
-Gmail in v1. Recipients are checked from the parsed headers, never from model
-input. After an unedited allow, the host sends **the bytes the card was built
-from** (`gmail send --raw-file -`, with the thread id), records their digest,
-and deletes the draft. The ledger refuses a second send of a recorded digest,
-so a retry or a failed delete cannot send twice. "Raw sends" stay out of the
-model-facing catalog; only this host path uses them.
+**Send is bound to the exact approved input** (ruling 2, as amended on
+2026-11-28). The Gmail MCP server cannot send raw bytes, and sending a draft by
+id sends whatever the draft holds at send time. The model can only send a
+draft, by id. The host reads the draft through the MCP draft read, which returns
+its fields and both bodies, and the card shows the exact explicit input of
+`send_message`: To, Cc, Bcc, Subject, the thread it replies to, and the full
+text body. From is always the account itself, because the tool has no send-as
+field, and Gmail's signature is off. The host refuses (`draft_not_displayable`)
+a draft with an HTML part, an attachment, or a body over the card's
+full-display bound. Recipients are checked from the draft read, never from model
+input. After an unedited allow, the host reserves the digest of exactly the
+input the card showed, then calls `send_message` with that input, never a
+`draftId`, and deletes the draft. The ledger refuses a second send of a reserved
+digest. If the send may have reached Google, as after a timeout or a lost
+response, the digest stays pending and a second send of the same input is
+refused (#4657). A failed delete cannot send twice either.
+`send_message` stays out of the model-facing catalog; only this host path calls
+it.
 
 A draft carries a **send lock** while its card is open: `draft.save` and
 `draft.delete` on it refuse (`draft_locked`). The lock belongs to the card,
@@ -234,11 +269,11 @@ start, when every pending card is withdrawn.
 
 **Never in the catalog:** permanent delete, batch delete, settings (filters,
 forwarding, delegates, send-as, vacation and autoreply, IMAP/POP), watch, track,
-import, model-facing raw sends, the Discovery passthrough and every other gog
-command. Forwarding rules and delegates are exfiltration channels and stay out
-of reach whatever the policy says, and the write grant excludes their scopes
-(§10). gog itself runs with `--enable-commands-exact=<that one operation>`, so a
-bug in argv construction cannot reach another command.
+import, a model-facing `send_message`, and every MCP tool the catalog does not list.
+Forwarding rules and delegates are exfiltration channels and stay out of reach
+whatever the policy says, and the write grant excludes their scopes (§10). The
+transport calls only the tools on its allow-list (§8), so a bug in a front door
+cannot reach another tool.
 
 ### Calendar
 
@@ -258,16 +293,19 @@ bug in argv construction cannot reach another command.
   included, can choose its id, so raw ids never appear in a structured result:
   every calendar tool takes and returns handles, which the host maps to real
   ids in a session-keyed table. `calendar.freebusy` is always structured, so
-  finding free time never taints.
+  finding free time never taints. Neither Calendar endpoint has a free/busy
+  tool, so free/busy is derived from `suggest_time` or the event list, and the
+  structured view exposes only validated intervals.
 - **An update is classified on the event it would produce**, with the full
-  create list, and always passes an explicit recurrence `--scope`.
-- **Private is verified, not declared.** Before a reversible calendar write the
-  host reads the calendar's ACL. Only a calendar whose rules name the account
-  alone is private; anything else, or a failed ACL read, is shared. The result is
-  cached per process for five minutes.
+  create list, and always passes an explicit recurrence scope.
+- **Every calendar write shows a card** (ruling 2, as amended on 2026-11-28).
+  Private would have to be verified, not declared, and the Calendar MCP server
+  has no ACL read. So no calendar is verified private, the escalation "the
+  calendar is not verified private" always applies, and every calendar write
+  escalates to irreversible and shows a card.
 - **Attendees are bare addresses** validated by the address parser; the host
-  builds gog's `--attendees` value and never passes its `;optional`,
-  `;resource` or `;comment=` modifiers through.
+  builds the attendee list itself and never passes an attendee's optional,
+  resource or comment fields through.
 - **Guests escalate whatever the notification choice**, because an event with
   guests appears on their calendars whether or not they are emailed. The card
   shows the notification choice; the default is `none`.
@@ -284,7 +322,7 @@ which keeps the last valid policy in force.
 ```yaml
 google:
   enabled: true
-  account: personal            # the gog alias the host uses; "auto" is refused
+  account: odysseus@example.com  # the connected account's address
   services: [gmail, calendar]
   modes:                       # per effect class
     read: allow                # deny | allow
@@ -325,43 +363,58 @@ google:
   refuses.
 - **`self`** resolves from the account's primary address and verified send-as
   aliases, cached per process, so personal addresses stay out of the file.
-- **An alias, not an address.** The policy names a gog alias; the address
-  behind it lives only in the host's gog home.
+- **An address, not an alias.** `account` names the connected account by one
+  plain address, read through the address parser; `auto` is refused. The
+  account's identity comes from connect (§10), and the host compares the two.
 - **`hidden_labels` is enforced on results, not on queries.** A thread with any
   message carrying a hidden label is absent from every search and refused by
   every get (`not_found`); modify, trash, reply and quote refuse a hidden message
   or thread as a target. Appending an exclusion to a query is only an
   optimisation: a model query such as `a OR b` would defeat it. This is how an
-  owner keeps, say, security mail out of the model provider's reach (Q11).
+  owner keeps, say, security mail out of the model provider's reach (§14 Q11).
 - **`standalone.reversible`** is separate because a terminal has no session, so
   no taint and no card: an owner who allows card-less archives in hosted turns
-  has not thereby allowed a local agent to do them. Default `deny`. It admits
-  only where the operation's effective mode is also `allow`, because `ask`
-  refuses in a terminal.
-- **Search results are filtered on per-thread labels.** gog's search output
-  carries only the first message's labels, by name, so the transport reads each
-  hit's thread and filters on the union of its messages' label ids:
-  `hidden_labels` costs one thread read per hit, at most 25 a page, and a page
-  with more hits than it asked for is refused before any read.
+  has not thereby allowed a local agent to do them. Default `deny`. The MCP
+  port target admits only where the operation's effective mode is also `allow`,
+  because `ask` refuses in a terminal. `brain google status` must report the
+  resolved setting; a policy admission never substitutes for transport availability.
+- **Search results are filtered on per-thread labels.** A search hit lists at
+  most five of its thread's messages, each with its label ids, and the thread's
+  `messageCount`, but no thread-level labels (Google's `search_threads`
+  reference). A hit that lists its whole thread establishes the thread's labels
+  itself. The transport reads every other hit's thread and filters on the union
+  of its messages' label ids; a read returning fewer messages than the thread
+  reports leaves the labels unknown (§8, SQ4). `hidden_labels` costs at most one
+  thread read per hit, at most 25 a page, and a page with more hits than it
+  asked for is refused before any read. Each of those reads may ask for
+  Google's approval, which the host answers under the search (§6). While a label is hidden, a hit is omitted after a target-dependent
+  failure of its thread read, a denied approval included. An unavailable account
+  or rate limiting fails the page (#4553).
 
 ## 6. Deciding a call
 
 One deterministic procedure per call. The decision function is pure and lives
 in common; the host supplies what only it knows.
 
-1. **Availability.** The caller is the brain's owner (Q9); Google is enabled;
-   the account is connected for the service; the gog binary passes the pin
-   (§8). Otherwise `unavailable` or `policy_denied` with a reason, and nothing is
+1. **Availability.** The caller is the brain's owner (§14 Q9); Google is enabled;
+   the account is connected for the service and not restricted by a revocation
+   (§10); the operation's tool passed the transport's catalog check (§8).
+   Otherwise `unavailable` or `policy_denied` with a reason, and nothing is
    sent.
 2. **Input.** Strict schema; ids validated by shape (Gmail message, thread,
    draft and label ids, calendar and event ids); addresses parsed; dates parsed;
    the search query a bounded single line; sizes bounded. Otherwise
    `invalid_input`.
 3. **Host pre-reads.** What classification needs and the model must not
-   supply: the draft's raw message for a send or update, the event for an update
-   or delete, the calendar ACL for a reversible calendar write, every modified
-   message's labels under the write lock. Each costs about one gog invocation
-   (§8).
+   supply: the draft for a send or update, the event for an update or delete,
+   every modified message's labels under the write lock. Each is one MCP call
+   (§8). Before any Google request, a pre-read included, the host enforces the
+   owner check (step 1), posture, the policy denials that do not depend on the
+   pre-read's facts (a `deny` mode or override that applies whatever the
+   computed class) and G2 routing (step 10). The checks that depend on those
+   facts run after the authorised pre-read. A pre-read Google asks approval for
+   is answered as any read is (§6): on the owner's read card, or under a session
+   grant for its operation.
 4. **Effect.** Base class, then escalations.
 5. **Mode.** The operation override if there is one, else the class mode,
    capped by the computed class (§5). `deny` refuses before any card and is
@@ -384,7 +437,7 @@ in common; the host supplies what only it knows.
      live-admission rule requires at every last dispatch point (#3602).
 9. **Card need and posture.** A call that is not admitted needs a card. An
    interactive turn shows it. Voice cannot grant, so a needed card refuses
-   before it is shown, as GitHub writes do (`if (ctx.posture !== "interactive")`, `packages/ui-server/src/github/host.ts:584-587`);
+   before it is shown, as GitHub writes do (`if (ctx.posture !== "interactive")`, `packages/ui-server/src/github/host.ts`);
    a call standing admission already admitted, a session allowance included,
    runs in voice too (ruling 6). Autonomous turns refuse (§10).
 10. **Routing (G2).** A read or search sends model-chosen text to Google, and a
@@ -392,13 +445,14 @@ in common; the host supplies what only it knows.
     `google`: a conversation that has shown a folder the policy keeps from
     `google`, or whose exposure cannot be judged, sends Google nothing. A write
     whose exact payload is on a card is gated by the card, as GitHub writes are
-    (#4029).
+    (#4029). Routing runs before any Google request, pre-reads included (step
+    3).
 11. **Card.** One per call, a new `PermissionRequest` kind `google`: the exact
     payload, the effect class in words, and the taint banner when tainted. Only
     an unedited allow admits, once. A reversible card offers "Allow always for
     <entity>" in an untainted session and "Allow for the rest of this session"
     in a tainted one; an irreversible card offers neither. The `google` kind
-    never enters `toolAutoAllow` (`const remembers =`, `packages/ui-server/src/ws/handlers/tool-permission.ts:87-91`
+    never enters `toolAutoAllow` (`const remembers =`, `packages/ui-server/src/ws/handlers/tool-permission.ts`
     excludes only `actor`, `command` and `policy` today, so the exclusion is new
     and tested); its standing choices go to the Google ledger, as `actor` goes to
     the Apify ledger. After the card, the host re-checks the turn's authority and
@@ -406,17 +460,36 @@ in common; the host supplies what only it knows.
 12. **Record, then execute.** The decision, and for a reversible call its
     inverse, commit before the transport runs; a recording failure refuses
     (`recording_unavailable`). Writes run under the account's write lock and are
-    never retried. A timed-out write answers that it may have happened.
+    never retried; a send's digest is reserved before dispatch (§4). A
+    timed-out write answers that it may have happened.
 13. **Provenance, then return.** A `content` result records `google_result`
     taint through the host's `untrusted` callback before it returns, as the
-    GitHub read tools do (`const githubTools = createGithubToolsHost`, `packages/ui-server/src/app.ts:816-823`):
-    a new member of the `taint` source enum (`taint: kind(1`, `packages/ui-server/src/governance/events.ts:223-233`),
+    GitHub read tools do (`const githubTools = createGithubToolsHost`, `packages/ui-server/src/app.ts`):
+    a new member of the `taint` source enum (`taint: kind(`, `packages/ui-server/src/governance/events.ts`),
     with the read tools listed in the ingestion detector manifest
-    (`hostRemotePages`, `packages/ui-server/src/activity/ingestion-taint.ts:138`).
+    (`hostRemotePages`, [ingestion-taint.ts at 868834929f](https://github.com/schlessera/brain-kit/blob/868834929ff0ca938e4a6cc4a87f6994e3e48a6b/packages/ui-server/src/activity/ingestion-taint.ts#L138),
+    a list #4976 later removed).
     A failure to record it withholds the result. A `structured` result records
     no safety occurrence; the call's collector obligation is discharged with
     nothing to record. An audit line for every Google call goes to a separate
     governance event that the safety projection never reads.
+
+**Google's approval requests.** Google's servers answer a call that needs
+approval with a request of their own, and run it only once it is answered (§8).
+The host relays approval when Google asks; §8 lists which calls asked in the
+spike. The owner answers a read's request on a card that also offers Google's persistent
+choices, and the host passes the choice to Google unchanged (ruling 8). The
+card also offers a session grant that brain-kit keeps (§7). While it holds, the
+host answers that operation's requests with Allow once. Once a search has run,
+the host answers that search's own thread reads the same way. Google's guide
+asks the host to render every request, so each one answered without a card is
+shown in the chat as an answered line (§9). A turn that cannot show the card
+and has no grant, voice included, answers nothing and the read returns
+`approval_denied`. For a write, the host answers allow-once only when
+the call's own card was approved unedited, and denies every other request,
+including one for a call admitted without a card (#4211). Google's approval on
+writes is not yet checked, so whether such a card-less write should escalate to
+a card instead is open (§14). The model never sees a request.
 
 **What "structured" means, exactly.** A result is structured when the host
 built it by projection from the codec output and every value in it passed a
@@ -430,9 +503,9 @@ escaped (ruling 5). A value that fails is dropped, never passed through as text.
 Nothing else is structured. An email address is not, because its local part is
 attacker-chosen text; nor is a calendar or event id, because a calendar id is an
 address and an inviter can choose an event id. Timestamps, counts and whether a
-query matched remain low-bandwidth channels a sender can influence. They carry
-no instruction a model would follow, and the decision record names them, and
-app-created label names, as accepted residual risk.
+query matched are validated values, but they remain sender-influenced,
+low-bandwidth channels, and the decision record names them, and app-created
+label names, as accepted residual risk.
 
 **What the model gains.** A triage turn can search with a query it wrote
 (`category:promotions older_than:30d`), take the structured ids, and archive
@@ -449,10 +522,10 @@ Four layers; the most restrictive wins.
    edits it through the existing policy-proposal path, as Apify settings do.
 2. **Remembered approvals** (common ledger, untainted sessions only): "Allow
    always" on a reversible card, keyed by (principal, brain, the account's
-   host-resolved identity rather than its alias, operation, entity), listed and
-   revoked in Settings and with `brain google approvals` / `revoke`. A
-   remembered approval never exceeds policy: a later `deny` wins. Re-pointing
-   the alias at another account inherits nothing.
+   identity from connect, operation, entity), listed and revoked in Settings and
+   with `brain google approvals` / `revoke`. A remembered approval never exceeds
+   policy: a later `deny` wins. Reconnecting to another account inherits
+   nothing.
 3. **Session allowances** (UI-server database, tainted sessions only): "Allow
    for the rest of this session" on a reversible card shown with the taint
    banner, keyed by (session, principal, brain, account identity, operation,
@@ -467,6 +540,19 @@ Four layers; the most restrictive wins.
    that session (ruling 6).
 4. **Per-use card**: exact payload, one use, unedited allow only.
 
+**Read grants** sit outside these layers, which govern writes. Google asks
+before every read (§8), and the read card's "Allow for this session"
+([amendment](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7349504738))
+records a grant in the UI-server database, keyed by (session, principal,
+brain, account identity, read operation). While it holds, the host answers that
+operation's requests with Allow once. It keeps a session allowance's lifetime:
+at most 24 hours and never past the host process, at most 100 answered
+requests, void on a policy-hash change, on disconnect or revocation and on loss
+of the principal's authority, never transferred on handoff, fork or import, and
+listed on the session and revocable there. Unlike a write allowance it may be
+granted in any session, and it survives taint. It is granted only on screen and
+answers voice reads once granted.
+
 **Inverses** make `reversible` honest. Every reversible call records its inverse
 and a precondition before it runs:
 
@@ -474,9 +560,9 @@ and a precondition before it runs:
 | --- | --- | --- | --- |
 | Draft create | delete that draft | fingerprint unchanged | with writes |
 | Modify | the opposite label delta on exactly the messages that changed | each still carries the post-change labels | with writes |
-| Event create | delete that event | etag unchanged | with calendar writes |
+| Event create | delete that event | etag unchanged | only once a calendar can be verified private; until then every calendar write is irreversible (§4) |
 | Draft update | restore the previous snapshot | fingerprint equals the post-write fingerprint | with undo |
-| Event update | patch back the snapshot fields | etag unchanged | with undo |
+| Event update | patch back the snapshot fields | etag unchanged | as for event create, then with undo |
 | Trash | remove TRASH (`modify`), if proven | still in trash | only after a live proof on a disposable account; until then trash is irreversible |
 
 The journal lists every Google call with its effect class; irreversible calls
@@ -489,204 +575,236 @@ Snapshots hold mail bodies and event details. Everything keyed by a session
 (inverses and their snapshots, session allowances, send locks, calendar
 handles) therefore lives in the UI-server database, which
 [chat-history deletion](../decisions/chat-history-deletion.md) already scrubs
-with the session; G0's decision record names these stores. The common ledger
+with the session; the decision record names these stores, and disconnect
+deletes them for the account (§10). The common ledger
 holds only remembered approvals, sent digests and standalone inverses, and a
 standalone inverse holds no body, because standalone writes are limited to
-modify and draft create (§10). An inverse expires after seven days (a trash
-inverse after 30, when Gmail empties the trash) and is deleted once used.
+modify and draft create (§10). An inverse, a trash inverse included, expires
+after seven days, pruned hourly (§14 default), and is deleted once used.
 
-## 8. Transport: gog, and when to leave it
+## 8. Transport: Google's Workspace MCP servers
 
-The first implementation drives [gogcli](https://github.com/openclaw/gogcli)
-(`gog`, MIT). The maintainer selected it on 2026-11-17 after the comparison
-below, behind a boundary that lets single operations move to direct REST.
+The maintainer's [2026-11-28
+decision](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7237568741)
+supersedes ruling 2: the UI server calls Google's hosted Gmail and Calendar MCP
+servers itself. Google's [Workspace AI Tools
+Addendum](https://workspace.google.com/terms/ai-tools) requires an access tool
+that is or is driven by an AI agent to use a Google MCP, and from 2027-02-01
+agents that call the REST APIs directly are held to Standard Tier quotas. The
+switch lands on the integration branches before the G1a landing PR, so nothing
+gog-backed lands on `main`.
 
-### What gog brings
+The facts below come from Google's public pages, the [configuration
+guide](https://developers.google.com/workspace/guides/configure-mcp-servers) and
+the [Gmail MCP reference](https://developers.google.com/workspace/gmail/api/reference/mcp),
+and from the read-only spike's
+[findings](https://github.com/schlessera/brain-kit/issues/5122#issuecomment-7343660400)
+(#5122, cited as SQn). The spike checked reads only.
 
-- **Breadth now.** Gmail, Calendar, Contacts (People), Tasks and more behind one
-  binary, with OAuth flows (browser, `--manual`, two-step `--remote`), account
-  aliases, token refresh and an encrypted file keyring. A direct client builds
-  all of that before its first read.
-- **Safety switches that compose with ours.** Exact command allow-lists
-  (`--enable-commands-exact`); runtime `--readonly`, which blocks mutating
-  requests before dispatch and still allows read-only POSTs such as free/busy;
-  `--gmail-no-send`; read-only and merged extra scopes at `auth add`;
-  `--dry-run`; `--no-input`; a machine contract (`gog schema --json`,
-  `schema_version: 1`) with stable exit codes (`0` ok, `3` empty, `4` auth
-  required, `5` not found, `6` denied, `7` rate limited, `8` retryable,
-  `10` config).
-- **Mail plumbing.** Decoded bodies and parsed headers on read; RFC 5322 drafts
-  with threading headers from typed flags and stdin bodies; raw draft retrieval
-  and raw sends for exact send binding. Brain-kit still owns a strict parser for
-  what the send card shows.
-- **Calendar semantics.** Time zones, all-day events, RRULEs, `send-updates`,
-  free/busy and ACLs, already handled.
-- **It matches the instruction and the `gh` pattern**: one external binary the
-  host invokes with a credential the worker never sees.
+### The boundary
 
-### What it costs
-
-- **Supply chain.** A third-party Go binary holds a refresh token with mail
-  scope. The project moves fast (0.37 in August 2026, 0.48.1 on 2026-11-16) and
-  changed owner (`steipete/gogcli` to `openclaw/gogcli`). Every upgrade is a
-  change to something that can read and send your mail.
-- **Output is not a versioned contract.** `schema_version` covers commands and
-  flags, not output shapes or defaults. Shapes and behaviour change between
-  releases, patch releases included (0.38.1 to 0.38.3). Some commands return
-  Gmail's raw payload (`thread get`), others a decoded one (`get`).
-- **Latency.** Measured on a development machine: about 2 s wall per read
-  invocation (about 0.45 s opening the keyring, the rest token refresh and the
-  API call; offline startup is 0.05 s). A search and three thread reads is about
-  8 s of tool time. A reversible calendar update is an ACL read (often cached),
-  an event read, the update and the post-card re-read, 4–8 s. A modify of
-  messages this session has not seen adds one pre-read per thread. There is no
-  connection reuse and no in-memory access token across invocations.
-- **Coarse errors.** Exit codes; OAuth error bodies are redacted since 0.47.
-- **Deployment.** Another pinned binary in every image and on every machine that
-  runs the standalone CLI.
-
-### What direct REST would bring, and cost
-
-Direct REST (`fetch` against `gmail.googleapis.com` and the Calendar v3, People
-v1 and Tasks v1 endpoints) is how the GitHub host tools and Apify's run
-lifecycle work today. It gives exact request bodies; one process with a cached
-access token and connection reuse, so latency near one API round trip; precise
-status and `Retry-After` handling; request metering; no third-party binary
-holding the credential; Google's long-stable `v1`/`v3` shapes instead of a
-CLI's; and a smaller attack surface by construction, since only implemented
-endpoints exist. An in-app OAuth connect flow for the hosted UI is also more
-natural.
-
-It costs implementing and owning OAuth (consent, PKCE, refresh, revocation,
-encrypted token storage), RFC 5322 composition and MIME parsing (charsets,
-encoded words, quoted-printable, multipart, HTML to text, header injection),
-recurrence and time zones, pagination and backoff: all security-sensitive, all
-per service. The umbrella client library is not a shortcut (`googleapis`
-190.0.0 unpacks to 246 MB); the per-API packages are small (`@googleapis/gmail`
-22.1.0 at 1.2 MB, `@googleapis/calendar` 20.2.0 at 0.8 MB,
-`google-auth-library` 11.3.4 at 0.8 MB), but a hand-rolled `fetch` client is
-the repo's pattern.
-
-A middle option is **gog for auth and token custody only, REST for calls**: the
-host asks gog for a short-lived access token and calls the APIs itself. It keeps
-gog's OAuth and keyring and gains REST's exactness and latency, at the cost of
-owning every codec.
-
-### The selected shape
-
-**gog for every v1 operation, behind an operation-level transport boundary.**
-The governance layer never sees argv or gog JSON; it calls
+The governance layer never sees an MCP message. It calls
 `transport.execute(operation, input)` and receives a validated result or a coded
-error. Moving one operation to REST changes nothing above that line. This is the
-bounded combination the Apify ruling chose for its own provider: a third-party
-transport where it saves work, direct REST where exactness or lifecycle matters.
+error. Effect classes, policy, taint, the cards, the ledger and the journal sit
+above that line and did not change with the transport.
 
-What ships with v1 to contain the costs:
+### Endpoints and the request layer
 
-- **An exact pin.** The host accepts only listed gog versions, each with the
-  sha256 of its release binary per platform (starting with 0.48.1). At first use
-  it checks that `BRAIN_UI_GOG_PATH` and its directory are owned by root or the
-  host user and not writable by anyone else, hashes the binary, runs `gog
-  version` and `gog schema --json`, and checks that every catalog command path
-  and flag exists. Before each write it re-checks the file's identity (device,
-  inode, size, mtime). Anything else answers `unavailable` /
-  `transport_incompatible`. The standalone CLI requires an exact listed version
-  and reports the checksum result, because package-manager builds do not match
-  release checksums.
-- **A committed schema snapshot** of the commands and flags the catalog uses, and
-  a unit test that every argv builder uses only flags in it. An upgrade
-  regenerates it offline, runs the live shape check (§11) and the disposable-
-  account write proof, and adds the new version and checksum to the list.
-- **Strict codecs** per operation. An unexpected shape is
-  `transport_incompatible`, never a guessed field.
-- **Sends bound to the approved bytes** (§4).
-- **Bounded concurrency** per account (reads 4, writes 1), and structured views
-  and rich search results so a model rarely needs a read per hit.
+- **`/mcp/v1` for both servers**, `https://gmailmcp.googleapis.com/mcp/v1` and
+  `https://calendarmcp.googleapis.com/mcp/v1`, over Streamable HTTP (SQ1). The
+  fallback `/mcp/v1self` is for hosts that cannot answer approval prompts, and
+  lacks Gmail's send, reply and forward tools and Calendar's `delete_event`.
+  brain-kit answers approval prompts itself, so it never uses the fallback.
+- **No session** (SQ2). There is no `Mcp-Session-Id` to keep or renew, so the
+  client has no session handling.
+- **brain-kit implements the `2026-07-28` stateless request layer itself**
+  (SQ2). Google's approval flow needs that mode, and the pinned
+  `@modelcontextprotocol/sdk` release and the latest one on 2026-12-02 lacked
+  it. Every `tools/list` and `tools/call` carries:
+  - `params._meta` with the protocol version, the client info and the client
+    capabilities;
+  - the declared request headers, mirroring the body: `MCP-Protocol-Version`,
+    `Mcp-Method`, `Mcp-Name`, and an `Mcp-Param-*` header for each
+    `x-mcp-header` property a schema declares.
 
-**Move an operation to direct REST when** a gog upgrade breaks a codec twice in a
-quarter; measured p95 tool latency for an operation exceeds 5 s in real use; an
-upstream advisory or ownership change cannot be contained by the pin; the hosted
-connect flow needs an in-app OAuth redirect; or an irreversible path needs
-byte-exact binding that its pre-read cannot give (calendar invitations are the
-likely case). Modify (pre-read heavy) and token handling are the likely first
-moves.
+  Tests prove that a malformed request is refused.
+- **The elicitation capability is mandatory on every request** (SQ8). Leaving it
+  out silently drops data instead of failing, so the transport's tests assert it
+  on every request.
+- **A bearer access token** from the host credential (§10) goes on each request.
 
-**Rejected for v1:** `gog mcp` as a long-lived sidecar (lower latency, but a
-second MCP contract the host must police and a resident process it must
-supervise), and REST-only from day one (most of the work before the first read).
+### Tools and the catalog
 
-### Invocation discipline
+- **An allow-list.** The transport calls only the tools the catalog uses, with
+  input schemas written from the public reference. No other tool is ever
+  called.
+- **Checked at start.** When the client starts, the live `tools/list` is
+  checked against the allow-list. A missing tool, or an input schema that no
+  longer accepts the transport's arguments, is `transport_incompatible` for the
+  operations that tool serves; the other operations keep working.
+- **Memory only.** The live catalog and its descriptions are Google Technical
+  Information (ruling 7, U2). They are held in memory only, discarded or
+  refreshed within 30 days, cleared on disconnect, and never persisted or
+  logged.
 
-```
-<BRAIN_UI_GOG_PATH> --no-input --json --color=never
-    --account=<alias> --enable-commands-exact=<operation path>
-    [--readonly]            # every read
-    [--gmail-no-send]       # every operation except the host's send path
-    <subcommand> <--flag=value …> [-- <validated positionals>]
-```
+### Google's approval requests
 
-- Values are single `--flag=value` elements, so a leading `-` is never a flag.
-  Values gog splits on commas (labels, attendees) are built from validated lists,
-  ids only, never names. Newlines and NUL are refused in every single-line value.
-  Positionals are validated ids or the bounded single-line search query, always
-  after `--`. Bodies and raw messages go through stdin, never argv.
-- A gog command that writes a file is always given a host-chosen output path and
-  file name; gog's default output directory is its config directory, which is the
-  credential home.
-- The environment is an allow-list, never inherited: `GOG_HOME`, `HOME` set to
-  the gog home so no ambient config is read, `GOG_KEYRING_BACKEND=file`,
-  `GOG_KEYRING_PASSWORD`, `GOG_TIMEZONE`, a minimal `PATH`, `LANG`.
-  `GOG_ACCESS_TOKEN` and every other `GOG_*` name in the host environment are
-  dropped.
-- stdout is capped (8 MiB) and parsed; stderr is drained and dropped, so
-  neither the model nor the host log sees its text: the model gets a coded
-  error, and the host log an event with the exit code and byte counts.
-- Timeouts: reads 30 s, writes 60 s, process-group kill. A read may retry once on
-  exit `8`; a write never retries.
-- `--wrap-untrusted` is not used. The contract marks untrusted strings itself, and
-  the codecs strip gog's markers if a later default adds them.
+- **Which calls ask** (SQ8). Every `search_threads` (later pages too),
+  `get_thread`, `get_message`, `list_calendars`, `list_events` and `get_event`.
+  Labels, drafts, and `suggest_time` with the owner as the only attendee asked
+  for none. Whether writes ask is not yet checked.
+- **How.** The call answers with an `InputRequiredResult` holding one
+  `approval_choice` form and an opaque `requestState`. The transport hands the
+  form to an approval callback, with Google's message, question and choice
+  labels so that a host can render the dialog, and retries once, with the same
+  arguments, the `requestState` and the answer. A search's own thread reads
+  carry the search's operation. For a write, answering that request is the
+  call's only continuation, and it comes before the write executes. The server
+  never sends `elicitation/create` itself. With no callback, the request is declined, nothing is retried, and the
+  operation fails with `approval_denied`.
+- **The choices.** Every request offers Allow once, Always allow the tool, and
+  Deny. Thread and message reads add Always allow the resource, and event reads
+  add Always allow the owner. This matches the public elicitation guide.
+- **Who answers** is in §6: for reads, the owner, or the host under a session
+  grant or for a search that has run (ruling 8); for writes, the host, from the
+  call's own approved card.
+
+### Results and codecs
+
+- **`structuredContent` is decoded and validated strictly** (SQ3). An unexpected
+  type or a missing required field is `transport_incompatible`. The codecs
+  ignore unknown fields and do not require `omittedAttendees`.
+- **No raw MIME** (SQ4, SQ7). No tested read returned raw MIME: `get_thread`
+  offers no raw format and `get_message` refused it for the tested message. So
+  brain-kit has no raw-message parser. No tested read carried the Message-ID,
+  In-Reply-To or References header, so reply threading comes from the server's
+  reply and draft tools (§4). The draft read returns a draft's fields and both
+  bodies.
+- **A thread's `messageCount` is a hint** (SQ4), not the number of messages a
+  read returns. The codec does not check one against the other.
+- **Bodies** (SQ5). The tested bodies included quoted history and showed no
+  truncation. A response size cap is the transport's only body limit; what reaches the model
+  is capped in §9.
+- **`viewUrl`** (SQ4). A thread message's `viewUrl` does not contain the message
+  id, and a thread's does not contain the thread id, so brain-kit cannot map one
+  back to its message. A draft's `viewUrl` contains its message id and an
+  address. Whether a stored `viewUrl` still opens its message was not checked.
+- **Search labels** (SQ6). A hit lists at most five messages (Google's
+  reference), so only a hit that lists its whole thread, each message with its
+  label ids, skips the thread read (§5).
+- **No untrusted markings** (SQ12). Google's servers mark nothing as untrusted,
+  so brain-kit's own taint (§6) is the only marking.
+
+### Identity, tokens and revocation
+
+- **The client** (SQ9). A Desktop OAuth client in personal mode, flagged for an
+  AI-powered agent, works with PKCE `S256` and a loopback redirect.
+  `access_type=offline` with consent issues a refresh token.
+- **Tokens.** An access token lasts about an hour, and a refresh returns no new
+  refresh token, so the stored one is kept. How long the refresh token lives is
+  not yet measured.
+- **Identity.** With the four read scopes, the token named no account (SQ9).
+  #4208 proposes the `openid` and `email` scopes and a validated ID token for
+  identity (§14).
+- **Revocation** (SQ10). After access is revoked, a call gets HTTP 401 with a
+  bearer challenge naming `invalid_token`. The 401's body is a JSON-RPC result,
+  not an error. The same challenge also answers an expired token (RFC 6750,
+  §3.1), so the transport hands it to the credential and never decodes a 401's
+  body as a tool result. The credential refreshes: a refused refresh is revoked
+  access, and a granted one lets a read retry once.
+
+### Containment
+
+- **Bounded concurrency** per account: reads 4, writes 1.
+- **Timeouts and a response size cap** on every request.
+- **Retries.** A read may retry once after a transient failure. A write is never
+  retried. Its only continuation is answering Google's approval request for that
+  same call, before it executes. A send that may have reached Google keeps its
+  reserved digest pending and is never sent again (§4, #4657).
+- **Cancellation.** `execute` takes the turn's abort signal. An aborted signal
+  sends nothing, and an abort during a call cancels the request.
+
+### Rejected
+
+- **gog**, the 2026-11-17 choice: it calls the REST APIs directly.
+- **Google's `gwscli` as a wrapped binary**: it publishes no checksums, promises
+  no stable output contract and documents no exit codes.
+- **Direct REST**: closed by the Addendum for a tool an agent drives.
+- **`/mcp/v1self`**: it lacks the send and reply tools, and brain-kit can answer
+  approval prompts.
 
 ## 9. What the model and the user see
 
 **Tools.** Nine tools, in every interactive roster on both backends, as the GitHub
 tools are: always present, always loaded, deciding availability at call time.
-G1b registers the six Gmail tools, the write tools answering `unavailable` until
-G2 lands (as the GitHub write tools were declared before they were wired); C1
-registers the three Calendar tools. So the roster changes twice, not at every
+G1b registers the six Gmail tools, reserving their write slots for the MCP
+implementations in #4213 and #4214. Implementing writes must preserve those
+schemas and roster entries. C1 registers the three Calendar tools. So the roster changes twice, not at every
 landing. Sessions retained from before a change see the new tools on their next
 turn, as happened when the GitHub tools shipped; their retained append keeps its
 earlier bytes. Every interactive session pays the schemas and the brief line from
 G1b on, whether or not its brain enables Google, so descriptions stay short and
 G1b's landing records the measured schema token cost. The fixed system brief
-gains one line naming the tools, saying that `gog`, `curl` and WebFetch cannot act
-as the user on Google, that the `structured` view keeps a session untainted, and
-that `unavailable` or `policy_denied` is to be reported, not worked around.
+gains one line naming the tools, saying that `curl`, WebFetch and shell commands
+cannot act as the user on Google, that notes take facts, a summary and short
+quotes from mail, and a whole mail only when the owner asks for it and approves
+its card, that the `structured` view keeps a
+session untainted, that a read may wait for the owner's approval, and that
+`unavailable`, `policy_denied` or `approval_denied` is to be reported, not worked
+around.
 
 **Results.** Structured payloads in `tool-contracts/google.ts`. Content-view
 strings are marked `untrusted`. Messages carry from, to, cc, date, subject,
 snippet, a text body (HTML converted to text; at most 32 KiB per message and
 128 KiB per thread, with `body_truncated` and lengths), label ids and names, and
-attachment metadata. Search returns at most 25 threads per page with a page
-token. Full bodies beyond the model's cap are available to the owner through a
+attachment metadata. The tested bodies showed no truncation by Google and
+included quoted history (§8), so these caps are brain-kit's own. Search returns at most 25
+threads per page with a page token. Full bodies beyond the model's cap are available to the owner through a
 display-only detail route that never enters the provider history, as the GitHub
 detail route does.
 
-**Cards.** The `google` card is an email or event preview, not JSON: the alias and
-send-as identity, every recipient with its allow-list match, subject, the full
-body, the thread it replies to, the effect in words ("Sends email. It cannot be
-unsent."), the taint banner, and the standing choice §6 allows. Bidirectional
-and zero-width characters in any shown value are made visible. Its design is its
-own `needs: design` task.
+**Cards.** The `google` card is an email or event preview, not JSON: the
+connected account, which is always the sender, every recipient with its
+allow-list match, subject, the full text body, the thread it replies to, the
+effect in words ("Sends email. It cannot be unsent."), the taint banner, and the
+standing choice §6 allows. Bidirectional and zero-width characters in any shown
+value are made visible. Its design is its own `needs: design` task.
+
+**The read-approval card** (ruling 8, #5208) answers Google's approval of a
+read: the operation in brain-kit's words, its arguments rendered inert, every
+choice Google offers in Google's order (brain-kit's label for a choice it knows,
+otherwise Google's own label rendered inert, or the value when Google sent
+none), and a line
+saying that an Always choice is saved on the owner's Google account and stops
+Google asking for that tool, resource or owner. It also offers brain-kit's own
+"Allow for this session" where Google offers Allow once (§7). The host passes the
+owner's selected value unchanged, and Allow once for the session choice. Each
+request answered without a card appears as an answered line, with Google's
+dialog rendered inert in its details and a control that ends the grant (#5215).
+It ships in G1b.
+
+**Data prompts** (ruling 7). The first time a Google result would reach a model
+backend or voice provider with no recorded "does not train on my data"
+confirmation for that recipient and account, an interactive owner sees a
+warning naming the recipient, and can confirm and proceed on that first call.
+An unattended result, voice included, is withheld until a confirmation exists
+(#5127). A brain write that overlaps a Google content result beyond the
+threshold asks on a card that says the full text will be committed and pushed
+and that disconnect cannot remove it (#5126).
 
 **Journal.** Every Google call with its effect class. Irreversible calls sit with
 the outward receipts; reversible calls show Undo once undo ships and while the
-inverse is live. Session allowances are listed on the session.
+inverse is live. Session allowances and read grants are listed on the session.
 
-**Settings.** A Google panel: transport version and pin result, the connected
-account, granted scopes against what the policy needs, remembered approvals with
-revoke, and policy edits through policy proposals.
+**Settings.** A Google panel: the connected account and any revocation, granted
+scopes against what the policy needs, the catalog check, remembered approvals
+and training confirmations with revoke, disconnect, and policy edits through
+policy proposals.
 
 ## 10. Postures, front doors and the credential boundary
+
+The write columns below specify the MCP port's admission targets. Policy
+`allow` and standing grants apply only after transport availability is established.
 
 | Surface | Read | Reversible | Irreversible |
 | --- | --- | --- | --- |
@@ -694,7 +812,7 @@ revoke, and policy edits through policy proposals.
 | Interactive hosted turn, owner, tainted | policy | session allowance; else card | allow-list, card every time |
 | Voice posture | policy | only what standing admission already admits | refused |
 | Autonomous turn | refused in v1 | refused in v1 | refused |
-| Any other principal | refused (Q9) | refused | refused |
+| Any other principal | refused (§14 Q9) | refused | refused |
 | `brain google … --json` (standalone) | policy | modify and draft create, only where `standalone.reversible: allow` and the operation's mode is `allow` | refused |
 | Core MCP inside a hosted worker | disallowed | disallowed | disallowed |
 
@@ -703,100 +821,154 @@ Schedule envelopes already bind exact tools, bounds and targets
 ([scheduled-tasks.md](../decisions/scheduled-tasks.md)), and reversible
 operations fit them; irreversible operations stay interactive.
 
-The standalone CLI never prompts on a terminal, matching the Apify standalone
-rule. It has no session, so no taint and no remembered approvals: a local
-`brain approve` would be one command the local agent could run itself. Core MCP
+The standalone CLI never shows a brain-kit card on a terminal, matching the
+Apify standalone rule. It has no session, so no taint and no remembered
+approvals: a local `brain approve` would be one command the local agent could
+run itself. Google's own approval of a search or read is different: Google asks
+for it, and #4208 proposes showing the request with Google's choices on the
+controlling terminal and declining without one (§14). Core MCP
 `brain_google_*` tools are not part of v1; when they come, every hosted session
 disallows the in-worker copies, as it does for compute and Apify
-(`IN_WORKER_COMPUTE_TOOLS`, `sdk-options.ts:54`).
+(`IN_WORKER_COMPUTE_TOOLS`, `sdk-options.ts`).
 
 ### Connecting an account
 
-`brain google connect` wraps gog's OAuth flow with flags brain-kit owns:
-`--services` limited to what the policy lists, read-only scopes unless `--write`
-is given, and for write the narrowest grant. gog's default "full" Gmail grant is
-`gmail.modify` plus `gmail.settings.basic` and `gmail.settings.sharing`
-(gog v0.48.1 [`internal/googleauth/service.go`](https://github.com/openclaw/gogcli/blob/v0.48.1/internal/googleauth/service.go), lines 134 to 136), which
-reaches filters, forwarding and delegates; its Calendar grant is full `calendar`
-(line 142). The write connect is therefore `--gmail-scope=readonly` with
-`--extra-scopes` naming `gmail.modify`, which gog merges (`mergeScopes`, line
-795), and
-`calendar.readonly`, `calendar.events` and `calendar.acls.readonly` for
-Calendar. `gmail.modify` excludes permanent delete and settings. The ACL scope
-is what lets the host verify a private calendar; without it every calendar
-write escalates, and `brain google status` says why rather than escalating
-silently. Connect verifies the granted scopes and
-fails if they are broader; the transport task proves both shapes on a disposable
-account. The hosted host is connected by its operator from a shell with `brain
-google connect --remote` (gog's two-step print-URL / exchange-code flow), writing
-into the host's gog home.
+`brain google connect [--remote] [--write]` runs the OAuth authorization-code
+flow itself (#4208):
 
-The instance owner brings their own Google Cloud project and **Desktop** OAuth
-client. A client whose consent screen is in **Testing** status issues refresh
-tokens that expire seven days after consent
-([Google Cloud help](https://support.google.com/cloud/answer/15549945)), so the
-hosting docs tell the owner to move it to **In production**. Gmail scopes are
-restricted scopes; an unverified app shows Google's warning and is limited in
-users, which suits a personal instance. A Google Workspace owner can use an
-**Internal** client instead. An in-app connect flow is a later issue (Q10).
+- **PKCE** (`S256`) through a loopback redirect on `127.0.0.1`, with `state`
+  checked and `access_type=offline`, because Google issues a refresh token only
+  on the first offline grant. `--remote` prints the authorization URL and takes
+  the redirected URL pasted back, for a host whose loopback the browser cannot
+  reach.
+- **Scopes.** Read-only by default: `gmail.readonly`, plus the Calendar read
+  scopes when the policy enables Calendar. `--write` adds only what the
+  catalogued write tools' reference pages require; which of `gmail.modify` and
+  `gmail.compose` that means is settled with the write tools. Neither set asks
+  for `gmail.settings.basic`, which only filter creation needs, so the grant
+  never reaches filters, forwarding or delegates. #4208 proposes adding
+  `openid` and `email` to both sets, because the four read scopes gave no
+  identity (§8, §14). Connect verifies the granted scopes and fails if they are
+  broader.
+- **Identity.** Proposed (§14): the identity in a validated ID token names the
+  connected account, and is stored with the token. One account per home.
+- **Storage.** The token goes into the token file (below): in the host's Google
+  home, or in the standalone home.
+
+The hosted host is connected by its operator from a shell with `brain google
+connect --remote`.
+
+The instance owner brings their own Google Cloud project and OAuth client: a
+**Desktop** client created in personal mode and flagged "Use this client for an
+AI-powered agent". Google's configuration guide says a personal-mode client works
+only for the owner's own Google Account and needs no app verification or
+separate consent-screen setup. Without the agent flag, Google refuses the
+client's requests. An in-app connect flow is a later issue (§14 Q10).
 
 ### Hosted: an enforced boundary
 
-- `BRAIN_UI_GOOGLE_HOME`: the gog home (config and file keyring). Absolute, mode
-  0700, owned by the host user, outside the brain root, the database directory,
-  every worker mount and every temp area. A violation disables the Google tools
-  with a status reason; it never fails the boot. Worker views cover it from boot
-  wherever a worker could reach it, so it must exist before the server starts: a
-  home created, replaced or moved later is refused until a restart.
-- `BRAIN_UI_GOOGLE_KEYRING_PASSWORD`: host-only. It, the home and
-  `BRAIN_GOOGLE_LEDGER` join the host-only list
-  (`HOST_ONLY_SECRET_ENV`, `packages/ui-sdk/src/server/subprocess-env.ts:41-44`), so
-  no audience or operator extra can admit them.
-- `BRAIN_UI_GOG_PATH`: the pinned binary, which no worker can write. It is on
-  the host-only list too, so no extra hands a worker the host's gog.
-- Every `GOG_*` name is stripped from every subprocess audience, so a `GOG_*`
-  variable set on the host cannot reach a worker.
-- The native proof shows that a real sandboxed worker cannot stat or read the gog
-  home, gog's default home under `$HOME`, or the standalone default home; holds no
-  `GOG_*`, `BRAIN_UI_GOOGLE_*` or `BRAIN_GOOGLE_*` variable; and cannot read the
-  environment of a running host gog process (workers already run with their own
-  PID namespace and `/proc`).
-- A worker's own `gog` finds no home and no keyring. Its connection to
-  `gmail.googleapis.com` is already outward and waits on a Network card
-  (`MAIL_SUBMISSION_HOSTS`, `packages/ui-server/src/brain/turn-egress.ts:26-28`),
-  and reaches Google unauthenticated if allowed. A worker's `brain google` finds
-  no credential and answers `unavailable`.
+- `BRAIN_UI_GOOGLE_HOME`: the Google home, which holds the token file. Absolute,
+  mode 0700, owned by the host user, outside the brain root, the database
+  directory, every worker mount and every temp area. A violation disables the
+  Google tools with a status reason; it never fails the boot. Worker views cover
+  it from boot wherever a worker could reach it, so it must exist before the
+  server starts: a home created, replaced or moved later is refused until a
+  restart.
+- **The token file** holds the refresh token, the client id, the client secret
+  where the client type has one, and the account identity. It is encrypted at
+  rest with a key from a new host-only secret, `BRAIN_UI_GOOGLE_TOKEN_KEY`, mode
+  0600 and written atomically (#4206). The access token stays in memory and is
+  refreshed before it expires.
+- The key secret, the home and `BRAIN_GOOGLE_LEDGER` are on the host-only list
+  (`HOST_ONLY_SECRET_ENV`, `packages/ui-sdk/src/server/subprocess-env.ts`),
+  so no audience or operator extra can admit them. Every `BRAIN_UI_GOOGLE_*` and
+  `BRAIN_GOOGLE_*` name is stripped from every subprocess audience.
+- The native proof shows that a real sandboxed worker cannot stat or read the
+  Google home, the token file or the standalone default home; holds no
+  `BRAIN_UI_GOOGLE_*` or `BRAIN_GOOGLE_*` variable and not the key secret;
+  cannot read the host's memory or environment (workers already run with their
+  own PID namespace and `/proc`); and cannot make an authenticated call to
+  Google's MCP hosts or OAuth endpoint.
+- A worker that reaches Google directly holds no token, so it reaches Google
+  unauthenticated, and only if a Network card allows the connection. A worker's
+  `brain google` finds no credential and answers `unavailable`.
 
 ### Standalone: an advisory boundary
 
-When a local coding agent runs as the same OS user as the brain CLI, nothing
-brain-kit does can stop it from running `gog` or reading its keyring. The
-standalone CLI therefore uses its own gog home (`BRAIN_GOOGLE_HOME`, default under
-`$XDG_DATA_HOME/brain/google/`, never inside a brain repository; `brain doctor`
-fails if it is), connects read-only unless `--write` is given, admits only modify
-and draft create, under `standalone.reversible: allow` (a draft update needs a
-snapshot store it does not have, so it escalates), never runs irreversible
-operations, and says in its docs and in `brain google status` that a local agent
-with shell access is inside the boundary.
+When a local coding agent runs as the same OS user as the brain CLI, it can
+reach the encrypted standalone token file and its key. A same-user process with
+both can act within the granted scopes, and nothing brain-kit does can stop it. The standalone CLI therefore uses its own home (`BRAIN_GOOGLE_HOME`,
+default under `$XDG_DATA_HOME/brain/google/`, never inside a brain repository;
+`brain doctor` fails if it is), and connects read-only by default. Write
+connection scopes must be selected as part of #4213/#4214. The port target
+admits only modify and draft create under `standalone.reversible: allow`
+and an effective mode of `allow`; draft update needs a snapshot store the
+standalone CLI does not have, so it escalates. Irreversible operations still
+need a hosted owner card. The docs and `brain google status` say that a local
+agent with shell access is inside the boundary.
+
+### Disconnect, revocation and where Google data lives
+
+The rules are ruling 7 in the decision record. **Disconnect** (`brain google
+disconnect` and its server action, #5124) revokes the token at Google and
+purges the account's local data from every host store, the token file
+included, even when the revocation at Google fails; the command then says what
+to do by hand. It lists every marked chat after one confirmation and deletes
+each through the chat-deletion lifecycle unless the owner keeps it; the output
+says which chats were kept and that they still hold Google data. Notes normally
+hold L3 material and stay. A whole mail body enters a note only on the owner's
+explicit request and card approval, and it stays in git history.
+
+**Revocation.** When a refresh is refused because access was revoked, including
+the refresh a call's HTTP 401 with `invalid_token` sets off (§8), the account is
+restricted at once: no Google calls, and its state is kept. The purge runs only
+after the owner confirms it. The cause shows in `brain google status`, survives
+a restart, and clears on reconnect.
+
+What each store keeps. The rows marked *ruled* restate ruling 7; the rest are
+the 2026-11-30 plan's defaults, open in §14.
+
+| Store | Rule | Task |
+| --- | --- | --- |
+| Chats | Marked at the first Google tool result of either view. No clock expiry (*ruled*). On disconnect, deleted through the chat-deletion lifecycle unless the owner keeps it; a kept chat is never rewritten and still holds Google data (*ruled*). | #5124 |
+| Activity | Google tool inputs and outputs are not stored, only a byte count and a marker. Google tool spans are kept at most 30 days, whatever the retention setting says. | #5125 |
+| Governance events | Deleted with their chat, and on disconnect. | #5124 |
+| Notes | Owner content (*ruled*, L3): facts, a summary in the owner's words, short quotes, and an optional source line with the sender's display name, the date, the subject, `threadId`, the message `id` and `viewUrl` (*ruled*). A whole body only on the owner's explicit request and card approval, and it then stays in git history (*ruled*). Committed and pushed, so disconnect leaves them alone. | #5126 |
+| Inverses and snapshots | Expire after 7 days, pruned hourly. Deleted on disconnect. | #5128 |
+| Allowances, locks, handles, label and cursor caches | Deleted on disconnect. | #5124, #5128, #4568 |
+| Common ledger | No expiry. Deleted per account on disconnect. | #5128 |
+| Token file | Deleted on disconnect, even when the revocation at Google fails. | #5124 |
+| MCP tool catalog | Held in memory only; discarded or refreshed within 30 days, and cleared on disconnect (§8). | #4205 |
+| Model backends and voice | With no recorded confirmation for that recipient and account, an interactive owner sees a warning naming the recipient and can confirm and proceed on the first warned call; an unattended result is withheld until a confirmation exists (*ruled*). | #5127 |
+| Provider copies, backups, exports, note history | Out of brain-kit's reach. Disclosed, and listed by disconnect. | #5124, #4219 |
+| Test fixtures | Hand-written from the public reference with Odysseus data, never recorded from a live call. | #4205 |
+| Spike artefacts | Deleted before access is revoked, and within 30 days in any case (*ruled*). | #5122 |
 
 ## 11. Testing
 
 Keyless, offline and deterministic.
 
-- **Fake gog.** A Bun-shebang fake, injected by a transport factory parameter in
-  tests (never an environment variable, so production cannot be pointed at it),
-  which also bypasses the pin. It is driven by a scenario file: per operation
-  path, the stdout, stderr, exit code and delay. It records argv, environment
-  names and stdin. Fixtures are Odysseus mail and calendars on `example.com`,
-  shaped from real gog 0.48 output by the live shape check, never copied from it.
-- **No real gog in tests.** The test network guard refuses to spawn any
-  executable named `gog` that is not a registered fake, as it refuses `curl`
-  (`for (const key of ["spawn", "spawnSync"]`, `scripts/test-network-guard.ts:546-554`).
-- **Discipline tables.** Every catalog operation's argv uses only snapshot flags;
-  reads carry `--readonly`; everything but the host send path carries
-  `--gmail-no-send`; every call carries `--enable-commands-exact` for exactly its
-  own path; the environment is exactly the allow-list; bodies arrive on stdin;
-  values with a leading `-`, commas, newlines or NUL are refused or built safely.
+- **Fake MCP server.** A local Streamable HTTP server, injected by a transport
+  factory parameter in tests (never an environment variable, so production
+  cannot be pointed at it). It is driven by a scenario file and records the
+  tools called and their arguments. It enforces the same request layer as
+  Google's servers (§8): a missing or mismatched header answers HTTP 400, a
+  request without the elicitation capability has its data withheld, and any
+  tool can be scripted to ask for approval. Fixtures are written by hand from
+  the public reference, with Odysseus mail and calendars on `example.com` and the
+  pinned `2026-07-12` date, and are never recorded from a live call.
+- **No live Google in tests.** The test preload already refuses non-loopback
+  network (`globalThis.fetch = Object.assign`, `scripts/test-network-guard.ts`),
+  and the guard names Google's MCP hosts and OAuth token endpoint explicitly, so
+  removing that refusal fails a named test.
+- **Request-layer tables.** Every request carries `_meta` with the elicitation
+  capability and the three mirrored headers, and dropping any one fails a named
+  test; only allow-listed tools are called; a catalog mismatch disables only its
+  operations; the live catalog never reaches disk or a log; an approval request
+  is retried once with its `requestState` unchanged, and with no callback is
+  declined with nothing retried; a 401 with `invalid_token` goes to the
+  credential, which reports revoked access only when its refresh is refused,
+  and its body never reaches a codec; an aborted signal sends nothing.
 - **Structured projection.** Every structured field validator, with mutation
   proof that a subject, name, address, snippet, raw calendar id or raw event id
   leaking into a structured result fails a test; a structured read records no
@@ -807,43 +979,57 @@ Keyless, offline and deterministic.
   operation and entity only; its 24-hour and process-lifetime expiry, its
   100-item ceiling, its voiding on a policy-hash change, principal loss and a
   return to normal policy; no transfer on handoff, fork or import; use in voice;
-  an alias re-pointed at another account inheriting nothing;
+  a reconnect to another account inheriting nothing;
   `standalone.reversible`; the card-less dispatch re-read under the write lock.
-- **Address and MIME tables.** Display-name spoofing, group syntax, comments,
-  quoted local parts, IDN and punycode, subdomains, `self`, empty lists; HTML
-  parts, attachments and unreadable headers refusing a send.
+- **Address tables.** Display-name spoofing, group syntax, comments, quoted
+  local parts, IDN and punycode, subdomains, `self`, empty lists. A draft with
+  an HTML part or an attachment refuses a send.
 - **Classifier and decision tables.** Every escalation, mode and override
   (including an `allow` override meeting an escalated call), allow-list, hidden
   label (search, get, modify, reply, quote), limit, posture (including standing
   admission in voice), principal, taint and standing-admission combination, each
   proven by a mutation.
-- **Send binding.** Edited approval refused; the bytes sent equal the bytes shown;
-  a second send of a recorded digest refused; `draft.save` on a locked draft
+- **Send binding.** Edited approval refused; the `send_message` input equals the
+  fields shown, and never names a `draftId`; the digest reserved before
+  dispatch; a send whose outcome is unknown leaving it pending and a second
+  send refused; `draft.save` on a locked draft
   refused; locks cleared at start; a race between a pending send card and a model
   `draft.save`.
-- **Calendar.** Update classified on the resulting event; explicit `--scope`; ACL
-  failure counting as shared and surfacing as a status reason; etag change after
-  the card refusing; handles resolving only within their session.
+- **Calendar.** Update classified on the resulting event; explicit recurrence
+  scope; every calendar write asking; etag change after the card refusing;
+  handles resolving only within their session.
 - **Hidden labels.** Search, get, modify, trash, reply and quote on a hidden
   thread or message, each refused.
-- **Credential isolation.** `filterSubprocessEnv` admits no `BRAIN_UI_GOOGLE_*`,
-  `BRAIN_GOOGLE_*` or `GOG_*` name for any audience or operator extra; the pin
-  refuses a writable binary; the native hosted-app proof in §10.
+- **Credential isolation.** `filterSubprocessEnv` admits no `BRAIN_UI_GOOGLE_*`
+  or `BRAIN_GOOGLE_*` name, and not the key secret, for any audience or operator
+  extra; the token file is never written unencrypted; the native hosted-app
+  proof in §10.
+- **Read approvals.** A read Google asks about raises one card; it offers every
+  choice in Google's order, an unknown one under Google's label or its value; the selected
+  value reaches the fake server unchanged; Deny, and a voice turn without a
+  grant, return `approval_denied`; the model never sees the request; a `google` request never
+  lands in `toolAutoAllow`. A grant answers only its operation and lapses on each
+  of its limits; a search's own thread reads are answered and a model's thread
+  read is not; every request answered without a card is shown once.
+- **Disconnect and revocation.** Every seeded host store is listed for what
+  survives disconnect; a marked chat is deleted unless kept, a kept chat
+  survives byte-identical, an unmarked chat is untouched; a revocation restricts
+  only its account and survives a restart.
 - **End to end.** Through the real WebSocket handlers for both backends, as
   `ws-github.test.ts` does: one card with the exact payload; decline and stop;
   record before execute; one invocation; taint before text; routing refusals
-  sending nothing; voice refusing a needed card; a non-owner refused; a session
+  and fact-independent policy denials sending Google nothing, pre-reads
+  included; voice refusing a needed card; a non-owner refused; a session
   allowance admitting the next tainted reversible call and nothing else.
 - **Provider history.** The Claude and pi guards cover sessions with the Google
   tools: roster and append byte-identical across turns.
-- **Live shape check (maintainer-run, read-only).**
-  `scripts/google-shape-check.ts` runs each read operation against a real account
-  with `--readonly` and the exact command allow-list, and prints only the JSON key
-  paths per operation compared with the fixtures', and the transport codec's
-  verdict on each answer: accepted, or the refusal's code and key path. Its
-  output holds no values and is safe to paste into a PR after the leakage gate.
-  It gates every gog upgrade and every landing. Live writes are proven on a
-  disposable account only, as a `needs: human` step.
+- **Live shape check (maintainer-run, read-only).** A read-only check runs each
+  read operation against a real account with read-only scopes and compares the
+  answers with the fixtures and the codecs. Its report stays local and is
+  deleted before access is revoked, and within 30 days in any case. A PR or an
+  issue publishes only matches with the public reference and design
+  consequences. It gates every landing. Live writes are proven on a disposable account
+  only, as a `needs: human` step.
 
 ## 12. Delivery
 
@@ -854,28 +1040,32 @@ G1b every interactive session carries the tools and the brief line.
 
 ### Gmail
 
+These are delivery targets. G2 combines the engine, cards and allowance
+management with the hosted and standalone MCP write implementations in #4213/#4214.
+
 | Landing | Contents |
 | --- | --- |
 | G0 (docs, straight to `main`) | This plan; the decision record of the 2026-11-17 rulings and of the remaining questions once ruled; the integration-branch rule in `docs/process/github.md`; the epics' track mapping in `scripts/sync-project.ts`. |
-| G1a: foundation, no roster change | Catalog, classifier, address and MIME parsing, structured projections; policy block, decision function and `brain policy check`; gog transport with pin, Gmail read codecs, schema snapshot, fake gog and the test-guard refusal; credential isolation and the native proof. |
-| G1b: Gmail reads | The six Gmail tools on both backends (writes answering `unavailable`); provenance (`google_result` taint, structured discharge), routing and the brief line; `brain google status`, `connect` (with the scope-shape proof on a disposable account) and `gmail` read commands; the Gmail result components. |
-| G2: writes | The write engine (the `google` card kind, ledgers, recording, locks, session allowances, remembered approvals, journal effect class); listing and revoking remembered approvals (`brain google approvals` and `revoke`, a minimal Settings list) and session allowances (on the session); reversible Gmail writes with inverses; the send path and draft delete; the card's design and components; the trash-inverse proof; standalone reversible writes. |
-| G3: undo and settings | Undo from the journal; the full Settings panel; hosting and security docs. |
+| G1a: foundation, no roster change | A read-only spike against Google's MCP servers (#5122); this plan and the decision record amended for the transport and the data rules (#5123); catalog, classifier, address parsing, structured projections; policy block, decision function and `brain policy check`; the MCP transport with its request layer, allow-list, approval retry, Gmail read codecs, fake MCP server and the test-guard refusal; the token file, credential isolation and the native proof. |
+| G1b: Gmail reads | The six Gmail tools on both backends (write slots reserved for #4213/#4214); provenance (`google_result` taint, structured discharge), routing and the brief line; the `google` permission kind for Google's read approvals, its host relay and its card (#5208), the read session grant and the answered line (#5215); `brain google status`, `connect` through OAuth PKCE (with the scope proof on a disposable account) and `gmail` read commands; the Gmail result components; the chat marker and `brain google disconnect` (#5124); Activity without Google values (#5125); the note rule (#5126); the training warning (#5127). |
+| G2: writes | The write engine (the `google` card kind's mail payload, ledgers, recording, locks, session allowances, remembered approvals, journal effect class); Google's approval requests on writes (#4211); listing and revoking remembered approvals (`brain google approvals` and `revoke`, a minimal Settings list) and session allowances (on the session); reversible Gmail writes with inverses; the send path and draft delete; the card's design and components; the trash-inverse proof; standalone reversible writes; the hourly inverse prune and the disconnect purge across G2's stores (#5128). |
+| G3: undo and settings | Undo from the journal; the full Settings panel, with disconnect and the training confirmations; hosting and security docs, with the data disclosure. A privacy and Limited Use statement template ships in brain-hosting-template. |
 
 ### Calendar
 
-C1 (calendar operations and codecs, the three Calendar tools, calendar reads
-with both views and handles, the calendar result components, `brain google
-calendar` read commands and an optional calendar section in `brain briefing`)
-needs only G1: its common work can start from `main` once G1a has landed, and
-its tools follow G1b. C2 (calendar writes, ACL verification, the event card)
-needs G2's write engine and lands after it.
+C1 (calendar operations and codecs over the Calendar MCP server, the three
+Calendar tools, calendar reads with both views and handles, the calendar result
+components, `brain google calendar` read commands and an optional calendar
+section in `brain briefing`) needs only G1: its common work can start from
+`main` once G1a has landed, and its tools follow G1b. Calendar reads relay
+Google's approval when it asks, and reuse G1b's read card. C2 (calendar writes, each behind a
+card, and the event card) needs G2's write engine and lands after it.
 
 ### Branch mechanics
 
 The maintainer chose integration branches on 2026-11-17. The repo's merge helper
-(`scripts/integrate.ts`) admits only `main`-based candidates (`candidate`,
-`scripts/integrate.ts:49-55`), while CI's candidate proof and the review receipt
+(`scripts/integrate.ts`) admits only `main`-based candidates (`An open ordinary exact-main candidate is required`,
+`scripts/integrate.ts`), while CI's candidate proof and the review receipt
 accept any base. G0 records this as a ruled exception to the stack rules in
 `docs/process/github.md`:
 
@@ -891,7 +1081,8 @@ accept any base. G0 records this as a ruled exception to the stack rules in
   `governance-policy.ts` and `subprocess-env.ts`.
 - **A landing** is an ordinary `main` PR from the integration branch, through
   `integrate.ts confirm` and `merge`: complete selected hosted proof, the native
-  credential proof, the provider-history guards, a fresh live shape-check receipt,
+  credential proof, the provider-history guards, a fresh live shape check
+  published only as public-reference matches and design consequences,
   a recorded independent review of the whole landing diff, the `CONTRACT:`
   prefix, changesets, `Closes` for every task it completes, and release
   milestones on the PR and each issue.
@@ -913,7 +1104,9 @@ Not filed yet; the foundation must not exclude them.
 
 Contacts are other people's personal data, so contact reads have no structured
 view beyond ids and counts, and taint like mail reads. Task titles are the
-owner's own text unless the list is shared.
+owner's own text unless the list is shared. Each service needs a Google MCP
+server, because the Addendum rules out direct REST for a tool an agent drives
+(§8).
 
 ## 14. Rulings and open questions
 
@@ -928,8 +1121,8 @@ owner's own text unless the list is shared.
    allowance in a tainted one. Irreversible Google calls remain outward and
    always ask. G0's decision record states this amendment to G5 and G6 in so
    many words.
-2. **Transport.** gog for every v1 operation behind an operation-level boundary,
-   with an exact pin and the §8 triggers for moving operations to REST.
+2. **Transport.** *Superseded on 2026-11-28 (below).* It chose gog for every v1
+   operation behind an operation-level boundary.
 3. **Branches.** Integration branches per landing increment, recorded in G0 as an
    exception to the stack rules.
 4. **Standalone.** Reads and reversible writes; reversible only under
@@ -940,6 +1133,42 @@ owner's own text unless the list is shared.
 6. **Voice.** Voice never grants: a needed card refuses in voice posture, as
    GitHub writes do. A call standing admission already admits runs in voice,
    including under a session allowance the owner granted on screen.
+
+### Transport (maintainer, 2026-11-28)
+
+The [decision](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7237568741)
+replaces ruling 2: the UI server calls Google's Gmail and Calendar MCP servers
+itself, with an OAuth client flagged for an AI-powered agent and a host-owned
+refresh token, behind the same operation-level boundary (§8). The send card
+binds the exact input of `send_message` (§4). Every calendar write shows a card
+(§4). gog and `gwscli` are rejected, and nothing gog-backed lands on `main`.
+
+### Google data (maintainer, 2026-11-30)
+
+The [rulings](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7271015119)
+on the [data-rules plan](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7270407547)
+are ruling 7 in the decision record: readings U1–U5 and the L1–L3 line are
+binding; chats have no clock expiry and the owner may keep chosen chats on
+disconnect; a Google result reaches a model backend or voice provider after a
+warning the owner confirms per recipient and account; a definite revocation
+restricts the account and purges after the owner confirms; a whole mail body
+enters a note only on the owner's explicit request; a note's source line fields;
+a privacy and Limited Use statement template; and design knowledge from the
+public reference is not Google Technical Information. Those are that comment's
+Nov 30 R0, Q6–Q8, Q11–Q13, Q15 and Q16, whose codes are its own, not this
+section's.
+
+### Read approvals (maintainer, 2026-12-02)
+
+The [ruling](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7344179609)
+is ruling 8 in the decision record: the owner answers Google's approval of each
+read on a card that also offers Google's persistent choices, and this ships in
+G1b. Writes are unchanged.
+
+The [amendment](https://github.com/schlessera/brain-kit/issues/4201#issuecomment-7349504738) of the
+same day adds brain-kit's session grant (§7), answers a search's own thread
+reads under the search, skips the read for a hit that lists its whole thread
+(§5), and shows each request answered without a card (§9).
 
 ### Open, with the default the epics assume
 
@@ -956,3 +1185,43 @@ owner's own text unless the list is shared.
 - **Q14. Attachments.** *Default: none outbound in v1, metadata only inbound.*
 - **Q16. Policy placement.** *Default: a top-level `google` block beside `apify`,*
   since it governs reads and reversible writes as well as outward ones.
+- **Store mechanics no ruling names.** *Default: the 2026-11-30 plan's store
+  table (§10).* Activity keeps only a byte count and a marker, and Google spans
+  at most 30 days (#5125); inverses and snapshots are pruned hourly after 7 days
+  (#5128), a trash inverse included; the common ledger has no expiry and is
+  deleted per account on disconnect (#5128); the live tool catalog is held in
+  memory only, discarded or refreshed within 30 days and cleared on disconnect
+  (#4205); test fixtures are hand-written (#4205); provider copies, backups,
+  exports and note history are disclosed and listed by disconnect (#5124,
+  #4219). Ruling 7 binds what these must achieve: user data deleted on
+  disconnect, except the chats the owner keeps and a note body the owner
+  approved; Google Technical Information kept at most 30 days.
+- **A `viewUrl` that holds an address on a note's source line.** A draft's
+  `viewUrl` contains an address (§8). Open in #5126. *Proposed default: omit an
+  address-bearing `viewUrl` until ruled; keep `threadId` and the message `id`.*
+- **Google's approval on a terminal.** *Default (#4208): the standalone CLI
+  shows Google's choices on the controlling terminal and declines without one.*
+- **Account identity.** *Default (#4208): the `openid` and `email` scopes and a
+  validated ID token name the account.* The identity-scope connect awaits live
+  proof.
+- **A card-less write that Google asks about.** *Default: the host denies the
+  request and the call reports that Google required a confirmation brain-kit did
+  not show (#4211).* Whether it should escalate to a card instead waits until
+  Google's approval on writes is checked on a disposable account.
+
+### Not yet checked
+
+What the spike left open, with where it is settled:
+
+- whether an Always choice stops later prompts (the first real use, #5208);
+- whether Google asks approval for writes, and the write tools' input limits (a
+  disposable account, #4211, #4920);
+- which of `gmail.modify` and `gmail.compose` the write tools need (#4208, the
+  write issues);
+- whether the default search view carries `messageCount`, without which every
+  hit is read, and in which order it lists a thread's messages (#4553);
+- how a reply draft carries the quoted original (#4213, #4214);
+- where a draft's attachment flag comes from (#4203);
+- whether a stored `viewUrl` still opens its message (#5126);
+- how long a refresh token lives;
+- `suggest_time` with attendees other than the owner (the Calendar issues).

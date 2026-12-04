@@ -1,13 +1,13 @@
 import type { Database } from "bun:sqlite";
-import { readFileSync, existsSync, unlinkSync, statSync } from "fs";
-import { resolve } from "path";
+import { readFileSync, existsSync, realpathSync, unlinkSync, statSync } from "fs";
+import { relative, resolve } from "path";
 import { indexDbPath } from "@schlessera/brain-common/internal/index-location";
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 
 import { openDatabase, migrateVecSchema, storedVectorWidth } from "./db.js";
-import { EMBEDDING_DIMENSIONS } from "./models.js";
+import { EMBEDDING_DIMENSIONS } from "./llm-defaults.js";
 import { updateDocument } from "./frontmatter-edit.js";
-import { safeResolve, WriteRefusedError, writeFileSafely } from "./safe-path.js";
+import { safeResolve, slashPath, WriteRefusedError, writeFileSafely } from "./safe-path.js";
 
 export interface ArchiveResult {
   path: string;
@@ -23,11 +23,15 @@ export interface ArchiveOptions {
   /**
    * Reindex the brain after the archive write (skipped on dryRun). The CLI
    * wires this to the incremental indexer's indexAll(); injected so this module
-   * does not hard-couple to the indexer. Same shape ingestion.ts uses.
+   * does not hard-couple to the indexer. Same shape ingestion.ts uses. `paths`
+   * names the files the archive changed, repo-relative: the document, and its
+   * new path too when it moved. A hook may index only those.
    */
-  reindex?: (db: Database) => Promise<unknown>;
+  reindex?: (db: Database, paths?: readonly string[]) => Promise<unknown>;
   /** Embedding dimensions for the vec table when opening a fresh db (fallback path). */
   embeddingDimensions?: number;
+  /** Called once the archived document has been written, before the source is removed or the reindex runs. */
+  written?: () => void;
 }
 
 function today(): string {
@@ -112,22 +116,26 @@ export async function archiveDocument(
       }
       throw error;
     }
+    options?.written?.();
     unlinkSync(fullPath);
   } else {
     writeFileSafely(fullPath, output);
+    options?.written?.();
   }
 
   // Reindex is injected (indexAll lives in the indexer, another module). The
   // caller may hand in an open db; otherwise open one, load vec support, and
   // close it — mirroring the original two-branch behaviour.
   if (options?.reindex) {
+    const canonicalRoot = realpathSync(root);
+    const changed = [fullPath, ...(archiveFullPath ? [archiveFullPath] : [])].map((path) => slashPath(relative(canonicalRoot, path)));
     if (options.db) {
-      await options.reindex(options.db);
+      await options.reindex(options.db, changed);
     } else {
       const dimensions = options.embeddingDimensions ?? EMBEDDING_DIMENSIONS;
       const db = openDatabase(indexDbPath(resolve(root)), { embeddingDimensions: dimensions });
       await migrateVecSchema(db, storedVectorWidth(db, dimensions));
-      await options.reindex(db);
+      await options.reindex(db, changed);
       db.close();
     }
   }

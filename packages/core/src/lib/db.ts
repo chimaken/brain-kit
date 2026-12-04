@@ -1,8 +1,9 @@
 import { Database, constants } from "bun:sqlite";
 import { chmodSync, mkdirSync, statSync } from "node:fs";
 import { dirname } from "node:path";
-import { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS } from "./models.js";
+import { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS } from "./llm-defaults.js";
 import { nameKeys } from "./name-key.js";
+import { builtFtsTokenizer } from "./search-language.js";
 import { maintenanceConfigRoots } from "../config/env.js";
 
 /**
@@ -18,9 +19,9 @@ import { maintenanceConfigRoots } from "../config/env.js";
  * Bumping it is a contract change: update docs/integration-contract.md in the
  * same commit and re-check every floor the contract test lists.
  */
-export const SCHEMA_VERSION = 15;
+export const SCHEMA_VERSION = 17;
 
-/** Embedding identity written into index_metadata; defaults come from models.ts. */
+/** Embedding identity written into index_metadata; defaults come from llm-defaults.ts. */
 export interface SchemaOptions {
   embeddingModel?: string;
   embeddingDimensions?: number;
@@ -126,25 +127,70 @@ export function openDatabase(
   return db;
 }
 
-const documentColumns = new WeakMap<Database, { cookie: number; columns: Set<string> }>();
+/**
+ * What an index has, for the readers that ask before they use a later table
+ * or column. A read-only connection does not migrate, so a database from an
+ * older schema lacks later tables and columns until a writable command opens
+ * it.
+ */
+export interface IndexShape {
+  /** The columns of the `documents` table. */
+  documentColumns: ReadonlySet<string>;
+  /** The chunk full-text table (schema 13 and later). */
+  chunksFts: boolean;
+  /** The exact-name lookup table (schema 14 and later). */
+  nameKeys: boolean;
+  /** The `supersedes` table (schema 12 and later). */
+  supersedes: boolean;
+  /** The `vec_chunks` virtual table; reading it needs no extension and loads none. */
+  vecChunks: boolean;
+  /** Whether `documents_fts` has its own aliases column (schema 14 and later). */
+  ftsAliases: boolean;
+  /** The tokenizer `documents_fts` was built with; null when the table does not exist. */
+  ftsTokenizer: string | null;
+}
+
+const indexShapes = new WeakMap<Database, { cookie: number; shape: IndexShape }>();
 
 /**
- * Whether the `documents` table has a column. A read-only connection does
- * not migrate, so a database from an older schema lacks later columns until
- * a writable command opens it; readers of such a column check first. The
- * answer is cached per connection under SQLite's schema cookie, which any
- * connection's ALTER TABLE bumps, so a long-lived reader sees a migration
- * another process ran.
+ * The shape of the index on this connection. The answer is cached per
+ * connection under SQLite's schema cookie, which any connection's CREATE,
+ * DROP or ALTER TABLE bumps (this one's included), so a long-lived reader
+ * sees a migration another process ran.
+ */
+export function indexShape(db: Database): IndexShape {
+  const cookie = (db.query("PRAGMA schema_version").get() as { schema_version: number }).schema_version;
+  const cached = indexShapes.get(db);
+  if (cached && cached.cookie === cookie) return cached.shape;
+  const tables = new Map(
+    (
+      db
+        .prepare(
+          `SELECT name, sql FROM sqlite_master WHERE type = 'table'
+           AND name IN ('chunks_fts', 'name_keys', 'supersedes', 'vec_chunks', 'documents_fts')`
+        )
+        .all() as { name: string; sql: string | null }[]
+    ).map((row) => [row.name, row.sql ?? ""])
+  );
+  const shape: IndexShape = {
+    documentColumns: new Set((db.prepare("PRAGMA table_info(documents)").all() as { name: string }[]).map((c) => c.name)),
+    chunksFts: tables.has("chunks_fts"),
+    nameKeys: tables.has("name_keys"),
+    supersedes: tables.has("supersedes"),
+    vecChunks: tables.has("vec_chunks"),
+    ftsAliases: /\baliases\b/.test(tables.get("documents_fts") ?? ""),
+    ftsTokenizer: tables.has("documents_fts") ? builtFtsTokenizer(db) : null,
+  };
+  indexShapes.set(db, { cookie, shape });
+  return shape;
+}
+
+/**
+ * Whether the `documents` table has a column. Readers of a later column check
+ * first; the answer comes from {@link indexShape}.
  */
 export function hasDocumentsColumn(db: Database, name: string): boolean {
-  const cookie = (db.prepare("PRAGMA schema_version").get() as { schema_version: number }).schema_version;
-  let cached = documentColumns.get(db);
-  if (!cached || cached.cookie !== cookie) {
-    const columns = new Set((db.prepare("PRAGMA table_info(documents)").all() as { name: string }[]).map((c) => c.name));
-    cached = { cookie, columns };
-    documentColumns.set(db, cached);
-  }
-  return cached.columns.has(name);
+  return indexShape(db).documentColumns.has(name);
 }
 
 /**
@@ -450,7 +496,7 @@ function applyMigrations(db: Database, options?: SchemaOptions): void {
       | null;
     if (!table || !/\baliases\b/.test(table.sql)) {
       // Keep the tokenizer the table has: `search.language` chose it.
-      const tokenizer = table?.sql.match(/tokenize\s*=\s*'([^']*)'/i)?.[1] ?? "porter unicode61";
+      const tokenizer = builtFtsTokenizer(db) ?? "porter unicode61";
       db.run("DROP TABLE IF EXISTS documents_fts");
       db.run(`CREATE VIRTUAL TABLE documents_fts USING fts5(
         title, summary, content, tags, aliases,
@@ -484,7 +530,7 @@ function applyMigrations(db: Database, options?: SchemaOptions): void {
     setSchemaVersion(db, 14);
   }
 
-  if (currentVersion < SCHEMA_VERSION) {
+  if (currentVersion < 15) {
     // v15 — the `verification` frontmatter declaration (#394), which `brain
     // audit` reads. Clearing the markdown rows' content hash makes the next
     // index run re-read every file, so the column is filled without
@@ -494,6 +540,30 @@ function applyMigrations(db: Database, options?: SchemaOptions): void {
       db.run("ALTER TABLE documents ADD COLUMN verification TEXT");
       db.run("UPDATE documents SET content_hash = NULL WHERE asset_type = 'markdown'");
     }
+
+    setSchemaVersion(db, 15);
+  }
+
+  if (currentVersion < 16) {
+    // v16 — the newest index run is a lookup, not a scan. `indexed_at` is
+    // stored behind the body, so `MAX(indexed_at)`, which every supported
+    // query and the graph's staleness check take, walked every body's
+    // overflow pages. Built from the rows already there, as v9's index was:
+    // an upgraded brain needs no reindex. No index on `asset_type`: without
+    // ANALYZE statistics it moves unrelated plans onto it (#4787).
+    db.run("CREATE INDEX IF NOT EXISTS idx_documents_indexed_at ON documents(indexed_at)");
+
+    setSchemaVersion(db, 16);
+  }
+
+  if (currentVersion < SCHEMA_VERSION) {
+    // v17 — each chunk's source lines (#3683), which context assembly reads
+    // to widen a folded chunk. Existing rows read NULL until the next index
+    // run, which re-chunks every document for the chunker version that
+    // records them.
+    const columns = db.prepare("PRAGMA table_info(chunks)").all() as { name: string }[];
+    if (!columns.some((c) => c.name === "start_line")) db.run("ALTER TABLE chunks ADD COLUMN start_line INTEGER");
+    if (!columns.some((c) => c.name === "end_line")) db.run("ALTER TABLE chunks ADD COLUMN end_line INTEGER");
 
     setSchemaVersion(db, SCHEMA_VERSION);
   }
@@ -506,10 +576,7 @@ function applyMigrations(db: Database, options?: SchemaOptions): void {
  * The triggers belong to `chunks`, so recreating the table keeps them.
  */
 export function createChunksFts(db: Database): void {
-  const documents = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'documents_fts'").get() as
-    | { sql: string }
-    | null;
-  const tokenizer = documents?.sql.match(/tokenize\s*=\s*'([^']*)'/i)?.[1] ?? "porter unicode61";
+  const tokenizer = builtFtsTokenizer(db) ?? "porter unicode61";
   db.run(`CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
     heading, content,
     content='chunks', content_rowid='id',
@@ -527,12 +594,23 @@ export function createChunksFts(db: Database): void {
   END`);
 }
 
+/**
+ * A read that failed because the table is not there (yet): the one failure a
+ * metadata read answers with its default. Corruption, a busy database and I/O
+ * errors propagate, so they never replay migrations or drop `vec_chunks` as if
+ * the metadata were absent (#5249).
+ */
+function isNoSuchTable(error: unknown): boolean {
+  return error instanceof Error && /\bno such table\b/.test(error.message);
+}
+
 function getSchemaVersion(db: Database): number {
   try {
     const row = db.prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'").get() as { value: string } | null;
     return row ? parseInt(row.value, 10) : 0;
-  } catch {
-    return 0;
+  } catch (error) {
+    if (isNoSuchTable(error)) return 0;
+    throw error;
   }
 }
 
@@ -598,10 +676,7 @@ export async function loadVecSupport(db: Database): Promise<VecSupport> {
  */
 export function vecTableExists(db: Database): boolean {
   try {
-    const row = db
-      .prepare("SELECT 1 AS n FROM sqlite_master WHERE type = 'table' AND name = 'vec_chunks'")
-      .get() as { n: number } | null;
-    return row !== null;
+    return indexShape(db).vecChunks;
   } catch {
     return false;
   }
@@ -617,7 +692,11 @@ export function vecTableExists(db: Database): boolean {
  * that is about to (re-)embed, and pass the width that caller will write at.
  * Anything that merely reads vectors wants `loadVecSupport`.
  */
-export async function migrateVecSchema(db: Database, dimensions: number): Promise<boolean> {
+export async function migrateVecSchema(
+  db: Database,
+  dimensions: number,
+  options?: { recreate?: boolean }
+): Promise<boolean> {
   try {
     const { load } = await import("sqlite-vec");
     load(db);
@@ -627,6 +706,17 @@ export async function migrateVecSchema(db: Database, dimensions: number): Promis
   }
 
   try {
+    // Fast read-only check when no recreate was requested and another writer
+    // already brought this database to the current vector schema.
+    if (
+      !options?.recreate &&
+      getMeta(db, "vec_distance_metric") === "cosine" &&
+      getMeta(db, "vec_schema") === "v2-metadata" &&
+      vecTableExists(db)
+    ) {
+      return true;
+    }
+
     // Cosine because it is scale-invariant: MRL-truncated Gemini vectors are
     // not guaranteed unit-length (gemini-embedding-2 normalizes truncated
     // output, but stored vectors may predate that) — switching to L2 or raw
@@ -634,22 +724,25 @@ export async function migrateVecSchema(db: Database, dimensions: number): Promis
     // Recreating the table drops all vectors; the self-healing backfill in the
     // indexer re-embeds them on the next --embeddings run.
     //
-    // Each migration runs in a transaction. Half of one — a table dropped and
-    // not rebuilt, or rebuilt and not refilled — is the vector index gone, and
-    // these used to swallow their own failure and still report success.
-    if (getMeta(db, "vec_distance_metric") !== "cosine") {
-      db.transaction(() => {
+    // Re-read metadata and apply every schema step inside one BEGIN IMMEDIATE
+    // transaction so two concurrent connections opening a legacy index cannot
+    // both observe stale pre-migration metadata and race to drop a freshly
+    // migrated `vec_chunks` table, and so a failed recreate rolls back intact.
+    db.transaction(() => {
+      if (options?.recreate) {
+        db.run("DROP TABLE IF EXISTS vec_chunks");
+      }
+
+      if (getMeta(db, "vec_distance_metric") !== "cosine") {
         db.run("DROP TABLE IF EXISTS vec_chunks");
         setMeta(db, "vec_distance_metric", "cosine");
-      })();
-    }
+      }
 
-    // v2 vec schema: metadata columns enable pre-filtered KNN. Without them,
-    // archived chunks (~40% of the corpus after the archival pass) crowd the
-    // KNN candidate window and get discarded post-filter, hurting recall.
-    // Existing vectors are copied over — no re-embedding needed.
-    if (getMeta(db, "vec_schema") !== "v2-metadata") {
-      db.transaction(() => {
+      // v2 vec schema: metadata columns enable pre-filtered KNN. Without them,
+      // archived chunks (~40% of the corpus after the archival pass) crowd the
+      // KNN candidate window and get discarded post-filter, hurting recall.
+      // Existing vectors are copied over — no re-embedding needed.
+      if (getMeta(db, "vec_schema") !== "v2-metadata") {
         let existing: { chunk_id: number; embedding: Uint8Array; is_archived: number; doc_type: string }[] = [];
         try {
           existing = db
@@ -662,8 +755,10 @@ export async function migrateVecSchema(db: Database, dimensions: number): Promis
                JOIN documents d ON d.id = c.document_id`
             )
             .all() as typeof existing;
-        } catch {
-          // old vec_chunks missing or empty — nothing to copy
+        } catch (error) {
+          // Old vec_chunks missing: nothing to copy. Any other failure would
+          // drop the vectors below, so it aborts the transaction instead.
+          if (!isNoSuchTable(error)) throw error;
         }
 
         db.run("DROP TABLE IF EXISTS vec_chunks");
@@ -683,15 +778,15 @@ export async function migrateVecSchema(db: Database, dimensions: number): Promis
           }
         }
         setMeta(db, "vec_schema", "v2-metadata");
-      })();
-    }
+      }
 
-    db.run(`CREATE VIRTUAL TABLE IF NOT EXISTS vec_chunks USING vec0(
-      chunk_id INTEGER PRIMARY KEY,
-      embedding float[${dimensions}] distance_metric=cosine,
-      is_archived INTEGER,
-      doc_type TEXT
-    )`);
+      db.run(`CREATE VIRTUAL TABLE IF NOT EXISTS vec_chunks USING vec0(
+        chunk_id INTEGER PRIMARY KEY,
+        embedding float[${dimensions}] distance_metric=cosine,
+        is_archived INTEGER,
+        doc_type TEXT
+      )`);
+    }).immediate();
 
     return true;
   } catch (e) {
@@ -765,6 +860,16 @@ export function hasVecSupport(db: Database): boolean {
   }
 }
 
+/** True when at least one vector is stored (cheap EXISTS probe). */
+export function vecStoreHasRows(db: Database): boolean {
+  try {
+    const row = db.prepare("SELECT EXISTS(SELECT 1 FROM vec_chunks) AS n").get() as { n: number };
+    return row.n === 1;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Get a metadata value by key.
  */
@@ -772,8 +877,9 @@ export function getMeta(db: Database, key: string): string | null {
   try {
     const row = db.prepare("SELECT value FROM index_metadata WHERE key = ?").get(key) as { value: string } | null;
     return row?.value ?? null;
-  } catch {
-    return null;
+  } catch (error) {
+    if (isNoSuchTable(error)) return null;
+    throw error;
   }
 }
 
@@ -783,7 +889,7 @@ export function getMeta(db: Database, key: string): string | null {
  *
  * Exact match aside, this accepts one legacy form: `index_metadata.embedding_model`
  * used to be seeded by the schema-v3 migration with the bare model name from
- * models.ts ("gemini-embedding-2"), while providers report a namespaced id
+ * llm-defaults.ts ("gemini-embedding-2"), while providers report a namespaced id
  * ("gemini:gemini-embedding-2"). A brain last embedded before the indexer began
  * recording `provider.id` therefore carries perfectly good vectors under a name
  * that can never compare equal — search-engine skips vector search forever, and

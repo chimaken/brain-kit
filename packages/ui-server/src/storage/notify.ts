@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { isUsablePrincipal, resolvePrincipal } from "../db/principals.js";
+import { isHumanOwner, isUsablePrincipal, resolvePrincipal } from "../db/principals.js";
 import { SELF } from "../brain/writer-gate.js";
 import type { StorageHistory } from "./history-store.js";
 import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
@@ -19,20 +19,20 @@ export function createStorageNotifier(db: Database, history: StorageHistory, wri
   let lastClock = 0;
   function owner(id: string, now: number) {
     const principal = resolvePrincipal(db, id);
-    return principal && ["owner", "ambient"].includes(principal.kind) && isUsablePrincipal(principal, now);
+    return principal && isHumanOwner(principal) && isUsablePrincipal(principal, now);
   }
   const options = { brain, self: { pid: SELF.pid, start: SELF.start } };
   const procedures = writer ? null : noticeWrites.setup(db, options, history.read);
   const call = writer ? procedureCaller(db, noticeWrites, options, writer) : null;
   return {
-    sweep(now = Date.now()) { return call ? call<void>("sweep", now) : procedures!.sweep(now); },
+    sweep(now = Date.now()) { return call ? call("sweep", now) : procedures!.sweep(now); },
     begin(endpoint: string, now = Date.now()): StorageNoticeAttempt | null | Promise<StorageNoticeAttempt | null> {
       if (!Number.isSafeInteger(now) || now < lastClock) return call ? Promise.resolve(null) : null;
       lastClock = now;
-      return call ? call<StorageNoticeAttempt | null>("begin", endpoint, now, history.status()) : procedures!.begin(endpoint, now, history.status);
+      return call ? call("begin", endpoint, now, history.status()) : procedures!.begin(endpoint, now, history.status);
     },
     finish(id: string, outcome: StorageNoticeOutcome, now = Date.now()) {
-      return call ? call<void>("finish", id, outcome, now) : procedures!.finish(id, outcome, now);
+      return call ? call("finish", id, outcome, now) : procedures!.finish(id, outcome, now);
     },
     receipts(principalId: string, now = Date.now()): Array<{ episode: string; state: StorageNoticeState; attempts: number; nextAt: number | null }> {
       if (!owner(principalId, now)) throw Error("Storage requires current human-owner access.");

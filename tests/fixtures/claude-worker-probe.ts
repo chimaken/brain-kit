@@ -11,7 +11,7 @@ import { createSessionCatalog } from "../../packages/ui-server/src/ws/session-ca
 import { WsHost } from "../../packages/ui-server/src/ws/host.js";
 import { runSession } from "../../packages/ui-server/src/ws/run-session.js";
 import type { InferenceProfile } from "../../packages/ui-backend-claude/src/profiles.js";
-import type { LaunchedWorker } from "@schlessera/brain-ui-sdk/internal";
+import type { LaunchedWorker } from "@schlessera/brain-host-runtime/internal";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import * as core from "@schlessera/brain/internal";
 

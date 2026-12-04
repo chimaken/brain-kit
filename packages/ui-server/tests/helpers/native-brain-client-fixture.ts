@@ -1,7 +1,7 @@
 /** CLI contract fixtures retain real maintenance execution with test-only copied inputs. */
 import { afterAll, afterEach } from "bun:test";
 import { dirname, join } from "node:path";
-import { createNativeBrainManagerClient } from "@schlessera/brain-ui-sdk/internal";
+import { createNativeBrainManagerClient } from "@schlessera/brain-host-runtime/internal";
 import { createHostBoundary } from "../../src/brain/host-boundary.js";
 import { createBrainClient, probeBrainCliVersion } from "../../src/brain/client.js";
 import { ambientExecConfig } from "../../src/config/env.js";

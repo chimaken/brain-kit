@@ -1,32 +1,4 @@
-/**
- * Which gog home `brain google` uses, and whether it may (#4208, plan
- * [`docs/plans/google-workspace.md`](../../../../../docs/plans/google-workspace.md)
- * §10, "Connecting an account" and "Standalone: an advisory boundary").
- *
- * - On a host, an operator's shell that holds `BRAIN_UI_GOOGLE_HOME` connects
- *   and reads the server's account: that home, with
- *   `BRAIN_UI_GOOGLE_KEYRING_PASSWORD` and `BRAIN_UI_GOG_PATH`. The server
- *   checks its home again itself (ui-server `google/home.ts`); nothing here
- *   relaxes that.
- * - Otherwise the standalone home: `BRAIN_GOOGLE_HOME`, else
- *   `$XDG_DATA_HOME/brain/google` (an absolute `XDG_DATA_HOME` only, as the
- *   XDG spec says), else `~/.local/share/brain/google`, with
- *   `BRAIN_GOOGLE_KEYRING_PASSWORD` and `BRAIN_GOOGLE_GOG_PATH`.
- *
- * Either home must be absolute, and must neither lie inside nor hold a brain
- * repository: the current brain root or any directory holding a
- * `brain.config.*`. Every directory above it that exists must be owned by
- * root or this user and writable by no one else unless sticky (as `/tmp`
- * is), so no other user can put another directory in its place between this
- * check and gog's use of the path. Inside a user namespace that does not map
- * root, root's directories show the kernel's overflow uid, which this process
- * cannot tell apart from any other unmapped user's, so they refuse; whoever
- * knows the namespace names the uid root shows as in `BRAIN_GOOGLE_ROOT_UID`,
- * and the refusal says so. An existing home must be a directory owned
- * by this user that no one else can read or enter. A home that fails refuses Google for
- * the command with its reason and nothing else; `brain doctor` reports the
- * standalone home's placement.
- */
+/** Google home selection and placement checks for standalone status and doctor (#4208). */
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { parseUid, resolveEnv, type CoreEnv } from "../../config/env.js";
@@ -41,10 +13,8 @@ export interface GoogleHomeSelection {
   source: GoogleHomeSource;
   /** As configured, made absolute only by the default's own join. */
   path: string;
-  keyringPassword: string | undefined;
-  gogPath: string | undefined;
   /** The variable names an operator sets, for messages. */
-  names: { home: string; keyringPassword: string; gogPath: string };
+  names: { home: string };
 }
 
 /** Why a home cannot be used. */
@@ -65,21 +35,20 @@ const NOT_A_PATH = /[\p{Cc}\u2028\u2029]/u;
 
 /** The standalone home alone, whatever the host variables say: what `brain doctor` checks. */
 export function standaloneGoogleHome(env: CoreEnv["google"] = resolveEnv().google): GoogleHomeSelection {
-  const names = { home: "BRAIN_GOOGLE_HOME", keyringPassword: "BRAIN_GOOGLE_KEYRING_PASSWORD", gogPath: "BRAIN_GOOGLE_GOG_PATH" };
-  const credential = { keyringPassword: env.keyringPassword, gogPath: env.gogPath, names };
-  if (env.home) return { kind: "standalone", source: "BRAIN_GOOGLE_HOME", path: env.home, ...credential };
+  const names = { home: "BRAIN_GOOGLE_HOME" };
+  if (env.home) return { kind: "standalone", source: "BRAIN_GOOGLE_HOME", path: env.home, names };
   if (env.dataHome && isAbsolute(env.dataHome)) {
-    return { kind: "standalone", source: "XDG_DATA_HOME", path: join(env.dataHome, GOOGLE_STANDALONE_DIR), ...credential };
+    return { kind: "standalone", source: "XDG_DATA_HOME", path: join(env.dataHome, GOOGLE_STANDALONE_DIR), names };
   }
-  return { kind: "standalone", source: "HOME", path: join(env.userHome, ".local", "share", GOOGLE_STANDALONE_DIR), ...credential };
+  return { kind: "standalone", source: "HOME", path: join(env.userHome, ".local", "share", GOOGLE_STANDALONE_DIR), names };
 }
 
 /** The home this process uses: the host's while `BRAIN_UI_GOOGLE_HOME` is set, else the standalone one. */
 export function selectGoogleHome(env: CoreEnv["google"] = resolveEnv().google): GoogleHomeSelection {
   if (env.hostHome) {
     return {
-      kind: "host", source: "BRAIN_UI_GOOGLE_HOME", path: env.hostHome, keyringPassword: env.hostKeyringPassword, gogPath: env.hostGogPath,
-      names: { home: "BRAIN_UI_GOOGLE_HOME", keyringPassword: "BRAIN_UI_GOOGLE_KEYRING_PASSWORD", gogPath: "BRAIN_UI_GOG_PATH" },
+      kind: "host", source: "BRAIN_UI_GOOGLE_HOME", path: env.hostHome,
+      names: { home: "BRAIN_UI_GOOGLE_HOME" },
     };
   }
   return standaloneGoogleHome(env);
@@ -157,7 +126,7 @@ export function checkGoogleHome(home: string, brainRoot: string, owners: GoogleH
   // A home inside this brain is found by the walk up, since this brain's root holds its config.
   if (repository !== null) return refuse("home_inside_brain", "The Google home is inside a brain repository, where its credential would be part of that brain.");
   if (rootIsBrain && within(root, path)) return refuse("home_holds_brain", "The Google home holds this brain repository; use a directory of its own outside every brain.");
-  // Another user who can rename an entry above the home could swap the path gog is given.
+  // Another user who can rename an entry above the home could swap the credential path.
   for (let dir = dirname(path); ; dir = dirname(dir)) {
     let above: ReturnType<typeof statSync> | undefined;
     try { above = statSync(dir, { throwIfNoEntry: false }); }

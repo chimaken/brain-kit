@@ -3,7 +3,7 @@ import type { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client";
-import { ledgerChildLine } from "../../ui-sdk/tests/maintenance-temp-ledger-protocol";
+import { ledgerChildLine } from "../../host-runtime/tests/maintenance-temp-ledger-protocol";
 
 const roots: string[] = [];
 const children: ReturnType<typeof Bun.spawn>[] = [];

@@ -15,7 +15,7 @@ test("google approvals and revoke retain the CLI JSON envelopes and exit codes",
   const scope = { brain_id: googleBrainId(brain), principal_id: "odysseus", account_identity: "odysseus@example.com" };
   ledger.remember(scope, "gmail.modify", ["archive"], 1);
   ledger.remember({ ...scope, brain_id: "another-brain" }, "gmail.modify", ["archive"], 1);
-  const env = { HOME: process.env.HOME!, BRAIN_GOOGLE_LEDGER: resolve(home, "approvals.db"), BRAIN_UI_GOOGLE_HOME: home, BRAIN_UI_GOOGLE_KEYRING_PASSWORD: "", BRAIN_UI_GOG_PATH: "" };
+  const env = { HOME: process.env.HOME!, BRAIN_GOOGLE_LEDGER: resolve(home, "approvals.db"), BRAIN_UI_GOOGLE_HOME: home };
   const list = await runCli(brain, ["google", "approvals", "--json"], env);
   expect(list.code, list.stderr).toBe(0);
   const body = JSON.parse(list.stdout);

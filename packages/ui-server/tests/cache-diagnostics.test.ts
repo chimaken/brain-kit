@@ -26,7 +26,7 @@ test("first main cache receipt survives later root and child responses", () => {
   } finally { db.close(); }
 });
 
-import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/internal";
+import { promptPrefixFingerprint } from "@schlessera/brain-ui-sdk/server";
 import { cacheDiagnostics } from "../src/activity/cache-diagnostics";
 import { computeRuntimeStats } from "../src/activity/stats";
 import { createActivityRoutes } from "../src/routes/activity";

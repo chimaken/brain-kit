@@ -1,3 +1,4 @@
+import { nativeRunnerOptions, observationTreeOptions, serveHostCacheDrop, type NativeRunnerOptions, type ObservationTree } from "./native-proof/observation-tree.js";
 /** Required offline Btrfs/Unix-manager hosted proof; missing prerequisites fail. */
 import { chmodSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
@@ -5,16 +6,18 @@ import { verifyIndexReleaseReproduction } from "./native-proof/verify-index-rele
 import { EXPECTED_FAILURE_PREFIX, runExpectedFailureControl } from "./expected-failure-log.js";
 
 import { ownedCleanupComplete } from "./native-proof/verify-owned-remove.js";
+import { repoArtifactMask } from "./native-proof/repo-artifact-mask.js";
 
 export const NATIVE_PROOF_IMAGE = "brain-kit-native-runtime:1";
-export const NATIVE_PROOF_NAME = "native managed hosted admission";
 
-export function nativeHostDockerArgs(root: string, artifact: string, uid: string, backend: string, apparmor: boolean, retainIndexNamespace: boolean, bun: string, applyTiming = false, observationTiming = false): string[] {
+export function nativeHostDockerArgs(root: string, artifact: string, uid: string, backend: string, apparmor: boolean, retainIndexNamespace: boolean, bun: string, applyTiming = false, observationTiming = false, tree?: ObservationTree, runner: NativeRunnerOptions = {}): string[] {
   const lease = join(root, "tmp", "workspace-operation");
-  return ["docker", "run", "--rm", "--pull=never", "--network=none",
+  return ["docker", "run", "--rm", "--pull=never", "--network=none", ...(runner.cpus ? [`--cpus=${runner.cpus}`] : []),
         ...(retainIndexNamespace ? ["--env=BRAIN_NATIVE_PROOF_RETAIN_INDEX_NAMESPACE=1"] : []),
         ...(applyTiming ? ["--env=BRAIN_NATIVE_PROOF_APPLY_TIMING=1"] : []),
         ...(observationTiming ? ["--env=BRAIN_NATIVE_PROOF_OBSERVATION_TIMING=1"] : []),
+        ...(runner.coldCache ? [`--env=BRAIN_NATIVE_PROOF_COLD_CACHE=${runner.coldCache}`] : []),
+        ...(tree ? [`--env=BRAIN_NATIVE_PROOF_TREE=${JSON.stringify(tree)}`] : []),
         // #2783: the media review flow's worker scenario, once per qualification, in the Claude UID 1000 cell.
         ...(backend === "claude" && uid === "1000" && !retainIndexNamespace && !applyTiming && !observationTiming ? ["--env=BRAIN_NATIVE_PROOF_MEDIA_FLOW=1"] : []),
         "--cap-drop=ALL", ...(uid === "0" ? ["--cap-add=SETFCAP"] : []), ...["SYS_ADMIN", "MKNOD", "DAC_OVERRIDE", "FOWNER", "KILL", "CHOWN", "SETUID", "SETGID"].map(value => `--cap-add=${value}`),
@@ -24,6 +27,7 @@ export function nativeHostDockerArgs(root: string, artifact: string, uid: string
         "--mount", `type=bind,source=${dirname(artifact)},target=/proof-runs`,
         "--mount", `type=bind,source=${bun},target=/usr/local/bin/bun,readonly`,
         "--mount", `type=bind,source=${root},target=/repo,readonly`,
+        ...repoArtifactMask(root, artifact),
         "--mount", `type=bind,source=${lease},target=/repo/tmp/workspace-operation`,
         "--workdir=/repo", "--entrypoint=/bin/sh", NATIVE_PROOF_IMAGE, "/repo/scripts/native-proof/stable-run.sh", basename(artifact), "host", "python3", "/repo/scripts/native-proof/fixture.py", backend, uid];
 }
@@ -41,8 +45,10 @@ if (import.meta.main) {
     const root = resolve(import.meta.dir, ".."), output = join(root, "tmp", "native-host-proof");
     mkdirSync(output, { recursive: true });
     const selected = process.argv.slice(2);
-    if (selected.some(value => !["--backend=claude", "--backend=pi", "--app-uid=0", "--app-uid=1000", "--retain-index-namespace", "--apply-timing", "--observation-timing"].includes(value)) || new Set(selected.map(value => value.split("=")[0])).size !== selected.length)
-      throw Error("Usage: prove-native-host.ts [--backend=claude|--backend=pi] [--app-uid=0|--app-uid=1000] [--retain-index-namespace] [--apply-timing|--observation-timing]");
+    const tree = observationTreeOptions(selected);
+    const runner = nativeRunnerOptions(selected, process.env);
+    if (selected.some(value => !/^--(?:tree|workspace-entries|dependency-entries|journal-objects|checkouts|cpus)=/.test(value) && !["--backend=claude", "--backend=pi", "--app-uid=0", "--app-uid=1000", "--retain-index-namespace", "--apply-timing", "--observation-timing", "--cold-cache"].includes(value)) || new Set(selected.map(value => value.split("=")[0])).size !== selected.length)
+      throw Error("Usage: prove-native-host.ts [--backend=claude|--backend=pi] [--app-uid=0|--app-uid=1000] [--retain-index-namespace] [--apply-timing|--observation-timing] [--tree=large] [--workspace-entries=N] [--dependency-entries=N] [--journal-objects=N] [--checkouts=N] [--cold-cache] [--cpus=N]");
     const backends = selected.find(value => value.startsWith("--backend="))?.slice(10);
     const appUid = selected.find(value => value.startsWith("--app-uid="))?.slice(10);
     const retainIndexNamespace = selected.includes("--retain-index-namespace");
@@ -63,12 +69,14 @@ if (import.meta.main) {
       const artifact = mkdtempSync(join(output, `run-${backend}-uid${uid}-`));
       // The operator may differ from either fixed app UID; cap0 children need traversal.
       chmodSync(artifact, 0o755);
-      writeFileSync(join(artifact, "native-environment.json"), JSON.stringify({ backend, appUid: Number(uid), apparmor, profile: apparmor ? "brain-kit-native-proof" : null }));
+      writeFileSync(join(artifact, "native-environment.json"), JSON.stringify({ backend, appUid: Number(uid), apparmor, profile: apparmor ? "brain-kit-native-proof" : null, ...(runner.cpus ? { cpus: runner.cpus } : {}), ...(runner.coldCache ? { coldCache: runner.coldCache } : {}) }));
       if (!apparmor) console.log("AppArmor unavailable: this runtime provides no enforced AppArmor qualification.");
       const lease = join(root, "tmp", "workspace-operation"); mkdirSync(lease, { recursive: true, mode: 0o700 });
-      const args = nativeHostDockerArgs(root, artifact, uid, backend, apparmor, retainIndexNamespace, realpathSync(process.execPath), applyTiming, observationTiming);
+      const args = nativeHostDockerArgs(root, artifact, uid, backend, apparmor, retainIndexNamespace, realpathSync(process.execPath), applyTiming, observationTiming, tree, runner);
       console.log(`Native ${backend} uid ${uid} hosted proof artifacts: ${artifact}`);
       const runnerQuota = readFileSync("/proc/sys/user/max_user_namespaces", "utf8");
+      // #4284: the one host cache drop an isolated runner's --cold-cache admission asks for.
+      const drops = runner.coldCache === "isolated" ? serveHostCacheDrop(artifact) : undefined;
       const child = Bun.spawn(args, { stdin: "ignore", stdout: "inherit", stderr: "inherit" });
       const signals = ["SIGINT", "SIGTERM"] as const;
       const forward = (signal: NodeJS.Signals) => child.kill(signal);
@@ -76,6 +84,7 @@ if (import.meta.main) {
       let code: number, runnerQuotaChanged = false;
       try { code = await child.exited; }
       finally {
+        drops?.stop();
         for (const signal of signals) process.off(signal, forward);
         const after = readFileSync("/proc/sys/user/max_user_namespaces", "utf8");
         writeFileSync(join(artifact, "runner-quota.json"), JSON.stringify({ before: runnerQuota, after, unchanged: runnerQuota === after }));

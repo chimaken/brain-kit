@@ -1,0 +1,27 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/apify/tsconfig.check.json" },
+    { "path": "packages/common/tsconfig.check.json" },
+    { "path": "packages/compute-boat/tsconfig.check.json" },
+    { "path": "packages/core/tsconfig.check.json" },
+    { "path": "packages/geo/tsconfig.check.json" },
+    { "path": "packages/host-runtime/tsconfig.check.json" },
+    { "path": "packages/module-diagrams/tsconfig.check.json" },
+    { "path": "packages/module-finance/tsconfig.check.json" },
+    { "path": "packages/module-images/tsconfig.check.json" },
+    { "path": "packages/module-jobs/tsconfig.check.json" },
+    { "path": "packages/module-speaking/tsconfig.check.json" },
+    { "path": "packages/module-travel/tsconfig.check.json" },
+    { "path": "packages/module-video/tsconfig.check.json" },
+    { "path": "packages/render-template/tsconfig.check.json" },
+    { "path": "packages/scrape/tsconfig.check.json" },
+    { "path": "packages/ui-backend-claude/tsconfig.check.json" },
+    { "path": "packages/ui-backend-pi/tsconfig.check.json" },
+    { "path": "packages/ui-kit/tsconfig.check.json" },
+    { "path": "packages/ui-react/tsconfig.check.json" },
+    { "path": "packages/ui-render-puppeteer/tsconfig.check.json" },
+    { "path": "packages/ui-sdk/tsconfig.check.json" },
+    { "path": "packages/ui-server/tsconfig.check.json" }
+  ]
+}
