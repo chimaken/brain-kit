@@ -22,7 +22,6 @@ import { useEffect, useMemo, useRef } from "react";
 import { z } from "zod";
 import { GoogleReadAnsweredLine, GoogleReadGrantList, type GoogleReadGrant, type GoogleReadGrantState } from "@schlessera/brain-ui-kit";
 import { GOOGLE_READ_OPERATIONS, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
-import { ApiRequestError } from "../../lib/api-client.js";
 import { useBrainUiRoot, useRootStore } from "../../root-context.js";
 import type { BrainUiRoot } from "../../root.js";
 import type { ActivityState } from "../../stores/activity-store-types.js";
@@ -81,10 +80,18 @@ const reportedReadFailures = new WeakMap<BrainUiRoot, Map<string, Set<ReadFailur
  * as it is. A 2xx body that is not JSON fails in `Response.json()` with a
  * `SyntaxError`: the host answered, and what it said could not be read. A
  * reason that throws as it is examined is one this client cannot place.
+ *
+ * `null` is a read the sign-in ended: the root cancels a read with an
+ * `AbortError` once the sign-in lapses or the account changes (`createRoot`,
+ * `root.ts`), and a 401 ends the sign-in itself. The sign-in prompt is that
+ * failure's record, so it reports nothing. An error status is recognised by
+ * its name and status, as `createRoot` recognises a 401, so one from another
+ * copy of this client is still refused.
  */
-function readFailure(reason: unknown): ReadFailure {
+function readFailure(reason: unknown): ReadFailure | null {
   try {
-    if (reason instanceof ApiRequestError) return "refused";
+    if (reason instanceof Error && reason.name === "AbortError") return null;
+    if (reason instanceof Error && reason.name === "ApiRequestError" && "status" in reason) return reason.status === 401 ? null : "refused";
     if (reason instanceof SyntaxError) return "unreadable";
   } catch { /* fall through */ }
   return "unreachable";
@@ -141,7 +148,8 @@ const GRANT_LIST = z.object({
  * read, #5394) leaves what the list last said as unverified evidence:
  * nothing in it shows as live or offers an end until a read succeeds again.
  * A failed latest read also reports its kind once (#5401); a success lets
- * each kind report again. An older answer reports nothing and resets nothing.
+ * each kind report again. An older answer reports nothing and resets nothing,
+ * and neither does a read the sign-in ended (`readFailure`).
  */
 function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string): void {
   const reads = latestReads.get(root) ?? new Map<string, number>();
@@ -149,9 +157,9 @@ function refreshGoogleReadGrants(root: BrainUiRoot, sessionId: string): void {
   const revision = (reads.get(sessionId) ?? 0) + 1;
   reads.set(sessionId, revision);
   const latest = () => reads.get(sessionId) === revision;
-  const failed = (failure: ReadFailure) => {
+  const failed = (failure: ReadFailure | null) => {
     root.stores.chat.getState().markGoogleReadGrantsUnverified(sessionId);
-    reportReadFailure(root, sessionId, failure);
+    if (failure) reportReadFailure(root, sessionId, failure);
   };
   void root.api.listGoogleReadGrants(sessionId).then(
     (answer: unknown) => {

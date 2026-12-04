@@ -1661,6 +1661,11 @@ describe("the grant list's other answers from the host (#5384)", () => {
       { shape: "through an api passed to the root, a rejection with an error status", failure: "refused", open: throughAnInjectedApi, fail: INJECTED_API.fail.refused },
       { shape: "through an api passed to the root, an answer of null", failure: "unreadable", open: throughAnInjectedApi, fail: () => null },
       { shape: "through an api passed to the root, grants behind a getter that throws", failure: "unreadable", open: throughAnInjectedApi, fail: INJECTED_API.fail.unreadable },
+      // `createRoot` knows an error status by its name and status, so one from another copy of this client is refused too.
+      {
+        shape: "through an api passed to the root, an error status from another copy of the client", failure: "refused", open: throughAnInjectedApi,
+        fail: () => { throw Object.assign(new Error("Not the Google owner."), { name: "ApiRequestError", status: 403 }); },
+      },
       { shape: "through an api passed to the root, a rejection the network gives", failure: "unreachable", open: throughAnInjectedApi, fail: INJECTED_API.fail.unreachable },
       { shape: "through an api passed to the root, a rejection this client cannot place", failure: "unreachable", open: throughAnInjectedApi, fail: () => { throw new Error("The loom ledger is locked."); } },
       { shape: "through an api passed to the root, a rejection that is not an error", failure: "unreachable", open: throughAnInjectedApi, fail: () => Promise.reject("The loom ledger is locked.") },
@@ -1685,6 +1690,37 @@ describe("the grant list's other answers from the host (#5384)", () => {
           expect(root.stores.connection.getState().lastError, `THE_REPORT_IS_THE_STORES_LAST_ERROR: ${shape}`).toMatchObject(REPORT[failure]);
           expect(standing(page, root), `FAILED_READ_STILL_LEAVES_THE_LIST_UNCONFIRMED: ${shape}`).toEqual(unconfirmed(2));
           expect(fallback(page), `FAILED_READ_LEAVES_THE_CHAT_DRAWN: ${shape}`).toBeNull();
+        } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+      });
+    }
+
+    // A read the sign-in ended: the root cancels it once the sign-in lapses or the account changes, and a 401 ends
+    // the sign-in itself. The sign-in prompt is that failure's record, so the list says it could not check and
+    // nothing is reported.
+    const ENDED_BY_SIGN_IN: { shape: string; open: (answer: () => unknown) => Opened; fail: () => unknown }[] = [
+      { shape: "over HTTP, a 401", open: overHttp, fail: () => Response.json({ error: "Sign in again." }, { status: 401 }) },
+      { shape: "over HTTP, a request cancelled once the sign-in lapses", open: overHttp, fail: () => { throw new DOMException("Sign in again", "AbortError"); } },
+      { shape: "through an api passed to the root, a read cancelled once the account changes", open: throughAnInjectedApi, fail: () => { throw new DOMException("Account context changed", "AbortError"); } },
+      { shape: "through an api passed to the root, a 401", open: throughAnInjectedApi, fail: () => { throw new ApiRequestError("Sign in again.", 401); } },
+    ];
+    for (const { shape, open, fail } of ENDED_BY_SIGN_IN) {
+      test(`a read the sign-in ended, ${shape}, after a live list, reports nothing and leaves the list unconfirmed`, async () => {
+        let failing = false;
+        const { root, reads } = open(() => (failing ? fail() : live()));
+        const reports = reportsOf(root);
+        let page: ReturnType<typeof openChat> | undefined;
+        try {
+          page = openChat(root, { boundary: true });
+          await answeredLive(page);
+          expect(standing(page, root), `the grant is listed live, its End ready on the list and the line: ${shape}`).toEqual(THREADS_LIVE);
+          const before = reads();
+          failing = true;
+          page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+          await settle();
+          expect(reads(), `ONE_ENDED_READ: ${shape}`).toBe(before + 1);
+          expect(reports.seen, `A_READ_THE_SIGN_IN_ENDED_REPORTS_NOTHING: ${shape}`).toEqual([]);
+          expect(standing(page, root), `A_READ_THE_SIGN_IN_ENDED_LEAVES_THE_LIST_UNCONFIRMED: ${shape}`).toEqual(unconfirmed(2));
+          expect(fallback(page), `A_READ_THE_SIGN_IN_ENDED_LEAVES_THE_CHAT_DRAWN: ${shape}`).toBeNull();
         } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
       });
     }
