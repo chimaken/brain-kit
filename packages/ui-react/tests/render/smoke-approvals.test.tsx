@@ -937,10 +937,10 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
 
   /**
    * A refused answer on the Actions pane, one row per control (#5355, #5366):
-   * every Google choice, and the "Don't allow" the card falls back to when its
-   * input does not parse. Each row's send is refused once, then retried with
-   * the socket open. The frame, resolution and receipt are what
-   * `approvalOutcome` and `googleReceipt` give that control.
+   * each Google choice `READ` offers, and the "Don't allow" the card falls
+   * back to when its input does not parse. Each row's send is refused once,
+   * then retried with the socket open. The frame, resolution and receipt are
+   * what `approvalOutcome` and `googleReceipt` give that control.
    */
   const REFUSED_ACTIONS_ANSWERS: ReadonlyArray<{
     /** The row's tag in every assertion name. */
