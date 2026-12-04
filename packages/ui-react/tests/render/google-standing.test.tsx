@@ -637,7 +637,7 @@ describe("a restricted chat: Gmail allowances", () => {
       fireEvent.click(within(c.list()!).getByRole("button", { name: "Revoke Save drafts" }));
       await last(REVOKE_ALLOWANCE_PATH).answer({ error: "no" }, status);
       const drawn = () => c.list()?.getAttribute("data-google-allowances") ?? null;
-      expect(c.view.container.querySelector("[data-policy-effects]"), "the safety notice is still drawn").not.toBeNull();
+      expect(c.view.container.querySelector("[data-policy-effects]"), "the panel's While restricted section is still drawn").not.toBeNull();
       expect(drawn(), `a revoke answered ${status}`).toBe(state);
       await earlier.answer({ allowances: ALLOWANCES });
       expect(drawn(), "an answer to a read sent before the revoke's answer is discarded").toBe(state);

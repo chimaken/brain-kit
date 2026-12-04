@@ -2,7 +2,7 @@
 "@schlessera/brain-ui-react": minor
 ---
 
-Standing Gmail permissions can be seen and taken back where they apply (#4212). Settings › Security lists remembered Gmail approvals ("Allow always") under each account, beside the always-allowed tools, each with a Revoke. A restricted chat lists its Gmail allowances in its chat policy control, one row per granting card with the changes left and when it ends, each revoked by that card. Both lists read and revoke through the owner-only routes.
+Standing Gmail permissions can be seen and taken back where they apply (#4212). Settings › Security lists remembered Gmail approvals ("Allow always") under each account, beside the always-allowed tools, each with a Revoke. A restricted chat lists its Gmail allowances in its chat policy panel, under While restricted, one row per granting card with the changes left and when it ends, each revoked by that card. Both lists read and revoke through the owner-only routes.
 
 Each list appears once its first read finds something to manage or fails, so a brain without Gmail shows neither. A read answered 503 shows the list's unavailable state; a 401, 403 or 404 hides it. Any other failed read, including a successful answer that is not the route's envelope, shows the failed state with Try again. Rows the client cannot name are counted, never called none.
 

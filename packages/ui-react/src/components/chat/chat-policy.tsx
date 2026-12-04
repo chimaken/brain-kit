@@ -325,16 +325,20 @@ export function ChatPolicyControl(p:ChatPolicyControlProps) {
     <ChatPolicyPanel id="chat-policy-panel" open={open} phone={p.phone} anchor={disc} state={facts.state} count={facts.count} strict={strict}
       headingRef={heading} initialFocus={focusId?initial:undefined} returnFocus={()=>showing.current?null:disc.current}
       reason={<>{facts.reason}{facts.newChatGuidance?` To start with a separate history, use ${newChatWhere}.`:""}</>}
-      effects={facts.restricted?<ul className="m-0 list-disc space-y-1 py-0 pl-7 pr-2 text-xs text-foreground" data-policy-effects="">
-        {CHAT_RESTRICTION_EFFECTS.map(effect=><li key={effect}>{effect}</li>)}
-      </ul>:undefined}
-      review={<>{sessionId && projection?.restriction === "restricted" && <GoogleAllowancesPanel key={scope} sessionId={sessionId} />}{unresolved.length?<ol className="m-0 list-none p-0" aria-label="Inputs to review">
+      effects={facts.restricted?<>
+        <ul className="m-0 list-disc space-y-1 py-0 pl-7 pr-2 text-xs text-foreground" data-policy-effects="">
+          {CHAT_RESTRICTION_EFFECTS.map(effect=><li key={effect}>{effect}</li>)}
+        </ul>
+        {/* What the owner still allowed while restricted: the chat's Gmail allowances (#4212), remounted per chat, owner and restricted interval. */}
+        {sessionId&&<GoogleAllowancesPanel key={scope} sessionId={sessionId}/>}
+      </>:undefined}
+      review={unresolved.length?<ol className="m-0 list-none p-0" aria-label="Inputs to review">
         {visible.map(entry=><li key={`${scope}:${entry.occurrence.id}`}><ReviewRow scope={scope} entry={entry} toolName={toolName(entry)} unattributed={unknownAttribution(attribution,entry)}
           rowRef={register(entry.occurrence.id)} highlighted={entry.occurrence.id===focusId} canShow={p.canShow(entry.occurrence.turnId)} onShow={()=>show(entry)}
           outcome={outcomeMap[entry.occurrence.id]??null} reportForScope={reportForScope}
           onCommit={()=>{after.current={id:entry.occurrence.id,order:unresolved.map(e=>e.occurrence.id),tick:root.stores.safety.getState().refreshTick,focused:false,reading:false};}}/></li>)}
         {unresolved.length>visible.length&&<li><Button label={`Show more inputs (${unresolved.length-visible.length} remaining)`} tone="quiet" size="sm" onClick={()=>setShown(visible.length+20)}/></li>}
-      </ol>:allowed&&state.status==="ready"?<p className="m-0 px-2 text-xs text-muted-foreground">Nothing to review.</p>:undefined}</>}
+      </ol>:allowed&&state.status==="ready"?<p className="m-0 px-2 text-xs text-muted-foreground">Nothing to review.</p>:undefined}
       accepted={resolved.length?<details className="px-2 text-xs" open={historyOpen} data-policy-accepted=""
         onToggle={event=>setAcceptedOpen(event.currentTarget.open)}>
         <summary className="flex min-h-11 cursor-pointer items-center">{acceptedLine}</summary>

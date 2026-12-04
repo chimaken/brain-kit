@@ -29,10 +29,11 @@ const NONE: Omit<Shown, "state"> = { grants: [], unshown: 0, nextEnd: null, reco
 
 /**
  * A restricted chat's Gmail allowances (#4212): the container for the kit's
- * `GoogleAllowanceList`, drawn inside the chat's safety notice
- * (`SessionSafety`) only while that notice reports the chat restricted. Its
- * parent remounts it for each chat and owner, and whenever the chat becomes
- * restricted again, so every appearance reads the host afresh.
+ * `GoogleAllowanceList`, drawn in the chat policy panel's While restricted
+ * section (`ChatPolicyControl`) only while the panel reports the chat
+ * restricted. Its parent remounts it for each chat and owner, and whenever
+ * the chat becomes restricted again, so every appearance reads the host
+ * afresh.
  *
  * As Settings' lists do, it appears only once there is something to manage:
  * nothing is drawn while the first read is pending or when it finds no
@@ -195,7 +196,8 @@ export function GoogleAllowancesPanel({ sessionId }: { sessionId: string }) {
 
   if (!shown) return null;
   return (
-    <div className="py-2" data-google-allowances-panel="">
+    // Inset as the panel's other section content is.
+    <div className="p-2" data-google-allowances-panel="">
       <GoogleAllowanceList
         state={shown.state}
         grants={shown.grants}

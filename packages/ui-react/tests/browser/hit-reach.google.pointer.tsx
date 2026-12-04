@@ -7,19 +7,34 @@
  *   least 44px on both axes, owning each edge of itself beside the
  *   always-allowed tools. The probe is scoped to the Gmail section.
  * - A restricted chat: each allowance's Revoke is a reaching kit Button inside
- *   the safety notice. Under a coarse pointer it reaches 44px and owns every
- *   edge of that reach; the notice's own controls below it keep theirs.
+ *   the chat policy panel (D59), in the shell the Chat page picks at the
+ *   width: the bottom sheet below 480px, the popover from it. Under a coarse
+ *   pointer it reaches 44px and owns every edge of that reach; the panel's
+ *   own controls around it keep theirs.
  */
 import { expect, test } from "vitest";
 import { page } from "vitest/browser";
 import type { SafetyHistoryProjection } from "@schlessera/brain-ui-sdk/protocol";
 import { PasskeyTab } from "../../src/components/settings/passkey-tab.js";
 import { ChatPolicyControl } from "../../src/components/chat/chat-policy.js";
-const policyController = { open: true, target: null, openAt() {}, close() {} };
-function OpenChatPolicy() { return <ChatPolicyControl controller={policyController} phone={false} onNewChat={() => {}} canShow={() => false} onShow={() => {}} />; }
 import type { TrustSettingsRead } from "../../src/lib/trust-settings.js";
 import { mount, reach } from "./hit-reach-scene.js";
 import { OWNED, describeHit, probeScope, touchFloor } from "./hit-reach.js";
+
+const policyController = { open: true, target: null, openAt() {}, close() {} };
+/** The open policy panel and its disc where the Chat page draws them (`chat-page.tsx`), in the shell the page picks at this width. */
+function OpenChatPolicy({ width }: { width: number }) {
+  return <div style={{ position: "relative", paddingTop: 56 }}>
+    <ChatPolicyControl controller={policyController} phone={width < 480} onNewChat={() => {}} canShow={() => false} onShow={() => {}}
+      style={{ position: "absolute", left: 16, top: 10, zIndex: 10 }} />
+  </div>;
+}
+/** The open panel, checked to be the shell the Chat page picks at this width. */
+function policyPanel(host: HTMLElement, width: number) {
+  const panel = host.querySelector<HTMLElement>("[data-policy-panel]")!;
+  expect(panel.getAttribute("data-policy-panel"), "the shell the Chat page picks at this width").toBe(width < 480 ? "sheet" : "popover");
+  return panel;
+}
 
 const ODYSSEUS = "odysseus@example.com", PENELOPE = "penelope@example.com", SESSION = "ithaca";
 const trustRead = {
@@ -73,14 +88,15 @@ for (const width of [320, 1280]) {
       : Response.json({ providers: [] }));
     s.ui.stores.chat.setState({ activeSessionId: SESSION });
     s.ui.stores.safety.setState({ supported: true, status: "ready", reason: null, projection, normal: false });
-    s.draw(<div className="px-4 md:px-6"><div className="mx-auto max-w-3xl"><OpenChatPolicy /></div></div>);
+    s.draw(<OpenChatPolicy width={width} />);
     await expect.poll(() => s.host.querySelector("[data-google-allowances]")?.getAttribute("data-google-allowances")).toBe("ready");
-    const notice = s.host.querySelector<HTMLElement>("[data-session-safety]")!;
-    const revokes = [...notice.querySelectorAll<HTMLElement>("[data-google-allowances] [data-bk-button][role=button]")];
+    const panel = policyPanel(s.host, width);
+    const revokes = [...panel.querySelectorAll<HTMLElement>("[data-google-allowances] [data-bk-button][role=button]")];
     expect(revokes.map(button => button.getAttribute("aria-label")), "GOOGLE_CHAT_REACH_REVOKES").toEqual(["Revoke Archive and Mark as read", "Revoke Save drafts"]);
     expect(revokes.map(button => [button.getAttribute("aria-label"), touchFloor(button)]), "GOOGLE_CHAT_REVOKE_TOUCH_FLOOR").toEqual(revokes.map(button => [button.getAttribute("aria-label"), "met"]));
-    expect(page.getByText("What this evidence covers").elements()).toHaveLength(1);
-    reach(notice, "restricted chat safety notice with Gmail allowances");
+    // The panel's own controls are drawn beside the list, once: the probe below holds them to their edges too.
+    expect(page.getByText("What the record covers", { exact: true }).elements().map(node => panel.contains(node)), "the panel's coverage disclosure, once").toEqual([true]);
+    reach(panel, "restricted chat policy panel with Gmail allowances");
   });
 
   // #4212 round 2: a failed read's Try again, where each surface places it.
@@ -107,12 +123,12 @@ for (const width of [320, 1280]) {
       : Response.json({ providers: [] }));
     s.ui.stores.chat.setState({ activeSessionId: SESSION });
     s.ui.stores.safety.setState({ supported: true, status: "ready", reason: null, projection, normal: false });
-    s.draw(<div className="px-4 md:px-6"><div className="mx-auto max-w-3xl"><OpenChatPolicy /></div></div>);
+    s.draw(<OpenChatPolicy width={width} />);
     await expect.poll(() => s.host.querySelector("[data-google-allowances]")?.getAttribute("data-google-allowances")).toBe("failed");
-    const notice = s.host.querySelector<HTMLElement>("[data-session-safety]")!;
-    const retry = [...notice.querySelectorAll<HTMLElement>("[data-google-allowances] [data-bk-button][role=button]")];
+    const panel = policyPanel(s.host, width);
+    const retry = [...panel.querySelectorAll<HTMLElement>("[data-google-allowances] [data-bk-button][role=button]")];
     expect(retry.map(button => button.textContent), "GOOGLE_CHAT_REACH_RETRY").toEqual(["Try again"]);
     expect(touchFloor(retry[0]!), "GOOGLE_CHAT_RETRY_TOUCH_FLOOR").toBe("met");
-    reach(notice, "restricted chat safety notice with a failed Gmail allowances read");
+    reach(panel, "restricted chat policy panel with a failed Gmail allowances read");
   });
 }
