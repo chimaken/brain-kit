@@ -6,7 +6,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { parseServerMessage } from "@schlessera/brain-ui-sdk/schemas";
-import { createActivityStore, rowToRunRollup } from "../src/activity/store";
+import { createActivityStore, rowToRunRollup, type RunRollupDbRow } from "../src/activity/store";
 import { createStaticBackendRegistry } from "../src/agent/backend";
 import { createUiDb } from "../src/db/client";
 import { LABEL_RUN_NAME, createLabeller, type LabelCompletionProvider } from "../src/labels/index";
@@ -123,7 +123,7 @@ function setup(options: { labeller?: boolean; fail?: boolean; namingDelayMs?: nu
   }
   /** The `pill label` runs recorded, as [session, outcome]. */
   const labelRuns = () =>
-    db.query("SELECT * FROM activity_run_rollups WHERE name = ? ORDER BY started_at, run_id").all(LABEL_RUN_NAME)
+    (db.query("SELECT * FROM activity_run_rollups WHERE name = ? ORDER BY started_at, run_id").all(LABEL_RUN_NAME) as RunRollupDbRow[])
       .map(rowToRunRollup).map((run) => [run.sessionId, run.outcome]);
   return {
     host, db, catalog, labelRuns, prompts, finishers, asked, connect, busy, listed,
