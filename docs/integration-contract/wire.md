@@ -4124,12 +4124,16 @@ search or read the host returned to that session gave for the id the read
 names: `subject` and `sender` (the sender's display name, never the address)
 are untrusted strings or `null`, and `date` is an RFC 3339 instant or `null`.
 `{ known: false, reason }` names nothing (`GOOGLE_READ_ITEM_UNKNOWN_REASONS`):
-`not_returned` says no such result returned the id (a failed call, another
-session's result and an id another tool named all name nothing), and is sent
-only while the chat's record of its results is whole; `unavailable` says the
-host cannot be sure, because that record has a gap (a name it could not
-record, one the bound dropped, or a chat older than the record) or cannot be
-read. An unknown is never sent as `not_returned`. Only `gmail.thread.get` and
+`not_returned` says the chat's saved record has no entry for the id and the
+chat has no gap, saved or held in memory (a failed call, another session's
+result and an id another tool named all name nothing); `unavailable` says
+there is such a gap (a name the host could not record, one the bound dropped
+or cut, or a chat older than the record) or the record cannot be read. One
+residual: when the host can save neither a result's names nor its gap
+marker, it holds the gap in memory and retries on the chat's next call or
+card, and a restart before that retry loses it, so a later card may say
+`not_returned` for mail that result returned. That card names nothing; it
+never names the wrong mail. Only `gmail.thread.get` and
 `gmail.message.get` payloads carry it (`GOOGLE_READ_ITEM_OPERATIONS`); an
 absent `item` means the host keeps no record for the turn. The host never asks
 Google, or any other source, to name an item. The record behind it is display

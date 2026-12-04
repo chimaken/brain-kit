@@ -1,19 +1,13 @@
 /** Offline read approval relay, using the real MCP client and session database. */
 import { afterEach, expect, spyOn, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
 import { GOOGLE_READ_APPROVAL_LIMITS, GOOGLE_READ_APPROVAL_SCHEMA, type GoogleReadApproval, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
-import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
-import type { GoogleToolCall, GoogleToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
 import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
 import { approvalRequestFrame } from "../src/ws/frames.js";
 import { serverMessageSchema } from "@schlessera/brain-ui-sdk/schemas";
 import { createGoogleReadGrants, GOOGLE_READ_ANSWER_REPLAY_LIMIT, GOOGLE_READ_ITEM_LIMITS } from "../src/google/read-grants.js";
-import { transcriptIds } from "../src/google/read-items.js";
 import { createUiDb } from "../src/db/client.js";
 import { createPrincipal } from "../src/db/principals.js";
 import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
@@ -29,39 +23,20 @@ const AT = Date.parse("2026-07-12T09:00:00Z");
 const CHOICES = ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "ALLOW_RESOURCE_ALWAYS", "ALLOW_OWNER_ALWAYS", "LOOM_CUSTOM", "DENY_ONCE"];
 const LABELS = ["One voyage", "Every voyage", "This loom", "This household", "Penelope's custom choice", "Keep weaving"];
 
-function harness(options: { dialog?: ReturnType<typeof prompt>; incompleteSearch?: boolean; record?: boolean; edit?: (mail: Record<string, Step>) => void;
-  /** A database file that `reopen()` closes and opens again, as a host restart does (#5268 round 3). */ file?: string;
-  /** Whether the host can read the chat's transcript; on by default, as in the app. */ transcript?: boolean } = {}) {
-  let db = createUiDb(options.file ?? ":memory:"); dispose.push(() => { try { db.close(); } catch { /* Already closed. */ } });
+function harness(options: { dialog?: ReturnType<typeof prompt>; incompleteSearch?: boolean; record?: boolean; edit?: (mail: Record<string, Step>) => void } = {}) {
+  const db = createUiDb(":memory:"); dispose.push(() => db.close());
   const owner = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 86400 * 365 });
-  const state = { now: AT, hash: "ithaca-policy", epoch: "ithaca-host", owner: true, current: true, tainted: false, taintFails: false, recordFails: false, gapFails: false, historyFails: false,
+  const store = createGoogleReadGrants(db);
+  const state = { now: AT, hash: "ithaca-policy", epoch: "ithaca-host", owner: true, current: true, tainted: false, taintFails: false, recordFails: false, gapFails: false,
     status: { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true },
       account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus };
   const cards: PermissionRequest[] = [], events: GoogleReadAnswered[] = [], audits: GoogleCallAudit[] = [], reports: string[] = [];
   // A write the database refuses (#5268 review F1). Its message quotes mail, so a report must never repeat it.
   const refused = () => Promise.reject(Object.assign(new Error("Disk full while writing Penelope's letter"), { name: "SQLiteError", code: "SQLITE_FULL" }));
   // Wrapped on the store itself, so a test's spy on `h.store` still reaches the host.
-  const openStore = () => {
-    const opened = createGoogleReadGrants(db);
-    const record = opened.recordItems, mark = opened.markItemGap;
-    opened.recordItems = (...args) => state.recordFails ? refused() : record(...args);
-    opened.markItemGap = (...args) => state.gapFails ? refused() : mark(...args);
-    return opened;
-  };
-  let store = openStore();
-  // The chat's transcript, as the owning backend records it (#5268 round 3): each Gmail call with the
-  // exact text the toolkit handler returned (`JSON.stringify(result)`, `isError: !ok`). It lives outside ui.db.
-  const transcript = new Map<string, SessionHistoryMessage[]>();
-  const recorded = (sessionId: string, call: GoogleToolCall, result: GoogleToolResult) => {
-    const messages = transcript.get(sessionId) ?? [];
-    messages.push({ role: "assistant", content: "", toolCalls: [{ id: `toolu_ithaca_${messages.length}`, name: call.tool, input: call.input as Record<string, unknown>,
-      output: JSON.stringify(result), isError: !result.ok }] });
-    transcript.set(sessionId, messages);
-  };
-  const history = async (sessionId: string) => {
-    if (state.historyFails) throw new Error("The transcript of Penelope's chat could not be read");
-    return structuredClone(transcript.get(sessionId) ?? []);
-  };
+  const record = store.recordItems, mark = store.markItemGap;
+  store.recordItems = (...args) => state.recordFails ? refused() : record(...args);
+  store.markItemGap = (...args) => state.gapFails ? refused() : mark(...args);
   let decide: (card: PermissionRequest) => Promise<PermissionDecision> = async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } });
   const mail = ithacaMail();
   if (options.incompleteSearch) mail.search_threads = { data: { threads: [{ id: HALL }] } };
@@ -74,21 +49,11 @@ function harness(options: { dialog?: ReturnType<typeof prompt>; incompleteSearch
     const n = counts.get(key) ?? 0; counts.set(key, n + 1);
     return n % 2 === 0 ? { result: options.dialog ?? prompt(CHOICES, LABELS) } : response;
   } }); dispose.push(() => fake.stop());
-  const host = () => recording(createGoogleToolsHost({ credential: { status: async () => structuredClone(state.status), accessToken: async () => "loom", onInvalidToken: async () => false },
+  const host = () => createGoogleToolsHost({ credential: { status: async () => structuredClone(state.status), accessToken: async () => "loom", onInvalidToken: async () => false },
     fetch: fake.fetch, principal: () => state.owner ? "owner" : "none", now: () => state.now, audit: (_scope, event) => { audits.push(event); }, report: message => { reports.push(message); },
     untrusted: async () => { if (state.taintFails) throw new Error("The taint ledger is full."); },
     // Without the record (#5268): a host with no chat state to keep names in, so nothing can name a later read's mail.
-    readApprovals: options.record === false ? undefined : { store, brainId: "ithaca", hostEpoch: state.epoch, policyHash: () => state.hash, answered: answer => events.push(answer),
-      ...(options.transcript === false ? {} : { history }) } }));
-  /** A backend's view of the host: every answer it hands the model lands in the chat's transcript. */
-  const recording = (tools: ReturnType<typeof createGoogleToolsHost>): ReturnType<typeof createGoogleToolsHost> => ({ ...tools,
-    async call(turn, call) {
-      const result = await tools.call(turn, call);
-      let sessionId: string | null = null;
-      try { sessionId = turn.sessionId(); } catch { /* Unbound. */ }
-      if (sessionId) recorded(sessionId, call, result);
-      return result;
-    } });
+    readApprovals: options.record === false ? undefined : { store, brainId: "ithaca", hostEpoch: state.epoch, policyHash: () => state.hash, answered: answer => events.push(answer) } });
   let tools = host();
   const turn = (overrides: Partial<GoogleToolsTurn> = {}): GoogleToolsTurn => {
     const hash = state.hash;
@@ -104,10 +69,8 @@ function harness(options: { dialog?: ReturnType<typeof prompt>; incompleteSearch
   const resetPrompts = () => counts.clear();
   const rows = () => db.query("SELECT * FROM google_read_grants").all() as { id: string; answered_count: number }[];
   const answers = () => fake.requests.filter(r => r.params.inputResponses).map(r => r.params);
-  return { get db() { return db; }, owner, get store() { return store; }, state, cards, events, audits, reports, fake, tools, turn, read, search, thread, message, gaps, resetPrompts, rows, answers, transcript,
-    decide: (next: typeof decide) => { decide = next; }, restart: async () => { state.epoch = "ithaca-host-next"; tools = host(); await store.clearOldEpochs(state.epoch); },
-    /** The host process stops and starts again on the same database file: nothing held in memory survives. */
-    reopen: async () => { db.close(); db = createUiDb(options.file!); store = openStore(); state.epoch = "ithaca-host-reopened"; tools = host(); await store.clearOldEpochs(state.epoch); } };
+  return { db, owner, store, state, cards, events, audits, reports, fake, tools, turn, read, search, thread, message, gaps, resetPrompts, rows, answers,
+    decide: (next: typeof decide) => { decide = next; }, restart: async () => { state.epoch = "ithaca-host-next"; tools = host(); await store.clearOldEpochs(state.epoch); } };
 }
 
 for (const choice of CHOICES) test(`google read card relays ${choice} unchanged with requestState`, async () => {
@@ -628,7 +591,7 @@ test("a subagent step's read card carries both the mail it names and its causing
   expect(JSON.stringify(h.fake.requests), "neither reaches Google").not.toContain("step-loom");
 });
 
-// ── #5268 round 3: the bound and a restart never turn returned mail into "not from this chat" ──
+// ── #5268 round 3 F4: one result over the bound never turns the mail it cut into "not from this chat" ──
 
 test("one result over the per-chat bound records a durable gap with the records it keeps, so an id it cut reads unavailable (F4)", async () => {
   const many = Array.from({ length: GOOGLE_READ_ITEM_LIMITS.perSession }, (_, i) => `19a0c3d2e4f7${(0x1000 + i).toString(16)}`);
@@ -645,47 +608,4 @@ test("one result over the per-chat bound records a durable gap with the records 
   expect(h.gaps(), "GOOGLE_TRUNCATION_GAP: the cut is recorded with the kept records").toEqual([{ session_id: "session-ithaca", cause: "evicted", detail: "result_over_bound" }]);
   expect(await h.tools.call(h.turn(), { tool: "brain_google_gmail_read", input: { target: "message", id: many.at(-1)!, view: "structured" } })).toMatchObject({ ok: true });
   expect(itemOf(h.cards.at(-1)), "GOOGLE_TRUNCATED_ID_UNAVAILABLE").toEqual(UNAVAILABLE);
-});
-
-test("both writes failing, then a restart before the retry: the read is answered, its card says Brain can't name the mail, and the cause is durable (F5)", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "brain-ui-gmail-restart-")); dispose.push(() => rmSync(dir, { recursive: true, force: true }));
-  const h = harness({ file: join(dir, "ui.db") });
-  h.state.recordFails = true; h.state.gapFails = true;
-  expect(await h.search(), "the search still answers").toMatchObject({ ok: true });
-  expect(h.gaps(), "nothing durable was written").toEqual([]);
-  // The host stops before its retry: nothing it held in memory survives. Storage recovers.
-  await h.reopen();
-  h.state.recordFails = false; h.state.gapFails = false; h.resetPrompts();
-  expect(await h.read(), "the read is never refused for this").toMatchObject({ ok: true });
-  expect(itemOf(h.cards.at(-1)), "GOOGLE_RESTART_BEFORE_RETRY_UNAVAILABLE").toEqual(UNAVAILABLE);
-  expect(h.gaps(), "GOOGLE_RESTART_CAUSE_DURABLE: the chat's transcript shows the thread was returned").toEqual([{ session_id: "session-ithaca", cause: "record_failed", detail: "found_in_transcript" }]);
-  expect(h.reports.some(line => line.includes("session-ithaca") && line.includes("transcript")), "GOOGLE_RESTART_CAUSE_REPORTED").toBe(true);
-  // The chat is the scope: another chat with a whole record still says not returned.
-  expect(await h.read({ sessionId: () => "session-aeaea" })).toMatchObject({ ok: true });
-  expect(itemOf(h.cards.at(-1)), "another chat is untouched").toEqual(NOT_RETURNED);
-});
-
-for (const mode of ["an unreadable transcript", "a cut Gmail output in the transcript", "no transcript source"] as const)
-  test(`${mode}: an unrecorded id reads unavailable, never not returned (F5)`, async () => {
-    const h = harness(mode === "no transcript source" ? { transcript: false } : {});
-    if (mode === "an unreadable transcript") h.state.historyFails = true;
-    if (mode === "a cut Gmail output in the transcript") h.transcript.set("session-ithaca", [{ role: "assistant", content: "", toolCalls: [{ id: "toolu_cut",
-      name: "brain_google_gmail_search", input: { query: "from:penelope" }, output: '{"ok":true,"tool":"brain_google_gmail_search","result":{"kind":"search","threads":[{"thread_id":"19a0c3d2e4f5', isError: false }] }]);
-    expect(await h.read(), "the read is answered").toMatchObject({ ok: true });
-    expect(itemOf(h.cards[0]), `GOOGLE_UNPROVEN_UNAVAILABLE: ${mode}`).toEqual(UNAVAILABLE);
-    if (mode === "an unreadable transcript") expect(h.reports.join("\n"), "the transcript's error text is never repeated").not.toContain("Penelope's chat");
-  });
-
-test("a transcript names the ids its successful Gmail results returned, under either backend's tool name (F5)", () => {
-  const search = { ok: true, tool: "brain_google_gmail_search", result: { kind: "search", view: "structured", threads: [{ thread_id: HALL, message_count: 2, labels: [],
-    latest_internal_date: null, size_bucket: null, unread: null, starred: null, has_attachment: null }], next_cursor: null, result_size_estimate: null } };
-  const call = (name: string, output: string | undefined, isError = false) => ({ role: "assistant" as const, content: "", toolCalls: [{ id: `toolu_${name}`, name, input: {}, output, isError }] });
-  const claude = transcriptIds([call("mcp__brain-ui__brain_google_gmail_search", JSON.stringify(search))]);
-  expect([...claude.threads], "TRANSCRIPT_CLAUDE_NAME").toEqual([HALL]);
-  expect(claude.complete).toBe(true);
-  expect([...transcriptIds([call("brain_google_gmail_search", JSON.stringify(search))]).threads], "TRANSCRIPT_PI_NAME").toEqual([HALL]);
-  const quiet = transcriptIds([call("brain_google_gmail_read", undefined), call("brain_google_gmail_read", JSON.stringify({ ok: false, tool: "brain_google_gmail_read",
-    error: { code: "approval_denied", reason: null, message: "Not now" } }), true), call("brain_github_issue_read", "not Gmail")]);
-  expect({ threads: [...quiet.threads], complete: quiet.complete }, "TRANSCRIPT_ERRORS_AND_PENDING_NAME_NOTHING").toEqual({ threads: [], complete: true });
-  expect(transcriptIds([call("brain_google_gmail_search", JSON.stringify(search).slice(0, 40))]).complete, "TRANSCRIPT_CUT_IS_INCOMPLETE").toBe(false);
 });

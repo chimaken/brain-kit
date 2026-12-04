@@ -276,8 +276,6 @@ for (const backendId of ["pi", "claude"] as const) test(`google ${backendId} rea
   expect(cards[0], "GOOGLE_WS_CARD_NAMES").toMatchObject({ kind: "google", rememberable: false, sourceToolUseId: "toolu_ithaca_0",
     toolName: backendId === "claude" ? "mcp__brain-ui__brain_google_gmail_read" : "brain_google_gmail_read",
     input: { request: "read", message: "Penelope waits at the loom", sessionGrant: true } });
-  // #5268 round 3: the app hands the host the chat's transcript, so a thread no result returned is said to be not from this chat.
-  expect((cards[0] as { input: { item?: unknown } }).input.item, "GOOGLE_WS_TRANSCRIPT_PROVES_NOT_RETURNED").toEqual({ known: false, reason: "not_returned" });
   expect(replayed.filter(frame => frame.type === "google_read_answered"), "GOOGLE_WS_REPLAY").toHaveLength(1);
   expect(JSON.stringify(outcome.audit), "GOOGLE_WS_AUDIT_NO_DIALOG").not.toContain("Penelope waits at the loom");
 }, 60_000);
