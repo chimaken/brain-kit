@@ -16,7 +16,7 @@ import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { createProviderMaskGuard } from "../src/brain/provider-mask-refusal.js";
 import { queryGovernanceEvents, recordGovernanceEvent } from "../src/governance/events.js";
 import { createTestApp } from "./helpers/test-app.js";
-import { seedServingDb } from "./helpers/serving-seed.js";
+import { seedServingDb, writableTestConnection } from "./helpers/serving-seed.js";
 
 const closes: (() => unknown | Promise<unknown>)[] = [];
 afterEach(async () => { for (const close of closes.splice(0).reverse()) await close(); });
@@ -212,7 +212,10 @@ test("share completion refuses a filed document or retained original under a pro
 test("a controlled dispatcher cannot acquire interactive ownership or replay partial filing", async () => {
   const f = await fixture(), share = await f.upload(false);
   let dispatched = 0;
-  const runtime = createInboxRuntime(f.app.db, { log: { emit() {} } as never, brainRoot: f.brainPath,
+  // The test's own dispatching runtime, on a connection of its own: the app's is read-only while it serves.
+  const runtimeDb = writableTestConnection(f.app.db);
+  closes.push(() => runtimeDb.close());
+  const runtime = createInboxRuntime(runtimeDb, { log: { emit() {} } as never, brainRoot: f.brainPath,
     timers: { setInterval: () => 0 as never, clearInterval() {} }, dispatch: async () => { dispatched++; },
     budget: { config: { spendUsd: 1, turns: 10, emergencySpendUsd: 0, emergencyTurns: 0, timeZone: "UTC", unpricedUsdPerToken: 0.00001 },
       pricing: { resolve: () => null } },

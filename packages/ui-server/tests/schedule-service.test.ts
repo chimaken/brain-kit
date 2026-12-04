@@ -504,3 +504,16 @@ test("a claim that cannot be archived keeps retirement pending", async () => {
   expect(cancelled.task).toMatchObject({ state: "cancelled", compensationPending: true });
   expect(existsSync(claim)).toBe(true);
 });
+
+test("a schedule service on a read-only serving connection still reads its recorded root (#5262)", async () => {
+  fixture = scheduleFixture();
+  // Boot records the root identity once.
+  await create(fixture, "ithaca-review-ro", cronDefinition());
+  // Once the app serves, its connection is read-only; a fresh instance's first
+  // root read (as an operation's retry after a failed boot runs it) must not write.
+  fixture.db.exec("PRAGMA query_only = ON");
+  try {
+    const listed = await fixture.service().list(fixture.owner, {});
+    expect(listed.tasks.map(task => task.id), "SCHEDULE_ROOT_READ_ON_READ_ONLY_CONNECTION").toHaveLength(1);
+  } finally { fixture.db.exec("PRAGMA query_only = OFF"); }
+});
