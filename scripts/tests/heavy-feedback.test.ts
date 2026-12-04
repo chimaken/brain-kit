@@ -3,8 +3,8 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { admit, FEEDBACK_AGGREGATE, feedbackProblems, feedbackRequest, requireLiveDraftHead, yieldReason } from "../heavy-feedback";
-import { FEEDBACK_GROUP, renderHeavyFeedbackWorkflow, sameWorkflow } from "../heavy-feedback-workflow";
-import { heavyFeedbackWorkflowProblems } from "../check-ci-workflows";
+import { FEEDBACK_GROUP, heavyFeedbackWorkflowProblems } from "../check-ci-workflows";
+import { expandWorkflow, loadActions } from "../workflow-actions";
 import { requestHeavyFeedback, type GH } from "../request-heavy-feedback";
 import { verifyIntegrationProof } from "../integration-proof";
 import { MAX_MS } from "../integration-reservation";
@@ -114,24 +114,25 @@ test("the feedback aggregate requires its own cadence and every selected categor
 test("the workflow is ci.yml's category jobs with per-PR cancellation and an aggregate never named proof", () => {
   const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
   const text = readFileSync(join(ROOT, ".github/workflows/heavy-feedback.yml"), "utf8");
-  expect(sameWorkflow(text, renderHeavyFeedbackWorkflow(ci)), "GENERATED_FROM_CI").toBe(true);
   expect(heavyFeedbackWorkflowProblems(text, ci)).toEqual([]);
-  // Hosted CI pins Bun 1.4.2, whose stringifier leaves a space after each mapping key.
-  expect(heavyFeedbackWorkflowProblems(text.replace(/^(\s*[A-Za-z_"-]+:)$/gm, "$1 "), ci), "STRINGIFIER_WHITESPACE_IS_NOT_DRIFT").toEqual([]);
   const workflow = Bun.YAML.parse(text) as any, source = Bun.YAML.parse(ci) as any;
+  // The steps each job runs, its local actions (#5259) expanded.
+  const runs = expandWorkflow(workflow, loadActions(ROOT)) as any;
   expect(workflow.concurrency).toEqual({ group: "heavy-feedback-${{ github.event.pull_request.number || inputs.pr }}", "cancel-in-progress": true });
   expect(FEEDBACK_GROUP).toBe(workflow.concurrency.group);
   expect(workflow.jobs.aggregate.name).toBe(FEEDBACK_AGGREGATE);
   expect(Object.entries(workflow.jobs).map(([id, job]: [string, any]) => job.name ?? id)).not.toContain("proof");
   expect(workflow.on.pull_request.types, "PUSH_CANCELS_FEEDBACK").toContain("synchronize");
   // Feedback on a head containing main's recorded bad commit is refused like proof (#2942).
-  const admission = workflow.jobs.changeset.steps.map((step: any) => step.run ?? step.uses);
-  expect(admission.indexOf("bun scripts/red-main-cli.ts gate"), "RED_MAIN_GATE").toBeGreaterThan(admission.lastIndexOf("bun install --frozen-lockfile"));
+  const admission = runs.jobs.changeset.steps.map((step: any) => step.run ?? step.uses);
+  expect(admission.indexOf("bun scripts/red-main-cli.ts gate"), "RED_MAIN_GATE").toBeGreaterThan(admission.lastIndexOf("bun install --frozen-lockfile ${INSTALL_BACKEND:+--backend=\"$INSTALL_BACKEND\"}"));
   expect(admission.indexOf("bun scripts/red-main-cli.ts gate"), "GATE_BEFORE_PLAN").toBeLessThan(admission.indexOf("bun scripts/ci-plan.ts"));
   expect(workflow.jobs.changeset.steps.find((step: any) => step.run === "bun scripts/red-main-cli.ts gate").env).toEqual({ PR_NUMBER: "${{ inputs.pr }}" });
-  expect(() => renderHeavyFeedbackWorkflow(ci.replace("run: bun scripts/red-main-cli.ts gate", "run: bun scripts/red-main-cli.ts noop")), "GATE_REQUIRED").toThrow("lost its red-main gate");
+  expect(heavyFeedbackWorkflowProblems(text.replace("run: bun scripts/red-main-cli.ts gate", "run: bun scripts/red-main-cli.ts noop"), ci).join("\n"), "GATE_REQUIRED")
+    .toContain("admission must refuse a head while main is red");
   for (const name of ["unit", "runtime_host", "browser"]) {
-    const pins = (job: any) => job.steps.filter((step: any) => step.uses).map((step: any) => `${step.uses} ${JSON.stringify({ ...step.with, ref: undefined })}`);
+    // Only the checkout ref and the planner's inputs differ.
+    const pins = (job: any) => job.steps.filter((step: any) => step.uses).map((step: any) => step.uses === "./.github/actions/plan" ? step.uses : `${step.uses} ${JSON.stringify({ ...step.with, ref: undefined })}`);
     expect(pins(workflow.jobs[name]), `${name}_SAME_PINS`).toEqual(pins(source.jobs[name]));
     expect(workflow.jobs[name].steps.map((step: any) => step.run ?? step.uses)).toEqual(source.jobs[name].steps.map((step: any) => step.run ?? step.uses));
     expect(workflow.jobs[name]["timeout-minutes"]).toBe(source.jobs[name]["timeout-minutes"]);
@@ -140,8 +141,23 @@ test("the workflow is ci.yml's category jobs with per-PR cancellation and an agg
     ["NO_CANCELLATION", text.replace("cancel-in-progress: true", "cancel-in-progress: false"), "at most one draft heavy run per PR"],
     ["GLOBAL_GROUP", text.replace(FEEDBACK_GROUP, "heavy-feedback"), "at most one draft heavy run per PR"],
     ["NAMED_PROOF", text.replace(`name: ${FEEDBACK_AGGREGATE}`, "name: proof"), "never be named proof"],
-    ["STALE_COPY", text.replace("timeout-minutes: 45", "timeout-minutes: 44"), "stale copy"],
-  ] as const) expect(heavyFeedbackWorkflowProblems(mutated, ci).join("\n"), label).toContain(problem);
+    // A composite action publishes no outputs: admission's selection would be empty and every category skipped.
+    ["PLAN_OUTPUTS_HIDDEN", text.replace("        env:\n          BASE_SHA: ${{ steps.admit.outputs.base_sha }}\n          HEAD_SHA: ${{ inputs.head_sha }}\n          FEEDBACK_PR: ${{ inputs.pr }}\n        run: bun scripts/ci-plan.ts\n",
+      "        uses: ./.github/actions/plan\n        with:\n          base-sha: ${{ steps.admit.outputs.base_sha }}\n          head-sha: ${{ inputs.head_sha }}\n          feedback-pr: ${{ inputs.pr }}\n"),
+    "changeset: step plan's outputs are read, but ./.github/actions/plan publishes none"],
+    ["DRIFTED_LIMIT", text.replace("timeout-minutes: 45", "timeout-minutes: 44"), "unit: must be ci.yml's unit job"],
+    ["DRIFTED_PIN", text.replace("          node-version: \"24\"", "          node-version: \"22\""), "pack: must be ci.yml's pack job"],
+    ["INLINED_COPY", text.replace("      - name: Download the shared workspace build\n        uses: ./.github/actions/workspace-build\n",
+      "      - name: Download the shared workspace build\n        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8\n        with:\n          name: workspace-build.tar\n          path: tmp\n"),
+    "pack: must be ci.yml's pack job"],
+    ["MAIN_CHECKOUT", text.replace("          ref: ${{ inputs.head_sha }}\n          persist-credentials: false\n          fetch-depth: 0\n      # Native source freezes",
+      "          persist-credentials: false\n          fetch-depth: 0\n      # Native source freezes"), "unit: must be ci.yml's unit job"],
+  ] as const) {
+    expect(mutated, `MUTATION_APPLIED:${label}`).not.toBe(text);
+    expect(heavyFeedbackWorkflowProblems(mutated, ci).join("\n"), label).toContain(problem);
+  }
+  // A change to a category job in ci.yml alone leaves feedback stale.
+  expect(heavyFeedbackWorkflowProblems(text, ci.replace("timeout-minutes: 45", "timeout-minutes: 44")).join("\n"), "CI_EDIT_ALONE").toContain("unit: must be ci.yml's unit job");
 });
 
 test("the merge gate refuses a PR whose only heavy evidence is a draft heavy feedback run", async () => {

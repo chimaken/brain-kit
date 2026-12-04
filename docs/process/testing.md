@@ -1002,6 +1002,20 @@ and generated fork fallback workflows are retired under #1320; do not restore
 a second provider or duplicate workflow copies. The local pack command reads
 the authoritative GitHub pack job rather than copying its probes.
 
+Steps that several jobs share live once, as local composite actions under
+`.github/actions/`: Bun setup and the frozen install (`setup`), the planner
+rerun on each proof job's checkout (`plan`), the shared workspace build
+download (`workspace-build`) and the receipts and diagnostics upload
+(`proof-diagnostics`). A job calls the action rather than carrying a copy, and
+`bun run lint` refuses a copy (`sharedStepProblems`,
+`scripts/check-ci-workflows.ts`). An action is a composite of `bash` steps that
+interpolate nothing and reviewed action pins (`actionProblems`,
+`scripts/check-ci-workflows.ts`). Its changes are proof-system changes.
+`heavy-feedback.yml` holds ci.yml's own `build` and category jobs, except that
+each checks out the requested head and plans it against the admitted PR base;
+a change to one of those jobs edits both files, and `bun run lint` refuses any
+other difference (`feedbackJob`, `scripts/check-ci-workflows.ts`).
+
 Preserve cheap gates, complete affected hosted proof, focused local receipts,
 action/runtime versions, pinned offline browser image and diagnostic
 artifacts. Independent selected categories run after metadata; the final proof
@@ -1034,8 +1048,8 @@ Workflows reference each action by commit, with its release tag as a comment:
    ```
 
 2. Read what changed between the old and new commits before trusting it.
-3. Change the commit in `ACTION_PINS`, replace it in every workflow, and run
-   `bun scripts/heavy-feedback-workflow.ts` to regenerate `heavy-feedback.yml`.
+3. Change the commit in `ACTION_PINS` and replace it in every workflow and
+   every `.github/actions/*/action.yml`.
 4. A new action or a new major tag is a new table row. The PR lists action,
    tag and commit.
 

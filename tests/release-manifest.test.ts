@@ -11,6 +11,7 @@ import { copyFileSync, existsSync, readdirSync, readFileSync, mkdtempSync, mkdir
 import { join, resolve } from "path";
 import { tmpdir } from "os";
 import { pendingChangesetPackageErrors } from "../scripts/check-changeset-packages";
+import { expandWorkflow, loadActions } from "../scripts/workflow-actions";
 import { consumerManifest, CONSUMER_CHECKS, cronUsageProblems, PACK_TABLE, packPlan } from "../scripts/ci-pack";
 import {
   listPublishablePackages,
@@ -33,6 +34,8 @@ const dirs = packages.map((p) => p.dir).sort();
 const sortedNames = [...names].sort();
 
 const CI_YML = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+/** ci.yml as each job runs it, its shared local actions' steps expanded (#5259). */
+const CI_JOBS = expandWorkflow(Bun.YAML.parse(CI_YML) as { jobs: Record<string, { steps: { run?: string }[] }> }, loadActions(ROOT)).jobs;
 
 /** The packages a consumer manifest's `file:` overrides pin to a tarball. */
 function overriddenIn(manifest: object): string[] {
@@ -355,12 +358,12 @@ describe("the publishable package list", () => {
   });
 
   test("the CI pack job runs the table-driven script after unpacking the run's one build (#5257)", () => {
-    const workflow = Bun.YAML.parse(CI_YML) as {
-      jobs: Record<"pack" | "build", { needs?: unknown; steps: { run?: string }[] }>;
-    };
+    const workflow = { jobs: CI_JOBS as Record<"pack" | "build", { needs?: unknown; steps: { run?: string }[] }> };
     const commands = workflow.jobs.pack.steps.map((step) => step.run ?? "");
     const unpack = commands.indexOf("bun scripts/workspace-build-artifact.ts unpack tmp/workspace-build.tar");
-    expect(unpack).toBeGreaterThan(commands.indexOf("bun install --frozen-lockfile"));
+    const install = commands.findIndex((command) => command.startsWith("bun install --frozen-lockfile"));
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(unpack).toBeGreaterThan(install);
     expect(commands.slice(unpack + 1)).toEqual(["bun scripts/ci-pack.ts"]);
     expect(workflow.jobs.pack.needs).toEqual(["changeset", "build"]);
     const build = workflow.jobs.build.steps.map((step) => step.run ?? "");
@@ -419,11 +422,8 @@ describe("pending changeset package gate", () => {
   });
 
   test("CI validates the full pending set after a frozen install", () => {
-    const workflow = Bun.YAML.parse(CI_YML) as {
-      jobs: { changeset: { steps: { run?: string }[] } };
-    };
-    const commands = workflow.jobs.changeset.steps.map(step => step.run ?? "");
-    const install = commands.indexOf("bun install --frozen-lockfile");
+    const commands = CI_JOBS.changeset!.steps.map(step => step.run ?? "");
+    const install = commands.findIndex(command => command.startsWith("bun install --frozen-lockfile"));
     const validate = commands.indexOf("bun scripts/check-changeset-packages.ts");
     expect(install).toBeGreaterThanOrEqual(0);
     expect(validate).toBeGreaterThan(install);

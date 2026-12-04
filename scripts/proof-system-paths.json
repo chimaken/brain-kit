@@ -1,7 +1,8 @@
 {
-  "$comment": "The proof-system path set ruled in docs/decisions/ci-utility.md (Proof-system lane, answer 5). This is the only place these globs are listed; scripts/proof-system.ts reads it. Changing `paths` needs a new maintainer ruling. `timeoutCheckScope` names the test files whose added and removed lines the deterministic timeout/deadline check compares; it adds no path to the set.",
+  "$comment": "The proof-system path set ruled in docs/decisions/ci-utility.md (Proof-system lane, answer 5). This is the only place these globs are listed; scripts/proof-system.ts reads it. Changing `paths` needs a new maintainer ruling. `.github/actions/**` joined on the ruling at https://github.com/schlessera/brain-kit/issues/5259#issuecomment-7406731979: the workflows' shared composite actions run in every proof job. `timeoutCheckScope` names the test files whose added and removed lines the deterministic timeout/deadline check compares; it adds no path to the set.",
   "paths": [
     ".github/workflows/**",
+    ".github/actions/**",
     "scripts/test.ts",
     "scripts/unit-*",
     "scripts/ci-*",

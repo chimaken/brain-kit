@@ -870,7 +870,7 @@ needs G2's write engine and lands after it.
 
 The maintainer chose integration branches on 2026-11-17. The repo's merge helper
 (`scripts/integrate.ts`) admits only `main`-based candidates (`An open ordinary exact-main candidate is required`,
-`scripts/integrate.ts`), while CI's candidate proof and the review receipt
+`scripts/merge-gates.ts`), while CI's candidate proof and the review receipt
 accept any base. G0 records this as a ruled exception to the stack rules in
 `docs/process/github.md`:
 
