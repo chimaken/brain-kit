@@ -22,11 +22,13 @@ interface GhOptions {
   trim?: boolean;
   /** The thrown message for a non-zero exit (default `gh <args> failed (<code>):\n<trimmed stderr>`). */
   error?: (args: readonly string[], code: number, stderr: string) => string;
+  /** Variables set over the inherited environment, such as another `GH_TOKEN`. */
+  env?: Record<string, string>;
 }
 
 /** Runs `gh` and resolves to its stdout; rejects on a non-zero exit. */
 export async function gh(args: readonly string[], options: GhOptions = {}): Promise<string> {
-  const child = Bun.spawn(["gh", ...args], { stdout: "pipe", stderr: "pipe",
+  const child = Bun.spawn(["gh", ...args], { stdout: "pipe", stderr: "pipe", ...(options.env ? { env: { ...process.env, ...options.env } } : {}),
     stdin: options.input === undefined ? "ignore" : new TextEncoder().encode(options.input) });
   const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
   if (code !== 0) throw new Error(options.error ? options.error(args, code, stderr) : `gh ${args.join(" ")} failed (${code}):\n${stderr.trim()}`);

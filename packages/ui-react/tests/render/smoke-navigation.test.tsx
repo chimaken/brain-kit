@@ -767,7 +767,7 @@ describe("printed keys follow the pointer (#86)", () => {
 
     const decided: unknown[] = [];
     withPointer(false, () => {
-      const view = render(<ApprovalCard tool={pending("t1")} origin="this conversation" keys onDecide={(...a) => decided.push(a)} />);
+      const view = render(<ApprovalCard tool={pending("t1")} origin="this conversation" keys onDecide={(...a) => { decided.push(a); }} />);
       expect(view.container.textContent).not.toContain("allow a");
       expect(view.container.textContent).not.toContain("deny d");
       const card = view.getByRole("group", { name: "Approval: Bash" });

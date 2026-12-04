@@ -479,6 +479,8 @@ export interface HostBoundaryOptions {
   privateStatePaths?: OperationalStateLayout["privateStatePaths"];
   /** Exact root-private paths verified by the configured native manager. */
   nativeMaskPaths?: readonly string[];
+  /** Additional exact masks for maintenance using the server identity. */
+  serverMaskPaths?: readonly string[];
   /** The writer gate, once the database is open. */
   gate?: () => WriterGate | null;
   /** Whether a governed turn has ever started on this brain: the durable record in the UI database. */
@@ -768,6 +770,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
     }),
     ...(options.nativeMaskPaths ?? []),
   ];
+  const serverMaskPaths = options.serverMaskPaths ?? [];
   // Every launch for this brain is qualified against the same layout, resolved per launch (#4301).
   const stateLayout = {
     brainPath: brain,
@@ -777,7 +780,10 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
   // A boundary with no layout and no masks (a temporary CLI-version or planner
   // boundary) declares nothing to qualify; equal layouts are one registry entry (F13).
   const declaresState = Boolean(
-    options.dbPath || options.privateStatePaths?.length || maskPaths.length,
+    options.dbPath ||
+    options.privateStatePaths?.length ||
+    maskPaths.length ||
+    serverMaskPaths.length,
   );
   // Kept: an admission's receipt skips this boundary's own layout, which its prepare walks itself (#4973 r7).
   const ownPrivateState: WorkerPrivateStateProvider = {
@@ -958,6 +964,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
       ],
       ...(repositories ? { gitConfig: repositories.gitConfig } : {}),
       maskPaths,
+      ...(serverMaskPaths.length ? { serverMaskPaths } : {}),
       ...(execution.writeFiles?.length ? { writeFiles: execution.writeFiles } : {}),
     };
   };
@@ -1057,6 +1064,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
     maintenance: {
       tempLimits: maintenanceTemp,
       maskPaths,
+      ...(serverMaskPaths.length ? { serverMaskPaths } : {}),
       ...(tempDomain ? { tempDomain } : {}),
       scratchIgnoreQuery: createScratchIgnoreQuery({
         brainPath: brain,
@@ -1065,6 +1073,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
         maintenance: {
           tempLimits: maintenanceTemp,
           maskPaths,
+          ...(serverMaskPaths.length ? { serverMaskPaths } : {}),
           ...(tempDomain ? { tempDomain } : {}),
         },
       }),

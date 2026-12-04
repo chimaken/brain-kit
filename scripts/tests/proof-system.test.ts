@@ -70,6 +70,8 @@ describe("path set", () => {
 
   for (const [path, content] of [
     [".github/workflows/ci.yml", "name: ci\non: push\n"],
+    // The workflows' shared composite actions (#5259) run in every proof job.
+    [".github/actions/setup/action.yml", "name: setup\nruns:\n  using: composite\n"],
     ["packages/core/bunfig.toml", "[test]\ntimeout = 1\n"],
     ["scripts/unit-workers.ts", "export const workers = 2;\n"],
   ] as const) {

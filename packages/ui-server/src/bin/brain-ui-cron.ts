@@ -132,6 +132,7 @@ async function cronHostExecution(config: CronConfig, options: { gate: boolean })
     report: message => process.stderr.write(`[brain-ui-cron] ${message}\n`) });
   // Every job's worker view covers the host's Google home, as the server's do (#4206).
   const execution = createHostExecution({ nativeManager: leases.client, nativeMaskPaths: cronWorkerMaskPaths(config, ready.privatePaths), privateStatePaths, providerRelay,
+    serverMaskPaths: cronWorkerMaskPaths(config, [], true),
     brainPath: config.brainPath, dbPath: config.dbPath, exec: config.exec, maintenanceTemp: config.maintenanceTemp, requireGate: options.gate });
   const report = (results: Reconciliation[]) => {
     for (const result of results) {
