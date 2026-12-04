@@ -48,7 +48,7 @@ function queueFor(root: BrainUiRoot, writer: DictationWriter): Queue {
 }
 
 function patch(root: BrainUiRoot, next: Partial<DictationSaveState>): void {
-  root.stores.voice.setState((state) => ({ dictationSave: { ...state.dictationSave, ...next } }));
+  root.stores.voice.getState().patchDictationSave(next);
 }
 
 /** Whether a write is still on its way. */

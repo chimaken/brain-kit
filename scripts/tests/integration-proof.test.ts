@@ -1,9 +1,13 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { PROOF_JOBS } from "../ci-proof";
-import { MAX_RUN_JOBS, verifyIntegrationProof } from "../integration-proof";
+import { BUILD_CONSUMERS, HANDLED_WORKFLOW_JOBS, MAX_RUN_JOBS, verifyIntegrationProof } from "../integration-proof";
 import { scanText } from "../check-leakage";
 import type { API } from "../proof-api";
-import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS, MAX_UNIT_PARTITIONS } from "../proof-shards";
+import { BROWSER_DETERMINISM_PARTITIONS, DETERMINISM_PARTITIONS, MAX_UNIT_PARTITIONS, PROOF_SHARDS, shardNumbers } from "../proof-shards";
+
+const ROOT = resolve(import.meta.dir, "../..");
 
 const candidate = { repository: "https://github.com/odysseus/brain-kit", pr: 7, head: "a".repeat(40), base: "b".repeat(40) };
 const job = { id: 19, name: "changeset", status: "completed", conclusion: "success", run_id: 17, head_sha: candidate.head };
@@ -130,24 +134,38 @@ for (const [label, malformed] of [
 
 /** A ready confirmation as the merge path reads it: the aggregate's receipts plus the run's actual job inventory. */
 type Repeated = { published?: unknown; ran: readonly (number | string)[]; conclusion?: string };
-async function confirmationOutcome(published: unknown, ran: readonly number[], repeated?: Repeated, browser?: Repeated): Promise<string> {
+type BuildOverride = { conclusion?: string; omit?: boolean; duplicate?: boolean };
+type ConfirmationOptions = { selected?: readonly string[]; build?: BuildOverride };
+async function confirmationOutcome(
+  published: unknown,
+  ran: readonly number[],
+  repeated?: Repeated,
+  browser?: Repeated,
+  options: ConfirmationOptions = {},
+): Promise<string> {
   // Every hosted proof job, so a category added later (determinism, #4109) is part of the inventory.
   const categories: readonly string[] = PROOF_JOBS;
   // `repeated` selects the determinism job and `browser` the browser repetition job: each with its
   // published partition set and the partitions that really ran (#4117, #4163).
   const matrices: Record<string, Repeated | undefined> = { determinism: repeated, browser_determinism: browser };
-  const fast = (name: string) => ["verify", "pack", "unit"].includes(name) || matrices[name] !== undefined;
+  const baseSelected = options.selected ?? ["verify", "pack", "unit"];
+  const isSelected = (name: string) => baseSelected.includes(name) || matrices[name] !== undefined;
   const encoded = (value: unknown) => typeof value === "string" || value === null ? value : JSON.stringify(value);
   const checkout = { sha: "d".repeat(40), tree: "e".repeat(40), parents: [candidate.base, candidate.head] };
-  const selected = { selections: Object.fromEntries(categories.map(name => [name, String(fast(name))])),
-    results: Object.fromEntries(categories.map(name => [name, fast(name) ? "success" : "skipped"])), retained: [],
+  const selected = { selections: Object.fromEntries(categories.map(name => [name, String(isSelected(name))])),
+    results: Object.fromEntries(categories.map(name => [name, isSelected(name) ? "success" : "skipped"])), retained: [],
     unitShards: encoded(published), ...(repeated && "published" in repeated ? { determinismShards: encoded(repeated.published) } : {}),
     ...(browser && "published" in browser ? { browserDeterminismShards: encoded(browser.published) } : {}) };
   let id = 100;
   const entry = (name: string, conclusion = "success") => ({ ...job, id: id++, name, conclusion });
-  const jobs = [entry("changeset"), entry("proof"), ...categories.flatMap(name => name === "unit" ? ran.map(shard => entry(`unit (${shard})`))
+  const buildSelected = BUILD_CONSUMERS.some(isSelected);
+  const buildConclusion = options.build?.conclusion ?? (buildSelected ? "success" : "skipped");
+  const buildEntries = options.build?.omit ? [] : options.build?.duplicate ? [entry("build", buildConclusion), entry("build", buildConclusion)] : [entry("build", buildConclusion)];
+  const jobs = [entry("changeset"), entry("proof"), ...buildEntries, ...categories.flatMap(name => name === "unit"
+    ? (isSelected(name) ? ran.map(shard => entry(`unit (${shard})`)) : [entry(name, "skipped")])
     : matrices[name] ? matrices[name]!.ran.map(shard => entry(typeof shard === "number" ? `${name} (${shard})` : shard, matrices[name]!.conclusion))
-    : [entry(name, fast(name) ? "success" : "skipped")])];
+    : isSelected(name) && (name === "browser" || name === "layout") ? shardNumbers(name).map(shard => entry(`${name} (${shard})`))
+    : [entry(name, isSelected(name) ? "success" : "skipped")])];
   const actual = `[command]/usr/bin/git log -1 --format=%H\n2026-07-12T00:00:00Z ${checkout.sha}\n`;
   const proofLog = actual + `BRAIN_CANDIDATE_RECEIPT ${JSON.stringify({ event: "ready_for_review", head: candidate.head, base: candidate.base, checkout })}\n` +
     `BRAIN_SELECTED_PROOF_RECEIPT ${JSON.stringify(selected)}\nAll selected hosted proof passed; remaining skips are planner-intended.\n`;
@@ -242,4 +260,63 @@ test("refusal diagnostics name every partition a confirmation can plan", async (
   expect(JSON.parse(repeated.split("inventory: ")[1]!).offending[0].job.name).toBe(`determinism (${DETERMINISM_PARTITIONS.max})`);
   const message = await refusal({ total_count: 2, jobs: [job, { ...job, id: 20, name: "unit (8)", status: "queued" }] });
   expect(JSON.parse(message.split("inventory: ")[1]!).offending[0].job.name).toBe("unit (8)");
+  const buildFailed = await refusal({ total_count: 2, jobs: [job, { ...job, id: 22, name: "build", conclusion: "failure" }] });
+  expect(JSON.parse(buildFailed.split("inventory: ")[1]!).offending[0].job.name).toBe("build");
+});
+
+test("confirmations selecting a build consumer accept build:success and refuse skipped, missing or duplicate build (#5371)", async () => {
+  const eight = [1, 2, 3, 4, 5, 6, 7, 8], accepted = `ACCEPTED_INVENTORY ${"d".repeat(40)}`;
+  const differs = "Actual selected job inventory differs from the validated selection";
+  for (const consumer of ["pack", "browser", "layout", "endurance"] as const) {
+    const selected = ["verify", "unit", consumer];
+    expect(await confirmationOutcome(eight, eight, undefined, undefined, { selected }), `${consumer}:BUILD_SUCCESS`).toBe(accepted);
+    expect(await confirmationOutcome(eight, eight, undefined, undefined, { selected, build: { conclusion: "skipped" } }), `${consumer}:BUILD_SKIPPED`).toBe(differs);
+    expect(await confirmationOutcome(eight, eight, undefined, undefined, { selected, build: { omit: true } }), `${consumer}:BUILD_MISSING`).toBe(differs);
+    expect(await confirmationOutcome(eight, eight, undefined, undefined, { selected, build: { duplicate: true } }), `${consumer}:BUILD_DUPLICATE`).toBe(differs);
+  }
+  const browserOnly = { published: [1, 2], ran: [1, 2] };
+  expect(await confirmationOutcome(eight, eight, undefined, browserOnly, { selected: ["verify", "unit"] }), "browser_determinism:BUILD_SUCCESS").toBe(accepted);
+  expect(await confirmationOutcome(eight, eight, undefined, browserOnly, { selected: ["verify", "unit"], build: { conclusion: "skipped" } }), "browser_determinism:BUILD_SKIPPED").toBe(differs);
+  expect(await confirmationOutcome(eight, eight, undefined, browserOnly, { selected: ["verify", "unit"], build: { omit: true } }), "browser_determinism:BUILD_MISSING").toBe(differs);
+  expect(await confirmationOutcome(eight, eight, undefined, browserOnly, { selected: ["verify", "unit"], build: { duplicate: true } }), "browser_determinism:BUILD_DUPLICATE").toBe(differs);
+});
+
+test("confirmations with no build consumer accept build:skipped and refuse build:success or missing build (#5371)", async () => {
+  const eight = [1, 2, 3, 4, 5, 6, 7, 8], accepted = `ACCEPTED_INVENTORY ${"d".repeat(40)}`;
+  const differs = "Actual selected job inventory differs from the validated selection";
+  const noConsumer = { selected: ["verify", "unit"] as const };
+  expect(await confirmationOutcome(eight, eight, undefined, undefined, noConsumer), "NO_CONSUMER:BUILD_SKIPPED").toBe(accepted);
+  expect(await confirmationOutcome(eight, eight, undefined, undefined, { ...noConsumer, build: { conclusion: "success" } }), "NO_CONSUMER:BUILD_SUCCESS").toBe(differs);
+  expect(await confirmationOutcome(eight, eight, undefined, undefined, { ...noConsumer, build: { omit: true } }), "NO_CONSUMER:BUILD_MISSING").toBe(differs);
+});
+
+test("a failed build job is refused as an incomplete or failed inventory (#5371)", async () => {
+  const eight = [1, 2, 3, 4, 5, 6, 7, 8];
+  const failed = await confirmationOutcome(eight, eight, undefined, undefined, { selected: ["verify", "unit", "pack"], build: { conclusion: "failure" } });
+  expect(failed, "BUILD_FAILED_INVENTORY").toContain("Incomplete or failed selected job inventory");
+  expect(JSON.parse(failed.split("inventory: ")[1]!).offending[0].job.name, "BUILD_FAILED_NAMED").toBe("build");
+});
+
+test("the widest confirmation including build fits inside MAX_RUN_JOBS (#5371)", async () => {
+  const accepted = `ACCEPTED_INVENTORY ${"d".repeat(40)}`;
+  const maxUnit = Array.from({ length: MAX_UNIT_PARTITIONS }, (_, index) => index + 1);
+  const maxDet = Array.from({ length: DETERMINISM_PARTITIONS.max }, (_, index) => index + 1);
+  const maxBrowserDet = Array.from({ length: BROWSER_DETERMINISM_PARTITIONS.max }, (_, index) => index + 1);
+  const widestCount = HANDLED_WORKFLOW_JOBS.length + maxUnit.length + PROOF_SHARDS.browser + PROOF_SHARDS.layout + maxDet.length + maxBrowserDet.length +
+    PROOF_JOBS.filter(name => !["unit", "browser", "layout", "determinism", "browser_determinism"].includes(name)).length;
+  expect(widestCount, "WIDEST_CONFIRMATION_MATCHES_MAX_RUN_JOBS").toBe(MAX_RUN_JOBS);
+  expect(await confirmationOutcome(maxUnit, maxUnit, { published: maxDet, ran: maxDet }, { published: maxBrowserDet, ran: maxBrowserDet },
+    { selected: PROOF_JOBS }), "WIDEST_CONFIRMATION_WITH_BUILD_ACCEPTED").toBe(accepted);
+});
+
+test("every job in .github/workflows/ci.yml is accounted for by verifyIntegrationProof (#5371)", () => {
+  const workflow = Bun.YAML.parse(readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8")) as {
+    jobs: Record<string, { if?: string }>;
+  };
+  const ciJobs = Object.keys(workflow.jobs).sort();
+  const accounted = [...new Set([...HANDLED_WORKFLOW_JOBS, ...PROOF_JOBS])].sort();
+  expect(ciJobs, "CI_YML_JOBS_MATCH_VERIFIER").toEqual(accounted);
+  const buildIf = workflow.jobs.build?.if ?? "";
+  const consumersInCi = [...buildIf.matchAll(/needs\.changeset\.outputs\.([a-z_]+)\s*==\s*'true'/g)].map(match => match[1]).sort();
+  expect(consumersInCi, "BUILD_CONSUMERS_MATCH_CI_YML").toEqual([...BUILD_CONSUMERS].sort());
 });
