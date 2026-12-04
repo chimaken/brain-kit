@@ -264,6 +264,9 @@ export interface ToolPermissions {
   add(toolName: string): void | Promise<void>;
 }
 
+/** A grant snapshot no client has been sent yet; no grant list encodes to it. */
+const UNPUBLISHED_GRANTS = "";
+
 /**
  * Everything one WebSocket coordinator instance owns: turn state, the session
  * catalog, the backend registry, the attached client sockets, branding copy,
@@ -665,8 +668,17 @@ export class WsHost {
     const db = this.activity?.governanceDb;
     if (!db) return;
     if (!this.clients.anyDeclares(NETWORK_GRANTS_CAPABILITY)) {
-      this.trackedGrantSessions.add(sessionId);
-      this.lastGrantSnapshots.delete(sessionId);
+      // Nobody can be told now. Keep a session for the next sync only while
+      // it has grants to tell, or a told grant to retract (#5263).
+      const read = this.readSessionNetworkGrants(sessionId);
+      if (read?.grants.length) {
+        this.trackedGrantSessions.add(sessionId);
+        // Never equal to an encoding: the next sync publishes it.
+        this.lastGrantSnapshots.set(sessionId, UNPUBLISHED_GRANTS);
+      } else if (!read || !this.lastGrantSnapshots.has(sessionId)) {
+        this.trackedGrantSessions.delete(sessionId);
+        this.lastGrantSnapshots.delete(sessionId);
+      }
       return;
     }
     const read = this.readSessionNetworkGrants(sessionId);
