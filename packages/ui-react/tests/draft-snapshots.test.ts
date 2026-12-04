@@ -229,6 +229,54 @@ describe("the draft client", () => {
     expect(drafts().drafts["draft-ithaca"]?.snapshots ?? []).toEqual([]);
   });
 
+  test("several dispatched snapshots restored together are each taken in once, never again by a change made while handling one (#5264)", async () => {
+    const host = snapshotHost();
+    host.seed("draft-ithaca", [
+      { snapshotId: "s1", requestId: "r1", text: "Did Penelope get my word?", state: "dispatched" },
+      { snapshotId: "s2", requestId: "r2", text: "Is the bow still strung?", state: "dispatched" },
+      { snapshotId: "s3", requestId: "r3", text: "Keep the suitors at the table.", state: "dispatched" },
+    ]);
+    const adopted: Record<string, number> = {};
+    globalThis.WebSocket = FixtureSocket as unknown as typeof WebSocket;
+    const ui = createBrainUiRoot({ storage: null, request: host.request, config: { backendUrl: "https://ithaca-harbour.example" } });
+    roots.push(ui);
+    // Count each time the client takes a restored send in: one that handles a
+    // change inside another's handling acts on a list it already worked through.
+    const begin = ui.stores.drafts.getState().beginSnapshotSend;
+    ui.stores.drafts.setState({ beginSnapshotSend: (input) => { adopted[input.requestId] = (adopted[input.requestId] ?? 0) + 1; begin(input); } });
+    ui.stores.chat.getState().setActiveSession(SESSION);
+    ui.connection.connect();
+    const socket = FixtureSocket.last!;
+    socket.open();
+    socket.deliver(HELLO);
+    await until(() => ["r1", "r2", "r3"].every((r) => ui.stores.drafts.getState().sends[r]?.state === "unconfirmed"), "all three are unconfirmed");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(adopted, "each restored send is taken in once").toEqual({ r1: 1, r2: 1, r3: 1 });
+    expect(socket.messages()).toHaveLength(0);
+  });
+
+  test("a refresh that finds many drafts reads a few at once and takes them in the host's order (#5264)", async () => {
+    const host = snapshotHost();
+    const ids = ["aeolus", "circe", "calypso", "nausicaa", "scylla", "charybdis", "polyphemus", "tiresias"].map((name) => `draft-${name}`);
+    ids.forEach((id, i) => host.seed(id, [], null, `Note ${i + 1} from the voyage.`));
+    let out = 0;
+    let most = 0;
+    const request = async (url: string, init: RequestInit = {}) => {
+      // A read of one draft: the list is not one.
+      if ((init.method ?? "GET") !== "GET" || !/\/drafts\/[^/]+$/.test(new URL(url, "http://fixture.invalid").pathname)) return host.request(url, init);
+      most = Math.max(most, ++out);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      try { return await host.request(url, init); } finally { out--; }
+    };
+    const { ui } = boot({ ...host, request });
+    const restored: string[] = [];
+    const restore = ui.stores.drafts.getState().restore;
+    ui.stores.drafts.setState({ restore: (draft) => { restored.push(draft.draftId); restore(draft); } });
+    await until(() => ids.every((id) => ui.stores.drafts.getState().drafts[id]), "every draft is restored");
+    expect(most, "four reads at a time, never one by one nor all at once").toBe(4);
+    expect(restored, "taken in as the host listed them").toEqual([...host.rows.keys()].filter((id) => ids.includes(id)));
+  });
+
   test("Send again returns the old snapshot, then replaces it, and sends the new request once", async () => {
     const host = snapshotHost();
     host.seed("draft-ithaca", [{ snapshotId: "s1", requestId: "r1", text: "Did Penelope get my word?", state: "dispatched" }]);
