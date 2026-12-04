@@ -193,8 +193,11 @@ export async function startLocalCapture(options: StartLocalCaptureOptions): Prom
         try { recorder.stop(); } catch { /* the browser already stopped it: its stop event, or the deadline, ends the wait */ }
       }
       let deadline: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([stopped, new Promise<void>((resolve) => { deadline = setTimeout(resolve, LOCAL_CAPTURE_STOP_TIMEOUT_MS); })]);
+      const stoppedInTime = await Promise.race([stopped.then(() => true), new Promise<false>((resolve) => { deadline = setTimeout(() => resolve(false), LOCAL_CAPTURE_STOP_TIMEOUT_MS); })]);
       clearTimeout(deadline);
+      // A recorder that never said it stopped may not have handed over its
+      // last chunk: the recording ends as one the browser cut short.
+      if (!stoppedInTime) reason = "interrupted";
       release();
       await delivery;
       try {

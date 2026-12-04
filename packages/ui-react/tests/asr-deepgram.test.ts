@@ -359,7 +359,7 @@ describe("DeepgramClient lifecycle (#5264)", () => {
     const asr = new DeepgramClient({
       url: "wss://api.deepgram.com/v1/listen?model=nova-3",
       token: "minted-grant-token",
-      onEvent: (evt) => { seen.events.push("text" in evt ? evt.text : evt.type); },
+      onEvent: (evt) => { seen.events.push(evt.text); },
       onError: (err) => { seen.errors.push(err.message); },
       onClose: () => { seen.closes++; },
     });

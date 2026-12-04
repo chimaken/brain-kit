@@ -37,7 +37,7 @@ function controlledClock() {
 const turns = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
 
 describe("local capture stop (#5264)", () => {
-  test("a recorder that never fires stop still releases the microphone at the stop deadline, and the sink ends", async () => {
+  test("a recorder that never fires stop still releases the microphone at the stop deadline, and the recording ends as interrupted", async () => {
     const clock = controlledClock();
     const track = { stops: 0, stop() { this.stops++; }, addEventListener() {} };
     const ended: LocalCaptureStopReason[] = [];
@@ -55,8 +55,10 @@ describe("local capture stop (#5264)", () => {
     clock.advance(1);
     await turns();
     expect(track.stops, "the microphone is released").toBe(1);
-    expect(await stopping).toBe("user");
-    expect(ended, "the sink hears the recording ended").toEqual(["user"]);
+    // Its last chunk may never have come: the recording is not saved in full.
+    expect(await stopping, "the recording ends as one cut short").toBe("interrupted");
+    expect(await capture.ended).toBe("interrupted");
+    expect(ended, "the sink hears it ended cut short").toEqual(["interrupted"]);
     expect(clock.pending(), "no timer is left behind").toBe(0);
   });
 

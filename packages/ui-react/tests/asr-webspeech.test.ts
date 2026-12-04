@@ -39,7 +39,7 @@ afterEach(() => {
 function client() {
   const heard: string[] = [];
   let ends = 0;
-  const asr = new WebSpeechClient({ onEvent: (evt) => { heard.push("text" in evt ? evt.text : evt.type); }, onEnd: () => { ends++; } });
+  const asr = new WebSpeechClient({ onEvent: (evt) => { heard.push(evt.text); }, onEnd: () => { ends++; } });
   return { asr, heard, ends: () => ends };
 }
 

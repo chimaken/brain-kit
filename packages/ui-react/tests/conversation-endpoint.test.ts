@@ -22,11 +22,12 @@ const FINALIZATION_MS = 2000;
 
 const restores: Array<() => void> = [];
 const roots: BrainUiRoot[] = [];
-function replaceGlobal(key: string, value: unknown) {
-  const original = Object.getOwnPropertyDescriptor(globalThis, key);
-  Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-  restores.push(() => { if (original) Object.defineProperty(globalThis, key, original); else Reflect.deleteProperty(globalThis, key); });
+function replaceOn(target: object, key: string, value: unknown) {
+  const original = Object.getOwnPropertyDescriptor(target, key);
+  Object.defineProperty(target, key, { configurable: true, writable: true, value });
+  restores.push(() => { if (original) Object.defineProperty(target, key, original); else Reflect.deleteProperty(target, key); });
 }
+const replaceGlobal = (key: string, value: unknown) => replaceOn(globalThis, key, value);
 afterEach(() => {
   for (const root of roots.splice(0)) root.dispose();
   for (const restore of restores.splice(0).reverse()) restore();
@@ -66,8 +67,13 @@ function controlledClock() {
   const timers = new Map<number, { at: number; delay: number; run: () => void }>();
   replaceGlobal("setTimeout", (run: () => void, delay = 0) => { timers.set(++seq, { at: now + delay, delay, run }); return seq; });
   replaceGlobal("clearTimeout", (id: number) => { timers.delete(id); });
+  replaceOn(performance, "now", () => now);
   return {
     waiting: (delay: number) => [...timers.values()].filter((t) => t.delay === delay).length,
+    /** Finalization timers still to fire: one armed for the earliest deadline, whatever its remaining delay. */
+    finalizing: () => [...timers.values()].filter((t) => t.delay > SILENCE_MS && t.delay <= FINALIZATION_MS).length,
+    /** The delay each finalization timer was armed with. */
+    finalizingDelays: () => [...timers.values()].filter((t) => t.delay > SILENCE_MS && t.delay <= FINALIZATION_MS).map((t) => t.delay),
     advance(ms: number) {
       const end = now + ms;
       for (;;) {
@@ -83,40 +89,85 @@ function controlledClock() {
 }
 const turns = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 
+/** A live conversation on the real capture path, its microphone on. */
+async function liveConversation(caps: ConversationCapabilities = CAPS) {
+  const audio = fakeAudio();
+  const clock = controlledClock();
+  const root = createBrainUiRoot({ storage: null });
+  roots.push(root);
+  root.stores.connection.getState().setWsStatus("connected");
+  const sent: ClientMessage[] = [];
+  const client = createConversationClient(root, (message) => { sent.push(message); return true; }, () => false);
+  restores.push(() => client.dispose());
+  client.frame({ type: "server_hello", protocolRev: 5, principalKey: "odysseus", capabilities: { liveConversation: true, conversationPause: true }, conversationProfile: { ...PROFILE, capabilities: caps } });
+  client.enter();
+  client.start();
+  await turns();
+  const start = sent.find((m) => m.type === "conversation_start");
+  const requestId = start?.type === "conversation_start" ? start.requestId : undefined;
+  client.receive({ type: "conversation_opened", conversationId: "ithaca-voice", epoch: 1, requestId, providerId: PROFILE.providerId, capabilities: caps, disclosure: PROFILE.disclosure, limits: { ...CONVERSATION_LIMITS }, resync: { work: 0, outputs: 0 } });
+  client.receive({ type: "conversation_event", conversationId: "ithaca-voice", epoch: 1, event: { kind: "ready", input: { encoding: "pcm16", channels: 1, sampleRate: 24000 }, output: { encoding: "pcm16", channels: 1, sampleRate: 24000 } } });
+  await turns();
+  expect(client.state.getState().micOn, "the microphone is on").toBe(true);
+  const endpoints = () => sent.filter((m): m is Extract<ClientMessage, { type: "conversation_endpoint" }> => m.type === "conversation_endpoint");
+  /** The provider's final, certain transcript of the last ended utterance. */
+  const final = (text: string) => client.receive({ type: "conversation_event", conversationId: "ithaca-voice", epoch: 1, event: { kind: "input_fragment", utteranceId: endpoints().at(-1)!.utteranceId, sequence: 0, text, finalization: "final", certainty: "known", origin: "user", confidence: 0.95 } });
+  return { audio, clock, client, sent, endpoints, final };
+}
+
 describe("live conversation endpoint timers (#5264)", () => {
   test("two utterances ended close together leave one finalization timer, and muting leaves none", async () => {
-    const audio = fakeAudio();
-    const clock = controlledClock();
-    const root = createBrainUiRoot({ storage: null });
-    roots.push(root);
-    root.stores.connection.getState().setWsStatus("connected");
-    const sent: ClientMessage[] = [];
-    const client = createConversationClient(root, (message) => { sent.push(message); return true; }, () => false);
-    restores.push(() => client.dispose());
-    client.frame({ type: "server_hello", protocolRev: 5, principalKey: "odysseus", capabilities: { liveConversation: true, conversationPause: true }, conversationProfile: PROFILE });
-    client.enter();
-    client.start();
-    await turns();
-    const start = sent.find((m) => m.type === "conversation_start");
-    const requestId = start?.type === "conversation_start" ? start.requestId : undefined;
-    client.receive({ type: "conversation_opened", conversationId: "ithaca-voice", epoch: 1, requestId, providerId: PROFILE.providerId, capabilities: CAPS, disclosure: PROFILE.disclosure, limits: { ...CONVERSATION_LIMITS }, resync: { work: 0, outputs: 0 } });
-    client.receive({ type: "conversation_event", conversationId: "ithaca-voice", epoch: 1, event: { kind: "ready", input: { encoding: "pcm16", channels: 1, sampleRate: 24000 }, output: { encoding: "pcm16", channels: 1, sampleRate: 24000 } } });
-    await turns();
-    expect(client.state.getState().micOn, "the microphone is on").toBe(true);
-
-    const endpoints = () => sent.filter((m) => m.type === "conversation_endpoint").length;
+    const { audio, clock, client, endpoints } = await liveConversation();
     audio.speak();
     clock.advance(SILENCE_MS);
-    expect(endpoints(), "the first utterance ends").toBe(1);
-    expect(clock.waiting(FINALIZATION_MS)).toBe(1);
+    expect(endpoints(), "the first utterance ends").toHaveLength(1);
+    expect(clock.finalizing()).toBe(1);
     // The reader speaks again within the first one's window.
     clock.advance(FINALIZATION_MS / 4);
     audio.speak();
     clock.advance(SILENCE_MS);
-    expect(endpoints(), "the second utterance ends").toBe(2);
-    expect(clock.waiting(FINALIZATION_MS), "one finalization timer, the latest").toBe(1);
-
+    expect(endpoints(), "the second utterance ends").toHaveLength(2);
+    expect(clock.finalizing(), "one finalization timer serves both").toBe(1);
+    // The first deadline passes: the timer re-arms for the second.
+    clock.advance(FINALIZATION_MS - SILENCE_MS - FINALIZATION_MS / 4);
+    expect(clock.finalizing(), "re-armed for the second deadline").toBe(1);
     client.mute();
-    expect(clock.waiting(FINALIZATION_MS), "muting clears it").toBe(0);
+    expect(clock.finalizing(), "muting clears it").toBe(0);
+    // Nothing from before the mute is left waiting: the next utterance has its own full window.
+    client.resume();
+    await turns();
+    audio.speak();
+    clock.advance(SILENCE_MS);
+    expect(endpoints(), "an utterance after the mute ends").toHaveLength(3);
+    expect(clock.finalizingDelays(), "armed for its own two seconds").toEqual([FINALIZATION_MS]);
+  });
+
+  test("an earlier utterance's window is not cut short: a short second utterance still sends itself (#5264)", async () => {
+    const { audio, clock, sent, final } = await liveConversation({ ...CAPS, finalTranscript: "supported" });
+    audio.speak();
+    clock.advance(SILENCE_MS);
+    final("Bind me to the mast.");
+    // The reader speaks again before the first send goes, and stops.
+    clock.advance(200);
+    audio.speak();
+    clock.advance(SILENCE_MS);
+    final("Bind me to the mast and do not untie me.");
+    clock.advance(500);
+    expect(sent.filter((m) => m.type === "conversation_commit"), "the second, certain utterance is sent after its hold").toHaveLength(1);
+  });
+
+  test("the first window's deadline settles only that utterance: one still inside its own window can still send itself (#5264)", async () => {
+    const { audio, clock, sent, final } = await liveConversation({ ...CAPS, finalTranscript: "supported" });
+    // A first utterance the provider never transcribes.
+    audio.speak();
+    clock.advance(SILENCE_MS);
+    clock.advance(200);
+    audio.speak();
+    clock.advance(SILENCE_MS);
+    // Past the first utterance's deadline, inside the second's.
+    clock.advance(FINALIZATION_MS - SILENCE_MS - 200 + 100);
+    final("Steer clear of Scylla.");
+    clock.advance(500);
+    expect(sent.filter((m) => m.type === "conversation_commit"), "the second is sent within its own window").toHaveLength(1);
   });
 });
