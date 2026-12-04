@@ -23,6 +23,7 @@ type ApprovalsSliceSlice = Pick<ChatState,
   | "googleReadGrants"
   | "setGoogleReadGrants"
   | "markGoogleReadGrantsUnverified"
+  | "noteGoogleGrantCallResult"
   | "markGoogleReadGrant"
   | "markNetworkApprovalSending"
   | "resetNetworkApprovalSending"
@@ -119,6 +120,8 @@ function appendReceipt(
 
 /** The answered Google read records a chat keeps: the host's own replay bound (`GOOGLE_READ_ANSWER_REPLAY_LIMIT`). */
 const GOOGLE_READ_ANSWERS_KEPT = 500;
+/** Settled session-grant calls a chat keeps: far above the grants one chat can hold. */
+const GOOGLE_GRANT_CALLS_KEPT = 100;
 const NO_GOOGLE_READ_GRANTS = { grants: null, verified: false, ending: [], ended: [] } as const satisfies ChatState["googleReadGrants"][string];
 
 export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice {
@@ -147,6 +150,17 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
         // An ended grant is never listed live again, even by a list that was on its way before the end.
         const ended = new Set(current.ended.map((row) => row.id));
         return { googleReadGrants: { ...state.googleReadGrants, [sessionId]: { ...current, verified: true, grants: grants.filter((g) => !ended.has(g.id)) } } };
+      }),
+    // A subagent's step is not a flat tool call, so its result changes no
+    // message: it is kept here, once, only when it settles the call that
+    // caused a card answered "Allow for this session" (#5288's source id).
+    noteGoogleGrantCallResult: (key, toolUseId) =>
+      mutateBuffer(key, (chat) => {
+        if (chat.googleGrantCallsSettled?.includes(toolUseId)) return {};
+        const calls = chat.messages.flatMap((m) => m.toolCalls);
+        if (calls.some((t) => t.id === toolUseId)) return {};
+        if (!calls.some((t) => t.approvalKind === "google" && t.googleAnswer?.forSession && (t.approvalSourceToolUseId ?? t.id) === toolUseId)) return {};
+        return { googleGrantCallsSettled: [...(chat.googleGrantCallsSettled ?? []), toolUseId].slice(-GOOGLE_GRANT_CALLS_KEPT) };
       }),
     markGoogleReadGrantsUnverified: (sessionId) =>
       set((state) => {

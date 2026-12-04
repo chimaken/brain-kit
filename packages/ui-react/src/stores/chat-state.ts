@@ -409,6 +409,12 @@ export interface SessionChat {
    * the host, never provider history, never persisted in browser storage.
    */
   googleReadAnswers?: GoogleReadAnswered[];
+  /**
+   * Calls the flat transcript does not hold (a subagent's steps) whose result
+   * arrived after they caused a Google card answered "Allow for this session"
+   * (#5215, #5288). The grant list reads again on each. Display bookkeeping only.
+   */
+  googleGrantCallsSettled?: string[];
   isStreaming: boolean;
   /**
    * The currently-pending ask-user exchange in this session (no answers yet).
@@ -597,6 +603,8 @@ export interface ChatState {
   setGoogleReadGrants: (sessionId: string, grants: GoogleReadGrantRow[]) => void;
   /** The latest read of the list failed: what it last said is kept, unverified (#5215). */
   markGoogleReadGrantsUnverified: (sessionId: string) => void;
+  /** A tool result arrived: kept when it settles a call that caused a session-grant card and is not a flat tool call (#5215). */
+  noteGoogleGrantCallResult: (key: ChatKey, toolUseId: string) => void;
   /** `ending` while this screen's end is on its way, `ended` once the host answered it, `live` when it failed. */
   markGoogleReadGrant: (sessionId: string, grantId: string, state: "ending" | "ended" | "live") => void;
   markNetworkApprovalSending: (key: ChatKey, toolUseId: string, scope?: NetworkApprovalScope) => void;

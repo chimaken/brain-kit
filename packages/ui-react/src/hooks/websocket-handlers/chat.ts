@@ -381,6 +381,8 @@ export const chatFrameHandlers = {
     // refusal text (#4565); the model already received that text as written.
     context.state.setToolResult(context.key, msg.toolUseId, msg.hostStop ? hostStopToolOutput(msg.hostStop) : msg.output,
       msg.isError, msg.policyChange, msg.hostStop);
+    // A subagent's step that caused a session-grant card: the grant list reads again (#5215).
+    context.state.noteGoogleGrantCallResult(context.key, msg.toolUseId);
     // Once the agent receives the ask_user tool result, the exchange is
     // complete — drop any leftover ask_user UI state.
     const chat = context.buffer();

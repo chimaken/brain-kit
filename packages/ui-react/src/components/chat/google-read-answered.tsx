@@ -23,6 +23,7 @@ import { GoogleReadAnsweredLine, GoogleReadGrantList, type GoogleReadGrant, type
 import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { useBrainUiRoot, useRootStore } from "../../root-context.js";
 import type { BrainUiRoot } from "../../root.js";
+import { spanForTool } from "../../stores/activity-store.js";
 import { activeChat, useChatStore, type GoogleReadGrantRow, type SessionChat } from "../../stores/chat-store.js";
 import { gmailDate } from "./renderers/gmail-mapping.js";
 
@@ -157,15 +158,36 @@ const sessionGrantAnswers = (chat: SessionChat) =>
   chat.messages.reduce((n, m) => n + m.toolCalls.filter((t) => t.approvalKind === "google" && t.googleAnswer?.forSession).length, 0);
 
 /**
- * While a turn runs whose message holds a card answered "Allow for this
- * session", how many of that message's tool calls have their result; -1
- * otherwise. The host stores the grant before it answers Google, so the
- * read's result is the first moment the list is sure to name it.
+ * The calls whose results the list waits for, one per line: each card
+ * answered "Allow for this session" names the call that caused it (#5288's
+ * `approvalSourceToolUseId`, a flat call or a subagent's step), else its own
+ * id. The host stores the grant before it answers Google, so the causing
+ * call's result is the first moment the list is sure to name it. The card
+ * keeps its own id for its answer; this only watches.
  */
-function resultsAfterSessionGrant(chat: SessionChat): number {
+const grantCauses = (chat: SessionChat) =>
+  chat.messages.flatMap((m) => m.toolCalls.filter((t) => t.approvalKind === "google" && t.googleAnswer?.forSession)
+    .map((t) => t.approvalSourceToolUseId ?? t.id)).join("\n");
+
+/** How many of those calls have a result in the chat: a flat call's output, or a subagent step's result kept by the chat. */
+function causesSettledInChat(chat: SessionChat, causes: string): number {
+  if (!causes) return 0;
+  const ids = new Set(causes.split("\n"));
+  let settled = 0;
+  for (const m of chat.messages) for (const t of m.toolCalls) if (ids.has(t.id) && t.output !== undefined) settled++;
+  for (const id of chat.googleGrantCallsSettled ?? []) if (ids.has(id)) settled++;
+  return settled;
+}
+
+/**
+ * For a card that names no causing call (an older host, or a backend that
+ * gives none): while its turn runs, how many of that turn's flat tool calls
+ * have their result; -1 otherwise.
+ */
+function resultsAfterUnnamedSessionGrant(chat: SessionChat): number {
   if (!chat.isStreaming) return -1;
   const turn = chat.messages.findLast((m) => m.role === "assistant");
-  if (!turn?.toolCalls.some((t) => t.approvalKind === "google" && t.googleAnswer?.forSession)) return -1;
+  if (!turn?.toolCalls.some((t) => t.approvalKind === "google" && t.googleAnswer?.forSession && !t.approvalSourceToolUseId)) return -1;
   // A result, not a finished input: `complete` also marks a call whose input arrived and that still runs.
   return turn.toolCalls.filter((t) => t.output !== undefined).length;
 }
@@ -180,7 +202,8 @@ const MAX_TIMER_MS = 2_147_483_647;
  * read again whenever what it says may have changed: a new answered record
  * (by identity, not count), an authoritative history (a resume), a new
  * socket (a reconnect), a turn's start and end, a card answered "Allow for
- * this session" and the results that follow it, the earliest listed lapse,
+ * this session" and the result of the call that caused it (a subagent's step
+ * included), the earliest listed lapse,
  * and after an end. The grants this screen ended stay as ended rows. Drawn
  * only when there is a row: a chat with no grants shows nothing here.
  */
@@ -193,11 +216,15 @@ export function GoogleReadGrantsPanel() {
   const sockets = useRootStore("connection", (s) => s.socketOpens);
   const running = useChatStore((s) => activeChat(s).isStreaming);
   const granted = useChatStore((s) => sessionGrantAnswers(activeChat(s)));
-  const results = useChatStore((s) => resultsAfterSessionGrant(activeChat(s)));
+  const causes = useChatStore((s) => grantCauses(activeChat(s)));
+  const settled = useChatStore((s) => causesSettledInChat(activeChat(s), causes));
+  // A subagent's step may be known only to the activity store: its span closes when it settles.
+  const closed = useRootStore("activity", (s) => (causes ? causes.split("\n").filter((id) => spanForTool(s, id)?.outcome !== undefined).length : 0));
+  const results = useChatStore((s) => resultsAfterUnnamedSessionGrant(activeChat(s)));
   // A newer read supersedes this one by revision; nothing else cancels it.
   useEffect(() => {
     if (sessionId) refreshGoogleReadGrants(root, sessionId);
-  }, [root, sessionId, records, histories, sockets, running, granted, results]);
+  }, [root, sessionId, records, histories, sockets, running, granted, settled, closed, results]);
   // The host lists only live grants: past the earliest lapse, ask again.
   const lapse = view?.verified && view.grants?.length ? Math.min(...view.grants.map((g) => g.expiresAt)) : null;
   useEffect(() => {

@@ -402,6 +402,124 @@ describe("the grant list reads the host again without a new line (#5215)", () =>
     } finally { p.done(); }
   });
 
+  /** The thread read's card as the host relays it, naming the call that caused it (#5288). */
+  const CARD_INPUT = {
+    request: "read", operation: "gmail.thread.get", tool: "get_thread", arguments: { threadId: "19a1c0de0f2b4a01", messageFormat: "full" },
+    choices: CHOICES, labels: LABELS, message: "Read the thread **The loom, again** · Penelope · 12 Jul", question: "Allow Brain to run get_thread?", sessionGrant: true,
+  };
+  const LIVE_GRANT = () => ({ ...grant({ expiresAt: Date.now() + 3_600_000 }) });
+
+  /**
+   * A turn whose read is a call `cause` names, answered "Allow for this session" on its card, with the
+   * early read on pressing answered empty (the host has not stored the grant yet). `step` frames the call.
+   */
+  async function sessionGrantFromStep(step: "subagent" | "flat") {
+    const held = heldRoutes();
+    const p = panel(held.root);
+    const frame = (msg: Record<string, unknown>) => act(() => { held.root.connection.handleServerMessage({ sessionId: SESSION, turnId: "t1", ...msg } as never); held.root.connection.flushChatDeltas(); });
+    const cause = step === "subagent" ? "toolu-child-read" : "toolu-read";
+    const input = { target: "thread", id: "19a1c0de0f2b4a01", view: "structured" };
+    await waitFor(() => expect(held.reads).toHaveLength(1));
+    await held.answer(0, Response.json({ grants: [] }));
+    frame({ type: "text_delta", text: step === "subagent" ? "Sending a researcher to the loom." : "Reading the loom thread." });
+    await waitFor(() => expect(held.reads).toHaveLength(2));
+    await held.answer(1, Response.json({ grants: [] }));
+    if (step === "subagent") {
+      frame({ type: "tool_use_start", toolUseId: "toolu-agent", toolName: "Agent" });
+      frame({ type: "tool_use_complete", toolUseId: "toolu-agent", toolName: "Agent", input: { description: "Read the loom thread" } });
+      frame({ type: "tool_use_start", toolUseId: cause, toolName: "brain_google_gmail_read", parentToolUseId: "toolu-agent" });
+      frame({ type: "tool_use_complete", toolUseId: cause, toolName: "brain_google_gmail_read", input, parentToolUseId: "toolu-agent" });
+    } else {
+      frame({ type: "tool_use_start", toolUseId: cause, toolName: "brain_google_gmail_read" });
+      frame({ type: "tool_use_complete", toolUseId: cause, toolName: "brain_google_gmail_read", input });
+    }
+    frame({ type: "tool_approval_request", toolUseId: "google-read-hall", toolName: "brain_google_gmail_read", input: CARD_INPUT, kind: "google",
+      description: "Allow Google to complete this mail read?", sourceToolUseId: cause });
+    act(() => held.root.stores.chat.getState().resolveToolApproval(SESSION, "google-read-hall", true, { choice: "ALLOW_ONCE", forSession: true }));
+    await waitFor(() => expect(held.reads).toHaveLength(3));
+    await held.answer(2, Response.json({ grants: [] }));
+    expect(p.row(), "the early read found no grant yet").toBeNull();
+    return { held, p, frame, cause };
+  }
+  const flatCall = (root: ReturnType<typeof createBrainUiRoot>, id: string) =>
+    root.stores.chat.getState().buffers[SESSION]!.messages.flatMap((m) => m.toolCalls).find((t) => t.id === id);
+
+  test("a session grant made on a subagent step's card is listed when that step's result arrives, while the Agent still runs", async () => {
+    const { held, p, frame, cause } = await sessionGrantFromStep("subagent");
+    try {
+      expect(flatCall(held.root, cause), "the step stays out of the flat transcript").toBeUndefined();
+      frame({ type: "tool_result", toolUseId: cause, output: "{\"ok\":true}", isError: false });
+      await waitFor(() => expect(held.reads.length, "SUBAGENT_RESULT_READS_LIST").toBe(4));
+      await held.answer(3, Response.json({ grants: [LIVE_GRANT()] }));
+      expect(p.row()?.dataset.state, "SUBAGENT_GRANT_LISTED").toBe("live");
+      expect(flatCall(held.root, "toolu-agent")?.output, "the Agent has no result yet").toBeUndefined();
+      expect(held.root.stores.chat.getState().buffers[SESSION]!.googleReadAnswers, "no automatic answer arrived").toBeUndefined();
+      expect(flatCall(held.root, cause), "still out of the flat transcript").toBeUndefined();
+      expect(flatCall(held.root, "google-read-hall")?.googleAnswer, "the card keeps its own id for its answer").toEqual({ choice: "ALLOW_ONCE", forSession: true });
+    } finally { p.done(); }
+  });
+
+  test("a subagent step known only to the activity store settles the same way when its span closes", async () => {
+    const { held, p, cause } = await sessionGrantFromStep("subagent");
+    const span = (seq: number, extra: Record<string, unknown>) => act(() => held.root.connection.handleServerMessage({ type: "activity_delta", runId: "loom-run", seq,
+      span: { runId: "loom-run", sessionId: SESSION, origin: "session", startedAt: AT, ...extra } } as never));
+    try {
+      span(1, { spanId: "toolu-agent", kind: "subagent", name: "Agent" });
+      span(2, { spanId: cause, parentSpanId: "toolu-agent", kind: "tool", name: "brain_google_gmail_read" });
+      await act(flushPromises);
+      expect(held.reads, "a running step reads nothing").toHaveLength(3);
+      span(3, { spanId: cause, parentSpanId: "toolu-agent", kind: "tool", name: "brain_google_gmail_read", outcome: "success", endedAt: AT + 900 });
+      await waitFor(() => expect(held.reads.length, "ACTIVITY_CLOSE_READS_LIST").toBe(4));
+      await held.answer(3, Response.json({ grants: [LIVE_GRANT()] }));
+      expect(p.row()?.dataset.state, "ACTIVITY_GRANT_LISTED").toBe("live");
+    } finally { p.done(); }
+  });
+
+  test("a session grant made on a flat call's card, named as its source, is listed when that call's result arrives", async () => {
+    const { held, p, frame, cause } = await sessionGrantFromStep("flat");
+    try {
+      frame({ type: "tool_result", toolUseId: cause, output: "{\"ok\":true}", isError: false });
+      await waitFor(() => expect(held.reads.length, "FLAT_RESULT_READS_LIST").toBe(4));
+      await held.answer(3, Response.json({ grants: [LIVE_GRANT()] }));
+      expect(p.row()?.dataset.state, "FLAT_GRANT_LISTED").toBe("live");
+    } finally { p.done(); }
+  });
+
+  test("an End's read for one chat never discards another chat's read", async () => {
+    const OTHER = "ithaca-swine";
+    const reads: { session: string; resolve: (response: Response) => void }[] = [];
+    const posts: { session: string; resolve: (response: Response) => void }[] = [];
+    const sessionOf = (url: URL) => decodeURIComponent(url.pathname.split("/sessions/")[1]!.split("/")[0]!);
+    const { root, ends } = pageRoot((url, init) => new Promise<Response>((resolve) => (init?.method === "POST" ? posts : reads).push({ session: sessionOf(url), resolve })));
+    const p = panel(root);
+    const settle = async (entry: { resolve: (response: Response) => void }, response: Response) => { await act(async () => { entry.resolve(response); await flushPromises(); }); };
+    const swineGrant = { id: "grant-swine", operation: "gmail.search" as const, grantedAt: AT - 30_000, expiresAt: Date.now() + 3_600_000, answeredCount: 2, limit: 100 };
+    const views = () => root.stores.chat.getState().googleReadGrants;
+    try {
+      await waitFor(() => expect(reads).toHaveLength(1));
+      await settle(reads[0]!, Response.json({ grants: [LIVE_GRANT()] }));
+      // Chat A: the owner ends its grant; the End stays pending.
+      fireEvent.click(within(p.row()!).getByRole("button", { name: END }));
+      await waitFor(() => expect(posts).toHaveLength(1));
+      expect(ends()).toEqual([{ id: "grant-threads" }]);
+      // The owner opens chat B, whose read starts.
+      act(() => { root.stores.chat.getState().setMessages(OTHER, []); root.stores.chat.getState().setActiveSession(OTHER); });
+      await waitFor(() => expect(reads.map((r) => r.session)).toEqual([SESSION, OTHER]));
+      // A's End completes, and its own read starts.
+      await settle(posts[0]!, Response.json({ ended: true }));
+      await waitFor(() => expect(reads.map((r) => r.session)).toEqual([SESSION, OTHER, SESSION]));
+      // B's read answers: it is still B's latest, whatever A did since.
+      await settle(reads[1]!, Response.json({ grants: [swineGrant] }));
+      expect(views()[OTHER]?.grants, "SESSION_B_APPLIED").toEqual([swineGrant]);
+      expect(p.view.container.querySelector("[data-google-read-grant='grant-swine']")?.getAttribute("data-state"), "B's list draws its grant").toBe("live");
+      // A's read answers into A alone.
+      await settle(reads[2]!, Response.json({ grants: [] }));
+      expect(views()[SESSION]?.grants, "SESSION_A_STAYS_IN_A").toEqual([]);
+      expect(views()[SESSION]?.ended.map((r) => r.id), "A keeps its ended grant").toEqual(["grant-threads"]);
+      expect(views()[OTHER]?.grants, "B is untouched by A's read").toEqual([swineGrant]);
+    } finally { p.done(); }
+  });
+
   test("the read after an End does not undo a newer read", async () => {
     const searchGrant = { id: "grant-search", operation: "gmail.search", grantedAt: AT - 120_000, expiresAt: Date.now() + 3_600_000, answeredCount: 7, limit: 100 };
     const held = heldRoutes();
