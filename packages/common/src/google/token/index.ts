@@ -27,3 +27,4 @@ export {
   createGoogleTokenSession, GOOGLE_REFRESH_MARGIN_MS, GoogleTokenError,
   type GoogleTokenEvent, type GoogleTokenSession, type GoogleTokenSessionOptions,
 } from "./session.js";
+export { GOOGLE_GENERATION_FILE, readGoogleGeneration } from "./generation.js";

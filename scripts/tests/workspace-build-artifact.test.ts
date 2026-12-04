@@ -19,7 +19,7 @@ function workspace() {
   const root = join(outer, "ithaca");
   mkdirSync(root);
   git(root, "init", "-q");
-  write(root, ".gitignore", "dist/\n*.tsbuildinfo\ntmp/\n");
+  write(root, ".gitignore", "dist/\n*.tsbuildinfo\n*.fingerprint.json\ntmp/\n");
   write(root, "packages/raft/package.json", JSON.stringify({ name: "@odysseus/raft", version: "1.0.0", bin: { raft: "./dist/cli.js" } }));
   write(root, "packages/oar/package.json", JSON.stringify({ name: "@odysseus/oar", version: "1.0.0", dependencies: { "@odysseus/raft": "1.0.0" } }));
   git(root, "add", "."); git(root, "commit", "-qm", "Record the raft and the oar");
@@ -29,6 +29,7 @@ function build(root: string) {
   for (const dir of ["raft", "oar"]) {
     write(root, `packages/${dir}/dist/index.js`, `export const vessel = ${JSON.stringify(dir)};\n`);
     write(root, `packages/${dir}/tsconfig.build.tsbuildinfo`, "{}\n");
+    write(root, `packages/${dir}/tsconfig.build.fingerprint.json`, "{}\n");
   }
   write(root, "packages/raft/dist/cli.js", "#!/usr/bin/env node\nconsole.log('Ithaca');\n");
   chmodSync(join(root, "packages/raft/dist/cli.js"), 0o755);
@@ -46,7 +47,8 @@ test("a checkout of the same commit unpacks dist/, build info and executable bin
   const shard = clone(outer, root, "shard");
   expect(existsSync(join(shard, "packages/raft/dist")), "FRESH_CHECKOUT_HAS_NO_OUTPUT").toBe(false);
   await unpack(shard, archive);
-  for (const path of ["packages/raft/dist/index.js", "packages/oar/dist/index.js", "packages/raft/tsconfig.build.tsbuildinfo", "packages/oar/tsconfig.build.tsbuildinfo"]) {
+  for (const path of ["packages/raft/dist/index.js", "packages/oar/dist/index.js", "packages/raft/tsconfig.build.tsbuildinfo", "packages/oar/tsconfig.build.tsbuildinfo",
+    "packages/raft/tsconfig.build.fingerprint.json"]) {
     expect(readFileSync(join(shard, path), "utf8"), path).toBe(readFileSync(join(root, path), "utf8"));
   }
   expect(statSync(join(shard, "packages/raft/dist/cli.js")).mode & 0o111, "BIN_STAYS_EXECUTABLE").toBe(0o111);
@@ -56,6 +58,7 @@ test("pack refuses a package without dist/, build info or an executable bin", as
   for (const [label, damage, problem] of [
     ["NO_DIST", (root: string) => rmSync(join(root, "packages/oar/dist"), { recursive: true }), "packages/oar/dist is missing"],
     ["NO_BUILD_INFO", (root: string) => rmSync(join(root, "packages/oar/tsconfig.build.tsbuildinfo")), "packages/oar/tsconfig.build.tsbuildinfo is missing"],
+    ["NO_FINGERPRINT", (root: string) => rmSync(join(root, "packages/oar/tsconfig.build.fingerprint.json")), "packages/oar/tsconfig.build.fingerprint.json is missing"],
     ["BIN_NOT_EXECUTABLE", (root: string) => chmodSync(join(root, "packages/raft/dist/cli.js"), 0o644), "packages/raft/dist/cli.js: mode 644 is not executable"],
   ] as const) {
     const { outer, root } = workspace(); build(root); damage(root);

@@ -437,6 +437,27 @@ the redirected URL even if the browser could not reach that loopback address.
 An attempt is single-use, including refusals. `--write` refuses before OAuth:
 its scopes await the write-tool decisions (#4213, #4214).
 
+A completed connect publishes a new connection generation beside the sealed
+token, including when reconnecting the same account. A running host reads that
+generation and the token's stored identity on its next call: cached label names
+are reloaded and earlier search cursors refuse `unavailable` /
+`connection_changed`, telling the model to search again without the cursor.
+Starting a pending remote attempt does not change the generation. Before token
+publication, connect replaces the old generation with an invalid `connecting`
+marker; a failed token or generation publication leaves it unknown, so the host
+cannot reuse earlier cache state. A missing marker uses a stable legacy
+generation: homes connected before this change retain caching and pagination,
+bound to the token's stored identity, until their next completed connect.
+An unreadable, malformed, symlinked or oversized marker keeps fresh reads
+available but reloads the MCP catalog and labels on every call and offers no
+cursor. The host warns once on entering that state, naming `brain google connect`
+as the repair. Completing connect restores caching and pagination without a
+server restart. When the host observes changed keys or a missing token, it drops
+the previous account's page tokens immediately.
+The host never writes the generation file. Replacing a token file by hand is
+unsupported: restart the server or wait for the five-minute label cache and
+30-minute cursor lifetime to expire.
+
 **Reads.** The default view is `content`; `structured` withholds mail text.
 Google's approval requests and display choices appear on the controlling
 terminal; without one the CLI declines, without retry. Prompts are serialized

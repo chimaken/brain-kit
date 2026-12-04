@@ -16,6 +16,7 @@ function withCleanFixture(check: (root: string, preserved: Map<string, string>) 
     cpSync(join(ROOT, "scripts", "clean.ts"), join(root, "scripts", "clean.ts"));
     cpSync(join(ROOT, "scripts", "workspace-lease.mjs"), join(root, "scripts", "workspace-lease.mjs"));
     cpSync(join(ROOT, "scripts", "publishable-packages.ts"), join(root, "scripts", "publishable-packages.ts"));
+    cpSync(join(ROOT, "scripts", "build-fingerprint.ts"), join(root, "scripts", "build-fingerprint.ts"));
     const preserved = new Map<string, string>();
     const keep = (relative: string) => {
       const content = `Keep ${relative}\n`;
@@ -31,6 +32,7 @@ function withCleanFixture(check: (root: string, preserved: Map<string, string>) 
       mkdirSync(dist, { recursive: true });
       writeFileSync(join(dist, "built.js"), "Stale build\n");
       writeFileSync(join(root, "packages", dir, "tsconfig.build.tsbuildinfo"), "{}\n");
+      writeFileSync(join(root, "packages", dir, "tsconfig.build.fingerprint.json"), "{}\n");
       keep(`packages/${dir}/src/source.ts`);
       keep(`packages/${dir}/skills/example/SKILL.md`);
     }
@@ -71,6 +73,9 @@ describe("the actual clean script", () => {
       // Build info left beside a deleted dist makes the next tsc -b emit nothing (#5255).
       const buildInfo = workspaceDirs.filter(dir => existsSync(join(root, "packages", dir, "tsconfig.build.tsbuildinfo")));
       expect(buildInfo, "STALE_BUILD_INFO_REMOVED").toEqual([]);
+      // A fingerprint describes outputs that are gone; the next build must not trust it (#5257).
+      const fingerprints = workspaceDirs.filter(dir => existsSync(join(root, "packages", dir, "tsconfig.build.fingerprint.json")));
+      expect(fingerprints, "STALE_FINGERPRINT_REMOVED").toEqual([]);
       // A second invocation must also succeed after all intended output is gone.
       expect(runClean(root).exitCode).toBe(0);
     });

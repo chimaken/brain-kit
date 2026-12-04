@@ -68,6 +68,7 @@ export "./internal/google-mcp" (./src/google/mcp/index.ts)
   createGmailReads
   createGoogleMcpClient
   gmailFetchFailure
+  gmailHiddenLabels
   gmailMismatch
 
 export "./internal/google-operations" (./src/google/index.ts)
@@ -241,6 +242,7 @@ export "./internal/google-operations" (./src/google/index.ts)
   structuredGmailThread
 
 export "./internal/google-token" (./src/google/token/index.ts)
+  GOOGLE_GENERATION_FILE
   GOOGLE_OAUTH_ERRORS
   GOOGLE_REFRESH_FAILURES
   GOOGLE_REFRESH_MARGIN_MS
@@ -271,6 +273,7 @@ export "./internal/google-token" (./src/google/token/index.ts)
   googleTokenRecordSchema
   openGoogleEnvelope
   openGoogleToken
+  readGoogleGeneration
   readGoogleTokenFile
   refreshGoogleAccessToken
   sealGoogleEnvelope

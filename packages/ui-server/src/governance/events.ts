@@ -469,6 +469,21 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
         )
         .max(128)
         .optional(),
+      omitted: z
+        .strictObject({
+          count: z.number().int().min(1).max(25),
+          causes: z
+            .array(
+              z.strictObject({
+                code: z.string().regex(/^[a-z_]{1,64}$/),
+                reason: z.string().max(64).nullable(),
+              }),
+            )
+            .min(1)
+            .max(25),
+        })
+        .refine((omitted) => omitted.count === omitted.causes.length)
+        .optional(),
     }),
   ),
   /** A provider a worker command needed but could not reach without a key (#1666). */
