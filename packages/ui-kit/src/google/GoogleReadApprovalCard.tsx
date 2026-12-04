@@ -22,8 +22,8 @@ import { accessibleName, CAPS, Field, META, When, type GmailDate } from "./share
  * - **A thread or message read names its mail** (#5268), between the title
  *   and Google's message: the subject, the sender and the date that this
  *   chat's own earlier results gave, inert, whatever Google's message says.
- *   For an id those results never returned, it says so and names nothing;
- *   when Brain's record of them is incomplete, it says it can't name the mail.
+ *   When the host reports `not_returned`, it says the mail is not from those
+ *   results and names nothing; for `unavailable`, it says it can't name it.
  * - **Every choice Google offers, in Google's order, one tap each** (D6).
  *   A known value takes Brain's label, which says in words what an Always
  *   choice covers for this operation (D5); any other shows Google's label,
@@ -284,8 +284,9 @@ export function GoogleMessage({ text, truncated }: { text: string; truncated?: b
  * The mail a read is for, under Brain's question (#5268). Named, it is a
  * quoted block like Google's description, because the subject and the sender
  * are text someone else wrote: inert through `Field`, captioned with where
- * Brain got them. Not named, it is one plain line in Brain's own words, and
- * it says the mail is not from this chat's results only when Brain is sure.
+ * Brain got them. Not named, it is one plain line in Brain's own words: the
+ * not-from-this-chat line for `not_returned`, the incomplete-record line for
+ * `unavailable` (`GOOGLE_READ_ITEM_UNKNOWN_REASONS` states the residual).
  */
 function Item({ operation, item }: { operation: GoogleReadOperation; item?: GoogleReadItem }) {
   const noun = ITEM_NOUN[operation];
