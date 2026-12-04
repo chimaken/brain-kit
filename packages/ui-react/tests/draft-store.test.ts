@@ -47,6 +47,51 @@ describe("draft identity", () => {
     expect(state().drafts[state().idFor(null)]).toBeUndefined();
   });
 
+  test("naming a session's draft is a read of the store's state: the same state names the same draft (#5264)", () => {
+    const { s, state } = store();
+    let notified = 0;
+    s.subscribe(() => { notified++; });
+    const before = s.getState();
+    const a = state().idFor(ITHACA);
+    expect(notified, "a read notifies nobody").toBe(0);
+    expect(s.getState(), "a read changes nothing").toBe(before);
+    // A draft of the chat comes and goes: the chat is handed another id.
+    state().edit(a, ITHACA, { text: "Plug the crew's ears with wax" });
+    state().edit(a, ITHACA, { text: "" });
+    expect(state().drafts[a]).toBeUndefined();
+    expect(state().idFor(ITHACA)).not.toBe(a);
+    s.setState(before, true);
+    expect(s.getState().idFor(ITHACA), "the state as it stood names what it named then").toBe(a);
+  });
+
+  test("a reset to the initial state, as at sign-out, forgets where drafts' work went (#5264)", () => {
+    const { s, state } = store();
+    const id = state().idFor(RAFT);
+    state().edit(id, RAFT, { text: "Raft" });
+    state().saved(id, { revision: 1, edit: state().drafts[id]!.edit, sessionId: RAFT, attachmentIds: [], updatedAt: 1 }, new Map());
+    state().edit(id, RAFT, { text: "Raft, and more" });
+    state().hostGone(id);
+    expect(state().resolveId(id), "the content moved to a new id").not.toBe(id);
+    s.setState(s.getInitialState(), true);
+    expect(state().resolveId(id), "the old account's link is gone with its drafts").toBe(id);
+  });
+
+  test("Send again and an abandoned send leave no editable target behind (#5264)", () => {
+    const { state } = store();
+    const id = state().idFor(RAFT);
+    state().edit(id, RAFT, { text: "Lash the beams" });
+    state().beginSend({ requestId: "req-1", draftId: id, sessionId: RAFT, text: "Lash the beams", attachments: [], message: message("Lash the beams") }, "Lash the beams");
+    state().unconfirmed("disconnected");
+    state().resend("req-1", "req-2");
+    expect(state().links.sendTargets).toEqual({ "req-2": id });
+    state().unconfirmed("disconnected");
+    state().resend("req-2", "req-3");
+    expect(state().links.sendTargets, "the replaced request's target went with it").toEqual({ "req-3": id });
+    state().abandonSend("req-3");
+    expect(state().sends["req-3"]).toBeUndefined();
+    expect(state().links.sendTargets).toEqual({});
+  });
+
   test("New chat keeps the old draft and opens an empty one; empty New chats store nothing", () => {
     const { state } = store();
     const first = state().fresh;
