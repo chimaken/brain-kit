@@ -5,8 +5,9 @@
  *
  * Inside `withSourceCache`, which `bun run lint` wraps around its in-process
  * gates (#5258), each root is listed once and each file's text is parsed once
- * per script kind, however many gates read it. Outside it nothing is kept: a
- * gate run alone, or a test that edits a fixture between scans, reads fresh.
+ * per script kind, however many gates read it, until the parses kept reach
+ * `PARSE_CACHE_TEXT_LENGTH` of source text (#5321). Outside it nothing is kept:
+ * a gate run alone, or a test that edits a fixture between scans, reads fresh.
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -18,17 +19,34 @@ function scriptKind(file: string): ts.ScriptKind {
   return /\.[cm]?tsx$|\.jsx$/.test(file) ? ts.ScriptKind.TSX : /\.[cm]?jsx?$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
 }
 
-interface SourceCache { trees: Map<string, readonly string[]>; sources: Map<string, { text: string; source: ts.SourceFile }> }
+/**
+ * The most source text, in characters, whose parses one run keeps (#5321). A
+ * kept tree costs about thirty times its text in heap, and a run that kept
+ * every parse peaked at 2.2 GB. Parses are kept first come, never evicted for
+ * another file: a tree evicted after living a while is garbage the collector
+ * reclaims late, so trading kept trees raises the peak instead of bounding it.
+ * `bun run lint` runs the gates whose files most other gates read first, so
+ * those are the parses kept.
+ */
+export const PARSE_CACHE_TEXT_LENGTH = 9_000_000;
+
+interface SourceCache {
+  trees: Map<string, readonly string[]>;
+  sources: Map<string, { text: string; source: ts.SourceFile }>;
+  /** The text length of every parse in `sources`. */
+  kept: number;
+}
 let cache: SourceCache | undefined;
 
 /**
  * Runs `run` with one tree listing per root and one parse per file text and
- * script kind, shared by every gate it calls. A parse is reused only for the
- * identical text, so a file that changes during the run is parsed again.
+ * script kind, shared by every gate it calls while the kept parses fit
+ * `PARSE_CACHE_TEXT_LENGTH`. A parse is reused only for the identical text, so
+ * a file that changes during the run is parsed again.
  */
 export async function withSourceCache<T>(run: () => Promise<T>): Promise<T> {
   const outer = cache;
-  cache = outer ?? { trees: new Map(), sources: new Map() };
+  cache = outer ?? { trees: new Map(), sources: new Map(), kept: 0 };
   try { return await run(); } finally { cache = outer; }
 }
 
@@ -37,7 +55,15 @@ export function parse(file: string, text: string, kind: ts.ScriptKind = scriptKi
   const key = `${kind}\u0000${file}`, hit = cache?.sources.get(key);
   if (hit?.text === text) return hit.source;
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.ESNext, true, kind);
-  cache?.sources.set(key, { text, source });
+  if (!cache) return source;
+  const kept = cache.kept - (hit?.text.length ?? 0);
+  if (kept + text.length <= PARSE_CACHE_TEXT_LENGTH) {
+    cache.sources.set(key, { text, source });
+    cache.kept = kept + text.length;
+  } else if (hit) {
+    cache.sources.delete(key);
+    cache.kept = kept;
+  }
   return source;
 }
 
