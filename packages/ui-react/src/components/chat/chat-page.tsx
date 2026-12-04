@@ -1,7 +1,7 @@
 import { transcriptMessage, transcriptTimelineFor, transcriptRange, type TranscriptEntry } from "../../lib/transcript-timeline.js";
 import { useStore } from "zustand";
 import { ConversationCoverageNotice, ConversationOutput, ConversationRecognitionRow, ConversationPermissionOutcomes, ConversationTaskContext, conversationEndLabel } from "../voice/conversation-outputs.js";
-import { replyToToolApproval } from "../../lib/tool-approval.js";
+import { replyToToolApproval, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import type { AskUserFormAnswers } from "@schlessera/brain-ui-sdk/protocol";
 import { useBrainUiRoot } from "../../root-context.js";
 import { memo, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
@@ -480,8 +480,8 @@ export function ChatPage() {
   };
 
   const handleToolApproval = useCallback(
-    (toolUseId: string, approved: boolean, always?: boolean) => {
-      return replyToToolApproval(root, sessionId, send, toolUseId, approved, always);
+    (toolUseId: string, approved: boolean, always?: boolean, google?: GoogleReadChoice) => {
+      return replyToToolApproval(root, sessionId, send, toolUseId, approved, always, google);
     },
     [send, sessionId, root]
   );

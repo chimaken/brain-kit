@@ -30,6 +30,7 @@ import { orbitAgent as mapRecordedOrbitAgent } from "../../src/components/activi
 import { SubagentView as PermissionSubagentView } from "../../src/components/chat/subagent-view.js";
 import { replyToToolApproval } from "../../src/lib/tool-approval.js";
 import type { ClientMessage as PermissionReply } from "@schlessera/brain-ui-sdk/protocol";
+import type { SafetyHistoryProjection } from "@schlessera/brain-ui-sdk/protocol";
 
 installSmokeHarness(unregisterSmokeApprovalsDom);
 
@@ -504,4 +505,269 @@ test("restored closed subagent requests have no decision controls and stale call
     expect(view.container.querySelectorAll('[data-kit-approval-card]')).toHaveLength(0);
     replyToToolApproval(root,null,message=>{replies.push(message);return true;},permissionTool.id,true,true);expect(replies).toEqual([]);
   }finally{root.dispose();}
+});
+
+/* ── #5208: Google's approval of a read answers with exactly the owner's choice ── */
+
+describe("a Google read card answers with exactly the chosen value (#5208)", () => {
+  const READ = {
+    request: "read", operation: "gmail.thread.get", tool: "get_thread", arguments: { threadId: "19a1c0de0f2b4a01", messageFormat: "full" },
+    choices: ["ALLOW_ONCE", "ALLOW_RESOURCE_ALWAYS", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"],
+    labels: ["Allow", "Always allow this thread", "Always allow", "Don't allow"],
+    message: "Read the thread **The loom, again** · Penelope · 12 Jul", question: "Allow Brain to run get_thread?", sessionGrant: true,
+  };
+  const ID = "google-read-loom";
+
+  /** A root holding one pending Google read card, a socket that accepts, and the transcript drawing it. */
+  function mount(input: Record<string, unknown> = READ) {
+    const root = createBrainUiRoot({ storage: null });
+    const sent: PermissionReply[] = [];
+    root.stores.chat.getState().requestToolApproval(null, ID, "brain_google_gmail_read", input, "Allow Google to complete this mail read?", "google");
+    const decide = (id: string, approved: boolean, always?: boolean, google?: { choice: string; forSession?: boolean }) =>
+      replyToToolApproval(root, null, message => { sent.push(message); return true; }, id, approved, always, google);
+    function Pending() {
+      const calls = useChatStore(s => activeChat(s).messages.at(-1)?.toolCalls ?? []);
+      return <><ToolCallTimeline live toolCalls={calls} onApproval={decide} /><textarea data-composer aria-label="continue" /></>;
+    }
+    const view = render(<BrainUiProvider root={root}><Pending /></BrainUiProvider>);
+    const tool = () => activeChat(root.stores.chat.getState()).messages.at(-1)!.toolCalls.find(t => t.id === ID)!;
+    return { root, sent, view, tool };
+  }
+
+  test("each choice sends its own value, unchanged, and nothing else", () => {
+    for (const [name, choice] of [
+      ["Allow once", "ALLOW_ONCE"], ["Always allow this thread, Google account", "ALLOW_RESOURCE_ALWAYS"],
+      ["Always allow reading any thread, Google account", "ALLOW_TOOL_ALWAYS"], ["Don't allow", "DENY_ONCE"],
+    ] as const) {
+      const { root, sent, view, tool } = mount();
+      try {
+        expect(view.container.querySelectorAll("[data-google-read-approval]"), "the kit card, not the generic one").toHaveLength(1);
+        expect(view.container.querySelectorAll("[data-kit-approval-card]")).toHaveLength(0);
+        fireEvent.click(view.getByRole("button", { name }));
+        expect(sent, `GOOGLE_EXACT_CHOICE: ${choice}`).toEqual([{ type: "tool_approval", toolUseId: ID, updatedInput: { choice }, channel: "card" }]);
+        expect(tool().status).toBe(choice === "DENY_ONCE" ? "denied" : "approved");
+        expect(tool().googleAnswer).toEqual({ choice });
+        expect(view.container.querySelector("[data-google-answered-line]"), "the card is one line once answered").not.toBeNull();
+      } finally { view.unmount(); root.dispose(); }
+    }
+  });
+
+  test("the session choice sends Allow once and asks the host to record the grant", () => {
+    const { root, sent, view, tool } = mount();
+    try {
+      fireEvent.click(view.getByRole("button", { name: "Allow for this session, Brain" }));
+      expect(sent, "GOOGLE_SESSION_GRANT").toEqual([{ type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_ONCE" }, forSession: true, channel: "card" }]);
+      expect(tool().googleAnswer).toEqual({ choice: "ALLOW_ONCE", forSession: true });
+      expect(view.container.querySelector("[data-google-answered-line]")!.textContent).toMatch(/^Allowed for this session · Read thread · /);
+    } finally { view.unmount(); root.dispose(); }
+  });
+
+  test("a bare allow, a choice the card did not offer, or a session grant the host did not offer sends nothing", () => {
+    for (const [input, approved, google] of [
+      [READ, true, undefined],
+      [READ, true, { choice: "ALLOW_OWNER_ALWAYS" }],
+      [READ, true, { choice: "ALLOW_TOOL_ALWAYS", forSession: true }],
+      [{ ...READ, sessionGrant: false }, true, { choice: "ALLOW_ONCE", forSession: true }],
+    ] as const) {
+      const { root, sent, view, tool } = mount(input);
+      try {
+        expect(replyToToolApproval(root, null, message => { sent.push(message); return true; }, ID, approved, undefined, google), "GOOGLE_REFUSED_ANSWER").toBe(false);
+        expect(sent).toEqual([]);
+        expect(tool().status).toBe("pending_approval");
+      } finally { view.unmount(); root.dispose(); }
+    }
+  });
+
+  /** A live card (raised while the turn streams, not restored), its sends, and the transcript drawing it. */
+  function live(connected: () => boolean = () => true) {
+    const root = createBrainUiRoot({ storage: null });
+    const sent: PermissionReply[] = [];
+    root.stores.chat.getState().startAssistantMessage(null, "turn-loom");
+    root.stores.chat.getState().requestToolApproval(null, ID, "brain_google_gmail_read", READ, undefined, "google", undefined, "turn-loom");
+    const decide = (id: string, approved: boolean, always?: boolean, google?: { choice: string; forSession?: boolean }) =>
+      replyToToolApproval(root, null, message => { if (!connected()) return false; sent.push(message); return true; }, id, approved, always, google);
+    function Pending() {
+      const calls = useChatStore(s => activeChat(s).messages.at(-1)?.toolCalls ?? []);
+      return <><ToolCallTimeline live toolCalls={calls} onApproval={decide} /><textarea data-composer aria-label="continue" /></>;
+    }
+    const view = render(<BrainUiProvider root={root}><Pending /></BrainUiProvider>);
+    const tool = () => activeChat(root.stores.chat.getState()).messages.at(-1)!.toolCalls.find(t => t.id === ID)!;
+    const line = () => view.container.querySelector("[data-google-answered-line]")?.textContent ?? null;
+    const resolve = (outcome: "granted" | "denied" | "expired" | "unknown") =>
+      act(() => root.stores.chat.getState().applyToolResolution({ type: "tool_resolution", toolUseId: ID, outcome }));
+    return { root, sent, view, tool, line, resolve, done: () => { view.unmount(); root.dispose(); } };
+  }
+
+  test("a refused send leaves the mounted card pending, and a later tap is sent once", () => {
+    let connected = false;
+    const card = live(() => connected);
+    try {
+      expect(card.tool().restored, "a live card, not a restored one").toBeUndefined();
+      const allow = card.view.getByRole("button", { name: "Allow once" });
+      allow.focus();
+      fireEvent.click(allow);
+      expect(card.sent).toEqual([]);
+      expect(card.tool().status, "REFUSED_SEND_STAYS_PENDING").toBe("pending_approval");
+      expect(card.view.getByRole("button", { name: "Allow once" }), "the same control is still there").toBe(allow);
+      expect(document.activeElement, "a refused decision keeps focus").toBe(allow);
+      connected = true;
+      fireEvent.click(allow);
+      expect(card.sent, "REFUSED_SEND_RETRIES_ONCE").toEqual([{ type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_ONCE" }, channel: "card" }]);
+      expect(card.line()).toMatch(/^Allowed once · /);
+      expect(document.activeElement, "focus moves on to the composer").toBe(card.view.getByLabelText("continue"));
+    } finally { card.done(); }
+  });
+
+  test("a live card the host closes without an answer from here says how, and names no choice", () => {
+    for (const [outcome, words] of [
+      ["granted", "Answered on another device"], ["denied", "Answered on another device"], ["expired", "Ended without an answer"], ["unknown", "No longer waiting"],
+    ] as const) {
+      const card = live();
+      try {
+        card.resolve(outcome);
+        expect(card.line(), `LIVE_CLOSURE: ${outcome}`).toMatch(new RegExp(`^${words} · Read thread · `));
+        expect(card.view.container.querySelector("[data-google-choices]")).toBeNull();
+      } finally { card.done(); }
+    }
+  });
+
+  test("an answer given here is withdrawn when the host says the card had already closed, and kept when it was taken", () => {
+    const late = live();
+    try {
+      fireEvent.click(late.view.getByRole("button", { name: "Always allow this thread, Google account" }));
+      expect(late.line()).toMatch(/^Always allowed this thread · /);
+      late.resolve("expired");
+      expect(late.line(), "RECONCILE_LATE_ANSWER").toMatch(/^Ended without an answer · /);
+      expect(late.tool().googleAnswer).toBeUndefined();
+    } finally { late.done(); }
+    const taken = live();
+    try {
+      fireEvent.click(taken.view.getByRole("button", { name: "Don't allow" }));
+      taken.resolve("granted");
+      expect(taken.line(), "RECONCILE_TAKEN_ANSWER").toMatch(/^Not allowed · Read thread · /);
+      expect(taken.tool().googleAnswer).toEqual({ choice: "DENY_ONCE" });
+    } finally { taken.done(); }
+  });
+
+  test("a restored card closed by recovery takes the host's closure", () => {
+    for (const [closure, words] of [["answered", "Answered on another device"], ["ended", "Ended with the turn"], ["revoked", "No longer yours to answer"], ["unlisted", "No longer waiting"]] as const) {
+      const { root, view } = mount();
+      try {
+        act(() => root.stores.chat.getState().closeRestoredApprovals(null, [{ toolUseId: ID, closure }]));
+        expect(view.container.querySelector("[data-google-answered-line]")?.textContent, `RESTORED_CLOSURE: ${closure}`).toMatch(new RegExp(`^${words} · `));
+      } finally { view.unmount(); root.dispose(); }
+    }
+  });
+
+  test("a restored card the host resolves takes the same words as a live one, and an unknown outcome claims nothing", () => {
+    for (const [outcome, words] of [["unknown", "No longer waiting"], ["expired", "Ended without an answer"], ["granted", "Answered on another device"]] as const) {
+      const { root, view, tool } = mount();
+      try {
+        expect(tool().restored).toBe(true);
+        act(() => root.stores.chat.getState().applyToolResolution({ type: "tool_resolution", toolUseId: ID, outcome }));
+        expect(view.container.querySelector("[data-google-answered-line]")?.textContent, `RESTORED_RESOLUTION: ${outcome}`).toMatch(new RegExp(`^${words} · `));
+        expect(view.container.querySelector("[data-google-choices]"), "nothing can be answered after the host resolved it").toBeNull();
+      } finally { view.unmount(); root.dispose(); }
+    }
+  });
+
+  test("from the socket to the wire: the Actions pane answers a delivered card with exactly the chosen value", async () => {
+    globalThis.WebSocket = PageSocket as unknown as typeof WebSocket;
+    const root = createBrainUiRoot({ storage: null });
+    const release = root.connection.connect();
+    let page: ReturnType<typeof render> | undefined;
+    try {
+      const socket = PageSocket.instances.at(-1)!;
+      act(() => {
+        socket.open();
+        socket.deliver({ type: "text_delta", text: "Reading the loom thread." });
+        root.connection.flushChatDeltas();
+        socket.deliver({ type: "tool_approval_request", toolUseId: ID, toolName: "brain_google_gmail_read", input: READ, kind: "google", description: "Allow Google to complete this mail read?" });
+      });
+      page = render(<BrainUiProvider root={root}><ActivityPage /></BrainUiProvider>);
+      await act(flushPromises);
+      expect(page.container.querySelectorAll("[data-google-read-approval]"), "the delivered frame reaches the Actions pane as the kit card").toHaveLength(1);
+      fireEvent.keyDown(page.container.querySelector("[data-approval-card]")!, { key: "a" });
+      const replies = () => socket.sent.map(f => JSON.parse(f) as Record<string, unknown>).filter(f => f.type === "tool_approval" || f.type === "tool_denial");
+      expect(replies(), "no single-key answer on a Google card").toEqual([]);
+      fireEvent.click(page.getByRole("button", { name: "Allow for this session, Brain" }));
+      await act(flushPromises);
+      expect(replies(), "ACTIONS_WIRE_FRAME").toEqual([{ type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_ONCE" }, forSession: true, channel: "card" }]);
+      expect(activeChat(root.stores.chat.getState()).messages.flatMap(m => m.toolCalls).find(t => t.id === ID)?.googleAnswer).toEqual({ choice: "ALLOW_ONCE", forSession: true });
+      expect(page.container.textContent).toContain("Allowed for this session");
+      act(() => socket.deliver({ type: "tool_resolution", toolUseId: ID, outcome: "expired" }));
+      await act(flushPromises);
+      expect(page.container.textContent, "ACTIONS_RECEIPT_WITHDRAWN").toContain("Ended without an answer");
+      expect(page.container.textContent).not.toContain("Allowed for this session");
+    } finally { page?.unmount(); release(); root.dispose(); }
+  });
+
+  test("the transcript card's banner follows the open chat's restriction, held through a disconnect", () => {
+    const card = live();
+    const projection = (restriction: "normal" | "restricted"): SafetyHistoryProjection => ({
+      session: { sessionId: "ithaca", historyOwnerId: "odysseus", historyGeneration: "1" }, evidenceRevision: "4",
+      unresolvedCount: restriction === "restricted" ? 1 : 0, earliestUnresolvedId: null, pendingCount: 0, restriction,
+      reasons: restriction === "restricted" ? ["unresolved"] : [],
+      coverage: { detectorVersion: 1, state: "complete", epochs: [{ id: "epoch_1", backendId: "claude", startSequence: "0", endSequence: null, mandatory: [], acknowledged: [], status: "complete", reason: null }], exclusions: [] },
+    });
+    const banner = () => card.view.container.querySelector("[data-google-taint]");
+    const safety = () => card.root.stores.safety.getState();
+    try {
+      expect(banner(), "no projection: nothing claimed").toBeNull();
+      act(() => card.root.stores.safety.setState({ supported: true, status: "ready", reason: null, normal: false, projection: projection("restricted") }));
+      expect(banner(), "TRANSCRIPT_TAINT_FOLLOWS_RESTRICTION: a read of a restricted chat").not.toBeNull();
+      act(() => safety().begin("refresh-2"));
+      expect(safety().projection, "a refresh clears the store's projection").toBeNull();
+      expect(banner(), "TAINT_HELD_THROUGH_REFRESH").not.toBeNull();
+      act(() => safety().disconnected());
+      expect(banner(), "TAINT_HELD_THROUGH_DISCONNECT").not.toBeNull();
+      act(() => card.root.stores.safety.setState({ status: "ready", reason: null, normal: true, projection: projection("normal") }));
+      expect(banner(), "a normal chat carries no banner").toBeNull();
+    } finally { card.done(); }
+  });
+
+  test("the Actions pane banners only the open chat's card, when that chat is restricted", async () => {
+    const root = createBrainUiRoot({ storage: null });
+    const chat = root.stores.chat.getState();
+    for (const id of ["ithaca00", "sparta00"]) chat.setMessages(id, []);
+    chat.setActiveSession("ithaca00");
+    chat.requestToolApproval("ithaca00", "google-read-ithaca", "brain_google_gmail_read", READ, undefined, "google");
+    chat.requestToolApproval("sparta00", "google-read-sparta", "brain_google_gmail_read", READ, undefined, "google");
+    root.stores.safety.setState({ supported: true, status: "ready", reason: null, normal: false, projection: {
+      session: { sessionId: "ithaca00", historyOwnerId: "odysseus", historyGeneration: "1" }, evidenceRevision: "4", unresolvedCount: 1, earliestUnresolvedId: null,
+      pendingCount: 0, restriction: "restricted", reasons: ["unresolved"],
+      coverage: { detectorVersion: 1, state: "complete", epochs: [{ id: "epoch_1", backendId: "claude", startSequence: "0", endSequence: null, mandatory: [], acknowledged: [], status: "complete", reason: null }], exclusions: [] },
+    } });
+    const page = render(<BrainUiProvider root={root}><ActivityPage /></BrainUiProvider>);
+    try {
+      await act(flushPromises);
+      const cards = [...page.container.querySelectorAll<HTMLElement>("[data-approval-card]")].filter(card => card.querySelector("[data-google-read-approval]"));
+      expect(cards.map(card => card.textContent?.includes("session ithaca00") ? "ithaca" : "sparta").sort()).toEqual(["ithaca", "sparta"]);
+      const bannered = cards.filter(card => card.querySelector("[data-google-taint]")).map(card => card.textContent?.includes("session ithaca00") ? "ithaca" : "sparta");
+      expect(bannered, "ACTIONS_TAINT_OPEN_CHAT_ONLY").toEqual(["ithaca"]);
+    } finally { page.unmount(); root.dispose(); }
+  });
+
+  test("the Actions card carries the taint banner only when told its chat is restricted", () => {
+    const tool = { id: ID, name: "brain_google_gmail_read", input: READ, inputJson: "{}", status: "pending_approval", approvalKind: "google" } as ToolCall;
+    for (const tainted of [true, false]) {
+      const view = render(<ApprovalCard tool={tool} origin="this conversation" keys tainted={tainted} onDecide={() => {}} />);
+      try { expect(view.container.querySelector("[data-google-taint]") !== null, `ACTIONS_TAINT: ${tainted}`).toBe(tainted); } finally { view.unmount(); }
+    }
+  });
+
+  test("the Actions pane draws the same card and builds the same frame", () => {
+    const tool = { id: ID, name: "brain_google_gmail_read", input: READ, inputJson: "{}", status: "pending_approval", approvalKind: "google" } as ToolCall;
+    const decided: unknown[][] = [];
+    const view = render(<ApprovalCard tool={tool} origin="this conversation" keys onDecide={(...args) => { decided.push(args); }} />);
+    try {
+      expect(view.container.querySelectorAll("[data-google-read-approval]")).toHaveLength(1);
+      expect(view.queryByRole("button", { name: /^Allow$/ }), "no bare Allow").toBeNull();
+      fireEvent.click(view.getByRole("button", { name: "Always allow this thread, Google account" }));
+      expect(decided).toEqual([[true, undefined, undefined, { choice: "ALLOW_RESOURCE_ALWAYS" }]]);
+      expect(approvalOutcome(tool, ID, true, undefined, undefined, { choice: "ALLOW_RESOURCE_ALWAYS" }).frame, "GOOGLE_ACTIONS_FRAME")
+        .toEqual({ type: "tool_approval", toolUseId: ID, updatedInput: { choice: "ALLOW_RESOURCE_ALWAYS" }, channel: "card" });
+      expect(approvalOutcome(tool, ID, true).frame, "a bare allow from the Actions pane sends nothing").toBeNull();
+    } finally { view.unmount(); }
+  });
 });

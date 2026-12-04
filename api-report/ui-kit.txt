@@ -197,6 +197,12 @@ export "." (./src/index.ts)
   type GmailStructuredThread
   GmailThread
   type GmailThreadProps
+  type GoogleReadAnswer
+  GoogleReadApprovalCard
+  type GoogleReadApprovalCardProps
+  type GoogleReadClosure
+  type GoogleReadOperation
+  type GoogleReadRequest
   type GraphEdge
   type GraphLegendItem
   type GraphNode
@@ -1906,6 +1912,47 @@ signatures (every public export and the types it is made of)
         view: "structured";
         messages: readonly GmailStructuredMessage[];
     };
+  GoogleReadAnswer (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export interface GoogleReadAnswer {
+        choice: string;
+        forSession?: boolean;
+    }
+  GoogleReadApprovalCard (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export function GoogleReadApprovalCard(p: GoogleReadApprovalCardProps): import("react").JSX.Element;
+  GoogleReadApprovalCardProps (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export interface GoogleReadApprovalCardProps {
+        request: GoogleReadRequest;
+        tainted?: boolean;
+        answer?: GoogleReadAnswer;
+        closed?: GoogleReadClosure;
+        onAnswer?: (answer: GoogleReadAnswer) => void;
+    }
+  GoogleReadClosure (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export type GoogleReadClosure = "answered" | "expired" | "ended" | "revoked" | "unlisted";
+  GoogleReadOperation (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export type GoogleReadOperation = "gmail.search" | "gmail.thread.get" | "gmail.message.get" | "gmail.draft.get" | "gmail.labels.list";
+  GoogleReadRequest (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export interface GoogleReadRequest {
+        operation: GoogleReadOperation;
+        tool: string;
+        arguments: {
+            query?: string;
+            pageSize?: number;
+            threadId?: string;
+            messageId?: string;
+            draftId?: string;
+            messageFormat?: string;
+        };
+        argumentsTruncated?: boolean;
+        choices: readonly string[];
+        labels?: readonly string[];
+        labelsTruncated?: readonly boolean[];
+        message?: string;
+        messageTruncated?: boolean;
+        question?: string;
+        questionTruncated?: boolean;
+        sessionGrant: boolean;
+    }
   GraphEdge (packages/ui-kit/src/agents/GraphView.tsx)
     export type GraphEdge = [
         number,

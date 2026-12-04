@@ -32,6 +32,8 @@ import { useChatStore, pendingApprovals } from "../../stores/chat-store.js";
 import { EmptyState, FilterRow, InlineToast, Label } from "@schlessera/brain-ui-kit";
 import { cn } from "../../lib/utils.js";
 import { ApprovalCard, approvalOutcome } from "./approval-card.js";
+import type { GoogleReadChoice } from "../../lib/tool-approval.js";
+import { useActiveChatTainted } from "../chat/chat-policy.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { formatRelativeTime } from "../chat/tool-views.js";
 import { RollupCards } from "./activity-rollups.js";
@@ -100,6 +102,9 @@ export function ActivityPage() {
   const approvalTools = useChatStore(useShallow((s) => pendingApprovals(s).map((a) => a.tool)));
   const approvals = useMemo(() => approvalTools.map((tool, i) => ({ key: approvalKeys[i]!, tool })), [approvalKeys, approvalTools]);
   const resolveToolApproval = useChatStore((s) => s.resolveToolApproval);
+  // Safety facts are held for the open chat only: a Google card from another chat claims no taint (#5208).
+  const activeSessionId = useChatStore((s) => s.activeSessionId);
+  const activeTainted = useActiveChatTainted();
   /**
    * The lens the reader picked, or — until they pick one — the one that has
    * something in it: what needs you, else what is running, else what is
@@ -128,6 +133,25 @@ export function ActivityPage() {
   const [receipt, setReceipt] = useState<{ text: string; target: string; effect: string } | null>(null);
   const [drained, setDrained] = useState(false);
   const pendingNetworkReceipts = useRef(new Map<string, { target: string }>());
+  // A Google answer's toast is withdrawn if the host says the card had already closed (#5208).
+  const googleReceipt = useRef<{ toolUseId: string; target: string } | null>(null);
+  const googleWithdrawn = useChatStore((s) => {
+    const id = googleReceipt.current?.toolUseId;
+    if (!id) return undefined;
+    for (const chat of [...Object.values(s.buffers), ...(s.draft ? [s.draft] : [])]) {
+      for (const message of chat.messages) {
+        const tool = message.toolCalls.find((t) => t.id === id);
+        if (tool) return tool.googleAnswer ? undefined : tool.googleClosed;
+      }
+    }
+    return undefined;
+  });
+  useEffect(() => {
+    const pending = googleReceipt.current;
+    if (!pending || !googleWithdrawn) return;
+    googleReceipt.current = null;
+    setReceipt({ text: googleWithdrawn === "expired" ? "Ended without an answer" : googleWithdrawn === "answered" ? "Answered on another device" : "No longer waiting", target: pending.target, effect: "google_read" });
+  }, [googleWithdrawn]);
   const networkReceipts = useChatStore(useShallow((s) =>
     [...Object.values(s.buffers), ...(s.draft ? [s.draft] : [])].flatMap((b) => b.networkReceipts ?? [])
   ));
@@ -426,10 +450,11 @@ export function ActivityPage() {
     toolUseId: string,
     approved: boolean,
     asked?: boolean,
-    networkScope?: import("@schlessera/brain-ui-sdk/protocol").NetworkApprovalScope
+    networkScope?: import("@schlessera/brain-ui-sdk/protocol").NetworkApprovalScope,
+    google?: GoogleReadChoice
   ) {
     const tool = approvals.find((a) => a.tool.id === toolUseId)?.tool;
-    const { receipt, frame } = approvalOutcome(tool, toolUseId, approved, asked, networkScope);
+    const { receipt, frame } = approvalOutcome(tool, toolUseId, approved, asked, networkScope, google);
     if (!frame) return;
     // Network approvals are host-owned (#4967): mark Sending… and wait for tool_resolution.
     if (tool?.approvalNetwork || tool?.approvalOrigin) {
@@ -444,9 +469,10 @@ export function ActivityPage() {
     }
     // A refused send keeps the card open and produces no decision receipt.
     if (!root.connection.send(frame)) return;
+    googleReceipt.current = tool?.approvalKind === "google" && google ? { toolUseId, target: receipt.target } : null;
     setReceipt(receipt);
     setDrained(inbox.length + approvals.length <= 1);
-    resolveToolApproval(key, toolUseId, approved);
+    resolveToolApproval(key, toolUseId, google ? google.choice !== "DENY_ONCE" : approved, google);
   }
   /**
    * The badge's one number (#684): live approvals plus open, non-FYI durable
@@ -734,8 +760,9 @@ export function ActivityPage() {
                           key={tool.id}
                           tool={tool}
                           origin={key ? `session ${key.slice(0, 8)}` : "this conversation"}
+                          tainted={key !== null && key === activeSessionId && activeTainted}
                           keys={keys}
-                          onDecide={(approved, always, networkScope) => decideApproval(key, tool.id, approved, always, networkScope)}
+                          onDecide={(approved, always, networkScope, google) => decideApproval(key, tool.id, approved, always, networkScope, google)}
                         />
                       ))}
                     </div>

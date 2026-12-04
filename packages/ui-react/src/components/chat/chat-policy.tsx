@@ -175,6 +175,16 @@ function useChatPolicyFacts(){
   return {facts,entries,projection,state,allowed,auth,scope};
 }
 
+/**
+ * The open chat is restricted (#5208): the host's own taint predicate
+ * (`sessionTaint`), read from the last projection this client holds, which
+ * a refresh or a disconnect keeps. A card shown in it carries the banner.
+ * With no projection at all, nothing is claimed.
+ */
+export function useActiveChatTainted():boolean {
+  return useChatPolicyFacts().facts.restricted;
+}
+
 const byObserved=(a:SafetyEvidence,b:SafetyEvidence)=>a.occurrence.observedAt-b.occurrence.observedAt||(BigInt(a.occurrence.sequence)<BigInt(b.occurrence.sequence)?-1:1);
 
 interface ChatPolicyControlProps {

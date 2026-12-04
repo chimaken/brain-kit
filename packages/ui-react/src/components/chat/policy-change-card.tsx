@@ -8,7 +8,7 @@ import { TURN_END_WORDS } from "../../voice/conversation-permissions.js";
 
 /** A policy approval retains the host's receipt in the same transcript slot. */
 export function PolicyChangeCard({ toolCall, onApproval }: {
-  toolCall: ToolCall; onApproval?: (id: string, approved: boolean, always?: boolean) => boolean | void;
+  toolCall: ToolCall; onApproval?: (id: string, approved: boolean, always?: boolean) => unknown;
 }) {
   const root = useBrainUiRoot(), api = useBrainApi();
   const sessionId = useChatStore(s => s.activeSessionId);

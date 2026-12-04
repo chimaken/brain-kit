@@ -1,4 +1,5 @@
 import { PolicyChangeCard } from "./policy-change-card.js";
+import { GoogleReadApproval, type ApprovalHandler } from "./google-read-approval.js";
 import { ToolSafetyIndicator } from "./safety-indicator.js";
 import { useBrainUiRoot } from "../../root-context.js";
 import { TextButton } from "@schlessera/brain-ui-kit";
@@ -55,7 +56,7 @@ export function ToolCallTimeline({
   turnId,
 }: {
   toolCalls: ToolCall[];
-  onApproval: (toolUseId: string, approved: boolean, always?: boolean) => void;
+  onApproval: ApprovalHandler;
   /** Parent message still streaming — keep the timeline open while work runs. */
   live?: boolean;
   turnId?: string;
@@ -117,7 +118,7 @@ export function ToolCallTimelineCell({
 }: {
   toolCalls: ToolCall[];
   toolIndex: number;
-  onApproval: (toolUseId: string, approved: boolean, always?: boolean) => void;
+  onApproval: ApprovalHandler;
   live: boolean;
   collapsed: boolean;
   onExpand: () => void;
@@ -207,7 +208,7 @@ function TimelineSummaryRow({
 type EntryProps = {
   toolCall: ToolCall;
   backendId: string;
-  onApproval: (toolUseId: string, approved: boolean, always?: boolean) => void;
+  onApproval: ApprovalHandler;
   turnId?: string;
 };
 
@@ -309,6 +310,8 @@ function ToolCallEntryView({
   // A coarse pointer's 8px mark reach (#5243) needs 8px clear of the card
   // below and the step above; nothing is added when there is no mark.
   if (toolCall.policyChange) return <div data-tool-call={toolCall.id}><div className="any-pointer-coarse:has-[[data-safety-indicator]]:py-[8px]"><ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/></div><PolicyChangeCard toolCall={toolCall} onApproval={onApproval} /></div>;
+  // Google's approval of a read is its own row (#5208): no tool ran under this id, and no result follows.
+  if (toolCall.approvalKind === "google") return <div data-tool-call={toolCall.id}><GoogleReadApproval toolCall={toolCall} onApproval={onApproval} /></div>;
   return (
     <div className="relative" data-tool-call={toolCall.id}>
       {/* Header row. Under a coarse pointer a safety mark reaches 8px past

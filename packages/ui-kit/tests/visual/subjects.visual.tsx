@@ -117,6 +117,7 @@ import * as gmLabels from "../../stories/google/GmailLabels.stories.js";
 import * as gmResults from "../../stories/google/GmailResultList.stories.js";
 import * as gmThread from "../../stories/google/GmailThread.stories.js";
 import * as gmMessage from "../../stories/google/GmailMessage.stories.js";
+import * as gReadApproval from "../../stories/google/GoogleReadApprovalCard.stories.js";
 import * as commandPalette from "../../stories/desktop/CommandPalette.stories.js";
 import * as sideRail from "../../stories/desktop/SideRail.stories.js";
 import * as iconButton from "../../stories/primitives/IconButton.stories.js";
@@ -671,6 +672,26 @@ const GMAIL: [story: unknown, name: string, width: 320 | 760 | 1280, height: num
   [gmMessage.EveryDetailState, "gmail-detail-states-phone", 320, 2600],
   [gmLabels.OverflowExpandedNarrow, "gmail-labels-phone", 320, 160],
 ];
+
+// Google's read approval (#5208, card design D1–D7), on the same matrix:
+// Brain's question over Google's inert message, every choice as one tap with
+// the session choice after Allow once, the taint banner, Google's own label
+// with a hidden character, a long query, the collapsed request opened, and
+// the one-line answered state, closed and opened. These catch a choice that
+// lost its effect chip, a message that stopped clamping or a quote rule that
+// went missing; the inertness itself is the stories' own play functions.
+const GOOGLE_READ: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
+  [gReadApproval.ThreadRead, "google-read-thread", 760, 640],
+  [gReadApproval.ThreadReadNarrow, "google-read-thread-phone", 320, 760],
+  [gReadApproval.Search, "google-read-search", 760, 600],
+  [gReadApproval.LongQueryNarrow, "google-read-long-query-phone", 320, 860],
+  [gReadApproval.TaintedNarrow, "google-read-tainted-phone", 320, 820],
+  [gReadApproval.UnknownChoiceLabelledNarrow, "google-read-unknown-choice-phone", 320, 760],
+  [gReadApproval.MessageHostile, "google-read-hostile-message", 760, 640],
+  [gReadApproval.GoogleRequestOpenNarrow, "google-read-request-open-phone", 320, 1200],
+  [gReadApproval.AnsweredOnce, "google-read-answered", 760, 120],
+  [gReadApproval.AnsweredOpenNarrow, "google-read-answered-open-phone", 320, 1200],
+];
 /** Like `inViewport`, with the outer window grown to fit, so a tall card is captured at 1:1 rather than scaled down. */
 async function inTallViewport(width: number, height: number, body: () => Promise<void>) {
   const frameBefore = { width: window.innerWidth, height: window.innerHeight };
@@ -685,7 +706,7 @@ async function inTallViewport(width: number, height: number, body: () => Promise
   expectFullScale();
 }
 for (const light of [false, true]) {
-  for (const [story, name, width, height] of [...GITHUB, ...GMAIL]) {
+  for (const [story, name, width, height] of [...GITHUB, ...GMAIL, ...GOOGLE_READ]) {
     test(`${name}${light ? ", on paper" : ""}`, async () => {
       await inTallViewport(width, height, async () => {
         await (light ? looksRightOnPaper(story, name) : looksRight(story, name));

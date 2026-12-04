@@ -948,6 +948,11 @@ signatures (every public export and the types it is made of)
         approvalOrigin?: string;
         approvalNetwork?: NetworkApprovalOffer;
         approvalSending?: boolean;
+        googleAnswer?: {
+            choice: string;
+            forSession?: boolean;
+        };
+        googleClosed?: "answered" | "expired" | "unlisted";
         restored?: true;
         approvalTurnId?: string;
         readOnly?: RestoredApprovalClosure;

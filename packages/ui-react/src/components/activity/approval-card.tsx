@@ -1,6 +1,8 @@
-import { ActionCard, Button } from "@schlessera/brain-ui-kit";
+import { ActionCard, Button, GoogleReadApprovalCard } from "@schlessera/brain-ui-kit";
 import type { KeyboardEvent } from "react";
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
+import { GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { googleReadApprovalFrame, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import { offersAlwaysAllow, type ToolCall } from "../../stores/chat-store.js";
 import { formatNetworkOriginLabel } from "../../stores/chat-slices/approvals.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
@@ -32,7 +34,17 @@ interface ApprovalCardProps {
   /** Where it came from, for the foot line. */
   origin: string;
   keys: boolean;
-  onDecide: (approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope) => void;
+  /** The card's chat is known to be restricted: a Google read card carries the banner (#5208). */
+  tainted?: boolean;
+  onDecide: (approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope, google?: GoogleReadChoice) => void;
+}
+
+/** What a Google read card's receipt says (#5208): the answer, not a bare "Allowed". */
+function googleReceipt(google: GoogleReadChoice): string {
+  if (google.forSession) return "Allowed for this session";
+  if (google.choice === "ALLOW_ONCE") return "Allowed once";
+  if (google.choice === "DENY_ONCE") return "Not allowed";
+  return google.choice.endsWith("_ALWAYS") ? "Always allowed" : "Answered";
 }
 
 const APPROVAL_CARD = "[data-approval-card]";
@@ -48,11 +60,19 @@ export function approvalOutcome(
   toolUseId: string,
   approved: boolean,
   asked?: boolean,
-  requestedScope?: NetworkApprovalScope
+  requestedScope?: NetworkApprovalScope,
+  google?: GoogleReadChoice
 ): {
   receipt: { text: string; target: string; effect: string };
   frame: Extract<ClientMessage, { type: "tool_approval" | "tool_denial" }> | null;
 } {
+  // A Google read card answers with exactly one of its own choices (#5208); a bare allow sends nothing.
+  if (approved && tool?.approvalKind === "google") {
+    return {
+      receipt: { text: google ? googleReceipt(google) : "Allowed", target: tool.name, effect: "google_read" },
+      frame: google ? googleReadApprovalFrame(tool, google) : null,
+    };
+  }
   const always = approved && asked === true && tool !== undefined && offersAlwaysAllow(tool);
   const advertisedScopes = tool?.approvalNetwork?.scopes;
   const scopeValid =
@@ -133,10 +153,10 @@ export function ApprovalCard(p: ApprovalCardProps) {
     ? formatNetworkOriginLabel(p.tool.approvalOrigin, networkOffer, p.tool.input)
     : undefined;
   const sending = p.tool.approvalSending === true;
-  function decide(card: HTMLElement | null, approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope) {
+  function decide(card: HTMLElement | null, approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope, google?: GoogleReadChoice) {
     if (sending) return;
     if (card) focusAfterDecision(card, APPROVAL_CARD, "[data-needs-you-heading]");
-    p.onDecide(approved, always, networkScope);
+    p.onDecide(approved, always, networkScope, google);
   }
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (!p.keys || sending) return;
@@ -156,6 +176,20 @@ export function ApprovalCard(p: ApprovalCardProps) {
     } else {
       decide(event.currentTarget, false);
     }
+  }
+  if (p.tool.approvalKind === "google") {
+    // The same card the transcript draws (D37), with every choice Google offers; no single-key answers.
+    const request = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(p.tool.input);
+    return (
+      <div data-approval-card="" tabIndex={-1} className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+        {request.success ? (
+          <GoogleReadApprovalCard request={request.data} tainted={p.tainted} onAnswer={sending ? undefined : (answer) => decide(cardOf(), true, undefined, undefined, answer)} />
+        ) : (
+          <Button label="Don't allow" icon="deny" tone="danger" size="sm" center block={false} disabled={sending} style={DENY_MOUNT} onClick={() => decide(cardOf(), false)} />
+        )}
+        <span className="px-1 text-[11px] text-muted-foreground">{p.origin}</span>
+      </div>
+    );
   }
   return (
     <div data-approval-card="" role="group" aria-label={`Approval: ${label}`} tabIndex={0} onKeyDown={onKeyDown} className="rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
