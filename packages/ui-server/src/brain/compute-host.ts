@@ -69,6 +69,8 @@ import type { GovernanceEventInput } from "../governance/events.js";
 import { sessionTaint } from "../governance/session-taint.js";
 import { ProviderMaskRefusedError } from "./provider-mask-refusal.js";
 import type { TurnBudgets } from "./turn-budgets.js";
+import { procedureCaller, trackedCaller, type SqliteWriter } from "../db/write-worker.js";
+import * as computeHostWrites from "./compute-host-writes.js";
 
 type CoreInternal = typeof import("@schlessera/brain/internal");
 type ComputeCaller = import("@schlessera/brain/internal").ComputeCaller;
@@ -177,6 +179,8 @@ interface ComputeReadiness {
 
 export interface ComputeHostOptions {
   db: Database;
+  /** Where the host's job records commit; without one they run on `db` (#5262). */
+  writer?: SqliteWriter;
   brainPath: string;
   /** Host compute state directory; null disables hosted compute (an ephemeral database). */
   stateDir: string | null;
@@ -592,9 +596,14 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
     },
   });
   const ledger = ledgerFor();
+  // Job records commit on the writer; every read of them waits for the
+  // records submitted before it.
+  const writes = trackedCaller(procedureCaller(db, computeHostWrites, undefined, options.writer));
 
-  const jobRow = (jobId: string): JobRow | null =>
-    db.query("SELECT * FROM compute_hosted_jobs WHERE job_id = ?").get(jobId) as JobRow | null;
+  const jobRow = async (jobId: string): Promise<JobRow | null> => {
+    await writes.tail();
+    return db.query("SELECT * FROM compute_hosted_jobs WHERE job_id = ?").get(jobId) as JobRow | null;
+  };
   const callerOf = (row: JobRow): ComputeCaller => ({
     kind: "hosted",
     principal: row.principal_id,
@@ -658,14 +667,9 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
   }
 
   /** Mark the host's row settled once; false when another path already did. */
-  function settleRow(row: JobRow): boolean {
+  async function settleRow(row: JobRow): Promise<boolean> {
     const at = now();
-    const changed =
-      db
-        .query(
-          "UPDATE compute_hosted_jobs SET settled_at = ? WHERE job_id = ? AND settled_at IS NULL",
-        )
-        .run(at, row.job_id).changes > 0;
+    const changed = await writes.call("settled", row.job_id, at);
     row.settled_at = at;
     return changed;
   }
@@ -713,7 +717,7 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
       }
     }
     if (row.observed !== key) {
-      db.query("UPDATE compute_hosted_jobs SET observed = ? WHERE job_id = ?").run(key, row.job_id);
+      await writes.call("observed", row.job_id, key);
       row.observed = key;
     }
     if (!job.settled || !job.terminal) return;
@@ -733,7 +737,7 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
       );
       return;
     }
-    if (!settleRow(row) || !store) return;
+    if (!(await settleRow(row)) || !store) return;
     const complete = job.cost.actual.coverage === "complete" && job.cost.actual.usd !== null;
     activityWrite("end", () =>
       store.endSpan(row.run_id, {
@@ -770,7 +774,7 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
       return false;
     }
     const store = options.activity?.store;
-    if (!settleRow(row) || !store) return true;
+    if (!(await settleRow(row)) || !store) return true;
     activityWrite("end", () =>
       store.endSpan(row.run_id, { outcome: "error", endedAt: now(), reason }),
     );
@@ -799,7 +803,7 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
   };
 
   async function visit(jobId: string): Promise<"keep" | "drop"> {
-    const row = jobRow(jobId);
+    const row = await jobRow(jobId);
     if (!row || row.settled_at !== null) return "drop";
     const ops = await opsForJob(row);
     if (!ops)
@@ -854,7 +858,7 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
               `hosted compute ${id} entered slow reconciliation after ${maxFailures} failed visits`,
               { error: cause, retrying: true },
             );
-            const row = jobRow(id),
+            const row = await jobRow(id),
               store = options.activity?.store;
             if (row && row.settled_at === null && store)
               activityWrite("stuck", () =>
@@ -946,10 +950,12 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
     return work;
   }
 
-  const openRows = (where = "", ...params: string[]): JobRow[] =>
-    db
+  const openRows = async (where = "", ...params: string[]): Promise<JobRow[]> => {
+    await writes.tail();
+    return db
       .query(`SELECT * FROM compute_hosted_jobs WHERE settled_at IS NULL${where}`)
       .all(...params) as JobRow[];
+  };
 
   // ------------------------------------------------------------- turn calls
 
@@ -1035,7 +1041,7 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
         // whichever principal the host authorized for it (R7): a re-login is
         // recorded on the job's run, another conversation sees no such job.
         const jobInput = (call as JobCall).input;
-        const row = jobRow(jobInput.job);
+        const row = await jobRow(jobInput.job);
         if (!row || row.session_id !== who.session) {
           return refusal("job_unknown", `no compute job ${jobInput.job} for this conversation`);
         }
@@ -1248,18 +1254,12 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
               settled_at: null,
               observed: null,
             };
-            db.query(`INSERT INTO compute_hosted_jobs (job_id, principal_id, session_id, turn_id, tool_use_id, instance, instance_config, run_id, created_at)
-              VALUES (?,?,?,?,?,?,?,?,?)`).run(
-              row.job_id,
-              row.principal_id,
-              row.session_id,
-              row.turn_id,
-              row.tool_use_id,
-              row.instance,
-              row.instance_config,
-              row.run_id,
-              row.created_at,
-            );
+            // Submitted now, so it commits before any later write or read of
+            // this job; a record that fails leaves the reservation to
+            // recovery's orphan settlement.
+            const { settled_at: _settled, observed: _observed, ...record } = row;
+            writes.call("created", record).catch((error: unknown) =>
+              log("ERROR", `compute job ${jobId} was not recorded: ${String(error)}`));
             startRun(row, {
               "brain.compute.provider": instance?.provider ?? null,
               "brain.compute.lease_seconds":
@@ -1291,7 +1291,7 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
           },
         });
         if (result.ok) {
-          const row = jobRow(result.job.id);
+          const row = await jobRow(result.job.id);
           if (row) {
             if (options.activity?.store)
               activityWrite("event", () =>
@@ -1322,10 +1322,10 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
       // turn cancels its own job as soon as the record exists.
       rememberCancelled(turnId);
       const pending = [...(turnCalls.get(turnId) ?? [])];
-      await cancelRows(openRows(" AND turn_id = ?", turnId), reason);
+      await cancelRows(await openRows(" AND turn_id = ?", turnId), reason);
       if (!pending.length) return;
       await Promise.allSettled(pending);
-      await cancelRows(openRows(" AND turn_id = ?", turnId), reason);
+      await cancelRows(await openRows(" AND turn_id = ?", turnId), reason);
     },
 
     endTurn(turnId) {
@@ -1333,14 +1333,14 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
     },
 
     async cancelSession(sessionId) {
-      await cancelRows(openRows(" AND session_id = ?", sessionId), "the conversation was deleted");
+      await cancelRows(await openRows(" AND session_id = ?", sessionId), "the conversation was deleted");
     },
 
     async recover() {
       // Core loads at boot only when hosted compute can matter: a bound
       // credential or an unsettled hosted job. An unconfigured host imports
       // nothing and stays off until one exists.
-      if (Object.keys(options.keys).length > 0 || openRows().length > 0) await coreModule();
+      if (Object.keys(options.keys).length > 0 || (await openRows()).length > 0) await coreModule();
       for (const provider of Object.keys(options.keys)) await builtin(provider);
       const disabled = disabledReason();
       // Only an operator who bound a credential expects compute to be on; an
@@ -1364,7 +1364,7 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
           );
         }
       }
-      for (const row of openRows()) {
+      for (const row of await openRows()) {
         // Reattach: keep the run alive in Activity and visit it once now, so a
         // job that finished while the host was down settles its ledger once.
         if (options.activity?.store)
@@ -1390,7 +1390,7 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
       // A provider with its own remote expiry stops on its own; anything else
       // would run unbounded while the host is down, so it is cancelled now.
       const unbounded: JobRow[] = [];
-      for (const row of openRows()) {
+      for (const row of await openRows()) {
         let provider: string | null = null;
         try {
           provider = InstanceSummary.parse(JSON.parse(row.instance_config)).provider;
@@ -1400,6 +1400,8 @@ export function createComputeHost(options: ComputeHostOptions): ComputeHost {
         if (!provider || (await builtin(provider)).remoteExpiry !== true) unbounded.push(row);
       }
       await cancelRows(unbounded, "the host shut down and this provider has no remote expiry");
+      // Every job record submitted before close commits before the writer closes.
+      await writes.settled();
       tracked.clear();
       if (timer) clearTimeout(timer);
       timer = undefined;
