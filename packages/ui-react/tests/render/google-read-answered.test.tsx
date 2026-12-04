@@ -1324,7 +1324,8 @@ describe("the grant list's other answers from the host (#5384)", () => {
         expect(ends(), `UNDECODABLE_END_SENT_ONCE: ${answer}`).toEqual([{ id: "grant-threads" }]);
         await settle();
         expect(standing(page, root), `UNDECODABLE_END_LEAVES_THE_GRANT_LIVE: ${answer}`).toEqual(THREADS_LIVE);
-        expect(gets(), `UNDECODABLE_END_READS_NOTHING: ${answer}`).toBe(before);
+        // A 2xx End whose body cannot be decoded may have ended the grant: the list is read again, and names it still held (#5439).
+        expect(gets(), `UNDECODABLE_END_READS_THE_LIST_ONLY_FOR_A_2XX: ${answer}`).toBe(answer === "a 2xx answer" ? before + 1 : before);
         expect(ends(), `UNDECODABLE_END_SENDS_NOTHING_MORE: ${answer}`).toEqual([{ id: "grant-threads" }]);
       } finally { page.done(); }
     });
@@ -2039,7 +2040,9 @@ describe("the grant list's other answers from the host (#5384)", () => {
             expect(root.stores.connection.getState().lastError, `THE_REPORT_IS_THE_STORES_LAST_ERROR: ${shape}, ${control}`).toMatchObject(END_REPORT[failure]);
             expect(reports.endingAtEach, `THE_REPORT_COMES_AFTER_THE_GRANT_IS_BACK_TO_LIVE: ${shape}, ${control}`).toEqual([[]]);
             expect(standing(page, root), `A_FAILED_END_STILL_LEAVES_THE_GRANT_LIVE_AND_ITS_END_READY: ${shape}, ${control}`).toEqual(THREADS_LIVE);
-            expect(reads(), `A_FAILED_END_READS_NOTHING: ${shape}, ${control}`).toBe(before);
+            // A lost End reads the list once, and here it lists the grant still held (#5439); a refused End reads nothing.
+            if (failure === "refused") expect(reads(), `A_REFUSED_END_READS_NOTHING: ${shape}, ${control}`).toBe(before);
+            else expect(reads(), `A_LOST_END_READS_THE_LIST_ONCE: ${shape}, ${control}`).toBe(before + 1);
             expect(ends(), `A_FAILED_END_SENDS_NOTHING_MORE: ${shape}, ${control}`).toBe(1);
             expect(fallback(page), `A_FAILED_END_LEAVES_THE_CHAT_DRAWN: ${shape}, ${control}`).toBeNull();
           } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
@@ -2201,6 +2204,133 @@ describe("the grant list's other answers from the host (#5384)", () => {
         } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
       });
     }
+
+    describe("an End whose answer was lost reads the list again (#5439)", () => {
+      // An unreadable or unreachable End may have reached the host, which may have ended the grant: only the
+      // answer was lost. A refused End did not end it.
+      const LOST: Failure[] = ["unreadable", "unreachable"];
+      const LOST_SHAPES = END_SHAPES.filter((s) => s.failure !== "refused");
+
+      /**
+       * List reads that answer `live()` until `hold()`; after it, each read waits until the test answers it
+       * with `answer()`, or rejects it with what `answer()` throws.
+       */
+      function heldReads() {
+        const held: ((answer: () => unknown) => void)[] = [];
+        let holding = false;
+        const read = () => (holding
+          ? new Promise((resolve, reject) => { held.push((answer) => { try { resolve(answer()); } catch (error) { reject(error); } }); })
+          : live());
+        return { held, read, hold: () => { holding = true; } };
+      }
+
+      for (const { shape, failure, open, fail } of LOST_SHAPES) {
+        for (const control of CONTROLS) {
+          test(`the ${control}'s End, failed ${shape}, reads the list once, offers no End and shows nothing live until it answers, then shows what it answers`, async () => {
+            const rereads = heldReads();
+            const { root, reads, ends } = open(rereads.read, fail);
+            const reports = endReportsOf(root);
+            const label = `${shape}, ${control}`;
+            let page: ReturnType<typeof openChat> | undefined;
+            /** Presses the End for the `press`th time, lets it fail, and checks the grant while the list is read again. */
+            const pressWhileReadsWait = async (press: number) => {
+              const before = reads();
+              fireEvent.click(endOn(page!, control));
+              expect(ends(), `ONE_END_PER_PRESS: press ${press}, ${label}`).toBe(press);
+              await settle();
+              expect(reads(), `A_LOST_END_READS_THE_LIST_ONCE: press ${press}, ${label}`).toBe(before + 1);
+              expect(reports.seen, `A_LOST_END_REPORTS_ITS_KIND_ON_EVERY_PRESS: press ${press}, ${label}`).toEqual(Array.from({ length: press }, () => END_REPORT[failure]));
+              const waiting = standing(page!, root);
+              expect({ row: waiting.rows[0]?.state, unconfirmed: waiting.unconfirmed, verified: waiting.store?.verified }, `NOT_LIVE_UNTIL_THE_READ_ANSWERS: press ${press}, ${label}`)
+                .toEqual({ row: "unverified", unconfirmed: true, verified: false });
+              expect({ row: waiting.rows[0]?.end, line: waiting.lines[0]?.end }, `NO_END_UNTIL_THE_READ_ANSWERS: press ${press}, ${label}`).toEqual({ row: [], line: [] });
+              expect(waiting, `DRAWN_AS_A_FAILED_READ_LEAVES_IT: press ${press}, ${label}`).toEqual(unconfirmed(1));
+              expect(rereads.held, `the read is held: press ${press}, ${label}`).toHaveLength(press);
+            };
+            try {
+              page = openChat(root, { boundary: true });
+              await answeredLive(page);
+              expect(standing(page, root), `the grant is listed live, its End ready on the list and the line: ${label}`).toEqual(THREADS_LIVE);
+              const before = reads();
+              rereads.hold();
+              // The first End never reached the host: the list still names the grant.
+              await pressWhileReadsWait(1);
+              rereads.held[0]!(live);
+              await settle();
+              expect(standing(page, root), `A_GRANT_THE_HOST_STILL_HOLDS_IS_LIVE_WITH_ITS_END_READY: ${label}`).toEqual(THREADS_LIVE);
+              // The second End reached the host, and only its answer was lost: the list names the grant no more.
+              await pressWhileReadsWait(2);
+              rereads.held[1]!(() => ({ grants: [] }));
+              await settle();
+              expect(standing(page, root), `A_GRANT_THE_HOST_NO_LONGER_HOLDS_IS_ENDED: ${label}`).toEqual(ENDED);
+              expect(reads(), `ONE_READ_PER_LOST_END: ${label}`).toBe(before + 2);
+              expect(ends(), `ONE_END_PER_PRESS_IN_ALL: ${label}`).toBe(2);
+              expect(reports.seen, `THE_READS_REPORT_NOTHING: ${label}`).toEqual([END_REPORT[failure], END_REPORT[failure]]);
+              expect(fallback(page), `THE_CHAT_STAYS_DRAWN: ${label}`).toBeNull();
+            } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+          });
+        }
+      }
+
+      for (const { name, open, fail } of TRANSPORTS) {
+        for (const control of CONTROLS) {
+          test(`${name}: the ${control}'s refused End reads nothing, and the grant is live with its End ready at once`, async () => {
+            const rereads = heldReads();
+            const { root, reads, ends } = open(rereads.read, fail.refused);
+            const reports = endReportsOf(root);
+            const label = `${name}, ${control}`;
+            let page: ReturnType<typeof openChat> | undefined;
+            try {
+              page = openChat(root, { boundary: true });
+              await answeredLive(page);
+              const before = reads();
+              // A read sent now would wait, and the grant would wait unconfirmed with it.
+              rereads.hold();
+              fireEvent.click(endOn(page, control));
+              expect(ends(), `ONE_END_PER_PRESS: ${label}`).toBe(1);
+              await settle();
+              expect(reads(), `A_REFUSED_END_READS_NOTHING: ${label}`).toBe(before);
+              expect(standing(page, root), `A_REFUSED_END_LEAVES_THE_GRANT_LIVE_WITH_ITS_END_READY: ${label}`).toEqual(THREADS_LIVE);
+              expect(reports.seen, `A_REFUSED_END_REPORTS_ITS_KIND_ONCE: ${label}`).toEqual([END_REPORT.refused]);
+            } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+          });
+        }
+      }
+
+      for (const { name, open, fail } of TRANSPORTS) {
+        for (const lost of LOST) {
+          for (const failure of KINDS) {
+            for (const control of CONTROLS) {
+              test(`${name}: the ${control}'s End failed as ${lost}, then the list read again fails as ${failure}: the list is unconfirmed, reports its own failure once, and the next good read decides`, async () => {
+                let list: Failure | "live" | "ended" = "live";
+                const { root, reads } = open(() => (list === "live" ? live() : list === "ended" ? { grants: [] } : fail[list]()), fail[lost]);
+                const reports = endReportsOf(root);
+                const label = `${name}, ${lost}, ${failure}, ${control}`;
+                let page: ReturnType<typeof openChat> | undefined;
+                try {
+                  page = openChat(root, { boundary: true });
+                  await answeredLive(page);
+                  const before = reads();
+                  list = failure;
+                  fireEvent.click(endOn(page, control));
+                  await settle();
+                  expect(reads(), `A_LOST_END_READS_THE_LIST_ONCE: ${label}`).toBe(before + 1);
+                  expect(standing(page, root), `A_FAILED_READ_AFTER_A_LOST_END_LEAVES_THE_LIST_UNCONFIRMED: ${label}`).toEqual(unconfirmed(1));
+                  expect(reports.seen, `THE_FAILED_READ_REPORTS_THE_LISTS_FAILURE_ONCE: ${label}`).toEqual([END_REPORT[lost], REPORT[failure]]);
+                  // The next read that succeeds decides: the host lists the grant no more, so it is ended.
+                  list = "ended";
+                  page.answered(record("a2", "t1", AT + 2, "Wool for the shroud", GRANT));
+                  await settle();
+                  expect(reads(), `one more read for line a2: ${label}`).toBe(before + 2);
+                  expect(standing(page, root), `THE_NEXT_GOOD_READ_DECIDES: ${label}`).toEqual({ ...ENDED, lines: [LINE_ENDED, LINE_ENDED] });
+                  expect(reports.seen, `NOTHING_MORE_IS_REPORTED: ${label}`).toEqual([END_REPORT[lost], REPORT[failure]]);
+                } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
+              });
+            }
+          }
+        }
+      }
+    });
   });
 });
 
