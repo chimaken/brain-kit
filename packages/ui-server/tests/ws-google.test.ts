@@ -462,3 +462,56 @@ for (const fault of ["the write's reply is lost", "the credential is lost after 
     expect(rows, "GOOGLE_WS_5433_ROW_LEFT").toEqual({ n: 1 });
     expect(listed, "GOOGLE_WS_5433_NOT_LISTED").toEqual([]);
   }, 60_000);
+
+// ── #5450: grants the host voided stay void when the delete fails, until a delete succeeds or the host restarts ──
+
+for (const loss of ["reads unavailable", "reads as another account"] as const)
+  test(`google session grants voided because the credential ${loss}, with the delete refused, are neither listed nor used once it reads the same again (#5450)`, async () => {
+    const mail = ithacaMail()[`get_thread ${HALL}`]!;
+    const results: Result[] = [];
+    let credential: "same" | "lost" = "same", cards = 0;
+    let app: Awaited<ReturnType<typeof createApp>> | undefined;
+    let afterVoid: unknown, rows: unknown, listed: unknown;
+    const outcome = await hostedTurn("pi", async call => {
+      // The owner allows the thread read for the session: one grant.
+      results.push(await call("brain_google_gmail_read", { target: "thread", id: HALL, view: "structured" }));
+      // A read while the credential is lost: the host voids the brain's grants, and the database refuses the delete.
+      credential = "lost";
+      results.push(await call("brain_google_gmail_read", { target: "thread", id: HALL, view: "structured" }));
+      afterVoid = app!.db.query("SELECT COUNT(*) AS n FROM google_read_grants").get();
+      // The credential reads as the same credential grant again.
+      credential = "same";
+      results.push(await call("brain_google_gmail_read", { target: "thread", id: HALL, view: "structured" }));
+    }, {
+      scenario: { [`get_thread ${HALL}`]: [{ result: prompt() }, mail, { result: prompt() }, mail] },
+      // The first card allows the session; a later card allows only its own read.
+      answer: frame => frame.type === "tool_approval_request" ? { type: "tool_approval", toolUseId: frame.toolUseId, turnId: frame.turnId,
+        updatedInput: { choice: "ALLOW_ONCE" }, forSession: cards++ === 0, channel: "card" } : undefined,
+      prepare: ready => {
+        app = ready;
+        const google = ready.wsHost.google!, status = google.status.bind(google);
+        const spy = spyOn(google, "status").mockImplementation(async (...args) => {
+          const current = await status(...args);
+          if (credential === "same") return current;
+          return loss === "reads unavailable" ? { ...current, state: "unavailable" as const, reason: "home_unset" as const }
+            : { ...current, account: { ...current.account!, email: "eurylochus@example.com" } };
+        });
+        cleanups.push(() => { spy.mockRestore(); });
+        // The database refuses every delete of a grant row before it removes anything: the void's delete fails.
+        ready.db.run("CREATE TRIGGER refuse_grant_delete BEFORE DELETE ON google_read_grants BEGIN SELECT RAISE(ABORT, 'The loom ledger refused the delete'); END");
+      },
+      inspect: async (ready, _reload, _frames, principal) => {
+        rows = ready.db.query("SELECT COUNT(*) AS n FROM google_read_grants").get();
+        listed = await routeGrants(ready, principal);
+      },
+    });
+    const approvals = outcome.audit.map(event => (event.payload as { approvals?: unknown[] }).approvals ?? []);
+    expect(results[0], "GOOGLE_WS_5450_SESSION_GRANTED").toMatchObject({ ok: true });
+    expect(results[1], "GOOGLE_WS_5450_LOST_READ_REFUSED").toMatchObject({ ok: false });
+    expect(afterVoid, "GOOGLE_WS_5450_VOID_REFUSED").toEqual({ n: 1 });
+    // The later read raises a card again: the earlier grant does not answer it.
+    expect(approvals.at(-1), "GOOGLE_WS_5450_LATER_READ_NOT_ANSWERED_BY_THE_GRANT").toEqual([{ tool: "get_thread", answeredBy: "card", choice: "ALLOW_ONCE", reason: null }]);
+    expect(results[2], "GOOGLE_WS_5450_LATER_READ_ANSWERED").toMatchObject({ ok: true });
+    expect(rows, "GOOGLE_WS_5450_ROW_LEFT").toEqual({ n: 1 });
+    expect(listed, "GOOGLE_WS_5450_NOT_LISTED").toEqual([]);
+  }, 60_000);

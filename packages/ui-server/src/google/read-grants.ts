@@ -68,8 +68,10 @@ export function setup(db: Database) {
       id.parse(epoch); db.query("DELETE FROM google_read_grants WHERE host_epoch<>?").run(epoch);
       db.query("DELETE FROM google_read_answers WHERE selected=0").run();
     },
-    invalidate(brainId: string): void {
-      id.parse(brainId); db.query("DELETE FROM google_read_grants WHERE brain_id=?").run(brainId);
+    /** Deletes every grant of the brain but `keep`: a void sent again keeps the grants written after it (#5450). */
+    invalidate(brainId: string, keep: string[] = []): void {
+      id.parse(brainId); z.array(id).parse(keep);
+      db.query("DELETE FROM google_read_grants WHERE brain_id=? AND id NOT IN (SELECT value FROM json_each(?))").run(brainId, JSON.stringify(keep));
     },
     reconcile(raw: GoogleReadGrantContext): void {
       const c = contextSchema.parse(raw); db.transaction(() => reconcile(c)).immediate();
@@ -157,6 +159,19 @@ export function setup(db: Database) {
 /** At most this many answered records are replayed per chat, the newest ones. */
 export const GOOGLE_READ_ANSWER_REPLAY_LIMIT = 500;
 
+/** A void whose delete has not succeeded yet (#5450): the grants written after it, and whether a retry has failed. */
+type VoidMark = { after: Set<string>; retryFailed: boolean };
+
+/**
+ * An error's class and code, never its message, as `errorClass` (`read-items.ts`) does. Not imported from there:
+ * the write worker loads this module, and that one would bring the Gmail item code into it.
+ */
+function failureClass(error: unknown): string {
+  const name = error instanceof Error ? error.name : typeof error;
+  const code = (error as { code?: unknown } | null)?.code;
+  return `${name}${typeof code === "string" ? `:${code}` : ""}`.slice(0, 64);
+}
+
 export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, report?: (message: string) => void) {
   const call = procedureCaller(db, { url, setup }, undefined, writer);
   /**
@@ -180,15 +195,59 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
    * deletes the row, or the first reconcile after it does when that cleanup fails.
    */
   const withdrawn = new Set<string>();
+  /**
+   * Brains whose grants this host has voided, while no delete of them has succeeded yet (#5450). `list` and
+   * `reserve` skip every grant of such a brain except those in `after`. A void is marked before its delete is
+   * sent, and each grant write adds its id to `after` before it is sent. The write worker runs calls in the order
+   * they are sent, so a grant sent before the void is written before its delete runs: the delete removes it, or it
+   * stays hidden when the delete fails. A grant sent after the void is written after the delete and stays usable.
+   * A failed void is sent again by the next `reconcile`, keeping `after`. The mark ends when a delete succeeds, or
+   * with the process: after a restart the old epoch keeps the grants unusable and unlisted.
+   */
+  const voided = new Map<string, VoidMark>();
+  const hidden = (brainId: string, grantId: string) => {
+    const mark = voided.get(brainId);
+    return !!mark && !mark.after.has(grantId);
+  };
+  /** A later void of the same brain replaces the mark, so only the latest one's success ends it. */
+  const unmark = (brainId: string, mark: VoidMark) => { if (voided.get(brainId) === mark) voided.delete(brainId); };
+  /** A report that fails changes nothing. */
+  const tell = (message: string) => { try { report?.(message); } catch { /* Dropped. */ } };
   return {
     clearOldEpochs: (epoch: string) => call("clearOldEpochs", epoch),
-    invalidate: (brainId: string) => call("invalidate", brainId),
-    reconcile: (c: GoogleReadGrantContext) => call("reconcile", c),
-    grant: (c: GoogleReadGrantContext, operation: Operation, grantId: string) => call("grant", c, operation, grantId),
-    /** A withdrawn grant answers nothing, even though its reservation was counted. */
+    /** Hides the brain's grants before the delete is sent, so they stay hidden when it fails. */
+    invalidate: async (brainId: string) => {
+      const mark: VoidMark = { after: new Set<string>(), retryFailed: false };
+      voided.set(brainId, mark);
+      try {
+        await call("invalidate", brainId);
+      } catch (error) {
+        tell(`Google read grants the host voided could not be deleted (${failureClass(error)}); they stay hidden, and the next check deletes them again.`);
+        throw error;
+      }
+      unmark(brainId, mark);
+    },
+    reconcile: async (c: GoogleReadGrantContext) => {
+      const mark = voided.get(c.brainId);
+      // A failed void is sent again. If it fails again, its grants stay hidden and the next check tries again.
+      // That is said once per void, so a fault that lasts does not fill the log.
+      if (mark) {
+        await call("invalidate", c.brainId, [...mark.after]).then(() => unmark(c.brainId, mark), (error: unknown) => {
+          if (mark.retryFailed) return;
+          mark.retryFailed = true;
+          tell(`Google read grants the host voided still could not be deleted (${failureClass(error)}); they stay hidden, and each check tries again.`);
+        });
+      }
+      await call("reconcile", c);
+    },
+    grant: (c: GoogleReadGrantContext, operation: Operation, grantId: string) => {
+      voided.get(c.brainId)?.after.add(grantId);
+      return call("grant", c, operation, grantId);
+    },
+    /** A withdrawn or voided grant answers nothing, even though its reservation was counted. */
     reserve: async (c: GoogleReadGrantContext, operation: Operation) => {
       const grant = await call("reserve", c, operation);
-      return grant && !withdrawn.has(grant.id) ? grant : null;
+      return grant && !withdrawn.has(grant.id) && !hidden(grant.brain_id, grant.id) ? grant : null;
     },
     /** Called before the end of a grant the approval declined, so the grant is skipped even if the end fails. */
     withdraw(grantId: string): void { withdrawn.add(grantId); },
@@ -246,7 +305,7 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
       return db.query<GrantRow, (string | number)[]>(`SELECT * FROM google_read_grants WHERE ${where}
         AND host_epoch=? AND policy_hash=? AND expires_at>? AND answered_count<? ORDER BY granted_at,id`)
         .all(...scope(c), c.hostEpoch, c.policyHash, c.now, GOOGLE_READ_GRANT_LIMITS.requests)
-        .filter(row => !withdrawn.has(row.id))
+        .filter(row => !withdrawn.has(row.id) && !hidden(row.brain_id, row.id))
         .map(row => ({ id: row.id, operation: row.operation, grantedAt: row.granted_at, expiresAt: row.expires_at,
           answeredCount: row.answered_count, limit: GOOGLE_READ_GRANT_LIMITS.requests }));
     },

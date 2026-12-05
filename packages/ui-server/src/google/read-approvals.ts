@@ -77,7 +77,8 @@ export function createGoogleReadApprovals(options: {
     // A turn whose policy names no account says nothing about the credential, so it voids no grant.
     if (!account || !hash) return null;
     const status = await options.credential.status(account);
-    // Disconnect, revocation or another account: every read grant of this brain is void.
+    // Disconnect, revocation or another account: every read grant of this brain is void. The store hides them
+    // before the delete, so they stay void when it fails, and its next reconcile tries the delete again (#5450).
     if (status.state !== "available" || !googleAccountsMatch(account, status.account?.email)) {
       await storage.store.invalidate(storage.brainId);
       report(`Google read grants voided: ${status.state !== "available" ? `the credential is unavailable (${status.reason})` : "the credential belongs to another account"}.`);
