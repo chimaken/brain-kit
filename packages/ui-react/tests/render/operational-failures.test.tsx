@@ -104,3 +104,22 @@ test("a silence stop whose speech service fails while finishing reports it, and 
   expect(root.stores.voice.getState().reviewText, "what was heard is kept for review").toContain("Bind me to the mast.");
   expect(warnings.map((w) => String(w[0])), "the failure is reported").toContain("[voice] Dictation stopped after silence, but the speech service failed while finishing:");
 });
+
+test("an inbox that cannot be read is reported once per outage, not on every poll (#5264)", async () => {
+  const warnings = captureWarnings();
+  let up = false;
+  const api = { activityInbox: async () => { if (!up) throw new Error("503 Service Unavailable"); return { intents: [] }; } } as unknown as BrainApi;
+  const store = createActivityStore({ api, apiBase: () => "", request: async () => new Response(null, { status: 404 }), storage: () => null, storageKey: (key) => key });
+  try {
+    await store.getState().loadInbox();
+    await store.getState().loadInbox();
+    expect(warnings.map((w) => String(w[0])), "two failed reads, one report").toEqual(["[activity] Reading the inbox failed:"]);
+    up = true;
+    await store.getState().loadInbox();
+    up = false;
+    await store.getState().loadInbox();
+    expect(warnings, "a new outage is reported again").toHaveLength(2);
+  } finally {
+    store.dispose();
+  }
+});

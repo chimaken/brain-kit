@@ -54,6 +54,8 @@ export function createActivityStore(env: StoreEnvironment) {
   const { api } = env;
   let disposed = false;
   let generation = 0;
+  /** The inbox could not be read last time: a failure is said once per outage, not on every poll (#5264). */
+  let inboxFailing = false;
   const store = createStore<ActivityState>((set, get) => ({
     supported: false,
     lifecycles: {},
@@ -71,9 +73,12 @@ export function createActivityStore(env: StoreEnvironment) {
       const epoch = generation;
       try {
         const { intents } = await api.activityInbox();
+        inboxFailing = false;
         if (!disposed && epoch === generation) set({ inbox: intents });
-      } catch {
+      } catch (error) {
         // Badge absence over a crash — the inbox is reachable from Activity.
+        if (!inboxFailing) console.warn("[activity] Reading the inbox failed:", error);
+        inboxFailing = true;
       }
     },
 

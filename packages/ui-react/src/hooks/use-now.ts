@@ -7,8 +7,11 @@ let timer: ReturnType<typeof setTimeout> | null = null;
 /**
  * One shared timer, set for the earliest consumer due (#5264). Each consumer
  * keeps its own schedule: one that joins or leaves never restarts another's,
- * and a beat that fires late is followed by the next on schedule.
+ * and a beat that fires late is followed by the next on schedule. Beats fall
+ * on whole multiples of a consumer's cadence, so consumers of one cadence
+ * tick together in one wake-up, whenever each mounted.
  */
+const nextBeat = (intervalMs: number, after: number) => (Math.floor(after / intervalMs) + 1) * intervalMs;
 function schedule() {
   if (timer) clearTimeout(timer);
   timer = null;
@@ -22,9 +25,8 @@ function tick() {
   const t = Date.now();
   for (const [listener, cadence] of listeners) {
     if (cadence.next > t) continue;
-    // The next beat stays on this consumer's own schedule; one missed whole stops being owed.
-    cadence.next += cadence.intervalMs;
-    if (cadence.next <= t) cadence.next = t + cadence.intervalMs;
+    // The next beat stays on the cadence's grid; one missed whole is not owed.
+    cadence.next = nextBeat(cadence.intervalMs, t);
     listener(t);
   }
   schedule();
@@ -40,7 +42,7 @@ function tick() {
 export function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    listeners.set(setNow, { intervalMs, next: Date.now() + intervalMs });
+    listeners.set(setNow, { intervalMs, next: nextBeat(intervalMs, Date.now()) });
     schedule();
     return () => {
       listeners.delete(setNow);

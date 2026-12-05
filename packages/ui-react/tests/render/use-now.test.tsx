@@ -22,7 +22,8 @@ afterEach(() => {
   Object.defineProperty(Date, "now", savedNow);
 });
 
-const START = 1_000_000;
+// A whole multiple of every cadence used here: beats fall on each cadence's multiples.
+const START = 60_000_000;
 function controlledClock() {
   let now = START;
   let seq = 0;
@@ -109,4 +110,17 @@ test("a beat that fires late is followed by the next on schedule: a one-second l
   expect(read(view.container, "label"), "the next beat is on schedule, not skipped").toBe(3000);
   clock.advance(1000);
   expect(read(view.container, "label")).toBe(4000);
+});
+
+test("labels of one cadence mounted at different moments tick together, in one wake-up (#5264)", () => {
+  const clock = controlledClock();
+  const view = render(<Label every={1000} name="first" />);
+  clock.advance(300);
+  view.rerender(<><Label every={1000} name="first" /><Label every={1000} name="second" /></>);
+  expect(clock.pending(), "one shared timer").toBe(1);
+  clock.advance(700);
+  expect(read(view.container, "first"), "both tick on the shared beat").toBe(1000);
+  expect(read(view.container, "second")).toBe(1000);
+  clock.advance(1000);
+  expect([read(view.container, "first"), read(view.container, "second")]).toEqual([2000, 2000]);
 });

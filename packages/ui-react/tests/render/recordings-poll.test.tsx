@@ -32,19 +32,24 @@ function row(id: string): Recording {
 }
 
 test("three transcribing rows share one poll, which stops with the last of them", () => {
-  const polls = new Map<number, number>();
+  const polls = new Map<number, { every: number; run: () => void }>();
   let seq = 0;
-  Object.defineProperty(globalThis, "setInterval", { ...saved[0]![1], value: (_run: () => void, every = 0) => { polls.set(++seq, every); return seq; } });
+  Object.defineProperty(globalThis, "setInterval", { ...saved[0]![1], value: (run: () => void, every = 0) => { polls.set(++seq, { every, run }); return seq; } });
   Object.defineProperty(globalThis, "clearInterval", { ...saved[1]![1], value: (id: number) => { polls.delete(id); } });
   const root = createBrainUiRoot({ storage: null });
   roots.push(root);
-  const store = { syncTranscriptions: async () => undefined, subscribe: () => () => {} } as unknown as RecordingStore;
+  let syncs = 0;
+  const store = { syncTranscriptions: async () => { syncs++; }, subscribe: () => () => {} } as unknown as RecordingStore;
   const item = (id: string) => <RecordingItem key={id} row={row(id)} offline={false} store={store} onDiscard={async () => {}} onAccepted={() => {}} />;
   const view = render(<BrainUiProvider root={root}>{["ithaca", "aeaea", "ogygia"].map(item)}</BrainUiProvider>);
-  const running = () => [...polls.values()].filter((every) => every === POLL_MS).length;
-  expect(running(), "one poll for three rows").toBe(1);
+  const running = () => [...polls.values()].filter((poll) => poll.every === POLL_MS);
+  expect(running(), "one poll for three rows").toHaveLength(1);
+  // The one poll reads this store's transcriptions once a beat, for all three rows.
+  const before = syncs;
+  running()[0]!.run();
+  expect(syncs - before, "each beat syncs the store once").toBe(1);
   view.rerender(<BrainUiProvider root={root}>{["ithaca"].map(item)}</BrainUiProvider>);
-  expect(running(), "the poll stays while a row waits on it").toBe(1);
+  expect(running(), "the poll stays while a row waits on it").toHaveLength(1);
   view.unmount();
-  expect(running(), "and stops with the last").toBe(0);
+  expect(running(), "and stops with the last").toHaveLength(0);
 });
