@@ -261,7 +261,7 @@ export function SessionStrip(p: SessionStripProps) {
   useEffect(() => {
     if (!empty || !sheet) return;
     dismiss();
-  }, [empty, sheet]);
+  }, [empty, sheet, dismiss]);
 
   // Shift+Tab from the composer is meant to land on the keyboard summary. A
   // caller that derives `keyboardOpen` from the composer's focus redraws the

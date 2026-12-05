@@ -592,7 +592,14 @@ export function MapView(p: MapViewProps) {
   // placement even when the map width itself has not changed.
   const placementKey = JSON.stringify([W, H, numbered, p.coordChip, src[0].lat, src[0].lon, placed]);
   const [callouts, setCallouts] = useState<{key: string; boxes: (LabelBox | undefined)[]; hiddenGrid: number[]}>({key: "", boxes: [], hiddenGrid: []});
+  // The placement's inputs as this commit drew them; the effect below runs
+  // only when the key changes, and the key carries the same values.
+  const placement = useRef({ W, numbered, placed });
   useLayoutEffect(() => {
+    placement.current = { W, numbered, placed };
+  });
+  useLayoutEffect(() => {
+    const { W, numbered, placed } = placement.current;
     const node = viewportRef.current;
     if (!node || numbered) return;
     const labels = [...node.querySelectorAll<HTMLElement>("[data-map-label]")];

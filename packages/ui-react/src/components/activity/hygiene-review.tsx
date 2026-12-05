@@ -107,7 +107,9 @@ export function useHygieneReview() {
     setMediaReceiptId(null);
     resumeAwaited.current = false;
     return () => {
+      // oxlint-disable-next-line react-hooks/exhaustive-deps -- a counter: the cleanup bumps its latest value to drop replies still in flight.
       request.current++;
+      // oxlint-disable-next-line react-hooks/exhaustive-deps -- a counter: the cleanup bumps its latest value to drop replies still in flight.
       commandRequest.current++;
     };
   }, [root]);

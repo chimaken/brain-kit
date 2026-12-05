@@ -264,12 +264,15 @@ export function ScaleList(p: ScaleListProps) {
     return rootRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"]`) ?? null;
   }
 
+  // The other inputs only matter with a target, which the run consumes: a
+  // change to them with none set runs nothing.
+  const onComplete = p.onComplete;
   useEffect(() => {
     if (!focusTarget) return;
     setFocusTarget(null);
     if (focusTarget.submit) {
       const buttons = rootRef.current?.querySelectorAll<HTMLElement>('[data-submit] [role="button"]');
-      if (embedded) p.onComplete?.();
+      if (embedded) onComplete?.();
       else buttons?.[buttons.length - 1]?.focus();
     } else if (focusTarget.note) {
       rowEl(focusTarget.note)?.querySelector<HTMLInputElement>("input")?.focus();
@@ -277,7 +280,7 @@ export function ScaleList(p: ScaleListProps) {
       rowEl(focusTarget.row)?.scrollIntoView?.({ block: "nearest" });
       focusRow(focusTarget.row);
     }
-  }, [focusTarget]);
+  }, [focusTarget, embedded, onComplete]);
 
   function focusRow(id: string) {
     const row = rowEl(id);

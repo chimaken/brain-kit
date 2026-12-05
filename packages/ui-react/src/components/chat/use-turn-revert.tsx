@@ -38,20 +38,22 @@ export function useTurnRevert(sessionId: string | null, turnId: string | undefin
     try { const next = await root.api.turnRevertReceipt(sessionId, receipt.sourceTurnId, receipt.id); accept(next, ownKey); }
     catch { if (identity.current === ownKey && latestReceipt.current?.id === receipt.id) { setError("The original receipt is unavailable. No operation was retried."); setReceipt(previous => previous ? { ...previous, state: "unknown" } : null); } }
   }
+  // The poll follows the receipt's identity and state, not every copy of it.
+  const receiptId = receipt?.id, receiptTurnId = receipt?.sourceTurnId, receiptState = receipt?.state;
   useEffect(() => {
-    if (!receipt || !["waiting", "applying"].includes(receipt.state) || !sessionId) return;
+    if (receiptId === undefined || receiptTurnId === undefined || receiptState === undefined || !["waiting", "applying"].includes(receiptState) || !sessionId) return;
     const controller = new AbortController(), ownKey = key;
     // One read at a time (#5264): a slow answer is waited for, never overtaken by the next tick's.
     let reading = false;
     const timer = setInterval(() => {
       if (reading) return;
       reading = true;
-      root.api.turnRevertReceipt(sessionId, receipt.sourceTurnId, receipt.id, controller.signal).then(value => { if (!controller.signal.aborted) accept(value, ownKey); }).catch(() => {
-        if (!controller.signal.aborted && identity.current === ownKey && latestReceipt.current?.id === receipt.id) setReceipt(previous => previous ? { ...previous, state: "unknown" } : null);
+      root.api.turnRevertReceipt(sessionId, receiptTurnId, receiptId, controller.signal).then(value => { if (!controller.signal.aborted) accept(value, ownKey); }).catch(() => {
+        if (!controller.signal.aborted && identity.current === ownKey && latestReceipt.current?.id === receiptId) setReceipt(previous => previous ? { ...previous, state: "unknown" } : null);
       }).finally(() => { reading = false; });
     }, 500);
     return () => { clearInterval(timer); controller.abort(); };
-  }, [root, key, sessionId, receipt?.id, receipt?.sourceTurnId, receipt?.state]);
+  }, [root, key, sessionId, receiptId, receiptTurnId, receiptState]);
   async function start(sourceTurnId: string, action: TurnHistoryAction, path?: string, choice?: {version:JournalObservationReference;expected:JournalObservationReference;otherVersion?:JournalObservationReference}) {
     if (!sessionId || postingRef.current || pending(latestReceipt.current)) return;
     const ownKey = key, id = crypto.randomUUID(); operation.current = id; postingRef.current = true; setPosting(true); setError(null); setReview(null);

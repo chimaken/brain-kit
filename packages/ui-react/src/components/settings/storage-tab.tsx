@@ -39,10 +39,17 @@ import { StorageBreakdown } from "./storage/storage-breakdown.js";
 import { LastRemoval, StorageLargeFiles } from "./storage/storage-large-files.js";
 import { StorageFreeUp } from "./storage/storage-free-up.js";
 import { StorageAbout } from "./storage/storage-about.js";
+/** One key per root, so a new root remounts the session. */
+const rootKeys = new WeakMap<BrainUiRoot, string>();
+function keyOf(root: BrainUiRoot): string {
+  let key = rootKeys.get(root);
+  if (key === undefined) rootKeys.set(root, (key = crypto.randomUUID()));
+  return key;
+}
 /** Account and root changes discard pending selections and local response ownership synchronously. */
 export function StorageTab({ active }: { active: boolean }) {
   const root = useBrainUiRoot(),
-    rootKey = useMemo(() => crypto.randomUUID(), [root]);
+    rootKey = keyOf(root);
   const epoch = useSyncExternalStore(
     root.authLock.state.subscribe,
     () => `${root.authLock.epoch()}:${root.authLock.state.getState().phase}`,
@@ -74,7 +81,7 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
     trigger = useRef<HTMLElement | null>(null),
     entering = useRef(false),
     leaving = useRef(false);
-  const [now, setNow] = useState(Date.now()),
+  const [now, setNow] = useState(() => Date.now()),
     [chosenVolume, setChosenVolume] = useState<string | null>(null),
     [confirmBack, setConfirmBack] = useState(false),
     [said, setSaid] = useState("");

@@ -225,6 +225,7 @@ function StreamedBlock({ text, last, ...rest }: BlockProps & { last: boolean }) 
   const behindSince = useRef<number | null>(null);
   // The text the last commit showed: the tail never steps back behind it.
   const committed = useRef<string | null>(null);
+  // oxlint-disable-next-line react/purity -- on purpose: a lagging tail is judged against the time of this render (see above).
   const shown = last ? tailText(text, deferred, committed.current, behindSince.current, performance.now()) : text;
   useEffect(() => {
     committed.current = shown;

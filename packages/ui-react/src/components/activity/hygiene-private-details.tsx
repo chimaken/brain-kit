@@ -165,6 +165,7 @@ export function HygienePrivateDetails({ item, controller: c }: { item: InboxActi
   useLayoutEffect(() => {
     const id = item.id, node = wrapper.current;
     return () => {
+      // oxlint-disable-next-line react-hooks/exhaustive-deps -- a counter: the cleanup bumps its latest value to drop replies still in flight.
       request.current++;
       pendingRefocus.current = false;
       if (node?.contains(document.activeElement)) focusAfterInvalidation(id);

@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { useBrainUiRoot, useRootStore } from "../root-context.js";
 import type { BrainUiRoot } from "../root.js";
 import { evidenceFromRecord, isCleared, seenKey } from "../lib/trackers.js";
@@ -67,13 +67,26 @@ export function useTrackerSeen(transcript: RefObject<HTMLElement | null>, scroll
   useRootStore("mask", (s) => s.request !== null);
   useRootStore("markup", (s) => s.request !== null);
   useRootStore("handoff", (s) => s.sheet !== null);
+  // One stable listener for scroll and visibility, calling the observer as
+  // the latest commit built it, so a changed input never moves it.
+  const latest = useRef(() => {});
+  const onEvent = useCallback(() => latest.current(), []);
   // The transcript element itself: it mounts only once there is something to
-  // show, and its scroll listener has to follow it there (#4743).
-  const [element, setElement] = useState<HTMLElement | null>(null);
+  // show, and its scroll listener has to follow it there (#4743). A store
+  // selector cannot see that mount, so the element is read after every
+  // commit and the listener moved here, by hand: a state copy of the element
+  // cost every mount a second render (#5265).
+  const scrolled = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    // Set only when the element changed, so it never loops.
-    if (transcript.current !== element) setElement(transcript.current);
-    observeTrackerSeen(root, transcript.current, scrollDisc);
+    const check = () => observeTrackerSeen(root, transcript.current, scrollDisc);
+    latest.current = check;
+    const element = transcript.current;
+    if (element !== scrolled.current) {
+      scrolled.current?.removeEventListener("scroll", onEvent);
+      element?.addEventListener("scroll", onEvent, { passive: true });
+      scrolled.current = element;
+    }
+    check();
   });
   // While this session has a tracker to clear, a modal dialog closing
   // (they mount and unmount under the body) is a chance too. One observer
@@ -86,12 +99,12 @@ export function useTrackerSeen(transcript: RefObject<HTMLElement | null>, scroll
     return () => observer.disconnect();
   }, [root, transcript, scrollDisc, waiting]);
   useEffect(() => {
-    const check = () => observeTrackerSeen(root, transcript.current, scrollDisc);
-    element?.addEventListener("scroll", check, { passive: true });
-    document.addEventListener("visibilitychange", check);
+    document.addEventListener("visibilitychange", onEvent);
     return () => {
-      element?.removeEventListener("scroll", check);
-      document.removeEventListener("visibilitychange", check);
+      document.removeEventListener("visibilitychange", onEvent);
+      // Unmounting: the scroll listener leaves with the hook.
+      scrolled.current?.removeEventListener("scroll", onEvent);
+      scrolled.current = null;
     };
-  }, [root, transcript, scrollDisc, element]);
+  }, [onEvent]);
 }

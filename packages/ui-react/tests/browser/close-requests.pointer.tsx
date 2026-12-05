@@ -199,6 +199,7 @@ async function pane(ctx: TestContext, children: (close: () => void) => React.Rea
   const closes: number[] = [];
   function Scene() {
     const [open, setOpen] = useState(false);
+    // oxlint-disable-next-line react/purity -- a close handler, not render: the test records when each close arrived.
     const close = () => { closes.push(Date.now()); setOpen(false); };
     return <>
       <button data-test-open="" onClick={() => setOpen(true)}>Open the pane</button>

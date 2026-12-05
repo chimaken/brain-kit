@@ -200,7 +200,7 @@ export function RunDetail({
             <ReportButton
               runId={runId}
               placement="detail"
-              name={reportButtonName(title, outcome!, formatRelativeTime(rollup?.startedAt ?? root?.startedAt ?? Date.now()))}
+              name={reportButtonName(title, outcome!, startedAtLabel(rollup?.startedAt ?? root?.startedAt))}
               onClick={() => onReport({ runId, run: reportRun, record, from: "detail" })}
             />
             <p className="mt-1 text-[11px] text-muted-foreground">Opens a review first. Nothing is sent until you choose to.</p>
@@ -288,6 +288,11 @@ function traceState(span: ActivitySpan): TraceStep["state"] {
  * affordance is the point: a cron root or a turn root used to be a dead dot
  * with a duration, which is strictly less than the trace it was summarizing.
  */
+/** A run's start as a relative label; one with no recorded start reads as starting now, as before. */
+function startedAtLabel(startedAt: number | undefined): string {
+  return startedAt === undefined ? "just now" : formatRelativeTime(startedAt);
+}
+
 function DetailSpanRow({ span, depth, agent, onOpen }: { span: ActivitySpan; depth: number; agent?: import("@schlessera/brain-ui-kit").OrbitAgent; onOpen: (id: string) => void }) {
   const [expanded, setExpanded] = useState(false);
   const usage = formatSpanUsage(span);

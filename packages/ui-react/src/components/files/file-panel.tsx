@@ -47,20 +47,23 @@ export function FilePanel({ open, onClose }: { open: boolean; onClose: () => voi
   latestOpen.current = open;
   const returnToEntry = useRef(false);
   const dismiss = useCallback(() => { returnToEntry.current = true; closeFile(); onClose(); }, [closeFile, onClose]);
-  const returnTarget = () => {
+  const returnTarget = useCallback(() => {
     if (!returnToEntry.current) { forgetFileEntry(root); return null; }
     returnToEntry.current = false;
     return takeFileEntryTarget(root);
-  };
-  const lifetime = useRef(0);
+  }, [root]);
+  // One counter object for the component's life: a cleanup reads its latest
+  // generation through the object it captured.
+  const lifetime = useRef({ generation: 0 });
   const latestRoot = useRef(root);
   latestRoot.current = root;
   useEffect(() => {
-    const generation = ++lifetime.current;
+    const life = lifetime.current;
+    const generation = ++life.generation;
     return () => queueMicrotask(() => {
       // Effect replay is not navigation away from the file. A real unmount
       // or root replacement drops only that root's pending work and entry.
-      if (generation === lifetime.current || root !== latestRoot.current) {
+      if (generation === life.generation || root !== latestRoot.current) {
         forgetFileEntry(root);
         root.stores.file.getState().closeFile();
       }
@@ -72,7 +75,7 @@ export function FilePanel({ open, onClose }: { open: boolean; onClose: () => voi
       if (panes) queueMicrotask(() => { if (!latestOpen.current) returnTarget()?.focus({ preventScroll: true }); });
     }
     wasOpen.current = open;
-  }, [open, panes, root, closeFile]);
+  }, [open, panes, root, closeFile, returnTarget]);
 
   // The panes are no dialog: Escape and Android back reach them through the
   // kit's close-request helper (#2577). The phone drawer is an Overlay.

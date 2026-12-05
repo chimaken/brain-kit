@@ -44,15 +44,14 @@
       "plugins": ["react"],
       "rules": {
         "react-hooks/rules-of-hooks": "error",
-        // Surfaced but non-failing: the one current hit is a known ref-in-
-        // cleanup pattern in use-dictation.
-        "react-hooks/exhaustive-deps": "warn",
+        "react-hooks/exhaustive-deps": "error",
+        // A render reads no clock and declares no component (#5265).
+        "react/purity": "error",
+        "react/static-components": "error",
         // React-compiler-alignment rules whose fixes are refactors, not
         // check-only adoption; revisit deliberately, not via a lint gate.
         "react/set-state-in-effect": "off",
-        "react/refs": "off",
-        "react/purity": "off",
-        "react/static-components": "off"
+        "react/refs": "off"
       }
     }
   ],

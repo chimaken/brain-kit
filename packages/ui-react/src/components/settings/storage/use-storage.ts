@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "zustand";
 import type {
   StorageFileEntry,
@@ -291,7 +291,8 @@ export function useStorage(root: BrainUiRoot) {
     }, 250);
     return () => clearTimeout(timer);
   }, [selection.length, selectedBytes, setAnnouncement]);
-  function applyReceipt(next: StorageRemovalReceipt) {
+  // The inventory's setters are stable, so this changes only with the inventory.
+  const applyReceipt = useCallback((next: StorageRemovalReceipt) => {
     setReceipt((previous) =>
       previous?.review.id === next.review.id &&
       !running(previous.state) &&
@@ -309,7 +310,7 @@ export function useStorage(root: BrainUiRoot) {
           next.items.filter((item) => item.state === "restored").length
         } restored.`
       );
-  }
+  }, [setReceipt, setAnnouncement]);
   useEffect(() => {
     if (!receipt || !running(receipt.state)) return;
     const controller = new AbortController(),
@@ -333,7 +334,7 @@ export function useStorage(root: BrainUiRoot) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [api, receipt, setReceipt]);
+  }, [api, receipt, setReceipt, applyReceipt]);
   const overSelectionLimit =
     selectedBytes > (capability?.limits.totalBytes ?? 0);
   const newest =

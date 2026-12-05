@@ -185,6 +185,8 @@ function PageErrorFallback({ error, info, failures, reset, view, reload }: Error
   const repeated = failures >= 2;
   const [moveFocus, box] = useFocusDecision();
   const [reviewing, setReviewing] = useState(false);
+  // The time of failure: read once as the fallback mounts, never per render.
+  const [failedAt] = useState(() => new Date().toISOString());
   const errorName = error instanceof Error && error.name ? error.name : "Error";
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : null;
   const body = [
@@ -195,7 +197,7 @@ function PageErrorFallback({ error, info, failures, reset, view, reload }: Error
     "kind: render",
     `error: ${errorName}`,
     `failures: ${failures}`,
-    `time: ${new Date().toISOString()}`,
+    `time: ${failedAt}`,
   ].join("\n");
   const title = `${page} stopped working`;
 

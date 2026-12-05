@@ -4,6 +4,7 @@ import type {
   StorageHistoryTier,
 } from "@schlessera/brain-ui-sdk/protocol";
 import { bytes, exactBytes, humanReason, time } from "./storage-model.js";
+import { useNow } from "../../../hooks/use-now.js";
 const DAY = 86_400_000;
 const number = (value: number) =>
   new Intl.NumberFormat("en", { maximumSignificantDigits: 3 }).format(value);
@@ -50,7 +51,10 @@ export function StorageHistoryTable({
         row.capacities.some((capacity) => capacity.identity === identity)
     )
     .sort((a, b) => a.at - b.at);
-  const now = Date.now();
+  // Ages count seconds under a minute, and an observation newer than this
+  // reading says its clock ordering is unknown: a second's tick keeps both
+  // true while the table is open.
+  const now = useNow(1000);
   return (
     <div className="@container/storage-guidance grid min-w-0 gap-3" data-storage-history="">
         {!rows.length ? (

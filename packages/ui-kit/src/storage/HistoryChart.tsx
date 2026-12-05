@@ -134,6 +134,10 @@ function plural(n: number, word: string) {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
+/** The defaults for absent `scenarios` and `markers`: one array each, never a fresh one per render. */
+const NO_SCENARIOS: readonly HistoryScenario[] = [];
+const NO_MARKERS: readonly HistoryMarker[] = [];
+
 /** The caption's projection lines, the accessible name's projection clause, and which scenarios drew. */
 function projection(layout: HistoryLayout, scenarios: readonly HistoryScenario[]) {
   const drawn = new Set(layout.scenarioLines.map((l) => l.scenario));
@@ -173,16 +177,16 @@ export function HistoryChart(p: HistoryChartProps) {
   const [tableOpen, setTableOpen] = useState(false);
   const formatTime = p.formatTime ?? p.formatTick;
   const formatSpan = p.formatSpan ?? ((a: number, b: number) => (a === b ? formatTime(a) : `${formatTime(a)}–${formatTime(b)}`));
-  const scenarios = p.scenarios ?? [];
-  const markers = p.markers ?? [];
+  const scenarios = p.scenarios ?? NO_SCENARIOS;
+  const markers = p.markers ?? NO_MARKERS;
 
   const layout = useMemo(
     () =>
       width === null
         ? null
         : historyLayout({ width, points: p.points, now: p.now, intervalMs: p.intervalMs, thresholds: p.thresholds, scenarios, markers, formatValue: p.formatValue, formatTick: p.formatTick }),
-    // `scenarios` and `markers` default to fresh arrays; the props themselves are the inputs.
-    [width, p.points, p.now, p.intervalMs, p.thresholds, p.scenarios, p.markers, p.formatValue, p.formatTick],
+    // `scenarios` and `markers` default to shared empty arrays, so they change only with their props.
+    [width, p.points, p.now, p.intervalMs, p.thresholds, scenarios, markers, p.formatValue, p.formatTick],
   );
 
   const wrap: CSSProperties = { width: "100%", minWidth: 0, display: "flex", flexDirection: "column", gap: 8 };

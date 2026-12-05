@@ -178,6 +178,7 @@ export function ChatApprovalStack({
   const anyArmed = groups.some((g) => armingMs > 0 && now - g.latestUpdatedAt < armingMs);
 
   function decideGroup(group: OriginGroup, decision: { approved: true; scope?: NetworkApprovalScopeChoice } | { approved: false }) {
+    // oxlint-disable-next-line react/purity -- a decision handler, not render: the arming window is judged at the press.
     if (armingMs > 0 && Date.now() - group.latestUpdatedAt < armingMs) return;
     if (group.anySending) return;
     // Per #3595: `once` targets only the oldest pending connection; `origin`/`session` settle siblings server-side.

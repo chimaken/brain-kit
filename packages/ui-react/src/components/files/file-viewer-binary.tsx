@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from "react";
+import { createElement, useState, type ComponentType } from "react";
 import { FileWarning, Download } from "../icons.js";
 import type { FileContentResponse } from "@schlessera/brain-ui-sdk/protocol";
 import { useBrainUiRoot } from "../../root-context.js";
@@ -42,19 +42,19 @@ export function FileViewerBinary({ content, onCheckFailure }: { content: FileCon
     return <PreviewUnavailable content={content} rawUrl={rawUrl} filename={filename} />;
   }
   // One previewer per revision: a late failure from the file shown before can
-  // only mark that file, never the one that replaced it.
-  return (
-    <Previewer
-      key={revision}
-      content={content}
-      rawUrl={rawUrl}
-      filename={filename}
-      onUnsupported={() => {
-        if (!onCheckFailure) setUnsupported(revision);
-        else void onCheckFailure().then(available => { if (available) setUnsupported(revision); });
-      }}
-    />
-  );
+  // only mark that file, never the one that replaced it. `Previewer` comes
+  // from the static `BINARY_PREVIEWERS` table, so its identity is stable
+  // across renders; it is created by reference, not declared here.
+  return createElement(Previewer, {
+    key: revision,
+    content,
+    rawUrl,
+    filename,
+    onUnsupported: () => {
+      if (!onCheckFailure) setUnsupported(revision);
+      else void onCheckFailure().then(available => { if (available) setUnsupported(revision); });
+    },
+  });
 }
 
 function ImagePreview({ content, rawUrl, filename, onUnsupported }: BinaryPreviewProps) {

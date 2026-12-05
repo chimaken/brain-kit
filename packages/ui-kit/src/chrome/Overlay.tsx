@@ -145,6 +145,7 @@ export function Overlay(p: OverlayProps) {
       // React restores pre-mutation focus after layout cleanups. Return focus
       // after that commit, or it can overwrite the opener with the old tab.
       queueMicrotask(() => {
+        // oxlint-disable-next-line react-hooks/exhaustive-deps -- a counter: a newer setup must supersede this one, so its latest value is read.
         if (generation.current !== effectGeneration) return;
         const closing = latest.current;
         openingFocus.current = null;
@@ -154,7 +155,7 @@ export function Overlay(p: OverlayProps) {
         if (!closing.open) closing.onAfterClose?.();
       });
     };
-  }, [p.open, modal, p.keepLive]);
+  }, [p.open, modal, p.keepLive, cancelSwipe]);
 
   if (!p.open) return null;
   function keys(event: KeyboardEvent<HTMLElement>) {

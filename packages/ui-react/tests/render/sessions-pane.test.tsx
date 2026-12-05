@@ -171,3 +171,16 @@ describe("the Sessions drawer while it is open", () => {
     expect(counted.reads()).toBe(0);
   });
 });
+
+describe("the Sessions pane's ages (#5265)", () => {
+  test("a chat active after the last clock tick reads \"just now\", as before", async () => {
+    const r = fixture(voyage(3));
+    const { view } = await pane(r);
+    // Ten seconds on, a turn ends and the list is read again: the pane's 30 s tick has not come yet.
+    setSystemTime(new Date(NOW + 10_000));
+    act(() => r.stores.sessions.setState({ sessions: voyage(3).map((s, i) => (i === 0 ? { ...s, lastActiveAt: NOW + 10_000 } : s)) }));
+    expect(view.container.textContent, "JUST_ENDED_TURN_READS_JUST_NOW").toContain("just now");
+    expect(view.container.textContent).not.toContain("in less than a minute");
+  });
+});
+
