@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 
 import { Icon, type IconName } from "../primitives/Icon.js";
 import { Overlay } from "./Overlay.js";
 import { useHintTrigger } from "../internal/use-hint-trigger.js";
+import { assignRef } from "../internal/assign-ref.js";
 
 /**
  * Compact operation status (#3281). Presentational only: the consumer owns
@@ -41,6 +42,8 @@ export interface StatusIndicatorProps {
   operations: StatusIndicatorOperation[];
   /** Focus target when details close after the trigger has gone. */
   returnFocus?: () => HTMLElement | null;
+  /** Receives the trigger button while one is rendered, and null while the slot is empty. */
+  triggerRef?: Ref<HTMLButtonElement>;
   /**
    * False when the consumer announces this status itself (additive): the
    * indicator then renders no live region, so one change is never spoken
@@ -140,6 +143,12 @@ export function StatusIndicator(p: StatusIndicatorProps) {
 
   // An emptied list removes the control; its details have nothing left to show.
   useEffect(() => { if (empty) { setOpen(false); setShown(false); } }, [empty]);
+
+  // The consumer's handle follows the trigger in and out of the slot.
+  useLayoutEffect(() => {
+    assignRef(p.triggerRef, trigger.current);
+    return () => assignRef(p.triggerRef, null);
+  }, [empty, p.triggerRef, trigger]);
 
   const returnFocus = () => trigger.current?.isConnected ? trigger.current : p.returnFocus?.() ?? null;
   const portal = trigger.current?.ownerDocument.body;
