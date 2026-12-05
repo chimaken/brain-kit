@@ -25,7 +25,9 @@ afterEach(() => {
 // A whole multiple of every cadence used here: beats fall on each cadence's multiples.
 const START = 60_000_000;
 function controlledClock() {
+  // Timers run on elapsed time; `Date.now` reads it plus a wall offset that a step moves.
   let now = START;
+  let wall = 0;
   let seq = 0;
   // Intervals too: whatever timer the clock is built on, it runs on this clock.
   const timers = new Map<number, { at: number; every?: number; run: () => void }>();
@@ -33,7 +35,7 @@ function controlledClock() {
   Object.defineProperty(globalThis, "clearTimeout", { ...saved[1]![1], value: (id: number) => { timers.delete(id); } });
   Object.defineProperty(globalThis, "setInterval", { ...saved[2]![1], value: (run: () => void, every = 0) => { timers.set(++seq, { at: now + every, every, run }); return seq; } });
   Object.defineProperty(globalThis, "clearInterval", { ...saved[3]![1], value: (id: number) => { timers.delete(id); } });
-  Object.defineProperty(Date, "now", { ...savedNow, value: () => now });
+  Object.defineProperty(Date, "now", { ...savedNow, value: () => now + wall });
   const fireDue = () => {
     for (;;) {
       const due = [...timers.entries()].filter(([, t]) => t.at <= now).sort((a, b) => a[1].at - b[1].at)[0];
@@ -57,6 +59,8 @@ function controlledClock() {
     },
     /** The main thread is busy: time passes and nothing fires until it is free again. */
     stall(ms: number) { now += ms; fireDue(); },
+    /** The wall clock steps (a manual change, a time sync); pending timers keep their own time. */
+    stepWall(ms: number) { wall += ms; },
   };
 }
 
@@ -123,4 +127,59 @@ test("labels of one cadence mounted at different moments tick together, in one w
   expect(read(view.container, "second")).toBe(1000);
   clock.advance(1000);
   expect([read(view.container, "first"), read(view.container, "second")]).toEqual([2000, 2000]);
+});
+
+test("after the wall clock steps back, labels tick again within one cadence, not after the step (#5475)", () => {
+  const clock = controlledClock();
+  const view = render(<><Label every={1000} name="label" /><Label every={30_000} name="row" /></>);
+  clock.advance(500);
+  // The clock steps back ten minutes, more than either cadence.
+  clock.stepWall(-600_000);
+  clock.advance(500);
+  expect(read(view.container, "label"), "the one-second label ticks within a second of the step").toBe(-599_000);
+  clock.advance(1000);
+  expect(read(view.container, "label"), "and keeps its beat on the cadence's grid").toBe(-598_000);
+  clock.advance(28_000);
+  expect(read(view.container, "row"), "the thirty-second row ticks within thirty seconds of the step").toBe(-570_000);
+  clock.advance(30_000);
+  expect(read(view.container, "row"), "and then once every thirty seconds").toBe(-540_000);
+  expect(clock.pending(), "still one shared timer").toBe(1);
+});
+
+test("a step back of exactly one cadence is recovered on the next wake-up (#5475)", () => {
+  const clock = controlledClock();
+  clock.advance(500);
+  const view = render(<Label every={1000} name="label" />);
+  expect(read(view.container, "label")).toBe(500);
+  clock.advance(200);
+  clock.stepWall(-1000);
+  clock.advance(300);
+  expect(read(view.container, "label"), "the beat after the step shows the stepped clock").toBe(0);
+  clock.advance(1000);
+  expect(read(view.container, "label"), "one second later the label ticks on the grid").toBe(1000);
+});
+
+test("a label that leaves between a backward step and the next wake-up never re-arms the shared timer for the whole step (#5475)", () => {
+  const clock = controlledClock();
+  const view = render(<><Label every={1000} name="label" /><Label every={1000} name="other" /></>);
+  clock.advance(500);
+  clock.stepWall(-600_000);
+  clock.advance(100);
+  view.rerender(<Label every={1000} name="label" />);
+  clock.advance(400);
+  expect(read(view.container, "label"), "the remaining label ticks within a second of the step").toBe(-599_000);
+  clock.advance(1000);
+  expect(read(view.container, "label")).toBe(-598_000);
+});
+
+test("a coarser row that mounts between a backward step and the next wake-up never delays a finer label (#5475)", () => {
+  const clock = controlledClock();
+  const view = render(<Label every={1000} name="label" />);
+  clock.advance(500);
+  clock.stepWall(-600_000);
+  clock.advance(100);
+  view.rerender(<><Label every={1000} name="label" /><Label every={60_000} name="row" /></>);
+  clock.advance(400);
+  expect(read(view.container, "label"), "the label ticks within a second of the step").toBe(-599_000);
+  expect(clock.pending(), "still one shared timer").toBe(1);
 });

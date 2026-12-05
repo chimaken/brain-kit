@@ -31,13 +31,6 @@
   },
   "overrides": [
     {
-      // A proof-system path (scripts/proof-system-paths.json): its three
-      // cleanup catches get their reason comments in a change of their own,
-      // through the proof-system lane, not in a lint ratchet (#5264).
-      "files": ["scripts/unit-queue-worker.ts"],
-      "rules": { "eslint/no-empty": "off" }
-    },
-    {
       // React rules only where React actually runs; ui-server test helpers
       // named use* are not hooks.
       "files": ["packages/ui-react/**", "packages/ui-kit/**"],

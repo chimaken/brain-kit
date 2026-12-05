@@ -8,6 +8,7 @@ import { createRecordingObservability, createStaticBackendRegistry, resolveServe
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.ts";
 import { artifactRecoveryCapture } from "./fixtures/artifact-recovery-capture.ts";
+import { watchdogMs } from "../../../scripts/test-deadlines.ts";
 
 const executablePath = chromePath("artifact-recovery-runtime.test.ts");
 // Every test in this file drives Chrome; without one they all skip.
@@ -529,6 +530,9 @@ test("SVG Raw abandons a late source response when Preview replaces it", async (
 
 test("SVG Raw authentication loss removes protected source and closes the viewer", async () => {
   const { page, context } = await scene(320, "dark", svgPath);
+  // One main run hung here to the test timeout with no stack (#5503). Each
+  // step gets its own watchdog, so a stall names its step and the page state.
+  page.setDefaultTimeout(watchdogMs(10_000));
   try {
     await activate(page);
     await context.clearCookies();
@@ -537,6 +541,12 @@ test("SVG Raw authentication loss removes protected source and closes the viewer
     expect(await page.locator("pre").count()).toBe(0);
     expect(await page.locator("[data-file-title]").count()).toBe(0);
     expect(await page.evaluate(() => (window as any).__artifactFixture.state().path)).toBeNull();
+  } catch (error) {
+    if (!(error instanceof Error) || error.name !== "TimeoutError") throw error;
+    // page.evaluate has no timeout of its own; a wedged page must not hang the report.
+    const state = await Promise.race([page.evaluate(() => (window as any).__artifactFixture.state()).catch(() => "unreadable"),
+      new Promise<string>(resolve => setTimeout(() => resolve("unreadable"), watchdogMs(2_000)))]);
+    throw new Error(`SVG Raw auth loss stalled; fixture state ${JSON.stringify(state)}`, { cause: error });
   } finally { await context.close(); }
 });
 
