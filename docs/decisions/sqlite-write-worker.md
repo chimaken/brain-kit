@@ -1,5 +1,13 @@
 # SQLite commits off the event loop
 
+> **2026-12-05 — Partly superseded by
+> [sqlite-read-only-app-connection.md](sqlite-read-only-app-connection.md)
+> (Re-ruling 6).** The app connection is read-only once the write worker
+> opens, and `takeTurns`, the app-write observer and its guard are gone. "App
+> transactions and worker procedures take turns", the turn in "Pure-read
+> snapshots", and "The inventory and its guard" no longer describe the code;
+> the worker, FULL durability and submission order still stand.
+
 Ruling 1 on [#2789](https://github.com/schlessera/brain-kit/issues/2789), built
 in [#2814](https://github.com/schlessera/brain-kit/issues/2814).
 
@@ -41,7 +49,9 @@ thread waits for it.
   connection is below FULL just before it commits, which rolls it back, and
   reports an autocommit statement that ran below FULL. Journal writes still set
   FULL themselves.
-- **App transactions and worker procedures take turns.** Two connections in
+- **App transactions and worker procedures take turns.** (Superseded
+  2026-12-05: the app connection no longer writes once the worker opens; see
+  [sqlite-read-only-app-connection.md](sqlite-read-only-app-connection.md).) Two connections in
   one process writing one WAL file misbehaved under fsync load. The first
   native runs refused governed turns with `database is locked`: an app
   `BEGIN IMMEDIATE` returned SQLITE_BUSY after about 37 ms despite a 5 s busy
@@ -462,6 +472,11 @@ closes history even if that final flush throws. History's existing bounded
 buffer/status handling for unavailable writes remains unchanged.
 
 ## The inventory and its guard (#3004)
+
+> **2026-12-05 — Superseded by
+> [sqlite-read-only-app-connection.md](sqlite-read-only-app-connection.md).**
+> SQLite now refuses every app-connection write after the worker opens; the
+> observer, the audit scripts and the guard below were deleted.
 
 Every hosted-path `ui.db` write commits on the write worker. That was verified by
 watching the app connection itself, not by reading code.
