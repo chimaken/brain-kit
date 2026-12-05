@@ -1,4 +1,5 @@
-import { unregisterStagedTracksUnloadDom } from "./staged-tracks-unload-dom.js";
+import { registerStagedTracksUnloadDom, unregisterStagedTracksUnloadDom } from "./staged-tracks-unload-dom.js";
+registerStagedTracksUnloadDom();
 import { afterAll, expect, test } from "bun:test";
 import { createBrainUiRoot } from "../../src/root.js";
 import { moveTracks, subscribeAllTracks, trackKey, tracksFor } from "../../src/lib/draft-tracks.js";

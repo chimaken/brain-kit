@@ -1,4 +1,5 @@
-import { unregisterComposerDom } from "./composer-dom.js";
+import { registerComposerDom, unregisterComposerDom } from "./composer-dom.js";
+registerComposerDom();
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import type { ClientMessage } from "@schlessera/brain-ui-sdk/protocol";

@@ -1,4 +1,5 @@
-import { unregisterAskUserFormDom } from "./ask-user-form-dom.js";
+import { registerAskUserFormDom, unregisterAskUserFormDom } from "./ask-user-form-dom.js";
+registerAskUserFormDom();
 import {
   afterAll,
   afterEach,

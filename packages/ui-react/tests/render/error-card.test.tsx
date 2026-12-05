@@ -1,4 +1,5 @@
-import { unregisterErrorCardDom } from "./error-card-dom.js";
+import { registerErrorCardDom, unregisterErrorCardDom } from "./error-card-dom.js";
+registerErrorCardDom();
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { MessageBubble } from "../../src/components/chat/message-bubble.js";

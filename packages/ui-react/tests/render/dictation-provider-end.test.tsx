@@ -9,7 +9,8 @@
 // registrations, the Deepgram client over a scripted socket, recorder and
 // microphone, and the Web Speech client over a scripted recognizer. No
 // network, no microphone, no provider key.
-import { unregisterDictationProviderEndDom } from "./dictation-provider-end-dom.js";
+import { registerDictationProviderEndDom, unregisterDictationProviderEndDom } from "./dictation-provider-end-dom.js";
+registerDictationProviderEndDom();
 
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
