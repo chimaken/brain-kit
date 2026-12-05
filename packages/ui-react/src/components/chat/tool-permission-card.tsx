@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent } from "react";
 import { GOOGLE_MAIL_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { googleMailApprovalProps } from "./google-mail-approval.js";
-import { ApprovalCard, GoogleMailApprovalCard, googleApprovalKeys } from "@schlessera/brain-ui-kit";
+import { ApprovalCard, Button, GoogleMailApprovalCard, googleApprovalKeys } from "@schlessera/brain-ui-kit";
 import { useBrainUiRoot } from "../../root-context.js";
 import { awaitsDecision, offersAlwaysAllow, useChatStore, type ToolCall } from "../../stores/chat-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
@@ -72,7 +72,15 @@ export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: 
     {google ? <GoogleMailApprovalCard {...googleMailApprovalProps(google)} shortcuts={printKeys}
       onAllow={onApproval ? () => decide(true) : undefined} onDeny={onApproval ? () => decide(false) : undefined}
       {...(onApproval && google.effect === "reversible" && (google.tainted ? google.offers.allow_for_session : google.offers.allow_always)
-        ? { onStanding: () => google.tainted ? decide(true, undefined, true) : decide(true, true) } : {})} /> : <ApprovalCard tool={toolCall.name} target={target} toolIcon="approval"
+        ? { onStanding: () => google.tainted ? decide(true, undefined, true) : decide(true, true) } : {})} />
+      // A Google request this client reads as neither a read nor a mail write can only be refused (#5471).
+      // The host refuses any approval of it, so no allow is drawn. The look is the read card's fallback.
+      : toolCall.approvalKind === "google" ? <div className="rounded-md border border-border-subtle p-3 text-sm">
+        <p className="mb-2 text-muted-foreground">Approval needed. This app cannot read what this Google tool would do, so you can only refuse it.</p>
+        {Input ? <Input tool={toolCall} /> : null}
+        <Button label={`Don't allow${printKeys ? ` ${boundKeys.deny}` : ""}`} ariaLabel="Don't allow" tone="danger" size="md" center block={false}
+          style={{ marginTop: 8, minHeight: 44, minWidth: 96 }} onClick={onApproval ? () => decide(false) : undefined} />
+      </div> : <ApprovalCard tool={toolCall.name} target={target} toolIcon="approval"
       badge={`Approval needed${apifyRun ? " · paid run" : ""}${toolCall.restored ? " · restored" : ""}`}
       {...(apifyApprovalTarget(toolCall) !== null ? { allowLabel: "Allow once" } : {})}
       {...(github ? { allowLabel: github.allowLabel, denyLabel: github.denyLabel } : {})}
