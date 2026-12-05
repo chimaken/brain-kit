@@ -31,6 +31,14 @@ export interface GmailDraftFacts {
   current_fingerprint: string | null;
   /** brain-kit's last recorded post-write fingerprint for this draft. */
   recorded_fingerprint: string | null;
+  /**
+   * Whether the update's undo can restore every field it overwrites. Undo
+   * restores through `update_draft`, which cannot clear a field and takes only
+   * what its input rules allow, so an update that fills a field the draft
+   * holds empty, or whose snapshot holds a field `update_draft` would refuse,
+   * cannot be undone (#4213).
+   */
+  snapshot_restorable: boolean;
 }
 
 export interface GmailCallFacts {
@@ -53,9 +61,10 @@ function modifyEscalation(input: GmailModifyInput): GoogleEffectClass {
 }
 
 /**
- * Updating a draft is reversible only when brain-kit created it and its
- * current fingerprint equals the post-write fingerprint brain-kit recorded:
- * otherwise the update would overwrite text brain-kit has no snapshot of.
+ * Updating a draft is reversible only when brain-kit created it, its current
+ * fingerprint equals the post-write fingerprint brain-kit recorded, and its
+ * undo can restore what it overwrites: otherwise the update would overwrite
+ * text brain-kit has no snapshot of, or one it cannot put back.
  */
 function draftSaveEscalation(input: GmailDraftInput, facts: GoogleCallFacts): GoogleEffectClass {
   if (input.action !== "update") return "reversible";
@@ -64,7 +73,8 @@ function draftSaveEscalation(input: GmailDraftInput, facts: GoogleCallFacts): Go
     && isGmailDraftId(draft.draft_id) && draft.draft_id === input.draft_id
     && draft.created_by_brain_kit === true
     && isGoogleDigest(draft.current_fingerprint) && isGoogleDigest(draft.recorded_fingerprint)
-    && draft.current_fingerprint === draft.recorded_fingerprint;
+    && draft.current_fingerprint === draft.recorded_fingerprint
+    && draft.snapshot_restorable === true;
   return proven ? "reversible" : "irreversible";
 }
 

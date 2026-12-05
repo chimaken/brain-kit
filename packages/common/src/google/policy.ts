@@ -26,10 +26,11 @@
  *   (`self`, `*@domain`, or one address). An empty list opens no send.
  * - `gmail.hidden_labels` holds Gmail label ids whose threads no tool may see
  *   or touch.
- * - `standalone.reversible` defines the card-less policy for the MCP write port;
- *   it admits only where the effective mode is also `allow`. The CLI validates
- *   and reports it, but every write refuses `transport_incompatible/writes_unavailable`
- *   until #4213/#4214 provide MCP writes.
+ * - `standalone.reversible` is the card-less policy of `brain google`'s
+ *   reversible writes (#4213): a modify and a draft create run there only
+ *   under `allow`, and only where the effective mode is also `allow`. Send,
+ *   draft delete and trash refuse `transport_incompatible/writes_unavailable`
+ *   until #4214 ports them.
  * - `limits` bounds ids per call (never above the catalog's own cap) and the
  *   card-less reversible items one turn may use before admission becomes ask.
  *

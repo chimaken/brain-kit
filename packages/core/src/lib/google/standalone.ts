@@ -1,11 +1,17 @@
-/** Standalone glue over the same token session, MCP reads, decisions and projections as the host. */
-import { chmodSync, existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+/** Standalone glue over the same token session, MCP reads and writes, decisions and projections as the host. */
+import { chmodSync, closeSync, constants, existsSync, lstatSync, mkdirSync, openSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
 import {
-  decideGoogleCall, googleAccountsMatch, googleOperationOf, isGoogleAccountAddress, parseGoogleToolCall,
+  decideGoogleCall, googleAccountsMatch, googleOperationOf, isGoogleAccountAddress, parseGoogleToolCall, GMAIL_TOOL_NAMES, GooglePreparationError,
   type GoogleError, type GooglePolicy, type GoogleDecisionFacts,
 } from "@schlessera/brain-common/internal/google-operations";
-import { createGmailReads, createGoogleMcpClient, gmailHiddenLabels, type McpFetch } from "@schlessera/brain-common/internal/google-mcp";
+import {
+  createGmailReads, createGoogleMcpClient, gmailHiddenLabels, GMAIL_CONFIRMATION_NOT_SHOWN, prepareGmailDraft, prepareGmailModify,
+  type GmailModifyPartial, type McpFetch,
+} from "@schlessera/brain-common/internal/google-mcp";
+import { googleBrainId, googleLedgerPath, openGoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
+import { acquireLock } from "../compute/lock.js";
 import { createGoogleTokenReader, createGoogleTokenSession, GOOGLE_TOKEN_FILE, googleTokenKeyProblem, type GoogleTokenFetch } from "@schlessera/brain-common/internal/google-token";
 import { resolveEnv } from "../../config/env.js";
 import { checkGovernancePolicy, type GovernancePolicyCheck } from "../governance-policy.js";
@@ -18,7 +24,9 @@ export type GoogleWriteCommand = "gmail.modify" | "gmail.draft.save" | "gmail.dr
 export type GoogleCliOperation = "status" | "connect" | "approvals" | "revoke" | GoogleReadCommand | GoogleWriteCommand;
 export type GoogleEnvelope =
   | { ok: true; operation: GoogleCliOperation; data: unknown }
-  | { ok: false; operation: GoogleCliOperation; error: GoogleError };
+  | { ok: false; operation: GoogleCliOperation; error: GoogleError; partial?: GmailModifyPartial;
+    /** A draft write whose outcome is unknown after Google answered with this draft id, never verified (#4213). */
+    draft_id?: string };
 
 export interface GoogleStatus {
   state: "available" | "unavailable";
@@ -59,6 +67,32 @@ export interface StandaloneGoogle {
 }
 const FACTS: GoogleDecisionFacts = { principal: "owner", posture: "standalone", tainted: false, routing: "allowed", card_available: false, turn_reversible_items: 0 };
 const refusal = (operation: GoogleCliOperation, reason: string, message: string): GoogleEnvelope => ({ ok: false, operation, error: { code: "unavailable", reason, message } });
+const refused = (operation: GoogleCliOperation, error: GoogleError): GoogleEnvelope => ({ ok: false, operation, error });
+const failure = (code: GoogleError["code"], reason: string, message: string): GoogleError => ({ code, reason, message });
+/** How long a standalone inverse is kept: seven days (plan §7). */
+const INVERSE_LIFETIME_MS = 604_800_000;
+
+/**
+ * The standalone write mutex beside the ledger. Its inode must not be
+ * replaceable by another local user, and a corrupt one is never unlinked:
+ * another process may hold it, and replacing it would make two writers.
+ */
+async function writeLock(path: string) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const uid = process.getuid?.() ?? 0, directory = lstatSync(dirname(path));
+  const unsafe = () => new GooglePreparationError(failure("unavailable", "write_lock_unsafe", "The Google ledger lock requires a host-owned directory not writable by others and a private, singly linked regular file."));
+  if (!directory.isDirectory() || directory.uid !== uid || (directory.mode & 0o022) !== 0) throw unsafe();
+  try { closeSync(openSync(path, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | constants.O_NOFOLLOW, 0o600)); }
+  catch (cause) { if ((cause as NodeJS.ErrnoException).code !== "EEXIST") throw cause; }
+  const file = lstatSync(path);
+  if (!file.isFile() || file.uid !== uid || file.nlink !== 1 || (file.mode & 0o077) !== 0) throw unsafe();
+  try { return await acquireLock(path, 30_000); }
+  catch (cause) {
+    if (["SQLITE_NOTADB", "SQLITE_CORRUPT"].includes((cause as { code?: string }).code ?? ""))
+      throw new GooglePreparationError(failure("unavailable", "write_lock_corrupt", "The Google write mutex is corrupt. Stop all writers using this ledger, then remove only its .write-lock.sqlite file and retry. Replacing a possibly held lock automatically would allow concurrent writes."));
+    throw cause;
+  }
+}
 
 export function createStandaloneGoogle(options: StandaloneGoogleOptions): StandaloneGoogle {
   const env = options.env ? resolveEnv(options.env as NodeJS.ProcessEnv) : resolveEnv();
@@ -106,8 +140,104 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
     }, ...(options.tokenFetch ? { fetch: options.tokenFetch } : {}),
   });
   return {
-    async write(operation) {
-      return { ok: false, operation, error: { code: "transport_incompatible", reason: "writes_unavailable", message: "Gmail writes are unavailable until the MCP write port is ready." } };
+    /**
+     * The reversible writes (#4213): `gmail.modify` and a draft create, card-less
+     * under `google.standalone.reversible: allow`, with the inverse committed in
+     * the private ledger before Google is called. A terminal shows no card, so a
+     * draft update, which escalates without the host's snapshot store, refuses
+     * (plan §10), and Google's confirmation of a write is always declined.
+     */
+    async write(operation, input) {
+      if (operation === "gmail.draft.send" || operation === "gmail.draft.delete" || operation === "gmail.trash")
+        return refused(operation, failure("transport_incompatible", "writes_unavailable", "Sending, deleting a draft and trash are not available yet: they wait for their MCP port (#4214). Nothing was changed."));
+      const call = parseGoogleToolCall(operation === "gmail.modify" ? GMAIL_TOOL_NAMES.modify : GMAIL_TOOL_NAMES.draft, input);
+      if (!call.ok) return refused(operation, call.error);
+      if (call.call.operation !== operation) return refused(operation, failure("invalid_input", "operation_mismatch", "The input names a different operation than the call."));
+      if (call.call.tool === GMAIL_TOOL_NAMES.draft && call.call.input.action === "reply")
+        return refused(operation, failure("policy_denied", "standalone_reply_unsupported", "brain google does not compose replies; reply from a hosted conversation."));
+      const load = () => { const check = checkGovernancePolicy(options.root); return { check, policy: check.effective.google }; };
+      const { check, policy } = load();
+      if (!check.ok) return refusal(operation, "policy_invalid", "The governance policy could not be read.");
+      // Every step but the targets' labels, before any credential, ledger or request.
+      const gate = decideGoogleCall({ ...policy, gmail: { ...policy.gmail, hidden_labels: [] } }, { operation, input: call.call.input }, FACTS);
+      if (gate.outcome !== "admitted") return refused(operation, gate.outcome === "refused" ? gate.error : failure("policy_denied", "needs_card", "brain google cannot ask for approval."));
+      if (!env.googleLedger) return refusal(operation, "ledger_unset", "Set BRAIN_GOOGLE_LEDGER outside the brain to record the inverse before a write.");
+      const { data } = await inspect();
+      if (data.state !== "available" || !data.account) return refusal(operation, data.reason ?? "token_missing", "The Google credential is unavailable. Run brain google status for the reason.");
+      const account = data.account.email.toLowerCase();
+      const client = createGoogleMcpClient({ account: policy.account!, server: "gmail", fetch: options.fetch,
+        accessToken: signal => session.accessToken(signal), onInvalidToken: signal => session.onInvalidToken(signal),
+        approve: googleApproval(options.terminal === undefined ? googleTerminal : options.terminal) });
+      let release: (() => void) | undefined, ledger: ReturnType<typeof openGoogleLedger> | undefined;
+      let id: string | undefined, dispatched = false, settled = false;
+      try {
+        const path = googleLedgerPath(env.googleLedger, options.root);
+        const lock = await writeLock(`${path}.write-lock.sqlite`);
+        if (!lock) return refusal(operation, "write_busy", "Another standalone Google write is running; try again when it finishes.");
+        release = () => lock.release();
+        ledger = openGoogleLedger(path);
+        const ctx = { client, account, hiddenLabels: gmailHiddenLabels(policy), signal: new AbortController().signal };
+        const prepared = call.call.tool === GMAIL_TOOL_NAMES.modify ? await prepareGmailModify(ctx, call.call.input)
+          : await prepareGmailDraft(ctx, call.call.input as Parameters<typeof prepareGmailDraft>[1], { createdByBrainKit: false, fingerprint: null });
+        /** The full decision with the pre-read facts, under the policy as it reads now. */
+        const decide = (): GoogleError | null => {
+          const current = load();
+          if (!current.check.ok || JSON.stringify(current.policy) !== JSON.stringify(policy))
+            return failure("policy_denied", "policy_changed", "The policy changed before dispatch; nothing was sent.");
+          const decision = decideGoogleCall(current.policy, { operation, input: call.call.input, facts: prepared.classificationFacts }, { ...FACTS, ...prepared.facts });
+          return decision.outcome === "admitted" ? null : decision.outcome === "refused" ? decision.error : failure("policy_denied", "needs_card", "brain google cannot ask for approval.");
+        };
+        const refusal_ = decide();
+        if (refusal_) return refused(operation, refusal_);
+        id = randomUUID();
+        const at = Date.now();
+        ledger.prepareStandalone({ id, brain_id: googleBrainId(options.root), account_identity: account, operation: operation as "gmail.modify" | "gmail.draft.save",
+          inverse: prepared.inverse.inverse, precondition: prepared.inverse.precondition, created_at: at, expires_at: at + INVERSE_LIFETIME_MS });
+        let dispatches = 0, checked = false;
+        const result = await prepared.execute({
+          admit: () => {
+            if (settled || dispatches >= prepared.dispatches) return failure("policy_denied", "admission_closed", "This write's admission is closed.");
+            const failed = decide();
+            if (failed) return failed;
+            dispatches++; dispatched = true;
+            return null;
+          },
+          // A write that needs no request still passes the same decision once.
+          check: () => {
+            if (settled || checked || prepared.dispatches !== 0) return failure("policy_denied", "admission_closed", "This write's admission is closed.");
+            const failed = decide();
+            if (failed) return failed;
+            checked = true;
+            return null;
+          },
+          // A terminal shows no card, so Google's confirmation is declined (#4211 scope 6).
+          confirm: () => GMAIL_CONFIRMATION_NOT_SHOWN,
+          answer: () => GMAIL_CONFIRMATION_NOT_SHOWN,
+          unanswered: () => {},
+          unsent: () => {},
+        });
+        settled = true;
+        if (!result.ok && result.notDispatched) dispatched = false;
+        /** A dispatched call's ambiguous failure may have changed Gmail: unknown, as the host answers it. */
+        const outcome = (error: GoogleError) => dispatched && (error.code === "upstream_error" || error.code === "outcome_unknown")
+          ? failure("outcome_unknown", error.reason ?? "write_unconfirmed", "The write may have happened; check before trying again.") : error;
+        if (!result.ok && result.partial) {
+          ledger.settleStandalone(id, "confirmed", undefined, result.partial.inverse);
+          return { ...refused(operation, outcome(result.error)), partial: result.partial.result } as GoogleEnvelope;
+        }
+        if (!result.ok) {
+          // A draft Google answered with but could not be verified stays a known target, never executable.
+          const known = dispatched ? result.unverified : undefined;
+          ledger.settleStandalone(id, dispatched ? "unknown" : "withdrawn", known ? { id: known.id, verified: false } : undefined);
+          return known ? { ...refused(operation, outcome(result.error)), draft_id: known.id } : refused(operation, outcome(result.error));
+        }
+        ledger.settleStandalone(id, "confirmed", result.inverseResult);
+        return { ok: true, operation, data: result.result };
+      } catch (cause) {
+        if (id && ledger) { try { ledger.settleStandalone(id, dispatched ? "unknown" : "withdrawn"); } catch { /* A retained prepared inverse is never executable. */ } }
+        return refused(operation, dispatched ? failure("outcome_unknown", "write_unconfirmed", "The write may have happened; check before trying again.")
+          : cause instanceof GooglePreparationError ? cause.error : failure("unavailable", "recording_unavailable", "The write could not be prepared or recorded; nothing was sent."));
+      } finally { settled = true; ledger?.close(); release?.(); }
     },
     async status() { return { ok: true, operation: "status", data: (await inspect()).data }; },
     async connect(input) {

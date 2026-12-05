@@ -33,7 +33,7 @@ const send: GoogleDecisionCall = { operation: "gmail.draft.send", input: { draft
 const draftCreate: GoogleDecisionCall = { operation: "gmail.draft.save", input: { action: "create", to: [PENELOPE], subject: "The loom", body: "Tonight." } };
 const draftUpdate: GoogleDecisionCall = {
   operation: "gmail.draft.save", input: { action: "update", draft_id: DRAFT, body: "The shroud is finished." },
-  facts: { gmail: { draft: { draft_id: DRAFT, created_by_brain_kit: true, current_fingerprint: FINGERPRINT, recorded_fingerprint: FINGERPRINT } } },
+  facts: { gmail: { draft: { draft_id: DRAFT, created_by_brain_kit: true, current_fingerprint: FINGERPRINT, recorded_fingerprint: FINGERPRINT, snapshot_restorable: true } } },
 };
 
 /**

@@ -403,7 +403,10 @@ approval can be reused across sessions, subject to current policy and budgets.
 ## Google
 
 `brain google` connects one Google account and reads Gmail through the same
-policy, hidden-label checks and projections as the hosted tools.
+policy, hidden-label checks and projections as the hosted tools. Under the
+policy's `google.standalone.reversible: allow` it also archives, marks, stars
+and labels messages and creates plain-text drafts, card-less, with each
+change's inverse kept in `BRAIN_GOOGLE_LEDGER`.
 
 | Command | Behavior |
 |---|---|
@@ -412,9 +415,14 @@ policy, hidden-label checks and projections as the hosted tools.
 | `google gmail search <query…>` | One page of threads; accepts `--view structured\|content` and `--limit` (default 10, maximum 25) |
 | `google gmail read thread\|message\|draft <id>` | Reads one target; accepts `--view structured\|content` |
 | `google gmail labels` | Structured labels, with hidden labels omitted |
+| `google gmail modify <message-id…> [--add LABELS] [--remove LABELS]` | Changes INBOX, UNREAD, STARRED or user labels by id, one message at a time; a run that stops at a failed message says which changed |
+| `google gmail draft create --to ADDRESS --subject TEXT --body TEXT` | Creates a plain-text draft and prints its id and fingerprint |
+| `google gmail draft update\|reply …`, `google gmail send`, `draft delete`, `trash` | Refuse: a draft update needs a hosted card and a reply a hosted conversation; send, draft delete and trash wait for their MCP port (#4214) |
 
 With `--json`, each command prints one `{ ok, operation, data }` or
-`{ ok: false, operation, error }` envelope. Without it, successes print their
+`{ ok: false, operation, error }` envelope; a Gmail write's refusal may add
+`partial` (the messages a modify changed before it stopped) or `draft_id` (a
+draft Google created that could not be verified). Without it, successes print their
 data and refusals print their message on stderr. Commands exit `0` or `1`
 ([the contract](integration-contract/cli.md#google-commands-additive-0460-4208)).
 Human and JSON output escape terminal controls, including C1, formatting and

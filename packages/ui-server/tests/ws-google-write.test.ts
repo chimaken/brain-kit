@@ -1,4 +1,4 @@
-import { createIthacaMcp, seedGoogleToken, GOOGLE_TEST_KEY, googleTokenFetch } from "./fixtures/google-host-fixture.js";
+import { createIthacaMcp, seedGoogleToken, GOOGLE_TEST_KEY, googleTokenFetch, HALL, HALL_REPLY, SWINE, ithacaMail } from "./fixtures/google-host-fixture.js";
 import { existsSync } from "node:fs";
 import { generateSignedCookie } from "hono/cookie";
 import { runCli } from "../../core/tests/cli-harness.js";
@@ -13,7 +13,7 @@ import { mkdir, mkdtemp, rm, writeFile, symlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Database } from "bun:sqlite";
 import { handleGoogleTool, type BackendBridge } from "@schlessera/brain-ui-sdk/server";
-import type { GoogleToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
+import type { GoogleToolCall, GoogleToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 import { createApp } from "../src/app.js";
@@ -30,6 +30,7 @@ import { createPrincipal } from "../src/db/principals.js";
 import { queryGovernanceEvents } from "../src/governance/events.js";
 import { createGoogleStateWrites } from "../src/google/state-writes.js";
 import { GOOGLE_CARD, GOOGLE_MODIFY, googleModifyPrepared } from "./helpers/google-write-fixture.js";
+import { prompt, type Step } from "../../common/tests/support/google-mcp.js";
 
 const SESSION = "sess-ithaca-google-write";
 const cleanups: Array<() => void | Promise<void>> = [];
@@ -47,6 +48,10 @@ interface Options {
   startupFailure?: boolean;
   linkedBrain?: boolean;
   explicitLedger?: boolean;
+  reversible?: "ask" | "allow";
+  /** Fake MCP answers by `<tool>` or `<tool> <id>`, and an observer of each call as it arrives. */
+  mcp?: Record<string, Step | Step[]>;
+  onMcp?: (app: App, name: string) => void;
 }
 async function hosted(backendId: "pi" | "claude", options: Options = {}) {
   await mkdir(resolve("tmp"), { recursive: true });
@@ -54,8 +59,9 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
   cleanups.push(() => rm(root, { recursive: true, force: true }));
   await createFixtureBrain(resolve(import.meta.dir, "../../.."), brain);
   await mkdir(resolve(brain, "context/policies"), { recursive: true });
-  await writeFile(resolve(brain, "context/policies/governance.md"), `---\nschema_version: 1\ngoogle:\n  enabled: true\n  account: odysseus@example.com\n  services: [gmail]\n  modes: { reversible: ask }\n${options.googlePolicy ?? ""}---\nIthaca's mail rules.\n`);
-  const fake = createIthacaMcp();
+  await writeFile(resolve(brain, "context/policies/governance.md"), `---\nschema_version: 1\ngoogle:\n  enabled: true\n  account: odysseus@example.com\n  services: [gmail]\n  modes: { reversible: ${options.reversible ?? "ask"} }\n${options.googlePolicy ?? ""}---\nIthaca's mail rules.\n`);
+  let app!: App;
+  const fake = createIthacaMcp(options.mcp, name => options.onMcp?.(app, name));
   const googleHome = resolve(root, "google-home");
   await mkdir(googleHome, { mode: 0o700 });
   await seedGoogleToken(googleHome);
@@ -85,7 +91,6 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
     } finally { db.close(); }
   }
   let result: GoogleToolResult | undefined, scriptError: unknown, finished = false, dispatches = 0, prepares = 0;
-  let app!: App;
   const backend = makeFakeBackend({ id: backendId, startTurn: async ({ bridge }) => {
     await bridge.inputSafety!.ready(backendId, 1);
     bridge.emit({ type: "session_info", sessionId: SESSION, isNew: true });
@@ -280,9 +285,7 @@ test("google real app removes old allowances before its first turn", async () =>
 
 
 for (const [operation, call] of [
-  ["gmail.modify", GOOGLE_MODIFY],
   ["gmail.trash", { tool: "brain_google_gmail_trash", input: { message_ids: ["19a0c3d2e4f50601"] } }],
-  ["gmail.draft.save", { tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } }],
   ["gmail.draft.delete", { tool: "brain_google_gmail_draft", input: { action: "delete", draft_id: "r123" } }],
   ["gmail.draft.send", { tool: "brain_google_gmail_send", input: { draft_id: "r123" } }],
 ] as const) test(`google real host MCP availability refuses ${operation} before any write effect`, async () => {
@@ -295,3 +298,108 @@ for (const [operation, call] of [
     expect(f.app.db.query(`SELECT COUNT(*) n FROM ${table}`).get(), "MCP_WRITE_NO_STATE").toEqual({ n: 0 });
   expect(existsSync(f.ledgerPath), "MCP_WRITE_NO_DIGEST_LEDGER").toBe(false);
 });
+
+// ------------------------------------------------------------------ #4213 over the MCP write tools
+
+/** The hall message and the swine message, each pre-read and archived through the fake MCP server. */
+function archiveMail(extra: Record<string, Step | Step[]> = {}): Record<string, Step | Step[]> {
+  const hall = (ithacaMail()[`get_thread ${HALL}`]!.data as { messages: Record<string, unknown>[] }).messages[0]!;
+  const swine = (ithacaMail()[`get_thread ${SWINE}`]!.data as { messages: Record<string, unknown>[] }).messages[0]!;
+  return { [`get_message ${HALL}`]: { data: hall }, [`get_message ${SWINE}`]: { data: swine },
+    [`update_message_labels ${HALL}`]: { data: { messageId: HALL, labelIds: ["CATEGORY_PERSONAL"] } },
+    [`update_message_labels ${SWINE}`]: { data: { messageId: SWINE, labelIds: ["STARRED"] } }, ...extra };
+}
+const ARCHIVE_HALL: GoogleToolCall = { tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } };
+const ARCHIVE_SWINE: GoogleToolCall = { tool: "brain_google_gmail_modify", input: { message_ids: [SWINE], remove_label_ids: ["INBOX"] } };
+const ARCHIVED = { message_ids: [HALL], add_label_ids: [], remove_label_ids: ["INBOX"] };
+const writesOf = (f: { fake: ReturnType<typeof createIthacaMcp> }) => f.fake.callsOf("update_message_labels");
+const googleCalls = (app: App) => queryGovernanceEvents(app.db, { kinds: ["google_call"], limit: 50 }).filter(event => event.sessionId === SESSION);
+
+for (const backend of ["claude", "pi"] as const) test(`google ${backend} WebSocket structured search then a card-less archive under allow records the inverse before the write`, async () => {
+  let search: GoogleToolResult | undefined, atWrite: unknown;
+  const f = await hosted(backend, { concrete: true, reversible: "allow", mcp: archiveMail(),
+    onMcp: (app, name) => { if (name === "update_message_labels") atWrite = {
+      inverse: app.db.query("SELECT state,inverse_json FROM google_inverses WHERE session_id=?").get(SESSION),
+      decision: queryGovernanceEvents(app.db, { kinds: ["google_reversible_action"], limit: 10 }).find(event => event.sessionId === SESSION)?.payload } },
+    script: async bridge => {
+      search = await bridge.google!({ tool: "brain_google_gmail_search", input: { query: "from:penelope", view: "structured" } });
+      return bridge.google!(ARCHIVE_HALL);
+    } });
+  expect(search, "MCP_ARCHIVE_STRUCTURED_SEARCH").toMatchObject({ ok: true, result: { view: "structured" } });
+  expect(f.result, "MCP_ARCHIVE_CARD_LESS").toEqual({ ok: true, tool: "brain_google_gmail_modify", operation: "gmail.modify", effect: "reversible", admission: "policy", result: ARCHIVED });
+  expect(f.cards, "MCP_ARCHIVE_NO_CARD").toEqual([]);
+  expect(atWrite, "MCP_ARCHIVE_INVERSE_BEFORE_WRITE").toMatchObject({ inverse: { state: "prepared" }, decision: { decision: "allowed", admission: "policy", operation: "gmail.modify" } });
+  expect(JSON.parse((atWrite as { inverse: { inverse_json: string } }).inverse.inverse_json)).toEqual({ kind: "gmail.modify",
+    changes: [{ message_id: HALL, add_label_ids: ["INBOX"], remove_label_ids: [] }] });
+  expect(writesOf(f).map(request => request.params.arguments), "MCP_ARCHIVE_ONE_CALL").toEqual([{ messageId: HALL, removeLabelIds: ["INBOX"] }]);
+  expect(f.app.db.query("SELECT state FROM google_inverses WHERE session_id=?").get(SESSION)).toEqual({ state: "confirmed" });
+}, 60_000);
+
+test("google WebSocket archive asks after a content read tainted the session", async () => {
+  let read: GoogleToolResult | undefined;
+  const f = await hosted("pi", { concrete: true, reversible: "allow", mcp: archiveMail(), script: async bridge => {
+    read = await bridge.google!({ tool: "brain_google_gmail_read", input: { target: "message", id: HALL_REPLY, view: "content" } });
+    return bridge.google!(ARCHIVE_HALL);
+  } });
+  expect(read, "MCP_ARCHIVE_CONTENT_READ").toMatchObject({ ok: true, result: { view: "content" } });
+  expect(f.cards, "MCP_ARCHIVE_TAINTED_ASKS").toHaveLength(1);
+  expect(f.cards[0]).toMatchObject({ kind: "google", input: { operation: "gmail.modify", tainted: true, payload: ARCHIVED,
+    offers: { allow_always: false, allow_for_session: true } } });
+  expect(f.result).toMatchObject({ ok: true, admission: "card", result: ARCHIVED });
+  expect(writesOf(f)).toHaveLength(1);
+}, 60_000);
+
+test("google WebSocket archive of a message in a hidden-label thread reads as a miss and writes nothing", async () => {
+  const f = await hosted("pi", { concrete: true, reversible: "allow", googlePolicy: "  gmail:\n    hidden_labels: [Label_12]\n", mcp: archiveMail(),
+    script: async bridge => bridge.google!(ARCHIVE_HALL) });
+  expect(f.result, "MCP_ARCHIVE_HIDDEN_TARGET").toMatchObject({ ok: false, error: { code: "not_found", reason: null } });
+  expect([f.cards.length, writesOf(f).length]).toEqual([0, 0]);
+}, 60_000);
+
+test("google WebSocket archive enforces items_per_call and reversible_per_turn", async () => {
+  const answers: GoogleToolResult[] = [];
+  const f = await hosted("pi", { concrete: true, reversible: "allow", googlePolicy: "  limits: { items_per_call: 1, reversible_per_turn: 1 }\n", mcp: archiveMail(),
+    script: async bridge => {
+      answers.push(await bridge.google!({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, SWINE], remove_label_ids: ["INBOX"] } }));
+      answers.push(await bridge.google!(ARCHIVE_HALL));
+      return bridge.google!(ARCHIVE_SWINE);
+    } });
+  expect(answers[0], "MCP_ARCHIVE_ITEMS_PER_CALL").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "items_per_call" } });
+  expect(answers[1], "MCP_ARCHIVE_WITHIN_TURN").toMatchObject({ ok: true, admission: "policy" });
+  expect(f.result, "MCP_ARCHIVE_TURN_LIMIT_ASKS").toMatchObject({ ok: true, admission: "card" });
+  expect(f.cards).toHaveLength(1);
+  expect(writesOf(f).map(request => request.params.arguments?.messageId)).toEqual([HALL, SWINE]);
+}, 60_000);
+
+/** Google asks to confirm the label update (#4211 scope 6), with dialog text the model must never see. */
+const CONFIRMING = (extra: Record<string, Step | Step[]> = {}) => archiveMail({ [`update_message_labels ${HALL}`]: [{ result: prompt() },
+  { data: { messageId: HALL, labelIds: ["CATEGORY_PERSONAL"] } }], ...extra });
+
+for (const backend of ["claude", "pi"] as const) test(`google ${backend} WebSocket denies Google's confirmation of a card-less write`, async () => {
+  const f = await hosted(backend, { concrete: true, reversible: "allow", mcp: CONFIRMING(), script: async bridge => bridge.google!(ARCHIVE_HALL) });
+  expect(f.result, "MCP_CONFIRM_CARD_LESS_DENIED").toMatchObject({ ok: false, error: { code: "approval_denied", reason: "confirmation_not_shown" } });
+  expect(writesOf(f).map(request => request.params.inputResponses ?? null), "MCP_CONFIRM_CARD_LESS_NO_ANSWER").toEqual([null]);
+  expect(JSON.stringify(f.result), "MCP_CONFIRM_MODEL_NEVER_SEES").not.toMatch(/Penelope waits|Loom/);
+  expect(JSON.stringify(f.sent), "MCP_CONFIRM_NO_FRAME_CARRIES_GOOGLE_TEXT").not.toContain("Penelope waits at the loom");
+  expect(f.cards).toEqual([]);
+  expect(f.app.db.query("SELECT COUNT(*) n FROM google_inverses").get(), "MCP_CONFIRM_DENIED_WITHDRAWS_INVERSE").toEqual({ n: 0 });
+  expect(googleCalls(f.app).map(event => event.payload.confirmations), "MCP_CONFIRM_AUDIT_METADATA").toEqual([[{ tool: "update_message_labels",
+    choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"], answeredBy: "none", choice: null, reason: "card_less" }]]);
+}, 60_000);
+
+for (const backend of ["claude", "pi"] as const) test(`google ${backend} WebSocket answers Google's confirmation Allow once after the call's own approved card`, async () => {
+  const f = await hosted(backend, { concrete: true, mcp: CONFIRMING(), script: async bridge => bridge.google!(ARCHIVE_HALL) });
+  expect(f.result, "MCP_CONFIRM_CARD_ALLOWED").toMatchObject({ ok: true, admission: "card", result: ARCHIVED });
+  expect(writesOf(f).map(request => request.params.inputResponses ?? null), "MCP_CONFIRM_ALLOW_ONCE").toEqual([null,
+    { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } }]);
+  expect(f.cards).toHaveLength(1);
+  expect(JSON.stringify(f.result)).not.toContain("Penelope waits at the loom");
+  expect(googleCalls(f.app).map(event => event.payload.confirmations)).toEqual([[{ tool: "update_message_labels",
+    choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"], answeredBy: "card", choice: "ALLOW_ONCE", reason: null }]]);
+}, 60_000);
+
+for (const answer of ["edit", "decline"] as const) test(`google WebSocket ${answer} sends Google neither the write nor a confirmation`, async () => {
+  const f = await hosted("pi", { concrete: true, answer, mcp: CONFIRMING(), script: async bridge => bridge.google!(ARCHIVE_HALL) });
+  expect(f.result, "MCP_CONFIRM_NOT_APPROVED").toMatchObject({ ok: false, error: { code: "approval_declined" } });
+  expect(writesOf(f), "MCP_CONFIRM_NOT_APPROVED_NO_WRITE").toEqual([]);
+}, 60_000);

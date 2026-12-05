@@ -9,9 +9,9 @@
  * account, a credential or an endpoint. Names, descriptions and schemas are
  * fixed whatever the host's configuration, so configuring Google never
  * changes a session's tools (D44): every tool is always listed and decides
- * availability when it is called. The four write tools answer
- * `transport_incompatible/writes_unavailable` until writes are ported to MCP
- * (#4213/#4214). The transport-neutral write engine and mail cards are retained.
+ * availability when it is called. Modify and draft create, reply and update
+ * run over Google's MCP write tools (#4213); send, draft delete and trash
+ * answer `transport_incompatible/writes_unavailable` until #4214 ports them.
  *
  * Two views. A `structured` payload carries only host-validated typed values:
  * Gmail-minted ids, label ids and the owner's label names (escaped), RFC 3339
@@ -167,8 +167,8 @@ export type GmailReadPayload = z.infer<typeof GMAIL_READ_PAYLOAD_SCHEMA>;
 
 /**
  * Why a call did nothing. The host's reasons beside the decision function's
- * causes: `writes_unavailable` (`transport_incompatible` until the MCP write
- * ports #4213/#4214), `no_host` (no host handler in this turn), a host
+ * causes: `writes_unavailable` (`transport_incompatible`: send, draft delete
+ * and trash until the MCP write port #4214), `no_host` (no host handler in this turn), a host
  * availability reason from the token credential (`token_missing`,
  * `token_unreadable`, …), `cursor` (a cursor this conversation was not given,
  * or one that expired), `connection_changed` (the cursor's account identity or
@@ -197,10 +197,33 @@ const labelDelta = z.array(labelId).max(GMAIL_LIMITS.labelChangesPerCall);
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
 const modifySuccess = z.strictObject({ ...writeBase, tool: z.literal(GMAIL_TOOL_NAMES.modify), operation: z.literal("gmail.modify"),
   result: z.strictObject({ message_ids: changedMessages, add_label_ids: labelDelta, remove_label_ids: labelDelta }) });
+/**
+ * A modify that stopped at its first failed call (#4213): one `update_message_labels`
+ * call per message, so the messages before it changed and keep their inverses.
+ * `unknown_message_ids` holds the failed call's message when it may have run.
+ */
+export const GMAIL_MODIFY_PARTIAL_SCHEMA = z.strictObject({
+  changed_message_ids: changedMessages, unchanged_message_ids: changedMessages, unknown_message_ids: z.array(messageId).max(1),
+});
+export type GmailModifyPartial = z.infer<typeof GMAIL_MODIFY_PARTIAL_SCHEMA>;
 const trashSuccess = z.strictObject({ ...writeBase, effect: z.literal("irreversible"), tool: z.literal(GMAIL_TOOL_NAMES.trash), operation: z.literal("gmail.trash"),
   result: z.strictObject({ message_ids: changedMessages }) });
+/**
+ * Why a draft update cannot be undone (#4213): its undo restores through
+ * `update_draft`. `undo_would_clear`: it keeps a field it is sent empty, so
+ * putting back a field the draft held empty would need a clear it cannot
+ * make. `snapshot_not_restorable`: the draft holds a field `update_draft`
+ * would not take back (text outside its input rules, a body over its limit,
+ * too many recipients). `fields` names each such field. On the update's card
+ * and in its result.
+ */
+export const GMAIL_UNDO_UNAVAILABLE_SCHEMA = z.strictObject({
+  reason: z.enum(["undo_would_clear", "snapshot_not_restorable"]),
+  fields: z.array(z.enum(["to", "cc", "bcc", "subject", "body"])).min(1).max(5),
+});
+export type GmailUndoUnavailable = z.infer<typeof GMAIL_UNDO_UNAVAILABLE_SCHEMA>;
 const draftSaveSuccess = z.strictObject({ ...writeBase, tool: z.literal(GMAIL_TOOL_NAMES.draft), operation: z.literal("gmail.draft.save"),
-  result: z.strictObject({ draft_id: draftId, fingerprint }) });
+  result: z.strictObject({ draft_id: draftId, fingerprint, undo_unavailable: GMAIL_UNDO_UNAVAILABLE_SCHEMA.optional() }) });
 const draftDeleteSuccess = z.strictObject({ ...writeBase, effect: z.literal("irreversible"), tool: z.literal(GMAIL_TOOL_NAMES.draft), operation: z.literal("gmail.draft.delete"),
   result: z.strictObject({ draft_id: draftId }) });
 const sendSuccess = z.strictObject({ ...writeBase, effect: z.literal("irreversible"), tool: z.literal(GMAIL_TOOL_NAMES.send), operation: z.literal("gmail.draft.send"),
@@ -212,9 +235,11 @@ export type GoogleWriteSuccess = z.infer<typeof GOOGLE_WRITE_SUCCESS_SCHEMA>;
 export const GOOGLE_RESULT_SCHEMAS = {
   [GMAIL_TOOL_NAMES.search]: z.union([success(GMAIL_TOOL_NAMES.search, GMAIL_SEARCH_PAYLOAD_SCHEMA), refusal]),
   [GMAIL_TOOL_NAMES.read]: z.union([success(GMAIL_TOOL_NAMES.read, GMAIL_READ_PAYLOAD_SCHEMA), refusal]),
-  [GMAIL_TOOL_NAMES.modify]: z.union([modifySuccess, refusal]),
+  [GMAIL_TOOL_NAMES.modify]: z.union([modifySuccess,
+    z.strictObject({ ok: z.literal(false), tool: z.literal(GMAIL_TOOL_NAMES.modify), error: GOOGLE_ERROR_SCHEMA, partial: GMAIL_MODIFY_PARTIAL_SCHEMA }), refusal]),
   [GMAIL_TOOL_NAMES.trash]: z.union([trashSuccess, refusal]),
-  [GMAIL_TOOL_NAMES.draft]: z.union([draftSaveSuccess, draftDeleteSuccess, refusal]),
+  [GMAIL_TOOL_NAMES.draft]: z.union([draftSaveSuccess, draftDeleteSuccess,
+    z.strictObject({ ok: z.literal(false), tool: z.literal(GMAIL_TOOL_NAMES.draft), error: GOOGLE_ERROR_SCHEMA, draft_id: draftId }), refusal]),
   [GMAIL_TOOL_NAMES.send]: z.union([sendSuccess, refusal]),
 } as const;
 
@@ -222,6 +247,9 @@ export type GoogleToolResult =
   | { ok: true; tool: typeof GMAIL_TOOL_NAMES.search; result: GmailSearchPayload }
   | { ok: true; tool: typeof GMAIL_TOOL_NAMES.read; result: GmailReadPayload }
   | GoogleWriteSuccess
+  | { ok: false; tool: typeof GMAIL_TOOL_NAMES.modify; error: GoogleToolError; partial: GmailModifyPartial }
+  /** A draft save whose outcome is unknown after Google answered with the draft's id: that draft, never verified (#4213). */
+  | { ok: false; tool: typeof GMAIL_TOOL_NAMES.draft; error: GoogleToolError; draft_id: string }
   | { ok: false; tool: GmailToolName; error: GoogleToolError };
 
 /** What a backend hands the host: the tool and its parsed input, nothing else. */
@@ -312,10 +340,13 @@ export type GmailMessageBody = z.infer<typeof GMAIL_MESSAGE_BODY_SCHEMA>;
 
 export const GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA = z.strictObject({ error: GOOGLE_ERROR_SCHEMA });
 
-/** Complete parsed mail, never the truncatable content projection. The host must
- * reject parser problems, HTML, attachments and unreadable fields before construction.
- * Its digest binds the complete prepared input; legacy byte metadata remains
- * in this compatibility shape while MCP writes are unavailable. */
+/** Complete composed mail, never the truncatable content projection. The host must
+ * reject HTML, attachments and unreadable fields before construction. Its digest
+ * binds the complete prepared message, and `bytes` is that message's UTF-8 size.
+ * A draft card's message is exactly what the host composes and sends; the
+ * quote Google appends to a reply is never predicted here (#4213). MCP drafts
+ * carry no Reply-To and no threading headers brain-kit reads, so those lists
+ * are empty for them. */
 export interface GoogleApprovalMessage {
   digest: string;
   bytes: number;
@@ -372,9 +403,20 @@ export const GOOGLE_MAIL_APPROVAL_SCHEMA = z.discriminatedUnion("operation", [
     payload: z.strictObject({ message_ids: approvalMessageIds }) }),
   z.strictObject({ ...approvalBase, operation: z.literal("gmail.draft.save"), payload: z.strictObject({
     action: z.enum(["create", "reply", "update"]), draft_id: draftId.nullable(), thread_id: threadId.nullable(),
+    /** Exactly what the host composes and sends. */
     message: GOOGLE_APPROVAL_MESSAGE_SCHEMA,
+    /**
+     * A reply only: the original message's text as read. Google appends a
+     * quote of it to the stored draft in a format of its own, which brain-kit
+     * does not predict; a card shows it apart from `message`, labelled so.
+     */
+    quoted_original: z.strictObject({ appended_by: z.literal("google"), message_id: messageId, body_text: z.string().max(GOOGLE_APPROVAL_CARD_BYTES) }).optional(),
+    /** An update only, when its undo cannot restore the draft it overwrites. */
+    undo_unavailable: GMAIL_UNDO_UNAVAILABLE_SCHEMA.optional(),
   }).refine(p => p.action === "update" ? p.draft_id !== null : p.draft_id === null,
-    "only update has a destination draft").refine(p => p.action !== "reply" || p.thread_id !== null, "reply requires its thread") }),
+    "only update has a destination draft").refine(p => p.action !== "reply" || p.thread_id !== null, "reply requires its thread")
+    .refine(p => p.action === "reply" || p.quoted_original === undefined, "only a reply has an original Google quotes")
+    .refine(p => p.action === "update" || p.undo_unavailable === undefined, "only an update can lack an undo") }),
   z.strictObject({ ...approvalBase, operation: z.literal("gmail.draft.delete"), effect: z.literal("irreversible"),
     payload: z.strictObject({ draft_id: draftId, digest }) }),
   z.strictObject({ ...approvalBase, operation: z.literal("gmail.draft.send"), effect: z.literal("irreversible"), payload: z.strictObject({

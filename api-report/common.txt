@@ -59,7 +59,13 @@ export "./internal/google-ledger" (./src/google/ledger.ts)
   openGoogleLedger
 
 export "./internal/google-mcp" (./src/google/mcp/index.ts)
+  GMAIL_CONFIRMATION_NOT_SHOWN
+  type GmailDraftProvenance
+  type GmailModifyPartial
   type GmailReadResult
+  type GmailUndoUnavailable
+  type GmailWriteConfirmationState
+  type GmailWriteHooks
   type GoogleMcpClient
   type GoogleMcpOptions
   type McpApproval
@@ -73,12 +79,20 @@ export "./internal/google-mcp" (./src/google/mcp/index.ts)
   type McpSearchPage
   type McpServer
   type McpThread
+  type McpUnansweredConfirmation
   type McpValue
+  type McpWriteConfirmation
+  type McpWriteHooks
   createGmailReads
   createGoogleMcpClient
+  gmailBodyLength
+  gmailDraftFingerprint
   gmailFetchFailure
   gmailHiddenLabels
   gmailMismatch
+  gmailWriteConfirmation
+  prepareGmailDraft
+  prepareGmailModify
 
 export "./internal/google-operations" (./src/google/index.ts)
   GMAIL_DRAFT_ACTIONS

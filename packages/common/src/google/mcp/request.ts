@@ -38,6 +38,10 @@ export class Failure extends Error {
     this.detail = { code, reason, message: this.message };
   }
 }
+/** The caller's own refusal at the last moment before a request, which then never leaves. */
+export class AdmissionRefusal extends Error {
+  constructor(readonly detail: GoogleError) { super(detail.message); }
+}
 export const cancelled = () => new Failure("upstream_error", "cancelled");
 export const incompatible = (reason: string) => new Failure("transport_incompatible", reason);
 export const denied = () => new Failure("approval_denied", "approval");
@@ -111,6 +115,11 @@ export interface RpcRequest {
   method: "tools/list" | "tools/call";
   params: { name?: string; arguments?: Record<string, unknown>; cursor?: string; requestState?: string; inputResponses?: unknown };
   headers?: HeaderParameter[];
+  /**
+   * Called synchronously immediately before the request is sent, after every
+   * wait (the token included). An error ends the call with nothing sent.
+   */
+  admit?: () => GoogleError | null;
 }
 export function createRequester(connection: McpConnection) {
   const endpoint = { gmail: "https://gmailmcp.googleapis.com/mcp/v1", calendar: "https://calendarmcp.googleapis.com/mcp/v1" }[connection.server];
@@ -142,6 +151,8 @@ export function createRequester(connection: McpConnection) {
         const value = call.params.arguments?.[field];
         if (value !== undefined) headers.set(`Mcp-Param-${header}`, headerValue(String(value)));
       }
+      const refusal = call.admit?.() ?? null;
+      if (refusal) throw new AdmissionRefusal(refusal);
       sent = true;
       response = await (connection.fetch ?? globalThis.fetch)(endpoint, {
         method: "POST", redirect: "error", headers, signal: deadline,
@@ -172,6 +183,7 @@ export function createRequester(connection: McpConnection) {
       }
       return envelope.result;
     } catch (error) {
+      if (error instanceof AdmissionRefusal) throw error;
       if (signal.aborted) throw effect === "write" && sent ? new Failure("outcome_unknown", "cancelled") : cancelled();
       // The 401 settled this call, even if asking the credential used up the deadline.
       if (verdict) throw verdict;

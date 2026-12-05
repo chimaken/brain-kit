@@ -13,7 +13,24 @@
     { "name": "get_draft", "inputSchema": { "type": "object", "required": ["draftId"], "properties": {
       "draftId": { "type": "string" }, "messageFormat": { "type": "string" }
     } } },
-    { "name": "list_labels", "inputSchema": { "type": "object", "properties": {} } }
+    { "name": "list_labels", "inputSchema": { "type": "object", "properties": {} } },
+    { "name": "update_message_labels", "inputSchema": { "type": "object", "required": ["messageId"], "properties": {
+      "messageId": { "type": "string" }, "addLabelIds": { "type": "array", "items": { "type": "string" } },
+      "removeLabelIds": { "type": "array", "items": { "type": "string" } }
+    } } },
+    { "name": "create_draft", "inputSchema": { "type": "object", "properties": {
+      "to": { "type": "array", "items": { "type": "string" } }, "cc": { "type": "array", "items": { "type": "string" } },
+      "bcc": { "type": "array", "items": { "type": "string" } }, "subject": { "type": "string" }, "body": { "type": "string" },
+      "htmlBody": { "type": "string" }, "replyToMessageId": { "type": "string" },
+      "attachments": { "type": "array", "items": { "type": "object", "properties": { "filename": { "type": "string" }, "content": { "type": "string" } } } },
+      "includeSignature": { "type": "boolean" }
+    } } },
+    { "name": "update_draft", "inputSchema": { "type": "object", "required": ["draftId"], "properties": {
+      "draftId": { "type": "string" }, "to": { "type": "array", "items": { "type": "string" } },
+      "cc": { "type": "array", "items": { "type": "string" } }, "bcc": { "type": "array", "items": { "type": "string" } },
+      "subject": { "type": "string" }, "body": { "type": "string" }, "htmlBody": { "type": "string" },
+      "attachments": { "type": "array", "items": { "type": "object", "properties": { "filename": { "type": "string" }, "content": { "type": "string" } } } }
+    } } }
   ],
   "steps": { "search_threads": [{ "data": { "threads": [{ "id": "abc1" }] } }] },
   "message": {

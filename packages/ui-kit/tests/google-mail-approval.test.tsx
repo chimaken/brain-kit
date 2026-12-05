@@ -14,8 +14,8 @@ import type { GoogleMailApproval } from "@schlessera/brain-ui-sdk/tool-contracts
 
 import { L } from "../fixtures/gmail.js";
 import {
-  DRAFT_ID, EUMAEUS, PENELOPE, PREVIOUS_BODY, fullMessage, hiddenMessage, idOnlyTargets, matchesFor, minimalMessage, promotionTargets, suitorTargets,
-  updatedMessage,
+  DRAFT_ID, EUMAEUS, ORIGINAL_BODY, PENELOPE, PREVIOUS_BODY, composedReply, fullMessage, hiddenMessage, idOnlyTargets, matchesFor, minimalMessage, promotionTargets,
+  quotedOriginal, suitorTargets, updatedMessage,
 } from "../fixtures/gmail-approval.js";
 import { ApprovalCard } from "../src/decisions/ApprovalCard.js";
 import {
@@ -25,6 +25,7 @@ import {
   GOOGLE_SEND_RECIPIENT_REFUSAL, bodyChanges, bodyHeader, bodyLines, bodySize, deltaLine, deltaText, envelopeSummary, googleApprovalKeys, hiddenSummary,
   lineCount, linesBelow, modifyActions, modifyWords, standingLabel,
 } from "../src/google/mail-approval.js";
+import * as mailWords from "../src/google/mail-approval.js";
 import type { GmailLabel } from "../src/google/shared.js";
 import { drawnText } from "./_drawn-text.js";
 
@@ -809,6 +810,8 @@ function fromCard(card: Card): GoogleMailApprovalCardProps {
       return {
         operation: card.operation, effect: card.effect, tainted: card.tainted, offers, action: card.payload.action, draftId: card.payload.draft_id,
         threadId: card.payload.thread_id, message: mail(card.payload.message),
+        quotedOriginal: card.payload.quoted_original ? { messageId: card.payload.quoted_original.message_id, body: card.payload.quoted_original.body_text } : null,
+        undoUnavailable: card.payload.undo_unavailable ? { reason: card.payload.undo_unavailable.reason, fields: card.payload.undo_unavailable.fields } : null,
       };
     case "gmail.draft.delete":
       return { operation: card.operation, effect: card.effect, tainted: card.tainted, draftId: card.payload.draft_id };
@@ -841,5 +844,68 @@ describe("the payload map", () => {
     expect(doc.querySelector("[data-google-envelope-summary]")!.textContent).toBe("To 1 · Cc 1 · Bcc 1 — 3 people get this");
     expect(doc.querySelector("[data-kit-approval-card] > div > span:nth-of-type(3)")!.textContent).toBe("as odysseus@example.com (ithaca)");
     expect([...doc.querySelectorAll("[data-google-match]")].map((el) => el.getAttribute("data-google-match"))).toEqual(["self", "*@example.com", "*@example.com", "*@example.com"]);
+  });
+});
+
+/* ── A reply's quoted original and an update's lost undo (#4213) ───────── */
+
+describe("what Google adds and what Brain can't undo", () => {
+  const reply = (over: Partial<Extract<GoogleMailApprovalCardProps, { operation: "gmail.draft.save" }>> = {}): GoogleMailApprovalCardProps => ({
+    operation: "gmail.draft.save", effect: "reversible", action: "reply", tainted: false, draftId: null, threadId: "19a1a01f10000005", message: composedReply,
+    quotedOriginal, onAllow: noop, onDeny: noop, ...over,
+  });
+
+  test("a reply draws the original Google quotes after the composed body, apart, labelled, literal and in a text block", () => {
+    const doc = draw(<GoogleMailApprovalCard {...reply()} />);
+    const quoted = doc.querySelector("[data-google-quoted-original]");
+    expect(quoted, "KIT_QUOTED_ORIGINAL_DRAWN").not.toBeNull();
+    const body = doc.querySelector("[data-google-body]")!;
+    expect(body.compareDocumentPosition(quoted!) & 4 /* DOCUMENT_POSITION_FOLLOWING */, "KIT_QUOTED_AFTER_BODY").toBeTruthy();
+    expect(body.contains(quoted!), "KIT_QUOTED_APART").toBe(false);
+    expect(quoted!.querySelector("[data-google-quoted-label]")!.textContent, "KIT_QUOTED_LABEL").toBe("Quoted by Google");
+    expect(quoted!.querySelector("[data-google-quoted-note]")!.textContent, "KIT_QUOTED_NOTE").toBe("Google adds this below your draft, in its own format. Brain didn't write it.");
+    expect(quoted!.querySelector("[data-google-body-header]")!.textContent).toBe("Original · 5 lines · 198 bytes · plain text · 1 hidden character");
+    expect(quoted!.querySelector("[data-google-quoted-region]")!.getAttribute("aria-label")).toBe("Quoted original, 5 lines");
+    // Literal: every line as written, the hidden character as its marker, the Markdown as text.
+    expect(drawnBody(quoted!), "KIT_QUOTED_LITERAL").toBe(ORIGINAL_BODY.replace("\u200B", "‹U+200B›"));
+    expect(quoted!.querySelectorAll("strong, em, a, blockquote"), "KIT_QUOTED_INERT").toHaveLength(0);
+    const needles = ["The loom is still not finished, and they have started counting the nights.", "**Come home** before the last of the wool."];
+    expect(containment(doc, needles), "KIT_QUOTED_UNTRUSTED").toEqual({ unguarded: [], guarded: needles });
+    // The composed body is still all the card calls Brain's draft.
+    expect(drawnBody(body)).toBe(composedReply.body);
+  });
+
+  test("a reply without a quoted original, and any other save, draws none", () => {
+    for (const props of [reply({ quotedOriginal: null }), reply({ quotedOriginal: undefined }), reply({ action: "create", threadId: null, quotedOriginal: undefined })]) {
+      expect(draw(<GoogleMailApprovalCard {...props} />).querySelector("[data-google-quoted-original]")).toBeNull();
+    }
+    // Only a reply's original is Google's quote: a create or update handed one still draws none.
+    for (const props of [reply({ action: "create", threadId: null }), reply({ action: "update", draftId: DRAFT_ID, threadId: null, message: updatedMessage })]) {
+      expect(draw(<GoogleMailApprovalCard {...props} />).querySelector("[data-google-quoted-original]"), `KIT_QUOTED_REPLY_ONLY ${props.operation === "gmail.draft.save" ? props.action : ""}`).toBeNull();
+    }
+  });
+
+  test("only an update says its undo is unavailable", () => {
+    const undoUnavailable = { reason: "snapshot_not_restorable", fields: ["body"] } as const;
+    for (const props of [reply({ undoUnavailable }), reply({ action: "create", threadId: null, quotedOriginal: undefined, undoUnavailable })]) {
+      expect(draw(<GoogleMailApprovalCard {...props} />).querySelector("[data-google-undo-unavailable]"), "KIT_UNDO_UPDATE_ONLY").toBeNull();
+    }
+  });
+
+  test.each([
+    [{ reason: "undo_would_clear", fields: ["cc"] }, "Brain can't undo this: the draft's Cc was empty, and Gmail can't empty it again."],
+    [{ reason: "undo_would_clear", fields: ["to", "subject"] }, "Brain can't undo this: the draft's To and subject were empty, and Gmail can't empty them again."],
+    [{ reason: "snapshot_not_restorable", fields: ["body"] }, "Brain can't undo this: Gmail won't take the draft's old body back as it was."],
+    [{ reason: "snapshot_not_restorable", fields: ["subject", "body"] }, "Brain can't undo this: Gmail won't take the draft's old subject and body back as they were."],
+  ] as const)("the undo notice for %p", (undo, line) => {
+    const doc = draw(<GoogleMailApprovalCard operation="gmail.draft.save" effect="irreversible" action="update" tainted={false} draftId={DRAFT_ID} threadId={null}
+      message={updatedMessage} undoUnavailable={undo} />);
+    expect(doc.querySelector("[data-google-undo-unavailable]")?.textContent, "KIT_UNDO_NOTICE_DRAWN").toBe(line);
+    expect(mailWords.undoUnavailableLine(undo), "KIT_UNDO_LINE").toBe(line);
+  });
+
+  test("an update with its undo has no notice", () => {
+    const doc = draw(<GoogleMailApprovalCard operation="gmail.draft.save" effect="reversible" action="update" tainted={false} draftId={DRAFT_ID} threadId={null} message={updatedMessage} />);
+    expect(doc.querySelector("[data-google-undo-unavailable]")).toBeNull();
   });
 });

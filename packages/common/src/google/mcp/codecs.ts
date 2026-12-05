@@ -35,7 +35,13 @@ const label = z.object({
   threadsTotal: integer.optional(), threadsUnread: integer.optional(), messagesTotal: integer.optional(), messagesUnread: integer.optional(),
   colorPreset: text.optional(), labelType: text.optional(), messageListVisibility: text.optional(), labelListVisibility: text.optional(),
 });
-export const outputs = { search_threads: search, get_thread: thread, get_message: message, get_draft: draft, list_labels: z.object({ labels: z.array(label).default([]) }) };
+// The write results (#4213), from the public reference: a label update echoes its message and the
+// labels it now has, and a draft write answers the Draft. Live shapes are NOT-CHECKED.
+const labelUpdate = z.object({ messageId: text.min(1), labelIds: strings.optional() });
+export const outputs = {
+  search_threads: search, get_thread: thread, get_message: message, get_draft: draft, list_labels: z.object({ labels: z.array(label).default([]) }),
+  update_message_labels: labelUpdate, create_draft: draft, update_draft: draft,
+};
 export type McpMessage = z.infer<typeof message>;
 export type McpThread = z.infer<typeof thread>;
 export type McpSearchPage = z.infer<typeof search>;

@@ -297,19 +297,48 @@ export function bodySize(body: string): string {
   return `${(bytes / 1024).toFixed(1).replace(/\.0$/, "")} KB`;
 }
 
-/** "Body · 41 lines · 2.1 KB · plain text", and "· 1 hidden character" when the body has one. */
-export function bodyHeader(body: string): string {
+/** "Body · 41 lines · 2.1 KB · plain text", and "· 1 hidden character" when the body has one. A reply's quoted original is "Original · …". */
+export function bodyHeader(body: string, what = "Body"): string {
   const lines = lineCount(body);
   // The markers the body draws, line by line: a lone CR counts.
   const hidden = bodyLines(body).reduce((n, line) => n + hiddenIn(lineSegments(line)), 0);
-  return [`Body · ${lines.toLocaleString("en-US")} ${lines === 1 ? "line" : "lines"}`, bodySize(body), "plain text", ...(hidden > 0 ? [hiddenWords(hidden)] : [])].join(" · ");
+  return [`${what} · ${lines.toLocaleString("en-US")} ${lines === 1 ? "line" : "lines"}`, bodySize(body), "plain text", ...(hidden > 0 ? [hiddenWords(hidden)] : [])].join(" · ");
 }
 
-/** The scroll region's name: "Message body, 41 lines". */
-export const bodyRegionName = (body: string) => {
+/** The scroll region's name: "Message body, 41 lines", or "Quoted original, 5 lines". */
+export const bodyRegionName = (body: string, what = "Message body") => {
   const lines = lineCount(body);
-  return `Message body, ${lines.toLocaleString("en-US")} ${lines === 1 ? "line" : "lines"}`;
+  return `${what}, ${lines.toLocaleString("en-US")} ${lines === 1 ? "line" : "lines"}`;
 };
+
+/* ── A reply's quoted original and an update's lost undo (#4213) ───────── */
+
+/** The label and note over the original a reply quotes: Google adds it below the draft, in a format Brain does not choose. */
+export const GOOGLE_QUOTED_LABEL = "Quoted by Google";
+export const GOOGLE_QUOTED_NOTE = "Google adds this below your draft, in its own format. Brain didn't write it.";
+
+/** A draft field, as the undo notice names it: the envelope's own words, the subject and body in lower case. */
+const FIELD_WORDS = { to: "To", cc: "Cc", bcc: "Bcc", subject: "subject", body: "body" } as const;
+
+/** Why an update cannot be undone, as the host says it: the fields, and which of the two reasons. */
+export interface GoogleUndoUnavailable {
+  reason: "undo_would_clear" | "snapshot_not_restorable";
+  fields: readonly (keyof typeof FIELD_WORDS)[];
+}
+
+/**
+ * The update card's line saying why it cannot be undone: "Brain can't undo
+ * this: the draft's Cc was empty, and Gmail can't empty it again." when undo
+ * would have to clear a field, and "… Gmail won't take the draft's old body
+ * back as it was." when the old draft cannot be sent back.
+ */
+export function undoUnavailableLine(undo: GoogleUndoUnavailable): string {
+  const named = joinAnd(undo.fields.map((field) => FIELD_WORDS[field]));
+  const many = undo.fields.length > 1;
+  return undo.reason === "undo_would_clear"
+    ? `Brain can't undo this: the draft's ${named} ${many ? "were" : "was"} empty, and Gmail can't empty ${many ? "them" : "it"} again.`
+    : `Brain can't undo this: Gmail won't take the draft's old ${named} back as ${many ? "they were" : "it was"}.`;
+}
 
 /**
  * How many of the body's lines are not yet wholly in view: those whose

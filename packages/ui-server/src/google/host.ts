@@ -1,7 +1,7 @@
 /**
  * The host Gmail tools (#4207, epic #4201; plan
  * [`docs/plans/google-workspace.md`](../../../../docs/plans/google-workspace.md)
- * §6, §9). A hosted turn reads Gmail only through these: the host holds the
+ * §6, §9). A hosted turn reaches Gmail only through these: the host holds the
  * credential (`./credential.ts`), binds the turn, decides every call with
  * the pure decision function in common under the turn's frozen policy, runs
  * the read through the Workspace MCP transport, enforces `hidden_labels` on
@@ -11,10 +11,16 @@
  *
  * Per call, in this order (plan §6 steps 1 to 5, 10 and 13):
  *
- * 1. Write availability: without offline test factories, the four write tools
- *    refuse `transport_incompatible/writes_unavailable` before input, audit or I/O.
+ * 1. Write availability: a host built without write state refuses the four
+ *    write tools `transport_incompatible/writes_unavailable` before input,
+ *    audit or I/O. With it, send, draft delete and trash still refuse so
+ *    (#4214), before any state, card or request, and with no audit line.
  * 2. Input: the strict schema (`parseGoogleToolCall`) identifies the operation.
- *    Injected offline writes enter the retained sequencing engine.
+ *    A modify or a draft save enters the write engine (`./write-engine.ts`),
+ *    whose factories (`./gmail-writes.ts`) pre-read and write through this
+ *    host's MCP client: a pre-read Google asks approval for is answered as any
+ *    read is, and Google's confirmation of a write is answered only from the
+ *    call's own approved card (#4211 scope 6).
  * 3. The gate: the decision function with every host fact except the
  *    targets' labels, which only the read itself can give: availability
  *    (owner only, an enabled block naming an account, Gmail listed), input,
@@ -156,6 +162,11 @@ interface GoogleToolsHostOptions {
 
 type GoogleMessageBodyResult = { ok: true; body: GmailMessageBody } | { ok: false; error: GoogleError };
 
+/** One confirmation Google asked for a write, and the host's answer: `card` for Allow once, `none` with why it declined. */
+interface GoogleWriteConfirmationAudit {
+  tool: string; choices: string[]; answeredBy: "card" | "none"; choice: string | null; reason: string | null;
+}
+
 /** Who an audit line is attributed to: a turn's call, or the owner's display route. */
 interface GoogleAuditScope { turnId: string | null; sessionId: string | null; actor: "interactive" | "voice" | "user" }
 
@@ -178,6 +189,15 @@ export interface GoogleCallAudit {
   /** Fixed diagnostics for authenticated audit readers; host-only detail stays in logs. */
   standingFailures?: Array<{ store: "remembered_approvals" | "session_allowances"; site: "read" | "reconcile" | "grant" | "reserve"; errorClass: string; message: string }>;
   approvals?: GoogleReadApprovalAudit[];
+  /**
+   * Google's confirmations of this call's writes (#4211 scope 6), metadata
+   * only: the tool, the choices offered, and the host's answer, `card` only
+   * once Allow once was sent. A request the transport declined itself
+   * (`confirmation_unreadable`, `confirmation_repeated`) is kept too. Google's
+   * text is never kept. At most 26: one per call of a modify's 25, and one
+   * asked again.
+   */
+  confirmations?: GoogleWriteConfirmationAudit[];
   /** Owner-only causes for unreadable search hits; at most 25, with no ids or mail text. */
   omitted?: { count: number; causes: Pick<GoogleError, "code" | "reason">[] };
 }
@@ -203,7 +223,7 @@ const GOOGLE_CURSOR_LIMIT = 512;
 const GOOGLE_LABEL_TTL_MS = 5 * 60_000;
 
 const WRITES_UNAVAILABLE: GoogleError = { code: "transport_incompatible", reason: "writes_unavailable",
-  message: "Gmail changes are not available on this host yet: only search and read are. Nothing was changed." };
+  message: "Gmail changes are not available on this host: it keeps no Google write state. Nothing was changed." };
 const SHAPE: GoogleError = { code: "transport_incompatible", reason: "unexpected_shape",
   message: "The Google transport answered in a shape brain-kit does not read." };
 const CURSOR: GoogleError = { code: "invalid_input", reason: "cursor",
@@ -269,7 +289,11 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   const approvals = createGoogleReadApprovals({ credential: options.credential, principal: options.principal, storage: options.readApprovals, now,
     report: message => report(() => message), itemGaps });
   const shown = (error: unknown) => error instanceof Error ? error.message : String(error);
-  const write = options.writes ? createGoogleWriteEngine(options.writes, options.principal, message => report(() => message), now) : undefined;
+  // Write factories reach Google through this host's client, so their pre-reads share its read approvals.
+  const write = options.writes ? createGoogleWriteEngine({ ...options.writes, transport: async account => {
+    const opened = await transportFor(account);
+    return opened.ok ? { ok: true, client: opened.transport } : opened;
+  } }, options.principal, message => report(() => message), now) : undefined;
   const cursorTtl = options.cursorTtlMs ?? GOOGLE_CURSOR_TTL_MS;
   const labelTtl = options.labelTtlMs ?? GOOGLE_LABEL_TTL_MS;
   const cursors = new Map<string, { token: string; connection: GoogleConnection }>();
@@ -326,6 +350,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         }
         return answer;
       },
+      write: (tool, input, signal, hooks) => client.write(tool, input, signal, hooks),
     };
   }
 
@@ -477,8 +502,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   return {
     close: () => write?.close(),
     async call(turn, call) {
-      // Availability is first: the MCP transport has no write implementation yet.
-      // Keep reads and offline engine factories usable without recording a write attempt.
+      // Availability is first: a host without write state has no write path.
+      // Reads stay usable, and nothing records a write attempt.
       if (!write && [GMAIL_TOOL_NAMES.modify, GMAIL_TOOL_NAMES.trash, GMAIL_TOOL_NAMES.draft, GMAIL_TOOL_NAMES.send].some(tool => tool === call.tool))
         return refusal(call.tool, WRITES_UNAVAILABLE);
       const approvalAudit: GoogleReadApprovalAudit[] = [];

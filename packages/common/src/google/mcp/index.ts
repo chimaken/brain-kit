@@ -1,5 +1,13 @@
-export { createGoogleMcpClient, type GoogleMcpClient, type GoogleMcpOptions, type McpApproval, type McpResult } from "./client.js";
+export {
+  createGoogleMcpClient, type GoogleMcpClient, type GoogleMcpOptions, type McpApproval, type McpResult,
+  type McpUnansweredConfirmation, type McpWriteConfirmation, type McpWriteHooks,
+} from "./client.js";
 export type { McpMessage, McpThread, McpSearchPage, McpDraft, McpLabel } from "./codecs.js";
 export type { McpFetch, McpServer } from "./request.js";
 export type { McpInput, McpReadOperation, McpValue } from "./tools.js";
 export { createGmailReads, gmailFetchFailure, gmailHiddenLabels, gmailMismatch, type GmailReadResult } from "./reads.js";
+export {
+  GMAIL_CONFIRMATION_NOT_SHOWN, gmailBodyLength, gmailDraftFingerprint, gmailWriteConfirmation,
+  prepareGmailDraft, prepareGmailModify, type GmailDraftProvenance, type GmailModifyPartial, type GmailUndoUnavailable,
+  type GmailWriteConfirmationState, type GmailWriteHooks,
+} from "./writes.js";

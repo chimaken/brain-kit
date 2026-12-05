@@ -31,7 +31,13 @@ export interface GoogleLedger {
   /** Retain the transport cause; only proven failures allow a new reservation. */
   failSentDigest(account: string, digest: string, cause: string): void;
   prepareStandalone(inverse: GoogleStandaloneInverse): void;
-  settleStandalone(id: string, state: "confirmed" | "unknown" | "withdrawn", result?: { id: string; fingerprint: string }): void;
+  /**
+   * A modify that stopped at a failed call confirms only the inverse it earned (`inverse` replaces the prepared one).
+   * A confirmed draft write keeps the id and fingerprint Google stored; an unknown one may keep the id Google
+   * answered with, unverified (`verified: false`), as a known target that never executes (#4213).
+   */
+  settleStandalone(id: string, state: "confirmed" | "unknown" | "withdrawn", result?: { id: string; fingerprint: string } | { id: string; verified: false },
+    inverse?: Record<string, unknown>): void;
   list(brainId: string, principalId?: string): GoogleApproval[];
   approvals(scope: GoogleApprovalScope): GoogleApproval[];
   remember(scope: GoogleApprovalScope, operation: GoogleOperation, entities: readonly string[], at: number): void;
@@ -160,12 +166,24 @@ export function openGoogleLedger(path: string): GoogleLedger {
       db.query("INSERT INTO standalone_inverses VALUES(?,?,?,?,'prepared',?,?,?,?)").run(inverse.id, inverse.brain_id, inverse.account_identity,
         inverse.operation, JSON.stringify(inverse.inverse), JSON.stringify(inverse.precondition), inverse.created_at, inverse.expires_at);
     }).immediate()),
-    settleStandalone: (id, state, result) => use(false, undefined, db => db.transaction(() => {
+    settleStandalone: (id, state, result, inverse) => use(false, undefined, db => db.transaction(() => {
       key.parse(id);
       if (state === "withdrawn") { db.query("DELETE FROM standalone_inverses WHERE id=? AND state='prepared'").run(id); return; }
-      if (result) { key.parse(result.id); z.string().regex(/^[a-f0-9]{64}$/).parse(result.fingerprint); }
-      const changed = db.query(`UPDATE standalone_inverses SET state=?, inverse_json=CASE WHEN ? IS NULL THEN inverse_json
-        ELSE json_set(inverse_json,'$.result',json(?)) END WHERE id=? AND state='prepared'`).run(state, result ? JSON.stringify(result) : null, JSON.stringify(result ?? null), id);
+      if (result) {
+        key.parse(result.id);
+        if ("fingerprint" in result) z.string().regex(/^[a-f0-9]{64}$/).parse(result.fingerprint);
+        if ((state === "confirmed") !== ("fingerprint" in result) || ("verified" in result && result.verified !== false))
+          throw new Error("A confirmed draft keeps its fingerprint; an unknown one only its unverified id");
+      }
+      if (inverse !== undefined) {
+        z.record(z.string(), z.unknown()).parse(inverse);
+        if (state !== "confirmed" || result) throw new Error("Only a confirmed modify narrows its inverse");
+        const row = db.query<{ operation: string }, [string]>("SELECT operation FROM standalone_inverses WHERE id=? AND state='prepared'").get(id);
+        if (row?.operation !== "gmail.modify") throw new Error("Only a modify narrows its inverse");
+      }
+      const changed = db.query(`UPDATE standalone_inverses SET state=?, inverse_json=CASE WHEN ? IS NOT NULL THEN ? WHEN ? IS NULL THEN inverse_json
+        ELSE json_set(inverse_json,'$.result',json(?)) END WHERE id=? AND state='prepared'`).run(state, inverse === undefined ? null : 1,
+          inverse === undefined ? null : JSON.stringify(inverse), result ? JSON.stringify(result) : null, JSON.stringify(result ?? null), id);
       if (changed.changes !== 1) throw new Error("Standalone inverse is not prepared");
     }).immediate()),
     list: (brainId, principalId) => {
