@@ -13,8 +13,9 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { realpathSync } from "node:fs";
 
 import { isHumanOwner, isUsablePrincipal, resolvePrincipal, type Principal } from "../db/principals.js";
-import { encodeError, readSnapshot, type ProcedureArgs, type ProcedureName, type ProcedureResult, type SqliteWriter } from "../db/write-worker.js";
+import { encodeError, procedureCaller, readSnapshot, type ProcedureArgs, type ProcedureName, type ProcedureResult, type SqliteWriter } from "../db/write-worker.js";
 import { scheduleWrites, type setup as scheduleWriteSetup } from "./service-writes.js";
+import * as rootWriteModule from "./root-writes.js";
 import { ScheduleError } from "./errors.js";
 export { ScheduleError } from "./errors.js";
 import { canonicalJson, scheduleFingerprint, sha256Hex } from "./canonical.js";
@@ -763,10 +764,24 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
   };
 
   const ready = Promise.resolve().then(() => { rootInfo(); return reconcile(); });
+  // A boot that could not record the root leaves it to the first operation.
+  // By then the app connection may be read-only (#5262): the insert then
+  // commits on the writer, and the root is read back from a snapshot.
+  const rootWrites = writer ? procedureCaller(db, rootWriteModule, undefined, writer) : undefined;
+  async function ensureRoot(): Promise<void> {
+    if (root) return;
+    try { rootInfo(); return; }
+    catch (error) { if (!rootWrites || (error as { code?: string }).code !== "SQLITE_READONLY") throw error; }
+    let path: string;
+    try { path = realpathSync(options.brainRoot); }
+    catch { throw new ScheduleError("server_unavailable", "Schedule storage is unavailable."); }
+    await rootWrites("create", newId("root"), path, randomBytes(32).toString("hex"), now());
+    rootInfo();
+  }
   // Operations wait for boot reconciliation, so one instance never races its
   // own journal recovery. Other processes may still race; journals tolerate it.
   const gated = <A extends unknown[], R>(operation: (...args: A) => Promise<R>) =>
-    async (...args: A): Promise<R> => { await ready.catch(() => {}); return operation(...args); };
+    async (...args: A): Promise<R> => { await ready.catch(() => {}); await ensureRoot(); return operation(...args); };
 
   return {
     ready,

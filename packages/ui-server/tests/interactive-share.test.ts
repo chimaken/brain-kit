@@ -223,11 +223,15 @@ test("a controlled dispatcher cannot acquire interactive ownership or replay par
   closes.push(() => runtime.close());
   await f.send(share, async req => {
     expect(f.item(share).status).toBe("claimed");
-    expect((await runtime.tick()).claimed).toBe(0);
+    const held = await runtime.tick();
+    expect(held.failed, "DISPATCHER_TICK_RAN").toBeUndefined();
+    expect(held.claimed).toBe(0);
     expect((await req.bridge.applyBrain!(application(share))).ok).toBe(true);
   });
   expect(f.item(share).status).toBe("ready");
-  expect((await runtime.tick()).claimed).toBe(0); expect(dispatched, "DISPATCHER_NEVER_REFILES_BOUND_CONTENT").toBe(0);
+  const filed = await runtime.tick();
+  expect(filed.failed, "DISPATCHER_TICK_RAN").toBeUndefined();
+  expect(filed.claimed).toBe(0); expect(dispatched, "DISPATCHER_NEVER_REFILES_BOUND_CONTENT").toBe(0);
 });
 
 test("another authenticated principal cannot claim an intake by quoting its staging identity", async () => {
