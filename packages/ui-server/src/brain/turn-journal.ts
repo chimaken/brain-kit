@@ -1,4 +1,4 @@
-import { startCronSpan } from "../cron/activity.js";
+import { scheduledJobsPrincipalThroughWrites, startCronSpan } from "../cron/activity.js";
 import type { JournalScrubResult } from "./journal-scrub.js";
 import {
   FINISH_REFERENCE_CLEANUP,
@@ -1574,7 +1574,26 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
   // Closing abandons an idle pass rather than waiting for its native work.
   const shutdown = new AbortController();
   async function scrub(): Promise<JournalScrubResult> {
-    const span = startCronSpan(db, cleanupActivity, "journal-scrub");
+    // The principal its runs are attributed to, resolved without writing the
+    // read-only app connection (#5507). A failure here has no span to carry
+    // it, so the log records it, and the pass fails as any other scrub does.
+    let principal: Awaited<ReturnType<typeof scheduledJobsPrincipalThroughWrites>>;
+    try {
+      principal = await scheduledJobsPrincipalThroughWrites(db);
+    } catch (error) {
+      options.log?.emit({
+        severityText: "WARN",
+        body: "Journal maintenance scrub failed",
+        attributes: {
+          site: "journal.scrub.principal",
+          at: now(),
+          errorClass: error instanceof Error ? error.name : "Error",
+          message: String(error).slice(0, 2000),
+        },
+      });
+      throw error;
+    }
+    const span = startCronSpan(db, cleanupActivity, "journal-scrub", undefined, principal);
     try {
       const result =
         active.size || holds
