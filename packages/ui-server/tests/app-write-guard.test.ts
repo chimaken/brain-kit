@@ -36,3 +36,10 @@ test("the scheduled-jobs principal is created while the app boots, so the journa
     expect(scheduledJobsPrincipal(t.app.db).id, "SCHEDULED_JOBS_PRINCIPAL_READ_WHILE_SERVING").toBe(stored[0]!.id);
   } finally { await t.close(); }
 });
+
+test("the schedule root is recorded on the write worker while the app boots, so boot reconciliation runs (#5262)", async () => {
+  const t = await httpContractApp();
+  try {
+    expect(t.app.db.query("SELECT COUNT(*) AS n FROM schedule_root").get(), "SCHEDULE_ROOT_RECORDED_AT_BOOT").toEqual({ n: 1 });
+  } finally { await t.close(); }
+});
