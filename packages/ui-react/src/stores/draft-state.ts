@@ -594,9 +594,10 @@ export function createDraftStore(options: { now?: () => number; revoke?: (url: s
 
   return createStore<DraftStoreState>((set, get, api) => {
     // A reset to the initial state (the auth lock's, at sign-out) brings back
-    // the first seed: the ids it handed may be tombstones on the host now, so
-    // the store takes a new one at once (#5264).
-    api.subscribe((state) => { if (state === api.getInitialState()) set({ links: { ...state.links, seed: mintDraftId() } }); });
+    // the first seed and the first new-chat id: the ids they handed may be
+    // tombstones on the host now, so the store takes new ones at once, in one
+    // update (#5264, #5412).
+    api.subscribe((state) => { if (state === api.getInitialState()) set({ fresh: mintDraftId(), links: { ...state.links, seed: mintDraftId() } }); });
     const links = () => get().links;
     /** Change the links, alone. */
     const link = (change: (l: DraftLinks) => Partial<DraftLinks>) => set((s) => ({ links: { ...s.links, ...change(s.links) } }));
