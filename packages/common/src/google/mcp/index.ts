@@ -8,6 +8,6 @@ export type { McpInput, McpReadOperation, McpValue } from "./tools.js";
 export { createGmailReads, gmailFetchFailure, gmailHiddenLabels, gmailMismatch, type GmailReadResult } from "./reads.js";
 export {
   GMAIL_CONFIRMATION_NOT_SHOWN, gmailBodyLength, gmailDraftFingerprint, gmailWriteConfirmation,
-  prepareGmailDraft, prepareGmailModify, type GmailDraftProvenance, type GmailModifyPartial, type GmailUndoUnavailable,
-  type GmailWriteConfirmationState, type GmailWriteHooks,
+  prepareGmailDraft, prepareGmailModify, prepareGmailSend, prepareGmailTrash, type GmailDraftProvenance, type GmailModifyPartial,
+  type GmailPreparedSend, type GmailUndoUnavailable, type GmailWriteConfirmationState, type GmailWriteHooks,
 } from "./writes.js";

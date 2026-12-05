@@ -28,9 +28,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { clearAllMocks } from "storybook/test";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
+import { watchdogMs } from "../../../../scripts/test-deadlines";
 
 import "../../src/styles.css";
-import { longMessage, matchesFor } from "../../fixtures/gmail-approval.js";
+import { matchesFor, sendLong } from "../../fixtures/gmail-approval.js";
 import { GoogleMailApprovalCard } from "../../src/google/GoogleMailApprovalCard.js";
 import * as stories from "../../stories/google/GoogleMailApprovalCard.stories.js";
 
@@ -82,6 +83,13 @@ async function runAt(story: Runnable, narrow: boolean, theme: "dark" | "light", 
   });
 }
 
+/** Whether the element's next `scrollend` has fired: the browser's signal that a scroll, its animation included, is over. */
+function nextScrollEnd(el: HTMLElement): () => boolean {
+  let ended = false;
+  el.addEventListener("scrollend", () => { ended = true; }, { once: true });
+  return () => ended;
+}
+
 const STORIES = (Object.entries(stories) as [string, unknown][]).filter((entry): entry is [string, Runnable] => typeof (entry[1] as Runnable | undefined)?.run === "function");
 
 describe("a long body by keyboard", () => {
@@ -92,8 +100,8 @@ describe("a long body by keyboard", () => {
     root = createRoot(host);
     flushSync(() =>
       root!.render(createElement(GoogleMailApprovalCard, {
-        operation: "gmail.draft.send", tainted: false, sendAs: { address: "odysseus@example.com", displayName: "Odysseus" },
-        message: longMessage, threadId: null, recipientMatches: matchesFor(longMessage), onAllow: () => {}, onDeny: () => {},
+        operation: "gmail.draft.send", tainted: false,
+        message: sendLong, threadId: null, recipientMatches: matchesFor(sendLong), onAllow: () => {}, onDeny: () => {},
       })),
     );
     const region = host.querySelector<HTMLElement>("[data-google-body-region]")!;
@@ -104,13 +112,20 @@ describe("a long body by keyboard", () => {
     expect(start, "the cue counts what is below").toBeGreaterThan(10);
     region.focus();
     expect(document.activeElement).toBe(region);
+    // Each key waits for the previous scroll's `scrollend`. Under CPU load, an End pressed while the first
+    // PageDown was still animating left the region at PageDown's stop, 111px from its end, for the whole
+    // watchdog (1 of 6 loaded passes); a settled End always reached the end. The waits are watchdogs.
+    const pageDownEnded = nextScrollEnd(region);
     await userEvent.keyboard("{PageDown}");
-    await expect.poll(() => region.scrollTop, { message: "PageDown scrolls the body" }).toBeGreaterThan(region.clientHeight / 2);
-    await expect.poll(more, { message: "the cue counts down" }).toBeLessThan(start);
+    await expect.poll(pageDownEnded, { message: "PageDown's scroll ends", timeout: watchdogMs(5000) }).toBe(true);
+    expect(region.scrollTop, "PageDown scrolls the body").toBeGreaterThan(region.clientHeight / 2);
+    await expect.poll(more, { message: "the cue counts down", timeout: watchdogMs(5000) }).toBeLessThan(start);
     expect(allow.getAttribute("aria-disabled"), "Allow is not gated on reading").toBeNull();
+    const endEnded = nextScrollEnd(region);
     await userEvent.keyboard("{End}");
-    await expect.poll(() => region.scrollHeight - region.clientHeight - region.scrollTop, { message: "End reaches the end" }).toBeLessThanOrEqual(1);
-    await expect.poll(more, { message: "the cue goes at the end" }).toBe(0);
+    await expect.poll(endEnded, { message: "End's scroll ends", timeout: watchdogMs(5000) }).toBe(true);
+    expect(region.scrollHeight - region.clientHeight - region.scrollTop, "End reaches the end").toBeLessThanOrEqual(1);
+    await expect.poll(more, { message: "the cue goes at the end", timeout: watchdogMs(5000) }).toBe(0);
     expect(host.querySelector("[data-google-more-lines]")).toBeNull();
     expect(allow.getAttribute("aria-disabled")).toBeNull();
   });
@@ -128,7 +143,6 @@ const BASELINES: [story: Runnable, name: string][] = [
   [stories.DraftReplyQuotedNarrow as unknown as Runnable, "gmail-approval-draft-reply-quoted-phone"],
   [stories.DraftUpdate as unknown as Runnable, "gmail-approval-draft-update"],
   [stories.DraftUpdateUndoUnavailableNarrow as unknown as Runnable, "gmail-approval-draft-update-undo-phone"],
-  [stories.DraftDeleteNarrow as unknown as Runnable, "gmail-approval-draft-delete-phone"],
   [stories.Trash3Narrow as unknown as Runnable, "gmail-approval-trash-phone"],
   [stories.ModifyArchive12TaintedNarrow as unknown as Runnable, "gmail-approval-archive-tainted-phone"],
   [stories.ModifyMixedDelta as unknown as Runnable, "gmail-approval-mixed"],

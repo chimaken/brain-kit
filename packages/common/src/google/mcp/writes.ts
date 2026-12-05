@@ -1,8 +1,11 @@
 /**
- * The reversible Gmail writes over Google's Workspace MCP server (#4213, plan
- * §4, §7): `gmail.modify` through `update_message_labels`, one call per
- * message, and `gmail.draft.save` through `create_draft` and `update_draft`.
- * Shared by the host's write factories and the standalone CLI.
+ * The Gmail writes over Google's Workspace MCP server (plan §4, §7): the
+ * reversible `gmail.modify` through `update_message_labels`, one call per
+ * message, and `gmail.draft.save` through `create_draft` and `update_draft`
+ * (#4213); the irreversible `gmail.draft.send` through `send_message` and
+ * `gmail.trash` through `trash_message`, one call per message (#4214).
+ * Shared by the host's write factories and the standalone CLI, which runs
+ * only the reversible ones.
  *
  * Callers hold the account's write lock across preparation and execution,
  * decide the call with the facts a preparation returns, record its inverse
@@ -18,7 +21,7 @@
  * composed body, and the fingerprint covers whatever Google stored.
  */
 import { parseGoogleMailbox, type GoogleMailbox } from "../address.js";
-import { GMAIL_LIMITS, type GmailDraftInput, type GmailModifyInput, type GoogleError } from "../catalog.js";
+import { GMAIL_LIMITS, type GmailDraftInput, type GmailModifyInput, type GmailTrashInput, type GoogleError } from "../catalog.js";
 import type { GoogleCallFacts } from "../classify.js";
 import { GOOGLE_NOT_FOUND_MESSAGE } from "../decision.js";
 import { GMAIL_REVERSIBLE_SYSTEM_LABELS, gmailLabelKind, isGmailDraftId, isGmailMessageId, isGmailThreadId } from "../ids.js";
@@ -88,17 +91,20 @@ export interface GmailModifyPartial {
 
 type GmailWriteOutcome<R> =
   | { ok: true; result: R; inverseResult?: { id: string; fingerprint: string } }
-  | { ok: false; error: GoogleError; notDispatched?: true; partial?: { result: GmailModifyPartial; inverse: Record<string, unknown> };
+  | { ok: false; error: GoogleError; notDispatched?: true;
+    /** A modify or trash that stopped at a failed call; a modify adds the inverse of exactly what changed, a trash has none. */
+    partial?: { result: GmailModifyPartial; inverse?: Record<string, unknown> };
     /** The draft Google answered with, though what it holds could not be verified: a known target, never executable. */
     unverified?: { id: string } };
 
 interface GmailModifyResult { message_ids: string[]; add_label_ids: string[]; remove_label_ids: string[] }
 interface GmailDraftResult { draft_id: string; fingerprint: string; undo_unavailable?: GmailUndoUnavailable }
 
-interface GmailPrepared<P, R> {
+/** A prepared write: what its card shows, the decision's facts, and how it runs. */
+interface GmailPreparedCall<P, R> {
   payload: P;
-  inverse: GmailPreparedInverse;
-  facts: { items: number; target_label_ids: string[] };
+  /** A send adds its recipients and what `self` matches, read from the draft, never from model input. */
+  facts: { items: number; target_label_ids: string[]; recipients?: string[]; self_addresses?: string[] };
   classificationFacts: GoogleCallFacts;
   /**
    * How many write calls `execute` may make, each with its own final
@@ -107,6 +113,11 @@ interface GmailPrepared<P, R> {
    */
   dispatches: number;
   execute(hooks: GmailWriteHooks): Promise<GmailWriteOutcome<R>>;
+}
+
+/** A reversible write also carries the inverse its caller records before it runs. */
+interface GmailPrepared<P, R> extends GmailPreparedCall<P, R> {
+  inverse: GmailPreparedInverse;
 }
 
 /** What brain-kit's own records say about the draft an update targets. */
@@ -373,7 +384,6 @@ const fits = (body: string) => gmailBodyLength(body) <= GMAIL_LIMITS.draftBodyCh
  */
 export async function prepareGmailDraft(ctx: GmailWriteContext, input: GmailDraftInput, provenance: GmailDraftProvenance)
   : Promise<GmailPrepared<GmailDraftPayload, GmailDraftResult>> {
-  if (input.action === "delete") return fail("invalid_input", "operation_mismatch", "Draft deletion is not a reversible save.");
   const from = plain(ctx.account);
   return input.action === "update" ? prepareUpdate(ctx, input, provenance, from) : prepareCreate(ctx, input, from);
 }
@@ -454,11 +464,15 @@ async function prepareUpdate(ctx: GmailWriteContext, input: GmailDraftInput, pro
   const labels = await read.targetLabels(current.labelIds ?? [], current.threadId);
   // `update_draft` merges (#4213 F4): it drops an HTML part when a plain body is
   // sent and drops every attachment it is not sent, so such a draft is refused.
-  if (current.htmlBody?.trim()) undisplayable("update_draft_has_html",
+  // Any HTML part, even one of only whitespace: the update keeps it, and the card draws only text.
+  if (current.htmlBody) undisplayable("update_draft_has_html",
     "This draft has an HTML part, which a plain-text update would drop; nothing was changed.");
   if (!isGmailMessageId(current.messageId)) return undisplayable();
   // The draft read names no attachments; its message read does.
   const stored = await read.message(current.messageId, "FULL_CONTENT");
+  // The message read can show an HTML part the draft read did not, after an edit in between.
+  if (stored.htmlBody) undisplayable("update_draft_has_html",
+    "This draft has an HTML part, which a plain-text update would drop; nothing was changed.");
   if ((stored.attachments?.length ?? 0) > 0 || (stored.attachmentIds?.length ?? 0) > 0) undisplayable("update_draft_has_attachments",
     "This draft has attachments, which an update would remove; nothing was changed.");
   // A compose update cannot keep a send-as address other than the account's own.
@@ -508,6 +522,187 @@ async function prepareUpdate(ctx: GmailWriteContext, input: GmailDraftInput, pro
       if (!answer.ok) return { ok: false, error: answer.error, ...(answer.dispatched ? {} : { notDispatched: true as const }) };
       if (answer.value.id !== draftId) return { ok: false, error: UNCONFIRMED };
       return confirmDraft(ctx, draftId, { to, cc, bcc, subject: subject || null, body, appended: false, ...(undo ? { undo } : {}) });
+    },
+  };
+}
+
+// ------------------------------------------------------------------ send
+
+/** A draft `send_message` cannot carry exactly as the card would show it: refused before any card, nothing sent. */
+const unsendable = (reason: string, message: string): never => fail("draft_not_displayable", reason, message);
+
+/** Sorted-key JSON: the one serialization a send's digest and size are taken over. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, item) => item && typeof item === "object" && !Array.isArray(item)
+    ? Object.fromEntries(Object.entries(item as Record<string, unknown>).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
+}
+
+interface GmailSendPayload {
+  /** The draft the fields were read from. It is never sent by id, and it stays in Drafts after the send. */
+  draft_id: string;
+  /** The `replyThreadId` sent: the conversation the draft replies in, or null for a new one. */
+  thread_id: string | null;
+  /**
+   * Exactly the `send_message` fields: To, Cc, Bcc, the subject and the
+   * plain-text body; From is the connected account, and there is no Reply-To
+   * and no threading header. `digest` and `bytes` cover the exact input sent.
+   */
+  message: GmailComposedMessage;
+  /** Gmail's signature is never appended. */
+  include_signature: false;
+}
+interface GmailSendResult { draft_id: string; message_id: string; thread_id: string | null }
+
+/** A prepared send: its digest, for the caller's ledger, and the draft its card locks. */
+export interface GmailPreparedSend extends GmailPreparedCall<GmailSendPayload, GmailSendResult> {
+  digest: string;
+  sendLock: string;
+}
+
+/**
+ * A send (plan §4, #4214). The draft is read, with its message for the
+ * attachments the draft read does not name, and its thread when it has one.
+ * The `send_message` input is derived from the draft's fields: To, Cc, Bcc,
+ * the subject, the plain-text body and, when the draft's thread holds any
+ * other message, that thread as `replyThreadId`. It never carries the
+ * `draftId` (which sends the draft as it is at send time, not as the card
+ * showed it) or a `replyToMessageId`, and it always says
+ * `includeSignature: false`. The card shows exactly that input, From as the
+ * connected account, and its digest covers exactly that input.
+ *
+ * Refused before any card (`draft_not_displayable`): an HTML part, an
+ * attachment, a body over the card's bound, a header or body the input could
+ * not carry as read, an address that is not plain, a draft with no To, and a
+ * sender other than the account. The draft's recipients go to the decision,
+ * which checks them against `gmail.send_to` and `max_recipients`.
+ *
+ * NOT-CHECKED: no MCP read returns a draft's Reply-To (plan §8), so a draft
+ * that has one cannot be told apart here; `send_message` has no Reply-To
+ * field, so none is ever sent.
+ */
+export async function prepareGmailSend(ctx: GmailWriteContext, draftId: string): Promise<GmailPreparedSend> {
+  const read = reader(ctx);
+  if (!isGmailDraftId(draftId)) return missing();
+  const draft = read.value(await ctx.client.execute("gmail.draft.get", { draftId, messageFormat: "FULL_CONTENT" }, ctx.signal));
+  if (draft.id !== draftId) read.mismatch();
+  read.hidden(draft.labelIds ?? []);
+  if (!isGmailMessageId(draft.messageId)) return unsendable("send_draft_unreadable", "The draft's message could not be read, so it cannot be shown exactly. Nothing was sent.");
+  // The draft read names no attachments; its message read does.
+  const stored = await read.message(draft.messageId, "FULL_CONTENT");
+  let labels = [...(draft.labelIds ?? []), ...stored.labelIds];
+  let replyThreadId: string | undefined;
+  if (draft.threadId !== undefined) {
+    if (!isGmailThreadId(draft.threadId)) return shape();
+    // The draft replies in its thread when the thread holds any message but the draft's own.
+    const { thread, labels: threadLabels } = await read.thread(draft.threadId);
+    labels = [...labels, ...threadLabels];
+    if (thread.messages.some(message => message.id !== draft.messageId)) replyThreadId = draft.threadId;
+  } else if (ctx.hiddenLabels.length > 0) missing();
+  // Any HTML part, even one of only whitespace: Gmail shows that part, and the send carries only text.
+  if (draft.htmlBody || stored.htmlBody) unsendable("send_draft_has_html",
+    "This draft has an HTML part, which a plain-text send would drop. Nothing was sent.");
+  if ((stored.attachments?.length ?? 0) > 0 || (stored.attachmentIds?.length ?? 0) > 0) unsendable("send_draft_has_attachments",
+    "This draft has attachments, which brain-kit does not send. Nothing was sent.");
+  // From is always the account: `send_message` has no send-as field.
+  const sender = draft.sender ?? stored.sender;
+  const from = sender === undefined ? null : parseGoogleMailbox(sender);
+  if (!from?.ok) return unsendable("send_header_unreadable", "The draft's sender could not be read. Nothing was sent.");
+  if (from.mailbox.address.toLowerCase() !== plain(ctx.account).address.toLowerCase()) unsendable("send_from_not_account",
+    "This draft is from another address than the connected account, and brain-kit sends only as the account. Nothing was sent.");
+  const field = (values: readonly string[] | undefined): GoogleMailbox[] => (values ?? []).map(value => {
+    const parsed = parseGoogleMailbox(value);
+    if (!parsed.ok) return unsendable("send_header_unreadable", "A recipient of this draft could not be read. Nothing was sent.");
+    if (parsed.mailbox.display_name !== null || parsed.mailbox.address !== value) unsendable("send_address_not_plain",
+      "A recipient of this draft is not a plain email address, which is all a send can carry. Nothing was sent.");
+    return parsed.mailbox;
+  });
+  const to = field(draft.toRecipients), cc = field(draft.ccRecipients), bcc = field(draft.bccRecipients);
+  if (to.length === 0) unsendable("send_draft_no_to", "This draft has no To recipient, which a send needs. Nothing was sent.");
+  const subject = draft.subject ?? "";
+  if (subject !== "" && !inputFor("send_message").shape.subject.safeParse(subject).success)
+    unsendable("send_header_unreadable", "The draft's subject cannot be sent exactly as one plain line. Nothing was sent.");
+  const body = lines(draft.plaintextBody ?? stored.plaintextBody ?? "");
+  if (!fits(body)) unsendable("send_body_too_large",
+    `The draft's body exceeds ${GMAIL_LIMITS.draftBodyChars} characters (Unicode code points), more than its card can show. Nothing was sent.`);
+  if (!inputFor("send_message").shape.body.safeParse(body).success)
+    unsendable("send_body_not_plain", "The draft's body holds characters a plain-text send cannot carry as shown. Nothing was sent.");
+  const outbound = inputFor("send_message").safeParse({ to: to.map(m => m.address), ...(cc.length ? { cc: cc.map(m => m.address) } : {}),
+    ...(bcc.length ? { bcc: bcc.map(m => m.address) } : {}), ...(subject ? { subject } : {}), body,
+    ...(replyThreadId ? { replyThreadId } : {}), includeSignature: false });
+  if (!outbound.success) return unsendable("send_draft_unreadable", "This draft cannot be sent exactly as it is. Nothing was sent.");
+  const input = outbound.data;
+  const serialized = canonicalJson(input);
+  const digest = await sha256(serialized);
+  const message: GmailComposedMessage = { digest, bytes: new TextEncoder().encode(serialized).length,
+    from: plain(ctx.account), to, cc, bcc, reply_to: [], subject: subject || null, in_reply_to: [], references: [], body_text: body };
+  return {
+    payload: { draft_id: draftId, thread_id: replyThreadId ?? null, message, include_signature: false },
+    digest, sendLock: draftId, classificationFacts: {}, dispatches: 1,
+    facts: { items: 1, target_label_ids: sorted(labels), recipients: [...to, ...cc, ...bcc].map(m => m.address), self_addresses: [plain(ctx.account).address] },
+    async execute(hooks) {
+      const answer = await ctx.client.write("send_message", input, ctx.signal, hooks);
+      if (!answer.ok) return { ok: false, error: answer.error, ...(answer.dispatched ? {} : { notDispatched: true as const }) };
+      // Google answered that it sent: a message id it did not give back leaves only that it may have.
+      if (!isGmailMessageId(answer.value.id)) return { ok: false, error: UNCONFIRMED };
+      return { ok: true, result: { draft_id: draftId, message_id: answer.value.id, thread_id: isGmailThreadId(answer.value.threadId) ? answer.value.threadId : null } };
+    },
+  };
+}
+
+// ------------------------------------------------------------------ trash
+
+/**
+ * A trash (plan §4, #4214): the message ids (a thread resolved to its
+ * messages, at most 25), each pre-read like a modify's, with the same
+ * hidden-label and hidden-thread refusals, and one `trash_message` call per
+ * message. Irreversible until an inverse is proven (#4214 scope 3), so it
+ * records none. A failed call stops the rest: the messages already trashed
+ * are reported changed, and the rest unchanged, or unknown when the failed
+ * call may have run.
+ */
+export async function prepareGmailTrash(ctx: GmailWriteContext, input: GmailTrashInput): Promise<GmailPreparedCall<{ message_ids: string[] }, { message_ids: string[] }>> {
+  const read = reader(ctx);
+  let ids = [...(input.message_ids ?? [])];
+  const threadLabels = new Map<string, string[]>();
+  if (input.thread_ids) {
+    ids = [];
+    for (const id of input.thread_ids) {
+      const { thread, labels } = await read.thread(id);
+      threadLabels.set(id, labels);
+      ids = sorted([...ids, ...thread.messages.map(message => message.id)]);
+      if (ids.length > GMAIL_LIMITS.idsPerCall) fail("policy_denied", "items_per_call", "A trash can move at most 25 messages; split it. Nothing was changed.");
+    }
+  }
+  if (ids.length === 0 || !ids.every(isGmailMessageId)) shape();
+  const targetLabels: string[] = [];
+  let draft = false;
+  for (const id of ids) {
+    const found = await read.message(id, "MINIMAL");
+    const thread = found.threadId ? threadLabels.get(found.threadId) : undefined;
+    targetLabels.push(...(thread ?? await read.targetLabels(found.labelIds, found.threadId)));
+    draft ||= found.labelIds.includes("DRAFT");
+  }
+  // After every hidden-label check, so a hidden draft still reads as missing. Whether trashing a
+  // draft's message deletes the draft is unproven, and draft deletion left the catalog (#4214).
+  if (draft) fail("policy_denied", "draft_message", "A target is a draft's message, and trash takes no drafts: whether it would delete the draft is not proven. Trash the other messages by id. Nothing was changed.");
+  const payload = { message_ids: ids };
+  return {
+    payload, classificationFacts: {}, dispatches: ids.length,
+    facts: { items: ids.length, target_label_ids: sorted(targetLabels) },
+    async execute(hooks) {
+      const trashed: string[] = [];
+      for (const id of ids) {
+        const answer = await ctx.client.write("trash_message", { messageId: id }, ctx.signal, hooks);
+        if (answer.ok) {
+          trashed.push(id);
+          continue;
+        }
+        if (trashed.length === 0 && !answer.dispatched) return { ok: false, error: answer.error, notDispatched: true };
+        const unknown = answer.dispatched && !definite(answer.error) ? [id] : [];
+        return { ok: false, error: answer.error, partial: { result: { changed_message_ids: trashed,
+          unchanged_message_ids: ids.filter(item => !trashed.includes(item) && !unknown.includes(item)), unknown_message_ids: unknown } } };
+      }
+      return { ok: true, result: { message_ids: trashed } };
     },
   };
 }

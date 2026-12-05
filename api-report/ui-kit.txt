@@ -209,10 +209,10 @@ export "." (./src/index.ts)
   type GoogleJournalCallsProps
   GoogleMailApprovalCard
   type GoogleMailApprovalCardProps
-  type GoogleMailDraftDeleteProps
   type GoogleMailDraftSaveProps
   type GoogleMailMessage
   type GoogleMailModifyProps
+  type GoogleMailSendMessage
   type GoogleMailSendProps
   type GoogleMailTarget
   type GoogleMailThread
@@ -2030,14 +2030,7 @@ signatures (every public export and the types it is made of)
   GoogleMailApprovalCard (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
     export function GoogleMailApprovalCard(p: GoogleMailApprovalCardProps): import("react").JSX.Element;
   GoogleMailApprovalCardProps (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
-    export type GoogleMailApprovalCardProps = GoogleMailSendProps | GoogleMailDraftSaveProps | GoogleMailDraftDeleteProps | GoogleMailTrashProps | GoogleMailModifyProps;
-  GoogleMailDraftDeleteProps (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
-    export interface GoogleMailDraftDeleteProps extends Shared {
-        operation: "gmail.draft.delete";
-        effect?: "irreversible";
-        draftId: string;
-        message?: GoogleMailMessage | null;
-    }
+    export type GoogleMailApprovalCardProps = GoogleMailSendProps | GoogleMailDraftSaveProps | GoogleMailTrashProps | GoogleMailModifyProps;
   GoogleMailDraftSaveProps (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
     export interface GoogleMailDraftSaveProps extends Shared, Standing {
         operation: "gmail.draft.save";
@@ -2072,13 +2065,13 @@ signatures (every public export and the types it is made of)
         removeLabels: readonly GmailLabel[];
         threads?: number | null;
     }
+  GoogleMailSendMessage (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export type GoogleMailSendMessage = Omit<GoogleMailMessage, "replyTo" | "inReplyTo">;
   GoogleMailSendProps (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
     export interface GoogleMailSendProps extends Shared {
         operation: "gmail.draft.send";
         effect?: "irreversible";
-        sendAs: GoogleMailbox;
-        accountAlias?: string;
-        message: GoogleMailMessage;
+        message: GoogleMailSendMessage;
         threadId: string | null;
         thread?: GoogleMailThread | null;
         recipientMatches?: readonly GoogleRecipientMatch[];

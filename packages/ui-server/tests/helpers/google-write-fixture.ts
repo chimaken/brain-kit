@@ -25,7 +25,7 @@ export function googleSendPrepared(call: GoogleToolCall = GOOGLE_SEND, dispatch:
   const draftId = call.input.draft_id;
   const sender = { address: "odysseus@example.com", local: "odysseus", domain: "example.com", display_name: null };
   const card: GoogleMailApproval = { operation: "gmail.draft.send", effect: "irreversible", tainted: false, entities: [],
-    offers: { allow_always: false, allow_for_session: false }, payload: { draft_id: draftId, thread_id: null, send_as: sender,
+    offers: { allow_always: false, allow_for_session: false }, payload: { draft_id: draftId, thread_id: null, include_signature: false,
       message: { digest: "a".repeat(64), bytes: 123, from: sender, to: [sender], cc: [], bcc: [], reply_to: [], subject: "Ithaca",
         in_reply_to: [], references: [], body_text: "The voyage is over." } } };
   return { operation: "gmail.draft.send", input: call.input, facts: { recipients: [sender.address], self_addresses: [sender.address] },

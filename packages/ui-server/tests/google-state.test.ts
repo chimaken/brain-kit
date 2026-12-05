@@ -107,7 +107,8 @@ test("google state refuses missing sessions and expired incoming locks without c
 
 for (const kind of ["other_operation", "declined", "refused"] as const) test(`google inverse gate refuses outward ${kind}`, async () => {
   const f = fixture();
-  const operation = kind === "other_operation" ? "gmail.draft.delete" as const : "gmail.draft.save" as const;
+  // A trash records no inverse (#4214): its approved outward event carries none.
+  const operation = kind === "other_operation" ? "gmail.trash" as const : "gmail.draft.save" as const;
   const event: GoogleDecisionEvent = { kind: "outward_action", sessionId: "ithaca", turnId: "turn", actor: "interactive", model: null, profile: null,
     payload: { tool: "gmail_draft", action: "google_write", input: "{}", inputTruncated: false, target: null, historyRewrite: false, tainted: false,
       decision: kind === "other_operation" ? "approved" : kind, rule: null, google: { callId: "call", operation, effect: "irreversible" } } };

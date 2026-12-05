@@ -5,21 +5,20 @@
  * interstitial, geometry and targets) is in the stories' play functions,
  * `stories/google/GoogleMailApprovalCard.stories.tsx`.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { act, type ReactElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { GoogleMailApproval } from "@schlessera/brain-ui-sdk/tool-contracts";
 
 import { L } from "../fixtures/gmail.js";
 import {
-  DRAFT_ID, EUMAEUS, ORIGINAL_BODY, PENELOPE, PREVIOUS_BODY, composedReply, fullMessage, hiddenMessage, idOnlyTargets, matchesFor, minimalMessage, promotionTargets,
-  quotedOriginal, suitorTargets, updatedMessage,
+  ACCOUNT, DRAFT_ID, EUMAEUS, LOOM_THREAD_ID, ORIGINAL_BODY, PENELOPE, PREVIOUS_BODY, composedReply, idOnlyTargets, matchesFor, minimalMessage, promotionTargets,
+  quotedOriginal, sendFull, sendHidden, sendMinimal, suitorTargets, updatedMessage,
 } from "../fixtures/gmail-approval.js";
 import { ApprovalCard } from "../src/decisions/ApprovalCard.js";
 import {
-  GoogleMailApprovalCard, type GoogleMailApprovalCardProps, type GoogleMailbox, type GoogleMailMessage,
+  GoogleMailApprovalCard, type GoogleMailApprovalCardProps, type GoogleMailbox, type GoogleMailMessage, type GoogleMailSendMessage,
 } from "../src/google/GoogleMailApprovalCard.js";
 import {
   GOOGLE_SEND_RECIPIENT_REFUSAL, bodyChanges, bodyHeader, bodyLines, bodySize, deltaLine, deltaText, envelopeSummary, googleApprovalKeys, hiddenSummary,
@@ -41,9 +40,9 @@ function drawnBody(container: Element): string {
   return lines.length > 0 ? lines.map(drawnText).join("\n") : drawnText(container);
 }
 
-/** The card's body container: the scroll region of a send or save, the clamp of a delete. */
+/** The card's body container: the scroll region of a send or save. */
 const bodyOf = (root: ParentNode) => {
-  const el = root.querySelector("[data-google-body-region], [data-google-body-clamp]");
+  const el = root.querySelector("[data-google-body-region]");
   if (!el) throw new Error("the card drew no body");
   return el;
 };
@@ -76,11 +75,9 @@ const ARCHIVE = { addLabels: [] as GmailLabel[], removeLabels: [L.inbox] };
 const send = (over: Partial<Extract<GoogleMailApprovalCardProps, { operation: "gmail.draft.send" }>> = {}): GoogleMailApprovalCardProps => ({
   operation: "gmail.draft.send",
   tainted: false,
-  sendAs: { address: "odysseus@example.com", displayName: "Odysseus" },
-  accountAlias: "ithaca",
-  message: minimalMessage,
+  message: sendMinimal,
   threadId: null,
-  recipientMatches: matchesFor(minimalMessage),
+  recipientMatches: matchesFor(sendMinimal),
   onAllow: noop,
   onDeny: noop,
   ...over,
@@ -89,7 +86,6 @@ const send = (over: Partial<Extract<GoogleMailApprovalCardProps, { operation: "g
 /** Every irreversible card, each handed a standing offer and a handler it must ignore. */
 const IRREVERSIBLE: [name: string, props: GoogleMailApprovalCardProps][] = [
   ["send", { ...send(), offers: OFFERS, onStanding: noop } as unknown as GoogleMailApprovalCardProps],
-  ["draft delete", { operation: "gmail.draft.delete", tainted: false, draftId: DRAFT_ID, message: minimalMessage, onAllow: noop, onDeny: noop, offers: OFFERS, onStanding: noop } as unknown as GoogleMailApprovalCardProps],
   ["trash", { operation: "gmail.trash", tainted: false, messages: suitorTargets, onAllow: noop, onDeny: noop, offers: OFFERS, onStanding: noop } as unknown as GoogleMailApprovalCardProps],
   ["irreversible modify", { operation: "gmail.modify", effect: "irreversible", tainted: false, messages: promotionTargets, addLabels: [{ id: "SPAM", name: "SPAM" }], removeLabels: [L.inbox], offers: OFFERS, onStanding: noop, onAllow: noop, onDeny: noop }],
   ["irreversible draft update", { operation: "gmail.draft.save", effect: "irreversible", action: "update", tainted: true, draftId: DRAFT_ID, threadId: null, message: updatedMessage, offers: OFFERS, onStanding: noop, onAllow: noop, onDeny: noop }],
@@ -226,18 +222,28 @@ describe("the envelope", () => {
     expect(without.querySelectorAll("[data-google-recipient='bcc']")).toHaveLength(0);
     expect([...without.querySelectorAll(".bk-gma-env > dt")].map((dt) => dt.textContent)).toEqual(["From", "To", "Subject", "In reply to"]);
 
-    const withBcc = draw(<GoogleMailApprovalCard {...send({ message: fullMessage, recipientMatches: matchesFor(fullMessage) })} />);
+    const withBcc = draw(<GoogleMailApprovalCard {...send({ message: sendFull, recipientMatches: matchesFor(sendFull) })} />);
     expect(withBcc.querySelector("[data-google-bcc]")!.textContent).toBe("Bcc · hidden from the others");
     expect([...withBcc.querySelectorAll("[data-google-recipient='bcc'] [data-untrusted-field]")].map((f) => f.textContent)).toEqual([EUMAEUS.address]);
-    expect([...withBcc.querySelectorAll(".bk-gma-env > dt")].map((dt) => dt.textContent)).toEqual(["From", "To", "Cc", "Bcc · hidden from the others", "Reply-To", "Subject", "In reply to"]);
+    expect([...withBcc.querySelectorAll(".bk-gma-env > dt")].map((dt) => dt.textContent)).toEqual(["From", "To", "Cc", "Bcc · hidden from the others", "Subject", "In reply to"]);
   });
 
   test("every recipient shows the send-list entry it matched", () => {
-    const doc = draw(<GoogleMailApprovalCard {...send({ message: fullMessage, recipientMatches: matchesFor(fullMessage) })} />);
+    const doc = draw(<GoogleMailApprovalCard {...send({ message: sendFull, recipientMatches: matchesFor(sendFull) })} />);
     const rows = [...doc.querySelectorAll("[data-google-recipient='to'], [data-google-recipient='cc'], [data-google-recipient='bcc']")];
     expect(rows).toHaveLength(3);
     expect(rows.map((row) => row.querySelector("[data-google-match]")?.getAttribute("data-google-match") ?? "none")).toEqual(["*@example.com", "*@example.com", "*@example.com"]);
-    expect(doc.querySelector("[data-google-recipient='from'] [data-google-match]")!.getAttribute("data-google-match")).toBe("self");
+    // From is the account, not a recipient: it has no send-list match.
+    expect(doc.querySelector("[data-google-recipient='from'] [data-google-match], [data-google-recipient='from'] [data-google-match-missing]")).toBeNull();
+  });
+
+  test("a send's From is the connected account, with a line that Gmail's signature is off", () => {
+    const doc = draw(<GoogleMailApprovalCard {...send()} />);
+    expect(drawnText(doc.querySelector("[data-google-recipient='from'] .bk-gma-who")!), "KIT_SEND_FROM_ACCOUNT").toBe(ACCOUNT.address);
+    expect(doc.querySelector("[data-google-signature-off]")?.textContent, "KIT_SEND_SIGNATURE_OFF").toBe("Your connected account. Gmail's signature is off.");
+    // A draft save is not sent: it says nothing about a signature.
+    const save = draw(<GoogleMailApprovalCard operation="gmail.draft.save" effect="reversible" action="create" tainted={false} draftId={null} threadId={null} message={minimalMessage} />);
+    expect(save.querySelector("[data-google-signature-off]"), "KIT_SAVE_NO_SIGNATURE_LINE").toBeNull();
   });
 
   test("a recipient the host failed to match is drawn as a host bug, not as matched", () => {
@@ -246,18 +252,21 @@ describe("the envelope", () => {
     expect(doc.querySelector("[data-google-recipient='to'] [data-google-match]")).toBeNull();
   });
 
-  test("a Reply-To that is not From says where replies go", () => {
-    const doc = draw(<GoogleMailApprovalCard {...send({ message: fullMessage, recipientMatches: matchesFor(fullMessage) })} />);
-    expect(doc.querySelector("[data-google-replies-elsewhere]")!.textContent).toBe("Replies go here, not to From.");
-    const same = draw(<GoogleMailApprovalCard {...send({ message: { ...minimalMessage, replyTo: [{ address: "odysseus@example.com", displayName: null }] } })} />);
-    expect(same.querySelectorAll("[data-google-recipient='reply-to']")).toHaveLength(1);
-    expect(same.querySelector("[data-google-replies-elsewhere]")).toBeNull();
+  test("a send has no Reply-To row and no In-Reply-To, whatever its props carry; a draft save still draws its Reply-To", () => {
+    const forced = { ...sendMinimal, replyTo: [{ address: "steward@ithaca-steward.example", displayName: "Odysseus" }], inReplyTo: ["<CAOgygia.loom.5@mail.example.com>"] } as GoogleMailSendMessage;
+    const doc = draw(<GoogleMailApprovalCard {...send({ message: forced })} />);
+    expect([...doc.querySelectorAll(".bk-gma-env > dt")].map((dt) => dt.textContent), "KIT_SEND_NO_REPLY_TO_ROW").toEqual(["From", "To", "Subject", "In reply to"]);
+    expect(text(doc), "KIT_SEND_NO_REPLY_TO_TEXT").not.toMatch(/steward@|CAOgygia|Reply-To/);
+    const save = draw(<GoogleMailApprovalCard operation="gmail.draft.save" effect="reversible" action="create" tainted={false} draftId={null} threadId={null}
+      message={{ ...minimalMessage, replyTo: [{ address: "steward@ithaca-steward.example", displayName: null }] }} />);
+    expect(save.querySelector("[data-google-replies-elsewhere]")!.textContent).toBe("Replies go here, not to From.");
   });
 
   test.each([
     ["the thread the host showed", { thread: { subject: "Re: The loom, again", date: { short: "Sat 11 Jul 18:02", full: "Saturday 11 July 2026, 18:02" } } }, "Re: The loom, again · Sat 11 Jul 18:02"],
-    ["the In-Reply-To id", { message: { ...minimalMessage, inReplyTo: ["<CAOgygia.loom.5@mail.example.com>"] } }, "<CAOgygia.loom.5@mail.example.com>"],
-    ["an existing conversation", { threadId: "19a1a01f10000005" }, "an existing conversation"],
+    ["the thread the host showed, and its id", { threadId: LOOM_THREAD_ID, thread: { subject: "Re: The loom, again", date: null } }, `Re: The loom, again${LOOM_THREAD_ID}`],
+    ["an In-Reply-To a send never carries", { message: { ...sendMinimal, inReplyTo: ["<CAOgygia.loom.5@mail.example.com>"] } as GoogleMailSendMessage }, "new conversation"],
+    ["the conversation it joins, by id", { threadId: LOOM_THREAD_ID }, `an existing conversation${LOOM_THREAD_ID}`],
     ["a new conversation", {}, "new conversation"],
   ] as const)("In reply to: %s", (_, over, expected) => {
     const doc = draw(<GoogleMailApprovalCard {...send(over)} />);
@@ -272,7 +281,8 @@ describe("the envelope", () => {
 
 describe("hidden characters", () => {
   test("in the subject, a display name and the body, each is shown as its marker", () => {
-    const doc = draw(<GoogleMailApprovalCard {...send({ message: hiddenMessage, recipientMatches: matchesFor(hiddenMessage) })} />);
+    const named = { ...sendHidden, to: [{ address: PENELOPE.address, displayName: "Penel\u{202E}epo" }, ...sendHidden.to.slice(1)] };
+    const doc = draw(<GoogleMailApprovalCard {...send({ message: named, recipientMatches: matchesFor(named) })} />);
     const markers = [...doc.querySelectorAll("[data-hidden-char]")].map((el) => el.getAttribute("data-hidden-char"));
     // The display name, the subject twice, then the body: each a chip, the body's as the envelope's.
     expect(markers).toEqual(["‹U+202E›", "‹U+200B›", "‹U+202E›", "‹U+202E›", "‹U+200B›", "‹U+200B ×3›"]);
@@ -306,9 +316,10 @@ describe("hidden characters", () => {
 });
 
 describe("untrusted text", () => {
-  test("every address, display name, subject, id and body line on a send sits in a field or text block", () => {
-    const doc = draw(<GoogleMailApprovalCard {...send({ message: fullMessage, recipientMatches: matchesFor(fullMessage) })} />);
-    const needles = [PENELOPE.address, "Penelope", "telemachus@example.com", EUMAEUS.address, "steward@ithaca-steward.example", "Re: The loom, again", "<CAOgygia.loom.5@mail.example.com>", "Keep unpicking it at night."];
+  test("every address, subject and body line on a send sits in a field or text block", () => {
+    const doc = draw(<GoogleMailApprovalCard {...send({ message: sendFull, recipientMatches: matchesFor(sendFull) })} />);
+    // The head names the account in plain text, as the host knows it; the From row is a field like every address.
+    const needles = [PENELOPE.address, "telemachus@example.com", EUMAEUS.address, "Re: The loom, again", "Keep unpicking it at night."];
     expect(containment(doc, needles)).toEqual({ unguarded: [], guarded: needles });
   });
 
@@ -419,11 +430,10 @@ const withBody = (body: string): GoogleMailMessage => ({ ...minimalMessage, body
 
 /** Every card that draws a body, given that body. */
 const BODY_PATHS: [path: string, props: (body: string) => GoogleMailApprovalCardProps][] = [
-  ["send", (body) => send({ message: withBody(body) })],
+  ["send", (body) => send({ message: { ...sendMinimal, body } })],
   ["draft create", (body) => ({ operation: "gmail.draft.save", effect: "reversible", action: "create", tainted: false, draftId: null, threadId: null, message: withBody(body) })],
   ["draft reply", (body) => ({ operation: "gmail.draft.save", effect: "reversible", action: "reply", tainted: true, draftId: null, threadId: "19a1a01f10000005", message: withBody(body) })],
   ["draft update", (body) => ({ operation: "gmail.draft.save", effect: "reversible", action: "update", tainted: false, draftId: DRAFT_ID, threadId: null, message: withBody(body), previousBody: PREVIOUS_BODY })],
-  ["draft delete, clamped", (body) => ({ operation: "gmail.draft.delete", tainted: false, draftId: DRAFT_ID, message: withBody(body) })],
 ];
 
 /** What only Markdown would draw: none of it belongs in a plain-text body. */
@@ -508,125 +518,6 @@ describe("an update's change and its full body", () => {
   });
 });
 
-/* ── The delete body, opened (F2) ──────────────────────────────────────── */
-
-describe("the draft delete body, expanded", () => {
-  const saved = new Map<string, PropertyDescriptor | undefined>();
-  const layout = new Map<string, PropertyDescriptor | undefined>();
-  let win: Window;
-  let root: Root | undefined;
-
-  beforeAll(() => {
-    win = new Window();
-    for (const [key, value] of Object.entries({ window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })) {
-      saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    }
-    // happy-dom lays nothing out. The clamp is six 18px rows; its content is taller, so the card measures a cut.
-    const proto = win.HTMLElement.prototype as unknown as object;
-    const sizes = { scrollHeight: 400, clientHeight: 108 };
-    for (const key of Object.keys(sizes) as (keyof typeof sizes)[]) {
-      layout.set(key, Object.getOwnPropertyDescriptor(proto, key));
-      Object.defineProperty(proto, key, {
-        configurable: true,
-        get(this: Element) {
-          return this.hasAttribute("data-google-body-clamp") ? sizes[key] : 0;
-        },
-      });
-    }
-  });
-  afterEach(async () => {
-    if (root) await act(async () => root!.unmount());
-    root = undefined;
-    win.document.body.innerHTML = "";
-  });
-  afterAll(() => {
-    const proto = win.HTMLElement.prototype as unknown as object;
-    for (const [key, descriptor] of layout) {
-      if (descriptor) Object.defineProperty(proto, key, descriptor);
-      else Reflect.deleteProperty(proto, key);
-    }
-    for (const [key, descriptor] of saved) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-  });
-
-  test.each(BODIES)("%s, drawn as sent once Show whole draft opens it", (_name, body, drawn, lines) => {
-    const host = win.document.createElement("div") as unknown as HTMLElement;
-    win.document.body.appendChild(host as never);
-    root = createRoot(host);
-    act(() => root!.render(<GoogleMailApprovalCard operation="gmail.draft.delete" tainted={false} draftId={DRAFT_ID} message={withBody(body)} />));
-    const clamp = bodyOf(host);
-    expect(clamp.className).toBe("bk-gma-clamp");
-    expect(clamp.hasAttribute("data-cut"), "the clamp measured a cut").toBe(true);
-    const open = [...host.querySelectorAll("button")].find((b) => b.textContent === "Show whole draft")!;
-    expect(open.getAttribute("aria-expanded")).toBe("false");
-    act(() => open.click());
-    expect(clamp.className, "the clamp is gone").toBe("");
-    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Show whole draft");
-    drawsAsSent(clamp, drawn, lines);
-  });
-});
-
-describe("the draft delete clamp, when its content grows", () => {
-  test("a line that re-wraps inside the fixed clamp offers Show whole draft", async () => {
-    const win = new Window();
-    const saved = new Map<string, PropertyDescriptor | undefined>();
-    const layout = new Map<string, PropertyDescriptor | undefined>();
-    const observers: { targets: Set<Element>; measure: () => void }[] = [];
-    class Watch {
-      targets = new Set<Element>();
-      constructor(readonly measure: () => void) { observers.push(this); }
-      observe(el: Element) { this.targets.add(el); }
-      unobserve(el: Element) { this.targets.delete(el); }
-      disconnect() { this.targets.clear(); }
-    }
-    for (const [key, value] of Object.entries({ window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement, ResizeObserver: Watch, IS_REACT_ACT_ENVIRONMENT: true })) {
-      saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-    }
-    // The clamp is a fixed six 18px rows (108px) and never resizes; only its content's height changes.
-    const proto = win.HTMLElement.prototype as unknown as object;
-    let content = 108;
-    for (const key of ["scrollHeight", "clientHeight"] as const) {
-      layout.set(key, Object.getOwnPropertyDescriptor(proto, key));
-      Object.defineProperty(proto, key, {
-        configurable: true,
-        get(this: Element) {
-          if (!this.hasAttribute("data-google-body-clamp")) return 0;
-          return key === "clientHeight" ? 108 : content;
-        },
-      });
-    }
-    const host = win.document.createElement("div") as unknown as HTMLElement;
-    win.document.body.appendChild(host as never);
-    const root = createRoot(host);
-    const offered = () => [...host.querySelectorAll("button")].some((b) => b.textContent === "Show whole draft");
-    try {
-      act(() => root.render(<GoogleMailApprovalCard operation="gmail.draft.delete" tainted={false} draftId={DRAFT_ID} message={withBody("Penelope,\n\nThe loom: unpick it at night.\nDay 1: the Great Bear.\nDay 2: the same.\nO.")} />));
-      const clamp = bodyOf(host);
-      expect(offered(), "six rows fit: nothing to show").toBe(false);
-      // A font load re-wraps one line: the content is seven rows, the clamp is still 108px.
-      content = 126;
-      const lines = clamp.firstElementChild!;
-      act(() => observers.filter((o) => o.targets.has(lines)).forEach((o) => o.measure()));
-      expect(clamp.hasAttribute("data-cut"), "the clamp measured the cut").toBe(true);
-      expect(offered(), "the hidden row can be read").toBe(true);
-    } finally {
-      act(() => root.unmount());
-      for (const [key, descriptor] of layout) {
-        if (descriptor) Object.defineProperty(proto, key, descriptor);
-        else Reflect.deleteProperty(proto, key);
-      }
-      for (const [key, descriptor] of saved) {
-        if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-        else Reflect.deleteProperty(globalThis, key);
-      }
-    }
-  });
-});
-
 describe("a draft update's change", () => {
   test("one changed line, with one line of context each side", () => {
     expect(bodyChanges("a\nb\nc\nd\ne", "a\nb\nX\nd\ne")).toEqual([
@@ -681,8 +572,7 @@ describe("the cards", () => {
   });
 
   test.each([
-    ["send", send(), "Send email", "as odysseus@example.com (ithaca)", "Can't be unsent", "Sends email. It cannot be unsent.", ["Send email", "Don't send"]],
-    ["draft delete", { operation: "gmail.draft.delete", tainted: false, draftId: DRAFT_ID }, "Delete draft", `draft ${DRAFT_ID}`, "Can't be undone", "Deletes the draft. Brain can't bring it back.", ["Delete draft", "Keep draft"]],
+    ["send", send(), "Send email", "from odysseus@example.com", "Can't be unsent", "Sends email. It cannot be unsent.", ["Send email", "Don't send"]],
     ["trash", { operation: "gmail.trash", tainted: false, messages: suitorTargets }, "Move to Trash", "3 messages", "Can't be undone", "Moves 3 messages to Trash. Brain can't undo this yet.", ["Move 3 to Trash", "Don't trash"]],
     ["archive", { operation: "gmail.modify", effect: "reversible", tainted: false, messages: promotionTargets, threads: 5, ...ARCHIVE }, "Archive", "12 messages in 5 threads", "Only your mailbox", "Changes only your mailbox. Brain records how to reverse it.", ["Archive 12", "Don't archive"]],
     ["draft create", { operation: "gmail.draft.save", effect: "reversible", action: "create", tainted: false, draftId: null, threadId: null, message: minimalMessage }, "Save draft", "in your drafts", "Only your mailbox", "Changes only your mailbox. Brain records how to reverse it.", ["Save draft", "Don't save"]],
@@ -697,18 +587,11 @@ describe("the cards", () => {
     expect(buttonLabels(doc).slice(0, 2)).toEqual([...buttons]);
   });
 
-  test("a draft delete whose card carries no message shows its id and nothing it doesn't have", () => {
-    const doc = draw(<GoogleMailApprovalCard operation="gmail.draft.delete" tainted={false} draftId={DRAFT_ID} />);
-    expect(text(doc)).toContain(`draft ${DRAFT_ID}`);
-    expect(doc.querySelector("[data-google-envelope]")).toBeNull();
-    expect(doc.querySelector("[data-google-body]")).toBeNull();
-  });
-
-  test("a draft delete with its message clamps the body behind Show whole draft", () => {
-    const doc = draw(<GoogleMailApprovalCard operation="gmail.draft.delete" tainted={false} draftId={DRAFT_ID} message={fullMessage} />);
-    expect(doc.querySelector("[data-google-body] [data-google-body-clamp]")!.className).toBe("bk-gma-clamp");
-    expect(doc.querySelector("[data-google-envelope-summary]")!.textContent).toBe("To 1 · Cc 1 · Bcc 1");
-    expect(doc.querySelectorAll("[data-google-match], [data-google-match-missing]")).toHaveLength(0);
+  test("there is no draft delete card: Google's server has no draft-delete tool (#4214)", () => {
+    const operations: GoogleMailApprovalCardProps["operation"][] = ["gmail.draft.send", "gmail.draft.save", "gmail.trash", "gmail.modify"];
+    // @ts-expect-error KIT_NO_DRAFT_DELETE_PROPS: the props union has no draft delete variant.
+    const removed: GoogleMailApprovalCardProps["operation"] = "gmail.draft.delete";
+    expect(operations).not.toContain(removed);
   });
 
   test("an update says what it replaces and shows the change above the new body", () => {
@@ -774,15 +657,9 @@ describe("ApprovalCard's additive props", () => {
 
 /* ── The payload map (#4216 wires it) ────────────────────────────────────── */
 
-/**
- * #4214's additions to the send card, not on this branch's schema yet
- * (optional, display-only): the account alias and each recipient's match.
- */
-type SendCard = Extract<GoogleMailApproval, { operation: "gmail.draft.send" }> & {
-  payload: { account_alias?: string; recipient_matches?: { field: "to" | "cc" | "bcc"; address: string; entry: string | null }[] };
-};
-type Card = Exclude<GoogleMailApproval, { operation: "gmail.draft.send" }> | SendCard;
-type ApprovalMessage = Extract<GoogleMailApproval, { operation: "gmail.draft.send" }>["payload"]["message"];
+type SendCard = Extract<GoogleMailApproval, { operation: "gmail.draft.send" }>;
+type Card = GoogleMailApproval;
+type ApprovalMessage = SendCard["payload"]["message"];
 
 const mailbox = (m: ApprovalMessage["from"]): GoogleMailbox => ({ address: m.address, displayName: m.display_name });
 const mail = (m: ApprovalMessage): GoogleMailMessage => ({
@@ -793,9 +670,9 @@ const mail = (m: ApprovalMessage): GoogleMailMessage => ({
 /**
  * The props-to-payload map, as code the type checker holds to the card
  * schema: a field renamed or retyped in `GoogleMailApproval` fails `tsc` here.
- * Label names, per-message dates and senders, the thread's subject and date,
- * an update's previous body and a deleted draft's message are not in the
- * payload; the host adds them where it has them, and the card draws without.
+ * Label names, per-message dates and senders, the thread's subject and date
+ * and an update's previous body are not in the payload; the host adds them
+ * where it has them, and the card draws without.
  */
 function fromCard(card: Card): GoogleMailApprovalCardProps {
   const offers = { allowAlways: card.offers.allow_always, allowForSession: card.offers.allow_for_session };
@@ -803,7 +680,7 @@ function fromCard(card: Card): GoogleMailApprovalCardProps {
   switch (card.operation) {
     case "gmail.draft.send":
       return {
-        operation: card.operation, effect: card.effect, tainted: card.tainted, sendAs: mailbox(card.payload.send_as), accountAlias: card.payload.account_alias,
+        operation: card.operation, effect: card.effect, tainted: card.tainted,
         message: mail(card.payload.message), threadId: card.payload.thread_id, recipientMatches: card.payload.recipient_matches,
       };
     case "gmail.draft.save":
@@ -813,8 +690,6 @@ function fromCard(card: Card): GoogleMailApprovalCardProps {
         quotedOriginal: card.payload.quoted_original ? { messageId: card.payload.quoted_original.message_id, body: card.payload.quoted_original.body_text } : null,
         undoUnavailable: card.payload.undo_unavailable ? { reason: card.payload.undo_unavailable.reason, fields: card.payload.undo_unavailable.fields } : null,
       };
-    case "gmail.draft.delete":
-      return { operation: card.operation, effect: card.effect, tainted: card.tainted, draftId: card.payload.draft_id };
     case "gmail.trash":
       return { operation: card.operation, effect: card.effect, tainted: card.tainted, messages: card.payload.message_ids.map((messageId) => ({ messageId })) };
     case "gmail.modify":
@@ -831,19 +706,19 @@ describe("the payload map", () => {
     const card: SendCard = {
       operation: "gmail.draft.send", effect: "irreversible", tainted: false, entities: [], offers: { allow_always: false, allow_for_session: false },
       payload: {
-        draft_id: DRAFT_ID, thread_id: null, send_as: parsed({ address: "odysseus@example.com", displayName: "Odysseus" }),
+        draft_id: DRAFT_ID, thread_id: LOOM_THREAD_ID, include_signature: false,
         message: {
-          digest: "a".repeat(64), bytes: 412, from: parsed(fullMessage.from), to: fullMessage.to.map(parsed), cc: fullMessage.cc.map(parsed), bcc: fullMessage.bcc.map(parsed),
-          reply_to: fullMessage.replyTo.map(parsed), subject: fullMessage.subject, in_reply_to: [...fullMessage.inReplyTo], references: [], body_text: fullMessage.body,
+          digest: "a".repeat(64), bytes: 412, from: parsed(sendFull.from), to: sendFull.to.map(parsed), cc: sendFull.cc.map(parsed), bcc: sendFull.bcc.map(parsed),
+          reply_to: [], subject: sendFull.subject, in_reply_to: [], references: [], body_text: sendFull.body,
         },
-        account_alias: "ithaca",
-        recipient_matches: matchesFor(fullMessage),
+        recipient_matches: matchesFor(sendFull),
       },
     };
     const doc = draw(<GoogleMailApprovalCard {...fromCard(card)} />);
     expect(doc.querySelector("[data-google-envelope-summary]")!.textContent).toBe("To 1 · Cc 1 · Bcc 1 — 3 people get this");
-    expect(doc.querySelector("[data-kit-approval-card] > div > span:nth-of-type(3)")!.textContent).toBe("as odysseus@example.com (ithaca)");
-    expect([...doc.querySelectorAll("[data-google-match]")].map((el) => el.getAttribute("data-google-match"))).toEqual(["self", "*@example.com", "*@example.com", "*@example.com"]);
+    expect(doc.querySelector("[data-kit-approval-card] > div > span:nth-of-type(3)")!.textContent).toBe("from odysseus@example.com");
+    expect([...doc.querySelectorAll("[data-google-match]")].map((el) => el.getAttribute("data-google-match"))).toEqual(["*@example.com", "*@example.com", "*@example.com"]);
+    expect(doc.querySelector("[data-google-thread-id]")!.textContent).toBe(LOOM_THREAD_ID);
   });
 });
 

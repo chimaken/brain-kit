@@ -54,6 +54,9 @@ afterEach(() => { testHome?.dispose(); testHome = undefined; });
  * #4207's read approvals re-record only that Gmail bullet in the same four
  * modes' retained append: no `gog`, the owner's approval, the note rule and
  * `approval_denied`. Rosters, allowlists and autonomous modes stay byte-identical.
+ * #4214 re-records only the schema digest in those four modes: the Gmail draft
+ * tool loses its delete action, and the draft and send descriptions say what
+ * the tools do now. Names, allowlists, prompts and autonomous modes stay byte-identical.
  * Regenerate it only for a reviewed, intended change to
  * the roster, allowlist or system prompt, and say so in the PR.
  */

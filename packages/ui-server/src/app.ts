@@ -982,8 +982,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     resolveAccount: account => google.resolveAccount(account), currentPolicyHash: googlePolicyHash, state: googleState, ready: googleStartup.ready,
     currentPolicy: () => governancePolicyReaderFor(config.brainPath).load().policy.google,
     isDraftLocked: (account, draft, epoch, now) => isDraftSendLocked(db, googleBrain, account, draft, epoch, now),
-    // Modify and draft save run over Google's MCP write tools; send, draft delete and trash have no factory yet (#4214).
-    preparedWrites: options.googlePreparedWrites ?? createGmailWriteFactories({ db, brainId: googleBrain }),
+    // Every Gmail write runs over Google's MCP write tools; a send's digest goes through the ledger (#4214).
+    preparedWrites: options.googlePreparedWrites ?? createGmailWriteFactories({ db, brainId: googleBrain, ledger: openCurrentGoogleLedger }),
   }, readApprovals: googleReadStorage, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
     untrusted: async (turn, event) => {
       const collection=db.query("SELECT id,policy_hash FROM safety_collections WHERE turn_id=?").get(turn.turnId) as {id:string;policy_hash:string|null}|null;

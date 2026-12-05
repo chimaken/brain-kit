@@ -528,7 +528,7 @@ test("the four write tools are listed and answer transport_incompatible, sending
   const calls: [string, unknown][] = [
     ["brain_google_gmail_modify", { message_ids: [HALL_REPLY], remove_label_ids: ["INBOX"] }],
     ["brain_google_gmail_trash", { thread_ids: [SWINE] }],
-    ["brain_google_gmail_draft", { action: "delete", draft_id: DRAFT }],
+    ["brain_google_gmail_draft", { action: "update", draft_id: DRAFT, body: "The loom is ready." }],
     ["brain_google_gmail_send", { draft_id: DRAFT }],
   ];
   for (const [tool, input] of calls) {

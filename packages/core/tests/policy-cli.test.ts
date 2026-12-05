@@ -74,14 +74,14 @@ async function checkGoogle(google: string) {
 test("policy check reports a valid google block in effective.google (#4204)", async () => {
   const { code, envelope } = await checkGoogle([
     "google:", "  enabled: true", "  account: odysseus@example.com", "  services: [gmail]", "  modes: { read: allow, reversible: ask, irreversible: ask }",
-    "  operations: { gmail.modify: allow, gmail.draft.delete: deny }", "  gmail:", "    send_to: [self, \"*@example.com\", telemachus@example.com]",
+    "  operations: { gmail.modify: allow, gmail.draft.send: deny }", "  gmail:", "    send_to: [self, \"*@example.com\", telemachus@example.com]",
     "    max_recipients: 4", "    hidden_labels: [Label_12]", "  standalone: { reversible: deny }", "  limits: { items_per_call: 20, reversible_per_turn: 25 }",
   ].join("\n"));
   expect(code, "GOOGLE_POLICY_CHECK_VALID_EXIT").toBe(0);
   expect(envelope).toMatchObject({ ok: true, status: "valid", errors: [] });
   expect(envelope.effective.google).toEqual({
     enabled: true, account: "odysseus@example.com", services: ["gmail"], modes: { read: "allow", reversible: "ask", irreversible: "ask" },
-    operations: { "gmail.modify": "allow", "gmail.draft.delete": "deny" },
+    operations: { "gmail.modify": "allow", "gmail.draft.send": "deny" },
     gmail: { send_to: ["self", "*@example.com", "telemachus@example.com"], max_recipients: 4, hidden_labels: ["Label_12"] },
     standalone: { reversible: "deny" }, limits: { items_per_call: 20, reversible_per_turn: 25 },
   });

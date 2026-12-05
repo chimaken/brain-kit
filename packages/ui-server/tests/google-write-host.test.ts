@@ -15,7 +15,7 @@ import type { PreparedGoogleWrite } from "../src/google/write-engine.js";
 import type { GoogleToolCall } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { GOOGLE_CARD, GOOGLE_MODIFY, GOOGLE_SEND, GOOGLE_SAFETY, googleModifyPrepared, googleSendPrepared, googlePolicy } from "./helpers/google-write-fixture.js";
-import { GOOGLE_APPROVAL_CARD_BYTES, type GoogleMailApproval } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { GMAIL_LIMITS, GOOGLE_APPROVAL_CARD_BYTES, type GoogleMailApproval } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { MAX_WS_MESSAGE_BYTES, jsonBytes, shrinkForReplication } from "../src/ws/shrink.js";
 import { initializeGoogleWrites } from "../src/google/startup.js";
 import { createEffectiveSafety } from "../src/governance/effective-safety.js";
@@ -62,7 +62,7 @@ function fixture(mode: "ask" | "allow" = "ask", limit?: number) {
     writes: { brainId: "brain", hostEpoch: epoch, ledger: () => ledger, allowances, resolveAccount: async () => ({ ok: true, value: identity }), currentPolicyHash: () => JSON.stringify(policy), state, ready: () => true, currentPolicy: () => policy,
       isDraftLocked: (account, draft, epoch, at) => isDraftSendLocked(db, "brain", account, draft, epoch, at),
       preparedWrites: { "gmail.modify": (_, call) => prepare(call), "gmail.draft.send": (_, call) => prepare(call),
-        "gmail.draft.save": (_, call) => prepare(call), "gmail.draft.delete": (_, call) => prepare(call) } } });
+        "gmail.draft.save": (_, call) => prepare(call) } } });
   cleanup.unshift(() => host.close?.());
   return { db, state, ledger, allowances, turn, host, controller, cards, audit,
     setPolicy: (next: typeof policy) => { policy = next; safety = { ...safety, policyHash: JSON.stringify(next) }; },
@@ -83,7 +83,7 @@ test("google engine admits no more calls than the items it decided, and the no-c
   expect(await f.call(), "GOOGLE_DISPATCHES_BOUNDED_BY_ITEMS").toMatchObject({ ok: false, error: { code: "unavailable", reason: "state_unavailable" } });
   // A write prepared with a call cannot answer by the no-call check instead.
   let checked: unknown;
-  f.prepare(async call => ({ ...googleModifyPrepared(call), execute: async (_final, _cleanup, hooks) => {
+  f.prepare(async call => ({ ...googleModifyPrepared(call), execute: async (_final, hooks) => {
     checked = hooks!.check();
     return { ok: true, result: structuredClone(GOOGLE_CARD.payload) };
   } }));
@@ -91,7 +91,7 @@ test("google engine admits no more calls than the items it decided, and the no-c
   expect(checked, "GOOGLE_CHECK_NOT_ADMITTED").toMatchObject({ reason: "check_not_admitted" });
   // A write prepared with none passes it once, and only once.
   const answers: unknown[] = [];
-  f.prepare(async call => ({ ...googleModifyPrepared(call), dispatches: 0, execute: async (final, _cleanup, hooks) => {
+  f.prepare(async call => ({ ...googleModifyPrepared(call), dispatches: 0, execute: async (final, hooks) => {
     answers.push(hooks!.check(), hooks!.check(), final());
     return { ok: true, result: structuredClone(GOOGLE_CARD.payload) };
   } }));
@@ -184,7 +184,7 @@ for (const kind of ["authority", "policy", "safety"]) test(`google ${kind} chang
 for (const kind of ["authority", "policy", "safety", "taint", "routing"]) test(`google ${kind} change at final admission refuses card-less dispatch`, async () => {
   const f = fixture("allow");
   f.prepare(async call => { const p = googleModifyPrepared(call, () => { throw new Error("must not dispatch"); });
-    const execute = p.execute; p.execute = async (check, cleanup) => { f.change(kind); return execute(check, cleanup); }; return p; });
+    const execute = p.execute; p.execute = async (check, hooks) => { f.change(kind); return execute(check, hooks); }; return p; });
   expect(await f.call(), "GOOGLE_FINAL_ADMISSION_REFUSAL").toMatchObject({ ok: false });
   // The admission was recorded before execute; the refusal follows it, and the never-dispatched inverse is withdrawn.
   expect((f.db.query("SELECT json_extract(payload,'$.decision') AS decision FROM governance_events ORDER BY id").all() as { decision: string }[])
@@ -214,13 +214,12 @@ test("google card-less unknown outcome dispatches once, marks its inverse unknow
   f.change("routing"); expect(await f.call()).toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
   expect(invocations).toBe(1);
 });
-test("google send lock survives card wait, blocks send save delete, and decline releases only its owner", async () => {
+test("google send lock survives card wait, blocks send and save, and decline releases only its owner", async () => {
   const f = fixture(), shown = deferred<void>(), answer = deferred<PermissionDecision>();
   f.answer(async () => { shown.resolve(); return answer.promise; });
   const first = f.call(GOOGLE_SEND); await shown.promise;
   expect(f.db.query("SELECT COUNT(*) n FROM google_send_locks").get()).toEqual({ n: 1 });
-  for (const call of [GOOGLE_SEND, { tool: "brain_google_gmail_draft", input: { action: "delete", draft_id: "r123" } },
-    { tool: "brain_google_gmail_draft", input: { action: "update", draft_id: "r123", body: "The loom is ready." } }] as GoogleToolCall[]) {
+  for (const call of [GOOGLE_SEND, { tool: "brain_google_gmail_draft", input: { action: "update", draft_id: "r123", body: "The loom is ready." } }] as GoogleToolCall[]) {
     expect(await f.call(call), "GOOGLE_LOCK_BLOCKS_COMPETITORS").toMatchObject({ ok: false, error: { reason: "draft_locked" } });
   }
   await f.state.releaseSendLock("aeaea", f.cards[0]!.toolUseId);
@@ -315,16 +314,21 @@ for (const kind of ["evidenceRevision", "trustRevision", "restricted"]) test(`go
   expect(f.db.query("SELECT COUNT(*) AS n FROM google_inverses").get()).toEqual({ n: 0 });
 });
 
-/** A schema-valid send card whose escaped references alone reach `bytes` of JSON. */
+/**
+ * A schema-valid send card whose escaped text reaches `bytes` of JSON: a body
+ * of quotes at its bound, then display-only send-list matches of quotes (a
+ * send carries no threading header to pad, #4214).
+ */
 function sendCardReaching(bytes: number): (call: GoogleToolCall) => Promise<PreparedGoogleWrite> {
   return async call => {
     const p = googleSendPrepared(call);
     const payload = p.card.payload as Extract<GoogleMailApproval, { operation: "gmail.draft.send" }>["payload"];
-    const references: string[] = [];
-    const sized = () => jsonBytes({ ...p.card, payload: { ...payload, message: { ...payload.message, references } } });
-    while (references.length < 100 && sized() < bytes) references.push(`<${"\"".repeat(1_900)}${references.length}@ithaca.example>`);
-    while (references.length && sized() > bytes) references.pop();
-    p.card = { ...p.card, payload: { ...payload, message: { ...payload.message, in_reply_to: [], references } } } as GoogleMailApproval;
+    const message = { ...payload.message, body_text: "\"".repeat(GMAIL_LIMITS.draftBodyChars) };
+    const matches: { field: "to"; address: string; entry: string }[] = [];
+    const sized = () => jsonBytes({ ...p.card, payload: { ...payload, message, recipient_matches: matches } });
+    while (matches.length < 3 * GMAIL_LIMITS.recipientsPerField && sized() < bytes) matches.push({ field: "to", address: `${"\"".repeat(300)}${matches.length}`, entry: "\"".repeat(318) });
+    while (matches.length && sized() > bytes) matches.pop();
+    p.card = { ...p.card, payload: { ...payload, message, recipient_matches: matches } } as GoogleMailApproval;
     return p;
   };
 }
@@ -332,8 +336,6 @@ test("google refuses an approval card too large to show exactly, before any lock
   const f = fixture();
   f.prepare(async call => {
     const p = await sendCardReaching(Infinity)(call);
-    const payload = p.card.payload as Extract<GoogleMailApproval, { operation: "gmail.draft.send" }>["payload"];
-    p.card = { ...p.card, payload: { ...payload, message: { ...payload.message, in_reply_to: payload.message.references } } } as GoogleMailApproval;
     expect(jsonBytes(p.card), "GOOGLE_FIXTURE_OVER_BUDGET").toBeGreaterThan(GOOGLE_APPROVAL_CARD_BYTES);
     return p;
   });
@@ -356,7 +358,7 @@ test("google approval frame at the card budget replicates byte for byte", async 
 test("google withdrawal and unknown marking that fail are retried until they land", async () => {
   const f = fixture("allow");
   f.db.exec("CREATE TRIGGER google_withdraw_failure BEFORE DELETE ON google_inverses BEGIN SELECT RAISE(ABORT, 'withdraw failed'); END");
-  f.prepare(async call => { const p = googleModifyPrepared(call); const execute = p.execute; p.execute = async (check, cleanup) => { f.change("authority"); return execute(check, cleanup); }; return p; });
+  f.prepare(async call => { const p = googleModifyPrepared(call); const execute = p.execute; p.execute = async (check, hooks) => { f.change("authority"); return execute(check, hooks); }; return p; });
   expect(await f.call(), "GOOGLE_FINAL_ADMISSION_REFUSAL").toMatchObject({ ok: false });
   expect(f.db.query("SELECT state FROM google_inverses").all(), "GOOGLE_WITHDRAWAL_FAILED_ONCE").toEqual([{ state: "prepared" }]);
   f.db.exec("DROP TRIGGER google_withdraw_failure");
@@ -563,10 +565,10 @@ for (const kind of ["remembered", "session"]) test(`google ${kind} revocation is
   const f = fixture(); f.tainted(kind === "session");
   f.answer(async () => ({ behavior: "allow", ...(kind === "session" ? { forSession: true } : { always: true }) })); await f.call();
   f.prepare(async call => { const p = googleModifyPrepared(call), execute = p.execute;
-    p.execute = async (final, cleanup) => {
+    p.execute = async (final, hooks) => {
       if (kind === "session") await f.allowances.revoke("ithaca", "odysseus", "brain", f.cards[0]!.toolUseId);
       else for (const row of f.ledger.list("brain")) f.ledger.revoke("brain", row.id);
-      return execute(final, cleanup);
+      return execute(final, hooks);
     }; return p; });
   expect(await f.call(), "GOOGLE_FINAL_GRANT_REVOKED").toMatchObject({ ok: false });
   expect(f.dispatched()).toBe(1);
@@ -659,12 +661,12 @@ test("google final admission cannot switch to an unreserved allowance", async ()
   const f = fixture(); f.answer(async () => ({ behavior: "allow", always: true })); await f.call();
   f.prepare(async call => {
     const prepared = googleModifyPrepared(call, () => { throw new Error("GOOGLE_UNRESERVED_DISPATCH"); }), execute = prepared.execute;
-    prepared.execute = async (final, cleanup) => {
+    prepared.execute = async (final, hooks) => {
       await f.allowances.grant({ sessionId: "ithaca", principalId: "odysseus", brainId: "brain", accountIdentity: "odysseus@example.com",
         hostEpoch: "ithaca-epoch", policyHash: JSON.stringify(googlePolicy()), now: f.now(), tainted: true, authorized: true },
         "gmail.modify", ["archive"], "other-card");
       f.tainted(true);
-      return execute(final, cleanup);
+      return execute(final, hooks);
     };
     return prepared;
   });

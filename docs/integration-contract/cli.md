@@ -19,8 +19,9 @@ U+2028/U+2029 as JSON-compatible Unicode escapes, preserving parsed values.
 
 `gmail modify` and `gmail draft create` run over the MCP write tools under
 `google.standalone.reversible: allow` (#4213, [below](#gmail-write-command-availability-4213-4214)).
-Send, draft delete and trash refuse with
-`transport_incompatible/writes_unavailable` before credential access or storage.
+Send and trash are irreversible and refuse with
+`policy_denied/standalone_irreversible` before credential access or storage
+(#4214); `gmail draft delete` is no command.
 
 `status` is local and reports `{ state: "available" | "unavailable", reason,
 boundary, statement, home, token, account, scopes, connectedAt, policy }`:
@@ -1653,8 +1654,10 @@ reason, message } }` envelope (`unavailable / ledger_unavailable` for storage).
 
 ### Gmail write command availability (#4213, #4214)
 
-`gmail modify`, `gmail trash`, `gmail draft create|reply|update|delete` and
-`gmail send` retain their command grammar and operation names.
+`gmail modify`, `gmail trash`, `gmail draft create|reply|update` and
+`gmail send` retain their command grammar and operation names. `gmail draft
+delete` left with draft deletion's removal from the v1 catalog (#4214): it is
+a usage error, exit 1, with nothing on stdout, before any storage.
 
 `gmail modify <message-id…> [--add LABELS] [--remove LABELS]` and `gmail draft
 create --to … --subject … --body …` (#4213) run card-less, only where the
@@ -1684,8 +1687,9 @@ write is always declined (`approval_denied/confirmation_not_shown`).
 `gmail draft update` escalates without the host's snapshot store and refuses
 `policy_denied/standalone_irreversible` before any credential, ledger or
 request; `gmail draft reply` refuses `policy_denied/standalone_reply_unsupported`
-(reply from a hosted conversation). `gmail send`, `gmail draft delete` and
-`gmail trash` refuse with `{ ok: false, operation, error: { code:
-"transport_incompatible", reason: "writes_unavailable", message } }`, exit 1,
-before any credential, inverse, lock or digest store is opened, until #4214.
-Standalone irreversible writes will still require a hosted owner card.
+(reply from a hosted conversation). `gmail send <draft-id>` and `gmail trash
+<message-id…>` are irreversible, so they require a hosted owner card: the
+decision refuses them with `{ ok: false, operation, error: { code:
+"policy_denied", reason: "standalone_irreversible", message } }`, exit 1,
+before any credential, inverse, lock or digest store is opened (#4214); a
+policy `deny` refuses first.

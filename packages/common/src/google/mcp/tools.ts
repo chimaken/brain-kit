@@ -5,14 +5,19 @@ import { GMAIL_DRAFT_ID_PATTERN, GMAIL_MESSAGE_ID_PATTERN, GMAIL_THREAD_ID_PATTE
 import type { outputs } from "./codecs.js";
 
 /**
- * The write tools' arguments (#4213), from Google's public reference; their live
- * shapes are NOT-CHECKED until a disposable account exists. Plain addresses
- * only, never an `htmlBody` or `attachments`, and `create_draft` always says
- * `includeSignature: false`. Every list and text `update_draft` takes is
- * non-empty: it keeps a field sent empty, so no input here can clear one.
- * A subject and a body meet the tool input's own text rules (one line without
- * control characters; plain text), whoever composed them: a reply's subject
- * and a forward's quote come from Google's text, not the model's input.
+ * The write tools' arguments (#4213, #4214), from Google's public reference;
+ * their live shapes are NOT-CHECKED until a disposable account exists. Plain
+ * addresses only, never an `htmlBody` or `attachments`, and `create_draft` and
+ * `send_message` always say `includeSignature: false`. Every list and text
+ * `update_draft` takes is non-empty: it keeps a field sent empty, so no input
+ * here can clear one. A subject and a body meet the tool input's own text
+ * rules (one line without control characters; plain text), whoever composed
+ * them: a reply's subject and a forward's quote come from Google's text, not
+ * the model's input. `send_message` takes explicit fields only: never a
+ * `draftId`, which sends whatever the draft holds at send time, and never a
+ * `replyToMessageId`, whose effect on the sent body the reference does not
+ * state; a reply joins its thread by `replyThreadId`. `trash_message` takes
+ * one message id.
  */
 function writeTools() {
   const plain = z.string().min(3).max(GMAIL_LIMITS.mailboxChars).refine(value => {
@@ -38,6 +43,12 @@ function writeTools() {
       draftId: z.string().regex(GMAIL_DRAFT_ID_PATTERN), to: addresses.optional(), cc: addresses.optional(), bcc: addresses.optional(),
       subject: subject.optional(), body: body.optional(),
     }).refine(value => Object.keys(value).length > 1, "change at least one field"),
+    // `to` is required: the reference requires it whenever no draftId is sent, and none ever is.
+    send_message: z.strictObject({
+      to: addresses, cc: addresses.optional(), bcc: addresses.optional(), subject: subject.optional(), body: text,
+      replyThreadId: z.string().regex(GMAIL_THREAD_ID_PATTERN).optional(), includeSignature: z.literal(false),
+    }),
+    trash_message: z.strictObject({ messageId }),
   };
 }
 
@@ -67,8 +78,8 @@ export type McpReadTool = (typeof operations)[McpReadOperation];
 export type McpInput<O extends McpReadOperation> = z.input<(typeof tools)[(typeof operations)[O]]>;
 export type McpValue<O extends McpReadOperation> = z.output<(typeof outputs)[(typeof operations)[O]]>;
 export const inputFor = <T extends Tool>(tool: T) => tools[tool];
-/** The write tools on the allow-list: the reversible Gmail writes (#4213). */
-export const MCP_WRITE_TOOLS = ["update_message_labels", "create_draft", "update_draft"] as const satisfies readonly Tool[];
+/** The write tools on the allow-list: the reversible Gmail writes (#4213), the send and trash (#4214). */
+export const MCP_WRITE_TOOLS = ["update_message_labels", "create_draft", "update_draft", "send_message", "trash_message"] as const satisfies readonly Tool[];
 export type McpWriteTool = typeof MCP_WRITE_TOOLS[number];
 export type McpWriteInput<T extends McpWriteTool> = z.input<(typeof tools)[T]>;
 export type McpWriteValue<T extends McpWriteTool> = z.output<(typeof outputs)[T]>;

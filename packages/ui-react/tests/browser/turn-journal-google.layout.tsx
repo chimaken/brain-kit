@@ -23,7 +23,7 @@ const google = (id: number, decision: JournalOutwardAction["decision"], target: 
 const details: TurnJournalDetails = { turnId, sessionId: "ithaca", summary, missing: [],
   changes: [{ sequence: 2, path: "notes/voyage.md", scope: "", class: "content", actor: "agent", before: version, after: version, overlappingTurnIds: [] }],
   googleActions: [reversible(11, "gmail.modify", "allowed", "gmail.modify", "session_allowance"), reversible(12, "gmail.draft.save", "approved", draft, null), reversible(13, "gmail.modify", "declined", "gmail.modify", null)],
-  outwardActions: [google(21, "approved", draft, "gmail.draft.send"), google(22, "refused", "gmail.trash", "gmail.trash"), google(24, "approved", longestDraft, "gmail.draft.delete"),
+  outwardActions: [google(21, "approved", draft, "gmail.draft.send"), google(22, "refused", "gmail.trash", "gmail.trash"), google(24, "approved", longestDraft, "gmail.draft.save"),
     { id: 23, at, tool: "Bash", action: "git_push", target: "github.com/odysseus/voyage.git", decision: "approved", historyRewrite: false, revertible: false }] };
 
 let renderer: Root | undefined, root: BrainUiRoot | undefined, host: HTMLDivElement | undefined, styles: HTMLStyleElement;
@@ -60,7 +60,7 @@ for (const width of [320, 1280]) for (const theme of ["light", "dark"]) {
     expect(second!.top - first!.bottom, "rows are actually spaced by that gap").toBeCloseTo(parseFloat(getComputedStyle(list).rowGap), 0);
     expect(getComputedStyle(list).marginTop).toBe("8px");
     expect(getComputedStyle(list).listStyleType).toBe("none");
-    expect([...outward.querySelectorAll("li")].map(li => li.textContent?.trim()).slice(0, 3)).toEqual([`Gmail send · Approved · ${draft}`, "Gmail trash · Refused", `Gmail draft delete · Approved · ${longestDraft}`]);
+    expect([...outward.querySelectorAll("li")].map(li => li.textContent?.trim()).slice(0, 3)).toEqual([`Gmail send · Approved · ${draft}`, "Gmail trash · Refused", `Gmail draft save · Approved · ${longestDraft}`]);
     const ids = [...outward.querySelectorAll<HTMLElement>("[data-google-journal-target]")];
     expect(ids.map(id => id.textContent)).toEqual([draft, longestDraft]);
     for (const id of ids) {

@@ -291,8 +291,8 @@ export interface GoogleAllowListMatch {
 /**
  * Matches each address against the allow-list. An address is parsed as one
  * mailbox; one that does not parse matches nothing. `self` matches only the
- * host-supplied `self` addresses (the account's primary address and verified
- * send-as aliases), compared the same way; an unparseable `self` address is
+ * host-supplied `self` addresses (the connected account's address: a send
+ * goes only from it, #4214), compared the same way; an unparseable `self` address is
  * ignored. A malformed entry matches nothing, and an empty list matches
  * nothing.
  */

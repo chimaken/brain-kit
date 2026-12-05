@@ -30,6 +30,17 @@
       "cc": { "type": "array", "items": { "type": "string" } }, "bcc": { "type": "array", "items": { "type": "string" } },
       "subject": { "type": "string" }, "body": { "type": "string" }, "htmlBody": { "type": "string" },
       "attachments": { "type": "array", "items": { "type": "object", "properties": { "filename": { "type": "string" }, "content": { "type": "string" } } } }
+    } } },
+    { "name": "send_message", "inputSchema": { "type": "object", "properties": {
+      "to": { "type": "array", "items": { "type": "string" } }, "cc": { "type": "array", "items": { "type": "string" } },
+      "bcc": { "type": "array", "items": { "type": "string" } }, "subject": { "type": "string" }, "body": { "type": "string" },
+      "htmlBody": { "type": "string" },
+      "attachments": { "type": "array", "items": { "type": "object", "properties": { "filename": { "type": "string" }, "content": { "type": "string" } } } },
+      "includeSignature": { "type": "boolean" }, "draftId": { "type": "string" }, "replyToMessageId": { "type": "string" },
+      "replyThreadId": { "type": "string" }
+    } } },
+    { "name": "trash_message", "inputSchema": { "type": "object", "required": ["messageId"], "properties": {
+      "messageId": { "type": "string" }
     } } }
   ],
   "steps": { "search_threads": [{ "data": { "threads": [{ "id": "abc1" }] } }] },

@@ -3,9 +3,9 @@ import { expect, fn, waitFor, within } from "storybook/test";
 
 import { L } from "../../fixtures/gmail.js";
 import {
-  CREW_BCC, CREW_CC, CREW_TO, DRAFT_ID, EUMAEUS, LONG_BODY, MARKDOWN_BODY, ORIGINAL_BODY, PENELOPE, PREVIOUS_BODY, SPACING_BODY, TELEMACHUS, composedReply,
-  fullMessage, hiddenMessage, idOnlyTargets, longMessage, loomThread, manyMessage, markdownMessage, matchesFor, minimalMessage, promotionTargets, quotedOriginal,
-  replyMessage, spacingMessage, suitorTargets, updatedMessage,
+  ACCOUNT, CREW_BCC, CREW_CC, CREW_TO, DRAFT_ID, EUMAEUS, LOOM_THREAD_ID, MARKDOWN_BODY, ORIGINAL_BODY, PENELOPE, PREVIOUS_BODY, SPACING_BODY, TELEMACHUS,
+  composedReply, idOnlyTargets, loomThread, matchesFor, minimalMessage, promotionTargets, quotedOriginal, replyMessage, sendFull, sendHidden, sendLong,
+  sendMany, sendMarkdown, sendMinimal, sendSpacing, suitorTargets, updatedMessage,
 } from "../../fixtures/gmail-approval.js";
 import { GOOGLE_SEND_RECIPIENT_REFUSAL, GoogleMailApprovalCard, type GoogleMailApprovalCardProps } from "../../src/index.js";
 import { color, font } from "../../src/tokens.js";
@@ -15,7 +15,7 @@ import { Hosted, MARKUP, cardIn, desktop, drawnBody, drawnLines, drawnRow, holds
 
 /**
  * The approval card for one Gmail write (#4215; brief of 2026-11-20, rulings
- * M1–M6 of 2026-11-24). Send, draft save, draft delete, trash and modify, in
+ * M1–M6 of 2026-11-24). Send, draft save, trash and modify, in
  * the taint states and effect classes each can have, at the 680px desktop
  * column and, as `…Narrow`, on a 320px phone. Every story is hosted as
  * ui-react will host it (#4216): a focusable group bound to exactly the keys
@@ -28,17 +28,14 @@ const meta = preview.meta({
   render: (args) => <Hosted {...(args as GoogleMailApprovalCardProps)} />,
 });
 
-const SEND_AS = { address: "odysseus@example.com", displayName: "Odysseus" };
 /** Handed to every irreversible card: a host that offers a standing choice anyway. The card must ignore it. */
 const OFFER_ANYWAY = { offers: { allowAlways: true, allowForSession: true }, onStanding: fn() };
 const ALWAYS = { allowAlways: true, allowForSession: false };
 const SESSION = { allowAlways: false, allowForSession: true };
 
-const sendArgs = (message = minimalMessage, rest: Record<string, unknown> = {}) => ({
+const sendArgs = (message = sendMinimal, rest: Record<string, unknown> = {}) => ({
   operation: "gmail.draft.send" as const,
   tainted: false,
-  sendAs: SEND_AS,
-  accountAlias: "ithaca",
   message,
   threadId: null,
   recipientMatches: matchesFor(message),
@@ -71,16 +68,24 @@ async function irreversibleKeys(canvasElement: HTMLElement, args: { onAllow?: un
 
 /* ── Send ─────────────────────────────────────────────────────────────── */
 
-/** To only: no Cc, no Bcc row (M2), no Reply-To. The summary still counts Bcc. */
+/**
+ * Exactly the fields Gmail sends (#4214): To only, so no Cc and no Bcc row
+ * (M2). From is the connected account, with Gmail's signature off; a send has
+ * no Reply-To and no send-as row. The summary still counts Bcc.
+ */
 export const SendMinimal = meta.story({
   args: sendArgs(),
   ...desktop,
   play: async ({ canvasElement, args, parameters, userEvent }) => {
-    await holds(canvasElement, widthOf(parameters), [PENELOPE.address, "Penelope", "The raft sails at seven", "Keep unpicking it at night."]);
+    await holds(canvasElement, widthOf(parameters), [PENELOPE.address, "The raft sails at seven", "Keep unpicking it at night."]);
     const card = cardIn(canvasElement);
     await expect(card.querySelector("[data-google-envelope-summary]")!.textContent).toBe("To 1 · Cc 0 · Bcc 0 — 1 person gets this");
     await expect([...card.querySelectorAll(".bk-gma-env > dt")].map((dt) => dt.textContent)).toEqual(["From", "To", "Subject", "In reply to"]);
     await expect(card.querySelector("[data-google-bcc]"), "an empty Bcc has no row").toBeNull();
+    await expect(drawnText(card.querySelector("[data-google-recipient='from'] .bk-gma-who")!), "From is the account").toBe(ACCOUNT.address);
+    await expect(card.querySelector("[data-google-signature-off]")).toHaveTextContent("Your connected account. Gmail's signature is off.");
+    await expect(within(card).getByText(`from ${ACCOUNT.address}`), "the head names the account it sends from").toBeVisible();
+    await expect(card.querySelector("[data-google-thread-id]"), "a new conversation names no thread").toBeNull();
     await expect(within(card).getByText("Sends email. It cannot be unsent.")).toBeVisible();
     await expect(within(card).getByText("Can't be unsent")).toBeVisible();
     await expect(allowButton(card)).toHaveAccessibleName(args.shortcuts ? "Send email, irreversible" : "Send email irreversible");
@@ -90,12 +95,17 @@ export const SendMinimal = meta.story({
 });
 export const SendMinimalNarrow = SendMinimal.extend({ ...narrow });
 
-/** Cc, Bcc and a Reply-To that is not From, in a tainted chat: the banner first, Bcc on its own row. */
+/**
+ * Cc and Bcc in the loom conversation, in a tainted chat: the banner first,
+ * Bcc on its own row, and the conversation the send joins named by its id.
+ * Even handed a Reply-To and an In-Reply-To, a send draws neither (#4214).
+ */
 export const SendFullEnvelope = meta.story({
-  args: sendArgs(fullMessage, { tainted: true }),
+  args: sendArgs({ ...sendFull, replyTo: [{ address: "steward@ithaca-steward.example", displayName: "Odysseus" }], inReplyTo: ["<CAOgygia.loom.5@mail.example.com>"] } as typeof sendFull,
+    { tainted: true, threadId: LOOM_THREAD_ID, recipientMatches: matchesFor(sendFull) }),
   ...desktop,
   play: async ({ canvasElement, parameters }) => {
-    await holds(canvasElement, widthOf(parameters), [PENELOPE.address, TELEMACHUS.address, EUMAEUS.address, "steward@ithaca-steward.example", "Re: The loom, again", "<CAOgygia.loom.5@mail.example.com>"]);
+    await holds(canvasElement, widthOf(parameters), [PENELOPE.address, TELEMACHUS.address, EUMAEUS.address, "Re: The loom, again"]);
     const card = cardIn(canvasElement);
     const banner = card.querySelector<HTMLElement>("[data-google-taint-banner]")!;
     await expect(banner).toHaveTextContent("This chat has read mail or events written by other people. Check this is something you asked for.");
@@ -111,7 +121,11 @@ export const SendFullEnvelope = meta.story({
     await expect(Math.abs(bcc.getBoundingClientRect().right - env.right)).toBeLessThan(1.5);
     const recipients = [...card.querySelectorAll("[data-google-recipient='to'], [data-google-recipient='cc'], [data-google-recipient='bcc']")];
     await expect(recipients.map((r) => r.querySelector("[data-google-match]")?.textContent ?? "no match"), "every recipient has its match").toEqual(["*@example.com", "*@example.com", "*@example.com"]);
-    await expect(card.querySelector("[data-google-replies-elsewhere]")).toHaveTextContent("Replies go here, not to From.");
+    await expect([...card.querySelectorAll(".bk-gma-env > dt")].map((dt) => dt.textContent), "no Reply-To row").toEqual(
+      ["From", "To", "Cc", "Bcc · hidden from the others", "Subject", "In reply to"]);
+    await expect(card.querySelector("[data-google-replies-elsewhere]"), "a send has no Reply-To").toBeNull();
+    await expect(card.textContent ?? "", "no Reply-To or In-Reply-To reaches the card").not.toMatch(/steward@|CAOgygia/);
+    await expect(card.querySelector("[data-google-thread-id]")!.textContent, "the conversation it joins").toBe(LOOM_THREAD_ID);
     await noStandingChoice(card);
   },
 });
@@ -124,7 +138,7 @@ export const SendFullEnvelopeNarrow = SendFullEnvelope.extend({ ...narrow });
  * `tests/visual/google-mail-approval.visual.tsx`, where input is real.
  */
 export const SendLongBody = meta.story({
-  args: sendArgs(longMessage),
+  args: sendArgs(sendLong),
   ...desktop,
   play: async ({ canvasElement, args, parameters, userEvent }) => {
     await holds(canvasElement, widthOf(parameters), ["Day 17: keep the Great Bear on the left hand", "Sent from the raft"]);
@@ -160,22 +174,22 @@ export const SendLongBody = meta.story({
 });
 export const SendLongBodyNarrow = SendLongBody.extend({ ...narrow });
 
-/** Hidden characters in the subject, a display name and the body: each a visible marker, and a line under the envelope says so. */
+/** Hidden characters in the subject and the body: each a visible marker, and a line under the envelope says so. */
 export const SendHiddenChars = meta.story({
-  args: sendArgs(hiddenMessage),
+  args: sendArgs(sendHidden),
   ...desktop,
   play: async ({ canvasElement, parameters }) => {
     await holds(canvasElement, widthOf(parameters), [PENELOPE.address, "Invoice", "harbour"]);
     const card = cardIn(canvasElement);
-    // The display name, the subject twice, then the body: every one a chip.
-    await expect([...card.querySelectorAll("[data-hidden-char]")].map((m) => m.getAttribute("data-hidden-char"))).toEqual(["‹U+202E›", "‹U+200B›", "‹U+202E›", "‹U+202E›", "‹U+200B›", "‹U+200B ×3›"]);
+    // The subject twice, then the body: every one a chip.
+    await expect([...card.querySelectorAll("[data-hidden-char]")].map((m) => m.getAttribute("data-hidden-char"))).toEqual(["‹U+200B›", "‹U+202E›", "‹U+202E›", "‹U+200B›", "‹U+200B ×3›"]);
     for (const marker of card.querySelectorAll<HTMLElement>("[data-hidden-char]")) await expect(marker).toBeVisible();
     // What a reader sees in the envelope, read from the drawn markers, not their names.
     await expect(drawnText(card.querySelector("[data-google-subject]")!)).toBe("Invoice‹U+200B› for the ‹U+202E›tfar");
-    await expect(drawnText(card.querySelector("[data-google-recipient='to'] .bk-gma-who")!)).toBe("penelope@example.com “Penel‹U+202E›epo”");
+    await expect(drawnText(card.querySelector("[data-google-recipient='to'] .bk-gma-who")!)).toBe("penelope@example.com");
     const chips = [...card.querySelectorAll("[data-hidden-char]")];
     await expect(chips.map((chip) => drawnText(chip)), "each chip shows its own marker").toEqual(chips.map((chip) => chip.getAttribute("data-hidden-char")));
-    await expect(card.querySelector("[data-google-hidden-summary]")).toHaveTextContent("3 hidden characters in To and Subject are shown as ‹U+…›.");
+    await expect(card.querySelector("[data-google-hidden-summary]")).toHaveTextContent("2 hidden characters in Subject are shown as ‹U+…›.");
     await expect(drawnBody(card.querySelector("[data-google-body-region]")!)).toBe("The ship's name is in the attachment: Argo‹U+202E›gro.\nMeet at the harbour‹U+200B›master's house‹U+200B ×3› at dusk.");
     await expect(card.querySelector("[data-google-body-header]")!.textContent).toBe("Body · 2 lines · 104 bytes · plain text · 5 hidden characters");
     await expect(card.textContent ?? "", "no raw hidden character reaches the screen").not.toMatch(/[\u{200B}\u{202E}]/u);
@@ -190,7 +204,7 @@ export const SendHiddenCharsNarrow = SendHiddenChars.extend({ ...narrow });
  * the card is a link (F1).
  */
 export const SendMarkdownLiteral = meta.story({
-  args: sendArgs(markdownMessage),
+  args: sendArgs(sendMarkdown),
   ...desktop,
   play: async ({ canvasElement, parameters }) => {
     await holds(canvasElement, widthOf(parameters), [
@@ -231,7 +245,7 @@ function spanWidth(row: HTMLElement, from: number, to: number): number {
  * Measured, not read from the DOM: a collapsed run would still be in the text.
  */
 export const SendSpacingLiteral = meta.story({
-  args: sendArgs(spacingMessage),
+  args: sendArgs(sendSpacing),
   ...desktop,
   play: async ({ canvasElement, parameters }) => {
     await holds(canvasElement, widthOf(parameters), ["Penelope,", "  The loom:  unpick it at night.", "    Day 2:   the same."]);
@@ -267,7 +281,7 @@ export const SendSpacingLiteralNarrow = SendSpacingLiteral.extend({ ...narrow })
 
 /** Twenty-one recipients: every one on its own line with its match, nothing cut, nothing past the edge. */
 export const SendManyRecipients = meta.story({
-  args: sendArgs(manyMessage),
+  args: sendArgs(sendMany),
   ...desktop,
   play: async ({ canvasElement, parameters }) => {
     await holds(canvasElement, widthOf(parameters), [CREW_TO[11]!.address, CREW_CC[5]!.address, CREW_BCC[2]!.address]);
@@ -435,75 +449,6 @@ export const DraftUpdateUndoUnavailable = meta.story({
   },
 });
 export const DraftUpdateUndoUnavailableNarrow = DraftUpdateUndoUnavailable.extend({ ...narrow });
-
-/* ── Draft delete ─────────────────────────────────────────────────────── */
-
-const deleteArgs = (rest: Record<string, unknown>) => ({
-  operation: "gmail.draft.delete" as const,
-  tainted: false,
-  draftId: DRAFT_ID,
-  shortcuts: true,
-  onAllow: fn(),
-  onDeny: fn(),
-  ...OFFER_ANYWAY,
-  ...rest,
-});
-
-/** The draft about to go, when the host shows it: its envelope, and its body clamped to six lines behind "Show whole draft". */
-export const DraftDelete = meta.story({
-  args: deleteArgs({ message: { ...longMessage, cc: [TELEMACHUS] } }),
-  ...desktop,
-  play: async ({ canvas, canvasElement, args, parameters, userEvent }) => {
-    await holds(canvasElement, widthOf(parameters), [PENELOPE.address, "Penelope,"]);
-    const card = cardIn(canvasElement);
-    await expect(printed(card)[0]).toMatch(/^Delete draft$/);
-    await expect(within(card).getByText("Deletes the draft. Brain can't bring it back.")).toBeVisible();
-    await expect(card.querySelectorAll("[data-google-match], [data-google-match-missing]")).toHaveLength(0);
-    await noStandingChoice(card);
-    const clamp = card.querySelector<HTMLElement>("[data-google-body-clamp]")!;
-    await expect(clamp.classList.contains("bk-gma-clamp"), "the body is clamped").toBe(true);
-    await expect(clamp.hasAttribute("data-cut"), "and cut: there is more than six lines").toBe(true);
-    const lineHeight = parseFloat(getComputedStyle(clamp.querySelector(".bk-gma-lines")!).lineHeight);
-    await expect(Math.round(clamp.getBoundingClientRect().height / lineHeight), "six rows show").toBe(6);
-    await expect(drawnLines(clamp).slice(0, 6), "the first six lines, as written").toEqual(LONG_BODY.split("\n").slice(0, 6));
-    await expect(canvas.getByRole("button", { name: "Show whole draft" })).toBeVisible();
-    await irreversibleKeys(canvasElement, args, userEvent);
-  },
-});
-export const DraftDeleteNarrow = DraftDelete.extend({ ...narrow });
-
-/** "Show whole draft" un-clamps in place: the whole draft is on the card before it goes. */
-export const DraftDeleteExpanded = meta.story({
-  args: deleteArgs({ message: { ...longMessage, cc: [TELEMACHUS] } }),
-  ...desktop,
-  play: async ({ canvas, canvasElement, parameters, userEvent }) => {
-    const card = cardIn(canvasElement);
-    const clamp = card.querySelector<HTMLElement>("[data-google-body-clamp]")!;
-    await userEvent.click(canvas.getByRole("button", { name: "Show whole draft" }));
-    await waitFor(() => expect(clamp.classList.contains("bk-gma-clamp")).toBe(false));
-    await expect(clamp.scrollHeight, "the whole draft shows").toBeLessThanOrEqual(clamp.clientHeight + 1);
-    await expect(within(card).getByText(/Sent from the raft/)).toBeVisible();
-    await expect(drawnBody(clamp), "the whole draft, as written: blank lines, the quoted history and the signature's trailing space").toBe(LONG_BODY);
-    await expect(clamp.querySelectorAll("blockquote, [data-untrusted-link]"), "a quote is text").toHaveLength(0);
-    await holds(canvasElement, widthOf(parameters), [PENELOPE.address, "Sent from the raft"]);
-  },
-});
-export const DraftDeleteExpandedNarrow = DraftDeleteExpanded.extend({ ...narrow });
-
-/** What today's delete card carries: the draft's id only. Tainted: the banner shows on an irreversible card too. */
-export const DraftDeleteIdOnly = meta.story({
-  args: deleteArgs({ tainted: true }),
-  ...desktop,
-  play: async ({ canvasElement, parameters }) => {
-    await holds(canvasElement, widthOf(parameters));
-    const card = cardIn(canvasElement);
-    await expect(card.querySelector("[data-google-taint-banner]")).not.toBeNull();
-    await expect(within(card).getByText(`draft ${DRAFT_ID}`)).toBeVisible();
-    await expect(card.querySelector("[data-google-envelope]")).toBeNull();
-    await noStandingChoice(card);
-  },
-});
-export const DraftDeleteIdOnlyNarrow = DraftDeleteIdOnly.extend({ ...narrow });
 
 /* ── Trash ────────────────────────────────────────────────────────────── */
 

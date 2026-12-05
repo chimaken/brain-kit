@@ -21,7 +21,8 @@ describe("googleOperationWords", () => {
     ["gmail.modify", { text: "Gmail label change" }],
     ["gmail.draft.save", { text: "Gmail draft save" }],
     ["gmail.draft.send", { text: "Gmail send" }],
-    ["gmail.draft.delete", { text: "Gmail draft delete" }],
+    // Draft delete left the catalog (#4214): an id nobody records reads as any unknown operation.
+    ["gmail.draft.delete", { text: "Google call", mono: "gmail.draft.delete" }],
     ["gmail.trash", { text: "Gmail trash" }],
     ["calendar.event.create", { text: "Google call", mono: "calendar.event.create" }],
     ["toString", { text: "Google call", mono: "toString" }],

@@ -34,7 +34,7 @@ asked for or admitted:
 | --- | --- | --- | --- |
 | `read` | Changes nothing at Google. | Search, read a thread | List events, free/busy |
 | `reversible` | Changes only your own account, is invisible to anyone else, and brain-kit records an inverse it can execute to restore the prior state. | Create or edit a brain-made draft, archive, label, mark read, star | None: no calendar can be verified private, so every calendar write shows a card (§4) |
-| `irreversible` | Visible to someone else, destroys data brain-kit cannot restore, or anything the classifier does not recognise. | Send, delete a draft, trash (until its inverse is proven) | Invite guests, RSVP, change or cancel an event with guests |
+| `irreversible` | Visible to someone else, destroys data brain-kit cannot restore, or anything the classifier does not recognise. | Send, trash (until its inverse is proven) | Invite guests, RSVP, change or cancel an event with guests |
 
 The class belongs to **a call**, not a tool: the same tool can be reversible
 for one input and irreversible for another (an update to a draft brain-kit
@@ -216,7 +216,6 @@ account.
 | `gmail.modify` (archive/unarchive, read/unread, star/unstar, add/remove user labels) | `brain_google_gmail_modify` | reversible | a system label other than INBOX, UNREAD, STARRED | the action (`archive`, `label:<id>`, …) |
 | `gmail.trash` | `brain_google_gmail_trash` | irreversible | — (reversible only once its inverse is proven, §7) | — |
 | `gmail.draft.save` (create, reply, update) | `brain_google_gmail_draft` | reversible | updating a draft brain-kit did not create, or whose current fingerprint differs from brain-kit's last recorded post-write fingerprint | `drafts` |
-| `gmail.draft.delete` | `brain_google_gmail_draft` | irreversible | — | — |
 | `gmail.draft.send` | `brain_google_gmail_send` | irreversible | — | never remembered (§14 Q2) |
 
 - **Search and read take a view.** `structured` returns thread and message ids
@@ -255,15 +254,16 @@ a draft with an HTML part, an attachment, or a body over the card's
 full-display bound. Recipients are checked from the draft read, never from model
 input. After an unedited allow, the host reserves the digest of exactly the
 input the card showed, then calls `send_message` with that input, never a
-`draftId`, and deletes the draft. The ledger refuses a second send of a reserved
-digest. If the send may have reached Google, as after a timeout or a lost
-response, the digest stays pending and a second send of the same input is
-refused (#4657). A failed delete cannot send twice either.
+`draftId`. The draft stays where it is: the server has no draft-delete tool, so
+draft deletion is not in the v1 catalog (#4214), and the ledger refuses a second
+send of a reserved digest, the draft left in place included. If the send may
+have reached Google, as after a timeout or a lost response, the digest stays
+pending and a second send of the same input is refused (#4657).
 `send_message` stays out of the model-facing catalog; only this host path calls
 it.
 
-A draft carries a **send lock** while its card is open: `draft.save` and
-`draft.delete` on it refuse (`draft_locked`). The lock belongs to the card,
+A draft carries a **send lock** while its card is open: `draft.save` and a
+second send of it refuse (`draft_locked`). The lock belongs to the card,
 ends when the card is answered, withdrawn or expires, and is cleared at host
 start, when every pending card is withdrawn.
 
@@ -329,7 +329,7 @@ google:
     reversible: ask            # deny | ask | allow
     irreversible: ask          # deny | ask (allow is invalid)
   operations:                  # optional, per operation id
-    gmail.draft.delete: deny
+    gmail.draft.send: deny
     gmail.modify: allow        # applies only while the computed class is reversible
   gmail:
     send_to:                   # every recipient of a send must match one
@@ -361,8 +361,8 @@ google:
   syntax, comments and quoted local parts refused, domains compared in
   lower-case ASCII (punycode) with no subdomain match. Anything it cannot parse
   refuses.
-- **`self`** resolves from the account's primary address and verified send-as
-  aliases, cached per process, so personal addresses stay out of the file.
+- **`self`** resolves to the connected account's address, the only address a
+  send goes from (#4214), so personal addresses stay out of the file.
 - **An address, not an alias.** `account` names the connected account by one
   plain address, read through the address parser; `auto` is refused. The
   account's identity comes from connect (§10), and the host compares the two.
@@ -563,7 +563,7 @@ and a precondition before it runs:
 | Event create | delete that event | etag unchanged | only once a calendar can be verified private; until then every calendar write is irreversible (§4) |
 | Draft update | restore the previous snapshot | fingerprint equals the post-write fingerprint | with undo |
 | Event update | patch back the snapshot fields | etag unchanged | as for event create, then with undo |
-| Trash | remove TRASH (`modify`), if proven | still in trash | only after a live proof on a disposable account; until then trash is irreversible |
+| Trash | `untrash_message`, then re-add the labels the pre-read saw, if proven (`update_message_labels` cannot remove TRASH) | still in trash | only after a live proof on a disposable account; until then trash is irreversible |
 
 The journal lists every Google call with its effect class; irreversible calls
 are receipts, as GitHub writes are. **Undo** is a separate, last delivery: an
@@ -1054,7 +1054,7 @@ management with the hosted and standalone MCP write implementations in #4213/#42
 | G0 (docs, straight to `main`) | This plan; the decision record of the 2026-11-17 rulings and of the remaining questions once ruled; the integration-branch rule in `docs/process/github.md`; the epics' track mapping in `scripts/sync-project.ts`. |
 | G1a: foundation, no roster change | A read-only spike against Google's MCP servers (#5122); this plan and the decision record amended for the transport and the data rules (#5123); catalog, classifier, address parsing, structured projections; policy block, decision function and `brain policy check`; the MCP transport with its request layer, allow-list, approval retry, Gmail read codecs, fake MCP server and the test-guard refusal; the token file, credential isolation and the native proof. |
 | G1b: Gmail reads | The six Gmail tools on both backends (write slots reserved for #4213/#4214); provenance (`google_result` taint, structured discharge), routing and the brief line; the `google` permission kind for Google's read approvals, its host relay and its card (#5208), the read session grant and the answered line (#5215); `brain google status`, `connect` through OAuth PKCE (with the scope proof on a disposable account) and `gmail` read commands; the Gmail result components; the chat marker and `brain google disconnect` (#5124); Activity without Google values (#5125); the note rule (#5126); the training warning (#5127). |
-| G2: writes | The write engine (the `google` card kind's mail payload, ledgers, recording, locks, session allowances, remembered approvals, journal effect class); Google's approval requests on writes (#4211); listing and revoking remembered approvals (`brain google approvals` and `revoke`, a minimal Settings list) and session allowances (on the session); reversible Gmail writes with inverses; the send path and draft delete; the card's design and components; the trash-inverse proof; standalone reversible writes; the hourly inverse prune and the disconnect purge across G2's stores (#5128). |
+| G2: writes | The write engine (the `google` card kind's mail payload, ledgers, recording, locks, session allowances, remembered approvals, journal effect class); Google's approval requests on writes (#4211); listing and revoking remembered approvals (`brain google approvals` and `revoke`, a minimal Settings list) and session allowances (on the session); reversible Gmail writes with inverses; the send path and trash; the card's design and components; the trash-inverse proof; standalone reversible writes; the hourly inverse prune and the disconnect purge across G2's stores (#5128). |
 | G3: undo and settings | Undo from the journal; the full Settings panel, with disconnect and the training confirmations; hosting and security docs, with the data disclosure. A privacy and Limited Use statement template ships in brain-hosting-template. |
 
 ### Calendar

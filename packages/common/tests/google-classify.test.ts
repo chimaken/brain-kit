@@ -66,15 +66,15 @@ const rows: Row[] = [
   { name: "updating where the undo cannot restore the draft escalates", operation: "gmail.draft.save", input: update, facts: draftFacts({ snapshot_restorable: false }), expected: "irreversible" },
   { name: "updating without the restorable fact escalates", operation: "gmail.draft.save", input: update, facts: draftFacts({ snapshot_restorable: undefined }), expected: "irreversible" },
 
-  // Delete and send are irreversible.
-  { name: "deleting a draft is irreversible", operation: "gmail.draft.delete", input: { action: "delete", draft_id: DRAFT }, facts: draftFacts(), expected: "irreversible" },
+  // Send is irreversible; draft delete left the catalog (#4214), so it is an operation the classifier does not recognise.
   { name: "sending a draft is irreversible", operation: "gmail.draft.send", input: { draft_id: DRAFT }, expected: "irreversible" },
+  { name: "a draft delete, which left the catalog, is irreversible", operation: "gmail.draft.delete", input: { action: "delete", draft_id: DRAFT }, facts: draftFacts(), expected: "irreversible" },
 
   // Anything the classifier does not recognise is irreversible.
   { name: "an unknown operation is irreversible", operation: "gmail.filters.create", input: {}, expected: "irreversible" },
   { name: "a calendar operation not yet in the catalog is irreversible", operation: "calendar.events.list", input: {}, expected: "irreversible" },
   { name: "an input its schema refuses is irreversible", operation: "gmail.search", input: { query: "is:unread", raw: true }, expected: "irreversible" },
-  { name: "an input naming another operation is irreversible", operation: "gmail.draft.save", input: { action: "delete", draft_id: DRAFT }, expected: "irreversible" },
+  { name: "an input naming another operation is irreversible", operation: "gmail.draft.get", input: { target: "thread", id: "19a0c3d2e4f50601" }, expected: "irreversible" },
   { name: "a read input naming another target is irreversible", operation: "gmail.thread.get", input: { target: "labels" }, expected: "irreversible" },
 ];
 

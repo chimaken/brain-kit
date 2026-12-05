@@ -20,7 +20,7 @@ import { connectGoogleOAuth, GoogleConnectError, googleReadScopes, googleScopeDi
 import { googleApproval, googleTerminal, type GoogleTerminal } from "./approval.js";
 
 export type GoogleReadCommand = "gmail.search" | "gmail.thread.get" | "gmail.message.get" | "gmail.draft.get" | "gmail.labels.list";
-export type GoogleWriteCommand = "gmail.modify" | "gmail.draft.save" | "gmail.draft.send" | "gmail.draft.delete" | "gmail.trash";
+export type GoogleWriteCommand = "gmail.modify" | "gmail.draft.save" | "gmail.draft.send" | "gmail.trash";
 export type GoogleCliOperation = "status" | "connect" | "approvals" | "revoke" | GoogleReadCommand | GoogleWriteCommand;
 export type GoogleEnvelope =
   | { ok: true; operation: GoogleCliOperation; data: unknown }
@@ -65,6 +65,9 @@ export interface StandaloneGoogle {
   connect(input: GoogleConnectInput): Promise<GoogleEnvelope>;
   read(operation: GoogleReadCommand, input: unknown): Promise<GoogleEnvelope>;
 }
+/** The tool each standalone write command validates its input with. */
+const WRITE_TOOLS = { "gmail.modify": GMAIL_TOOL_NAMES.modify, "gmail.draft.save": GMAIL_TOOL_NAMES.draft,
+  "gmail.draft.send": GMAIL_TOOL_NAMES.send, "gmail.trash": GMAIL_TOOL_NAMES.trash } as const satisfies Record<GoogleWriteCommand, string>;
 const FACTS: GoogleDecisionFacts = { principal: "owner", posture: "standalone", tainted: false, routing: "allowed", card_available: false, turn_reversible_items: 0 };
 const refusal = (operation: GoogleCliOperation, reason: string, message: string): GoogleEnvelope => ({ ok: false, operation, error: { code: "unavailable", reason, message } });
 const refused = (operation: GoogleCliOperation, error: GoogleError): GoogleEnvelope => ({ ok: false, operation, error });
@@ -145,12 +148,13 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
      * under `google.standalone.reversible: allow`, with the inverse committed in
      * the private ledger before Google is called. A terminal shows no card, so a
      * draft update, which escalates without the host's snapshot store, refuses
-     * (plan §10), and Google's confirmation of a write is always declined.
+     * (plan §10), and Google's confirmation of a write is always declined. A
+     * send and a trash are irreversible, so the decision refuses them
+     * (`policy_denied/standalone_irreversible`) before any credential, ledger
+     * or request (#4214).
      */
     async write(operation, input) {
-      if (operation === "gmail.draft.send" || operation === "gmail.draft.delete" || operation === "gmail.trash")
-        return refused(operation, failure("transport_incompatible", "writes_unavailable", "Sending, deleting a draft and trash are not available yet: they wait for their MCP port (#4214). Nothing was changed."));
-      const call = parseGoogleToolCall(operation === "gmail.modify" ? GMAIL_TOOL_NAMES.modify : GMAIL_TOOL_NAMES.draft, input);
+      const call = parseGoogleToolCall(WRITE_TOOLS[operation], input);
       if (!call.ok) return refused(operation, call.error);
       if (call.call.operation !== operation) return refused(operation, failure("invalid_input", "operation_mismatch", "The input names a different operation than the call."));
       if (call.call.tool === GMAIL_TOOL_NAMES.draft && call.call.input.action === "reply")
@@ -161,6 +165,8 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
       // Every step but the targets' labels, before any credential, ledger or request.
       const gate = decideGoogleCall({ ...policy, gmail: { ...policy.gmail, hidden_labels: [] } }, { operation, input: call.call.input }, FACTS);
       if (gate.outcome !== "admitted") return refused(operation, gate.outcome === "refused" ? gate.error : failure("policy_denied", "needs_card", "brain google cannot ask for approval."));
+      // The decision never admits an irreversible call here; nothing but a modify or a draft save runs past it.
+      if (call.call.tool !== GMAIL_TOOL_NAMES.modify && call.call.tool !== GMAIL_TOOL_NAMES.draft) throw new Error("brain google admitted an irreversible write");
       if (!env.googleLedger) return refusal(operation, "ledger_unset", "Set BRAIN_GOOGLE_LEDGER outside the brain to record the inverse before a write.");
       const { data } = await inspect();
       if (data.state !== "available" || !data.account) return refusal(operation, data.reason ?? "token_missing", "The Google credential is unavailable. Run brain google status for the reason.");

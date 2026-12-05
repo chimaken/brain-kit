@@ -781,16 +781,20 @@ changes here.
 - `GoogleMailApprovalCard` takes `GoogleMailApprovalCardProps`, a union on
   `operation`: `GoogleMailSendProps` (`"gmail.draft.send"`),
   `GoogleMailDraftSaveProps` (`"gmail.draft.save"`, with `action` `"create" |
-  "reply" | "update"`), `GoogleMailDraftDeleteProps` (`"gmail.draft.delete"`),
-  `GoogleMailTrashProps` (`"gmail.trash"`) and `GoogleMailModifyProps`
-  (`"gmail.modify"`). Each takes `tainted` and optional `onAllow`, `onDeny`
-  and `shortcuts`; draft save and modify also take `effect` (`GoogleEffect`,
-  `"reversible" | "irreversible"`), `offers` (`GoogleStandingOffers`:
-  `allowAlways`, `allowForSession`) and `onStanding`. Send, draft delete and
-  trash are irreversible only. Messages are `GoogleMailMessage` (`from`,
-  `to`, `cc`, `bcc`, `replyTo` of `GoogleMailbox` `{ address, displayName }`,
-  `subject`, `inReplyTo`, `body`); targets are `GoogleMailTarget`; a send's
+  "reply" | "update"`), `GoogleMailTrashProps` (`"gmail.trash"`) and
+  `GoogleMailModifyProps` (`"gmail.modify"`). Each takes `tainted` and
+  optional `onAllow`, `onDeny` and `shortcuts`; draft save and modify also take
+  `effect` (`GoogleEffect`, `"reversible" | "irreversible"`), `offers`
+  (`GoogleStandingOffers`: `allowAlways`, `allowForSession`) and
+  `onStanding`. Send and trash are irreversible only. A draft save's messages
+  are `GoogleMailMessage` (`from`, `to`, `cc`, `bcc`, `replyTo` of
+  `GoogleMailbox` `{ address, displayName }`, `subject`, `inReplyTo`,
+  `body`); a send's is `GoogleMailSendMessage`, exactly the `send_message`
+  fields (`from`, the connected account, `to`, `cc`, `bcc`, `subject`, `body`;
+  no `replyTo` or `inReplyTo`, #4214), with `threadId` (the reply thread) and
+  no send-as prop; targets are `GoogleMailTarget`; a send's
   `recipientMatches` are `GoogleRecipientMatch` `{ field, address, entry }`.
+  There is no draft delete card: draft deletion left the v1 catalog (#4214).
 - An irreversible card shows no standing choice and has no `a` key.
   `googleApprovalKeys(effect)` returns the keys a card prints and the host
   binds: `{ deny: "d" }` when irreversible, `{ allow: "a", deny: "d" }` when
@@ -821,8 +825,8 @@ journal's typography and makes no claim of external completion or available
 undo. No SDK dependency, client, store, or callbacks are involved.
 
 `googleOperationWords(operation: string)` returns `{ text: string; mono?:
-string }`: Gmail label change, draft save, send, draft delete, and trash have
-known words; unknown operations return `Google call` with the operation id
+string }`: Gmail label change, draft save, send and trash have known words
+(draft delete left the catalog, #4214); unknown operations return `Google call` with the operation id
 in `mono`. The helper also serves the host's outward receipts. This is an
 additive package API; no tool or wire contract changes.
 
@@ -7040,10 +7044,9 @@ matching and the corresponding Network-card identity.
 
 ## Google write engine contracts (additive, #4211)
 
-The real host runs `gmail.modify` and `gmail.draft.save` through these
-contracts over the MCP write tools (#4213). It refuses send, draft delete and
-trash at availability with `transport_incompatible/writes_unavailable`, before
-a card, decision, inverse, digest, journal effect or request, until #4214.
+The real host runs every Gmail write through these contracts over the MCP
+write tools: `gmail.modify` and `gmail.draft.save` (#4213), `gmail.draft.send`
+and `gmail.trash` (#4214).
 
 `@schlessera/brain-ui-sdk/tool-contracts` exports `GoogleMailApproval`,
 `GoogleApprovalMessage`, `GOOGLE_MAIL_APPROVAL_SCHEMA` and
@@ -7113,14 +7116,22 @@ without its card. These are internal concrete facilities, not extension seams.
 
 ## Irreversible Gmail receipts (#4214)
 
-`GoogleErrorCode` and `GOOGLE_ERROR_CODES` add `already_sent`.
-`GOOGLE_WRITE_SUCCESS_SCHEMA` and its inferred send result add optional
-`draft_deleted: boolean | null`; the MCP port must supply it on every successful
-send. `null` means draft cleanup has an unknown outcome, while the send itself
-is confirmed; it never permits resending (see [the wire contract](wire.md#irreversible-gmail-writes-4214)). The send approval payload adds optional `account_alias` and `recipient_matches`
-(`{ field, address, entry }[]`); these legacy optional fields remain compatible for card producers. The MCP
-port binds explicit `send_message` fields, never raw bytes or `draftId`.
-Internal ledger methods reserve and confirm account-scoped send digests.
+`GoogleErrorCode` and `GOOGLE_ERROR_CODES` add `already_sent`. The send
+result is `{ draft_id, message_id, thread_id }`: the draft stays in Drafts, so
+it has no cleanup field. The send approval payload is `draft_id`, `thread_id`
+(the `replyThreadId` sent), `message` (exactly the `send_message` fields,
+plain addresses, From the connected account, no Reply-To or threading
+header), `include_signature: false` and optional display-only
+`recipient_matches` (`{ field, address, entry }[]`); it has no `send_as` or
+`account_alias`. A trash refusal may add `partial`, as a modify's does.
+`GMAIL_DRAFT_ACTIONS` and the draft tool's `action` drop `delete`, and the
+catalog and policy operations drop `gmail.draft.delete`, with its card and
+receipt variants (see [the wire contract](wire.md#irreversible-gmail-writes-4214)).
+`@schlessera/brain-common/internal/google-mcp` adds `prepareGmailSend` and
+`prepareGmailTrash`; `@schlessera/brain-common/internal/google-operations`
+adds `MCP_NOT_DISPATCHED`, the send-digest cause that releases a reservation
+when the MCP transport proves Google ran nothing. Internal ledger methods
+reserve and confirm account-scoped send digests.
 
 ## Collected search output status (additive, 0.45.0, #4275)
 

@@ -14,7 +14,9 @@
  * 2. input: the call validates against its tool's strict schema and names
  *    its operation;
  * 4. effect: the call's class, computed here by `classifyGoogleCall`;
- * 5. mode: the override or the class mode, capped by the class;
+ * 5. mode: the override or the class mode, capped by the class; a
+ *    standalone irreversible call refuses right after it, with step 9's
+ *    cause, since a terminal never shows a card;
  * 6. entities: hidden labels on every target, then send recipients;
  * 7. limits: ids per call, then the turn's card-less reversible items;
  * 8. standing admission: policy `allow` or a remembered approval while
@@ -103,9 +105,9 @@ export interface GoogleDecisionFacts {
    * target; never lowers the count of the ids given.
    */
   items?: number;
-  /** For a send: every To, Cc and Bcc mailbox the host parsed from the draft's raw headers, never from model input. */
+  /** For a send: every To, Cc and Bcc address the host read from the draft's fields, never from model input. */
   recipients?: readonly string[];
-  /** The account's primary address and verified send-as aliases, resolved by the host: what `self` matches. */
+  /** The connected account's address, resolved by the host: what `self` matches. */
   self_addresses?: readonly string[];
   /**
    * Every label id on every target the call names: each modified or trashed
@@ -381,6 +383,10 @@ function decide(policy: GooglePolicy | null | undefined, call: GoogleDecisionCal
   detail.mode = mode;
   detail.mode_source = source;
   if (mode === "deny") return refused(source === "operation" ? "operation_denied" : "class_denied", detail);
+  // A terminal never shows a card, so it never runs an irreversible call: that
+  // is step 9's refusal, made here, before any step that needs a pre-read
+  // (a send's recipients, a thread's message count). Nothing is read or sent (#4214).
+  if (standalone && effect === "irreversible") return refused("standalone_irreversible", detail);
 
   // 6. Entities. Hidden labels first, so nothing about a hidden target
   // (its recipients included) is revealed before it reads as missing.
