@@ -212,6 +212,12 @@ test("share completion refuses a filed document or retained original under a pro
 test("a controlled dispatcher cannot acquire interactive ownership or replay partial filing", async () => {
   const f = await fixture(), share = await f.upload(false);
   let dispatched = 0;
+  // The dispatcher only the repository's fixture host builds (#689): like an
+  // app booted with that fixture, its app connection stays writable, so its
+  // claims run and its recovery keeps the worker's order through the app's
+  // inbox writer (#5262).
+  f.app.db.exec("PRAGMA query_only = OFF");
+  closes.push(() => f.app.db.exec("PRAGMA query_only = ON"));
   const runtime = createInboxRuntime(f.app.db, { log: { emit() {} } as never, brainRoot: f.brainPath,
     timers: { setInterval: () => 0 as never, clearInterval() {} }, dispatch: async () => { dispatched++; },
     budget: { config: { spendUsd: 1, turns: 10, emergencySpendUsd: 0, emergencyTurns: 0, timeZone: "UTC", unpricedUsdPerToken: 0.00001 },
