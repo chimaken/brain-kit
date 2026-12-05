@@ -642,9 +642,14 @@ export function createLocalWork(options: LocalWorkOptions): LocalWork {
         // Not over a new chat the reader has already started typing in.
         if (ctx.sessionId === null && (drafts.drafts[ctx.draftId] || (warm && ctx.tracks.length)) && !hasContent(drafts.drafts[drafts.fresh])) drafts.openUnbound(ctx.draftId);
         if (activeSession !== null && drafts.drafts[ctx.draftId]?.sessionId === null && drafts.drafts[ctx.draftId]?.deviceConflict) drafts.showDeviceBranch(activeSession, ctx.draftId);
-        const draftId = stores.drafts.getState().idFor(activeSession);
+        const now = stores.drafts.getState();
+        const draftId = now.idFor(activeSession);
         // The selection is the kept draft's: a draft this page holds instead keeps its own.
-        const same = stores.drafts.getState().resolveId(ctx.draftId) === draftId;
+        // A sign-out's reset gives the new-chat view a new id (#5412): an
+        // empty new-chat composer is still the one the reader left, so a warm
+        // resume gives it back its caret and focus under that id.
+        const same = now.resolveId(ctx.draftId) === draftId || (warm && ctx.sessionId === null && activeSession === null
+          && !now.drafts[now.resolveId(ctx.draftId)] && !hasContent(now.drafts[draftId]));
         if (warm && !ctx.stagedTracks) options.restoreTracks?.(ctx.sessionId, drafts.originOf(ctx.draftId), ctx.tracks);
         restore.setState({
           selection: same && ctx.selectionStart !== null && ctx.selectionEnd !== null ? { draftId, start: ctx.selectionStart, end: ctx.selectionEnd } : null,
