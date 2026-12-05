@@ -1,10 +1,13 @@
 /**
  * A stateful Odysseus mailbox behind the fake MCP server, for the write tools
- * (#4213). Message labels change on `update_message_labels`; drafts are kept
- * by id, with `update_draft`'s merge semantics. Every shape follows Google's
- * public reference by hand; live shapes are NOT-CHECKED. A reply draft stores
- * the body it is sent with a quote of the original appended in this fake's own
- * style ({@link googleQuote}), never one the host composes.
+ * (#4213, #4214). Message labels change on `update_message_labels`; drafts are
+ * kept by id, with `update_draft`'s merge semantics, and a thread lists its
+ * drafts' messages as Gmail's does. `send_message` keeps each input it is
+ * sent (`sent`) and files the message it sends; `trash_message` moves a
+ * message to TRASH. Every shape follows Google's public reference by hand;
+ * live shapes are NOT-CHECKED. A reply draft stores the body it is sent with a
+ * quote of the original appended in this fake's own style ({@link googleQuote}),
+ * never one the host composes.
  */
 import type { McpDraft, McpMessage } from "../../src/google/mcp/index.js";
 import type { Step } from "./google-mcp.js";
@@ -39,6 +42,8 @@ export function ithacaMailbox() {
       subject: "The bow", plaintextBody: "Nobody strings the bow." }],
   ]);
   const drafts = new Map<string, McpDraft & { attachmentIds?: string[] }>();
+  /** Every `send_message` input, as sent. */
+  const sent: Record<string, unknown>[] = [];
   const labels = [{ labelId: "INBOX", name: "INBOX", labelType: "SYSTEM" }, { labelId: "Label_12", name: "Ithaca/Household", labelType: "USER" },
     { labelId: "Label_13", name: "Ithaca/Voyage", labelType: "USER" }];
   let next = 1;
@@ -60,7 +65,7 @@ export function ithacaMailbox() {
         return found ? { data: structuredClone(found) } : { result: { isError: true } };
       }
       case "get_thread": {
-        const thread = [...messages.values()].filter(message => message.threadId === id);
+        const thread = [...messages.values(), ...[...drafts.values()].map(draftMessage)].filter(message => message.threadId === id);
         return thread.length ? { data: { id, messages: structuredClone(thread), messageCount: thread.length } } : { result: { isError: true } };
       }
       case "get_draft": {
@@ -103,11 +108,28 @@ export function ithacaMailbox() {
         draft.messageId = `19a0c3d2e4f5${(0x0d00 + next++).toString(16)}`;
         return { data: { id, threadId: draft.threadId } };
       }
+      case "send_message": {
+        // Explicit fields only: this fake never sends a draft by id.
+        if (args.draftId !== undefined) return { result: { isError: true } };
+        sent.push(structuredClone(args));
+        const messageId = `19a0c3d2e4f5${(0x0f00 + next++).toString(16)}`;
+        const threadId = typeof args.replyThreadId === "string" ? args.replyThreadId : messageId;
+        messages.set(messageId, { id: messageId, threadId, labelIds: ["SENT"], sender: ACCOUNT, toRecipients: (args.to ?? []) as string[],
+          ccRecipients: (args.cc ?? []) as string[], bccRecipients: (args.bcc ?? []) as string[], subject: (args.subject as string | undefined) ?? "",
+          plaintextBody: String(args.body ?? "") });
+        return { data: { id: messageId, threadId } };
+      }
+      case "trash_message": {
+        const message = messages.get(id);
+        if (!message) return { result: { isError: true } };
+        message.labelIds = [...new Set([...(message.labelIds ?? []).filter(label => label !== "INBOX"), "TRASH"])];
+        return { data: {} };
+      }
     }
     return undefined;
   }
   return {
-    messages, drafts, respond, labels,
+    messages, drafts, sent, respond, labels,
     /** Answer the next calls of `key` (`<tool>` or `<tool> <id>`) with these steps first. */
     script: (key: string, ...steps: Step[]) => { scripted.set(key, [...(scripted.get(key) ?? []), ...steps]); },
     /** A draft the owner wrote outside brain-kit. */

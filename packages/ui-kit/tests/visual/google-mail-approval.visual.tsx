@@ -30,7 +30,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles.css";
-import { longMessage, matchesFor } from "../../fixtures/gmail-approval.js";
+import { matchesFor, sendLong } from "../../fixtures/gmail-approval.js";
 import { GoogleMailApprovalCard } from "../../src/google/GoogleMailApprovalCard.js";
 import * as stories from "../../stories/google/GoogleMailApprovalCard.stories.js";
 
@@ -92,8 +92,8 @@ describe("a long body by keyboard", () => {
     root = createRoot(host);
     flushSync(() =>
       root!.render(createElement(GoogleMailApprovalCard, {
-        operation: "gmail.draft.send", tainted: false, sendAs: { address: "odysseus@example.com", displayName: "Odysseus" },
-        message: longMessage, threadId: null, recipientMatches: matchesFor(longMessage), onAllow: () => {}, onDeny: () => {},
+        operation: "gmail.draft.send", tainted: false,
+        message: sendLong, threadId: null, recipientMatches: matchesFor(sendLong), onAllow: () => {}, onDeny: () => {},
       })),
     );
     const region = host.querySelector<HTMLElement>("[data-google-body-region]")!;
@@ -128,7 +128,6 @@ const BASELINES: [story: Runnable, name: string][] = [
   [stories.DraftReplyQuotedNarrow as unknown as Runnable, "gmail-approval-draft-reply-quoted-phone"],
   [stories.DraftUpdate as unknown as Runnable, "gmail-approval-draft-update"],
   [stories.DraftUpdateUndoUnavailableNarrow as unknown as Runnable, "gmail-approval-draft-update-undo-phone"],
-  [stories.DraftDeleteNarrow as unknown as Runnable, "gmail-approval-draft-delete-phone"],
   [stories.Trash3Narrow as unknown as Runnable, "gmail-approval-trash-phone"],
   [stories.ModifyArchive12TaintedNarrow as unknown as Runnable, "gmail-approval-archive-tainted-phone"],
   [stories.ModifyMixedDelta as unknown as Runnable, "gmail-approval-mixed"],

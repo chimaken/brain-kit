@@ -3695,9 +3695,6 @@ ol.bk-ut-list { list-style: decimal outside; }
   user-select: none;
 }
 .bk-gma-text { flex: 1 1 0; min-width: 0; padding-inline-start: 8px; border-inline-start: 1px solid var(--bk-color-line); }
-/* A draft about to be deleted shows six rows; when there is more, the sixth fades. */
-.bk-gma-clamp { max-height: 108px; overflow: hidden; }
-.bk-gma-clamp[data-cut] { mask-image: linear-gradient(to bottom, black calc(100% - 18px), transparent); }
 
 /* The affected messages of a trash or a modify. A row takes focus only from
  * script: when "+N more" opens the list, focus moves to the first new row. */

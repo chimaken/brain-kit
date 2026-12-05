@@ -192,7 +192,7 @@ const GOOGLE_BLOCK = `google:
   account: odysseus@example.com
   services: [gmail]
   modes: { read: allow, reversible: ask, irreversible: ask }
-  operations: { gmail.draft.delete: deny, gmail.modify: allow, gmail.trash: ask }
+  operations: { gmail.draft.send: deny, gmail.modify: allow, gmail.trash: ask }
   gmail:
     send_to: [self, "*@example.com", penelope@example.com]
     max_recipients: 5
@@ -211,7 +211,7 @@ test("a full google block resolves exactly as written (#4204)", () => {
   expect(parsed.ok, parsed.errors.join(" ")).toBe(true);
   expect(parsed.effective.google).toEqual({
     enabled: true, account: "odysseus@example.com", services: ["gmail"], modes: { read: "allow", reversible: "ask", irreversible: "ask" },
-    operations: { "gmail.draft.delete": "deny", "gmail.modify": "allow", "gmail.trash": "ask" },
+    operations: { "gmail.draft.send": "deny", "gmail.modify": "allow", "gmail.trash": "ask" },
     gmail: { send_to: ["self", "*@example.com", "penelope@example.com"], max_recipients: 5, hidden_labels: ["Label_7", "CATEGORY_PROMOTIONS"] },
     standalone: { reversible: "allow" }, limits: { items_per_call: 10, reversible_per_turn: 40 },
   });
@@ -229,7 +229,8 @@ test("google refuses irreversible allow, allow on an irreversible operation and 
     ["google: { modes: { irreversible: allow } }", "google.modes.irreversible"],
     ["google: { modes: { read: ask } }", "google.modes.read"],
     ["google: { operations: { gmail.trash: allow } }", 'google.operations["gmail.trash"]'],
-    ["google: { operations: { gmail.draft.delete: allow } }", 'google.operations["gmail.draft.delete"]'],
+    // Draft delete left the catalog (#4214): its id is no operation, whatever its mode.
+    ["google: { operations: { gmail.draft.delete: deny } }", "google.operations"],
     ["google: { operations: { gmail.draft.send: allow } }", 'google.operations["gmail.draft.send"]'],
     ["google: { operations: { gmail.search: ask } }", 'google.operations["gmail.search"]'],
     ["google: { operations: { gmail.labels.list: ask } }", 'google.operations["gmail.labels.list"]'],

@@ -1,9 +1,12 @@
 /**
- * The host's reversible Gmail writes (#4213) through the write engine with
- * the production MCP factories (`createGmailWriteFactories`), against the
- * fake MCP server and a hand-written Odysseus mailbox: a modify that stops at
- * a failed call, the draft update's provenance and snapshot, and the update
- * refusals `update_draft`'s merge semantics force, before any card.
+ * The host's Gmail writes through the write engine with the production MCP
+ * factories (`createGmailWriteFactories`), against the fake MCP server and a
+ * hand-written Odysseus mailbox: a modify that stops at a failed call, the
+ * draft update's provenance and snapshot, and the update refusals
+ * `update_draft`'s merge semantics force, before any card (#4213); a send
+ * bound to exactly the fields its card shows and to the digest ledger, the
+ * send lock against a draft save, and a trash that always asks and records no
+ * inverse (#4214).
  *
  * Keyless and offline.
  */
@@ -22,7 +25,8 @@ import { createGoogleAllowances } from "../src/google/allowances.js";
 import { createGoogleStateWrites, isDraftSendLocked } from "../src/google/state-writes.js";
 import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
 import { createGmailWriteFactories, gmailDraftProvenance } from "../src/google/gmail-writes.js";
-import { googleWriteConfirmations } from "../src/google/write-engine.js";
+import { googleWriteConfirmations, SEND_MAY_HAVE_GONE } from "../src/google/write-engine.js";
+import { createHash } from "node:crypto";
 import { GOVERNANCE_EVENT_SCHEMAS } from "../src/governance/events.js";
 import { GOOGLE_SAFETY, googlePolicy } from "./helpers/google-write-fixture.js";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
@@ -33,6 +37,8 @@ afterEach(() => { for (const close of cleanup.splice(0).reverse()) close(); });
 
 interface FixtureOptions {
   limits?: Partial<GooglePolicy["limits"]>;
+  /** Without the digest ledger, a send refuses before any card. */
+  noLedger?: boolean;
   /** Observes each Google tool call as it arrives. */
   onCall?: (name: string) => void;
 }
@@ -74,10 +80,10 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
     writes: { brainId: "brain", hostEpoch: "ithaca-epoch", ledger: () => ledger, allowances: createGoogleAllowances(db), state, ready: () => true,
       resolveAccount: async () => ({ ok: true, value: ACCOUNT }), currentPolicyHash: () => JSON.stringify(policy), currentPolicy: () => policy,
       isDraftLocked: (account, draft, epoch, at) => isDraftSendLocked(db, "brain", account, draft, epoch, at),
-      preparedWrites: createGmailWriteFactories({ db, brainId: "brain" }) } });
+      preparedWrites: createGmailWriteFactories({ db, brainId: "brain", ...(options.noLedger ? {} : { ledger: () => ledger }) }) } });
   cleanup.unshift(() => host.close?.());
-  const writes = () => fake.requests.filter(request => ["update_message_labels", "create_draft", "update_draft"].includes(request.params.name ?? ""));
-  return { db, fake, mailbox, host, cards, writes, audits, answer: (next: typeof answer) => { answer = next; },
+  const writes = () => fake.requests.filter(request => ["update_message_labels", "create_draft", "update_draft", "send_message", "trash_message"].includes(request.params.name ?? ""));
+  return { db, fake, mailbox, host, cards, writes, audits, ledger, answer: (next: typeof answer) => { answer = next; },
     end: () => { current = false; }, abort: () => controller.abort(), beforeToken: (next: () => void) => { onToken = next; }, route: (next: GoogleRoutingVerdict) => { routingNow = next; },
     call: (call: GoogleToolCall) => host.call(turn, call) };
 }
@@ -384,4 +390,164 @@ test("host concurrent card-less modifies in one turn share reversible_per_turn: 
     .toEqual(["card", "policy"]);
   expect(f.cards, "HOST_CONCURRENT_ONE_CARD").toHaveLength(1);
   expect(f.writes().map(request => request.params.arguments?.messageId).sort(), "HOST_CONCURRENT_EACH_MESSAGE_ONCE").toEqual([HALL, LOOM, SWINE, BOW].sort());
+});
+
+// ------------------------------------------------------------------ #4214: send and trash
+
+/** The test's own canonical form of a sent input: keys sorted at every level, written here rather than taken from production. */
+function sortedJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(sortedJson).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${sortedJson((value as Record<string, unknown>)[key])}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+type SendCardInput = { operation: string; effect: string; payload: { draft_id: string; thread_id: string | null; include_signature: false;
+  message: { digest: string; to: { address: string }[]; cc: { address: string }[]; bcc: { address: string }[]; subject: string | null; body_text: string; reply_to: unknown[] } } };
+const SEND_FIELDS = { toRecipients: ["penelope@example.com"], ccRecipients: ["telemachus@example.com"], bccRecipients: [], subject: "Re: The suitors",
+  plaintextBody: "Keep the suitors at the hall.\r\nO." };
+const sendCall = (draftId: string): GoogleToolCall => ({ tool: "brain_google_gmail_send", input: { draft_id: draftId } });
+
+test("host send: one card with exactly the send_message fields, one send, the digest recorded, and the draft left in place never sent again unchanged", async () => {
+  const f = fixture("allow");
+  const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+  const result = await f.call(sendCall(draftId));
+  expect(result, "HOST_SEND_ONE_CARD").toMatchObject({ ok: true, tool: "brain_google_gmail_send", operation: "gmail.draft.send", effect: "irreversible", admission: "card",
+    result: { draft_id: draftId, thread_id: HALL } });
+  expect(valid(result)).toBe(true);
+  expect(f.cards, "HOST_SEND_CARD").toHaveLength(1);
+  const card = f.cards[0]!.input as SendCardInput;
+  const expected = { to: ["penelope@example.com"], cc: ["telemachus@example.com"], subject: "Re: The suitors", body: "Keep the suitors at the hall.\nO.",
+    replyThreadId: HALL, includeSignature: false };
+  expect(f.mailbox.sent, "HOST_SEND_EXACT").toEqual([expected]);
+  expect(card.payload, "HOST_SEND_CARD_SHOWS_INPUT").toMatchObject({ draft_id: draftId, thread_id: HALL, include_signature: false,
+    message: { to: [{ address: "penelope@example.com" }], cc: [{ address: "telemachus@example.com" }], bcc: [], reply_to: [], subject: "Re: The suitors",
+      body_text: "Keep the suitors at the hall.\nO." } });
+  expect(card.payload.message.digest, "HOST_SEND_DIGEST_EQUALS_SHOWN").toBe(sha256(sortedJson(f.writes()[0]!.params.arguments)));
+  expect(f.ledger.sentDigest(ACCOUNT, card.payload.message.digest), "HOST_SEND_DIGEST_RECORDED").toBe("sent");
+  expect([f.mailbox.drafts.has(draftId), f.db.query("SELECT COUNT(*) n FROM google_send_locks").get()], "HOST_SEND_DRAFT_STAYS_LOCK_RELEASED").toEqual([true, { n: 0 }]);
+  expect(f.audits.at(-1)?.reason ?? null, "HOST_SEND_NO_CLEANUP_AUDIT").toBeNull();
+  // The draft left in place, sent again unchanged: refused before any card, nothing sent.
+  const again = await f.call(sendCall(draftId));
+  expect(again, "HOST_SEND_SECOND_REFUSED").toEqual({ ok: false, tool: "brain_google_gmail_send", error: expect.objectContaining({ code: "already_sent", reason: "digest_recorded" }) });
+  // The same fields from another draft are the same input.
+  expect(await f.call(sendCall(f.mailbox.seedDraft(SEND_FIELDS))), "HOST_SEND_SAME_FIELDS_OTHER_DRAFT").toMatchObject({ ok: false, error: { code: "already_sent" } });
+  expect([f.cards.length, f.mailbox.sent.length], "HOST_SEND_SECOND_NO_CARD_NO_SEND").toEqual([1, 1]);
+  // An edited draft is new input: one more card, one more send.
+  f.mailbox.drafts.get(draftId)!.plaintextBody = "Keep the suitors at the hall until dusk.";
+  expect(await f.call(sendCall(draftId)), "HOST_SEND_EDITED_DRAFT_SENDS").toMatchObject({ ok: true, admission: "card" });
+  expect([f.cards.length, f.mailbox.sent.length]).toEqual([2, 2]);
+});
+
+test("host send whose outcome is unknown keeps its digest pending: it is never sent again, and the answer says it may have gone", async () => {
+  const f = fixture();
+  const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+  f.mailbox.script("send_message", { status: 503 });
+  const result = await f.call(sendCall(draftId));
+  expect(result, "HOST_SEND_UNKNOWN").toEqual({ ok: false, tool: "brain_google_gmail_send", error: { code: "outcome_unknown", reason: "transient_http", message: SEND_MAY_HAVE_GONE } });
+  const digest = (f.cards[0]!.input as SendCardInput).payload.message.digest;
+  expect(f.ledger.sentDigest(ACCOUNT, digest), "HOST_SEND_UNKNOWN_PENDING").toBe("pending");
+  expect(await f.call(sendCall(draftId)), "HOST_SEND_PENDING_REFUSED").toMatchObject({ ok: false, error: { code: "outcome_unknown", reason: "digest_pending" } });
+  expect([f.cards.length, f.writes().length], "HOST_SEND_PENDING_NO_CARD_NO_SEND").toEqual([1, 1]);
+});
+
+test("host send that Google ran nothing for releases its reservation, so the same input can be approved again", async () => {
+  const f = fixture();
+  const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+  // Google asks to confirm without offering Allow once: the host declines, and Google runs nothing.
+  f.mailbox.script("send_message", { result: prompt(["DENY_ONCE"]) });
+  expect(await f.call(sendCall(draftId)), "HOST_SEND_NOT_RUN").toMatchObject({ ok: false, error: { code: "approval_denied", reason: "confirmation_not_shown" } });
+  const digest = (f.cards[0]!.input as SendCardInput).payload.message.digest;
+  expect(f.ledger.sentDigest(ACCOUNT, digest), "HOST_SEND_NOT_RUN_RELEASED").toBeNull();
+  expect(f.mailbox.sent).toHaveLength(0);
+  expect(await f.call(sendCall(draftId)), "HOST_SEND_AFTER_RELEASE").toMatchObject({ ok: true, admission: "card" });
+  expect([f.cards.length, f.mailbox.sent.length]).toEqual([2, 1]);
+});
+
+test("host send refuses before any card: another sender, an HTML part, a recipient off the list, no digest ledger", async () => {
+  type Seed = NonNullable<Parameters<ReturnType<typeof ithacaMailbox>["seedDraft"]>[0]>;
+  const cases: [string, Seed, Pick<GoogleError, "code" | "reason">, boolean][] = [
+    ["another sender", { sender: "telemachus@example.com" }, { code: "draft_not_displayable", reason: "send_from_not_account" }, false],
+    ["HTML", { htmlBody: "<p>Keep the suitors</p>" }, { code: "draft_not_displayable", reason: "send_draft_has_html" }, false],
+    ["a Bcc off the list", { bccRecipients: ["suitor@ithaca.example"] }, { code: "policy_denied", reason: "recipient_not_allowed" }, false],
+    ["no digest ledger", {}, { code: "unavailable", reason: "digest_store_unavailable" }, true],
+  ];
+  for (const [name, over, error, noLedger] of cases) {
+    const f = fixture("ask", { noLedger });
+    const result = await f.call(sendCall(f.mailbox.seedDraft({ ...SEND_FIELDS, ...over })));
+    expect(result, `HOST_SEND_REFUSED_BEFORE_CARD ${name}`).toMatchObject({ ok: false, error });
+    expect([f.cards.length, f.writes().length, f.db.query("SELECT COUNT(*) n FROM google_send_locks").get()], `HOST_SEND_NO_CARD_NO_SEND ${name}`).toEqual([0, 0, { n: 0 }]);
+  }
+});
+
+test("host send's edited approval is refused, and nothing is sent or reserved", async () => {
+  const f = fixture();
+  const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+  f.answer(async card => {
+    const input = card.input as SendCardInput;
+    return { behavior: "allow", updatedInput: { ...input, payload: { ...input.payload, message: { ...input.payload.message, body_text: "Send the suitors home." } } } };
+  });
+  expect(await f.call(sendCall(draftId)), "HOST_SEND_EDITED_REFUSED").toMatchObject({ ok: false, error: { code: "approval_declined", reason: "edited" } });
+  const digest = (f.cards[0]!.input as SendCardInput).payload.message.digest;
+  expect([f.mailbox.sent.length, f.ledger.sentDigest(ACCOUNT, digest)], "HOST_SEND_EDITED_NOTHING_SENT").toEqual([0, null]);
+});
+
+test("host send lock: a draft save while the send card is open refuses, and a save card answered after a send locked the draft refuses", async () => {
+  const f = fixture("allow");
+  // A draft brain-kit created: under allow its update runs card-less, so only the send lock can stop it.
+  const created = await f.call({ tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "The suitors", body: "Keep the suitors at the hall." } });
+  const draftId = (created as { result: { draft_id: string } }).result.draft_id;
+  const shown = Promise.withResolvers<void>(), release = Promise.withResolvers<PermissionDecision>();
+  f.answer(async () => { shown.resolve(); return release.promise; });
+  const sending = f.call(sendCall(draftId));
+  await shown.promise;
+  // The model saves the draft while its send card is open: refused, and the draft is untouched.
+  const save = await f.call({ tool: "brain_google_gmail_draft", input: { action: "update", draft_id: draftId, body: "Send the suitors home." } });
+  expect(save, "HOST_SAVE_WHILE_SEND_CARD_OPEN").toMatchObject({ ok: false, error: { code: "draft_locked", reason: "draft_locked" } });
+  release.resolve({ behavior: "allow" });
+  expect(await sending, "HOST_SEND_AFTER_REFUSED_SAVE").toMatchObject({ ok: true });
+  expect(f.mailbox.sent.map(input => input.body), "HOST_SEND_SENT_WHAT_IT_SHOWED").toEqual(["Keep the suitors at the hall."]);
+  // The other order: a save card is open, a send card locks the draft, then the save is allowed: refused.
+  const other = f.mailbox.seedDraft({ ...SEND_FIELDS, plaintextBody: "The bow is strung." });
+  const saveShown = Promise.withResolvers<void>(), saveAnswer = Promise.withResolvers<PermissionDecision>();
+  const sendShown = Promise.withResolvers<void>(), sendAnswer = Promise.withResolvers<PermissionDecision>();
+  f.answer(async card => {
+    if ((card.input as { operation: string }).operation === "gmail.draft.save") { saveShown.resolve(); return saveAnswer.promise; }
+    sendShown.resolve(); return sendAnswer.promise;
+  });
+  // A draft brain-kit did not create: its update escalates to a card.
+  const saving = f.call({ tool: "brain_google_gmail_draft", input: { action: "update", draft_id: other, body: "The bow is strung at dawn." } });
+  await saveShown.promise;
+  const sendingOther = f.call(sendCall(other));
+  await sendShown.promise;
+  saveAnswer.resolve({ behavior: "allow" });
+  expect(await saving, "HOST_SAVE_CARD_AFTER_SEND_LOCK").toMatchObject({ ok: false, error: { code: "draft_locked" } });
+  sendAnswer.resolve({ behavior: "allow" });
+  expect(await sendingOther).toMatchObject({ ok: true });
+  expect(f.mailbox.sent.at(-1)?.body, "HOST_SEND_RACE_SENT_UNCHANGED").toBe("The bow is strung.");
+});
+
+test("host trash: always a card, one trash_message call per message, and no inverse recorded", async () => {
+  // Reversible writes run card-less here; a trash still asks.
+  const f = fixture("allow");
+  const result = await f.call({ tool: "brain_google_gmail_trash", input: { message_ids: [HALL, SWINE] } });
+  expect(result, "HOST_TRASH_RESULT").toEqual({ ok: true, tool: "brain_google_gmail_trash", operation: "gmail.trash", effect: "irreversible", admission: "card",
+    result: { message_ids: [HALL, SWINE] } });
+  expect(f.cards.map(card => card.input), "HOST_TRASH_CARD_REQUIRED").toEqual([expect.objectContaining({ operation: "gmail.trash", effect: "irreversible",
+    offers: { allow_always: false, allow_for_session: false }, payload: { message_ids: [HALL, SWINE] } })]);
+  expect(f.writes().map(request => [request.params.name, request.params.arguments]), "HOST_TRASH_ONE_CALL_PER_MESSAGE")
+    .toEqual([["trash_message", { messageId: HALL }], ["trash_message", { messageId: SWINE }]]);
+  expect(inverses(f.db), "HOST_TRASH_NO_INVERSE").toEqual([]);
+  expect(f.db.query("SELECT payload FROM governance_events WHERE kind='outward_action'").all().map(row => JSON.parse((row as { payload: string }).payload)),
+    "HOST_TRASH_OUTWARD_RECORD").toEqual([expect.objectContaining({ action: "google_write", decision: "approved", google: expect.objectContaining({ operation: "gmail.trash" }) })]);
+});
+
+test("host trash whose second call may have run stops there and reports what it moved, what it did not, and what it may have", async () => {
+  const f = fixture();
+  f.mailbox.script(`trash_message ${SWINE}`, { status: 503 });
+  const result = await f.call({ tool: "brain_google_gmail_trash", input: { message_ids: [HALL, SWINE, BOW] } });
+  expect(result, "HOST_TRASH_PARTIAL").toEqual({ ok: false, tool: "brain_google_gmail_trash", error: expect.objectContaining({ code: "outcome_unknown" }),
+    partial: { changed_message_ids: [HALL], unchanged_message_ids: [BOW], unknown_message_ids: [SWINE] } });
+  expect(valid(result), "HOST_TRASH_PARTIAL_SCHEMA").toBe(true);
+  expect(f.writes().map(request => request.params.arguments?.messageId)).toEqual([HALL, SWINE]);
+  expect(inverses(f.db)).toEqual([]);
 });

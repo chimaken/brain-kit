@@ -10,10 +10,9 @@
 // account's label list) reach the fallback, which is safe for text a
 // stranger wrote.
 //
-// The four write tools are not bound here. Modify and draft save run over the
-// MCP write tools (#4213); send, draft delete and trash answer
-// `transport_incompatible/writes_unavailable` until #4214. Their results and
-// mail cards get their own rendering (#4215, #4216).
+// The four write tools are not bound here. They run over the MCP write tools
+// (modify and draft save #4213, send and trash #4214); their results and mail
+// cards get their own rendering (#4215, #4216).
 
 import { useMemo } from "react";
 import { parseToolPayload, visibleToolName, type RendererPack, type ToolCallView, type ToolRenderer } from "@schlessera/brain-ui-sdk/client";

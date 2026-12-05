@@ -1,4 +1,4 @@
-// Odysseus's Gmail approval cards (#4215): what the send, draft, delete,
+// Odysseus's Gmail approval cards (#4215): what the send, draft save,
 // trash and modify cards render in Storybook, in the visual baselines and in
 // the kit's unit tests. Ogygia, the week before the pinned morning
 // (REFERENCE_DATE, 2026-07-12). Every address is on example.com or a reserved
@@ -6,7 +6,7 @@
 // character is spelled as an escape.
 
 import type {
-  GmailLabel, GoogleMailbox, GoogleMailMessage, GoogleMailTarget, GoogleMailThread, GoogleRecipientMatch,
+  GmailLabel, GoogleMailbox, GoogleMailMessage, GoogleMailSendMessage, GoogleMailTarget, GoogleMailThread, GoogleRecipientMatch,
 } from "../src/index.js";
 import { L, mailDate } from "./gmail.js";
 
@@ -20,8 +20,8 @@ export const TELEMACHUS = box("telemachus@example.com", "Telemachus");
 export const EUMAEUS = box("eumaeus@example.com");
 export const EURYCLEIA = box("eurycleia@example.com", "Eurycleia");
 export const MENTOR = box("mentor@ithaca.example", "Mentor");
-/** A Reply-To that is not From: replies would go to the steward, not to Odysseus. */
-export const STEWARD = box("steward@ithaca-steward.example", "Odysseus");
+/** The connected account as a send's From (#4214): a plain address, as Gmail's `send_message` takes it. */
+export const ACCOUNT = box("odysseus@example.com");
 
 /** The crew a long send goes to: twelve To, six Cc, three Bcc. */
 const CREW = ["eurylochus", "polites", "elpenor", "perimedes", "antiphus", "lycaon", "baius", "misenus", "echion", "thrasymedes", "phemius", "medon"];
@@ -30,7 +30,7 @@ export const CREW_CC = ["halitherses", "aegyptius", "peisenor", "noemon", "mente
 export const CREW_BCC = [EUMAEUS, box("philoetius@example.com"), box("eurycleia@example.com", "Eurycleia")];
 
 /** Each recipient's send-list match, as the host's card names it: the policy entry as written. */
-export function matchesFor(message: GoogleMailMessage): GoogleRecipientMatch[] {
+export function matchesFor(message: Pick<GoogleMailMessage, "to" | "cc" | "bcc">): GoogleRecipientMatch[] {
   const entry = (address: string) => (address === ODYSSEUS.address ? "self" : `*@${address.slice(address.indexOf("@") + 1)}`);
   return (["to", "cc", "bcc"] as const).flatMap((field) => message[field].map((m) => ({ field, address: m.address, entry: entry(m.address) })));
 }
@@ -124,30 +124,41 @@ const message = (rest: Partial<GoogleMailMessage>): GoogleMailMessage => ({
 /** To only: no Cc, no Bcc, no Reply-To. */
 export const minimalMessage = message({});
 
-/** Cc, Bcc and a Reply-To that differs from From, replying in the loom thread. */
-export const fullMessage = message({
-  to: [PENELOPE],
-  cc: [TELEMACHUS],
-  bcc: [EUMAEUS],
-  replyTo: [STEWARD],
-  subject: "Re: The loom, again",
-  inReplyTo: ["<CAOgygia.loom.5@mail.example.com>"],
+// ---------------------------------------------------------------- sends
+
+/** A recipient as a send carries it: the address alone, never a display name (#4214). */
+const plain = (mailbox: GoogleMailbox): GoogleMailbox => box(mailbox.address);
+
+/** Exactly what a send carries (#4214): From the account, plain recipients, the subject and the body. */
+const sendMessage = (rest: Partial<GoogleMailSendMessage>): GoogleMailSendMessage => ({
+  from: ACCOUNT,
+  to: [plain(PENELOPE)],
+  cc: [],
+  bcc: [],
+  subject: "The raft sails at seven",
+  body: SHORT_BODY,
+  ...rest,
 });
 
-export const longMessage = message({ subject: "Re: The loom, again", body: LONG_BODY, inReplyTo: ["<CAOgygia.loom.5@mail.example.com>"] });
+/** To only: no Cc, no Bcc. */
+export const sendMinimal = sendMessage({});
 
-/** Hidden characters in the subject, an address's display name and the body. */
-export const hiddenMessage = message({
-  to: [box("penelope@example.com", "Penel\u{202E}epo"), EURYCLEIA],
-  subject: "Invoice\u{200B} for the \u{202E}tfar",
-  body: HIDDEN_BODY,
-});
+/** Cc and Bcc, in the loom conversation. */
+export const sendFull = sendMessage({ cc: [plain(TELEMACHUS)], bcc: [plain(EUMAEUS)], subject: "Re: The loom, again" });
 
-export const markdownMessage = message({ subject: "The tide table", body: MARKDOWN_BODY });
+export const sendLong = sendMessage({ subject: "Re: The loom, again", body: LONG_BODY });
 
-export const spacingMessage = message({ subject: "The loom, again", body: SPACING_BODY });
+/** Hidden characters in the subject and the body. */
+export const sendHidden = sendMessage({ to: [plain(PENELOPE), plain(EURYCLEIA)], subject: "Invoice\u{200B} for the \u{202E}tfar", body: HIDDEN_BODY });
 
-export const manyMessage = message({ to: CREW_TO, cc: CREW_CC, bcc: CREW_BCC, subject: "Muster at the ships, first light" });
+export const sendMarkdown = sendMessage({ subject: "The tide table", body: MARKDOWN_BODY });
+
+export const sendSpacing = sendMessage({ subject: "The loom, again", body: SPACING_BODY });
+
+export const sendMany = sendMessage({ to: CREW_TO.map(plain), cc: CREW_CC.map(plain), bcc: CREW_BCC.map(plain), subject: "Muster at the ships, first light" });
+
+/** The loom conversation a send replies in: its Gmail thread id, the `replyThreadId` it sends. */
+export const LOOM_THREAD_ID = "19a1a01f10000005";
 
 /** The thread a reply answers, as the host shows it. */
 export const loomThread: GoogleMailThread = { subject: "Re: The loom, again", date: mailDate("2026-07-11T18:02") };

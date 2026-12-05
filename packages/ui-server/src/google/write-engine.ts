@@ -18,7 +18,8 @@ import type { createGoogleAllowances, GoogleAllowanceContext, GoogleAllowanceRow
 import type { GoogleToolsTurn, GoogleCallAudit } from "./host.js";
 import type { createGoogleStateWrites, GoogleDecisionEvent, GoogleInversePrepared, GoogleInverseResult } from "./state-writes.js";
 
-const SEND_MAY_HAVE_GONE = "This send may have gone out. Check Gmail's Sent folder, or edit the draft to send new input. This input will not be sent again.";
+/** A send that may have reached Google: its digest stays pending, so the same input is never sent again. */
+export const SEND_MAY_HAVE_GONE = "This send may have gone out. Check Gmail's Sent folder, or edit the draft to send new input. This input will not be sent again.";
 
 type State = ReturnType<typeof createGoogleStateWrites>;
 type Operation = GoogleMailApproval["operation"];
@@ -47,8 +48,8 @@ export interface GoogleWriteTurn {
  * Google may ask to confirm a dispatched write: the transport asks `confirm`,
  * which allows it once only for this call's own approved, unedited card, and
  * `answer` immediately before that answer goes (#4211 scope 6).
- * A confirmed send alone may use cleanupAdmission for one draft deletion,
- * after recording its digest; cleanup cannot authorize another send. */
+ * A send makes exactly one call and nothing after it: the draft stays where
+ * it is (#4214), and its recorded digest refuses to send it again. */
 export interface PreparedGoogleWrite {
   operation: Operation;
   input: WriteCall["input"];
@@ -58,11 +59,11 @@ export interface PreparedGoogleWrite {
   inverse?: Omit<GoogleInversePrepared, "sessionId" | "turnId" | "principalId" | "brainId" | "callId" | "inverseId" | "operation" | "accountIdentity">;
   sendLock?: string;
   dispatches?: number;
-  execute(finalAdmission: () => GoogleError | null, cleanupAdmission: () => GoogleError | null, hooks?: GoogleWriteHooks): Promise<
+  execute(finalAdmission: () => GoogleError | null, hooks?: GoogleWriteHooks): Promise<
     | { ok: true; result: GoogleWriteSuccess["result"]; inverseResult?: GoogleInverseResult }
     | { ok: false; error: GoogleError; notDispatched?: true;
-      /** A modify that stopped at a failed call: what changed, and the inverse of exactly that. */
-      partial?: { result: GmailModifyPartial; inverse: Record<string, unknown> };
+      /** A modify or trash that stopped at a failed call: what changed, and a modify's inverse of exactly that. */
+      partial?: { result: GmailModifyPartial; inverse?: Record<string, unknown> };
       /** A draft Google answered with that could not be verified: kept as a known target, never executable. */
       unverified?: { id: string } }>;
 }
@@ -116,7 +117,7 @@ const cancelled = error("cancelled", "The turn ended before dispatch; nothing wa
 const changed = error("policy_changed", "The Google policy changed during this turn. Nothing was sent; the current policy applies from the next message.");
 const stale = error("safety_changed", "Safety changed before dispatch. Nothing was sent; call again for a fresh decision.");
 const writesUnavailable = error("writes_unavailable",
-  "This Gmail change is not available yet: sending, deleting a draft and trash wait for their MCP port (#4214). Nothing was changed.", "transport_incompatible");
+  "This Gmail change is not available on this host. Nothing was changed.", "transport_incompatible");
 const noTransport = error("transport_unavailable", "The host has no Google transport for writes; nothing was sent.", "unavailable");
 /** A modify reports its earned changes with the failure. */
 type Refusal = GoogleToolResult | { ok: false; tool: WriteCall["tool"]; error: GoogleError; partial: GmailModifyPartial };
@@ -512,18 +513,9 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         ...googleWriteConfirmations({ state: () => ({ admission, card: shownCard }), audit,
           current: () => dispatched ? current() : error("missing_admission", "The prepared write did not reach final admission.") }),
       };
-      // No retries. The concrete operation owns the last synchronous spawn check.
+      // No retries. The concrete operation owns the last synchronous check before each request.
       let outcome: Awaited<ReturnType<PreparedGoogleWrite["execute"]>>;
-      let cleaned = false;
-      const cleanupAdmission = (): GoogleError | null => {
-        if (operation !== "gmail.draft.send" || !dispatched || cleaned || settled)
-          return error("cleanup_not_admitted", "The send cleanup is not admitted.");
-        const failure = live() ?? (!sameSafetyAdmission(dispatchSafety, ctx.safety()) ? stale : null);
-        if (failure) return failure;
-        cleaned = true;
-        return null;
-      };
-      try { outcome = await prepared.execute(finalAdmission, cleanupAdmission, hooks); } finally { settled = true; }
+      try { outcome = await prepared.execute(finalAdmission, hooks); } finally { settled = true; }
       if (finalError && dispatches === 0) return await withdraw(finalError);
       if (!outcome.ok && outcome.notDispatched) {
         dispatched = false;
@@ -533,7 +525,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
       if (!outcome.ok && outcome.partial) {
         // A modify that stopped at a failed call keeps the inverses it earned and only those.
         const partial = outcome.partial;
-        if (inverseId) {
+        if (inverseId && partial.inverse) {
           const id = inverseId;
           try { await options.state.narrowInverse(sessionId, id, partial.inverse); }
           catch (cause) {
@@ -562,10 +554,6 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         return known ? { ok: false, tool: call.tool as "brain_google_gmail_draft", error: failure, draft_id: known.id } : refuse(failure);
       }
       const result = GOOGLE_WRITE_SUCCESS_SCHEMA.parse({ ok: true, tool: call.tool, operation, effect: decision.effect, admission, result: outcome.result, ...(standingChoiceNotKept ? { standingChoice: "not_kept" } : {}) });
-      if (result.operation === "gmail.draft.send" && result.result.draft_deleted !== true) {
-        audit.reason = "draft_cleanup_incomplete";
-        report("Google send confirmed; draft cleanup incomplete. The recorded digest prevents resend.");
-      }
       if (inverseId) await options.state.confirmInverse(sessionId, inverseId, outcome.inverseResult);
       return result;
     } catch (cause) {

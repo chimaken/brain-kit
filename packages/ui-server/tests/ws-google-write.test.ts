@@ -1,8 +1,9 @@
-import { createIthacaMcp, seedGoogleToken, GOOGLE_TEST_KEY, googleTokenFetch, HALL, HALL_REPLY, SWINE, ithacaMail } from "./fixtures/google-host-fixture.js";
+import { createIthacaMcp, seedGoogleToken, GOOGLE_TEST_KEY, googleTokenFetch, DRAFT, HALL, HALL_REPLY, SWINE, ithacaMail } from "./fixtures/google-host-fixture.js";
 import { existsSync } from "node:fs";
 import { generateSignedCookie } from "hono/cookie";
 import { runCli } from "../../core/tests/cli-harness.js";
-import { googleBrainId } from "@schlessera/brain-common/internal/google-ledger";
+import { googleBrainId, openGoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
+import { createHash } from "node:crypto";
 import { watchdogMs } from "../../../scripts/test-deadlines.js";
 /** Both first-party simulated backends through the real WebSocket bridge. No
  * executable Google transport, credentials, network or ambient Google homes. */
@@ -284,20 +285,72 @@ test("google real app removes old allowances before its first turn", async () =>
 });
 
 
-for (const [operation, call] of [
-  ["gmail.trash", { tool: "brain_google_gmail_trash", input: { message_ids: ["19a0c3d2e4f50601"] } }],
-  ["gmail.draft.delete", { tool: "brain_google_gmail_draft", input: { action: "delete", draft_id: "r123" } }],
-  ["gmail.draft.send", { tool: "brain_google_gmail_send", input: { draft_id: "r123" } }],
-] as const) test(`google real host MCP availability refuses ${operation} before any write effect`, async () => {
-  const f = await hosted("pi", { concrete: true, script: async bridge => bridge.google!(call as import("@schlessera/brain-ui-sdk/tool-contracts").GoogleToolCall) });
-  expect(f.result, "MCP_WRITE_AVAILABILITY_FIRST").toMatchObject({ ok: false, error: { code: "transport_incompatible", reason: "writes_unavailable" } });
-  expect(f.cards, "MCP_WRITE_NO_CARD").toEqual([]);
-  expect(f.fake.requests, "MCP_WRITE_NO_REQUEST").toEqual([]);
-  expect(queryGovernanceEvents(f.app.db, { kinds: ["google_call", "google_reversible_action", "outward_action"], limit: 100 }), "MCP_WRITE_NOTHING_RECORDED").toEqual([]);
-  for (const table of ["google_inverses", "google_send_locks", "google_session_allowances"])
-    expect(f.app.db.query(`SELECT COUNT(*) n FROM ${table}`).get(), "MCP_WRITE_NO_STATE").toEqual({ n: 0 });
-  expect(existsSync(f.ledgerPath), "MCP_WRITE_NO_DIGEST_LEDGER").toBe(false);
-});
+// ------------------------------------------------------------------ #4214: send and trash over the MCP write tools
+
+/** The draft Odysseus sends: his own, replying in the hall's conversation, which also lists the draft's message. */
+const SEND_DRAFT_MESSAGE = "19a0c3d2e4f50a01", SENT_MESSAGE = "19a0c3d2e4f50b01";
+const SEND_TO = "  gmail:\n    send_to: [\"*@example.com\"]\n";
+const SENT_INPUT = { to: ["penelope@example.com"], subject: "Re: Suitors at the hall", body: "Keep them at the hall.\nO.", replyThreadId: HALL, includeSignature: false };
+function sendMail(extra: Record<string, Step | Step[]> = {}): Record<string, Step | Step[]> {
+  const fields = { threadId: HALL, labelIds: ["DRAFT"], sender: "odysseus@example.com", toRecipients: ["penelope@example.com"], subject: "Re: Suitors at the hall",
+    plaintextBody: "Keep them at the hall.\r\nO." };
+  const hall = ithacaMail()[`get_thread ${HALL}`]!.data as { messages: Record<string, unknown>[] };
+  const message = { id: SEND_DRAFT_MESSAGE, ...fields };
+  return { [`get_draft ${DRAFT}`]: { data: { id: DRAFT, messageId: SEND_DRAFT_MESSAGE, ...fields } }, [`get_message ${SEND_DRAFT_MESSAGE}`]: { data: message },
+    [`get_thread ${HALL}`]: { data: { ...hall, messages: [...hall.messages, message], messageCount: 3 } },
+    send_message: { data: { id: SENT_MESSAGE, threadId: HALL } }, ...extra };
+}
+/** The test's own canonical form of a sent input: keys sorted at every level. */
+function sortedJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(sortedJson).join(",")}]`;
+  if (value && typeof value === "object") return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${sortedJson((value as Record<string, unknown>)[key])}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+const SEND: GoogleToolCall = { tool: "brain_google_gmail_send", input: { draft_id: DRAFT } };
+
+for (const backend of ["claude", "pi"] as const) test(`google ${backend} WebSocket send: one card with exactly the send_message fields, then one send, never a draftId`, async () => {
+  const f = await hosted(backend, { concrete: true, googlePolicy: SEND_TO, mcp: sendMail(), script: async bridge => bridge.google!(SEND) });
+  expect(f.result, "WS_SEND_ONE_SEND").toEqual({ ok: true, tool: "brain_google_gmail_send", operation: "gmail.draft.send", effect: "irreversible", admission: "card",
+    result: { draft_id: DRAFT, message_id: SENT_MESSAGE, thread_id: HALL } });
+  const sends = f.fake.callsOf("send_message");
+  expect(sends.map(request => request.params.arguments), "WS_SEND_EXACT_NO_DRAFT_ID").toEqual([SENT_INPUT]);
+  const digest = createHash("sha256").update(sortedJson(sends[0]!.params.arguments)).digest("hex");
+  expect(f.cards, "WS_SEND_ONE_CARD").toHaveLength(1);
+  expect(f.cards[0], "WS_SEND_CARD_IS_THE_INPUT").toMatchObject({ kind: "google", input: { operation: "gmail.draft.send", effect: "irreversible",
+    offers: { allow_always: false, allow_for_session: false }, payload: { draft_id: DRAFT, thread_id: HALL, include_signature: false,
+      message: { digest, from: { address: "odysseus@example.com", display_name: null }, to: [{ address: "penelope@example.com", display_name: null }], cc: [], bcc: [],
+        reply_to: [], subject: "Re: Suitors at the hall", body_text: "Keep them at the hall.\nO." } } } });
+  const ledger = openGoogleLedger(f.ledgerPath);
+  try { expect(ledger.sentDigest("odysseus@example.com", digest), "WS_SEND_DIGEST_RECORDED").toBe("sent"); } finally { ledger.close(); }
+  expect(queryGovernanceEvents(f.app.db, { kinds: ["outward_action"], limit: 10 }).filter(event => event.sessionId === SESSION).map(event => event.payload),
+    "WS_SEND_OUTWARD_RECORD").toEqual([expect.objectContaining({ action: "google_write", decision: "approved", target: DRAFT,
+      google: expect.objectContaining({ operation: "gmail.draft.send", effect: "irreversible" }) })]);
+  expect(f.app.db.query("SELECT COUNT(*) n FROM google_send_locks").get(), "WS_SEND_LOCK_RELEASED").toEqual({ n: 0 });
+}, 60_000);
+
+test("google WebSocket send: the same draft sent twice in one turn goes once, and its edited approval sends nothing", async () => {
+  const answers: GoogleToolResult[] = [];
+  const f = await hosted("pi", { concrete: true, googlePolicy: SEND_TO, mcp: sendMail(), script: async bridge => {
+    answers.push(await bridge.google!(SEND));
+    return bridge.google!(SEND);
+  } });
+  expect(answers[0], "WS_SEND_FIRST").toMatchObject({ ok: true });
+  expect(f.result, "WS_SEND_SECOND_REFUSED").toMatchObject({ ok: false, error: { code: "already_sent", reason: "digest_recorded" } });
+  expect([f.cards.length, f.fake.callsOf("send_message").length], "WS_SEND_SECOND_NO_CARD").toEqual([1, 1]);
+  const edited = await hosted("pi", { concrete: true, answer: "edit", googlePolicy: SEND_TO, mcp: sendMail(), script: async bridge => bridge.google!(SEND) });
+  expect(edited.result, "WS_SEND_EDITED_REFUSED").toMatchObject({ ok: false, error: { code: "approval_declined", reason: "edited" } });
+  expect(edited.fake.callsOf("send_message"), "WS_SEND_EDITED_NO_SEND").toEqual([]);
+}, 120_000);
+
+for (const backend of ["claude", "pi"] as const) test(`google ${backend} WebSocket trash: one card, one trash_message call per message, no inverse`, async () => {
+  const f = await hosted(backend, { concrete: true, reversible: "allow", mcp: archiveMail({ [`trash_message ${HALL}`]: { data: {} }, [`trash_message ${SWINE}`]: { data: {} } }),
+    script: async bridge => bridge.google!({ tool: "brain_google_gmail_trash", input: { message_ids: [HALL, SWINE] } }) });
+  expect(f.result, "WS_TRASH_RESULT").toEqual({ ok: true, tool: "brain_google_gmail_trash", operation: "gmail.trash", effect: "irreversible", admission: "card",
+    result: { message_ids: [HALL, SWINE] } });
+  expect(f.cards.map(card => card.input), "WS_TRASH_ONE_CARD").toEqual([expect.objectContaining({ operation: "gmail.trash", payload: { message_ids: [HALL, SWINE] } })]);
+  expect(f.fake.callsOf("trash_message").map(request => request.params.arguments), "WS_TRASH_ONE_CALL_PER_MESSAGE").toEqual([{ messageId: HALL }, { messageId: SWINE }]);
+  expect(f.app.db.query("SELECT COUNT(*) n FROM google_inverses").get(), "WS_TRASH_NO_INVERSE").toEqual({ n: 0 });
+}, 60_000);
 
 // ------------------------------------------------------------------ #4213 over the MCP write tools
 

@@ -216,7 +216,6 @@ account.
 | `gmail.modify` (archive/unarchive, read/unread, star/unstar, add/remove user labels) | `brain_google_gmail_modify` | reversible | a system label other than INBOX, UNREAD, STARRED | the action (`archive`, `label:<id>`, …) |
 | `gmail.trash` | `brain_google_gmail_trash` | irreversible | — (reversible only once its inverse is proven, §7) | — |
 | `gmail.draft.save` (create, reply, update) | `brain_google_gmail_draft` | reversible | updating a draft brain-kit did not create, or whose current fingerprint differs from brain-kit's last recorded post-write fingerprint | `drafts` |
-| `gmail.draft.delete` | `brain_google_gmail_draft` | irreversible | — | — |
 | `gmail.draft.send` | `brain_google_gmail_send` | irreversible | — | never remembered (§14 Q2) |
 
 - **Search and read take a view.** `structured` returns thread and message ids
@@ -255,15 +254,16 @@ a draft with an HTML part, an attachment, or a body over the card's
 full-display bound. Recipients are checked from the draft read, never from model
 input. After an unedited allow, the host reserves the digest of exactly the
 input the card showed, then calls `send_message` with that input, never a
-`draftId`, and deletes the draft. The ledger refuses a second send of a reserved
-digest. If the send may have reached Google, as after a timeout or a lost
-response, the digest stays pending and a second send of the same input is
-refused (#4657). A failed delete cannot send twice either.
+`draftId`. The draft stays where it is: the server has no draft-delete tool, so
+draft deletion is not in the v1 catalog (#4214), and the ledger refuses a second
+send of a reserved digest, the draft left in place included. If the send may
+have reached Google, as after a timeout or a lost response, the digest stays
+pending and a second send of the same input is refused (#4657).
 `send_message` stays out of the model-facing catalog; only this host path calls
 it.
 
-A draft carries a **send lock** while its card is open: `draft.save` and
-`draft.delete` on it refuse (`draft_locked`). The lock belongs to the card,
+A draft carries a **send lock** while its card is open: `draft.save` and a
+second send of it refuse (`draft_locked`). The lock belongs to the card,
 ends when the card is answered, withdrawn or expires, and is cleared at host
 start, when every pending card is withdrawn.
 
@@ -329,7 +329,7 @@ google:
     reversible: ask            # deny | ask | allow
     irreversible: ask          # deny | ask (allow is invalid)
   operations:                  # optional, per operation id
-    gmail.draft.delete: deny
+    gmail.draft.send: deny
     gmail.modify: allow        # applies only while the computed class is reversible
   gmail:
     send_to:                   # every recipient of a send must match one

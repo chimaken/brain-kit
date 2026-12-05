@@ -373,7 +373,6 @@ describe("hidden labels", () => {
     ["a reply", { operation: "gmail.draft.save", input: { action: "reply", message_id: M1, body: "Home soon." } }],
     ["a quoting draft", { operation: "gmail.draft.save", input: { action: "create", to: [PENELOPE], subject: "Fwd", body: "See below.", quote_message_id: M1 } }],
     ["a draft update", draftUpdate],
-    ["a draft delete", { operation: "gmail.draft.delete", input: { action: "delete", draft_id: DRAFT } }],
     ["a send", send],
   ];
 
@@ -385,7 +384,7 @@ describe("hidden labels", () => {
   test("the same calls proceed when no target label is hidden", () => {
     const outcomes = targets.map(([name, call]) => [name, decideGoogleCall(hidden, call, facts({ target_label_ids: ["INBOX", "Label_8"], recipients: [PENELOPE] })).outcome]);
     expect(outcomes.filter(([, outcome]) => outcome === "refused")).toEqual([]);
-    expect(outcomes.length).toBe(10);
+    expect(outcomes.length).toBe(9);
   });
 
   test("targets whose labels the host did not supply refuse while a label is hidden", () => {
@@ -556,6 +555,22 @@ describe("postures", () => {
       facts({ posture: "standalone", recipients: [PENELOPE] })))).toMatchObject({ cause: "standalone_irreversible" });
   });
 
+  test("standalone refuses a send or a trash at step 9's cause before anything a pre-read would give (#4214)", () => {
+    // No recipients, no resolved count, no target labels: a terminal reads nothing for a call it can never run.
+    const threadTrash: GoogleDecisionCall = { operation: "gmail.trash", input: { thread_ids: [THREAD] } };
+    const hidden = policy({ gmail: { send_to: [], hidden_labels: ["Label_7"] }, standalone: { reversible: "allow" } });
+    for (const call of [send, trash, threadTrash]) {
+      const decision = decideGoogleCall(hidden, call, facts({ posture: "standalone" }));
+      expect(refusal(decision), `DECISION_STANDALONE_IRREVERSIBLE_FIRST ${call.operation}`).toMatchObject({ cause: "standalone_irreversible", code: "policy_denied" });
+      expect(decision.outcome === "refused" && decision.step, "DECISION_STANDALONE_IRREVERSIBLE_STEP").toBe(9);
+    }
+    // A deny still refuses first, as the policy says.
+    expect(refusal(decideGoogleCall(policy({ operations: { "gmail.trash": "deny" } }), trash, facts({ posture: "standalone" }))), "DECISION_DENY_BEFORE_STANDALONE")
+      .toMatchObject({ cause: "operation_denied" });
+    // In a session, the send's recipients are still checked at step 6.
+    expect(refusal(decideGoogleCall(policy({ gmail: { send_to: ["*@example.com"] } }), send, facts())), "DECISION_SESSION_SEND_NEEDS_RECIPIENTS").toMatchObject({ cause: "recipients_unknown" });
+  });
+
   test("standalone has no taint and no standing approvals", () => {
     const decision = decideGoogleCall(allow, archive(), facts({ posture: "standalone", tainted: true }));
     expect([decision.outcome, decision.tainted]).toEqual(["admitted", false]);
@@ -613,8 +628,7 @@ describe("card offers", () => {
       { allow_always: true, allow_for_session: false }, { allow_always: false, allow_for_session: true }, { allow_always: false, allow_for_session: true },
       { allow_always: true, allow_for_session: false }, { allow_always: false, allow_for_session: true },
     ]);
-    const deleteDraft = { operation: "gmail.draft.delete", input: { action: "delete", draft_id: DRAFT } };
-    for (const call of [trash, escalated, send, deleteDraft]) {
+    for (const call of [trash, escalated, send]) {
       for (const tainted of [false, true]) expect(offers(call, tainted), `${call.operation} ${tainted}`).toEqual({ allow_always: false, allow_for_session: false });
     }
   });
@@ -678,8 +692,13 @@ describe("input", () => {
   test("an unknown operation, a refused input and an input naming another operation are invalid input", () => {
     expect(refusal(decideGoogleCall(policy(), { operation: "gmail.filters.create", input: {} }, facts()))).toMatchObject({ cause: "unknown_operation", code: "invalid_input" });
     expect(refusal(decideGoogleCall(policy(), { operation: "gmail.search", input: { query: "is:unread", raw: true } }, facts()))).toMatchObject({ cause: "schema", code: "invalid_input" });
-    expect(refusal(decideGoogleCall(policy(), { operation: "gmail.draft.save", input: { action: "delete", draft_id: DRAFT } }, facts()))).toMatchObject(
+    expect(refusal(decideGoogleCall(policy(), { operation: "gmail.thread.get", input: { target: "labels" } }, facts()))).toMatchObject(
       { cause: "operation_mismatch", code: "invalid_input" });
+    // Draft delete left the catalog (#4214): neither its operation nor its input is one.
+    expect(refusal(decideGoogleCall(policy(), { operation: "gmail.draft.delete", input: { action: "delete", draft_id: DRAFT } }, facts()))).toMatchObject(
+      { cause: "unknown_operation", code: "invalid_input" });
+    expect(refusal(decideGoogleCall(policy(), { operation: "gmail.draft.save", input: { action: "delete", draft_id: DRAFT } }, facts()))).toMatchObject(
+      { cause: "schema", code: "invalid_input" });
   });
 
   test("a class the host supplies can only raise the computed class", () => {

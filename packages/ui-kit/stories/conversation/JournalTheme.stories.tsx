@@ -30,7 +30,7 @@ const google = (id: number, operation: string, decision: "allowed" | "approved" 
 const googleDetails: TurnJournalDetails = { ...details,
   googleActions: [google(11, "gmail.modify", "allowed", "gmail.modify", true, "session_allowance"), google(12, "gmail.draft.save", "approved", draft, true, null), google(13, "gmail.modify", "declined", "gmail.modify", true, null)],
   outwardActions: [...(["approved", "refused"] as const).map((decision, i) => ({ id: 21 + i, at: summary.observedAt!, tool: "brain_google_gmail", action: "google_write" as const, target: i ? "gmail.trash" : draft, decision, historyRewrite: false, revertible: false as const, google: { callId: `call-${21 + i}`, operation: i ? "gmail.trash" : "gmail.draft.send", effect: "irreversible" as const } })),
-    { id: 24, at: summary.observedAt!, tool: "brain_google_gmail", action: "google_write" as const, target: longestDraft, decision: "approved" as const, historyRewrite: false, revertible: false as const, google: { callId: "call-24", operation: "gmail.draft.delete", effect: "irreversible" as const } },
+    { id: 24, at: summary.observedAt!, tool: "brain_google_gmail", action: "google_write" as const, target: longestDraft, decision: "approved" as const, historyRewrite: false, revertible: false as const, google: { callId: "call-24", operation: "gmail.draft.save", effect: "irreversible" as const } },
     ...details.outwardActions!],
 };
 
@@ -161,7 +161,7 @@ export const GooglePhone = meta.story({
       "Gmail label change · Declined",
     ]);
     const receipts = [...outward.closest("section")!.querySelectorAll("li")].map(li => li.textContent?.trim());
-    await expect(receipts.slice(0, 3)).toEqual([`Gmail send · Approved · ${draft}`, "Gmail trash · Refused", `Gmail draft delete · Approved · ${longestDraft}`]);
+    await expect(receipts.slice(0, 3)).toEqual([`Gmail send · Approved · ${draft}`, "Gmail trash · Refused", `Gmail draft save · Approved · ${longestDraft}`]);
     const ids = [...outward.closest("section")!.querySelectorAll<HTMLElement>("[data-google-journal-target]")];
     await expect(ids.map(id => id.textContent)).toEqual([draft, longestDraft]);
     for (const id of ids) {

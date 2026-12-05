@@ -62,6 +62,7 @@ export "./internal/google-mcp" (./src/google/mcp/index.ts)
   GMAIL_CONFIRMATION_NOT_SHOWN
   type GmailDraftProvenance
   type GmailModifyPartial
+  type GmailPreparedSend
   type GmailReadResult
   type GmailUndoUnavailable
   type GmailWriteConfirmationState
@@ -93,6 +94,8 @@ export "./internal/google-mcp" (./src/google/mcp/index.ts)
   gmailWriteConfirmation
   prepareGmailDraft
   prepareGmailModify
+  prepareGmailSend
+  prepareGmailTrash
 
 export "./internal/google-operations" (./src/google/index.ts)
   GMAIL_DRAFT_ACTIONS
@@ -221,6 +224,7 @@ export "./internal/google-operations" (./src/google/index.ts)
   type GoogleToolInput
   type GoogleToolName
   type GoogleView
+  MCP_NOT_DISPATCHED
   classifyGoogleCall
   contentGmailDraft
   contentGmailMessage

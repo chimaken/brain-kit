@@ -158,11 +158,30 @@ test("google write success receipts are bounded structured metadata with matchin
 });
 
 
-test("google send cleanup receipts distinguish confirmed, refused and unknown deletion", () => {
+test("a send receipt names the draft it read and the message Google sent, and claims no draft cleanup (#4214)", () => {
   const receipt = { ok: true, tool: "brain_google_gmail_send", operation: "gmail.draft.send", effect: "irreversible", admission: "card",
     result: { draft_id: "r-1234567890123456789", message_id: "19a0c3d2e4f50601", thread_id: null } };
-  expect(c.GOOGLE_WRITE_SUCCESS_SCHEMA.safeParse(receipt).success, "SEND_LEGACY_RECEIPT").toBe(true);
+  expect(c.GOOGLE_WRITE_SUCCESS_SCHEMA.safeParse(receipt).success, "SEND_RECEIPT").toBe(true);
+  // The draft stays in Drafts: there is no draft-delete tool, so a receipt never says it was deleted.
   for (const draft_deleted of [true, false, null])
-    expect(c.GOOGLE_WRITE_SUCCESS_SCHEMA.safeParse({ ...receipt, result: { ...receipt.result, draft_deleted } }).success, "SEND_NULLABLE_CLEANUP").toBe(true);
-  expect(c.GOOGLE_WRITE_SUCCESS_SCHEMA.safeParse({ ...receipt, result: { ...receipt.result, draft_deleted: "unknown" } }).success).toBe(false);
+    expect(c.GOOGLE_WRITE_SUCCESS_SCHEMA.safeParse({ ...receipt, result: { ...receipt.result, draft_deleted } }).success, "SEND_NO_CLEANUP_FIELD").toBe(false);
+});
+
+test("draft delete is gone from the draft tool, its receipts and its cards (#4214)", () => {
+  const draft = c.GOOGLE_TOOL_CONTRACTS?.find((contract: { name: string }) => contract.name === "brain_google_gmail_draft");
+  expect(draft?.input.safeParse({ action: "delete", draft_id: "r-1234567890123456789" }).success, "DRAFT_DELETE_INPUT_REFUSED").toBe(false);
+  expect(draft?.description, "DRAFT_DESCRIPTION_NO_DELETE").not.toMatch(/delete/i);
+  expect(c.GOOGLE_WRITE_SUCCESS_SCHEMA.safeParse({ ok: true, tool: "brain_google_gmail_draft", operation: "gmail.draft.delete", effect: "irreversible", admission: "card",
+    result: { draft_id: "r-1234567890123456789" } }).success, "DRAFT_DELETE_RECEIPT_REFUSED").toBe(false);
+  // The model-facing description says what a reply now does: Gmail quotes the message, the host does not.
+  expect(draft?.description, "DRAFT_DESCRIPTION_REPLY_QUOTE").toContain("Gmail adds a quote of it below");
+});
+
+test("a trash that stopped at a failed call carries what it moved, what it did not, and what it may have (#4214)", () => {
+  const trash = c.GOOGLE_RESULT_SCHEMAS?.brain_google_gmail_trash;
+  const partial = { changed_message_ids: ["19a0c3d2e4f50601"], unchanged_message_ids: ["19a0c3d2e4f50603"], unknown_message_ids: ["19a0c3d2e4f50602"] };
+  expect(trash?.safeParse({ ok: false, tool: "brain_google_gmail_trash", error: { code: "outcome_unknown", reason: "dispatch_failed", message: "m" }, partial }).success,
+    "TRASH_PARTIAL_ENVELOPE").toBe(true);
+  expect(trash?.safeParse({ ok: false, tool: "brain_google_gmail_trash", error: { code: "outcome_unknown", reason: "x", message: "m" },
+    partial: { ...partial, unknown_message_ids: ["19a0c3d2e4f50602", "19a0c3d2e4f50603"] } }).success, "TRASH_PARTIAL_ONE_UNKNOWN").toBe(false);
 });

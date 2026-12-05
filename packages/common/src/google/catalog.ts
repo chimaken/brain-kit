@@ -40,7 +40,7 @@ export const GMAIL_OPERATIONS = [
   "gmail.search",
   "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list",
   "gmail.modify", "gmail.trash",
-  "gmail.draft.save", "gmail.draft.delete", "gmail.draft.send",
+  "gmail.draft.save", "gmail.draft.send",
 ] as const;
 export type GmailOperation = typeof GMAIL_OPERATIONS[number];
 
@@ -98,7 +98,6 @@ export const GOOGLE_OPERATION_SPECS: Readonly<Record<GoogleOperation, GoogleOper
   // Reversible only once its inverse is proven (plan §7); until then, irreversible.
   "gmail.trash": { service: "gmail", tool: GMAIL_TOOL_NAMES.trash, base: "irreversible", entity: "none" },
   "gmail.draft.save": { service: "gmail", tool: GMAIL_TOOL_NAMES.draft, base: "reversible", entity: "drafts" },
-  "gmail.draft.delete": { service: "gmail", tool: GMAIL_TOOL_NAMES.draft, base: "irreversible", entity: "none" },
   "gmail.draft.send": { service: "gmail", tool: GMAIL_TOOL_NAMES.send, base: "irreversible", entity: "never_remembered" },
 });
 
@@ -236,7 +235,11 @@ const READ_ID: Record<Exclude<GmailReadTarget, "labels">, RegExp> = {
   thread: GMAIL_THREAD_ID_PATTERN, message: GMAIL_MESSAGE_ID_PATTERN, draft: GMAIL_DRAFT_ID_PATTERN,
 };
 
-export const GMAIL_DRAFT_ACTIONS = ["create", "reply", "update", "delete"] as const;
+/**
+ * The draft actions. Deleting a draft is not one: Google's Gmail MCP server
+ * has no draft-delete tool, so it left the v1 catalog (#4214).
+ */
+export const GMAIL_DRAFT_ACTIONS = ["create", "reply", "update"] as const;
 export type GmailDraftAction = typeof GMAIL_DRAFT_ACTIONS[number];
 
 /** Which draft fields each action takes; anything else is refused. */
@@ -244,7 +247,6 @@ const DRAFT_FIELDS: Record<GmailDraftAction, { required: readonly string[]; opti
   create: { required: ["to", "subject", "body"], optional: ["cc", "bcc", "quote_message_id"] },
   reply: { required: ["message_id", "body"], optional: ["reply_all"] },
   update: { required: ["draft_id"], optional: ["to", "cc", "bcc", "subject", "body"] },
-  delete: { required: ["draft_id"], optional: [] },
 };
 
 export const GMAIL_SEARCH_INPUT = z.strictObject({
@@ -288,9 +290,9 @@ export const GMAIL_TRASH_INPUT = z.strictObject({
 }).superRefine(oneTarget);
 
 export const GMAIL_DRAFT_INPUT = z.strictObject({
-  action: z.enum(GMAIL_DRAFT_ACTIONS).describe("create a new draft, reply to a message, update a draft, or delete one."),
+  action: z.enum(GMAIL_DRAFT_ACTIONS).describe("create a new draft, reply to a message, or update a draft."),
   draft_id: draftId.optional(),
-  message_id: messageId.optional().describe("For reply: the message replied to. The host resolves recipients and quoted text from its thread."),
+  message_id: messageId.optional().describe("For reply: the message replied to. The host takes the recipients and subject from it, and Gmail adds a quote of it below the body."),
   reply_all: z.boolean().optional().describe("For reply: include every recipient of the message replied to."),
   quote_message_id: messageId.optional().describe("For create: a message whose text the draft quotes, as a forward."),
   to: recipients.optional(),
@@ -345,7 +347,7 @@ export function googleOperationOf<T extends GoogleToolName>(tool: T, input: Goog
     case GMAIL_TOOL_NAMES.read: return READ_OPERATION[(input as GmailReadInput).target];
     case GMAIL_TOOL_NAMES.modify: return "gmail.modify";
     case GMAIL_TOOL_NAMES.trash: return "gmail.trash";
-    case GMAIL_TOOL_NAMES.draft: return (input as GmailDraftInput).action === "delete" ? "gmail.draft.delete" : "gmail.draft.save";
+    case GMAIL_TOOL_NAMES.draft: return "gmail.draft.save";
     case GMAIL_TOOL_NAMES.send: return "gmail.draft.send";
   }
   throw new Error(`unknown Google tool ${String(tool)}`);

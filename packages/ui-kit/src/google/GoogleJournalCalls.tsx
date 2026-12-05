@@ -26,7 +26,6 @@ export function googleOperationWords(operation: string): { text: string; mono?: 
     case "gmail.modify": return { text: "Gmail label change" };
     case "gmail.draft.save": return { text: "Gmail draft save" };
     case "gmail.draft.send": return { text: "Gmail send" };
-    case "gmail.draft.delete": return { text: "Gmail draft delete" };
     case "gmail.trash": return { text: "Gmail trash" };
     default: return { text: "Google call", mono: operation };
   }

@@ -17,12 +17,13 @@ const USAGE = `brain google <command> [--json]
   gmail labels
   gmail modify <message-id…> [--add LABELS] [--remove LABELS]
   gmail draft create|update|reply [id] --body TEXT
-  gmail send <draft-id> | draft delete <draft-id> | trash <message-id…>
+  gmail send <draft-id> | trash <message-id…>
 
 gmail modify and gmail draft create run card-less only under the policy's
 google.standalone.reversible: allow, with BRAIN_GOOGLE_LEDGER set. A draft
-update needs a hosted card, and draft reply a hosted conversation. Send, draft
-delete and trash refuse until their MCP port (#4214).
+update needs a hosted card, and draft reply a hosted conversation. Send and
+trash always need the owner's card in a hosted conversation, so they refuse
+here before any credential, ledger or request.
 
 Connect prints an authorization URL on stderr; open it in your browser.
 --remote saves a ten-minute attempt; finish with --remote --auth-url URL.
@@ -128,12 +129,10 @@ export const googleCommand: CoreCommand = {
       }
       case "gmail": {
         const [verb, ...words] = rest;
-        if (verb === "send" || verb === "trash" || (verb === "draft" && words[0] === "delete")) {
+        if (verb === "send" || verb === "trash") {
           only(flags, [], "gmail irreversible write");
-          const ids = verb === "draft" ? words.slice(1) : words;
-          if (!ids.length || (verb !== "trash" && ids.length !== 1)) throw new UsageError("The command needs its target id(s).");
-          const operation = verb === "send" ? "gmail.draft.send" : verb === "trash" ? "gmail.trash" : "gmail.draft.delete";
-          envelope = await service().write(operation, verb === "trash" ? { message_ids: ids } : { draft_id: ids[0] });
+          if (!words.length || (verb === "send" && words.length !== 1)) throw new UsageError("The command needs its target id(s).");
+          envelope = await service().write(verb === "send" ? "gmail.draft.send" : "gmail.trash", verb === "trash" ? { message_ids: words } : { draft_id: words[0] });
           break;
         }
         if (verb === "modify") {

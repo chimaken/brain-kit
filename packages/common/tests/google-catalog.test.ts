@@ -30,7 +30,6 @@ describe("Google catalog", () => {
       "gmail.modify": "brain_google_gmail_modify reversible action",
       "gmail.trash": "brain_google_gmail_trash irreversible none",
       "gmail.draft.save": "brain_google_gmail_draft reversible drafts",
-      "gmail.draft.delete": "brain_google_gmail_draft irreversible none",
       "gmail.draft.send": "brain_google_gmail_send irreversible never_remembered",
     });
   });
@@ -49,7 +48,7 @@ describe("Google catalog", () => {
     [GMAIL_TOOL_NAMES.read]: { target: "thread", id: THREAD },
     [GMAIL_TOOL_NAMES.modify]: { message_ids: [MESSAGE], remove_label_ids: ["INBOX"] },
     [GMAIL_TOOL_NAMES.trash]: { thread_ids: [THREAD] },
-    [GMAIL_TOOL_NAMES.draft]: { action: "delete", draft_id: DRAFT },
+    [GMAIL_TOOL_NAMES.draft]: { action: "update", draft_id: DRAFT, body: "Unweave it tonight." },
     [GMAIL_TOOL_NAMES.send]: { draft_id: DRAFT },
   };
   for (const tool of GOOGLE_TOOL_NAMES) {
@@ -141,11 +140,11 @@ describe("tool input schemas", () => {
     ["create a draft", GMAIL_TOOL_NAMES.draft, { action: "create", to: ["Penelope <penelope@example.com>"], subject: "The loom", body: "Unweave it tonight.\n\nO." }, "gmail.draft.save"],
     ["reply to a message", GMAIL_TOOL_NAMES.draft, { action: "reply", message_id: MESSAGE, reply_all: true, body: "Home soon." }, "gmail.draft.save"],
     ["update a draft", GMAIL_TOOL_NAMES.draft, { action: "update", draft_id: DRAFT, cc: ["eumaeus@example.com"] }, "gmail.draft.save"],
-    ["delete a draft", GMAIL_TOOL_NAMES.draft, { action: "delete", draft_id: DRAFT }, "gmail.draft.delete"],
+    // Google's server has no draft-delete tool, so draft delete left the catalog (#4214).
+    ["delete a draft", GMAIL_TOOL_NAMES.draft, { action: "delete", draft_id: DRAFT }, "refused: action: Invalid option: expected one of \"create\"|\"reply\"|\"update\""],
     ["create without a recipient", GMAIL_TOOL_NAMES.draft, { action: "create", subject: "The loom", body: "x" }, "refused: to: create needs to"],
     ["reply naming recipients", GMAIL_TOOL_NAMES.draft, { action: "reply", message_id: MESSAGE, body: "x", to: ["penelope@example.com"] }, "refused: to: reply does not take to"],
     ["update changing nothing", GMAIL_TOOL_NAMES.draft, { action: "update", draft_id: DRAFT }, "refused: input: update changes at least one of to, cc, bcc, subject and body"],
-    ["delete with a body", GMAIL_TOOL_NAMES.draft, { action: "delete", draft_id: DRAFT, body: "x" }, "refused: body: delete does not take body"],
     ["a recipient with group syntax", GMAIL_TOOL_NAMES.draft, { action: "create", to: ["Ithaca: penelope@example.com;"], subject: "s", body: "b" }, "refused: to.0: must be one plain email address (no groups, comments or quoted local parts)"],
     ["a recipient with a header injection", GMAIL_TOOL_NAMES.draft, { action: "create", to: ["penelope@example.com\r\nBcc: suitor@example.invalid"], subject: "s", body: "b" }, "refused: to.0: must be one plain email address (no groups, comments or quoted local parts)"],
     ["a subject over two lines", GMAIL_TOOL_NAMES.draft, { action: "create", to: ["penelope@example.com"], subject: "a\r\nBcc: suitor@example.invalid", body: "b" }, "refused: subject: must be one line without control characters"],

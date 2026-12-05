@@ -2,7 +2,9 @@
  * Standalone `brain google gmail` writes (#4213): modify and draft create over
  * the MCP write tools under `google.standalone.reversible: allow`, with the
  * inverse in the private ledger before Google is called; a draft update
- * escalates and refuses; send, draft delete and trash stay unavailable (#4214).
+ * escalates and refuses; send and trash are irreversible, so they refuse at the
+ * decision before any credential, ledger or request (#4214), and draft delete
+ * is no command, since it left the v1 catalog.
  * The `--json` envelopes are the contract. Offline: the fake MCP server.
  */
 import { afterEach, expect, spyOn, test } from "bun:test";
@@ -26,18 +28,13 @@ const disposals: (() => unknown)[] = [];
 afterEach(async () => { for (const dispose of disposals.splice(0).reverse()) await dispose(); });
 const ALLOW = "  modes: { reversible: allow }\n  standalone: { reversible: allow }\n";
 
-for (const [args, operation] of [
-  [["send", "r123"], "gmail.draft.send"],
-  [["draft", "delete", "r123"], "gmail.draft.delete"],
-  [["trash", "19a0c3d2e4f50601"], "gmail.trash"],
-] as const) test(`google standalone MCP write availability refuses ${operation} before storage`, async () => {
+test("google standalone draft delete is no command: it left the v1 catalog (#4214)", async () => {
   const brain = makeTempBrain(); disposals.push(() => cleanup(brain));
   const ledger = join(brain, "unopened-ledger.sqlite");
-  const result = await runCli(brain, ["google", "gmail", ...args, "--json"], { BRAIN_GOOGLE_LEDGER: ledger });
-  expect(result.code, result.stderr).toBe(1);
-  expect(JSON.parse(result.stdout), "CLI_MCP_WRITE_UNAVAILABLE").toMatchObject({ ok: false, operation,
-    error: { code: "transport_incompatible", reason: "writes_unavailable" } });
-  expect(existsSync(ledger), "CLI_MCP_WRITE_NO_STORAGE").toBe(false);
+  const result = await runCli(brain, ["google", "gmail", "draft", "delete", "r-1234567890123456789", "--json"], { BRAIN_GOOGLE_LEDGER: ledger });
+  expect([result.code, result.stdout], "CLI_DRAFT_DELETE_NO_COMMAND").toEqual([1, ""]);
+  expect(result.stderr, "CLI_DRAFT_DELETE_USAGE").toContain("draft create|update|reply");
+  expect(existsSync(ledger), "CLI_DRAFT_DELETE_NO_STORAGE").toBe(false);
 });
 
 /** A connected standalone home, the ledger outside the brain, and the CLI's service on the fake MCP server. */
@@ -114,6 +111,26 @@ test("google standalone draft update escalates and refuses before any credential
   // Control: a write that runs reads the credential where the spy sees it.
   expect(await s.run("modify", HALL, "--remove", "INBOX")).toMatchObject({ code: 0, json: { ok: true } });
   expect(opened.length, "CLI_CREDENTIAL_READ_OBSERVED").toBeGreaterThan(0);
+});
+
+test("google standalone send and trash refuse at the decision's step 9 before any credential, ledger or request (#4214)", async () => {
+  const s = await standalone(`${ALLOW}  gmail: { send_to: ["*@example.com"] }\n`);
+  const token = join(s.home, GOOGLE_TOKEN_FILE), open = fs.openSync, opened: string[] = [];
+  const spy = spyOn(fs, "openSync").mockImplementation(((path: fs.PathLike, ...rest: unknown[]) => {
+    if (String(path) === token) opened.push(String(path));
+    return (open as (...args: unknown[]) => number)(path, ...rest);
+  }) as typeof fs.openSync);
+  disposals.push(() => spy.mockRestore());
+  for (const [args, operation] of [
+    [["send", "r-1234567890123456789"], "gmail.draft.send"],
+    [["trash", HALL], "gmail.trash"],
+    [["trash", HALL, LOOM, SWINE], "gmail.trash"],
+  ] as const) {
+    expect(await s.run(...args), `CLI_IRREVERSIBLE_REFUSED ${args.join(" ")}`).toEqual({ code: 1, json: { ok: false, operation,
+      error: { code: "policy_denied", reason: "standalone_irreversible", message: expect.any(String) } } });
+  }
+  expect(opened, "CLI_IRREVERSIBLE_NO_CREDENTIAL_READ").toEqual([]);
+  expect([s.fake.requests.length, existsSync(s.ledger)], "CLI_IRREVERSIBLE_NOTHING_OPENED").toEqual([0, false]);
 });
 
 test("google standalone write refuses without standalone.reversible allow before any request", async () => {

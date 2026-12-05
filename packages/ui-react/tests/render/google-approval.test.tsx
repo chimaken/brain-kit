@@ -60,7 +60,7 @@ test.each([false, true])("standing choice uses the exact offered flag, tainted=%
   expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card", ...(tainted ? { forSession: true } : { always: true }) }]);
 });
 
-test.each(["gmail.draft.send", "gmail.draft.delete", "gmail.trash"] as const)("%s has no allow key or standing choice, but d denies", operation => {
+test.each(["gmail.draft.send", "gmail.trash"] as const)("%s has no allow key or standing choice, but d denies", operation => {
   const s = scene(googleApproval(operation, true));
   expect(s.view.container.querySelector("[data-kit-approval-card]")).not.toBeNull();
   expect(s.view.queryByRole("button", { name: /Always allow|for this chat/ })).toBeNull();
@@ -69,11 +69,30 @@ test.each(["gmail.draft.send", "gmail.draft.delete", "gmail.trash"] as const)("%
   fireEvent.keyDown(s.card(), { key: "d" });
   expect(s.sent).toEqual([{ type: "tool_denial", toolUseId: "google-card", channel: "card", message: "Denied by user" }]);
 });
-test.each(["gmail.draft.send", "gmail.draft.delete", "gmail.trash"] as const)("%s allows once with neither standing flag", operation => {
+test.each(["gmail.draft.send", "gmail.trash"] as const)("%s allows once with neither standing flag", operation => {
   const s = scene(googleApproval(operation));
   const allow = s.view.container.querySelector<HTMLElement>("[data-kit-approval-actions] [role=button]")!;
   fireEvent.click(allow);
   expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
+});
+test("a send card maps exactly the send_message fields: From the account, Gmail's signature off, no Reply-To or send-as row", () => {
+  const base = googleApproval("gmail.draft.send") as Extract<GoogleMailApproval, { operation: "gmail.draft.send" }>;
+  const card = { ...base, payload: { ...base.payload, thread_id: "18abc123" } };
+  expect(GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(card).success).toBe(true);
+  const props = googleMailApprovalProps(card);
+  expect(props, "MAPPER_SEND_FIELDS").toEqual({ tainted: false, operation: "gmail.draft.send", effect: "irreversible", threadId: "18abc123",
+    recipientMatches: [{ field: "to", address: "penelope@ithaca.example", entry: "*@ithaca.example" }],
+    message: { from: { address: "odysseus@ithaca.example", displayName: null }, to: [{ address: "penelope@ithaca.example", displayName: null }], cc: [], bcc: [],
+      subject: "The voyage home", body: "Penelope,\n\nThe crew is ready to sail.\nOdysseus" } });
+  const shown = scene(card).view.container;
+  expect(shown.querySelector("[data-google-signature-off]")?.textContent, "RENDER_SEND_SIGNATURE_OFF").toBe("Your connected account. Gmail's signature is off.");
+  expect([...shown.querySelectorAll(".bk-gma-env > dt")].map(dt => dt.textContent), "RENDER_SEND_NO_REPLY_TO").toEqual(["From", "To", "Subject", "In reply to"]);
+  expect(shown.querySelector("[data-google-thread-id]")?.textContent, "RENDER_SEND_THREAD").toBe("18abc123");
+  // A payload with a Reply-To or a send-as is no send card: the schema refuses both before the card.
+  const replyTo = { ...card, payload: { ...card.payload, message: { ...card.payload.message, reply_to: [card.payload.message.from] } } };
+  expect(GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(replyTo).success, "SCHEMA_SEND_NO_REPLY_TO").toBe(false);
+  expect(GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse({ ...card, payload: { ...card.payload, send_as: card.payload.message.from } }).success, "SCHEMA_SEND_NO_SEND_AS").toBe(false);
+  expect(GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse({ ...card, operation: "gmail.draft.delete", payload: { draft_id: "r123", digest: "a".repeat(64) } }).success, "SCHEMA_NO_DRAFT_DELETE").toBe(false);
 });
 test("a reply card carries the original Google quotes, and an update card why its undo is unavailable, into the props and onto the screen", () => {
   const base = googleApproval("gmail.draft.save") as Extract<GoogleMailApproval, { operation: "gmail.draft.save" }>;

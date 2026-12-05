@@ -1838,17 +1838,18 @@ call, posture included. (A pi embedder that passes its own `allowedTools`
 list decides its own cards, as for every other host tool.) Restricted and
 governed autonomous rosters do not include them. The four write tools are
 declared with fixed names, descriptions and schemas. #4213 connected modify
-and draft save; #4214 connects trash, send and draft deletion, so the roster
-does not change when write implementations become available.
+and draft save and #4214 connected trash and send, so the roster did not
+change when write implementations became available. Draft deletion left the
+v1 catalog with #4214: Google's Gmail MCP server has no draft-delete tool.
 
 | Tool | Input | Registered |
 |---|---|---|
 | `brain_google_gmail_search` | `query` (one line, 1–500 Unicode code points, Gmail search syntax), `view?` (`structured` or `content`, default `content`), `limit?` (1–25, default 10), `cursor?` (a `next_cursor` this conversation was given) | 0.46.0 (#4207) |
 | `brain_google_gmail_read` | `target` (`thread`, `message`, `draft` or `labels`), `id` (the thread, message or draft id; absent for `labels`), `view?` | 0.46.0 (#4207) |
 | `brain_google_gmail_modify` | exactly one of `message_ids` and `thread_ids` (1–25 each), `add_label_ids?`, `remove_label_ids?` (label ids, never names) | 0.46.0 (#4207); runs over the MCP write tools ([#4213](#reversible-gmail-writes-4213)) |
-| `brain_google_gmail_trash` | exactly one of `message_ids` and `thread_ids` | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until #4214 |
-| `brain_google_gmail_draft` | `action` (`create`, `reply`, `update`, `delete`) and that action's fields: `to`, `cc`, `bcc`, `subject`, `body`, `draft_id`, `message_id`, `reply_all`, `quote_message_id` | 0.46.0 (#4207); create, reply and update run over the MCP write tools ([#4213](#reversible-gmail-writes-4213)); delete refuses `transport_incompatible/writes_unavailable` until #4214 |
-| `brain_google_gmail_send` | `draft_id` | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until #4214 |
+| `brain_google_gmail_trash` | exactly one of `message_ids` and `thread_ids` | 0.46.0 (#4207); runs over the MCP write tools ([#4214](#irreversible-gmail-writes-4214)) |
+| `brain_google_gmail_draft` | `action` (`create`, `reply`, `update`) and that action's fields: `to`, `cc`, `bcc`, `subject`, `body`, `draft_id`, `message_id`, `reply_all`, `quote_message_id` | 0.46.0 (#4207); runs over the MCP write tools ([#4213](#reversible-gmail-writes-4213)); `delete` left the v1 catalog and its input refuses as `invalid_input/schema` (#4214) |
+| `brain_google_gmail_send` | `draft_id` | 0.46.0 (#4207); runs over the MCP write tools ([#4214](#irreversible-gmail-writes-4214)) |
 
 Inputs are strict objects; ids are checked against the shapes Gmail mints, and
 no field names an account, credential, endpoint, principal or session. Draft
@@ -1878,9 +1879,10 @@ configuration, home and token (`home_unset`, `token_key_unset`,
 with code `unavailable`; or the MCP transport's coded reason (`approval` with
 `approval_denied`, catalog and response-shape failures with
 `transport_incompatible`, cancellation and request failures with
-`upstream_error`); or one of the host's own: `writes_unavailable` (send,
-draft delete and trash, refused as `transport_incompatible` until #4214), the
-reversible writes' reasons ([#4213](#reversible-gmail-writes-4213)), `no_host` (no host handler in this turn), `schema`
+`upstream_error`); or one of the host's own: `writes_unavailable` (a host
+that keeps no Google write state, refused as `transport_incompatible`), the
+reversible writes' reasons ([#4213](#reversible-gmail-writes-4213)), the
+irreversible writes' reasons ([#4214](#irreversible-gmail-writes-4214)), `no_host` (no host handler in this turn), `schema`
 (the input did not parse; the toolkit handler's message names the schema's
 field and the rule, never a value or an unknown key the call supplied; a
 backend runtime that validates the registered schema first answers in its own
@@ -1951,8 +1953,8 @@ as `{ ok: true, tool, operation, effect, admission, result }`, with an
 operation-specific `result` and an optional `standingChoice: "not_kept"`; see
 [Google write results and admission](wire.md#google-write-results-and-admission-additive-4211)
 and [Google standing admission](wire.md#google-standing-admission-additive-4212).
-Real hosts return the availability refusal instead until #4213/#4214 port
-writes to MCP.
+A host that keeps no Google write state returns the availability refusal
+instead.
 
 **Hidden labels.** `google.gmail.hidden_labels` is enforced on results, never
 on the query. A search drops every hit whose thread has a message carrying a
@@ -2098,8 +2100,8 @@ mail content, is never safety evidence, and a
 failure to record it changes no answer. A call the backend runtime or the
 toolkit handler refuses for its input never reaches the host and records
 none. Neither does a Gmail write the host refuses at availability
-(`transport_incompatible/writes_unavailable`: send, draft delete and trash,
-before any state, card or request).
+(`transport_incompatible/writes_unavailable`: a host without Google write
+state, before any state, card or request).
 
 Both backends' fixed system brief, the append each interactive session retains
 once, gains one line: Gmail goes through these tools, under the backend's
@@ -2367,12 +2369,80 @@ reference.
 
 ### Irreversible Gmail writes (#4214)
 
-The existing `brain_google_gmail_send`, `brain_google_gmail_trash` and
-`brain_google_gmail_draft` (`action: "delete"`) currently refuse at availability
-with `transport_incompatible/writes_unavailable`. The MCP port will require
-an exact card. Tool names and inputs are unchanged on Claude and pi. Send
-will check the draft recipients and bind approval to the explicit
-`send_message` fields, never `draftId`;
-recorded digests refuse resend. The send result adds optional `draft_deleted`
-(required of the future MCP factory), and `already_sent` joins the refusal codes.
+`brain_google_gmail_send` and `brain_google_gmail_trash` run over Google's
+Gmail MCP write tools `send_message` and `trash_message` inside the #4211
+write engine. Both are irreversible: they always need the owner's exact,
+unedited card, which offers no standing choice, and `brain google` refuses
+both at the decision (`policy_denied/standalone_irreversible`) before any
+credential, ledger or request. Names and inputs are unchanged on Claude and
+pi. The live shapes of both tools are NOT-CHECKED until a disposable account
+exists; inputs and results follow Google's public reference.
+
+- **Send binds explicit fields.** The host reads the draft
+  (`gmail.draft.get`), its message (for the attachments the draft read does
+  not name) and, when it has one, its thread. From the draft's fields it
+  derives the `send_message` input: `to`, `cc`, `bcc`, `subject`, `body` (line
+  breaks as `\n`) and, when the draft's thread holds any message but the
+  draft's own, that thread as `replyThreadId`. It always sends
+  `includeSignature: false`, and never a `draftId` (which sends whatever the
+  draft holds at send time) or a `replyToMessageId`. The card shows exactly
+  that input, From as the connected account, and its `digest` is the SHA-256
+  of that input as sorted-key JSON (`bytes` is its UTF-8 size). Whether Google
+  honours the signature flag is NOT-CHECKED.
+- **Refused before any card** (`draft_not_displayable`, with a reason each):
+  an HTML part (`send_draft_has_html`), attachments
+  (`send_draft_has_attachments`), a body over 32,768 Unicode code points
+  (`send_body_too_large`), a body the input cannot carry as shown
+  (`send_body_not_plain`), a header that cannot be read or sent as read (a
+  recipient that does not parse, a subject that is not one plain line, no
+  sender: `send_header_unreadable`), an address that is not plain, a display
+  name included (`send_address_not_plain`), a draft with no To
+  (`send_draft_no_to`), a sender other than the connected account
+  (`send_from_not_account`), and a draft whose message cannot be read
+  (`send_draft_unreadable`). A draft's Reply-To cannot be refused: no MCP read
+  returns it (NOT-CHECKED), and `send_message` has no Reply-To field, so none
+  is ever sent. Every recipient, as read from the draft's fields, goes to the
+  decision, which checks it against `gmail.send_to` and `max_recipients`
+  (`policy_denied/recipient_not_allowed`, `too_many_recipients`); a display
+  name grants nothing. A hidden-label draft or thread reads as `not_found`.
+- **The digest ledger.** Before any card, a digest already recorded refuses
+  `already_sent/digest_recorded`, and one whose send may have gone refuses
+  `outcome_unknown/digest_pending`; a missing or unreadable ledger refuses
+  `unavailable/digest_store_unavailable`. The send reserves its digest
+  synchronously at its final admission, immediately before the request that
+  may send it; a reservation another send holds refuses there, with nothing
+  sent. Once Google answers that it sent, the digest is recorded as sent
+  (`outcome_unknown/digest_confirmation_failed` when it cannot be, which still
+  never sends it again). When the transport proves Google ran nothing (the
+  request never left, or Google asked to confirm and the host declined or its
+  answer never left), the reservation is released and the call answers that
+  failure. Anything else may have reached Google: the digest stays pending,
+  the call answers `outcome_unknown` saying the send may have gone, and it is
+  never retried (#4657).
+- **The draft stays.** Google's server has no draft-delete tool, so a sent
+  draft stays in Drafts; the recorded digest refuses to send it again
+  unchanged, from it or from any draft with the same fields. The result is
+  `{ draft_id, message_id, thread_id }` and claims no cleanup.
+- **The send lock** is held while the send card is open. A draft save of that
+  draft refuses `draft_locked/draft_locked`, whether it starts while the card
+  is open or its own card is answered after the lock was taken, and a second
+  send of it refuses the same way. After the card, the host reads the draft
+  again under the account's write lock; any change refuses
+  `policy_denied/prepared_changed`.
+- **Trash** takes the message ids (a thread resolved to its messages, at most
+  25 and at most `limits.items_per_call`), pre-reads each like a modify, with
+  the same hidden-label and hidden-thread refusals, and makes one
+  `trash_message` call per message. A target that is a draft's message, by
+  id or in a thread, refuses `policy_denied/draft_message` before any call,
+  after the hidden-label checks: whether trashing it deletes the draft is
+  unproven, and draft deletion left the catalog. A failed call stops the rest: the refusal
+  adds `partial: { changed_message_ids, unchanged_message_ids,
+  unknown_message_ids }`, with the failed call's message unknown and the error
+  `outcome_unknown` when that call may have run. Trash records no inverse:
+  whether `untrash_message` plus the labels the pre-read saw restores a
+  message exactly is unproven (#4214 scope 3).
+- **Google's confirmation** of a send or a trash is answered as for the
+  reversible writes ([#4213](#reversible-gmail-writes-4213)): Allow once only
+  for the call's own approved, unedited card, after the final live check.
+
 See [the wire behavior and refusal reasons](wire.md#irreversible-gmail-writes-4214).

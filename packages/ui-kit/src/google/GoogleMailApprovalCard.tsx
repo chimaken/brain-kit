@@ -20,24 +20,27 @@ import { CAPS, Field, META, PROVENANCE, Segments, When, plural, shownLabels, spo
  * the words and draws the payload; the host prepares the payload and decides.
  * It is presentational: props and callbacks only, no client and no store.
  *
- * - **Exactly what is sent.** A send shows From, every recipient with its
- *   send-list match, Bcc on its own emphasised row, Reply-To, the subject,
- *   the thread it replies to and the whole body. Nothing is clamped or
- *   summarised. A long body scrolls inside the card, behind a sticky
- *   "↓ n more lines" cue, and Allow stays enabled (M3).
+ * - **Exactly what is sent** (#4214): a send shows exactly the fields Gmail's
+ *   `send_message` takes, To, Cc, Bcc, the subject, the conversation it joins
+ *   and the whole body, each recipient with its send-list match and Bcc on
+ *   its own emphasised row. From is the connected account, with a line that
+ *   Gmail's signature is off. A send carries no Reply-To and no send-as
+ *   address, so it has no row for either. Nothing is clamped or summarised.
+ *   A long body scrolls inside the card, behind a sticky "↓ n more lines"
+ *   cue, and Allow stays enabled (M3).
  * - **Irreversible is different in words, glyph and what is absent**: its
  *   badge says it can't be undone, its risk line says what it does, Allow
  *   names the verb and the object, and there is no standing choice and no
- *   `a` key, neither printed nor bound (M4, `googleApprovalKeys`). Sending,
- *   deleting a draft and trashing are always irreversible; a modify or a
- *   draft save is whatever the host classified it as.
+ *   `a` key, neither printed nor bound (M4, `googleApprovalKeys`). Sending
+ *   and trashing are always irreversible; a modify or a draft save is
+ *   whatever the host classified it as.
  * - **A reversible card** offers the one standing choice its chat allows,
  *   under the buttons, as its own row with a note saying where it lives.
  * - **A tainted chat** puts the taint banner above the payload (M5).
  * - **Untrusted text** (addresses, display names, the subject, the
  *   In-Reply-To ids, the thread's subject, an affected message's sender and
  *   subject) is drawn through `Field`: isolated, with every hidden character
- *   shown as its marker. The head's send-as address shows its markers too.
+ *   shown as its marker. The head's From address shows its markers too.
  *   Gmail's message and draft ids, which the host validates, are plain text.
  * - **The body is drawn literally** (#4215 F1, plan §4: a send is bound to
  *   the exact approved bytes): one numbered row per line, every character as
@@ -72,6 +75,12 @@ export interface GoogleMailMessage {
   /** The whole plain-text body. */
   body: string;
 }
+
+/**
+ * Exactly what a send carries (#4214): the fields of Gmail's `send_message`.
+ * From is the connected account; a send has no Reply-To and no threading header.
+ */
+export type GoogleMailSendMessage = Omit<GoogleMailMessage, "replyTo" | "inReplyTo">;
 
 /** The original a reply answers, as the host read it: Google quotes it below the draft, in its own format. Its body is untrusted text. */
 export interface GoogleQuotedOriginal {
@@ -130,11 +139,9 @@ export interface GoogleMailSendProps extends Shared {
   operation: "gmail.draft.send";
   /** Always irreversible; accepted so a card can be spread in, and ignored. */
   effect?: "irreversible";
-  /** The verified send-as identity the host sends as. */
-  sendAs: GoogleMailbox;
-  /** The account's alias in the owner's policy. */
-  accountAlias?: string;
-  message: GoogleMailMessage;
+  /** Exactly the fields Gmail sends. From is the connected account. */
+  message: GoogleMailSendMessage;
+  /** The conversation the send joins (`replyThreadId`), or null for a new one. */
   threadId: string | null;
   /** The thread replied to, when the host shows it. */
   thread?: GoogleMailThread | null;
@@ -160,14 +167,6 @@ export interface GoogleMailDraftSaveProps extends Shared, Standing {
   undoUnavailable?: GoogleUndoUnavailable | null;
 }
 
-export interface GoogleMailDraftDeleteProps extends Shared {
-  operation: "gmail.draft.delete";
-  effect?: "irreversible";
-  draftId: string;
-  /** The draft's message, when the host shows it. */
-  message?: GoogleMailMessage | null;
-}
-
 export interface GoogleMailTrashProps extends Shared {
   operation: "gmail.trash";
   effect?: "irreversible";
@@ -188,7 +187,6 @@ export interface GoogleMailModifyProps extends Shared, Standing {
 export type GoogleMailApprovalCardProps =
   | GoogleMailSendProps
   | GoogleMailDraftSaveProps
-  | GoogleMailDraftDeleteProps
   | GoogleMailTrashProps
   | GoogleMailModifyProps;
 
@@ -258,9 +256,18 @@ function matchFor(matches: readonly GoogleRecipientMatch[] | undefined, field: "
   return matches.find((m) => m.field === field && m.address.toLowerCase() === lower) ?? null;
 }
 
-function InReplyTo({ thread, inReplyTo, threadId }: { thread?: GoogleMailThread | null; inReplyTo: readonly string[]; threadId: string | null }) {
+/** The conversation's id as a send names it (`replyThreadId`): Gmail's own id, so plain text. */
+function ThreadId({ threadId }: { threadId: string }) {
+  return (
+    <div style={{ ...MONO, color: color.inkDim }} data-google-thread-id="">
+      {threadId}
+    </div>
+  );
+}
+
+function InReplyTo({ thread, inReplyTo, threadId, showId = false }: { thread?: GoogleMailThread | null; inReplyTo: readonly string[]; threadId: string | null; showId?: boolean }) {
   if (thread) {
-    return (
+    const line = (
       <div style={LINE}>
         {thread.subject ? <Field text={thread.subject} /> : <span style={MUTED_ITALIC}>— no subject</span>}
         {thread.date ? (
@@ -269,6 +276,22 @@ function InReplyTo({ thread, inReplyTo, threadId }: { thread?: GoogleMailThread 
             <When date={thread.date} />
           </span>
         ) : null}
+      </div>
+    );
+    // A send also names the conversation by the id it sends (`replyThreadId`).
+    if (!showId || !threadId) return line;
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+        {line}
+        <ThreadId threadId={threadId} />
+      </div>
+    );
+  }
+  if (showId && threadId) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+        <div style={{ ...LINE, color: color.inkMute }}>an existing conversation</div>
+        <ThreadId threadId={threadId} />
       </div>
     );
   }
@@ -286,18 +309,19 @@ function InReplyTo({ thread, inReplyTo, threadId }: { thread?: GoogleMailThread 
 
 function Envelope(p: {
   message: GoogleMailMessage;
-  /** A send: the summary says who gets it, and each recipient shows its match. */
+  /**
+   * A send (#4214): the summary says who gets it, each recipient shows its
+   * match, From says it is the account with Gmail's signature off, and the
+   * conversation the send joins is named by its id.
+   */
   sends: boolean;
   matches?: readonly GoogleRecipientMatch[];
-  sendAs?: GoogleMailbox;
   thread?: GoogleMailThread | null;
   threadId: string | null;
   /** Show "In reply to" even when there is nothing to reply to ("new conversation"). */
   replyRow: boolean;
 }) {
   const m = p.message;
-  const fromMatch: GoogleRecipientMatch | undefined =
-    p.sendAs && p.sendAs.address.toLowerCase() === m.from.address.toLowerCase() ? { field: "to", address: m.from.address, entry: "self" } : undefined;
   const hidden = hiddenSummary([
     ["From", [m.from.address, m.from.displayName]],
     ["To", m.to.flatMap((x) => [x.address, x.displayName])],
@@ -317,7 +341,12 @@ function Envelope(p: {
       <dl className="bk-gma-env">
         <dt style={CAPS}>From</dt>
         <dd>
-          <Address mailbox={m.from} field="from" match={fromMatch} />
+          <Address mailbox={m.from} field="from" />
+          {p.sends ? (
+            <div style={{ ...META, color: color.inkDim }} data-google-signature-off="">
+              Your connected account. Gmail's signature is off.
+            </div>
+          ) : null}
         </dd>
         <dt style={CAPS}>To</dt>
         <dd>{m.to.length > 0 ? rows("to", m.to) : <span style={{ ...LINE, ...MUTED_ITALIC }}>— nobody</span>}</dd>
@@ -360,7 +389,7 @@ function Envelope(p: {
           <>
             <dt style={CAPS}>In reply to</dt>
             <dd>
-              <InReplyTo thread={p.thread} inReplyTo={m.inReplyTo} threadId={p.threadId} />
+              <InReplyTo thread={p.thread} inReplyTo={m.inReplyTo} threadId={p.threadId} showId={p.sends} />
             </dd>
           </>
         ) : null}
@@ -504,58 +533,6 @@ function QuotedOriginal({ original }: { original: GoogleQuotedOriginal }) {
         {GOOGLE_QUOTED_NOTE}
       </p>
       <ScrollBody body={original.body} caption={`Message ${original.messageId} · as read`} quoted />
-    </div>
-  );
-}
-
-/**
- * A draft about to be deleted: its first six rows, the last fading when there
- * is more, and "Show whole draft", which opens the rest in place. The same
- * literal rows as a send. Nothing is sent.
- */
-function ClampedBody({ body }: { body: string }) {
-  const clamp = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
-  const [cut, setCut] = useState(false);
-  useLayoutEffect(() => {
-    const el = clamp.current;
-    if (!el || open) return;
-    const measure = () => setCut(el.scrollHeight > el.clientHeight + 1);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(measure);
-    watch.observe(el);
-    // The clamp's own box is fixed, so content that grows inside it (a font load re-wrapping a line) only shows on the content's box.
-    if (el.firstElementChild) watch.observe(el.firstElementChild);
-    return () => watch.disconnect();
-  }, [open, body]);
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }} data-google-body="">
-      <div style={META} data-google-body-header="">
-        {bodyHeader(body)}
-      </div>
-      {body === "" ? (
-        <p style={{ ...LINE, ...MUTED_ITALIC }}>— This draft has no text body.</p>
-      ) : (
-        <div style={{ ...DRAFT_BOX, padding: "8px 12px 6px", display: "flex", flexDirection: "column", gap: 4 }}>
-          <div style={PROVENANCE}>Saved draft · not sent</div>
-          <div ref={clamp} className={open ? undefined : "bk-gma-clamp"} data-cut={!open && cut ? "" : undefined} data-google-body-clamp="">
-            <LiteralBody body={body} />
-          </div>
-          {!open && cut ? (
-            <button
-              type="button"
-              className="bk-text-btn"
-              data-tone="inherit"
-              aria-expanded={false}
-              onClick={() => setOpen(true)}
-              style={{ alignSelf: "flex-start", font: `500 12px/20px ${font.body}`, color: color.inkDim, textDecoration: "none" }}
-            >
-              Show whole draft
-            </button>
-          ) : null}
-        </div>
-      )}
     </div>
   );
 }
@@ -729,7 +706,7 @@ function draw(p: GoogleMailApprovalCardProps): Drawn {
       return {
         tool: "Send email",
         icon: "mail",
-        target: `as ${spoken(p.sendAs.address)}${p.accountAlias ? ` (${p.accountAlias})` : ""}`,
+        target: `from ${spoken(p.message.from.address)}`,
         effect: "irreversible",
         send: true,
         allow: "Send email",
@@ -737,7 +714,8 @@ function draw(p: GoogleMailApprovalCardProps): Drawn {
         risk: "Sends email. It cannot be unsent.",
         body: (
           <>
-            <Envelope message={p.message} sends matches={p.recipientMatches} sendAs={p.sendAs} thread={p.thread} threadId={p.threadId} replyRow />
+            {/* A send has no Reply-To and no threading header: none is drawn, whatever the props carry. */}
+            <Envelope message={{ ...p.message, replyTo: [], inReplyTo: [] }} sends matches={p.recipientMatches} thread={p.thread} threadId={p.threadId} replyRow />
             <ScrollBody body={p.message.body} caption="Brain's draft · not sent" />
           </>
         ),
@@ -782,24 +760,6 @@ function draw(p: GoogleMailApprovalCardProps): Drawn {
         standing: standingLabel([{ kind: "drafts" }], p.tainted),
       };
     }
-    case "gmail.draft.delete":
-      return {
-        tool: "Delete draft",
-        icon: "trash",
-        target: `draft ${p.draftId}`,
-        effect: "irreversible",
-        send: false,
-        allow: "Delete draft",
-        deny: "Keep draft",
-        risk: "Deletes the draft. Brain can't bring it back.",
-        body: p.message ? (
-          <>
-            <Envelope message={p.message} sends={false} threadId={null} replyRow={false} />
-            <ClampedBody body={p.message.body} />
-          </>
-        ) : null,
-        standing: null,
-      };
     case "gmail.trash": {
       const n = p.messages.length;
       return {

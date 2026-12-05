@@ -13,10 +13,9 @@
  *
  * 1. Write availability: a host built without write state refuses the four
  *    write tools `transport_incompatible/writes_unavailable` before input,
- *    audit or I/O. With it, send, draft delete and trash still refuse so
- *    (#4214), before any state, card or request, and with no audit line.
+ *    audit or I/O.
  * 2. Input: the strict schema (`parseGoogleToolCall`) identifies the operation.
- *    A modify or a draft save enters the write engine (`./write-engine.ts`),
+ *    A modify, a draft save, a send or a trash enters the write engine (`./write-engine.ts`),
  *    whose factories (`./gmail-writes.ts`) pre-read and write through this
  *    host's MCP client: a pre-read Google asks approval for is answered as any
  *    read is, and Google's confirmation of a write is answered only from the

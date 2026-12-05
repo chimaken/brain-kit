@@ -9,9 +9,9 @@
  * account, a credential or an endpoint. Names, descriptions and schemas are
  * fixed whatever the host's configuration, so configuring Google never
  * changes a session's tools (D44): every tool is always listed and decides
- * availability when it is called. Modify and draft create, reply and update
- * run over Google's MCP write tools (#4213); send, draft delete and trash
- * answer `transport_incompatible/writes_unavailable` until #4214 ports them.
+ * availability when it is called. Every write runs over Google's MCP write
+ * tools: modify and draft create, reply and update (#4213), send and trash
+ * (#4214). There is no draft delete: Google's server has no tool for it.
  *
  * Two views. A `structured` payload carries only host-validated typed values:
  * Gmail-minted ids, label ids and the owner's label names (escaped), RFC 3339
@@ -167,8 +167,8 @@ export type GmailReadPayload = z.infer<typeof GMAIL_READ_PAYLOAD_SCHEMA>;
 
 /**
  * Why a call did nothing. The host's reasons beside the decision function's
- * causes: `writes_unavailable` (`transport_incompatible`: send, draft delete
- * and trash until the MCP write port #4214), `no_host` (no host handler in this turn), a host
+ * causes: `writes_unavailable` (`transport_incompatible`: a host that keeps
+ * no Google write state), `no_host` (no host handler in this turn), a host
  * availability reason from the token credential (`token_missing`,
  * `token_unreadable`, …), `cursor` (a cursor this conversation was not given,
  * or one that expired), `connection_changed` (the cursor's account identity or
@@ -198,14 +198,16 @@ const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
 const modifySuccess = z.strictObject({ ...writeBase, tool: z.literal(GMAIL_TOOL_NAMES.modify), operation: z.literal("gmail.modify"),
   result: z.strictObject({ message_ids: changedMessages, add_label_ids: labelDelta, remove_label_ids: labelDelta }) });
 /**
- * A modify that stopped at its first failed call (#4213): one `update_message_labels`
- * call per message, so the messages before it changed and keep their inverses.
+ * A modify or trash that stopped at its first failed call (#4213, #4214): one
+ * `update_message_labels` or `trash_message` call per message, so the messages
+ * before it changed (a modify's keep their inverses; a trash records none).
  * `unknown_message_ids` holds the failed call's message when it may have run.
  */
 export const GMAIL_MODIFY_PARTIAL_SCHEMA = z.strictObject({
   changed_message_ids: changedMessages, unchanged_message_ids: changedMessages, unknown_message_ids: z.array(messageId).max(1),
 });
 export type GmailModifyPartial = z.infer<typeof GMAIL_MODIFY_PARTIAL_SCHEMA>;
+/** A trash moved exactly these messages, one `trash_message` call each (#4214). */
 const trashSuccess = z.strictObject({ ...writeBase, effect: z.literal("irreversible"), tool: z.literal(GMAIL_TOOL_NAMES.trash), operation: z.literal("gmail.trash"),
   result: z.strictObject({ message_ids: changedMessages }) });
 /**
@@ -224,11 +226,13 @@ export const GMAIL_UNDO_UNAVAILABLE_SCHEMA = z.strictObject({
 export type GmailUndoUnavailable = z.infer<typeof GMAIL_UNDO_UNAVAILABLE_SCHEMA>;
 const draftSaveSuccess = z.strictObject({ ...writeBase, tool: z.literal(GMAIL_TOOL_NAMES.draft), operation: z.literal("gmail.draft.save"),
   result: z.strictObject({ draft_id: draftId, fingerprint, undo_unavailable: GMAIL_UNDO_UNAVAILABLE_SCHEMA.optional() }) });
-const draftDeleteSuccess = z.strictObject({ ...writeBase, effect: z.literal("irreversible"), tool: z.literal(GMAIL_TOOL_NAMES.draft), operation: z.literal("gmail.draft.delete"),
-  result: z.strictObject({ draft_id: draftId }) });
+/**
+ * A send (#4214): the draft its fields were read from, which stays in Drafts
+ * (Google's server has no draft-delete tool), and the message Google sent.
+ */
 const sendSuccess = z.strictObject({ ...writeBase, effect: z.literal("irreversible"), tool: z.literal(GMAIL_TOOL_NAMES.send), operation: z.literal("gmail.draft.send"),
-  result: z.strictObject({ draft_id: draftId, message_id: messageId, thread_id: threadId.nullable(), draft_deleted: z.boolean().nullable().optional() }) });
-export const GOOGLE_WRITE_SUCCESS_SCHEMA = z.union([modifySuccess, trashSuccess, draftSaveSuccess, draftDeleteSuccess, sendSuccess]);
+  result: z.strictObject({ draft_id: draftId, message_id: messageId, thread_id: threadId.nullable() }) });
+export const GOOGLE_WRITE_SUCCESS_SCHEMA = z.union([modifySuccess, trashSuccess, draftSaveSuccess, sendSuccess]);
 export type GoogleWriteSuccess = z.infer<typeof GOOGLE_WRITE_SUCCESS_SCHEMA>;
 
 /** One strict JSON envelope; operations without an implementation still refuse. */
@@ -237,8 +241,9 @@ export const GOOGLE_RESULT_SCHEMAS = {
   [GMAIL_TOOL_NAMES.read]: z.union([success(GMAIL_TOOL_NAMES.read, GMAIL_READ_PAYLOAD_SCHEMA), refusal]),
   [GMAIL_TOOL_NAMES.modify]: z.union([modifySuccess,
     z.strictObject({ ok: z.literal(false), tool: z.literal(GMAIL_TOOL_NAMES.modify), error: GOOGLE_ERROR_SCHEMA, partial: GMAIL_MODIFY_PARTIAL_SCHEMA }), refusal]),
-  [GMAIL_TOOL_NAMES.trash]: z.union([trashSuccess, refusal]),
-  [GMAIL_TOOL_NAMES.draft]: z.union([draftSaveSuccess, draftDeleteSuccess,
+  [GMAIL_TOOL_NAMES.trash]: z.union([trashSuccess,
+    z.strictObject({ ok: z.literal(false), tool: z.literal(GMAIL_TOOL_NAMES.trash), error: GOOGLE_ERROR_SCHEMA, partial: GMAIL_MODIFY_PARTIAL_SCHEMA }), refusal]),
+  [GMAIL_TOOL_NAMES.draft]: z.union([draftSaveSuccess,
     z.strictObject({ ok: z.literal(false), tool: z.literal(GMAIL_TOOL_NAMES.draft), error: GOOGLE_ERROR_SCHEMA, draft_id: draftId }), refusal]),
   [GMAIL_TOOL_NAMES.send]: z.union([sendSuccess, refusal]),
 } as const;
@@ -247,7 +252,8 @@ export type GoogleToolResult =
   | { ok: true; tool: typeof GMAIL_TOOL_NAMES.search; result: GmailSearchPayload }
   | { ok: true; tool: typeof GMAIL_TOOL_NAMES.read; result: GmailReadPayload }
   | GoogleWriteSuccess
-  | { ok: false; tool: typeof GMAIL_TOOL_NAMES.modify; error: GoogleToolError; partial: GmailModifyPartial }
+  /** A modify or trash that stopped at its first failed call: what changed, what did not, and what may have (#4213, #4214). */
+  | { ok: false; tool: typeof GMAIL_TOOL_NAMES.modify | typeof GMAIL_TOOL_NAMES.trash; error: GoogleToolError; partial: GmailModifyPartial }
   /** A draft save whose outcome is unknown after Google answered with the draft's id: that draft, never verified (#4213). */
   | { ok: false; tool: typeof GMAIL_TOOL_NAMES.draft; error: GoogleToolError; draft_id: string }
   | { ok: false; tool: GmailToolName; error: GoogleToolError };
@@ -299,15 +305,15 @@ export const GMAIL_TRASH_CONTRACT = defineToolContract({
 export const GMAIL_DRAFT_CONTRACT = defineToolContract({
   name: GMAIL_TOOL_NAMES.draft,
   input: GMAIL_DRAFT_INPUT,
-  description: `Create, reply to, update or delete a plain-text Gmail draft; a reply takes its recipients and quote from the thread. ${asks} ${refusals}`,
+  description: `Create, reply to or update a plain-text Gmail draft; a reply takes its recipients and subject from the message, and Gmail adds a quote of it below. ${asks} ${refusals}`,
   brief: name => `- Write or change a plain-text Gmail draft with \`${name}\`.`,
 });
 
 export const GMAIL_SEND_CONTRACT = defineToolContract({
   name: GMAIL_TOOL_NAMES.send,
   input: GMAIL_SEND_INPUT,
-  description: `Send one Gmail draft exactly as it is, after the owner approves the whole message. ${refusals}`,
-  brief: name => `- Send a Gmail draft with \`${name}\`; the owner approves the exact message.`,
+  description: `Send a plain-text Gmail draft's recipients, subject and body from the account, after the owner approves exactly what goes; the draft stays in Drafts. ${refusals}`,
+  brief: name => `- Send a Gmail draft with \`${name}\`; the owner approves exactly what goes.`,
 });
 
 /** All six contracts, in the catalog's roster order. */
@@ -344,9 +350,10 @@ export const GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA = z.strictObject({ error: GOOGL
  * reject HTML, attachments and unreadable fields before construction. Its digest
  * binds the complete prepared message, and `bytes` is that message's UTF-8 size.
  * A draft card's message is exactly what the host composes and sends; the
- * quote Google appends to a reply is never predicted here (#4213). MCP drafts
- * carry no Reply-To and no threading headers brain-kit reads, so those lists
- * are empty for them. */
+ * quote Google appends to a reply is never predicted here (#4213). A send
+ * card's message is exactly the `send_message` input, and its digest and
+ * size are those of that input (#4214). MCP drafts carry no Reply-To and no
+ * threading headers brain-kit reads, so those lists are empty for them. */
 export interface GoogleApprovalMessage {
   digest: string;
   bytes: number;
@@ -417,17 +424,28 @@ export const GOOGLE_MAIL_APPROVAL_SCHEMA = z.discriminatedUnion("operation", [
     "only update has a destination draft").refine(p => p.action !== "reply" || p.thread_id !== null, "reply requires its thread")
     .refine(p => p.action === "reply" || p.quoted_original === undefined, "only a reply has an original Google quotes")
     .refine(p => p.action === "update" || p.undo_unavailable === undefined, "only an update can lack an undo") }),
-  z.strictObject({ ...approvalBase, operation: z.literal("gmail.draft.delete"), effect: z.literal("irreversible"),
-    payload: z.strictObject({ draft_id: draftId, digest }) }),
   z.strictObject({ ...approvalBase, operation: z.literal("gmail.draft.send"), effect: z.literal("irreversible"), payload: z.strictObject({
-    draft_id: draftId, thread_id: threadId.nullable(), send_as: mailbox, message: GOOGLE_APPROVAL_MESSAGE_SCHEMA,
-    /** Display-only host metadata; optional for earlier card producers. */
-    account_alias: z.string().min(1).max(64).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/).optional(),
+    /** The draft the fields were read from: never sent by id, and kept in Drafts after the send. */
+    draft_id: draftId,
+    /** The `replyThreadId` sent: the conversation the draft replies in, or null for a new one. */
+    thread_id: threadId.nullable(),
+    /**
+     * Exactly the `send_message` fields (#4214): To, Cc and Bcc as plain
+     * addresses, the subject and the full text body. From is the connected
+     * account; a send carries no Reply-To and no threading header.
+     */
+    message: GOOGLE_APPROVAL_MESSAGE_SCHEMA,
+    /** Gmail's signature is never appended (`includeSignature: false`). */
+    include_signature: z.literal(false),
+    /** Each recipient's `gmail.send_to` entry; a display-only explanation of the host's check. */
     recipient_matches: z.array(z.strictObject({
       field: z.enum(["to", "cc", "bcc"]), address: z.string().min(1).max(GMAIL_LIMITS.mailboxChars),
       entry: z.string().min(1).max(GMAIL_LIMITS.mailboxChars).nullable(),
     })).max(3 * GMAIL_LIMITS.recipientsPerField).optional(),
-  }).refine(p => p.send_as.address === p.message.from.address, "sender must match verified send-as") }),
+  }).refine(p => p.message.reply_to.length === 0 && p.message.in_reply_to.length === 0 && p.message.references.length === 0,
+    "a send carries no Reply-To or threading header")
+    .refine(p => p.message.from.display_name === null && [...p.message.to, ...p.message.cc, ...p.message.bcc].every(m => m.display_name === null),
+      "a send carries plain addresses only") }),
 ]).superRefine((card, ctx) => {
   if ((card.effect === "irreversible" && (card.offers.allow_always || card.offers.allow_for_session)) ||
       (card.tainted && card.offers.allow_always) || (!card.tainted && card.offers.allow_for_session)) {

@@ -26,3 +26,4 @@ export * from "./policy.js";
 export * from "./decision.js";
 
 export { GooglePreparationError } from "./write-preparation.js";
+export { MCP_NOT_DISPATCHED } from "./pre-request.js";

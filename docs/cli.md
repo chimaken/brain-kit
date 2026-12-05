@@ -417,7 +417,7 @@ change's inverse kept in `BRAIN_GOOGLE_LEDGER`.
 | `google gmail labels` | Structured labels, with hidden labels omitted |
 | `google gmail modify <message-id…> [--add LABELS] [--remove LABELS]` | Changes INBOX, UNREAD, STARRED or user labels by id, one message at a time; a run that stops at a failed message says which changed |
 | `google gmail draft create --to ADDRESS --subject TEXT --body TEXT` | Creates a plain-text draft and prints its id and fingerprint |
-| `google gmail draft update\|reply …`, `google gmail send`, `draft delete`, `trash` | Refuse: a draft update needs a hosted card and a reply a hosted conversation; send, draft delete and trash wait for their MCP port (#4214) |
+| `google gmail draft update\|reply …`, `google gmail send`, `trash` | Refuse: a draft update and a reply need a hosted conversation, and send and trash always need the owner's card there, so each refuses before any credential, ledger or request |
 
 With `--json`, each command prints one `{ ok, operation, data }` or
 `{ ok: false, operation, error }` envelope; a Gmail write's refusal may add

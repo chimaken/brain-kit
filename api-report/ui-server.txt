@@ -640,7 +640,7 @@ signatures (every public export and the types it is made of)
   FlatAttributes (packages/ui-server/src/observability/types.ts)
     export type FlatAttributes = Record<string, string | number | boolean>;
   GMAIL_OPERATIONS (packages/common/src/google/catalog.ts)
-    const GMAIL_OPERATIONS: readonly ["gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list", "gmail.modify", "gmail.trash", "gmail.draft.save", "gmail.draft.delete", "gmail.draft.send"];
+    const GMAIL_OPERATIONS: readonly ["gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list", "gmail.modify", "gmail.trash", "gmail.draft.save", "gmail.draft.send"];
   GOOGLE_POLICY_MODES (packages/common/src/google/policy.ts)
     const GOOGLE_POLICY_MODES: readonly ["deny", "ask", "allow"];
   GOOGLE_READ_ITEM_GAP_CAUSES (packages/ui-server/src/google/read-grants.ts)
@@ -864,7 +864,6 @@ signatures (every public export and the types it is made of)
                 effect: z.ZodLiteral<"reversible">;
                 inverseId: z.ZodNullable<z.ZodString>;
                 operation: z.ZodEnum<{
-                    "gmail.draft.delete": "gmail.draft.delete";
                     "gmail.draft.get": "gmail.draft.get";
                     "gmail.draft.save": "gmail.draft.save";
                     "gmail.draft.send": "gmail.draft.send";
@@ -935,7 +934,6 @@ signatures (every public export and the types it is made of)
                     callId: z.ZodString;
                     effect: z.ZodLiteral<"irreversible">;
                     operation: z.ZodEnum<{
-                        "gmail.draft.delete": "gmail.draft.delete";
                         "gmail.draft.get": "gmail.draft.get";
                         "gmail.draft.save": "gmail.draft.save";
                         "gmail.draft.send": "gmail.draft.send";
@@ -1580,7 +1578,6 @@ signatures (every public export and the types it is made of)
                 }>>;
             }, z.core.$strict>>;
             operations: z.ZodOptional<z.ZodRecord<z.ZodEnum<{
-                "gmail.draft.delete": "gmail.draft.delete";
                 "gmail.draft.get": "gmail.draft.get";
                 "gmail.draft.save": "gmail.draft.save";
                 "gmail.draft.send": "gmail.draft.send";
