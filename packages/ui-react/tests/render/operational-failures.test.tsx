@@ -60,7 +60,7 @@ test("a refused inbox acknowledgement is reported and the inbox is read again", 
     activityInboxAck: async () => { throw new Error("503 Service Unavailable"); },
     activityInboxAckAll: async () => { throw new Error("503 Service Unavailable"); },
   } as unknown as BrainApi;
-  const store = createActivityStore({ api, apiBase: () => "", request: async () => new Response(null, { status: 404 }), storage: () => null, storageKey: (key) => key });
+  const store = createActivityStore({ api, apiBase: () => "", request: async () => new Response(null, { status: 404 }), storage: () => null, storageKey: (key) => key, watchSignIn: () => () => false });
   try {
     await store.getState().loadInbox();
     expect(store.getState().inbox).toEqual([intent]);
@@ -109,7 +109,7 @@ test("an inbox that cannot be read is reported once per outage, not on every pol
   const warnings = captureWarnings();
   let up = false;
   const api = { activityInbox: async () => { if (!up) throw new Error("503 Service Unavailable"); return { intents: [] }; } } as unknown as BrainApi;
-  const store = createActivityStore({ api, apiBase: () => "", request: async () => new Response(null, { status: 404 }), storage: () => null, storageKey: (key) => key });
+  const store = createActivityStore({ api, apiBase: () => "", request: async () => new Response(null, { status: 404 }), storage: () => null, storageKey: (key) => key, watchSignIn: () => () => false });
   try {
     await store.getState().loadInbox();
     await store.getState().loadInbox();

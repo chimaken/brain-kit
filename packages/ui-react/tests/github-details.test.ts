@@ -3,16 +3,23 @@
  * internal route, the page or the host's typed error back, and a
  * same-origin avatar URL. No caching and no GitHub origin anywhere.
  */
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import type { GithubDetailPage } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { fetchGithubDetailPage, githubAvatarUrl } from "../src/lib/github-details.js";
+import { createBrainUiRoot, type BrainUiRoot } from "../src/root.js";
 
 const page: GithubDetailPage = { kind: "detail_page", repository: "odysseus/ithaca", number: 8, part: "files", total_count: null, next_cursor: "2",
   fetched_at: "2026-07-12T12:00:00.000Z", items: [{ filename: "bow/string.ts", previous_filename: null, status: "modified", additions: 3, deletions: 1, changes: 4 }] };
 
+const roots: BrainUiRoot[] = [];
+afterEach(() => { for (const root of roots.splice(0)) root.dispose(); });
+
+/** A real root that never signed in, its requests answered by `answer`. */
 function root(answer: () => Response) {
   const urls: string[] = [];
-  return { urls, root: { apiBase: () => "/api", request: async (url: string) => { urls.push(url); return answer(); } } };
+  const brain = createBrainUiRoot({ storage: null, request: async (url) => { urls.push(url); return answer(); } });
+  roots.push(brain);
+  return { urls, root: brain };
 }
 
 describe("fetchGithubDetailPage", () => {
@@ -32,7 +39,7 @@ describe("fetchGithubDetailPage", () => {
     expect(garbled).toMatchObject({ ok: false, error: { code: "upstream_error", reason: "host_malformed" } });
     const proxied = await fetchGithubDetailPage(root(() => new Response("<html>", { status: 504 })).root, { sessionId: "s", repository: "odysseus/ithaca", number: 7, part: "comments" });
     expect(proxied, "the host's own status is never GitHub's").toMatchObject({ ok: false, error: { code: "upstream_error", reason: "host_http_504" } });
-    const silent = await fetchGithubDetailPage({ apiBase: () => "/api", request: async () => { throw new TypeError("offline"); } }, { sessionId: "s", repository: "odysseus/ithaca", number: 7, part: "comments" });
+    const silent = await fetchGithubDetailPage(root(() => { throw new TypeError("offline"); }).root, { sessionId: "s", repository: "odysseus/ithaca", number: 7, part: "comments" });
     expect(silent).toMatchObject({ ok: false, error: { code: "upstream_error", reason: "host_no_answer" } });
     const refused = root(() => Response.json(page));
     expect(await fetchGithubDetailPage(refused.root, { sessionId: "s", repository: "../ithaca", number: 7, part: "comments" })).toMatchObject({ ok: false, error: { code: "invalid_input" } });

@@ -16,8 +16,9 @@ function setup(answer: number | Error) {
   return root.stores.file;
 }
 
-for (const [answer, kind] of [[new TypeError("offline"), "unreachable"], [403, "forbidden"], [500, "unknown"], [413, "too-large"], [401, "unauthenticated"]] as const) {
-  test(`artifact ${kind} is typed uncertainty rather than expiry or backend copy`, async () => {
+// A 401 here ends no sign-in: this root never signed in (#5467).
+for (const [answer, kind] of [[new TypeError("offline"), "unreachable"], [403, "forbidden"], [500, "unknown"], [413, "too-large"], [401, "unknown"]] as const) {
+  test(`artifact ${kind} (${answer instanceof Error ? "no answer" : `HTTP ${answer}`}) is typed uncertainty rather than expiry or backend copy`, async () => {
     const file = setup(answer);
     await file.getState().openFile(path);
     expect(file.getState().contentFailure?.kind, "STRUCTURED_ARTIFACT_OUTCOME").toBe(kind);

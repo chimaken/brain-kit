@@ -4,6 +4,18 @@ import { disposeTracks } from "./draft-tracks.js";
 import { disposeFiles } from "./draft-files.js";
 import { registerUpdateHold } from "./update-holds.js";
 
+/**
+ * Start watching the root's sign-in. The check it returns says whether that
+ * sign-in ended since: the lock's epoch moved on, or its phase left
+ * `active`. Only the root's own auth state says so (#5429, #5467). An abort
+ * or a 401 alone does not: a transport can abort for its own reasons, and a
+ * 401 on a root that never signed in ends nothing.
+ */
+export function watchSignIn(lock: Pick<ReturnType<typeof createAuthLock>, "epoch" | "state">): () => boolean {
+  const epoch = lock.epoch();
+  return () => epoch !== lock.epoch() || lock.state.getState().phase !== "active";
+}
+
 /** The ordered warm-auth transition (#1018, #578 §1). No account content is kept here. */
 export function createAuthLock(root: BrainUiServices, lifecycle: { drop(): void; restore(): void }) {
   const state = createStore(() => ({ phase: "active" as "active" | "saving" | "locked" | "restoring", revoked: false, snapshotFailed: false, savedThroughMs: null as number | null }));

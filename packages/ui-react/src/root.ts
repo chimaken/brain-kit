@@ -14,7 +14,7 @@ import { registerBuiltInUpdateHolds } from "./lib/update-holds.js";
 import type { LocalCaptureSink } from "./voice/local-capture.js";
 import { createLocalPartitions, type LocalPartitions } from "./lib/local-partitions.js";
 import { createRecordingStore, type RecordingStore } from "./lib/recordings.js";
-import { createAuthLock } from "./lib/auth-lock.js";
+import { createAuthLock, watchSignIn } from "./lib/auth-lock.js";
 import { createLocalWork, type LocalWork } from "./lib/local-work.js";
 import { createLocalWorkFlow } from "./lib/local-work-flow.js";
 import { shareNotificationZoneReports } from "./lib/push-registration.js";
@@ -191,6 +191,8 @@ export function createRoot(
     storage: () => options.storage !== undefined ? options.storage
       : typeof localStorage === "undefined" ? null : localStorage,
     storageKey: (key) => prefix ? `${prefix}:${key}` : key,
+    // Only called once the root is built, so the auth lock is there.
+    watchSignIn: () => watchSignIn(authLock!),
   });
   // A roster change invalidates known old ratios and dismissal even while
   // their conversation/page is not visible. The persisted preference carries

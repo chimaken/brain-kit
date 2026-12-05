@@ -13,6 +13,7 @@ import { Button, Callout, Icon, IconButton, Overlay, Placeholder, TextButton } f
 import { ChevronLeft } from "../icons.js";
 import type { BrainUiRoot } from "../../root.js";
 import { useBrainUiRoot } from "../../root-context.js";
+import { watchSignIn } from "../../lib/auth-lock.js";
 
 interface MarkedBy { label: string | null; you: boolean }
 type MarkDetail =
@@ -21,10 +22,12 @@ type MarkDetail =
 interface MarkRow { path: string; marked: true; markedAt: number; missing: boolean; markedBy?: MarkedBy }
 
 /**
- * What one host request came back as. `uncertain`: it may or may not have
- * applied. `unknown`: it failed in a way this client cannot explain, an abort
- * or a 401 while the sign-in is still active (#5429); a change may or may
- * not have applied.
+ * What one host request came back as. `unreachable`: no answer came, or a
+ * change was never sent. `uncertain`: a change may or may not have applied.
+ * `unknown`: it failed in a way this client cannot explain, an abort or a
+ * 401 while the sign-in is still active (#5429), or a read the host answered
+ * with a status this sort does not name (#5474); a change may or may not
+ * have applied.
  */
 type Failure = "unsupported" | "not-found" | "forbidden" | "owner-required" | "unreachable" | "uncertain" | "unknown" | "signed-out";
 type Reply<T> = { ok: true; value: T } | { ok: false; failure: Failure };
@@ -35,11 +38,9 @@ async function call<T>(root: BrainUiRoot, path: string, init?: RequestInit, vali
   // A request never sent changed nothing; one whose reply was lost may have.
   if (init?.method && init.method !== "GET" && typeof navigator !== "undefined" && navigator.onLine === false) return { ok: false, failure: "unreachable" };
   // Only the root's own auth state says a sign-in ended while this request
-  // was out: its epoch moved on or its phase left `active` (#5429). A
-  // transport can abort for its own reasons, and a 401 on a cold root
-  // expires nothing.
-  const epoch = root.authLock.epoch();
-  const signedOut = () => epoch !== root.authLock.epoch() || root.authLock.state.getState().phase !== "active";
+  // was out (#5429). A transport can abort for its own reasons, and a 401 on
+  // a cold root expires nothing.
+  const signedOut = watchSignIn(root.authLock);
   let response: Response;
   try { response = await root.request(`${root.apiBase()}${path}`, { credentials: "include", cache: "no-store", ...init }); }
   catch (error) {
@@ -50,6 +51,9 @@ async function call<T>(root: BrainUiRoot, path: string, init?: RequestInit, vali
     return { ok: false, failure: !init?.method || init.method === "GET" ? "unreachable" : "uncertain" };
   }
   const body = await response.json().catch(() => null) as ({ error?: string } & T) | null;
+  // The sign-in can also end while the body is decoded. The root then refuses
+  // the body, and the empty one left is not the host's answer (#5467).
+  if (signedOut()) return { ok: false, failure: "signed-out" };
   // A success that isn't this route's shape is a server that doesn't have it.
   if (response.ok) return body && valid(body) ? { ok: true, value: body } : { ok: false, failure: "unsupported" };
   // A server without the feature answers its generic not-found, never this route's own JSON error.
@@ -57,8 +61,10 @@ async function call<T>(root: BrainUiRoot, path: string, init?: RequestInit, vali
   if (response.status === 405) return { ok: false, failure: "unsupported" };
   if (response.status === 403) return { ok: false, failure: body?.error === "owner_required" ? "owner-required" : "forbidden" };
   if (response.status === 400) return { ok: false, failure: "forbidden" };
-  if (response.status === 401) return { ok: false, failure: signedOut() ? "signed-out" : "unknown" };
-  return { ok: false, failure: !init?.method || init.method === "GET" ? "unreachable" : "uncertain" };
+  // A 401 that ended the sign-in was read as a sign-out above. This one ended nothing.
+  if (response.status === 401) return { ok: false, failure: "unknown" };
+  // The host answered: a read it failed names no cause (#5474), and a change may have applied.
+  return { ok: false, failure: !init?.method || init.method === "GET" ? "unknown" : "uncertain" };
 }
 const query = (path: string) => `?path=${encodeURIComponent(path)}`;
 const record = (body: unknown): body is Record<string, unknown> => typeof body === "object" && body !== null;
@@ -90,7 +96,7 @@ function baseName(path: string): string { return path.split("/").pop() ?? path; 
 type ListState =
   | { status: "loading" }
   | { status: "ready"; marks: MarkRow[]; canClear: boolean }
-  | { status: "refused" } | { status: "offline" } | { status: "unknown" } | { status: "unsupported" };
+  | { status: "refused" } | { status: "offline" } | { status: "unknown" };
 
 interface MarksContext {
   list: ListState;
@@ -121,10 +127,11 @@ export function UntrustedMarksProvider({ children }: { children: ReactNode }) {
     const mine = ++generation.current;
     const reply = await readList(root);
     if (mine !== generation.current) return;
+    // `offline` only when no answer came. Any answer the list cannot use, a
+    // host without the list included, names no cause (#5474).
     setList(reply.ok ? { status: "ready", marks: reply.value.marks, canClear: reply.value.canClear }
-      : reply.failure === "unsupported" ? { status: "unsupported" }
       : reply.failure === "forbidden" || reply.failure === "owner-required" ? { status: "refused" }
-      : reply.failure === "signed-out" ? { status: "loading" } : reply.failure === "unknown" ? { status: "unknown" } : { status: "offline" });
+      : reply.failure === "signed-out" ? { status: "loading" } : reply.failure === "unreachable" ? { status: "offline" } : { status: "unknown" });
   }, [root]);
   useEffect(() => {
     void refresh();
@@ -252,7 +259,8 @@ async function settle(root: BrainUiRoot, intent: Intent, path: string, onCheckin
     case "unsupported": case "uncertain": case "unknown": {
       onChecking();
       const check = await readMark(root, path);
-      if (!check.ok) return { done: false, phase: { kind: "still-unknown" } };
+      // A read that failed because the sign-in ended: the sign-in flow takes over (#5467).
+      if (!check.ok) return check.failure === "signed-out" ? { done: false, signedOut: true, phase: { kind: "confirm" } } : { done: false, phase: { kind: "still-unknown" } };
       const applied = intent === "mark" ? check.value.marked : !check.value.marked;
       // The host shows the intent applied: that is the result. Otherwise nothing
       // changed, and the read that says so just reached the host: the words name no cause.
@@ -476,7 +484,7 @@ export function MarkedUntrustedList({ onAllFiles, onFind }: { onAllFiles(): void
       </div>
       {list.status === "loading" ? <div className="px-3 py-2" role="group" aria-label="Loading marked files"><Placeholder variant="loading" lines={3} bordered={false} pad={4} /></div>
         : list.status === "refused" ? <p className="px-4 py-4 text-sm text-foreground">This list isn't available with your current access.</p>
-        : list.status === "offline" || list.status === "unsupported" || list.status === "unknown" ? <div className="px-4 py-4">
+        : list.status === "offline" || list.status === "unknown" ? <div className="px-4 py-4">
             <p className="text-sm text-foreground">{list.status === "unknown" ? "Couldn't load this list." : "Can't reach your brain right now."}</p>
             <div className="mt-3"><Button label="Try again" tone="ghost" size="md" block={false} reach onClick={() => void marks.refresh()} /></div>
           </div>

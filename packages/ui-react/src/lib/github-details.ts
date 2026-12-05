@@ -3,6 +3,7 @@ import {
   type GithubDetailError, type GithubDetailPage, type GithubDetailPart,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { BrainUiServices } from "../root.js";
+import { watchSignIn } from "./auth-lock.js";
 
 /** How long one detail request may take before it counts as no answer. */
 const DETAIL_CALL_TIMEOUT_MS = 20_000;
@@ -32,10 +33,10 @@ const failed = (code: GithubDetailError["code"], reason: string | null, message:
  * credential may not read stay apart, though the card draws both as gone.
  * When the host answered with no typed error, `fetchGithubDetailPage` made
  * the error itself: no answer, an answer that is not the page asked for, an
- * error status, or a 401. Those report in words of their own that name no
- * sender and no cause this client cannot know. `noun` names the part, as
- * the card does ("line comments"). Nothing here adds the repository, the
- * number or any of the object's text.
+ * error status, or a 401 that ended the root's sign-in. Those report in words
+ * of their own that name no sender and no cause this client cannot know.
+ * `noun` names the part, as the card does ("line comments"). Nothing here
+ * adds the repository, the number or any of the object's text.
  */
 export function detailFailureReport(error: GithubDetailError, noun: string): { code: string; message: string } {
   if (error.code === "upstream_error" && error.reason !== null) {
@@ -56,12 +57,13 @@ export function detailFailureReport(error: GithubDetailError, noun: string): { c
  * Every failure resolves to the host's typed error, or `upstream_error` when
  * the host did not answer with one.
  */
-export async function fetchGithubDetailPage(root: Pick<BrainUiServices, "apiBase" | "request">, input: GithubDetailRequest): Promise<GithubDetailResult> {
+export async function fetchGithubDetailPage(root: Pick<BrainUiServices, "apiBase" | "request" | "authLock">, input: GithubDetailRequest): Promise<GithubDetailResult> {
   const repository = parseGithubRepository(input.repository);
   if (!repository || !Number.isSafeInteger(input.number) || input.number < 1) return failed("invalid_input", "object", "That is not a GitHub issue or pull request.");
   const path = [input.sessionId, "github", repository.owner, repository.repo, String(input.number), input.part].map(encodeURIComponent).join("/");
   const query = input.cursor ? `?${new URLSearchParams({ cursor: input.cursor })}` : "";
   const timeout = AbortSignal.timeout(DETAIL_CALL_TIMEOUT_MS);
+  const signedOut = watchSignIn(root.authLock);
   let response: Response;
   try {
     response = await root.request(`${root.apiBase()}/sessions/${path}${query}`, { cache: "no-store",
@@ -78,7 +80,9 @@ export async function fetchGithubDetailPage(root: Pick<BrainUiServices, "apiBase
   }
   const error = GITHUB_DETAIL_ERROR_RESPONSE_SCHEMA.safeParse(json);
   if (error.success) return { ok: false, error: error.data.error };
-  if (response.status === 401) return failed("unavailable", "authentication", "Sign in again to load more.");
+  // Only the root's own auth state says the sign-in ended (#5467). A 401 that
+  // ended nothing is an error status like any other.
+  if (response.status === 401 && signedOut()) return failed("unavailable", "authentication", "Sign in again to load more.");
   return failed("upstream_error", `host_http_${response.status}`, `The host could not load this (HTTP ${response.status}).`);
 }
 

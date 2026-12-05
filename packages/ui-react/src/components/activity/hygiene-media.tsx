@@ -6,6 +6,7 @@ import { useBrainUiRoot } from "../../root-context.js";
 import { useInboxStore } from "../../stores/inbox-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { ApiRequestError } from "../../lib/api-client.js";
+import { watchSignIn } from "../../lib/auth-lock.js";
 import { isEditableTarget, singleKey } from "../../lib/single-key.js";
 import { ImageViewer } from "../images/image-viewer.js";
 import type { HygieneController } from "./hygiene-review.js";
@@ -359,6 +360,7 @@ export function MediaFinding({ item, controller: c }: { item: InboxActionItem; c
     aborter.current = abort;
     setPreview({ state: "checking", requestId, row: target, text: input });
     const sentVersion = root.stores.inbox.getState().items[item.id]?.version ?? item.version;
+    const signedOut = watchSignIn(root.authLock);
     try {
       const response = await root.api.hygienePreview(
         { itemId: item.id, optionId: option.id, expectedVersion: sentVersion, input: needsText(target) ? input : null, requestId },
@@ -377,11 +379,18 @@ export function MediaFinding({ item, controller: c }: { item: InboxActionItem; c
         if (latest.current === requestId) void run(target, input, true);
         return;
       }
+      // A 401 says the sign-in ended only when the root's own auth state agrees (#5467).
+      // A 403 names review authority only when it carries the review route's own refusal.
+      const answered = error instanceof ApiRequestError ? error.status : undefined;
+      const refusal = error instanceof ApiRequestError && answered === 403 ? error.body : undefined;
+      const refusedAuthority = typeof refusal === "object" && refusal !== null && (refusal as { error?: unknown }).error === "Unauthorized";
       setPreview({
         state: "failed", requestId, row: target, text: input,
-        message: error instanceof ApiRequestError && (error.status === 401 || error.status === 403)
+        message: answered === 401 && signedOut()
           ? "You're signed out or this device can't review. Nothing was changed."
-          : "Couldn't prepare a preview. Nothing was changed.",
+          : refusedAuthority
+            ? "This device can't review. Nothing was changed."
+            : "Couldn't prepare a preview. Nothing was changed.",
       });
     }
   }

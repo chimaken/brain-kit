@@ -4,6 +4,7 @@ import type { LocalWork } from "../src/lib/local-work.js";
 import { createBrainApi } from "../src/lib/api-client.js";
 import { updateHeld } from "../src/lib/update-holds.js";
 import { TRACKER_STORAGE_KEY } from "../src/lib/trackers.js";
+import { watchSignIn } from "../src/lib/auth-lock.js";
 
 // Renderer discovery is independent of the request whose auth lifetime is tested.
 function withBootstrap(request: (url: string) => Promise<Response>) {
@@ -21,6 +22,21 @@ function work(root: BrainUiRoot, resume: () => Promise<boolean>) {
   root.stores.connection.getState().setVpnStatus("connected", "odysseus-key");
 }
 async function lock(root: BrainUiRoot) { await root.authLock.expire(); root.authLock.dropContext(); }
+
+test("a sign-in that ended and came back since the watch began still reads as ended (#5467)", async () => {
+  const root = createBrainUiRoot({ storage: null });
+  try {
+    work(root, async () => true);
+    const signedOut = watchSignIn(root.authLock);
+    expect(signedOut(), "WATCH_SIGN_IN_UNCHANGED_IS_ACTIVE").toBe(false);
+    await lock(root);
+    expect(signedOut(), "WATCH_SIGN_IN_LOCKED_HAS_ENDED").toBe(true);
+    expect(await root.authLock.signedIn("odysseus-key"), "SIGNED_IN_AGAIN").toBe(true);
+    expect(root.authLock.state.getState().phase, "THE_NEW_SIGN_IN_IS_ACTIVE").toBe("active");
+    expect(signedOut(), "WATCH_SIGN_IN_ENDED_THEN_RESTORED_HAS_ENDED").toBe(true);
+    expect(watchSignIn(root.authLock)(), "A_WATCH_BEGUN_IN_THE_NEW_SIGN_IN_IS_ACTIVE").toBe(false);
+  } finally { root.dispose(); }
+});
 
 test("expiry during restoration invalidates completion and keeps context locked", async () => {
   const pending = deferred<boolean>(); const root = createBrainUiRoot({ storage: null });

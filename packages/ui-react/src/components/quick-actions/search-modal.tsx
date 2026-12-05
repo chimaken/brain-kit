@@ -6,7 +6,8 @@ import { Kbd } from "../layout/kbd.js";
 import { useFileStore } from "../../stores/file-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import type { BrainSearchHit } from "../../lib/api-client.js";
-import { useBrainApi } from "../../root-context.js";
+import { useBrainUiRoot } from "../../root-context.js";
+import { watchSignIn } from "../../lib/auth-lock.js";
 import { useFinePointer } from "../../hooks/use-fine-pointer.js";
 import { SearchHitCard } from "../chat/tool-cards/search-results.js";
 import { openableSearchPath } from "../../lib/search-results.js";
@@ -25,7 +26,8 @@ export function SearchPanel({
   open: boolean;
   onClose: () => void;
 }) {
-  const api = useBrainApi();
+  const root = useBrainUiRoot();
+  const api = root.api;
   const [query, setQuery] = useState("");
   const [state, setState] = useState<State>("idle");
   const [resultQuery, setResultQuery] = useState("");
@@ -75,6 +77,7 @@ export function SearchPanel({
     controllerRef.current = controller;
 
     setState("loading");
+    const signedOut = watchSignIn(root.authLock);
     try {
       const res = await api.brainSearch(q, {
         limit: LIMIT,
@@ -88,14 +91,18 @@ export function SearchPanel({
       setState("done");
     } catch (err: any) {
       // A superseded request is not a failure — the newer one owns the state.
-      if (err?.name === "AbortError" || controller.signal.aborted) return;
-      setError(err?.message || "Search failed");
+      if (controller.signal.aborted) return;
+      // A sign-in that ended while the search was out: the sign-in flow takes
+      // over. Only the root's own auth state says so (#5467).
+      if (signedOut()) return;
+      // An abort this panel did not ask for names no cause.
+      setError(err?.name === "AbortError" ? "Search failed" : err?.message || "Search failed");
       setResults([]);
       setState("error");
     } finally {
       if (controllerRef.current === controller) controllerRef.current = null;
     }
-  }, [cancelSearch, api]);
+  }, [cancelSearch, api, root]);
 
   // Fresh panel every time it opens: stale results from a previous query would
   // otherwise flash before the first search lands.

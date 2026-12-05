@@ -1,10 +1,10 @@
 /**
- * What three views conclude from a failed request (#5429), rendered in
- * happy-dom against a real root. Only the transport is a fixture: a request
- * passed through `BrainUiRootOptions.request`, or an api passed through
- * `BrainUiRootOptions.api` built on one. A sign-out is the root's own auth
- * state, its phase leaving `active`; an abort or a 401 that ends no sign-in
- * is shown in words that claim no cause. Odysseus fixtures only.
+ * What views conclude from a failed request (#5429, #5467, #5474), rendered
+ * in happy-dom against a real root. Only the transport is a fixture: a
+ * request passed through `BrainUiRootOptions.request`, or an api passed
+ * through `BrainUiRootOptions.api` built on one. A sign-out is the root's own
+ * auth state, its phase leaving `active`; an abort or a 401 that ends no
+ * sign-in is shown in words that claim no cause. Odysseus fixtures only.
  */
 import { registerRequestFailureDom, unregisterRequestFailureDom } from "./request-failure-dom.js";
 import { overlayGeometry } from "./overlay-geometry.js";
@@ -19,6 +19,8 @@ import { MarkedUntrustedList, UntrustedMarksProvider, useUntrustedToolbar } from
 import { HygienePrivateDetails } from "../../src/components/activity/hygiene-private-details.js";
 import type { HygieneController } from "../../src/components/activity/hygiene-review.js";
 import { DraftIndicator } from "../../src/components/chat/draft-indicator.js";
+import { MediaFinding } from "../../src/components/activity/hygiene-media.js";
+import { SearchPanel } from "../../src/components/quick-actions/search-modal.js";
 import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 import { until } from "../../../../tests/helpers/until.js";
 
@@ -131,6 +133,67 @@ describe("the Marked untrusted list", () => {
     expect(loading(view), "SIGNED_OUT_LIST_WAITS").not.toBeNull();
     expect(text(view), "SIGNED_OUT_LIST_CLAIMS_NOTHING").not.toContain("Couldn't load this list.");
     expect(text(view)).not.toContain("Can't reach your brain");
+  });
+
+  test("a sign-in that ends while the list's body is decoded is a sign-out, not a host without the list", async () => {
+    // Every list read answers in full, but its body is held until the test lets it go.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let decoding = 0;
+    const held = () => {
+      const response = Response.json({ marks: [], canClear: true });
+      const decode = response.json.bind(response);
+      Object.defineProperty(response, "json", { configurable: true, writable: true, value: async () => { decoding++; await gate; return decode(); } });
+      return response;
+    };
+    const root = boot({ request: transport({ "GET /api/files/untrusted/list": held }) });
+    const out = watchRequests(root);
+    signIn(root);
+    const view = render(root, <List />);
+    // The provider and the list each read once: both bodies are being decoded.
+    await act(async () => { await until(() => decoding === 2, "both list reads decoding their bodies"); });
+    await act(async () => { void root.authLock.expire(); release(); });
+    await settled(out);
+    await drawn(() => expect(phase(root), "SIGN_IN_ENDED").toBe("locked"));
+    expect(loading(view), "DECODE_SIGN_OUT_LIST_WAITS").not.toBeNull();
+    expect(text(view), "DECODE_SIGN_OUT_CLAIMS_NOTHING").not.toContain("Can't reach your brain");
+    expect(text(view)).not.toContain("Couldn't load this list.");
+  });
+
+  /**
+   * Answers the list cannot use. The host answered each one, so none of them
+   * says the brain can't be reached (#5474).
+   */
+  const ANSWERED: Record<string, Route> = {
+    "a 500": () => Response.json({ error: "internal_error" }, { status: 500 }),
+    "a 404 without the route's own error": () => new Response("No such harbour", { status: 404 }),
+    "a 404 with the route's own error": () => Response.json({ error: "not_found" }, { status: 404 }),
+    "a 405": () => new Response(null, { status: 405 }),
+    "a 200 whose body is not the list": () => Response.json({ rows: "Penelope's loom" }),
+  };
+  for (const [answer, reply] of Object.entries(ANSWERED)) {
+    test(`${answer} is an answer: the list says it couldn't load, never that the brain can't be reached`, async () => {
+      const root = boot({ request: transport({ "GET /api/files/untrusted/list": reply }) });
+      const out = watchRequests(root);
+      signIn(root);
+      const view = render(root, <List />);
+      await settled(out);
+      expect(phase(root), "SIGN_IN_STILL_ACTIVE").toBe("active");
+      expect(text(view), "ANSWERED_LIST_CLAIMS_NO_UNREACHABLE_BRAIN").not.toContain("Can't reach your brain right now.");
+      expect(text(view), "ANSWERED_LIST_NAMES_NO_CAUSE").toContain("Couldn't load this list.");
+      expect(view.queryAllByRole("button", { name: "Try again" }), "ANSWERED_LIST_OFFERS_RETRY").toHaveLength(1);
+    });
+  }
+
+  test("no answer at all is the one failure where the list says the brain can't be reached", async () => {
+    const root = boot({ request: transport({ "GET /api/files/untrusted/list": () => { throw new TypeError("The ship is lost at sea."); } }) });
+    const out = watchRequests(root);
+    signIn(root);
+    const view = render(root, <List />);
+    await settled(out);
+    expect(phase(root), "SIGN_IN_STILL_ACTIVE").toBe("active");
+    expect(text(view), "NO_ANSWER_SAYS_UNREACHABLE").toContain("Can't reach your brain right now.");
+    expect(view.queryAllByRole("button", { name: "Try again" }), "NO_ANSWER_OFFERS_RETRY").toHaveLength(1);
   });
 });
 
@@ -303,6 +366,49 @@ describe("one file's untrusted mark", () => {
     expect(failure(page), "UNAPPLIED_CLEAR_NAMES_NO_CAUSE").toBe("Couldn't make the change. Nothing has changed yet.");
     expect(page.baseElement.querySelector("[data-untrusted-cue]"), "UNAPPLIED_CLEAR_KEEPS_THE_CUE").not.toBeNull();
   });
+
+  /**
+   * A mark or a clear whose reply the transport aborted, then the read that
+   * settles it. `reread` answers that read: the first detail read, before
+   * the change was sent, is always the file's mark as it was.
+   */
+  function rereadAfter(intent: "mark" | "clear", reread: (root: BrainUiRoot) => Response): BrainUiRoot {
+    let sent = false;
+    let root!: BrainUiRoot;
+    root = boot({ request: transport({
+      "GET /api/files/untrusted/list": list,
+      "GET /api/files/untrusted": () => sent ? reread(root) : detail(intent === "clear"),
+      [intent === "mark" ? "PUT /api/files/untrusted" : "DELETE /api/files/untrusted"]: () => { sent = true; throw transportAbort(); },
+    }) });
+    return root;
+  }
+  const endSignIn = (marked: boolean) => (root: BrainUiRoot) => { void root.authLock.expire(); return detail(marked); };
+  /** The toolbar control that opens each confirmation, and the confirmation's action. */
+  const control = { mark: { name: "Mark untrusted", action: "Mark untrusted" }, clear: { name: "Untrusted: clear mark", action: "Clear mark" } } as const;
+
+  for (const intent of ["mark", "clear"] as const) {
+    test(`a sign-in that ends while a ${intent}'s re-read is out is a sign-out: the dialog closes and says nothing`, async () => {
+      const root = rereadAfter(intent, endSignIn(intent === "clear"));
+      const out = watchRequests(root);
+      signIn(root);
+      const page = view(root);
+      await confirm(page, out, control[intent].name, control[intent].action);
+      await drawn(() => expect(phase(root), "SIGN_IN_ENDED").toBe("locked"));
+      expect(failure(page), "SIGNED_OUT_REREAD_CLAIMS_NOTHING").toBeNull();
+      expect(page.baseElement.querySelector("dialog[open]"), "SIGNED_OUT_REREAD_CLOSES_THE_DIALOG").toBeNull();
+    });
+
+    test(`a ${intent}'s re-read that fails while the sign-in stays active is no sign-out: the dialog still couldn't check`, async () => {
+      const root = rereadAfter(intent, () => { throw transportAbort(); });
+      const out = watchRequests(root);
+      signIn(root);
+      const page = view(root);
+      await confirm(page, out, control[intent].name, control[intent].action);
+      expect(phase(root), "SIGN_IN_STILL_ACTIVE").toBe("active");
+      expect(failure(page), "ACTIVE_REREAD_STILL_UNKNOWN").toBe("Still couldn't check. Try again.");
+      expect(page.baseElement.querySelector("dialog[open]"), "ACTIVE_REREAD_KEEPS_THE_DIALOG").not.toBeNull();
+    });
+  }
 });
 
 describe("a managed worktree's private details", () => {
@@ -454,5 +560,159 @@ describe("the draft indicator's Check again", () => {
     expect(phase(root), "SIGN_IN_ENDED").toBe("locked");
     expect(checked, "SIGNED_OUT_CHECK_SAYS_NOTHING").toBeNull();
     expect(text(page)).not.toContain("Couldn't reach the brain");
+  });
+});
+
+describe("a file's load", () => {
+  const RAFT = "notes/raft-plans.md";
+  /** A brain whose file content answers with `content`; the tree around it loads. */
+  const files = (content: Route) => transport({
+    "GET /api/files/resolve": () => Response.json({ ancestors: [] }),
+    "GET /api/files/tree": () => Response.json({ entries: [] }),
+    "GET /api/files/content": content,
+  });
+  const failed = (root: BrainUiRoot) => ({ kind: root.stores.file.getState().contentFailure?.kind, words: root.stores.file.getState().contentError });
+
+  test("a 401 on a root with no sign-in to end is no sign-out: the file couldn't be opened", async () => {
+    const root = boot({ request: files(unauthorized) });
+    await root.stores.file.getState().openFile(RAFT);
+    expect(phase(root), "NO_SIGN_IN_ENDED").toBe("active");
+    expect(failed(root), "COLD_401_FILE_NAMES_NO_CAUSE").toEqual({ kind: "unknown", words: "Couldn't open this file." });
+  });
+
+  test("a 401 that ends the sign-in is a sign-out: sign in to open this file", async () => {
+    const root = boot({ request: files(unauthorized) });
+    signIn(root);
+    await root.stores.file.getState().openFile(RAFT);
+    expect(phase(root), "SIGN_IN_ENDED").toBe("locked");
+    expect(failed(root), "SIGNED_OUT_FILE_ASKS_FOR_SIGN_IN").toEqual({ kind: "unauthenticated", words: "Sign in to open this file." });
+  });
+
+  /** A file that opens, then its preview check: a HEAD on its raw bytes that answers 401. */
+  async function previewChecked(root: BrainUiRoot): Promise<void> {
+    await root.stores.file.getState().openFile(RAFT);
+    const content = root.stores.file.getState().currentContent;
+    expect(content?.path, "THE_FILE_OPENED").toBe(RAFT);
+    await root.stores.file.getState().checkPreview(content!);
+  }
+  const opens = () => transport({
+    "GET /api/files/resolve": () => Response.json({ ancestors: [] }),
+    "GET /api/files/tree": () => Response.json({ entries: [] }),
+    "GET /api/files/content": () => Response.json({ path: RAFT, kind: "binary", mime: "application/pdf", size: 42, mtime: 0 }),
+    "HEAD /api/files/content": () => new Response(null, { status: 401 }),
+  });
+
+  test("a preview check's 401 on a root with no sign-in to end is no sign-out either", async () => {
+    const root = boot({ request: opens() });
+    await previewChecked(root);
+    expect(phase(root), "NO_SIGN_IN_ENDED").toBe("active");
+    expect(failed(root), "COLD_401_PREVIEW_CHECK_NAMES_NO_CAUSE").toEqual({ kind: "unknown", words: "Couldn't open this file." });
+  });
+
+  test("a preview check's 401 that ends the sign-in is a sign-out", async () => {
+    const root = boot({ request: opens() });
+    signIn(root);
+    await previewChecked(root);
+    expect(phase(root), "SIGN_IN_ENDED").toBe("locked");
+    expect(failed(root), "SIGNED_OUT_PREVIEW_CHECK_ASKS_FOR_SIGN_IN").toEqual({ kind: "unauthenticated", words: "Sign in to open this file." });
+  });
+});
+
+describe("a media finding's preview", () => {
+  const TIDES = "inbox/ithaca-tide-table.dat";
+  const item = {
+    id: "hygiene-ithaca-tides", version: 1, status: "pending", queue: "actions",
+    payload: { detail: TIDES }, options: [{ id: "media-delete", label: "Delete" }], hygiene: { finding: { path: TIDES } },
+  } as unknown as InboxActionItem;
+  const controller = { refresh: async () => {}, command: async () => {}, onSent: () => {}, focus: 0 } as unknown as HygieneController;
+  const PREVIEW = "POST /api/hygiene/review/preview";
+  const alert = (page: RenderResult) => page.baseElement.querySelector("[data-media-alert]")?.textContent ?? "";
+  /** Choose Delete, which previews at once, and wait until the preview has failed and says so. */
+  async function preview(root: BrainUiRoot): Promise<RenderResult> {
+    const page = render(root, <MediaFinding item={item} controller={controller} />);
+    fireEvent.click(page.getByRole("radio", { name: "Delete" }));
+    await drawn(() => expect(alert(page), "THE_PREVIEW_FAILED").not.toBe(""));
+    return page;
+  }
+
+  test("a 401 on a root with no sign-in to end is no sign-out: the preview couldn't be prepared", async () => {
+    const root = boot({ request: transport({ [PREVIEW]: unauthorized }) });
+    const page = await preview(root);
+    expect(phase(root), "NO_SIGN_IN_ENDED").toBe("active");
+    expect(alert(page), "COLD_401_PREVIEW_NAMES_NO_CAUSE").toBe("Couldn't prepare a preview. Nothing was changed.");
+  });
+
+  test("a 401 that ends the sign-in is a sign-out: the preview says so", async () => {
+    const root = boot({ request: transport({ [PREVIEW]: unauthorized }) });
+    signIn(root);
+    const page = await preview(root);
+    expect(phase(root), "SIGN_IN_ENDED").toBe("locked");
+    expect(alert(page), "SIGNED_OUT_PREVIEW_SAYS_SIGNED_OUT").toBe("You're signed out or this device can't review. Nothing was changed.");
+  });
+
+  test("the host's own review-authority 403 while the sign-in stays active names the authority, not a sign-out", async () => {
+    const root = boot({ request: transport({ [PREVIEW]: () => Response.json({ error: "Unauthorized" }, { status: 403 }) }) });
+    signIn(root);
+    const page = await preview(root);
+    expect(phase(root), "SIGN_IN_STAYS_ACTIVE").toBe("active");
+    expect(alert(page), "ROUTE_403_NAMES_REVIEW_AUTHORITY").toBe("This device can't review. Nothing was changed.");
+  });
+
+  test("a 403 without the host's own refusal names no cause", async () => {
+    const root = boot({ request: transport({ [PREVIEW]: () => new Response("Forbidden", { status: 403 }) }) });
+    signIn(root);
+    const page = await preview(root);
+    expect(phase(root), "SIGN_IN_STAYS_ACTIVE").toBe("active");
+    expect(alert(page), "UNNAMED_403_NAMES_NO_CAUSE").toBe("Couldn't prepare a preview. Nothing was changed.");
+  });
+});
+
+describe("the search panel", () => {
+  const SEARCH = "GET /api/brain/search";
+  /**
+   * Open the panel, type a query and wait until the search has been sent and
+   * its failure has reached the panel: the transport answers at once, and a
+   * timer turn later every step after it has run.
+   */
+  async function search(root: BrainUiRoot, sent: () => number): Promise<RenderResult> {
+    const page = render(root, <SearchPanel open onClose={() => {}} />);
+    type(page.getByPlaceholderText("Search your brain...") as HTMLInputElement, "loom");
+    await act(async () => {
+      await until(() => sent() === 1, "the search sent");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    return page;
+  }
+  /**
+   * Type into a controlled input. happy-dom's value tracker does not drive
+   * React's onChange (`changeControlledInput`, in `smoke-harness.tsx`, says
+   * so), so this calls the mounted input's own handler: the panel still owns
+   * every step that follows.
+   */
+  function type(input: HTMLInputElement, value: string): void {
+    const props = Object.entries(input).find(([key]) => key.startsWith("__reactProps$"))?.[1] as { onChange?: (event: unknown) => void } | undefined;
+    if (!props?.onChange) throw new Error("the search field has no onChange handler");
+    act(() => props.onChange!({ target: { value } }));
+  }
+
+  test("an abort the transport chose, while the sign-in stays active, is no superseded search: the panel says it failed", async () => {
+    let sent = 0;
+    const root = boot({ request: transport({ [SEARCH]: () => { sent++; throw transportAbort(); } }) });
+    signIn(root);
+    const page = await search(root, () => sent);
+    expect(phase(root), "SIGN_IN_STILL_ACTIVE").toBe("active");
+    expect(text(page), "FOREIGN_ABORT_SEARCH_IS_NOT_DROPPED").toContain("Search failed");
+    expect(text(page), "FOREIGN_ABORT_SEARCH_NAMES_NO_CAUSE").not.toContain("The rowers stopped mid-stroke");
+  });
+
+  test("a sign-in that ends while the search is out is a sign-out: the panel says nothing", async () => {
+    let sent = 0;
+    let root!: BrainUiRoot;
+    root = boot({ request: transport({ [SEARCH]: () => { sent++; void root.authLock.expire(); return Response.json({ results: [] }); } }) });
+    signIn(root);
+    const page = await search(root, () => sent);
+    await drawn(() => expect(phase(root), "SIGN_IN_ENDED").toBe("locked"));
+    expect(text(page), "SIGNED_OUT_SEARCH_SAYS_NOTHING").not.toContain("Search failed");
+    expect(text(page)).not.toContain("Account context changed");
   });
 });

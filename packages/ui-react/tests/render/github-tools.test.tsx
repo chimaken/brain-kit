@@ -520,7 +520,8 @@ describe("on-demand detail", () => {
     [404, { error: { code: "not_found", reason: "not_in_session", message: "This pull request is not part of this chat.", reset_at: null } }, "not part of this chat"],
     [404, { error: { code: "not_found", reason: "not_pull_request", message: "That is an issue, not a pull request.", reset_at: null } }, "not a pull request"],
     [503, { error: { code: "unavailable", reason: "credential_rejected", message: "GitHub rejected the host's GitHub tools credential.", reset_at: null } }, "rejected the host's GitHub tools credential"],
-    [401, {}, "Sign in again to load more."],
+    // This root never signed in: a 401 ends no sign-in, so it is an error status like any other (#5467).
+    [401, {}, "The host could not load this (HTTP 401)."],
   ] as const) {
     test(`a ${status} ${"error" in body ? `${body.error.code}/${body.error.reason}` : "with no body"} reads in the host's words`, async () => {
       answer = () => Response.json(body, { status });
@@ -833,7 +834,8 @@ describe("a failed detail page reports its cause (#5457)", () => {
     another: { label: "a 200 with another part's page", reply: () => page("checks", []), state: "refused", report: unreadable("files") },
     proxy: { label: "an unreadable 504 from a proxy", reply: () => new Response("<html>", { status: 504 }), state: "refused", report: refused("files") },
     untyped: { label: "a 500 whose JSON is no typed error", reply: () => Response.json({ error: "The loom is tangled." }, { status: 500 }), state: "refused", report: refused("files") },
-    unsigned: { label: "a 401 with no typed error", reply: () => Response.json({}, { status: 401 }), state: "refused", report: signedOut("files") },
+    // No sign-in to end: an error status like any other (#5467).
+    unsigned: { label: "a 401 with no typed error", reply: () => Response.json({}, { status: 401 }), state: "refused", report: refused("files") },
   } satisfies Record<string, Shape>;
 
   const FILE = { filename: "armoury/bow.md", previous_filename: null, status: "modified", additions: 12, deletions: 3, changes: 15 };
@@ -893,6 +895,27 @@ describe("a failed detail page reports its cause (#5457)", () => {
       expect(deck.reports, "GITHUB_DETAIL_REPORTS_ITS_KIND").toEqual([shape.report]);
     });
   }
+
+  test("a 401 on a root with no sign-in to end is no sign-out: the card asks no one to sign in", async () => {
+    answer = SHAPES.unsigned.reply;
+    const deck = cards([["pr", envelope("read", pull())]]);
+    await press(deck.tab("pr", /Files/));
+    expect(deck.root.authLock.state.getState().phase, "NO_SIGN_IN_ENDED").toBe("active");
+    expect(deck.box("pr").textContent, "COLD_401_DETAIL_ASKS_NO_SIGN_IN").not.toContain("Sign in again");
+    expect(deck.box("pr").textContent, "COLD_401_DETAIL_NAMES_NO_CAUSE").toContain("The host could not load this (HTTP 401).");
+    expect(deck.reports, "COLD_401_DETAIL_REPORTS_AN_ERROR_STATUS").toEqual([refused("files")]);
+  });
+
+  test("a 401 that ends the sign-in is a sign-out: the card asks to sign in again, and reports it", async () => {
+    // Only the files page answers 401: a 401 to anything the signed-in root reads first would end the sign-in before it is asked.
+    answer = (url) => url.endsWith("/files") ? SHAPES.unsigned.reply() : new Response("{}", { status: 404 });
+    const deck = cards([["pr", envelope("read", pull())]]);
+    deck.root.stores.connection.getState().setVpnStatus("connected", "odysseus-key");
+    await press(deck.tab("pr", /Files/));
+    expect(deck.root.authLock.state.getState().phase, "SIGN_IN_ENDED").toBe("locked");
+    expect(deck.box("pr").textContent, "SIGNED_OUT_DETAIL_ASKS_FOR_SIGN_IN").toContain("Sign in again to load more.");
+    expect(deck.reports, "SIGNED_OUT_DETAIL_REPORTS_NOT_SIGNED_IN").toEqual([signedOut("files")]);
+  });
 
   test("a not_found and a forbidden, both drawn as gone, report different codes", async () => {
     // Two cards of one pull request ask for the same part: only the kinds keep the reports apart.

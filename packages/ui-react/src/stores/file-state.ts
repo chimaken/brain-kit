@@ -83,9 +83,14 @@ export interface FileLoadFailure {
   size?: number;
 }
 
-function observedFailure(error: unknown): FileLoadFailure {
+/**
+ * `signedOut`: the root's sign-in ended while the load was out. Only the
+ * root's own auth state says so (#5467): a 401 that ended nothing, on a root
+ * that never signed in, names no cause.
+ */
+function observedFailure(error: unknown, signedOut: boolean): FileLoadFailure {
   if (error instanceof ApiRequestError) {
-    if (error.status === 401) return { kind: "unauthenticated" };
+    if (error.status === 401) return { kind: signedOut ? "unauthenticated" : "unknown" };
     if (error.status === 403) return { kind: "forbidden" };
     if (error.status === 404) return { kind: "not-found" };
     if (error.status === 413) {
@@ -169,8 +174,8 @@ export function createFileStore(env: StoreEnvironment) {
   let cacheEpoch = 0;
   let previewChecks = new WeakMap<FileContentResponse, Promise<boolean>>();
 
-  function failureUpdate(path: string, error: unknown, state: FileState): Partial<FileState> {
-    const failure = observedFailure(error);
+  function failureUpdate(path: string, error: unknown, state: FileState, signedOut: boolean): Partial<FileState> {
+    const failure = observedFailure(error, signedOut);
     const scratch = failure.kind === "not-found" ? scratchPath(path) : null;
     if (scratch) {
       nextScratchTurn(scratch);
@@ -264,6 +269,7 @@ export function createFileStore(env: StoreEnvironment) {
       const request = new AbortController();
       fileRequest = request;
       const ownsRequest = () => fileRequest === request && !request.signal.aborted;
+      const signedOut = env.watchSignIn();
       const normalized = path.replace(/^\/+/, "").replace(/\\/g, "/");
       set({ currentPath: normalized, contentLoading: true, contentError: null, contentFailure: null, contentExpired: false, currentContent: null, treeExpanded: false });
 
@@ -305,7 +311,7 @@ export function createFileStore(env: StoreEnvironment) {
         // Same guard: a failure for a file the user already left must not
         // replace the file they are now looking at with an error.
         if (!ownsRequest()) return;
-        set(failureUpdate(normalized, err, get()));
+        set(failureUpdate(normalized, err, get(), signedOut()));
       } finally {
         await ancestorsPromise;
       }
@@ -323,15 +329,16 @@ export function createFileStore(env: StoreEnvironment) {
       if (!ownsPreview()) return Promise.resolve(false);
       const pending = previewChecks.get(content);
       if (pending) return pending;
+      const signedOut = env.watchSignIn();
       const check = (async () => {
         try {
           const url = html ? `${apiBase()}/files/html?path=${encodeURIComponent(content.path)}` : `${apiBase()}/files/content?path=${encodeURIComponent(content.path)}&raw=1`;
           const response = await fetch(url, { method: "HEAD", signal: owner!.signal });
           if (!ownsPreview()) return false;
           if (response.ok) return true;
-          set(failureUpdate(content.path, new ApiRequestError(`HTTP ${response.status}`, response.status, [], { size: content.size }), get()));
+          set(failureUpdate(content.path, new ApiRequestError(`HTTP ${response.status}`, response.status, [], { size: content.size }), get(), signedOut()));
         } catch (error) {
-          if (ownsPreview()) set(failureUpdate(content.path, error, get()));
+          if (ownsPreview()) set(failureUpdate(content.path, error, get(), signedOut()));
         }
         return false;
       })().finally(() => { previewChecks.delete(content); });
