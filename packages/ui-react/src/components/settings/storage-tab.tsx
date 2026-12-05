@@ -298,6 +298,7 @@ function StorageSession({ root }: { root: BrainUiRoot }) {
           volume={volume}
           guidance={guidance.guidance}
           history={guidance.history}
+          historyReceivedAt={guidance.historyReceivedAt}
           maintenance={view.maintenance}
           timeline={guidance.timeline}
           unavailable={guidance.error !== null}

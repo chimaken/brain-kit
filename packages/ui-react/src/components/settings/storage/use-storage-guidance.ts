@@ -15,6 +15,11 @@ interface EvidenceState {
   guidance: StorageGuidanceResponse | null;
   history: StorageHistoryResponse | null;
   /**
+   * The device clock when `history` arrived (#5482), so its ages read against
+   * a clock no older than the data, whatever a view's own tick says.
+   */
+  historyReceivedAt: number | null;
+  /**
    * The events timeline (#4541), read with history and continued with
    * `since`. `null` until a page is read; an older host's 404 or any failure
    * keeps what was read, so the chart falls back to its own markers.
@@ -35,6 +40,7 @@ const empty = (epoch: number): EvidenceState => ({
   epoch,
   guidance: null,
   history: null,
+  historyReceivedAt: null,
   timeline: null,
   inventory: null,
   error: null,
@@ -146,6 +152,7 @@ function createEvidence(root: BrainUiRoot) {
             Array.isArray(history.value.observations);
           state.setState({
             history: usable ? history.value : null,
+            historyReceivedAt: usable ? Date.now() : null,
             historyError: !usable,
             // A missing or failed timeline is not an error: the chart keeps its own markers.
             ...(timeline.status === "fulfilled" && timeline.value ? { timeline: timeline.value } : {}),
