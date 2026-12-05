@@ -3,6 +3,7 @@ import type { InboxActionItem, InboxQueueItem } from "@schlessera/brain-ui-sdk/p
 import { IconButton, QueueItemRow, Receipt } from "@schlessera/brain-ui-kit";
 
 import { useInboxStore } from "../../stores/inbox-store.js";
+import { useNow } from "../../hooks/use-now.js";
 import { formatRelativeTime } from "../chat/tool-views.js";
 import { formatWhen, queueSections, queueSubject, type QueueSection } from "./inbox-model.js";
 
@@ -68,7 +69,8 @@ export function QueueView({
   const online = useInboxStore((s) => s.online);
   const sections = useMemo(() => queueSections(Object.values(items)), [items]);
   const total = SECTIONS.reduce((n, s) => n + sections[s.id].length, 0);
-  const now = Date.now();
+  // Lease labels count whole minutes: a minute's tick keeps them current.
+  const now = useNow(60_000);
 
   useEffect(() => {
     if (!focusId) return;

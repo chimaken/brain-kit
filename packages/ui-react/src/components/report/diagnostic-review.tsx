@@ -131,6 +131,7 @@ export function DiagnosticReview(p: DiagnosticReviewProps) {
     // Checked first, so a refusal is always explained.
     if (tooLong) { setNotice(copyText.tooLong); return; }
     // A second tap inside a second is a double activation, not a second draft.
+    // oxlint-disable-next-line react/purity -- a click handler, not render: it times the gap between taps.
     const now = Date.now();
     if (now - lastOpen.current < 1000) return;
     lastOpen.current = now;

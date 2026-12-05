@@ -41,7 +41,7 @@ export function StorageDialogs({
     receipt = view.receipt,
     review = receipt?.review,
     eligible = review?.files.filter((item) => item.eligible) ?? [];
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     setNow(Date.now());
     if (!review || receipt?.state !== "review") return;

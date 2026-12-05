@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { color, font } from "@schlessera/brain-ui-kit";
 import { isStaleChunk, markReload } from "../../lib/lazy-chunk.js";
 import { redactProviderMessage } from "../../lib/turn-failure.js";
@@ -44,6 +44,8 @@ const S: Record<string, CSSProperties> = {
 function RootFallback({ error, reload }: { error: unknown; reload?: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => { heading.current?.focus(); }, []);
+  // The time of failure: read once as the fallback mounts, never per render.
+  const [failedAt] = useState(() => new Date().toISOString());
   const stale = isStaleChunk(error);
   const name = error instanceof Error && error.name ? error.name : "Error";
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
@@ -51,7 +53,7 @@ function RootFallback({ error, reload }: { error: unknown; reload?: () => void }
     `error: ${name}`,
     ...(message ? [`message: ${redactProviderMessage(message).slice(0, 500)}`] : []),
     `client: ${CLIENT_RELEASE}`,
-    `time: ${new Date().toISOString()}`,
+    `time: ${failedAt}`,
   ].join("\n");
   return (
     <div style={S.screen} data-app-fallback="">
