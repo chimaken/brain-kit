@@ -57,8 +57,8 @@ test("a slow receipt read is never overtaken: one read is out at a time", async 
   expect(view.container.querySelector("[data-revert-receipt]")?.getAttribute("data-revert-receipt"), "the waiting receipt is shown").toBe("waiting");
   for (let i = 0; i < 4; i++) clock.tick();
   expect(reads, `four ${POLL_MS} ms ticks with the first read still out make one read`).toHaveLength(1);
-  // The slow read answers: the next tick reads again.
-  await act(async () => { reads[0]!({ ...WAITING, state: "applying" }); await Promise.resolve(); await Promise.resolve(); });
+  // The slow read answers with the same state, so the poll's effect is not re-run: the next tick reads again only because the answer released the guard.
+  await act(async () => { reads[0]!({ ...WAITING }); await Promise.resolve(); await Promise.resolve(); });
   clock.tick();
-  expect(reads).toHaveLength(2);
+  expect(reads, "the answered read releases the guard").toHaveLength(2);
 });

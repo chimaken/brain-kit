@@ -1,45 +1,50 @@
 import { useEffect, useState } from "react";
 
-/** Every subscribed setter, with the cadence it asked for and when it last ticked. */
-const listeners = new Map<(now: number) => void, { intervalMs: number; last: number }>();
-let ticker: ReturnType<typeof setInterval> | null = null;
-let tickMs = 0;
+/** Every subscribed setter, with the cadence it asked for and when it ticks next. */
+const listeners = new Map<(now: number) => void, { intervalMs: number; next: number }>();
+let timer: ReturnType<typeof setTimeout> | null = null;
 
-/** The shared interval runs at the finest cadence any subscriber asked for (#5264). */
-function retune() {
-  const finest = Math.min(...[...listeners.values()].map((l) => l.intervalMs));
-  if (ticker && tickMs === finest) return;
-  if (ticker) clearInterval(ticker);
-  ticker = null;
-  if (!Number.isFinite(finest)) return;
-  tickMs = finest;
-  ticker = setInterval(() => {
-    const t = Date.now();
-    for (const [listener, cadence] of listeners) {
-      // A coarser subscriber ticks once its own interval has passed, on the
-      // shared beat; half a beat of slack absorbs the timer's jitter.
-      if (t - cadence.last < cadence.intervalMs - tickMs / 2) continue;
-      cadence.last = t;
-      listener(t);
-    }
-  }, finest);
+/**
+ * One shared timer, set for the earliest consumer due (#5264). Each consumer
+ * keeps its own schedule: one that joins or leaves never restarts another's,
+ * and a beat that fires late is followed by the next on schedule.
+ */
+function schedule() {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  if (listeners.size === 0) return;
+  const due = Math.min(...[...listeners.values()].map((l) => l.next));
+  timer = setTimeout(tick, Math.max(0, due - Date.now()));
+}
+
+function tick() {
+  timer = null;
+  const t = Date.now();
+  for (const [listener, cadence] of listeners) {
+    if (cadence.next > t) continue;
+    // The next beat stays on this consumer's own schedule; one missed whole stops being owed.
+    cadence.next += cadence.intervalMs;
+    if (cadence.next <= t) cadence.next = t + cadence.intervalMs;
+    listener(t);
+  }
+  schedule();
 }
 
 /**
  * A ticking `Date.now()` for live elapsed labels. Every consumer shares a
- * single setInterval, running at the finest cadence any mounted consumer
- * asked for and torn down with the last, so a screen full of running rows
- * costs one timer and all their labels tick in the same frame. A consumer
- * that asked for a coarser cadence still ticks at its own.
+ * single timer, set for whichever consumer is due first and gone with the
+ * last, so a screen full of running rows costs one timer and labels due
+ * together tick in the same frame. Each consumer ticks at the cadence it
+ * asked for, whatever the others asked for.
  */
 export function useNow(intervalMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    listeners.set(setNow, { intervalMs, last: Date.now() });
-    retune();
+    listeners.set(setNow, { intervalMs, next: Date.now() + intervalMs });
+    schedule();
     return () => {
       listeners.delete(setNow);
-      retune();
+      schedule();
     };
   }, [intervalMs]);
   return now;
