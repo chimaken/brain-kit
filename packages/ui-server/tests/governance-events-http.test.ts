@@ -4,6 +4,7 @@ import { generateSignedCookie } from "hono/cookie";
 import { createPrincipal } from "../src/db/principals";
 import { recordGovernanceEvent, type GovernanceEventInput } from "../src/governance/events";
 import { httpContractApp, type HttpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SECRET = "governance-http-fixture-secret-0123456789";
 const ENV = { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash", COOKIE_SECRET: SECRET, BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1" };
@@ -11,13 +12,13 @@ const ENV = { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "unused-fixture-has
 async function withApp(run: (t: HttpContractApp, get: (path: string) => Promise<Response>) => Promise<void>): Promise<void> {
   const t = await httpContractApp({ env: ENV });
   try {
-    const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 });
+    const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 }));
     const cookie = (await generateSignedCookie("brain_ui_session", owner.id, SECRET)).split(";")[0]!;
-    for (const id of ["sess-ithaca", "sess-troy"]) {
-      t.app.db.query("INSERT INTO sessions (id, title, created_at, last_active_at) VALUES (?, 'Voyage', 1, 1)").run(id);
-    }
-    const write = (input: Partial<GovernanceEventInput> & Pick<GovernanceEventInput, "kind" | "payload">) =>
-      recordGovernanceEvent(t.app.db, { sessionId: "sess-ithaca", turnId: "turn-1", actor: "interactive", model: "claude-opus-5", profile: "governed", at: 1_800_000_000_000, ...input } as GovernanceEventInput);
+    seedServingDb(t.app.db, db => {
+      for (const id of ["sess-ithaca", "sess-troy"]) db.query("INSERT INTO sessions (id, title, created_at, last_active_at) VALUES (?, 'Voyage', 1, 1)").run(id);
+    });
+    const write = (input: Partial<GovernanceEventInput> & Pick<GovernanceEventInput, "kind" | "payload">) => seedServingDb(t.app.db, db =>
+      recordGovernanceEvent(db, { sessionId: "sess-ithaca", turnId: "turn-1", actor: "interactive", model: "claude-opus-5", profile: "governed", at: 1_800_000_000_000, ...input } as GovernanceEventInput));
     const taint = { source: "web_fetch", tool: "WebFetch", detail: "https://sirens.example/song" } as const;
     const fallback = { path: ".claude/settings.json", reason: "symlink" } as const;
     write({ kind: "taint", payload: taint });
@@ -83,7 +84,7 @@ test("governance events refuse malformed parameters", async () => {
 
 test("a governance event storage failure is a 500", async () => {
   await withApp(async (t, get) => {
-    t.app.db.exec("DROP TABLE governance_events");
+    seedServingDb(t.app.db, seeding => seeding.exec("DROP TABLE governance_events"));
     const response = await get("/api/governance/events");
     expect(response.status).toBe(500);
     expect((await response.json()).error).toBeString();

@@ -22,6 +22,7 @@ import { createReferenceTools } from "../src/brain/reference-tools.js";
 import type { ReferenceToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { referencePoolDouble } from "./helpers/reference-pool-double.js";
 import { until } from "../../../tests/helpers/until";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 test("a turn binds its worktree generation and retires it before the final observation, then closes it", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "odysseus-host-worktrees-")), brain = resolve(root, "brain");
@@ -50,7 +51,7 @@ test("a turn binds its worktree generation and retires it before the final obser
     Object.assign(app.wsHost, { referenceWorktrees: service, referenceWorktreeAccess: true });
     const finish = app.wsHost.journal!.finish.bind(app.wsHost.journal!);
     app.wsHost.journal!.finish = async (turnId: string) => { order.push("finish"); return finish(turnId); };
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus worktrees", ttlSeconds: 60 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus worktrees", ttlSeconds: 60 }));
     const handlers = createWsHandlers(app.wsHost, principal), sent: string[] = [], ws = { send: (text: string) => sent.push(text), close() {}, readyState: 1 } as WSContext;
     await handlers.onOpen(undefined as never, ws);
     handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Sight Ithaca", requestId: "worktree-request" }) } as MessageEvent, ws);
@@ -95,7 +96,7 @@ test("a turn's tools reach reference source and its own worktree through the bou
     const worktrees = createReferenceWorktrees({ db: app.db, pool, sources, coverage: async () => {} });
     const tools = createReferenceTools({ sources, worktrees });
     Object.assign(app.wsHost, { referenceWorktrees: worktrees, referenceWorktreeAccess: true, referenceTools: tools });
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus reference", ttlSeconds: 60 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus reference", ttlSeconds: 60 }));
     const handlers = createWsHandlers(app.wsHost, principal), sent: string[] = [], ws = { send: (text: string) => sent.push(text), close() {}, readyState: 1 } as WSContext;
     await handlers.onOpen(undefined as never, ws);
     handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Read the Ithaca charts", requestId: "reference-request" }) } as MessageEvent, ws);

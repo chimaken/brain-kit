@@ -14,6 +14,7 @@ import { resolveServerConfig } from "../src/config/env.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const START = Date.UTC(2026, 9, 1);
 const worker = join(import.meta.dir, "fixtures/inbox-runtime-worker.ts");
@@ -383,8 +384,8 @@ describe("mounted internal poke", () => {
     test(`${mode}: actual listener success without cookie; token and actual socket guard refusals`, async () => {
       if (await localNetworkFixture(import.meta.path, `${mode}: actual listener success without cookie; token and actual socket guard refusals`)) return;
       const { app, server, peer, url } = await boot(mode); const current = token();
-      createInboxStore(app.db).ingest({ threadId: "odysseus", itemId: "odysseus", dedupKey: "odysseus",
-        stagingId: "odysseus", source: "share", stakes: 2, expiresAt: Date.now() + 86_400_000 });
+      seedServingDb(app.db, db => createInboxStore(db).ingest({ threadId: "odysseus", itemId: "odysseus", dedupKey: "odysseus",
+        stagingId: "odysseus", source: "share", stakes: 2, expiresAt: Date.now() + 86_400_000 }));
       const success = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${current}`,
         "x-forwarded-for": "127.0.0.1", "x-real-ip": "127.0.0.1" } });
       expect(success.status).toBe(200);
@@ -411,8 +412,11 @@ describe("mounted internal poke", () => {
     const first = await boot("password"); const old = token();
     expect(statSync(file).mode & 0o777).toBe(0o600);
     const s = createInboxStore(first.app.db, { now: () => Date.now() - 10_000 });
-    const item = s.ingest({ threadId: "odysseus", itemId: "odysseus", dedupKey: "odysseus", stagingId: "odysseus", source: "share", stakes: 2, expiresAt: Date.now() + 86_400_000 }).item;
-    s.commit([{ kind: "transition", itemId: item.id, expectedVersion: item.version, to: "claimed", leaseUntil: Date.now() - 1000 }]);
+    const item = seedServingDb(first.app.db, () => {
+      const item = s.ingest({ threadId: "odysseus", itemId: "odysseus", dedupKey: "odysseus", stagingId: "odysseus", source: "share", stakes: 2, expiresAt: Date.now() + 86_400_000 }).item;
+      s.commit([{ kind: "transition", itemId: item.id, expectedVersion: item.version, to: "claimed", leaseUntil: Date.now() - 1000 }]);
+      return item;
+    });
     const database = first.app.config.dbPath;
     first.server.stop(true); await first.app.close(); apps.splice(apps.indexOf(first.app), 1); servers.splice(servers.indexOf(first.server), 1);
     // The next createApp uses the same operational store, as a process restart does.

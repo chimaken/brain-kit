@@ -32,6 +32,7 @@ import { createPrincipal, type Principal } from "../src/db/principals.js";
 import { queryGovernanceEvents } from "../src/governance/events.js";
 import { GITHUB_TOOLS_SENTINEL, fakeGithub, routeGithubApi } from "./fixtures/github-host-fixture.js";
 import { until } from "../../../tests/helpers/until";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SECRET = "odysseus-github-details-cookie-secret-0123";
 
@@ -68,9 +69,9 @@ test("the owner account pages a turn's GitHub object; detail reads leave the ses
     COOKIE_SECRET: SECRET, BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
     registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
   try {
-    const owner = createPrincipal(app.db, { authMethod: "password", label: "Penelope's loom", ttlSeconds: 600 });
-    const phone = createPrincipal(app.db, { authMethod: "password", label: "Penelope's phone", ttlSeconds: 600 });
-    const agent = createPrincipal(app.db, { authMethod: "delegated", label: "Suitor agent", createdBy: owner.id, ttlSeconds: 600 });
+    const owner = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Penelope's loom", ttlSeconds: 600 }));
+    const phone = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Penelope's phone", ttlSeconds: 600 }));
+    const agent = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", label: "Suitor agent", createdBy: owner.id, ttlSeconds: 600 }));
     const cookie = async (principal: Principal) => (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
     const get = async (path: string, principal: Principal) => app.fetch(new Request(`http://localhost/api${path}`, { headers: { cookie: await cookie(principal) } }));
     async function chat(text: string, sessionId?: string) {

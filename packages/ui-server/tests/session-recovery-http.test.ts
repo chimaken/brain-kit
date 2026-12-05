@@ -4,6 +4,7 @@ import { classifySessionRecoveryResponse } from "@schlessera/brain-ui-sdk/schema
 
 import { createPrincipal, revokePrincipal } from "../src/db/principals";
 import { httpContractApp, type HttpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 // GET /api/sessions/:id/recovery through the real composition root and
 // every middleware (#964, D52 §6). Each response is also read back through
@@ -23,7 +24,7 @@ async function boot(): Promise<HttpContractApp> {
 }
 
 async function login(t: HttpContractApp, label: string) {
-  const principal = createPrincipal(t.app.db, { authMethod: "password", label, ttlSeconds: 3600 });
+  const principal = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label, ttlSeconds: 3600 }));
   const cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
   const recovery = async (sessionId: string) => {
     const response = await t.fetch(`/api/sessions/${sessionId}/recovery`, { headers: { cookie, origin: "http://localhost", host: "localhost" } });
@@ -55,7 +56,7 @@ test("a known session answers 200 with an envelope; an unknown one 404 SESSION_N
 test("a revoked login gets the auth envelope and no identities", async () => {
   const t = await boot();
   const odysseus = await login(t, "Odysseus phone");
-  revokePrincipal(t.app.db, odysseus.principal.id, Date.now());
+  seedServingDb(t.app.db, seeding => revokePrincipal(seeding, odysseus.principal.id, Date.now()));
   const refused = await odysseus.recovery("fixture-session");
   expect(refused.status).toBe(401);
   expect(refused.body).toEqual({ error: "Authentication required", authRequired: true });
@@ -65,7 +66,7 @@ test("a revoked login gets the auth envelope and no identities", async () => {
 test("a storage failure is a 500, never a successful unknown", async () => {
   const t = await boot();
   const odysseus = await login(t, "Odysseus phone");
-  t.app.db.exec("DROP TABLE session_work");
+  seedServingDb(t.app.db, seeding => seeding.exec("DROP TABLE session_work"));
   const failed = await odysseus.recovery("fixture-session");
   expect(failed.status).toBe(500);
   expect(failed.body).toMatchObject({ error: "SESSION_RECOVERY_FAILED" });

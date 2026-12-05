@@ -15,6 +15,7 @@ import { createRecordingObservability, createStaticBackendRegistry, resolveServe
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import { createPrincipal, type Principal } from "../../ui-server/src/db/principals.js";
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.ts";
+import { seedServingDb } from "../../ui-server/tests/helpers/serving-seed.js";
 
 const executablePath = [process.env.PUPPETEER_EXECUTABLE_PATH, process.env.BRAIN_UI_CHROME_PATH,
   "/usr/bin/google-chrome-stable", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"]
@@ -65,8 +66,8 @@ beforeAll(async () => {
     registry: createStaticBackendRegistry([backend], backend.id), staticRoot: assets, observability: createRecordingObservability() }));
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket: app.websocket });
   origin = `http://127.0.0.1:${server.port}`;
-  owner = createPrincipal(app.db, { authMethod: "password", label: "Safari on iPhone", ttlSeconds: 3600 });
-  reader = createPrincipal(app.db, { authMethod: "delegated", createdBy: owner.id, label: "Telemachus agent", ttlSeconds: 3600 });
+  owner = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Safari on iPhone", ttlSeconds: 3600 }));
+  reader = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", createdBy: owner.id, label: "Telemachus agent", ttlSeconds: 3600 }));
   for (const [who, principal] of [["owner", owner], ["reader", reader]] as const) {
     const signed = await generateSignedCookie("brain_ui_session", principal.id, SECRET);
     cookies[who] = signed.split(";")[0]!.slice("brain_ui_session=".length);
@@ -87,12 +88,14 @@ beforeEach(async () => {
   for (const path of [MESSAGE, LOOM, HOSTILE]) await writeFile(resolve(brain, path), `# ${path}\n\nA fictional note for Penelope, dated 2026-07-12.\n`);
   if (existsSync(resolve(brain, LETTER))) await rename(resolve(brain, LETTER), resolve(brain, MOVED));
   if (!existsSync(resolve(brain, MOVED))) await writeFile(resolve(brain, MOVED), "# To Penelope, from Antinous\n");
-  app.db.query("DELETE FROM untrusted_marks").run();
-  const seed = app.db.query("INSERT INTO untrusted_marks (path, marked_at, marked_by) VALUES (?, ?, ?)");
-  seed.run(MESSAGE, JULY_12, owner.id);
-  // The reader originally marked the letter; it is now missing.
-  seed.run(LETTER, JULY_12, reader.id);
-  seed.run(HOSTILE, JULY_11, owner.id);
+  seedServingDb(app.db, db => {
+    db.query("DELETE FROM untrusted_marks").run();
+    const seed = db.query("INSERT INTO untrusted_marks (path, marked_at, marked_by) VALUES (?, ?, ?)");
+    seed.run(MESSAGE, JULY_12, owner.id);
+    // The reader originally marked the letter; it is now missing.
+    seed.run(LETTER, JULY_12, reader.id);
+    seed.run(HOSTILE, JULY_11, owner.id);
+  });
 });
 
 async function open(who: "owner" | "reader", width: number, height: number, theme: "light" | "dark", zoom = 1) {

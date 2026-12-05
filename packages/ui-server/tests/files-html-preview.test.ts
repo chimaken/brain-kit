@@ -10,6 +10,7 @@ import { join } from "path";
 import { createPrincipal } from "../src/db/principals";
 import { HTML_PREVIEW_CSP } from "../src/routes/files";
 import { createTestApp, type TestApp } from "./helpers/test-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SECRET = "html-preview-fixture-secret-0123456789";
 const PAGE = "<!doctype html><title>Ithaca beacon</title><script>document.title += ' lit'</script>\n";
@@ -35,7 +36,7 @@ beforeAll(async () => {
       symlinkSync(join(outside, "suitors.html"), join(brain, "voyage", "escape.html"));
     },
   });
-  const principal = createPrincipal(app.app.db, { authMethod: "password", label: "Penelope", ttlSeconds: 3600 });
+  const principal = seedServingDb(app.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Penelope", ttlSeconds: 3600 }));
   cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
 });
 

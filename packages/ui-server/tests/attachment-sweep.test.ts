@@ -11,6 +11,7 @@ import { createDraftStore, DraftError } from "../src/drafts/store";
 import { reconcileAttachments, sweepAttachments } from "../src/attachments/sweep";
 import { storeOriginal } from "./helpers/attachment-fixture";
 import { httpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 // Cleanup of composer originals (#3153, docs/plans/chat-attachments.md §6.7)
 // against real files: one hour for never-bound uploads, seven days from the
@@ -29,7 +30,7 @@ function setup(dbPath = ":memory:") {
     return { db, store: createDraftStore(db, { now: () => clock.now }) };
   };
   const first = open();
-  const owner = createPrincipal(first.db, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 365 * 24 * 3600 }).id;
+  const owner = seedServingDb(first.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 365 * 24 * 3600 })).id;
   return { brain, clock, owner, open, ...first };
 }
 const exists = (brain: string, path: string) => existsSync(join(brain, path));
@@ -136,7 +137,7 @@ test("concurrent uploads at the pool edge cannot multiply the cap: reservations 
   const SECRET = "attachment-sweep-fixture-secret-0123456789";
   const t = await httpContractApp({ env: { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "unused", COOKIE_SECRET: SECRET, BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1", BRAIN_UI_ATTACHMENT_POOL_BYTES: "100" } });
   cleanups.push(() => t.close());
-  const principal = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 3600 });
+  const principal = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 3600 }));
   const cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
   const streams: Array<ReadableStreamDefaultController<Uint8Array>> = [];
   const start = (i: number) => t.fetch(`/api/drafts/draft-${i}/files`, {

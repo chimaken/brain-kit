@@ -23,6 +23,7 @@ import { createRecordingObservability } from "../src/observability/index.js";
 import { createWsHandlers } from "../src/ws/connection.js";
 import { createPrincipal } from "../src/db/principals.js";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const EDITS = 16;
 /** Each answered edit must bring the next model request within this bound. */
@@ -73,7 +74,7 @@ test(`strict pi: ${EDITS} sequential edit_file host applies each return to the m
       registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
     const cap = indexBytes * 4;
     writeFileSync(join(brain, "context/policies/governance.md"), `---\nschema_version: 1\nprofiles: { interactive: strict }\nscope: { max_bytes_written: ${cap} }\n---\nAthena keeps the turn strict.\n`);
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus edits", ttlSeconds: 600 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus edits", ttlSeconds: 600 }));
     const ws = { send: (raw: string) => { frames.push(JSON.parse(raw)); }, close() {} }, handlers = createWsHandlers(app.wsHost, principal);
     await handlers.onOpen(undefined as never, ws);
     await handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Odysseus edits every Ithaca note.", requestId: "odysseus-edits" }) } as MessageEvent, ws);

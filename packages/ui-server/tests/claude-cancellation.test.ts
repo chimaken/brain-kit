@@ -16,6 +16,7 @@ import { resolveServerConfig } from "../src/config/env.js";
 import { createPrincipal } from "../src/db/principals.js";
 import { createWsHandlers } from "../src/ws/connection.js";
 import type { WSContext } from "../src/ws/clients.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SESSION = "11111111-1111-4111-8111-111111111111";
 function deferred() {
@@ -86,7 +87,7 @@ for (const mode of ["success-before-cancel", "error-before-cancel", "no-result",
       app = await createFixtureApp({ config: resolveServerConfig({ BRAIN_PATH: brain, DB_PATH: join(root, "ui.db"), HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test",
         BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
       const host = app.wsHost;
-      const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus cancellation", ttlSeconds: 60 });
+      const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus cancellation", ttlSeconds: 60 }));
       const handlers = createWsHandlers(host, principal);
       const ws = { readyState: 1, close() {}, send(raw: string) {
         const frame = JSON.parse(raw) as ServerMessage; frames.push(frame);

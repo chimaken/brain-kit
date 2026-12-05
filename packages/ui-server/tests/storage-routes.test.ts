@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { httpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 test("Storage inventory is mounted for the authenticated human without starting a scan on read", async () => {
   const fixture = await httpContractApp();
@@ -16,8 +17,8 @@ test("mounted Storage routes reject delegated and revoked principals and arbitra
   const secret = "storage-odysseus-cookie-secret-0123456789";
   const fixture = await httpContractApp({ env: { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash", COOKIE_SECRET: secret, BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1" } });
   try {
-    const owner = createPrincipal(fixture.app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
-    const agent = createPrincipal(fixture.app.db, { authMethod: "delegated", createdBy: owner.id, label: "Athena", ttlSeconds: 3600 });
+    const owner = seedServingDb(fixture.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }));
+    const agent = seedServingDb(fixture.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", createdBy: owner.id, label: "Athena", ttlSeconds: 3600 }));
     const cookie = async (id: string) => (await generateSignedCookie("brain_ui_session", id, secret)).split(";")[0]!;
     const ownerCookie = await cookie(owner.id), agentCookie = await cookie(agent.id);
     for (const [method, path] of [["GET", "/api/storage/history"], ["GET", "/api/storage/guidance"], ["GET", "/api/storage"], ["POST", "/api/storage/scans"], ["DELETE", "/api/storage/scans/unknown"], ["GET", "/api/storage/scans/unknown/entries"], ["GET", "/api/storage/scans/unknown/tree"], ["GET", "/api/storage/scans/unknown/entries/unknown/references"]]) {
@@ -35,7 +36,7 @@ test("mounted Storage routes reject delegated and revoked principals and arbitra
     expect(result.state).toBe("idle"); expect(result.snapshot).not.toBeNull();
     const invalid = await fixture.fetch(`/api/storage/scans/${result.snapshot.id}/entries?cursor=forged`, { headers: { cookie: ownerCookie } });
     expect(invalid.status, "STORAGE_INVALID_CURSOR_IS_CLIENT_ERROR").toBe(400);
-    fixture.app.db.query("UPDATE principals SET revoked_at=? WHERE id=?").run(Date.now(), owner.id);
+    seedServingDb(fixture.app.db, seeding => seeding.query("UPDATE principals SET revoked_at=? WHERE id=?").run(Date.now(), owner.id));
     expect((await fixture.fetch("/api/storage", { headers: { cookie: ownerCookie } })).status, "STORAGE_REVOKED_OWNER_DENIED").toBe(401);
   } finally { await fixture.close(); }
 });

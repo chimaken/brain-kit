@@ -30,6 +30,7 @@ import { GOVERNANCE_EVENT_SCHEMAS, queryGovernanceEvents } from "../src/governan
 import { pruneSafetyDetail, safetyProjection } from "../src/governance/safety-store.js";
 import { APIFY_INPUT, APIFY_LIMITS, APIFY_SENTINEL, apifyPolicy, fakeApify, routeApifyOrigins } from "./fixtures/apify-host-fixture.js";
 import { until } from "../../../tests/helpers/until";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 async function hostedTurn(backendId: "pi" | "claude", policy: Record<string, unknown> | null, script: (apify: (tool: string, input: unknown) => Promise<ApifyEnvelope>) => Promise<void>,
   checkSafety?: (app: Awaited<ReturnType<typeof createApp>>) => Promise<void>) {
@@ -63,7 +64,7 @@ async function hostedTurn(backendId: "pi" | "claude", policy: Record<string, unk
     registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
   const sent: string[] = [];
   try {
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus Apify", ttlSeconds: 60 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus Apify", ttlSeconds: 60 }));
     const handlers = createWsHandlers(app.wsHost, principal), ws = { send: (text: string) => {
       sent.push(text);
       const frame = JSON.parse(text);
@@ -113,7 +114,7 @@ test("a pi turn reaches the hosted operations with its own context, ledger and t
       // A durable replay keeps its evidence (#4351); the row count below proves it stores nothing new.
       "APIFY_EXACT_OCCURRENCE_REPLAY_IS_DURABLE").toBe(true);
     expect(queryGovernanceEvents(app.db, { kinds: ["taint"], limit: 10 })).toHaveLength(2);
-    pruneSafetyDetail(app.db, Date.now() + 1);
+    seedServingDb(app.db, db => pruneSafetyDetail(db, Date.now() + 1));
     expect(safetyProjection(app.db, null, "sess-ithaca-apify"), "APIFY_PRUNING_PRESERVES_BOTH_RESTRICTIONS").toMatchObject({
       unresolvedCount: 2, restriction: "restricted", coverage: { state: "complete" } });
   });

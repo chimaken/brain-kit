@@ -40,6 +40,7 @@ import type { WSContext } from "../src/ws/clients";
 import { createWsHandlers } from "../src/ws/connection";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { requireTurnFreeSpace } from "./helpers/turn-free-space.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const FAKE_TOKEN = `sk-ant-oat01-${"f".repeat(95)}AA`;
 const DAY = 24 * 60 * 60 * 1000;
@@ -258,7 +259,7 @@ async function turn(app: BrainUiApp): Promise<void> {
   const sent: string[] = [];
   const ws = { send: (data: string) => sent.push(data), close: () => {}, readyState: 1 } as unknown as WSContext;
   // The principal an AUTH_MODE=none app gives every connection.
-  const principal = resolveAmbientPrincipal(app.db, "none", "No authentication", "No authentication");
+  const principal = seedServingDb(app.db, seeding => resolveAmbientPrincipal(seeding, "none", "No authentication", "No authentication"));
   const handlers = createWsHandlers(app.wsHost, principal);
   handlers.onOpen(undefined as never, ws);
   handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent, ws);
@@ -341,7 +342,7 @@ describe("/api/status's subscription", () => {
     const ended = (first.app.db.query("SELECT MAX(ended_at) AS at FROM activity_spans").get() as { at: number }).at;
     // What detail retention does to a digested run after its window, before
     // any status request or hourly pass has looked.
-    first.app.db.run("DELETE FROM activity_spans");
+    seedServingDb(first.app.db, seeding => seeding.run("DELETE FROM activity_spans"));
     await first.app.close();
 
     const second = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN });
@@ -358,11 +359,11 @@ describe("/api/status's subscription", () => {
     await turn(first.app);
     const ended = (first.app.db.query("SELECT MAX(ended_at) AS at FROM activity_spans").get() as { at: number }).at;
     // As an older server leaves it: the span, and nothing kept.
-    first.app.db.run("DELETE FROM settings WHERE key = ?", [LAST_PROVEN_SETTING]);
+    seedServingDb(first.app.db, seeding => seeding.run("DELETE FROM settings WHERE key = ?", [LAST_PROVEN_SETTING]));
     await first.app.close();
 
     const second = await boot(at, { CLAUDE_CODE_OAUTH_TOKEN: FAKE_TOKEN });
-    second.app.db.run("DELETE FROM activity_spans");
+    seedServingDb(second.app.db, seeding => seeding.run("DELETE FROM activity_spans"));
     try {
       expect((await status(second.app)).subscription.lastProvenAt).toBe(new Date(ended).toISOString());
     } finally {
@@ -547,8 +548,10 @@ describe("/api/status's subscription", () => {
         `INSERT INTO activity_spans (span_id, run_id, parent_span_id, name, kind, origin, attrs, started_at, ended_at, outcome, writer)
          VALUES (?, ?, ?, 'x', ?, ?, ?, ?, ?, 'success', 'test')`
       );
-      insert.run("child", "run-x", "run-x:turn", "turn", "session", attrs, later, later);
-      insert.run("job", "run-y", null, "cron", "cron", attrs, later, later);
+      seedServingDb(app.db, () => {
+        insert.run("child", "run-x", "run-x:turn", "turn", "session", attrs, later, later);
+        insert.run("job", "run-y", null, "cron", "cron", attrs, later, later);
+      });
       expect((await status(app)).subscription.lastProvenAt).toBe(proven);
     } finally {
       await app.close();

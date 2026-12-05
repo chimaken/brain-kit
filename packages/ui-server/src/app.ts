@@ -135,6 +135,7 @@ import {
 import { principalManagementRoutes } from "./middleware/principals.js";
 import { createModuleRoutes } from "./routes/modules.js";
 import { createUiDb } from "./db/client.js";
+import { scheduledJobsPrincipal } from "./cron/activity.js";
 import { markAppPhase, openSqliteWriter, procedureCaller } from "./db/write-worker.js";
 import * as governedTurnWrites from "./brain/governed-turn-writes.js";
 import { accountWrites, registerAccountWrites } from "./db/account-writes.js";
@@ -673,6 +674,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     brainRoot: config.brainPath, budget: inboxBudget, now: dispatchFixture?.now, afterCleanupRemove: dispatchFixture?.afterCleanupRemove, ...engine });
   disposal.own("inbox", () => inbox.close());
   prunePrincipals(db, Date.now());
+  // The journal's idle scrub attributes its runs to this principal while the
+  // app serves; it is created now, while the app connection still writes.
+  scheduledJobsPrincipal(db);
   const intake = createInboxIntake(db, config.brainPath, observability.logger("inbox"));
   disposal.own("intake", () => intake.close());
   await inbox.ready; await intake.recover();
@@ -855,7 +859,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const reverts = createTurnReverts(db, { brainPath: config.brainPath, journal, gate: hostExecution.gate()!, lock: workerLock, governance: activity.governanceWrites,
     isAuthorized(id) { const principal = resolvePrincipal(db, id); return !!principal && ["owner", "ambient"].includes(principal.kind) && isUsablePrincipal(principal, Date.now()); },
     refresh(turnId) { host.governedTurns?.refresh(host.workerLock, turnId); } });
-  const computeHost = createComputeHost({ db, brainPath: config.brainPath, stateDir: computeSettings.stateDir,
+  const computeHost = createComputeHost({ db, writer, brainPath: config.brainPath, stateDir: computeSettings.stateDir,
     stateMasked: layout.computeStateDir !== undefined && turnMaskPaths.includes(realpathSync(layout.computeStateDir)),
     keys: computeSettings.keys, workerEnvExtra: computeSettings.workerEnvExtra,
     readConfig: ctx => readHostedComputeConfig({ brainPath: config.brainPath, nativeManager, maskPaths: turnMaskPaths, policy: ctx.policy, signal: AbortSignal.timeout(60_000) }),

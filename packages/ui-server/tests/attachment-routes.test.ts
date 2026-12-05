@@ -8,6 +8,7 @@ import type { AttachmentFile, Draft } from "@schlessera/brain-ui-sdk/protocol";
 
 import { createPrincipal } from "../src/db/principals";
 import { httpContractApp, type HttpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 // The neutral composer-upload route through a real composition root (#3153).
 // Every assertion about an original reads the actual file the agent would
@@ -27,7 +28,7 @@ async function boot(env: Record<string, string> = {}) {
     AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash", COOKIE_SECRET: SECRET, BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1", ...env,
   } });
   cleanups.push(() => t.close());
-  const principal = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 3600 });
+  const principal = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 3600 }));
   const cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
   const call = (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);

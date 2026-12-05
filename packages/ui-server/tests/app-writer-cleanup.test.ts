@@ -24,6 +24,7 @@ import * as principals from "../src/db/principal-writes.js";
 import { createNativeAppFixture } from "./helpers/native-app-fixture.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { rejection } from "./helpers/expect-rejection.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-owned-writer-")), brain = join(root, "brain"), path = join(root, "ui.sqlite");
@@ -217,9 +218,11 @@ for (const kind of ["activity", "actions"] as const) test(`${kind} acceptance ov
   let delivery: Promise<number> | undefined;
   try {
     app = await createApp(f);
-    const owner = createPrincipal(app.db, { authMethod: "password", label: "Athena", ttlSeconds: 3600 });
-    app.db.query("INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, principal_id, time_zone) VALUES (?, 'k', 'a', ?, ?, 'UTC')")
-      .run("https://push.example.test/ithaca", Date.now(), owner.id);
+    const owner = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Athena", ttlSeconds: 3600 }));
+    seedServingDb(app.db, db => {
+      db.query("INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, principal_id, time_zone) VALUES (?, 'k', 'a', ?, ?, 'UTC')")
+        .run("https://push.example.test/ithaca", Date.now(), owner.id);
+    });
     if (kind === "activity") {
       await activity.store.startSpan({ runId: "voyage", spanId: "voyage:root", name: "invoke_agent", kind: "turn", origin: "session" });
       await activity.store.endSpan("voyage:root", { outcome: "error" });
@@ -229,10 +232,12 @@ for (const kind of ["activity", "actions"] as const) test(`${kind} acceptance ov
     } else {
       const now = Date.UTC(2026, 6, 12, 12);
       const store = createInboxStore(app.db, { now: () => now });
-      store.ingest({ threadId: "sail", itemId: "sail-triage", source: "cli", dedupKey: "sail-triage", stagingId: "sail-staging", expiresAt: now + 86_400_000, stakes: 3 });
-      store.commit([{ kind: "item", item: { id: "sail", dedupKey: "sail", threadId: "sail", queue: "actions", type: "approve", status: "pending", version: 1,
-        createdAt: now, updatedAt: now, expiresAt: now + 86_400_000, payload: { title: "Set sail", detail: "Decide before departure." },
-        options: [{ id: "dismiss", label: "Dismiss", effect: { kind: "dismiss" } }] } }]);
+      seedServingDb(app.db, () => {
+        store.ingest({ threadId: "sail", itemId: "sail-triage", source: "cli", dedupKey: "sail-triage", stagingId: "sail-staging", expiresAt: now + 86_400_000, stakes: 3 });
+        store.commit([{ kind: "item", item: { id: "sail", dedupKey: "sail", threadId: "sail", queue: "actions", type: "approve", status: "pending", version: 1,
+          createdAt: now, updatedAt: now, expiresAt: now + 86_400_000, payload: { title: "Set sail", detail: "Decide before departure." },
+          options: [{ id: "dismiss", label: "Dismiss", effect: { kind: "dismiss" } }] } }]);
+      });
       await activity.actionNotices.enroll(now);
       delivery = activity.pushSender.deliverActions(activity.actionNotices, now + 60_000);
     }
@@ -298,9 +303,9 @@ test("Activity close bounds a stalled transport, releases its agent, and joins f
   let mark: ReturnType<typeof spyOn> | undefined;
   try {
     app = await createApp(f);
-    const owner = createPrincipal(app.db, { authMethod: "password", label: "Athena", ttlSeconds: 3600 });
-    app.db.query("INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, principal_id) VALUES (?, 'k', 'a', 0, ?)")
-      .run("https://push.example.test/ithaca", owner.id);
+    const owner = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Athena", ttlSeconds: 3600 }));
+    seedServingDb(app.db, seeding => seeding.query("INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, principal_id) VALUES (?, 'k', 'a', 0, ?)")
+      .run("https://push.example.test/ithaca", owner.id));
     await activity.store.startSpan({ runId: "voyage", spanId: "voyage:root", name: "invoke_agent", kind: "turn", origin: "session" });
     await activity.store.endSpan("voyage:root", { outcome: "error" });
     await activity.notifier.tick();
@@ -373,9 +378,11 @@ for (const kind of ["storage", "activity", "actions"] as const) for (const statu
     app = await createApp(f);
     const now = Date.now(), offset = 12 - new Date(now).getUTCHours();
     const zone = offset === 0 ? "UTC" : `Etc/GMT${offset > 0 ? "-" : "+"}${Math.abs(offset)}`;
-    const owner = createPrincipal(app.db, { authMethod: "password", label: "Athena", ttlSeconds: 3600 });
-    app.db.query("INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, principal_id, time_zone) VALUES (?, 'k', 'a', ?, ?, ?)")
-      .run("https://push.example.test/ithaca", now, owner.id, zone);
+    const owner = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Athena", ttlSeconds: 3600 }));
+    seedServingDb(app.db, db => {
+      db.query("INSERT INTO push_subscriptions (endpoint, p256dh, auth, created_at, principal_id, time_zone) VALUES (?, 'k', 'a', ?, ?, ?)")
+        .run("https://push.example.test/ithaca", now, owner.id, zone);
+    });
     if (kind === "storage") {
       const scope = hashScope("Odysseus stores");
       history.offer({ at: now, startedAt: now, source: 1, descriptor: ["0.44.0", scope, 1], coverage: 0, reason: 0,
@@ -386,7 +393,7 @@ for (const kind of ["storage", "activity", "actions"] as const) for (const statu
         expect(args[1], "STORAGE_TRANSPORT_OUTCOME_PRESERVED").toBe(status === 201 ? "accepted" : status === 410 ? "gone" : status ? "failed" : "unknown");
         return Promise.resolve(original(...args)).catch(error => { failed(error); throw error; });
       });
-      app.db.exec("CREATE TRIGGER odysseus_refuse_outcome BEFORE UPDATE OF state ON storage_notice_receipts WHEN OLD.state = 'sending' BEGIN SELECT RAISE(ABORT, 'Odysseus durable outcome refused'); END");
+      seedServingDb(app.db, seeding => seeding.exec("CREATE TRIGGER odysseus_refuse_outcome BEFORE UPDATE OF state ON storage_notice_receipts WHEN OLD.state = 'sending' BEGIN SELECT RAISE(ABORT, 'Odysseus durable outcome refused'); END"));
       storageTick();
     } else if (kind === "activity") {
       await activity.store.startSpan({ runId: "voyage", spanId: "voyage:root", name: "invoke_agent", kind: "turn", origin: "session" });
@@ -396,21 +403,23 @@ for (const kind of ["storage", "activity", "actions"] as const) for (const statu
         expect(args[1], "ACTIVITY_TRANSPORT_OUTCOME_PRESERVED").toBe(status === 201 ? "sent" : "send_failed");
         return Promise.resolve(original(...args)).catch(error => { failed(error); throw error; });
       });
-      app.db.exec("CREATE TRIGGER odysseus_refuse_outcome BEFORE UPDATE OF status ON notification_intents BEGIN SELECT RAISE(ABORT, 'Odysseus durable outcome refused'); END");
+      seedServingDb(app.db, seeding => seeding.exec("CREATE TRIGGER odysseus_refuse_outcome BEFORE UPDATE OF status ON notification_intents BEGIN SELECT RAISE(ABORT, 'Odysseus durable outcome refused'); END"));
       tick();
     } else {
       const at = now - 120_000, store = createInboxStore(app.db, { now: () => at });
-      store.ingest({ threadId: "sail", itemId: "sail-triage", source: "cli", dedupKey: "sail-triage", stagingId: "sail-staging", expiresAt: now + 86_400_000, stakes: 3 });
-      store.commit([{ kind: "item", item: { id: "sail", dedupKey: "sail", threadId: "sail", queue: "actions", type: "approve", status: "pending", version: 1,
-        createdAt: at, updatedAt: at, expiresAt: now + 86_400_000, payload: { title: "Set sail", detail: "Decide before departure." },
-        options: [{ id: "dismiss", label: "Dismiss", effect: { kind: "dismiss" } }] } }]);
+      seedServingDb(app.db, () => {
+        store.ingest({ threadId: "sail", itemId: "sail-triage", source: "cli", dedupKey: "sail-triage", stagingId: "sail-staging", expiresAt: now + 86_400_000, stakes: 3 });
+        store.commit([{ kind: "item", item: { id: "sail", dedupKey: "sail", threadId: "sail", queue: "actions", type: "approve", status: "pending", version: 1,
+          createdAt: at, updatedAt: at, expiresAt: now + 86_400_000, payload: { title: "Set sail", detail: "Decide before departure." },
+          options: [{ id: "dismiss", label: "Dismiss", effect: { kind: "dismiss" } }] } }]);
+      });
       await activity.actionNotices.enroll(at);
       const original = activity.actionNotices.finishAttempt.bind(activity.actionNotices);
       finish = spyOn(activity.actionNotices, "finishAttempt").mockImplementation((...args) => {
         expect(args[1], "ACTIONS_TRANSPORT_OUTCOME_PRESERVED").toBe(status === 201 ? "success" : status === 410 ? "gone" : status ? "failed" : "ambiguous");
         return Promise.resolve(original(...args)).catch(error => { failed(error); throw error; });
       });
-      app.db.exec("CREATE TRIGGER odysseus_refuse_outcome BEFORE UPDATE OF outcome ON inbox_notice_attempts BEGIN SELECT RAISE(ABORT, 'Odysseus durable outcome refused'); END");
+      seedServingDb(app.db, seeding => seeding.exec("CREATE TRIGGER odysseus_refuse_outcome BEFORE UPDATE OF outcome ON inbox_notice_attempts BEGIN SELECT RAISE(ABORT, 'Odysseus durable outcome refused'); END"));
       tick();
     }
     await submitted;
@@ -483,7 +492,7 @@ test("same-kind different-input deliveries both persist outcomes before app writ
   const deliveries: Promise<number>[] = [];
   try {
     app = await createApp(f);
-    const owner = createPrincipal(app.db, { authMethod: "password", label: "Athena", ttlSeconds: 3600 });
+    const owner = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Athena", ttlSeconds: 3600 }));
     await activity.pushSender.subscribe({ endpoint: "https://push.example.test/ithaca", keys: { p256dh: "k", auth: "a" } }, owner.id);
     for (const runId of ["ithaca", "troy"]) {
       await activity.store.startSpan({ runId, spanId: `${runId}:root`, name: "invoke_agent", kind: "turn", origin: "session" });

@@ -17,6 +17,7 @@ import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/nat
 import { createPrincipal } from "../../ui-server/src/db/principals.js";
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.ts";
 import { fakeLiveProvider } from "../../ui-server/tests/helpers/live-conversation.ts";
+import { seedServingDb } from "../../ui-server/tests/helpers/serving-seed.js";
 
 const executablePath = [process.env.PUPPETEER_EXECUTABLE_PATH, process.env.BRAIN_UI_CHROME_PATH,
   "/usr/bin/google-chrome-stable", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"]
@@ -62,8 +63,8 @@ beforeAll(async () => {
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request, bun) => app!.fetch(request, bun as never), websocket: app.websocket });
   port = server.port!;
   origin = `http://127.0.0.1:${port}`;
-  const owner = createPrincipal(app.db, { authMethod: "password", label: "Penelope's phone", ttlSeconds: 3600 });
-  const reader = createPrincipal(app.db, { authMethod: "delegated", createdBy: owner.id, label: "Telemachus agent", ttlSeconds: 3600 });
+  const owner = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Penelope's phone", ttlSeconds: 3600 }));
+  const reader = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", createdBy: owner.id, label: "Telemachus agent", ttlSeconds: 3600 }));
   for (const [who, principal] of [["owner", owner], ["reader", reader]] as const) {
     const signed = await generateSignedCookie("brain_ui_session", principal.id, SECRET);
     cookies[who] = signed.split(";")[0]!.slice("brain_ui_session=".length);

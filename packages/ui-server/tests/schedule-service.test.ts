@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 import { createPrincipal, revokePrincipal } from "../src/db/principals.js";
 import { parseDefinitionFile } from "../src/schedules/definition.js";
-import { ScheduleError } from "../src/schedules/service.js";
+import { createScheduleService, ScheduleError } from "../src/schedules/service.js";
+import { openSqliteWriter } from "../src/db/write-worker.js";
 import { atDefinition, cronDefinition, POLICY, PROMPT, SCOPE, scheduleFixture, type ScheduleFixture } from "./helpers/schedule-fixture.js";
 
 let fixture: ScheduleFixture | undefined;
@@ -503,4 +504,30 @@ test("a claim that cannot be archived keeps retirement pending", async () => {
   const cancelled = await service.cancel(fixture.owner, id, { key: "stranded-cancel" });
   expect(cancelled.task).toMatchObject({ state: "cancelled", compensationPending: true });
   expect(existsSync(claim)).toBe(true);
+});
+
+test("a schedule service on a read-only serving connection still reads its recorded root (#5262)", async () => {
+  fixture = scheduleFixture();
+  // Boot records the root identity once.
+  await create(fixture, "ithaca-review-ro", cronDefinition());
+  // Once the app serves, its connection is read-only; a fresh instance's first
+  // root read (as an operation's retry after a failed boot runs it) must not write.
+  fixture.db.exec("PRAGMA query_only = ON");
+  try {
+    const listed = await fixture.service().list(fixture.owner, {});
+    expect(listed.tasks.map(task => task.id), "SCHEDULE_ROOT_READ_ON_READ_ONLY_CONNECTION").toHaveLength(1);
+  } finally { fixture.db.exec("PRAGMA query_only = OFF"); }
+});
+
+test("a root boot could not record is created through the writer once the connection is read-only (#5262)", async () => {
+  fixture = scheduleFixture();
+  const writer = openSqliteWriter(fixture.db);
+  try {
+    // Boot never recorded a root (its brain root was missing then), and the app now serves.
+    fixture.db.exec("PRAGMA query_only = ON");
+    const f = fixture;
+    const service = createScheduleService(f.db, { brainRoot: f.root, now: () => f.clock.now, executionPolicy: () => POLICY, gitIgnored: () => false }, writer);
+    expect(await code(service.list(f.owner, {})), "SCHEDULE_ROOT_CREATED_THROUGH_WRITER").toBe("ok");
+    expect(f.db.query("SELECT count(*) AS n FROM schedule_root").get()).toEqual({ n: 1 });
+  } finally { fixture.db.exec("PRAGMA query_only = OFF"); await writer.close(); }
 });

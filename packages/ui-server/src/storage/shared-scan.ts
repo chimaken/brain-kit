@@ -6,7 +6,7 @@ import { processStart, SELF } from "../brain/writer-gate.js";
 import type { Source } from "./history-model.js";
 import { storageBrainKey } from "./history-store.js";
 import { STORAGE_SERVER_LIMITS, type StorageCollection } from "./collect.js";
-import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
+import { procedureCaller, readSnapshot, type SqliteWriter } from "../db/write-worker.js";
 import * as scanWrites from "./shared-scan-writes.js";
 import { alive, results, type Row, type SharedScan } from "./shared-scan-writes.js";
 export type { SharedScan } from "./shared-scan-writes.js";
@@ -73,7 +73,8 @@ function sharedStorageScan(db: Database, brainPath: string, cacheRoot: string, a
     async publish(scan: SharedScan, collection: StorageCollection) {
       // An uncontended scan stays in the original bounded memory cache: it does
       // not write a second copy of every filename to disk merely for sampling.
-      const needsCache = db.transaction(() => owned(scan).shared === 1).immediate();
+      // A read-only snapshot: the serving connection takes no write lock (#5262).
+      const needsCache = readSnapshot(db, () => owned(scan).shared === 1);
       if (!needsCache) return false;
       const serialized = JSON.stringify(collection);
       if (Buffer.byteLength(serialized) > STORAGE_SERVER_LIMITS.cacheBytes / 2) throw Error("storage-shared-cache-budget");
