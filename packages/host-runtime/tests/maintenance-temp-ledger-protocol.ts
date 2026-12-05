@@ -65,7 +65,7 @@ export async function ledgerChildLine(child: LedgerChild, phase: string, diagnos
   catch (cause) {
     // EOF can precede the exit callback, or a descendant can keep stderr open.
     // Neither diagnostic wait extends the original receipt deadline.
-    try { await Promise.race([Promise.all([observation.exited, observation.drained]), deadline]); } catch {}
+    try { await Promise.race([Promise.all([observation.exited, observation.drained]), deadline]); } catch { /* a diagnostic wait that fails leaves the evidence as observed */ }
     const evidence = { phase, pid: child.pid, ...observation.evidence(), stdout: stdout.toString("utf8") };
     observation.cancel();
     throw new Error(`owned ledger child receipt failed: ${JSON.stringify(evidence)}`, { cause });

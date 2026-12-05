@@ -75,7 +75,7 @@ mock.module("fs", () => ({ ...real,
   mkdirSync(path: fs.PathLike, options?: fs.MakeDirectoryOptions) {
     if (stage === "mkdir" && basename(String(path)) === "new") swap();
     if (stage === "ignore-mkdir" && basename(String(path)) === "scratch") swap();
-    try { if (real.realpathSync(dirname(String(path))).startsWith(outside)) outsideOperations.push("mkdir"); } catch {}
+    try { if (real.realpathSync(dirname(String(path))).startsWith(outside)) outsideOperations.push("mkdir"); } catch { /* a parent that cannot be resolved is not outside */ }
     return real.mkdirSync(path, options);
   },
   renameSync(from: fs.PathLike, to: fs.PathLike) {
@@ -86,12 +86,12 @@ mock.module("fs", () => ({ ...real,
         throw Object.assign(new Error("fixture rename failure"), { code: "EIO" });
       }
     }
-    try { if (real.realpathSync(dirname(String(to))).startsWith(outside)) outsideOperations.push("rename"); } catch {}
+    try { if (real.realpathSync(dirname(String(to))).startsWith(outside)) outsideOperations.push("rename"); } catch { /* a parent that cannot be resolved is not outside */ }
     return real.renameSync(from, to);
   },
   rmSync(path: fs.PathLike, options?: fs.RmOptions) {
     if (stage === "cleanup" && temp(path)) swap(String(path));
-    try { if (real.realpathSync(dirname(String(path))).startsWith(outside)) outsideOperations.push("cleanup"); } catch {}
+    try { if (real.realpathSync(dirname(String(path))).startsWith(outside)) outsideOperations.push("cleanup"); } catch { /* a parent that cannot be resolved is not outside */ }
     return real.rmSync(path, options);
   },
 }));

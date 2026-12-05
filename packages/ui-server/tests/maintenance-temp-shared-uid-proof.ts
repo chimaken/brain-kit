@@ -40,6 +40,6 @@ try {
  const finalState=lstatSync(dbPath);assert.deepEqual([finalState.uid,finalState.gid,finalState.mode,finalState.ino],[initialState.uid,initialState.gid,initialState.mode,initialState.ino],"existing UI state ownership/access remains unchanged");
  console.log(JSON.stringify({serverUid:0,cronUid:65534,sharedState:true,actualWorkerAdmission:true,normalRelease:true,crashRecovery:true,gateReleased:true}));
 } finally {
- for(const child of children){try{child.kill("SIGKILL");}catch{}await child.exited;}
+ for(const child of children){try{child.kill("SIGKILL");}catch{ /* the child already exited */ }await child.exited;}
  rmSync(root,{recursive:true,force:true});rmSync(serverTemp,{recursive:true,force:true});rmSync(cronTemp,{recursive:true,force:true});process.umask(previousMask);
 }

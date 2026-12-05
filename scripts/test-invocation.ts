@@ -506,9 +506,9 @@ function startSplitBatchServer(
     if (closed) return;
     closed = true;
     tickets.clear();
-    try { listener?.stop(true); } catch {}
-    try { unlinkSync(socketPath); } catch {}
-    try { closeSync(dirFd); } catch {}
+    try { listener?.stop(true); } catch { /* the listener stopped already */ }
+    try { unlinkSync(socketPath); } catch { /* the socket file is gone already */ }
+    try { closeSync(dirFd); } catch { /* the directory closed already */ }
   };
   try {
     listener = Bun.listen<Peer>({
@@ -634,8 +634,8 @@ export async function prepareSplitBatchBuild(
       builderInfo = JSON.parse(readRegular(resultFile).bytes.toString()) as { builderPid?: unknown; buildId?: unknown };
     }
   } finally {
-    try { if (existsSync(resultFile)) unlinkSync(resultFile); } catch {}
-    try { rmdirSync(scratch); } catch {}
+    try { if (existsSync(resultFile)) unlinkSync(resultFile); } catch { /* the result file is gone already */ }
+    try { rmdirSync(scratch); } catch { /* the scratch directory is gone or still holds files: nothing more to do */ }
   }
   const builderPid = builderInfo?.builderPid, buildId = builderInfo?.buildId;
   const selected = selectBuildPackages(root).map(pkg => pkg.dir);

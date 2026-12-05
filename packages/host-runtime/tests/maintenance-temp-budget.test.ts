@@ -29,7 +29,7 @@ const start = (pid: number) => {
 };
 afterEach(async () => {
   for (const child of children.splice(0)) { child.kill("SIGKILL"); await child.exited; }
-  for (const child of detached.splice(0)) if (start(child.pid) === child.start) { try { process.kill(child.pid, "SIGKILL"); } catch {} }
+  for (const child of detached.splice(0)) if (start(child.pid) === child.start) { try { process.kill(child.pid, "SIGKILL"); } catch { /* the child already exited */ } }
   for (const reservation of reservations.splice(0)) reservation.release();
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });

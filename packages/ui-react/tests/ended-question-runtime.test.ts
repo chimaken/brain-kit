@@ -192,7 +192,7 @@ async function newContext(width: number): Promise<{ context: BrowserContext; fra
       try {
         const frame = JSON.parse(String(message));
         frames.up.push({ type: frame.type, requestId: frame.requestId, text: frame.text });
-      } catch {}
+      } catch { /* a frame that is not JSON is forwarded unrecorded */ }
       upstream.send(message);
     });
     upstream.onMessage((message) => route.send(message));

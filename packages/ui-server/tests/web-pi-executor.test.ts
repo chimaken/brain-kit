@@ -160,7 +160,7 @@ test("a Pi worker's four web tools run in the trusted executor, which alone hold
   let sanitized: Record<string, unknown> | undefined;
   const envelopes = await piTurn(`host\n${pagesOrigin()}/ithaca/log`, { onTick: () => {
     for (const dir of existsSync(stateRoot) ? readdirSync(stateRoot) : []) {
-      try { sanitized ??= JSON.parse(readFileSync(join(stateRoot, dir, "agent", "web-search.json"), "utf8")); } catch {}
+      try { sanitized ??= JSON.parse(readFileSync(join(stateRoot, dir, "agent", "web-search.json"), "utf8")); } catch { /* not written yet: the next tick reads it again */ }
     }
   } });
   expect(envelopes.map(envelope => `${envelope.tool}:${envelope.ok}`), "WEB_EXECUTOR_FOUR_TOOLS_EXECUTE")

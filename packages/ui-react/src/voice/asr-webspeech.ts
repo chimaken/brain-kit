@@ -105,7 +105,7 @@ export class WebSpeechClient implements AsrClient {
     this.recognition = null;
     try {
       recognition?.abort();
-    } catch {}
+    } catch { /* a recognition that already ended has nothing to abort */ }
     if (recognition) detach(recognition);
     this.settleEnd();
   }

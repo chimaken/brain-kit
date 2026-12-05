@@ -238,7 +238,7 @@ async function newContext(hasTouch = false, own?: (context: BrowserContext) => v
       try {
         const frame = JSON.parse(String(message));
         net.frames.push({ dir: "up", type: frame.type, requestId: frame.requestId, submissionId: frame.submissionId, at: Date.now() });
-      } catch {}
+      } catch { /* a frame that is not JSON is forwarded unrecorded */ }
       upstream.send(message);
     });
     upstream.onMessage((message) => {

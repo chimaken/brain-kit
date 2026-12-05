@@ -128,14 +128,14 @@ test("oversized advertised commands are refused before requesting their payload"
   let reads = 0;
   const header = Buffer.alloc(10); header.writeUInt32LE(0xffffffff); header.writeUInt16LE(11, 4);
   const input: AsyncIterable<Uint8Array> = { async *[Symbol.asyncIterator]() { reads++; yield Buffer.concat([bytes("btrfs-stream\0"), Buffer.from([1, 0, 0, 0]), header]); reads++; throw new Error("Payload must not be read"); } };
-  await expect((async () => { for await (const _ of parseNativeBrainDelta(input, { before: BEFORE, after: AFTER })) {} })()).rejects.toThrow("v1 bound");
+  await expect((async () => { for await (const _ of parseNativeBrainDelta(input, { before: BEFORE, after: AFTER })) { /* drained for its rejection only */ } })()).rejects.toThrow("v1 bound");
   expect(reads, "NATIVE_DELTA_BOUNDED_BEFORE_PAYLOAD").toBe(1);
 });
 
 test("transport chunks and root identities are bounded before parsing", async () => {
   for (const value of [new Uint8Array(), new Uint8Array(65537)]) {
     const input = { async *[Symbol.asyncIterator]() { yield value; } };
-    await expect((async () => { for await (const _ of parseNativeBrainDelta(input, { before: BEFORE, after: AFTER })) {} })()).rejects.toThrow("input chunk");
+    await expect((async () => { for await (const _ of parseNativeBrainDelta(input, { before: BEFORE, after: AFTER })) { /* drained for its rejection only */ } })()).rejects.toThrow("input chunk");
   }
   for (const transaction of [-1n, 1n << 64n]) {
     await expect(collect(stream(), { before: { ...BEFORE, transaction }, after: AFTER })).rejects.toThrow("expected native root");

@@ -206,7 +206,7 @@ async function runDeterminism(options: RunOptions): Promise<Report> {
   mkdirSync(dirname(join(root, JUNIT_PATH)), { recursive: true });
   rmSync(join(root, JUNIT_PATH), { force: true });
   let burners: Burners | undefined, child: ReturnType<typeof Bun.spawn> | undefined, cancelled: NodeJS.Signals | undefined;
-  const cleanup = () => { burners?.stop(); if (child && child.exitCode === null && child.signalCode === null) { try { process.kill(child.pid, "SIGKILL"); } catch {} } };
+  const cleanup = () => { burners?.stop(); if (child && child.exitCode === null && child.signalCode === null) { try { process.kill(child.pid, "SIGKILL"); } catch { /* the child already exited */ } } };
   const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
   // The wrapper stops its own test process on a forwarded signal; burners go at once.
   const listeners = signals.map(signal => () => { cancelled = signal; burners?.stop(); child?.kill(signal); });
@@ -244,7 +244,7 @@ async function runDeterminism(options: RunOptions): Promise<Report> {
   } else {
     // A green run is evidence only if every file really ran every repetition.
     let junit = "";
-    try { junit = readFileSync(join(root, JUNIT_PATH), "utf8"); } catch {}
+    try { junit = readFileSync(join(root, JUNIT_PATH), "utf8"); } catch { /* no report: the repetitions read as unobserved */ }
     const observed = observedRepetitions(junit, files);
     for (const entry of plan.files) entry.observed = observed.get(entry.file) ?? 0;
     const short = plan.files.find(entry => entry.observed !== entry.repetitions);

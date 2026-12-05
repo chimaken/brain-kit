@@ -172,7 +172,9 @@ function ledgerFile(
       if (fd !== undefined) {
         try {
           unlinkSync(file);
-        } catch {}
+        } catch {
+          /* best effort: the error that made the file half-made is the one thrown */
+        }
       }
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     } finally {

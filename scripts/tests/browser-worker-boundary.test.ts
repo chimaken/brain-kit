@@ -10,7 +10,7 @@ test("caught Worker attempts remain failures and original descriptors restore co
 });
 test("descriptor replacement and hostile URL conversion cannot hide boundary failures",()=>{
   const target={Worker:class{}};const boundary=installWorkerBoundary(target);
-  try{new (target as {Worker:new(url:unknown)=>unknown}).Worker({toString(){throw new Error("coercion");}});}catch{}
+  try{new (target as {Worker:new(url:unknown)=>unknown}).Worker({toString(){throw new Error("coercion");}});}catch{ /* the coercion throws by design; the boundary's count is what is asserted */ }
   expect(boundary.count()).toBe(1);expect(()=>boundary.assert("test")).toThrow("<unresolved URL>");
   target.Worker=class{};expect(()=>boundary.assert("test")).toThrow("Browser Worker boundary changed");boundary.restore();
   expect(()=>installWorkerBoundary({})).toThrow("Unsupported browser Worker descriptor");

@@ -338,7 +338,7 @@ export function useUntrustedToolbar(filePath: string | null, loaded: boolean, fi
   const announce = (text: string) => marks?.announce(text);
 
   let control: ReactNode = null, cue: ReactNode = null;
-  if (!path) {}
+  if (!path) { /* no path: neither a control nor a cue */ }
   else if (detail.status === "unknown") {
     cue = (
       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] text-muted-foreground" data-untrusted-unknown="">
