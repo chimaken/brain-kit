@@ -152,7 +152,9 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
     return { store: activity.store, pricing: activity.pricing ?? fallback };
   })();
   // Keep an invalidation even if its DELETE fails: later reservations must
-  // never dispatch the obsolete row left behind. A successful new save resets it.
+  // never dispatch the obsolete row left behind. A successful new save resets
+  // it, and so does the clear's own DELETE once it lands (#5449): procedures
+  // run here in submission order, so no older row can be stored behind it.
   const invalidatedRetries = new Set<string>();
   // A retired chat's session accepts no new work, revision, retry, content or
   // projection (#3228). Every write here runs serialized with the retirement,
@@ -167,7 +169,10 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
     clearRetryRequest(sessionId: string) {
       invalidatedRetries.add(sessionId);
       retries.clearRetryRequest(db, sessionId);
+      invalidatedRetries.delete(sessionId);
     },
+    /** Sessions the worker still holds invalidated: only those whose last clear failed (#5449). */
+    retryInvalidations: () => invalidatedRetries.size,
     refuseRetry: (sessionId: string, requestId: string, principalId: string, message: string) => retries.refuseRetry(db, sessionId, requestId, principalId, message),
     reserveRetry(sessionId: string, turnId: string, requestId: string, principalId: string, expectedPrompt?: string) {
       live(sessionId);

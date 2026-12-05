@@ -9,6 +9,7 @@ import { createUiDb } from "../src/db/client.js";
 import { openSqliteWriter } from "../src/db/write-worker.js";
 import { createActivityStore } from "../src/activity/store.js";
 import { createSessionCatalog } from "../src/ws/session-catalog.js";
+import * as catalogWrites from "../src/ws/session-catalog-writes.js";
 import { createPolicyProposals, type PolicyProposalTurn } from "../src/brain/policy-proposal.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { WsHost } from "../src/ws/host.js";
@@ -309,5 +310,33 @@ test("a clear that settles before its session's deferred save keeps the generati
     expect(f.catalog.peekRetry!("sparta"), "CLEARED_RETRY_STAYS_HIDDEN").toBeNull();
     expect(f.catalog.peekRetry!("pylos")?.turnId, "OTHER_SESSION_KEEPS_ITS_RETRY").toBe("voyage");
     expect(f.catalog.retryStateSessions!(), "RETRY_STATE_RETURNS_TO_EMPTY_AFTER_BOTH").toBe(0);
+  } finally { await f.close(); }
+});
+
+test("the write worker forgets an invalidation once its clear's DELETE lands, but a failed clear still refuses (#5449)", async () => {
+  const f = fixture();
+  try {
+    const at = Date.parse("2026-07-12T00:00:00Z");
+    const worker = catalogWrites.setup(f.db);
+    const sessions = Array.from({ length: 200 }, (_, i) => `island-${i}`);
+    for (const id of sessions) f.db.query("INSERT INTO sessions(id,title,created_at,last_active_at,backend_id) VALUES (?,'Voyage',?,?, 'claude')").run(id, at, at);
+    for (const id of sessions) {
+      worker.saveRetryRequest(id, "voyage", "athena", request, request.text, failure);
+      worker.clearRetryRequest(id);
+    }
+    expect(worker.retryInvalidations(), "WORKER_INVALIDATIONS_RETURN_TO_EMPTY").toBe(0);
+    expect(f.db.query("SELECT count(*) AS n FROM retry_requests").get(), "WORKER_CLEARED_ROWS_GONE").toEqual({ n: 0 });
+    expect(worker.reserveRetry("island-7", "voyage", "after-clear", "athena").request, "WORKER_CLEARED_RETRY_NEVER_DISPATCHES").toBeUndefined();
+
+    worker.saveRetryRequest("ithaca", "voyage", "athena", request, request.text, failure);
+    f.db.exec("CREATE TRIGGER refuse_retry_clear BEFORE DELETE ON retry_requests BEGIN SELECT RAISE(ABORT, 'Poseidon refuses clear'); END");
+    expect(() => worker.clearRetryRequest("ithaca"), "WORKER_FAILED_CLEAR_THROWS").toThrow("Poseidon refuses clear");
+    expect(worker.retryInvalidations(), "WORKER_FAILED_CLEAR_STAYS_INVALIDATED").toBe(1);
+    // A reservation that tries to consume the obsolete row throws on the refused delete: record it as such.
+    let reserved: { receipt: { state: string }; request?: unknown };
+    try { reserved = worker.reserveRetry("ithaca", "voyage", "failed-clear-retry", "athena"); }
+    catch (error) { reserved = { receipt: { state: `consumed the obsolete request (${(error as Error).message})` } }; }
+    expect(reserved.receipt.state, "WORKER_FAILED_CLEAR_REFUSES_RESERVATION").toBe("refused");
+    expect(reserved.request, "WORKER_FAILED_CLEAR_NEVER_DISPATCHES").toBeUndefined();
   } finally { await f.close(); }
 });
