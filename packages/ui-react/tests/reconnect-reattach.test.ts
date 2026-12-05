@@ -13,7 +13,7 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { resolveObjectURL } from "node:buffer";
-import { PROTOCOL_REV_CLIENT_ECHO } from "@schlessera/brain-ui-sdk/protocol";
+import { PROTOCOL_REV, PROTOCOL_REV_CLIENT_ECHO } from "@schlessera/brain-ui-sdk/protocol";
 import { shrinkForReplication, HISTORY_CHUNK_BYTES } from "../../ui-server/src/ws/shrink.js";
 import { approvalOutcome } from "../src/components/activity/approval-card.js";
 import { replyToToolApproval } from "../src/lib/tool-approval.js";
@@ -35,9 +35,19 @@ class Socket {
   deliver(frame: unknown) { this.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent); }
   frames() { return this.sent.map((raw) => JSON.parse(raw) as { type: string; sessionId?: string }); }
 }
-const realSocket = globalThis.WebSocket;
+const realSocket = Object.getOwnPropertyDescriptor(globalThis, "WebSocket");
 const roots: BrainUiRoot[] = [];
-afterEach(() => { for (const root of roots.splice(0)) root.dispose(); globalThis.WebSocket = realSocket; });
+afterEach(() => {
+  try {
+    for (const root of roots.splice(0)) root.dispose();
+  } finally {
+    if (realSocket) Object.defineProperty(globalThis, "WebSocket", realSocket);
+    else delete (globalThis as { WebSocket?: unknown }).WebSocket;
+  }
+});
+
+/** A current host speaks first, and holds this client to the turn echo (rev 3+). */
+const ECHO_HOST_HELLO = { type: "server_hello", protocolRev: PROTOCOL_REV, capabilities: {} };
 
 const SIRENS = "Setting out: Sail past the Sirens.";
 const history = (answer: string) => [
@@ -45,14 +55,15 @@ const history = (answer: string) => [
   { role: "assistant" as const, content: answer, toolCalls: [] },
 ];
 
-/** Session s1 in view, its turn streaming the opening of an answer. */
-function running(opening = SIRENS) {
+/** Session s1 in view, its turn streaming the opening of an answer. `hello`: the host greets first. */
+function running(opening = SIRENS, hello = false) {
   globalThis.WebSocket = Socket as unknown as typeof WebSocket;
   const root = createBrainUiRoot({ storage: null, config: { backendUrl: "https://ithaca-harbour.example" } });
   roots.push(root);
   root.connection.connect();
   const socket = Socket.instances.at(-1)!;
   socket.open();
+  if (hello) socket.deliver(ECHO_HOST_HELLO);
   const chat = root.stores.chat.getState();
   chat.setActiveSession("s1");
   socket.deliver({ type: "session_history", sessionId: "s1", messages: history("").slice(0, 1) });
@@ -62,13 +73,14 @@ function running(opening = SIRENS) {
 }
 const buffer = (root: BrainUiRoot) => root.stores.chat.getState().buffers.s1!;
 
-/** The socket closes under the page, and the page connects again. */
-function reconnect(root: BrainUiRoot, socket: Socket): Socket {
+/** The socket closes under the page, and the page connects again. `hello`: the host greets first. */
+function reconnect(root: BrainUiRoot, socket: Socket, hello = false): Socket {
   socket.drop();
   root.connection.reconnectNow();
   const next = Socket.instances.at(-1)!;
   expect(next, "a new socket").not.toBe(socket);
   next.open();
+  if (hello) next.deliver(ECHO_HOST_HELLO);
   return next;
 }
 
@@ -1255,4 +1267,87 @@ describe("a history replay of a transcript already drawn", () => {
     expect(buffer(root).isStreaming).toBe(false);
     expect(buffer(root).messages.at(-1)!.isStreaming).toBe(false);
   });
+});
+
+/**
+ * An approval answered across a reconnect (#5404, #5391). The host discards a
+ * reply that names no turn (rev 3's echo rule), and a reconnect clears the
+ * turns the client remembered. So an answer names the turn its request did, or
+ * it does not go out: the card stays pending until the host announces the
+ * request again. Answers go through the transcript's own path, the real
+ * client and its socket.
+ */
+describe("an approval answered across a reconnect", () => {
+  const decisions = (socket: Socket) => socket.sent.map((raw) => JSON.parse(raw) as Record<string, unknown>)
+    .filter((frame) => frame.type === "tool_approval" || frame.type === "tool_denial");
+  const card = (root: BrainUiRoot, id: string) => buffer(root).messages.flatMap((m) => m.toolCalls).find((t) => t.id === id)!;
+  const request = (toolUseId: string) => ({
+    type: "tool_approval_request", sessionId: "s1", turnId: "turn-1", toolUseId, toolName: "Bash",
+    input: { command: "seal --ears crew" }, description: "Seal the crew's ears",
+  });
+  const answer = (root: BrainUiRoot, toolUseId: string, approved: boolean) =>
+    replyToToolApproval(root, "s1", (message) => root.connection.send(message), toolUseId, approved);
+
+  /** Cards restored after a reload: the answer is drawn and finished, then the host announces each request. */
+  function restoredCards(...ids: string[]) {
+    const { root, socket } = running(SIRENS, true);
+    const chat = root.stores.chat.getState();
+    chat.stampTurn("s1", "turn-1");
+    chat.finishAssistantMessage("s1");
+    for (const id of ids) socket.deliver(request(id));
+    for (const id of ids) {
+      expect(card(root, id), `${id} is a restored card that knows its turn`)
+        .toMatchObject({ status: "pending_approval", restored: true, approvalTurnId: "turn-1" });
+    }
+    return { root, socket };
+  }
+
+  test("a restored card's approval and denial name its own turn when the client has none to echo", () => {
+    const { root, socket } = restoredCards("wax-allow", "wax-deny");
+    // The reconnect clears the client's remembered turns; nothing is replayed yet.
+    const next = reconnect(root, socket, true);
+    expect(answer(root, "wax-allow", true), "TRANSCRIPT_REPLY_NAMES_RESTORED_TURN: the approval is sent").toBe(true);
+    expect(answer(root, "wax-deny", false), "TRANSCRIPT_REPLY_NAMES_RESTORED_TURN: the denial is sent").toBe(true);
+    expect(decisions(next), "TRANSCRIPT_REPLY_NAMES_RESTORED_TURN: each reply names the card's turn").toEqual([
+      { type: "tool_approval", toolUseId: "wax-allow", turnId: "turn-1", channel: "card" },
+      { type: "tool_denial", toolUseId: "wax-deny", message: "Denied by user", turnId: "turn-1", channel: "card" },
+    ]);
+  });
+
+  test("a live card answered before its request is announced again is refused, and stays pending", () => {
+    const { root, socket } = running(SIRENS, true);
+    socket.deliver(request("wax-live"));
+    expect(card(root, "wax-live").approvalTurnId, "a card raised while its answer streams has no turn of its own").toBeUndefined();
+    const next = reconnect(root, socket, true);
+    expect(answer(root, "wax-live", true), "TRANSCRIPT_UNBOUND_REPLY_REFUSED: the page learns the answer did not go out").toBe(false);
+    expect(decisions(next), "nothing goes out without a turn").toEqual([]);
+    expect(card(root, "wax-live").status, "the card still waits for a decision").toBe("pending_approval");
+    next.deliver(request("wax-live"));
+    expect(answer(root, "wax-live", true), "announced again, the card takes the answer").toBe(true);
+    expect(decisions(next), "the answer names the announced turn")
+      .toEqual([{ type: "tool_approval", toolUseId: "wax-live", turnId: "turn-1", channel: "card" }]);
+    expect(card(root, "wax-live").status, "the card is decided").toBe("approved");
+  });
+
+  for (const kept of ["drawn", "history"] as const) {
+    test(`a pending card the replay omits, with the ${kept} copy kept, takes an answer only once announced again`, () => {
+      const { root, socket } = restoredCards("wax-1");
+      const drawn = buffer(root).messages.at(-1)!;
+      const next = reconnect(root, socket, true);
+      // The replay repeats the drawn answer, or carries more of it, and not the card.
+      const content = kept === "history" ? `${SIRENS} Past Scylla.` : SIRENS;
+      next.deliver({ type: "session_history", sessionId: "s1", messages: [history(SIRENS)[0], { role: "assistant", content, toolCalls: [] }] });
+      const merged = buffer(root).messages.at(-1)!;
+      expect([merged.id, merged.content], `the drawn message is kept, with the ${kept} copy's text`).toEqual([drawn.id, content]);
+      expect(card(root, "wax-1"), "the omitted card is kept, pending and restored").toMatchObject({ status: "pending_approval", restored: true });
+      expect(card(root, "wax-1").approvalTurnId, "MERGE_LIVE_DROPS_OMITTED_CARD_TURN: it waits to be announced again").toBeUndefined();
+      expect(answer(root, "wax-1", false), "TRANSCRIPT_REPLAYED_UNBOUND_REPLY_REFUSED: the page learns the answer did not go out").toBe(false);
+      expect(decisions(next), "nothing goes out without a turn").toEqual([]);
+      expect(card(root, "wax-1").status, "the card still waits for a decision").toBe("pending_approval");
+      next.deliver(request("wax-1"));
+      expect(answer(root, "wax-1", false), "announced again, the card takes the answer").toBe(true);
+      expect(decisions(next), "the answer names the announced turn")
+        .toEqual([{ type: "tool_denial", toolUseId: "wax-1", message: "Denied by user", turnId: "turn-1", channel: "card" }]);
+    });
+  }
 });
