@@ -15,10 +15,12 @@ import { box, head } from "./GoogleReadApprovalCard.js";
  * - **The words claim only what the app knows**: it cannot read what the
  *   tool would do. They name no sender and no cause.
  * - **The raw input is the caller's** (`children`), drawn as it is, under the
- *   words. The card never reads it.
- * - **One control**: Don't allow, the kit's danger `Button` at the 96 x 44
+ *   words. The card never reads it. Input wider than the card scrolls
+ *   sideways inside it, as `CodeBlock`'s unwrapped code does.
+ * - **One decision**: Don't allow, the kit's danger `Button` at the 96 x 44
  *   floor every approval card's refusal has. A printed key is a hint and
- *   leaves its accessible name "Don't allow".
+ *   leaves its accessible name "Don't allow". What the caller puts in the
+ *   raw input is its own.
  * - **A restored card says so**, as `ApprovalCard`'s badge does: a "restored"
  *   chip in the head, when the caller passes `restored`.
  *
@@ -27,7 +29,7 @@ import { box, head } from "./GoogleReadApprovalCard.js";
 export interface GoogleUnreadableApprovalCardProps {
   /** The request's raw input, as the caller draws it. */
   children?: ReactNode;
-  /** The card came back after a reload: the head carries a "restored" chip. */
+  /** The caller marks the card restored: the head carries a "restored" chip. */
   restored?: boolean;
   /** The key the caller binds to Don't allow, printed after its label. */
   shortcuts?: { deny: string };
@@ -47,7 +49,11 @@ export function GoogleUnreadableApprovalCard(p: GoogleUnreadableApprovalCardProp
         {p.restored ? <Chip label="restored" tone="amber" variant="soft" mono={false} /> : null}
       </div>
       <p style={MESSAGE}>Approval needed. This app cannot read what this Google tool would do, so you can only refuse it.</p>
-      {p.children ? <div style={{ minWidth: 0 }} data-google-unreadable-input="">{p.children}</div> : null}
+      {p.children ? (
+        <div className="bk-scroll-x" tabIndex={0} role="region" aria-label="Raw input" style={{ minWidth: 0, overflowX: "auto" }} data-google-unreadable-input="">
+          {p.children}
+        </div>
+      ) : null}
       <div style={{ display: "flex" }} data-google-unreadable-actions="">
         <Button label={`Don't allow${p.shortcuts ? ` ${p.shortcuts.deny}` : ""}`} ariaLabel="Don't allow" tone="danger" size="md" center block={false}
           style={DENY} onClick={p.onDeny} />

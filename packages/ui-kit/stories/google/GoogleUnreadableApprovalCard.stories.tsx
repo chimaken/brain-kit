@@ -46,8 +46,9 @@ function texts(root: HTMLElement): string[] {
   return out;
 }
 
-/** Every control on the card the story drew. */
-const controls = (card: HTMLElement) => [...card.querySelectorAll<HTMLElement>("[role='button'], button")];
+/** Every control on the card the story drew: buttons, links and form fields, named or not. */
+const controls = (card: HTMLElement) =>
+  [...card.querySelectorAll<HTMLElement>("button, [role='button'], a[href], input, select, textarea")];
 
 /** What every state shows: the words, the raw input, one Don't allow that refuses once, and nothing that allows. */
 async function refusesOnly(canvasElement: HTMLElement, onDeny: unknown, userEvent: { click: (element: Element) => Promise<void> }) {
@@ -95,3 +96,33 @@ export const Restored = meta.story({
   },
 });
 export const RestoredNarrow = Restored.extend({ ...narrow });
+
+/** A request whose input is one long line, as a caller may draw it unwrapped. */
+const WIDE_INPUT = {
+  operation: "gmail.modify",
+  payload: { message_ids: ["ithaca-suitors-ledger"], label: "Suitors/Unanswered/Antinous-Eurymachus-Amphinomus-Ctesippus-Leodes-Agelaus" },
+};
+
+/**
+ * At 320px, an unwrapped raw input wider than the card scrolls sideways inside
+ * it: nothing shows past the card's edge, and none of the input is cut off.
+ */
+export const WideRawInputNarrow = meta.story({
+  ...narrow,
+  render: (args) => (
+    <GoogleUnreadableApprovalCard {...(args as GoogleUnreadableApprovalCardProps)}>
+      <pre data-story-raw-input="" style={{ margin: 0, font: `400 11.5px/1.5 ${font.mono}`, color: color.inkDim, whiteSpace: "pre" }}>
+        {JSON.stringify(WIDE_INPUT)}
+      </pre>
+    </GoogleUnreadableApprovalCard>
+  ),
+  play: async ({ canvasElement, args, parameters, userEvent }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
+    const slot = cards(canvasElement)[0]!.querySelector<HTMLElement>("[data-google-unreadable-input]")!;
+    await expect(slot.scrollWidth, "the wide input is wider than the card").toBeGreaterThan(slot.clientWidth);
+    await expect(["auto", "scroll"], "the reader can scroll it sideways").toContain(getComputedStyle(slot).overflowX);
+    await expect(slot.tabIndex, "and reach it by keyboard").toBe(0);
+    await expect(slot.textContent, "none of the input is cut off").toBe(JSON.stringify(WIDE_INPUT));
+    await refusesOnly(canvasElement, args.onDeny, userEvent);
+  },
+});

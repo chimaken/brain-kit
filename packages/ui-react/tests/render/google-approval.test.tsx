@@ -191,8 +191,8 @@ test("a readable mail card on the same socket still offers Allow and sends one a
   fireEvent.click(s.card()!.querySelector<HTMLElement>("[data-kit-approval-actions] [role=button]")!);
   expect(s.answers(), "READABLE_MAIL_ALLOW_SENDS").toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
 });
-// A card raised with no live turn on screen is a restored one; the socket scene's turn is live.
-test.each([true, false])("a Google card the app cannot read says restored on the card only when it was, restored=%p", restored => {
+// The chat store marks a card raised with no live turn on screen restored; the socket scene's turn is live.
+test.each([true, false])("a Google card the app cannot read says restored on the card only when the chat marked it, restored=%p", restored => {
   const card = restored ? scene(UNREADABLE, false, "ithaca", "restored").card() : socketScene(UNREADABLE, "card").card();
   expect(card, "UNREADABLE_CARD_DRAWN").not.toBeNull();
   expect(within(card!).queryByText("restored") !== null, "UNREADABLE_RESTORED_ON_CARD").toBe(restored);
