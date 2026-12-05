@@ -7,7 +7,7 @@
  * point (#5481), so the portalled details keep it through such a render.
  * TranscriptQualifiers takes its scheme the same way.
  */
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, expect, test, vi } from "bun:test";
 import { Window } from "happy-dom";
 import { act, Activity, Profiler, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -41,7 +41,7 @@ beforeAll(() => {
   // The components read the scheme through the trigger's own window.
   Object.defineProperty(win, "getComputedStyle", { configurable: true, writable: true, value: scheme });
 });
-afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; win.document.body.innerHTML = ""; win.document.documentElement.removeAttribute("data-theme"); });
+afterEach(async () => { vi.useRealTimers(); if (root) await act(async () => root!.unmount()); root = undefined; win.document.body.innerHTML = ""; win.document.documentElement.removeAttribute("data-theme"); });
 afterAll(() => {
   for (const [key, descriptor] of saved) {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor);
@@ -73,8 +73,17 @@ test("open details keep their portal target when the trigger is hidden and shown
 });
 
 const lightDraft = (mode: "visible" | "hidden") => <div data-theme="light">{draft(mode)}</div>;
+/**
+ * The scheme a portalled element is painted in. It must be there: `scheme` of
+ * nothing is the page's own dark, which would let a missing element pass.
+ */
+function paintedIn(selector: string): string {
+  const element = document.body.querySelector(selector);
+  expect(element, `PORTALLED_ELEMENT_IS_SHOWN ${selector}`).not.toBeNull();
+  return scheme(element!).colorScheme;
+}
 /** The scheme the portalled details are painted in. */
-const detailsScheme = () => scheme(details()!).colorScheme;
+const detailsScheme = () => paintedIn("[data-status-details]");
 
 test("open details keep the trigger's colour scheme when the trigger is hidden and shown again (#5481)", () => {
   render(lightDraft("visible"));
@@ -100,9 +109,9 @@ test("a trigger in the page's own scheme mounts in one render, and its details a
 });
 
 const qualifiers = <TranscriptQualifiers kind="recognized" source="Ithaca harbour log" evidenceLabel="Evidence">Penelope's loom count</TranscriptQualifiers>;
-const qualifierScheme = () => scheme(document.body.querySelector("[data-transcript-details]")!).colorScheme;
+const qualifierScheme = () => paintedIn("[data-transcript-details]");
 
-test("transcript details take the trigger's colour scheme from where the trigger attached (#5481)", () => {
+test("transcript details opened in a scope take that scope's colour scheme (#5481)", () => {
   render(<div data-theme="light">{qualifiers}</div>);
   act(() => { host.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!.click(); });
   expect(qualifierScheme(), "TRANSCRIPT_DETAILS_TAKE_THE_TRIGGER_SCHEME").toBe("light");
@@ -117,9 +126,10 @@ test("transcript qualifiers in the page's own scheme mount in one render, and th
 /** A theme changed after the trigger mounted: a tooltip or details asked for since take the scheme as it is now. */
 const scope = () => host.querySelector<HTMLElement>("[data-theme]")!;
 const indicatorTrigger = () => host.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!;
-const tooltipScheme = () => scheme(document.body.querySelector("[role=tooltip]")!).colorScheme;
-/** Past the hint's 300 ms hover/focus delay. */
-const pastHintDelay = () => act(async () => { await Bun.sleep(350); });
+const tooltipScheme = () => paintedIn("[role=tooltip]");
+/** The hint's hover/focus delay, run on the test's clock (`useHintTrigger`). */
+const HINT_DELAY_MS = 300;
+const pastHintDelay = () => act(() => { vi.advanceTimersByTime(HINT_DELAY_MS); });
 
 test("status details opened after the trigger's scope changed theme take its scheme as it is now (#5481)", () => {
   render(lightDraft("visible"));
@@ -136,38 +146,52 @@ test("status details stay in a pinned scope's scheme when the page's theme chang
   expect(detailsScheme(), "DETAILS_KEEP_THE_PINNED_SCOPE").toBe("dark");
 });
 
-test("a status tooltip shown after the trigger's scope changed theme takes its scheme as it is now (#5481)", async () => {
+test("a status tooltip shown after the trigger's scope changed theme takes its scheme as it is now (#5481)", () => {
+  vi.useFakeTimers();
   render(lightDraft("visible"));
   scope().setAttribute("data-theme", "dark");
   act(() => { indicatorTrigger().focus(); });
-  await pastHintDelay();
+  pastHintDelay();
   expect(tooltipScheme(), "TOOLTIP_TAKES_THE_SCOPE_AS_IT_IS_NOW").toBe("dark");
+});
+
+test("a status tooltip waits the full hint delay after focus: absent at 299 ms, shown at 300 ms (#5511)", () => {
+  vi.useFakeTimers();
+  render(draft("visible"));
+  act(() => { indicatorTrigger().focus(); });
+  act(() => { vi.advanceTimersByTime(HINT_DELAY_MS - 1); });
+  expect(document.body.querySelector("[role=tooltip]")?.outerHTML ?? null, "NO_TOOLTIP_BEFORE_THE_HINT_DELAY").toBeNull();
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(document.body.querySelector("[role=tooltip]"), "TOOLTIP_AT_THE_HINT_DELAY").not.toBeNull();
 });
 
 /** A mouse moving onto `element`, as React reads it (from `pointerover`). */
 const hover = (element: Element) => act(() => { element.dispatchEvent(new win.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }) as unknown as Event); });
 
-test("a status tooltip shown on hover after the trigger's scope changed theme takes its scheme as it is now (#5481)", async () => {
+test("a status tooltip shown on hover after the trigger's scope changed theme takes its scheme as it is now (#5481)", () => {
+  vi.useFakeTimers();
   render(lightDraft("visible"));
   scope().setAttribute("data-theme", "dark");
   hover(indicatorTrigger());
-  await pastHintDelay();
+  pastHintDelay();
   expect(tooltipScheme(), "HOVER_TOOLTIP_TAKES_THE_SCOPE_AS_IT_IS_NOW").toBe("dark");
 });
 
-test("a transcript tooltip shown on hover after the trigger's scope changed theme takes its scheme as it is now (#5481)", async () => {
+test("a transcript tooltip shown on hover after the trigger's scope changed theme takes its scheme as it is now (#5481)", () => {
+  vi.useFakeTimers();
   render(<div data-theme="light">{qualifiers}</div>);
   scope().setAttribute("data-theme", "dark");
   hover(indicatorTrigger());
-  await pastHintDelay();
+  pastHintDelay();
   expect(tooltipScheme(), "TRANSCRIPT_HOVER_TOOLTIP_TAKES_THE_SCOPE_AS_IT_IS_NOW").toBe("dark");
 });
 
-test("transcript details and tooltip shown after the trigger's scope changed theme take its scheme as it is now (#5481)", async () => {
+test("transcript details and tooltip shown after the trigger's scope changed theme take its scheme as it is now (#5481)", () => {
+  vi.useFakeTimers();
   render(<div data-theme="light">{qualifiers}</div>);
   scope().setAttribute("data-theme", "dark");
   act(() => { indicatorTrigger().focus(); });
-  await pastHintDelay();
+  pastHintDelay();
   expect(tooltipScheme(), "TRANSCRIPT_TOOLTIP_TAKES_THE_SCOPE_AS_IT_IS_NOW").toBe("dark");
   scope().setAttribute("data-theme", "light");
   act(() => { indicatorTrigger().click(); });
@@ -179,4 +203,24 @@ test("transcript details stay in a pinned scope's scheme when the page's theme c
   document.documentElement.setAttribute("data-theme", "light");
   act(() => { indicatorTrigger().click(); });
   expect(qualifierScheme(), "TRANSCRIPT_DETAILS_KEEP_THE_PINNED_SCOPE").toBe("dark");
+});
+
+test("open status details shown again after their scope changed theme while the trigger was hidden take its scheme as it is now (#5481)", () => {
+  render(lightDraft("visible"));
+  act(() => { indicatorTrigger().click(); });
+  render(lightDraft("hidden"));
+  scope().setAttribute("data-theme", "dark");
+  render(lightDraft("visible"));
+  expect(detailsScheme(), "SHOWN_AGAIN_DETAILS_TAKE_THE_SCOPE_AS_IT_IS_NOW").toBe("dark");
+});
+
+const hiddenQualifiers = (mode: "visible" | "hidden") => <div data-theme="light"><Activity mode={mode}>{qualifiers}</Activity></div>;
+
+test("open transcript details shown again after their scope changed theme while the trigger was hidden take its scheme as it is now (#5481)", () => {
+  render(hiddenQualifiers("visible"));
+  act(() => { indicatorTrigger().click(); });
+  render(hiddenQualifiers("hidden"));
+  scope().setAttribute("data-theme", "dark");
+  render(hiddenQualifiers("visible"));
+  expect(qualifierScheme(), "SHOWN_AGAIN_TRANSCRIPT_DETAILS_TAKE_THE_SCOPE_AS_IT_IS_NOW").toBe("dark");
 });
