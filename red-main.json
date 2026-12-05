@@ -1,1 +1,1 @@
-{"version":1,"updated":1796461894000,"open":null,"suspects":[],"last":{"action":"clear","at":1796461894000,"run":47501519380}}
+{"version":1,"updated":1796493353000,"open":{"firstBad":"36327b73c4d14e5ae4456f2a685153b0d0332779","run":47548742682,"opened":1796493353000,"failures":[{"test":null,"category":"browser","verdict":"real","reasons":["in-affected-closure","unknown-signature"],"run":47548742682,"sha":"36327b73c4d14e5ae4456f2a685153b0d0332779"}],"incident":null,"fixes":[],"reported":[]},"suspects":[],"last":{"action":"open","at":1796493353000,"run":47548742682}}
