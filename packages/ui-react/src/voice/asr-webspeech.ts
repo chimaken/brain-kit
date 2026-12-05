@@ -101,26 +101,34 @@ export class WebSpeechClient implements AsrClient {
 
   stop() {
     this.closed = true;
-    try {
-      this.recognition?.abort();
-    } catch {}
+    const recognition = this.recognition;
     this.recognition = null;
+    try {
+      recognition?.abort();
+    } catch {}
+    if (recognition) detach(recognition);
     this.settleEnd();
   }
 
   async drainAndStop(): Promise<void> {
     this.closed = true;
-    if (!this.recognition) return;
+    const recognition = this.recognition;
+    if (!recognition) return;
     // stop() flushes the pending final result, then fires onend.
     const done = new Promise<void>((resolve) => this.endResolvers.push(resolve));
     try {
-      this.recognition.stop();
+      recognition.stop();
     } catch {
       this.settleEnd();
     }
-    // Bound the wait so a browser that never fires onend can't hang the UI.
-    await Promise.race([done, new Promise<void>((r) => setTimeout(r, 1500))]);
-    this.recognition = null;
+    // Bound the wait so a browser that never fires onend can't hang the UI;
+    // the bound goes once the wait is over (#5264).
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([done, new Promise<void>((r) => { timer = setTimeout(r, 1500); })]);
+    clearTimeout(timer);
+    // Whatever the browser reports after this belongs to no take.
+    detach(recognition);
+    if (this.recognition === recognition) this.recognition = null;
   }
 
   private settleEnd() {
@@ -128,4 +136,11 @@ export class WebSpeechClient implements AsrClient {
     this.endResolvers = [];
     for (const resolve of resolvers) resolve();
   }
+}
+
+/** A recognition this client let go of: nothing it reports later reaches the take (#5264). */
+function detach(recognition: SpeechRecognitionLike) {
+  recognition.onresult = null;
+  recognition.onerror = null;
+  recognition.onend = null;
 }

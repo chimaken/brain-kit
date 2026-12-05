@@ -6005,6 +6005,20 @@ conservative elapsed-wall timestamps for the rest of that recording. Old stored
 wall timestamps remain readable without migration. No field, stop reason or
 state is added. This semantic change ships in a minor before 1.0.
 
+<a id="local-capture-stop-deadline-additive-0460-5264"></a>
+
+## Local capture stop deadline (additive, 0.46.0, #5264)
+
+`startLocalCapture` in `@schlessera/brain-ui-react` waits at most 3 seconds
+after a stop for the recorder to report it stopped. `LocalCapture.stop`,
+`LocalCapture.ended` and `LocalCaptureSink.end` then settle and the microphone
+is released even when the recorder never reports it; before, they never
+settled and the microphone stayed live. In that case the reason is
+`interrupted` instead of the one `stop` was given, since the last chunk may be
+missing, and a chunk the recorder delivers afterwards is not handed to the
+sink. A recorder that reports its stop in time behaves exactly as before. No
+field, stop reason or signature is added; `api-report/` is unchanged.
+
 <a id="composer-attach-label-additive-0450-3045"></a>
 
 ## Composer attach label (additive, 0.45.0, #3045)
