@@ -9,7 +9,8 @@ let timer: ReturnType<typeof setTimeout> | null = null;
  * keeps its own schedule: one that joins or leaves never restarts another's,
  * and a beat that fires late is followed by the next on schedule. Beats fall
  * on whole multiples of a consumer's cadence, so consumers of one cadence
- * tick together in one wake-up, whenever each mounted.
+ * tick together in one wake-up, whenever each mounted. After the wall clock
+ * steps back, each consumer ticks on the next wake-up and rejoins its grid.
  */
 const nextBeat = (intervalMs: number, after: number) => (Math.floor(after / intervalMs) + 1) * intervalMs;
 function schedule() {
@@ -24,7 +25,9 @@ function tick() {
   timer = null;
   const t = Date.now();
   for (const [listener, cadence] of listeners) {
-    if (cadence.next > t) continue;
+    // A beat a whole cadence or more ahead means the wall clock stepped back
+    // (#5475): the consumer is due now, or it would wait out the whole step.
+    if (cadence.next > t && cadence.next - t < cadence.intervalMs) continue;
     // The next beat stays on the cadence's grid; one missed whole is not owed.
     cadence.next = nextBeat(cadence.intervalMs, t);
     listener(t);
