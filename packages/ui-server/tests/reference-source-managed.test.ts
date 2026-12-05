@@ -24,6 +24,7 @@ import { openSqliteWriter } from "../src/db/write-worker";
 import { registerReferenceWrites } from "../src/brain/reference-writes";
 import { createReferenceWorktrees } from "../src/brain/reference-worktrees";
 import { sourceWrites } from "../src/brain/reference-source-writes";
+import * as probe from "./fixtures/write-worker-probe";
 
 const repository = "https://github.com/odysseus/ithaca", commit = "a".repeat(40), tree = "b".repeat(40), brain = "ithaca-brain";
 let root: string, tls: ReturnType<typeof fixtureTls>;
@@ -75,7 +76,7 @@ async function fixture(options: { private?: boolean; worker?: boolean; repositor
     const input = { repository: fixtureRepository, revision: "main", principalId, acquisition: { turnId, egress: proxy, current: () => state.current } };
     return sources.request(input);
   };
-  return { sources, sourceOptions, request, db, pool, transport, github, credentials, owner, other, grant, state, egress, secondEgress, metadata, metadataPaths, git, records,
+  return { sources, sourceOptions, request, db, writer, pool, transport, github, credentials, owner, other, grant, state, egress, secondEgress, metadata, metadataPaths, git, records,
     restart(database: ReturnType<typeof createUiDb>) { return createReferenceSources({ ...sourceOptions, db: database, github: access(database) }); },
     databasePath: join(directory, "ui.db"),
     async close() { await sources.close(); await writer?.close(); egress.stop(); secondEgress.stop(); server.stop(true); db.close(); } };
@@ -1772,5 +1773,49 @@ test("an acquisition that captured a key before its fence is still refused, and 
   } finally {
     resume.resolve(); f.pool.poolPublish = publish; f.github.open = open;
     (await earlier)?.lease?.release(); (await later)?.lease?.release(); await f.close();
+  }
+});
+
+test("an in-flight acquisition is refused by a fence whose durable generation has not committed yet (#5398)", async () => {
+  const f = await fixture({ worker: true }), sealed = Promise.withResolvers<string>(), resume = Promise.withResolvers<void>(), denied = Promise.withResolvers<void>();
+  const fenced = Promise.withResolvers<"refused" | "revalidated">();
+  const seal = f.pool.poolSeal, resolve = f.transport.resolve, open = f.github.open;
+  const entered = new Int32Array(new SharedArrayBuffer(4)), release = new Int32Array(new SharedArrayBuffer(4));
+  const unblock = () => { Atomics.store(release, 0, 1); Atomics.notify(release, 0); };
+  let earlier: Promise<{ lease?: Awaited<ReturnType<typeof f.request>>; error?: unknown }> | undefined, later: typeof earlier, gate: Promise<unknown> | undefined;
+  try {
+    // The earlier acquisition's own wire: its abort is the fence refusing it, its next revalidation is the fence missed.
+    f.github.open = async input => {
+      f.github.open = open;
+      input.signal?.addEventListener("abort", () => fenced.resolve("refused"), { once: true });
+      const access = await open(input);
+      return Object.freeze({ ...access, async revalidate() { fenced.resolve("revalidated"); return access.revalidate(); } });
+    };
+    f.pool.poolSeal = async (...args) => { const record = await seal(...args); sealed.resolve(args[0]); await resume.promise; return record; };
+    earlier = f.request().then(lease => ({ lease }), error => ({ error }));
+    const staging = await sealed.promise;
+    f.pool.poolSeal = seal;
+    expect(f.sources.authorityFenceKeys(), "THE_PAUSED_ACQUISITION_HOLDS_ITS_KEYS").toBe(4);
+    // Hold the write worker: the fence's durable generation stays uncommitted.
+    const held = f.writer!.channel(probe, { table: "odysseus_log" }); await held.ready;
+    gate = held.call("gate", entered, release);
+    await Atomics.waitAsync(entered, 0, 0).value;
+    // Another turn's Git denial fences the repository in both domains; metadata stays public.
+    f.transport.resolve = async () => { denied.resolve(); return { ok: false, reason: "denied", detail: "Poseidon closed the harbour." }; };
+    later = f.request(f.other.id, "telemachus-denied-turn", f.secondEgress).then(lease => ({ lease }), error => ({ error }));
+    await denied.promise;
+    await new Promise<void>(next => setImmediate(next));
+    f.transport.resolve = resolve;
+    resume.resolve();
+    expect(await fenced.promise, "IN_PROCESS_FENCE_REFUSES_BEFORE_THE_DURABLE_COMMIT").toBe("refused");
+    unblock(); await gate;
+    expect((await earlier).error, "FENCED_CAPTURE_IS_REFUSED").toMatchObject({ code: "unauthorized" });
+    expect(f.pool.events.filter(event => event.operation === "publish" && event.id === staging), "FENCED_ACQUISITION_NEVER_PUBLISHES").toEqual([]);
+    expect((await later).error).toMatchObject({ code: "unauthorized" });
+    await f.sources.bindable(f.other.id);
+    expect(f.sources.authorityFenceKeys(), "WINDOW_FENCES_FORGOTTEN_AFTER_COMMIT").toBe(0);
+  } finally {
+    unblock(); resume.resolve(); f.pool.poolSeal = seal; f.transport.resolve = resolve; f.github.open = open;
+    await gate?.catch(() => {}); (await earlier)?.lease?.release(); (await later)?.lease?.release(); await f.close();
   }
 });
