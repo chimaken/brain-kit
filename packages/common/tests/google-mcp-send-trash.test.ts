@@ -192,6 +192,13 @@ test("a draft send_message cannot carry exactly refuses before any card, and not
     await expect(prepareGmailSend(s.ctx, draftId), `SEND_REFUSES ${name}`).rejects.toMatchObject({ error: { code: "draft_not_displayable", reason } });
     expect(s.writes(), `SEND_REFUSAL_SENDS_NOTHING ${name}`).toHaveLength(0);
   }
+  // An HTML part only the message read shows, the draft read having none: refused the same way.
+  const only = setup();
+  const onlyId = hallDraft(only);
+  const seeded = only.mailbox.drafts.get(onlyId)!;
+  only.mailbox.script(`get_message ${seeded.messageId}`, { data: { id: seeded.messageId, threadId: seeded.threadId, labelIds: ["DRAFT"], sender: seeded.sender,
+    subject: seeded.subject, plaintextBody: seeded.plaintextBody, htmlBody: " \n\t " } });
+  await expect(prepareGmailSend(only.ctx, onlyId), "SEND_REFUSES html in the message read only").rejects.toMatchObject({ error: { code: "draft_not_displayable", reason: "send_draft_has_html" } });
   // Control: a body at the bound in astral code points is shown and sent whole.
   const s = setup();
   const prepared = await prepareGmailSend(s.ctx, hallDraft(s, { plaintextBody: atLimit }));

@@ -433,10 +433,17 @@ test("an update that would clear a field, or drop an HTML part or attachments, r
     ["html", { htmlBody: "<p>The ship is ready.</p>" }, { body: "The ship sails." }, { code: "draft_not_displayable", reason: "update_draft_has_html" }],
     ["whitespace-only html", { htmlBody: " \n\t " }, { body: "The ship sails." }, { code: "draft_not_displayable", reason: "update_draft_has_html" }],
     ["attachments", { attachmentIds: ["map"] }, { body: "The ship sails." }, { code: "draft_not_displayable", reason: "update_draft_has_attachments" }],
+    ["whitespace-only html in the message read only", { messageHtml: " \n\t " }, { body: "The ship sails." }, { code: "draft_not_displayable", reason: "update_draft_has_html" }],
   ] as const;
-  for (const [name, draft, change, error] of cases) {
+  for (const [name, { messageHtml, ...draft }, change, error] of cases as readonly (readonly [string, Record<string, unknown> & { messageHtml?: string }, Record<string, unknown>, Record<string, unknown>])[]) {
     const s = setup();
     const id = s.mailbox.seedDraft(draft);
+    // An HTML part only the message read shows: the draft read has none.
+    if (messageHtml !== undefined) {
+      const seeded = s.mailbox.drafts.get(id)!;
+      s.mailbox.script(`get_message ${seeded.messageId}`, { data: { id: seeded.messageId, threadId: seeded.threadId, labelIds: ["DRAFT"], sender: seeded.sender,
+        subject: seeded.subject, plaintextBody: seeded.plaintextBody, htmlBody: messageHtml } });
+    }
     await expect(prepareGmailDraft(s.ctx, { action: "update", draft_id: id, ...change }, { createdByBrainKit: true, fingerprint: null }), `UPDATE_REFUSES ${name}`)
       .rejects.toMatchObject({ error });
     expect(s.writes(), `UPDATE_REFUSAL_NO_WRITE ${name}`).toHaveLength(0);

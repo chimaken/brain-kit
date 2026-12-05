@@ -470,6 +470,9 @@ async function prepareUpdate(ctx: GmailWriteContext, input: GmailDraftInput, pro
   if (!isGmailMessageId(current.messageId)) return undisplayable();
   // The draft read names no attachments; its message read does.
   const stored = await read.message(current.messageId, "FULL_CONTENT");
+  // The message read can show an HTML part the draft read did not, after an edit in between.
+  if (stored.htmlBody) undisplayable("update_draft_has_html",
+    "This draft has an HTML part, which a plain-text update would drop; nothing was changed.");
   if ((stored.attachments?.length ?? 0) > 0 || (stored.attachmentIds?.length ?? 0) > 0) undisplayable("update_draft_has_attachments",
     "This draft has attachments, which an update would remove; nothing was changed.");
   // A compose update cannot keep a send-as address other than the account's own.

@@ -499,11 +499,15 @@ test("host send whose draft changes while its card is open refuses after the car
   ];
   for (const [name, change, error] of cases) {
     const f = fixture();
+    // Every reservation, of any digest: the approved one or the changed draft's.
+    const reserved: string[] = [];
+    const reserve = f.ledger.reserveSentDigest.bind(f.ledger);
+    f.ledger.reserveSentDigest = (account, digest, at) => { reserved.push(digest); return reserve(account, digest, at); };
     const draftId = f.mailbox.seedDraft(SEND_FIELDS);
     f.answer(async () => { change(f.mailbox.drafts.get(draftId)!); return { behavior: "allow" }; });
     expect(await f.call(sendCall(draftId)), `HOST_SEND_CHANGED_REFUSED ${name}`).toMatchObject({ ok: false, error });
     const digest = (f.cards[0]!.input as SendCardInput).payload.message.digest;
-    expect([f.cards.length, f.writes().length, f.ledger.sentDigest(ACCOUNT, digest)], `HOST_SEND_CHANGED_NOTHING_SENT ${name}`).toEqual([1, 0, null]);
+    expect([f.cards.length, f.writes().length, f.ledger.sentDigest(ACCOUNT, digest), reserved], `HOST_SEND_CHANGED_NOTHING_SENT ${name}`).toEqual([1, 0, null, []]);
   }
 });
 
