@@ -347,6 +347,30 @@ resolution needs a new review. The
 has the rule; the [work-issue skill](../../.agents/skills/work-issue/SKILL.md#independent-review)
 has the steps.
 
+### The server-side merge workflow
+
+`.github/workflows/merge.yml` is the server-side merge path
+([decision](../decisions/server-side-merge.md)). It is available alongside
+`integrate.ts`. Dispatch it with the PR, its exact head and every delivered or
+advanced issue:
+
+```sh
+gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,...              # dry run
+gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,... -f dry_run=false
+```
+
+Runs queue one at a time in the `merge-main` concurrency group. Each run checks
+the same gates as `integrate.ts`, and refuses while a client-side lease is
+live. A PR outside the core packages takes the fast lane. A core-package PR
+needs exact-head ready confirmation; add `-f confirm=true` and the workflow
+requests that confirmation and waits for it in the queue. The workflow then
+squash-merges with a GitHub App token, so the squash gets its main-push run.
+
+A dry run, the default, evaluates every gate and merges nothing. A real merge
+runs only from main and needs the merge app's secrets, `MERGE_APP_CLIENT_ID`
+and `MERGE_APP_PRIVATE_KEY`. A refusal fails the run and the log names the
+gate.
+
 ## Stacked pull requests
 
 Use a stack when independently reviewable slices depend on each other. A single

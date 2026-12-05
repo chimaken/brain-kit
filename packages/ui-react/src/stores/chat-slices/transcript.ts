@@ -375,6 +375,7 @@ export function createTranscriptSlice(ctx: ChatSliceContext): TranscriptSliceSli
             ? {
                 ...(restoredDraftApprovals ? { networkApprovals: restoredDraftApprovals } : {}),
                 ...(state.draft.networkReceipts?.length ? { networkReceipts: state.draft.networkReceipts } : {}),
+                ...(state.draft.googleReadAnswers?.length ? { googleReadAnswers: state.draft.googleReadAnswers } : {}),
               }
             : {};
           return {
@@ -390,6 +391,8 @@ export function createTranscriptSlice(ctx: ChatSliceContext): TranscriptSliceSli
           ? {
               ...(restoredApprovals ? { networkApprovals: restoredApprovals } : {}),
               ...(existing.networkReceipts?.length ? { networkReceipts: existing.networkReceipts } : {}),
+              // Session-only display records, not history: a replayed history keeps them (#5215).
+              ...(existing.googleReadAnswers?.length ? { googleReadAnswers: existing.googleReadAnswers } : {}),
             }
           : {};
         // The first chunk of the host's history: whatever it holds, even

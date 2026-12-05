@@ -2064,7 +2064,12 @@ A search's own `get_thread` requests are answered `ALLOW_ONCE` without a card,
 because the search already ran; a model's `gmail.thread.get` still needs its
 own card or grant. Each request answered without a card records and emits one
 session-only `google_read_answered` item. The display-only message-body route
-still sends Google no answer.
+still sends Google no answer. A thread or message read's card names its mail
+from the subject, sender display name and date that the session's own
+successful search and read results returned, which the host records with the
+chat's state as it returns them, whichever view the model got; nothing is
+fetched to name it, and nothing of it enters a result
+([wire](wire.md#google-read-approvals-additive-4207)).
 
 **Audit.** Every call the host decides, returned or refused, records one governance event
 `google_call` ([governance events](../http-api.md)) with the tool, the
@@ -2081,7 +2086,8 @@ No Google message, question, label or target id enters this event. It holds no
 mail content, is never safety evidence, and a
 failure to record it changes no answer. A call the backend runtime or the
 toolkit handler refuses for its input never reaches the host and records
-none.
+none. Neither does a Gmail write the host refuses at availability
+(`transport_incompatible/writes_unavailable`, before input, audit or I/O).
 
 Both backends' fixed system brief, the append each interactive session retains
 once, gains one line: Gmail goes through these tools, under the backend's

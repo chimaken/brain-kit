@@ -8,6 +8,7 @@ import { offersAlwaysAllow, type ToolCall } from "../../stores/chat-store.js";
 import { formatNetworkOriginLabel } from "../../stores/chat-slices/approvals.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
 import { effectOf, getToolLabel, getToolSummary } from "../chat/tool-views.js";
+import { googleReadItem } from "../chat/google-read-approval.js";
 import { KeyCap } from "../layout/key-cap.js";
 import { useFinePointer } from "../../hooks/use-fine-pointer.js";
 
@@ -37,7 +38,8 @@ interface ApprovalCardProps {
   keys: boolean;
   /** The card's chat is known to be restricted: a Google read card carries the banner (#5208). */
   tainted?: boolean;
-  onDecide: (approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope, google?: GoogleReadChoice | boolean) => void;
+  /** False means the answer was not sent; keep the original control focused. */
+  onDecide: (approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope, google?: GoogleReadChoice | boolean) => boolean | void;
 }
 
 /** What a Google read card's receipt says (#5208): the answer, not a bare "Allowed". */
@@ -75,9 +77,11 @@ export function approvalOutcome(
       frame: answer ? googleReadApprovalFrame(tool, answer) : null,
     };
   }
-  if (tool?.approvalKind === "google" && !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success) {
-    const mail = GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(tool.input);
-    if (!mail.success || typeof google === "object") return { receipt: { text: "Not answered", target: tool.name, effect: "google_write" }, frame: null };
+  const mail = tool?.approvalKind === "google" && !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(tool.input).success ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(tool.input) : null;
+  // A card this client reads as neither shape can still be refused (#5366): its plain
+  // denial is the generic one below. Nothing allows it, as the host refuses any approval of it.
+  if (tool && mail && (typeof google === "object" || (!mail.success && approved))) return { receipt: { text: "Not answered", target: tool.name, effect: "google_write" }, frame: null };
+  if (tool && mail?.success) {
     const standing = approved && mail.data.effect === "reversible" && !(asked && google === true)
       ? mail.data.tainted
         ? google === true && mail.data.offers.allow_for_session ? { forSession: true as const } : {}
@@ -172,8 +176,11 @@ export function ApprovalCard(p: ApprovalCardProps) {
   const sending = p.tool.approvalSending === true;
   function decide(card: HTMLElement | null, approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope, google?: GoogleReadChoice | boolean) {
     if (sending) return;
+    const focused = document.activeElement;
     if (card) focusAfterDecision(card, APPROVAL_CARD, "[data-needs-you-heading]");
-    p.onDecide(approved, always, networkScope, google);
+    if (p.onDecide(approved, always, networkScope, google) === false) {
+      if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
+    }
   }
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (!p.keys || sending) return;
@@ -201,7 +208,7 @@ export function ApprovalCard(p: ApprovalCardProps) {
     return (
       <div data-approval-card="" tabIndex={-1} className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
         {request.success ? (
-          <GoogleReadApprovalCard request={request.data} tainted={p.tainted} onAnswer={sending ? undefined : (answer) => decide(cardOf(), true, undefined, undefined, answer)} />
+          <GoogleReadApprovalCard request={request.data} item={googleReadItem(request.data.item)} tainted={p.tainted} onAnswer={sending ? undefined : (answer) => decide(cardOf(), true, undefined, undefined, answer)} />
         ) : mail.success ? (
           <GoogleMailApprovalCard {...googleMailApprovalProps(mail.data)} shortcuts={p.keys}
             onAllow={sending ? undefined : () => decide(cardOf(), true)}

@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { createPiBackend } from "../../src/backend.js";
 import { prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { startFixtureTurn } from "../../../../tests/fixtures/worker-input-fixture.js";
-import { changeRepository, fixtureBrain, turnDataTree } from "../../../../tests/fixtures/provider-history-brain.js";
-import { historyHost } from "../../../../tests/fixtures/provider-history-host.js";
+import { changeRepository, fixtureBrain, git, turnDataTree } from "../../../../tests/fixtures/provider-history-brain.js";
+import { GMAIL_POLICY, historyHost } from "../../../../tests/fixtures/provider-history-host.js";
 import type { Captures, HistoryCapture } from "../../../../tests/helpers/provider-history.js";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/server";
-import { REFERENCE_ACTIONS, REFERENCE_SCENARIOS, TOOL_SCENARIOS, hostToolHandlers } from "../../../../tests/fixtures/provider-history-scenarios.js";
+import { GMAIL_CALLS, GMAIL_SCENARIOS, REFERENCE_ACTIONS, REFERENCE_SCENARIOS, TOOL_SCENARIOS, hostToolHandlers } from "../../../../tests/fixtures/provider-history-scenarios.js";
 
 const scratch = process.argv[2]!;
 const captures: Captures = {};
@@ -24,12 +24,14 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) 
   const path = new URL(request.url).pathname;
   if (path !== "/v1/responses") throw new Error(`Unexpected Pi endpoint: ${path}`);
   const raw = await request.text();
-  const tool = TOOL_SCENARIOS.includes(scenario) ? turnOpen : sequence === 0;
+  const tool = TOOL_SCENARIOS.includes(scenario) || GMAIL_SCENARIOS.includes(scenario) ? turnOpen : sequence === 0;
   sequence++; turnOpen = false;
   const id = `msg_odysseus_${sequence}`;
-  const answer = tool ? { type: "function_call", id: "fc_odysseus", call_id: `call_odysseus_${turnIndex}`,
-    name: scenario === "compute" ? "brain_compute_status" : scenario === "immutable" ? "reference_read" : scenario === "freshness" ? "reference_source" : REFERENCE_SCENARIOS.includes(scenario) ? "reference_worktree" : scenario === "promotion" ? "bash" : "read_file",
-    arguments: JSON.stringify(scenario === "compute" ? { job: "cj_ithaca" } : scenario === "immutable" ? { repository: "https://github.com/odysseus/ithaca", revision: "main", path: "README.md", offset: 0, maximum: 64 } : scenario === "freshness" ? { repository: "https://github.com/odysseus/ithaca", revision: "main" }
+  const gmail = GMAIL_SCENARIOS.includes(scenario) ? GMAIL_CALLS[turnIndex]! : null;
+  const answer = tool && gmail ? { type: "function_call", id: "fc_odysseus", call_id: `call_odysseus_${turnIndex}`, name: gmail.tool, arguments: JSON.stringify(gmail.input) }
+    : tool ? { type: "function_call", id: "fc_odysseus", call_id: `call_odysseus_${turnIndex}`,
+    name: scenario === "compute" ? "brain_compute_status" : scenario === "google" ? "brain_google_gmail_search" : scenario === "immutable" ? "reference_read" : scenario === "freshness" ? "reference_source" : REFERENCE_SCENARIOS.includes(scenario) ? "reference_worktree" : scenario === "promotion" ? "bash" : "read_file",
+    arguments: JSON.stringify(scenario === "compute" ? { job: "cj_ithaca" } : scenario === "google" ? { query: "loom", view: "structured" } : scenario === "immutable" ? { repository: "https://github.com/odysseus/ithaca", revision: "main", path: "README.md", offset: 0, maximum: 64 } : scenario === "freshness" ? { repository: "https://github.com/odysseus/ithaca", revision: "main" }
       : REFERENCE_SCENARIOS.includes(scenario) ? REFERENCE_ACTIONS[turnIndex] : scenario === "promotion" ? { command: "printf 'Odysseus raft plan' > /tmp/raft.txt" } : { path: "notes/raft.md" }) }
     : { type: "message", role: "assistant", content: [{ type: "output_text", text: scenario === "promotion" ? "[Raft plan](/tmp/raft.txt)" : "Odysseus checks the mast.", annotations: [] }], status: "completed", id };
   capture.exchanges.push({ turn: turnIndex, path, raw, main: true, answer });
@@ -52,7 +54,7 @@ writeFileSync(join(process.env.PI_CODING_AGENT_DIR!, "models.json"), JSON.string
 // credential only to an origin the operator lists for it: here, the loopback stub.
 process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS = `openai=${server.url.origin}`;
 try {
-  for (scenario of ["control", "repository", "facts", "promotion", "reference", "renewal", "freshness", "immutable", "datatree", "compute", "safety", "retained", "retained_read"]) {
+  for (scenario of ["control", "repository", "facts", "promotion", "reference", "renewal", "freshness", "immutable", "datatree", "compute", "google", "safety", "retained", "retained_read"]) {
     brain = fixtureBrain(scratch, scenario);
     if (scenario === "facts") mkdirSync(join(brain, "workspaces/ithaca"), { recursive: true });
     capture = captures[scenario] = { sessions: [], exchanges: [], appends: [] };
@@ -119,5 +121,25 @@ try {
     }
     capture.budgets = hosted.receipts();
   } finally { await hosted.close(); }
+  // #5268: the same hosted search-then-read turns on one Gmail-enabled brain, with and without the naming record.
+  brain = fixtureBrain(scratch, "gmail");
+  mkdirSync(join(brain, "context/policies"), { recursive: true });
+  writeFileSync(join(brain, "context/policies/governance.md"), GMAIL_POLICY);
+  git(brain, "add", "."); git(brain, "commit", "-m", "Odysseus lets Brain read the mail");
+  for (scenario of GMAIL_SCENARIOS) {
+    capture = captures[scenario] = { sessions: [], exchanges: [], appends: [] };
+    sequence = 0;
+    const gmailHost = historyHost(brain, createPiBackend({ brainPath: brain, sessionDir: join(scratch, `sessions-${scenario}`), loadExtensions: false,
+      profiles: [{ id: "fixture", label: "Fixture", vendor: "openai", model: "gpt-4o-mini", thinkingLevel: "off" }], confirmBashPatterns: [] }),
+      { gmail: { record: scenario === "gmail_named" } });
+    try {
+      for (turnIndex = 0; turnIndex < 3; turnIndex++) {
+        turnOpen = true;
+        capture.sessions.push(await gmailHost.turn(`Odysseus checks the mail, step ${turnIndex}.`,
+          { formFactor: "tablet", viewportWidth: 800, camera: true }, capture.sessions.at(-1)));
+      }
+      capture.gmail = gmailHost.gmail();
+    } finally { await gmailHost.close(); }
+  }
   writeFileSync(join(scratch, "requests.json"), JSON.stringify(captures));
 } finally { server.stop(true); }

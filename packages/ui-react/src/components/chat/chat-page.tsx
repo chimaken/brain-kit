@@ -21,6 +21,7 @@ import { ChatPolicyControl, ChatPolicyProvider, ChatProfileSlotProvider, useChat
 import { ChatApprovalStack } from "./approval-stack.js";
 import { NetworkApprovalReceipts } from "./network-receipts.js";
 import { NetworkGrantsBar } from "./network-grants-bar.js";
+import { GoogleReadAnsweredOrphans, GoogleReadGrantsPanel } from "./google-read-answered.js";
 import { useWorkRestore } from "../../hooks/use-local-work.js";
 import { messageFingerprint } from "../../lib/local-work.js";
 
@@ -815,6 +816,7 @@ export function ChatPage() {
                 >
                   {dialogueNotice && <p role="status" className="py-3 text-sm">{dialogueNotice}</p>}
                   <NetworkGrantsBar />
+                  <GoogleReadGrantsPanel />
                   {dialoguePage?.coverage === "legacy" && <p className="py-3 text-sm">Earlier spoken dialogue was not saved.</p>}
                   {dialoguePage?.before !== undefined && <Button label="Load earlier conversation" tone="ghost" onClick={()=>root.connection.conversation.loadDialogue(sessionId ?? `dialogue:${dialoguePage.ownerId}`,true)} />}
                   {dialoguePage && (dialoguePage.records.length > 0 || dialoguePage.through > 0) && <Button label="Show latest conversation" tone="ghost" onClick={()=>root.connection.conversation.loadDialogue(sessionId ?? `dialogue:${dialoguePage.ownerId}`)} />}
@@ -875,6 +877,7 @@ export function ChatPage() {
                   </TranscriptReadingScope>
                   <ConversationPermissionOutcomes sessionId={sessionId} />
                   <NetworkApprovalReceipts />
+                  <GoogleReadAnsweredOrphans />
                   {unlinked && <MarkAsSeen onMark={markSeen} />}
                   {/* Live frames drawn before the history arrived (#1328). */}
                   {restoring && <RestorationState onNewChat={clearMessages} />}

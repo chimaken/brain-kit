@@ -4344,17 +4344,59 @@ select the card by the same input schema. For a read, `input` is
 `GoogleReadApproval` (`@schlessera/brain-ui-sdk/tool-contracts`), validated on
 receipt: `request: "read"`, `operation` (one of the five Gmail reads), `tool`
 (the MCP tool), `arguments`, `choices` in Google's order, optional parallel
-`labels`, optional `message` and `question`, and `sessionGrant: boolean`.
+`labels`, optional `message` and `question`, `sessionGrant: boolean`, and,
+for a thread or message read only, an optional `item` (below).
 Display arguments whitelist `query`, `pageSize`, `threadId`, `messageId`,
 `draftId` and `messageFormat`; Google's page token is never included.
 
+A Google read card may include `sourceToolUseId` (#5288),
+the runtime-issued id of the tool call that caused the request. It is optional,
+non-empty and bounded by `MAX_ID_CHARS`; invalid correlation is ignored without
+dropping the card. The client matches it to an activity span and can show the
+same answerable card in that step's subagent drill-in. It never infers an
+association from tool names. A card's own id remains eligible for matching,
+even when source metadata is present.
+The synthetic `toolUseId` remains the request's identity for every answer,
+resolution and redelivery. This field is display correlation only: it grants
+no authority and never enters model history or Google's request. Both Gmail
+backend adapters pass the causing id separately from the tool's parsed input;
+the host retains it per call and redelivers it with the pending request.
+
 `GOOGLE_READ_APPROVAL_LIMITS` bounds choices to 16, each value to 128 UTF-16
 code units, message to 4096, question to 512, each label to 256, query to 2048,
-ids to 256 and format to 64. Display strings are cut at code-point boundaries,
-with `messageTruncated`, `questionTruncated`, parallel `labelsTruncated` or
-`argumentsTruncated` when cut. Choice values are never cut; an oversized choice
-or count refuses the read without a card or answer. Google text is untrusted
-owner display data, never provider history or an audit payload.
+ids to 256, format to 64, the item's subject to 512 and its sender to 256.
+Display strings are cut at code-point boundaries, with `messageTruncated`,
+`questionTruncated`, parallel `labelsTruncated`, `argumentsTruncated`,
+`subjectTruncated` or `senderTruncated` when cut. Choice values are never cut;
+an oversized choice or count refuses the read without a card or answer. Google
+text is untrusted owner display data, never provider history or an audit
+payload.
+
+`item` (`GOOGLE_READ_APPROVAL_ITEM_SCHEMA`, additive, #5268) names the mail
+the read is for from the chat's own earlier results, whatever Google's message
+says. `{ known: true, subject, sender, date }` carries what a successful Gmail
+search or read the host returned to that session gave for the id the read
+names: `subject` and `sender` (the sender's display name, never the address)
+are untrusted strings or `null`, and `date` is an RFC 3339 instant or `null`.
+`{ known: false, reason }` names nothing (`GOOGLE_READ_ITEM_UNKNOWN_REASONS`):
+`not_returned` says the chat's saved record has no entry for the id and the
+chat has no gap, saved or held in memory (a failed call, another session's
+result and an id another tool named all name nothing); `unavailable` says
+there is such a gap (a name the host could not record, one the bound dropped
+or cut, or a chat older than the record) or the record cannot be read. One
+residual: when the host can save neither a result's names nor its gap
+marker, it holds the gap in memory and retries on the chat's next call or
+card, and a restart before that retry loses it, so a later card may say
+`not_returned` for mail that result returned. That card names nothing; it
+never names the wrong mail. Only `gmail.thread.get` and
+`gmail.message.get` payloads carry it (`GOOGLE_READ_ITEM_OPERATIONS`); an
+absent `item` means the host keeps no record for the turn. The host never asks
+Google, or any other source, to name an item. The record behind it is display
+data kept with the chat's state: at most 1000 items per chat, the oldest
+dropped first, and a per-chat gap marker with the time and cause of the first
+gap, which the host also reports in its log. It never enters a tool result,
+provider history or an audit payload. A client that ignores `item` draws the
+card as before.
 
 Only a current owner can answer. A Google read card is `rememberable: false`,
 never auto-allowed by generic tool grants and never saved to `toolAutoAllow`.
@@ -4379,6 +4421,12 @@ session grant.
 record before dispatch and emits it once live. A reload replays the same ids;
 clients deduplicate by `answer.id`. These are selected answers, not Google
 acceptance receipts. They do not enter canonical dialogue or provider history.
-Only the owner of the chat receives them. Deleting that chat scrubs them;
-handoff, fork and import do not copy them. The owner read card is present
-(#5208); the answered/grant UI remains separate work (#5215).
+Only the owner of the chat receives them. Deleting that chat scrubs them and
+its item record; handoff, fork and import copy neither. The chat draws a
+`google` read request as the read card (#5208; `GoogleReadApprovalCard`,
+`packages/ui-kit/src/google/GoogleReadApprovalCard.tsx`), each answer as an
+answered line (#5215; `GoogleReadAnsweredLine`,
+`packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx`) and the session's
+live grants in the read-grant list (`GoogleReadGrantList`,
+`packages/ui-kit/src/google/GoogleReadGrantList.tsx`), which
+[the read-grant routes](http.md#google-read-grants-additive-4207) feed.

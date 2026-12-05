@@ -1,7 +1,6 @@
-import { GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { googleSendRefusal } from "./google-mail-approval.js";
 import { PolicyChangeCard } from "./policy-change-card.js";
-import { GoogleReadApproval, type ApprovalHandler } from "./google-read-approval.js";
+import { GoogleReadApproval, isGoogleReadRequest, type ApprovalHandler } from "./google-read-approval.js";
 import { ToolSafetyIndicator } from "./safety-indicator.js";
 import { useBrainUiRoot } from "../../root-context.js";
 import { TextButton } from "@schlessera/brain-ui-kit";
@@ -314,7 +313,7 @@ function ToolCallEntryView({
   // below and the step above; nothing is added when there is no mark.
   if (toolCall.policyChange) return <div data-tool-call={toolCall.id}><div className="any-pointer-coarse:has-[[data-safety-indicator]]:py-[8px]"><ToolSafetyIndicator turnId={turnId} toolCalls={ownCall}/></div><PolicyChangeCard toolCall={toolCall} onApproval={onApproval} /></div>;
   // Google's approval of a read is its own row (#5208): no tool ran under this id, and no result follows.
-  if (toolCall.approvalKind === "google" && GOOGLE_READ_APPROVAL_SCHEMA.safeParse(toolCall.input).success) return <div data-tool-call={toolCall.id}><GoogleReadApproval toolCall={toolCall} onApproval={onApproval} /></div>;
+  if (toolCall.approvalKind === "google" && isGoogleReadRequest(toolCall.input)) return <div data-tool-call={toolCall.id}><GoogleReadApproval toolCall={toolCall} onApproval={onApproval} /></div>;
   return (
     <div className="relative" data-tool-call={toolCall.id}>
       {/* Header row. Under a coarse pointer a safety mark reaches 8px past

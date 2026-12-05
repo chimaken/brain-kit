@@ -946,8 +946,11 @@ export "./client" (./src/client/index.ts)
   GOOGLE_MAIL_APPROVAL_SCHEMA
   GOOGLE_READ_ANSWERED_SCHEMA
   GOOGLE_READ_ANSWER_SCHEMA
+  GOOGLE_READ_APPROVAL_ITEM_SCHEMA
   GOOGLE_READ_APPROVAL_LIMITS
   GOOGLE_READ_APPROVAL_SCHEMA
+  GOOGLE_READ_ITEM_OPERATIONS
+  GOOGLE_READ_ITEM_UNKNOWN_REASONS
   GOOGLE_READ_OPERATIONS
   GOOGLE_RESULT_SCHEMAS
   GOOGLE_TOOL_CONTRACTS
@@ -1014,6 +1017,7 @@ export "./client" (./src/client/index.ts)
   type GoogleMailApproval
   type GoogleReadAnswered
   type GoogleReadApproval
+  type GoogleReadApprovalItem
   type GoogleToolCall
   type GoogleToolError
   type GoogleToolName
@@ -2964,8 +2968,11 @@ export "./server" (./src/server/index.ts)
   GOOGLE_MAIL_APPROVAL_SCHEMA
   GOOGLE_READ_ANSWERED_SCHEMA
   GOOGLE_READ_ANSWER_SCHEMA
+  GOOGLE_READ_APPROVAL_ITEM_SCHEMA
   GOOGLE_READ_APPROVAL_LIMITS
   GOOGLE_READ_APPROVAL_SCHEMA
+  GOOGLE_READ_ITEM_OPERATIONS
+  GOOGLE_READ_ITEM_UNKNOWN_REASONS
   GOOGLE_READ_OPERATIONS
   GOOGLE_RESULT_SCHEMAS
   GOOGLE_TOOL_CONTRACTS
@@ -3035,6 +3042,7 @@ export "./server" (./src/server/index.ts)
   type GooglePermissionRequest
   type GoogleReadAnswered
   type GoogleReadApproval
+  type GoogleReadApprovalItem
   type GoogleToolCall
   type GoogleToolError
   type GoogleToolName
@@ -3897,8 +3905,11 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   GOOGLE_MAIL_APPROVAL_SCHEMA
   GOOGLE_READ_ANSWERED_SCHEMA
   GOOGLE_READ_ANSWER_SCHEMA
+  GOOGLE_READ_APPROVAL_ITEM_SCHEMA
   GOOGLE_READ_APPROVAL_LIMITS
   GOOGLE_READ_APPROVAL_SCHEMA
+  GOOGLE_READ_ITEM_OPERATIONS
+  GOOGLE_READ_ITEM_UNKNOWN_REASONS
   GOOGLE_READ_OPERATIONS
   GOOGLE_RESULT_SCHEMAS
   GOOGLE_TOOL_CONTRACTS
@@ -3962,6 +3973,7 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   type GoogleMailApproval
   type GoogleReadAnswered
   type GoogleReadApproval
+  type GoogleReadApprovalItem
   type GoogleToolCall
   type GoogleToolError
   type GoogleToolName
@@ -7082,7 +7094,7 @@ signatures (every public export and the types it is made of)
         compute?(call: import("../tool-contracts/compute.js").ComputeToolCall): Promise<import("../tool-contracts/compute.js").ComputeToolResult>;
         apify?(call: import("../tool-contracts/apify.js").ApifyToolCall): Promise<import("../tool-contracts/apify.js").ApifyToolResult>;
         github?(call: import("../tool-contracts/github.js").GithubToolCall): Promise<import("../tool-contracts/github.js").GithubToolResult>;
-        google?(call: import("../tool-contracts/google.js").GoogleToolCall): Promise<import("../tool-contracts/google.js").GoogleToolResult>;
+        google?(call: import("../tool-contracts/google.js").GoogleToolCall, sourceToolUseId?: string): Promise<import("../tool-contracts/google.js").GoogleToolResult>;
         readAttachment?(input: import("../tool-contracts/attachment.js").ReadAttachmentInput): Promise<import("../tool-contracts/attachment.js").AttachmentReadResult>;
         webAccess?(call: import("../tool-contracts/web.js").WebToolCall): Promise<import("../tool-contracts/web.js").WebToolEnvelope>;
     }
@@ -11737,6 +11749,20 @@ signatures (every public export and the types it is made of)
             }, z.core.$strict>;
             argumentsTruncated: z.ZodOptional<z.ZodBoolean>;
             choices: z.ZodArray<z.ZodString>;
+            item: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
+                date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+                known: z.ZodLiteral<true>;
+                sender: z.ZodNullable<z.ZodString>;
+                senderTruncated: z.ZodOptional<z.ZodBoolean>;
+                subject: z.ZodNullable<z.ZodString>;
+                subjectTruncated: z.ZodOptional<z.ZodBoolean>;
+            }, z.core.$strict>, z.ZodObject<{
+                known: z.ZodLiteral<false>;
+                reason: z.ZodEnum<{
+                    not_returned: "not_returned";
+                    unavailable: "unavailable";
+                }>;
+            }, z.core.$strict>], "known">>;
             labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
             labelsTruncated: z.ZodOptional<z.ZodArray<z.ZodBoolean>>;
             message: z.ZodOptional<z.ZodString>;
@@ -11784,6 +11810,21 @@ signatures (every public export and the types it is made of)
     const GOOGLE_READ_ANSWER_SCHEMA: z.ZodObject<{
         choice: z.ZodString;
     }, z.core.$strict>;
+  GOOGLE_READ_APPROVAL_ITEM_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_APPROVAL_ITEM_SCHEMA: z.ZodDiscriminatedUnion<[z.ZodObject<{
+        date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+        known: z.ZodLiteral<true>;
+        sender: z.ZodNullable<z.ZodString>;
+        senderTruncated: z.ZodOptional<z.ZodBoolean>;
+        subject: z.ZodNullable<z.ZodString>;
+        subjectTruncated: z.ZodOptional<z.ZodBoolean>;
+    }, z.core.$strict>, z.ZodObject<{
+        known: z.ZodLiteral<false>;
+        reason: z.ZodEnum<{
+            not_returned: "not_returned";
+            unavailable: "unavailable";
+        }>;
+    }, z.core.$strict>], "known">;
   GOOGLE_READ_APPROVAL_LIMITS (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_READ_APPROVAL_LIMITS: Readonly<{
         choiceChars: 128;
@@ -11794,6 +11835,8 @@ signatures (every public export and the types it is made of)
         messageChars: 4096;
         queryChars: 2048;
         questionChars: 512;
+        senderChars: 256;
+        subjectChars: 512;
     }>;
   GOOGLE_READ_APPROVAL_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_READ_APPROVAL_SCHEMA: z.ZodObject<{
@@ -11807,6 +11850,20 @@ signatures (every public export and the types it is made of)
         }, z.core.$strict>;
         argumentsTruncated: z.ZodOptional<z.ZodBoolean>;
         choices: z.ZodArray<z.ZodString>;
+        item: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
+            date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            known: z.ZodLiteral<true>;
+            sender: z.ZodNullable<z.ZodString>;
+            senderTruncated: z.ZodOptional<z.ZodBoolean>;
+            subject: z.ZodNullable<z.ZodString>;
+            subjectTruncated: z.ZodOptional<z.ZodBoolean>;
+        }, z.core.$strict>, z.ZodObject<{
+            known: z.ZodLiteral<false>;
+            reason: z.ZodEnum<{
+                not_returned: "not_returned";
+                unavailable: "unavailable";
+            }>;
+        }, z.core.$strict>], "known">>;
         labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
         labelsTruncated: z.ZodOptional<z.ZodArray<z.ZodBoolean>>;
         message: z.ZodOptional<z.ZodString>;
@@ -11830,6 +11887,10 @@ signatures (every public export and the types it is made of)
             search_threads: "search_threads";
         }>;
     }, z.core.$strict>;
+  GOOGLE_READ_ITEM_OPERATIONS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_ITEM_OPERATIONS: readonly ["gmail.thread.get", "gmail.message.get"];
+  GOOGLE_READ_ITEM_UNKNOWN_REASONS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_READ_ITEM_UNKNOWN_REASONS: readonly ["not_returned", "unavailable"];
   GOOGLE_READ_OPERATIONS (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_READ_OPERATIONS: readonly ["gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list"];
   GOOGLE_RESULT_SCHEMAS (packages/ui-sdk/src/tool-contracts/google.ts)
@@ -13118,6 +13179,8 @@ signatures (every public export and the types it is made of)
     export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;
   GoogleReadApproval (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GoogleReadApproval = z.infer<typeof GOOGLE_READ_APPROVAL_SCHEMA>;
+  GoogleReadApprovalItem (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleReadApprovalItem = z.infer<typeof GOOGLE_READ_APPROVAL_ITEM_SCHEMA>;
   GoogleToolCall (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GoogleToolCall = {
         tool: typeof GMAIL_TOOL_NAMES.search;
@@ -14576,6 +14639,7 @@ signatures (every public export and the types it is made of)
   PermissionRequest (packages/ui-sdk/src/server/backend.ts)
     export interface PermissionRequest {
         toolUseId: string;
+        sourceToolUseId?: string;
         toolName: string;
         input: Record<string, unknown>;
         description?: string;
@@ -17120,6 +17184,7 @@ signatures (every public export and the types it is made of)
     export interface ServerToolApprovalRequest extends SessionScoped {
         type: "tool_approval_request";
         toolUseId: string;
+        sourceToolUseId?: string;
         toolName: string;
         input: Record<string, unknown>;
         description?: string;
@@ -19242,7 +19307,7 @@ signatures (every public export and the types it is made of)
         isError: boolean;
     }>;
   handleGoogleTool (packages/ui-sdk/src/server/bridge-tools/google.ts)
-    export function handleGoogleTool(name: GmailToolName, input: unknown, bridge: Pick<BackendBridge, "google">): Promise<{
+    export function handleGoogleTool(name: GmailToolName, input: unknown, bridge: Pick<BackendBridge, "google">, sourceToolUseId?: string): Promise<{
         text: string;
         isError: boolean;
     }>;

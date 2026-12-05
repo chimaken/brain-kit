@@ -407,8 +407,45 @@ export type GoogleMailApproval = z.infer<typeof GOOGLE_MAIL_APPROVAL_SCHEMA>;
 export const GOOGLE_READ_APPROVAL_LIMITS = Object.freeze({
   choices: 16, choiceChars: 128, messageChars: 4096, questionChars: 512,
   labelChars: 256, queryChars: 2048, idChars: 256, formatChars: 64,
+  /** The item's subject and sender display name (#5268). */
+  subjectChars: 512, senderChars: 256,
 });
 export const GOOGLE_READ_OPERATIONS = ["gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list"] as const;
+/** The reads whose card names the mail it is for (#5268). */
+export const GOOGLE_READ_ITEM_OPERATIONS = ["gmail.thread.get", "gmail.message.get"] as const;
+
+/**
+ * Why a read's mail is not named (#5268): `not_returned`, the chat's saved
+ * record of its Gmail results has no entry for the id and the chat has no gap,
+ * saved or held in memory; `unavailable`, there is such a gap (a name that
+ * could not be recorded, one the per-chat bound dropped or cut, a chat older
+ * than the record) or the record could not be read. One residual: a gap the
+ * host could not save is lost if it restarts before retrying, and a later card
+ * may then say `not_returned` for mail a result returned. It names nothing; it
+ * never names the wrong mail.
+ */
+export const GOOGLE_READ_ITEM_UNKNOWN_REASONS = ["not_returned", "unavailable"] as const;
+
+/**
+ * The mail a thread or message read is for (#5268): the subject, the sender's
+ * display name and the date (an RFC 3339 instant) that this chat's own
+ * earlier successful Gmail results returned for the id the read names, or
+ * `known: false` with the reason it is not named. A field those results did
+ * not give is null. Brain's display record: nothing is fetched to name an
+ * item, and it is never tool input or provider history.
+ */
+export const GOOGLE_READ_APPROVAL_ITEM_SCHEMA = z.discriminatedUnion("known", [
+  z.strictObject({
+    known: z.literal(true),
+    subject: untrusted(GOOGLE_READ_APPROVAL_LIMITS.subjectChars).nullable(),
+    subjectTruncated: z.boolean().optional(),
+    sender: untrusted(GOOGLE_READ_APPROVAL_LIMITS.senderChars).nullable(),
+    senderTruncated: z.boolean().optional(),
+    date: timestamp.nullable(),
+  }),
+  z.strictObject({ known: z.literal(false), reason: z.enum(GOOGLE_READ_ITEM_UNKNOWN_REASONS) }),
+]);
+export type GoogleReadApprovalItem = z.infer<typeof GOOGLE_READ_APPROVAL_ITEM_SCHEMA>;
 export const GOOGLE_READ_APPROVAL_SCHEMA = z.strictObject({
   request: z.literal("read"),
   operation: z.enum(GOOGLE_READ_OPERATIONS),
@@ -430,9 +467,13 @@ export const GOOGLE_READ_APPROVAL_SCHEMA = z.strictObject({
   question: untrusted(GOOGLE_READ_APPROVAL_LIMITS.questionChars).optional(),
   questionTruncated: z.boolean().optional(),
   sessionGrant: z.boolean(),
+  /** The mail a thread or message read is for (#5268); absent where the host could not say. */
+  item: GOOGLE_READ_APPROVAL_ITEM_SCHEMA.optional(),
 }).refine(value => (value.labels === undefined || value.labels.length === value.choices.length)
   && (value.labelsTruncated === undefined || value.labelsTruncated.length === value.labels?.length)
-  && (!value.sessionGrant || value.choices.includes("ALLOW_ONCE")), "Invalid Google read approval choices");
+  && (!value.sessionGrant || value.choices.includes("ALLOW_ONCE")), "Invalid Google read approval choices")
+  .refine(value => value.item === undefined || (GOOGLE_READ_ITEM_OPERATIONS as readonly string[]).includes(value.operation),
+    "Only a thread or message read names its item");
 /** Untrusted display data. Never tool input, provider history or an audit payload. */
 export type GoogleReadApproval = z.infer<typeof GOOGLE_READ_APPROVAL_SCHEMA>;
 

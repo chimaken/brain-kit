@@ -19,6 +19,26 @@ export type GmailBodyResult = { ok: true; body: GmailMessageBody } | { ok: false
 const failed = (code: GoogleToolError["code"], reason: string | null, message: string): GmailBodyResult => ({ ok: false, error: { code, reason, message } });
 
 /**
+ * What a failed load reports through the connection store (#5444), one code
+ * per kind. An error the host answered with is reported under its own code
+ * (`GMAIL_DETAIL_POLICY_DENIED`, …) and carries the host's own words, which
+ * `GmailRefusal` (`gmail-cards.tsx`) already draws for a tool result. When the
+ * host answered with no typed error, `fetchGmailMessageBody` made the error
+ * itself, with a `host_` reason: no answer, an answer that is not this
+ * message's body, or an error status. Those report in words of their own that
+ * name no sender and no cause this client cannot know. Nothing here adds the
+ * message id or any of the message's text.
+ */
+export function bodyFailureReport(error: GoogleToolError): { code: string; message: string } {
+  if (error.code === "upstream_error" && error.reason !== null) {
+    if (error.reason === "host_no_answer") return { code: "GMAIL_DETAIL_UNREACHABLE", message: "The request for the rest of a Gmail message got no answer." };
+    if (error.reason === "host_malformed") return { code: "GMAIL_DETAIL_UNREADABLE", message: "The answer to the request for the rest of a Gmail message could not be read." };
+    if (/^host_http_\d+$/.test(error.reason)) return { code: "GMAIL_DETAIL_REFUSED", message: "The request for the rest of a Gmail message was answered with an error." };
+  }
+  return { code: `GMAIL_DETAIL_${error.code.toUpperCase()}`, message: `The rest of a Gmail message could not be loaded: ${error.message}` };
+}
+
+/**
  * One message's full text body (#4207), for the chat's Gmail components
  * (#4210). Display data only: the host never adds it to the conversation, and
  * nothing here writes it anywhere but the caller's own state. Nothing is

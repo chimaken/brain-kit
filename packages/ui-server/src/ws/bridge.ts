@@ -215,7 +215,7 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
         return googleState.commitGoogleDecision(...args);
       },
     };
-    bridge.google = call => google.call({ write, turnId, principalId, sessionId, signal, posture: work?.posture === "voice" ? "voice" : "interactive",
+    bridge.google = (call, sourceToolUseId) => google.call({ write, turnId, principalId, sessionId, signal, sourceToolUseId, posture: work?.posture === "voice" ? "voice" : "interactive",
       policy: () => governance?.policy.policy.google ?? null, policyHash: () => governance?.policy.hash ?? null,
       requestPermission: request => bridge.requestPermission(request), toolName,
       isCurrent: () => !signal.aborted && isAuthorized(), routing, tainted }, call);

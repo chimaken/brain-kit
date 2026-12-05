@@ -643,6 +643,8 @@ signatures (every public export and the types it is made of)
     const GMAIL_OPERATIONS: readonly ["gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list", "gmail.modify", "gmail.trash", "gmail.draft.save", "gmail.draft.delete", "gmail.draft.send"];
   GOOGLE_POLICY_MODES (packages/common/src/google/policy.ts)
     const GOOGLE_POLICY_MODES: readonly ["deny", "ask", "allow"];
+  GOOGLE_READ_ITEM_GAP_CAUSES (packages/ui-server/src/google/read-grants.ts)
+    const GOOGLE_READ_ITEM_GAP_CAUSES: readonly ["record_failed", "evicted", "predates_record"];
   GOOGLE_SERVICES (packages/common/src/google/catalog.ts)
     const GOOGLE_SERVICES: readonly ["gmail"];
   GOVERNANCE_EVENT_SCHEMAS (packages/ui-server/src/governance/events.ts)
@@ -1424,6 +1426,10 @@ signatures (every public export and the types it is made of)
     export type GoogleReadGrantContext = z.infer<typeof contextSchema>;
   GoogleReadGrants (packages/ui-server/src/google/read-grants.ts)
     export type GoogleReadGrants = ReturnType<typeof createGoogleReadGrants>;
+  GoogleReadItemGapCause (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadItemGapCause = typeof GOOGLE_READ_ITEM_GAP_CAUSES[number];
+  GoogleReadItemRecord (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadItemRecord = z.infer<typeof itemRecord>;
   GoogleReadMode (packages/common/src/google/policy.ts)
     export type GoogleReadMode = "deny" | "allow";
   GoogleReversibleMode (packages/common/src/google/policy.ts)
@@ -2954,6 +2960,7 @@ signatures (every public export and the types it is made of)
         end: (sessionId: string, principalId: string, brainId: string, grantId: string) => Promise<boolean>;
         grant: (c: GoogleReadGrantContext, operation: Operation, grantId: string) => Promise<void>;
         invalidate: (brainId: string) => Promise<void>;
+        item(sessionId: string, kind: "message" | "thread", itemId: string): GoogleReadApprovalItem;
         list(raw: GoogleReadGrantContext): {
             answeredCount: number;
             expiresAt: number;
@@ -2962,9 +2969,14 @@ signatures (every public export and the types it is made of)
             limit: 100;
             operation: "gmail.draft.get" | "gmail.labels.list" | "gmail.message.get" | "gmail.search" | "gmail.thread.get";
         }[];
+        markItemGap: (sessionId: string, since: number, cause: GoogleReadItemGapCause, detail: null | string) => Promise<void>;
         reconcile: (c: GoogleReadGrantContext) => Promise<void>;
         recordAnswer: (answer: GoogleReadAnswered) => Promise<void>;
+        recordItems: (sessionId: string, items: GoogleReadItemRecord[], at: number, cut?: number) => Promise<void>;
         reserve: (c: GoogleReadGrantContext, operation: Operation) => Promise<GrantRow | null>;
+        selectAnswer: (sessionId: string, answerId: string) => Promise<void>;
+        serveAnswer(answerId: string): void;
+        withdraw(grantId: string): void;
     };
   createGptLiveConversationProvider (packages/ui-server/src/voice/gpt-live-conversation.ts)
     export function createGptLiveConversationProvider(apiKey: string): LiveConversationProvider;
@@ -3162,6 +3174,22 @@ signatures (every public export and the types it is made of)
         worktrees(turnId: string): string[];
         writeOperation(statements: readonly JournalStatement[]): Promise<number[]>;
     };
+  itemRecord (packages/ui-server/src/google/read-grants.ts)
+    const itemRecord: z.ZodObject<{
+        id: z.ZodString;
+        item: z.ZodObject<{
+            date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            known: z.ZodLiteral<true>;
+            sender: z.ZodNullable<z.ZodString>;
+            senderTruncated: z.ZodOptional<z.ZodBoolean>;
+            subject: z.ZodNullable<z.ZodString>;
+            subjectTruncated: z.ZodOptional<z.ZodBoolean>;
+        }, z.core.$strict>;
+        kind: z.ZodEnum<{
+            message: "message";
+            thread: "thread";
+        }>;
+    }, z.core.$strict>;
   maintain (packages/ui-server/src/brain/turn-journal.ts)
     function maintain(): Promise<void>;
   normaliseLabel (packages/ui-server/src/labels/normalise.ts)

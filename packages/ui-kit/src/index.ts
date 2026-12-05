@@ -415,9 +415,19 @@ export {
   type GoogleReadAnswer,
   type GoogleReadApprovalCardProps,
   type GoogleReadClosure,
+  type GoogleReadItem,
   type GoogleReadOperation,
   type GoogleReadRequest,
 } from "./google/GoogleReadApprovalCard.js";
+/* Google's reads answered without a card, and the chat's read grants (#5215). */
+export {
+  GoogleReadAnsweredLine,
+  type GoogleReadAnsweredBy,
+  type GoogleReadAnsweredEntry,
+  type GoogleReadAnsweredLineProps,
+  type GoogleReadGrantState,
+} from "./google/GoogleReadAnsweredLine.js";
+export { GoogleReadGrantList, type GoogleReadGrant, type GoogleReadGrantListProps } from "./google/GoogleReadGrantList.js";
 export type { GmailDate, GmailFlags, GmailLabel, GmailSizeBucket } from "./google/shared.js";
 /* The shared pure helper every Google component reveals hidden characters with (G4). */
 export { invisibleSegments, revealInvisibles, type InvisibleSegment } from "./google/reveal-invisibles.js";

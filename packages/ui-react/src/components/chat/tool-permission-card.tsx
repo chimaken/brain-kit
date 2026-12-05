@@ -1,4 +1,3 @@
-import { GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { useRef, type KeyboardEvent } from "react";
 import { GOOGLE_MAIL_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { googleMailApprovalProps } from "./google-mail-approval.js";
@@ -14,7 +13,7 @@ import { effectOf, getToolLabel } from "./tool-views.js";
 import { riskHints } from "./risk-hints.js";
 import { APIFY_APPROVAL_TOOLS, apifyApprovalTarget } from "./renderers/apify-tools.js";
 import { githubApproval } from "./renderers/github-tools.js";
-import { GoogleReadApproval, type ApprovalHandler } from "./google-read-approval.js";
+import { GoogleReadApproval, isGoogleReadRequest, type ApprovalHandler } from "./google-read-approval.js";
 
 export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: forced }: {
   toolCall: ToolCall;
@@ -34,7 +33,7 @@ export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: 
   }
   registerBuiltinRenderers(root.renderers);
   // Google's approval of a read answers with one of Google's choices, on its own card (#5208).
-  if (toolCall.approvalKind === "google" && GOOGLE_READ_APPROVAL_SCHEMA.safeParse(toolCall.input).success) return awaitsDecision(toolCall) ? <GoogleReadApproval toolCall={toolCall} onApproval={onApproval} /> : null;
+  if (toolCall.approvalKind === "google" && isGoogleReadRequest(toolCall.input)) return awaitsDecision(toolCall) ? <GoogleReadApproval toolCall={toolCall} onApproval={onApproval} /> : null;
   const renderer = forced ?? root.renderers.resolve(toolCall, backendId ?? activeBackend) ?? GENERIC_RENDERER;
   if (!awaitsDecision(toolCall)) return null;
   const parsed = toolCall.approvalKind === "google" ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(toolCall.input) : null;

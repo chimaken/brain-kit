@@ -4,7 +4,7 @@ import { scanText } from "./check-leakage";
 import { GitReservationStore, assertLease, holderToken, holds, LEASE_MS, liveLease, reservationServerTime, reservationTransition, RENEW_MS, sameCandidate,
   type Candidate, type Operation, type Lease } from "./integration-reservation";
 import { contractReadiness, latestIntegrationRun, verifyIntegrationProof as provedIntegration } from "./integration-proof";
-import { declareFix, gateDecision, recordExpedited, type RedMainRecord } from "./red-main";
+import { declareFix, recordExpedited, type RedMainRecord } from "./red-main";
 import { isAncestor as gitAncestor } from "./red-main-cli";
 import { expeditedProblems, expeditedTests, fixProbeTitle, probeReceipt, type FeedbackEvidence, type ProbeEvidence } from "./red-main-expedite";
 import { receiptFromBody, receiptRefusal } from "./check-receipt";
@@ -12,7 +12,9 @@ import { reviewGate as recordedReview } from "./review-receipt";
 import { gitResult } from "./lib/git";
 import type { API } from "./proof-api";
 import { classify as classifyProofSystem } from "./proof-system";
-import { checkQualification as qualify, laneRefusal, readLane as laneAt, type MainRun } from "./proof-system-lane";
+import { checkQualification as qualify, laneRefusal, readLane as laneAt } from "./proof-system-lane";
+import { checkMilestones, exactMainCandidate, mainRunAt as mainRunOf, proofSystemRefusal, redMainRefusal, reviewRefusal as recordedReviewRefusal,
+  type GateContext } from "./merge-gates";
 import { gh } from "./lib/gh";
 
 /**
@@ -95,13 +97,9 @@ export async function runIntegrate(argv: readonly string[], io: IntegrateIO): Pr
     `repos/${repository}/git/ref/heads/main?integration_clock=${randomUUID()}`));
   const api: API = { async json(path) { return JSON.parse(await gh("api", `repos/${repository}/${path}`)); },
     async log(id) { return gh("api", "--allow-escape-sequences", `repos/${repository}/actions/jobs/${id}/logs`); } };
-  async function candidate(pr: number): Promise<Candidate> {
-    const live = await api.json(`pulls/${pr}`), base = await api.json("git/ref/heads/main");
-    if (live.state !== "open" || live.stack || live.base?.ref !== "main" || live.head?.repo?.full_name !== repository ||
-        live.base?.repo?.full_name !== repository || live.base?.sha !== base.object?.sha ||
-        !/^[a-f0-9]{40}$/.test(live.head?.sha ?? "") || !/^[a-f0-9]{40}$/.test(base.object?.sha ?? "")) throw new Error("An open ordinary exact-main candidate is required; refresh stale or unsupported native candidates");
-    return { repository: `https://github.com/${repository}`, pr, head: live.head.sha, base: base.object.sha };
-  }
+  /** The shared merge gates (#5259) read this invocation's API, CLI and store. */
+  const gates = (): GateContext => ({ api, gh, store: store!, repository, hasCommit: io.hasCommit, isAncestor, reviewGate, classify, checkQualification, readLane });
+  const candidate = (pr: number): Promise<Candidate> => exactMainCandidate(gates(), pr);
   async function change(operation: Operation) {
     for (let attempt = 0; attempt < 3; attempt++) {
       const snapshot = store!.read(), now = await clock();
@@ -132,14 +130,10 @@ export async function runIntegrate(argv: readonly string[], io: IntegrateIO): Pr
     }
     throw new Error("Bounded acquisition exhausted");
   }
-  /**
-   * Cooperative merge blocking while red (#2942): a candidate whose merge ref contains
-   * the bad commit proceeds only as a declared fix (#3321). Unknown ancestry refuses.
-   */
+  /** Cooperative merge blocking while red (#2942, #3321): `redMainRefusal`, `scripts/merge-gates.ts`. */
   function refuseWhileRed(desired: Candidate) {
-    const decision = gateDecision({ record: store!.read().redMain, pr: desired.pr,
-      contains: sha => isAncestor(sha, desired.base, store!.root) || isAncestor(sha, desired.head, store!.root) });
-    if (decision.refuse) throw new Error(`${decision.message}; only a declared fix may confirm or merge (bun scripts/integrate.ts declare-fix <pr>)`);
+    const refusal = redMainRefusal(gates(), desired);
+    if (refusal) throw new Error(refusal);
   }
   async function changeRedMain(update: (record: RedMainRecord, now: number) => RedMainRecord) {
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -163,37 +157,11 @@ export async function runIntegrate(argv: readonly string[], io: IntegrateIO): Pr
       if (child.exitCode !== 0) throw new Error(child.stderr.trim());
     } catch (error) { io.err(`Expedited fix merged but its record is incomplete; record it by hand: ${String(error)}`); }
   }
-  function ensureCommit(sha: string) {
-    if (!io.hasCommit(sha, store!.root)) store!.git(["fetch", "origin", sha]);
-  }
-  /** The main-push CI run at one squash: the newest of at most ten, one API read. */
-  async function mainRunAt(sha: string): Promise<MainRun | null> {
-    const runs = (await api.json(`actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=10`)).workflow_runs ?? [];
-    const run = runs.filter((r: any) => r.head_sha === sha).sort((a: any, b: any) => b.id - a.id)[0];
-    return run ? { id: run.id, status: run.status, conclusion: run.conclusion ?? null } : null;
-  }
-  /**
-   * Proof-system lane (#3269, #3271): a proof-system candidate needs off-main qualification on the PR
-   * and an open stability window. Product candidates are never refused here. A declared red-main fix,
-   * expedited or confirmed ordinarily, is exempt: a fix that waited for the window it repairs could never land.
-   */
+  const mainRunAt = (sha: string) => mainRunOf(gates(), sha);
+  /** Proof-system lane (#3269, #3271): `proofSystemRefusal`, `scripts/merge-gates.ts`. */
   async function refuseProofSystemLane(desired: Candidate, fixesRun: number | undefined) {
-    if (fixesRun !== undefined || store!.read().redMain.open?.fixes.includes(desired.pr)) return;
-    for (const sha of [desired.base, desired.head]) ensureCommit(sha);
-    const from = store!.git(["merge-base", desired.base, desired.head]);
-    const candidateClass = classify(from, desired.head, { cwd: store!.root });
-    if (!candidateClass.proofSystem) return;
-    const problems: string[] = [];
-    const qualification = await checkQualification({ body: (await api.json(`pulls/${desired.pr}`)).body, repository, head: desired.head, cwd: store!.root, ensure: ensureCommit,
-      async readRun(id) {
-        const run = await api.json(`actions/runs/${id}`).catch(() => null);
-        return run ? { id, headSha: run.head_sha ?? null, repository: run.repository?.full_name ?? null, status: run.status ?? null, conclusion: run.conclusion ?? null } : null;
-      } });
-    if ("refusal" in qualification) problems.push(qualification.refusal);
-    const lane = laneRefusal(await readLane(desired.base, mainRunAt, { cwd: store!.root }));
-    if (lane) problems.push(lane);
-    const paths = [...new Set(candidateClass.reasons.map(reason => reason.path))].join(", ");
-    if (problems.length) throw new Error(`Proof-system candidate refused (${paths}): ${problems.join(". ")}`);
+    const refusal = await proofSystemRefusal(gates(), desired, fixesRun);
+    if (refusal) throw new Error(refusal);
   }
   /** One renewal tick: a transient failure is logged and retried next tick until the safety margin (#3302). */
   async function tick() {
@@ -236,35 +204,10 @@ export async function runIntegrate(argv: readonly string[], io: IntegrateIO): Pr
       await io.sleep(RENEW_MS);
     }
   }
-  /**
-   * The recorded independent review of a core-package candidate (#4110); returns the refusal or null.
-   * A candidate outside the core packages is never asked, and its comments are never read.
-   */
-  function reviewRefusal(desired: Candidate) {
-    return reviewGate(store!.root, desired, async () => {
-      const bodies: string[] = [];
-      for (let page = 1; ; page++) {
-        const batch: Array<{ body?: string | null }> = await api.json(`issues/${desired.pr}/comments?per_page=100&page=${page}`);
-        bodies.push(...batch.map(comment => comment.body ?? ""));
-        if (batch.length < 100) return bodies;
-      }
-    });
-  }
+  /** The recorded independent review of a core-package candidate (#4110); returns the refusal or null. */
+  const reviewRefusal = (desired: Candidate) => recordedReviewRefusal(gates(), desired);
   async function stopHeartbeat() { if (timer) io.clearInterval(timer); timer = undefined; await pending; }
-  async function milestones(pr: number, issueRefs: string[]) {
-    const live = await api.json(`pulls/${pr}`);
-    if (!live.milestone?.title) throw new Error("PR release milestone required");
-    const closing = JSON.parse(await gh("pr", "view", String(pr), "--repo", repository, "--json", "closingIssuesReferences")).closingIssuesReferences;
-    const required: string[] = closing.map((issue: { url: string }) => {
-      const match = /^https:\/\/github\.com\/([^/]+\/[^/]+)\/issues\/([1-9]\d*)$/.exec(issue.url);
-      if (!match) throw new Error("Unknown closing-issue identity"); return `${match[1]}#${match[2]}`;
-    });
-    if (!issueRefs.length || required.some(ref => !issueRefs.includes(ref))) throw new Error("Explicit delivered/advanced issues must include every closing issue");
-    for (const ref of issueRefs) {
-      const [repo, number] = ref.split("#"), issue = JSON.parse(await gh("api", `repos/${repo}/issues/${number}`));
-      if (issue.milestone?.title !== live.milestone.title) throw new Error(`Release milestone mismatch: ${ref}`);
-    }
-  }
+  const milestones = (pr: number, issueRefs: string[]) => checkMilestones(gates(), pr, issueRefs);
   async function probeRuns(): Promise<any[]> {
     return (await api.json(`actions/workflows/red-main-probe.yml/runs?event=workflow_dispatch&per_page=50`)).workflow_runs ?? [];
   }
