@@ -270,6 +270,26 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
   let silence: ReturnType<typeof setTimeout> | undefined;
   let hold: ReturnType<typeof setTimeout> | undefined;
   let finalization: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Ended utterances waiting out their two-second window, oldest first
+   * (#5264). One timer serves them all, each at its own deadline, so an
+   * endpoint never leaves an earlier timer behind and `clearTimers()`
+   * reaches every one.
+   */
+  let finalizing: Array<{ at: number; settle: () => void }> = [];
+  function armFinalization() {
+    clearTimeout(finalization); finalization = undefined;
+    const next = finalizing[0];
+    if (!next) return;
+    finalization = setTimeout(() => {
+      finalization = undefined;
+      const now = performance.now();
+      const due = finalizing.filter((f) => f.at <= now);
+      finalizing = finalizing.filter((f) => f.at > now);
+      for (const f of due) f.settle();
+      armFinalization();
+    }, Math.max(0, Math.ceil(next.at - performance.now())));
+  }
   let lastInput: Extract<ConversationWireEvent, { kind: "input_fragment" }> | undefined;
   // The host forwards unassigned sequence in strict arrival order. One scalar
   // fences evicted replay without an ever-growing contextual-epoch identity set.
@@ -400,7 +420,7 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
     playback.enqueue(outputId, bytes, { encoding: "pcm16", channels: 1, sampleRate: 24000 });
     playback.quiet(true);
   }, () => { pause(); state.setState({ notice: "Too many pending approvals. Use Deny on screen." }); });
-  function makePlayback() { return createConversationPlayback((outputId, playbackState) => {
+  function makePlayback() { let losing = false; const made = createConversationPlayback((outputId, playbackState) => {
     if (localTones.has(outputId)) return;
     const profile = scope();
     if (profile) {
@@ -408,7 +428,15 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
       send({ type: "conversation_playback", conversationId: profile.conversationId, epoch: profile.epoch, outputId, playback: playbackState });
     }
     if (playbackState !== "played") state.setState({ notice: "spoken portion unknown" });
-  }, () => refresh()); }
+  }, () => refresh(), () => {
+    // More reply audio than may be scheduled (#5264): speech is lost, as for
+    // a chunk that cannot be played. After the call that found it, which may
+    // be opening the floor, so its own announcements come first.
+    // Once per burst: every chunk after the first that does not fit says so too.
+    if (losing) return;
+    losing = true;
+    queueMicrotask(() => { losing = false; if (!disposed && playback === made) pause(true); });
+  }); return made; }
   function updateOutput(epoch: number, outputId: string, patch: Partial<ConversationClientOutput>, restored = false) {
     const s = state.getState();
     const p = scope();
@@ -451,7 +479,7 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
     const playing = playback.playingIds().some(id => !localTones.has(id));
     state.setState({ playing, interaction: playing ? "Speaking" : answering ? "Answering question" : s.text ? (hold ? "Sending soon" : "Review before sending") : working || playback.pending() ? "Working" : "Listening" });
   }
-  function clearTimers() { clearTimeout(silence); clearTimeout(hold); clearTimeout(finalization); silence = hold = finalization = undefined; }
+  function clearTimers() { clearTimeout(silence); clearTimeout(hold); clearTimeout(finalization); silence = hold = finalization = undefined; finalizing = []; }
   function stopMic() { mic?.stop(); mic = undefined; inputLevel = 0; state.setState({ micOn: false }); }
   function saveDraft() {
     if (!draftId || reviewIsIncomplete()) return;
@@ -638,7 +666,7 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
     if (profile.capabilities.contextualTasks !== "supported") maybeHold(own);
     permissions.quiet();
     const endedUtterance = utterance;
-    finalization = setTimeout(() => {
+    const settle = () => {
       if (!current(own)) return;
       manualReview.add(endedUtterance);
       if (utterance === endedUtterance) {
@@ -646,7 +674,10 @@ export function createConversationClient(root: BrainUiServices, send: (message: 
         refresh();
         if (state.getState().text) announce("Needs review");
       }
-    }, 2000);
+    };
+    // The earlier timer gives way to the one that serves both deadlines.
+    finalizing.push({ at: performance.now() + 2000, settle });
+    armFinalization();
   }
   let finalAfterSpeech = false;
   function trustworthy() {

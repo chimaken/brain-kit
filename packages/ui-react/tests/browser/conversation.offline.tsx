@@ -653,7 +653,7 @@ for (const theme of ["dark", "light"] as const) test(`permission layout ${theme}
 
 test("scheduled audible output stays pending during leading silence and becomes speaking on the audio clock", async (ctx) => {
   const reports: string[] = [];
-  const playback = createConversationPlayback((id) => reports.push(id), () => {});
+  const playback = createConversationPlayback((id) => reports.push(id), () => {}, () => { throw new Error("UNEXPECTED_FULL_PLAYBACK_QUEUE"); });
   ctx.onTestFinished(() => playback.dispose());
   playback.quiet(true);
   playback.enqueue("ithaca-leading-silence", new Uint8Array(24000), { encoding: "pcm16", channels: 1, sampleRate: 24000 });
@@ -669,7 +669,7 @@ test("scheduled audible output stays pending during leading silence and becomes 
 
 test("cancellation cut retires both live and waiting identities even after the quiet gate reopens", async (ctx) => {
   const reports: { id: string; state: string }[] = [];
-  const playback = createConversationPlayback((id, state) => reports.push({ id, state }), () => {});
+  const playback = createConversationPlayback((id, state) => reports.push({ id, state }), () => {}, () => { throw new Error("UNEXPECTED_FULL_PLAYBACK_QUEUE"); });
   ctx.onTestFinished(() => playback.dispose());
   const format = { encoding: "pcm16", channels: 1, sampleRate: 24000 } as const;
   const pcm = Uint8Array.from(atob(outputPcm()), c => c.charCodeAt(0));
