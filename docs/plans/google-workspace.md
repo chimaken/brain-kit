@@ -34,7 +34,7 @@ asked for or admitted:
 | --- | --- | --- | --- |
 | `read` | Changes nothing at Google. | Search, read a thread | List events, free/busy |
 | `reversible` | Changes only your own account, is invisible to anyone else, and brain-kit records an inverse it can execute to restore the prior state. | Create or edit a brain-made draft, archive, label, mark read, star | None: no calendar can be verified private, so every calendar write shows a card (§4) |
-| `irreversible` | Visible to someone else, destroys data brain-kit cannot restore, or anything the classifier does not recognise. | Send, delete a draft, trash (until its inverse is proven) | Invite guests, RSVP, change or cancel an event with guests |
+| `irreversible` | Visible to someone else, destroys data brain-kit cannot restore, or anything the classifier does not recognise. | Send, trash (until its inverse is proven) | Invite guests, RSVP, change or cancel an event with guests |
 
 The class belongs to **a call**, not a tool: the same tool can be reversible
 for one input and irreversible for another (an update to a draft brain-kit
@@ -563,7 +563,7 @@ and a precondition before it runs:
 | Event create | delete that event | etag unchanged | only once a calendar can be verified private; until then every calendar write is irreversible (§4) |
 | Draft update | restore the previous snapshot | fingerprint equals the post-write fingerprint | with undo |
 | Event update | patch back the snapshot fields | etag unchanged | as for event create, then with undo |
-| Trash | remove TRASH (`modify`), if proven | still in trash | only after a live proof on a disposable account; until then trash is irreversible |
+| Trash | `untrash_message`, then re-add the labels the pre-read saw, if proven (`update_message_labels` cannot remove TRASH) | still in trash | only after a live proof on a disposable account; until then trash is irreversible |
 
 The journal lists every Google call with its effect class; irreversible calls
 are receipts, as GitHub writes are. **Undo** is a separate, last delivery: an
@@ -1054,7 +1054,7 @@ management with the hosted and standalone MCP write implementations in #4213/#42
 | G0 (docs, straight to `main`) | This plan; the decision record of the 2026-11-17 rulings and of the remaining questions once ruled; the integration-branch rule in `docs/process/github.md`; the epics' track mapping in `scripts/sync-project.ts`. |
 | G1a: foundation, no roster change | A read-only spike against Google's MCP servers (#5122); this plan and the decision record amended for the transport and the data rules (#5123); catalog, classifier, address parsing, structured projections; policy block, decision function and `brain policy check`; the MCP transport with its request layer, allow-list, approval retry, Gmail read codecs, fake MCP server and the test-guard refusal; the token file, credential isolation and the native proof. |
 | G1b: Gmail reads | The six Gmail tools on both backends (write slots reserved for #4213/#4214); provenance (`google_result` taint, structured discharge), routing and the brief line; the `google` permission kind for Google's read approvals, its host relay and its card (#5208), the read session grant and the answered line (#5215); `brain google status`, `connect` through OAuth PKCE (with the scope proof on a disposable account) and `gmail` read commands; the Gmail result components; the chat marker and `brain google disconnect` (#5124); Activity without Google values (#5125); the note rule (#5126); the training warning (#5127). |
-| G2: writes | The write engine (the `google` card kind's mail payload, ledgers, recording, locks, session allowances, remembered approvals, journal effect class); Google's approval requests on writes (#4211); listing and revoking remembered approvals (`brain google approvals` and `revoke`, a minimal Settings list) and session allowances (on the session); reversible Gmail writes with inverses; the send path and draft delete; the card's design and components; the trash-inverse proof; standalone reversible writes; the hourly inverse prune and the disconnect purge across G2's stores (#5128). |
+| G2: writes | The write engine (the `google` card kind's mail payload, ledgers, recording, locks, session allowances, remembered approvals, journal effect class); Google's approval requests on writes (#4211); listing and revoking remembered approvals (`brain google approvals` and `revoke`, a minimal Settings list) and session allowances (on the session); reversible Gmail writes with inverses; the send path and trash; the card's design and components; the trash-inverse proof; standalone reversible writes; the hourly inverse prune and the disconnect purge across G2's stores (#5128). |
 | G3: undo and settings | Undo from the journal; the full Settings panel, with disconnect and the training confirmations; hosting and security docs, with the data disclosure. A privacy and Limited Use statement template ships in brain-hosting-template. |
 
 ### Calendar
