@@ -3,7 +3,8 @@
  * four ask cards, with a nonempty multibyte answer: the exact tag, body,
  * actions and meta line, and the submitted answer still visible.
  */
-import { unregisterAnswerDeliveryDom } from "./answer-delivery-dom.js";
+import { registerAnswerDeliveryDom, unregisterAnswerDeliveryDom } from "./answer-delivery-dom.js";
+registerAnswerDeliveryDom();
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 import { MessageBubble } from "../../src/components/chat/message-bubble.js";

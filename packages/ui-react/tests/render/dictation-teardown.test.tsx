@@ -3,7 +3,8 @@
 // existed when the effect was set up: every start() below happens after mount.
 // The ASR client is a fake registered on the root and the session request is a
 // deferred promise, so no microphone prompt and no network are involved.
-import { unregisterDictationTeardownDom } from "./dictation-teardown-dom.js";
+import { registerDictationTeardownDom, unregisterDictationTeardownDom } from "./dictation-teardown-dom.js";
+registerDictationTeardownDom();
 
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";

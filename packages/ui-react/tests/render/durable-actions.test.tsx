@@ -1,4 +1,5 @@
-import { unregisterDurableActionsDom } from "./durable-actions-dom.js";
+import { registerDurableActionsDom, unregisterDurableActionsDom } from "./durable-actions-dom.js";
+registerDurableActionsDom();
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import type { ClientMessage, InboxActionItem, InboxQueueItem, InboxThread } from "@schlessera/brain-ui-sdk/protocol";

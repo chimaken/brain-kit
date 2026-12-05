@@ -11,7 +11,8 @@
  * message sends it, once, as an ordinary new message. The conversation shows
  * the timeout as a turn status, announced once.
  */
-import { unregisterEndedQuestionDom } from "./ended-question-dom.js";
+import { registerEndedQuestionDom, unregisterEndedQuestionDom } from "./ended-question-dom.js";
+registerEndedQuestionDom();
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render as renderDom, within } from "@testing-library/react";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";

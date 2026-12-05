@@ -2,7 +2,8 @@
 // The pane is mounted against a root whose discovery, settings write and
 // session answers the test controls; no microphone, no network. The
 // real-browser proof against mounted routes is dictation-selection-runtime.test.ts.
-import { unregisterDictationSettingsSaveDom } from "./dictation-settings-save-dom.js";
+import { registerDictationSettingsSaveDom, unregisterDictationSettingsSaveDom } from "./dictation-settings-save-dom.js";
+registerDictationSettingsSaveDom();
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, renderHook } from "@testing-library/react";

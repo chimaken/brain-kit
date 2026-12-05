@@ -1,7 +1,8 @@
 // The cross-backend handoff review (#61), rendered against a real root whose
 // socket is fake: what is asserted is the frames this client sent, what the
 // sheet shows, and the store it leaves behind.
-import { unregisterHandoffDom } from "./handoff-dom.js";
+import { registerHandoffDom, unregisterHandoffDom } from "./handoff-dom.js";
+registerHandoffDom();
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
