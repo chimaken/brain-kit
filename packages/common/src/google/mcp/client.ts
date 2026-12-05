@@ -47,6 +47,15 @@ export interface McpWriteConfirmation {
   tool: McpWriteTool;
   choices: readonly string[];
 }
+/**
+ * A confirmation the client declined itself, never asking the caller:
+ * unreadable (no `approval_choice` form, or a tool error), or asked again
+ * after Allow once went. Metadata only: an unreadable request's choices are
+ * not trusted, so none are kept.
+ */
+export interface McpUnansweredConfirmation extends McpWriteConfirmation {
+  reason: "confirmation_unreadable" | "confirmation_repeated";
+}
 /** The caller's two decisions on one write. */
 export interface McpWriteHooks {
   /**
@@ -65,6 +74,8 @@ export interface McpWriteHooks {
    * it is sent, after every wait. An error withholds it, and the write did not run.
    */
   answer(): GoogleError | null;
+  /** A confirmation this client declined without asking. Recording it never changes the call's answer. */
+  unanswered(request: McpUnansweredConfirmation): void;
 }
 /** A write's answer. `dispatched` is false only when Google cannot have executed it. */
 type McpWriteResult<T> = { ok: true; value: T } | { ok: false; error: GoogleError; dispatched: boolean };
@@ -210,13 +221,21 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
       state.dispatched = refusal === null;
       return refusal;
     } }, "write", signal);
+    /** The caller's record of a confirmation this client declines itself; it never changes the answer. */
+    const unanswered = (request: McpUnansweredConfirmation) => { try { hooks.unanswered(request); } catch { /* Metadata only. */ } };
+    const offered = (form: z.infer<typeof approvalForm>) => [...form.inputRequests.approval_choice.params.requestedSchema.properties.approval_choice.enum];
     if (reply.resultType === "input_required") {
       // Google executes nothing until it is answered (plan §8), so a declined request leaves nothing dispatched.
       const form = approvalForm.safeParse(reply);
-      const choices = form.success ? form.data.inputRequests.approval_choice.params.requestedSchema.properties.approval_choice.enum : [];
       const unreadable = new Failure("approval_denied", "confirmation_unreadable").detail;
-      const refusal = !form.success || reply.isError === true ? unreadable : hooks.confirm({ tool, choices: [...choices] });
-      if (refusal || !form.success || !choices.includes("ALLOW_ONCE")) {
+      if (!form.success || reply.isError === true) {
+        state.dispatched = false;
+        unanswered({ tool, choices: [], reason: "confirmation_unreadable" });
+        throw new AdmissionRefusal(unreadable);
+      }
+      const choices = offered(form.data);
+      const refusal = hooks.confirm({ tool, choices });
+      if (refusal || !choices.includes("ALLOW_ONCE")) {
         state.dispatched = false;
         throw new AdmissionRefusal(refusal ?? unreadable);
       }
@@ -226,8 +245,12 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
         return late;
       }, params: { ...params, requestState: form.data.requestState,
         inputResponses: { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } } } }, "write", signal, true);
-      // A second request after an allowed answer: the write may have run.
-      if (reply.resultType === "input_required") throw new Failure("outcome_unknown", "confirmation_repeated");
+      // A second request after an allowed answer: the write may have run. It is never answered.
+      if (reply.resultType === "input_required") {
+        const again = approvalForm.safeParse(reply);
+        unanswered({ tool, choices: again.success && reply.isError !== true ? offered(again.data) : [], reason: "confirmation_repeated" });
+        throw new Failure("outcome_unknown", "confirmation_repeated");
+      }
     }
     const envelope = complete.safeParse(reply);
     if (!envelope.success) throw new Failure(reply.isError === true ? "upstream_error" : "outcome_unknown", reply.isError === true ? "tool_error" : "unexpected_shape");

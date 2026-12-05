@@ -6,11 +6,12 @@
  * semantics force. Offline: the fake MCP server and a hand-written mailbox.
  */
 import { afterEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import {
-  createGoogleMcpClient, gmailBodyLength, gmailDraftFingerprint, gmailWriteConfirmation, prepareGmailDraft, prepareGmailModify,
-  type GoogleMcpOptions, type McpWriteHooks,
+  createGoogleMcpClient, gmailBodyLength, gmailWriteConfirmation, prepareGmailDraft, prepareGmailModify,
+  type GmailUndoUnavailable, type GmailWriteHooks, type GoogleMcpOptions, type McpDraft,
 } from "@schlessera/brain-common/internal/google-mcp";
-import { GMAIL_DRAFT_INPUT, GMAIL_LIMITS, type GoogleError } from "@schlessera/brain-common/internal/google-operations";
+import { classifyGoogleCall, GMAIL_DRAFT_INPUT, GMAIL_LIMITS, type GmailDraftInput, type GoogleError } from "@schlessera/brain-common/internal/google-operations";
 import { inputFor, readCatalog } from "../src/google/mcp/tools.js";
 import { outputs } from "../src/google/mcp/codecs.js";
 import { fakeMcp, fixture, prompt, type Listed, type Scenario } from "./support/google-mcp.js";
@@ -28,15 +29,19 @@ function setup(scenario: Scenario = {}, options: Partial<GoogleMcpOptions> = {})
   return { fake, mailbox, client, ctx, writes };
 }
 /** Hooks that admit every call and confirm nothing unless told to. */
-function hooks(over: Partial<McpWriteHooks> = {}) {
-  const seen = { admits: 0, confirms: [] as unknown[], answers: 0 };
-  const value: McpWriteHooks = {
+function hooks(over: Partial<GmailWriteHooks> = {}) {
+  const seen = { admits: 0, checks: 0, confirms: [] as unknown[], answers: 0, unanswered: [] as unknown[] };
+  const value: GmailWriteHooks = {
     admit: () => { seen.admits++; return over.admit ? over.admit() : null; },
+    check: () => { seen.checks++; return over.check ? over.check() : null; },
     confirm: request => { seen.confirms.push(request); return over.confirm ? over.confirm(request) : DENIED; },
     answer: () => { seen.answers++; return over.answer ? over.answer() : null; },
+    unanswered: request => { seen.unanswered.push(request); },
   };
   return { value, seen };
 }
+/** A hand-written expected fingerprint: the sha256 of a draft's fields as the test writes them out, never the production function. */
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 const DENIED: GoogleError = { code: "approval_denied", reason: "confirmation_not_shown", message: "Not shown." };
 const freshTools = () => structuredClone(fixture.tools) as Listed[];
 
@@ -72,6 +77,37 @@ test("write codecs send plain addresses only, never htmlBody or attachments, and
   expect(outputs.update_message_labels.parse({ messageId: HALL, labelIds: ["UNREAD"] })).toEqual({ messageId: HALL, labelIds: ["UNREAD"] });
   expect(outputs.create_draft.parse({ id: "r-1234567890123456789", threadId: HALL, viewUrl: "https://example.com/ithaca" }).id).toBe("r-1234567890123456789");
   expect(outputs.update_draft.safeParse({ threadId: HALL }).success, "WRITE_CODEC_DRAFT_RESULT_NEEDS_ID").toBe(false);
+});
+
+test("every subject and body sent to Google meets the tool input's text rules at the codec, whoever composed it", async () => {
+  const create = inputFor("create_draft"), update = inputFor("update_draft");
+  const base = { to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready.", includeSignature: false };
+  const draftId = "r-1234567890123456789";
+  for (const [name, subject] of [["CRLF", "Re: Ithaca\r\nBcc: other@example.com"], ["LF", "Ithaca\nat dawn"], ["C1 next line", "Ithaca\u0085"],
+    ["line separator", "Ithaca\u2028"], ["bidi override", "Ithaca\u202e"], ["unpaired surrogate", "Ithaca\ud800"], ["blank", "   "]] as const) {
+    expect(create.safeParse({ ...base, subject }).success, `CODEC_SUBJECT_ONE_LINE create ${name}`).toBe(false);
+    expect(update.safeParse({ draftId, subject }).success, `CODEC_SUBJECT_ONE_LINE update ${name}`).toBe(false);
+  }
+  for (const [name, body] of [["NUL", "The ship\u0000"], ["bare CR", "The ship\rsails"], ["escape", "\u001b[31mThe ship"], ["bidi isolate", "The ship\u2066"],
+    ["unpaired surrogate", "The ship\udc00"]] as const) {
+    expect(create.safeParse({ ...base, body }).success, `CODEC_BODY_PLAIN create ${name}`).toBe(false);
+    expect(update.safeParse({ draftId, body }).success, `CODEC_BODY_PLAIN update ${name}`).toBe(false);
+  }
+  // Control: a one-line subject and a multi-line plain body with a tab pass.
+  expect(create.safeParse({ ...base, subject: "Re: Ithaca \u{1F6F6}", body: "The ship is ready.\r\nWe sail at dawn.\n\tOdysseus" }).success, "CODEC_TEXT_ACCEPTS").toBe(true);
+});
+
+test("a reply's subject and a forward's quote come from Google's text, and refuse before any write when they break the text rules", async () => {
+  // A reply's subject comes from Google: one the card could not show as one line refuses before any write.
+  const s = setup();
+  s.mailbox.messages.get(HALL)!.subject = "Ithaca\r\nBcc: other@example.com";
+  await expect(prepareGmailDraft(s.ctx, { action: "reply", message_id: HALL, body: "I am coming home." }, { createdByBrainKit: false, fingerprint: null }),
+    "REPLY_SUBJECT_ONE_LINE").rejects.toMatchObject({ error: { code: "draft_not_displayable" } });
+  // A forward sends Google's text in the body the host composes: a control character there refuses too.
+  s.mailbox.messages.get(SWINE)!.plaintextBody = "The swine \u0007are safe.";
+  await expect(prepareGmailDraft(s.ctx, { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "See below.", quote_message_id: SWINE },
+    { createdByBrainKit: false, fingerprint: null }), "FORWARD_BODY_PLAIN").rejects.toMatchObject({ error: { code: "draft_not_displayable" } });
+  expect(s.writes()).toHaveLength(0);
 });
 
 test("a live write schema the codec cannot meet makes only that tool unavailable", async () => {
@@ -153,6 +189,23 @@ test("Google's confirmation of a write is answered Allow once only when the call
   expect(s.writes()).toHaveLength(1);
 });
 
+test("a confirmation the client declines itself, unreadable or asked again after Allow once, is reported as metadata only", async () => {
+  let s = setup({ steps: { update_message_labels: [{ result: prompt() }, { result: prompt(["ALLOW_ONCE", "DENY_ONCE"]) }] } });
+  let h = hooks({ confirm: () => null });
+  expect(await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, h.value))
+    .toMatchObject({ ok: false, dispatched: true, error: { code: "outcome_unknown", reason: "confirmation_repeated" } });
+  expect(h.seen.unanswered, "CONFIRMATION_REPEATED_REPORTED").toEqual([{ tool: "update_message_labels", choices: ["ALLOW_ONCE", "DENY_ONCE"], reason: "confirmation_repeated" }]);
+  for (const [name, result] of [["no form", { resultType: "input_required", requestState: " loom / 12 ", content: [] }], ["tool error", { ...prompt(), isError: true }]] as const) {
+    s = setup({ steps: { update_message_labels: [{ result }] } });
+    h = hooks({ confirm: () => null });
+    expect(await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, h.value))
+      .toMatchObject({ ok: false, dispatched: false, error: { code: "approval_denied", reason: "confirmation_unreadable" } });
+    expect([h.seen.confirms.length, h.seen.unanswered], `CONFIRMATION_UNREADABLE_REPORTED ${name}`)
+      .toEqual([0, [{ tool: "update_message_labels", choices: [], reason: "confirmation_unreadable" }]]);
+    expect(JSON.stringify(h.seen.unanswered)).not.toContain("Penelope waits");
+  }
+});
+
 test("a write that fails after it was sent is never retried, and its outcome is unknown", async () => {
   for (const [step, code, reason] of [[{ status: 503 }, "outcome_unknown", "transient_http"], [{ result: { isError: true } }, "upstream_error", "tool_error"],
     [{ data: { labelIds: ["INBOX"] } }, "outcome_unknown", "unexpected_shape"], [{ status: 403 }, "forbidden", "http_403"]] as const) {
@@ -212,6 +265,20 @@ test("a modify writes only the messages it changes, and its inverse is the oppos
   expect(s.writes().map(request => request.params.arguments)).toEqual([{ messageId: HALL, addLabelIds: ["STARRED"], removeLabelIds: ["UNREAD"] }]);
 });
 
+test("a modify whose messages already hold the change makes no request and is admitted for no dispatch, but still passes the live check once", async () => {
+  const s = setup();
+  const prepared = await prepareGmailModify(s.ctx, { message_ids: [HALL], add_label_ids: ["INBOX"] });
+  expect([prepared.dispatches, prepared.inverse.inverse.changes], "MODIFY_NOOP_NO_DISPATCH").toEqual([0, []]);
+  const h = hooks();
+  expect(await prepared.execute(h.value)).toEqual({ ok: true, result: { message_ids: [], add_label_ids: ["INBOX"], remove_label_ids: [] } });
+  expect([h.seen.checks, h.seen.admits, s.writes().length], "MODIFY_NOOP_CHECKED_NOT_ADMITTED").toEqual([1, 0, 0]);
+  const refused = hooks({ check: () => DENIED });
+  expect(await (await prepareGmailModify(s.ctx, { message_ids: [HALL], add_label_ids: ["INBOX"] })).execute(refused.value), "MODIFY_NOOP_LIVE_CHECK")
+    .toEqual({ ok: false, error: DENIED, notDispatched: true });
+  // A mixed modify dispatches only for the message that changes.
+  expect((await prepareGmailModify(s.ctx, { message_ids: [HALL, SWINE], remove_label_ids: ["UNREAD"] })).dispatches, "MODIFY_DISPATCHES_CHANGES_ONLY").toBe(1);
+});
+
 test("a modify refuses system labels it cannot reverse, and a hidden or missing label reads as a miss, before any Google request", async () => {
   const s = setup();
   await expect(prepareGmailModify(s.ctx, { message_ids: [HALL], add_label_ids: ["IMPORTANT"] }), "MODIFY_UNSUPPORTED_LABEL")
@@ -227,51 +294,73 @@ test("a modify refuses system labels it cannot reverse, and a hidden or missing 
 
 // ------------------------------------------------------------------ drafts
 
-test("a reply's card shows the host-composed recipients and body and Google's quoted original; create_draft carries only the host-composed fields", async () => {
+test("a reply's card shows the host-composed fields exactly and, apart, the original Google quotes; create_draft carries only the host-composed fields", async () => {
   const s = setup();
   const prepared = await prepareGmailDraft(s.ctx, { action: "reply", message_id: LOOM, reply_all: true, body: "I sail at dawn." }, { createdByBrainKit: false, fingerprint: null });
   const { message } = prepared.payload;
   expect([message.to.map(m => m.address), message.cc.map(m => m.address), message.subject], "REPLY_CARD_RECIPIENTS")
     .toEqual([["penelope@example.com", "telemachus@example.com"], ["eurycleia@example.com"], "Re: The loom"]);
-  expect(message.body_text, "REPLY_CARD_SHOWS_QUOTED_ORIGINAL").toBe("I sail at dawn.\n\n> The loom is ready.\n> I weave by day.");
-  expect(prepared.payload).toMatchObject({ action: "reply", draft_id: null, thread_id: LOOM });
+  expect(message.body_text, "REPLY_CARD_BODY_HOST_COMPOSED").toBe("I sail at dawn.");
+  expect(prepared.payload, "REPLY_CARD_ORIGINAL_APART").toMatchObject({ action: "reply", draft_id: null, thread_id: LOOM,
+    quoted_original: { appended_by: "google", message_id: LOOM, body_text: "The loom is ready.\nI weave by day." } });
   const outcome = await prepared.execute(hooks().value);
   expect(s.writes().map(request => request.params.arguments), "REPLY_CREATE_DRAFT_INPUT").toEqual([{ to: ["penelope@example.com", "telemachus@example.com"],
     cc: ["eurycleia@example.com"], subject: "Re: The loom", body: "I sail at dawn.", replyToMessageId: LOOM, includeSignature: false }]);
-  const stored = [...s.mailbox.drafts.values()][0]!;
-  expect(outcome, "REPLY_FINGERPRINT_COVERS_STORED_BODY").toEqual({ ok: true, result: { draft_id: stored.id, fingerprint: await gmailDraftFingerprint(stored) },
-    inverseResult: { id: stored.id, fingerprint: await gmailDraftFingerprint(stored) } });
-  expect(stored.plaintextBody).toBe(message.body_text);
+  // The fake stored its own quote after the composed body; the fingerprint covers exactly what it stored.
+  const stored = "I sail at dawn.\r\n\r\nOn 2026-07-12, Penelope <penelope@example.com> wrote:\r\n| The loom is ready.\r\n| I weave by day.";
+  expect(s.mailbox.drafts.get("r-000000000000000001")!.plaintextBody).toBe(stored);
+  const fingerprint = sha256(JSON.stringify({ messageId: "19a0c3d2e4f5d01", threadId: LOOM, sender: ACCOUNT,
+    to: ["penelope@example.com", "telemachus@example.com"], cc: ["eurycleia@example.com"], bcc: [], subject: "Re: The loom", body: stored, html: null }));
+  expect(outcome, "REPLY_FINGERPRINT_COVERS_STORED_BODY").toEqual({ ok: true, result: { draft_id: "r-000000000000000001", fingerprint },
+    inverseResult: { id: "r-000000000000000001", fingerprint } });
 });
 
-test("a stored draft that differs from its card leaves the write unconfirmed", async () => {
-  const s = setup();
-  s.mailbox.script("get_draft", { data: { id: "r-000000000000000000001", toRecipients: ["penelope@example.com"], subject: "Ithaca", plaintextBody: "Something else." } });
-  const prepared = await prepareGmailDraft(s.ctx, { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." }, { createdByBrainKit: false, fingerprint: null });
-  expect(await prepared.execute(hooks().value), "DRAFT_STORED_DIFFERS").toMatchObject({ ok: false, error: { code: "outcome_unknown", reason: "write_unconfirmed" } });
-});
-
-test("the composer counts a draft body in code points, quoted original included: an astral and an ASCII body at the limit pass, one over refuses", async () => {
-  const astral = "\u{1F6F6}".repeat(GMAIL_LIMITS.draftBodyChars), ascii = "o".repeat(GMAIL_LIMITS.draftBodyChars);
-  expect([gmailBodyLength(astral), astral.length], "BODY_CODE_POINTS").toEqual([GMAIL_LIMITS.draftBodyChars, 2 * GMAIL_LIMITS.draftBodyChars]);
-  for (const [name, body] of [["astral", astral], ["ascii", ascii]] as const) {
-    const input = { action: "create" as const, to: ["penelope@example.com"], subject: "Ithaca", body };
-    expect(GMAIL_DRAFT_INPUT.safeParse(input).success, `BODY_SCHEMA_ACCEPTS ${name}`).toBe(true);
+test("a draft Google created but whose read-back fails or differs is unconfirmed, and keeps the draft id Google returned", async () => {
+  const id = "r-000000000000000001";
+  for (const [name, action, step] of [
+    ["read refused", "create", { result: { isError: true } }],
+    ["read forbidden", "create", { status: 403 }],
+    ["stored differs", "create", { data: { id, toRecipients: ["penelope@example.com"], subject: "Ithaca", plaintextBody: "Something else." } }],
+    ["reply lost its body", "reply", { data: { id, toRecipients: ["penelope@example.com"], subject: "Re: The suitors", plaintextBody: "| The suitors are still at the hall." } }],
+  ] as const) {
     const s = setup();
-    const answer = await prepareGmailDraft(s.ctx, input, { createdByBrainKit: false, fingerprint: null }).catch((error: unknown) => error);
-    expect(answer, `BODY_AT_LIMIT_ACCEPTED ${name}`).not.toBeInstanceOf(Error);
-    const prepared = answer as Awaited<ReturnType<typeof prepareGmailDraft>>;
-    expect(gmailBodyLength(prepared.payload.message.body_text), `BODY_AT_LIMIT ${name}`).toBe(GMAIL_LIMITS.draftBodyChars);
-    expect((await prepared.execute(hooks().value)).ok).toBe(true);
+    s.mailbox.script("get_draft", step);
+    const input = action === "create" ? { action, to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } : { action, message_id: HALL, body: "I am coming home." };
+    const prepared = await prepareGmailDraft(s.ctx, input as never, { createdByBrainKit: false, fingerprint: null });
+    expect(await prepared.execute(hooks().value), `DRAFT_ID_KEPT_UNVERIFIED ${name}`).toEqual({ ok: false,
+      error: { code: "outcome_unknown", reason: "write_unconfirmed", message: expect.any(String) }, unverified: { id } });
   }
-  // One over, once the quoted original the host composes is counted.
-  const quote = "\n\n> The suitors are still at the hall.";
-  for (const [action, extra] of [["create", { to: ["penelope@example.com"], subject: "Ithaca", quote_message_id: HALL }], ["reply", { message_id: HALL }]] as const) {
+});
+
+test("the composer counts only what the host composes, in code points: astral and ASCII bodies at the limit pass and one over refuses", async () => {
+  const limit = GMAIL_LIMITS.draftBodyChars;
+  const astral = "\u{1F6F6}".repeat(limit);
+  expect([gmailBodyLength(astral), astral.length], "BODY_CODE_POINTS").toEqual([limit, 2 * limit]);
+  for (const [name, unit] of [["astral", "\u{1F6F6}"], ["ascii", "o"]] as const) {
+    const atLimit = unit.repeat(limit), over = unit.repeat(limit + 1);
+    // Create, reply and update: the body is all the host composes.
+    for (const action of ["create", "reply", "update"] as const) {
+      const s = setup();
+      const target = action === "update" ? s.mailbox.seedDraft() : null;
+      const input = (body: string) => (action === "create" ? { action, to: ["penelope@example.com"], subject: "Ithaca", body }
+        : action === "reply" ? { action, message_id: HALL, body } : { action, draft_id: target!, body }) as never;
+      expect(GMAIL_DRAFT_INPUT.safeParse(input(atLimit)).success, `BODY_SCHEMA_ACCEPTS ${action} ${name}`).toBe(true);
+      const answer = await prepareGmailDraft(s.ctx, input(atLimit), { createdByBrainKit: false, fingerprint: null }).catch((error: unknown) => error);
+      expect(answer, `BODY_AT_LIMIT_ACCEPTED ${action} ${name}`).not.toBeInstanceOf(Error);
+      const prepared = answer as Awaited<ReturnType<typeof prepareGmailDraft>>;
+      expect(gmailBodyLength(prepared.payload.message.body_text), `BODY_AT_LIMIT ${action} ${name}`).toBe(limit);
+      expect((await prepared.execute(hooks().value)).ok, `BODY_AT_LIMIT_WRITTEN ${action} ${name}`).toBe(true);
+      await expect(prepareGmailDraft(s.ctx, input(over), { createdByBrainKit: false, fingerprint: null }), `BODY_ONE_OVER ${action} ${name}`)
+        .rejects.toMatchObject({ error: { code: "draft_not_displayable", reason: "composed_body_too_large" } });
+    }
+    // A forward's quote is host-composed, so it counts.
+    const quote = "\n\n> The suitors are still at the hall.";
+    const fits = unit.repeat(limit - gmailBodyLength(quote));
     const s = setup();
-    const fits = "\u{1F6F6}".repeat(GMAIL_LIMITS.draftBodyChars - gmailBodyLength(quote));
-    expect((await prepareGmailDraft(s.ctx, { action, ...extra, body: fits } as never, { createdByBrainKit: false, fingerprint: null })).payload.message.body_text)
+    const forward = (body: string) => ({ action: "create" as const, to: ["penelope@example.com"], subject: "Ithaca", quote_message_id: HALL, body });
+    expect((await prepareGmailDraft(s.ctx, forward(fits), { createdByBrainKit: false, fingerprint: null })).payload.message.body_text, `FORWARD_AT_LIMIT ${name}`)
       .toBe(`${fits}${quote}`);
-    await expect(prepareGmailDraft(s.ctx, { action, ...extra, body: `${fits}o` } as never, { createdByBrainKit: false, fingerprint: null }), `BODY_ONE_OVER ${action}`)
+    await expect(prepareGmailDraft(s.ctx, forward(`${fits}${unit}`), { createdByBrainKit: false, fingerprint: null }), `BODY_ONE_OVER forward ${name}`)
       .rejects.toMatchObject({ error: { code: "draft_not_displayable", reason: "composed_body_too_large" } });
     expect(s.writes()).toHaveLength(0);
   }
@@ -313,15 +402,47 @@ test("an update that would clear a field, or drop an HTML part or attachments, r
 test("an update merges onto the stored draft, keeps it as the undo snapshot, and reports its provenance for the escalation", async () => {
   const s = setup();
   const id = s.mailbox.seedDraft({ ccRecipients: ["eurycleia@example.com"] });
-  const before = await gmailDraftFingerprint(s.mailbox.drafts.get(id)!);
+  expect(id).toBe("r-000000000000000901");
+  const draft = (messageId: string, subject: string) => sha256(JSON.stringify({ messageId, threadId: HALL, sender: ACCOUNT, to: ["penelope@example.com"],
+    cc: ["eurycleia@example.com"], bcc: [], subject, body: "The ship is ready.", html: null }));
+  const before = draft("19a0c3d2e4f5e01", "Ithaca");
   const prepared = await prepareGmailDraft(s.ctx, { action: "update", draft_id: id, subject: "Ithaca at dawn" }, { createdByBrainKit: true, fingerprint: before });
   expect(prepared.payload.message).toMatchObject({ subject: "Ithaca at dawn", body_text: "The ship is ready.", cc: [{ address: "eurycleia@example.com" }] });
-  expect(prepared.classificationFacts).toEqual({ gmail: { draft: { draft_id: id, created_by_brain_kit: true, current_fingerprint: before, recorded_fingerprint: before } } });
+  expect(prepared.payload.undo_unavailable, "UPDATE_UNDO_AVAILABLE").toBeUndefined();
+  expect(prepared.classificationFacts, "UPDATE_FINGERPRINT_CURRENT").toEqual({ gmail: { draft: { draft_id: id, created_by_brain_kit: true, current_fingerprint: before,
+    recorded_fingerprint: before, snapshot_restorable: true } } });
+  expect(classifyGoogleCall("gmail.draft.save", { action: "update", draft_id: id, subject: "Ithaca at dawn" }, prepared.classificationFacts)).toBe("reversible");
   expect(prepared.inverse.snapshot, "UPDATE_SNAPSHOT").not.toBeNull();
   expect(JSON.parse(new TextDecoder().decode(prepared.inverse.snapshot!)), "UPDATE_SNAPSHOT").toEqual({ to: ["penelope@example.com"], cc: ["eurycleia@example.com"], bcc: [],
     subject: "Ithaca", body: "The ship is ready." });
   const outcome = await prepared.execute(hooks().value);
   expect(s.writes().map(request => request.params.arguments), "UPDATE_SENDS_ONLY_CHANGES").toEqual([{ draftId: id, subject: "Ithaca at dawn" }]);
-  expect(outcome).toEqual({ ok: true, result: { draft_id: id, fingerprint: await gmailDraftFingerprint(s.mailbox.drafts.get(id)!) },
-    inverseResult: { id, fingerprint: await gmailDraftFingerprint(s.mailbox.drafts.get(id)!) } });
+  const after = draft("19a0c3d2e4f5d02", "Ithaca at dawn");
+  expect(outcome, "UPDATE_FINGERPRINT_STORED").toEqual({ ok: true, result: { draft_id: id, fingerprint: after }, inverseResult: { id, fingerprint: after } });
+});
+
+test("an update that sets a field its draft holds empty cannot be undone: it escalates, keeps no executable inverse, and its card and result say so", async () => {
+  const cases: [GmailUndoUnavailable["fields"][number], Partial<McpDraft>, Partial<GmailDraftInput>][] = [
+    ["to", { toRecipients: [] }, { to: ["telemachus@example.com"] }],
+    ["cc", {}, { cc: ["eurycleia@example.com"] }],
+    ["bcc", {}, { bcc: ["athena@example.com"] }],
+    ["subject", { subject: "" }, { subject: "Ithaca at dawn" }],
+    ["body", { plaintextBody: "" }, { body: "The ship sails." }],
+  ];
+  for (const [field, seeded, change] of cases) {
+    const s = setup();
+    const id = s.mailbox.seedDraft(seeded);
+    const input: GmailDraftInput = { action: "update", draft_id: id, ...change };
+    // Created and last written by brain-kit, unchanged since: only the undo makes it irreversible.
+    const current = (await prepareGmailDraft(s.ctx, input, { createdByBrainKit: true, fingerprint: null })).classificationFacts.gmail!.draft!.current_fingerprint;
+    const prepared = await prepareGmailDraft(s.ctx, input, { createdByBrainKit: true, fingerprint: current });
+    const undo: GmailUndoUnavailable = { reason: "undo_would_clear", fields: [field] };
+    expect(prepared.classificationFacts.gmail?.draft, `UNDO_UNRESTORABLE_FACT ${field}`).toMatchObject({ created_by_brain_kit: true,
+      recorded_fingerprint: current, snapshot_restorable: false });
+    expect(classifyGoogleCall("gmail.draft.save", input, prepared.classificationFacts), `UNDO_UNRESTORABLE_ESCALATES ${field}`).toBe("irreversible");
+    expect(prepared.payload.undo_unavailable, `UNDO_UNAVAILABLE_CARD ${field}`).toEqual(undo);
+    expect([prepared.inverse.inverse, prepared.inverse.snapshot], `UNDO_NO_EXECUTABLE_INVERSE ${field}`)
+      .toEqual([{ kind: "gmail.draft.restore", draft_id: id, created_by_brain_kit: true, undo_unavailable: undo }, null]);
+    expect(await prepared.execute(hooks().value), `UNDO_UNAVAILABLE_RESULT ${field}`).toMatchObject({ ok: true, result: { draft_id: id, undo_unavailable: undo } });
+  }
 });

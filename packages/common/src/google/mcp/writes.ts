@@ -12,8 +12,10 @@
  *
  * The write tools' live shapes are NOT-CHECKED: every input and result here
  * follows Google's public reference until a disposable account exists. So
- * does the quoted original Google appends to a reply draft
- * ({@link gmailReplyStoredBody}).
+ * does the quote of the original Google appends to a reply draft: brain-kit
+ * never predicts its format. A reply's card shows what the host composes and,
+ * apart, the original's text as read; the read-back must start with the
+ * composed body, and the fingerprint covers whatever Google stored.
  */
 import { parseGoogleMailbox, type GoogleMailbox } from "../address.js";
 import { GMAIL_LIMITS, type GmailDraftInput, type GmailModifyInput, type GoogleError } from "../catalog.js";
@@ -34,6 +36,27 @@ interface GmailWriteContext {
   account: string;
   hiddenLabels: readonly string[];
   signal: AbortSignal;
+}
+
+/** A draft field `update_draft` can overwrite. */
+type GmailDraftField = "to" | "cc" | "bcc" | "subject" | "body";
+
+/**
+ * Why an update cannot be undone (#4213): `update_draft` keeps a field it is
+ * sent empty, so restoring a field the draft held empty would need a clear it
+ * cannot make. Shown on the card and in the result; the update's inverse
+ * carries it too, so it is never executable.
+ */
+export interface GmailUndoUnavailable { reason: "undo_would_clear"; fields: GmailDraftField[] }
+
+/** The caller's decisions on a prepared write: the client's on each call, and the live checks alone for a write that needs no call. */
+export interface GmailWriteHooks extends McpWriteHooks {
+  /**
+   * The live checks of a final admission, with nothing dispatched and nothing
+   * charged: a write that turns out to need no request (a modify whose messages
+   * already hold the change) still passes them once, synchronously, before it answers.
+   */
+  check(): GoogleError | null;
 }
 
 /** Body-free operation intent; the identity and fingerprint follow at confirmation. */
@@ -62,19 +85,25 @@ export interface GmailModifyPartial {
 
 type GmailWriteOutcome<R> =
   | { ok: true; result: R; inverseResult?: { id: string; fingerprint: string } }
-  | { ok: false; error: GoogleError; notDispatched?: true; partial?: { result: GmailModifyPartial; inverse: Record<string, unknown> } };
+  | { ok: false; error: GoogleError; notDispatched?: true; partial?: { result: GmailModifyPartial; inverse: Record<string, unknown> };
+    /** The draft Google answered with, though what it holds could not be verified: a known target, never executable. */
+    unverified?: { id: string } };
 
 interface GmailModifyResult { message_ids: string[]; add_label_ids: string[]; remove_label_ids: string[] }
-interface GmailDraftResult { draft_id: string; fingerprint: string }
+interface GmailDraftResult { draft_id: string; fingerprint: string; undo_unavailable?: GmailUndoUnavailable }
 
 interface GmailPrepared<P, R> {
   payload: P;
   inverse: GmailPreparedInverse;
   facts: { items: number; target_label_ids: string[] };
   classificationFacts: GoogleCallFacts;
-  /** How many write calls `execute` may make, each with its own final admission. */
+  /**
+   * How many write calls `execute` may make, each with its own final
+   * admission and each acting on one item. Zero for a write that needs no
+   * call, which passes `check` once instead.
+   */
   dispatches: number;
-  execute(hooks: McpWriteHooks): Promise<GmailWriteOutcome<R>>;
+  execute(hooks: GmailWriteHooks): Promise<GmailWriteOutcome<R>>;
 }
 
 /** What brain-kit's own records say about the draft an update targets. */
@@ -133,20 +162,9 @@ const lines = (text: string) => text.replace(/\r\n?/g, "\n");
 /** Stored and composed bodies compare without trailing line breaks. */
 const comparable = (text: string | null | undefined) => lines(text ?? "").replace(/\n+$/, "");
 
-/** The quoted original under a host-composed body: a blank line, then every line of the original after `> `. */
-function gmailQuotedOriginal(original: string): string {
+/** The quote a forward composes under its body, in the body the host sends: a blank line, then every line of the original after `> `. */
+function forwardQuote(original: string): string {
   return `\n\n${lines(original).split("\n").map(line => `> ${line}`).join("\n")}`;
-}
-
-/**
- * A reply draft as Google stores it: `create_draft` with `replyToMessageId`
- * appends the original message to the host-composed body. The exact quoting
- * is NOT-CHECKED (plan §8, "how a reply draft carries the quoted original"):
- * this is brain-kit's prediction, and a stored body that differs leaves the
- * write unconfirmed rather than claiming a card it did not show.
- */
-export function gmailReplyStoredBody(body: string, original: string): string {
-  return `${lines(body)}${gmailQuotedOriginal(original)}`;
 }
 
 /** Plain addresses: `create_draft` and `update_draft` take nothing else, so the card shows exactly what is sent. */
@@ -268,14 +286,14 @@ export async function prepareGmailModify(ctx: GmailWriteContext, input: GmailMod
   });
   const payload = { message_ids: ids, add_label_ids: add, remove_label_ids: remove };
   return {
-    payload, classificationFacts: {}, dispatches: Math.max(1, changes.length),
+    payload, classificationFacts: {}, dispatches: changes.length,
     facts: { items: ids.length, target_label_ids: sorted(targetLabels) },
     inverse: { inverse: { kind: "gmail.modify", changes }, snapshot: null,
       precondition: { before: messages.map(message => ({ message_id: message.id, label_ids: sorted(message.labels) })) } },
     async execute(hooks) {
       if (changes.length === 0) {
-        // Nothing to change still passes the final admission once.
-        const refusal = hooks.admit();
+        // Nothing to change makes no request and is admitted for none, but still passes the live checks once.
+        const refusal = hooks.check();
         return refusal ? { ok: false, error: refusal, notDispatched: true } : { ok: true, result: { ...payload, message_ids: [] } };
       }
       const changed: string[] = [];
@@ -306,32 +324,49 @@ interface GmailDraftPayload {
   action: "create" | "reply" | "update";
   draft_id: string | null;
   thread_id: string | null;
+  /** Exactly what the host composes and sends. */
   message: GmailComposedMessage;
+  /**
+   * A reply only: the original message's text as read, which Google appends
+   * a quote of to the stored draft in a format of its own, never predicted.
+   */
+  quoted_original?: { appended_by: "google"; message_id: string; body_text: string };
+  /** An update only, when its undo cannot restore the draft it overwrites. */
+  undo_unavailable?: GmailUndoUnavailable;
 }
 
-/** The post-write read: the stored draft must hold what the card showed, and its fingerprint covers what Google stored. */
-async function confirmDraft(ctx: GmailWriteContext, id: string, expected: { to: GoogleMailbox[]; cc: GoogleMailbox[]; bcc: GoogleMailbox[]; subject: string | null; body: string })
-  : Promise<GmailWriteOutcome<GmailDraftResult>> {
+/**
+ * The post-write read of the draft Google answered with: the stored draft must
+ * hold what the card showed, and its fingerprint covers what Google stored. A
+ * reply's stored body must start with the composed body; what Google appends
+ * after it is never predicted. Whatever fails here, the id Google returned is
+ * kept, unverified.
+ */
+async function confirmDraft(ctx: GmailWriteContext, id: string, expected: { to: GoogleMailbox[]; cc: GoogleMailbox[]; bcc: GoogleMailbox[]; subject: string | null;
+  body: string; appended: boolean; undo?: GmailUndoUnavailable }): Promise<GmailWriteOutcome<GmailDraftResult>> {
+  const unconfirmed = { ok: false as const, error: UNCONFIRMED, unverified: { id } };
   const after = await ctx.client.execute("gmail.draft.get", { draftId: id, messageFormat: "FULL_CONTENT" }, ctx.signal);
-  if (!after.ok || after.value.id !== id) return { ok: false, error: UNCONFIRMED };
+  if (!after.ok || after.value.id !== id) return unconfirmed;
   const stored = after.value;
+  const body = expected.appended ? lines(stored.plaintextBody ?? "").startsWith(expected.body) : comparable(stored.plaintextBody) === comparable(expected.body);
   if (!sameAddresses(stored.toRecipients, expected.to) || !sameAddresses(stored.ccRecipients, expected.cc) || !sameAddresses(stored.bccRecipients, expected.bcc)
-    || (stored.subject ?? "") !== (expected.subject ?? "") || comparable(stored.plaintextBody) !== comparable(expected.body)) return { ok: false, error: UNCONFIRMED };
+    || (stored.subject ?? "") !== (expected.subject ?? "") || !body) return unconfirmed;
   const fingerprint = await gmailDraftFingerprint(stored);
-  return { ok: true, result: { draft_id: id, fingerprint }, inverseResult: { id, fingerprint } };
+  return { ok: true, result: { draft_id: id, fingerprint, ...(expected.undo ? { undo_unavailable: expected.undo } : {}) }, inverseResult: { id, fingerprint } };
 }
 
 const blank = (): never => fail("invalid_input", "draft_body_blank", "A plain-text draft body must not be blank; nothing was changed.");
 const tooLarge = (): never => undisplayable("composed_body_too_large",
-  `The complete draft body, including any quoted text, exceeds ${GMAIL_LIMITS.draftBodyChars} characters (Unicode code points); nothing was changed.`);
+  `The draft body brain-kit composes, a forward's quote included, exceeds ${GMAIL_LIMITS.draftBodyChars} characters (Unicode code points); nothing was changed.`);
 const fits = (body: string) => gmailBodyLength(body) <= GMAIL_LIMITS.draftBodyChars;
 
 /**
- * A draft save (plan §4): create, reply or update. The card shows the draft as
- * Google will store it, the quoted original of a reply included, and the
- * post-write fingerprint covers the stored draft. An update escalates unless
- * brain-kit created the draft and it is unchanged since brain-kit last wrote
- * it, and it keeps the draft it overwrites as the undo snapshot.
+ * A draft save (plan §4): create, reply or update. The card shows exactly what
+ * the host composes; a reply's card also shows, apart, the original Google
+ * quotes. The post-write fingerprint covers the stored draft. An update
+ * escalates unless brain-kit created the draft, it is unchanged since
+ * brain-kit last wrote it, and its undo can restore what it overwrites; it
+ * keeps the draft it overwrites as the undo snapshot when it can.
  */
 export async function prepareGmailDraft(ctx: GmailWriteContext, input: GmailDraftInput, provenance: GmailDraftProvenance)
   : Promise<GmailPrepared<GmailDraftPayload, GmailDraftResult>> {
@@ -348,7 +383,8 @@ async function prepareCreate(ctx: GmailWriteContext, input: GmailDraftInput, fro
   const body = lines(input.body ?? "");
   // A blank body refuses before any read, card or write.
   if (!body.trim()) blank();
-  let shown = body, sent = body, labels: string[] = [], sourceFingerprint: string | null = null;
+  let sent = body, labels: string[] = [], sourceFingerprint: string | null = null;
+  let quoted: GmailDraftPayload["quoted_original"];
   const sourceId = input.action === "reply" ? input.message_id! : input.quote_message_id;
   if (sourceId) {
     const source = await read.message(sourceId, "FULL_CONTENT");
@@ -374,21 +410,22 @@ async function prepareCreate(ctx: GmailWriteContext, input: GmailDraftInput, fro
       cc = unique.filter(mailbox => !to.includes(mailbox));
       const topic = (source.subject ?? "").trim();
       subject = /^re:/i.test(topic) ? topic : `Re: ${topic}`.trim();
-      // Google appends the original to what brain-kit sends; the card shows both.
-      shown = gmailReplyStoredBody(body, original);
+      // Google appends a quote of the original to what brain-kit sends, in its own format: the card shows the original apart.
+      quoted = { appended_by: "google", message_id: source.id, body_text: lines(original) };
     } else {
       // A forward quotes the original in the body brain-kit composes and sends.
-      shown = sent = `${body}${gmailQuotedOriginal(original)}`;
+      sent = `${body}${forwardQuote(original)}`;
     }
   }
-  if (!fits(shown)) tooLarge();
+  // Only what the host composes counts: Google's quote of a reply's original is not composed here.
+  if (!fits(sent)) tooLarge();
   const outbound = inputFor("create_draft").safeParse({ to: to.map(m => m.address), ...(cc.length ? { cc: cc.map(m => m.address) } : {}),
     ...(bcc.length ? { bcc: bcc.map(m => m.address) } : {}), ...(subject ? { subject } : {}), body: sent,
     ...(input.action === "reply" ? { replyToMessageId: sourceId } : {}), includeSignature: false });
   if (!outbound.success) undisplayable();
-  const message = await compose({ from, to, cc, bcc, subject, body_text: shown });
+  const message = await compose({ from, to, cc, bcc, subject, body_text: sent });
   return {
-    payload: { action: input.action as "create" | "reply", draft_id: null, thread_id: threadId, message },
+    payload: { action: input.action as "create" | "reply", draft_id: null, thread_id: threadId, message, ...(quoted ? { quoted_original: quoted } : {}) },
     classificationFacts: {}, dispatches: 1, facts: { items: 1, target_label_ids: sorted(labels) },
     inverse: { inverse: { kind: "gmail.draft.delete", created_by_brain_kit: true }, snapshot: null,
       precondition: { before_fingerprint: null, source_fingerprint: sourceFingerprint } },
@@ -396,7 +433,7 @@ async function prepareCreate(ctx: GmailWriteContext, input: GmailDraftInput, fro
       const answer = await ctx.client.write("create_draft", outbound.data!, ctx.signal, hooks);
       if (!answer.ok) return { ok: false, error: answer.error, ...(answer.dispatched ? {} : { notDispatched: true as const }) };
       if (!isGmailDraftId(answer.value.id)) return { ok: false, error: UNCONFIRMED };
-      return confirmDraft(ctx, answer.value.id, { to, cc, bcc, subject, body: shown });
+      return confirmDraft(ctx, answer.value.id, { to, cc, bcc, subject, body: sent, appended: quoted !== undefined });
     },
   };
 }
@@ -434,26 +471,34 @@ async function prepareUpdate(ctx: GmailWriteContext, input: GmailDraftInput, pro
   const bcc = input.bcc?.length ? addressesOf(input.bcc) : before.bcc;
   const subject = input.subject?.trim() ? input.subject : before.subject, body = input.body ? lines(input.body) : before.body;
   if (!fits(body)) tooLarge();
+  // The undo restores the snapshot through `update_draft`, which cannot clear a field: an update that
+  // fills one the draft holds empty cannot be undone. It escalates, and its inverse never executes.
+  const sets = { to: !!input.to?.length, cc: !!input.cc?.length, bcc: !!input.bcc?.length, subject: !!input.subject?.trim(), body: !!input.body };
+  const empty = { to: before.to.length === 0, cc: before.cc.length === 0, bcc: before.bcc.length === 0, subject: !before.subject.trim(), body: !before.body };
+  const unrestorable = (["to", "cc", "bcc", "subject", "body"] as const).filter(field => sets[field] && empty[field]);
+  const undo: GmailUndoUnavailable | undefined = unrestorable.length ? { reason: "undo_would_clear", fields: unrestorable } : undefined;
   const outbound = inputFor("update_draft").safeParse({ draftId, ...(input.to?.length ? { to: to.map(m => m.address) } : {}),
     ...(input.cc?.length ? { cc: cc.map(m => m.address) } : {}), ...(input.bcc?.length ? { bcc: bcc.map(m => m.address) } : {}),
     ...(input.subject?.trim() ? { subject } : {}), ...(input.body ? { body } : {}) });
   if (!outbound.success) fail("invalid_input", "update_no_change", "The update changes nothing the draft does not already hold; nothing was changed.");
   const currentFingerprint = await gmailDraftFingerprint(current);
   const message = await compose({ from, to, cc, bcc, subject: subject || null, body_text: body });
-  const snapshot = new TextEncoder().encode(JSON.stringify({ to: before.to.map(m => m.address), cc: before.cc.map(m => m.address),
+  // No snapshot is kept for an undo that cannot run.
+  const snapshot = undo ? null : new TextEncoder().encode(JSON.stringify({ to: before.to.map(m => m.address), cc: before.cc.map(m => m.address),
     bcc: before.bcc.map(m => m.address), subject: before.subject, body: before.body }));
   return {
-    payload: { action: "update", draft_id: draftId, thread_id: isGmailThreadId(current.threadId) ? current.threadId : null, message },
+    payload: { action: "update", draft_id: draftId, thread_id: isGmailThreadId(current.threadId) ? current.threadId : null, message,
+      ...(undo ? { undo_unavailable: undo } : {}) },
     dispatches: 1, facts: { items: 1, target_label_ids: sorted(labels) },
     classificationFacts: { gmail: { draft: { draft_id: draftId, created_by_brain_kit: provenance.createdByBrainKit,
-      current_fingerprint: currentFingerprint, recorded_fingerprint: provenance.fingerprint } } },
-    inverse: { inverse: { kind: "gmail.draft.restore", draft_id: draftId, created_by_brain_kit: provenance.createdByBrainKit }, snapshot,
-      precondition: { before_fingerprint: currentFingerprint, source_fingerprint: null } },
+      current_fingerprint: currentFingerprint, recorded_fingerprint: provenance.fingerprint, snapshot_restorable: !undo } } },
+    inverse: { inverse: { kind: "gmail.draft.restore", draft_id: draftId, created_by_brain_kit: provenance.createdByBrainKit, ...(undo ? { undo_unavailable: undo } : {}) },
+      snapshot, precondition: { before_fingerprint: currentFingerprint, source_fingerprint: null } },
     async execute(hooks) {
       const answer = await ctx.client.write("update_draft", outbound.data!, ctx.signal, hooks);
       if (!answer.ok) return { ok: false, error: answer.error, ...(answer.dispatched ? {} : { notDispatched: true as const }) };
       if (answer.value.id !== draftId) return { ok: false, error: UNCONFIRMED };
-      return confirmDraft(ctx, draftId, { to, cc, bcc, subject: subject || null, body });
+      return confirmDraft(ctx, draftId, { to, cc, bcc, subject: subject || null, body, appended: false, ...(undo ? { undo } : {}) });
     },
   };
 }

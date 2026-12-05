@@ -3,9 +3,10 @@
  * (#4213). Message labels change on `update_message_labels`; drafts are kept
  * by id, with `update_draft`'s merge semantics. Every shape follows Google's
  * public reference by hand; live shapes are NOT-CHECKED. A reply draft stores
- * the host's prediction of the quoted original (`gmailReplyStoredBody`).
+ * the body it is sent with a quote of the original appended in this fake's own
+ * style ({@link googleQuote}), never one the host composes.
  */
-import { gmailReplyStoredBody, type McpDraft, type McpMessage } from "../../src/google/mcp/index.js";
+import type { McpDraft, McpMessage } from "../../src/google/mcp/index.js";
 import type { Step } from "./google-mcp.js";
 
 export const ACCOUNT = "odysseus@example.com";
@@ -13,6 +14,18 @@ export const HALL = "19a0c3d2e4f50601";
 export const LOOM = "19a0c3d2e4f50602";
 export const SWINE = "19a0c3d2e4f50603";
 export const BOW = "19a0c3d2e4f50604";
+
+/**
+ * This fake's stand-in for the quote Google appends to a reply draft
+ * (`create_draft` with `replyToMessageId`). Google's real format is
+ * NOT-CHECKED; this one is fixed, uses CRLF, and differs on purpose from the
+ * `> ` quote the host composes for a forward, so a test that passes proves the
+ * host does not depend on how Google quotes.
+ */
+export function googleQuote(body: string, original: McpMessage): string {
+  const quoted = (original.plaintextBody ?? "").split(/\r?\n/).map(line => `| ${line}`).join("\r\n");
+  return `${body}\r\n\r\nOn 2026-07-12, ${original.sender} wrote:\r\n${quoted}`;
+}
 
 export function ithacaMailbox() {
   const messages = new Map<string, McpMessage>([
@@ -72,7 +85,7 @@ export function ithacaMailbox() {
         drafts.set(draftId, { id: draftId, messageId, threadId: reply?.threadId ?? messageId, sender: ACCOUNT, labelIds: ["DRAFT"],
           toRecipients: (args.to ?? []) as string[], ccRecipients: (args.cc ?? []) as string[], bccRecipients: (args.bcc ?? []) as string[],
           subject: (args.subject as string | undefined) ?? "",
-          plaintextBody: reply ? gmailReplyStoredBody(String(args.body ?? ""), reply.plaintextBody ?? "") : String(args.body ?? "") });
+          plaintextBody: reply ? googleQuote(String(args.body ?? ""), reply) : String(args.body ?? "") });
         return { data: { id: draftId, threadId: drafts.get(draftId)!.threadId, viewUrl: "https://example.com/ithaca" } };
       }
       case "update_draft": {

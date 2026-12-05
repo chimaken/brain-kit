@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { parseGoogleMailbox } from "../address.js";
-import { GMAIL_LIMITS, GMAIL_SEARCH_INPUT, type GmailOperation } from "../catalog.js";
+import { GMAIL_DRAFT_INPUT, GMAIL_LIMITS, GMAIL_SEARCH_INPUT, type GmailOperation } from "../catalog.js";
 import { GMAIL_DRAFT_ID_PATTERN, GMAIL_MESSAGE_ID_PATTERN, GMAIL_THREAD_ID_PATTERN, isGmailLabelId } from "../ids.js";
 import type { outputs } from "./codecs.js";
 
@@ -10,6 +10,9 @@ import type { outputs } from "./codecs.js";
  * only, never an `htmlBody` or `attachments`, and `create_draft` always says
  * `includeSignature: false`. Every list and text `update_draft` takes is
  * non-empty: it keeps a field sent empty, so no input here can clear one.
+ * A subject and a body meet the tool input's own text rules (one line without
+ * control characters; plain text), whoever composed them: a reply's subject
+ * and a forward's quote come from Google's text, not the model's input.
  */
 function writeTools() {
   const plain = z.string().min(3).max(GMAIL_LIMITS.mailboxChars).refine(value => {
@@ -21,14 +24,15 @@ function writeTools() {
   const labels = z.array(z.string().max(80).refine(id => isGmailLabelId(id) && id !== "TRASH" && id !== "SPAM", "must be a label id other than TRASH and SPAM"))
     .min(1).max(GMAIL_LIMITS.labelChangesPerCall);
   const messageId = z.string().regex(GMAIL_MESSAGE_ID_PATTERN);
-  const subject = z.string().min(1).max(GMAIL_LIMITS.subjectChars);
-  const body = z.string().min(1).max(GMAIL_LIMITS.draftBodyChars);
+  const subject = GMAIL_DRAFT_INPUT.shape.subject.unwrap();
+  const text = GMAIL_DRAFT_INPUT.shape.body.unwrap();
+  const body = text.min(1);
   return {
     update_message_labels: z.strictObject({ messageId, addLabelIds: labels.optional(), removeLabelIds: labels.optional() })
       .refine(value => value.addLabelIds !== undefined || value.removeLabelIds !== undefined, "add or remove at least one label"),
     create_draft: z.strictObject({
       to: addresses.optional(), cc: addresses.optional(), bcc: addresses.optional(), subject: subject.optional(),
-      body: z.string().max(GMAIL_LIMITS.draftBodyChars), replyToMessageId: messageId.optional(), includeSignature: z.literal(false),
+      body: text, replyToMessageId: messageId.optional(), includeSignature: z.literal(false),
     }),
     update_draft: z.strictObject({
       draftId: z.string().regex(GMAIL_DRAFT_ID_PATTERN), to: addresses.optional(), cc: addresses.optional(), bcc: addresses.optional(),

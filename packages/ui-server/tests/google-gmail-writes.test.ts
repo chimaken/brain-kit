@@ -12,23 +12,30 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:
 import { join, resolve } from "node:path";
 import { GOOGLE_GENERATION_FILE } from "@schlessera/brain-common/internal/google-token";
 import { openGoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
-import { gmailDraftFingerprint } from "@schlessera/brain-common/internal/google-mcp";
+import { GMAIL_CONFIRMATION_NOT_SHOWN, gmailDraftFingerprint, type GmailWriteConfirmationState } from "@schlessera/brain-common/internal/google-mcp";
+import type { GoogleError, GooglePolicy, GoogleRoutingVerdict } from "@schlessera/brain-common/internal/google-operations";
 import { GOOGLE_RESULT_SCHEMAS, type GoogleToolCall, type GoogleToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { createUiDb } from "../src/db/client.js";
 import { createPrincipal } from "../src/db/principals.js";
 import { createGoogleAllowances } from "../src/google/allowances.js";
 import { createGoogleStateWrites, isDraftSendLocked } from "../src/google/state-writes.js";
-import { createGoogleToolsHost, type GoogleToolsTurn } from "../src/google/host.js";
+import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
 import { createGmailWriteFactories, gmailDraftProvenance } from "../src/google/gmail-writes.js";
+import { googleWriteConfirmations } from "../src/google/write-engine.js";
 import { GOOGLE_SAFETY, googlePolicy } from "./helpers/google-write-fixture.js";
-import { fakeMcp } from "../../common/tests/support/google-mcp.js";
+import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
 import { ACCOUNT, HALL, LOOM, SWINE, ithacaMailbox } from "../../common/tests/support/google-mcp-mailbox.js";
 
 const cleanup: Array<() => void> = [];
 afterEach(() => { for (const close of cleanup.splice(0).reverse()) close(); });
 
-function fixture(mode: "ask" | "allow" = "ask") {
+interface FixtureOptions {
+  limits?: Partial<GooglePolicy["limits"]>;
+  /** Observes each Google tool call as it arrives. */
+  onCall?: (name: string) => void;
+}
+function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
   const db = createUiDb(":memory:"); cleanup.push(() => db.close());
   const principal = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
   db.query("UPDATE principals SET id='odysseus' WHERE id=?").run(principal.id);
@@ -44,27 +51,33 @@ function fixture(mode: "ask" | "allow" = "ask") {
   writeFileSync(join(home, ".generation.tmp"), "11111111111111111111111111111111\n", { mode: 0o600 });
   renameSync(join(home, ".generation.tmp"), join(home, GOOGLE_GENERATION_FILE));
   const mailbox = ithacaMailbox();
-  const fake = fakeMcp({ respond: mailbox.respond });
+  const fake = fakeMcp({ respond: mailbox.respond, onCall: name => options.onCall?.(name) });
   cleanup.push(() => { void fake.stop(); });
-  const state = createGoogleStateWrites(db), policy = googlePolicy(mode);
+  const base = googlePolicy(mode);
+  const state = createGoogleStateWrites(db), policy: GooglePolicy = { ...base, limits: { ...base.limits, ...options.limits } };
   const cards: PermissionRequest[] = [];
   let answer: (card: PermissionRequest) => Promise<PermissionDecision> = async () => ({ behavior: "allow" });
   const controller = new AbortController();
+  // The turn stays current until a test ends it; `onToken` runs before every access token the host asks for.
+  // Admission's routing is always allowed; the final dispatch boundary reads `routingNow`, which a test may change.
+  let current = true, onToken = () => {}, routingNow: GoogleRoutingVerdict = "allowed";
+  const audits: GoogleCallAudit[] = [];
   const turn: GoogleToolsTurn = { turnId: "turn-ithaca", principalId: "odysseus", sessionId: () => "ithaca", posture: "interactive",
-    policy: () => policy, routing: async () => null, tainted: () => false, signal: controller.signal, isCurrent: () => true,
-    write: { signal: controller.signal, toolName: name => name, isCurrent: () => true, safety: () => ({ ...GOOGLE_SAFETY, policyHash: JSON.stringify(policy) }),
-      routingNow: () => "allowed", record: (...args) => state.commitGoogleDecision(...args), requestPermission: async card => { cards.push(card); return answer(card); } } };
-  const host = createGoogleToolsHost({ fetch: fake.fetch, principal: () => "owner", untrusted: async () => {},
+    policy: () => policy, routing: async () => null, tainted: () => false, signal: controller.signal, isCurrent: () => current,
+    write: { signal: controller.signal, toolName: name => name, isCurrent: () => current, safety: () => ({ ...GOOGLE_SAFETY, policyHash: JSON.stringify(policy) }),
+      routingNow: () => routingNow, record: (...args) => state.commitGoogleDecision(...args), requestPermission: async card => { cards.push(card); return answer(card); } } };
+  const host = createGoogleToolsHost({ fetch: fake.fetch, principal: () => "owner", untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
     credential: { status: async () => ({ state: "available", reason: null, detail: null, home: { path: home, check: "ok" }, token: { present: true, opens: true },
       account: { email: ACCOUNT, subject: null }, scopes: [], connectedAt: "2026-07-12T09:00:00Z", revoked: false }) as never,
-      accessToken: async () => "loom", onInvalidToken: async () => true },
+      accessToken: async () => { onToken(); return "loom"; }, onInvalidToken: async () => true },
     writes: { brainId: "brain", hostEpoch: "ithaca-epoch", ledger: () => ledger, allowances: createGoogleAllowances(db), state, ready: () => true,
       resolveAccount: async () => ({ ok: true, value: ACCOUNT }), currentPolicyHash: () => JSON.stringify(policy), currentPolicy: () => policy,
       isDraftLocked: (account, draft, epoch, at) => isDraftSendLocked(db, "brain", account, draft, epoch, at),
       preparedWrites: createGmailWriteFactories({ db, brainId: "brain" }) } });
   cleanup.unshift(() => host.close?.());
   const writes = () => fake.requests.filter(request => ["update_message_labels", "create_draft", "update_draft"].includes(request.params.name ?? ""));
-  return { db, fake, mailbox, host, cards, writes, answer: (next: typeof answer) => { answer = next; },
+  return { db, fake, mailbox, host, cards, writes, audits, answer: (next: typeof answer) => { answer = next; },
+    end: () => { current = false; }, beforeToken: (next: () => void) => { onToken = next; }, route: (next: GoogleRoutingVerdict) => { routingNow = next; },
     call: (call: GoogleToolCall) => host.call(turn, call) };
 }
 const valid = (result: GoogleToolResult) => (GOOGLE_RESULT_SCHEMAS[result.tool] as { safeParse(value: unknown): { success: boolean } }).safeParse(result).success;
@@ -127,13 +140,156 @@ test("host draft update that would clear a field or drop an HTML part or attachm
   }
 });
 
-test("host reply card shows the host-composed recipients and body with the quoted original, and create_draft gets only the host-composed fields", async () => {
+test("host reply card shows the host-composed fields exactly and the original Google quotes apart, and create_draft gets only the host-composed fields", async () => {
   const f = fixture();
   const result = await f.call({ tool: "brain_google_gmail_draft", input: { action: "reply", message_id: HALL, body: "I am coming home." } });
   expect(result).toMatchObject({ ok: true, admission: "card" });
   expect(f.cards[0]!.input, "HOST_REPLY_CARD").toMatchObject({ operation: "gmail.draft.save", payload: { action: "reply", draft_id: null, thread_id: HALL,
     message: { to: [{ address: "penelope@example.com", display_name: null }], cc: [], subject: "Re: The suitors",
-      body_text: "I am coming home.\n\n> The suitors are still at the hall.", from: { address: ACCOUNT } } } });
+      body_text: "I am coming home.", from: { address: ACCOUNT } },
+    quoted_original: { appended_by: "google", message_id: HALL, body_text: "The suitors are still at the hall." } } });
   expect(f.writes().map(request => request.params.arguments), "HOST_REPLY_CREATE_DRAFT_INPUT").toEqual([{ to: ["penelope@example.com"], subject: "Re: The suitors",
     body: "I am coming home.", replyToMessageId: HALL, includeSignature: false }]);
+});
+
+// ------------------------------------------------------------------ the turn's card-less budget (reversible_per_turn)
+
+test("host card-less modify under reversible_per_turn charges each message once: two of two change card-less, three of two ask", async () => {
+  const two = fixture("allow", { limits: { reversible_per_turn: 2 } });
+  const both = await two.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, SWINE], remove_label_ids: ["INBOX"] } });
+  expect(both, "HOST_TURN_BUDGET_OWN_CHARGE_EXCLUDED").toEqual({ ok: true, tool: "brain_google_gmail_modify", operation: "gmail.modify", effect: "reversible",
+    admission: "policy", result: { message_ids: [HALL, SWINE], add_label_ids: [], remove_label_ids: ["INBOX"] } });
+  expect([two.cards.length, two.writes().map(request => request.params.arguments?.messageId)]).toEqual([0, [HALL, SWINE]]);
+  const three = fixture("allow", { limits: { reversible_per_turn: 2 } });
+  const asked = await three.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM, SWINE], remove_label_ids: ["INBOX"] } });
+  expect(asked, "HOST_TURN_BUDGET_OVER_ASKS").toMatchObject({ ok: true, admission: "card", result: { message_ids: [HALL, LOOM, SWINE] } });
+  expect(three.cards).toHaveLength(1);
+});
+
+test("host modify whose messages already hold the change makes no request and charges nothing; a real archive after it stays card-less", async () => {
+  const f = fixture("allow", { limits: { reversible_per_turn: 1 } });
+  const noop = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], add_label_ids: ["INBOX"] } });
+  expect(noop, "HOST_NOOP_MODIFY").toMatchObject({ ok: true, admission: "policy", result: { message_ids: [], add_label_ids: ["INBOX"] } });
+  expect(f.writes(), "HOST_NOOP_NO_REQUEST").toEqual([]);
+  const archive = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [SWINE], remove_label_ids: ["INBOX"] } });
+  expect(archive, "HOST_NOOP_CHARGES_NOTHING").toMatchObject({ ok: true, admission: "policy", result: { message_ids: [SWINE] } });
+  expect(f.cards).toHaveLength(0);
+  // The budget is now used: one more real change asks.
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } }), "HOST_BUDGET_USED_ASKS")
+    .toMatchObject({ ok: true, admission: "card" });
+});
+
+test("host card-less modify re-checks every live guard before each later call: a routing change after the first message stops the rest", async () => {
+  let f: ReturnType<typeof fixture> | undefined;
+  f = fixture("allow", { onCall: name => { if (name === "update_message_labels") f!.route("recipient_restricted"); } });
+  const result = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, SWINE], remove_label_ids: ["INBOX"] } });
+  expect(result, "HOST_LATER_CALL_RECHECKED").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "recipient_restricted" },
+    partial: { changed_message_ids: [HALL], unchanged_message_ids: [SWINE], unknown_message_ids: [] } });
+  expect(f.writes().map(request => request.params.arguments?.messageId)).toEqual([HALL]);
+});
+
+test("host modify that needs no call still passes the live checks at the final boundary: a routing change refuses it", async () => {
+  const f = fixture("allow");
+  f.route("recipient_restricted");
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], add_label_ids: ["INBOX"] } }), "HOST_NOOP_LIVE_CHECK")
+    .toMatchObject({ ok: false, error: { code: "policy_denied", reason: "recipient_restricted" } });
+  expect([f.writes().length, inverses(f.db).length], "HOST_NOOP_REFUSAL_WITHDRAWS").toEqual([0, 0]);
+});
+
+// ------------------------------------------------------------------ drafts: undo and the id Google returned
+
+test("host draft update that sets a field the draft holds empty asks, records no executable inverse, and card and result say undo is unavailable", async () => {
+  const f = fixture("allow");
+  const created = await f.call({ tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } });
+  const id = (created as { result: { draft_id: string } }).result.draft_id;
+  const undo = { reason: "undo_would_clear", fields: ["cc"] };
+  const updated = await f.call({ tool: "brain_google_gmail_draft", input: { action: "update", draft_id: id, cc: ["eurycleia@example.com"] } });
+  expect(updated, "HOST_UNDO_UNAVAILABLE_RESULT").toMatchObject({ ok: true, admission: "card", effect: "irreversible", result: { draft_id: id, undo_unavailable: undo } });
+  expect(valid(updated as GoogleToolResult), "HOST_UNDO_UNAVAILABLE_SCHEMA").toBe(true);
+  expect(f.cards.map(card => card.input), "HOST_UNDO_UNAVAILABLE_CARD").toMatchObject([{ effect: "irreversible", payload: { action: "update", draft_id: id, undo_unavailable: undo } }]);
+  const row = inverses(f.db).at(-1)!;
+  expect([row.state, row.inverse.kind, row.inverse.undo_unavailable, row.snapshot], "HOST_UNDO_NO_EXECUTABLE_INVERSE").toEqual(["confirmed", "gmail.draft.restore", undo, null]);
+});
+
+test("host draft create whose read-back fails is unconfirmed but keeps the draft id Google returned, in the result and as an unverified inverse target", async () => {
+  const f = fixture("allow");
+  f.mailbox.script("get_draft", { result: { isError: true } });
+  const result = await f.call({ tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } });
+  const id = [...f.mailbox.drafts.keys()][0]!;
+  expect(result, "HOST_DRAFT_ID_KEPT").toEqual({ ok: false, tool: "brain_google_gmail_draft", error: { code: "outcome_unknown", reason: "write_unconfirmed",
+    message: expect.any(String) }, draft_id: id });
+  expect(valid(result), "HOST_DRAFT_ID_KEPT_SCHEMA").toBe(true);
+  expect(inverses(f.db).map(row => [row.state, row.inverse]), "HOST_DRAFT_ID_UNVERIFIED_TARGET").toEqual([["unknown",
+    { kind: "gmail.draft.delete", created_by_brain_kit: true, result: { id, verified: false } }]]);
+  // Known but unverified: a later update of it escalates.
+  expect(gmailDraftProvenance(f.db, { sessionId: "ithaca", principalId: "odysseus", brainId: "brain", account: ACCOUNT }, id)).toEqual({ createdByBrainKit: true, fingerprint: null });
+});
+
+// ------------------------------------------------------------------ Google's confirmation: the audit names what was sent
+
+test("host confirmation audit records Allow once only when it was sent: a turn that ends before the answer withholds it and says why", async () => {
+  let armed = false;
+  const f = fixture("ask", { onCall: name => { if (name === "update_message_labels") armed = true; } });
+  f.mailbox.script(`update_message_labels ${HALL}`, { result: prompt() });
+  // The turn ends after the confirmation was decided and before its answer goes (the continuation's token wait).
+  f.beforeToken(() => { if (armed) f.end(); });
+  const result = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } });
+  expect(result, "HOST_CONFIRM_WITHHELD").toMatchObject({ ok: false, error: { reason: "cancelled" } });
+  expect(f.writes().map(request => request.params.inputResponses ?? null), "HOST_CONFIRM_NO_ANSWER_SENT").toEqual([null]);
+  expect(f.audits.map(audit => audit.confirmations), "HOST_CONFIRM_AUDIT_WITHHELD").toEqual([[{ tool: "update_message_labels",
+    choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"], answeredBy: "none", choice: null, reason: "cancelled" }]]);
+});
+
+test("host confirmation audit records a repeated prompt and an unreadable one, with no Google text", async () => {
+  const repeated = fixture("ask");
+  repeated.mailbox.script(`update_message_labels ${HALL}`, { result: prompt() }, { result: prompt(["ALLOW_ONCE", "DENY_ONCE"]) });
+  expect(await repeated.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } }))
+    .toMatchObject({ ok: false, error: { code: "outcome_unknown", reason: "confirmation_repeated" } });
+  expect(repeated.audits.map(audit => audit.confirmations), "HOST_CONFIRM_AUDIT_REPEATED").toEqual([[
+    { tool: "update_message_labels", choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"], answeredBy: "card", choice: "ALLOW_ONCE", reason: null },
+    { tool: "update_message_labels", choices: ["ALLOW_ONCE", "DENY_ONCE"], answeredBy: "none", choice: null, reason: "confirmation_repeated" }]]);
+  const unreadable = fixture("allow");
+  unreadable.mailbox.script(`update_message_labels ${HALL}`, { result: { resultType: "input_required", requestState: " loom / 12 ", content: [] } });
+  expect(await unreadable.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } }))
+    .toMatchObject({ ok: false, error: { code: "approval_denied", reason: "confirmation_unreadable" } });
+  expect(unreadable.audits.map(audit => audit.confirmations), "HOST_CONFIRM_AUDIT_UNREADABLE").toEqual([[
+    { tool: "update_message_labels", choices: [], answeredBy: "none", choice: null, reason: "confirmation_unreadable" }]]);
+  expect(JSON.stringify([...repeated.audits, ...unreadable.audits])).not.toContain("Penelope waits");
+});
+
+test("engine confirmation hook never answers Allow once for an edited, declined or card-less call, and records an answer only once it is sent", () => {
+  const request = { tool: "update_message_labels" as const, choices: ["ALLOW_ONCE", "DENY_ONCE"] };
+  const approved = { answer: "allow", edited: false } as const;
+  for (const [name, state, reason] of [
+    ["edited", { admission: "card", card: { answer: "allow", edited: true } }, "edited"],
+    ["declined", { admission: "card", card: { answer: "deny", edited: false } }, "declined"],
+    ["card never shown", { admission: "card", card: null }, "card_less"],
+    ["policy", { admission: "policy", card: approved }, "card_less"],
+    ["remembered approval", { admission: "remembered_approval", card: approved }, "card_less"],
+    ["session allowance", { admission: "session_allowance", card: approved }, "card_less"],
+  ] as const satisfies readonly (readonly [string, GmailWriteConfirmationState, string])[]) {
+    const audit: Partial<GoogleCallAudit> = {};
+    let checks = 0;
+    const hooks = googleWriteConfirmations({ state: () => state, current: () => { checks++; return null; }, audit });
+    expect(hooks.confirm(request), `ENGINE_CONFIRM_REFUSES ${name}`).toEqual(GMAIL_CONFIRMATION_NOT_SHOWN);
+    expect(hooks.answer(), `ENGINE_NO_ANSWER_UNCONFIRMED ${name}`).toMatchObject({ reason: "missing_confirmation" });
+    expect([checks, audit.confirmations], `ENGINE_CONFIRM_AUDIT ${name}`).toEqual([0, [{ ...request, answeredBy: "none", choice: null, reason }]]);
+  }
+  // Control: this call's own approved, unedited card is answered, recorded as sent only once the answer's check passes.
+  const audit: Partial<GoogleCallAudit> = {};
+  let late: GoogleError | null = null;
+  const hooks = googleWriteConfirmations({ state: () => ({ admission: "card", card: approved }), current: () => late, audit });
+  expect(hooks.confirm(request), "ENGINE_CONFIRM_APPROVED").toBeNull();
+  expect(audit.confirmations![0], "ENGINE_CONFIRM_NOT_YET_SENT").toMatchObject({ answeredBy: "none", choice: null });
+  expect(hooks.answer(), "ENGINE_ANSWER_SENT").toBeNull();
+  expect(audit.confirmations![0], "ENGINE_ANSWER_RECORDED").toEqual({ ...request, answeredBy: "card", choice: "ALLOW_ONCE", reason: null });
+  // A failing last check withholds the answer and keeps why.
+  late = { code: "policy_denied", reason: "safety_changed", message: "Safety changed." };
+  expect(hooks.confirm(request)).toEqual(late);
+  late = null;
+  expect(hooks.confirm(request)).toBeNull();
+  late = { code: "policy_denied", reason: "cancelled", message: "Cancelled." };
+  expect(hooks.answer(), "ENGINE_ANSWER_WITHHELD").toEqual(late);
+  expect(audit.confirmations!.slice(1), "ENGINE_WITHHELD_AUDIT").toEqual([{ ...request, answeredBy: "none", choice: null, reason: "safety_changed" },
+    { ...request, answeredBy: "none", choice: null, reason: "cancelled" }]);
 });

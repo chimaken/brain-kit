@@ -354,7 +354,8 @@ is inside the standalone boundary; this CLI has no session taint.
 
 With --json, commands print { ok, operation, data } or { ok: false, operation,
 error: { code, reason, message } }; a modify that stopped part way adds
-partial. Otherwise successes print their data and refusals print their
+partial, and a draft write whose outcome is unknown adds the draft_id Google
+returned. Otherwise successes print their data and refusals print their
 message on stderr. Commands exit 0 or 1.
 "
 ,

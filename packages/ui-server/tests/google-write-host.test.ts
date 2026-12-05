@@ -76,6 +76,30 @@ function fixture(mode: "ask" | "allow" = "ask", limit?: number) {
     call: (call = GOOGLE_MODIFY, context = turn) => host.call(context, call) };
 }
 
+test("google engine admits no more calls than the items it decided, and the no-call check only for a write prepared with none", async () => {
+  const f = fixture("allow");
+  // Each call acts on one item: a write claiming more calls than its items refuses before any.
+  f.prepare(async call => ({ ...googleModifyPrepared(call, () => {}), dispatches: 2 }));
+  expect(await f.call(), "GOOGLE_DISPATCHES_BOUNDED_BY_ITEMS").toMatchObject({ ok: false, error: { code: "unavailable", reason: "state_unavailable" } });
+  // A write prepared with a call cannot answer by the no-call check instead.
+  let checked: unknown;
+  f.prepare(async call => ({ ...googleModifyPrepared(call), execute: async (_final, _cleanup, hooks) => {
+    checked = hooks!.check();
+    return { ok: true, result: structuredClone(GOOGLE_CARD.payload) };
+  } }));
+  expect(await f.call(), "GOOGLE_CHECK_IS_NO_DISPATCH").toMatchObject({ ok: false, error: { reason: "missing_admission" } });
+  expect(checked, "GOOGLE_CHECK_NOT_ADMITTED").toMatchObject({ reason: "check_not_admitted" });
+  // A write prepared with none passes it once, and only once.
+  const answers: unknown[] = [];
+  f.prepare(async call => ({ ...googleModifyPrepared(call), dispatches: 0, execute: async (final, _cleanup, hooks) => {
+    answers.push(hooks!.check(), hooks!.check(), final());
+    return { ok: true, result: structuredClone(GOOGLE_CARD.payload) };
+  } }));
+  expect(await f.call(), "GOOGLE_CHECK_NO_DISPATCH_OK").toMatchObject({ ok: true, admission: "policy" });
+  expect(answers, "GOOGLE_CHECK_ONCE").toMatchObject([null, { reason: "check_not_admitted" }, { reason: "already_dispatched" }]);
+  expect(f.dispatched()).toBe(0);
+});
+
 test("google missing write factory uses the transport availability refusal", async () => {
   const f = fixture();
   const result = await f.host.call(f.turn, { tool: "brain_google_gmail_trash", input: { message_ids: ["19a0c3d2e4f50601"] } });

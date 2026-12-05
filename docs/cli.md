@@ -420,7 +420,9 @@ change's inverse kept in `BRAIN_GOOGLE_LEDGER`.
 | `google gmail draft update\|reply …`, `google gmail send`, `draft delete`, `trash` | Refuse: a draft update needs a hosted card and a reply a hosted conversation; send, draft delete and trash wait for their MCP port (#4214) |
 
 With `--json`, each command prints one `{ ok, operation, data }` or
-`{ ok: false, operation, error }` envelope. Without it, successes print their
+`{ ok: false, operation, error }` envelope; a Gmail write's refusal may add
+`partial` (the messages a modify changed before it stopped) or `draft_id` (a
+draft Google created that could not be verified). Without it, successes print their
 data and refusals print their message on stderr. Commands exit `0` or `1`
 ([the contract](integration-contract/cli.md#google-commands-additive-0460-4208)).
 Human and JSON output escape terminal controls, including C1, formatting and

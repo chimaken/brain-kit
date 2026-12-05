@@ -24,7 +24,9 @@ export type GoogleWriteCommand = "gmail.modify" | "gmail.draft.save" | "gmail.dr
 export type GoogleCliOperation = "status" | "connect" | "approvals" | "revoke" | GoogleReadCommand | GoogleWriteCommand;
 export type GoogleEnvelope =
   | { ok: true; operation: GoogleCliOperation; data: unknown }
-  | { ok: false; operation: GoogleCliOperation; error: GoogleError; partial?: GmailModifyPartial };
+  | { ok: false; operation: GoogleCliOperation; error: GoogleError; partial?: GmailModifyPartial;
+    /** A draft write whose outcome is unknown after Google answered with this draft id, never verified (#4213). */
+    draft_id?: string };
 
 export interface GoogleStatus {
   state: "available" | "unavailable";
@@ -191,7 +193,7 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         const at = Date.now();
         ledger.prepareStandalone({ id, brain_id: googleBrainId(options.root), account_identity: account, operation: operation as "gmail.modify" | "gmail.draft.save",
           inverse: prepared.inverse.inverse, precondition: prepared.inverse.precondition, created_at: at, expires_at: at + INVERSE_LIFETIME_MS });
-        let dispatches = 0;
+        let dispatches = 0, checked = false;
         const result = await prepared.execute({
           admit: () => {
             if (settled || dispatches >= prepared.dispatches) return failure("policy_denied", "admission_closed", "This write's admission is closed.");
@@ -200,20 +202,33 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
             dispatches++; dispatched = true;
             return null;
           },
+          // A write that needs no request still passes the same decision once.
+          check: () => {
+            if (settled || checked || prepared.dispatches !== 0) return failure("policy_denied", "admission_closed", "This write's admission is closed.");
+            const failed = decide();
+            if (failed) return failed;
+            checked = true;
+            return null;
+          },
           // A terminal shows no card, so Google's confirmation is declined (#4211 scope 6).
           confirm: () => GMAIL_CONFIRMATION_NOT_SHOWN,
           answer: () => GMAIL_CONFIRMATION_NOT_SHOWN,
+          unanswered: () => {},
         });
         settled = true;
         if (!result.ok && result.notDispatched) dispatched = false;
+        /** A dispatched call's ambiguous failure may have changed Gmail: unknown, as the host answers it. */
+        const outcome = (error: GoogleError) => dispatched && (error.code === "upstream_error" || error.code === "outcome_unknown")
+          ? failure("outcome_unknown", error.reason ?? "write_unconfirmed", "The write may have happened; check before trying again.") : error;
         if (!result.ok && result.partial) {
           ledger.settleStandalone(id, "confirmed", undefined, result.partial.inverse);
-          return { ...refused(operation, result.error), partial: result.partial.result } as GoogleEnvelope;
+          return { ...refused(operation, outcome(result.error)), partial: result.partial.result } as GoogleEnvelope;
         }
         if (!result.ok) {
-          ledger.settleStandalone(id, dispatched ? "unknown" : "withdrawn");
-          return refused(operation, dispatched && (result.error.code === "upstream_error" || result.error.code === "outcome_unknown")
-            ? failure("outcome_unknown", result.error.reason ?? "write_unconfirmed", "The write may have happened; check before trying again.") : result.error);
+          // A draft Google answered with but could not be verified stays a known target, never executable.
+          const known = dispatched ? result.unverified : undefined;
+          ledger.settleStandalone(id, dispatched ? "unknown" : "withdrawn", known ? { id: known.id, verified: false } : undefined);
+          return known ? { ...refused(operation, outcome(result.error)), draft_id: known.id } : refused(operation, outcome(result.error));
         }
         ledger.settleStandalone(id, "confirmed", result.inverseResult);
         return { ok: true, operation, data: result.result };

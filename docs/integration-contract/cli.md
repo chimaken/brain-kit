@@ -9,8 +9,10 @@ Its [shared scope and versioning policy](../integration-contract.md) apply to ev
 [--remote [--auth-url URL]] [--write]` and `gmail search|read|labels` return
 `{ ok: true, operation, data }` or
 `{ ok: false, operation, error: { code, reason, message } }` with `--json`, and
-exit `0` or `1`. Without `--json`, successes print the data and refusals print
-the message on stderr. OAuth URLs go to stderr; automatic answered-approval
+exit `0` or `1`. A Gmail write's refusal may add `partial` (a modify that
+stopped part way) or `draft_id` (a draft write whose outcome is unknown)
+([below](#gmail-write-command-availability-4213-4214)). Without `--json`,
+successes print the data and refusals print the message on stderr. OAuth URLs go to stderr; automatic answered-approval
 lines go only to the controlling terminal and print nothing without one.
 Human and JSON output escape C1 controls, Unicode formatting characters and
 U+2028/U+2029 as JSON-compatible Unicode escapes, preserving parsed values.
@@ -1667,8 +1669,15 @@ remove_label_ids } }` (`message_ids`: the messages that changed) and
 `{ ok: true, operation: "gmail.draft.save", data: { draft_id, fingerprint } }`.
 A modify that stopped at a failed call returns its refusal with
 `partial: { changed_message_ids, unchanged_message_ids, unknown_message_ids }`
-and keeps only the changed messages' inverse. Refusals and the MCP write
-tools' behavior are those of the [host tools](mcp.md#reversible-gmail-writes-4213),
+and keeps only the changed messages' inverse. When the failed call may have
+run (a tool error, a timeout or a result it cannot read), the refusal is
+`outcome_unknown`, its reason kept, and that message is in
+`unknown_message_ids`, as on the host. A modify whose messages already hold
+the change makes no request and succeeds with empty `message_ids`. A draft
+create whose read-back fails or differs refuses `outcome_unknown/write_unconfirmed`
+with `draft_id`, the draft Google answered with; the ledger keeps its inverse
+`unknown`, with `result: { id, verified: false }`, never executable. Refusals
+and the MCP write tools' behavior are those of the [host tools](mcp.md#reversible-gmail-writes-4213),
 with one difference: a terminal shows no card, so Google's confirmation of a
 write is always declined (`approval_denied/confirmation_not_shown`).
 

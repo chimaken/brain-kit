@@ -556,7 +556,7 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
             reason: z.string().max(64).nullable(),
           }),
         )
-        .max(25)
+        .max(26)
         .optional(),
       omitted: z
         .strictObject({

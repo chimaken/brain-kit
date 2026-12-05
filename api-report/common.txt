@@ -63,7 +63,9 @@ export "./internal/google-mcp" (./src/google/mcp/index.ts)
   type GmailDraftProvenance
   type GmailModifyPartial
   type GmailReadResult
+  type GmailUndoUnavailable
   type GmailWriteConfirmationState
+  type GmailWriteHooks
   type GoogleMcpClient
   type GoogleMcpOptions
   type McpApproval
@@ -77,6 +79,7 @@ export "./internal/google-mcp" (./src/google/mcp/index.ts)
   type McpSearchPage
   type McpServer
   type McpThread
+  type McpUnansweredConfirmation
   type McpValue
   type McpWriteConfirmation
   type McpWriteHooks
@@ -87,7 +90,6 @@ export "./internal/google-mcp" (./src/google/mcp/index.ts)
   gmailFetchFailure
   gmailHiddenLabels
   gmailMismatch
-  gmailReplyStoredBody
   gmailWriteConfirmation
   prepareGmailDraft
   prepareGmailModify

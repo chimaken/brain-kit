@@ -191,8 +191,11 @@ export interface GoogleCallAudit {
   approvals?: GoogleReadApprovalAudit[];
   /**
    * Google's confirmations of this call's writes (#4211 scope 6), metadata
-   * only: the tool, the choices offered, and the host's answer. Google's text is
-   * never kept. At most 25, a modify's calls.
+   * only: the tool, the choices offered, and the host's answer, `card` only
+   * once Allow once was sent. A request the transport declined itself
+   * (`confirmation_unreadable`, `confirmation_repeated`) is kept too. Google's
+   * text is never kept. At most 26: one per call of a modify's 25, and one
+   * asked again.
    */
   confirmations?: GoogleWriteConfirmationAudit[];
   /** Owner-only causes for unreadable search hits; at most 25, with no ids or mail text. */

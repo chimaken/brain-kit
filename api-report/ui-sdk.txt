@@ -937,6 +937,7 @@ export "./client" (./src/client/index.ts)
   GMAIL_TOOL_NAMES
   GMAIL_TRASH_CONTRACT
   GMAIL_TRASH_INPUT
+  GMAIL_UNDO_UNAVAILABLE_SCHEMA
   GMAIL_UNTRUSTED_MESSAGE_SCHEMA
   GMAIL_WRITE_TOOL_NAMES
   GOOGLE_APPROVAL_CARD_BYTES
@@ -1013,6 +1014,7 @@ export "./client" (./src/client/index.ts)
   type GmailStructuredMessagePayload
   type GmailToolName
   type GmailTrashInput
+  type GmailUndoUnavailable
   type GmailWriteToolName
   type GoogleApprovalMessage
   type GoogleErrorCode
@@ -2961,6 +2963,7 @@ export "./server" (./src/server/index.ts)
   GMAIL_TOOL_NAMES
   GMAIL_TRASH_CONTRACT
   GMAIL_TRASH_INPUT
+  GMAIL_UNDO_UNAVAILABLE_SCHEMA
   GMAIL_UNTRUSTED_MESSAGE_SCHEMA
   GMAIL_WRITE_TOOL_NAMES
   GOOGLE_APPROVAL_CARD_BYTES
@@ -3039,6 +3042,7 @@ export "./server" (./src/server/index.ts)
   type GmailStructuredMessagePayload
   type GmailToolName
   type GmailTrashInput
+  type GmailUndoUnavailable
   type GmailWriteToolName
   type GoogleApprovalMessage
   type GoogleErrorCode
@@ -3900,6 +3904,7 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   GMAIL_TOOL_NAMES
   GMAIL_TRASH_CONTRACT
   GMAIL_TRASH_INPUT
+  GMAIL_UNDO_UNAVAILABLE_SCHEMA
   GMAIL_UNTRUSTED_MESSAGE_SCHEMA
   GMAIL_WRITE_TOOL_NAMES
   GOOGLE_APPROVAL_CARD_BYTES
@@ -3973,6 +3978,7 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   type GmailStructuredMessagePayload
   type GmailToolName
   type GmailTrashInput
+  type GmailUndoUnavailable
   type GmailWriteToolName
   type GoogleApprovalMessage
   type GoogleErrorCode
@@ -11404,6 +11410,17 @@ signatures (every public export and the types it is made of)
         message_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
         thread_ids: z.ZodOptional<z.ZodArray<z.ZodString>>;
     }, z.core.$strict>;
+  GMAIL_UNDO_UNAVAILABLE_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GMAIL_UNDO_UNAVAILABLE_SCHEMA: z.ZodObject<{
+        fields: z.ZodArray<z.ZodEnum<{
+            bcc: "bcc";
+            body: "body";
+            cc: "cc";
+            subject: "subject";
+            to: "to";
+        }>>;
+        reason: z.ZodLiteral<"undo_would_clear">;
+    }, z.core.$strict>;
   GMAIL_UNTRUSTED_MESSAGE_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
     const GMAIL_UNTRUSTED_MESSAGE_SCHEMA: z.ZodObject<{
         attachments: z.ZodArray<z.ZodObject<{
@@ -11658,7 +11675,22 @@ signatures (every public export and the types it is made of)
                     local: z.ZodString;
                 }, z.core.$strict>>;
             }, z.core.$strict>;
+            quoted_original: z.ZodOptional<z.ZodObject<{
+                appended_by: z.ZodLiteral<"google">;
+                body_text: z.ZodString;
+                message_id: z.ZodString;
+            }, z.core.$strict>>;
             thread_id: z.ZodNullable<z.ZodString>;
+            undo_unavailable: z.ZodOptional<z.ZodObject<{
+                fields: z.ZodArray<z.ZodEnum<{
+                    bcc: "bcc";
+                    body: "body";
+                    cc: "cc";
+                    subject: "subject";
+                    to: "to";
+                }>>;
+                reason: z.ZodLiteral<"undo_would_clear">;
+            }, z.core.$strict>>;
         }, z.core.$strict>;
         tainted: z.ZodBoolean;
     }, z.core.$strict>, z.ZodObject<{
@@ -11923,6 +11955,16 @@ signatures (every public export and the types it is made of)
             result: z.ZodObject<{
                 draft_id: z.ZodString;
                 fingerprint: z.ZodString;
+                undo_unavailable: z.ZodOptional<z.ZodObject<{
+                    fields: z.ZodArray<z.ZodEnum<{
+                        bcc: "bcc";
+                        body: "body";
+                        cc: "cc";
+                        subject: "subject";
+                        to: "to";
+                    }>>;
+                    reason: z.ZodLiteral<"undo_would_clear">;
+                }, z.core.$strict>>;
             }, z.core.$strict>;
             standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;
             tool: z.ZodLiteral<"brain_google_gmail_draft">;
@@ -11940,6 +11982,31 @@ signatures (every public export and the types it is made of)
                 draft_id: z.ZodString;
             }, z.core.$strict>;
             standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;
+            tool: z.ZodLiteral<"brain_google_gmail_draft">;
+        }, z.core.$strict>, z.ZodObject<{
+            draft_id: z.ZodString;
+            error: z.ZodObject<{
+                code: z.ZodEnum<{
+                    already_sent: "already_sent";
+                    approval_declined: "approval_declined";
+                    approval_denied: "approval_denied";
+                    draft_locked: "draft_locked";
+                    draft_not_displayable: "draft_not_displayable";
+                    forbidden: "forbidden";
+                    invalid_input: "invalid_input";
+                    not_found: "not_found";
+                    outcome_unknown: "outcome_unknown";
+                    policy_denied: "policy_denied";
+                    rate_limited: "rate_limited";
+                    recording_unavailable: "recording_unavailable";
+                    transport_incompatible: "transport_incompatible";
+                    unavailable: "unavailable";
+                    upstream_error: "upstream_error";
+                }>;
+                message: z.ZodString;
+                reason: z.ZodNullable<z.ZodString>;
+            }, z.core.$strict>;
+            ok: z.ZodLiteral<false>;
             tool: z.ZodLiteral<"brain_google_gmail_draft">;
         }, z.core.$strict>, z.ZodObject<{
             error: z.ZodObject<{
@@ -12965,6 +13032,16 @@ signatures (every public export and the types it is made of)
         result: z.ZodObject<{
             draft_id: z.ZodString;
             fingerprint: z.ZodString;
+            undo_unavailable: z.ZodOptional<z.ZodObject<{
+                fields: z.ZodArray<z.ZodEnum<{
+                    bcc: "bcc";
+                    body: "body";
+                    cc: "cc";
+                    subject: "subject";
+                    to: "to";
+                }>>;
+                reason: z.ZodLiteral<"undo_would_clear">;
+            }, z.core.$strict>>;
         }, z.core.$strict>;
         standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;
         tool: z.ZodLiteral<"brain_google_gmail_draft">;
@@ -13186,6 +13263,8 @@ signatures (every public export and the types it is made of)
     export type GmailToolName = typeof GMAIL_TOOL_NAMES[keyof typeof GMAIL_TOOL_NAMES];
   GmailTrashInput (packages/common/src/google/catalog.ts)
     export type GmailTrashInput = z.infer<typeof GMAIL_TRASH_INPUT>;
+  GmailUndoUnavailable (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GmailUndoUnavailable = z.infer<typeof GMAIL_UNDO_UNAVAILABLE_SCHEMA>;
   GmailWriteToolName (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GmailWriteToolName = Exclude<GmailToolName, GmailReadToolName>;
   GoogleApprovalMessage (packages/ui-sdk/src/tool-contracts/google.ts)
@@ -13262,6 +13341,11 @@ signatures (every public export and the types it is made of)
         tool: typeof GMAIL_TOOL_NAMES.modify;
         error: GoogleToolError;
         partial: GmailModifyPartial;
+    } | {
+        ok: false;
+        tool: typeof GMAIL_TOOL_NAMES.draft;
+        error: GoogleToolError;
+        draft_id: string;
     } | {
         ok: false;
         tool: GmailToolName;

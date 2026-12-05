@@ -1862,8 +1862,9 @@ result is one JSON document: a read's `{ ok: true, tool, result }`, a write
 success, which adds `operation`, `effect`, `admission` and an optional
 `standingChoice` (see the payloads below), or
 `{ ok: false, tool, error: { code, reason, message } }` (a tool error). A
-modify that stopped at a failed call adds `partial` to its tool error
-([#4213](#reversible-gmail-writes-4213)).
+modify that stopped at a failed call adds `partial` to its tool error, and a
+draft save whose outcome is unknown after Google answered with the draft's id
+adds `draft_id` ([#4213](#reversible-gmail-writes-4213)).
 `code` is one of the catalog's `GOOGLE_ERROR_CODES`: `invalid_input`,
 `unavailable`, `policy_denied`, `approval_declined`, `approval_denied`, `not_found`, `forbidden`,
 `rate_limited`, `upstream_error`, `already_sent`, `draft_not_displayable`, `draft_locked`,
@@ -2079,10 +2080,12 @@ fetched to name it, and nothing of it enters a result
 operation, the view of a returned result, the outcome and a refusal's code and
 reason. Optional `approvals` entries carry only `tool`, `answeredBy`
 (`card`, `grant`, `search` or `none`), `choice` (the value sent or null) and a
-host-owned `reason` (or null). Optional `confirmations` entries (#4213)
-record Google's confirmations of the call's writes, metadata only: `tool`, the
-`choices` Google offered, `answeredBy` (`card` or `none`), `choice`
-(`ALLOW_ONCE` or null) and a host-owned `reason` (or null). A successful search that omits unreadable hits
+host-owned `reason` (or null). Optional `confirmations` entries (#4213), at
+most 26, record Google's confirmations of the call's writes, metadata only:
+`tool`, the `choices` Google offered, `answeredBy` (`card` only once Allow once
+was sent, otherwise `none`), `choice` (`ALLOW_ONCE` or null) and a host-owned
+`reason` (or null): why it was declined or withheld, or the transport's own
+`confirmation_unreadable` (no choices kept) or `confirmation_repeated`. A successful search that omits unreadable hits
 while labels are hidden also records optional `omitted: { count, causes }`:
 one `{ code, reason }` per omitted hit, at most 25, with `count` equal to the
 number of causes. Codes and nullable reasons use the event's existing
@@ -2255,28 +2258,42 @@ reference.
 - **Allow-list.** The transport calls `update_message_labels`, `create_draft`
   and `update_draft` with strict inputs: plain addresses only, no `htmlBody`,
   no `attachments`, `includeSignature: false` on every `create_draft`, and
-  never an empty field on `update_draft`. A live schema the input cannot meet
-  makes only that tool unavailable (`transport_incompatible/catalog_mismatch`).
-  A write is never retried.
+  never an empty field on `update_draft`. Every subject and body meets the
+  tool input's own text rules whoever composed it (a one-line subject without
+  control, bidirectional-control or unpaired surrogate characters; a plain
+  body): a reply's subject and a forward's quote come from Google's text, and
+  one that breaks them refuses `draft_not_displayable` before any write. A
+  live schema the input cannot meet makes only that tool unavailable
+  (`transport_incompatible/catalog_mismatch`). A write is never retried.
 - **Modify.** The message ids (a thread resolved to its messages, at most 25)
   have their labels pre-read, and one `update_message_labels` call goes per
   message the change applies to. Only INBOX, UNREAD, STARRED and user label
   ids can change (`policy_denied/unsupported_label`); a hidden or missing
   label id, or a target in a thread that carries a hidden label, reads as
   `not_found`. The result's `message_ids` are the messages that changed, and
-  the inverse is the opposite delta on exactly those. A failed call stops the
-  rest: the tool error adds `partial: { changed_message_ids,
+  the inverse is the opposite delta on exactly those. A message that already
+  holds the change gets no call; a modify where none changes makes no request
+  and still passes the live checks once. Under `limits.reversible_per_turn`,
+  each card-less call charges its one message when it is dispatched: a
+  message that needs no call charges nothing, and a modify's own earlier
+  calls never count against its later ones, which re-check every live guard.
+  A failed call stops the rest: the tool error adds `partial: { changed_message_ids,
   unchanged_message_ids, unknown_message_ids }`, where `unknown_message_ids`
-  holds the failed call's message when that call may have run, and the
-  inverse keeps only the changed messages.
-- **Create and reply.** Both call `create_draft`. A reply sends
+  holds the failed call's message when that call may have run (the error is
+  then `outcome_unknown`), and the inverse keeps only the changed messages.
+- **Create and reply.** Both call `create_draft`, and the card's `message`
+  is exactly what the host composes and sends. A reply sends
   `replyToMessageId`, with To, Cc and the `Re:` subject composed from the
   message (the account left out; `reply_all` adds its To and Cc), and Google
-  appends the quoted original. The card shows the draft as Google will store
-  it, quoted original included; the exact quoting is NOT-CHECKED. A create
-  with `quote_message_id` quotes the original in the body the host sends.
-  Every card body counts at most 32,768 Unicode code points, quoted original
-  included (`draft_not_displayable/composed_body_too_large`), and a blank body
+  appends a quote of the original to the stored draft in a format of its own,
+  which brain-kit does not predict. Its card adds, apart from `message`,
+  `quoted_original: { appended_by: "google", message_id, body_text }`: the
+  original's text as read, line breaks as `\n`, labelled as what Google quotes.
+  A create with `quote_message_id` quotes the original in the body the host
+  sends (a blank line, then each line after `> `). The body the host composes,
+  a forward's quote included, counts at most 32,768 Unicode code points
+  (`draft_not_displayable/composed_body_too_large`); Google's quote of a
+  reply's original is not host-composed and does not count. A blank body
   refuses (`invalid_input/draft_body_blank`); a reply with no recipient once
   the account is left out refuses `invalid_input/reply_no_recipient`.
 - **Update.** `update_draft` takes only the fields given. It keeps a field it
@@ -2288,18 +2305,33 @@ reference.
   (`draft_not_displayable/update_draft_has_attachments`). It escalates to
   irreversible unless this chat's records show brain-kit created the draft
   and its fingerprint equals the last post-write fingerprint recorded, and it
-  keeps the draft it overwrites as the undo snapshot.
-- **After a draft write** the host reads the draft back. The result's
-  `fingerprint` covers the stored draft; a stored draft that differs from the
-  card answers `outcome_unknown/write_unconfirmed`.
+  keeps the draft it overwrites as the undo snapshot. Undo restores through
+  `update_draft` too, so an update that fills a field the draft holds empty
+  (To, Cc, Bcc, the subject or the body) cannot be undone: it escalates to
+  irreversible whatever its provenance, its card payload and result add
+  `undo_unavailable: { reason: "undo_would_clear", fields }`, and its inverse
+  keeps that marker with no snapshot, so it never executes.
+- **After a draft write** the host reads back the draft Google answered with.
+  A reply's stored body must start with the composed body; any other draft
+  must hold it exactly (line breaks compared as `\n`; a whole body ignores
+  trailing ones), with the
+  card's recipients and subject. The result's `fingerprint` covers whatever
+  Google stored, its quote included. A read-back that fails or differs
+  answers `outcome_unknown/write_unconfirmed` and adds `draft_id`, the draft
+  Google answered with: its inverse is kept `unknown` with that id as an
+  unverified target (`result: { id, verified: false }`), never executable, and
+  a later update of the draft escalates.
 - **Google's confirmation** (#4211 scope 6). When Google answers a write with
   an `approval_choice` form, the host answers `ALLOW_ONCE` only for a call
   whose own card the owner approved unedited, re-checked immediately before
   the answer goes. It declines every other call, a card-less admission
   included, with nothing more sent, and the call answers
-  `approval_denied/confirmation_not_shown`. Google's dialog text never reaches
-  the model; the call's `google_call` audit keeps the request and the answer
-  as metadata (`confirmations`).
+  `approval_denied/confirmation_not_shown`. A form the host cannot read
+  answers `approval_denied/confirmation_unreadable`; one asked again after
+  Allow once is never answered, and the call answers
+  `outcome_unknown/confirmation_repeated`. Google's dialog text never reaches
+  the model; the call's `google_call` audit keeps each request and its answer
+  as metadata (`confirmations`), recording Allow once only once it was sent.
 
 ### Irreversible Gmail writes (#4214)
 

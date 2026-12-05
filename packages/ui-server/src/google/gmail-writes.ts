@@ -15,6 +15,7 @@ import type { GoogleWriteFactories, PreparedGoogleWrite } from "./write-engine.j
 
 /** How long an inverse, and an update's snapshot, is kept: seven days (plan §7). */
 const INVERSE_LIFETIME_MS = 604_800_000;
+const NOT_ADMITTED = { code: "policy_denied", reason: "check_not_admitted", message: "This Google change has no admission without a dispatch; nothing was sent." } as const;
 
 /**
  * What this chat's own records say about a draft: whether brain-kit created
@@ -71,10 +72,12 @@ export function createGmailWriteFactories(options: { db: Database; brainId: stri
     const at = now();
     return { operation, input: call.input, card, facts: prepared.facts, classificationFacts: prepared.classificationFacts, dispatches: prepared.dispatches,
       inverse: { ...prepared.inverse, createdAt: at, expiresAt: at + INVERSE_LIFETIME_MS },
-      // Without the engine's confirmation hooks, Google's confirmation is declined.
-      execute: (finalAdmission, _cleanup, confirmation) => prepared.execute({ admit: finalAdmission,
-        confirm: request => confirmation ? confirmation.confirm(request) : GMAIL_CONFIRMATION_NOT_SHOWN,
-        answer: () => confirmation ? confirmation.answer() : GMAIL_CONFIRMATION_NOT_SHOWN }) } satisfies PreparedGoogleWrite;
+      // Without the engine's hooks, a write that needs no call is not admitted and Google's confirmation is declined.
+      execute: (finalAdmission, _cleanup, hooks) => prepared.execute({ admit: finalAdmission,
+        check: () => hooks ? hooks.check() : NOT_ADMITTED,
+        confirm: request => hooks ? hooks.confirm(request) : GMAIL_CONFIRMATION_NOT_SHOWN,
+        answer: () => hooks ? hooks.answer() : GMAIL_CONFIRMATION_NOT_SHOWN,
+        unanswered: request => hooks?.unanswered(request) }) } satisfies PreparedGoogleWrite;
   };
   return { "gmail.modify": factory, "gmail.draft.save": factory };
 }

@@ -13,7 +13,7 @@ const CHANGED = "b".repeat(64);
 
 /** Facts for a draft brain-kit created and has not seen change, with one field overridden. */
 const draftFacts = (overrides: Record<string, unknown> = {}): GoogleCallFacts => ({
-  gmail: { draft: { draft_id: DRAFT, created_by_brain_kit: true, current_fingerprint: RECORDED, recorded_fingerprint: RECORDED, ...overrides } as never },
+  gmail: { draft: { draft_id: DRAFT, created_by_brain_kit: true, current_fingerprint: RECORDED, recorded_fingerprint: RECORDED, snapshot_restorable: true, ...overrides } as never },
 });
 const modify = (change: Record<string, string[]>) => ({ message_ids: [MESSAGE], ...change });
 const update = { action: "update", draft_id: DRAFT, body: "The shroud is finished." };
@@ -63,6 +63,8 @@ const rows: Row[] = [
   { name: "updating without a recorded fingerprint escalates", operation: "gmail.draft.save", input: update, facts: draftFacts({ recorded_fingerprint: null }), expected: "irreversible" },
   { name: "updating with a malformed fingerprint escalates", operation: "gmail.draft.save", input: update, facts: draftFacts({ current_fingerprint: "loom", recorded_fingerprint: "loom" }), expected: "irreversible" },
   { name: "updating with a non-boolean creator fact escalates", operation: "gmail.draft.save", input: update, facts: draftFacts({ created_by_brain_kit: "yes" }), expected: "irreversible" },
+  { name: "updating where the undo cannot restore the draft escalates", operation: "gmail.draft.save", input: update, facts: draftFacts({ snapshot_restorable: false }), expected: "irreversible" },
+  { name: "updating without the restorable fact escalates", operation: "gmail.draft.save", input: update, facts: draftFacts({ snapshot_restorable: undefined }), expected: "irreversible" },
 
   // Delete and send are irreversible.
   { name: "deleting a draft is irreversible", operation: "gmail.draft.delete", input: { action: "delete", draft_id: DRAFT }, facts: draftFacts(), expected: "irreversible" },

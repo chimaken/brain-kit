@@ -40,7 +40,8 @@ is inside the standalone boundary; this CLI has no session taint.
 
 With --json, commands print { ok, operation, data } or { ok: false, operation,
 error: { code, reason, message } }; a modify that stopped part way adds
-partial. Otherwise successes print their data and refusals print their
+partial, and a draft write whose outcome is unknown adds the draft_id Google
+returned. Otherwise successes print their data and refusals print their
 message on stderr. Commands exit 0 or 1.`;
 
 /** A test's standalone service factory. */
@@ -84,6 +85,7 @@ function human(envelope: GoogleEnvelope): void {
   if (!envelope.ok) {
     console.error(`Refused (${envelope.error.code}${envelope.error.reason ? `: ${envelope.error.reason}` : ""}): ${inert(envelope.error.message)}`);
     if (envelope.partial) console.error(`Changed: ${envelope.partial.changed_message_ids.join(", ") || "none"}. Unchanged: ${envelope.partial.unchanged_message_ids.join(", ") || "none"}. Unknown: ${envelope.partial.unknown_message_ids.join(", ") || "none"}.`);
+    if (envelope.draft_id) console.error(`Draft: ${envelope.draft_id} (not verified).`);
     return;
   }
   console.log(safeJson(envelope.data));

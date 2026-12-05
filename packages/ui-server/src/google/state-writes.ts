@@ -122,6 +122,17 @@ export function setup(db: Database) {
       id.parse(sessionId); id.parse(inverseId);
       db.query("UPDATE google_inverses SET state='unknown' WHERE session_id=? AND inverse_id=?").run(sessionId, inverseId);
     }).immediate(),
+    /**
+     * A draft write Google answered with an id whose draft could not be verified
+     * (#4213): unknown, so never executable, with that id kept as its known
+     * target. Downgrade only, like `markInverseUnknown`.
+     */
+    markInverseUnverified: (sessionId: string, inverseId: string, draftId: string): void => db.transaction(() => {
+      id.parse(sessionId); id.parse(inverseId);
+      const target = z.string().regex(GMAIL_DRAFT_ID_PATTERN).parse(draftId);
+      db.query(`UPDATE google_inverses SET state='unknown', inverse_json=json_set(inverse_json,'$.result',json(?))
+        WHERE session_id=? AND inverse_id=? AND operation='gmail.draft.save' AND state<>'confirmed'`).run(JSON.stringify({ id: target, verified: false }), sessionId, inverseId);
+    }).immediate(),
     pruneExpiredInverses: (now: number): number => db.transaction(() => {
       clock.parse(now);
       // Removal cannot resurrect authority or content; it also cleans retired leftovers.
@@ -141,6 +152,7 @@ export function createGoogleStateWrites(db: Database, writer?: SqliteWriter) {
     narrowInverse: (sessionId: string, inverseId: string, inverse: Record<string, unknown>) => call("narrowInverse", sessionId, inverseId, inverse),
     withdrawInverse: (sessionId: string, inverseId: string) => call("withdrawInverse", sessionId, inverseId),
     markInverseUnknown: (sessionId: string, inverseId: string) => call("markInverseUnknown", sessionId, inverseId),
+    markInverseUnverified: (sessionId: string, inverseId: string, draftId: string) => call("markInverseUnverified", sessionId, inverseId, draftId),
     pruneExpiredInverses: (now: number) => call("pruneExpiredInverses", now),
   };
 }
