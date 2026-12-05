@@ -12,7 +12,7 @@ import type { TurnRun } from "../src/ws/session-run/types";
 import { holdSiblingEvidence } from "./helpers/pending-sibling-evidence";
 import { createGitHubReferenceAccess } from "../src/brain/github-reference-access";
 import { githubReferenceRepository } from "../src/brain/github-reference-identity";
-import { createReferenceSources } from "../src/brain/reference-source";
+import { createReferenceSources, ReferenceSourceError } from "../src/brain/reference-source";
 import type { ReferenceTransport } from "../src/brain/reference-transport";
 import { createUiDb } from "../src/db/client";
 import { createPrincipal, revokePrincipal } from "../src/db/principals";
@@ -24,6 +24,8 @@ import { openSqliteWriter } from "../src/db/write-worker";
 import { registerReferenceWrites } from "../src/brain/reference-writes";
 import { createReferenceWorktrees } from "../src/brain/reference-worktrees";
 import { sourceWrites } from "../src/brain/reference-source-writes";
+import * as probe from "./fixtures/write-worker-probe";
+import { until } from "../../../tests/helpers/until";
 
 const repository = "https://github.com/odysseus/ithaca", commit = "a".repeat(40), tree = "b".repeat(40), brain = "ithaca-brain";
 let root: string, tls: ReturnType<typeof fixtureTls>;
@@ -75,7 +77,7 @@ async function fixture(options: { private?: boolean; worker?: boolean; repositor
     const input = { repository: fixtureRepository, revision: "main", principalId, acquisition: { turnId, egress: proxy, current: () => state.current } };
     return sources.request(input);
   };
-  return { sources, sourceOptions, request, db, pool, transport, github, credentials, owner, other, grant, state, egress, secondEgress, metadata, metadataPaths, git, records,
+  return { sources, sourceOptions, request, db, writer, pool, transport, github, credentials, owner, other, grant, state, egress, secondEgress, metadata, metadataPaths, git, records,
     restart(database: ReturnType<typeof createUiDb>) { return createReferenceSources({ ...sourceOptions, db: database, github: access(database) }); },
     databasePath: join(directory, "ui.db"),
     async close() { await sources.close(); await writer?.close(); egress.stop(); secondEgress.stop(); server.stop(true); db.close(); } };
@@ -1713,5 +1715,117 @@ test("close(signal) rejects managedRequest stalled in initial pendingRecording w
   } finally {
     entryStall.resolve();
     await f.close().catch(() => {});
+  }
+});
+
+test("authority fences return to empty once no lease or acquisition holds their sources (#5398)", async () => {
+  const f = await fixture(), resolve = f.transport.resolve;
+  try {
+    const revisions = Array.from({ length: 12 }, (_, i) => `voyage-${i}`);
+    for (const [i, revision] of revisions.entries()) {
+      const acquisition = (turnId: string) => ({ turnId, egress: f.egress, current: () => f.state.current });
+      const held = await f.sources.request({ principalId: f.owner.id, repository, revision, acquisition: acquisition(`odysseus-${revision}`) });
+      try {
+        // Alternate a revision withdrawal (both domains) with a repository-wide denial.
+        f.transport.resolve = async () => ({ ok: false, reason: i % 2 ? "denied" : "missing", detail: "Poseidon sank this revision." });
+        await expect(f.sources.request({ principalId: f.owner.id, repository, revision, acquisition: acquisition(`odysseus-fence-${revision}`) }))
+          .rejects.toMatchObject({ code: i % 2 ? "unauthorized" : "missing" });
+        f.transport.resolve = resolve;
+        expect(() => held.assertAuthority(), "A_HELD_LEASE_IS_FENCED").toThrow(ReferenceSourceError);
+        expect(f.sources.authorityFenceKeys(), "A_LIVE_LEASE_KEEPS_ITS_FENCE").toBeGreaterThan(0);
+      } finally { f.transport.resolve = resolve; held.release(); }
+      expect(() => held.assertAuthority(), "A_RELEASED_LEASE_STAYS_REFUSED").toThrow(ReferenceSourceError);
+    }
+    await f.sources.bindable(f.other.id);
+    expect(f.sources.authorityFenceKeys(), "AUTHORITY_FENCES_RETURN_TO_EMPTY").toBe(0);
+  } finally { f.transport.resolve = resolve; await f.close(); }
+});
+
+test("an acquisition that captured a key before its fence is still refused, and a withdrawn released lease stays refused (#5398)", async () => {
+  const f = await fixture(), arrived = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>(), observed = Promise.withResolvers<void>();
+  const publish = f.pool.poolPublish, open = f.github.open;
+  let earlier: Promise<{ lease?: Awaited<ReturnType<typeof f.request>>; error?: unknown }> | undefined, later: typeof earlier;
+  try {
+    const released = await f.request(); released.release();
+    expect(f.sources.authorityFenceKeys(), "NOTHING_HOLDS_A_RELEASED_SOURCE").toBe(0);
+    f.pool.poolPublish = async (...args) => { const result = await publish(...args); arrived.resolve(); await resume.promise; return result; };
+    earlier = f.sources.request({ principalId: f.owner.id, repository, revision: "return-home",
+      acquisition: { turnId: "odysseus-earlier-public-turn", egress: f.egress, current: () => f.state.current } })
+      .then(lease => ({ lease }), error => ({ error }));
+    await arrived.promise;
+    f.pool.poolPublish = publish;
+    // Its public and private revision and repository keys.
+    expect(f.sources.authorityFenceKeys(), "AN_IN_FLIGHT_ACQUISITION_HOLDS_ITS_KEYS").toBe(4);
+    // A newer private observation fences every public revision of the repository.
+    f.state.private = true; f.grant();
+    f.github.open = async input => {
+      try { return await open({ ...input, withdrawPublic: async () => { observed.resolve(); await input.withdrawPublic?.(); } }); }
+      finally { observed.resolve(); }
+    };
+    later = f.request().then(lease => ({ lease }), error => ({ error }));
+    await observed.promise;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    resume.resolve();
+    expect((await earlier).error, "A_CAPTURE_BEFORE_THE_FENCE_IS_REFUSED").toMatchObject({ code: "unauthorized" });
+    (await later).lease?.release();
+    await f.sources.bindable(f.other.id);
+    expect(f.sources.authorityFenceKeys(), "FENCES_FORGOTTEN_ONCE_NOTHING_HOLDS_THEM").toBe(0);
+    // Withdrawn and gone from the catalog; the unmanaged bind-expiry test proves the durable refusal alone.
+    expect(() => released.assertAuthority(), "A_WITHDRAWN_RELEASED_LEASE_STAYS_REFUSED").toThrow("This source publication is no longer authoritative.");
+  } finally {
+    resume.resolve(); f.pool.poolPublish = publish; f.github.open = open;
+    (await earlier)?.lease?.release(); (await later)?.lease?.release(); await f.close();
+  }
+});
+
+test("an in-flight acquisition is refused by a fence whose durable generation has not committed yet (#5398)", async () => {
+  const f = await fixture({ worker: true }), sealed = Promise.withResolvers<string>(), resume = Promise.withResolvers<void>(), denied = Promise.withResolvers<void>();
+  const fenced = Promise.withResolvers<"refused" | "revalidated">();
+  const seal = f.pool.poolSeal, resolve = f.transport.resolve, open = f.github.open;
+  const entered = new Int32Array(new SharedArrayBuffer(4)), release = new Int32Array(new SharedArrayBuffer(4));
+  const unblock = () => { Atomics.store(release, 0, 1); Atomics.notify(release, 0); };
+  let earlier: Promise<{ lease?: Awaited<ReturnType<typeof f.request>>; error?: unknown }> | undefined, later: typeof earlier, gate: Promise<unknown> | undefined;
+  try {
+    // The earlier acquisition's own wire: its abort is the fence refusing it, its next revalidation is the fence missed.
+    f.github.open = async input => {
+      f.github.open = open;
+      input.signal?.addEventListener("abort", () => fenced.resolve("refused"), { once: true });
+      const access = await open(input);
+      return Object.freeze({ ...access, async revalidate() { fenced.resolve("revalidated"); return access.revalidate(); } });
+    };
+    f.pool.poolSeal = async (...args) => { const record = await seal(...args); sealed.resolve(args[0]); await resume.promise; return record; };
+    earlier = f.request().then(lease => ({ lease }), error => ({ error }));
+    const staging = await sealed.promise;
+    f.pool.poolSeal = seal;
+    expect(f.sources.authorityFenceKeys(), "THE_PAUSED_ACQUISITION_HOLDS_ITS_KEYS").toBe(4);
+    // Hold the write worker: the fence's durable generation stays uncommitted.
+    const held = f.writer!.channel(probe, { table: "odysseus_log" }); await held.ready;
+    gate = held.call("gate", entered, release);
+    await Atomics.waitAsync(entered, 0, 0).value;
+    // Another turn's Git denial fences the repository in both domains; metadata stays public.
+    f.transport.resolve = async () => { denied.resolve(); return { ok: false, reason: "denied", detail: "Poseidon closed the harbour." }; };
+    later = f.request(f.other.id, "telemachus-denied-turn", f.secondEgress).then(lease => ({ lease }), error => ({ error }));
+    await denied.promise;
+    await new Promise<void>(next => setImmediate(next));
+    f.transport.resolve = resolve;
+    // A third acquisition holds the same keys while it waits for admission, then gives up:
+    // another holder's release must not forget a key the paused acquisition still holds.
+    const cancel = new AbortController();
+    const waiting = f.sources.request({ principalId: f.other.id, repository, revision: "main", signal: cancel.signal,
+      acquisition: { turnId: "telemachus-waiting-turn", egress: f.secondEgress, current: () => true } }).then(() => "admitted", error => error);
+    await until(() => f.sources.activity().waiting === 1, "the third acquisition waiting for admission");
+    cancel.abort();
+    expect(await waiting, "THE_WAITING_ACQUISITION_RELEASES_ITS_HOLDS").toMatchObject({ code: "cancelled" });
+    resume.resolve();
+    expect(await fenced.promise, "IN_PROCESS_FENCE_REFUSES_BEFORE_THE_DURABLE_COMMIT").toBe("refused");
+    unblock(); await gate;
+    expect((await earlier).error, "FENCED_CAPTURE_IS_REFUSED").toMatchObject({ code: "unauthorized" });
+    expect(f.pool.events.filter(event => event.operation === "publish" && event.id === staging), "FENCED_ACQUISITION_NEVER_PUBLISHES").toEqual([]);
+    expect((await later).error).toMatchObject({ code: "unauthorized" });
+    await f.sources.bindable(f.other.id);
+    expect(f.sources.authorityFenceKeys(), "WINDOW_FENCES_FORGOTTEN_AFTER_COMMIT").toBe(0);
+  } finally {
+    unblock(); resume.resolve(); f.pool.poolSeal = seal; f.transport.resolve = resolve; f.github.open = open;
+    await gate?.catch(() => {}); (await earlier)?.lease?.release(); (await later)?.lease?.release(); await f.close();
   }
 });
