@@ -191,6 +191,13 @@ test("a readable mail card on the same socket still offers Allow and sends one a
   fireEvent.click(s.card()!.querySelector<HTMLElement>("[data-kit-approval-actions] [role=button]")!);
   expect(s.answers(), "READABLE_MAIL_ALLOW_SENDS").toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
 });
+// A card raised with no live turn on screen is a restored one; the socket scene's turn is live.
+test.each([true, false])("a Google card the app cannot read says restored on the card only when it was, restored=%p", restored => {
+  const card = restored ? scene(UNREADABLE, false, "ithaca", "restored").card() : socketScene(UNREADABLE, "card").card();
+  expect(card, "UNREADABLE_CARD_DRAWN").not.toBeNull();
+  expect(within(card!).queryByText("restored") !== null, "UNREADABLE_RESTORED_ON_CARD").toBe(restored);
+  expect(card!.querySelector("[data-google-unreadable-approval]"), "UNREADABLE_KIT_CARD_WIRED").not.toBeNull();
+});
 test("parse failure has an unknown effect, so no single-key allow, but d denies", () => {
   const s = scene({ operation: "gmail.draft.send", payload: { message_ids: ["invalid"] } });
   expect(s.view.container.textContent).toContain("Approval needed");
@@ -307,6 +314,20 @@ test("a failed send leaves the card answerable for a later press", () => {
   fireEvent.click(allow);
   expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
 });
+test.each([[true, true], [false, true], [true, false]] as const)("a Google card the app cannot read prints d only with a fine pointer (%p) and setting (%p)", (fine, enabled) => {
+  const descriptor = Object.getOwnPropertyDescriptor(window, "matchMedia");
+  Object.defineProperty(window, "matchMedia", { configurable: true, value: (query: string) => ({
+    matches: query === "(any-pointer: fine)" && fine, media: query, addEventListener() {}, removeEventListener() {},
+  }) });
+  try {
+    const s = scene(UNREADABLE); act(() => s.root.stores.ui.getState().setSingleKeyShortcuts(enabled));
+    const deny = within(s.card()).getByRole("button", { name: "Don't allow" });
+    expect(deny.querySelector("span")?.textContent, "UNREADABLE_DENY_KEY_PRINTED").toBe(fine && enabled ? "Don't allow d" : "Don't allow");
+  } finally {
+    cleanup();
+    if (descriptor) Object.defineProperty(window, "matchMedia", descriptor); else Reflect.deleteProperty(window, "matchMedia");
+  }
+});
 test.each(["gmail.modify", "gmail.draft.save"] as const)("reversible %s can deny with d", operation => {
   const s = scene(googleApproval(operation)); fireEvent.keyDown(s.card(), { key: "d" });
   expect(s.sent).toEqual([{ type: "tool_denial", toolUseId: "google-card", message: "Denied by user", channel: "card" }]);
@@ -357,7 +378,7 @@ for (const surface of ["card", "timeline", "restored", "actions", "subagent"] as
   expect(s.sent, "GOOGLE_UI_CROSS_ANSWER_NO_FRAME").toEqual([]);
   if (shape === "read" && (surface === "timeline" || surface === "restored")) {
     fireEvent.click(s.view.getByRole("button", { name: /^Allow once$/ }));
-    expect(s.sent).toHaveLength(1);
+    expect(s.sent, "GOOGLE_READ_ALLOW_ONCE_SENDS_ITS_CHOICE").toEqual([{ type: "tool_approval", toolUseId: "google-card", updatedInput: { choice: "ALLOW_ONCE" }, turnId: "turn-ithaca", channel: "card" }]);
     expect(s.view.container.querySelector("[data-google-read-approval][data-answered]")?.textContent ?? "", "GOOGLE_READ_TIMELINE_RECEIPT").toContain("Allowed once");
   }
   if (surface === "actions") {

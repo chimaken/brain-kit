@@ -453,6 +453,8 @@ export {
   type GoogleStandingOffers,
 } from "./google/GoogleMailApprovalCard.js";
 export { GOOGLE_SEND_RECIPIENT_REFUSAL, googleApprovalKeys, type GoogleEffect } from "./google/mail-approval.js";
+/* A Google approval the app cannot read: raw input and Don't allow only (#5471). */
+export { GoogleUnreadableApprovalCard, type GoogleUnreadableApprovalCardProps } from "./google/GoogleUnreadableApprovalCard.js";
 
 /* Storage volumes: one gauge per capacity scope, and the cards that select one (#4542). */
 export { CapacityGauge, type CapacityGaugeProps, type CapacityLevel } from "./storage/CapacityGauge.js";
