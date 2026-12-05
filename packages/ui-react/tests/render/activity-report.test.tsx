@@ -4,7 +4,8 @@
 // clipboard are stubs whose arguments are the outgoing report. No test opens
 // a real URL or creates an issue. Queries come from `render()`, never
 // `screen` — see tests/render/dom.ts for why.
-import { unregisterActivityReportDom } from "./activity-report-dom.js";
+import { registerActivityReportDom, unregisterActivityReportDom } from "./activity-report-dom.js";
+registerActivityReportDom();
 import { overlayGeometry } from "./overlay-geometry.js";
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";

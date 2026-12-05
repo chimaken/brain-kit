@@ -1,7 +1,8 @@
 // The Persona group of Settings › Voice (#3617), mounted against a root whose
 // persona routes the test answers. No microphone, no network; the mounted
 // routes and a real browser are persona-settings-runtime.test.ts.
-import { unregisterPersonaSettingsDom } from "./persona-settings-dom.js";
+import { registerPersonaSettingsDom, unregisterPersonaSettingsDom } from "./persona-settings-dom.js";
+registerPersonaSettingsDom();
 
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";

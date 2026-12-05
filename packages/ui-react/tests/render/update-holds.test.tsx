@@ -5,7 +5,8 @@
 // reloads through its `reload` test hook, rather than asking the predicate.
 // The dictation is the real `useDictation` over a fake ASR client and a
 // deferred session request: no microphone and no network.
-import { unregisterUpdateHoldsDom } from "./update-holds-dom.js";
+import { registerUpdateHoldsDom, unregisterUpdateHoldsDom } from "./update-holds-dom.js";
+registerUpdateHoldsDom();
 
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";

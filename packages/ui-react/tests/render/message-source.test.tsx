@@ -5,7 +5,8 @@
 // real client handler into the store, and the stored message is rendered by
 // the component the transcript uses. Queries come from `render()`, never
 // `screen` — see tests/render/dom.ts for why.
-import { unregisterMessageSourceDom } from "./message-source-dom.js";
+import { registerMessageSourceDom, unregisterMessageSourceDom } from "./message-source-dom.js";
+registerMessageSourceDom();
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
