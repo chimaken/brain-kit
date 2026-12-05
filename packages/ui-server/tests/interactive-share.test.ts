@@ -16,7 +16,7 @@ import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { createProviderMaskGuard } from "../src/brain/provider-mask-refusal.js";
 import { queryGovernanceEvents, recordGovernanceEvent } from "../src/governance/events.js";
 import { createTestApp } from "./helpers/test-app.js";
-import { seedServingDb, writableTestConnection } from "./helpers/serving-seed.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const closes: (() => unknown | Promise<unknown>)[] = [];
 afterEach(async () => { for (const close of closes.splice(0).reverse()) await close(); });
@@ -212,10 +212,13 @@ test("share completion refuses a filed document or retained original under a pro
 test("a controlled dispatcher cannot acquire interactive ownership or replay partial filing", async () => {
   const f = await fixture(), share = await f.upload(false);
   let dispatched = 0;
-  // The test's own dispatching runtime, on a connection of its own: the app's is read-only while it serves.
-  const runtimeDb = writableTestConnection(f.app.db);
-  closes.push(() => runtimeDb.close());
-  const runtime = createInboxRuntime(runtimeDb, { log: { emit() {} } as never, brainRoot: f.brainPath,
+  // The dispatcher only the repository's fixture host builds (#689): like an
+  // app booted with that fixture, its app connection stays writable, so its
+  // claims run and its recovery keeps the worker's order through the app's
+  // inbox writer (#5262).
+  f.app.db.exec("PRAGMA query_only = OFF");
+  closes.push(() => f.app.db.exec("PRAGMA query_only = ON"));
+  const runtime = createInboxRuntime(f.app.db, { log: { emit() {} } as never, brainRoot: f.brainPath,
     timers: { setInterval: () => 0 as never, clearInterval() {} }, dispatch: async () => { dispatched++; },
     budget: { config: { spendUsd: 1, turns: 10, emergencySpendUsd: 0, emergencyTurns: 0, timeZone: "UTC", unpricedUsdPerToken: 0.00001 },
       pricing: { resolve: () => null } },
