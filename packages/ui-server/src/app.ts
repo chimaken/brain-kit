@@ -597,7 +597,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const db = createUiDb(config.dbPath, { log: dbLog });
   disposal.own("db", () => db.close());
   // The app connection writes only until the write worker opens (#5262), so
-  // these boot writes come first.
+  // these boot writes come first. A database with a restore still pending is
+  // refused before any of them: the restore compares it with its image.
+  assertInboxRecoveryReady(db);
   prunePrincipals(db, Date.now());
   // The journal's idle scrub attributes its runs to this principal.
   scheduledJobsPrincipal(db);

@@ -30,6 +30,7 @@ import { isCompletedAutonomousToolCall, type AgentBackend, type InboxActionItem,
 import { SHARE_STAGING_DIR } from "@schlessera/brain-ui-sdk/protocol";
 import { createFixtureApp as createApp } from "./helpers/native-app-fixture.js";
 import { resolveServerConfig } from "../src/config/env.js";
+import { testServerConfig } from "./helpers/test-config.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
@@ -518,6 +519,9 @@ test("interrupted staging holds runtime, claim and acquisition gates, then resum
 test("app boot closes a pending restore database before allocating pricing or background resources", async () => {
   const f = await world();
   f.db.query("INSERT INTO inbox_recovery_state VALUES (1, ?, ?, 'pending', NULL)").run("a".repeat(64), f.root);
+  // A resumed restore compares the database with its image: a refused boot writes nothing.
+  const rows = () => JSON.stringify([f.db.query("SELECT * FROM principals ORDER BY id").all(), f.db.query("SELECT * FROM settings ORDER BY key").all()]);
+  const before = rows();
   const factory = spyOn(modelPricing, "createModelPricing"), close = Database.prototype.close;
   let closed = 0, error: unknown;
   const closing = spyOn(Database.prototype, "close").mockImplementation(function(this: Database, ...args: Parameters<Database["close"]>) {
@@ -538,7 +542,29 @@ test("app boot closes a pending restore database before allocating pricing or ba
     // existing database (#1648), then the boot's own.
     expect(closed).toBe(2);
     expect(error).toBeInstanceOf(Error); expect((error as Error).message).toBe("inbox_restore_pending");
+    expect(rows(), "PENDING_RESTORE_BOOT_WRITES_NOTHING").toBe(before);
   } finally { closing.mockRestore(); factory.mockRestore(); }
+});
+
+test("an app boot refused on an interrupted restore leaves it resumable (#5262)", async () => {
+  const f = await world(), snapshot = await exportInboxSnapshot(f.db, f.root, AT), target = directory(), path = join(target, "ui.sqlite");
+  const original = fs.link;
+  const crash = spyOn(fs, "link").mockImplementation(async (from, to) => {
+    if (String(to).endsWith("harbor.png")) throw new Error("fixture interrupted staging");
+    return original(from, to);
+  });
+  try { await expect(restoreInboxSnapshot(snapshot, path, target, AT)).rejects.toThrow("fixture interrupted staging"); }
+  finally { crash.mockRestore(); }
+  const brain = directory();
+  const backend = makeFakeBackend({ id: "fixture" });
+  let error: unknown;
+  try {
+    const app = await createApp({ config: testServerConfig({ brain, db: path }),
+      registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
+    await app.close();
+  } catch (caught) { error = caught; }
+  expect((error as Error | undefined)?.message, "BOOT_REFUSES_A_PENDING_RESTORE").toBe("inbox_restore_pending");
+  expect(await restoreInboxSnapshot(snapshot, path, target, AT), "REFUSED_BOOT_LEAVES_THE_RESTORE_RESUMABLE").toEqual({ resumed: true, recovered: 1 });
 });
 
 test("a pending gate stops a live drain and compensation before changing ledgers or staged bytes", async () => {
