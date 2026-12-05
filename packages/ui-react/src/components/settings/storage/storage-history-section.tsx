@@ -37,6 +37,7 @@ export function StorageHistorySection({
   volume,
   guidance,
   history,
+  historyReceivedAt,
   maintenance,
   timeline = null,
   unavailable,
@@ -47,6 +48,8 @@ export function StorageHistorySection({
   volume: StorageVolume | null;
   guidance: StorageGuidanceResponse | null;
   history: StorageHistoryResponse | null;
+  /** The device clock when `history` arrived (#5482). */
+  historyReceivedAt: number | null;
   maintenance: readonly StorageMaintenanceRow[];
   /** The server's events timeline (#4548); without it the markers are derived here alone. */
   timeline?: StorageTimeline | null;
@@ -113,7 +116,7 @@ export function StorageHistorySection({
           />
           <div className="[&>div>.bk-control]:min-h-11">
             <Disclosure label="Measurements behind this chart" icon="ledger">
-              <StorageHistoryTable history={history} identity={volume.id} tier={tier} />
+              <StorageHistoryTable history={history} receivedAt={historyReceivedAt} identity={volume.id} tier={tier} />
             </Disclosure>
           </div>
         </>
