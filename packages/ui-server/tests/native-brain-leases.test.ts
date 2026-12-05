@@ -1,10 +1,11 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { expectRejection } from "./helpers/expect-rejection.js";
 import { Database } from "bun:sqlite";
 import { chmodSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createNativeBrainLeaseManager } from "../src/brain/native-brain-leases.js";
+import * as sqliteOpen from "../src/db/open.js";
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
 import { createNativeJournalObserver } from "../src/brain/native-journal-observer.js";
 import { referenceWorktreeJournalManager, type ReferenceWorktreeCheckpointLedger } from "../src/brain/reference-worktree-journal.js";
@@ -18,6 +19,20 @@ async function fixture() {
   const state = new Database(statePath);
   return { native, owner, options, state, root, async close() { await owner.close().catch(() => {}); state.close(); await native.close(); rmSync(root, { recursive: true, force: true }); } };
 }
+
+test("the lease store's own connection is read-only once its write worker opens; its writes commit on the worker (#5515)", async () => {
+  const open = sqliteOpen.openSqlite, opened: Database[] = [];
+  const spy = spyOn(sqliteOpen, "openSqlite").mockImplementation((...args: Parameters<typeof open>) => { const db = open(...args); opened.push(db); return db; });
+  let f: Awaited<ReturnType<typeof fixture>> | undefined;
+  try {
+    f = await fixture();
+    const own = opened.find(db => db.filename === f!.options.statePath)!;
+    expect(own.query("PRAGMA query_only").get(), "LEASE_CONNECTION_READ_ONLY_AFTER_WORKER_OPENS").toEqual({ query_only: 1 });
+    expect(() => own.query("DELETE FROM native_root_leases").run(), "LEASE_CONNECTION_REFUSES_A_WRITE").toThrow("readonly");
+    await f.owner.client.checkpoint(ID);
+    expect(f.state.query("SELECT state FROM native_root_leases WHERE id=?").get(ID), "LEASE_WRITES_COMMIT_ON_THE_WORKER").toEqual({ state: "sealed" });
+  } finally { spy.mockRestore(); await f?.close(); }
+});
 
 test("native UUID ownership is durable before RPC and a second live generation cannot release its pins", async () => {
   const f = await fixture(), checkpoint = f.native.client.checkpoint;
