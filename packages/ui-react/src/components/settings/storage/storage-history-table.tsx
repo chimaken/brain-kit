@@ -37,10 +37,13 @@ function provisional(value: StorageHistoryObservation, now: number) {
  */
 export function StorageHistoryTable({
   history,
+  receivedAt,
   identity,
   tier,
 }: {
   history: StorageHistoryResponse;
+  /** The device clock when `history` arrived (#5482). */
+  receivedAt: number | null;
   identity: string;
   tier: StorageHistoryTier;
 }) {
@@ -53,8 +56,10 @@ export function StorageHistoryTable({
     .sort((a, b) => a.at - b.at);
   // Ages count seconds under a minute, and an observation newer than this
   // reading says its clock ordering is unknown: a second's tick keeps both
-  // true while the table is open.
-  const now = useNow(1000);
+  // true while the table is open. History that arrived since the last tick
+  // reads against its arrival, never an older tick (#5482).
+  const tick = useNow(1000);
+  const now = Math.max(receivedAt ?? tick, tick);
   return (
     <div className="@container/storage-guidance grid min-w-0 gap-3" data-storage-history="">
         {!rows.length ? (

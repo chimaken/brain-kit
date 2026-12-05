@@ -67,10 +67,15 @@ export function QueueView({
 }) {
   const items = useInboxStore((s) => s.items);
   const online = useInboxStore((s) => s.online);
+  // The store's clock reading when the items last arrived.
+  const asOf = useInboxStore((s) => s.asOf);
   const sections = useMemo(() => queueSections(Object.values(items)), [items]);
   const total = SECTIONS.reduce((n, s) => n + sections[s.id].length, 0);
-  // Lease labels count whole minutes: a minute's tick keeps them current.
-  const now = useNow(60_000);
+  // Lease labels count whole minutes: a minute's tick keeps them current, and
+  // a claim that arrived since the last tick reads against its arrival, never
+  // an older tick (#5488).
+  const tick = useNow(60_000);
+  const now = Math.max(asOf ?? tick, tick);
 
   useEffect(() => {
     if (!focusId) return;
