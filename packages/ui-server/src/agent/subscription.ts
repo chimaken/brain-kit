@@ -159,7 +159,7 @@ export function createSubscriptionMonitor(options: SubscriptionMonitorOptions): 
     // hosted app commits it on its write worker (#5262), ahead of every later
     // boot write.
     const cause = expiryWarning;
-    if (options.settingsWrites) void options.settingsWrites.setSetting("subscription.invalidMintDate", cause).catch(failure =>
+    if (options.settingsWrites) void Promise.resolve(options.settingsWrites.setSetting("subscription.invalidMintDate", cause)).catch((failure: unknown) =>
       log.emit({ severityText: "WARN", body: `the invalid mint date could not be recorded: ${String(failure)}` }));
     else setSetting(options.db, "subscription.invalidMintDate", cause);
     log.emit({ severityText: "WARN", body: expiryWarning.message,
