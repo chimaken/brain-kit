@@ -6,6 +6,7 @@ import type {
 import { bytes, exactBytes, humanReason, time } from "./storage-model.js";
 import { useNow } from "../../../hooks/use-now.js";
 const DAY = 86_400_000;
+const AGE_TICK_MS = 1000;
 const number = (value: number) =>
   new Intl.NumberFormat("en", { maximumSignificantDigits: 3 }).format(value);
 const interval = (milliseconds: number) => {
@@ -37,10 +38,13 @@ function provisional(value: StorageHistoryObservation, now: number) {
  */
 export function StorageHistoryTable({
   history,
+  receivedAt,
   identity,
   tier,
 }: {
   history: StorageHistoryResponse;
+  /** The device clock when `history` arrived (#5482). */
+  receivedAt: number | null;
   identity: string;
   tier: StorageHistoryTier;
 }) {
@@ -53,8 +57,12 @@ export function StorageHistoryTable({
     .sort((a, b) => a.at - b.at);
   // Ages count seconds under a minute, and an observation newer than this
   // reading says its clock ordering is unknown: a second's tick keeps both
-  // true while the table is open.
-  const now = useNow(1000);
+  // true while the table is open. History that arrived since the last tick
+  // reads against its arrival, never an older tick (#5482). An arrival a
+  // whole tick or more ahead is a clock that stepped back since (#5475): the
+  // tick reads it.
+  const tick = useNow(AGE_TICK_MS);
+  const now = receivedAt !== null && receivedAt > tick && receivedAt - tick < AGE_TICK_MS ? receivedAt : tick;
   return (
     <div className="@container/storage-guidance grid min-w-0 gap-3" data-storage-history="">
         {!rows.length ? (
