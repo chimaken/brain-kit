@@ -158,3 +158,28 @@ test("a step back of exactly one cadence is recovered on the next wake-up (#5475
   clock.advance(1000);
   expect(read(view.container, "label"), "one second later the label ticks on the grid").toBe(1000);
 });
+
+test("a label that leaves between a backward step and the next wake-up never re-arms the shared timer for the whole step (#5475)", () => {
+  const clock = controlledClock();
+  const view = render(<><Label every={1000} name="label" /><Label every={1000} name="other" /></>);
+  clock.advance(500);
+  clock.stepWall(-600_000);
+  clock.advance(100);
+  view.rerender(<Label every={1000} name="label" />);
+  clock.advance(400);
+  expect(read(view.container, "label"), "the remaining label ticks within a second of the step").toBe(-599_000);
+  clock.advance(1000);
+  expect(read(view.container, "label")).toBe(-598_000);
+});
+
+test("a coarser row that mounts between a backward step and the next wake-up never delays a finer label (#5475)", () => {
+  const clock = controlledClock();
+  const view = render(<Label every={1000} name="label" />);
+  clock.advance(500);
+  clock.stepWall(-600_000);
+  clock.advance(100);
+  view.rerender(<><Label every={1000} name="label" /><Label every={60_000} name="row" /></>);
+  clock.advance(400);
+  expect(read(view.container, "label"), "the label ticks within a second of the step").toBe(-599_000);
+  expect(clock.pending(), "still one shared timer").toBe(1);
+});
