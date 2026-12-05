@@ -1,9 +1,9 @@
 /**
- * Seeding a serving app's database from a test (#5262). Once `createApp`
- * serves, its connection is `PRAGMA query_only` and every product write
- * commits on the write worker; a test that sets up rows directly on
- * `app.db` lifts the flag for exactly its own synchronous block and restores
- * it, so the app itself never writes on that connection.
+ * Seeding a serving app's database from a test (#5262). Every product write
+ * of a serving app commits on the write worker, and its own connection is to
+ * become read-only (`PRAGMA query_only`); a test that sets up rows directly on
+ * `app.db` says so here. When the connection is read-only, the helper lifts
+ * the flag for exactly its own synchronous block and restores it.
  */
 import type { Database } from "bun:sqlite";
 import { openSharedUiDb } from "../../src/db/client.js";

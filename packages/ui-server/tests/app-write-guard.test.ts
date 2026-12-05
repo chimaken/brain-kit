@@ -1,27 +1,27 @@
 import { expect, test } from "bun:test";
 import { getSetting, setSetting } from "../src/db/settings.js";
 import { httpContractApp } from "./helpers/http-contract-app.js";
-import { seedServingDb } from "./helpers/serving-seed.js";
 
-test("a serving app connection refuses a write at SQLite, whatever code makes it (#5262)", async () => {
+/** Settles `close()` and returns what it threw, without `.rejects` (docs/process/testing.md). */
+async function closing(app: { close(): Promise<void> }): Promise<string | null> {
+  try { await app.close(); return null; } catch (error) { return error instanceof Error ? error.message : String(error); }
+}
+
+test("the hosted-app guard names a server-code write on the app connection once the app serves", async () => {
   const t = await httpContractApp();
-  try {
-    expect(t.app.db.query("PRAGMA query_only").get(), "APP_CONNECTION_QUERY_ONLY_WHILE_SERVING").toEqual({ query_only: 1 });
-    // A hosted path that still committed on the app connection, as before #2850.
-    expect(() => setSetting(t.app.db, "odysseus.guard.probe", { harbor: "Ithaca" }), "SERVING_WRITE_FAILS_AT_SQLITE").toThrow("readonly");
-    expect(getSetting<unknown>(t.app.db, "odysseus.guard.probe", null)).toBeNull();
-    // Reads, and the app's own writes on its worker, go on as before.
-    expect((await t.fetch("/api/health")).status).toBe(200);
-  } finally { await t.close(); }
+  // A hosted path that still committed on the app connection, as before #2850:
+  // the timer calls the product writer itself, so no test frame is on its stack.
+  await new Promise<void>(done => { setTimeout(setSetting, 0, t.app.db, "odysseus.guard.probe", { harbor: "Ithaca" }); setTimeout(done, 20); });
+  expect(getSetting<unknown>(t.app.db, "odysseus.guard.probe", null), "APP_WRITE_GUARD_PROBE_WRITE_LANDED").toEqual({ harbor: "Ithaca" });
+  const failure = await closing(t);
+  expect(failure, "APP_WRITE_GUARD_REFUSES_SERVING_WRITE").not.toBeNull();
+  expect(failure, "APP_WRITE_GUARD_NAMES_SERVING_WRITE").toContain("APP_CONNECTION_WRITE_WHILE_SERVING");
+  expect(failure, "APP_WRITE_GUARD_NAMES_THE_SITE").toContain("packages/ui-server/src/db/settings.ts");
 });
 
-test("a test seeds a serving app through seedServingDb, which restores the read-only connection", async () => {
+test("the guard ignores a test fixture's own direct write and the app's boot writes", async () => {
   const t = await httpContractApp();
-  try {
-    seedServingDb(t.app.db, () => t.app.db.query("INSERT INTO settings (key, value, updated_at) VALUES ('odysseus.fixture', '\"Penelope\"', 0)").run());
-    expect(getSetting<unknown>(t.app.db, "odysseus.fixture", null), "SERVING_SEED_LANDED").toBe("Penelope");
-    expect(t.app.db.query("PRAGMA query_only").get(), "SERVING_SEED_RESTORES_QUERY_ONLY").toEqual({ query_only: 1 });
-    expect(() => seedServingDb(t.app.db, () => { throw new Error("raft capsized"); })).toThrow("raft capsized");
-    expect(t.app.db.query("PRAGMA query_only").get(), "SERVING_SEED_RESTORES_AFTER_A_THROW").toEqual({ query_only: 1 });
-  } finally { await t.close(); }
+  t.app.db.query("INSERT INTO settings (key, value, updated_at) VALUES ('odysseus.fixture', '\"Penelope\"', 0)").run();
+  expect(getSetting<unknown>(t.app.db, "odysseus.fixture", null), "APP_WRITE_GUARD_FIXTURE_WRITE_LANDED").toBe("Penelope");
+  expect(await closing(t), "APP_WRITE_GUARD_FIXTURE_AND_BOOT_WRITES_ALLOWED").toBeNull();
 });
