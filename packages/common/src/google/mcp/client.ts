@@ -76,6 +76,13 @@ export interface McpWriteHooks {
   answer(): GoogleError | null;
   /** A confirmation this client declined without asking. Recording it never changes the call's answer. */
   unanswered(request: McpUnansweredConfirmation): void;
+  /**
+   * The allowed answer never left: its request failed before it was sent
+   * (the call was cancelled, or the credential failed while it waited for
+   * its token), before `answer` ran. Google executes nothing until it is
+   * answered, so the write did not run. Recording it never changes the call's answer.
+   */
+  unsent(failure: GoogleError): void;
 }
 /** A write's answer. `dispatched` is false only when Google cannot have executed it. */
 type McpWriteResult<T> = { ok: true; value: T } | { ok: false; error: GoogleError; dispatched: boolean };
@@ -225,26 +232,34 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
     const unanswered = (request: McpUnansweredConfirmation) => { try { hooks.unanswered(request); } catch { /* Metadata only. */ } };
     const offered = (form: z.infer<typeof approvalForm>) => [...form.inputRequests.approval_choice.params.requestedSchema.properties.approval_choice.enum];
     if (reply.resultType === "input_required") {
-      // Google executes nothing until it is answered (plan §8), so a declined request leaves nothing dispatched.
+      // Google executes nothing until it is answered (plan §8): nothing is dispatched again until an answer leaves.
+      state.dispatched = false;
       const form = approvalForm.safeParse(reply);
       const unreadable = new Failure("approval_denied", "confirmation_unreadable").detail;
       if (!form.success || reply.isError === true) {
-        state.dispatched = false;
         unanswered({ tool, choices: [], reason: "confirmation_unreadable" });
         throw new AdmissionRefusal(unreadable);
       }
       const choices = offered(form.data);
       const refusal = hooks.confirm({ tool, choices });
-      if (refusal || !choices.includes("ALLOW_ONCE")) {
-        state.dispatched = false;
-        throw new AdmissionRefusal(refusal ?? unreadable);
+      if (refusal || !choices.includes("ALLOW_ONCE")) throw new AdmissionRefusal(refusal ?? unreadable);
+      let reached = false;
+      try {
+        reply = await request({ method: "tools/call", headers, admit: () => {
+          reached = true;
+          const late = hooks.answer();
+          state.dispatched = late === null;
+          return late;
+        }, params: { ...params, requestState: form.data.requestState,
+          inputResponses: { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } } } }, "write", signal, true);
+      } catch (error) {
+        // Failed before its last check, so before it was sent (cancelled, or the credential failed): the write did not run.
+        if (!reached) {
+          const failure = error instanceof Failure ? error.detail : incompatible("unexpected_shape").detail;
+          try { hooks.unsent(failure); } catch { /* Metadata only. */ }
+        }
+        throw error;
       }
-      reply = await request({ method: "tools/call", headers, admit: () => {
-        const late = hooks.answer();
-        if (late) state.dispatched = false;
-        return late;
-      }, params: { ...params, requestState: form.data.requestState,
-        inputResponses: { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } } } }, "write", signal, true);
       // A second request after an allowed answer: the write may have run. It is never answered.
       if (reply.resultType === "input_required") {
         const again = approvalForm.safeParse(reply);

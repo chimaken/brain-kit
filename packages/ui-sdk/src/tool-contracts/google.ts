@@ -210,12 +210,15 @@ const trashSuccess = z.strictObject({ ...writeBase, effect: z.literal("irreversi
   result: z.strictObject({ message_ids: changedMessages }) });
 /**
  * Why a draft update cannot be undone (#4213): its undo restores through
- * `update_draft`, which keeps a field it is sent empty, so putting back a
- * field the draft held empty would need a clear it cannot make. `fields` names
- * each such field. On the update's card and in its result.
+ * `update_draft`. `undo_would_clear`: it keeps a field it is sent empty, so
+ * putting back a field the draft held empty would need a clear it cannot
+ * make. `snapshot_not_restorable`: the draft holds a field `update_draft`
+ * would not take back (text outside its input rules, a body over its limit,
+ * too many recipients). `fields` names each such field. On the update's card
+ * and in its result.
  */
 export const GMAIL_UNDO_UNAVAILABLE_SCHEMA = z.strictObject({
-  reason: z.literal("undo_would_clear"),
+  reason: z.enum(["undo_would_clear", "snapshot_not_restorable"]),
   fields: z.array(z.enum(["to", "cc", "bcc", "subject", "body"])).min(1).max(5),
 });
 export type GmailUndoUnavailable = z.infer<typeof GMAIL_UNDO_UNAVAILABLE_SCHEMA>;

@@ -3,13 +3,14 @@ registerGoogleApprovalDom();
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import type { ClientMessage } from "@schlessera/brain-ui-sdk/protocol";
-import { GOOGLE_MAIL_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { GOOGLE_MAIL_APPROVAL_SCHEMA, type GoogleMailApproval } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { ApprovalCard, approvalOutcome } from "../../src/components/activity/approval-card.js";
 import { SubagentView } from "../../src/components/chat/subagent-view.js";
 import { ToolPermissionCard } from "../../src/components/chat/tool-permission-card.js";
 import { ToolCallTimeline } from "../../src/components/chat/tool-call-timeline.js";
+import { googleMailApprovalProps } from "../../src/components/chat/google-mail-approval.js";
 import { activeChat, useChatStore } from "../../src/stores/chat-store.js";
 import { replyToToolApproval } from "../../src/lib/tool-approval.js";
 import { createConversationPermissions } from "../../src/voice/conversation-permissions.js";
@@ -74,6 +75,29 @@ test.each(["gmail.draft.send", "gmail.draft.delete", "gmail.trash"] as const)("%
   fireEvent.click(allow);
   expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
 });
+test("a reply card carries the original Google quotes, and an update card why its undo is unavailable, into the props and onto the screen", () => {
+  const base = googleApproval("gmail.draft.save") as Extract<GoogleMailApproval, { operation: "gmail.draft.save" }>;
+  const original = "The loom is still not finished.\nCome home before the last of the wool.";
+  const reply = { ...base, payload: { ...base.payload, action: "reply" as const, thread_id: "18abc123",
+    quoted_original: { appended_by: "google" as const, message_id: "18abc123", body_text: original } } };
+  const undo = { reason: "snapshot_not_restorable" as const, fields: ["body" as const] };
+  const update = { ...base, effect: "irreversible" as const, offers: { allow_always: false, allow_for_session: false },
+    payload: { ...base.payload, action: "update" as const, draft_id: "r123", undo_unavailable: undo } };
+  expect([GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(reply).success, GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(update).success]).toEqual([true, true]);
+  expect(googleMailApprovalProps(reply), "MAPPER_QUOTED_ORIGINAL").toMatchObject({ action: "reply", quotedOriginal: { messageId: "18abc123", body: original } });
+  expect(googleMailApprovalProps(update), "MAPPER_UNDO_UNAVAILABLE").toMatchObject({ action: "update", undoUnavailable: undo });
+  // Neither appears where the host sent neither.
+  expect(googleMailApprovalProps(base), "MAPPER_NEITHER").toMatchObject({ quotedOriginal: null, undoUnavailable: null });
+  const shown = scene(reply);
+  const quoted = shown.view.container.querySelector("[data-google-quoted-original]");
+  expect(quoted, "RENDER_QUOTED_ORIGINAL").not.toBeNull();
+  expect(quoted!.textContent, "RENDER_QUOTED_ORIGINAL_TEXT").toContain("Come home before the last of the wool.");
+  expect(quoted!.textContent).toContain("Quoted by Google");
+  cleanup();
+  expect(scene(update).view.container.querySelector("[data-google-undo-unavailable]")?.textContent, "RENDER_UNDO_UNAVAILABLE")
+    .toBe("Brain can't undo this: Gmail won't take the draft's old body back as it was.");
+});
+
 test("a reversible card with no offer has no standing choice", () => {
   const input = googleApproval(); input.offers = { allow_always: false, allow_for_session: false };
   const s = scene(input);

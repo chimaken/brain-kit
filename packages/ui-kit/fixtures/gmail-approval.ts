@@ -158,6 +158,22 @@ export const replyMessage = message({
   body: [SHORT_BODY, "", ...QUOTED].join("\n"),
 });
 
+/**
+ * A reply as the host composes it now (#4213): only Odysseus's text. Google
+ * appends a quote of the original below it, in its own format, so the card
+ * shows the original apart, as read: a stranger's words, with a hidden
+ * character and Markdown that must stay text.
+ */
+export const composedReply = message({ subject: "Re: The loom, again", body: SHORT_BODY });
+export const ORIGINAL_BODY = [
+  "The loom is still not finished, and they have started counting the nights.",
+  "Antinous says the shroud is a story. Eurymachus\u200B says it is a delay.",
+  "",
+  "**Come home** before the last of the wool.",
+  "Penelope",
+].join("\n");
+export const quotedOriginal = { messageId: "19a1a01f10000005", body: ORIGINAL_BODY };
+
 /** A draft update: the body it replaces and the new one. */
 export const PREVIOUS_BODY = ["Keep unpicking it at night.", "", "I'm still on Ogygia; Calypso won't hear of a raft.", "", "O."].join("\n");
 export const updatedMessage = message({ body: SHORT_BODY });

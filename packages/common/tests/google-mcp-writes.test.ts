@@ -12,10 +12,11 @@ import {
   type GmailUndoUnavailable, type GmailWriteHooks, type GoogleMcpOptions, type McpDraft,
 } from "@schlessera/brain-common/internal/google-mcp";
 import { classifyGoogleCall, GMAIL_DRAFT_INPUT, GMAIL_LIMITS, type GmailDraftInput, type GoogleError } from "@schlessera/brain-common/internal/google-operations";
+import { GoogleTokenError } from "@schlessera/brain-common/internal/google-token";
 import { inputFor, readCatalog } from "../src/google/mcp/tools.js";
 import { outputs } from "../src/google/mcp/codecs.js";
 import { fakeMcp, fixture, prompt, type Listed, type Scenario } from "./support/google-mcp.js";
-import { ACCOUNT, HALL, LOOM, SWINE, ithacaMailbox } from "./support/google-mcp-mailbox.js";
+import { ACCOUNT, BOW, HALL, LOOM, SWINE, ithacaMailbox } from "./support/google-mcp-mailbox.js";
 
 const open: ReturnType<typeof fakeMcp>[] = [];
 afterEach(async () => { await Promise.all(open.splice(0).map(fake => fake.stop())); });
@@ -30,13 +31,14 @@ function setup(scenario: Scenario = {}, options: Partial<GoogleMcpOptions> = {})
 }
 /** Hooks that admit every call and confirm nothing unless told to. */
 function hooks(over: Partial<GmailWriteHooks> = {}) {
-  const seen = { admits: 0, checks: 0, confirms: [] as unknown[], answers: 0, unanswered: [] as unknown[] };
+  const seen = { admits: 0, checks: 0, confirms: [] as unknown[], answers: 0, unanswered: [] as unknown[], unsent: [] as unknown[] };
   const value: GmailWriteHooks = {
     admit: () => { seen.admits++; return over.admit ? over.admit() : null; },
     check: () => { seen.checks++; return over.check ? over.check() : null; },
     confirm: request => { seen.confirms.push(request); return over.confirm ? over.confirm(request) : DENIED; },
     answer: () => { seen.answers++; return over.answer ? over.answer() : null; },
     unanswered: request => { seen.unanswered.push(request); },
+    unsent: failure => { seen.unsent.push(failure); },
   };
   return { value, seen };
 }
@@ -204,6 +206,51 @@ test("a confirmation the client declines itself, unreadable or asked again after
       .toEqual([0, [{ tool: "update_message_labels", choices: [], reason: "confirmation_unreadable" }]]);
     expect(JSON.stringify(h.seen.unanswered)).not.toContain("Penelope waits");
   }
+});
+
+test("an allowed confirmation whose answer never leaves did not run: cancelled or a credential failure before it is sent", async () => {
+  // Discovery, the write, then the continuation each take a token: the third is the answer's.
+  for (const [name, fail, error] of [
+    ["cancelled", (controller: AbortController) => { controller.abort(); }, { code: "upstream_error", reason: "cancelled" }],
+    ["credential", () => { throw new GoogleTokenError("refresh_refused"); }, { code: "unavailable", reason: "refresh_refused" }],
+  ] as const) {
+    const controller = new AbortController();
+    let tokens = 0;
+    const s = setup({ steps: { update_message_labels: [{ result: prompt() }] } }, { accessToken: () => { if (++tokens === 3) fail(controller); return "loom"; } });
+    const h = hooks({ confirm: () => null });
+    const answer = await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, controller.signal, h.value);
+    expect(answer, `CONFIRMATION_UNSENT_NOT_DISPATCHED ${name}`).toMatchObject({ ok: false, dispatched: false, error });
+    expect([s.writes().length, h.seen.answers], `CONFIRMATION_UNSENT_NOTHING_SENT ${name}`).toEqual([1, 0]);
+    expect(h.seen.unsent, `CONFIRMATION_UNSENT_REPORTED ${name}`).toEqual([expect.objectContaining(error)]);
+    expect(s.mailbox.messages.get(HALL)!.labelIds).toContain("INBOX");
+  }
+  // Control: a continuation that left and then failed may have run, and was sent, so nothing is reported unsent.
+  const s = setup({ steps: { update_message_labels: [{ result: prompt() }, { status: 503 }] } });
+  const h = hooks({ confirm: () => null });
+  expect(await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, h.value),
+    "CONFIRMATION_SENT_THEN_FAILED").toMatchObject({ ok: false, dispatched: true, error: { code: "outcome_unknown", reason: "transient_http" } });
+  expect([s.writes().length, h.seen.answers, h.seen.unsent], "CONFIRMATION_SENT_NOT_UNSENT").toEqual([2, 1, []]);
+});
+
+test("a modify whose confirmed answer never leaves stops there: that message is unchanged, not unknown, and only earned inverses stay", async () => {
+  /** A modify whose `prompted` message Google asks to confirm; the turn ends while the allowed answer waits for its token. */
+  async function cancelledAnswer(ids: string[], prompted: string) {
+    const controller = new AbortController();
+    let armed = false;
+    const s = setup({}, { accessToken: () => { if (armed) controller.abort(); return "loom"; } });
+    s.mailbox.script(`update_message_labels ${prompted}`, { result: prompt() });
+    const prepared = await prepareGmailModify({ ...s.ctx, signal: controller.signal }, { message_ids: ids, remove_label_ids: ["INBOX"] });
+    const outcome = await prepared.execute(hooks({ confirm: () => { armed = true; return null; } }).value);
+    return { s, outcome };
+  }
+  const { s, outcome } = await cancelledAnswer([HALL, SWINE, BOW], SWINE);
+  expect(outcome, "MODIFY_UNSENT_UNCHANGED").toMatchObject({ ok: false, error: { reason: "cancelled" }, partial: {
+    result: { changed_message_ids: [HALL], unchanged_message_ids: [SWINE, BOW], unknown_message_ids: [] },
+    inverse: { kind: "gmail.modify", changes: [{ message_id: HALL, add_label_ids: ["INBOX"], remove_label_ids: [] }], unknown_message_ids: [] } } });
+  expect(s.writes().map(request => [request.params.arguments?.messageId, request.params.inputResponses ?? null]), "MODIFY_UNSENT_NO_ANSWER").toEqual([[HALL, null], [SWINE, null]]);
+  expect(s.mailbox.messages.get(SWINE)!.labelIds).toContain("INBOX");
+  // On the first message nothing changed at all, so nothing was dispatched.
+  expect((await cancelledAnswer([HALL], HALL)).outcome, "MODIFY_FIRST_UNSENT_NOT_DISPATCHED").toMatchObject({ ok: false, error: { reason: "cancelled" }, notDispatched: true });
 });
 
 test("a write that fails after it was sent is never retried, and its outcome is unknown", async () => {
@@ -445,4 +492,64 @@ test("an update that sets a field its draft holds empty cannot be undone: it esc
       .toEqual([{ kind: "gmail.draft.restore", draft_id: id, created_by_brain_kit: true, undo_unavailable: undo }, null]);
     expect(await prepared.execute(hooks().value), `UNDO_UNAVAILABLE_RESULT ${field}`).toMatchObject({ ok: true, result: { draft_id: id, undo_unavailable: undo } });
   }
+});
+
+test("an update whose undo would send back text update_draft refuses cannot be undone: it escalates, keeps no executable inverse, and card and result say so", async () => {
+  const limit = GMAIL_LIMITS.draftBodyChars;
+  /** A reply brain-kit wrote, as its own records hold it: the id and the post-write fingerprint. */
+  async function reply(s: ReturnType<typeof setup>, message: string, body: string) {
+    const created = await (await prepareGmailDraft(s.ctx, { action: "reply", message_id: message, body }, { createdByBrainKit: false, fingerprint: null })).execute(hooks().value);
+    if (!created.ok) throw new Error("the reply was not saved");
+    return { id: created.result.draft_id, provenance: { createdByBrainKit: true, fingerprint: created.result.fingerprint } };
+  }
+  /** A draft the owner wrote, recorded as brain-kit's own and unchanged since, so only the undo can make the update irreversible. */
+  async function owned(s: ReturnType<typeof setup>, draft: Partial<McpDraft>, change: Partial<GmailDraftInput>) {
+    const id = s.mailbox.seedDraft(draft);
+    const input: GmailDraftInput = { action: "update", draft_id: id, ...change };
+    const fingerprint = (await prepareGmailDraft(s.ctx, input, { createdByBrainKit: true, fingerprint: null })).classificationFacts.gmail!.draft!.current_fingerprint;
+    return { id, input, provenance: { createdByBrainKit: true, fingerprint } };
+  }
+  const crew = Array.from({ length: GMAIL_LIMITS.recipientsPerField + 1 }, (_, i) => `rower${i + 1}@example.com`);
+  const cases: [string, (s: ReturnType<typeof setup>) => Promise<{ id: string; input: GmailDraftInput; provenance: { createdByBrainKit: boolean; fingerprint: string | null } }>,
+    GmailUndoUnavailable][] = [
+    // A reply at the host-composed limit: Google's quote makes the stored body longer than update_draft takes.
+    ["long reply", async s => {
+      const { id, provenance } = await reply(s, HALL, "o".repeat(limit));
+      expect(gmailBodyLength(s.mailbox.drafts.get(id)!.plaintextBody!.replace(/\r\n/g, "\n")), "LONG_REPLY_STORED_OVER_LIMIT").toBeGreaterThan(limit);
+      return { id, input: { action: "update", draft_id: id, body: "The ship sails at dawn." }, provenance };
+    }, { reason: "snapshot_not_restorable", fields: ["body"] }],
+    // Google quoted a control character from the original into the stored reply.
+    ["quoted control character", async s => {
+      s.mailbox.messages.get(SWINE)!.plaintextBody = "The swine \u0007are safe.";
+      const { id, provenance } = await reply(s, SWINE, "I am coming home.");
+      return { id, input: { action: "update", draft_id: id, body: "The ship sails at dawn." }, provenance };
+    }, { reason: "snapshot_not_restorable", fields: ["body"] }],
+    ["subject override", s => owned(s, { subject: "Ithaca\u202e" }, { subject: "Ithaca at dawn" }), { reason: "snapshot_not_restorable", fields: ["subject"] }],
+    ["too many recipients", s => owned(s, { toRecipients: crew }, { to: ["penelope@example.com"] }), { reason: "snapshot_not_restorable", fields: ["to"] }],
+    // Undo restores the whole snapshot it keeps, so a field the update leaves alone must be sendable too.
+    ["whole snapshot", s => owned(s, { subject: "Ithaca\u202e" }, { body: "The ship sails." }), { reason: "snapshot_not_restorable", fields: ["subject"] }],
+    // A field that would have to be cleared names the undo's first obstacle.
+    ["clear before unsendable", s => owned(s, { subject: "Ithaca\u202e" }, { cc: ["eurycleia@example.com"] }), { reason: "undo_would_clear", fields: ["cc"] }],
+  ];
+  for (const [name, arrange, undo] of cases) {
+    const s = setup();
+    const { id, input, provenance } = await arrange(s);
+    const prepared = await prepareGmailDraft(s.ctx, input, provenance);
+    expect(prepared.classificationFacts.gmail?.draft, `SNAPSHOT_UNRESTORABLE_FACT ${name}`).toMatchObject({ created_by_brain_kit: true,
+      current_fingerprint: provenance.fingerprint, recorded_fingerprint: provenance.fingerprint, snapshot_restorable: false });
+    expect(classifyGoogleCall("gmail.draft.save", input, prepared.classificationFacts), `SNAPSHOT_UNRESTORABLE_ESCALATES ${name}`).toBe("irreversible");
+    expect(prepared.payload.undo_unavailable, `SNAPSHOT_UNRESTORABLE_CARD ${name}`).toEqual(undo);
+    expect([prepared.inverse.inverse, prepared.inverse.snapshot], `SNAPSHOT_NO_EXECUTABLE_INVERSE ${name}`)
+      .toEqual([{ kind: "gmail.draft.restore", draft_id: id, created_by_brain_kit: true, undo_unavailable: undo }, null]);
+    expect(await prepared.execute(hooks().value), `SNAPSHOT_UNRESTORABLE_RESULT ${name}`).toMatchObject({ ok: true, result: { draft_id: id, undo_unavailable: undo } });
+  }
+  // Control: a reply whose stored body update_draft takes keeps its snapshot, and the same update is reversible.
+  const s = setup();
+  const { id, provenance } = await reply(s, HALL, "I am coming home.");
+  const input: GmailDraftInput = { action: "update", draft_id: id, body: "The ship sails at dawn." };
+  const prepared = await prepareGmailDraft(s.ctx, input, provenance);
+  expect([prepared.classificationFacts.gmail?.draft?.snapshot_restorable, prepared.payload.undo_unavailable], "SNAPSHOT_RESTORABLE_REPLY").toEqual([true, undefined]);
+  expect(classifyGoogleCall("gmail.draft.save", input, prepared.classificationFacts)).toBe("reversible");
+  expect(JSON.parse(new TextDecoder().decode(prepared.inverse.snapshot!)).body, "SNAPSHOT_KEEPS_STORED_BODY")
+    .toBe("I am coming home.\n\nOn 2026-07-12, penelope@example.com wrote:\n| The suitors are still at the hall.");
 });

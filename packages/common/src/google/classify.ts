@@ -33,8 +33,10 @@ export interface GmailDraftFacts {
   recorded_fingerprint: string | null;
   /**
    * Whether the update's undo can restore every field it overwrites. Undo
-   * restores through `update_draft`, which cannot clear a field, so an update
-   * that fills a field the draft holds empty cannot be undone (#4213).
+   * restores through `update_draft`, which cannot clear a field and takes only
+   * what its input rules allow, so an update that fills a field the draft
+   * holds empty, or whose snapshot holds a field `update_draft` would refuse,
+   * cannot be undone (#4213).
    */
   snapshot_restorable: boolean;
 }

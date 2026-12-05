@@ -4,9 +4,9 @@ import { Callout } from "../primitives/Callout.js";
 import { Icon } from "../primitives/Icon.js";
 import { accent, color, font, token } from "../tokens.js";
 import {
-  GOOGLE_ALWAYS_NOTE, GOOGLE_REVERSIBLE_RISK, GOOGLE_SESSION_NOTE, GOOGLE_TAINT_BANNER, bodyChanges, bodyHeader, bodyLines, bodyRegionName, deltaLine,
-  envelopeSummary, googleApprovalKeys, googleBadge, hiddenSummary, lineSegments, linesBelow, messages, modifyActions, modifyWords, moreLines,
-  repliesElsewhere, standingLabel, unchangedLines, type ChangeRow, type DeltaLine, type GoogleEffect,
+  GOOGLE_ALWAYS_NOTE, GOOGLE_QUOTED_LABEL, GOOGLE_QUOTED_NOTE, GOOGLE_REVERSIBLE_RISK, GOOGLE_SESSION_NOTE, GOOGLE_TAINT_BANNER, bodyChanges, bodyHeader, bodyLines,
+  bodyRegionName, deltaLine, envelopeSummary, googleApprovalKeys, googleBadge, hiddenSummary, lineSegments, linesBelow, messages, modifyActions, modifyWords,
+  moreLines, repliesElsewhere, standingLabel, unchangedLines, undoUnavailableLine, type ChangeRow, type DeltaLine, type GoogleEffect, type GoogleUndoUnavailable,
 } from "./mail-approval.js";
 import { CAPS, Field, META, PROVENANCE, Segments, When, plural, shownLabels, spoken, type GmailDate, type GmailLabel, type GoogleHostTime } from "./shared.js";
 
@@ -44,6 +44,13 @@ import { CAPS, Field, META, PROVENANCE, Segments, When, plural, shownLabels, spo
  *   written, blank lines, indentation, runs of spaces and tabs kept, long
  *   lines wrapped, hidden characters as markers. It is never read as
  *   Markdown and holds no link: a URL is text the reader reads in full.
+ * - **A reply's quoted original** (#4213) is the original message as the host
+ *   read it, which Google appends below the draft in a format of its own. It
+ *   is drawn after the body, apart and labelled as Google's, with the same
+ *   literal rows and scroll region: it is a stranger's text, never Brain's.
+ * - **An update that cannot be undone** says why, naming the fields: undo
+ *   would have to empty a field Gmail cannot empty again, or the old draft
+ *   cannot be sent back as it was.
  */
 
 /** A parsed mailbox, as the host's card carries it: the canonical address and the display name the draft gave. */
@@ -65,6 +72,14 @@ export interface GoogleMailMessage {
   /** The whole plain-text body. */
   body: string;
 }
+
+/** The original a reply answers, as the host read it: Google quotes it below the draft, in its own format. Its body is untrusted text. */
+export interface GoogleQuotedOriginal {
+  messageId: string;
+  body: string;
+}
+
+export type { GoogleUndoUnavailable };
 
 /** One recipient's send-list match: the policy entry it matched as written ("self", "*@example.com"), or `null` for none. */
 export interface GoogleRecipientMatch {
@@ -139,6 +154,10 @@ export interface GoogleMailDraftSaveProps extends Shared, Standing {
   previousBody?: string | null;
   /** An update: when the replaced draft was saved. */
   replacedAt?: GoogleHostTime | null;
+  /** A reply: the original Google appends below the draft, in its own format. Drawn after the body, apart. */
+  quotedOriginal?: GoogleQuotedOriginal | null;
+  /** An update whose undo cannot restore the draft it replaces: which fields, and why. */
+  undoUnavailable?: GoogleUndoUnavailable | null;
 }
 
 export interface GoogleMailDraftDeleteProps extends Shared {
@@ -410,7 +429,7 @@ function LiteralBody({ body }: { body: string }) {
  * gated on it (M3): the cue under the visible part only says how many lines
  * are not yet wholly in view, and goes once the end is.
  */
-function ScrollBody({ body, caption }: { body: string; caption: string }) {
+function ScrollBody({ body, caption, quoted = false }: { body: string; caption: string; quoted?: boolean }) {
   const region = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ scrolls: false, more: 0 });
   useLayoutEffect(() => {
@@ -436,12 +455,12 @@ function ScrollBody({ body, caption }: { body: string; caption: string }) {
     };
   }, [body]);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }} data-google-body="">
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }} data-google-body={quoted ? undefined : ""}>
       <div style={META} data-google-body-header="">
-        {bodyHeader(body)}
+        {quoted ? bodyHeader(body, "Original") : bodyHeader(body)}
       </div>
       {body === "" ? (
-        <p style={{ ...LINE, ...MUTED_ITALIC }}>— This draft has no text body.</p>
+        <p style={{ ...LINE, ...MUTED_ITALIC }}>{quoted ? "— The original has no text body." : "— This draft has no text body."}</p>
       ) : (
         <div style={DRAFT_BOX}>
           <div style={{ ...PROVENANCE, padding: "0 12px 4px" }}>{caption}</div>
@@ -450,9 +469,10 @@ function ScrollBody({ body, caption }: { body: string; caption: string }) {
               ref={region}
               className="bk-gma-scroll"
               role="group"
-              aria-label={bodyRegionName(body)}
+              aria-label={quoted ? bodyRegionName(body, "Quoted original") : bodyRegionName(body)}
               tabIndex={view.scrolls ? 0 : undefined}
-              data-google-body-region=""
+              data-google-body-region={quoted ? undefined : ""}
+              data-google-quoted-region={quoted ? "" : undefined}
               data-scrolls={view.scrolls ? "" : undefined}
             >
               <LiteralBody body={body} />
@@ -465,6 +485,25 @@ function ScrollBody({ body, caption }: { body: string; caption: string }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * The original a reply answers, after the body and apart from it: labelled as
+ * what Google adds below the draft in its own format, and drawn as literally
+ * as the body, in its own scroll region. Brain composes none of it.
+ */
+function QuotedOriginal({ original }: { original: GoogleQuotedOriginal }) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }} data-google-quoted-original={original.messageId}>
+      <div style={CAPS} data-google-quoted-label="">
+        {GOOGLE_QUOTED_LABEL}
+      </div>
+      <p style={{ ...LINE, color: color.inkDim }} data-google-quoted-note="">
+        {GOOGLE_QUOTED_NOTE}
+      </p>
+      <ScrollBody body={original.body} caption={`Message ${original.messageId} · as read`} quoted />
     </div>
   );
 }
@@ -725,10 +764,19 @@ function draw(p: GoogleMailApprovalCardProps): Drawn {
                 <p style={{ ...LINE, color: color.inkDim }} data-google-replaces="">
                   {p.replacedAt ? <>Replaces the draft saved at <time title={p.replacedAt.full}>{p.replacedAt.short}</time>.</> : "Replaces the saved draft."}
                 </p>
+                {p.undoUnavailable ? (
+                  <div style={GOLD_LINE} data-google-undo-unavailable="">
+                    <span style={{ display: "inline-flex", paddingTop: 2 }}>
+                      <Icon icon="failed" size={11} />
+                    </span>
+                    <span>{undoUnavailableLine(p.undoUnavailable)}</span>
+                  </div>
+                ) : null}
                 {p.previousBody !== undefined && p.previousBody !== null ? <BodyChanges rows={bodyChanges(p.previousBody, p.message.body)} /> : null}
               </>
             ) : null}
             <ScrollBody body={p.message.body} caption="Brain's draft · not sent" />
+            {p.action === "reply" && p.quotedOriginal ? <QuotedOriginal original={p.quotedOriginal} /> : null}
           </>
         ),
         standing: standingLabel([{ kind: "drafts" }], p.tainted),

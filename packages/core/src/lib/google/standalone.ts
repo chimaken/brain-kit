@@ -214,6 +214,7 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
           confirm: () => GMAIL_CONFIRMATION_NOT_SHOWN,
           answer: () => GMAIL_CONFIRMATION_NOT_SHOWN,
           unanswered: () => {},
+          unsent: () => {},
         });
         settled = true;
         if (!result.ok && result.notDispatched) dispatched = false;

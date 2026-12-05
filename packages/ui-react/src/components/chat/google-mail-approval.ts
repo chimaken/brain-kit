@@ -20,8 +20,14 @@ export function googleMailApprovalProps(card: GoogleMailApproval): GoogleMailApp
     case "gmail.draft.send": return { ...shared, operation: card.operation, effect: card.effect,
       sendAs: mailbox(card.payload.send_as), accountAlias: card.payload.account_alias, recipientMatches: card.payload.recipient_matches,
       message: mail(card.payload.message), threadId: card.payload.thread_id };
-    case "gmail.draft.save": return { ...shared, operation: card.operation, effect: card.effect, offers,
-      action: card.payload.action, draftId: card.payload.draft_id, threadId: card.payload.thread_id, message: mail(card.payload.message) };
+    case "gmail.draft.save": {
+      // The original Google quotes below a reply, and why an update cannot be undone: the owner sees both (#4213).
+      const quoted = card.payload.quoted_original, undo = card.payload.undo_unavailable;
+      return { ...shared, operation: card.operation, effect: card.effect, offers,
+        action: card.payload.action, draftId: card.payload.draft_id, threadId: card.payload.thread_id, message: mail(card.payload.message),
+        quotedOriginal: quoted ? { messageId: quoted.message_id, body: quoted.body_text } : null,
+        undoUnavailable: undo ? { reason: undo.reason, fields: undo.fields } : null };
+    }
     case "gmail.draft.delete": return { ...shared, operation: card.operation, effect: card.effect, draftId: card.payload.draft_id };
     case "gmail.trash": return { ...shared, operation: card.operation, effect: card.effect, messages: card.payload.message_ids.map(messageId => ({ messageId })) };
     case "gmail.modify": return { ...shared, operation: card.operation, effect: card.effect, offers,

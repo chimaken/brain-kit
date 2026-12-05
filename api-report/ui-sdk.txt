@@ -11419,7 +11419,10 @@ signatures (every public export and the types it is made of)
             subject: "subject";
             to: "to";
         }>>;
-        reason: z.ZodLiteral<"undo_would_clear">;
+        reason: z.ZodEnum<{
+            snapshot_not_restorable: "snapshot_not_restorable";
+            undo_would_clear: "undo_would_clear";
+        }>;
     }, z.core.$strict>;
   GMAIL_UNTRUSTED_MESSAGE_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
     const GMAIL_UNTRUSTED_MESSAGE_SCHEMA: z.ZodObject<{
@@ -11689,7 +11692,10 @@ signatures (every public export and the types it is made of)
                     subject: "subject";
                     to: "to";
                 }>>;
-                reason: z.ZodLiteral<"undo_would_clear">;
+                reason: z.ZodEnum<{
+                    snapshot_not_restorable: "snapshot_not_restorable";
+                    undo_would_clear: "undo_would_clear";
+                }>;
             }, z.core.$strict>>;
         }, z.core.$strict>;
         tainted: z.ZodBoolean;
@@ -11963,7 +11969,10 @@ signatures (every public export and the types it is made of)
                         subject: "subject";
                         to: "to";
                     }>>;
-                    reason: z.ZodLiteral<"undo_would_clear">;
+                    reason: z.ZodEnum<{
+                        snapshot_not_restorable: "snapshot_not_restorable";
+                        undo_would_clear: "undo_would_clear";
+                    }>;
                 }, z.core.$strict>>;
             }, z.core.$strict>;
             standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;
@@ -13040,7 +13049,10 @@ signatures (every public export and the types it is made of)
                     subject: "subject";
                     to: "to";
                 }>>;
-                reason: z.ZodLiteral<"undo_would_clear">;
+                reason: z.ZodEnum<{
+                    snapshot_not_restorable: "snapshot_not_restorable";
+                    undo_would_clear: "undo_would_clear";
+                }>;
             }, z.core.$strict>>;
         }, z.core.$strict>;
         standingChoice: z.ZodOptional<z.ZodLiteral<"not_kept">>;

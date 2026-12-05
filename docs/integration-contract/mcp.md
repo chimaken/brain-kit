@@ -2084,8 +2084,10 @@ host-owned `reason` (or null). Optional `confirmations` entries (#4213), at
 most 26, record Google's confirmations of the call's writes, metadata only:
 `tool`, the `choices` Google offered, `answeredBy` (`card` only once Allow once
 was sent, otherwise `none`), `choice` (`ALLOW_ONCE` or null) and a host-owned
-`reason` (or null): why it was declined or withheld, or the transport's own
-`confirmation_unreadable` (no choices kept) or `confirmation_repeated`. A successful search that omits unreadable hits
+`reason` (or null): why it was declined or withheld, the failure that kept an
+allowed answer from being sent (`cancelled`, or the credential's reason), or
+the transport's own `confirmation_unreadable` (no choices kept) or
+`confirmation_repeated`. A successful search that omits unreadable hits
 while labels are hidden also records optional `omitted: { count, causes }`:
 one `{ code, reason }` per omitted hit, at most 25, with `count` equal to the
 number of causes. Codes and nullable reasons use the event's existing
@@ -2280,7 +2282,8 @@ reference.
   A failed call stops the rest: the tool error adds `partial: { changed_message_ids,
   unchanged_message_ids, unknown_message_ids }`, where `unknown_message_ids`
   holds the failed call's message when that call may have run (the error is
-  then `outcome_unknown`), and the inverse keeps only the changed messages.
+  then `outcome_unknown`; otherwise it is the failed call's own, and that
+  message is unchanged), and the inverse keeps only the changed messages.
 - **Create and reply.** Both call `create_draft`, and the card's `message`
   is exactly what the host composes and sends. A reply sends
   `replyToMessageId`, with To, Cc and the `Re:` subject composed from the
@@ -2306,11 +2309,18 @@ reference.
   irreversible unless this chat's records show brain-kit created the draft
   and its fingerprint equals the last post-write fingerprint recorded, and it
   keeps the draft it overwrites as the undo snapshot. Undo restores through
-  `update_draft` too, so an update that fills a field the draft holds empty
-  (To, Cc, Bcc, the subject or the body) cannot be undone: it escalates to
-  irreversible whatever its provenance, its card payload and result add
-  `undo_unavailable: { reason: "undo_would_clear", fields }`, and its inverse
-  keeps that marker with no snapshot, so it never executes.
+  `update_draft` too, so an update cannot be undone when it fills a field the
+  draft holds empty (To, Cc, Bcc, the subject or the body), which
+  `update_draft` cannot empty again (`undo_would_clear`), or when the draft
+  holds a field `update_draft`'s input would refuse, so the snapshot could not
+  be sent back (`snapshot_not_restorable`: text outside the input's rules, a
+  body over 32,768 code points such as a long reply with Google's quote, or
+  more recipients than a field takes). Every field the snapshot holds is
+  checked, not only those the update changes, and the first reason names its
+  fields when both apply. Such an update escalates to irreversible whatever its
+  provenance, its card payload and result add `undo_unavailable: { reason,
+  fields }`, and its inverse keeps that marker with no snapshot, so it never
+  executes.
 - **After a draft write** the host reads back the draft Google answered with.
   A reply's stored body must start with the composed body; any other draft
   must hold it exactly (line breaks compared as `\n`; a whole body ignores
@@ -2329,9 +2339,25 @@ reference.
   `approval_denied/confirmation_not_shown`. A form the host cannot read
   answers `approval_denied/confirmation_unreadable`; one asked again after
   Allow once is never answered, and the call answers
-  `outcome_unknown/confirmation_repeated`. Google's dialog text never reaches
-  the model; the call's `google_call` audit keeps each request and its answer
-  as metadata (`confirmations`), recording Allow once only once it was sent.
+  `outcome_unknown/confirmation_repeated`. Google executes nothing until it
+  is answered, so when the allowed answer fails before it is sent (the turn is
+  cancelled, or the credential fails while the answer waits for its token)
+  the write did not run: a single-call write answers that failure and
+  withdraws its inverse, and a modify stops there with that message
+  unchanged, keeping only the inverses already earned. A failure after the
+  answer left is `outcome_unknown`. Google's dialog text never reaches the
+  model; the call's `google_call` audit keeps each request and its answer as
+  metadata (`confirmations`), recording Allow once only once it was sent.
+- **Sequencing guards.** Host reasons refuse a misused write admission, with
+  nothing sent: `policy_denied/check_not_admitted` (the live checks of a write
+  that needs no call, asked for by a write prepared with calls, asked twice,
+  or after the call ended), `policy_denied/missing_confirmation` (an answer to
+  Google's confirmation, with no confirmation this call allowed waiting for
+  it) and `policy_denied/admission_closed` (an admission asked for after the
+  call ended; `brain google` answers every such misuse with it). A correct call never reaches any of them. A prepared change the card
+  schema cannot represent refuses `draft_not_displayable/card_schema` before
+  any card, and a host built without a Google transport for writes refuses
+  `unavailable/transport_unavailable`.
 
 ### Irreversible Gmail writes (#4214)
 

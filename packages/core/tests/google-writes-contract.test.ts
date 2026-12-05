@@ -7,6 +7,7 @@
  */
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -177,4 +178,15 @@ test("google standalone modify whose messages already hold the change makes no r
   changed = await standalone(ALLOW, name => { if (name === "get_message") googlePolicy(changed!.brain, "  modes: { reversible: allow }\n"); });
   expect(await changed.run("modify", HALL, "--add", "INBOX"), "CLI_NOOP_LIVE_CHECK").toMatchObject({ code: 1, json: { ok: false, error: { reason: "policy_changed" } } });
   expect([changed.writes().length, changed.inverses()], "CLI_NOOP_REFUSAL_WITHDRAWS").toEqual([0, []]);
+  // The policy changes after the post-preparation decision, as the inverse's id is drawn: only the no-op's own final check can see it.
+  let armed = false, fired = 0;
+  const late: Awaited<ReturnType<typeof standalone>> = await standalone(ALLOW, name => { if (name === "get_message") armed = true; });
+  const real = crypto.randomUUID.bind(crypto);
+  const uuid = spyOn(crypto, "randomUUID").mockImplementation(() => {
+    if (armed && fired++ === 0) googlePolicy(late.brain, "  modes: { reversible: allow }\n");
+    return real();
+  });
+  disposals.push(() => uuid.mockRestore());
+  expect(await late.run("modify", HALL, "--add", "INBOX"), "CLI_NOOP_FINAL_CHECK").toMatchObject({ code: 1, json: { ok: false, error: { reason: "policy_changed" } } });
+  expect([fired > 0, late.writes().length, late.inverses()], "CLI_NOOP_FINAL_CHECK_WITHDRAWS").toEqual([true, 0, []]);
 });

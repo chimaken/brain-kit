@@ -77,7 +77,8 @@ export function createGmailWriteFactories(options: { db: Database; brainId: stri
         check: () => hooks ? hooks.check() : NOT_ADMITTED,
         confirm: request => hooks ? hooks.confirm(request) : GMAIL_CONFIRMATION_NOT_SHOWN,
         answer: () => hooks ? hooks.answer() : GMAIL_CONFIRMATION_NOT_SHOWN,
-        unanswered: request => hooks?.unanswered(request) }) } satisfies PreparedGoogleWrite;
+        unanswered: request => hooks?.unanswered(request),
+        unsent: failure => hooks?.unsent(failure) }) } satisfies PreparedGoogleWrite;
   };
   return { "gmail.modify": factory, "gmail.draft.save": factory };
 }

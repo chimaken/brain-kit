@@ -218,6 +218,7 @@ export "." (./src/index.ts)
   type GoogleMailThread
   type GoogleMailTrashProps
   type GoogleMailbox
+  type GoogleQuotedOriginal
   type GoogleReadAnswer
   type GoogleReadAnsweredBy
   type GoogleReadAnsweredEntry
@@ -236,6 +237,7 @@ export "." (./src/index.ts)
   type GoogleRecipientMatch
   type GoogleStandingAction
   type GoogleStandingOffers
+  type GoogleUndoUnavailable
   GoogleUnreadableApprovalCard
   type GoogleUnreadableApprovalCardProps
   type GraphEdge
@@ -1486,6 +1488,14 @@ signatures (every public export and the types it is made of)
         events: readonly HistoryMarker[];
         label?: string;
     }
+  FIELD_WORDS (packages/ui-kit/src/google/mail-approval.ts)
+    const FIELD_WORDS: {
+        readonly bcc: "Bcc";
+        readonly body: "body";
+        readonly cc: "Cc";
+        readonly subject: "subject";
+        readonly to: "To";
+    };
   FeedbackRow (packages/ui-kit/src/blocks/FeedbackRow.tsx)
     export function FeedbackRow(p: FeedbackRowProps): import("react").JSX.Element;
   FeedbackRowProps (packages/ui-kit/src/blocks/FeedbackRow.tsx)
@@ -2039,6 +2049,8 @@ signatures (every public export and the types it is made of)
         thread?: GoogleMailThread | null;
         previousBody?: string | null;
         replacedAt?: GoogleHostTime | null;
+        quotedOriginal?: GoogleQuotedOriginal | null;
+        undoUnavailable?: GoogleUndoUnavailable | null;
     }
   GoogleMailMessage (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
     export interface GoogleMailMessage {
@@ -2095,6 +2107,11 @@ signatures (every public export and the types it is made of)
     export interface GoogleMailbox {
         address: string;
         displayName: string | null;
+    }
+  GoogleQuotedOriginal (packages/ui-kit/src/google/GoogleMailApprovalCard.tsx)
+    export interface GoogleQuotedOriginal {
+        messageId: string;
+        body: string;
     }
   GoogleReadAnswer (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
     export interface GoogleReadAnswer {
@@ -2208,6 +2225,11 @@ signatures (every public export and the types it is made of)
     export interface GoogleStandingOffers {
         allowAlways: boolean;
         allowForSession: boolean;
+    }
+  GoogleUndoUnavailable (packages/ui-kit/src/google/mail-approval.ts)
+    export interface GoogleUndoUnavailable {
+        reason: "undo_would_clear" | "snapshot_not_restorable";
+        fields: readonly (keyof typeof FIELD_WORDS)[];
     }
   GoogleUnreadableApprovalCard (packages/ui-kit/src/google/GoogleUnreadableApprovalCard.tsx)
     export function GoogleUnreadableApprovalCard(p: GoogleUnreadableApprovalCardProps): import("react").JSX.Element;

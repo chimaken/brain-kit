@@ -76,6 +76,8 @@ interface GoogleWriteHooks {
   answer(): GoogleError | null;
   /** A confirmation the transport declined itself; metadata only. */
   unanswered(request: McpUnansweredConfirmation): void;
+  /** An allowed answer that never left, so the write did not run; metadata only. */
+  unsent(failure: GoogleError): void;
 }
 /** What a factory reaches Google through: the account's MCP client, opened by the host. */
 interface GoogleWriteIo {
@@ -129,8 +131,8 @@ type ConfirmationAudit = NonNullable<GoogleCallAudit["confirmations"]>[number];
  * the live re-check passes again immediately before the answer is sent. Every
  * request is kept with the call's audit as metadata (never Google's text),
  * and its answer is recorded where it is decided to go: `answeredBy: "card"`
- * only once `answer` passed; otherwise `none`, with why it was declined or
- * withheld.
+ * only once `answer` passed; otherwise `none`, with why it was declined,
+ * withheld, or never sent (the call's own failure before the answer left).
  */
 export function googleWriteConfirmations(options: {
   /** How the call was admitted and the owner's answer on its own card. */
@@ -138,7 +140,7 @@ export function googleWriteConfirmations(options: {
   /** The live re-check of a dispatched call, or why it has no admission. */
   current(): GoogleError | null;
   audit: Partial<GoogleCallAudit>;
-}): Pick<GoogleWriteHooks, "confirm" | "answer" | "unanswered"> {
+}): Pick<GoogleWriteHooks, "confirm" | "answer" | "unanswered" | "unsent"> {
   let pending: ConfirmationAudit | null = null;
   const entry = (request: McpWriteConfirmation): ConfirmationAudit => {
     const item: ConfirmationAudit = { tool: request.tool, choices: request.choices.slice(0, 16).map(choice => choice.slice(0, 128)),
@@ -170,6 +172,12 @@ export function googleWriteConfirmations(options: {
       return null;
     },
     unanswered: request => { entry(request).reason = request.reason; },
+    // An allowed answer that failed before it left keeps the failure's reason; nothing was sent.
+    unsent: failure => {
+      const item = pending;
+      pending = null;
+      if (item) item.reason = failure.reason ?? failure.code;
+    },
   };
 }
 
@@ -533,7 +541,8 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
             await cleanup("Google inverse unknown marking", () => options.state.markInverseUnknown(sessionId, id));
           }
         }
-        const ambiguous = outcome.error.code === "outcome_unknown" || outcome.error.code === "upstream_error";
+        // Unknown only when the failed call may have run; one that never ran leaves its message unchanged.
+        const ambiguous = partial.result.unknown_message_ids.length > 0 && (outcome.error.code === "outcome_unknown" || outcome.error.code === "upstream_error");
         const failure = ambiguous ? writeError("outcome_unknown", outcome.error.reason ?? "dispatch_failed") : outcome.error;
         return { ok: false, tool: call.tool, error: failure, partial: partial.result } as Refusal as GoogleToolResult;
       }

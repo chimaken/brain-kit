@@ -3735,7 +3735,7 @@ disjoint read schema. Real-host writes refuse before raising a card until
 | --- | --- |
 | `gmail.modify` | `message_ids`, `add_label_ids`, `remove_label_ids` |
 | `gmail.trash` | `message_ids` |
-| `gmail.draft.save` | `action: "create" | "reply" | "update"`, nullable `draft_id` and `thread_id`, complete `message` (exactly what the host composes); a reply only: optional `quoted_original: { appended_by: "google", message_id, body_text }`, the original's text as read, which Google quotes in a format of its own (#4213); an update only: optional `undo_unavailable: { reason: "undo_would_clear", fields }` |
+| `gmail.draft.save` | `action: "create" | "reply" | "update"`, nullable `draft_id` and `thread_id`, complete `message` (exactly what the host composes); a reply only: optional `quoted_original: { appended_by: "google", message_id, body_text }`, the original's text as read, which Google quotes in a format of its own (#4213); an update only: optional `undo_unavailable: { reason: "undo_would_clear" | "snapshot_not_restorable", fields }` (undo would have to empty a field the draft held empty, or the draft holds a field `update_draft` would not take back) |
 | `gmail.draft.delete` | `draft_id`, reviewed `digest` |
 | `gmail.draft.send` | `draft_id`, nullable `thread_id`, verified `send_as`, complete `message` |
 
@@ -3789,7 +3789,13 @@ unknown_message_ids }` (#4213; `unknown_message_ids` holds at most the failed
 call's message), and a draft save whose outcome is unknown after Google
 answered with the draft's id adds that `draft_id` (#4213; never verified). New host refusal reasons include
 `policy_changed` (`policy_denied`; the turn keeps its policy, so the change applies from the next message), `standing_choice_unavailable`
-(`approval_declined`), `draft_locked` (`draft_locked`), `card_too_large`
+(`approval_declined`), `draft_locked` (`draft_locked`), `check_not_admitted`,
+`missing_confirmation` and `admission_closed` (`policy_denied`; a misused
+admission of a write that needs no call, an answer to Google's confirmation
+with none allowed, or an admission after the call ended, #4213; nothing is
+sent), `card_schema` (`draft_not_displayable`; a prepared change the card
+schema cannot represent, #4213), `transport_unavailable` (`unavailable`; a
+host without a Google transport for writes, #4213), `card_too_large`
 (`draft_not_displayable`: the card's JSON exceeds `GOOGLE_APPROVAL_CARD_BYTES`
 and is never shown, so an approval frame is never shrunk in transit), and
 `recording_unavailable` or `state_unavailable` (`unavailable`). A timeout or

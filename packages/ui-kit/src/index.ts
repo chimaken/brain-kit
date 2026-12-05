@@ -449,8 +449,10 @@ export {
   type GoogleMailTarget,
   type GoogleMailThread,
   type GoogleMailTrashProps,
+  type GoogleQuotedOriginal,
   type GoogleRecipientMatch,
   type GoogleStandingOffers,
+  type GoogleUndoUnavailable,
 } from "./google/GoogleMailApprovalCard.js";
 export { GOOGLE_SEND_RECIPIENT_REFUSAL, googleApprovalKeys, type GoogleEffect } from "./google/mail-approval.js";
 /* A Google approval the app cannot read: raw input and Don't allow only (#5471). */

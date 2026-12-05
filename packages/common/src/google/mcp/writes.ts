@@ -42,12 +42,15 @@ interface GmailWriteContext {
 type GmailDraftField = "to" | "cc" | "bcc" | "subject" | "body";
 
 /**
- * Why an update cannot be undone (#4213): `update_draft` keeps a field it is
- * sent empty, so restoring a field the draft held empty would need a clear it
- * cannot make. Shown on the card and in the result; the update's inverse
- * carries it too, so it is never executable.
+ * Why an update cannot be undone (#4213). Undo restores the draft it
+ * overwrites through `update_draft`: `undo_would_clear` names fields the draft
+ * held empty, which `update_draft` cannot clear again; `snapshot_not_restorable`
+ * names fields the draft held that `update_draft` would not take back (text
+ * outside its input rules, a body over its limit, too many recipients). The
+ * first applies when both do. Shown on the card and in the result; the
+ * update's inverse carries it too, so it is never executable.
  */
-export interface GmailUndoUnavailable { reason: "undo_would_clear"; fields: GmailDraftField[] }
+export interface GmailUndoUnavailable { reason: "undo_would_clear" | "snapshot_not_restorable"; fields: GmailDraftField[] }
 
 /** The caller's decisions on a prepared write: the client's on each call, and the live checks alone for a write that needs no call. */
 export interface GmailWriteHooks extends McpWriteHooks {
@@ -471,12 +474,18 @@ async function prepareUpdate(ctx: GmailWriteContext, input: GmailDraftInput, pro
   const bcc = input.bcc?.length ? addressesOf(input.bcc) : before.bcc;
   const subject = input.subject?.trim() ? input.subject : before.subject, body = input.body ? lines(input.body) : before.body;
   if (!fits(body)) tooLarge();
-  // The undo restores the snapshot through `update_draft`, which cannot clear a field: an update that
-  // fills one the draft holds empty cannot be undone. It escalates, and its inverse never executes.
+  // The undo restores the snapshot through `update_draft`: an update that fills a field the draft holds
+  // empty cannot be undone, since `update_draft` cannot clear it again, and neither can one whose snapshot
+  // holds a field `update_draft` would refuse to take back. It escalates, and its inverse never executes.
+  const fields = ["to", "cc", "bcc", "subject", "body"] as const;
   const sets = { to: !!input.to?.length, cc: !!input.cc?.length, bcc: !!input.bcc?.length, subject: !!input.subject?.trim(), body: !!input.body };
   const empty = { to: before.to.length === 0, cc: before.cc.length === 0, bcc: before.bcc.length === 0, subject: !before.subject.trim(), body: !before.body };
-  const unrestorable = (["to", "cc", "bcc", "subject", "body"] as const).filter(field => sets[field] && empty[field]);
-  const undo: GmailUndoUnavailable | undefined = unrestorable.length ? { reason: "undo_would_clear", fields: unrestorable } : undefined;
+  const restore = { to: before.to.map(m => m.address), cc: before.cc.map(m => m.address), bcc: before.bcc.map(m => m.address), subject: before.subject, body: before.body };
+  const unrestorable = fields.filter(field => sets[field] && empty[field]);
+  // Every field the snapshot holds is sent back, each through the same codec as any update.
+  const unsendable = fields.filter(field => !empty[field] && !inputFor("update_draft").safeParse({ draftId, [field]: restore[field] }).success);
+  const undo: GmailUndoUnavailable | undefined = unrestorable.length ? { reason: "undo_would_clear", fields: unrestorable }
+    : unsendable.length ? { reason: "snapshot_not_restorable", fields: unsendable } : undefined;
   const outbound = inputFor("update_draft").safeParse({ draftId, ...(input.to?.length ? { to: to.map(m => m.address) } : {}),
     ...(input.cc?.length ? { cc: cc.map(m => m.address) } : {}), ...(input.bcc?.length ? { bcc: bcc.map(m => m.address) } : {}),
     ...(input.subject?.trim() ? { subject } : {}), ...(input.body ? { body } : {}) });
@@ -484,8 +493,7 @@ async function prepareUpdate(ctx: GmailWriteContext, input: GmailDraftInput, pro
   const currentFingerprint = await gmailDraftFingerprint(current);
   const message = await compose({ from, to, cc, bcc, subject: subject || null, body_text: body });
   // No snapshot is kept for an undo that cannot run.
-  const snapshot = undo ? null : new TextEncoder().encode(JSON.stringify({ to: before.to.map(m => m.address), cc: before.cc.map(m => m.address),
-    bcc: before.bcc.map(m => m.address), subject: before.subject, body: before.body }));
+  const snapshot = undo ? null : new TextEncoder().encode(JSON.stringify(restore));
   return {
     payload: { action: "update", draft_id: draftId, thread_id: isGmailThreadId(current.threadId) ? current.threadId : null, message,
       ...(undo ? { undo_unavailable: undo } : {}) },

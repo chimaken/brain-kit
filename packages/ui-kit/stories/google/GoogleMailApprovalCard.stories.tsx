@@ -3,9 +3,9 @@ import { expect, fn, waitFor, within } from "storybook/test";
 
 import { L } from "../../fixtures/gmail.js";
 import {
-  CREW_BCC, CREW_CC, CREW_TO, DRAFT_ID, EUMAEUS, LONG_BODY, MARKDOWN_BODY, PENELOPE, PREVIOUS_BODY, SPACING_BODY, TELEMACHUS, fullMessage, hiddenMessage,
-  idOnlyTargets, longMessage, loomThread, manyMessage, markdownMessage, matchesFor, minimalMessage, promotionTargets, replyMessage, spacingMessage,
-  suitorTargets, updatedMessage,
+  CREW_BCC, CREW_CC, CREW_TO, DRAFT_ID, EUMAEUS, LONG_BODY, MARKDOWN_BODY, ORIGINAL_BODY, PENELOPE, PREVIOUS_BODY, SPACING_BODY, TELEMACHUS, composedReply,
+  fullMessage, hiddenMessage, idOnlyTargets, longMessage, loomThread, manyMessage, markdownMessage, matchesFor, minimalMessage, promotionTargets, quotedOriginal,
+  replyMessage, spacingMessage, suitorTargets, updatedMessage,
 } from "../../fixtures/gmail-approval.js";
 import { GOOGLE_SEND_RECIPIENT_REFUSAL, GoogleMailApprovalCard, type GoogleMailApprovalCardProps } from "../../src/index.js";
 import { color, font } from "../../src/tokens.js";
@@ -340,6 +340,37 @@ export const DraftReply = meta.story({
 });
 export const DraftReplyNarrow = DraftReply.extend({ ...narrow });
 
+/**
+ * A reply as the host composes it (#4213): Odysseus's text is the body, and
+ * the original Google quotes below the draft, in its own format, is drawn
+ * after it, apart and labelled as Google's. A stranger's words: literal,
+ * inert, a hidden character as its marker, Markdown as text.
+ */
+export const DraftReplyQuoted = meta.story({
+  args: saveArgs({ action: "reply", threadId: "19a1a01f10000005", thread: loomThread, message: composedReply, quotedOriginal, offers: ALWAYS }),
+  ...desktop,
+  play: async ({ canvasElement, parameters }) => {
+    await holds(canvasElement, widthOf(parameters), ["Keep unpicking it at night.", "The loom is still not finished, and they have started counting the nights.",
+      "**Come home** before the last of the wool."]);
+    const card = cardIn(canvasElement);
+    const body = card.querySelector<HTMLElement>("[data-google-body]")!;
+    const quoted = card.querySelector<HTMLElement>("[data-google-quoted-original]")!;
+    await expect(quoted, "the original is drawn").toBeVisible();
+    await expect(body.compareDocumentPosition(quoted) & Node.DOCUMENT_POSITION_FOLLOWING, "after the body").toBeTruthy();
+    await expect(body.contains(quoted), "apart from the body").toBe(false);
+    await expect(quoted.getBoundingClientRect().top, "below the body").toBeGreaterThanOrEqual(body.getBoundingClientRect().bottom);
+    await expect(quoted.querySelector("[data-google-quoted-label]")!.textContent).toBe("Quoted by Google");
+    await expect(quoted.querySelector("[data-google-quoted-note]")!.textContent).toBe("Google adds this below your draft, in its own format. Brain didn't write it.");
+    await expect(drawnBody(body.querySelector("[data-google-body-region]")!), "the body is Brain's text only").toBe(composedReply.body);
+    const region = quoted.querySelector<HTMLElement>("[data-google-quoted-region]")!;
+    await expect(region).toHaveAccessibleName("Quoted original, 5 lines");
+    await expect(drawnBody(region), "the original as written, its hidden character as a marker").toBe(ORIGINAL_BODY.replace("\u200B", "‹U+200B›"));
+    await expect([...region.querySelectorAll(MARKUP)].map((el) => el.outerHTML), "no Markdown is drawn").toEqual([]);
+    await expect(quoted.querySelector("[data-hidden-char]"), "the hidden character is a visible marker").toBeVisible();
+  },
+});
+export const DraftReplyQuotedNarrow = DraftReplyQuoted.extend({ ...narrow });
+
 /** An update: what it replaces, the change in the body, then the whole new body. */
 export const DraftUpdate = meta.story({
   args: saveArgs({ action: "update", draftId: DRAFT_ID, message: updatedMessage, previousBody: PREVIOUS_BODY, replacedAt: { short: "11:02", full: "Sunday 12 July 2026 at 11:02" }, offers: ALWAYS }),
@@ -378,6 +409,32 @@ export const DraftUpdateIrreversible = meta.story({
   },
 });
 export const DraftUpdateIrreversibleNarrow = DraftUpdateIrreversible.extend({ ...narrow });
+
+/**
+ * An update Brain can't undo (#4213): the draft it replaces can't be sent
+ * back to Gmail as it was, so the host classified it irreversible and the
+ * card says why, naming the field, above the change.
+ */
+export const DraftUpdateUndoUnavailable = meta.story({
+  args: saveArgs({ effect: "irreversible", action: "update", draftId: DRAFT_ID, message: updatedMessage, previousBody: PREVIOUS_BODY,
+    replacedAt: { short: "11:02", full: "Sunday 12 July 2026 at 11:02" }, undoUnavailable: { reason: "snapshot_not_restorable", fields: ["body"] } }),
+  ...desktop,
+  play: async ({ canvasElement, args, parameters, userEvent }) => {
+    await holds(canvasElement, widthOf(parameters), ["I've left Ogygia; the raft sails at seven, if the wind holds east."]);
+    const card = cardIn(canvasElement);
+    const notice = card.querySelector<HTMLElement>("[data-google-undo-unavailable]")!;
+    await expect(notice).toBeVisible();
+    await expect(notice.textContent).toBe("Brain can't undo this: Gmail won't take the draft's old body back as it was.");
+    await expect(notice.querySelector("svg"), "the notice carries its glyph, not colour alone").not.toBeNull();
+    await expect(card.querySelector("[data-google-replaces]")!.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING, "after what it replaces").toBeTruthy();
+    await expect(notice.compareDocumentPosition(card.querySelector("[data-google-body-changes]")!) & Node.DOCUMENT_POSITION_FOLLOWING, "before the change").toBeTruthy();
+    await expect(within(card).getByText("Can't be undone")).toBeVisible();
+    await expect(within(card).getByText("Replaces the draft as it is now. Brain can't bring it back.")).toBeVisible();
+    await noStandingChoice(card);
+    await irreversibleKeys(canvasElement, args, userEvent);
+  },
+});
+export const DraftUpdateUndoUnavailableNarrow = DraftUpdateUndoUnavailable.extend({ ...narrow });
 
 /* ── Draft delete ─────────────────────────────────────────────────────── */
 
