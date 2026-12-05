@@ -1124,17 +1124,21 @@ reads:
   (`serverGoogleReadAnsweredSchema`, `packages/ui-sdk/src/schemas.ts`).
 - On the wire types (`ClientToolApproval`, `packages/ui-sdk/src/protocol.ts`):
   `ServerToolApprovalRequest.kind` includes `"google"`, and
-  `ClientToolApproval.forSession` asks for a session grant, valid only with
-  `ALLOW_ONCE` on a card whose `sessionGrant` is `true`.
+  `ClientToolApproval.forSession` asks for a session grant. On a read card it
+  is valid only with `ALLOW_ONCE` when the card's `sessionGrant` is `true`; a
+  mail card's session allowance is in
+  [Google standing admission](wire.md#google-standing-admission-additive-4212).
 - On the backend seam (`GooglePermissionRequest`,
   `packages/ui-sdk/src/server/backend.ts`), from `/server`:
   `GooglePermissionRequest` is a `PermissionRequest` with `kind: "google"` and
-  a `GoogleReadApproval` as its `input`. `PermissionRequest.kind` and the
-  `permission_denied` activity event's `requestKind` include `"google"`.
-  `PermissionDecision`'s allow branch gains `forSession?`, and its deny branch
-  gains `userDenied?`, set when the owner answered a Google card with a deny.
-  A deny without it, or on a card that offers no `DENY_ONCE`, is declined as
-  unanswered.
+  a `GoogleReadApproval` or, for a Gmail write, a `GoogleMailApproval`
+  ([Google write engine contracts](#google-write-engine-contracts-additive-4211))
+  as its `input`. `PermissionRequest.kind` and the `permission_denied` activity
+  event's `requestKind` include `"google"`. `PermissionDecision`'s allow branch
+  gains `forSession?`, and its deny branch gains `userDenied?`, set when the
+  owner answered a Google read card with a deny. A read card's deny without
+  it, or on a read card that offers no `DENY_ONCE`, is declined as unanswered.
+  A mail card's deny declines the write whether or not it carries `userDenied`.
 
 `@schlessera/brain-ui-kit` exports the components that draw it. They take
 props and callbacks only: no client, fetch or store. Every date arrives
