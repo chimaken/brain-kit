@@ -83,6 +83,13 @@ async function runAt(story: Runnable, narrow: boolean, theme: "dark" | "light", 
   });
 }
 
+/** Whether the element's next `scrollend` has fired: the browser's signal that a scroll, its animation included, is over. */
+function nextScrollEnd(el: HTMLElement): () => boolean {
+  let ended = false;
+  el.addEventListener("scrollend", () => { ended = true; }, { once: true });
+  return () => ended;
+}
+
 const STORIES = (Object.entries(stories) as [string, unknown][]).filter((entry): entry is [string, Runnable] => typeof (entry[1] as Runnable | undefined)?.run === "function");
 
 describe("a long body by keyboard", () => {
@@ -105,14 +112,19 @@ describe("a long body by keyboard", () => {
     expect(start, "the cue counts what is below").toBeGreaterThan(10);
     region.focus();
     expect(document.activeElement).toBe(region);
+    // Each key waits for the previous scroll's `scrollend`. Under CPU load, an End pressed while the first
+    // PageDown was still animating left the region at PageDown's stop, 111px from its end, for the whole
+    // watchdog (1 of 6 loaded passes); a settled End always reached the end. The waits are watchdogs.
+    const pageDownEnded = nextScrollEnd(region);
     await userEvent.keyboard("{PageDown}");
-    // Under CPU load a keyboard scroll can still be settling when the poll's one-second default runs out
-    // (a loaded CI pass stopped six lines short of the end), so each wait is a scaled watchdog, not a product timing.
-    await expect.poll(() => region.scrollTop, { message: "PageDown scrolls the body", timeout: watchdogMs(5000) }).toBeGreaterThan(region.clientHeight / 2);
+    await expect.poll(pageDownEnded, { message: "PageDown's scroll ends", timeout: watchdogMs(5000) }).toBe(true);
+    expect(region.scrollTop, "PageDown scrolls the body").toBeGreaterThan(region.clientHeight / 2);
     await expect.poll(more, { message: "the cue counts down", timeout: watchdogMs(5000) }).toBeLessThan(start);
     expect(allow.getAttribute("aria-disabled"), "Allow is not gated on reading").toBeNull();
+    const endEnded = nextScrollEnd(region);
     await userEvent.keyboard("{End}");
-    await expect.poll(() => region.scrollHeight - region.clientHeight - region.scrollTop, { message: "End reaches the end", timeout: watchdogMs(5000) }).toBeLessThanOrEqual(1);
+    await expect.poll(endEnded, { message: "End's scroll ends", timeout: watchdogMs(5000) }).toBe(true);
+    expect(region.scrollHeight - region.clientHeight - region.scrollTop, "End reaches the end").toBeLessThanOrEqual(1);
     await expect.poll(more, { message: "the cue goes at the end", timeout: watchdogMs(5000) }).toBe(0);
     expect(host.querySelector("[data-google-more-lines]")).toBeNull();
     expect(allow.getAttribute("aria-disabled")).toBeNull();
