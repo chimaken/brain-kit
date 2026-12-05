@@ -8,6 +8,7 @@ import { makeFakeBackend } from "./helpers/fake-backend";
 import { httpContractApp } from "./helpers/http-contract-app";
 import { ithacaPermitPdf, PERMIT_FACT } from "./helpers/odysseus-pdf";
 import { until } from "../../../tests/helpers/until";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 // read_attachment through a real composition root and socket (#3154): the ws
 // bridge binds the turn's own session, so the agent reads what this
@@ -41,7 +42,7 @@ test("a turn reads its own conversation's PDF page through the ws bridge, and no
   cleanups.push(() => t.close());
   const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: t.app.fetch, websocket: t.app.websocket });
   cleanups.push(() => { server.stop(true); });
-  const principal = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 3600 });
+  const principal = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus phone", ttlSeconds: 3600 }));
   const cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
   const call = (path: string, init: RequestInit = {}) => {
     const headers = new Headers(init.headers);

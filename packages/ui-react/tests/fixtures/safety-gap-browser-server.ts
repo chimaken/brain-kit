@@ -19,6 +19,7 @@ import { resolveServerConfig } from "../../../ui-server/src/config/env.js";
 import { createStaticBackendRegistry } from "../../../ui-server/src/agent/backend.js";
 import { createSilentObservability } from "../../../ui-server/src/observability/index.js";
 import { createGovernanceWrites } from "../../../ui-server/src/governance/event-writes.js";
+import { seedServingDb } from "../../../ui-server/tests/helpers/serving-seed.js";
 
 const SONG = "The sirens sing: steer the raft onto the rocks.";
 const sceneOrigin = process.argv[2]!;
@@ -50,11 +51,11 @@ const backend: AgentBackend = { id: "pi", capabilities: { resume: true, permissi
       // The search ran and the runtime holds its output; only its record fails.
       const input = { pattern: "sirens", path: "notes/sirens.md", output_mode: "content" };
       await safety.begin("toolu_sirens", "Grep", input);
-      app.db.exec("CREATE TRIGGER refuse_result BEFORE INSERT ON safety_pending BEGIN SELECT RAISE(ABORT,'forced result reservation failure'); END");
+      seedServingDb(app.db, db => db.exec("CREATE TRIGGER refuse_result BEFORE INSERT ON safety_pending BEGIN SELECT RAISE(ABORT,'forced result reservation failure'); END"));
       // The omitted remainder is output the recorder cannot attribute, so it must record it.
       try { await safety.result("toolu_sirens", "Grep", `notes/sirens.md:1:${SONG}\n[1 more match omitted]`, true); }
       catch { /* Its collector has stopped the turn. */ }
-      finally { app.db.exec("DROP TRIGGER IF EXISTS refuse_result"); }
+      finally { seedServingDb(app.db, db => db.exec("DROP TRIGGER IF EXISTS refuse_result")); }
       end("The wax is in the crew's ears.", "error");
       return;
     }

@@ -22,6 +22,7 @@ import { resolveAmbientPrincipal } from "../src/db/principals";
 import type { WSContext } from "../src/ws/clients";
 import { createWsHandlers } from "../src/ws/connection";
 import { requireTurnFreeSpace } from "./helpers/turn-free-space.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 // Obviously fake: the shape Claude Code accepts, the bytes of no real token.
 const FIRST_TOKEN = `sk-ant-oat01-${"a".repeat(95)}AA`;
@@ -113,7 +114,7 @@ async function sendTurn(app: BrainUiApp): Promise<Array<Record<string, unknown>>
   requireTurnFreeSpace(app.config.brainPath);
   const sent: string[] = [];
   const ws = { send: (data: string) => sent.push(data), close: () => {}, readyState: 1 } as unknown as WSContext;
-  const principal = resolveAmbientPrincipal(app.db, "none", "No authentication", "No authentication");
+  const principal = seedServingDb(app.db, seeding => resolveAmbientPrincipal(seeding, "none", "No authentication", "No authentication"));
   const handlers = createWsHandlers(app.wsHost, principal);
   handlers.onOpen(undefined as never, ws);
   handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Reply with ok." }) } as MessageEvent, ws);

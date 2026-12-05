@@ -14,6 +14,7 @@ import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
 import { generateWav, AUDIO_FIXTURES } from "./browser/offline/audio-fixtures.ts";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.ts";
+import { seedServingDb } from "../../ui-server/tests/helpers/serving-seed.js";
 
 // Warm auth expiry (#1018): real password routes, WebSocket revocation,
 // Chromium microphone and IndexedDB. A held transaction proves that capture
@@ -310,7 +311,7 @@ async function expire(page: Page, kind: "401" | "1008" | "revoke") {
   if (kind === "revoke") {
     expect(await page.evaluate(async () => (await fetch("/api/auth/logout", {method:"POST"})).status)).toBe(200);
   } else {
-    host!.app.db.run("UPDATE principals SET expires_at = ? WHERE revoked_at IS NULL AND kind = 'owner'", [Date.now() - 1]);
+    seedServingDb(host!.app.db, seeding => seeding.run("UPDATE principals SET expires_at = ? WHERE revoked_at IS NULL AND kind = 'owner'", [Date.now() - 1]));
     if (kind === "1008") {
       const ids = host!.app.db.query("SELECT id FROM principals WHERE kind='owner'").all() as {id:string}[];
       host!.app.wsHost.revokePrincipals(ids.map((r) => r.id), 1008, "Session expired");

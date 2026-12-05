@@ -35,6 +35,7 @@ import { queryGovernanceEvents } from "../src/governance/events.js";
 import { createWsHandlers } from "../src/ws/connection.js";
 import type { WSContext } from "../src/ws/clients.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 /** The hosted report's command: a compound shell line ending in a raw API read. */
 const COMMAND = "cd /srv/ithaca && curl -s https://api.github.com/repos/odysseus/ithaca/issues?per_page=1";
@@ -110,7 +111,7 @@ async function hostedApp(release: () => Promise<void> = async () => {}) {
   const observability = createRecordingObservability();
   const app = await createApp({ config: resolveServerConfig({ BRAIN_PATH: brain, DB_PATH: resolve(root, "ui.db"), HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test",
     BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry: createStaticBackendRegistry([backend], backend.id), observability });
-  const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus network", ttlSeconds: 60 });
+  const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus network", ttlSeconds: 60 }));
   /** One browser connection through the real WebSocket handlers. */
   const client = async () => {
     const handlers = createWsHandlers(app.wsHost, principal), frames: Frame[] = [];

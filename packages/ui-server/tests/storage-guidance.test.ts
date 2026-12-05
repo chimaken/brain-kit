@@ -14,13 +14,14 @@ import { createPushSender } from "../src/activity/push-sender.js";
 import { aggregateCollection, RECENT, hashScope, type Aggregate } from "../src/storage/history-model.js";
 import { exportInboxSnapshot, restoreInboxSnapshot } from "../src/inbox/snapshot.js";
 import { httpContractApp } from "./helpers/http-contract-app.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
 
 test("mounted named history and guidance are read-only and require current human-owner authority", async () => {
   const secret = "storage-odysseus-history-secret-0123456789";
   const f = await httpContractApp({ env: { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash", COOKIE_SECRET: secret, BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1" } }); cleanup.push(() => f.close());
-  const owner = createPrincipal(f.app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }), agent = createPrincipal(f.app.db, { authMethod: "delegated", createdBy: owner.id, label: "Athena", ttlSeconds: 3600 });
+  const owner = seedServingDb(f.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 })), agent = seedServingDb(f.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", createdBy: owner.id, label: "Athena", ttlSeconds: 3600 }));
   const cookie = async (id: string) => (await generateSignedCookie("brain_ui_session", id, secret)).split(";")[0]!;
   const ownerHeaders = { cookie: await cookie(owner.id) }, agentHeaders = { cookie: await cookie(agent.id) };
   const count = () => f.app.db.query("SELECT COUNT(*) AS count FROM storage_scan_leases").get();
@@ -41,7 +42,7 @@ test("mounted named history and guidance are read-only and require current human
   expect(history.observations[0]).toMatchObject({ tier: "six-hour", source: "refresh", basis: "storage-v1", at: status.snapshot.observedAt });
   expect(history.observations[0].capacities[0]).toHaveProperty("owners.app.logical");
   const text = JSON.stringify(history); expect(text).not.toContain(f.brainPath); expect(text).not.toContain("notes/arrival.md"); expect(text).not.toContain("salt");
-  revokePrincipal(f.app.db, owner.id, Date.now());
+  seedServingDb(f.app.db, seeding => revokePrincipal(seeding, owner.id, Date.now()));
   for (const path of ["/api/storage/history", "/api/storage/guidance"]) expect((await f.fetch(path, { headers: ownerHeaders })).status, "STORAGE_GUIDANCE_REVOKED").toBe(401);
 });
 

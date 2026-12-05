@@ -13,6 +13,7 @@ import { createInboxStore } from "../src/inbox/store.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { createTestApp, type TestApp } from "./helpers/test-app.js";
+import { seedServingDb, writableTestConnection } from "./helpers/serving-seed.js";
 
 const SECRET = "intake-fixture-cookie-secret-0123456789";
 let fixture: TestApp;
@@ -25,7 +26,7 @@ beforeAll(async () => {
     observability: createRecordingObservability(),
     registry: createStaticBackendRegistry([backend], backend.id),
   } });
-  const principal = createPrincipal(fixture.app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
+  const principal = seedServingDb(fixture.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }));
   principalId = principal.id;
   cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
 });
@@ -98,7 +99,7 @@ test("racing mounted shares retain one staging area and immutable principal prov
   expect(snapshot.threads.length - before.threads.length).toBe(1);
   const receipt = fixture.app.db.query("SELECT source, principal_id, state FROM inbox_intake_receipts WHERE staging_id = ?").get(bodies[0].id);
   expect(receipt).toEqual({ source: "share", principal_id: principalId, state: "committed" });
-  expect(() => fixture.app.db.query("UPDATE inbox_intake_receipts SET principal_id = 'forged' WHERE staging_id = ?").run(bodies[0].id)).toThrow("immutable");
+  expect(() => seedServingDb(fixture.app.db, db => db.query("UPDATE inbox_intake_receipts SET principal_id = 'forged' WHERE staging_id = ?").run(bodies[0].id))).toThrow("immutable");
   const dirs = await readdir(join(fixture.brainPath, ".brain-ui/inbox"));
   expect(dirs.filter(id => bodies.some(body => body.id === id))).toEqual([bodies[0].id]);
   expect(dirs).toHaveLength(snapshot.items.length);
@@ -137,7 +138,7 @@ test("staging followed by a database failure rolls back work and compensates fil
   const before = createInboxStore(db).snapshot();
   const dirs = await readdir(join(fixture.brainPath, ".brain-ui/inbox"));
   // The fault must reach the worker's write connection as well as this reader.
-  db.exec("CREATE TRIGGER intake_fail BEFORE INSERT ON inbox_threads BEGIN SELECT RAISE(ABORT, 'fixture DB failure'); END");
+  seedServingDb(db, () => db.exec("CREATE TRIGGER intake_fail BEFORE INSERT ON inbox_threads BEGIN SELECT RAISE(ABORT, 'fixture DB failure'); END"));
   try {
     const failed = await share("https://example.org/odysseus-retry");
     expect(failed.status).toBe(500);
@@ -145,7 +146,7 @@ test("staging followed by a database failure rolls back work and compensates fil
     expect(createInboxStore(db).snapshot()).toEqual(before);
     expect((await readdir(join(fixture.brainPath, ".brain-ui/inbox"))).sort()).toEqual(dirs.sort());
     expect(db.query("SELECT COUNT(*) AS n FROM inbox_intake_receipts WHERE state != 'committed'").get()).toEqual({ n: 0 });
-  } finally { db.exec("DROP TRIGGER intake_fail"); }
+  } finally { seedServingDb(db, () => db.exec("DROP TRIGGER intake_fail")); }
   expect((await share("https://example.org/odysseus-retry")).status).toBe(201);
   expect(createInboxStore(db).snapshot().items.length - before.items.length).toBe(1);
 });
@@ -155,8 +156,10 @@ test("recovery compensates an abandoned preparation and preserves committed byte
   const dir = join(fixture.brainPath, ".brain-ui/inbox", id);
   await mkdir(dir, { recursive: true });
   await writeFile(join(dir, "meta.json"), "abandoned bytes");
-  fixture.app.db.query("INSERT INTO inbox_intake_receipts (staging_id, source, principal_id, dedup_key, content_hash, created_at, reconcile_after, state) VALUES (?, 'share', ?, 'share:abandoned', 'hash', 0, 0, 'preparing')").run(id, principalId);
-  const intake = createInboxIntake(fixture.app.db, fixture.brainPath);
+  seedServingDb(fixture.app.db, seeding => seeding.query("INSERT INTO inbox_intake_receipts (staging_id, source, principal_id, dedup_key, content_hash, created_at, reconcile_after, state) VALUES (?, 'share', ?, 'share:abandoned', 'hash', 0, 0, 'preparing')").run(id, principalId));
+  // A second intake of the test's own, writing on a connection of its own.
+  const writable = writableTestConnection(fixture.app.db);
+  const intake = createInboxIntake(writable, fixture.brainPath);
   try {
     await intake.reconcile();
     expect(await Bun.file(join(dir, "meta.json")).exists()).toBe(false);
@@ -167,7 +170,7 @@ test("recovery compensates an abandoned preparation and preserves committed byte
     await utimes(committedDir, new Date(0), new Date(0));
     await pruneShareStaging(fixture.brainPath, Date.now(), undefined, intake.protectedIds());
     expect(await Bun.file(join(committedDir, "meta.json")).exists()).toBe(true);
-  } finally { await intake.close(); }
+  } finally { await intake.close(); writable.close(); }
 });
 
 test("authority overrides are rejected by both mounted endpoints", async () => {
@@ -187,11 +190,11 @@ test("the operational database independently refuses a duplicate intake key", as
   expect(row).not.toBeNull();
   const copy = { ...row, id: crypto.randomUUID(), data_json: JSON.stringify({ ...JSON.parse(row.data_json as string), id: crypto.randomUUID() }) };
   const columns = Object.keys(copy);
-  expect(() => db.query(`INSERT INTO inbox_items (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...Object.values(copy))).toThrow("UNIQUE constraint failed: inbox_items.dedup_key");
+  expect(() => seedServingDb(db, () => db.query(`INSERT INTO inbox_items (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(...Object.values(copy)))).toThrow("UNIQUE constraint failed: inbox_items.dedup_key");
 });
 
 test("revocation while the mounted route awaits its body prevents intake", async () => {
-  const principal = createPrincipal(fixture.app.db, { authMethod: "delegated", createdBy: principalId, label: "Odysseus pending upload", ttlSeconds: 3600 });
+  const principal = seedServingDb(fixture.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", createdBy: principalId, label: "Odysseus pending upload", ttlSeconds: 3600 }));
   const pendingCookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
   let pulled!: () => void;
   const reading = new Promise<void>(resolve => { pulled = resolve; });
@@ -204,7 +207,7 @@ test("revocation while the mounted route awaits its body prevents intake", async
   const before = createInboxStore(fixture.app.db).snapshot();
   const response = fixture.fetch("/api/queue", { method: "POST", headers: { cookie: pendingCookie, "content-type": "application/json" }, body });
   await reading;
-  revokePrincipal(fixture.app.db, principal.id, Date.now());
+  seedServingDb(fixture.app.db, seeding => revokePrincipal(seeding, principal.id, Date.now()));
   release();
   expect((await response).status).toBe(401);
   expect(createInboxStore(fixture.app.db).snapshot()).toEqual(before);
@@ -231,7 +234,7 @@ test("real CLI queues trusted work, survives a lost response and rejects wrong, 
   } });
   const origin = server.url.origin;
   const credentialFile = join(fixture.brainPath, "queue-credential.json");
-  const principal = createPrincipal(fixture.app.db, { authMethod: "delegated", createdBy: principalId, label: "Odysseus CLI", ttlSeconds: 3600 });
+  const principal = seedServingDb(fixture.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", createdBy: principalId, label: "Odysseus CLI", ttlSeconds: 3600 }));
   const rawCookie = decodeURIComponent((await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!.split("=").slice(1).join("="));
   await writeFile(credentialFile, JSON.stringify({ server: origin, cookie: rawCookie }), { mode: 0o600 });
   try {
@@ -271,7 +274,7 @@ test("real CLI queues trusted work, survives a lost response and rejects wrong, 
     await chmod(credentialFile, 0o644);
     expect((await runCli(origin, credentialFile)).body.error?.code).toBe("credential_file_invalid");
     await chmod(credentialFile, 0o600);
-    revokePrincipal(fixture.app.db, principal.id, Date.now());
+    seedServingDb(fixture.app.db, seeding => revokePrincipal(seeding, principal.id, Date.now()));
     expect((await runCli(origin, credentialFile)).body.error?.code).toBe("unauthorized");
     expect(startedTurns).toBe(0);
     expect(await Bun.file(join(fixture.brainPath, ".brain-index", "brain.db")).exists()).toBe(false);

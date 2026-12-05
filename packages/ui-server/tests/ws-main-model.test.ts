@@ -15,6 +15,7 @@ import { createPrincipal } from "../src/db/principals.js";
 import type { WSContext } from "../src/ws/clients.js";
 import { queryGovernanceEvents } from "../src/governance/events.js";
 import { until as waitFor } from "../../../tests/helpers/until";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const promotion = (source: string) => ({ kind: "promotion_refused" as const, source,
   originalLink: source, reason: "missing" as const, bytes: null, limitBytes: null });
@@ -54,7 +55,7 @@ for (const cancel of [false, true]) test(`runtime main identity preserves earlie
   } });
   const app = await createFixtureApp({ config: resolveServerConfig({ BRAIN_PATH: brain, DB_PATH: resolve(root, "ui.db"), HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }), registry: createStaticBackendRegistry([backend], backend.id) });
   try {
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 60 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 60 }));
     const sent: string[] = [], ws = { send: (text: string) => sent.push(text), close() {}, readyState: 1 } as WSContext;
     const handlers = createWsHandlers(app.wsHost, principal); await handlers.onOpen(undefined as never, ws);
     const send = (message: object) => handlers.onMessage({ data: JSON.stringify(message) } as MessageEvent, ws);
@@ -83,7 +84,7 @@ for (const cancel of [false, true]) test(`runtime main identity preserves earlie
       expect(resumedIdentity, "MODEL_RESUMED_TURN_NOT_ENRICHED_BY_OLD_BRIDGE").toBeNull();
       expect(admissions).toEqual(["recording", "recording"]);
       expect(helperModels).toEqual([null, null]);
-      app.db.query("INSERT INTO activity_run_rollups(run_id,origin,name,session_id,started_at,cost_usd,effective_cost_usd,input_tokens) VALUES('retained','session','invoke_agent','ithaca',?,4000,0,1)").run(Date.now());
+      seedServingDb(app.db, db => db.query("INSERT INTO activity_run_rollups(run_id,origin,name,session_id,started_at,cost_usd,effective_cost_usd,input_tokens) VALUES('retained','session','invoke_agent','ithaca',?,4000,0,1)").run(Date.now()));
       send({ type: "chat_message", sessionId: "ithaca", text: "Review Ithaca", requestId: "refused" });
       await waitFor(() => sent.some(text => { const frame = JSON.parse(text); return frame.type === "error" && frame.requestId === "refused"; }) && !app.wsHost.coordinator.isTurnActive(), undefined, 10_000);
       expect(started, "MODEL_DEFAULT_REFUSAL_PRECEDES_RUNTIME").toBe(2);

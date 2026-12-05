@@ -42,6 +42,7 @@ for (const operation of ["POST /api/track-upload", "GET /api/tracks"]) test(`mou
 import { generateSignedCookie } from "hono/cookie";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createPrincipal } from "../src/db/principals";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 // #1391 retired the daily briefing's script route. The proof has to stand
 // behind a live owner cookie: without one the auth guard answers 401 for any
@@ -57,7 +58,7 @@ test("retired POST /api/brain/whatsup is absent behind authentication and runs n
       mkdirSync(join(t.brainPath, rel), { recursive: true });
       writeFileSync(join(t.brainPath, rel, "whatsup.ts"), `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "ran");\n`);
     }
-    const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 });
+    const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 }));
     const cookie = (await generateSignedCookie("brain_ui_session", owner.id, secret)).split(";")[0]!;
     const headers = { cookie, origin: "http://localhost", host: "localhost" };
 

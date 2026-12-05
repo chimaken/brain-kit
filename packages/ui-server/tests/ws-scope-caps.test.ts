@@ -20,6 +20,7 @@ import { scopePiProgress } from "./helpers/scope-pi-progress.js";
 import { requireTurnFreeSpace } from "./helpers/turn-free-space.js";
 import { until } from "../../../tests/helpers/until";
 import type { ServerMessage, ScopeCapReceipt } from "@schlessera/brain-ui-sdk/protocol";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const wait = (check: () => boolean, detail: () => unknown) => until(check, () => JSON.stringify(detail()), 8000);
 const cases = (["claude", "pi"] as const).flatMap(adapter => [false, true].map(voice => ({ adapter, voice, overshoot: false })));
@@ -103,7 +104,7 @@ for (const { adapter, voice, overshoot } of cases) test(`${adapter}: ${overshoot
     requireTurnFreeSpace(brain);
     app = await createApp({ config: resolveServerConfig({ BRAIN_PATH: brain, DB_PATH: join(root, "ui.db"), HOST: "127.0.0.1", AUTH_MODE: "none", NODE_ENV: "test", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
       registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability() });
-    const principal = createPrincipal(app.db, { authMethod: "password", label: "Athena scope", ttlSeconds: 60 });
+    const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Athena scope", ttlSeconds: 60 }));
     const ws = { send: (raw: string) => {
       const frame = JSON.parse(raw);
       if (frame.type === "tool_use_start" && !runningHeartbeat) runningHeartbeat = heartbeatSize();

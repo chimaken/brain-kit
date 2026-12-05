@@ -30,6 +30,7 @@ import { createPrincipal } from "../src/db/principals.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { SENTINEL, summary } from "./helpers/compute-host-fixture.js";
 import { until } from "../../../tests/helpers/until";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 type Script = (bridge: Parameters<AgentBackend["startTurn"]>[0]["bridge"], signal: AbortSignal, turn: number) => Promise<void>;
 
@@ -60,7 +61,7 @@ async function hosted(backendId: "claude" | "pi", scripts: Script[]) {
         clock: { now: () => vendor.now } },
       driver: { initialDelayMs: 5, maxDelayMs: 20 },
     } });
-  const principal = createPrincipal(app.db, { authMethod: "password", label: `Odysseus compute ${backendId}`, ttlSeconds: 60 });
+  const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: `Odysseus compute ${backendId}`, ttlSeconds: 60 }));
   const handlers = createWsHandlers(app.wsHost, principal), sent: string[] = [];
   const ws = { send: (text: string) => sent.push(text), close() {}, readyState: 1 } as WSContext;
   await handlers.onOpen(undefined as never, ws);

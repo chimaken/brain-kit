@@ -12,6 +12,7 @@ import { createPrincipal } from "../src/db/principals";
 import { createDraftStore, DraftError, type DraftStore } from "../src/drafts/store";
 import { storeOriginal } from "./helpers/attachment-fixture";
 import { httpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 // The outgoing snapshot list of the #3155 G1 A ruling (#3588): up to ten
 // snapshots per chat across its drafts, tabs and devices; only the save that
@@ -240,7 +241,7 @@ test("two devices at nine snapshots save at the same moment: exactly one is admi
   } });
   cleanups.push(() => t.close());
   const device = async (label: string) => {
-    const principal = createPrincipal(t.app.db, { authMethod: "password", label, ttlSeconds: 3600 });
+    const principal = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label, ttlSeconds: 3600 }));
     const cookie = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
     return (draftId: string, ifMatch: number, key: string, snapshots: DraftSnapshotWrite[]) => t.fetch(`/api/drafts/${draftId}`, {
       method: "PUT",

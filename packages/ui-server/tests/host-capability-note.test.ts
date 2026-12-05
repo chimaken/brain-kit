@@ -15,6 +15,7 @@ import { createWsHandlers } from "../src/ws/connection.js";
 import type { WSContext } from "../src/ws/clients.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { fakeLiveProvider, SILENCE } from "./helpers/live-conversation.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 async function until(check:()=>boolean, diagnostic:()=>unknown) {const end=Date.now()+5000;while(!check()){if(Date.now()>end)throw new Error(JSON.stringify(diagnostic()));await Bun.sleep(5);}}
 
@@ -27,7 +28,7 @@ test("actual hosted admission supplies only real journal/revert capabilities, in
  const backend=makeFakeBackend({id:"capability-note",startTurn:async req=>{requests.push(req);const sessionId=`sess-ithaca-${requests.length}`;req.bridge.emit({type:"session_info",sessionId,isNew:true});req.bridge.emit({type:"text_delta",text:"Athena records the return."});req.bridge.emit({type:"result",sessionId,outcome:"success",durationMs:1,numTurns:1,isError:false});}});
  const registry=createStaticBackendRegistry([backend],backend.id);
  const app=await createApp({config:resolveServerConfig({BRAIN_PATH:brain,DB_PATH:resolve(root,"ui.db"),HOST:"127.0.0.1",AUTH_MODE:"none",NODE_ENV:"test",BRAIN_UI_MODEL_DISCOVERY:"0",BRAIN_UI_PRICING_DISCOVERY:"0"}),registry,conversationProvider:live.provider,observability:createRecordingObservability()});
- const principal=createPrincipal(app.db,{authMethod:"password",label:"Odysseus note",ttlSeconds:60}), extraHosts:WsHost[]=[];
+ const principal=seedServingDb(app.db, seeding => createPrincipal(seeding,{authMethod:"password",label:"Odysseus note",ttlSeconds:60})), extraHosts:WsHost[]=[];
  async function connect(host:WsHost){const handlers=createWsHandlers(host,principal),sent:string[]=[],ws={send:(text:string)=>sent.push(text),close(){},readyState:1} as WSContext;await handlers.onOpen(undefined as never,ws);return{handlers,ws,sent,send(frame:unknown){handlers.onMessage({data:JSON.stringify(frame)} as MessageEvent,ws);},close(){handlers.onClose({code:1000} as CloseEvent,ws);}};}
  async function chat(host:WsHost){const seen=requests.length,connection=await connect(host);connection.send({type:"chat_message",text:"Record the return to Ithaca",requestId:`note-${seen}`});await until(()=>requests.length===seen+1&&!host.coordinator.isTurnActive(),()=>connection.sent);connection.close();return requests.at(-1)!;}
  async function liveChat(host:WsHost) {

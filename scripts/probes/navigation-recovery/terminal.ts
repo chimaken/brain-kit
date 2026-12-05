@@ -1,4 +1,5 @@
 import { createHarness } from "./harness.ts";
+import { seedServingDb } from "../../../packages/ui-server/tests/helpers/serving-seed.ts";
 const { app, results, reset, open, persist, close, controls, origin } =
   await createHarness("terminal");
 try {
@@ -68,15 +69,14 @@ try {
     nextRuns,
   });
   const historyRun = terminal.history[0].runId;
-  app.db
-    .query(
+  // What detail pruning leaves; the serving connection is read-only, so the probe seeds it.
+  seedServingDb(app.db, (db) => {
+    db.query(
       "DELETE FROM activity_events WHERE span_id IN (SELECT span_id FROM activity_spans WHERE run_id = ?)"
-    )
-    .run(historyRun);
-  app.db.query("DELETE FROM activity_spans WHERE run_id = ?").run(historyRun);
-  app.db
-    .query("UPDATE activity_run_rollups SET detail_pruned = 1 WHERE run_id = ?")
-    .run(historyRun);
+    ).run(historyRun);
+    db.query("DELETE FROM activity_spans WHERE run_id = ?").run(historyRun);
+    db.query("UPDATE activity_run_rollups SET detail_pruned = 1 WHERE run_id = ?").run(historyRun);
+  });
   const pruned = await fetch(`${origin}/api/activity/runs/${historyRun}`);
   const missing = await fetch(`${origin}/api/activity/runs/never-existed`);
   results.host.push({

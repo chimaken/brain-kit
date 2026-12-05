@@ -4,6 +4,7 @@ import { SpeechTranscriptionError, type SpeechProvider } from "@schlessera/brain
 import { httpContractApp } from "./helpers/http-contract-app";
 import { MAX_TRANSCRIPTION_BYTES } from "../src/routes/transcriptions";
 import { createDeepgramSpeechProvider } from "../src/voice/speech-providers";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const audio = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
@@ -149,8 +150,8 @@ test("agent principals cannot read or trigger transcription; revocation during u
   let calls = 0;
   const t = await httpContractApp({ env: { AUTH_MODE: "password", COOKIE_SECRET: secret, BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash", VOICE_PROVIDER: "fixture-speech" }, speechProvider: fake(async () => { calls++; return { text: "Ithaca" }; }) });
   try {
-    const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 });
-    const agent = createPrincipal(t.app.db, { authMethod: "delegated", label: "Eurylochus delegate", createdBy: owner.id, ttlSeconds: 3600 });
+    const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 }));
+    const agent = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", label: "Eurylochus delegate", createdBy: owner.id, ttlSeconds: 3600 }));
     const cookie = async (id: string) => (await generateSignedCookie("brain_ui_session", id, secret)).split(";")[0]!;
     const agentCookie = await cookie(agent.id); const ownerCookie = await cookie(owner.id); const id = randomUUID();
     for (const method of ["GET", "PUT", "DELETE"]) {
@@ -162,7 +163,7 @@ test("agent principals cannot read or trigger transcription; revocation during u
     const reading = Promise.withResolvers<void>();
     const body = new ReadableStream<Uint8Array>({ start(c) { c.enqueue(audio); close = () => c.close(); }, pull() { reading.resolve(); } });
     const pending = t.fetch(path(id), { ...put(audio, { cookie: ownerCookie }), body, duplex: "half" } as RequestInit);
-    await reading.promise; revokePrincipal(t.app.db, owner.id, Date.now()); close();
+    await reading.promise; seedServingDb(t.app.db, seeding => revokePrincipal(seeding, owner.id, Date.now())); close();
     expect((await pending).status, "recheck after reading body").toBe(401);
     expect(calls).toBe(0); expect(t.app.db.query("SELECT * FROM recording_transcriptions").all()).toHaveLength(0);
   } finally { await t.close(); }
@@ -193,13 +194,13 @@ test("startup recovery makes outstanding attempts terminal and retains done rece
     const id = randomUUID(); const done = await (await t.fetch(path(id), put())).json();
     const row = t.app.db.query("SELECT account_key, principal_id FROM recording_transcriptions WHERE recording_id = ?").get(id) as { account_key: string; principal_id: string };
     const interrupted = randomUUID();
-    t.app.db.query("INSERT INTO recording_transcriptions (recording_id, account_key, principal_id, sha256, status, attempt_id) VALUES (?, ?, ?, ?, 'transcribing', 'crashed-attempt')").run(interrupted, row.account_key, row.principal_id, hash(audio));
-    createTranscriptionStore(t.app.db, createAccountPartitionKeys(t.app.db, t.brainPath, "none"));
+    seedServingDb(t.app.db, seeding => seeding.query("INSERT INTO recording_transcriptions (recording_id, account_key, principal_id, sha256, status, attempt_id) VALUES (?, ?, ?, ?, 'transcribing', 'crashed-attempt')").run(interrupted, row.account_key, row.principal_id, hash(audio)));
+    seedServingDb(t.app.db, seeding => createTranscriptionStore(seeding, createAccountPartitionKeys(seeding, t.brainPath, "none")));
     const unknown = await (await t.fetch(path(interrupted))).json();
     expect(unknown.status, "restart never redispatches possibly processed audio").toBe("outcome_unknown");
     expect(unknown.failures).toEqual([{ reason: "outcome_unknown", retryable: false, attemptId: "crashed-attempt" }]);
     expect((await t.fetch(`${path(interrupted)}?retry=crashed-attempt`, put())).status).toBe(409);
-    t.app.db.query("DELETE FROM principals WHERE id = ?").run(row.principal_id);
+    seedServingDb(t.app.db, seeding => seeding.query("DELETE FROM principals WHERE id = ?").run(row.principal_id));
     expect(await (await t.fetch(path(id), put())).json(), "new login principal reuses durable same-account result").toEqual(done);
     expect(calls).toBe(1);
   } finally { await t.close(); }

@@ -20,6 +20,7 @@ import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/nat
 import { createPrincipal } from "../../ui-server/src/db/principals.js";
 import { makeFakeBackend } from "../../ui-server/tests/helpers/fake-backend.ts";
 import { fakeLiveProvider, type FakeLiveSession } from "../../ui-server/tests/helpers/live-conversation.ts";
+import { seedServingDb } from "../../ui-server/tests/helpers/serving-seed.js";
 
 const executablePath = [process.env.PUPPETEER_EXECUTABLE_PATH, process.env.BRAIN_UI_CHROME_PATH,
   "/usr/bin/google-chrome-stable", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"]
@@ -118,7 +119,7 @@ beforeAll(async () => {
   await writeFile(resolve(assets, "index.html"), '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"><title>Odysseus Start card</title><link rel="stylesheet" href="/kit.css"><link rel="stylesheet" href="/app.css"><style>html,body,#app{height:100%;margin:0}#app{display:flex;flex-direction:column}body{background:var(--bk-color-canvas);color:var(--bk-color-ink)}</style></head><body><div id="app"></div><script type="module" src="/client.js"></script></body></html>');
   for (const [name, pkg] of [["kit.css", "ui-kit"], ["app.css", "ui-react"]]) await writeFile(resolve(assets, name!), await readFile(resolve(repo, `packages/${pkg}/dist/styles.css`)));
   await start(["gemini-live", "gpt-live"]);
-  const principal = createPrincipal(app!.db, { authMethod: "password", label: "Penelope's phone", ttlSeconds: 3600 });
+  const principal = seedServingDb(app!.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Penelope's phone", ttlSeconds: 3600 }));
   owner = (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!.slice("brain_ui_session=".length);
   browser = await hook.phase("chrome-launch", () => chromium.launch({ executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] }));
 }, 240_000);

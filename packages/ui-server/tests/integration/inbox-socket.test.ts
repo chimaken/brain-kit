@@ -12,6 +12,7 @@ import { resolveServerConfig } from "../../src/config/env.js";
 import { createStaticBackendRegistry } from "../../src/agent/backend.js";
 import { createSilentObservability } from "../../src/observability/index.js";
 import { makeFakeBackend } from "../helpers/fake-backend.js";
+import { seedServingDb } from "../helpers/serving-seed.js";
 
 // The monorepo includes lib.dom, whose constructor omits Bun's documented
 // headers overload (bun-types/globals.d.ts). The real runtime supplies it.
@@ -45,7 +46,7 @@ async function start(path: string) {
   return { app, url: `ws://127.0.0.1:${server.port}/ws`, close, starts: () => starts };
 }
 async function connect(running: Awaited<ReturnType<typeof start>>, delayExecuteProjection = false) {
-  const principal = createPrincipal(running.app.db, { authMethod: "password", label: "Example browser", ttlSeconds: 3600 });
+  const principal = seedServingDb(running.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Example browser", ttlSeconds: 3600 }));
   const cookie = await serializeSigned("brain_ui_session", principal.id, SECRET);
   const frames: ServerMessage[] = [];
   const errors: string[] = [];
@@ -251,9 +252,9 @@ describe("durable inbox over real authenticated sockets", () => {
 
 test("two real clients resolve stored work once, converge both views and make zero backend calls", async () => {
   const path = directory(), running = await start(path), store = createInboxStore(running.app.db);
-  const source = ingest(store, "resolution"), decision = action("decision", source.thread.id);
-  store.commit([{ kind: "item", item: decision }, { kind: "transition", itemId: source.item.id, expectedVersion: 1, to: "claimed", leaseUntil: Date.now() + 600_000 },
-    { kind: "transition", itemId: source.item.id, expectedVersion: 2, to: "blocked", blockedByItemId: decision.id }]);
+  const source = seedServingDb(running.app.db, () => ingest(store, "resolution")), decision = action("decision", source.thread.id);
+  seedServingDb(running.app.db, () => store.commit([{ kind: "item", item: decision }, { kind: "transition", itemId: source.item.id, expectedVersion: 1, to: "claimed", leaseUntil: Date.now() + 600_000 },
+    { kind: "transition", itemId: source.item.id, expectedVersion: 2, to: "blocked", blockedByItemId: decision.id }]));
   // Resolve the Action before one client's native execute frame enters its projection.
   // This preserves the delivery race even when the socket callbacks run in one burst.
   const first = await connect(running), second = await connect(running, true);
@@ -279,9 +280,9 @@ test("two real clients resolve stored work once, converge both views and make ze
 
 test("mounted decision routing fails closed for exact operations until current server authority is installed", async () => {
   const path = directory(), running = await start(path), store = createInboxStore(running.app.db);
-  const source = ingest(store, "authority"), decision = action("authority-decision", source.thread.id);
+  const source = seedServingDb(running.app.db, () => ingest(store, "authority")), decision = action("authority-decision", source.thread.id);
   decision.options[0]!.effect = { kind: "enqueue", payload: { instruction: "Write the note", operation: { toolName: "write", input: { path: "notes/harbor.md" }, targetPath: "notes/harbor.md" } } };
-  store.commit([{ kind: "item", item: decision }]);
+  seedServingDb(running.app.db, () => store.commit([{ kind: "item", item: decision }]));
   const client = await connect(running);
   expect(client.client.send({ type: "inbox_resolve", itemId: decision.id, optionId: "accept" })).toBe(true);
   expect(await waitFor(() => client.frames.some(frame => frame.type === "error" && frame.code === "INBOX_DECISION_REFUSED"))).toBe(true);

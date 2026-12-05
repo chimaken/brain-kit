@@ -3,13 +3,14 @@ import { generateSignedCookie } from "hono/cookie";
 import { registerPushHandlers, type PushCapableScope } from "@schlessera/brain-ui-sdk/push-handlers";
 import { createPrincipal } from "../src/db/principals";
 import { httpContractApp, type HttpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SECRET = "http-principal-fixture-secret-0123456789";
 async function cookie(id: string) {
   return (await generateSignedCookie("brain_ui_session", id, SECRET)).split(";")[0]!;
 }
 async function acting(t: HttpContractApp, createdBy?: string) {
-  const principal = createPrincipal(t.app.db, { authMethod: createdBy ? "delegated" : "password", ...(createdBy ? { createdBy } : {}), label: "Fixture principal", ttlSeconds: 3600 });
+  const principal = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: createdBy ? "delegated" : "password", ...(createdBy ? { createdBy } : {}), label: "Fixture principal", ttlSeconds: 3600 }));
   return { principal, cookie: await cookie(principal.id) };
 }
 function json(cookie: string, method: string, body: unknown): RequestInit {
@@ -21,7 +22,7 @@ test("real owner management rejects a live agent against populated principal and
   try {
     const owner = await acting(t);
     const agent = await acting(t, owner.principal.id);
-    t.app.db.query("INSERT INTO passkey_credentials (id, public_key, counter, rp_id, label, created_at) VALUES ('fixture-key', ?, 0, 'localhost', 'Original fixture label', 1)").run(new Uint8Array([1, 2, 3]));
+    seedServingDb(t.app.db, seeding => seeding.query("INSERT INTO passkey_credentials (id, public_key, counter, rp_id, label, created_at) VALUES ('fixture-key', ?, 0, 'localhost', 'Original fixture label', 1)").run(new Uint8Array([1, 2, 3])));
     // Scheduled maintenance owns a separate system principal. Keep this
     // assertion exact for the owner/agent rows this authority test exercises.
     expect(t.app.db.query("SELECT id FROM principals WHERE kind IN ('owner','agent')").all()).toHaveLength(2);

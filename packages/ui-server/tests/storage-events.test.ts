@@ -11,6 +11,7 @@ import { STORAGE_EVENT_EVIDENCE_LIMIT, STORAGE_EVENT_LIMITS, readStorageEvents, 
 import { createStorageCoordinator } from "../src/storage/coordinator.js";
 import { createStorageMaintenance } from "../src/storage/maintenance.js";
 import { httpContractApp } from "./helpers/http-contract-app.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
@@ -361,8 +362,8 @@ test("mounted storage events keep human-owner scope, per-principal receipts, ide
   const { generateSignedCookie } = await import("hono/cookie"), { createPrincipal, revokePrincipal } = await import("../src/db/principals");
   const secret = "odysseus-storage-events-secret-0123456789";
   const f = await httpContractApp({ env: { AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: "unused-fixture-hash", COOKIE_SECRET: secret, BRAIN_UI_ALLOW_LOOPBACK_ORIGIN: "1" } }); cleanup.push(() => f.close());
-  const odysseus = createPrincipal(f.app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 }), penelope = createPrincipal(f.app.db, { authMethod: "password", label: "Penelope", ttlSeconds: 3600 });
-  const athena = createPrincipal(f.app.db, { authMethod: "delegated", createdBy: odysseus.id, label: "Athena", ttlSeconds: 3600 });
+  const odysseus = seedServingDb(f.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 })), penelope = seedServingDb(f.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Penelope", ttlSeconds: 3600 }));
+  const athena = seedServingDb(f.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", createdBy: odysseus.id, label: "Athena", ttlSeconds: 3600 }));
   const headers = async (id: string) => ({ cookie: (await generateSignedCookie("brain_ui_session", id, secret)).split(";")[0]! });
   const as = { odysseus: await headers(odysseus.id), penelope: await headers(penelope.id), athena: await headers(athena.id) };
   const read = async (who: Record<string, string>, query = "") => { const response = await f.fetch(`/api/storage/events${query}`, { headers: who }); expect(response.status).toBe(200); return await response.json() as StorageEventsResponse; };
@@ -390,8 +391,8 @@ test("mounted storage events keep human-owner scope, per-principal receipts, ide
   expect(own(await read(as.penelope))).toEqual([[loom.id, "requested", loom.requestedAt], [loom.id, "finished", loom.completedAt!]]);
 
   const other = hashScope("Ithaca volume"), brain = storageBrainKey(f.brainPath);
-  recordStorageEvent(f.app.db, brain, { kind: "pressure", phase: "start", at: start, identity, severity: "low" });
-  recordStorageEvent(f.app.db, brain, { kind: "pressure", phase: "start", at: start, identity: other, severity: "critical" });
+  seedServingDb(f.app.db, seeding => recordStorageEvent(seeding, brain, { kind: "pressure", phase: "start", at: start, identity, severity: "low" }));
+  seedServingDb(f.app.db, seeding => recordStorageEvent(seeding, brain, { kind: "pressure", phase: "start", at: start, identity: other, severity: "critical" }));
   const later = await read(as.odysseus, `?since=${mine.next}`);
   expect(later.since).toBe(mine.next);
   expect(later.events.map(event => event.kind === "pressure" && event.identity), "STORAGE_EVENTS_SINCE_PAGING").toEqual([identity, other]);
@@ -399,7 +400,7 @@ test("mounted storage events keep human-owner scope, per-principal receipts, ide
   expect(filtered.events.map((event: StorageEvent) => event.kind === "pressure" ? event.identity : event.kind), "STORAGE_EVENTS_IDENTITY_FILTER").toEqual(["maintenance", "maintenance", "maintenance", "maintenance", identity]);
   const caught = await read(as.odysseus, `?since=${later.next}`);
   expect(caught).toMatchObject({ since: later.next, next: later.next, events: [] });
-  revokePrincipal(f.app.db, odysseus.id, Date.now());
+  seedServingDb(f.app.db, seeding => revokePrincipal(seeding, odysseus.id, Date.now()));
   expect((await f.fetch("/api/storage/events", { headers: as.odysseus })).status, "STORAGE_EVENTS_REVOKED").toBe(401);
 });
 

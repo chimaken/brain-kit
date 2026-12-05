@@ -15,6 +15,7 @@ import { createRecordingObservability } from "../src/observability/index.js";
 import { makeFakeBackend } from "./helpers/fake-backend.js";
 import { PROMPT, SCOPE } from "./helpers/schedule-fixture.js";
 import { createTestApp, type TestApp } from "./helpers/test-app.js";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 const SECRET = "schedule-cli-fixture-cookie-secret-0123";
 const CLI = join(import.meta.dir, "../../core/src/cli/brain.ts");
@@ -44,8 +45,8 @@ beforeAll(async () => {
   });
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => fixture.app.fetch(request) });
   origin = server.url.origin;
-  const owner = createPrincipal(fixture.app.db, { authMethod: "password", label: "Penelope", ttlSeconds: 3600 });
-  const agent = createPrincipal(fixture.app.db, { authMethod: "delegated", label: "Telemachus agent", createdBy: owner.id, ttlSeconds: 3600 });
+  const owner = seedServingDb(fixture.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Penelope", ttlSeconds: 3600 }));
+  const agent = seedServingDb(fixture.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", label: "Telemachus agent", createdBy: owner.id, ttlSeconds: 3600 }));
   agentId = agent.id;
   ownerFile = await credentialFile("owner", owner.id);
   agentFile = await credentialFile("agent", agent.id);
@@ -165,7 +166,7 @@ test("reconcile reopens a paused task only after operator confirmation on a term
   const created = await runTty(addArgs("reconcile-01", ["--approve"]), ownerFile, "approve");
   const id = created.body.task.id as string;
   // The state a restore leaves behind (pauseRestoredSchedules).
-  fixture.app.db.query("UPDATE schedule_tasks SET state = 'paused', blocked_reason = 'restore_pending' WHERE id = ?").run(id);
+  seedServingDb(fixture.app.db, seeding => seeding.query("UPDATE schedule_tasks SET state = 'paused', blocked_reason = 'restore_pending' WHERE id = ?").run(id));
   const piped = await run(["reconcile", id, "--key", "reconcile-key-01"], ownerFile);
   expect(piped).toMatchObject({ exit: 1, body: { ok: false, error: { code: "approval_required" } } });
   const declined = await runTty(["reconcile", id, "--key", "reconcile-key-01"], ownerFile, "no");
@@ -226,10 +227,10 @@ test("unavailable, redirecting and malformed hosts exit 2 and never follow a red
 });
 
 test("a revoked credential is refused even with a matching receipt", async () => {
-  const owner = createPrincipal(fixture.app.db, { authMethod: "password", label: "Eurycleia", ttlSeconds: 3600 });
+  const owner = seedServingDb(fixture.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Eurycleia", ttlSeconds: 3600 }));
   const file = await credentialFile("revoked", owner.id);
   const created = await runTty(addArgs("revoked-01", ["--approve"]), file, "approve");
   expect(created.exit).toBe(0);
-  revokePrincipal(fixture.app.db, owner.id, Date.now());
+  seedServingDb(fixture.app.db, seeding => revokePrincipal(seeding, owner.id, Date.now()));
   expect(await run(addArgs("revoked-01"), file)).toMatchObject({ exit: 1, body: { error: { code: "unauthorized" } } });
 });

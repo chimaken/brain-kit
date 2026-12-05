@@ -11,6 +11,7 @@ import { join, resolve } from "node:path";
 import { BRAIN_BIN } from "../../core/tests/cli-harness";
 import { createPrincipal } from "../src/db/principals";
 import { httpContractApp } from "./helpers/http-contract-app";
+import { seedServingDb } from "./helpers/serving-seed.js";
 
 withoutSigningForEach();
 
@@ -42,8 +43,8 @@ export default {name:"catalog",configSchema:z.object({limit:z.number().int().pos
     git(t.brainPath, ["config", "commit.gpgsign", "false"]);
     git(t.brainPath, ["add", "brain.config.json", "modules"]);
     git(t.brainPath, ["commit", "-m", "fixture"]);
-    const owner = createPrincipal(t.app.db, { authMethod: "password", label: "Fixture owner", ttlSeconds: 3600 });
-    const agent = createPrincipal(t.app.db, { authMethod: "delegated", createdBy: owner.id, label: "Fixture agent", ttlSeconds: 3600 });
+    const owner = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Fixture owner", ttlSeconds: 3600 }));
+    const agent = seedServingDb(t.app.db, seeding => createPrincipal(seeding, { authMethod: "delegated", createdBy: owner.id, label: "Fixture agent", ttlSeconds: 3600 }));
     const cookie = (await generateSignedCookie("brain_ui_session", agent.id, SECRET)).split(";")[0]!;
     const request = (method: string, body?: unknown, revision?: string, origin?: string): RequestInit => ({ method, headers: { cookie, "content-type": "application/json", ...(revision ? { "If-Match": revision } : {}), ...(origin ? { origin } : {}) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     const path = "/api/modules/catalog/settings";
@@ -94,7 +95,7 @@ export default {name:"catalog",configSchema:z.object({limit:z.number().int().pos
     const active = await t.fetch("/api/modules/catalog/state", request("POST", { state: "active" }));
     expect(active.status, await active.clone().text()).toBe(200);
     expect(await active.json()).toMatchObject({ state: "active" });
-    t.app.db.query("UPDATE principals SET revoked_at = 1 WHERE id = ?").run(agent.id);
+    seedServingDb(t.app.db, seeding => seeding.query("UPDATE principals SET revoked_at = 1 WHERE id = ?").run(agent.id));
     expect((await t.fetch(path, request("PUT", { values: { limit: 9 } }, snapshot.revision))).status).toBe(401);
     expect(readFileSync(join(t.brainPath, "settings/catalog.json"), "utf8")).toBe(bytes);
   } finally { await t.close(); }
