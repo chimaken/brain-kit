@@ -122,7 +122,7 @@
       "brain_archive",
       "brain_read_base"
     ],
-    "toolSchemasSha256": "03ccc4ea97514f429df9d89e9dc8870d0b4b9daee58675d6a7ff989c2a06730b",
+    "toolSchemasSha256": "100b8c5a30aa4bee7255896e88f40df0be970063b8e95ea08504c2b1a9588c2e",
     "mcpServers": [
       "brain-ui"
     ],
@@ -341,7 +341,7 @@
       "brain_archive",
       "brain_read_base"
     ],
-    "toolSchemasSha256": "03ccc4ea97514f429df9d89e9dc8870d0b4b9daee58675d6a7ff989c2a06730b",
+    "toolSchemasSha256": "100b8c5a30aa4bee7255896e88f40df0be970063b8e95ea08504c2b1a9588c2e",
     "mcpServers": [
       "brain-ui"
     ],
@@ -539,7 +539,7 @@
       "brain_archive",
       "brain_read_base"
     ],
-    "toolSchemasSha256": "03ccc4ea97514f429df9d89e9dc8870d0b4b9daee58675d6a7ff989c2a06730b",
+    "toolSchemasSha256": "100b8c5a30aa4bee7255896e88f40df0be970063b8e95ea08504c2b1a9588c2e",
     "mcpServers": [
       "brain-ui"
     ],
@@ -767,7 +767,7 @@
       "brain_archive",
       "brain_read_base"
     ],
-    "toolSchemasSha256": "03ccc4ea97514f429df9d89e9dc8870d0b4b9daee58675d6a7ff989c2a06730b",
+    "toolSchemasSha256": "100b8c5a30aa4bee7255896e88f40df0be970063b8e95ea08504c2b1a9588c2e",
     "mcpServers": [
       "brain-ui"
     ],
