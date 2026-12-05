@@ -17,14 +17,32 @@ import { batch3Controls, mountBatch3Control } from "./overlay-stacking-controls.
 
 // Actual migrated components and shell; only transports and host data are fixtures.
 class FixtureSocket {
+  static last: FixtureSocket | undefined;
   readyState = 0;
-  onopen = null;
-  onmessage = null;
+  onopen: (() => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
   onclose = null;
   onerror = null;
-  send() {}
+  sent: string[] = [];
+  constructor() { FixtureSocket.last = this; }
+  send(raw: string) { this.sent.push(raw); }
   close() { this.readyState = 3; }
+  open() { this.readyState = 1; this.onopen?.(); }
+  deliver(frame: unknown) { flushSync(() => this.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent)); }
 }
+/**
+ * A mask request only ever arrives from a connected host, and the editor
+ * closes only once its reply went out (#5421): open the page's socket and
+ * say hello before the mask opens, so Escape's cancel can be sent.
+ */
+function connectHost() {
+  const socket = FixtureSocket.last!;
+  socket.open();
+  socket.deliver({ type: "server_hello", protocolRev: 5, capabilities: {} });
+  return socket;
+}
+const maskCancels = (socket: FixtureSocket) => socket.sent.map(raw => JSON.parse(raw) as Record<string, unknown>)
+  .filter(frame => frame.type === "mask_error" && frame.code === "cancelled");
 const credential = { id: "eumaeus", label: "Eumaeus", cookie: "odysseus-fixture-cookie", expiresAt: Date.UTC(2026, 6, 19) };
 let styles: HTMLStyleElement;
 beforeAll(async () => {
@@ -81,7 +99,7 @@ async function mount(ctx: TestContext, width = 390) {
     const [zoom, setZoom] = useState(false);
     return <AppShell><ChatPage />
       <button data-test-zoom="" onClick={() => setZoom(true)}>View Ithaca route</button>
-      <button data-test-mask="" onClick={() => ui.stores.mask.getState().open({ requestId: "raft-mask", imagePath: "raft.png" })}>Mark raft</button>
+      <button data-test-mask="" onClick={() => ui.stores.mask.getState().open({ requestId: "raft-mask", imagePath: "raft.png", turnId: "raft-turn" })}>Mark raft</button>
       <button data-test-subagent="" onClick={() => ui.stores.ui.getState().pushSubagentView("rigging")}>Inspect rigging</button>
       {zoom && <ZoomViewer label="Ithaca route" onClose={() => setZoom(false)} actions={<ShareMenu title="Share route" options={[{ id: "copy", label: "Copy route", run: async () => true }]} />}><svg width="200" height="100"><text x="10" y="50">Troy → Ithaca</text></svg></ZoomViewer>}
     </AppShell>;
@@ -267,6 +285,7 @@ test("palette respects width, traps focus, returns on dismiss and hands actions 
 for (const site of ["zoom", "mask"] as const) test(`${site} fullscreen has a name, traps, closes with Escape and returns focus`, async ctx => {
   // Mutation: make the site's onClose a no-op; Escape dismissal assertion fails.
   const s = await mount(ctx);
+  const socket = site === "mask" ? connectHost() : undefined;
   if (site === "mask") { await commands.overlayImageFixture(true); ctx.onTestFinished(() => commands.overlayImageFixture(false)); }
   const opener = s.host.querySelector<HTMLElement>(`[data-test-${site}]`)!;
   opener.focus(); await userEvent.click(opener); await frame();
@@ -288,10 +307,13 @@ for (const site of ["zoom", "mask"] as const) test(`${site} fullscreen has a nam
   await userEvent.keyboard("{Escape}"); await frame();
   expect(document.querySelector('[data-bk-overlay="fullscreen"]'), "Escape dismisses fullscreen").toBeNull();
   expect(document.activeElement, "fullscreen opener returned").toBe(opener);
+  if (socket) expect(maskCancels(socket), "Escape sends the mask's cancel with its own turn")
+    .toEqual([expect.objectContaining({ requestId: "raft-mask", turnId: "raft-turn" })]);
 });
 
 test("mask fullscreen wraps before and after the native image enables its last control", async ctx => {
   const s = await mount(ctx);
+  const socket = connectHost();
   await commands.overlayImageFixture(true, true);
   ctx.onTestFinished(() => commands.overlayImageFixture(false));
   const opener = s.host.querySelector<HTMLElement>("[data-test-mask]")!;
@@ -311,6 +333,7 @@ test("mask fullscreen wraps before and after the native image enables its last c
   await userEvent.keyboard("{Escape}"); await frame();
   expect(dialog.isConnected, "Escape dismisses loaded mask").toBe(false);
   expect(document.activeElement, "loaded mask returns its opener").toBe(opener);
+  expect(maskCancels(socket), "loaded mask's Escape sends one cancel").toHaveLength(1);
 });
 
 test("subagent Escape pops one level without remounting and focuses the new Back button", async ctx => {
