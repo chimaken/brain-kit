@@ -349,7 +349,14 @@ export interface BrainUiApp {
    * resolveAuthMode needs.
    */
   authMode: AuthMode;
-  /** The app's own SQLite handle (sessions, passkeys, settings). */
+  /**
+   * The app's own SQLite handle (sessions, passkeys, settings). Read-only once
+   * `createApp` resolves (#5262): the app commits every write on its write
+   * worker's connection, and this handle has `PRAGMA query_only = ON`, so a
+   * write through it fails at SQLite with `SQLITE_READONLY`. Reads work as
+   * before. An in-memory database (`DB_PATH=":memory:"`) has no worker, and
+   * its handle stays writable.
+   */
   db: Database;
   /** The WebSocket coordinator (turn state, clients, catalog, registry). */
   wsHost: WsHost;
@@ -591,7 +598,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   disposal.own("db", () => db.close());
   // Journal and Activity commits run on this worker's connection, off the event loop (#2814).
   // It owns the journal's own file too (#2789), attached as it is here.
-  const writer = openSqliteWriter(db, { attach: [{ schema: JOURNAL_SCHEMA, path: journalDatabasePath(config.dbPath) }] });
+  // The inbox dispatch fixture (below) runs the disabled autonomous
+  // dispatcher, whose writes still commit on this connection; its app
+  // commits every write here instead, so this connection is the file's only
+  // writer while it serves (#5262).
+  const dispatchFixture = (options as InboxDispatchFixtureOptions)[INBOX_DISPATCH_FIXTURE];
+  const writer = openSqliteWriter(db, { attach: [{ schema: JOURNAL_SCHEMA, path: journalDatabasePath(config.dbPath) }], inline: Boolean(dispatchFixture) });
   disposal.own("writer", () => writer.close());
   markAppPhase(db, "boot");
   // Authentication's per-request principal writes commit on it too (#2850).
@@ -659,7 +671,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // no config, environment or default constructs a dispatcher. Only the
   // repository's fixture host, through a symbol no package entry exports,
   // wires the production engine to prove its lifecycle.
-  const dispatchFixture = (options as InboxDispatchFixtureOptions)[INBOX_DISPATCH_FIXTURE];
   if (dispatchFixture && !config.inbox?.budget) throw new Error("The dispatch fixture requires an inbox budget");
   const inboxBudget = config.inbox?.budget ? { config: config.inbox.budget, pricing,
     maxAutonomousRuns: config.inbox.maxAutonomousRuns } : undefined;
@@ -1599,7 +1610,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   disposal.own("request-bodies", () => { for (const cancelBody of httpRequests.values()) cancelBody(); });
   disposal.own("requests", async () => { await Promise.allSettled([...httpRequests.keys()]); });
   let closing: Promise<void> | undefined;
-  markAppPhase(db, "serving");
+  // From here every write commits on the worker, so SQLite refuses any other
+  // (#5262). An app whose writer is inline (in memory, or the inbox dispatch
+  // fixture's) commits on this connection and stays writable.
+  markAppPhase(db, "serving", { queryOnly: writer.offloop });
   return {
     fetch,
     websocket,

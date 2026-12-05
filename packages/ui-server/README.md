@@ -76,6 +76,12 @@ process. The returned handle carries `config`, `db`, `wsHost`,
 `isTurnActive()`, `cancelActiveTurns()` and `close()` for the deployment
 shell's lifecycle wiring.
 
+`db` is read-only once `createApp` resolves: the app commits every write on
+its write worker's own connection, and the handle has `PRAGMA query_only = ON`,
+so a write through it fails with `SQLITE_READONLY`. Read through it as before.
+A host that writes to the UI database must open its own connection to the
+file. With `DB_PATH=":memory:"` there is no worker and `db` stays writable.
+
 ## Migrating asynchronous startup
 
 `createApp(options): Promise<BrainUiApp>` must be awaited before wiring the

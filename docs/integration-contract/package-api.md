@@ -6005,6 +6005,24 @@ conservative elapsed-wall timestamps for the rest of that recording. Old stored
 wall timestamps remain readable without migration. No field, stop reason or
 state is added. This semantic change ships in a minor before 1.0.
 
+<a id="read-only-serving-app-handle-breaking-0460-5262"></a>
+
+## Read-only serving app handle (breaking, 0.46.0, #5262)
+
+`BrainUiApp.db` from `@schlessera/brain-ui-server` is read-only once
+`createApp` resolves. The app commits every write on its write worker's own
+connection, and the handle has `PRAGMA query_only = ON`, so a write through it
+(an `INSERT`, `UPDATE`, `DELETE`, DDL or `BEGIN IMMEDIATE`) fails at SQLite
+with `SQLITE_READONLY`. Before, such a write committed on the event loop. Reads
+are unchanged. A handle for an in-memory database (`DB_PATH=":memory:"`) has no
+worker and stays writable. No signature changes; `api-report/` is unchanged.
+
+Migration: a host that wrote through `app.db` opens its own connection to the
+database file and writes there, as the cron runner does. Writing the app's own
+tables is not part of the contract, before or after this change. The maintainer
+ruling is on #5262 (Re-ruling 6). This breaking change ships in a minor before
+1.0.
+
 <a id="local-capture-stop-deadline-additive-0460-5264"></a>
 
 ## Local capture stop deadline (additive, 0.46.0, #5264)
