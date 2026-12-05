@@ -23,9 +23,20 @@
     // (turn cancellation in ui-server); the spread is load-bearing.
     "unicorn/no-useless-spread": "off",
     // `new Array(n).fill(x)` is unambiguous with .fill attached.
-    "unicorn/no-new-array": "off"
+    "unicorn/no-new-array": "off",
+    // An empty block, a bare `catch {}` above all, says nothing about why the
+    // failure is dropped (#5264): one that is meant carries a one-line reason
+    // comment inside it, which this rule accepts.
+    "eslint/no-empty": "error"
   },
   "overrides": [
+    {
+      // A proof-system path (scripts/proof-system-paths.json): its three
+      // cleanup catches get their reason comments in a change of their own,
+      // through the proof-system lane, not in a lint ratchet (#5264).
+      "files": ["scripts/unit-queue-worker.ts"],
+      "rules": { "eslint/no-empty": "off" }
+    },
     {
       // React rules only where React actually runs; ui-server test helpers
       // named use* are not hooks.

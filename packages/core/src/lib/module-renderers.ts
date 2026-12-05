@@ -54,7 +54,7 @@ export function collectModuleRenderers(modules: LoadedModule[]): ResolvedModuleR
         }
       }
       let version: string | null = null;
-      try { version = JSON.parse(readFileSync(join(mod.dir, "package.json"), "utf8")).version ?? null; } catch {}
+      try { version = JSON.parse(readFileSync(join(mod.dir, "package.json"), "utf8")).version ?? null; } catch { /* a module without a readable package.json reports no version */ }
       result.push({ ...declaration, module: mod.manifest.name, name, version });
     }
   }

@@ -211,7 +211,7 @@ test("a signal sent to the wrapper stops the tests it started", async () => {
     if (child > 0) {
       try {
         process.kill(child, "SIGKILL");
-      } catch {}
+      } catch { /* the child already exited */ }
     }
     rmSync(dir, { recursive: true, force: true });
   }

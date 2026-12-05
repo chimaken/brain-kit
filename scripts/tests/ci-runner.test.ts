@@ -204,7 +204,7 @@ test("hard-killed coordinator leaves missing end receipt rather than invented co
     // The command publishes its PID atomically. Even so, never signal group 0:
     // process.kill(-0) is this test's own process group.
     const owned = existsSync(join(dir, "pid")) ? positivePid(readFileSync(join(dir, "pid"), "utf8")) : undefined;
-    if (owned !== undefined) { try { process.kill(-owned, "SIGKILL"); } catch {} }
+    if (owned !== undefined) { try { process.kill(-owned, "SIGKILL"); } catch { /* the group already exited */ } }
     await child.exited;
   }
 });

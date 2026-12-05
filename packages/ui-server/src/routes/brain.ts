@@ -96,7 +96,7 @@ function drainLines(stream: ReadableStream<Uint8Array>, line: (text: string) => 
         for (const text of lines) if (text.trim()) await line(text);
       }
       if (buffer.trim()) await line(buffer);
-    } catch {} finally { waiting = null; finished = true; }
+    } catch { /* a read that fails ends the stream as finished; `finished` is what callers read */ } finally { waiting = null; finished = true; }
   })();
   return {
     done,

@@ -130,7 +130,7 @@ test("process-group drain cap stays at 1000 ms unloaded and scales with BRAIN_TE
         try {
           const cmd = nativeRead(`/proc/${name}/cmdline`, "utf8");
           if (cmd.includes("--anchor") && cmd.includes("process.exitCode=0;")) { anchorPid = Number(name); break; }
-        } catch {}
+        } catch { /* a process that exited while listed is skipped */ }
       }
       expect(anchorPid, "LOCATED_LIVE_ANCHOR").toBeGreaterThan(0);
       const fakePid = "999999";

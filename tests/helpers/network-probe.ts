@@ -57,7 +57,7 @@ export async function runProbe(scenario: string): Promise<void> {
     mock.restore();
     expect(Object.getOwnPropertyDescriptor(net.Socket.prototype, "connect")).toEqual(socketDescriptor);
     expect(Object.getOwnPropertyDescriptor(Bun, "connect")).toEqual(bunDescriptor);
-    try { net.connect({ host: "escape.example.invalid", port: 443 }); } catch {}
+    try { net.connect({ host: "escape.example.invalid", port: 443 }); } catch { /* the preload records the refusal; the throw is expected */ }
     await Bun.connect({ hostname: "escape.example.invalid", port: 443, socket: { data() {} } }).catch(() => {});
   } else if (scenario === "local-sockets") {
     const receive = (socket: net.Socket) => new Promise<string>((resolve, reject) => {
@@ -129,7 +129,7 @@ export async function runProbe(scenario: string): Promise<void> {
     for (const key of ["spawn", "spawnSync"] as const) {
       for (const cmd of [["curl", external], ["/usr/bin/curl", external]]) {
         for (const arg of [cmd, { cmd }]) {
-          try { Reflect.apply(Bun[key], Bun, [arg]); } catch {}
+          try { Reflect.apply(Bun[key], Bun, [arg]); } catch { /* the preload records the refusal; the throw is expected */ }
         }
       }
     }

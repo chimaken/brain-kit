@@ -11,7 +11,7 @@ async function command(args: string[]) {
   const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   // Non-JSON stdout (a crash, a stack trace) stays raw text, so the failing diff shows it beside stderr and the exit code.
   let value: unknown = out;
-  try { value = JSON.parse(out); } catch {}
+  try { value = JSON.parse(out); } catch { /* non-JSON output stays raw text */ }
   return { value, err, code };
 }
 test("recovery command JSON reports a populated export, restored state and refusal without private exception details", async () => {

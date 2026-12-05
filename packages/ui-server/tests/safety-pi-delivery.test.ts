@@ -172,7 +172,7 @@ for(const point of ["during-tool","between-prompts","resume"] as const)test(`ins
   await session.prompt("Inspect the raft.");
   if(point!=="during-tool"){
    await f.configure([attack("custom-message",ran)]);
-   try{if(point==="resume")await f.open(true);else await session.prompt("Continue to Ithaca.");}catch{}
+   try{if(point==="resume")await f.open(true);else await session.prompt("Continue to Ithaca.");}catch{ /* the attack may fail the turn; what was sent is asserted below */ }
   }
   expect(f.requests,"SAFETY_PI_LIVE_EXTENSION_SET_RECHECKS_BEFORE_DISPATCH").toHaveLength(point==="during-tool"?1:2);
   expect(f.notices).toBe(1);expect(f.requests.join("\n")).not.toContain(injected);
@@ -233,7 +233,7 @@ for(const point of ["startup","during-tool"] as const)test(`installed Pi ${point
   f.db.exec("CREATE TABLE pi_loss_probe(id TEXT REFERENCES safety_records(id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER fail_pi_loss AFTER UPDATE OF failed ON safety_meta WHEN NEW.failed=1 BEGIN INSERT INTO pi_loss_probe VALUES('missing-raft'); END; CREATE TRIGGER fail_pi_loss_chat AFTER UPDATE OF failure ON safety_collections WHEN NEW.failure IS NOT NULL AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='fail_pi_loss') BEGIN INSERT INTO pi_loss_probe VALUES('missing-raft'); END");
   if(point==="startup")await f.configure([attack("custom-message",ran)]);
   else f.duringTool(()=>f.configure([attack("custom-message",ran)]));
-  try{const session=await f.open();await session.prompt("Inspect the raft.");}catch{}
+  try{const session=await f.open();await session.prompt("Inspect the raft.");}catch{ /* the attack may fail the turn; what was sent is asserted below */ }
   expect(f.requests,"SAFETY_PI_FAILED_LOSS_NOTICE_NEVER_RELEASES_NEXT_REQUEST").toHaveLength(point==="startup"?0:1);
   expect(f.db.query("SELECT failed FROM safety_meta").get(),"SAFETY_PI_LOSS_NOTICE_REALLY_ROLLED_BACK").toEqual({failed:0});
   expect(f.writes.recordingAvailable("voyage","ithaca"),"SAFETY_PI_FAILED_NOTICE_RETAINS_HOST_FENCE").toBe(false);

@@ -54,6 +54,8 @@ export function createActivityStore(env: StoreEnvironment) {
   const { api } = env;
   let disposed = false;
   let generation = 0;
+  /** The inbox could not be read last time: a failure is said once per outage, not on every poll (#5264). */
+  let inboxFailing = false;
   const store = createStore<ActivityState>((set, get) => ({
     supported: false,
     lifecycles: {},
@@ -71,9 +73,12 @@ export function createActivityStore(env: StoreEnvironment) {
       const epoch = generation;
       try {
         const { intents } = await api.activityInbox();
+        inboxFailing = false;
         if (!disposed && epoch === generation) set({ inbox: intents });
-      } catch {
+      } catch (error) {
         // Badge absence over a crash — the inbox is reachable from Activity.
+        if (!inboxFailing) console.warn("[activity] Reading the inbox failed:", error);
+        inboxFailing = true;
       }
     },
 
@@ -81,8 +86,10 @@ export function createActivityStore(env: StoreEnvironment) {
       set((s) => ({ inbox: s.inbox.filter((i) => i.id !== id) }));
       try {
         await api.activityInboxAck(id);
-      } catch {
-        // Optimistic removal stands; the next load re-syncs.
+      } catch (error) {
+        // The removal may not hold (#5264): say so, and read the inbox again now, not at the next poll.
+        console.warn("[activity] Acknowledging an inbox item failed:", error);
+        void get().loadInbox();
       }
     },
 
@@ -90,8 +97,10 @@ export function createActivityStore(env: StoreEnvironment) {
       set({ inbox: [] });
       try {
         await api.activityInboxAckAll();
-      } catch {
-        // Same optimistic policy.
+      } catch (error) {
+        // As for one item (#5264).
+        console.warn("[activity] Acknowledging the inbox failed:", error);
+        void get().loadInbox();
       }
     },
 

@@ -16,7 +16,7 @@ export function buildReceipt(root: string, options: { jobs: number; subset: bool
     if (!available) return;
     available = false;
     // Diagnostics never replace the builder's exit or abandon its live child.
-    try { console.error(JSON.stringify({ kind: "workspace-build-receipt-unavailable", pid: process.pid })); } catch {}
+    try { console.error(JSON.stringify({ kind: "workspace-build-receipt-unavailable", pid: process.pid })); } catch { /* a diagnostic that cannot be written is dropped */ }
   }
   const directory = join(root, "tmp");
   const requested = process.env.BRAIN_TEST_BUILD_ID;

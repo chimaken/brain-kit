@@ -303,7 +303,7 @@ export async function createHarness(phase: string) {
           this.addEventListener("message", (e) => {
             try {
               (window as any).probeWire.push(JSON.parse(e.data));
-            } catch {}
+            } catch { /* a frame that is not JSON is not recorded */ }
           });
         }
       };

@@ -100,7 +100,10 @@ export function StreamingPanel({
                 finished = true;
                 setState(data.success ? "success" : data.reason === "policy_review" ? "waiting" : "error");
               }
-            } catch {}
+            } catch (error) {
+              // One unreadable frame is skipped, not fatal: the stream goes on, and the console says so (#5264).
+              console.warn("[quick-actions] Skipped a progress frame that could not be read:", error);
+            }
           }
         }
 

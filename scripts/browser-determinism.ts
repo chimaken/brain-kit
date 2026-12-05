@@ -148,7 +148,7 @@ export async function runBrowserDeterminism(options: RunOptions): Promise<Report
   const exitCode = await (options.launch ?? launchInherited)(launcherArgv(plan.pairs), root, { ...process.env, ...options.env });
   const elapsedSeconds = (performance.now() - started) / 1000;
   let result: PassesResult | undefined;
-  try { result = JSON.parse(readFileSync(join(root, PASSES_PATH), "utf8")); } catch {}
+  try { result = JSON.parse(readFileSync(join(root, PASSES_PATH), "utf8")); } catch { /* no passes file: judged as no result */ }
   const verdict = judge(plan, result, exitCode);
   const report: Report = { ...base, outcome: verdict.failure ? "failed" : "passed", failure: verdict.failure, alsoFailed: verdict.alsoFailed, passes: verdict.passes,
     load: { ...verdict.load, inside: "pinned container" }, elapsedSeconds, exitCode: verdict.failure ? (exitCode || 1) : 0 };

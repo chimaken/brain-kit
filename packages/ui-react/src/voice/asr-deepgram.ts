@@ -283,7 +283,7 @@ export class DeepgramClient implements AsrClient {
       } else {
         try {
           recorder.stop();
-        } catch {}
+        } catch { /* the recorder stopped already */ }
       }
     }
     // If the socket is still connecting, give it a moment to open so the
@@ -351,7 +351,7 @@ export class DeepgramClient implements AsrClient {
       if (recorder.state !== "inactive") {
         try {
           recorder.stop();
-        } catch {}
+        } catch { /* the recorder stopped already */ }
       }
     }
     this.pending = [];
@@ -381,7 +381,7 @@ export class DeepgramClient implements AsrClient {
             ws.send(JSON.stringify({ type: "CloseStream" }));
           }
           ws.close();
-        } catch {}
+        } catch { /* a socket that cannot close is closing already */ }
       }
     }
   }

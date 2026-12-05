@@ -128,7 +128,7 @@ export function installPiSchemaCapture(delegate: typeof fetch = globalThis.fetch
       if (response.status !== 200 || !response.body) {
         const raw=new Uint8Array(await response.arrayBuffer());writeFileSync(join(out, `physical-${receipt.sequence}.error-body`), raw, { mode: 0o600 });
         const text=new TextDecoder().decode(raw); // decoded copy only; original bytes precede JSON interpretation
-        try{observeCodexBilling({event:JSON.parse(text)},billingState);}catch{};
+        try{observeCodexBilling({event:JSON.parse(text)},billingState);}catch{ /* a body that is not billing JSON records nothing */ };
         throw new Error("Codex request failed or returned no response body.");
       }
       const rawPath = join(out, `physical-${receipt.sequence}.sse`);

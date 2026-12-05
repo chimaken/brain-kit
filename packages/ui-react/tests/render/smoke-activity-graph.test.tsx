@@ -184,6 +184,8 @@ describe("ActivityPage lifecycle", () => {
 
     const realSetInterval = globalThis.setInterval;
     const realClearInterval = globalThis.clearInterval;
+    const realSetTimeout = globalThis.setTimeout;
+    const realClearTimeout = globalThis.clearTimeout;
     const liveIntervals = new Set<unknown>();
     let nextInterval = 0;
     globalThis.setInterval = ((_handler: TimerHandler) => {
@@ -194,6 +196,20 @@ describe("ActivityPage lifecycle", () => {
     globalThis.clearInterval = ((id?: number | NodeJS.Timeout) => {
       liveIntervals.delete(id);
     }) as typeof clearInterval;
+    // The live-row clock (`useNow`) keeps one pending timeout for its next
+    // beat (#5264): a delayed timeout still pending is a ticker too. Timeouts
+    // still run, so React and the stores work as they do.
+    globalThis.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
+      let id: ReturnType<typeof setTimeout>;
+      const run = () => { liveIntervals.delete(id); if (typeof handler === "function") handler(...args); };
+      id = realSetTimeout(run, delay);
+      if ((delay ?? 0) > 0) liveIntervals.add(id);
+      return id;
+    }) as unknown as typeof setTimeout;
+    globalThis.clearTimeout = ((id?: ReturnType<typeof setTimeout>) => {
+      liveIntervals.delete(id);
+      realClearTimeout(id);
+    }) as typeof clearTimeout;
 
     const root: ActivitySpan = {
       spanId: "root-live",
@@ -215,10 +231,13 @@ describe("ActivityPage lifecycle", () => {
       socketOwner = renderHook(() => useWebSocket());
       const socket = PageSocket.instances[0]!;
       act(() => socket.open());
+      // Timers the socket's hook already holds are not the page's.
+      const before = new Set(liveIntervals);
       page = render(<ActivityPage />);
       await act(flushPromises);
+      const pageTimers = () => [...liveIntervals].filter((id) => !before.has(id));
       expect(hashListeners.size).toBe(1);
-      expect(liveIntervals.size).toBe(1);
+      expect(pageTimers(), "the live row's ticker is running").toHaveLength(1);
       expect(activityMessages(socket)).toEqual([
         { type: "activity_subscribe", view: "index" },
       ]);
@@ -227,7 +246,7 @@ describe("ActivityPage lifecycle", () => {
       page = undefined;
 
       expect(hashListeners.size).toBe(0);
-      expect(liveIntervals.size).toBe(0);
+      expect(pageTimers(), "and goes with the page").toHaveLength(0);
       expect(activityMessages(socket)).toEqual([
         { type: "activity_subscribe", view: "index" },
         { type: "activity_unsubscribe", view: "index" },
@@ -239,6 +258,8 @@ describe("ActivityPage lifecycle", () => {
       window.removeEventListener = realRemoveEventListener;
       globalThis.setInterval = realSetInterval;
       globalThis.clearInterval = realClearInterval;
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.clearTimeout = realClearTimeout;
     }
   });
 

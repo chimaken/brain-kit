@@ -203,7 +203,7 @@ time.sleep(300)`;
     expect(worker.killed).toBe(true); expect(ledger.live).toBe(0);
   } finally {
     worker?.kill("SIGKILL");
-    if (descendant) { try { process.kill(descendant, "SIGKILL"); } catch {} }
+    if (descendant) { try { process.kill(descendant, "SIGKILL"); } catch { /* the descendant already exited */ } }
     await spawner.finish().catch(() => {});
     rmSync(root, { recursive: true, force: true });
   }

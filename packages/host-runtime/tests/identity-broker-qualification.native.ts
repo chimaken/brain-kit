@@ -370,7 +370,7 @@ print(json.dumps(dict(reply=reply,code=child.returncode)))`;
         const result=JSON.parse(child.stdout.toString());expect(result.code).toBe(125);expect(result.reply.ok).toBe(false);expect(result.reply.reason).toContain(attempt.reason);
       }
       worker.kill("SIGKILL");expect(await worker.exited).toBe(137);
-    } finally { try{worker.kill("SIGKILL");}catch{}await close(worker); }
+    } finally { try{worker.kill("SIGKILL");}catch{ /* the worker already exited */ }await close(worker); }
   });
 
   await check("recovery refuses a known live writer and follows neither aliases nor unauthorized roots", async () => {
@@ -394,7 +394,7 @@ while True: time.sleep(.02)`);
       expect(recoveredWorkerFile("/identity-server-private/sentinel", 100)).toBeUndefined();
       const alias = worker.state!.root; worker.state!.close();
       expect(recoveredWorkerFile(alias + "/private/result", 100)).toBeUndefined();
-    } finally { try { worker.kill("SIGKILL"); } catch {} await close(worker); }
+    } finally { try { worker.kill("SIGKILL"); } catch { /* the worker already exited */ } await close(worker); }
   });
 
   await check("post-exit reader rejects hardlinks, symlinks, nonregular files, aliases and byte overruns", async () => {
@@ -554,7 +554,7 @@ raise SystemExit(child.wait())`);
       worker.kill("SIGKILL"); expect(await worker.exited).toBe(137); expect(errors()).toBe("");
       const ended = statSync(pulse).size; await sleep(100); expect(statSync(pulse).size).toBe(ended);
     } catch (error) { console.error("Nested PID fixture stderr:", errors()); throw error; }
-    finally { try { worker.kill("SIGKILL"); } catch {} await close(worker); }
+    finally { try { worker.kill("SIGKILL"); } catch { /* the worker already exited */ } await close(worker); }
   });
 
   for (const mode of ["supervisor-kill", "control-disconnect"] as const) await check(`${mode} fails the turn and independently ends its writer`, async () => {
