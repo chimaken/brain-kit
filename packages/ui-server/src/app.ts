@@ -596,6 +596,26 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const dbLog = observability.logger("db");
   const db = createUiDb(config.dbPath, { log: dbLog });
   disposal.own("db", () => db.close());
+  // The app connection writes only until the write worker opens (#5262), so
+  // these boot writes come first.
+  prunePrincipals(db, Date.now());
+  // The journal's idle scrub attributes its runs to this principal.
+  scheduledJobsPrincipal(db);
+  const storedBackendFailures = getSetting<typeof unavailableBackends>(db, "boot.backendFailures", []);
+  // Diagnostics cannot turn a malformed historical setting into a new boot gate.
+  const lastBackendFailures = Array.isArray(storedBackendFailures) ? storedBackendFailures.filter(entry => entry
+    && ["claude", "pi"].includes(entry.backendId) && ["resolution", "runtime"].includes(entry.phase)
+    && ["assertBackendResolvable", "probeBackendRuntimes"].includes(entry.site)
+    && typeof entry.message === "string" && typeof entry.errorClass === "string" && typeof entry.at === "string") : [];
+  for (const failure of unavailableBackends) {
+    const previous = lastBackendFailures.findIndex(entry => entry.backendId === failure.backendId);
+    if (previous < 0) lastBackendFailures.push(failure); else lastBackendFailures[previous] = failure;
+    observability.logger("agent").emit({ severityText: "WARN", body: `Backend ${failure.backendId} unavailable: ${failure.message}`,
+      attributes: { "backend.id": failure.backendId, "boot.phase": failure.phase, "boot.site": failure.site, "error.type": failure.errorClass,
+        "boot.at": failure.at, "boot.scope": "backend" } });
+  }
+  if (unavailableBackends.length) setSetting(db, "boot.backendFailures", lastBackendFailures);
+  const backendAvailability = { unavailable: unavailableBackends, lastFailures: lastBackendFailures };
   // Journal and Activity commits run on this worker's connection, off the event loop (#2814).
   // It owns the journal's own file too (#2789), attached as it is here.
   // The inbox dispatch fixture (below) runs the disabled autonomous
@@ -605,7 +625,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const dispatchFixture = (options as InboxDispatchFixtureOptions)[INBOX_DISPATCH_FIXTURE];
   const writer = openSqliteWriter(db, { attach: [{ schema: JOURNAL_SCHEMA, path: journalDatabasePath(config.dbPath) }], inline: Boolean(dispatchFixture) });
   disposal.own("writer", () => writer.close());
-  markAppPhase(db, "boot");
+  // From here every write commits on the worker, and SQLite refuses any other
+  // on this connection (#5262): the app connection and the worker never write
+  // the same WAL file at once. An inline writer (in memory, or the inbox
+  // dispatch fixture's) commits on this connection, which stays writable.
+  markAppPhase(db, "boot", { queryOnly: writer.offloop });
   // Authentication's per-request principal writes commit on it too (#2850).
   registerPrincipalWrites(db, writer);
   registerAccountWrites(db, writer);
@@ -643,21 +667,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     if (recovered.retained.length) brainLog.emit({ severityText: "WARN", body: `Managed worktree recovery retained ${recovered.retained.length} unresolved worktree or generation record(s).` });
   }
   assertInboxRecoveryReady(db);
-  const storedBackendFailures = getSetting<typeof unavailableBackends>(db, "boot.backendFailures", []);
-  // Diagnostics cannot turn a malformed historical setting into a new boot gate.
-  const lastBackendFailures = Array.isArray(storedBackendFailures) ? storedBackendFailures.filter(entry => entry
-    && ["claude", "pi"].includes(entry.backendId) && ["resolution", "runtime"].includes(entry.phase)
-    && ["assertBackendResolvable", "probeBackendRuntimes"].includes(entry.site)
-    && typeof entry.message === "string" && typeof entry.errorClass === "string" && typeof entry.at === "string") : [];
-  for (const failure of unavailableBackends) {
-    const previous = lastBackendFailures.findIndex(entry => entry.backendId === failure.backendId);
-    if (previous < 0) lastBackendFailures.push(failure); else lastBackendFailures[previous] = failure;
-    observability.logger("agent").emit({ severityText: "WARN", body: `Backend ${failure.backendId} unavailable: ${failure.message}`,
-      attributes: { "backend.id": failure.backendId, "boot.phase": failure.phase, "boot.site": failure.site, "error.type": failure.errorClass,
-        "boot.at": failure.at, "boot.scope": "backend" } });
-  }
-  if (unavailableBackends.length) setSetting(db, "boot.backendFailures", lastBackendFailures);
-  const backendAvailability = { unavailable: unavailableBackends, lastFailures: lastBackendFailures };
   // One package-local pricing instance, shared by admission and Activity.
   // Refresh warms in the background; resolve() is synchronous and rollups
   // never wait on the network.
@@ -684,10 +693,6 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const inbox = createInboxRuntime(db, { log: observability.logger("inbox"),
     brainRoot: config.brainPath, budget: inboxBudget, now: dispatchFixture?.now, afterCleanupRemove: dispatchFixture?.afterCleanupRemove, ...engine });
   disposal.own("inbox", () => inbox.close());
-  prunePrincipals(db, Date.now());
-  // The journal's idle scrub attributes its runs to this principal while the
-  // app serves; it is created now, while the app connection still writes.
-  scheduledJobsPrincipal(db);
   const intake = createInboxIntake(db, config.brainPath, observability.logger("inbox"));
   disposal.own("intake", () => intake.close());
   await inbox.ready; await intake.recover();
@@ -1610,10 +1615,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   disposal.own("request-bodies", () => { for (const cancelBody of httpRequests.values()) cancelBody(); });
   disposal.own("requests", async () => { await Promise.allSettled([...httpRequests.keys()]); });
   let closing: Promise<void> | undefined;
-  // From here every write commits on the worker, so SQLite refuses any other
-  // (#5262). An app whose writer is inline (in memory, or the inbox dispatch
-  // fixture's) commits on this connection and stays writable.
-  markAppPhase(db, "serving", { queryOnly: writer.offloop });
+  markAppPhase(db, "serving");
   return {
     fetch,
     websocket,

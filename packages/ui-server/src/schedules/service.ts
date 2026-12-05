@@ -167,18 +167,18 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     return writes(name, ...([options.now?.(), ...args] as ProcedureArgs<ScheduleProcedures, K>));
   }
 
+  type RootRow = { root_identity: string; root_path: string; cursor_secret: string };
+  const readRoot = () => db.query("SELECT * FROM schedule_root WHERE id = 1").get() as RootRow | null;
   function rootInfo() {
     if (root) return root;
     let path: string;
     try { path = realpathSync(options.brainRoot); }
     catch { throw new ScheduleError("server_unavailable", "Schedule storage is unavailable."); }
-    type RootRow = { root_identity: string; root_path: string; cursor_secret: string };
-    const read = () => db.query("SELECT * FROM schedule_root WHERE id = 1").get() as RootRow | null;
-    // A recorded root is read from a snapshot, so a retry after a failed boot
-    // still works once the app connection is read-only (#5262); only the very
-    // first insert writes here, and it runs while the app boots.
-    const row = readSnapshot(db, read) ?? db.transaction(() => {
-      const existing = read();
+    // A recorded root is read from a snapshot, so it reads on a read-only app
+    // connection (#5262); a service with a writer records it there first
+    // (`ensureRoot`), so only a service without one inserts here.
+    const row = readSnapshot(db, readRoot) ?? db.transaction(() => {
+      const existing = readRoot();
       if (existing) return existing;
       const created = { root_identity: newId("root"), root_path: path, cursor_secret: randomBytes(32).toString("hex") };
       db.query("INSERT INTO schedule_root (id, root_identity, root_path, cursor_secret, created_at) VALUES (1, ?, ?, ?, ?)")
@@ -763,21 +763,22 @@ export function createScheduleService(db: Database, options: ScheduleServiceOpti
     },
   };
 
-  const ready = Promise.resolve().then(() => { rootInfo(); return reconcile(); });
-  // A boot that could not record the root leaves it to the first operation.
-  // By then the app connection may be read-only (#5262): the insert then
-  // commits on the writer, and the root is read back from a snapshot.
+  // With a writer, the root's first insert commits on it: the app connection
+  // writes nothing once the write worker opens (#5262). A boot that could not
+  // record the root (the brain root was missing) leaves it to the first
+  // operation, which records it the same way.
   const rootWrites = writer ? procedureCaller(db, rootWriteModule, undefined, writer) : undefined;
   async function ensureRoot(): Promise<void> {
     if (root) return;
-    try { rootInfo(); return; }
-    catch (error) { if (!rootWrites || (error as { code?: string }).code !== "SQLITE_READONLY") throw error; }
-    let path: string;
-    try { path = realpathSync(options.brainRoot); }
-    catch { throw new ScheduleError("server_unavailable", "Schedule storage is unavailable."); }
-    await rootWrites("create", newId("root"), path, randomBytes(32).toString("hex"), now());
+    if (rootWrites && !readSnapshot(db, readRoot)) {
+      let path: string;
+      try { path = realpathSync(options.brainRoot); }
+      catch { throw new ScheduleError("server_unavailable", "Schedule storage is unavailable."); }
+      await rootWrites("create", newId("root"), path, randomBytes(32).toString("hex"), now());
+    }
     rootInfo();
   }
+  const ready = Promise.resolve().then(async () => { await ensureRoot(); return reconcile(); });
   // Operations wait for boot reconciliation, so one instance never races its
   // own journal recovery. Other processes may still race; journals tolerate it.
   const gated = <A extends unknown[], R>(operation: (...args: A) => Promise<R>) =>

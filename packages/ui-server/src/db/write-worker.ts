@@ -234,35 +234,20 @@ export interface AttachedDatabase { schema: string; path: string }
 export function openSqliteWriter(db: Database, options: { attach?: readonly AttachedDatabase[]; inline?: boolean } = {}): SqliteWriter {
   const path = db.filename;
   if (!path || path === ":memory:" || options.inline) return inlineWriter(db);
-  const turn = new Int32Array(new SharedArrayBuffer(8));
-  takeTurns(db, turn);
-  return workerWriter(path, options.attach ?? [], turn);
+  return workerWriter(path, options.attach ?? []);
 }
 
-/** `turn[0]`: who is writing now. `turn[1]`: app writes waiting for their turn. */
-const FREE = 0, APP = 1;
-export const WORKER_TURN = 2;
-
-interface RawSqlite {
-  transaction: Database["transaction"];
-  exec: Database["exec"];
-  query: Database["query"];
-}
-const rawSqlite = new WeakMap<Database, RawSqlite>();
 const readSnapshotDepth = new WeakMap<Database, number>();
 
 /**
- * Runs a consistent read-only SQLite snapshot without taking `takeTurns`'s
- * write-worker turn (`Atomics.wait`), and refuses any write attempt (#5130).
+ * Runs a consistent read-only SQLite snapshot and refuses any write attempt
+ * (#5130). It never takes the write lock, so a worker commit never blocks it.
  *
  * When already inside a transaction (`db.inTransaction`), joins that
  * transaction under `PRAGMA query_only = ON` without starting a nested one.
  */
 export function readSnapshot<T>(db: Database, fn: () => T): T {
-  const raw = rawSqlite.get(db);
-  const query = raw ? raw.query : db.query.bind(db);
-  const exec = raw ? raw.exec : db.exec.bind(db);
-  const transaction = raw ? raw.transaction : db.transaction.bind(db);
+  const query = db.query.bind(db), exec = db.exec.bind(db), transaction = db.transaction.bind(db);
   const depth = readSnapshotDepth.get(db) ?? 0;
   const run = (): T => {
     const toggle =
@@ -286,66 +271,6 @@ export function readSnapshot<T>(db: Database, fn: () => T): T {
   };
   if (db.inTransaction) return run();
   return transaction(run).deferred() as T;
-}
-
-/**
- * The app connection and the worker never write at the same time (#2814).
- * Two connections in one process, both writing one WAL file, were measured failing an app `BEGIN IMMEDIATE` with SQLITE_BUSY after about
- * 37 ms despite a 5 s busy timeout, and a deferred transaction that reads and
- * then writes can lose its snapshot upgrade to a worker commit. So each
- * outermost transaction on `db` waits until the worker is between procedures,
- * then holds the turn until it ends, and so does every autocommit write; the
- * worker waits for its turn the same way, and lets a waiting app write go
- * first. A transaction keeps its own mode: a read-only deferred snapshot never
- * takes the write lock; pure-read callers use `readSnapshot(db, fn)` (#5130)
- * so they never wait on the write turn.
- */
-function takeTurns(db: Database, turn: Int32Array) {
-  const rawTransaction = db.transaction.bind(db);
-  const rawExec = db.exec.bind(db);
-  const rawQuery = db.query.bind(db);
-  rawSqlite.set(db, { transaction: rawTransaction, exec: rawExec, query: rawQuery });
-  // The app thread holds its turn once, however deeply its SQLite calls nest.
-  let depth = 0;
-  const audit = appWriteAudit(db);
-  const taking = <A extends unknown[], R>(work: (...args: A) => R) => (...args: A): R => {
-    if (depth > 0 || db.inTransaction) return work(...args);
-    Atomics.add(turn, 1, 1);
-    try { while (Atomics.compareExchange(turn, 0, FREE, APP) !== FREE) Atomics.wait(turn, 0, WORKER_TURN, 50); }
-    finally { Atomics.sub(turn, 1, 1); }
-    depth++;
-    const observed = audit.observed(), before = observed ? audit.changes() : 0;
-    try { return work(...args); }
-    finally {
-      depth--; Atomics.store(turn, 0, FREE); Atomics.notify(turn, 0);
-      if (observed) { const rows = audit.changes() - before; if (rows > 0) audit.report(rows); }
-    }
-  };
-  db.transaction = ((run: (...args: never[]) => unknown) => {
-    const modes = rawTransaction(run);
-    const mode = (call: (...args: never[]) => unknown) => taking((...args: unknown[]) => Reflect.apply(call, modes, args));
-    return Object.assign(mode(modes), { deferred: mode(modes.deferred), immediate: mode(modes.immediate), exclusive: mode(modes.exclusive) });
-  }) as Database["transaction"];
-  // An autocommit write is a transaction of its own: it takes its turn too.
-  for (const name of ["run", "exec"] as const) {
-    const direct = name === "exec" ? rawExec : (db[name] as (...args: unknown[]) => unknown).bind(db);
-    Object.defineProperty(db, name, { configurable: true, writable: true, value: taking(direct) });
-  }
-  const statements = new WeakSet<object>();
-  for (const name of ["query", "prepare"] as const) {
-    const make = (name === "query" ? rawQuery : db[name].bind(db)) as unknown as (sql: string, ...rest: unknown[]) => Record<string, unknown>;
-    Object.defineProperty(db, name, { configurable: true, writable: true, value: (sql: string, ...rest: unknown[]) => {
-      const statement = make(sql, ...rest);
-      if (statements.has(statement)) return statement;
-      statements.add(statement);
-      // Reads need no turn; a RETURNING write runs through the readers too.
-      for (const step of /\bRETURNING\b/i.test(sql) ? ["run", "get", "all", "values"] : ["run"]) {
-        const call = (statement[step] as (...args: unknown[]) => unknown).bind(statement);
-        Object.defineProperty(statement, step, { configurable: true, writable: true, value: taking(call) });
-      }
-      return statement;
-    } });
-  }
 }
 
 function inlineWriter(db: Database): SqliteWriter {
@@ -420,7 +345,7 @@ export function guardSqliteCleanup(writers: readonly SqliteWriter[], cleanup: Pr
 
 type Pending = { resolve(value: unknown): void; reject(error: Error): void; revive?: (error: WireError) => Error | undefined };
 
-function workerWriter(path: string, attach: readonly AttachedDatabase[], turn: Int32Array): SqliteWriter {
+function workerWriter(path: string, attach: readonly AttachedDatabase[]): SqliteWriter {
   const worker = new Worker(THREAD) as Worker & { ref(): void; unref(): void };
   const pending = new Map<number, Pending>();
   const observers = new Set<SettlementObserver>();
@@ -453,7 +378,7 @@ function workerWriter(path: string, attach: readonly AttachedDatabase[], turn: I
     reference();
     return result;
   }
-  const opened = send<void>({ kind: "open", path, attach: [...attach], turn });
+  const opened = send<void>({ kind: "open", path, attach: [...attach] });
   opened.catch(() => {});
   const writer: SqliteWriter = {
     offloop: true,
@@ -497,51 +422,16 @@ function workerWriter(path: string, attach: readonly AttachedDatabase[], turn: I
   return writer;
 }
 
-/**
- * App-connection write observation (#3004). Every hosted-path `ui.db` write
- * commits on the write worker; an outermost app-connection turn that still
- * changes rows is reported, with its calling stack and the app's phase, to the
- * observer registered for its database (or for every database). The guard in
- * the hosted test helpers refuses a serving-phase write; the inventory script
- * records them all. Nothing is observed unless an observer is registered.
- */
-export interface AppWrite { phase: "boot" | "serving" | "standalone"; rows: number; stack: string }
-export type AppWriteObserver = (write: AppWrite) => void;
 const appPhases = new WeakMap<Database, "boot" | "serving">();
-const appObservers = new WeakMap<Database, AppWriteObserver>();
-let everyAppObserver: AppWriteObserver | undefined;
 /**
- * `createApp` marks its database while it boots, then once it serves. A
- * serving connection whose writes all commit on the write worker is made
- * read-only at SQLite itself (`queryOnly`, #5262): any write on it from then
- * on fails with SQLITE_READONLY instead of committing on the event loop.
+ * `createApp` marks its database while it boots, then once it serves. With
+ * `queryOnly`, the connection is made read-only at SQLite itself (#5262):
+ * once the app's writes commit on the write worker, any write on it fails
+ * with SQLITE_READONLY instead of racing the worker for the same WAL file.
  */
 export function markAppPhase(db: Database, phase: "boot" | "serving", options: { queryOnly?: boolean } = {}): void {
   appPhases.set(db, phase);
-  if (phase === "serving" && options.queryOnly) (rawSqlite.get(db)?.exec ?? db.exec.bind(db))("PRAGMA query_only = ON");
+  if (options.queryOnly) db.exec("PRAGMA query_only = ON");
 }
 /** Current lifecycle phase recorded for `db` (`"boot"`, `"serving"`, or `"standalone"`). */
 export function appWritePhase(db: Database): "boot" | "serving" | "standalone" { return appPhases.get(db) ?? "standalone"; }
-/** Observes `db`'s app-connection writes, or every database's with `"every"`; `undefined` stops. */
-export function observeAppWrites(target: Database | "every", observer: AppWriteObserver | undefined): void {
-  if (target === "every") everyAppObserver = observer;
-  else if (observer) appObservers.set(target, observer);
-  else appObservers.delete(target);
-}
-function appWriteAudit(db: Database): { observed(): boolean; changes(): number; report(rows: number): void } {
-  const total = db.query("SELECT total_changes() AS n");
-  return {
-    observed: () => appObservers.has(db) || everyAppObserver !== undefined,
-    changes: () => (total.get() as { n: number }).n,
-    report(rows) {
-      // Deep enough to reach a test's own frame below a product call (#3004).
-      const limit = Error.stackTraceLimit;
-      Error.stackTraceLimit = 64;
-      const stack = new Error().stack ?? "";
-      Error.stackTraceLimit = limit;
-      const write = { phase: appPhases.get(db) ?? "standalone", rows, stack } as const;
-      everyAppObserver?.(write);
-      appObservers.get(db)?.(write);
-    },
-  };
-}
