@@ -19,6 +19,8 @@ import { join } from "path";
 import { DECLARED, PACKAGE_ROOT, tailwindTheme, theme } from "./_theme.js";
 
 const styles = readFileSync(join(PACKAGE_ROOT, "src", "styles.css"), "utf8");
+/** The component rules, which the published `tokens.css` export carries after the tokens. */
+const components = readFileSync(join(PACKAGE_ROOT, "src", "components.css"), "utf8");
 const dark = (name: string) => DECLARED.get(`--bk-${name}`)?.dark;
 const light = (name: string) => DECLARED.get(`--bk-${name}`)?.light;
 
@@ -161,7 +163,7 @@ describe("design tokens", () => {
     //
     // Comments are stripped first, or the note above explaining the rule would
     // count as a declaration of it.
-    const css = `${theme}\n${tailwindTheme}\n${styles}`.replace(/\/\*[\s\S]*?\*\//g, "");
+    const css = `${theme}\n${components}\n${tailwindTheme}\n${styles}`.replace(/\/\*[\s\S]*?\*\//g, "");
     const declarations = [...css.matchAll(/@keyframes\s+breathe\b/g)];
     expect(declarations.length).toBe(2);
 
@@ -181,7 +183,7 @@ describe("design tokens", () => {
     // is exactly the meaning-lost failure the rule exists to prevent. The
     // override therefore has one stop and it is the 0%/100% end of the
     // animation, so the pulse resolves to a full-opacity static dot.
-    const block = theme.slice(theme.indexOf("@media (prefers-reduced-motion: reduce)"));
+    const block = components.slice(components.indexOf("@media (prefers-reduced-motion: reduce)"));
     // Scope this to the keyframe, not every later selector (sr-only uses 50%).
     const match = block.match(/@keyframes breathe\s*\{((?:[^{}]|\{[^{}]*\})*)\}/);
     expect(match).not.toBeNull();
@@ -196,13 +198,13 @@ describe("design tokens", () => {
     // states across thirty components stay consistent." Every rule is scoped to
     // a class the component adds only when it was given a handler, so a static
     // row never pretends to be clickable.
-    expect(theme).toContain(".bk-control:hover");
-    expect(theme).toContain(".bk-control:active");
-    expect(theme).toContain(".bk-control:focus-visible");
-    expect(theme).toContain(".bk-switch::before");
+    expect(components).toContain(".bk-control:hover");
+    expect(components).toContain(".bk-control:active");
+    expect(components).toContain(".bk-control:focus-visible");
+    expect(components).toContain(".bk-switch::before");
     // :focus-visible, never :focus — a pointer tap must not leave a ring.
     // Comments are stripped, or the line above explaining the rule trips it.
-    const rules = theme.replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules = `${theme}\n${components}`.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(rules).not.toMatch(/:focus(?!-visible)/);
   });
 
@@ -212,7 +214,9 @@ describe("design tokens", () => {
     // redefine that consumer's `p-2`. Found while wiring ui-react (S5).
     expect(tailwindTheme).toContain('@import "./tokens.css";');
     expect(tailwindTheme).toContain("@theme static {");
-    const bare = theme.replace(/\/\*[\s\S]*?\*\//g, "");
+    // The published export joins the component rules after the tokens, so
+    // neither file may carry one, and neither may @import (it would land mid-file).
+    const bare = `${theme}\n${components}`.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(bare).not.toContain("@theme");
     expect(bare).not.toContain("@import");
   });

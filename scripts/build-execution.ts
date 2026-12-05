@@ -1,9 +1,10 @@
 /** Shared execution body of the ordinary builder and fixed CI operation. */
-import { cpSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { buildReceipt } from "./build-receipt";
 import { forgetFingerprint, inputFingerprint, isFresh, recordFingerprint, referenceClosure } from "./build-fingerprint";
 import { markBinsExecutable } from "./bin-modes";
+import { publishedTokensCss } from "../packages/ui-kit/tools/published-css";
 import type { PublishablePackage } from "./publishable-packages";
 
 /**
@@ -111,10 +112,10 @@ export async function executeBuild(root: string, packages: PublishablePackage[],
       });
       // The kit's theme.css imports its tokens.css; both ship, and tokens.css is
       // also the entry a consumer with its own Tailwind scale imports directly.
+      // The published tokens.css is the token values followed by the component
+      // rules that read them, as one plain file (#5266).
       if (packageName === "ui-kit") {
-        cpSync(resolve(packageDir, "src", "tokens.css"), resolve(distDir, "tokens.css"), {
-          preserveTimestamps: true,
-        });
+        writeFileSync(resolve(distDir, "tokens.css"), publishedTokensCss(resolve(packageDir, "src")));
       }
     }
 

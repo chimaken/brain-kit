@@ -158,3 +158,24 @@ test("concurrent sessions create the same new storage directory and both save", 
   expect(results.map(result => result.status), "CONCURRENT_STORAGE_CREATION_SAVES_BOTH").toEqual(["fulfilled", "fulfilled"]);
   expect(readdirSync(storage.directory).filter(name => name.endsWith(".json"))).toHaveLength(2);
 }));
+
+test("only a retained state whose newest save landed, with nothing pending, is restorable (#5263)", () => fixture(async (storage, file) => {
+  const versions = new NativeFileVersions();
+  expect(versions.restorable(), "UNRETAINED_STATE_LIVES_ONLY_IN_MEMORY").toBe(false);
+  await versions.retain(storage);
+  await observe(versions, file);
+  expect(versions.restorable(), "RETAINED_SETTLED_STATE_IS_RESTORABLE").toBe(true);
+  const reading = versions.beginRead("pending", "loom.md", nativeFileVersion(file));
+  expect(versions.restorable(), "PENDING_READ_IS_NOT_RESTORABLE").toBe(false);
+  await reading; await versions.finishRead("pending", nativeFileVersion(file), true);
+  // The read starts durably; the save that completes it fails, leaving nothing pending.
+  await versions.beginRead("failing", "loom.md", nativeFileVersion(file));
+  const moved = storage.directory + "-peer"; mkdirSync(moved); rmSync(storage.directory, { recursive: true }); symlinkSync(moved, storage.directory);
+  await expect(versions.finishRead("failing", nativeFileVersion(file), true)).rejects.toThrow();
+  await versions.settled();
+  expect(versions.restorable(), "FAILED_SAVE_IS_NOT_RESTORABLE").toBe(false);
+  rmSync(storage.directory); mkdirSync(storage.directory, { mode: 0o700 });
+  await observe(versions, file);
+  expect(versions.restorable(), "A_LATER_LANDED_SAVE_IS_RESTORABLE_AGAIN").toBe(true);
+  rmSync(moved, { recursive: true });
+}));

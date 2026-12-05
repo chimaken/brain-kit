@@ -128,6 +128,8 @@ export interface SessionCatalog {
   clearRetryRequest?(sessionId: string): void;
   /** Required to advertise Retry for file-backed requests; reads precede reservation. */
   peekRetry?(sessionId: string): retries.RetainedRetry | null;
+  /** @internal How many sessions' in-process retry state is held (#5263). */
+  retryStateSessions?(): number;
   reserveRetry?(sessionId: string, failedTurnId: string, requestId: string, principalId: string, expectedPrompt?: string): Promise<{ receipt: ServerRetryReceipt; request?: ClientChatMessage; prompt?: string }>;
   refuseRetry?(sessionId: string, requestId: string, principalId: string, message: string): Promise<ServerRetryReceipt>;
   retryReceipt?(sessionId: string, requestId: string, principalId: string): ServerRetryReceipt;
@@ -325,6 +327,21 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
   const pendingDialogueEpochs = new Set<PendingDialogueEpoch & { closed: boolean }>();
   const retryGenerations = new Map<string, number>();
   const invalidatedRetries = new Set<string>();
+  // What each session's retry writes still have in flight (#5263). A
+  // generation matters only to a save that captured it, and an invalidation
+  // only until a clear's DELETE has landed with no save behind it, so both
+  // are forgotten once nothing is in flight. A failed clear stays invalidated.
+  const retrySaves = new Map<string, number>(), retryClears = new Map<string, number>();
+  const failedRetryClears = new Set<string>();
+  const count = (counts: Map<string, number>, sessionId: string, by: number) => {
+    const next = (counts.get(sessionId) ?? 0) + by;
+    if (next > 0) counts.set(sessionId, next); else counts.delete(sessionId);
+  };
+  const settleRetryState = (sessionId: string) => {
+    if (retrySaves.has(sessionId)) return;
+    retryGenerations.delete(sessionId);
+    if (!retryClears.has(sessionId) && !failedRetryClears.has(sessionId)) invalidatedRetries.delete(sessionId);
+  };
   const live = (owner: DialogueOwner | null) => owner && !isRetired(db(), "dialogue_owner", owner.id) ? owner : null;
   return {
     dialogueOwnerForConversation: (conversationId,principalId) => {
@@ -449,13 +466,14 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     saveRetryRequest(sessionId, turnId, principalId, request, prompt, failure) {
       const generation = retryGenerations.get(sessionId) ?? 0;
       const save = () => submit("saveRetryRequest", sessionId, turnId, principalId, request, prompt, failure).then(() => {
-        if ((retryGenerations.get(sessionId) ?? 0) === generation) invalidatedRetries.delete(sessionId);
+        if ((retryGenerations.get(sessionId) ?? 0) === generation) { invalidatedRetries.delete(sessionId); failedRetryClears.delete(sessionId); }
       });
       // Keep the pending session row ahead of its retry, and do not retain a
       // deferred failure if an accepted input invalidated it meanwhile.
-      const stored = pendingRow(sessionId)
+      count(retrySaves, sessionId, 1);
+      const stored = (pendingRow(sessionId)
         ? written.tail().then(() => { if ((retryGenerations.get(sessionId) ?? 0) === generation) return save(); })
-        : save();
+        : save()).finally(() => { count(retrySaves, sessionId, -1); settleRetryState(sessionId); });
       settle(stored);
       stored.catch(err => reportWriteFailure(sessionId, err));
       return true;
@@ -463,9 +481,13 @@ export function createSessionCatalog(db: () => Database, log?: Logger, scratchPi
     clearRetryRequest(sessionId) {
       retryGenerations.set(sessionId, (retryGenerations.get(sessionId) ?? 0) + 1);
       invalidatedRetries.add(sessionId);
-      submit("clearRetryRequest", sessionId).catch(err => reportWriteFailure(sessionId, err));
+      count(retryClears, sessionId, 1);
+      submit("clearRetryRequest", sessionId)
+        .then(() => { failedRetryClears.delete(sessionId); }, err => { failedRetryClears.add(sessionId); reportWriteFailure(sessionId, err); })
+        .finally(() => { count(retryClears, sessionId, -1); settleRetryState(sessionId); });
     },
     peekRetry(sessionId) { return invalidatedRetries.has(sessionId) ? null : retries.retained(db(), sessionId); },
+    retryStateSessions: () => new Set([...retryGenerations.keys(), ...invalidatedRetries, ...retrySaves.keys(), ...retryClears.keys(), ...failedRetryClears]).size,
     reserveRetry(sessionId, turnId, requestId, principalId, expectedPrompt) {
       return submit("reserveRetry", sessionId, turnId, requestId, principalId, expectedPrompt);
     },

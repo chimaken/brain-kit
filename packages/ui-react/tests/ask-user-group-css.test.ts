@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { compile } from "tailwindcss";
+import { publishedTokensCss } from "../../ui-kit/tools/published-css.ts";
 
 /**
  * ui-react imports `@schlessera/brain-ui-kit/tokens.css` instead of `theme.css`
@@ -15,14 +16,13 @@ async function compileUiReactTheme(): Promise<string> {
   const compiler = await compile(source, {
     base: resolve(import.meta.dir, "../src"),
     loadStylesheet: async (id, base) => {
-      // Unit shards run without prebuilt dist/; resolve kit CSS exports to the
-      // exact source files copied verbatim into dist/ by scripts/build-execution.ts.
-      const path =
-        id === "@schlessera/brain-ui-kit/tokens.css"
-          ? resolve(kitSrc, "tokens.css")
-          : id === "@schlessera/brain-ui-kit/theme.css"
-            ? resolve(kitSrc, "theme.css")
-            : Bun.resolveSync(id, base);
+      // Unit shards run without prebuilt dist/; resolve kit CSS exports to what
+      // scripts/build-execution.ts writes into dist/: theme.css verbatim, and
+      // tokens.css as the token values joined with the component rules.
+      if (id === "@schlessera/brain-ui-kit/tokens.css") {
+        return { path: resolve(kitSrc, "tokens.css"), base: kitSrc, content: publishedTokensCss(kitSrc) };
+      }
+      const path = id === "@schlessera/brain-ui-kit/theme.css" ? resolve(kitSrc, "theme.css") : Bun.resolveSync(id, base);
       return { path, base: resolve(path, ".."), content: readFileSync(path, "utf8") };
     },
   });
