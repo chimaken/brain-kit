@@ -90,8 +90,9 @@ export function ConversationStartCard({ backend, onLeave }: { backend: string; o
   const chat = useStore(root.stores.connection, (state) => state.wsStatus);
   const { list, saved, setSaved } = usePersonas(s.disclosureOpen, s.livePersona);
   const frame = useRef<HTMLDivElement>(null);
+  const start = useRef<HTMLButtonElement>(null);
   // The composer that opened Start is gone; focus moves to the card's Start.
-  useEffect(() => { frame.current?.querySelector<HTMLElement>(".bk-voice-start")?.focus(); }, []);
+  useEffect(() => { start.current?.focus(); }, []);
 
   const leave = () => { client.leave(); onLeave(); };
   const live = liveServiceView(s);
@@ -190,6 +191,7 @@ export function ConversationStartCard({ backend, onLeave }: { backend: string; o
     {/* The kit draws the notice; a change to it is said here, without moving focus (#3701). */}
     <div className="sr-only" aria-live="polite" aria-atomic="true" data-start-announcement="">{notice?.text}</div>
     <StartCard
+      startRef={start}
       service={service}
       showService={pickable}
       onChangeService={changeService}

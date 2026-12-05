@@ -28,6 +28,8 @@ export interface TurnErrorCardProps {
   operator?: boolean;
   /** Only the newly received terminal failure announces; replay never does. */
   announce?: boolean;
+  /** Rendered in order inside the element marked `data-kit-turn-error-actions`,
+   * one child element per action, so a caller can move focus to the first. */
   actions: TurnErrorAction[];
   notice?: string;
   busy?: boolean;
@@ -61,7 +63,7 @@ export function TurnErrorCard(p: TurnErrorCardProps) {
             {capped ? <Button label={showAll ? "Show less" : `Show all · ${p.providerMessage.length} chars`} tone="ghost" onClick={() => setShowAll(v => !v)} style={{ minHeight: 44 }} /> : null}
           </Disclosure>
           {p.retryWarning ? <p style={{ font: `400 11.5px/1.6 ${font.body}`, color: color.inkDim, margin: 0 }}>Retry starts a new turn. Prior actions may run again.</p> : null}
-          <div className="bk-turn-error-actions" aria-busy={p.busy || undefined}>
+          <div className="bk-turn-error-actions" data-kit-turn-error-actions="" aria-busy={p.busy || undefined}>
             {p.actions.map(a => <Button key={a.label} label={a.label} tone={a.primary ? "primary" : "ghost"}
               disabled={a.disabled} block={false} onClick={a.onClick}
               // Remove Button's inline flex so the responsive stylesheet owns it.
