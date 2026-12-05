@@ -231,3 +231,45 @@ describe("a device snapshot", () => {
     expect((data.get("recording:accepted:rec-sirens") as { finalized: boolean }).finalized).toBe(true);
   });
 });
+
+describe("a warm resume after a sign-out", () => {
+  // #5412: the sign-out's reset gives the new-chat view a new id. The saved
+  // context names the one it had, so the empty new-chat composer is matched
+  // as the same view: its caret and focus come back as they did before.
+  test("an empty new-chat composer gets its caret and focus back under the new-chat view's new id (#5412)", async () => {
+    const { r, work, data } = await harness();
+    const before = r.stores.drafts.getState().idFor(null);
+    data.set(`${SCOPE}/context`, { v: 1, sessionId: null, draftId: before, selectionStart: 0, selectionEnd: 0, focusId: "composer", scroll: null, reviewText: "", tracks: [] });
+    // As the auth lock does at sign-out (`dropContext`), then a sign-in.
+    work.lock();
+    r.stores.drafts.getState().release();
+    r.stores.drafts.setState(r.stores.drafts.getInitialState(), true);
+    const after = r.stores.drafts.getState().idFor(null);
+    expect(after, "the reset gave the new-chat view a new id").not.toBe(before);
+    expect(await work.resume()).toBe(true);
+    expect(r.stores.drafts.getState().idFor(null), "the old id is not reopened").toBe(after);
+    expect(work.restore.getState().selection, "the caret goes back into the new-chat composer").toEqual({ draftId: after, start: 0, end: 0 });
+    expect(work.restore.getState().focusId, "and so does focus").toBe("composer");
+  });
+
+  test("a reload is not a resume: the new page's new-chat composer takes no caret saved under another id (#5412)", async () => {
+    const { r, work } = await harness({ [`${SCOPE}/context`]: { v: 1, sessionId: null, draftId: "draft-ithaca-earlier-page", selectionStart: 0, selectionEnd: 0, focusId: "composer", scroll: null, reviewText: "", tracks: [] } });
+    expect(r.stores.drafts.getState().idFor(null)).not.toBe("draft-ithaca-earlier-page");
+    expect(work.restore.getState().selection, "a cold restore keeps matching by id, as before").toBeNull();
+    expect(work.restore.getState().focusId).toBeNull();
+  });
+
+  test("a new chat typed in before the resume keeps its own caret (#5412)", async () => {
+    const { r, work, data } = await harness();
+    const before = r.stores.drafts.getState().idFor(null);
+    data.set(`${SCOPE}/context`, { v: 1, sessionId: null, draftId: before, selectionStart: 0, selectionEnd: 0, focusId: "composer", scroll: null, reviewText: "", tracks: [] });
+    work.lock();
+    r.stores.drafts.getState().release();
+    r.stores.drafts.setState(r.stores.drafts.getInitialState(), true);
+    const after = r.stores.drafts.getState().idFor(null);
+    r.stores.drafts.getState().edit(after, null, { text: "Which harbour is safest?" });
+    expect(await work.resume()).toBe(true);
+    expect(work.restore.getState().selection, "the saved caret is not put into words it never saw").toBeNull();
+    expect(work.restore.getState().focusId).toBeNull();
+  });
+});
