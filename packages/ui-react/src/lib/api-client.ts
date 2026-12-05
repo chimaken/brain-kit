@@ -21,6 +21,22 @@ export class ApiRequestError extends Error {
 type Request = (url: string, init?: RequestInit) => Promise<Response>;
 
 /**
+ * The errors last thrown while reading the body of a 2xx answer (#5464).
+ * Each is thrown on as it is; only its stage is remembered here, so a caller
+ * can tell "answered, but the body could not be read" from "no answer", even
+ * when both are a `TypeError`. A transport may hand one reason to more than
+ * one failure, so the stage is the one it was last thrown from: a request
+ * that rejects with it forgets it. A reason that is not an object has no
+ * identity to remember, so a body that fails with one reads as no answer.
+ */
+const bodyFailures = new WeakSet<object>();
+
+/** Whether `error` was last thrown while reading the body of a 2xx answer, by `requestJson` or a `BrainApi` call. */
+export function isBodyFailure(error: unknown): boolean {
+  return typeof error === "object" && error !== null && bodyFailures.has(error);
+}
+
+/**
  * The one failure mapping for a REST response: a non-2xx answer throws
  * `ApiRequestError` with its status, the parsed failure body and a message
  * taken from `error`, `reason` or `code`. Network failures pass through
@@ -28,7 +44,14 @@ type Request = (url: string, init?: RequestInit) => Promise<Response>;
  * are exactly the ones given.
  */
 async function requestResponse(request: Request, url: string, init?: RequestInit): Promise<Response> {
-  const res = await request(url, init);
+  let res: Response;
+  try {
+    res = await request(url, init);
+  } catch (error) {
+    // No answer: whatever body this reason broke off before, now it is the request's own failure.
+    if (typeof error === "object" && error !== null) bodyFailures.delete(error);
+    throw error;
+  }
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: res.statusText }));
     throw new ApiRequestError(body?.error || body?.reason || body?.code || `HTTP ${res.status}`, res.status, body?.errors ?? [], body);
@@ -36,9 +59,19 @@ async function requestResponse(request: Request, url: string, init?: RequestInit
   return res;
 }
 
+/** The 2xx body as JSON. A failure to read it is thrown unchanged and remembered as a body failure. */
+async function readJson<T>(res: Response): Promise<T> {
+  try {
+    return await res.json();
+  } catch (error) {
+    if (typeof error === "object" && error !== null) bodyFailures.add(error);
+    throw error;
+  }
+}
+
 /** `requestResponse`, then the 2xx body as JSON. */
 export async function requestJson<T>(request: Request, url: string, init?: RequestInit): Promise<T> {
-  return (await requestResponse(request, url, init)).json();
+  return readJson(await requestResponse(request, url, init));
 }
 import type {
   VoiceKeytermsResponse,
@@ -373,7 +406,7 @@ export function createBrainApi(
   }
 
   async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
-    return (await fetchResponse(path, init)).json();
+    return readJson(await fetchResponse(path, init));
   }
 
   async function safetyReview(body:SafetyReviewBody,requestId:string|null,signal:AbortSignal) {

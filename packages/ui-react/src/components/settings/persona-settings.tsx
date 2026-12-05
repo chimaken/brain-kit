@@ -12,6 +12,8 @@ import {
 } from "@schlessera/brain-ui-sdk/protocol";
 import { useBrainUiRoot } from "../../root-context.js";
 import { ApiRequestError } from "../../lib/api-client.js";
+import { loadReports, requestFailure } from "../../lib/load-failures.js";
+import type { BrainUiRoot } from "../../root.js";
 import { conversationService } from "../../voice/conversation-client.js";
 
 /** What Settings says about a persona file that cannot be used. */
@@ -32,6 +34,14 @@ interface Draft { name: string; voices: Record<string, string>; instructions: st
 type View =
   | { kind: "list" }
   | { kind: "edit"; base: LivePersona | null; draft: Draft; errors: string[]; conflict: LivePersona | null; saving: boolean; focusName?: boolean };
+
+/**
+ * Why the persona list or one persona failed to load (#5464), once per
+ * object and cause until it loads. Both list requests load one object.
+ */
+const LIST_REPORTS = loadReports("PERSONA_LIST", "The personas");
+const PERSONA_REPORTS = loadReports("PERSONA", "The persona");
+const LIST = "personas";
 
 /** Persona-capable live services on this host, from the connection's profile. */
 function personaServices(profile: ConversationProfile | null): ConversationProfile[] {
@@ -62,19 +72,31 @@ export function PersonaSettings({ active }: { active: boolean }) {
   const [confirm, setConfirm] = useState<LivePersonaSummary | null>(null);
   const [leave, setLeave] = useState<(() => void) | null>(null);
   const generation = useRef(0);
+  // The root this group is mounted under now, or null once it is gone. An
+  // answer that arrives after that reports nothing and clears nothing.
+  const live = useRef<BrainUiRoot | null>(root);
+  useEffect(() => {
+    live.current = root;
+    return () => { live.current = null; };
+  }, [root]);
 
   const refresh = useCallback(async () => {
     const mine = ++generation.current;
     setLoad((current) => current === "idle" || current === "failed" ? "loading" : current);
+    // Both answers came back: a failure from here on is one of using them.
+    let answered = false;
     try {
       const [list, settings] = await Promise.all([api.livePersonas(), api.voiceSettings()]);
+      answered = true;
       if (mine !== generation.current) return;
       setPersonas(list.personas); setSelection(settings.persona); setStatus(settings.livePersona); setLoad("idle");
+      if (live.current === root) LIST_REPORTS.loaded(root, LIST);
     } catch (error) {
       if (mine !== generation.current) return;
       setLoad(error instanceof ApiRequestError && error.status === 403 ? "forbidden" : "failed");
+      if (live.current === root) LIST_REPORTS.failed(root, LIST, answered ? { kind: "unreadable" } : requestFailure(error));
     }
-  }, [api]);
+  }, [api, root]);
 
   // Opening the pane, a pushed change and a return to the window read the files again.
   useEffect(() => { if (active) void refresh(); }, [active, refresh, pushed]);
@@ -121,10 +143,17 @@ export function PersonaSettings({ active }: { active: boolean }) {
       setView({ kind: "edit", base: null, draft: { name: "", voices, instructions: "" }, errors: [], conflict: null, saving: false, focusName: true });
       return;
     }
+    // The answer came back: a failure from here on is one of using it.
+    let answered = false;
     try {
       const base = await api.livePersona(summary.id);
+      answered = true;
       setView({ kind: "edit", base, draft: { name: base.name, voices: { ...base.voices }, instructions: base.instructions }, errors: [], conflict: null, saving: false, focusName });
-    } catch { setFailure("Couldn't open that persona."); void refresh(); }
+      if (live.current === root) PERSONA_REPORTS.loaded(root, summary.id);
+    } catch (error) {
+      setFailure("Couldn't open that persona."); void refresh();
+      if (live.current === root) PERSONA_REPORTS.failed(root, summary.id, answered ? { kind: "unreadable" } : requestFailure(error));
+    }
   };
 
   const duplicate = async (summary: LivePersonaSummary) => {

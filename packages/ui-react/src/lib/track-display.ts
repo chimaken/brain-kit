@@ -3,6 +3,7 @@ import { mapViewBounds } from "@schlessera/brain-ui-kit/internal";
 import type { TrackFileView } from "@schlessera/brain-ui-sdk/protocol";
 import type { BrainUiRoot } from "../root.js";
 import { geometryPaths } from "./geometry-paths.js";
+import type { LoadFailure } from "./load-failures.js";
 
 export interface TrackDisplay {
   view: TrackFileView;
@@ -77,12 +78,34 @@ export function trackMapProps(view: TrackFileView, title?: string): TrackMapProp
   };
 }
 
-/** Resolve file and optional background before drawing or building a scriptless export. */
+/**
+ * A track that could not be loaded (#5464): its message is the words the
+ * card draws, as before, and `failure` is the kind the card reports.
+ */
+export class TrackLoadError extends Error {
+  constructor(cause: unknown, readonly failure: LoadFailure) {
+    super(cause instanceof Error ? cause.message : "Track unavailable.", { cause });
+    this.name = "TrackLoadError";
+  }
+}
+
+/**
+ * Resolve file and optional background before drawing or building a
+ * scriptless export. A failure of the track itself throws `TrackLoadError`.
+ */
 export async function loadTrackDisplay(root: BrainUiRoot, path: string, title?: string, signal?: AbortSignal): Promise<TrackDisplay> {
-  const response = await root.request(`${root.apiBase()}/tracks?path=${encodeURIComponent(path)}`, { signal });
-  if (!response.ok) throw Error("The staged track is unavailable. The original may have expired.");
-  const view = await response.json() as TrackFileView;
-  const props = trackMapProps(view, title);
+  let response: Response;
+  try {
+    response = await root.request(`${root.apiBase()}/tracks?path=${encodeURIComponent(path)}`, { signal });
+  } catch (error) { throw new TrackLoadError(error, { kind: "unreachable" }); }
+  // Only the status is known here; the words guess no cause behind it.
+  if (!response.ok) throw new TrackLoadError(Error("The original track could not be loaded."), { kind: "status", status: response.status });
+  let view: TrackFileView;
+  let props: TrackMapProps;
+  try {
+    view = await response.json() as TrackFileView;
+    props = trackMapProps(view, title);
+  } catch (error) { throw new TrackLoadError(error, { kind: "unreadable" }); }
   const plan = planTrack(view);
   if (plan.bbox) {
     try {

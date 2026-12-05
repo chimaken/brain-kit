@@ -1,6 +1,7 @@
 import { MAX_IMAGES_PER_MESSAGE, MAX_TOTAL_IMAGE_BYTES, type AttachmentFile, type ChatImageAttachment } from "@schlessera/brain-ui-sdk/protocol";
 import type { BrainUiServices } from "../root.js";
 import { fileToAttachment, type PendingAttachment } from "./image-attachments.js";
+import { loadReports, type LoadFailure, type LoadReport } from "./load-failures.js";
 
 /**
  * Inline frames of image originals (#3155, design §8.4 and §10).
@@ -84,10 +85,17 @@ export function subscribeFrames(root: BrainUiServices, fn: () => void): () => vo
   return () => { reg.listeners.delete(fn); };
 }
 
+/** Why a frame failed (#5464): each cause that ends in `failed` reports under a code of its own. */
+const FRAME_REPORTS = loadReports("IMAGE_FRAME", "An image original");
+/** The bytes were there, but making the frame from them threw. */
+const FRAME_NOT_MADE: LoadReport = { code: "IMAGE_FRAME_NOT_MADE", message: "No frame could be made from an image original." };
+
 /**
  * Derive the frame of an image original once: from `source` (the bytes just
  * picked) or else from the original the host keeps. A failed read is asked
- * again on the next call; a settled frame is never derived twice.
+ * again on the next call; a settled frame is never derived twice. A frame
+ * that failed reports why once per original and cause, until a frame of
+ * that original settles; a result no one keeps reports nothing.
  */
 export function ensureFrame(root: BrainUiServices, file: AttachmentFile, source?: Blob): void {
   if (!isFramedImage(file)) return;
@@ -99,13 +107,17 @@ export function ensureFrame(root: BrainUiServices, file: AttachmentFile, source?
   notify(reg);
   void (async () => {
     let next: ImageFrame;
+    // What failed, as far as the read got: no answer until one came.
+    let failure: LoadFailure | LoadReport = { kind: "unreachable" };
     try {
       let blob = source;
       if (!blob) {
         const response = await root.request(`${root.apiBase()}/attachments/${encodeURIComponent(file.fileId)}`);
+        failure = response.ok ? { kind: "unreadable" } : { kind: "status", status: response.status };
         if (!response.ok) throw Error(`status ${response.status}`);
         blob = await response.blob();
       }
+      failure = FRAME_NOT_MADE;
       const picked = new File([blob], file.incomingName || file.name, { type: blob.type || file.mediaType });
       const result = await fileToAttachment(picked);
       next = "error" in result
@@ -121,6 +133,9 @@ export function ensureFrame(root: BrainUiServices, file: AttachmentFile, source?
     }
     reg.frames.set(file.fileId, next);
     notify(reg);
+    // Reported once the frame is drawn, so a report cannot change it.
+    if (next.state === "failed") FRAME_REPORTS.failed(root, file.fileId, failure);
+    else FRAME_REPORTS.loaded(root, file.fileId);
   })();
 }
 

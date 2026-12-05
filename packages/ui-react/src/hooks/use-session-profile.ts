@@ -3,6 +3,10 @@ import type { ModelPickerProps } from "@schlessera/brain-ui-kit";
 import type { SessionWorkerProfile } from "@schlessera/brain-ui-sdk/protocol";
 import { sessionWorkerProfileSchema } from "@schlessera/brain-ui-sdk/schemas";
 import { useBrainUiRoot } from "../root-context.js";
+import { loadReports, type LoadFailure } from "../lib/load-failures.js";
+
+/** Why a chat's or draft's profile facts failed to load (#5464), once per profile and cause until they load. */
+const PROFILE_REPORTS = loadReports("SESSION_PROFILE", "Profile facts");
 
 /** Only a validated host acknowledgement changes the confirmed choice. */
 export function useSessionProfile(sessionId: string | null, draftId: string, online: boolean, running: boolean, supported: boolean, epoch: number) {
@@ -19,13 +23,26 @@ export function useSessionProfile(sessionId: string | null, draftId: string, onl
     const generation = ++version.current;
     if (!online || !supported) return;
     const controller = new AbortController();
+    let answer: Response | null = null;
+    // The answer's status outranks its body: an error page that is not JSON is still that status.
+    const failure = (): LoadFailure => !answer ? { kind: "unreachable" } : answer.ok ? { kind: "unreadable" } : { kind: "status", status: answer.status };
+    // Reports follow what is drawn, and only while the view that asked is still there.
+    const shown = () => owner.current === key && version.current === generation && !controller.signal.aborted;
     void root.request(path, { cache: "no-store", signal: controller.signal }).then(async response => {
+      answer = response;
       const parsed = sessionWorkerProfileSchema.safeParse(await response.json());
       if (owner.current !== key || version.current !== generation) return;
-      if (!response.ok || !parsed.success) { setState({ key, error: "Profile facts are unavailable." }); return; }
+      if (!response.ok || !parsed.success) {
+        setState({ key, error: "Profile facts are unavailable." });
+        if (shown()) PROFILE_REPORTS.failed(root, path, failure());
+        return;
+      }
       setState({ key, facts: parsed.data });
+      if (shown()) PROFILE_REPORTS.loaded(root, path);
     }).catch(() => {
-      if (owner.current === key && version.current === generation && !controller.signal.aborted) setState({ key, error: "Profile facts are unavailable." });
+      if (!shown()) return;
+      setState({ key, error: "Profile facts are unavailable." });
+      PROFILE_REPORTS.failed(root, path, failure());
     });
     return () => controller.abort();
   }, [root, key, path, online, supported, refresh]);
