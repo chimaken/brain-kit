@@ -162,18 +162,50 @@ const REPLY_KEYS: Readonly<Record<string, "toolUseId" | "requestId">> = {
 };
 
 /**
- * Cap on remembered pending requests (#5391). Answered replies (including those
- * carrying an explicit `turnId`) and host-closed requests (`tool_resolution`,
- * `tool_result`, non-pending `ask_answer_receipt`) release their entries so
- * ordinary traffic never hits this cap. If a runaway turn still exceeds 256
- * simultaneously tracked requests, the oldest entry is evicted to keep memory
- * bounded. Under `PROTOCOL_REV_CLIENT_ECHO`, a host discards any reply without
- * a `turnId`, so eviction is not free: `send()` fails closed (sends nothing
- * and returns `false`) when a reply has neither an explicit nor a remembered
- * turn on a rev-3+ connection, leaving the card pending until the caller
- * supplies a turn or the host re-announces the request.
+ * Cap on remembered requests (#5391). An entry leaves once its exchange is
+ * over: a reply sent that names the request's own turn, or the host reporting
+ * the request closed (see {@link closedRequest}). An ask answer to a host that
+ * sends ask receipts ends nothing by being sent: that host can refuse it and
+ * keep the ask open, so its entry waits for the receipt (#5436). A request
+ * announced again becomes the newest entry. If a runaway turn still exceeds
+ * 256 tracked requests, the oldest entry is dropped, whether or not its
+ * request is still pending: the client cannot tell.
+ *
+ * Under {@link PROTOCOL_REV_CLIENT_ECHO} a dropped entry costs the answer, not
+ * just an echo: the host refuses a reply that names no turn (`turnIdMatches`).
+ * So a reply whose turn this client does not know is not sent to a host that
+ * holds it to the echo, and `send` returns false. The caller keeps its card
+ * open, and the host's next announcement of the request records its turn
+ * again.
  */
 const MAX_TRACKED_REQUESTS = 256;
+
+/** The four ask answers, which a host that sends ask receipts settles or refuses by receipt. */
+const ASK_ANSWERS: ReadonlySet<string> = new Set([
+  "ask_user_response",
+  "ask_user_list_response",
+  "ask_user_rank_response",
+  "ask_user_form_response",
+]);
+
+/**
+ * The request a frame reports closed for good, with the turn it names: a
+ * permission request the host settled, a tool whose result arrived (its
+ * permission request cannot outlast it), or an ask that will take no answer.
+ * `tool_resolution` with `unknown` only says a reply applied to nothing, and
+ * an ask receipt that is `pending` or `refused` leaves the request waiting
+ * (#5436).
+ */
+function closedRequest(frame: ConsumerServerMessage): { id: string; turnId?: string } | null {
+  if (frame.type === "tool_resolution") {
+    return frame.outcome === "unknown" ? null : { id: frame.toolUseId, turnId: frame.turnId };
+  }
+  if (frame.type === "tool_result") return { id: frame.toolUseId, turnId: frame.turnId };
+  if (frame.type === "ask_answer_receipt") {
+    return frame.state === "pending" || frame.reason === "refused" ? null : { id: frame.requestId, turnId: frame.turnId };
+  }
+  return null;
+}
 
 export class BrainUiClient {
   private ws: WebSocket | null = null;
@@ -362,11 +394,12 @@ export class BrainUiClient {
       });
     }
 
-    // Release tracked entries when the host closes a request (#5391).
-    if (frame.type === "tool_resolution" || frame.type === "tool_result") {
-      this.turnByRequest.delete(frame.toolUseId);
-    } else if (frame.type === "ask_answer_receipt" && frame.state !== "pending") {
-      this.turnByRequest.delete(frame.requestId);
+    // A request the host closed takes no reply, so its entry stops counting.
+    // Only its own turn's close counts: a frame naming another turn says
+    // nothing about this one (#5436).
+    const closed = closedRequest(frame);
+    if (closed && (closed.turnId === undefined || this.turnByRequest.get(closed.id) === closed.turnId)) {
+      this.turnByRequest.delete(closed.id);
     }
 
     // Remember which turn raised this request, so its reply echoes THAT turn.
@@ -376,6 +409,7 @@ export class BrainUiClient {
       const id = (frame as unknown as Record<string, unknown>)[requestKey];
       if (typeof id === "string" && id) {
         if (this.turnByRequest.has(id)) {
+          // Announced again: still open, so it becomes the newest entry.
           this.turnByRequest.delete(id);
         } else if (this.turnByRequest.size >= MAX_TRACKED_REQUESTS) {
           const oldest = this.turnByRequest.keys().next().value;
@@ -407,46 +441,71 @@ export class BrainUiClient {
   }
 
   /**
-   * Send a frame. Returns false when there is no open socket.
+   * Send a frame. Returns false when there is no open socket, or when the
+   * frame is a reply whose turn this client does not know and the host would
+   * refuse it for naming none (see {@link MAX_TRACKED_REQUESTS}).
    *
    * The boolean matters: `send` on a closed socket drops silently, and a
    * caller that just staged an upload needs to know it did not go out.
    */
   send(msg: ClientMessage): boolean {
     if (this.ws?.readyState !== 1) return false;
-    const prepared = this.withTurnId(msg);
-    if (!prepared) return false;
-    const { frame, settles } = prepared;
+    const { frame, settles, unbound } = this.withTurnId(msg);
+    if (unbound && this.hostRequiresEcho()) return false;
     try {
       this.ws.send(JSON.stringify(frame));
     } catch {
       // Not sent: the request stays answerable with its turn id.
       return false;
     }
-    // The exchange is over; nothing else will reply to this request.
-    if (settles) this.turnByRequest.delete(settles);
+    // The exchange is over; nothing else will reply to this request. An ask
+    // answer's receipt says whether it is (#5436): see closedRequest.
+    if (settles && !this.awaitsReceipt(msg)) this.turnByRequest.delete(settles);
     return true;
   }
 
   /**
    * Stamp the turn id of the request this frame replies to, if known, and name
-   * that request so a successful send releases its map entry. Returns `null`
-   * when speaking `PROTOCOL_REV_CLIENT_ECHO` and no turn is known, refusing to
-   * send a turnless reply that the host would silently discard (#5391).
+   * the request the frame answers with that request's own turn. `unbound`
+   * marks a reply that names no turn because this client knows none for its
+   * request.
    */
-  private withTurnId(msg: ClientMessage): { frame: ClientMessage; settles?: string } | null {
+  private withTurnId(msg: ClientMessage): { frame: ClientMessage; settles?: string; unbound?: true } {
     const replyKey = REPLY_KEYS[msg.type];
-    if (!replyKey) return { frame: msg };
-    const id = (msg as unknown as Record<string, unknown>)[replyKey];
-    const settles = typeof id === "string" && id ? id : undefined;
-    if ("turnId" in msg && msg.turnId) return { frame: msg, settles }; // an explicit id wins and still releases its entry
-    if (!settles) return { frame: msg };
-    const turnId = this.turnByRequest.get(settles);
-    if (!turnId) {
-      if (this.protocolRev !== null && this.protocolRev >= PROTOCOL_REV_CLIENT_ECHO) return null;
-      return { frame: msg };
+    const id = replyKey ? (msg as unknown as Record<string, unknown>)[replyKey] : undefined;
+    const known = typeof id === "string" && id ? this.turnByRequest.get(id) : undefined;
+    if ("turnId" in msg && msg.turnId) {
+      // An explicit id wins. It ends the exchange only when it names the turn
+      // remembered here: the host refuses a stale one, and the request waits.
+      return { frame: msg, ...(known === msg.turnId ? { settles: id as string } : {}) };
     }
-    return { frame: { ...msg, turnId } as ClientMessage, settles };
+    if (typeof id !== "string" || !id) return { frame: msg };
+    if (!known) return { frame: msg, unbound: true };
+    return { frame: { ...msg, turnId: known } as ClientMessage, settles: id };
+  }
+
+  /**
+   * Whether this connection's host refuses a reply that names no turn. A host
+   * that sent no hello predates turn ids, and one that announced rev 2
+   * predates `client_hello`: neither holds this client to its echo. Until the
+   * host's first valid frame other than `pong` says which it is, the host is
+   * unknown and is taken to be one that does, so an older host is held to the
+   * echo until that frame too.
+   */
+  private hostRequiresEcho(): boolean {
+    return this.hello === "pending" || (this.protocolRev ?? 0) >= PROTOCOL_REV_CLIENT_ECHO;
+  }
+
+  /**
+   * Whether this frame's exchange ends with the host's receipt rather than
+   * with its sending. A host that sends ask receipts can refuse an ask answer
+   * (another session, another ask kind) and keep the ask open, and it sends a
+   * receipt for every answer it accepts, so an ask answer's entry waits for a
+   * terminal `ask_answer_receipt`. The capability, not the revision, is what
+   * promises receipts, as for the callers that submit ask answers.
+   */
+  private awaitsReceipt(msg: ClientMessage): boolean {
+    return ASK_ANSWERS.has(msg.type) && this.supportsAskReceipts;
   }
 
   close(): void {

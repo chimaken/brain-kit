@@ -374,6 +374,7 @@ describe("an approval's display facts (#4154)", () => {
     raise(r, github("ithaca-brain"));
     const answers: ClientMessage[] = [];
     expect(replyToToolApproval(r, A, (message) => { answers.push(message); return true; }, "github-1", true), "positive control: the card is answered").toBe(true);
+    // The restored card's turn rides with the reply (#5404); its display never does.
     expect(answers, "APPROVAL_DISPLAY_NEVER_SENT_BACK").toEqual([{ type: "tool_approval", toolUseId: "github-1", turnId: "turn-2", channel: "card" }]);
   });
 });
