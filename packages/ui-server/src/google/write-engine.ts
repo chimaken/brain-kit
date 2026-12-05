@@ -1,6 +1,6 @@
 import { redactCredentials } from "../activity/runtime-status.js";
-/** Transport-neutral Google write sequencing, retained for MCP factories and
- * exercised by offline test factories. */
+/** Google write sequencing: the MCP write factories (`./gmail-writes.ts`) and
+ * offline test factories run through it. */
 import { createHash, randomUUID } from "node:crypto";
 import { createKeyedLock, type PermissionDecision, type PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { sameSafetyAdmission } from "@schlessera/brain-ui-sdk/internal";
@@ -11,6 +11,8 @@ import { decideGoogleCall, type GoogleCallFacts, type GoogleDecision, type Googl
 import { GOOGLE_APPROVAL_CARD_BYTES, GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_WRITE_SUCCESS_SCHEMA, type GoogleMailApproval,
   type GoogleToolCall, type GoogleToolResult, type GoogleWriteSuccess } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { GoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
+import { GMAIL_CONFIRMATION_NOT_SHOWN, gmailWriteConfirmation, type GmailModifyPartial, type GmailWriteConfirmationState,
+  type GoogleMcpClient, type McpWriteConfirmation } from "@schlessera/brain-common/internal/google-mcp";
 import { GooglePreparationError } from "@schlessera/brain-common/internal/google-operations";
 import type { createGoogleAllowances, GoogleAllowanceContext, GoogleAllowanceRow } from "./allowances.js";
 import type { GoogleToolsTurn, GoogleCallAudit } from "./host.js";
@@ -35,9 +37,14 @@ export interface GoogleWriteTurn {
 /** Internal prepared operation. Pre-reads happen
  * under the host account lock. Re-preparing must expose changes in payload or
  * preconditions, so an approval cannot silently change targets.
- * execute MUST call finalAdmission synchronously immediately before its SINGLE
+ * execute MUST call finalAdmission synchronously immediately before each
  * dispatch, after all transport waits, and MUST NOT dispatch on an error.
- * A transport invokes this callback immediately before its request.
+ * It may dispatch at most `dispatches` times (default once): a modify makes
+ * one call per message. A transport invokes this callback immediately before
+ * its request.
+ * Google may ask to confirm a dispatched write: the transport asks `confirm`,
+ * which allows it once only for this call's own approved, unedited card, and
+ * `confirmAnswer` immediately before that answer goes (#4211 scope 6).
  * A confirmed send alone may use cleanupAdmission for one draft deletion,
  * after recording its digest; cleanup cannot authorize another send. */
 export interface PreparedGoogleWrite {
@@ -48,11 +55,24 @@ export interface PreparedGoogleWrite {
   card: GoogleMailApproval;
   inverse?: Omit<GoogleInversePrepared, "sessionId" | "turnId" | "principalId" | "brainId" | "callId" | "inverseId" | "operation" | "accountIdentity">;
   sendLock?: string;
-  execute(finalAdmission: () => GoogleError | null, cleanupAdmission: () => GoogleError | null): Promise<
-    { ok: true; result: GoogleWriteSuccess["result"]; inverseResult?: GoogleInverseResult } | { ok: false; error: GoogleError; notDispatched?: true }>;
+  dispatches?: number;
+  execute(finalAdmission: () => GoogleError | null, cleanupAdmission: () => GoogleError | null, confirmation?: GoogleWriteConfirmationHooks): Promise<
+    | { ok: true; result: GoogleWriteSuccess["result"]; inverseResult?: GoogleInverseResult }
+    | { ok: false; error: GoogleError; notDispatched?: true;
+      /** A modify that stopped at a failed call: what changed, and the inverse of exactly that. */
+      partial?: { result: GmailModifyPartial; inverse: Record<string, unknown> } }>;
+}
+/** Google's confirmation of a dispatched write: the decision, then the last check before an allowed answer goes. */
+interface GoogleWriteConfirmationHooks {
+  confirm(request: McpWriteConfirmation): GoogleError | null;
+  answer(): GoogleError | null;
+}
+/** What a factory reaches Google through: the account's MCP client, opened by the host. */
+interface GoogleWriteIo {
+  transport(account: string): Promise<{ ok: true; client: GoogleMcpClient } | { ok: false; error: GoogleError }>;
 }
 export type GoogleWriteFactories = Partial<Record<Operation,
-  (turn: GoogleToolsTurn, call: WriteCall, accountIdentity: string) => Promise<PreparedGoogleWrite>>>;
+  (turn: GoogleToolsTurn, call: WriteCall, accountIdentity: string, io: GoogleWriteIo) => Promise<PreparedGoogleWrite>>>;
 export interface GoogleWriteOptions {
   brainId: string;
   hostEpoch: string;
@@ -67,6 +87,8 @@ export interface GoogleWriteOptions {
   isDraftLocked(account: string, draft: string, epoch: string, now: number): boolean;
   /** Concrete operation factories; overridable by offline tests, never configuration. */
   preparedWrites?: GoogleWriteFactories;
+  /** The host's MCP client for an account (`./host.ts`); without it, a factory's transport is unavailable. */
+  transport?: GoogleWriteIo["transport"];
 }
 
 /** Sorted JSON, identical echoes compare equal regardless of key order. */
@@ -81,6 +103,14 @@ const writeError = (code: "draft_locked" | "outcome_unknown", reason: string): G
 const cancelled = error("cancelled", "The turn ended before dispatch; nothing was sent. Call again in a current turn.");
 const changed = error("policy_changed", "The Google policy changed during this turn. Nothing was sent; the current policy applies from the next message.");
 const stale = error("safety_changed", "Safety changed before dispatch. Nothing was sent; call again for a fresh decision.");
+const writesUnavailable = error("writes_unavailable",
+  "This Gmail change is not available yet: sending, deleting a draft and trash wait for their MCP port (#4214). Nothing was changed.", "transport_incompatible");
+const noTransport = error("transport_unavailable", "The host has no Google transport for writes; nothing was sent.", "unavailable");
+/** A modify reports its earned changes with the failure. */
+type Refusal = GoogleToolResult | { ok: false; tool: WriteCall["tool"]; error: GoogleError; partial: GmailModifyPartial };
+
+/** At most this many Google confirmations are kept with one call's audit: a modify's 25 calls. */
+const GOOGLE_CONFIRMATIONS_AUDITED = 25;
 
 /** One host epoch and one concrete account lock; never the transport semaphore. */
 export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: (id: string) => GoogleDecisionFacts["principal"],
@@ -109,9 +139,11 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
   const write = async (turn: GoogleToolsTurn, call: WriteCall, operation: Operation,
     audit: Partial<GoogleCallAudit>): Promise<GoogleToolResult> => {
     const refuse = (failure: GoogleError): GoogleToolResult => ({ ok: false, tool: call.tool, error: failure });
-    if (!options.ready()) return refuse(stateUnavailable);
+    // Availability first: an operation without a port refuses before any state, card or Google request.
     const factory = options.preparedWrites?.[operation];
-    if (!factory) return refuse(error("writes_unavailable", "Gmail writes are unavailable until the MCP write port is ready.", "transport_incompatible"));
+    if (!factory) return refuse(writesUnavailable);
+    if (!options.ready()) return refuse(stateUnavailable);
+    const io: GoogleWriteIo = { transport: account => options.transport ? options.transport(account) : Promise.resolve({ ok: false, error: noTransport }) };
     const ctx = turn.write;
     if (!ctx) return refuse(error("no_write_surface", "This turn cannot authorize Google writes."));
     const policy = turn.policy(), policyHash = hash(policy), callId = randomUUID(), cardId = `google-${randomUUID()}`;
@@ -121,7 +153,9 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
     let card: GoogleMailApproval | undefined, admission: GoogleWriteSuccess["admission"] = "card";
     let before: AdmissionSafetySnapshot, pinned: AdmissionSafetySnapshot | undefined;
     try { before = ctx.safety(); } catch { return refuse(stale); }
-    let held: (() => void) | undefined, sendLocked = false, dispatched = false;
+    let held: (() => void) | undefined, sendLocked = false, dispatched = false, dispatches = 0;
+    // The owner's answer on this call's own card, for Google's confirmation of the write.
+    let shownCard: GmailWriteConfirmationState["card"] = null;
     let inverseId: string | null = null, committedInverse: string | null = null;
     const alias = policy?.account ?? "";
     let account = "", resolved = false, releaseAlias: (() => void) | undefined;
@@ -218,7 +252,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
     const preparedKey = (p: PreparedGoogleWrite) => canonical({ operation: p.operation, input: p.input, payload: p.card.payload,
       facts: p.facts, classificationFacts: p.classificationFacts, precondition: p.inverse?.precondition, sendLock: p.sendLock });
     const prepare = async () => {
-      const p = await factory(turn, call, account);
+      const p = await factory(turn, call, account, io);
       if (p.operation !== operation || canonical(p.input) !== canonical(call.input) || p.card.operation !== operation) throw new Error("Google prepared operation mismatch");
       return p;
     };
@@ -298,6 +332,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         }
         if (releaseFailure) return await refused(releaseFailure);
         const edited = answer.behavior === "allow" && answer.updatedInput !== undefined && canonical(answer.updatedInput) !== canonical(card);
+        shownCard = { answer: answer.behavior === "allow" ? "allow" : "deny", edited };
         if (answer.behavior !== "allow" || edited) return await refused(error(edited ? "edited" : "declined", "This Google change was declined; nothing was sent.", "approval_declined"), "declined");
         if ((answer.always && !card.offers.allow_always) || (answer.forSession && !card.offers.allow_for_session) || (answer.always && answer.forSession))
           return await refused(error("standing_choice_unavailable", "This standing choice is not offered by this card; nothing was sent.", "approval_declined"), "declined");
@@ -367,21 +402,46 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         }
       }
       let finalError: GoogleError | null = null, settled = false;
-      const finalAdmission = (): GoogleError | null => {
-        if (dispatched) return error("already_dispatched", "This Google change already used its admission.");
+      const allowed = Number.isSafeInteger(prepared.dispatches) && prepared.dispatches! >= 1 ? prepared.dispatches! : 1;
+      /** The live re-check every dispatch and every confirmation answer passes. */
+      const current = (): GoogleError | null => {
         // A transport that kept the callback past its own answer can never dispatch late.
         if (settled) return error("admission_closed", "This Google change's admission closed when its call ended; nothing was sent.");
-        finalError = live();
-        if (!finalError && !sameSafetyAdmission(dispatchSafety, ctx.safety())) finalError = stale;
-        if (!finalError && admission !== "card") {
-          const current = decide(ctx.routingNow());
-          if (current.outcome !== "admitted") finalError = current.outcome === "refused" ? current.error : stale;
-          else if (current.admission !== admission) finalError = stale;
+        let failure = live();
+        if (!failure && !sameSafetyAdmission(dispatchSafety, ctx.safety())) failure = stale;
+        if (!failure && admission !== "card") {
+          const now = decide(ctx.routingNow());
+          if (now.outcome !== "admitted") failure = now.outcome === "refused" ? now.error : stale;
+          else if (now.admission !== admission) failure = stale;
         }
+        return failure;
+      };
+      const finalAdmission = (): GoogleError | null => {
+        if (dispatches >= allowed) return error("already_dispatched", "This Google change already used its admission.");
+        finalError = current();
         if (finalError) return finalError;
-        if (admission !== "card") counts.set(ctx, (counts.get(ctx) ?? 0) + (decision?.items ?? 0));
+        if (admission !== "card" && dispatches === 0) counts.set(ctx, (counts.get(ctx) ?? 0) + (decision?.items ?? 0));
+        dispatches++;
         dispatched = true;
         return null;
+      };
+      // Google's confirmation of a dispatched write: allow once only for this call's own approved, unedited card.
+      // The request and the answer are kept as metadata with the call's audit; Google's text never reaches here.
+      const confirmation: GoogleWriteConfirmationHooks = {
+        confirm: request => {
+          const entry = { tool: request.tool, choices: request.choices.slice(0, 16).map(choice => choice.slice(0, 128)),
+            answeredBy: "none" as "card" | "none", choice: null as string | null, reason: null as string | null };
+          const confirmations = audit.confirmations ??= [];
+          if (confirmations.length < GOOGLE_CONFIRMATIONS_AUDITED) confirmations.push(entry);
+          const verdict = gmailWriteConfirmation({ admission, card: shownCard });
+          if (!verdict.allow) { entry.reason = verdict.reason; return GMAIL_CONFIRMATION_NOT_SHOWN; }
+          if (!request.choices.includes("ALLOW_ONCE")) { entry.reason = "allow_once_not_offered"; return GMAIL_CONFIRMATION_NOT_SHOWN; }
+          const failure = dispatched ? current() : error("missing_admission", "The prepared write did not reach final admission.");
+          if (failure) { entry.reason = failure.reason; return failure; }
+          entry.answeredBy = "card"; entry.choice = "ALLOW_ONCE";
+          return null;
+        },
+        answer: () => dispatched ? current() : error("missing_admission", "The prepared write did not reach final admission."),
       };
       // No retries. The concrete operation owns the last synchronous spawn check.
       let outcome: Awaited<ReturnType<PreparedGoogleWrite["execute"]>>;
@@ -394,13 +454,28 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         cleaned = true;
         return null;
       };
-      try { outcome = await prepared.execute(finalAdmission, cleanupAdmission); } finally { settled = true; }
-      if (finalError) return await withdraw(finalError);
+      try { outcome = await prepared.execute(finalAdmission, cleanupAdmission, confirmation); } finally { settled = true; }
+      if (finalError && dispatches === 0) return await withdraw(finalError);
       if (!outcome.ok && outcome.notDispatched) {
         dispatched = false;
         return await withdraw(outcome.error);
       }
       if (!dispatched) return await withdraw(error("missing_admission", "The prepared write did not reach final admission."));
+      if (!outcome.ok && outcome.partial) {
+        // A modify that stopped at a failed call keeps the inverses it earned and only those.
+        const partial = outcome.partial;
+        if (inverseId) {
+          const id = inverseId;
+          try { await options.state.narrowInverse(sessionId, id, partial.inverse); }
+          catch (cause) {
+            report(`Google partial inverse not kept: ${String(cause)}`);
+            await cleanup("Google inverse unknown marking", () => options.state.markInverseUnknown(sessionId, id));
+          }
+        }
+        const ambiguous = outcome.error.code === "outcome_unknown" || outcome.error.code === "upstream_error";
+        const failure = ambiguous ? writeError("outcome_unknown", outcome.error.reason ?? "dispatch_failed") : outcome.error;
+        return { ok: false, tool: call.tool, error: failure, partial: partial.result } as Refusal as GoogleToolResult;
+      }
       if (!outcome.ok) {
         if (inverseId) { const id = inverseId; await cleanup("Google inverse unknown marking", () => options.state.markInverseUnknown(sessionId, id)); }
         // A send factory owns every answer after dispatch: a failure proven

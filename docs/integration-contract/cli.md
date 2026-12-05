@@ -15,7 +15,9 @@ lines go only to the controlling terminal and print nothing without one.
 Human and JSON output escape C1 controls, Unicode formatting characters and
 U+2028/U+2029 as JSON-compatible Unicode escapes, preserving parsed values.
 
-Write command names remain recognized, but every Gmail write refuses with
+`gmail modify` and `gmail draft create` run over the MCP write tools under
+`google.standalone.reversible: allow` (#4213, [below](#gmail-write-command-availability-4213-4214)).
+Send, draft delete and trash refuse with
 `transport_incompatible/writes_unavailable` before credential access or storage.
 
 `status` is local and reports `{ state: "available" | "unavailable", reason,
@@ -1650,15 +1652,31 @@ reason, message } }` envelope (`unavailable / ledger_unavailable` for storage).
 ### Gmail write command availability (#4213, #4214)
 
 `gmail modify`, `gmail trash`, `gmail draft create|reply|update|delete` and
-`gmail send` retain their command grammar and operation names. All refuse
-with `{ ok: false, operation, error: { code: "transport_incompatible", reason:
-"writes_unavailable", message } }`, exit 1, before any credential, inverse,
-lock or digest store is opened. No policy option enables them before the MCP ports in #4213 and #4214.
+`gmail send` retain their command grammar and operation names.
 
-The MCP port targets `update_message_labels`, `create_draft`, `update_draft`,
-`delete_draft`, `send_message` and `update_message_labels` with TRASH added and
-INBOX removed. #4213 restores reversible preparation, exact target expansion,
-hidden-label checks, body-free inverses, fingerprint classification and safe
-standalone serialization; #4214 restores exact irreversible cards and digest
-replay protection. These are port requirements, not shipped write behavior.
+`gmail modify <message-id…> [--add LABELS] [--remove LABELS]` and `gmail draft
+create --to … --subject … --body …` (#4213) run card-less, only where the
+policy's `google.standalone.reversible` is `allow` and the operation's
+effective mode is `allow`, with `BRAIN_GOOGLE_LEDGER` set
+(`unavailable/ledger_unset` otherwise). The full decision runs before any
+credential, ledger or request; the account's write lock (a mutex beside the
+ledger) is held across the pre-reads and the write, and the body-free inverse
+is committed in the ledger before Google is called. They return
+`{ ok: true, operation: "gmail.modify", data: { message_ids, add_label_ids,
+remove_label_ids } }` (`message_ids`: the messages that changed) and
+`{ ok: true, operation: "gmail.draft.save", data: { draft_id, fingerprint } }`.
+A modify that stopped at a failed call returns its refusal with
+`partial: { changed_message_ids, unchanged_message_ids, unknown_message_ids }`
+and keeps only the changed messages' inverse. Refusals and the MCP write
+tools' behavior are those of the [host tools](mcp.md#reversible-gmail-writes-4213),
+with one difference: a terminal shows no card, so Google's confirmation of a
+write is always declined (`approval_denied/confirmation_not_shown`).
+
+`gmail draft update` escalates without the host's snapshot store and refuses
+`policy_denied/standalone_irreversible` before any credential, ledger or
+request; `gmail draft reply` refuses `policy_denied/standalone_reply_unsupported`
+(reply from a hosted conversation). `gmail send`, `gmail draft delete` and
+`gmail trash` refuse with `{ ok: false, operation, error: { code:
+"transport_incompatible", reason: "writes_unavailable", message } }`, exit 1,
+before any credential, inverse, lock or digest store is opened, until #4214.
 Standalone irreversible writes will still require a hosted owner card.

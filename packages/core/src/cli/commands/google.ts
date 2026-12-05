@@ -19,7 +19,10 @@ const USAGE = `brain google <command> [--json]
   gmail draft create|update|reply [id] --body TEXT
   gmail send <draft-id> | draft delete <draft-id> | trash <message-id…>
 
-Gmail writes refuse until the MCP write port is available (#4213, #4214).
+gmail modify and gmail draft create run card-less only under the policy's
+google.standalone.reversible: allow, with BRAIN_GOOGLE_LEDGER set. A draft
+update needs a hosted card, and draft reply a hosted conversation. Send, draft
+delete and trash refuse until their MCP port (#4214).
 
 Connect prints an authorization URL on stderr; open it in your browser.
 --remote saves a ten-minute attempt; finish with --remote --auth-url URL.
@@ -36,8 +39,9 @@ for standalone (at least 32 characters). A local agent with shell access
 is inside the standalone boundary; this CLI has no session taint.
 
 With --json, commands print { ok, operation, data } or { ok: false, operation,
-error: { code, reason, message } }. Otherwise successes print their data and
-refusals print their message on stderr. Commands exit 0 or 1.`;
+error: { code, reason, message } }; a modify that stopped part way adds
+partial. Otherwise successes print their data and refusals print their
+message on stderr. Commands exit 0 or 1.`;
 
 /** A test's standalone service factory. */
 export const googleCommandDeps: { create: (root: string) => StandaloneGoogle } = {
@@ -79,6 +83,7 @@ const safeJson = (value: unknown) => JSON.stringify(value, null, 2).replace(/[\u
 function human(envelope: GoogleEnvelope): void {
   if (!envelope.ok) {
     console.error(`Refused (${envelope.error.code}${envelope.error.reason ? `: ${envelope.error.reason}` : ""}): ${inert(envelope.error.message)}`);
+    if (envelope.partial) console.error(`Changed: ${envelope.partial.changed_message_ids.join(", ") || "none"}. Unchanged: ${envelope.partial.unchanged_message_ids.join(", ") || "none"}. Unknown: ${envelope.partial.unknown_message_ids.join(", ") || "none"}.`);
     return;
   }
   console.log(safeJson(envelope.data));
@@ -86,7 +91,7 @@ function human(envelope: GoogleEnvelope): void {
 
 export const googleCommand: CoreCommand = {
   flags: { boolean: ["remote", "write"], value: ["auth-url", "credentials", "cursor", "limit", "view", "add", "remove", "to", "cc", "bcc", "subject", "body"] },
-  summary: "Google Workspace: status, connect and Gmail reads under the governance policy",
+  summary: "Google Workspace: status, connect, Gmail reads and reversible writes under the governance policy",
   helpBlock: USAGE,
   async run(args, cli) {
     const { args: positional, flags } = parseArgs(args);

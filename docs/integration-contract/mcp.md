@@ -1837,7 +1837,7 @@ permission lists wherever the turn has a host handler: the host decides every
 call, posture included. (A pi embedder that passes its own `allowedTools`
 list decides its own cards, as for every other host tool.) Restricted and
 governed autonomous rosters do not include them. The four write tools are
-declared with fixed names, descriptions and schemas. #4213 connects modify
+declared with fixed names, descriptions and schemas. #4213 connected modify
 and draft save; #4214 connects trash, send and draft deletion, so the roster
 does not change when write implementations become available.
 
@@ -1845,10 +1845,10 @@ does not change when write implementations become available.
 |---|---|---|
 | `brain_google_gmail_search` | `query` (one line, 1–500 Unicode code points, Gmail search syntax), `view?` (`structured` or `content`, default `content`), `limit?` (1–25, default 10), `cursor?` (a `next_cursor` this conversation was given) | 0.46.0 (#4207) |
 | `brain_google_gmail_read` | `target` (`thread`, `message`, `draft` or `labels`), `id` (the thread, message or draft id; absent for `labels`), `view?` | 0.46.0 (#4207) |
-| `brain_google_gmail_modify` | exactly one of `message_ids` and `thread_ids` (1–25 each), `add_label_ids?`, `remove_label_ids?` (label ids, never names) | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until the MCP port |
-| `brain_google_gmail_trash` | exactly one of `message_ids` and `thread_ids` | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until the MCP port |
-| `brain_google_gmail_draft` | `action` (`create`, `reply`, `update`, `delete`) and that action's fields: `to`, `cc`, `bcc`, `subject`, `body`, `draft_id`, `message_id`, `reply_all`, `quote_message_id` | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until the MCP port |
-| `brain_google_gmail_send` | `draft_id` | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until the MCP port |
+| `brain_google_gmail_modify` | exactly one of `message_ids` and `thread_ids` (1–25 each), `add_label_ids?`, `remove_label_ids?` (label ids, never names) | 0.46.0 (#4207); runs over the MCP write tools ([#4213](#reversible-gmail-writes-4213)) |
+| `brain_google_gmail_trash` | exactly one of `message_ids` and `thread_ids` | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until #4214 |
+| `brain_google_gmail_draft` | `action` (`create`, `reply`, `update`, `delete`) and that action's fields: `to`, `cc`, `bcc`, `subject`, `body`, `draft_id`, `message_id`, `reply_all`, `quote_message_id` | 0.46.0 (#4207); create, reply and update run over the MCP write tools ([#4213](#reversible-gmail-writes-4213)); delete refuses `transport_incompatible/writes_unavailable` until #4214 |
+| `brain_google_gmail_send` | `draft_id` | 0.46.0 (#4207); refuses `transport_incompatible/writes_unavailable` until #4214 |
 
 Inputs are strict objects; ids are checked against the shapes Gmail mints, and
 no field names an account, credential, endpoint, principal or session. Draft
@@ -1861,7 +1861,9 @@ rule; a composed text that breaks it is refused as `draft_not_displayable`. Each
 result is one JSON document: a read's `{ ok: true, tool, result }`, a write
 success, which adds `operation`, `effect`, `admission` and an optional
 `standingChoice` (see the payloads below), or
-`{ ok: false, tool, error: { code, reason, message } }` (a tool error).
+`{ ok: false, tool, error: { code, reason, message } }` (a tool error). A
+modify that stopped at a failed call adds `partial` to its tool error
+([#4213](#reversible-gmail-writes-4213)).
 `code` is one of the catalog's `GOOGLE_ERROR_CODES`: `invalid_input`,
 `unavailable`, `policy_denied`, `approval_declined`, `approval_denied`, `not_found`, `forbidden`,
 `rate_limited`, `upstream_error`, `already_sent`, `draft_not_displayable`, `draft_locked`,
@@ -1875,8 +1877,9 @@ configuration, home and token (`home_unset`, `token_key_unset`,
 with code `unavailable`; or the MCP transport's coded reason (`approval` with
 `approval_denied`, catalog and response-shape failures with
 `transport_incompatible`, cancellation and request failures with
-`upstream_error`); or one of the host's own: `writes_unavailable` (a
-real-host write refused as `transport_incompatible` until the MCP port), `no_host` (no host handler in this turn), `schema`
+`upstream_error`); or one of the host's own: `writes_unavailable` (send,
+draft delete and trash, refused as `transport_incompatible` until #4214), the
+reversible writes' reasons ([#4213](#reversible-gmail-writes-4213)), `no_host` (no host handler in this turn), `schema`
 (the input did not parse; the toolkit handler's message names the schema's
 field and the rule, never a value or an unknown key the call supplied; a
 backend runtime that validates the registered schema first answers in its own
@@ -2076,7 +2079,10 @@ fetched to name it, and nothing of it enters a result
 operation, the view of a returned result, the outcome and a refusal's code and
 reason. Optional `approvals` entries carry only `tool`, `answeredBy`
 (`card`, `grant`, `search` or `none`), `choice` (the value sent or null) and a
-host-owned `reason` (or null). A successful search that omits unreadable hits
+host-owned `reason` (or null). Optional `confirmations` entries (#4213)
+record Google's confirmations of the call's writes, metadata only: `tool`, the
+`choices` Google offered, `answeredBy` (`card` or `none`), `choice`
+(`ALLOW_ONCE` or null) and a host-owned `reason` (or null). A successful search that omits unreadable hits
 while labels are hidden also records optional `omitted: { count, causes }`:
 one `{ code, reason }` per omitted hit, at most 25, with `count` equal to the
 number of causes. Codes and nullable reasons use the event's existing
@@ -2087,7 +2093,8 @@ mail content, is never safety evidence, and a
 failure to record it changes no answer. A call the backend runtime or the
 toolkit handler refuses for its input never reaches the host and records
 none. Neither does a Gmail write the host refuses at availability
-(`transport_incompatible/writes_unavailable`, before input, audit or I/O).
+(`transport_incompatible/writes_unavailable`: send, draft delete and trash,
+before any state, card or request).
 
 Both backends' fixed system brief, the append each interactive session retains
 once, gains one line: Gmail goes through these tools, under the backend's
@@ -2233,6 +2240,66 @@ Unknown completion is reconciled with Check again on the original request;
 it never resubmits a write. Duplicate identical requests return that request's
 receipt; a changed input cannot borrow its identity or approval.
 
+
+### Reversible Gmail writes (#4213)
+
+`brain_google_gmail_modify`, and `brain_google_gmail_draft` with `action`
+`create`, `reply` or `update`, run over Google's Gmail MCP write tools inside
+the #4211 write engine: the account's write lock, the decision, a card where
+one is needed, the decision and inverse recorded before Google is called, and
+a final admission immediately before each call. Names and inputs are
+unchanged on Claude and pi. The write tools' live shapes are NOT-CHECKED until
+a disposable account exists; inputs and results follow Google's public
+reference.
+
+- **Allow-list.** The transport calls `update_message_labels`, `create_draft`
+  and `update_draft` with strict inputs: plain addresses only, no `htmlBody`,
+  no `attachments`, `includeSignature: false` on every `create_draft`, and
+  never an empty field on `update_draft`. A live schema the input cannot meet
+  makes only that tool unavailable (`transport_incompatible/catalog_mismatch`).
+  A write is never retried.
+- **Modify.** The message ids (a thread resolved to its messages, at most 25)
+  have their labels pre-read, and one `update_message_labels` call goes per
+  message the change applies to. Only INBOX, UNREAD, STARRED and user label
+  ids can change (`policy_denied/unsupported_label`); a hidden or missing
+  label id, or a target in a thread that carries a hidden label, reads as
+  `not_found`. The result's `message_ids` are the messages that changed, and
+  the inverse is the opposite delta on exactly those. A failed call stops the
+  rest: the tool error adds `partial: { changed_message_ids,
+  unchanged_message_ids, unknown_message_ids }`, where `unknown_message_ids`
+  holds the failed call's message when that call may have run, and the
+  inverse keeps only the changed messages.
+- **Create and reply.** Both call `create_draft`. A reply sends
+  `replyToMessageId`, with To, Cc and the `Re:` subject composed from the
+  message (the account left out; `reply_all` adds its To and Cc), and Google
+  appends the quoted original. The card shows the draft as Google will store
+  it, quoted original included; the exact quoting is NOT-CHECKED. A create
+  with `quote_message_id` quotes the original in the body the host sends.
+  Every card body counts at most 32,768 Unicode code points, quoted original
+  included (`draft_not_displayable/composed_body_too_large`), and a blank body
+  refuses (`invalid_input/draft_body_blank`); a reply with no recipient once
+  the account is left out refuses `invalid_input/reply_no_recipient`.
+- **Update.** `update_draft` takes only the fields given. It keeps a field it
+  is sent empty and drops attachments it is not sent, so an update refuses
+  before any card or write when it would clear a non-empty To, Cc, Bcc,
+  subject or body (`invalid_input/update_would_clear`), changes nothing
+  (`invalid_input/update_no_change`), or targets a draft with an HTML part
+  (`draft_not_displayable/update_draft_has_html`) or attachments
+  (`draft_not_displayable/update_draft_has_attachments`). It escalates to
+  irreversible unless this chat's records show brain-kit created the draft
+  and its fingerprint equals the last post-write fingerprint recorded, and it
+  keeps the draft it overwrites as the undo snapshot.
+- **After a draft write** the host reads the draft back. The result's
+  `fingerprint` covers the stored draft; a stored draft that differs from the
+  card answers `outcome_unknown/write_unconfirmed`.
+- **Google's confirmation** (#4211 scope 6). When Google answers a write with
+  an `approval_choice` form, the host answers `ALLOW_ONCE` only for a call
+  whose own card the owner approved unedited, re-checked immediately before
+  the answer goes. It declines every other call, a card-less admission
+  included, with nothing more sent, and the call answers
+  `approval_denied/confirmation_not_shown`. Google's dialog text never reaches
+  the model; the call's `google_call` audit keeps the request and the answer
+  as metadata (`confirmations`).
 
 ### Irreversible Gmail writes (#4214)
 

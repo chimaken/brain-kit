@@ -1,0 +1,327 @@
+/**
+ * The reversible Gmail writes over the MCP write tools (#4213, #4211 scope 6):
+ * the write tools' strict codecs and catalog check, the client's single
+ * admission and Google's confirmation, the draft composer's unit, the modify
+ * that stops at a failed call, and the update refusals `update_draft`'s merge
+ * semantics force. Offline: the fake MCP server and a hand-written mailbox.
+ */
+import { afterEach, expect, test } from "bun:test";
+import {
+  createGoogleMcpClient, gmailBodyLength, gmailDraftFingerprint, gmailWriteConfirmation, prepareGmailDraft, prepareGmailModify,
+  type GoogleMcpOptions, type McpWriteHooks,
+} from "@schlessera/brain-common/internal/google-mcp";
+import { GMAIL_DRAFT_INPUT, GMAIL_LIMITS, type GoogleError } from "@schlessera/brain-common/internal/google-operations";
+import { inputFor, readCatalog } from "../src/google/mcp/tools.js";
+import { outputs } from "../src/google/mcp/codecs.js";
+import { fakeMcp, fixture, prompt, type Listed, type Scenario } from "./support/google-mcp.js";
+import { ACCOUNT, HALL, LOOM, SWINE, ithacaMailbox } from "./support/google-mcp-mailbox.js";
+
+const open: ReturnType<typeof fakeMcp>[] = [];
+afterEach(async () => { await Promise.all(open.splice(0).map(fake => fake.stop())); });
+function setup(scenario: Scenario = {}, options: Partial<GoogleMcpOptions> = {}) {
+  const mailbox = ithacaMailbox();
+  const fake = fakeMcp({ respond: mailbox.respond, ...scenario });
+  open.push(fake);
+  const client = createGoogleMcpClient({ server: "gmail", account: ACCOUNT, fetch: fake.fetch, accessToken: () => "loom", onInvalidToken: () => true, ...options });
+  const ctx = { client, account: ACCOUNT, hiddenLabels: [] as string[], signal: new AbortController().signal };
+  const writes = () => fake.requests.filter(request => ["update_message_labels", "create_draft", "update_draft"].includes(request.params.name ?? ""));
+  return { fake, mailbox, client, ctx, writes };
+}
+/** Hooks that admit every call and confirm nothing unless told to. */
+function hooks(over: Partial<McpWriteHooks> = {}) {
+  const seen = { admits: 0, confirms: [] as unknown[], answers: 0 };
+  const value: McpWriteHooks = {
+    admit: () => { seen.admits++; return over.admit ? over.admit() : null; },
+    confirm: request => { seen.confirms.push(request); return over.confirm ? over.confirm(request) : DENIED; },
+    answer: () => { seen.answers++; return over.answer ? over.answer() : null; },
+  };
+  return { value, seen };
+}
+const DENIED: GoogleError = { code: "approval_denied", reason: "confirmation_not_shown", message: "Not shown." };
+const freshTools = () => structuredClone(fixture.tools) as Listed[];
+
+// ------------------------------------------------------------------ codecs
+
+test("write codecs send plain addresses only, never htmlBody or attachments, and create_draft always disables the signature", () => {
+  const create = inputFor("create_draft");
+  const base = { to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready.", includeSignature: false };
+  expect(create.safeParse(base).success, "WRITE_CODEC_CREATE_ACCEPTS").toBe(true);
+  for (const [name, input] of [
+    ["display name", { ...base, to: ["Penelope <penelope@example.com>"] }],
+    ["html body", { ...base, htmlBody: "<p>The ship</p>" }],
+    ["attachments", { ...base, attachments: [{ filename: "map.txt", content: "SXRoYWNh" }] }],
+    ["signature", { ...base, includeSignature: true }],
+    ["no signature flag", { to: base.to, subject: base.subject, body: base.body }],
+    ["empty list", { ...base, cc: [] }],
+  ] as const) expect(create.safeParse(input).success, `WRITE_CODEC_CREATE_REFUSES ${name}`).toBe(false);
+  const update = inputFor("update_draft");
+  expect(update.safeParse({ draftId: "r-1234567890123456789", body: "Updated." }).success, "WRITE_CODEC_UPDATE_ACCEPTS").toBe(true);
+  for (const [name, input] of [
+    ["only the id", { draftId: "r-1234567890123456789" }],
+    ["empty body", { draftId: "r-1234567890123456789", body: "" }],
+    ["empty subject", { draftId: "r-1234567890123456789", subject: "" }],
+    ["empty recipients", { draftId: "r-1234567890123456789", to: [] }],
+    ["attachments", { draftId: "r-1234567890123456789", body: "x", attachments: [] }],
+    ["html body", { draftId: "r-1234567890123456789", htmlBody: "<p>x</p>" }],
+  ] as const) expect(update.safeParse(input).success, `WRITE_CODEC_UPDATE_REFUSES ${name}`).toBe(false);
+  const labels = inputFor("update_message_labels");
+  expect(labels.safeParse({ messageId: HALL, removeLabelIds: ["INBOX"] }).success).toBe(true);
+  for (const input of [{ messageId: HALL }, { messageId: HALL, addLabelIds: ["TRASH"] }, { messageId: HALL, removeLabelIds: ["SPAM"] }, { messageId: HALL, addLabelIds: [] }])
+    expect(labels.safeParse(input).success, `WRITE_CODEC_LABELS_REFUSES ${JSON.stringify(input)}`).toBe(false);
+  // Results, hand-written from the public reference's output schemas.
+  expect(outputs.update_message_labels.parse({ messageId: HALL, labelIds: ["UNREAD"] })).toEqual({ messageId: HALL, labelIds: ["UNREAD"] });
+  expect(outputs.create_draft.parse({ id: "r-1234567890123456789", threadId: HALL, viewUrl: "https://example.com/ithaca" }).id).toBe("r-1234567890123456789");
+  expect(outputs.update_draft.safeParse({ threadId: HALL }).success, "WRITE_CODEC_DRAFT_RESULT_NEEDS_ID").toBe(false);
+});
+
+test("a live write schema the codec cannot meet makes only that tool unavailable", async () => {
+  const listed = (tool: string) => [...readCatalog("gmail", freshTools()).keys()].includes(tool as never);
+  for (const tool of ["update_message_labels", "create_draft", "update_draft"]) expect(listed(tool), `WRITE_CATALOG_ACCEPTS ${tool}`).toBe(true);
+  for (const change of ["narrow items", "few items", "list header", "scalar list", "extra required"] as const) {
+    const tools = freshTools();
+    const create = tools.find(tool => tool.name === "create_draft")!;
+    const to = create.inputSchema.properties!.to as Record<string, unknown>;
+    if (change === "narrow items") to.items = { type: "string", maxLength: 8 };
+    if (change === "few items") to.maxItems = 2;
+    if (change === "list header") to["x-mcp-header"] = "To";
+    if (change === "scalar list") create.inputSchema.properties!.to = { type: "string" };
+    if (change === "extra required") create.inputSchema.required = ["fromAddress"];
+    const catalog = readCatalog("gmail", tools);
+    expect(catalog.has("create_draft"), `WRITE_CATALOG_REFUSES ${change}`).toBe(false);
+    expect(catalog.has("update_draft") && catalog.has("get_draft"), `WRITE_CATALOG_KEEPS_OTHERS ${change}`).toBe(true);
+    const { client, writes } = setup({ tools });
+    const h = hooks();
+    const answer = await client.write("create_draft", { to: ["penelope@example.com"], subject: "Ithaca", body: "x", includeSignature: false }, new AbortController().signal, h.value);
+    expect(answer, `WRITE_CATALOG_MISMATCH ${change}`).toMatchObject({ ok: false, dispatched: false, error: { code: "transport_incompatible", reason: "catalog_mismatch" } });
+    expect([h.seen.admits, writes().length]).toEqual([0, 0]);
+    expect((await client.execute("gmail.labels.list", {})).ok, "WRITE_CATALOG_READS_STAND").toBe(true);
+  }
+});
+
+// ------------------------------------------------------------------ the client's write
+
+test("a write's final admission runs once, after the token, before the request; a refusal sends nothing", async () => {
+  let tokens = 0;
+  const { client, writes } = setup({}, { accessToken: () => { tokens++; return "loom"; } });
+  const refused: GoogleError = { code: "policy_denied", reason: "safety_changed", message: "Safety changed." };
+  const h = hooks({ admit: () => { expect([tokens >= 2, writes().length], "WRITE_ADMIT_AFTER_TOKEN_BEFORE_SEND").toEqual([true, 0]); return refused; } });
+  expect(await client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, h.value),
+    "WRITE_ADMISSION_REFUSED").toEqual({ ok: false, error: refused, dispatched: false });
+  expect([h.seen.admits, writes().length], "WRITE_ADMISSION_REFUSAL_SENDS_NOTHING").toEqual([1, 0]);
+  const allowed = hooks();
+  expect(await client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, allowed.value))
+    .toEqual({ ok: true, value: { messageId: HALL, labelIds: ["UNREAD"] } });
+  expect([allowed.seen.admits, writes().length]).toEqual([1, 1]);
+});
+
+test("Google's confirmation of a write is answered Allow once only when the caller allows it, and its text never reaches the caller", async () => {
+  // Allowed: the continuation carries the request state and Allow once; the write then runs.
+  let s = setup({ steps: { update_message_labels: [{ result: prompt() }] } });
+  let h = hooks({ confirm: () => null });
+  expect(await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, h.value))
+    .toMatchObject({ ok: true, value: { messageId: HALL } });
+  expect(h.seen.confirms, "WRITE_CONFIRMATION_METADATA_ONLY").toEqual([{ tool: "update_message_labels", choices: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"] }]);
+  expect(JSON.stringify(h.seen.confirms)).not.toContain("Penelope waits at the loom");
+  expect(s.writes().map(request => request.params.inputResponses ?? null), "WRITE_CONFIRMATION_ALLOW_ONCE").toEqual([null,
+    { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } }]);
+  expect(s.writes()[1]!.params.requestState).toBe(" loom / 12 ");
+  expect([h.seen.admits, h.seen.answers], "WRITE_CONFIRMATION_ANSWER_CHECKED").toEqual([1, 1]);
+  // Declined: nothing more goes to Google, and the write did not run.
+  s = setup({ steps: { update_message_labels: [{ result: prompt() }] } });
+  h = hooks();
+  expect(await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, h.value),
+    "WRITE_CONFIRMATION_DENIED").toEqual({ ok: false, error: DENIED, dispatched: false });
+  expect([s.writes().length, h.seen.answers]).toEqual([1, 0]);
+  expect(s.mailbox.messages.get(HALL)!.labelIds).toContain("INBOX");
+  // The last check before the answer refuses: it is withheld.
+  s = setup({ steps: { update_message_labels: [{ result: prompt() }] } });
+  h = hooks({ confirm: () => null, answer: () => DENIED });
+  expect(await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, h.value),
+    "WRITE_CONFIRMATION_ANSWER_WITHHELD").toEqual({ ok: false, error: DENIED, dispatched: false });
+  expect(s.writes()).toHaveLength(1);
+  // Asked again after Allow once: the write may have run.
+  s = setup({ steps: { update_message_labels: [{ result: prompt() }, { result: prompt() }] } });
+  h = hooks({ confirm: () => null });
+  expect(await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, h.value))
+    .toMatchObject({ ok: false, dispatched: true, error: { code: "outcome_unknown", reason: "confirmation_repeated" } });
+  expect(s.writes()).toHaveLength(2);
+  // No Allow once offered: declined without asking.
+  s = setup({ steps: { update_message_labels: [{ result: prompt(["DENY_ONCE"]) }] } });
+  h = hooks({ confirm: () => null });
+  expect(await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, h.value))
+    .toMatchObject({ ok: false, dispatched: false, error: { code: "approval_denied" } });
+  expect(s.writes()).toHaveLength(1);
+});
+
+test("a write that fails after it was sent is never retried, and its outcome is unknown", async () => {
+  for (const [step, code, reason] of [[{ status: 503 }, "outcome_unknown", "transient_http"], [{ result: { isError: true } }, "upstream_error", "tool_error"],
+    [{ data: { labelIds: ["INBOX"] } }, "outcome_unknown", "unexpected_shape"], [{ status: 403 }, "forbidden", "http_403"]] as const) {
+    const s = setup({ steps: { update_message_labels: [step] } });
+    expect(await s.client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, hooks().value),
+      `WRITE_NO_RETRY ${reason}`).toMatchObject({ ok: false, dispatched: true, error: { code, reason } });
+    expect(s.writes()).toHaveLength(1);
+  }
+});
+
+test("the host answers Google's confirmation only for this call's own approved, unedited card", () => {
+  expect(gmailWriteConfirmation({ admission: "card", card: { answer: "allow", edited: false } }), "CONFIRMATION_APPROVED_CARD").toEqual({ allow: true });
+  expect(gmailWriteConfirmation({ admission: "card", card: { answer: "allow", edited: true } }), "CONFIRMATION_EDITED").toEqual({ allow: false, reason: "edited" });
+  expect(gmailWriteConfirmation({ admission: "card", card: { answer: "deny", edited: false } }), "CONFIRMATION_DECLINED").toEqual({ allow: false, reason: "declined" });
+  for (const admission of ["policy", "remembered_approval", "session_allowance"] as const)
+    expect(gmailWriteConfirmation({ admission, card: { answer: "allow", edited: false } }), `CONFIRMATION_CARD_LESS ${admission}`).toEqual({ allow: false, reason: "card_less" });
+  expect(gmailWriteConfirmation({ admission: "card", card: null }), "CONFIRMATION_NO_CARD").toEqual({ allow: false, reason: "card_less" });
+});
+
+// ------------------------------------------------------------------ modify
+
+test("a three-message modify whose second call fails changes the first, keeps only its inverse, and reports the rest unchanged", async () => {
+  const s = setup();
+  s.mailbox.script(`update_message_labels ${LOOM}`, { status: 403 });
+  const prepared = await prepareGmailModify(s.ctx, { message_ids: [HALL, LOOM, SWINE], remove_label_ids: ["INBOX"] });
+  expect(prepared.dispatches).toBe(3);
+  expect(prepared.inverse.inverse, "MODIFY_INVERSE_PLANNED").toEqual({ kind: "gmail.modify", changes: [HALL, LOOM, SWINE].map(id => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] })) });
+  const h = hooks();
+  const outcome = await prepared.execute(h.value);
+  expect(outcome, "MODIFY_PARTIAL").toMatchObject({ ok: false, error: { code: "forbidden" }, partial: {
+    result: { changed_message_ids: [HALL], unchanged_message_ids: [LOOM, SWINE], unknown_message_ids: [] },
+    inverse: { kind: "gmail.modify", changes: [{ message_id: HALL, add_label_ids: ["INBOX"], remove_label_ids: [] }], unknown_message_ids: [] } } });
+  expect(s.writes().map(request => request.params.arguments?.messageId), "MODIFY_STOPS_AT_FIRST_FAILURE").toEqual([HALL, LOOM]);
+  expect([s.mailbox.messages.get(HALL)!.labelIds, s.mailbox.messages.get(SWINE)!.labelIds]).toEqual([["UNREAD"], ["INBOX", "STARRED"]]);
+  expect(h.seen.admits, "MODIFY_ONE_ADMISSION_PER_CALL").toBe(2);
+});
+
+test("a modify call that may have run reports its message unknown, and one never sent leaves nothing dispatched", async () => {
+  let s = setup();
+  s.mailbox.script(`update_message_labels ${LOOM}`, { status: 503 });
+  const outcome = await (await prepareGmailModify(s.ctx, { message_ids: [HALL, LOOM, SWINE], add_label_ids: ["STARRED"] })).execute(hooks().value);
+  expect(outcome, "MODIFY_UNKNOWN").toMatchObject({ ok: false, error: { code: "outcome_unknown" },
+    partial: { result: { changed_message_ids: [HALL], unchanged_message_ids: [SWINE], unknown_message_ids: [LOOM] } } });
+  s = setup();
+  let calls = 0;
+  const first = await (await prepareGmailModify(s.ctx, { message_ids: [HALL, LOOM], add_label_ids: ["STARRED"] })).execute(hooks({ admit: () => ++calls === 1 ? DENIED : null }).value);
+  expect(first, "MODIFY_FIRST_NOT_DISPATCHED").toEqual({ ok: false, error: DENIED, notDispatched: true });
+  expect(s.writes()).toHaveLength(0);
+});
+
+test("a modify writes only the messages it changes, and its inverse is the opposite delta on exactly those", async () => {
+  const s = setup();
+  const prepared = await prepareGmailModify(s.ctx, { message_ids: [HALL, SWINE], add_label_ids: ["STARRED"], remove_label_ids: ["UNREAD"] });
+  expect(prepared.inverse.inverse.changes, "MODIFY_EXACT_INVERSE").toEqual([{ message_id: HALL, add_label_ids: ["UNREAD"], remove_label_ids: ["STARRED"] }]);
+  expect(prepared.facts).toEqual({ items: 2, target_label_ids: ["INBOX", "STARRED", "UNREAD"] });
+  expect(await prepared.execute(hooks().value)).toEqual({ ok: true, result: { message_ids: [HALL], add_label_ids: ["STARRED"], remove_label_ids: ["UNREAD"] } });
+  expect(s.writes().map(request => request.params.arguments)).toEqual([{ messageId: HALL, addLabelIds: ["STARRED"], removeLabelIds: ["UNREAD"] }]);
+});
+
+test("a modify refuses system labels it cannot reverse, and a hidden or missing label reads as a miss, before any Google request", async () => {
+  const s = setup();
+  await expect(prepareGmailModify(s.ctx, { message_ids: [HALL], add_label_ids: ["IMPORTANT"] }), "MODIFY_UNSUPPORTED_LABEL")
+    .rejects.toMatchObject({ error: { code: "policy_denied", reason: "unsupported_label" } });
+  await expect(prepareGmailModify({ ...s.ctx, hiddenLabels: ["Label_13"] }, { message_ids: [HALL], add_label_ids: ["Label_13"] }), "MODIFY_HIDDEN_LABEL")
+    .rejects.toMatchObject({ error: { code: "not_found", reason: null } });
+  expect(s.fake.requests, "MODIFY_LABEL_REFUSAL_SENDS_NOTHING").toEqual([]);
+  await expect(prepareGmailModify(s.ctx, { message_ids: [HALL], add_label_ids: ["Label_99"] })).rejects.toMatchObject({ error: { code: "not_found" } });
+  await expect(prepareGmailModify({ ...s.ctx, hiddenLabels: ["Label_12"] }, { message_ids: [LOOM], add_label_ids: ["STARRED"] }), "MODIFY_HIDDEN_TARGET")
+    .rejects.toMatchObject({ error: { code: "not_found", reason: null } });
+  expect(s.writes()).toHaveLength(0);
+});
+
+// ------------------------------------------------------------------ drafts
+
+test("a reply's card shows the host-composed recipients and body and Google's quoted original; create_draft carries only the host-composed fields", async () => {
+  const s = setup();
+  const prepared = await prepareGmailDraft(s.ctx, { action: "reply", message_id: LOOM, reply_all: true, body: "I sail at dawn." }, { createdByBrainKit: false, fingerprint: null });
+  const { message } = prepared.payload;
+  expect([message.to.map(m => m.address), message.cc.map(m => m.address), message.subject], "REPLY_CARD_RECIPIENTS")
+    .toEqual([["penelope@example.com", "telemachus@example.com"], ["eurycleia@example.com"], "Re: The loom"]);
+  expect(message.body_text, "REPLY_CARD_SHOWS_QUOTED_ORIGINAL").toBe("I sail at dawn.\n\n> The loom is ready.\n> I weave by day.");
+  expect(prepared.payload).toMatchObject({ action: "reply", draft_id: null, thread_id: LOOM });
+  const outcome = await prepared.execute(hooks().value);
+  expect(s.writes().map(request => request.params.arguments), "REPLY_CREATE_DRAFT_INPUT").toEqual([{ to: ["penelope@example.com", "telemachus@example.com"],
+    cc: ["eurycleia@example.com"], subject: "Re: The loom", body: "I sail at dawn.", replyToMessageId: LOOM, includeSignature: false }]);
+  const stored = [...s.mailbox.drafts.values()][0]!;
+  expect(outcome, "REPLY_FINGERPRINT_COVERS_STORED_BODY").toEqual({ ok: true, result: { draft_id: stored.id, fingerprint: await gmailDraftFingerprint(stored) },
+    inverseResult: { id: stored.id, fingerprint: await gmailDraftFingerprint(stored) } });
+  expect(stored.plaintextBody).toBe(message.body_text);
+});
+
+test("a stored draft that differs from its card leaves the write unconfirmed", async () => {
+  const s = setup();
+  s.mailbox.script("get_draft", { data: { id: "r-000000000000000000001", toRecipients: ["penelope@example.com"], subject: "Ithaca", plaintextBody: "Something else." } });
+  const prepared = await prepareGmailDraft(s.ctx, { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." }, { createdByBrainKit: false, fingerprint: null });
+  expect(await prepared.execute(hooks().value), "DRAFT_STORED_DIFFERS").toMatchObject({ ok: false, error: { code: "outcome_unknown", reason: "write_unconfirmed" } });
+});
+
+test("the composer counts a draft body in code points, quoted original included: an astral and an ASCII body at the limit pass, one over refuses", async () => {
+  const astral = "\u{1F6F6}".repeat(GMAIL_LIMITS.draftBodyChars), ascii = "o".repeat(GMAIL_LIMITS.draftBodyChars);
+  expect([gmailBodyLength(astral), astral.length], "BODY_CODE_POINTS").toEqual([GMAIL_LIMITS.draftBodyChars, 2 * GMAIL_LIMITS.draftBodyChars]);
+  for (const [name, body] of [["astral", astral], ["ascii", ascii]] as const) {
+    const input = { action: "create" as const, to: ["penelope@example.com"], subject: "Ithaca", body };
+    expect(GMAIL_DRAFT_INPUT.safeParse(input).success, `BODY_SCHEMA_ACCEPTS ${name}`).toBe(true);
+    const s = setup();
+    const answer = await prepareGmailDraft(s.ctx, input, { createdByBrainKit: false, fingerprint: null }).catch((error: unknown) => error);
+    expect(answer, `BODY_AT_LIMIT_ACCEPTED ${name}`).not.toBeInstanceOf(Error);
+    const prepared = answer as Awaited<ReturnType<typeof prepareGmailDraft>>;
+    expect(gmailBodyLength(prepared.payload.message.body_text), `BODY_AT_LIMIT ${name}`).toBe(GMAIL_LIMITS.draftBodyChars);
+    expect((await prepared.execute(hooks().value)).ok).toBe(true);
+  }
+  // One over, once the quoted original the host composes is counted.
+  const quote = "\n\n> The suitors are still at the hall.";
+  for (const [action, extra] of [["create", { to: ["penelope@example.com"], subject: "Ithaca", quote_message_id: HALL }], ["reply", { message_id: HALL }]] as const) {
+    const s = setup();
+    const fits = "\u{1F6F6}".repeat(GMAIL_LIMITS.draftBodyChars - gmailBodyLength(quote));
+    expect((await prepareGmailDraft(s.ctx, { action, ...extra, body: fits } as never, { createdByBrainKit: false, fingerprint: null })).payload.message.body_text)
+      .toBe(`${fits}${quote}`);
+    await expect(prepareGmailDraft(s.ctx, { action, ...extra, body: `${fits}o` } as never, { createdByBrainKit: false, fingerprint: null }), `BODY_ONE_OVER ${action}`)
+      .rejects.toMatchObject({ error: { code: "draft_not_displayable", reason: "composed_body_too_large" } });
+    expect(s.writes()).toHaveLength(0);
+  }
+});
+
+test("a blank draft body refuses before any Google request", async () => {
+  for (const input of [{ action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: " \n\t" }, { action: "reply", message_id: HALL, body: "\n" }] as const) {
+    const s = setup();
+    await expect(prepareGmailDraft(s.ctx, input as never, { createdByBrainKit: false, fingerprint: null }), `DRAFT_BODY_BLANK ${input.action}`)
+      .rejects.toMatchObject({ error: { code: "invalid_input", reason: "draft_body_blank" } });
+    expect(s.fake.requests, `DRAFT_BODY_BLANK_SENDS_NOTHING ${input.action}`).toEqual([]);
+  }
+  const s = setup();
+  const id = s.mailbox.seedDraft();
+  await expect(prepareGmailDraft(s.ctx, { action: "update", draft_id: id, body: "  " }, { createdByBrainKit: true, fingerprint: null }), "DRAFT_BODY_BLANK update")
+    .rejects.toMatchObject({ error: { code: "invalid_input", reason: "draft_body_blank" } });
+  expect(s.writes()).toHaveLength(0);
+});
+
+test("an update that would clear a field, or drop an HTML part or attachments, refuses before any write", async () => {
+  const cases = [
+    ["clear", {}, { body: "" }, { code: "invalid_input", reason: "update_would_clear" }],
+    ["html", { htmlBody: "<p>The ship is ready.</p>" }, { body: "The ship sails." }, { code: "draft_not_displayable", reason: "update_draft_has_html" }],
+    ["attachments", { attachmentIds: ["map"] }, { body: "The ship sails." }, { code: "draft_not_displayable", reason: "update_draft_has_attachments" }],
+  ] as const;
+  for (const [name, draft, change, error] of cases) {
+    const s = setup();
+    const id = s.mailbox.seedDraft(draft);
+    await expect(prepareGmailDraft(s.ctx, { action: "update", draft_id: id, ...change }, { createdByBrainKit: true, fingerprint: null }), `UPDATE_REFUSES ${name}`)
+      .rejects.toMatchObject({ error });
+    expect(s.writes(), `UPDATE_REFUSAL_NO_WRITE ${name}`).toHaveLength(0);
+  }
+  // Control: the same update on a plain draft without attachments is prepared.
+  const s = setup();
+  const id = s.mailbox.seedDraft();
+  expect((await prepareGmailDraft(s.ctx, { action: "update", draft_id: id, body: "The ship sails." }, { createdByBrainKit: true, fingerprint: null })).payload.action).toBe("update");
+});
+
+test("an update merges onto the stored draft, keeps it as the undo snapshot, and reports its provenance for the escalation", async () => {
+  const s = setup();
+  const id = s.mailbox.seedDraft({ ccRecipients: ["eurycleia@example.com"] });
+  const before = await gmailDraftFingerprint(s.mailbox.drafts.get(id)!);
+  const prepared = await prepareGmailDraft(s.ctx, { action: "update", draft_id: id, subject: "Ithaca at dawn" }, { createdByBrainKit: true, fingerprint: before });
+  expect(prepared.payload.message).toMatchObject({ subject: "Ithaca at dawn", body_text: "The ship is ready.", cc: [{ address: "eurycleia@example.com" }] });
+  expect(prepared.classificationFacts).toEqual({ gmail: { draft: { draft_id: id, created_by_brain_kit: true, current_fingerprint: before, recorded_fingerprint: before } } });
+  expect(prepared.inverse.snapshot, "UPDATE_SNAPSHOT").not.toBeNull();
+  expect(JSON.parse(new TextDecoder().decode(prepared.inverse.snapshot!)), "UPDATE_SNAPSHOT").toEqual({ to: ["penelope@example.com"], cc: ["eurycleia@example.com"], bcc: [],
+    subject: "Ithaca", body: "The ship is ready." });
+  const outcome = await prepared.execute(hooks().value);
+  expect(s.writes().map(request => request.params.arguments), "UPDATE_SENDS_ONLY_CHANGES").toEqual([{ draftId: id, subject: "Ithaca at dawn" }]);
+  expect(outcome).toEqual({ ok: true, result: { draft_id: id, fingerprint: await gmailDraftFingerprint(s.mailbox.drafts.get(id)!) },
+    inverseResult: { id, fingerprint: await gmailDraftFingerprint(s.mailbox.drafts.get(id)!) } });
+});

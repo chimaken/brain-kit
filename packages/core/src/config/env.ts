@@ -161,8 +161,8 @@ export const ENV_VARS: readonly EnvVarSpec[] = [
   },
   {
     name: "BRAIN_GOOGLE_LEDGER",
-    description: "Absolute host-only shared Google ledger, outside the brain. Required for standalone approvals and revoke. Never passed to workers.",
-    default: "unset: approval management refuses as unavailable/ledger_unset",
+    description: "Absolute host-only shared Google ledger, outside the brain. Required for standalone approvals, revoke and the standalone Gmail modify and draft create, whose inverses it keeps. Never passed to workers.",
+    default: "unset: approval management and standalone Gmail writes refuse as unavailable/ledger_unset",
     required: false,
   },
   {

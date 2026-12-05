@@ -2,8 +2,11 @@ import { z } from "zod";
 import type { GoogleError } from "../catalog.js";
 import { outputs, type McpSearchPage } from "./codecs.js";
 import { accountCall, Limit } from "./concurrency.js";
-import { createRequester, denied, Failure, incompatible, cancelled, untilAbort, isTargetIndependentFailure, type McpConnection } from "./request.js";
-import { inputFor, operations, readCatalog, type Catalog, type McpInput, type McpReadOperation, type McpValue, type Tool } from "./tools.js";
+import { AdmissionRefusal, createRequester, denied, Failure, incompatible, cancelled, untilAbort, isTargetIndependentFailure, type McpConnection } from "./request.js";
+import {
+  inputFor, isMcpWriteTool, operations, readCatalog,
+  type Catalog, type McpInput, type McpReadOperation, type McpReadTool, type McpValue, type McpWriteInput, type McpWriteTool, type McpWriteValue,
+} from "./tools.js";
 
 /**
  * One of Google's approval requests: the locally described call, the server's machine
@@ -14,7 +17,7 @@ import { inputFor, operations, readCatalog, type Catalog, type McpInput, type Mc
  */
 export interface McpApproval {
   operation: McpReadOperation;
-  tool: Tool;
+  tool: McpReadTool;
   arguments: Readonly<Record<string, unknown>>;
   choices: readonly string[];
   /** Google's Markdown message, when it sent one. */
@@ -35,11 +38,43 @@ export type McpResult<T> = {
   /** Owner-only search diagnostics, bounded by the page size; never part of a model-facing value. */
   omitted?: McpOmission[];
 } | { ok: false; error: GoogleError };
+/**
+ * Google's confirmation of one write (#4211 scope 6): the tool and the
+ * machine choices Google offered. Google's dialog text (its message, question
+ * and choice labels) is dropped here: nothing shows it, and no model sees it.
+ */
+export interface McpWriteConfirmation {
+  tool: McpWriteTool;
+  choices: readonly string[];
+}
+/** The caller's two decisions on one write. */
+export interface McpWriteHooks {
+  /**
+   * The write's final admission: called synchronously immediately before the
+   * request that may execute it, after every transport wait. An error ends
+   * the call, and nothing is sent.
+   */
+  admit(): GoogleError | null;
+  /**
+   * Google asked to confirm the write. Null answers `ALLOW_ONCE`; an error
+   * declines, and Google is sent nothing more, so the write did not run.
+   */
+  confirm(request: McpWriteConfirmation): GoogleError | null;
+  /**
+   * The allowed answer's last check: called synchronously immediately before
+   * it is sent, after every wait. An error withholds it, and the write did not run.
+   */
+  answer(): GoogleError | null;
+}
+/** A write's answer. `dispatched` is false only when Google cannot have executed it. */
+type McpWriteResult<T> = { ok: true; value: T } | { ok: false; error: GoogleError; dispatched: boolean };
 export interface GoogleMcpClient {
   /** Discover the catalog now. The first execute also discovers it if needed. */
   start(signal?: AbortSignal): Promise<McpResult<void>>;
   /** Search omits target-dependent read failures while labels are hidden; this local policy is never sent to Google. */
   execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal, hiddenLabels?: readonly string[]): Promise<McpResult<McpValue<O>>>;
+  /** One write tool call, never retried, under the account's write limit. */
+  write<T extends McpWriteTool>(tool: T, input: McpWriteInput<T>, signal: AbortSignal, hooks: McpWriteHooks): Promise<McpWriteResult<McpWriteValue<T>>>;
 }
 
 const approvalForm = z.object({
@@ -116,7 +151,7 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
     });
   }
 
-  async function call<T extends Tool>(operation: McpReadOperation, tool: T, args: Record<string, unknown>, signal: AbortSignal): Promise<z.output<(typeof outputs)[T]>> {
+  async function call<T extends McpReadTool>(operation: McpReadOperation, tool: T, args: Record<string, unknown>, signal: AbortSignal): Promise<z.output<(typeof outputs)[T]>> {
     const headers = (await discover(signal)).get(tool);
     if (!headers) throw incompatible("catalog_mismatch");
     const params = { name: tool, arguments: args };
@@ -158,6 +193,47 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
       throw prompted ? denied() : incompatible("result_id");
     }
     return data.data as z.output<(typeof outputs)[T]>;
+  }
+
+  /**
+   * One write. Its final admission runs immediately before the request; a
+   * confirmation Google asks for is answered `ALLOW_ONCE` only when the caller
+   * allows it, once more immediately before that answer goes. Anything a sent
+   * write answers that this does not read may have happened: `outcome_unknown`.
+   */
+  async function writeCall<T extends McpWriteTool>(tool: T, args: Record<string, unknown>, signal: AbortSignal, hooks: McpWriteHooks, state: { dispatched: boolean }) {
+    const headers = (await discover(signal)).get(tool);
+    if (!headers) throw incompatible("catalog_mismatch");
+    const params = { name: tool, arguments: args };
+    let reply = await request({ method: "tools/call", params, headers, admit: () => {
+      const refusal = hooks.admit();
+      state.dispatched = refusal === null;
+      return refusal;
+    } }, "write", signal);
+    if (reply.resultType === "input_required") {
+      // Google executes nothing until it is answered (plan §8), so a declined request leaves nothing dispatched.
+      const form = approvalForm.safeParse(reply);
+      const choices = form.success ? form.data.inputRequests.approval_choice.params.requestedSchema.properties.approval_choice.enum : [];
+      const unreadable = new Failure("approval_denied", "confirmation_unreadable").detail;
+      const refusal = !form.success || reply.isError === true ? unreadable : hooks.confirm({ tool, choices: [...choices] });
+      if (refusal || !form.success || !choices.includes("ALLOW_ONCE")) {
+        state.dispatched = false;
+        throw new AdmissionRefusal(refusal ?? unreadable);
+      }
+      reply = await request({ method: "tools/call", headers, admit: () => {
+        const late = hooks.answer();
+        if (late) state.dispatched = false;
+        return late;
+      }, params: { ...params, requestState: form.data.requestState,
+        inputResponses: { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } } } }, "write", signal, true);
+      // A second request after an allowed answer: the write may have run.
+      if (reply.resultType === "input_required") throw new Failure("outcome_unknown", "confirmation_repeated");
+    }
+    const envelope = complete.safeParse(reply);
+    if (!envelope.success) throw new Failure(reply.isError === true ? "upstream_error" : "outcome_unknown", reply.isError === true ? "tool_error" : "unexpected_shape");
+    const data = outputs[tool].safeParse(envelope.data.structuredContent);
+    if (!data.success) throw new Failure("outcome_unknown", "unexpected_shape");
+    return data.data as McpWriteValue<T>;
   }
 
   async function search(args: Record<string, unknown>, signal: AbortSignal, hiddenLabels: readonly string[], omitted: McpOmission[]): Promise<McpSearchPage> {
@@ -211,6 +287,22 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
         return value as McpValue<O>;
       }));
       return outcome.ok && omitted.length > 0 ? { ...outcome, omitted } : outcome;
+    },
+    async write<T extends McpWriteTool>(tool: T, input: McpWriteInput<T>, signal: AbortSignal, hooks: McpWriteHooks): Promise<McpWriteResult<McpWriteValue<T>>> {
+      const state = { dispatched: false };
+      try {
+        const value = await accountCall(options.account, "write", signal, async () => {
+          if (options.server !== "gmail" || !isMcpWriteTool(tool)) throw new Failure("invalid_input", "unlisted_operation");
+          const args = inputFor(tool).safeParse(input);
+          if (!args.success) throw new Failure("invalid_input", "arguments");
+          return writeCall(tool, args.data as Record<string, unknown>, signal, hooks, state);
+        });
+        return { ok: true, value };
+      } catch (error) {
+        const detail = error instanceof Failure || error instanceof AdmissionRefusal ? error.detail
+          : state.dispatched ? new Failure("outcome_unknown", "unexpected_shape").detail : incompatible("unexpected_shape").detail;
+        return { ok: false, error: detail, dispatched: state.dispatched };
+      }
     },
   };
 }

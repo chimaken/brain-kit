@@ -546,6 +546,18 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
         )
         .max(128)
         .optional(),
+      confirmations: z
+        .array(
+          z.strictObject({
+            tool: z.string().min(1).max(64),
+            choices: z.array(z.string().min(1).max(128)).max(16),
+            answeredBy: z.enum(["card", "none"]),
+            choice: z.string().max(128).nullable(),
+            reason: z.string().max(64).nullable(),
+          }),
+        )
+        .max(25)
+        .optional(),
       omitted: z
         .strictObject({
           count: z.number().int().min(1).max(25),

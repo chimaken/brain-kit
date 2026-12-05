@@ -3764,11 +3764,10 @@ authority before dispatch. Decline retains the existing `tool_denial` shape.
 
 ### Google write results and admission (additive, #4211)
 
-The real host currently refuses all five Gmail write operations at availability
-with `transport_incompatible/writes_unavailable`, before a card, decision,
-inverse, digest, journal effect or request. The transport-neutral engine and
-its stub-backed tests retain the following contracts for the MCP port in
-#4213 and #4214. Production writes remain unavailable until those MCP ports.
+The real host runs `gmail.modify` and `gmail.draft.save` through these
+contracts over the MCP write tools (#4213). It refuses send, draft delete and
+trash at availability with `transport_incompatible/writes_unavailable`, before
+a card, decision, inverse, digest, journal effect or request, until #4214.
 
 A successful write returns `{ ok: true, tool, operation, effect, admission,
 result }`. `effect` is `reversible` or `irreversible`; `admission` is `card`,
@@ -3784,7 +3783,10 @@ body, subject, address or arbitrary transport text:
 | `gmail.draft.delete` | `draft_id` |
 | `gmail.draft.send` | Reviewed `draft_id`, returned `message_id`, nullable `thread_id`, optional `draft_deleted` (#4214; production always supplies it) |
 
-The existing refusal envelope is unchanged. New host refusal reasons include
+The refusal envelope is unchanged, except that a modify that stopped at a
+failed call adds `partial: { changed_message_ids, unchanged_message_ids,
+unknown_message_ids }` (#4213; `unknown_message_ids` holds at most the failed
+call's message). New host refusal reasons include
 `policy_changed` (`policy_denied`; the turn keeps its policy, so the change applies from the next message), `standing_choice_unavailable`
 (`approval_declined`), `draft_locked` (`draft_locked`), `card_too_large`
 (`draft_not_displayable`: the card's JSON exceeds `GOOGLE_APPROVAL_CARD_BYTES`
@@ -4132,11 +4134,10 @@ success or failure cannot replace a newer rule-presence result.
 
 ### Google standing admission (additive, #4212)
 
-The real host currently refuses all five Gmail write operations at availability
-with `transport_incompatible/writes_unavailable`, before a card, decision,
-inverse, digest, journal effect or request. The transport-neutral engine and
-its stub-backed tests retain the following contracts for the MCP port in
-#4213 and #4214. Production writes remain unavailable until those MCP ports.
+The real host runs `gmail.modify` and `gmail.draft.save` through these
+contracts over the MCP write tools (#4213). It refuses send, draft delete and
+trash at availability with `transport_incompatible/writes_unavailable`, before
+a card, decision, inverse, digest, journal effect or request, until #4214.
 
 An unedited screen allow with `always` remembers (principal, brain, resolved
 account identity, operation, entity) in a private common SQLite ledger. Memory
@@ -4200,24 +4201,32 @@ A null policy hash invalidates only its collection's session. A known differing
 full policy hash invalidates all allowances. An entirely unobserved policy
 A→B→A file edit, with no intervening turn or Google call, cannot be detected.
 
-### Gmail preparation refinements (#4213)
+### Gmail preparation (#4213)
 
-These are MCP port targets. Before admission, validate exact label ids against
-the directory and conceal hidden/missing targets. Target-independent failures
-keep their real error codes. Replies exclude the account from recipients,
-require a representable target thread, and show the complete body and appended
-quote within 32,768 Unicode code points. Empty recipients, blank bodies and unreadable
-threading refuse before a card. Updates preserve omitted fields through the
-MCP fields the tool actually accepts; no retired command-line behavior is
-assumed. Public-reference fixtures must prove the input and stored-body shapes.
+Before admission, label ids are checked against the account's label list, and
+hidden or missing targets read as `not_found`; target-independent failures
+keep their real error codes. A modify makes one `update_message_labels` call
+per message it changes. Replies leave the account out of their recipients,
+need a readable thread, and show the complete body and the quoted original
+Google appends within 32,768 Unicode code points. A reply without a
+recipient, a blank body, or an update that would clear a field, change
+nothing, or drop an HTML part or attachments refuses before a card. Updates
+send only the fields given, which `update_draft` merges onto the draft. The
+write inputs and stored-body shapes are proven against hand-written fixtures
+from Google's public reference; live shapes are NOT-CHECKED
+([MCP tools](mcp.md#reversible-gmail-writes-4213)).
+
+Google's confirmation of a write is answered `ALLOW_ONCE` only for the call's
+own card, approved unedited (#4211 scope 6); every other call answers
+`approval_denied/confirmation_not_shown`, and Google's dialog text reaches
+neither the model nor any frame.
 
 ### Irreversible Gmail writes (#4214)
 
-The real host currently refuses all five Gmail write operations at availability
-with `transport_incompatible/writes_unavailable`, before a card, decision,
-inverse, digest, journal effect or request. The transport-neutral engine and
-its stub-backed tests retain the following contracts for the MCP port in
-#4213 and #4214. Production writes remain unavailable until those MCP ports.
+The real host runs `gmail.modify` and `gmail.draft.save` through these
+contracts over the MCP write tools (#4213). It refuses send, draft delete and
+trash at availability with `transport_incompatible/writes_unavailable`, before
+a card, decision, inverse, digest, journal effect or request, until #4214.
 
 The port binds the send card and digest to the exact explicit `send_message`
 input: To, Cc, Bcc, Subject, reply thread and complete text body. From is the

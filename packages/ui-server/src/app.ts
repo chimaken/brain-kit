@@ -61,6 +61,7 @@ import { createGoogleCredential } from "./google/credential.js";
 import { createGoogleStateWrites, isDraftSendLocked } from "./google/state-writes.js";
 import { initializeGoogleWrites } from "./google/startup.js";
 import { createGoogleToolsHost, googlePrincipalKind } from "./google/host.js";
+import { createGmailWriteFactories } from "./google/gmail-writes.js";
 import { governancePolicyReaderFor } from "./brain/governance-policy.js";
 import { createGoogleReadGrants } from "./google/read-grants.js";
 import { createGoogleReadApprovals, type GoogleReadApprovalStorage } from "./google/read-approvals.js";
@@ -253,7 +254,7 @@ export interface CreateAppOptions {
   webTools?: false;
   /** @internal A test's loopback MCP server; production uses Google's fixed endpoint. */
   googleMcpFetch?: import("@schlessera/brain-common/internal/google-mcp").McpFetch;
-  /** @internal Prepared writes for offline tests; production has no write factories. */
+  /** @internal Prepared writes for offline tests; production uses the MCP write factories for modify and draft save (#4213). */
   googlePreparedWrites?: import("./google/write-engine.js").GoogleWriteFactories;
   /** Full SemVer minima composed with package requirements; unknown explicit identities refuse startup. */
   versionRequirements?: HostVersionRequirements;
@@ -976,13 +977,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const googleReadContext = createGoogleReadApprovals({ credential: google,
     principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()), storage: googleReadStorage, now: Date.now,
     report: body => brainLog.emit({ severityText: "WARN", body }) });
-  const googleTools = createGoogleToolsHost({ writes: options.googlePreparedWrites ? {
+  const googleTools = createGoogleToolsHost({ writes: {
     brainId: googleBrain, hostEpoch: googleEpoch, ledger: openCurrentGoogleLedger, allowances: googleAllowances,
     resolveAccount: account => google.resolveAccount(account), currentPolicyHash: googlePolicyHash, state: googleState, ready: googleStartup.ready,
     currentPolicy: () => governancePolicyReaderFor(config.brainPath).load().policy.google,
     isDraftLocked: (account, draft, epoch, now) => isDraftSendLocked(db, googleBrain, account, draft, epoch, now),
-    preparedWrites: options.googlePreparedWrites,
-  } : undefined, readApprovals: googleReadStorage, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
+    // Modify and draft save run over Google's MCP write tools; send, draft delete and trash have no factory yet (#4214).
+    preparedWrites: options.googlePreparedWrites ?? createGmailWriteFactories({ db, brainId: googleBrain }),
+  }, readApprovals: googleReadStorage, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
     untrusted: async (turn, event) => {
       const collection=db.query("SELECT id,policy_hash FROM safety_collections WHERE turn_id=?").get(turn.turnId) as {id:string;policy_hash:string|null}|null;
       const observed=occurrence(collection?.id??crypto.randomUUID(),"compute_input",null,"finalized");

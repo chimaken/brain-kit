@@ -98,6 +98,20 @@ export function setup(db: Database) {
         .run(result === null ? null : JSON.stringify(result), JSON.stringify(result), sessionId, inverseId, Date.now());
       if (changed.changes !== 1) throw new Error("Google inverse is not prepared and live");
     }).immediate(),
+    /**
+     * A modify that stopped at a failed call (#4213): its inverse becomes the
+     * opposite delta on exactly the messages that changed, confirmed. Only a
+     * prepared, live modify inverse narrows.
+     */
+    narrowInverse: (sessionId: string, inverseId: string, rawInverse: Record<string, unknown>): void => db.transaction(() => {
+      live(sessionId); id.parse(inverseId);
+      const inverse = z.record(z.string(), z.unknown()).parse(rawInverse);
+      const row = db.query("SELECT operation FROM google_inverses WHERE session_id=? AND inverse_id=? AND state='prepared'").get(sessionId, inverseId) as { operation: string } | null;
+      if (row?.operation !== "gmail.modify") throw new Error("Only a prepared modify inverse narrows");
+      const changed = db.query(`UPDATE google_inverses SET state='confirmed', inverse_json=? WHERE session_id=? AND inverse_id=? AND state='prepared' AND expires_at>?`)
+        .run(JSON.stringify(inverse), sessionId, inverseId, Date.now());
+      if (changed.changes !== 1) throw new Error("Google inverse is not prepared and live");
+    }).immediate(),
     /** A recorded admission whose write never reached dispatch leaves nothing to undo. */
     withdrawInverse: (sessionId: string, inverseId: string): number => db.transaction(() => {
       id.parse(sessionId); id.parse(inverseId);
@@ -124,6 +138,7 @@ export function createGoogleStateWrites(db: Database, writer?: SqliteWriter) {
     clearSendLocksAtHostStart: () => call("clearSendLocksAtHostStart"),
     commitGoogleDecision: (event: GoogleDecisionEvent, inverse: GoogleInversePrepared | null) => call("commitGoogleDecision", event, inverse),
     confirmInverse: (sessionId: string, inverseId: string, result?: GoogleInverseResult) => call("confirmInverse", sessionId, inverseId, result),
+    narrowInverse: (sessionId: string, inverseId: string, inverse: Record<string, unknown>) => call("narrowInverse", sessionId, inverseId, inverse),
     withdrawInverse: (sessionId: string, inverseId: string) => call("withdrawInverse", sessionId, inverseId),
     markInverseUnknown: (sessionId: string, inverseId: string) => call("markInverseUnknown", sessionId, inverseId),
     pruneExpiredInverses: (now: number) => call("pruneExpiredInverses", now),

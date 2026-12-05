@@ -789,6 +789,16 @@ signatures (every public export and the types it is made of)
                 }, z.core.$strict>>>;
                 callId: z.ZodOptional<z.ZodString>;
                 code: z.ZodNullable<z.ZodString>;
+                confirmations: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    answeredBy: z.ZodEnum<{
+                        card: "card";
+                        none: "none";
+                    }>;
+                    choice: z.ZodNullable<z.ZodString>;
+                    choices: z.ZodArray<z.ZodString>;
+                    reason: z.ZodNullable<z.ZodString>;
+                    tool: z.ZodString;
+                }, z.core.$strict>>>;
                 decision: z.ZodOptional<z.ZodEnum<{
                     allowed: "allowed";
                     approved: "approved";

@@ -34,9 +34,9 @@ export function ithacaMail(): Record<string, Step> {
   };
 }
 
-export function createIthacaMcp(overrides: Record<string, Step | Step[]> = {}) {
+export function createIthacaMcp(overrides: Record<string, Step | Step[]> = {}, onCall?: (name: string) => void) {
   const mail = { ...ithacaMail(), ...overrides };
-  const fake = fakeMcp({ respond: (name, args) => {
+  const fake = fakeMcp({ onCall, respond: (name, args) => {
     const step = mail[`${name} ${args.threadId ?? args.messageId ?? args.draftId}`] ?? mail[name];
     return (Array.isArray(step) ? step.shift() : step) ?? { result: { isError: true } };
   } });
