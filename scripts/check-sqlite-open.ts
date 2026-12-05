@@ -16,14 +16,20 @@
 // packages/ui-server/src, outside packages/ui-server/src/db/, it refuses:
 //   - a static import from `bun:sqlite` that binds `Database` or the default
 //     export as a value (named, renamed or default), or a namespace import;
-//   - an import-equals (`import sqlite = require("bun:sqlite")`), a
-//     `require("bun:sqlite")` call and a dynamic `import("bun:sqlite")` call;
+//   - an import-equals (`import sqlite = require("bun:sqlite")`);
+//   - any call whose first argument is the literal specifier "bun:sqlite",
+//     whatever the callee: `require(...)`, a dynamic `import(...)`, and the
+//     indirect loaders `createRequire(import.meta.url)(...)` or its aliased
+//     result, `import.meta.require(...)`, `process.getBuiltinModule(...)` and
+//     `globalThis.require(...)` (#5427);
 //   - an export from `bun:sqlite`.
 // Type-only imports and exports, the type position `import("bun:sqlite").Database`
 // and value imports of anything else (such as `constants`) stay allowed.
 // Detection is AST-based, so a comment or a string that mentions the module
-// does not trip it. There is no allow list: a new site is a new helper in
-// src/db/.
+// does not trip it. A computed specifier (`require("bun:" + "sqlite")`) and
+// reaching the class through a value (`db.constructor`) are deliberate
+// evasion that an AST gate cannot bound, so they are not covered. There is
+// no allow list: a new site is a new helper in src/db/.
 
 import { readFileSync } from "fs";
 import { relative, resolve } from "path";
@@ -66,9 +72,11 @@ function sites(file: string, text: string): Finding[] {
     if (ts.isImportEqualsDeclaration(node) && !node.isTypeOnly && ts.isExternalModuleReference(node.moduleReference) &&
       isModule(node.moduleReference.expression)) report(node, "an import-equals of bun:sqlite");
     if (ts.isExportDeclaration(node) && !node.isTypeOnly && isModule(node.moduleSpecifier)) report(node, "an export from bun:sqlite");
-    if (ts.isCallExpression(node) && isModule(node.arguments[0]) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
-      report(node, node.expression.kind === ts.SyntaxKind.ImportKeyword ? "a dynamic import of bun:sqlite" : "a require of bun:sqlite");
+    if (ts.isCallExpression(node) && isModule(node.arguments[0])) {
+      const callee = node.expression;
+      report(node, callee.kind === ts.SyntaxKind.ImportKeyword ? "a dynamic import of bun:sqlite"
+        : ts.isIdentifier(callee) && callee.text === "require" ? "a require of bun:sqlite"
+        : "a loader call that takes bun:sqlite");
     }
     ts.forEachChild(node, visit);
   };
