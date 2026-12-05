@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 import type { IconName } from "../primitives/Icon.js";
 import { VoiceMeter, type VoiceMeterMode } from "./VoiceMeter.js";
@@ -40,6 +40,8 @@ export interface VoiceFieldProps {
   trailing?: ReactNode;
   /** `tall` only: the raised controls, bottom right. */
   controls?: ReactNode;
+  /** Receives the element that holds `controls` while they are shown. */
+  controlsRef?: Ref<HTMLDivElement>;
   motion?: VoiceMotion;
 }
 
@@ -79,7 +81,7 @@ export function VoiceField(p: VoiceFieldProps) {
             {label}
             {p.children}
           </div>
-          {p.controls ? <div className="bk-voice-controls">{p.controls}</div> : null}
+          {p.controls ? <div ref={p.controlsRef} className="bk-voice-controls">{p.controls}</div> : null}
         </>
       ) : (
         <>

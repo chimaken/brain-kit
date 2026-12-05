@@ -803,6 +803,10 @@ An optional `announce` (additive, #3155) defaults to `true`. With `false` the
 indicator renders no live region, for a consumer that announces the same
 change itself, so it is never spoken twice.
 
+An optional `triggerRef` (additive, 0.46.0, #5266) receives the trigger button
+while one is rendered and `null` while the slot is empty; see
+[consumer focus handles](#ui-kit-consumer-focus-handles-additive-0460-5266).
+
 The component is presentational. It derives only the displayed state and the
 count. The display state is the worst operation's state, in the order refused,
 failed, unknown, attention, active, queued, success, idle. Two or more
@@ -816,6 +820,28 @@ details triggers no action. State, freshness, identity, persistence and every
 action's authority stay with the consumer. `StatusDot` is unchanged. No CLI,
 MCP, wire, storage or HTTP shape changes; a minor changeset covers the
 additions.
+
+## UI-kit consumer focus handles (additive, 0.46.0, #5266)
+
+A consumer that moves focus into a kit component reaches it through a handle
+the kit names, never through the kit's own `.bk-*` classes or `[data-bk-*]`
+attributes, which stay implementation details.
+
+- `StatusIndicatorProps.triggerRef?: Ref<HTMLButtonElement>`: the trigger
+  button while one is rendered, `null` while the slot is empty. A remounted
+  indicator hands over its new trigger.
+- `ButtonProps.buttonRef?: Ref<HTMLDivElement>`: the button's role-bearing
+  element.
+- `StartCardProps.startRef?: Ref<HTMLButtonElement>`: the Start button.
+- `VoiceFieldProps.controlsRef?: Ref<HTMLDivElement>`: the element holding
+  `controls`, while they are shown.
+- `TurnErrorCard` marks its actions row with `data-kit-turn-error-actions`:
+  one child element per entry of `actions`, in order, so the first child is
+  the first action whether or not it is disabled.
+
+Each prop is optional; without it a component renders exactly as before. No
+markup, class or style changes, and no CLI, MCP, wire, storage or HTTP shape.
+This ships in a minor.
 
 ## Maintenance temporary-storage host configuration (additive #1708)
 

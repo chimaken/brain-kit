@@ -34,8 +34,6 @@ export function DraftIndicator({ draftId, queued, online }: { draftId: string; q
   const limits = useRootStore("drafts", (s) => s.limits);
   const localFailed = useLocalWorkStatus((s) => s.failed);
   const switchNote = useRootStore("drafts", (s) => (s.versionSwitch?.draftId === draftId && s.versionSwitch.outcome !== "unattached" ? s.versionSwitch.outcome : null));
-  const wrapper = useRef<HTMLSpanElement>(null);
-  const compareRef = useRef<HTMLSpanElement>(null);
   // Remounting the indicator closes its details: an action that moves the reader elsewhere does.
   const [epoch, setEpoch] = useState(0);
   const [comparing, setComparing] = useState(false);
@@ -45,7 +43,9 @@ export function DraftIndicator({ draftId, queued, online }: { draftId: string; q
   useEffect(() => { setChecked(null); setChecking(false); }, [draftId]);
 
   const view: DraftIndicatorView = draftIndicatorView({ draft, store: { supported, limits }, queued, online, localFailed, switchNote });
-  const trigger = () => wrapper.current?.querySelector<HTMLElement>(".bk-status-indicator-btn") ?? null;
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const compareButton = useRef<HTMLDivElement>(null);
+  const trigger = () => triggerRef.current;
 
   const check = async () => {
     if (checking) return;
@@ -61,8 +61,8 @@ export function DraftIndicator({ draftId, queued, online }: { draftId: string; q
 
   // Each action is a kit Button, found by its wrapper's `data-draft-action`.
   const act = (name: string, label: string, onClick: () => void, extra: { disabled?: boolean } = {}) =>
-    <span data-draft-action={name} ref={name === "compare" ? compareRef : undefined} className="contents">
-      <Button label={label} tone="ghost" size="md" block={false} reach {...extra} onClick={onClick} />
+    <span data-draft-action={name} className="contents">
+      <Button label={label} tone="ghost" size="md" block={false} reach {...extra} onClick={onClick} buttonRef={name === "compare" ? compareButton : undefined} />
     </span>;
   let actions: ReactNode;
   if (view.key !== "none") {
@@ -75,14 +75,14 @@ export function DraftIndicator({ draftId, queued, online }: { draftId: string; q
   if (view.key === "unconfirmed" && checked && checked.edit === draft?.edit) facts.push({ key: "Checked", value: CHECKED[checked.result] });
 
   return (
-    <span ref={wrapper} className="contents" data-draft-indicator="" data-draft-save={view.key} data-draft-id={draftId}
+    <span className="contents" data-draft-indicator="" data-draft-save={view.key} data-draft-id={draftId}
       data-draft-summary={view.key === "none" ? undefined : view.summary} data-device-conflict={view.key === "device_conflict" ? "" : undefined}>
-      <StatusIndicator key={epoch} label="Draft" title="Draft status" announce={false} returnFocus={trigger}
+      <StatusIndicator key={epoch} label="Draft" title="Draft status" announce={false} returnFocus={trigger} triggerRef={triggerRef}
         summary={view.key === "none" ? "" : view.summary}
         operations={view.key === "none" ? [] : [{ id: draftId, state: view.state, stateLabel: view.stateLabel, explanation: view.explanation, facts, actions }]} />
       {comparing && draft?.conflict ? <CompareDrafts draftId={draftId}
         onClose={() => { setComparing(false); if (!root.stores.drafts.getState().drafts[draftId]?.conflict) setEpoch((n) => n + 1); }}
-        returnFocus={() => compareRef.current?.isConnected ? compareRef.current.querySelector<HTMLElement>("[data-bk-button]") : trigger()} /> : null}
+        returnFocus={() => compareButton.current?.isConnected ? compareButton.current : trigger()} /> : null}
     </span>
   );
 }

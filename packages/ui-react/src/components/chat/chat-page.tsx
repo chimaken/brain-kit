@@ -598,7 +598,7 @@ export function ChatPage() {
       : undefined;
     if (focusFirst([
       (waiting?.querySelector<HTMLElement>("[data-kit-approval-actions]") ?? waiting)?.querySelector<HTMLElement>(FIRST_CONTROL),
-      failed?.querySelector<HTMLElement>(".bk-turn-error-actions [data-bk-button]"),
+      failed?.querySelector("[data-kit-turn-error-actions]")?.firstElementChild as HTMLElement | null | undefined,
     ], keyboard)) return true;
     if (phone || openModal()) return false;
     return composerRef.current?.focusEnd() ?? false;
