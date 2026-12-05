@@ -98,7 +98,9 @@ export function createWebSocketClient(root: BrainUiServices) {
     socketSend: (message) => { lease.client()?.send(message); },
     requestBrowserLocation: (msg) => {
       const opened = root.stores.connection.getState().socketOpens;
-      answerLocationRequest(msg, lease.pinned(() => opened === root.stores.connection.getState().socketOpens));
+      // Nothing here marks the request answered, so an answer that did not
+      // go out leaves it to the agent's own timeout.
+      void answerLocationRequest(msg, lease.pinned(() => opened === root.stores.connection.getState().socketOpens));
     },
   });
 

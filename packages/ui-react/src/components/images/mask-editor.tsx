@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Eraser, RotateCcw } from "../icons.js";
 
 import { useBrainUiRoot } from "../../root-context.js";
-import { useMaskStore } from "../../stores/mask-store.js";
+import { useMaskStore, type MaskRequest } from "../../stores/mask-store.js";
 
 /**
  * Paint-over-the-image mask editor.
@@ -20,6 +20,10 @@ import { useMaskStore } from "../../stores/mask-store.js";
  * Painting happens on a display-sized canvas and is scaled to the image's true
  * pixel dimensions on export, so a mask drawn on a phone still lines up with a
  * 4K source.
+ *
+ * `onSubmit` and `onCancel` return whether the reply went out. The editor
+ * closes only when it did: a reply that was not sent leaves the agent's
+ * request waiting, so the editor stays open for another try.
  */
 
 interface Stroke {
@@ -32,8 +36,8 @@ export function MaskEditor({
   onSubmit,
   onCancel,
 }: {
-  onSubmit: (requestId: string, maskPngBase64: string) => void;
-  onCancel: (requestId: string, message: string) => void;
+  onSubmit: (request: MaskRequest, maskPngBase64: string) => boolean;
+  onCancel: (request: MaskRequest, message: string) => boolean;
 }) {
   const root = useBrainUiRoot();
   const request = useMaskStore((s) => s.request);
@@ -140,13 +144,11 @@ export function MaskEditor({
     }
 
     const dataUrl = out.toDataURL("image/png");
-    onSubmit(request.requestId, dataUrl.slice(dataUrl.indexOf(",") + 1));
-    close();
+    if (onSubmit(request, dataUrl.slice(dataUrl.indexOf(",") + 1))) close();
   };
 
   const cancel = () => {
-    onCancel(request.requestId, "The user closed the mask editor");
-    close();
+    if (onCancel(request, "The user closed the mask editor")) close();
   };
 
   return (

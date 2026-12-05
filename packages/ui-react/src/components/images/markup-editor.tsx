@@ -12,8 +12,10 @@ import { useMarkupStore, type MarkupRequest } from "../../stores/markup-store.js
  * The layer is drawn at the source's displayed size as the server read it
  * (after EXIF orientation), never flattened onto the source. A refused upload
  * keeps the editor open with the server's reason; closing it declines.
+ * `onDecline` returns whether the decline went out, and the editor closes
+ * only when it did: a decline that was not sent leaves the request waiting.
  */
-export function MarkupEditorHost({ onDecline }: { onDecline: (request: MarkupRequest, message: string) => void }) {
+export function MarkupEditorHost({ onDecline }: { onDecline: (request: MarkupRequest, message: string) => boolean }) {
   const root = useBrainUiRoot();
   const request = useMarkupStore((s) => s.request);
   const close = useMarkupStore((s) => s.close);
@@ -38,8 +40,7 @@ export function MarkupEditorHost({ onDecline }: { onDecline: (request: MarkupReq
       maxBytes={request.maxBytes}
       onSubmit={submit}
       onDismiss={() => {
-        onDecline(request, MARKUP_CLOSED);
-        close(request.requestId);
+        if (onDecline(request, MARKUP_CLOSED)) close(request.requestId);
       }}
     />
   );

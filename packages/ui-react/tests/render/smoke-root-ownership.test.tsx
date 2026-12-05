@@ -1110,7 +1110,7 @@ describe("remaining media and lookup root ownership", () => {
     const a = createBrainUiRoot({ storage: null, config: { backendUrl: "https://alpha.example" } });
     const b = createBrainUiRoot({ storage: null, config: { backendUrl: "https://beta.example" } });
     for (const root of [a, b]) root.stores.mask.getState().open({ requestId: "same", imagePath: "photo.png" });
-    const panel = (root: BrainUiRoot) => <BrainUiProvider root={root}><MaskEditor onSubmit={() => {}} onCancel={() => {}} /></BrainUiProvider>;
+    const panel = (root: BrainUiRoot) => <BrainUiProvider root={root}><MaskEditor onSubmit={() => true} onCancel={() => true} /></BrainUiProvider>;
     const view = render(panel(a));
     try {
       const canvas = view.container.querySelector("canvas")!;
