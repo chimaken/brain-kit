@@ -32,14 +32,16 @@ afterEach(() => {
 // A whole multiple of every cadence used here (one second, one minute).
 const START = 60_000_000;
 function controlledClock() {
+  // Timers run on elapsed time; `Date.now` reads it plus a wall offset that a step moves.
   let now = START;
+  let wall = 0;
   let seq = 0;
   const timers = new Map<number, { at: number; every?: number; run: () => void }>();
   Object.defineProperty(globalThis, "setTimeout", { ...saved[0]![1], value: (run: () => void, delay = 0) => { timers.set(++seq, { at: now + delay, run }); return seq; } });
   Object.defineProperty(globalThis, "clearTimeout", { ...saved[1]![1], value: (id: number) => { timers.delete(id); } });
   Object.defineProperty(globalThis, "setInterval", { ...saved[2]![1], value: (run: () => void, every = 0) => { timers.set(++seq, { at: now + every, every, run }); return seq; } });
   Object.defineProperty(globalThis, "clearInterval", { ...saved[3]![1], value: (id: number) => { timers.delete(id); } });
-  Object.defineProperty(Date, "now", { ...savedNow, value: () => now });
+  Object.defineProperty(Date, "now", { ...savedNow, value: () => now + wall });
   return {
     /** Time passes and every timer fires when it is due. */
     advance(ms: number) {
@@ -53,6 +55,8 @@ function controlledClock() {
       }
       now = end;
     },
+    /** The wall clock steps (a manual change, a time sync); pending timers keep their own time. */
+    stepWall(ms: number) { wall += ms; },
   };
 }
 
@@ -136,6 +140,21 @@ test("an observation dated after the device's clock at arrival still says its cl
   expect(text(view), "a future observation is not the current bucket's").not.toContain("provisional");
 });
 
+test("after the wall clock steps back, a fresh observation's age keeps ticking on each beat (#5482, #5475)", async () => {
+  const clock = controlledClock();
+  const { view, observe } = await storage(START - 60_000);
+  clock.advance(600);
+  await observe(START + 500);
+  expect(text(view)).toContain("0 seconds ago");
+  clock.stepWall(-30_000);
+  clock.advance(400);
+  expect(text(view), "the beat after the step reads the stepped clock, not the arrival").toContain("Clock ordering unknown");
+  clock.advance(30_000);
+  expect(text(view), "and the age moves on with the clock").toContain("0 seconds ago");
+  clock.advance(1000);
+  expect(text(view)).toContain("1 second ago");
+});
+
 // Queue leases (#5488): the inbox store mirrors the server's queue.
 const T = START;
 function claim(leaseUntil: number): InboxQueueItem {
@@ -186,4 +205,16 @@ test("a lease label counts down on each minute beat with no other render (#5488)
   expect(lease(view), "3m40s left at the next").toBe("lease 4m left");
   clock.advance(60_000);
   expect(lease(view), "2m40s left at the one after").toBe("lease 3m left");
+});
+
+test("after the wall clock steps back, a fresh lease keeps counting on each minute beat (#5488, #5475)", () => {
+  const clock = controlledClock();
+  const { view, claimed } = queue();
+  clock.advance(40_000);
+  claimed(Date.now() + 300_000);
+  clock.stepWall(-600_000);
+  clock.advance(20_000);
+  expect(lease(view), "14m40s left on the stepped clock at the first beat").toBe("lease 15m left");
+  clock.advance(60_000);
+  expect(lease(view), "and a minute less at the next").toBe("lease 14m left");
 });

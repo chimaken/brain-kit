@@ -36,6 +36,8 @@ export function useQueueCounts(): { total: number; ready: number; blocked: numbe
   }, [items]);
 }
 
+const LEASE_TICK_MS = 60_000;
+
 function rowFacts(item: InboxQueueItem, now: number): { meta?: string; note?: string } {
   switch (item.status) {
     case "claimed":
@@ -73,9 +75,10 @@ export function QueueView({
   const total = SECTIONS.reduce((n, s) => n + sections[s.id].length, 0);
   // Lease labels count whole minutes: a minute's tick keeps them current, and
   // a claim that arrived since the last tick reads against its arrival, never
-  // an older tick (#5488).
-  const tick = useNow(60_000);
-  const now = Math.max(asOf ?? tick, tick);
+  // an older tick (#5488). An arrival a whole tick or more ahead is a clock
+  // that stepped back since (#5475): the tick reads it.
+  const tick = useNow(LEASE_TICK_MS);
+  const now = asOf !== null && asOf > tick && asOf - tick < LEASE_TICK_MS ? asOf : tick;
 
   useEffect(() => {
     if (!focusId) return;
