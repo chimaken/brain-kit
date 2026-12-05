@@ -1,8 +1,9 @@
-import { createContext, useContext, useMemo, useId, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "../primitives/Icon.js";
 import { Overlay } from "../chrome/Overlay.js";
 import { TextButton } from "../primitives/TextButton.js";
+import { assignRef } from "../internal/assign-ref.js";
 import { useHintTrigger } from "../internal/use-hint-trigger.js";
 
 interface TranscriptReadingScopeProps {
@@ -84,11 +85,24 @@ export function TranscriptQualifiers(p: TranscriptQualifiersProps) {
   const name = [vocabulary[p.kind].role, source, ...(p.kind === "recognized" ? ["unverified"] : []), ...(p.kind === "generated" ? [`playback ${p.playback ?? "unknown"}`] : []), ...(p.restored ? ["restored"] : []), ...(p.unsaved ? ["unsaved"] : [])].join("; ") + ". Transcript details.";
   const returnFocus = () => trigger.current?.isConnected ? trigger.current : anchor.current?.isConnected ? anchor.current : owner?.returnFocus() ?? null;
   const portal = trigger.current?.ownerDocument.body;
+  // The trigger's colour scheme is kept in state, taken as the trigger
+  // attaches, never read off its ref during render (#5481). It stays unset
+  // while it is the body's, which the portalled content inherits anyway, so
+  // a plain mount renders once.
+  const [scheme, setScheme] = useState<string | undefined>(undefined);
+  const attach = useCallback((node: HTMLButtonElement | null) => {
+    assignRef(trigger, node);
+    if (!node) return;
+    const view = node.ownerDocument.defaultView;
+    if (!view) return;
+    const own = view.getComputedStyle(node).colorScheme;
+    setScheme(own === view.getComputedStyle(node.ownerDocument.body).colorScheme ? undefined : own);
+  }, [trigger]);
   const opened = () => { anchor.current = trigger.current?.closest<HTMLElement>("[data-arrival-key],[data-transcript-anchor]") ?? null; if (trigger.current) owner?.onRead(trigger.current); openDetails(); };
   const control = p.trigger === "reveal"
     ? <button
       // raw-button: kit — The reveal stop is clipped at rest, not hidden, so browse mode still finds it.
-      type="button" ref={trigger} className="bk-transcript-reveal" data-transcript-qualifiers={p.kind} data-transcript-trigger="reveal"
+      type="button" ref={attach} className="bk-transcript-reveal" data-transcript-qualifiers={p.kind} data-transcript-trigger="reveal"
       aria-label={name} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-details`}
       onFocus={() => { if (trigger.current) owner?.onRead(trigger.current); clearSkipFocus(); }}
       onClick={opened}>
@@ -96,7 +110,7 @@ export function TranscriptQualifiers(p: TranscriptQualifiersProps) {
     </button>
     : <button
       // raw-button: kit — Multi-glyph evidence needs focus/hover descriptions without a native title tooltip.
-      type="button" ref={trigger} className="bk-control bk-transcript-qualifiers" data-transcript-qualifiers={p.kind}
+      type="button" ref={attach} className="bk-control bk-transcript-qualifiers" data-transcript-qualifiers={p.kind}
       aria-label={name} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-details`} aria-describedby={shown ? `${id}-tooltip` : undefined}
       {...triggerProps}
       onFocus={() => { if (trigger.current) owner?.onRead(trigger.current); triggerProps.onFocus(); }}
@@ -105,11 +119,11 @@ export function TranscriptQualifiers(p: TranscriptQualifiersProps) {
     </button>;
   return <>
     {control}
-    {portal && shown && createPortal(<div id={`${id}-tooltip`} ref={tooltip} role="tooltip" className="bk-transcript-tooltip" style={{ ...position, colorScheme: getComputedStyle(trigger.current!).colorScheme }}
+    {portal && shown && createPortal(<div id={`${id}-tooltip`} ref={tooltip} role="tooltip" className="bk-transcript-tooltip" style={{ ...position, colorScheme: scheme }}
       {...tooltipProps}>
       {sentences.join(" ")} Source: {p.source || "unknown"}. Open transcript details for evidence.
     </div>, portal)}
-    {portal && open && createPortal(<div style={{ colorScheme: getComputedStyle(trigger.current!).colorScheme }}><Details dialogId={`${id}-details`} title="Transcript details" open={open} onClose={closeDetails} returnFocus={returnFocus}>
+    {portal && open && createPortal(<div style={{ colorScheme: scheme }}><Details dialogId={`${id}-details`} title="Transcript details" open={open} onClose={closeDetails} returnFocus={returnFocus}>
       <div>
         <p>{vocabulary[p.kind].role}</p>
         <p>{p.kind.startsWith("task-") ? "Execution" : "Source"}: {p.source || "unknown"}</p>

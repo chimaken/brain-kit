@@ -3,15 +3,30 @@
  * document body, taken when the trigger attaches, never read off a ref
  * during render. A render that ran while the trigger was detached (a hidden
  * Activity, a first mount) must not leave open details with no target once
- * the trigger is back.
+ * the trigger is back. The trigger's colour scheme is taken at the same
+ * point (#5481), so the portalled details keep it through such a render.
+ * TranscriptQualifiers takes its scheme the same way.
  */
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { act, Activity, type ReactNode } from "react";
+import { act, Activity, Profiler, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { StatusIndicator, type StatusIndicatorOperation } from "../src/chrome/StatusIndicator.js";
+import { TranscriptQualifiers } from "../src/conversation/TranscriptQualifiers.js";
 
+/**
+ * happy-dom computes no `color-scheme`, so this stands in for the cascade: an
+ * element takes the nearest inline `color-scheme` or `[data-theme]` scope
+ * (the stylesheet's rule) at or above it, and the page, with neither, is dark.
+ */
+function scheme(element: Element): CSSStyleDeclaration {
+  for (let at: Element | null = element; at; at = at.parentElement) {
+    const own = (at as HTMLElement).style?.colorScheme || at.getAttribute("data-theme");
+    if (own) return { colorScheme: own } as CSSStyleDeclaration;
+  }
+  return { colorScheme: "dark" } as CSSStyleDeclaration;
+}
 const saved = new Map<string, PropertyDescriptor | undefined>();
 let win: Window;
 let root: Root | undefined;
@@ -19,10 +34,12 @@ let host: HTMLDivElement;
 beforeAll(() => {
   win = new Window();
   for (const [key, value] of Object.entries({ window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement,
-    getComputedStyle: win.getComputedStyle.bind(win), IS_REACT_ACT_ENVIRONMENT: true })) {
+    getComputedStyle: scheme, IS_REACT_ACT_ENVIRONMENT: true })) {
     saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   }
+  // The components read the scheme through the trigger's own window.
+  Object.defineProperty(win, "getComputedStyle", { configurable: true, writable: true, value: scheme });
 });
 afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; win.document.body.innerHTML = ""; });
 afterAll(() => {
@@ -53,4 +70,46 @@ test("open details keep their portal target when the trigger is hidden and shown
   render(draft("visible"));
   expect(trigger.getAttribute("aria-expanded")).toBe("true");
   expect(details(), "SHOWN_AGAIN_DETAILS_HAVE_A_PORTAL_TARGET").not.toBeNull();
+});
+
+const lightDraft = (mode: "visible" | "hidden") => <div data-theme="light">{draft(mode)}</div>;
+/** The scheme the portalled details are painted in. */
+const detailsScheme = () => scheme(details()!).colorScheme;
+
+test("open details keep the trigger's colour scheme when the trigger is hidden and shown again (#5481)", () => {
+  render(lightDraft("visible"));
+  const trigger = host.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!;
+  act(() => { trigger.click(); });
+  expect(detailsScheme(), "DETAILS_TAKE_THE_TRIGGER_SCHEME").toBe("light");
+  render(lightDraft("hidden"));
+  render(lightDraft("visible"));
+  expect(details(), "SHOWN_AGAIN_DETAILS_HAVE_A_PORTAL_TARGET").not.toBeNull();
+  expect(detailsScheme(), "SHOWN_AGAIN_DETAILS_KEEP_THE_TRIGGER_SCHEME").toBe("light");
+});
+
+function commits(node: ReactNode): number {
+  let count = 0;
+  render(<Profiler id="count" onRender={() => { count++; }}>{node}</Profiler>);
+  return count;
+}
+
+test("a trigger in the page's own scheme mounts in one render, and its details are painted in that scheme (#5481)", () => {
+  expect(commits(draft("visible")), "PLAIN_MOUNT_RENDERS_ONCE").toBe(1);
+  act(() => { host.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!.click(); });
+  expect(detailsScheme(), "PLAIN_DETAILS_TAKE_THE_PAGE_SCHEME").toBe("dark");
+});
+
+const qualifiers = <TranscriptQualifiers kind="recognized" source="Ithaca harbour log" evidenceLabel="Evidence">Penelope's loom count</TranscriptQualifiers>;
+const qualifierScheme = () => scheme(document.body.querySelector("[data-transcript-details]")!).colorScheme;
+
+test("transcript details take the trigger's colour scheme from where the trigger attached (#5481)", () => {
+  render(<div data-theme="light">{qualifiers}</div>);
+  act(() => { host.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!.click(); });
+  expect(qualifierScheme(), "TRANSCRIPT_DETAILS_TAKE_THE_TRIGGER_SCHEME").toBe("light");
+});
+
+test("transcript qualifiers in the page's own scheme mount in one render, and their details are painted in that scheme (#5481)", () => {
+  expect(commits(qualifiers), "PLAIN_QUALIFIERS_MOUNT_RENDERS_ONCE").toBe(1);
+  act(() => { host.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!.click(); });
+  expect(qualifierScheme(), "PLAIN_TRANSCRIPT_DETAILS_TAKE_THE_PAGE_SCHEME").toBe("dark");
 });

@@ -151,19 +151,27 @@ export function StatusIndicator(p: StatusIndicatorProps) {
     return () => assignRef(p.triggerRef, null);
   }, [empty, p.triggerRef, trigger]);
 
-  // The portal target is kept in state, never read off the trigger's ref
-  // during render: the ref is still empty on a first mount and detached while
-  // the trigger is hidden (#5265). It starts as the document's body and
-  // follows the trigger's own document as the trigger attaches (the same
-  // body, so no second render); it stays while the trigger is out, so open
-  // details are still placed when the trigger comes back.
+  // The portal target and the trigger's colour scheme are kept in state,
+  // never read off the trigger's ref during render: the ref is still empty on
+  // a first mount and detached while the trigger is hidden (#5265, #5481).
+  // The target starts as the document's body and follows the trigger's own
+  // document as the trigger attaches (the same body, so no second render);
+  // the scheme is taken there too, and stays unset while it is the body's,
+  // which the portalled content inherits anyway (so no second render either).
+  // Both stay while the trigger is out, so open details are still placed,
+  // in the trigger's scheme, when the trigger comes back.
   const [portal, setPortal] = useState<HTMLElement | null>(() => typeof document === "undefined" ? null : document.body);
+  const [scheme, setScheme] = useState<string | undefined>(undefined);
   const attach = useCallback((node: HTMLButtonElement | null) => {
     assignRef(trigger, node);
-    if (node) setPortal(node.ownerDocument.body);
+    if (!node) return;
+    setPortal(node.ownerDocument.body);
+    const view = node.ownerDocument.defaultView;
+    if (!view) return;
+    const own = view.getComputedStyle(node).colorScheme;
+    setScheme(own === view.getComputedStyle(node.ownerDocument.body).colorScheme ? undefined : own);
   }, [trigger]);
   const returnFocus = () => trigger.current?.isConnected ? trigger.current : p.returnFocus?.() ?? null;
-  const scheme = () => trigger.current ? getComputedStyle(trigger.current).colorScheme : undefined;
   // Exactly one live region exists: inside the modal while it is open (the
   // rest of the page is inert then), beside the trigger otherwise.
   const live = p.announce === false ? null : <span className="bk-sr-only" aria-live="polite" data-status-live="">{announcement}</span>;
@@ -179,11 +187,11 @@ export function StatusIndicator(p: StatusIndicatorProps) {
       {count > 1 && <span className="bk-status-count" aria-hidden="true">{count}</span>}
     </button>}
     {!open && live}
-    {portal && shown && !empty && createPortal(<div id={`${id}-tooltip`} ref={tooltip} role="tooltip" className="bk-status-tooltip" style={{ ...position, colorScheme: scheme() }}
+    {portal && shown && !empty && createPortal(<div id={`${id}-tooltip`} ref={tooltip} role="tooltip" className="bk-status-tooltip" style={{ ...position, colorScheme: scheme }}
       {...tooltipProps}>
       {p.summary}
     </div>, portal)}
-    {portal && open && createPortal(<div style={{ colorScheme: scheme() }}>
+    {portal && open && createPortal(<div style={{ colorScheme: scheme }}>
       <Overlay data-status-details="" id={`${id}-details`} open={open} variant="dialog" labelledBy={headingId} initialFocus={heading} returnFocus={returnFocus} closeLabel={`Close ${p.title.toLowerCase()}`}
         onClose={closeDetails}>
         <div className="bk-status-details">
