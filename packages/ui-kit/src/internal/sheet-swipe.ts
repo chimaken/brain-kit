@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, type RefObject } from "react";
 import { isTopmost } from "./overlay-stack.js";
 import type { OverlayProps } from "../chrome/Overlay.js";
 
@@ -130,5 +130,6 @@ export function useSheetSwipe(p: OverlayProps, surface: RefObject<HTMLDivElement
     };
   }, [p.open, surface, id]);
   useLayoutEffect(() => { if ((p.closedBy ?? "any") !== "any") cancel.current(); }, [p.closedBy]);
-  return () => cancel.current();
+  // Stable, so an effect can depend on it without re-running.
+  return useCallback(() => cancel.current(), []);
 }

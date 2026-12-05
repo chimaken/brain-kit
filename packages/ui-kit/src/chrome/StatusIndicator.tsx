@@ -101,7 +101,8 @@ function useAnnouncement(label: string, operations: readonly StatusIndicatorOper
   const alertKey = alerts.join("\u0001");
   useEffect(() => {
     const previous = announced.current;
-    const entered = alerts.some(key => !previous.alerts.has(key));
+    // The alert identities, read back from their key.
+    const entered = alertKey !== "" && alertKey.split("\u0001").some(key => !previous.alerts.has(key));
     if (entered) pendingAlert.current = true;
     if (display === previous.display && !pendingAlert.current) return;
     clearTimeout(timer.current);
@@ -142,7 +143,7 @@ export function StatusIndicator(p: StatusIndicatorProps) {
   const name = `${p.label}: ${lead?.stateLabel ?? s.word}${count > 1 ? `; ${count} operations` : ""}. Details.`;
 
   // An emptied list removes the control; its details have nothing left to show.
-  useEffect(() => { if (empty) { setOpen(false); setShown(false); } }, [empty]);
+  useEffect(() => { if (empty) { setOpen(false); setShown(false); } }, [empty, setOpen, setShown]);
 
   // The consumer's handle follows the trigger in and out of the slot.
   useLayoutEffect(() => {

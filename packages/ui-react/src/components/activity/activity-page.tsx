@@ -622,11 +622,15 @@ export function ActivityPage() {
     if (next && next !== detailActionId && inboxItems[next]?.queue === "actions") setDetailActionId(next);
     else if (hygiene.read.review.status === "complete") setDetailActionId(null);
   }, [hygiene.read.review.pendingActionId, hygiene.read.review.status, hygiene.read.review.pauseReason, detailActionId, inboxItems]);
+  // Keyed on whether the open detail is a hygiene item, not on the whole
+  // inbox: a detail whose item arrives after it opened still gets focus, and
+  // an unrelated inbox change never takes it again (#5265).
+  const detailIsHygiene = !!detailActionId && !!(inboxItems[detailActionId] as InboxActionItem | undefined)?.hygiene;
   useEffect(() => {
-    if (detailActionId && (inboxItems[detailActionId] as InboxActionItem | undefined)?.hygiene) requestAnimationFrame(() => {
+    if (detailIsHygiene) requestAnimationFrame(() => {
       if (!document.activeElement || !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) pageRef.current?.querySelector<HTMLElement>("[data-hygiene-detail] [data-hygiene-title]")?.focus();
     });
-  }, [detailActionId]);
+  }, [detailActionId, detailIsHygiene]);
   useEffect(() => {
     if (hygiene.resumeFocus <= handledResumeFocus.current) return;
     const id = hygiene.read.review.pendingActionId;

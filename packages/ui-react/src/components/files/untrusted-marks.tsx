@@ -130,7 +130,11 @@ export function UntrustedMarksProvider({ children }: { children: ReactNode }) {
     void refresh();
     const onFocus = () => void refresh();
     window.addEventListener("focus", onFocus);
-    return () => { window.removeEventListener("focus", onFocus); generation.current++; };
+    return () => {
+      window.removeEventListener("focus", onFocus);
+      // oxlint-disable-next-line react-hooks/exhaustive-deps -- a counter: the cleanup bumps its latest value to drop replies still in flight.
+      generation.current++;
+    };
   }, [refresh]);
   // After sign-in the host state is read again (revision 2 §3, auth lock).
   useEffect(() => root.authLock.state.subscribe((state, previous) => {

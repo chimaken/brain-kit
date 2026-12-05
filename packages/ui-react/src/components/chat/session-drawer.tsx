@@ -116,7 +116,7 @@ export function useSessionListProps({ visible, onResume, onOpenTracker, onLeave 
       return {
         id: session.id,
         title: session.title,
-        when: formatRelativeTime(session.lastActiveAt),
+        when: formatRelativeTime(session.lastActiveAt, now),
         cost: session.totalCostUsd != null && session.totalCostUsd > 0 ? `$${session.totalCostUsd.toFixed(2)}` : null,
         run: state === "streaming" || state === "queued" ? state : null,
         note: queueNotes[session.id],

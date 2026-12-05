@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type RefObject } from "react";
 import type { useRoving } from "./roving.js";
 
 type Roving = Pick<ReturnType<typeof useRoving>, "stop" | "onItemFocus">;
@@ -35,7 +35,8 @@ export function useStripSheet({ group, item }: { group: RefObject<HTMLElement | 
     if (target && to.selection && (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement)) {
       target.setSelectionRange(to.selection[0], to.selection[1]);
     }
-  }, [sheet]);
+    // `group` is a ref and `item` a constant selector: neither changes.
+  }, [sheet, group, item]);
 
   // The composer still has focus here: note it and its caret, then blur it
   // so the soft keyboard drops.
@@ -53,11 +54,11 @@ export function useStripSheet({ group, item }: { group: RefObject<HTMLElement | 
     setSheet({ returnTo, selection });
   }
 
-  /** Close as a dismissal: focus goes back where the sheet came from. */
-  function dismiss() {
+  /** Close as a dismissal: focus goes back where the sheet came from. Changes only with the sheet. */
+  const dismiss = useCallback(() => {
     restore.current = sheet;
     setSheet(null);
-  }
+  }, [sheet]);
 
   return { sheet, setSheet, openFromKeyboardSummary, dismiss };
 }
@@ -74,7 +75,7 @@ export function useStripFocus({ group, item, drawn, sheet, roving }: { group: Re
   useEffect(() => {
     if (!inGroup.current || sheet || document.activeElement !== document.body) return;
     group.current?.querySelector<HTMLElement>(`:is(${item})[tabindex="0"]`)?.focus();
-  }, [drawn, sheet]);
+  }, [drawn, sheet, group, item]);
   useLayoutEffect(() => {
     const here = group.current;
     const active = document.activeElement;

@@ -45,6 +45,14 @@ function transcriptScroller(root: HTMLElement): HTMLElement | null {
 type Move = { id: string; before: string[] };
 type Drag = Move & { pointerId: number; capture: HTMLDivElement; y: number; offset: number; scroller: HTMLElement | null; overscroll: string; frame: number };
 
+/** Holds the lifted row at the pointer, inside the list. */
+function placeLifted(current: Drag, list: HTMLElement): void {
+  const node = [...list.querySelectorAll<HTMLElement>("[data-rank-row]")].find((candidate) => candidate.dataset.rankRow === current.id);
+  if (!node) return;
+  const y = Math.max(0, Math.min(current.y - list.getBoundingClientRect().top - current.offset, list.offsetHeight - node.offsetHeight));
+  node.style.transform = `translateY(${y - node.offsetTop}px)`;
+}
+
 /** One exchange, one action row. Tap-to-move is equal to handle dragging. */
 export function AskUserRankCard(p: AskUserRankCardProps) {
   return <RankList {...p} embedded={false} />;
@@ -135,7 +143,7 @@ export function RankList(p: RankListProps) {
     cleanupDrag(); changePicked(null);
     announce(move.id, move.before, orderRef.current); focus(move.id);
   }
-  function updateDrag(reorder = true) {
+  function updateDrag() {
     const current = drag.current;
     const list = rows.current;
     if (!current || !list) return;
@@ -152,12 +160,8 @@ export function RankList(p: RankListProps) {
     } else {
       while (destination < nodes.length - 1 && center > middle(destination + 1)) destination++;
     }
-    if (reorder && orderRef.current.indexOf(current.id) !== destination) apply(moveRankItem(orderRef.current, current.id, destination));
-    const node = row(current.id);
-    if (node) {
-      const y = Math.max(0, Math.min(current.y - top - current.offset, list.offsetHeight - node.offsetHeight));
-      node.style.transform = `translateY(${y - node.offsetTop}px)`;
-    }
+    if (orderRef.current.indexOf(current.id) !== destination) apply(moveRankItem(orderRef.current, current.id, destination));
+    placeLifted(current, list);
   }
   useLayoutEffect(() => {
     for (const node of rows.current?.querySelectorAll<HTMLElement>("[data-rank-row]") ?? []) {
@@ -168,7 +172,8 @@ export function RankList(p: RankListProps) {
       }
       positions.current.set(key, node.offsetTop);
     }
-    if (drag.current) updateDrag(false);
+    // A reorder moved the rows under the lifted one: hold it at the pointer.
+    if (drag.current && rows.current) placeLifted(drag.current, rows.current);
   }, [order]);
   function startDrag(event: PointerEvent<HTMLButtonElement>, item: string) {
     if (event.button !== 0 || event.isPrimary === false) return;
@@ -215,6 +220,7 @@ export function RankList(p: RankListProps) {
       } else focus(orderRef.current[destination]!);
     } else if (p.singleKeys !== false && !event.altKey && /^[0-9]$/.test(event.key)) {
       event.preventDefault();
+      // oxlint-disable-next-line react/purity -- a keydown handler, not render: it times the gap between typed digits.
       const now = Date.now();
       const value = now - digits.current.at < 600 ? digits.current.value + event.key : event.key;
       digits.current = { value, at: now };

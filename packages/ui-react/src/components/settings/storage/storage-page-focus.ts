@@ -27,19 +27,18 @@ export function usePageFocus(loading: boolean, page: unknown) {
 
 /**
  * A control that leaves its slot while focused (#4549: focus is kept during
- * actions). Each slot inside the returned ref is marked `data-focus-slot`;
- * when the focused control is removed and focus has fallen to the body, the
- * first control left in its slot takes focus. The listeners follow the
+ * actions). Each slot inside the element given the returned callback ref is
+ * marked `data-focus-slot`; when the focused control is removed and focus has
+ * fallen to the body, the first control left in its slot takes focus. The listeners follow the
  * element, which may mount after the hook does (a slot shown only with a
  * selection).
  */
-export function useSlotFocus<T extends HTMLElement>() {
-  const ref = useRef<T>(null),
-    last = useRef<{ control: Element; slot: Element } | null>(null),
+export function useSlotFocus<T extends HTMLElement>(): (element: T | null) => void {
+  // The returned callback ref is the state setter itself: React hands it the
+  // element as it attaches and null as it leaves, so the listeners follow it
+  // without a check after every commit (#5265).
+  const last = useRef<{ control: Element; slot: Element } | null>(null),
     [element, setElement] = useState<T | null>(null);
-  useLayoutEffect(() => {
-    if (ref.current !== element) setElement(ref.current);
-  });
   useEffect(() => {
     if (!element) return;
     const enter = (event: FocusEvent) => {
@@ -74,5 +73,5 @@ export function useSlotFocus<T extends HTMLElement>() {
     if (active && active !== document.body && active.isConnected) return;
     if (was.slot.isConnected) was.slot.querySelector<HTMLElement>('[role="button"],button')?.focus();
   });
-  return ref;
+  return setElement;
 }

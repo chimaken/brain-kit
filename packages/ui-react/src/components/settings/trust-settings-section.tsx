@@ -121,6 +121,7 @@ export function TrustSettingsSection({ active }: { active: boolean }) {
       if (state.phase !== "active") { lifetime.abort(); invalidatePrivate(true); setRead(null); setReadError(""); opener.current = null; }
     });
     return () => {
+      // oxlint-disable-next-line react-hooks/exhaustive-deps -- a counter: the cleanup bumps its latest value to drop replies still in flight.
       generation.current++; lifetime.abort(); clearInterval(timer); window.removeEventListener("focus", refresh); stop();
       session.setState(state => ({ edit: !state.edit ? null : state.edit.phase === "preparing" ? draftEdit(state.edit.draft)
         : state.edit.phase === "committing" ? { ...state.edit, phase: "uncertain" } : state.edit }));

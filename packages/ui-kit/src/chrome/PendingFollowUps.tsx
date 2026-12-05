@@ -102,7 +102,7 @@ export function PendingFollowUps(p: PendingFollowUpsProps) {
   useEffect(() => {
     if (!empty || !sheet) return;
     dismiss();
-  }, [empty, sheet]);
+  }, [empty, sheet, dismiss]);
 
   // A revealed follow-up that leaves takes its popover with it.
   const shownIds = (mode === "pills" ? p.followUps : p.followUps.slice(0, 1)).map((f) => f.id);
