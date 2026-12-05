@@ -35,6 +35,7 @@ const LINTS = [
   "check-unused-exports.ts", // ui-server, ui-kit and ui-react exports no other file imports (#2536)
   "check-import-cycles.ts", // runtime import cycles between the source files of a package (#4816)
   "check-oxlint.ts", // oxlint correctness pass (ruleset in .oxlintrc.json)
+  "check-react-ratchet.ts", // react/refs and react/set-state-in-effect in ui-react and ui-kit, against a shrinking per-file baseline (#5265)
   "check-oxfmt.ts", // oxfmt formatting pass over the staged rollout scope (.oxfmtrc.json, #5137)
   "check-ci-workflows.ts", // Single GitHub provider, safe fork execution and no active Depot definitions (#1320)
   "check-citations.ts", // symbol-only code citations under docs/, no live `path:line`, no private repository (#5246)

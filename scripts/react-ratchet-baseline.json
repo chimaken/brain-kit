@@ -1,0 +1,662 @@
+[
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/blocks/MapView.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/chrome/ChatPolicy.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/chrome/DiscButton.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/chrome/ModelPicker.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/chrome/StatusIndicator.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/conversation/TranscriptQualifiers.tsx",
+    "count": 4,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/decisions/AskUserRankCard.tsx",
+    "count": 4,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/images/ImageEditorFrame.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/internal/GhostText.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/internal/sheet-swipe.ts",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/primitives/Button.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/rows/ItemCard.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/voice/StartCard.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-kit/src/voice/VoiceField.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/activity/activity-run-detail.tsx",
+    "count": 4,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/activity/durable-actions.tsx",
+    "count": 7,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/brain-markdown.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/chat-page.tsx",
+    "count": 15,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/chat-policy.tsx",
+    "count": 20,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/composer-mic.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/composer-view.tsx",
+    "count": 6,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/journal-coverage.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/policy-change-card.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/scope-cap-card.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/share-block.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/tool-cards/github-cards.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/tool-permission-card.tsx",
+    "count": 3,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/turn-journal.tsx",
+    "count": 7,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/chat/use-turn-revert.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/files/file-panel.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/files/pdf-preview.tsx",
+    "count": 4,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/files/untrusted-marks.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/layout/desktop-palette.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/layout/page-boundary.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/quick-actions/add-form.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/quick-actions/add-modal.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/quick-actions/sync-policy-review.tsx",
+    "count": 4,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/report/diagnostic-review.tsx",
+    "count": 3,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/settings/apify-view.tsx",
+    "count": 5,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/settings/module-settings-fields.tsx",
+    "count": 3,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/components/share/share-menu.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/hooks/use-destination-press.ts",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/hooks/use-notification-zone.ts",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/hooks/use-service-worker-updates.ts",
+    "count": 4,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/hooks/use-session-profile.ts",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/hooks/use-vpn-status.ts",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/lib/use-close-request.ts",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/refs",
+    "file": "packages/ui-react/src/voice/use-dictation.ts",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-kit/src/chrome/PendingFollowUps.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-kit/src/decisions/AskUserListCard.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/activity/activity-run-detail.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/activity/apify-activity.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/activity/digest-card.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/activity/durable-actions.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/activity/push-toggle.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/activity/run-lanes.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/apify-turn-cost.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/approval-stack.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/chat-page.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/chat-policy.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/draft-indicator.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/mermaid-block.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/outgoing-snapshots.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/policy-change-card.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/scope-cap-card.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/share-card.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/state-room-notice.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/tool-cards/location-card.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/tool-cards/map-block.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/tool-cards/track-block.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/turn-journal.tsx",
+    "count": 4,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/turn-status.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/chat/use-turn-revert.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/connectivity/connection-gate.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/connectivity/local-capture-screen.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/connectivity/login-screen.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/dev/share-harness.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/files/pdf-preview.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/files/svg-source.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/files/untrusted-marks.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/graph/graph-controls.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/graph/graph-scene.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/images/mask-editor.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/layout/desktop-palette.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/quick-actions/add-modal.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/quick-actions/search-modal.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/quick-actions/streaming-modal.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/quick-actions/whatsup-modal.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/report/diagnostic-review.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/accounts-tab.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/agent-policy-group.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/apify-section.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/devices-agents-tab.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/models-tab.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/passkey-tab.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/persona-settings.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/pi-accounts.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/skills-tab.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/storage-tab.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/storage/storage-dialogs.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/storage/use-storage.ts",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/tool-permissions.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/settings/web-search-settings.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/share/share-menu.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/viewer/zoom-viewer.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/voice/conversation-field.tsx",
+    "count": 2,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/voice/local-recording-sheet.tsx",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/components/voice/recordings-tray.tsx",
+    "count": 3,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/hooks/use-color-scheme.ts",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  },
+  {
+    "rule": "react/set-state-in-effect",
+    "file": "packages/ui-react/src/voice/use-local-capture.ts",
+    "count": 1,
+    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
+  }
+]
