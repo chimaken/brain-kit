@@ -15,6 +15,7 @@ export function replyToToolApproval(root: BrainUiRoot, sessionId: string | null,
         toolUseId,
         ...(always && offersAlwaysAllow(pending) ? { always: true } : {}),
         ...(pending.approvalRevision ? { revision: pending.approvalRevision } : {}),
+        ...(pending.approvalTurnId ? { turnId: pending.approvalTurnId } : {}),
         channel: "card",
       })
     : send({
@@ -22,6 +23,7 @@ export function replyToToolApproval(root: BrainUiRoot, sessionId: string | null,
         toolUseId,
         message: "Denied by user",
         ...(pending.approvalRevision ? { revision: pending.approvalRevision } : {}),
+        ...(pending.approvalTurnId ? { turnId: pending.approvalTurnId } : {}),
         channel: "card",
       });
   // Preserve main's refused-send recovery: only accepted dispatch settles locally.

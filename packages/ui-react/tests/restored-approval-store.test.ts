@@ -374,6 +374,31 @@ describe("an approval's display facts (#4154)", () => {
     raise(r, github("ithaca-brain"));
     const answers: ClientMessage[] = [];
     expect(replyToToolApproval(r, A, (message) => { answers.push(message); return true; }, "github-1", true), "positive control: the card is answered").toBe(true);
-    expect(answers, "APPROVAL_DISPLAY_NEVER_SENT_BACK").toEqual([{ type: "tool_approval", toolUseId: "github-1", channel: "card" }]);
+    expect(answers, "APPROVAL_DISPLAY_NEVER_SENT_BACK").toEqual([{ type: "tool_approval", toolUseId: "github-1", turnId: "turn-2", channel: "card" }]);
   });
+});
+
+describe("restored transcript reply turn fallback (#5404)", () => {
+  for (const approved of [true, false]) {
+    test(`answering a restored card with approvalTurnId and no SDK entry stamps turnId (${approved ? "approve" : "deny"})`, () => {
+      const r = root();
+      hello(r, false);
+      const chat = r.stores.chat.getState();
+      chat.setActiveSession(A);
+      chat.addUserMessage(A, "Row past the Sirens", "typed");
+      // Seed the restored card straight in the store so BrainUiClient's turnByRequest map has no entry for it.
+      chat.requestToolApproval(A, "tool-wax", "Bash", { command: "seal --ears crew" }, "Seal the crew's ears with wax.", "command", true, "turn-2");
+      expect(card(r, A)).toMatchObject({ id: "tool-wax", restored: true, approvalTurnId: "turn-2", status: "pending_approval" });
+
+      const answers: ClientMessage[] = [];
+      const sent = replyToToolApproval(r, A, (message) => { answers.push(message); return true; }, "tool-wax", approved);
+      expect(sent, "restored card reply is dispatched").toBe(true);
+      expect(answers, "restored card reply stamps approvalTurnId without SDK echo").toEqual([
+        approved
+          ? { type: "tool_approval", toolUseId: "tool-wax", turnId: "turn-2", channel: "card" }
+          : { type: "tool_denial", toolUseId: "tool-wax", message: "Denied by user", turnId: "turn-2", channel: "card" },
+      ]);
+      expect(card(r, A).status).toBe(approved ? "approved" : "denied");
+    });
+  }
 });
