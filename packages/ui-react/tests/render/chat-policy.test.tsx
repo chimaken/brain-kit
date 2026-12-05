@@ -8,6 +8,7 @@
 import { registerChatPolicyDom, unregisterChatPolicyDom } from "./chat-policy-dom.js";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { createRef, startTransition, Suspense, use, useImperativeHandle, useState, type Ref } from "react";
 import { SAFETY_READ_CAPABILITIES, type SafetyHistoryProjection, type SafetyRecord } from "@schlessera/brain-ui-sdk/protocol";
 import { ChatPolicyControl, ChatPolicyProvider, useChatPolicyController } from "../../src/components/chat/chat-policy.js";
 import { ToolSafetyIndicator } from "../../src/components/chat/safety-indicator.js";
@@ -272,6 +273,35 @@ test("a step mark keeps its accepted state through a refresh's first page", () =
   expect(mark().getAttribute("aria-label")).toBe("Input accepted by you · Opens chat policy");
   act(() => root.stores.safety.setState({ status: "partial", records: { occ_fetch: decided.occ_fetch } }));
   expect(mark().getAttribute("aria-label"), "PARTIAL_PAGE_KEEPS_THE_MARK").toBe("Input accepted by you · Opens chat policy");
+});
+
+test("a step mark rendered and then discarded never becomes the held verdict (#5265)", async () => {
+  const call = (id: string) => ({ id, name: "WebFetch", inputJson: "{}", input: {}, output: "notice", status: "complete" as const });
+  const decided = { occ_fetch: occurrence("occ_fetch", { entry: { kind: "tool", toolUseId: "tool_a" } }),
+    verdict_1: { kind: "safe_decision", id: "verdict_1", sequence: "9", observedAt: at, turnId: "voyage", bindingId: "binding_1", occurrenceId: "occ_fetch",
+      detailPruned: false, session, requestId: "req_ogygia", principalId: "odysseus", verdict: "safe", channel: "owner_history" } as SafetyRecord };
+  const open = occurrence("occ_cyclops", { entry: { kind: "tool", toolUseId: "tool_b" } });
+  evidence({ records: { ...decided, occ_cyclops: open }, projection: { unresolvedCount: 1 } });
+  const never = new Promise<never>(() => {});
+  /** Suspends the render it is in, so React discards that render and keeps the committed one. */
+  function Hold({ hold }: { hold: boolean }) { if (hold) use(never); return null; }
+  type Show = (next: { calls: ReturnType<typeof call>[]; hold: boolean }) => void;
+  function Step({ handle }: { handle: Ref<Show> }) {
+    const [state, set] = useState({ calls: [call("tool_a")], hold: false });
+    useImperativeHandle(handle, () => set, []);
+    return <><ToolSafetyIndicator turnId="voyage" toolCalls={state.calls} /><Hold hold={state.hold} /></>;
+  }
+  const show = createRef<Show>();
+  const view = render(<BrainUiProvider root={root}><Suspense fallback={null}><Step handle={show} /></Suspense></BrainUiProvider>);
+  const mark = () => view.container.querySelector<HTMLElement>("[data-safety-indicator]")!;
+  expect(mark().dataset.occurrences).toBe("occ_fetch");
+  // A transition draws tool_b's step under a complete read, then suspends: the render is discarded.
+  await act(async () => startTransition(() => show.current!({ calls: [call("tool_b")], hold: true })));
+  expect(mark().dataset.occurrences).toBe("occ_fetch");
+  // A refresh's first page: the committed step keeps its own complete read, not the discarded one.
+  await act(async () => root.stores.safety.setState({ status: "partial", records: { occ_fetch: decided.occ_fetch } }));
+  expect(mark().dataset.occurrences, "DISCARDED_RENDER_IS_NOT_HELD").toBe("occ_fetch");
+  expect(mark().querySelector("button")!.getAttribute("aria-label")).toBe("Input accepted by you · Opens chat policy");
 });
 
 test("before any complete read, each page of the first read is shown, so a disconnect mid-read keeps the newest evidence", () => {

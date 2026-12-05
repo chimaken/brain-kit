@@ -1,4 +1,4 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { Icon, IconButton } from "@schlessera/brain-ui-kit";
 import { useBrainUiRoot } from "../../root-context.js";
@@ -33,14 +33,17 @@ function SafetyMark({entries:currentEntries}:{entries:SafetyEvidence[]}) {
   const supported=useStore(root.stores.safety,s=>s.supported),readReason=useStore(root.stores.safety,s=>s.reason);
   const readStatus=useStore(root.stores.safety,s=>s.status),historyScopeKey=useStore(root.stores.safety,s=>s.historyScopeKey);
   const panel=useChatPolicyPanel();
-  const scope=`${sessionId}\0${root.authLock.epoch()}\0${historyScopeKey}`,held=useRef<{scope:string;entries:SafetyEvidence[];complete:boolean}>({scope,entries:[],complete:false});
+  const scope=`${sessionId}\0${root.authLock.epoch()}\0${historyScopeKey}`;
   const allowed=auth==="active"&&supported&&(readStatus!=="unavailable"||readReason==="disconnected");
-  if(held.current.scope!==scope||!allowed)held.current={scope,entries:[],complete:false};
   // Once a complete read is held, only another complete read replaces it: a
   // refresh's first page can hold an input without the verdict on a later
-  // page. Before then, each page is the best evidence there is.
-  if(allowed&&readStatus==="ready")held.current={scope,entries:currentEntries,complete:true};
-  const entries=allowed?(readStatus==="ready"||!held.current.complete?currentEntries:held.current.entries):[];
+  // page. Before then, each page is the best evidence there is. The held read
+  // is state, adjusted during render, so a render React discards never
+  // becomes it (#5265); a new scope or a disallowed read drops it.
+  const [held,setHeld]=useState<{scope:string;entries:SafetyEvidence[]}|null>(null);
+  const holding=!allowed?null:readStatus==="ready"?(held?.scope===scope&&held.entries===currentEntries?held:{scope,entries:currentEntries}):held?.scope===scope?held:null;
+  if(holding!==held)setHeld(holding);
+  const entries=allowed?(readStatus==="ready"||!holding?currentEntries:holding.entries):[];
   if(!entries.length||auth!=="active")return null;
   // An open input keeps the amber shield-alert (D59 D3), pruned detail or not.
   const unresolved=entries.filter(unresolvedInput).length;

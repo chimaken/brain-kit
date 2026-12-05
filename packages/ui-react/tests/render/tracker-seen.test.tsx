@@ -14,7 +14,7 @@ import { useRef } from "react";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 
 import { useTrackerSeen } from "../../src/hooks/use-tracker-seen.js";
-import { BrainUiProvider } from "../../src/root-context.js";
+import { BrainUiProvider, useRootStore } from "../../src/root-context.js";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 
 const A = "odysseus-sirens";
@@ -140,6 +140,37 @@ describe("useTrackerSeen while an answer streams", () => {
     act(() => endTurn(r));
     expect(seen(r)).toBeNull();
     const el = view.getByTestId("transcript");
+    atBottom(el);
+    act(() => { el.dispatchEvent(new Event("scroll")); });
+    expect(seen(r)).not.toBeNull();
+  });
+
+  test("the transcript element is followed without a render of its own, and each streamed token costs one render (#5265)", () => {
+    const r = trackedAndRunning();
+    let renders = 0;
+    function Streaming({ show }: { show: boolean }) {
+      renders++;
+      const ref = useRef<HTMLDivElement>(null);
+      // The page re-renders on every token, as Chat's transcript does.
+      useRootStore("chat", (s) => s.buffers[A]?.messages.at(-1)?.content);
+      useTrackerSeen(ref, false);
+      return show ? <div data-testid="transcript" ref={ref} /> : <p>Nothing yet</p>;
+    }
+    const view = render(<BrainUiProvider root={r}><Streaming show={false} /></BrainUiProvider>);
+    expect(renders).toBe(1);
+    view.rerender(<BrainUiProvider root={r}><Streaming show /></BrainUiProvider>);
+    expect(renders, "A_MOUNTING_TRANSCRIPT_COSTS_NO_SECOND_RENDER").toBe(2);
+    const N = 10;
+    for (let i = 0; i < N; i++) {
+      act(() => {
+        frame(r, { type: "text_delta", sessionId: A, turnId: "turn-1", text: ` oar ${i}` });
+        r.connection.flushChatDeltas();
+      });
+    }
+    expect(renders, "ONE_RENDER_PER_TOKEN").toBe(2 + N);
+    // The listener still followed the element there.
+    const el = view.getByTestId("transcript");
+    act(() => endTurn(r));
     atBottom(el);
     act(() => { el.dispatchEvent(new Event("scroll")); });
     expect(seen(r)).not.toBeNull();

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { createPortal } from "react-dom";
 
 import { Icon, type IconName } from "../primitives/Icon.js";
@@ -150,8 +150,18 @@ export function StatusIndicator(p: StatusIndicatorProps) {
     return () => assignRef(p.triggerRef, null);
   }, [empty, p.triggerRef, trigger]);
 
+  // The portal target is kept in state, never read off the trigger's ref
+  // during render: the ref is still empty on a first mount and detached while
+  // the trigger is hidden (#5265). It starts as the document's body and
+  // follows the trigger's own document as the trigger attaches (the same
+  // body, so no second render); it stays while the trigger is out, so open
+  // details are still placed when the trigger comes back.
+  const [portal, setPortal] = useState<HTMLElement | null>(() => typeof document === "undefined" ? null : document.body);
+  const attach = useCallback((node: HTMLButtonElement | null) => {
+    assignRef(trigger, node);
+    if (node) setPortal(node.ownerDocument.body);
+  }, [trigger]);
   const returnFocus = () => trigger.current?.isConnected ? trigger.current : p.returnFocus?.() ?? null;
-  const portal = trigger.current?.ownerDocument.body;
   const scheme = () => trigger.current ? getComputedStyle(trigger.current).colorScheme : undefined;
   // Exactly one live region exists: inside the modal while it is open (the
   // rest of the page is inert then), beside the trigger otherwise.
@@ -160,7 +170,7 @@ export function StatusIndicator(p: StatusIndicatorProps) {
   return <span className="bk-status-indicator" data-status-indicator={empty ? "empty" : state} data-tone={s.tone} data-count={count > 1 ? count : undefined}>
     {empty ? <span className="bk-status-indicator-slot" aria-hidden="true" /> : <button
       // raw-button: kit — A status control needs focus/hover descriptions without IconButton's native title tooltip.
-      type="button" ref={trigger} className="bk-control bk-status-indicator-btn"
+      type="button" ref={attach} className="bk-control bk-status-indicator-btn"
       aria-label={name} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-details`} aria-describedby={shown ? `${id}-tooltip` : undefined}
       {...triggerProps}
       onClick={openDetails}>
