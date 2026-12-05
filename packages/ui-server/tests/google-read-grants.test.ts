@@ -343,6 +343,35 @@ test("a failed void is sent again by the next reconcile, and no longer once a de
   expect(sent, "GOOGLE_5450_SUCCESSFUL_VOID_NOT_SENT_AGAIN").toEqual(["reconcile"]);
 });
 
+test("a void whose delete fails says so in the host's report, and its first failed retry once more, never in the error's own words (#5450)", async () => {
+  const h = fixture();
+  const told: string[] = [];
+  const store = createGoogleReadGrants(h.db, undefined, message => { told.push(message); });
+  await store.grant(h.context, "gmail.search", "grant-loom");
+  const allow = refuseGrantDeletes(h.db);
+  expect(await settle(store.invalidate("ithaca")), "GOOGLE_5450_VOID_REFUSED").toBeInstanceOf(Error);
+  expect(told, "GOOGLE_5450_FAILED_VOID_REPORTED").toEqual([
+    "Google read grants the host voided could not be deleted (SQLiteError:SQLITE_CONSTRAINT_TRIGGER); they stay hidden, and the next check deletes them again.",
+  ]);
+  await store.reconcile(h.context);
+  await store.reconcile(h.context);
+  expect(told.slice(1), "GOOGLE_5450_FAILED_RETRY_REPORTED_ONCE").toEqual([
+    "Google read grants the host voided still could not be deleted (SQLiteError:SQLITE_CONSTRAINT_TRIGGER); they stay hidden, and each check tries again.",
+  ]);
+  expect(store.list(h.context), "GOOGLE_5450_STILL_HIDDEN_AFTER_THE_REPORTS").toEqual([]);
+  // A report that throws changes nothing: the void still fails with its own error, and the grants stay hidden.
+  const throwing = createGoogleReadGrants(h.db, undefined, () => { throw new Error("The herald has lost his voice"); });
+  const refused = await settle(throwing.invalidate("ithaca"));
+  expect(refused instanceof Error && refused.message, "GOOGLE_5450_THROWING_REPORT_KEEPS_THE_VOID_ERROR").toContain("The loom ledger refused the delete");
+  expect(throwing.list(h.context), "GOOGLE_5450_THROWING_REPORT_KEEPS_THEM_HIDDEN").toEqual([]);
+  await throwing.reconcile(h.context);
+  // Once a delete succeeds, nothing more is said.
+  allow();
+  await store.reconcile(h.context);
+  expect(grantIds(h.db), "GOOGLE_5450_DELETED_ONCE_ALLOWED").toEqual([]);
+  expect(told.length, "GOOGLE_5450_NOTHING_SAID_ONCE_DELETED").toBe(2);
+});
+
 test("a later void hides every grant written before it, and an earlier void that succeeds does not end it (#5450)", async () => {
   const h = fixture();
   await h.store.grant(h.context, "gmail.thread.get", "grant-earlier");
