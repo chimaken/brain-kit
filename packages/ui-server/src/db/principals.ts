@@ -135,7 +135,7 @@ export function ambientPrincipalId(
     .toString("base64url");
 }
 
-function systemPrincipalId(identity: string): string {
+export function systemPrincipalId(identity: string): string {
   return createHash("sha256")
     .update("brain-ui:system-principal:v1\0")
     .update(identity)
