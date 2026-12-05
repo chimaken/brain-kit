@@ -879,6 +879,17 @@ describe("what Google adds and what Brain can't undo", () => {
     for (const props of [reply({ quotedOriginal: null }), reply({ quotedOriginal: undefined }), reply({ action: "create", threadId: null, quotedOriginal: undefined })]) {
       expect(draw(<GoogleMailApprovalCard {...props} />).querySelector("[data-google-quoted-original]")).toBeNull();
     }
+    // Only a reply's original is Google's quote: a create or update handed one still draws none.
+    for (const props of [reply({ action: "create", threadId: null }), reply({ action: "update", draftId: DRAFT_ID, threadId: null, message: updatedMessage })]) {
+      expect(draw(<GoogleMailApprovalCard {...props} />).querySelector("[data-google-quoted-original]"), `KIT_QUOTED_REPLY_ONLY ${props.operation === "gmail.draft.save" ? props.action : ""}`).toBeNull();
+    }
+  });
+
+  test("only an update says its undo is unavailable", () => {
+    const undoUnavailable = { reason: "snapshot_not_restorable", fields: ["body"] } as const;
+    for (const props of [reply({ undoUnavailable }), reply({ action: "create", threadId: null, quotedOriginal: undefined, undoUnavailable })]) {
+      expect(draw(<GoogleMailApprovalCard {...props} />).querySelector("[data-google-undo-unavailable]"), "KIT_UNDO_UPDATE_ONLY").toBeNull();
+    }
   });
 
   test.each([

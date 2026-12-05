@@ -526,6 +526,11 @@ test("an update whose undo would send back text update_draft refuses cannot be u
     }, { reason: "snapshot_not_restorable", fields: ["body"] }],
     ["subject override", s => owned(s, { subject: "Ithaca\u202e" }, { subject: "Ithaca at dawn" }), { reason: "snapshot_not_restorable", fields: ["subject"] }],
     ["too many recipients", s => owned(s, { toRecipients: crew }, { to: ["penelope@example.com"] }), { reason: "snapshot_not_restorable", fields: ["to"] }],
+    ["too many cc", s => owned(s, { ccRecipients: crew }, { cc: ["penelope@example.com"] }), { reason: "snapshot_not_restorable", fields: ["cc"] }],
+    ["too many bcc", s => owned(s, { bccRecipients: crew }, { bcc: ["penelope@example.com"] }), { reason: "snapshot_not_restorable", fields: ["bcc"] }],
+    // A whitespace-only subject is not empty to Gmail's merge, and update_draft refuses a blank one: undo cannot put it back.
+    ["blank subject kept", s => owned(s, { subject: " " }, { body: "The ship sails." }), { reason: "snapshot_not_restorable", fields: ["subject"] }],
+    ["blank subject replaced", s => owned(s, { subject: " " }, { subject: "Ithaca at dawn" }), { reason: "snapshot_not_restorable", fields: ["subject"] }],
     // Undo restores the whole snapshot it keeps, so a field the update leaves alone must be sendable too.
     ["whole snapshot", s => owned(s, { subject: "Ithaca\u202e" }, { body: "The ship sails." }), { reason: "snapshot_not_restorable", fields: ["subject"] }],
     // A field that would have to be cleared names the undo's first obstacle.

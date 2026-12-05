@@ -2345,7 +2345,10 @@ reference.
   the write did not run: a single-call write answers that failure and
   withdraws its inverse, and a modify stops there with that message
   unchanged, keeping only the inverses already earned. A failure after the
-  answer left is `outcome_unknown`. Google's dialog text never reaches the
+  answer left is `outcome_unknown` when the write may have run (a timeout, a
+  lost connection, a 408 or 5xx status, a cancellation); a definite refusal
+  from Google, such as `forbidden/http_403`, keeps its own code, and a modify
+  lists that message unchanged. Google's dialog text never reaches the
   model; the call's `google_call` audit keeps each request and its answer as
   metadata (`confirmations`), recording Allow once only once it was sent.
 - **Sequencing guards.** Host reasons refuse a misused write admission, with
@@ -2354,7 +2357,10 @@ reference.
   or after the call ended), `policy_denied/missing_confirmation` (an answer to
   Google's confirmation, with no confirmation this call allowed waiting for
   it) and `policy_denied/admission_closed` (an admission asked for after the
-  call ended; `brain google` answers every such misuse with it). A correct call never reaches any of them. A prepared change the card
+  call ended; `brain google` answers a misused admission or live check with
+  it, and declines every confirmation with
+  `approval_denied/confirmation_not_shown`). A correct call never reaches any
+  of them. A prepared change the card
   schema cannot represent refuses `draft_not_displayable/card_schema` before
   any card, and a host built without a Google transport for writes refuses
   `unavailable/transport_unavailable`.

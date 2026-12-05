@@ -479,7 +479,8 @@ async function prepareUpdate(ctx: GmailWriteContext, input: GmailDraftInput, pro
   // holds a field `update_draft` would refuse to take back. It escalates, and its inverse never executes.
   const fields = ["to", "cc", "bcc", "subject", "body"] as const;
   const sets = { to: !!input.to?.length, cc: !!input.cc?.length, bcc: !!input.bcc?.length, subject: !!input.subject?.trim(), body: !!input.body };
-  const empty = { to: before.to.length === 0, cc: before.cc.length === 0, bcc: before.bcc.length === 0, subject: !before.subject.trim(), body: !before.body };
+  // Empty as Gmail's merge keeps it: a whitespace-only subject is not empty, so it must be sendable back like any held field.
+  const empty = { to: before.to.length === 0, cc: before.cc.length === 0, bcc: before.bcc.length === 0, subject: before.subject === "", body: before.body === "" };
   const restore = { to: before.to.map(m => m.address), cc: before.cc.map(m => m.address), bcc: before.bcc.map(m => m.address), subject: before.subject, body: before.body };
   const unrestorable = fields.filter(field => sets[field] && empty[field]);
   // Every field the snapshot holds is sent back, each through the same codec as any update.
