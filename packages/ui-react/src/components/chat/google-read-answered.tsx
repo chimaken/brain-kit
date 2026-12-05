@@ -16,8 +16,9 @@
  * The chat's live grants are listed beside its network grants, and each
  * grant ends from its list row or from a line it answered: one press, one
  * call to the host's end route. Only the host's latest successful list is
- * shown as live; after a failed read, or an End whose answer was lost, the
- * rows say they are unconfirmed until a read succeeds.
+ * shown as live; after a failed read, or an End the host may have acted on
+ * although its answer was lost or was an error other than a 4xx, the rows
+ * say they are unconfirmed until a read succeeds.
  */
 import { useEffect, useMemo, useRef } from "react";
 import { z } from "zod";
@@ -31,11 +32,13 @@ import { gmailDate } from "./renderers/gmail-mapping.js";
 
 /**
  * Ends one grant, once: a press while that end is on its way, or after it
- * was answered, sends nothing and reports nothing. A refused End did not end
- * the grant: it is live again, with the control there to press again. An End
- * whose answer was lost (unreadable or unreachable) may have ended it, so the
- * list is read again, and until a read succeeds nothing in it shows as live
- * or offers an end (#5439). Either way the failure reports its kind (#5424).
+ * was answered, sends nothing and reports nothing. An End turned away with a
+ * 4xx did not end the grant: it is live again, with the control there to
+ * press again. An End whose answer was lost (unreadable or unreachable), or
+ * that was answered with any other error status (`turnedAway`), may have
+ * ended it, so the list is read again, and until a read succeeds nothing in
+ * it shows as live or offers an end (#5439, #5454). Either way the failure
+ * reports its kind (#5424).
  */
 async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId: string): Promise<void> {
   const chat = root.stores.chat;
@@ -47,7 +50,7 @@ async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId:
     await root.api.endGoogleReadGrant(sessionId, grantId);
   } catch (reason) {
     const failure = readFailure(reason);
-    const lost = failure !== "refused";
+    const lost = failure !== "refused" || !turnedAway(reason);
     if (lost) {
       doubtedEnds(root, sessionId).add(grantId);
       chat.getState().markGoogleReadGrantsUnverified(sessionId);
@@ -61,13 +64,31 @@ async function endGoogleReadGrant(root: BrainUiRoot, sessionId: string, grantId:
   refreshGoogleReadGrants(root, sessionId);
 }
 
+/**
+ * Whether a refused End was turned away before the host acted on it (#5454).
+ * Only a 4xx says so. A 5xx can come from a proxy that gave up waiting while
+ * the host ended the grant, and this client cannot tell it from the host's
+ * own. Any other status, or one that throws as it is read, says nothing
+ * either way. `readFailure` still sorts each of them as refused, so its
+ * report is the same.
+ */
+function turnedAway(reason: unknown): boolean {
+  try {
+    const { status } = reason as { status?: unknown };
+    return typeof status === "number" && status >= 400 && status < 500;
+  } catch {
+    return false;
+  }
+}
+
 /** The latest read issued per root and session: only its answer may change the list. */
 const latestReads = new WeakMap<BrainUiRoot, Map<string, number>>();
 
 /**
- * The grants per root and session whose End lost its answer (#5439): the
- * host may have ended each one, or may still hold it. The next list applied
- * decides. A grant it still names is live; one it no longer names is ended.
+ * The grants per root and session whose End lost its answer (#5439) or was
+ * answered with a status other than a 4xx (#5454): the host may have ended
+ * each one, or may still hold it. The next list applied decides. A grant it
+ * still names is live; one it no longer names is ended.
  */
 const endsInDoubt = new WeakMap<BrainUiRoot, Map<string, Set<string>>>();
 
@@ -198,7 +219,7 @@ const GRANT_LIST = z.object({
 
 /**
  * Reads the host's list. Every trigger (the panel's, the lapse timer's, the
- * one after an End or after an End whose answer was lost) comes through
+ * one after an End or after an End in doubt) comes through
  * here, and each read takes the next revision for its root and session: an
  * answer is applied only while its read is still the latest one issued, so
  * an older answer arriving late never undoes a newer one. A success is the

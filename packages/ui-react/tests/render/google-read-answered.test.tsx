@@ -1330,8 +1330,9 @@ describe("the grant list's other answers from the host (#5384)", () => {
         expect(ends(), `UNDECODABLE_END_SENT_ONCE: ${answer}`).toEqual([{ id: "grant-threads" }]);
         await settle();
         expect(standing(page, root), `UNDECODABLE_END_LEAVES_THE_GRANT_LIVE: ${answer}`).toEqual(THREADS_LIVE);
-        // A 2xx End whose body cannot be decoded may have ended the grant: the list is read again, and names it still held (#5439).
-        expect(gets(), `UNDECODABLE_END_READS_THE_LIST_ONLY_FOR_A_2XX: ${answer}`).toBe(answer === "a 2xx answer" ? before + 1 : before);
+        // Either End may have ended the grant: a 2xx whose body cannot be decoded (#5439), and a proxy's 502, which
+        // may have given up while the host ended it (#5454). The list is read again, and names it still held.
+        expect(gets(), `UNDECODABLE_END_READS_THE_LIST_ONCE: ${answer}`).toBe(before + 1);
         expect(ends(), `UNDECODABLE_END_SENDS_NOTHING_MORE: ${answer}`).toEqual([{ id: "grant-threads" }]);
       } finally { page.done(); }
     });
@@ -2000,35 +2001,68 @@ describe("the grant list's other answers from the host (#5384)", () => {
       },
     ];
 
-    // Every shape of failed End this client can meet, and the kind it is reported as. What a 2xx End decodes to
-    // is not checked (#5395's C3), so only a body that cannot be decoded is unreadable. A sign-out or an account
-    // change is a failure like any other: a 401 is an error status, and a cancelled End one this client cannot place.
-    const END_SHAPES: { shape: string; failure: Failure; open: Transport["open"]; fail: () => unknown }[] = [
-      { shape: "over HTTP, a 503 with the host's own error", failure: "refused", open: overHttp, fail: TRANSPORTS[0]!.fail.refused },
-      { shape: "over HTTP, a 403 for someone who is not the Google owner", failure: "refused", open: overHttp, fail: () => Response.json({ error: "Google read grants require owner access." }, { status: 403 }) },
-      { shape: "over HTTP, a 404 for a chat that is not theirs", failure: "refused", open: overHttp, fail: () => Response.json({ error: "Session unavailable." }, { status: 404 }) },
-      { shape: "over HTTP, a 401", failure: "refused", open: overHttp, fail: () => Response.json({ error: "Sign in again." }, { status: 401 }) },
-      { shape: "over HTTP, a proxy's 502 page that cannot be decoded", failure: "refused", open: overHttp, fail: proxyPage },
-      { shape: "over HTTP, a 2xx body cut off", failure: "unreadable", open: overHttp, fail: TRANSPORTS[0]!.fail.unreadable },
-      { shape: "over HTTP, a request the network rejects", failure: "unreachable", open: overHttp, fail: TRANSPORTS[0]!.fail.unreachable },
-      { shape: "over HTTP, a request cancelled", failure: "unreachable", open: overHttp, fail: () => { throw new DOMException("Sign in again", "AbortError"); } },
+    /** A real proxy's timeout page: `.json()` rejects on it, as on `proxyPage`. */
+    const gatewayTimeout = () => new Response("<html><title>504 Gateway Timeout</title></html>", { status: 504, headers: { "Content-Type": "text/html" } });
+    /**
+     * An error that names itself `ApiRequestError` with a status of 403 the first time it is read, and that throws
+     * when it is read again. The root's own check for a 401 (`createBrainUiRoot`, `root.ts`) reads it first, so
+     * only the End's own read of it throws.
+     */
+    const unreadableStatus = () => {
+      let reads = 0;
+      return Object.defineProperty(Object.assign(new Error("The loom ledger is locked."), { name: "ApiRequestError" }), "status", {
+        get() { reads += 1; if (reads > 1) throw new Error("The loom ledger cannot be read"); return 403; },
+      });
+    };
+
+    // Every shape of failed End this client can meet, the kind it is reported as, and whether it leaves the End in
+    // doubt. What a 2xx End decodes to is not checked (#5395's C3), so only a body that cannot be decoded is
+    // unreadable. A sign-out or an account change is a failure like any other: a 401 is an error status, and a
+    // cancelled End one this client cannot place. An End is in doubt when it may have reached the host, and the
+    // host may have ended the grant: its answer could not be read or never arrived (#5439), or its status is not a
+    // 4xx (#5454). A 5xx can come from a proxy that gave up waiting while the host ended the grant, and the client
+    // cannot tell it from the host's own. Only a 4xx says the End was turned away.
+    const END_SHAPES: { shape: string; failure: Failure; inDoubt: boolean; open: Transport["open"]; fail: () => unknown }[] = [
+      { shape: "over HTTP, a 503 with the host's own error", failure: "refused", inDoubt: true, open: overHttp, fail: TRANSPORTS[0]!.fail.refused },
+      { shape: "over HTTP, a 500 with the host's own error", failure: "refused", inDoubt: true, open: overHttp, fail: () => Response.json({ error: "The loom ledger tore mid-entry." }, { status: 500 }) },
+      { shape: "over HTTP, a 403 for someone who is not the Google owner", failure: "refused", inDoubt: false, open: overHttp, fail: () => Response.json({ error: "Google read grants require owner access." }, { status: 403 }) },
+      { shape: "over HTTP, a 404 for a chat that is not theirs", failure: "refused", inDoubt: false, open: overHttp, fail: () => Response.json({ error: "Session unavailable." }, { status: 404 }) },
+      { shape: "over HTTP, a 401", failure: "refused", inDoubt: false, open: overHttp, fail: () => Response.json({ error: "Sign in again." }, { status: 401 }) },
+      { shape: "over HTTP, a 400 for a body the host cannot read", failure: "refused", inDoubt: false, open: overHttp, fail: () => Response.json({ error: "Expected { id }." }, { status: 400 }) },
+      { shape: "over HTTP, a 409", failure: "refused", inDoubt: false, open: overHttp, fail: () => Response.json({ error: "The loom ledger is being rewoven." }, { status: 409 }) },
+      { shape: "over HTTP, a 499, the highest 4xx", failure: "refused", inDoubt: false, open: overHttp, fail: () => Response.json({ error: "The herald left before the answer." }, { status: 499 }) },
+      { shape: "over HTTP, a proxy's 502 page that cannot be decoded", failure: "refused", inDoubt: true, open: overHttp, fail: proxyPage },
+      { shape: "over HTTP, a proxy's 504 page that cannot be decoded", failure: "refused", inDoubt: true, open: overHttp, fail: gatewayTimeout },
+      { shape: "over HTTP, a 2xx body cut off", failure: "unreadable", inDoubt: true, open: overHttp, fail: TRANSPORTS[0]!.fail.unreadable },
+      { shape: "over HTTP, a request the network rejects", failure: "unreachable", inDoubt: true, open: overHttp, fail: TRANSPORTS[0]!.fail.unreachable },
+      { shape: "over HTTP, a request cancelled", failure: "unreachable", inDoubt: true, open: overHttp, fail: () => { throw new DOMException("Sign in again", "AbortError"); } },
       // A root passes a transport's rejection on as it is: an embedder's `request` can reject with anything.
-      { shape: "over HTTP, a transport rejection that is not an error", failure: "unreachable", open: overHttp, fail: () => Promise.reject("The loom ledger is locked.") },
-      { shape: "over HTTP, a transport rejection that throws as it is examined", failure: "unreachable", open: overHttp, fail: () => Promise.reject(unexaminable()) },
-      { shape: "over HTTP, a transport rejection whose name throws as it is read", failure: "unreachable", open: overHttp, fail: () => Promise.reject(namelessError()) },
-      { shape: "through an api passed to the root, a rejection with an error status", failure: "refused", open: throughAnInjectedApi, fail: TRANSPORTS[1]!.fail.refused },
-      { shape: "through an api passed to the root, a 401", failure: "refused", open: throughAnInjectedApi, fail: () => { throw new ApiRequestError("Sign in again.", 401); } },
+      { shape: "over HTTP, a transport rejection that is not an error", failure: "unreachable", inDoubt: true, open: overHttp, fail: () => Promise.reject("The loom ledger is locked.") },
+      { shape: "over HTTP, a transport rejection that throws as it is examined", failure: "unreachable", inDoubt: true, open: overHttp, fail: () => Promise.reject(unexaminable()) },
+      { shape: "over HTTP, a transport rejection whose name throws as it is read", failure: "unreachable", inDoubt: true, open: overHttp, fail: () => Promise.reject(namelessError()) },
+      { shape: "through an api passed to the root, a rejection with an error status", failure: "refused", inDoubt: false, open: throughAnInjectedApi, fail: TRANSPORTS[1]!.fail.refused },
+      { shape: "through an api passed to the root, a 401", failure: "refused", inDoubt: false, open: throughAnInjectedApi, fail: () => { throw new ApiRequestError("Sign in again.", 401); } },
       {
-        shape: "through an api passed to the root, an Error named ApiRequestError with a status", failure: "refused", open: throughAnInjectedApi,
+        shape: "through an api passed to the root, an Error named ApiRequestError with a status", failure: "refused", inDoubt: false, open: throughAnInjectedApi,
         fail: () => { throw Object.assign(new Error("Not the Google owner."), { name: "ApiRequestError", status: 403 }); },
       },
-      { shape: "through an api passed to the root, a SyntaxError", failure: "unreadable", open: throughAnInjectedApi, fail: TRANSPORTS[1]!.fail.unreadable },
-      { shape: "through an api passed to the root, an End cancelled", failure: "unreachable", open: throughAnInjectedApi, fail: () => { throw new DOMException("Account context changed", "AbortError"); } },
-      { shape: "through an api passed to the root, a rejection the network gives", failure: "unreachable", open: throughAnInjectedApi, fail: TRANSPORTS[1]!.fail.unreachable },
-      { shape: "through an api passed to the root, a rejection this client cannot place", failure: "unreachable", open: throughAnInjectedApi, fail: () => { throw new Error("The loom ledger is locked."); } },
-      { shape: "through an api passed to the root, a rejection that is not an error", failure: "unreachable", open: throughAnInjectedApi, fail: () => Promise.reject("The loom ledger is locked.") },
+      { shape: "through an api passed to the root, a 500", failure: "refused", inDoubt: true, open: throughAnInjectedApi, fail: () => { throw new ApiRequestError("The loom ledger tore mid-entry.", 500); } },
+      { shape: "through an api passed to the root, a 499, the highest 4xx", failure: "refused", inDoubt: false, open: throughAnInjectedApi, fail: () => { throw new ApiRequestError("The herald left before the answer.", 499); } },
+      // A status this client cannot place says nothing about whether the host acted: one below the 4xx, one that
+      // is not a number, and one that cannot be read.
+      { shape: "through an api passed to the root, a 399", failure: "refused", inDoubt: true, open: throughAnInjectedApi, fail: () => { throw new ApiRequestError("The loom ledger moved.", 399); } },
+      {
+        shape: "through an api passed to the root, an Error named ApiRequestError whose status is the text 404", failure: "refused", inDoubt: true, open: throughAnInjectedApi,
+        fail: () => { throw Object.assign(new Error("Session unavailable."), { name: "ApiRequestError", status: "404" }); },
+      },
+      { shape: "through an api passed to the root, an Error named ApiRequestError whose status throws when read again", failure: "refused", inDoubt: true, open: throughAnInjectedApi, fail: () => { throw unreadableStatus(); } },
+      { shape: "through an api passed to the root, a SyntaxError", failure: "unreadable", inDoubt: true, open: throughAnInjectedApi, fail: TRANSPORTS[1]!.fail.unreadable },
+      { shape: "through an api passed to the root, an End cancelled", failure: "unreachable", inDoubt: true, open: throughAnInjectedApi, fail: () => { throw new DOMException("Account context changed", "AbortError"); } },
+      { shape: "through an api passed to the root, a rejection the network gives", failure: "unreachable", inDoubt: true, open: throughAnInjectedApi, fail: TRANSPORTS[1]!.fail.unreachable },
+      { shape: "through an api passed to the root, a rejection this client cannot place", failure: "unreachable", inDoubt: true, open: throughAnInjectedApi, fail: () => { throw new Error("The loom ledger is locked."); } },
+      { shape: "through an api passed to the root, a rejection that is not an error", failure: "unreachable", inDoubt: true, open: throughAnInjectedApi, fail: () => Promise.reject("The loom ledger is locked.") },
     ];
-    for (const { shape, failure, open, fail } of END_SHAPES) {
+    for (const { shape, failure, inDoubt, open, fail } of END_SHAPES) {
       for (const control of CONTROLS) {
         test(`the ${control}'s End, failed ${shape}, reports ${failure} once, after the grant is back to live with its End ready`, async () => {
           const { root, reads, ends } = open(live, fail);
@@ -2046,9 +2080,10 @@ describe("the grant list's other answers from the host (#5384)", () => {
             expect(root.stores.connection.getState().lastError, `THE_REPORT_IS_THE_STORES_LAST_ERROR: ${shape}, ${control}`).toMatchObject(END_REPORT[failure]);
             expect(reports.endingAtEach, `THE_REPORT_COMES_AFTER_THE_GRANT_IS_BACK_TO_LIVE: ${shape}, ${control}`).toEqual([[]]);
             expect(standing(page, root), `A_FAILED_END_STILL_LEAVES_THE_GRANT_LIVE_AND_ITS_END_READY: ${shape}, ${control}`).toEqual(THREADS_LIVE);
-            // A lost End reads the list once, and here it lists the grant still held (#5439); a refused End reads nothing.
-            if (failure === "refused") expect(reads(), `A_REFUSED_END_READS_NOTHING: ${shape}, ${control}`).toBe(before);
-            else expect(reads(), `A_LOST_END_READS_THE_LIST_ONCE: ${shape}, ${control}`).toBe(before + 1);
+            // An End in doubt reads the list once, and here it lists the grant still held (#5439, #5454); an End
+            // turned away with a 4xx reads nothing.
+            if (inDoubt) expect(reads(), `A_LOST_END_READS_THE_LIST_ONCE: ${shape}, ${control}`).toBe(before + 1);
+            else expect(reads(), `A_REFUSED_END_READS_NOTHING: ${shape}, ${control}`).toBe(before);
             expect(ends(), `A_FAILED_END_SENDS_NOTHING_MORE: ${shape}, ${control}`).toBe(1);
             expect(fallback(page), `A_FAILED_END_LEAVES_THE_CHAT_DRAWN: ${shape}, ${control}`).toBeNull();
           } finally { reports.stop(); if (page) page.done(); else root.dispose(); }
@@ -2211,11 +2246,12 @@ describe("the grant list's other answers from the host (#5384)", () => {
       });
     }
 
-    describe("an End whose answer was lost reads the list again (#5439)", () => {
-      // An unreadable or unreachable End may have reached the host, which may have ended the grant: only the
-      // answer was lost. A refused End did not end it.
+    describe("an End that may have reached the host reads the list again (#5439, #5454)", () => {
+      // An unreadable or unreachable End, or one answered with a status that is not a 4xx, may have reached the
+      // host, which may have ended the grant: only its answer was lost. An End turned away with a 4xx did not end it.
       const LOST: Failure[] = ["unreadable", "unreachable"];
-      const LOST_SHAPES = END_SHAPES.filter((s) => s.failure !== "refused");
+      const LOST_SHAPES = END_SHAPES.filter((s) => s.inDoubt);
+      const REFUSED_SHAPES = END_SHAPES.filter((s) => !s.inDoubt);
 
       /**
        * List reads that answer `live()` until `hold()`; after it, each read waits until the test answers it
@@ -2278,13 +2314,13 @@ describe("the grant list's other answers from the host (#5384)", () => {
         }
       }
 
-      for (const { name, open, fail } of TRANSPORTS) {
+      for (const { shape, open, fail } of REFUSED_SHAPES) {
         for (const control of CONTROLS) {
-          test(`${name}: the ${control}'s refused End reads nothing, and the grant is live with its End ready at once`, async () => {
+          test(`the ${control}'s End, refused ${shape}, reads nothing, and the grant is live with its End ready at once`, async () => {
             const rereads = heldReads();
-            const { root, reads, ends } = open(rereads.read, fail.refused);
+            const { root, reads, ends } = open(rereads.read, fail);
             const reports = endReportsOf(root);
-            const label = `${name}, ${control}`;
+            const label = `${shape}, ${control}`;
             let page: ReturnType<typeof openChat> | undefined;
             try {
               page = openChat(root, { boundary: true });
