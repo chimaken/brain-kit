@@ -106,13 +106,15 @@ export function createSocketLease(options: SocketLeaseOptions) {
 
   /**
    * A reply channel pinned to the socket current now: a reply sent after it
-   * closed, or after another socket replaced it, is dropped.
+   * closed, or after another socket replaced it, is dropped. It returns
+   * whether the reply went out.
    */
-  function pinned(stillCurrent: () => boolean): (message: ClientMessage) => void {
+  function pinned(stillCurrent: () => boolean): (message: ClientMessage) => boolean {
     const client = socket;
     const pinnedGeneration = generation;
     return (message) => {
-      if (!options.disposed() && pinnedGeneration === generation && stillCurrent() && client === socket) client?.send(message);
+      if (options.disposed() || pinnedGeneration !== generation || !stillCurrent() || client !== socket || !client) return false;
+      return client.send(message);
     };
   }
 

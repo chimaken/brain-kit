@@ -9,22 +9,27 @@ import type { ClientMessage, ServerLocationRequest } from "@schlessera/brain-ui-
  *
  * `reply` is pinned to the socket that asked: an answer arriving after that
  * socket closed is dropped, never sent on its replacement.
+ *
+ * Each answer names the turn the request named. The returned promise settles
+ * once the answer is ready, with whether `reply` sent it.
  */
-export function answerLocationRequest(msg: ServerLocationRequest, reply: (message: ClientMessage) => void): void {
+export function answerLocationRequest(msg: ServerLocationRequest, reply: (message: ClientMessage) => boolean): Promise<boolean> {
   const { requestId } = msg;
+  const turn = msg.turnId ? { turnId: msg.turnId } : {};
   if (typeof navigator === "undefined" || !navigator.geolocation) {
-    reply({
+    return Promise.resolve(reply({
       type: "location_error",
       requestId,
       code: 0,
       message: "Geolocation is not available in this browser.",
-    });
-    return;
+      ...turn,
+    }));
   }
   const opts = msg.options ?? {};
-  navigator.geolocation.getCurrentPosition(
+  const geolocation = navigator.geolocation;
+  return new Promise<boolean>((resolve) => geolocation.getCurrentPosition(
     (pos) => {
-      reply({
+      resolve(reply({
         type: "location_response",
         requestId,
         coords: {
@@ -37,20 +42,22 @@ export function answerLocationRequest(msg: ServerLocationRequest, reply: (messag
           speed: pos.coords.speed,
         },
         timestamp: pos.timestamp,
-      });
+        ...turn,
+      }));
     },
     (err) => {
-      reply({
+      resolve(reply({
         type: "location_error",
         requestId,
         code: err.code,
         message: err.message || "Failed to retrieve location.",
-      });
+        ...turn,
+      }));
     },
     {
       enableHighAccuracy: opts.enableHighAccuracy ?? false,
       timeout: opts.timeoutMs ?? 15000,
       maximumAge: opts.maximumAgeMs ?? 60000,
     }
-  );
+  ));
 }

@@ -4,14 +4,19 @@
 // in the same worker has already unregistered it. This module is imported by
 // `image-markup.test.tsx` alone, so its body runs exactly when that file
 // loads, and the file's `afterAll` unregisters again before the next file.
+// A repeated run of the test file (`--rerun-each`) evaluates the file again
+// but not this module, so the file calls `registerImageMarkupDom` itself too.
 // Import it FIRST, before any component module.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act } from "react";
 
-if (!GlobalRegistrator.isRegistered) {
-  GlobalRegistrator.register();
+/** Registers happy-dom; called at import and again by a repeated evaluation of the test file. */
+export function registerImageMarkupDom(): void {
+  if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 }
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+registerImageMarkupDom();
 
 export async function unregisterImageMarkupDom(): Promise<void> {
   if (GlobalRegistrator.isRegistered) {

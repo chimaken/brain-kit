@@ -1,7 +1,8 @@
 // `request_image_markup` in the app (#3975): the frame opens the editor, the
 // layer is uploaded rather than sent on the socket, closing declines, and the
 // transcript shows the receipt or the refusal in the result's own words.
-import { unregisterImageMarkupDom } from "./image-markup-dom.js";
+import { registerImageMarkupDom, unregisterImageMarkupDom } from "./image-markup-dom.js";
+registerImageMarkupDom();
 
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
@@ -111,7 +112,7 @@ describe("the markup editor's lifecycle", () => {
     expect([opened.requestId, opened.width, opened.height, opened.uploadPath, opened.sourcePath, opened.turnId])
       .toEqual([request.requestId, 3024, 4032, request.uploadPath, request.sourcePath, "raft-turn"]);
     const declined: [string, string][] = [];
-    const view = render(<BrainUiProvider root={root}><MarkupEditorHost onDecline={(r, message) => declined.push([r.requestId, message])} /></BrainUiProvider>);
+    const view = render(<BrainUiProvider root={root}><MarkupEditorHost onDecline={(r, message) => { declined.push([r.requestId, message]); return true; }} /></BrainUiProvider>);
     const close = await view.findByRole("button", { name: "Close" });
     await act(async () => { fireEvent.click(close); });
     expect(declined).toEqual([[request.requestId, MARKUP_CLOSED]]);

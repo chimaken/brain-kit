@@ -486,6 +486,18 @@ export function ChatPage() {
     [send, sessionId, root]
   );
 
+  /** The ask exchange in view with this request id: it holds the turn its request frame named. */
+  const askExchange = useCallback(
+    (requestId: string) => {
+      const chat = root.stores.chat.getState();
+      const buffer = sessionId === null ? chat.draft : chat.buffers[sessionId];
+      return buffer?.messages
+        .flatMap((m) => m.askUserExchanges ?? [])
+        .find((e) => e.requestId === requestId);
+    },
+    [sessionId, root]
+  );
+
   /**
    * Every ask answer goes to the answer queue (#910), never straight to the
    * socket: it is saved on this device first, and the card says "answered"
@@ -494,11 +506,7 @@ export function ChatPage() {
    */
   const submitAnswer = useCallback(
     (requestId: string, payload: AnswerPayload) => {
-      const chat = root.stores.chat.getState();
-      const buffer = sessionId === null ? chat.draft : chat.buffers[sessionId];
-      const exchange = buffer?.messages
-        .flatMap((m) => m.askUserExchanges ?? [])
-        .find((e) => e.requestId === requestId);
+      const exchange = askExchange(requestId);
       void root.answers.submit({
         requestId,
         sessionId,
@@ -506,7 +514,7 @@ export function ChatPage() {
         payload,
       });
     },
-    [sessionId, root]
+    [askExchange, sessionId, root]
   );
 
   const handleAskUserSubmit = useCallback(
@@ -536,13 +544,20 @@ export function ChatPage() {
     [submitAnswer]
   );
 
+  /**
+   * Dismiss names the turn the ask's request frame named, as an answer does.
+   * The card closes only once the cancel went out: a cancel that was not
+   * sent leaves the host's question waiting, so the card waits with it.
+   */
   const handleAskUserCancel = useCallback(
     (requestId: string) => {
+      const turnId = askExchange(requestId)?.turnId;
+      const sent = send({ type: "ask_user_cancel", requestId, reason: "User dismissed", ...(turnId ? { turnId } : {}) });
+      if (!sent) return;
       root.stores.chat.getState().cancelAskUser(sessionId, requestId);
       root.answers.dismissed(requestId);
-      send({ type: "ask_user_cancel", requestId, reason: "User dismissed" });
     },
-    [send, sessionId, root]
+    [askExchange, send, sessionId, root]
   );
 
   /** A dismissed question asked again (seventh drop, ruling 7). */
@@ -679,12 +694,18 @@ export function ChatPage() {
     <ChatProfileSlotProvider value={profileContext}>
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
       {/* Mask editor: modal, mounted here because it answers over the socket
-          this page owns. Renders nothing unless the agent has asked. */}
+          this page owns. Renders nothing unless the agent has asked. Each
+          reply names the request's own turn; the editor closes only when the
+          reply went out. */}
       <MaskEditor
-        onSubmit={(requestId, maskPng) => send({ type: "mask_response", requestId, maskPng })}
-        onCancel={(requestId, message) =>
-          send({ type: "mask_error", requestId, code: "cancelled", message })
-        }
+        onSubmit={(request, maskPng) => send({
+          type: "mask_response", requestId: request.requestId, maskPng,
+          ...(request.turnId ? { turnId: request.turnId } : {}),
+        })}
+        onCancel={(request, message) => send({
+          type: "mask_error", requestId: request.requestId, code: "cancelled", message,
+          ...(request.turnId ? { turnId: request.turnId } : {}),
+        })}
       />
       {/* Markup editor (#3975): the layer is uploaded, a decline goes over the socket. */}
       <MarkupEditorHost
