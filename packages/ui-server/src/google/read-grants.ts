@@ -68,8 +68,10 @@ export function setup(db: Database) {
       id.parse(epoch); db.query("DELETE FROM google_read_grants WHERE host_epoch<>?").run(epoch);
       db.query("DELETE FROM google_read_answers WHERE selected=0").run();
     },
-    invalidate(brainId: string): void {
-      id.parse(brainId); db.query("DELETE FROM google_read_grants WHERE brain_id=?").run(brainId);
+    /** Deletes every grant of the brain but `keep`: a void sent again keeps the grants written after it (#5450). */
+    invalidate(brainId: string, keep: string[] = []): void {
+      id.parse(brainId); z.array(id).parse(keep);
+      db.query("DELETE FROM google_read_grants WHERE brain_id=? AND id NOT IN (SELECT value FROM json_each(?))").run(brainId, JSON.stringify(keep));
     },
     reconcile(raw: GoogleReadGrantContext): void {
       const c = contextSchema.parse(raw); db.transaction(() => reconcile(c)).immediate();
@@ -180,15 +182,45 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
    * deletes the row, or the first reconcile after it does when that cleanup fails.
    */
   const withdrawn = new Set<string>();
+  /**
+   * Brains whose grants this host has voided, while no delete of them has succeeded yet (#5450). `list` and
+   * `reserve` skip every grant of such a brain except those in `after`. A void is marked before its delete is
+   * sent, and each grant write adds its id to `after` before it is sent. The write worker runs calls in the order
+   * they are sent, so a grant sent before the void is written before its delete runs: the delete removes it, or it
+   * stays hidden when the delete fails. A grant sent after the void is written after the delete and stays usable.
+   * A failed void is sent again by the next `reconcile`, keeping `after`. The mark ends when a delete succeeds, or
+   * with the process: after a restart the old epoch keeps the grants unusable and unlisted.
+   */
+  const voided = new Map<string, { after: Set<string> }>();
+  const hidden = (brainId: string, grantId: string) => {
+    const mark = voided.get(brainId);
+    return !!mark && !mark.after.has(grantId);
+  };
+  /** A later void of the same brain replaces the mark, so only the latest one's success ends it. */
+  const unmark = (brainId: string, mark: { after: Set<string> }) => { if (voided.get(brainId) === mark) voided.delete(brainId); };
   return {
     clearOldEpochs: (epoch: string) => call("clearOldEpochs", epoch),
-    invalidate: (brainId: string) => call("invalidate", brainId),
-    reconcile: (c: GoogleReadGrantContext) => call("reconcile", c),
-    grant: (c: GoogleReadGrantContext, operation: Operation, grantId: string) => call("grant", c, operation, grantId),
-    /** A withdrawn grant answers nothing, even though its reservation was counted. */
+    /** Hides the brain's grants before the delete is sent, so they stay hidden when it fails. */
+    invalidate: async (brainId: string) => {
+      const mark = { after: new Set<string>() };
+      voided.set(brainId, mark);
+      await call("invalidate", brainId);
+      unmark(brainId, mark);
+    },
+    reconcile: async (c: GoogleReadGrantContext) => {
+      const mark = voided.get(c.brainId);
+      // A failed void is sent again. If it fails again, its grants stay hidden and the next check tries again.
+      if (mark) await call("invalidate", c.brainId, [...mark.after]).then(() => unmark(c.brainId, mark), () => { /* Still hidden. */ });
+      await call("reconcile", c);
+    },
+    grant: (c: GoogleReadGrantContext, operation: Operation, grantId: string) => {
+      voided.get(c.brainId)?.after.add(grantId);
+      return call("grant", c, operation, grantId);
+    },
+    /** A withdrawn or voided grant answers nothing, even though its reservation was counted. */
     reserve: async (c: GoogleReadGrantContext, operation: Operation) => {
       const grant = await call("reserve", c, operation);
-      return grant && !withdrawn.has(grant.id) ? grant : null;
+      return grant && !withdrawn.has(grant.id) && !hidden(grant.brain_id, grant.id) ? grant : null;
     },
     /** Called before the end of a grant the approval declined, so the grant is skipped even if the end fails. */
     withdraw(grantId: string): void { withdrawn.add(grantId); },
@@ -246,7 +278,7 @@ export function createGoogleReadGrants(db: Database, writer?: SqliteWriter, repo
       return db.query<GrantRow, (string | number)[]>(`SELECT * FROM google_read_grants WHERE ${where}
         AND host_epoch=? AND policy_hash=? AND expires_at>? AND answered_count<? ORDER BY granted_at,id`)
         .all(...scope(c), c.hostEpoch, c.policyHash, c.now, GOOGLE_READ_GRANT_LIMITS.requests)
-        .filter(row => !withdrawn.has(row.id))
+        .filter(row => !withdrawn.has(row.id) && !hidden(row.brain_id, row.id))
         .map(row => ({ id: row.id, operation: row.operation, grantedAt: row.granted_at, expiresAt: row.expires_at,
           answeredCount: row.answered_count, limit: GOOGLE_READ_GRANT_LIMITS.requests }));
     },

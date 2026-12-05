@@ -256,3 +256,114 @@ test("a chat that already existed when the record began is marked incomplete, a 
   await later.settled!();
   expect(store.item("ogygia", "thread", LOOM_ITEM.id), "a chat begun under the record can say not returned").toEqual({ known: false, reason: "not_returned" });
 });
+
+// ── #5450: grants the host voided stay void when the delete fails, until a delete succeeds or the host restarts ──
+
+/** The database refuses every delete of a grant row before it removes anything. Returns the end of the fault. */
+function refuseGrantDeletes(db: ReturnType<typeof createUiDb>) {
+  db.run("CREATE TRIGGER refuse_grant_delete BEFORE DELETE ON google_read_grants BEGIN SELECT RAISE(ABORT, 'The loom ledger refused the delete'); END");
+  return () => { db.run("DROP TRIGGER refuse_grant_delete"); };
+}
+/** Settled without `expect(...).rejects`, which can starve the write worker's replies. */
+const settle = (pending: Promise<unknown>) => pending.then(() => null, (error: unknown) => error);
+const grantIds = (db: ReturnType<typeof createUiDb>) => (db.query("SELECT id FROM google_read_grants ORDER BY id").all() as { id: string }[]).map(row => row.id);
+
+test("a void whose delete fails hides only that brain's grants; another brain's grant is still listed and used (#5450)", async () => {
+  const h = fixture();
+  const ogygia: GoogleReadGrantContext = { ...h.context, brainId: "ogygia" };
+  await h.store.grant(h.context, "gmail.search", "grant-loom");
+  await h.store.grant(ogygia, "gmail.search", "grant-ogygia");
+  const allow = refuseGrantDeletes(h.db);
+  expect(await settle(h.store.invalidate("ithaca")), "GOOGLE_5450_VOID_REFUSED").toBeInstanceOf(Error);
+  expect(grantIds(h.db), "GOOGLE_5450_ROWS_LEFT").toEqual(["grant-loom", "grant-ogygia"]);
+  expect(h.store.list(h.context), "GOOGLE_5450_VOIDED_BRAIN_NOT_LISTED").toEqual([]);
+  expect(await h.store.reserve(h.context, "gmail.search"), "GOOGLE_5450_VOIDED_BRAIN_UNUSED").toBeNull();
+  expect(h.store.list(ogygia).map(grant => grant.id), "GOOGLE_5450_OTHER_BRAIN_LISTED").toEqual(["grant-ogygia"]);
+  expect((await h.store.reserve(ogygia, "gmail.search"))?.id, "GOOGLE_5450_OTHER_BRAIN_USED").toBe("grant-ogygia");
+  // Once deletes work again, the next check deletes the voided brain's grants and leaves the other brain's.
+  allow();
+  await h.store.reconcile(h.context);
+  expect(grantIds(h.db), "GOOGLE_5450_ONLY_THE_VOIDED_BRAIN_DELETED").toEqual(["grant-ogygia"]);
+});
+
+test("through the write worker, a grant sent before a failed void is hidden by it, and one sent after it is listed and used (#5450)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "odysseus-read-grants-worker-")); dispose.push(() => rmSync(dir, { recursive: true, force: true }));
+  const db = createUiDb(join(dir, "ui.db")); dispose.push(() => db.close());
+  const writer = openSqliteWriter(db); dispose.push(() => writer.close());
+  const owner = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 86400 * 365 });
+  const store = createGoogleReadGrants(db, writer);
+  const context: GoogleReadGrantContext = { ...fixture().context, principalId: owner.id };
+  expect(writer.offloop, "GOOGLE_5450_WORKER_WRITES_OFF_LOOP").toBe(true);
+  refuseGrantDeletes(db);
+  // Sent in this order, none awaited: the first grant is still on its way when the void starts.
+  const before = settle(store.grant(context, "gmail.thread.get", "grant-before"));
+  const voided = settle(store.invalidate("ithaca"));
+  const after = settle(store.grant(context, "gmail.search", "grant-after"));
+  expect(await before, "GOOGLE_5450_GRANT_BEFORE_WRITTEN").toBeNull();
+  expect(await voided, "GOOGLE_5450_WORKER_VOID_REFUSED").toBeInstanceOf(Error);
+  expect(await after, "GOOGLE_5450_GRANT_AFTER_WRITTEN").toBeNull();
+  expect(grantIds(db), "GOOGLE_5450_WORKER_ROWS_LEFT").toEqual(["grant-after", "grant-before"]);
+  expect(store.list(context).map(grant => grant.id), "GOOGLE_5450_ONLY_THE_GRANT_SENT_AFTER_LISTED").toEqual(["grant-after"]);
+  expect(await store.reserve(context, "gmail.thread.get"), "GOOGLE_5450_GRANT_SENT_BEFORE_UNUSED").toBeNull();
+  expect((await store.reserve(context, "gmail.search"))?.id, "GOOGLE_5450_GRANT_SENT_AFTER_USED").toBe("grant-after");
+});
+
+test("a failed void is sent again by the next reconcile, and no longer once a delete succeeds (#5450)", async () => {
+  const h = fixture();
+  // A write transport that runs each procedure at once and records its name.
+  const sent: string[] = [];
+  const recording: SqliteWriter = { offloop: false, idle: async () => {}, close: async () => {},
+    channel: ((module: WriteModule<unknown>, options: unknown) => {
+      const procedures = module.setup(h.db, options) as unknown as Record<string, (...args: unknown[]) => unknown>;
+      return { ready: Promise.resolve(), close: async () => {}, call: async (name: string, ...args: unknown[]) => {
+        sent.push(name);
+        return procedures[name]!(...args);
+      } };
+    }) as unknown as SqliteWriter["channel"] };
+  const store = createGoogleReadGrants(h.db, recording);
+  await store.grant(h.context, "gmail.search", "grant-loom");
+  const allow = refuseGrantDeletes(h.db);
+  expect(await settle(store.invalidate("ithaca")), "GOOGLE_5450_VOID_REFUSED").toBeInstanceOf(Error);
+  sent.length = 0;
+  await store.reconcile(h.context);
+  expect(sent, "GOOGLE_5450_RETRIED_BY_THE_NEXT_CHECK").toEqual(["invalidate", "reconcile"]);
+  expect(grantIds(h.db), "GOOGLE_5450_RETRY_REFUSED_TOO").toEqual(["grant-loom"]);
+  allow(); sent.length = 0;
+  await store.reconcile(h.context);
+  expect(sent, "GOOGLE_5450_RETRIED_AGAIN").toEqual(["invalidate", "reconcile"]);
+  expect(grantIds(h.db), "GOOGLE_5450_RETRY_DELETED").toEqual([]);
+  sent.length = 0;
+  await store.reconcile(h.context);
+  expect(sent, "GOOGLE_5450_NOT_SENT_AGAIN_ONCE_DELETED").toEqual(["reconcile"]);
+  // A void whose own delete succeeds is not sent again either.
+  await store.grant(h.context, "gmail.search", "grant-loom-again");
+  await store.invalidate("ithaca");
+  sent.length = 0;
+  await store.reconcile(h.context);
+  expect(sent, "GOOGLE_5450_SUCCESSFUL_VOID_NOT_SENT_AGAIN").toEqual(["reconcile"]);
+});
+
+test("a later void hides every grant written before it, and an earlier void that succeeds does not end it (#5450)", async () => {
+  const h = fixture();
+  await h.store.grant(h.context, "gmail.thread.get", "grant-earlier");
+  refuseGrantDeletes(h.db);
+  expect(await settle(h.store.invalidate("ithaca")), "GOOGLE_5450_FIRST_VOID_REFUSED").toBeInstanceOf(Error);
+  await h.store.grant(h.context, "gmail.search", "grant-between");
+  expect(h.store.list(h.context).map(grant => grant.id), "GOOGLE_5450_GRANT_AFTER_THE_FIRST_VOID_LISTED").toEqual(["grant-between"]);
+  expect(await settle(h.store.invalidate("ithaca")), "GOOGLE_5450_SECOND_VOID_REFUSED").toBeInstanceOf(Error);
+  expect(h.store.list(h.context), "GOOGLE_5450_SECOND_VOID_HIDES_IT").toEqual([]);
+  // Two voids on their way at once. In-process procedures run in the order they are sent, as the write worker
+  // runs them: the first void's delete succeeds, the grant is written after it, and the second void's delete
+  // is refused. The first void's success must not end the second one.
+  const g = fixture();
+  const first = settle(g.store.invalidate("ithaca"));
+  const later = settle(g.store.grant(g.context, "gmail.thread.get", "grant-later"));
+  refuseGrantDeletes(g.db);
+  const second = settle(g.store.invalidate("ithaca"));
+  expect(await first, "GOOGLE_5450_FIRST_OF_TWO_VOIDS_SUCCEEDS").toBeNull();
+  expect(await later, "GOOGLE_5450_GRANT_BETWEEN_TWO_VOIDS_WRITTEN").toBeNull();
+  expect(await second, "GOOGLE_5450_SECOND_OF_TWO_VOIDS_REFUSED").toBeInstanceOf(Error);
+  expect(grantIds(g.db), "GOOGLE_5450_GRANT_BETWEEN_TWO_VOIDS_LEFT").toEqual(["grant-later"]);
+  expect(g.store.list(g.context), "GOOGLE_5450_SECOND_VOID_STILL_HIDES_IT").toEqual([]);
+  expect(await g.store.reserve(g.context, "gmail.thread.get"), "GOOGLE_5450_SECOND_VOID_STILL_UNUSED").toBeNull();
+});

@@ -989,6 +989,80 @@ for (const hostStart of ["removes it", "fails"] as const)
     expect(grantRows(after.db), "GOOGLE_5433_GONE_ONCE_LISTED").toEqual({ n: 0 });
   });
 
+// ── #5450: grants the host voided stay void when the delete fails, until a delete succeeds or the host restarts ──
+
+/**
+ * The owner's thread grant, then a check that finds the credential unavailable while the database refuses the
+ * void's delete, so the grant's row stays. The credential then reads as the same credential grant again.
+ * Returns the earlier grant ids and the end of the fault.
+ */
+async function voidRefused(h: ReturnType<typeof harness>) {
+  const { grants: earlier } = await grantSession(h);
+  const allow = refuseGrantDeletes(h.db);
+  h.state.status.state = "unavailable";
+  expect(await h.read(), "GOOGLE_5450_LOST_READ_REFUSED").toMatchObject({ ok: false });
+  h.state.status.state = "available";
+  expect(grantIds(h), "GOOGLE_5450_VOID_REFUSED").toEqual(earlier);
+  return { earlier, allow };
+}
+
+test("once a retried void succeeds, the grants before it are deleted, and a grant written after it is listed and used (#5450)", async () => {
+  const h = harness();
+  const { allow } = await voidRefused(h);
+  allow();
+  // The next check sends the void again, and now its delete succeeds.
+  expect(await listedGrants(h), "GOOGLE_5450_NOTHING_LISTED_AFTER_THE_VOID").toEqual([]);
+  expect(grantIds(h), "GOOGLE_5450_EARLIER_GRANTS_DELETED").toEqual([]);
+  h.resetPrompts();
+  expect(await h.read(), "GOOGLE_5450_NEW_GRANT_GIVEN").toMatchObject({ ok: true });
+  const [later] = grantIds(h);
+  expect(await listedGrants(h), "GOOGLE_5450_NEW_GRANT_LISTED").toEqual([expect.objectContaining({ id: later, operation: "gmail.thread.get" })]);
+  h.resetPrompts();
+  expect(await h.read({ posture: "voice" }), "GOOGLE_5450_NEW_GRANT_ANSWERS").toMatchObject({ ok: true });
+  expect(h.events.at(-1)?.answeredBy, "GOOGLE_5450_ANSWERED_BY_THE_NEW_GRANT").toEqual({ kind: "grant", id: later });
+});
+
+test("a grant written after a failed void is listed and used, while the grants before it stay hidden (#5450)", async () => {
+  const h = harness();
+  const { earlier, allow } = await voidRefused(h);
+  h.resetPrompts();
+  expect(await h.search(), "GOOGLE_5450_LATER_SEARCH_GRANTED").toMatchObject({ ok: true });
+  const later = grantIds(h).filter(id => !earlier.includes(id));
+  expect(later, "GOOGLE_5450_LATER_GRANT_WRITTEN").toEqual([expect.any(String)]);
+  expect(await listedGrants(h), "GOOGLE_5450_ONLY_THE_LATER_GRANT_LISTED").toEqual([expect.objectContaining({ id: later[0], operation: "gmail.search" })]);
+  h.resetPrompts();
+  expect(await h.search({ posture: "voice" }), "GOOGLE_5450_LATER_GRANT_ANSWERS").toMatchObject({ ok: true });
+  expect(h.events.at(-1)?.answeredBy, "GOOGLE_5450_ANSWERED_BY_THE_LATER_GRANT").toEqual({ kind: "grant", id: later[0] });
+  // The earlier thread grant answers nothing: a turn with no card is declined.
+  const result = await h.read({ posture: "voice" });
+  expect(h.audits.at(-1)?.approvals, "GOOGLE_5450_EARLIER_GRANT_UNUSED").toEqual([{ tool: "get_thread", answeredBy: "none", choice: null, reason: "no_card" }]);
+  expect(result, "GOOGLE_5450_EARLIER_GRANT_READ_DECLINED").toMatchObject({ ok: false, error: { code: "approval_denied" } });
+  expect(grantIds(h), "GOOGLE_5450_EARLIER_ROW_STILL_THERE").toEqual(expect.arrayContaining(earlier));
+  // Once deletes work again, the next check deletes the earlier grant and keeps the later one.
+  allow();
+  expect(await listedGrants(h), "GOOGLE_5450_LATER_GRANT_STILL_LISTED").toEqual([expect.objectContaining({ id: later[0], operation: "gmail.search" })]);
+  expect(grantIds(h), "GOOGLE_5450_RETRY_KEEPS_THE_LATER_GRANT").toEqual(later);
+});
+
+// The restarted host has no memory of the void, and a new epoch. Host start removes every other epoch's grants;
+// when that cleanup fails, the old epoch keeps them out of the list and the first context under the new epoch
+// removes them.
+for (const hostStart of ["removes them", "fails"] as const)
+  test(`after a restart whose host start ${hostStart}, grants a failed void left are not listed (#5450)`, async () => {
+    const file = databaseFile();
+    const h = harness({ path: file });
+    const { earlier, allow } = await voidRefused(h);
+    allow();
+    const after = restart(h, file);
+    expect(grantRows(after.db), "GOOGLE_5450_ROWS_SURVIVE_UNTIL_HOST_START").toEqual({ n: earlier.length });
+    // As `createApp` starts: a new epoch, and a cleanup whose failure is only logged.
+    const cleanup = hostStart === "fails" ? spyOn(after.store, "clearOldEpochs").mockRejectedValue(new Error("The loom ledger is busy")) : null;
+    try { await after.store.clearOldEpochs("ithaca-host-next").catch(() => undefined); } finally { cleanup?.mockRestore(); }
+    expect(grantRows(after.db), "GOOGLE_5450_AFTER_HOST_START").toEqual({ n: hostStart === "fails" ? earlier.length : 0 });
+    expect(await listedGrants(h, after.store, "ithaca-host-next"), "GOOGLE_5450_RESTART_LISTS_NOTHING").toEqual([]);
+    expect(grantRows(after.db), "GOOGLE_5450_GONE_ONCE_LISTED").toEqual({ n: 0 });
+  });
+
 
 for (const change of ["expiry", "turn end"] as const) test(`google ${change} during answer recording sends nothing without invalidating unrelated grants`, async () => {
   const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
