@@ -19,6 +19,8 @@ import { createBrainUiRoot } from "../../src/root.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 import type { GithubPullRequest } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { reviewerRows } from "../../src/components/chat/renderers/github-mapping.js";
+import { reportDetailAnswer } from "../../src/components/chat/tool-cards/github-cards.js";
+import type { GithubDetailResult } from "../../src/lib/github-details.js";
 import { HOSTILE_BODY, author, comment, envelope, issue, pull, refusal, search, user } from "../github-fixtures.js";
 
 const roots: ReturnType<typeof createBrainUiRoot>[] = [];
@@ -38,7 +40,7 @@ afterAll(async () => {
 });
 
 /** What the next detail-route call answers; the default is a 404 with no body. */
-let answer: (url: string) => Response = () => new Response("{}", { status: 404 });
+let answer: (url: string) => Response | Promise<Response> = () => new Response("{}", { status: 404 });
 
 function render(ui: ReactElement) {
   const root = createBrainUiRoot({
@@ -787,5 +789,282 @@ describe("line comments per review (#4147)", () => {
     expect(view.container.textContent).toContain("Line note 840 on review 9101.");
     expect(JSON.stringify(store.getState()), "LINE_COMMENTS_DISPLAY_ONLY").toBe(before);
     expect(view.container.textContent?.match(/Brain read[^.]*\./)?.[0]).toBe(brainRead);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What a failed detail page reports (#5457)
+// ---------------------------------------------------------------------------
+
+describe("a failed detail page reports its cause (#5457)", () => {
+  // Each report's code and words, spelled out: a kind reported under another's code or words fails here.
+  const loaded = (noun: string, words: string) => `GitHub ${noun} could not be loaded: ${words}`;
+  const unreachable = (noun: string) => ({ code: "GITHUB_DETAIL_UNREACHABLE", message: `The request for GitHub ${noun} got no answer.` });
+  const unreadable = (noun: string) => ({ code: "GITHUB_DETAIL_UNREADABLE", message: `The answer to the request for GitHub ${noun} could not be read.` });
+  const refused = (noun: string) => ({ code: "GITHUB_DETAIL_REFUSED", message: `The request for GitHub ${noun} was answered with an error.` });
+  const signedOut = (noun: string) => ({ code: "GITHUB_DETAIL_SIGNED_OUT", message: `The request for GitHub ${noun} was answered as not signed in (HTTP 401).` });
+  const NOT_FOUND = "GitHub has no such issue or repository, or the host's credential cannot see it.";
+  const FORBIDDEN = "The host's GitHub credential is not permitted to read this.";
+  const NOT_OWNER = "Only this chat's owner can load its GitHub details.";
+
+  type Shape = { label: string; reply: () => Response; state: string; report: { code: string; message: string } };
+  /** The host's typed error, as the route sends one, reported under its own code with the host's words. */
+  const typed = (status: number, code: string, reason: string | null, words: string, state: string, report: string): Shape => ({
+    label: `a ${status} ${code}/${reason}`,
+    reply: () => Response.json({ error: { code, reason, message: words, reset_at: null } }, { status }),
+    state,
+    report: { code: report, message: loaded("files", words) },
+  });
+  /** Every failure shape of a Files page: the state it draws today, and what it reports. */
+  const SHAPES = {
+    gone: typed(404, "not_found", null, NOT_FOUND, "gone", "GITHUB_DETAIL_NOT_FOUND"),
+    hidden: typed(403, "forbidden", null, FORBIDDEN, "gone", "GITHUB_DETAIL_FORBIDDEN"),
+    goneOnGithub: typed(404, "not_found", "github", NOT_FOUND, "gone", "GITHUB_DETAIL_NOT_FOUND"),
+    notInSession: typed(404, "not_found", "not_in_session", "This pull request is not part of this chat.", "refused", "GITHUB_DETAIL_NOT_FOUND"),
+    notOwner: typed(403, "forbidden", "not_owner", NOT_OWNER, "refused", "GITHUB_DETAIL_FORBIDDEN"),
+    limited: typed(429, "rate_limited", "github", "GitHub's request limit is used up.", "rate-limited", "GITHUB_DETAIL_RATE_LIMITED"),
+    noCredential: typed(503, "unavailable", "no_credential", "This host has no GitHub credential for these tools.", "no-credential", "GITHUB_DETAIL_UNAVAILABLE"),
+    rejected: typed(503, "unavailable", "credential_rejected", "GitHub rejected the host's GitHub tools credential.", "refused", "GITHUB_DETAIL_UNAVAILABLE"),
+    status: typed(502, "upstream_error", "http_502", "GitHub answered 502.", "error", "GITHUB_DETAIL_UPSTREAM_ERROR"),
+    timeout: typed(504, "upstream_error", "timeout", "GitHub did not answer in time.", "error", "GITHUB_DETAIL_UPSTREAM_ERROR"),
+    invalid: typed(400, "invalid_input", "cursor", "That cursor is not one this route gave.", "refused", "GITHUB_DETAIL_INVALID_INPUT"),
+    silent: { label: "no answer at all", reply: () => { throw new TypeError("The ship is lost at sea."); }, state: "refused", report: unreachable("files") },
+    unreadable: { label: "a 200 that is not JSON", reply: () => new Response("<html>", { status: 200 }), state: "refused", report: unreadable("files") },
+    another: { label: "a 200 with another part's page", reply: () => page("checks", []), state: "refused", report: unreadable("files") },
+    proxy: { label: "an unreadable 504 from a proxy", reply: () => new Response("<html>", { status: 504 }), state: "refused", report: refused("files") },
+    untyped: { label: "a 500 whose JSON is no typed error", reply: () => Response.json({ error: "The loom is tangled." }, { status: 500 }), state: "refused", report: refused("files") },
+    unsigned: { label: "a 401 with no typed error", reply: () => Response.json({}, { status: 401 }), state: "refused", report: signedOut("files") },
+  } satisfies Record<string, Shape>;
+
+  const FILE = { filename: "armoury/bow.md", previous_filename: null, status: "modified", additions: 12, deletions: 3, changes: 15 };
+  const RUN = { source: "check_run", name: "axe-line", state: "passed", conclusion: "success", started_at: null, completed_at: null };
+
+  /** Every report the root's connection store takes, in order: each `reportError` sets a new `lastError`, so a repeat is a change of its own. */
+  function reportsOf(root: ReturnType<typeof createBrainUiRoot>) {
+    const seen: { code: string; message: string }[] = [];
+    root.stores.connection.subscribe((state, prev) => {
+      if (state.lastError && state.lastError !== prev.lastError) seen.push({ code: state.lastError.code, message: state.lastError.message });
+    });
+    return seen;
+  }
+
+  /** Each read result in its own card, side by side in one root, each card in a box named by its key. */
+  function cards(list: readonly (readonly [string, unknown])[]) {
+    registerBuiltinRenderers();
+    const name = visibleToolName(GITHUB_TOOL_NAMES.read, "pi");
+    const Output = resolveToolRenderer(call(name, undefined), "pi")!.Output!;
+    const root = createBrainUiRoot({ storage: null, request: async (url) => (requested.push(String(url)), answer(String(url))) });
+    roots.push(root);
+    root.stores.chat.setState({ activeSessionId: "session-odysseus" });
+    const reports = reportsOf(root);
+    const drawn = (keys: readonly string[], under: ReturnType<typeof createBrainUiRoot>) => (
+      <BrainUiProvider root={under}>
+        {list.filter(([key]) => keys.includes(key)).map(([key, result]) => (
+          <div key={key} data-card={key}>
+            <Output tool={call(name, result, { id: key })} />
+          </div>
+        ))}
+      </BrainUiProvider>
+    );
+    const view = mount(drawn(list.map(([key]) => key), root));
+    /** Draw only these cards, under this root: a card left out unmounts, a card under another root moves there. */
+    const show = (keys: readonly string[], under = root) => act(async () => view.rerender(drawn(keys, under)));
+    const box = (key: string) => view.container.querySelector<HTMLElement>(`[data-card='${key}']`)!;
+    const tab = (key: string, label: RegExp) => within(box(key)).getByRole("tab", { name: label });
+    const tryAgain = (key: string) => within(box(key)).getByRole("button", { name: /Try again/ });
+    /** The detail states the card shows: a hidden tab's or section's are not drawn. */
+    const stateOf = (key: string) => [...box(key).querySelectorAll("[data-github-detail]")].filter((n) => !n.closest("[hidden]")).map((n) => n.getAttribute("data-github-detail"));
+    return { root, view, show, box, tab, tryAgain, stateOf, reports };
+  }
+
+  const press = async (target: HTMLElement) => {
+    await act(async () => fireEvent.click(target));
+    await act(async () => {});
+    await act(async () => {});
+  };
+  const files = () => requested.filter((u) => u.endsWith("/files"));
+
+  for (const shape of Object.values(SHAPES)) {
+    test(`${shape.label} draws ${shape.state} as before and reports ${shape.report.code} in its words`, async () => {
+      answer = shape.reply;
+      const deck = cards([["pr", envelope("read", pull())]]);
+      await press(deck.tab("pr", /Files/));
+      expect(deck.stateOf("pr"), "GITHUB_DETAIL_DRAWS_AS_BEFORE").toEqual([shape.state]);
+      expect(deck.reports, "GITHUB_DETAIL_REPORTS_ITS_KIND").toEqual([shape.report]);
+    });
+  }
+
+  test("a not_found and a forbidden, both drawn as gone, report different codes", async () => {
+    // Two cards of one pull request ask for the same part: only the kinds keep the reports apart.
+    const deck = cards([["first", envelope("read", pull())], ["second", envelope("read", pull())]]);
+    answer = SHAPES.gone.reply;
+    await press(deck.tab("first", /Files/));
+    answer = SHAPES.hidden.reply;
+    await press(deck.tab("second", /Files/));
+    expect([deck.stateOf("first"), deck.stateOf("second")], "both draw as gone").toEqual([["gone"], ["gone"]]);
+    expect(deck.reports, "GITHUB_DETAIL_GONE_KINDS_REPORT_APART").toEqual([SHAPES.gone.report, SHAPES.hidden.report]);
+    expect(deck.reports[0]?.code, "GITHUB_DETAIL_NOT_FOUND_IS_NOT_FORBIDDEN").not.toBe(deck.reports[1]?.code);
+  });
+
+  test("a repeated failure of one part and kind reports once, from any card that asks for that part", async () => {
+    answer = SHAPES.proxy.reply;
+    const deck = cards([["first", envelope("read", pull())], ["second", envelope("read", pull())]]);
+    await press(deck.tab("first", /Files/));
+    await press(deck.tryAgain("first"));
+    // The same pull request in another card asks for the same part.
+    await press(deck.tab("second", /Files/));
+    expect(files().length, "each press asked").toBe(3);
+    expect([deck.stateOf("first"), deck.stateOf("second")], "each draws its refusal").toEqual([["refused"], ["refused"]]);
+    expect(deck.reports, "GITHUB_DETAIL_ONCE_PER_PART_AND_KIND").toEqual([SHAPES.proxy.report]);
+  });
+
+  test("the line comments of two reviews are one part: the same failure reports once, in that part's words", async () => {
+    const base = pull().reviews.items[0]!;
+    const review = (id: number, login: string, count: number, day: number) => ({
+      ...base, id, author: author(login), state: "commented" as const, submitted_at: `2026-07-0${day}T09:00:00Z`, body: `Review by ${login}.`,
+      body_length: 10 + login.length, html_url: `https://github.com/ithaca/hall/pull/412#pullrequestreview-${id}`, line_comments: count,
+    });
+    const pr = pull({ reviews: { items: [review(9101, "eurycleia", 2, 3), review(9102, "argos", 1, 4)], total_count: 2, has_more: false } });
+    answer = () => Response.json({ error: { code: "forbidden", reason: "not_owner", message: NOT_OWNER, reset_at: null } }, { status: 403 });
+    const deck = cards([["pr", envelope("read", pr)]]);
+    const article = (login: string) => within(deck.box("pr")).getByRole("article", { name: `Review by @${login}` });
+    await press(within(article("eurycleia")).getByRole("button", { name: "Show 2 line comments" }));
+    await press(within(article("argos")).getByRole("button", { name: "Show 1 line comment" }));
+    expect(requested.filter((u) => u.includes("/review-comments")).length, "each review asked").toBe(2);
+    expect(deck.stateOf("pr"), "each review draws its refusal").toEqual(["refused", "refused"]);
+    expect(deck.reports, "GITHUB_DETAIL_REVIEW_SECTIONS_ARE_ONE_PART").toEqual([{ code: "GITHUB_DETAIL_FORBIDDEN", message: loaded("line comments", NOT_OWNER) }]);
+  });
+
+  test("the same kind for another part, another object or another chat reports again", async () => {
+    answer = SHAPES.proxy.reply;
+    const deck = cards([["pr", envelope("read", pull())], ["issue", envelope("read", issue())], ["other", envelope("read", issue({ number: 389 }))]]);
+    await press(deck.tab("pr", /Files/));
+    await press(deck.tab("pr", /Checks/));
+    await press(within(deck.box("issue")).getByRole("button", { name: /Load 16 earlier comments/ }));
+    await press(within(deck.box("other")).getByRole("button", { name: /Load 16 earlier comments/ }));
+    // Another chat: the host's refusals depend on the chat that asks.
+    await act(async () => deck.root.stores.chat.setState({ activeSessionId: "session-penelope" }));
+    await press(deck.tryAgain("issue"));
+    expect(requested.filter((u) => u.includes("/sessions/session-penelope/github/ithaca/hall/388/comments")).length, "the retry asked in the other chat").toBe(1);
+    expect(deck.reports, "GITHUB_DETAIL_ANOTHER_PART_OBJECT_OR_CHAT_REPORTS").toEqual([
+      refused("files"), refused("checks"), refused("comments"), refused("comments"), refused("comments"),
+    ]);
+  });
+
+  test("a page of that part that loads lets it report again; a page of another part does not", async () => {
+    const deck = cards([["first", envelope("read", pull())], ["second", envelope("read", pull())]]);
+    answer = SHAPES.proxy.reply;
+    await press(deck.tab("first", /Files/));
+    answer = () => page("checks", [RUN]);
+    await press(deck.tab("first", /Checks/));
+    expect(deck.stateOf("first"), "the other part loaded").toEqual(["loaded"]);
+    answer = SHAPES.proxy.reply;
+    await press(deck.tab("second", /Files/));
+    expect(deck.reports, "GITHUB_DETAIL_ANOTHER_PART_LOADING_CHANGES_NOTHING").toEqual([SHAPES.proxy.report]);
+    answer = () => page("files", [FILE]);
+    await press(deck.tab("first", /Files/));
+    await press(deck.tryAgain("first"));
+    expect(deck.stateOf("first"), "the retry loaded the files").toEqual(["loaded"]);
+    answer = SHAPES.proxy.reply;
+    await press(deck.tryAgain("second"));
+    expect(deck.stateOf("second"), "the next load failed").toEqual(["refused"]);
+    expect(deck.reports, "GITHUB_DETAIL_LOAD_LETS_IT_REPORT_AGAIN").toEqual([SHAPES.proxy.report, SHAPES.proxy.report]);
+  });
+
+  /** An answer the test hands over when it chooses: the card waits on it until then. */
+  function held() {
+    let settle: (response: Response) => void = () => {};
+    const reply = new Promise<Response>((resolve) => { settle = resolve; });
+    return { reply: () => reply, settle: async (response: Response) => { await act(async () => settle(response)); await act(async () => {}); await act(async () => {}); } };
+  }
+
+  test("an answer that arrives after its card is gone reports nothing and clears nothing", async () => {
+    const deck = cards([["first", envelope("read", pull())], ["second", envelope("read", pull())]]);
+    // A failure that arrives after its card unmounted: nothing draws it, so nothing reports it.
+    const late = held();
+    answer = late.reply;
+    await press(deck.tab("first", /Files/));
+    await deck.show(["second"]);
+    await late.settle(SHAPES.proxy.reply());
+    expect(deck.reports, "GITHUB_DETAIL_GONE_CARD_REPORTS_NOTHING").toEqual([]);
+    // Nor did it use up the report: the same failure under a card still shown reports.
+    answer = SHAPES.proxy.reply;
+    await press(deck.tab("second", /Files/));
+    expect(deck.reports, "the shown card's failure reports").toEqual([SHAPES.proxy.report]);
+    // A page that arrives after its card unmounted lets nothing report again.
+    await deck.show(["first", "second"]);
+    const served = held();
+    answer = served.reply;
+    await press(deck.tab("first", /Files/));
+    await deck.show(["second"]);
+    await served.settle(page("files", [FILE]));
+    answer = SHAPES.proxy.reply;
+    await press(deck.tryAgain("second"));
+    expect(deck.stateOf("second"), "the shown card failed again").toEqual(["refused"]);
+    expect(deck.reports, "GITHUB_DETAIL_GONE_CARD_CLEARS_NOTHING").toEqual([SHAPES.proxy.report]);
+  });
+
+  test("an answer that arrives after its card moved to another root reports to neither; the card's next failure reports to its new root", async () => {
+    const deck = cards([["pr", envelope("read", pull())]]);
+    const other = createBrainUiRoot({ storage: null, request: async (url) => (requested.push(String(url)), answer(String(url))) });
+    roots.push(other);
+    other.stores.chat.setState({ activeSessionId: "session-odysseus" });
+    const otherReports = reportsOf(other);
+    const late = held();
+    answer = late.reply;
+    await press(deck.tab("pr", /Files/));
+    await deck.show(["pr"], other);
+    await late.settle(SHAPES.proxy.reply());
+    expect([deck.reports, otherReports], "GITHUB_DETAIL_MOVED_CARD_REPORTS_NOTHING").toEqual([[], []]);
+    // The card now asks through its new root, and that root hears its next failure.
+    answer = SHAPES.proxy.reply;
+    await press(deck.tryAgain("pr"));
+    expect(files().length, "the retry asked").toBe(2);
+    expect([deck.reports, otherReports], "GITHUB_DETAIL_MOVED_CARD_REPORTS_TO_ITS_NEW_ROOT").toEqual([[], [SHAPES.proxy.report]]);
+  });
+
+  test("one repository spelled in two cases is one object: its failure reports once, and its page lets it report again", async () => {
+    const deck = cards([["lower", envelope("read", pull())], ["upper", envelope("read", pull({ repository: "Ithaca/Hall" }))]]);
+    answer = SHAPES.proxy.reply;
+    await press(deck.tab("lower", /Files/));
+    await press(deck.tab("upper", /Files/));
+    expect(files().length, "each card asked").toBe(2);
+    expect(deck.reports, "GITHUB_DETAIL_REPOSITORY_CASE_IS_ONE_OBJECT").toEqual([SHAPES.proxy.report]);
+    answer = () => page("files", [FILE]);
+    await press(deck.tryAgain("upper"));
+    expect(deck.stateOf("upper"), "the other spelling loaded").toEqual(["loaded"]);
+    answer = SHAPES.proxy.reply;
+    await press(deck.tryAgain("lower"));
+    expect(deck.reports, "GITHUB_DETAIL_REPOSITORY_CASE_SHARES_THE_RESET").toEqual([SHAPES.proxy.report, SHAPES.proxy.report]);
+  });
+
+  test("a report that throws leaves the drawn state as it is and does not escape the press", async () => {
+    const deck = cards([["first", envelope("read", pull())], ["second", envelope("read", pull())]]);
+    const tried: string[] = [];
+    deck.root.stores.connection.setState({ reportError: (code) => { tried.push(code); throw new Error("The herald has lost his voice."); } });
+    // A press returns nothing to await: a throw that escaped it would fail this test through the runner's
+    // unhandled-rejection check. `reportDetailAnswer`'s own test below proves the guard by name.
+    answer = SHAPES.hidden.reply;
+    await press(deck.tab("first", /Files/));
+    answer = SHAPES.proxy.reply;
+    await press(deck.tab("second", /Files/));
+    expect(tried, "GITHUB_DETAIL_REPORT_WAS_TRIED").toEqual([SHAPES.hidden.report.code, SHAPES.proxy.report.code]);
+    expect([deck.stateOf("first"), deck.stateOf("second")], "GITHUB_DETAIL_THROWING_REPORT_KEEPS_STATE").toEqual([["gone"], ["refused"]]);
+    answer = () => page("files", [FILE]);
+    await press(deck.tryAgain("second"));
+    expect(deck.stateOf("second"), "GITHUB_DETAIL_CARD_STILL_LOADS").toEqual(["loaded"]);
+  });
+
+  test("reportDetailAnswer catches a report that throws where it is made, and counts it as made", () => {
+    const root = createBrainUiRoot({ storage: null, request: async () => new Response("{}", { status: 404 }) });
+    roots.push(root);
+    const tried: string[] = [];
+    root.stores.connection.setState({ reportError: (code) => { tried.push(code); throw new Error("The herald has lost his voice."); } });
+    const hidden: GithubDetailResult = { ok: false, error: { code: "forbidden", reason: null, message: FORBIDDEN, reset_at: null } };
+    const report = () => {
+      try { reportDetailAnswer(root, "ithaca/hall#412 files", "files", hidden); return null; } catch (error) { return error; }
+    };
+    expect([report(), report()], "GITHUB_DETAIL_REPORT_NEVER_ESCAPES").toEqual([null, null]);
+    expect(tried, "GITHUB_DETAIL_THROWN_REPORT_COUNTS_AS_MADE").toEqual(["GITHUB_DETAIL_FORBIDDEN"]);
   });
 });

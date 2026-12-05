@@ -3,7 +3,8 @@
 // The components are #3800's, used unchanged. This file maps payloads onto
 // them (through `../renderers/github-mapping.ts`) and owns the one fetch they
 // trigger: on-demand detail pages through #3796's client, only after the
-// reader acts. What loads is display-only and never reaches the model.
+// reader acts. What loads is display-only and never reaches the model. A page
+// that fails reports its cause to the connection store (#5457).
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -45,7 +46,8 @@ import type {
   GithubToolResult,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { useBrainUiRoot, useRootStore } from "../../../root-context.js";
-import { fetchGithubDetailPage, githubAvatarUrl } from "../../../lib/github-details.js";
+import type { BrainUiRoot } from "../../../root.js";
+import { detailFailureReport, fetchGithubDetailPage, githubAvatarUrl, type GithubDetailResult } from "../../../lib/github-details.js";
 import {
   ago,
   brainRead,
@@ -162,10 +164,52 @@ interface DetailFilter {
 const LINE_COMMENT_PAGES = Math.ceil(GITHUB_LIMITS.reviewComments / GITHUB_DETAIL_PAGE_SIZE);
 
 /**
+ * The failed detail pages already reported per root, by card part and report
+ * code (#5457), as the Gmail detail load keeps its own (#5444).
+ *
+ * A card part is one part of one object as one chat asks the detail route
+ * for it: the session, the repository, the number and the part. That is
+ * what the request names, so every section that asks for it hears the same
+ * cause: the same object read into two cards, or the line comments of two
+ * reviews, which page the same `review-comments` part. A repeat from any of
+ * them tells nothing new. Another part, another object or another chat is
+ * another request and can fail for a cause of its own (the host's
+ * `not_in_session` and `not_owner` depend on the chat), so it reports.
+ */
+const reportedDetailFailures = new WeakMap<BrainUiRoot, Map<string, Set<string>>>();
+
+/**
+ * @internal Reports a failed page's cause once per root, card part and kind,
+ * exported for its guard test. Any page the route serves for that card part,
+ * drawn or followed past, lets each kind report again. A report that threw
+ * still counts as made. Guarded: `useDetail` calls this after the card has
+ * drawn the answer, so a throw here can never change what the card draws or
+ * escape the press.
+ */
+export function reportDetailAnswer(root: BrainUiRoot, cardPart: string, noun: string, answer: GithubDetailResult): void {
+  try {
+    const parts = reportedDetailFailures.get(root) ?? new Map<string, Set<string>>();
+    reportedDetailFailures.set(root, parts);
+    if (answer.ok) {
+      parts.delete(cardPart);
+      return;
+    }
+    const { code, message } = detailFailureReport(answer.error, noun);
+    const reported = parts.get(cardPart) ?? new Set<string>();
+    parts.set(cardPart, reported);
+    if (reported.has(code)) return;
+    reported.add(code);
+    root.stores.connection.getState().reportError(code, message);
+  } catch { /* the card already shows what happened */ }
+}
+
+/**
  * One on-demand part of one object. Nothing is fetched until `load`; `more`
  * appends the next page; `retry` repeats the last request. The pages are
  * display-only state of this card: nothing here reaches the chat store, the
- * socket or the model.
+ * socket or the model. Each answer is also told to `reportDetailAnswer`: a
+ * failure after the card has drawn it, a served page as it arrives, and
+ * neither once the card is gone from the root that asked.
  */
 function useDetail(repository: string, number: number, part: GithubDetailPart, filter?: DetailFilter) {
   const root = useBrainUiRoot();
@@ -174,15 +218,31 @@ function useDetail(repository: string, number: number, part: GithubDetailPart, f
   const last = useRef<string | null>(null);
   const filtered = useRef(filter);
   filtered.current = filter;
+  // The root this card is mounted under now, or null once it is gone. An
+  // answer that arrives after its card unmounted, or after the card moved to
+  // another root, reports nothing and clears nothing: no card of the root
+  // that asked draws it.
+  const live = useRef<BrainUiRoot | null>(root);
+  useEffect(() => {
+    live.current = root;
+    return () => { live.current = null; };
+  }, [root]);
 
   const fetchPage = useCallback(
     async (cursor: string | null, append: boolean) => {
       last.current = cursor;
       // Nothing is sent without a session; that is no failure of GitHub's.
+      // Nor is it reported: no page failed, and the card says why in its own words.
       if (!sessionId) {
         setDetail((d) => ({ ...d, state: "error", refusal: "Open this chat again to load more from GitHub." }));
         return;
       }
+      // GitHub names a repository whatever its case, and the host's detail
+      // route looks it up lowercased: `Ithaca/Hall` and `ithaca/hall` are one object.
+      const cardPart = JSON.stringify([sessionId, repository.toLowerCase(), number, part]);
+      const heard = (answer: GithubDetailResult) => {
+        if (live.current === root) reportDetailAnswer(root, cardPart, NOUN[part], answer);
+      };
       // A new request starts clean: no earlier failure's status or reset time survives it.
       setDetail((d) => ({ ...d, state: "loading", refusal: undefined, errorStatus: undefined, resetAt: undefined, resetIn: undefined }));
       const filter = filtered.current;
@@ -196,8 +256,10 @@ function useDetail(repository: string, number: number, part: GithubDetailPart, f
           // Only pages that kept nothing were followed, so no row is lost; a retry repeats this page.
           last.current = at;
           setDetail((d) => ({ ...d, ...detailErrorState(answer.error) }));
+          heard(answer);
           return;
         }
+        heard(answer);
         page = answer.page;
         read += 1;
         const items = page.items as DetailItem[];

@@ -18,10 +18,36 @@ interface GithubDetailRequest {
   signal?: AbortSignal;
 }
 
-type GithubDetailResult = { ok: true; page: GithubDetailPage } | { ok: false; error: GithubDetailError };
+export type GithubDetailResult = { ok: true; page: GithubDetailPage } | { ok: false; error: GithubDetailError };
 
 const failed = (code: GithubDetailError["code"], reason: string | null, message: string): GithubDetailResult =>
   ({ ok: false, error: { code, reason, message, reset_at: null } });
+
+/**
+ * What a failed detail page reports through the connection store (#5457),
+ * one code per kind, as the Gmail detail load reports its own (#5444). An
+ * error the host answered with is reported under its own code
+ * (`GITHUB_DETAIL_NOT_FOUND`, `GITHUB_DETAIL_FORBIDDEN`, …) and carries the
+ * host's own words, so a page GitHub no longer shows and a page the host's
+ * credential may not read stay apart, though the card draws both as gone.
+ * When the host answered with no typed error, `fetchGithubDetailPage` made
+ * the error itself: no answer, an answer that is not the page asked for, an
+ * error status, or a 401. Those report in words of their own that name no
+ * sender and no cause this client cannot know. `noun` names the part, as
+ * the card does ("line comments"). Nothing here adds the repository, the
+ * number or any of the object's text.
+ */
+export function detailFailureReport(error: GithubDetailError, noun: string): { code: string; message: string } {
+  if (error.code === "upstream_error" && error.reason !== null) {
+    if (error.reason === "host_no_answer") return { code: "GITHUB_DETAIL_UNREACHABLE", message: `The request for GitHub ${noun} got no answer.` };
+    if (error.reason === "host_malformed") return { code: "GITHUB_DETAIL_UNREADABLE", message: `The answer to the request for GitHub ${noun} could not be read.` };
+    if (/^host_http_\d+$/.test(error.reason)) return { code: "GITHUB_DETAIL_REFUSED", message: `The request for GitHub ${noun} was answered with an error.` };
+  }
+  if (error.code === "unavailable" && error.reason === "authentication") {
+    return { code: "GITHUB_DETAIL_SIGNED_OUT", message: `The request for GitHub ${noun} was answered as not signed in (HTTP 401).` };
+  }
+  return { code: `GITHUB_DETAIL_${error.code.toUpperCase()}`, message: `GitHub ${noun} could not be loaded: ${error.message}` };
+}
 
 /**
  * One page of a GitHub object's detail (#3796), for the chat's GitHub
