@@ -116,7 +116,7 @@ export function useSessionListProps({ visible, onResume, onOpenTracker, onLeave 
       return {
         id: session.id,
         title: session.title,
-        when: formatRelativeTime(session.lastActiveAt, now),
+        when: formatRelativeTime(session.lastActiveAt),
         cost: session.totalCostUsd != null && session.totalCostUsd > 0 ? `$${session.totalCostUsd.toFixed(2)}` : null,
         run: state === "streaming" || state === "queued" ? state : null,
         note: queueNotes[session.id],
@@ -127,7 +127,9 @@ export function useSessionListProps({ visible, onResume, onOpenTracker, onLeave 
         ...((session.numTurns ?? 0) > 0 ? { handoff: { why: handoffWhy(providers, session.backendId, connected, unavailable, backendName) } } : {}),
       };
     }),
-  // `now` also moves `when`, on the same tick as the ages.
+  // `now` also moves `when`, on the same tick as the ages. `when` reads the
+  // clock, not the tick: a chat active after the last tick is "just now".
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- the tick: `when` is recomputed on each one against the clock.
   })), [visible, sessions, runStates, queueNotes, tracked, draftAges, providers, connected, unavailable, backendName, now]);
 
   return {

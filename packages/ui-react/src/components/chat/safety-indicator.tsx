@@ -41,7 +41,9 @@ function SafetyMark({entries:currentEntries}:{entries:SafetyEvidence[]}) {
   // is state, adjusted during render, so a render React discards never
   // becomes it (#5265); a new scope or a disallowed read drops it.
   const [held,setHeld]=useState<{scope:string;entries:SafetyEvidence[]}|null>(null);
-  const holding=!allowed?null:readStatus==="ready"?(held?.scope===scope&&held.entries===currentEntries?held:{scope,entries:currentEntries}):held?.scope===scope?held:null;
+  // Matched by content: a streamed flush rebuilds the array, not its entries, and must not set state.
+  const same=(a:readonly SafetyEvidence[],b:readonly SafetyEvidence[])=>a===b||(a.length===b.length&&a.every((e,i)=>e===b[i]));
+  const holding=!allowed?null:readStatus==="ready"?(held?.scope===scope&&same(held.entries,currentEntries)?held:{scope,entries:currentEntries}):held?.scope===scope?held:null;
   if(holding!==held)setHeld(holding);
   const entries=allowed?(readStatus==="ready"||!holding?currentEntries:holding.entries):[];
   if(!entries.length||auth!=="active")return null;

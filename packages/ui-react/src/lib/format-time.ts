@@ -9,13 +9,9 @@ export function clockTime(ms: number): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
-/**
- * Relative timestamp for list rows ("3m ago"); dates beyond a week. `now`
- * is the caller's clock reading (a `useNow` tick), so a render need not read
- * the clock itself; it defaults to the current time.
- */
-export function formatRelativeTime(ms: number, now: number = Date.now()): string {
-  const diff = now - ms;
+/** Relative timestamp for list rows ("3m ago"); dates beyond a week. */
+export function formatRelativeTime(ms: number): string {
+  const diff = Date.now() - ms;
   const future = diff < 0;
   const distance = Math.abs(diff);
   if (distance < 60_000) return future ? "in less than a minute" : "just now";

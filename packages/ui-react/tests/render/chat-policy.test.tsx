@@ -631,3 +631,29 @@ test("switching from session B to session A and back to session B while session 
   openSessionA();
   expect(p.row("occ_ithaca")!.textContent, "SESSION_A_PRESERVED_ON_RETURN").toContain("the result is unknown");
 });
+
+test("a streamed flush that rebuilds a step's tool list renders its mark once, setting no state (#5265)", async () => {
+  const call = { id: "tool_a", name: "WebFetch", inputJson: "{}", input: {}, output: "notice", status: "complete" as const };
+  evidence({ records: { occ_fetch: occurrence("occ_fetch", { entry: { kind: "tool", toolUseId: "tool_a" } }) }, projection: { unresolvedCount: 1 } });
+  type Flush = () => void;
+  function Step({ handle }: { handle: Ref<Flush> }) {
+    // Each flush hands the step a new array of the same calls, as a streamed transcript does.
+    const [calls, set] = useState([call]);
+    useImperativeHandle(handle, () => () => set([call]), []);
+    return <ToolSafetyIndicator turnId="voyage" toolCalls={calls} />;
+  }
+  const flush = createRef<Flush>();
+  const view = render(<BrainUiProvider root={root}><Step handle={flush} /></BrainUiProvider>);
+  expect(view.container.querySelector("[data-safety-indicator]")).not.toBeNull();
+  // The mark reads the auth epoch once per render of its body.
+  const epoch = root.authLock.epoch;
+  let renders = 0;
+  root.authLock.epoch = () => { renders++; return epoch(); };
+  try {
+    for (let i = 0; i < 10; i++) await act(async () => flush.current!());
+    expect(renders, "ONE_RENDER_PER_FLUSH").toBe(10);
+  } finally {
+    root.authLock.epoch = epoch;
+  }
+});
+
