@@ -3,7 +3,8 @@
 // the desktop palette, each mounted as the app mounts it on a root whose
 // socket is fake. The entry stays disabled and names what to fix; pressing
 // it opens no review, so no `handoff preparation` summary is asked for.
-import { unregisterHandoffEntryDom } from "./handoff-entry-dom.js";
+import { registerHandoffEntryDom, unregisterHandoffEntryDom } from "./handoff-entry-dom.js";
+registerHandoffEntryDom();
 
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";

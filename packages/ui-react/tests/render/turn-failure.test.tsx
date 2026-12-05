@@ -4,7 +4,8 @@
 // empty row and fails here. The same turn is then replayed from history and
 // must read the same. Queries come from `render()`, never `screen` — see
 // tests/render/dom.ts for why.
-import { unregisterTurnFailureDom } from "./turn-failure-dom.js";
+import { registerTurnFailureDom, unregisterTurnFailureDom } from "./turn-failure-dom.js";
+registerTurnFailureDom();
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";

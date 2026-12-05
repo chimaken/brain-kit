@@ -2,7 +2,8 @@
 // host cannot run agent turns, the composer shows why, links the fix and
 // offers a re-check, without blocking a send. Mounted on a root whose
 // transport is a stub, so every request the notice makes is observed.
-import { unregisterWorkerHostNoticeDom } from "./worker-host-notice-dom.js";
+import { registerWorkerHostNoticeDom, unregisterWorkerHostNoticeDom } from "./worker-host-notice-dom.js";
+registerWorkerHostNoticeDom();
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";

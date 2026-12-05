@@ -1,4 +1,5 @@
-import { unregisterAskUserRankDom } from "./ask-user-rank-dom.js";
+import { registerAskUserRankDom, unregisterAskUserRankDom } from "./ask-user-rank-dom.js";
+registerAskUserRankDom();
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { AskUserRankExchangeCard } from "../../src/components/chat/ask-user-rank-card.js";

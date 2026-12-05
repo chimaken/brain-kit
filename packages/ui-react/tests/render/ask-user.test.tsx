@@ -1,7 +1,8 @@
 // Render tests for the ask_user exchange and the image-mask receipt (D38 §1,
 // §2): props-only, keyless, mounted in happy-dom. Queries come from `render()`,
 // never `screen` — see tests/render/dom.ts for why.
-import { unregisterAskUserDom } from "./ask-user-dom.js";
+import { registerAskUserDom, unregisterAskUserDom } from "./ask-user-dom.js";
+registerAskUserDom();
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
