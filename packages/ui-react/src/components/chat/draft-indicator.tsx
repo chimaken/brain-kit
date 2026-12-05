@@ -8,11 +8,16 @@ import { CompareDrafts, openOtherVersion } from "./draft-save-line.js";
 
 type CheckResult = "saved" | "not_saved" | "changed" | "unreachable" | "none";
 
-/** What the last Check again found, in the reader's words. Never a claim the host has not made. */
+/**
+ * What the last Check again found, in the reader's words. Never a claim the
+ * host has not made. `unreachable` is every failed read other than a 404 or
+ * a 410: no answer, an abort, or an error status, a 401 included. Its words
+ * claim no cause (#5429).
+ */
 const CHECKED: Record<Exclude<CheckResult, "saved">, string> = {
   not_saved: "The brain doesn't have this change yet.",
   changed: "The brain holds a different version. It is compared when the drafts refresh.",
-  unreachable: "Couldn't reach the brain.",
+  unreachable: "Couldn't check. Try again.",
   none: "Nothing to check.",
 };
 
@@ -51,9 +56,14 @@ export function DraftIndicator({ draftId, queued, online }: { draftId: string; q
     if (checking) return;
     setChecking(true);
     const edit = draft?.edit ?? 0;
+    const epoch = root.authLock.epoch();
     try {
       const result = await root.connection.drafts.checkSave(draftId);
-      setChecked(result === "saved" ? null : { edit, result });
+      // A sign-in that ended while the read was out: the sign-in flow takes
+      // over, and the check says nothing. Only the root's own auth state says
+      // so (#5429); a failed read alone does not.
+      const signedOut = epoch !== root.authLock.epoch() || root.authLock.state.getState().phase !== "active";
+      setChecked(result === "saved" || signedOut ? null : { edit, result });
     } finally {
       setChecking(false);
     }

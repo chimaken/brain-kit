@@ -342,7 +342,8 @@ describe.skipIf(!executablePath)("untrusted marks in the real Files panel", () =
       await page.route("**/api/files/untrusted", route => route.request().method() === "PUT" ? route.abort("failed") : route.fallback());
       await page.getByRole("button", { name: "Mark untrusted", exact: true }).click();
       await dialog(page).getByRole("button", { name: "Mark untrusted" }).click();
-      await dialog(page).getByText("Couldn't reach your brain. Nothing has changed yet.").waitFor();
+      // The read that settles it reached the host, so the words name no cause.
+      await dialog(page).getByText("Couldn't make the change. Nothing has changed yet.").waitFor();
       // The check itself failing: Still couldn't check.
       await page.unroute("**/api/files/untrusted");
       await page.route("**/api/files/untrusted?*", route => route.abort("failed"));

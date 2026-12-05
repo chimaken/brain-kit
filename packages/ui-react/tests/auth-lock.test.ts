@@ -111,6 +111,32 @@ test("classified recovery 401 from the injected real client locks auth",async()=
  } finally {root.dispose();}
 });
 
+// #5425: the injected api's guard looks at a rejection to spot a 401. A
+// reason that throws as it is looked at is still the caller's to see.
+test("an injected api's rejection that throws as it is examined reaches the caller as it is",async()=>{
+ const reason=new Proxy({},{getPrototypeOf(){throw new Error("Scylla took the prototype");}});
+ const api={...createBrainApi(()=>"/api",withBootstrap(async()=>Response.json({sessions:[]}))),sessions:()=>Promise.reject(reason)};
+ const root=createBrainUiRoot({storage:null,api});
+ try {
+  work(root,async()=>true);
+  const received=await root.api.sessions().then(()=>null,(error:unknown)=>error);
+  // Compared by identity only: printing the proxy would throw again.
+  expect(received===reason,"SAME_REASON_REACHES_CALLER").toBe(true);
+  expect(root.authLock.state.getState().phase,"NOT_READ_AS_A_401").toBe("active");
+ } finally {root.dispose();}
+});
+
+test("an injected api's 401, thrown as the client's error, still expires the sign-in",async()=>{
+ const api=createBrainApi(()=>"/api",withBootstrap(async()=>Response.json({error:"Authentication required"},{status:401})));
+ const root=createBrainUiRoot({storage:null,api});
+ try {
+  work(root,async()=>true);
+  const error=await root.api.sessions().then(()=>null,(reason:unknown)=>reason);
+  expect((error as Error|null)?.name,"THE_401_REACHES_CALLER").toBe("ApiRequestError");
+  expect(root.authLock.state.getState().phase,"INJECTED_401_EXPIRES").toBe("locked");
+ } finally {root.dispose();}
+});
+
 test("only the exact account-confirmation route remains readable while locked",async()=>{
  const requests:string[]=[];
  const root=createBrainUiRoot({storage:null,request:withBootstrap(async(url)=>{requests.push(url);return Response.json({accountKey:"odysseus-key"});})});
