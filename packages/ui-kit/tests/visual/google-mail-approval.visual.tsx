@@ -28,6 +28,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { clearAllMocks } from "storybook/test";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
+import { watchdogMs } from "../../../../scripts/test-deadlines";
 
 import "../../src/styles.css";
 import { matchesFor, sendLong } from "../../fixtures/gmail-approval.js";
@@ -105,12 +106,14 @@ describe("a long body by keyboard", () => {
     region.focus();
     expect(document.activeElement).toBe(region);
     await userEvent.keyboard("{PageDown}");
-    await expect.poll(() => region.scrollTop, { message: "PageDown scrolls the body" }).toBeGreaterThan(region.clientHeight / 2);
-    await expect.poll(more, { message: "the cue counts down" }).toBeLessThan(start);
+    // Under CPU load a keyboard scroll can still be settling when the poll's one-second default runs out
+    // (a loaded CI pass stopped six lines short of the end), so each wait is a scaled watchdog, not a product timing.
+    await expect.poll(() => region.scrollTop, { message: "PageDown scrolls the body", timeout: watchdogMs(5000) }).toBeGreaterThan(region.clientHeight / 2);
+    await expect.poll(more, { message: "the cue counts down", timeout: watchdogMs(5000) }).toBeLessThan(start);
     expect(allow.getAttribute("aria-disabled"), "Allow is not gated on reading").toBeNull();
     await userEvent.keyboard("{End}");
-    await expect.poll(() => region.scrollHeight - region.clientHeight - region.scrollTop, { message: "End reaches the end" }).toBeLessThanOrEqual(1);
-    await expect.poll(more, { message: "the cue goes at the end" }).toBe(0);
+    await expect.poll(() => region.scrollHeight - region.clientHeight - region.scrollTop, { message: "End reaches the end", timeout: watchdogMs(5000) }).toBeLessThanOrEqual(1);
+    await expect.poll(more, { message: "the cue goes at the end", timeout: watchdogMs(5000) }).toBe(0);
     expect(host.querySelector("[data-google-more-lines]")).toBeNull();
     expect(allow.getAttribute("aria-disabled")).toBeNull();
   });
