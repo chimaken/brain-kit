@@ -134,6 +134,30 @@ export function RecordingsTray({ composerRef, onAccepted }: {
   </>;
 }
 
+/** Rows waiting on each recordings store's transcriptions, and the one poll they share (#5264). */
+const transcriptionPolls = new WeakMap<RecordingStore, { rows: number; timer: ReturnType<typeof setInterval> }>();
+
+/**
+ * One transcription poll per recordings store, every two seconds, however
+ * many rows are transcribing: each sync reads them all. The poll stops with
+ * the last row that waits on it.
+ */
+function pollTranscriptions(recordings: RecordingStore): () => void {
+  let poll = transcriptionPolls.get(recordings);
+  if (!poll) {
+    // A sync that fails is tried again on the next beat.
+    poll = { rows: 0, timer: setInterval(() => void recordings.syncTranscriptions().catch(() => undefined), 2000) };
+    transcriptionPolls.set(recordings, poll);
+  }
+  const own = poll;
+  own.rows++;
+  return () => {
+    if (--own.rows > 0) return;
+    clearInterval(own.timer);
+    if (transcriptionPolls.get(recordings) === own) transcriptionPolls.delete(recordings);
+  };
+}
+
 export function RecordingItem({ row, offline, onDiscard, onAccepted, onAssociate, localOnly = false, store }: { onAssociate?: () => void; row: Recording; offline: boolean; onDiscard: () => Promise<void>; onAccepted: () => void; localOnly?: boolean; store?: RecordingStore }) {
   const root = useBrainUiRoot();
   const recordings = store ?? root.recordings!;
@@ -165,8 +189,7 @@ export function RecordingItem({ row, offline, onDiscard, onAccepted, onAssociate
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (row.state !== "transcribing" || busy || offline || localOnly) return;
-    const timer = setInterval(() => void recordings.syncTranscriptions().catch(() => {}), 2000);
-    return () => clearInterval(timer);
+    return pollTranscriptions(recordings);
   }, [row.state, busy, offline, localOnly, recordings]);
   const active = useRef(false);
   const chain = useRef(Promise.resolve());

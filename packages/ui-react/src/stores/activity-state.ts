@@ -81,8 +81,10 @@ export function createActivityStore(env: StoreEnvironment) {
       set((s) => ({ inbox: s.inbox.filter((i) => i.id !== id) }));
       try {
         await api.activityInboxAck(id);
-      } catch {
-        // Optimistic removal stands; the next load re-syncs.
+      } catch (error) {
+        // The removal may not hold (#5264): say so, and read the inbox again now, not at the next poll.
+        console.warn("[activity] Acknowledging an inbox item failed:", error);
+        void get().loadInbox();
       }
     },
 
@@ -90,8 +92,10 @@ export function createActivityStore(env: StoreEnvironment) {
       set({ inbox: [] });
       try {
         await api.activityInboxAckAll();
-      } catch {
-        // Same optimistic policy.
+      } catch (error) {
+        // As for one item (#5264).
+        console.warn("[activity] Acknowledging the inbox failed:", error);
+        void get().loadInbox();
       }
     },
 

@@ -41,10 +41,14 @@ export function useTurnRevert(sessionId: string | null, turnId: string | undefin
   useEffect(() => {
     if (!receipt || !["waiting", "applying"].includes(receipt.state) || !sessionId) return;
     const controller = new AbortController(), ownKey = key;
+    // One read at a time (#5264): a slow answer is waited for, never overtaken by the next tick's.
+    let reading = false;
     const timer = setInterval(() => {
+      if (reading) return;
+      reading = true;
       root.api.turnRevertReceipt(sessionId, receipt.sourceTurnId, receipt.id, controller.signal).then(value => { if (!controller.signal.aborted) accept(value, ownKey); }).catch(() => {
         if (!controller.signal.aborted && identity.current === ownKey && latestReceipt.current?.id === receipt.id) setReceipt(previous => previous ? { ...previous, state: "unknown" } : null);
-      });
+      }).finally(() => { reading = false; });
     }, 500);
     return () => { clearInterval(timer); controller.abort(); };
   }, [root, key, sessionId, receipt?.id, receipt?.sourceTurnId, receipt?.state]);

@@ -101,7 +101,8 @@ export function useDictation() {
       }, QUIET_MS);
       silence = setTimeout(() => {
         end();
-        if (owners.get(capture.root) === capture && !stopping.has(capture)) void stopRef.current(true).catch(() => {});
+        // What was heard is kept either way; a speech service that failed while finishing is reported (#5264).
+        if (owners.get(capture.root) === capture && !stopping.has(capture)) void stopRef.current(true).catch((error: unknown) => console.warn("[voice] Dictation stopped after silence, but the speech service failed while finishing:", error));
       }, SILENCE_STOP_MS);
     };
     const unsubscribe = voice.subscribe((state, previous) => {
