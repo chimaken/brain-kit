@@ -19,7 +19,6 @@
  */
 import type { Database } from "bun:sqlite";
 import { referenceWrites } from "./reference-writes.js";
-import { sourceWrites } from "./reference-source-writes.js";
 import { createHash, randomUUID } from "node:crypto";
 import { dirname } from "node:path";
 import type {
@@ -2630,7 +2629,7 @@ export function createReferenceSources(options: {
             try {
               await pool.poolPublish(
                 source.root_id!,
-                sourceWrites(db).sourceView(source.domain, randomUUID()).id,
+                (await write("sourceView", source.domain, randomUUID())).id,
                 source.name,
                 undefined,
                 isManaged(source.repository) ? [source.root_id!, null] : undefined,
@@ -2644,9 +2643,13 @@ export function createReferenceSources(options: {
             }
           }
           if (abandoned) return { released, retained };
-          db.query(
-            "UPDATE reference_sources SET root_id = NULL WHERE domain = ? AND repository = ? AND revision = ? AND root_id = ?",
-          ).run(source.domain, source.repository, source.revision, source.root_id);
+          await write(
+            "sourceUnbind",
+            source.domain,
+            source.repository,
+            source.revision,
+            source.root_id!,
+          );
         }
         // Everything else this app owns goes: interrupted staging, superseded or
         // withdrawn roots, roots the catalog lost and interrupted deletions.
@@ -2669,13 +2672,14 @@ export function createReferenceSources(options: {
           }
         }
         if (abandoned) return { released, retained };
-        for (const { id } of db.query("SELECT id FROM reference_roots").all() as { id: string }[])
-          if (byId.has(id) && !keep.has(id) && !retained.includes(id))
-            db.query("DELETE FROM reference_roots WHERE id = ?").run(id);
-        db.query(
-          "UPDATE reference_roots SET state = 'published' WHERE state != 'superseded' AND id IN (SELECT root_id FROM reference_sources WHERE root_id IS NOT NULL)",
-        ).run();
-        db.query("DELETE FROM reference_sources WHERE root_id IS NULL").run();
+        // The catalog changes commit on the writer: the app connection writes
+        // nothing once the write worker opens (#5262).
+        await write(
+          "sourceRecoverySettle",
+          (db.query("SELECT id FROM reference_roots").all() as { id: string }[])
+            .map(({ id }) => id)
+            .filter((id) => byId.has(id) && !keep.has(id) && !retained.includes(id)),
+        );
         // A root kept only for a worktree is never left where a bound view reaches it.
         for (const id of retained) {
           if (abandoned) return { released, retained };

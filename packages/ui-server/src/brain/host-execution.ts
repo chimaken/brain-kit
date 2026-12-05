@@ -178,9 +178,11 @@ export function createHostExecution(options: {
     attach(db, writer) {
       // Reconciled first: a failure refuses before the gate exists, so no
       // gated maintenance can start on a brain still holding such a path.
-      // A turn's manifest records commit on the write worker (#2850).
+      // A turn abandoned since `reconcileExisting` is closed on that earlier
+      // connection: the app's own is read-only once its write worker opens
+      // (#5262). A turn's manifest records commit on the write worker (#2850).
       const opened = open(db, writer);
-      const results = opened.reconcileAbandoned();
+      const results = (early ? open(early) : opened).reconcileAbandoned();
       history = opened.hasHistory();
       assertReconciled(results);
       manifests = opened;

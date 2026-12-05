@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client.js";
-import { openSqliteWriter, procedureCaller, readSnapshot, registerWireError, trackedCaller, type ProcedureCall } from "../src/db/write-worker.js";
+import { markAppPhase, openSqliteWriter, procedureCaller, readSnapshot, registerWireError, trackedCaller, type ProcedureCall } from "../src/db/write-worker.js";
 import { createInboxStore } from "../src/inbox/store.js";
 import * as probe from "./fixtures/write-worker-probe.js";
 
@@ -68,36 +68,41 @@ test("writes reach the database in submission order across channels, and refusal
   } finally { await f.close(); }
 });
 
-test("an app-connection transaction that reads, then writes, waits for its turn instead of failing", async () => {
+test("an app connection made read-only once its worker opens refuses a read-then-write at once, while the worker commits (#5262)", async () => {
   const f = fixture();
   try {
     const voyage = f.writer.channel(probe, { table: "odysseus_log" }); await voyage.ready;
     f.db.exec("CREATE TABLE IF NOT EXISTS odysseus_harbour (port TEXT)");
-    // The worker commits while the app's transaction sits between its read and its write.
+    markAppPhase(f.db, "boot", { queryOnly: true });
+    // The worker commits while the app's transaction sits between its read and
+    // its write: two writers on one WAL file would fail the write with
+    // SQLITE_BUSY_SNAPSHOT, which no busy timeout retries. The app connection
+    // is not a writer, so SQLite refuses the write itself.
     const worker = entry(), commit = voyage.call("slow", "Aeolus", 150, worker.flag);
     await worker.entered();
-    f.db.transaction(() => {
+    expect(() => f.db.transaction(() => {
       f.db.query("SELECT count(*) FROM odysseus_log").get();
-      Bun.sleepSync(300);
       f.db.query("INSERT INTO odysseus_harbour VALUES ('Ithaca')").run();
-    })();
+    })(), "READ_ONLY_APP_CONNECTION_REFUSES_THE_WRITE").toThrow("readonly");
     await commit;
-    expect(f.db.query("SELECT port FROM odysseus_harbour").all(), "WRITE_WORKER_APP_TRANSACTION_TAKES_ITS_TURN").toEqual([{ port: "Ithaca" }]);
+    expect(f.log(), "WORKER_COMMITS_BESIDE_A_READ_ONLY_APP_CONNECTION").toEqual(["Aeolus"]);
+    expect(f.db.query("SELECT port FROM odysseus_harbour").all()).toEqual([]);
   } finally { await f.close(); }
 });
 
-test("app writes, autocommit or not, never land while a worker procedure runs", async () => {
+test("app writes, autocommit or not, fail at SQLite while a worker procedure runs, and none lands (#5262)", async () => {
   const f = fixture();
   try {
     const voyage = f.writer.channel(probe, { table: "odysseus_log" }); await voyage.ready;
+    markAppPhase(f.db, "boot", { queryOnly: true });
     const worker = entry(), gap = voyage.call("gap", 300, worker.flag);
     await worker.entered();
-    f.db.query("INSERT INTO odysseus_log (label) VALUES ('Aeolus')").run();
-    f.db.transaction(() => f.db.query("INSERT INTO odysseus_log (label) VALUES ('Circe')").run())();
-    f.db.run("INSERT INTO odysseus_log (label) VALUES ('Scylla')");
+    expect(() => f.db.query("INSERT INTO odysseus_log (label) VALUES ('Aeolus')").run(), "AUTOCOMMIT_STATEMENT_REFUSED").toThrow("readonly");
+    expect(() => f.db.transaction(() => f.db.query("INSERT INTO odysseus_log (label) VALUES ('Circe')").run())(), "TRANSACTION_REFUSED").toThrow("readonly");
+    expect(() => f.db.run("INSERT INTO odysseus_log (label) VALUES ('Scylla')"), "DATABASE_RUN_REFUSED").toThrow("readonly");
     const [before, after] = await gap;
-    expect(after, "WRITE_WORKER_APP_WRITES_WAIT_FOR_THEIR_TURN").toBe(before);
-    expect(f.log()).toEqual(["Aeolus", "Circe", "Scylla"]);
+    expect(after, "NO_APP_WRITE_LANDS_INSIDE_A_WORKER_PROCEDURE").toBe(before);
+    expect(f.log()).toEqual([]);
   } finally { await f.close(); }
 });
 
@@ -238,7 +243,7 @@ test("read-only app snapshots do not stall behind a held write-worker turn (#513
     expect(snap.cursor).toBe(0);
     expect(exported.inbox_items).toEqual([]);
     expect(projection.thread.id).toBe("thread-ithaca");
-    // A 400 ms held worker turn stalls db.transaction() for ~400 ms; readSnapshot proceeds immediately.
+    // A 400 ms held worker commit does not stall a read snapshot on the app connection.
     expect(elapsedMs, "READ_ONLY_SNAPSHOT_DOES_NOT_STALL_ON_WORKER_TURN").toBeLessThan(200);
   } finally { await f.close(); }
 });
@@ -249,7 +254,7 @@ test("readSnapshot refuses writes, rolls back query_only bypasses, preserves WAL
     const voyage = f.writer.channel(probe, { table: "odysseus_log" }); await voyage.ready;
     await voyage.call("log", "Troy");
 
-    // 1. Direct write inside readSnapshot throws and leaves the DB unchanged without stalling on worker turn.
+    // 1. Direct write inside readSnapshot throws and leaves the DB unchanged without stalling on the worker.
     const worker = entry(), commit = voyage.call("slow", "Ithaca", 400, worker.flag);
     await worker.entered();
     const started = performance.now();

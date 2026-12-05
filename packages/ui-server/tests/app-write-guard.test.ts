@@ -36,3 +36,19 @@ test("the scheduled-jobs principal is created while the app boots, so the journa
     expect(scheduledJobsPrincipal(t.app.db).id, "SCHEDULED_JOBS_PRINCIPAL_READ_WHILE_SERVING").toBe(stored[0]!.id);
   } finally { await t.close(); }
 });
+
+test("the schedule root is recorded on the write worker while the app boots, so boot reconciliation runs (#5262)", async () => {
+  const t = await httpContractApp();
+  try {
+    expect(t.app.db.query("SELECT COUNT(*) AS n FROM schedule_root").get(), "SCHEDULE_ROOT_RECORDED_AT_BOOT").toEqual({ n: 1 });
+  } finally { await t.close(); }
+});
+
+test("the app connection is read-only from the moment its write worker opens, not only once it serves (#5262)", async () => {
+  const t = await httpContractApp();
+  try {
+    // The turn journal, built mid-boot, installs its escape-guard triggers only
+    // on a connection that can still write: none means it was read-only then.
+    expect(t.app.db.query("SELECT COUNT(*) AS n FROM sqlite_temp_master WHERE type = 'trigger'").get(), "READ_ONLY_BEFORE_THE_JOURNAL_IS_BUILT").toEqual({ n: 0 });
+  } finally { await t.close(); }
+});

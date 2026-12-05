@@ -17,6 +17,7 @@ import * as probe from "./fixtures/write-worker-probe.js";
 import { watchRetainedErrors } from "./helpers/retained-errors.js";
 import { rejection } from "./helpers/expect-rejection.js";
 import { heldWriter } from "./helpers/held-writer.js";
+import { writableTestConnection } from "./helpers/serving-seed.js";
 
 const start = Date.UTC(2026, 6, 12, 9, 41), scope = hashScope("Odysseus stores");
 function observation(at: number): Aggregate {
@@ -250,16 +251,21 @@ test("a queued begin decides on the durable history at its commit, not the one a
     history.offer(observation(start));
     expect(await history.flush()).toBe(true);
     const notices = createStorageNotifier(f.db, history, f.writer);
-    // Another process (the cron runner) persists a newer observation while the attempt waits.
+    // Another process (the cron runner) persists a newer observation while the
+    // attempt waits, on a connection of its own as it would.
     const later = start + HISTORY_LIMITS.writeInterval + 1;
-    const other = createStorageHistory(f.db, f.root, { now: () => later });
+    const cron = writableTestConnection(f.db);
+    const other = createStorageHistory(cron, f.root, { now: () => later });
+    // The worker is busy (outside any transaction, so the other process is
+    // not kept from the file) while the begin waits behind it.
     const held = f.writer.channel(probe, { table: "odysseus_log" }); await held.ready;
-    const slow = held.call("slow", "Calypso", 300);
+    const busy = held.call("gap", 300);
     const queued = notices.begin(endpoint, start);
     other.offer(observation(later));
-    await slow;
+    await busy;
     expect(history.read()!.metadata.state.lastPersistedAt).toBe(later);
     expect(await queued, "STORAGE_QUEUED_BEGIN_READS_DURABLE_HISTORY_AT_COMMIT").toBeNull();
+    cron.close();
   } finally { await f.close(); }
 });
 

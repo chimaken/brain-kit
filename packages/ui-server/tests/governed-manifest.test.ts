@@ -13,6 +13,8 @@ import { join } from "node:path";
 import { createUiDb } from "../src/db/client";
 import { expectRejection } from "./helpers/expect-rejection";
 import { appearedSince, assertReconciled, createGovernedManifests, takeManifest } from "../src/brain/governed-manifest";
+import { createHostExecution } from "../src/brain/host-execution";
+import { markAppPhase, openSqliteWriter, type SqliteWriter } from "../src/db/write-worker";
 
 const dirs: string[] = [];
 afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
@@ -93,6 +95,26 @@ describe("governed manifests", async () => {
       expect(existsSync(join(w.brain, "bunfig.toml"))).toBe(true);
       expect(w.manifests.hasHistory()).toBe(true);
     } finally { w.db.close(); }
+  });
+
+  test("a turn abandoned after the first boot reconciliation is closed at attach, though the app connection is read-only (#5262)", async () => {
+    const w = world();
+    const execution = createHostExecution({ brainPath: w.brain, dbPath: join(w.root, "brain-ui.db"), exec: {} });
+    let writer: SqliteWriter | undefined;
+    try {
+      expect(execution.reconcileExisting()).toEqual([]);
+      // Another server dies mid-turn between this boot's two reconciliations.
+      await w.manifests.begin("turn-orphan");
+      writeFileSync(join(w.brain, "bunfig.toml"), "preload = [\"./x.ts\"]\n");
+      w.db.query("UPDATE governed_turn_manifests SET pid = 2147483646, pid_start = 'lost' WHERE turn_id = 'turn-orphan'").run();
+      // The app opens its write worker, and its own connection becomes read-only.
+      writer = openSqliteWriter(w.db);
+      markAppPhase(w.db, "boot", { queryOnly: true });
+      const results = execution.attach(w.db, writer);
+      expect(results.map(result => result.quarantined.map(q => q.path)), "ABANDONED_TURN_QUARANTINED_AT_ATTACH").toEqual([["bunfig.toml"]]);
+      const row = w.db.query("SELECT ended_at FROM governed_turn_manifests WHERE turn_id = 'turn-orphan'").get() as { ended_at: number | null };
+      expect(row.ended_at, "ABANDONED_TURN_CLOSED_OFF_THE_APP_CONNECTION").not.toBeNull();
+    } finally { execution.release(); await writer?.close(); w.db.close(); }
   });
 
   test("a path that cannot be quarantined keeps the turn open and refuses until it is gone", async () => {

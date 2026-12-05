@@ -302,7 +302,12 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
     objectsRoot: options.objectsRoot,
     ...(options.capBytes !== undefined ? { capBytes: options.capBytes } : {}),
   });
-  if (writer.offloop) installEscapeGuard(db);
+  // A connection that is read-only at SQLite (the hosted app's, #5262) can
+  // change no journal row, so it needs no guard of its own.
+  const guarded = () =>
+    writer.offloop &&
+    (db.query("PRAGMA query_only").get() as { query_only: number }).query_only !== 1;
+  if (guarded()) installEscapeGuard(db);
   let recoveryStatus: JournalRecoveryStatus = { unresolvedRecords: 0, firstCause: null };
   const recoverAtOpen = async (
     step: string,
@@ -346,7 +351,7 @@ export function createTurnJournal(db: Database, options: TurnJournalOptions) {
   /** Startup recovery settles before later writes; deferred storage work retries on the next open. */
   const ready = (async () => {
     await ledger.ready;
-    if (writer.offloop) installEscapeGuard(db);
+    if (guarded()) installEscapeGuard(db);
     recoveryStatus = await ledger.call("recover");
     // Governance events live in the UI database; a commit split between the
     // two files is completed from the journal's rows (#2789).

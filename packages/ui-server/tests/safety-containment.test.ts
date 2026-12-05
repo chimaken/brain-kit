@@ -1,18 +1,18 @@
 /** A safety-recording failure restricts what it puts at risk, never more, and
  * recovers by itself when recovery needs no judgment (#3812, #3810). */
 import { afterEach, expect, test } from "bun:test";
+import type { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client";
-import { markAppPhase, observeAppWrites, openSqliteWriter, type SqliteWriter } from "../src/db/write-worker";
+import { markAppPhase, openSqliteWriter, type SqliteWriter } from "../src/db/write-worker";
 import { attemptSafetyRecovery, createGovernanceWrites, scheduleSafetyRecovery } from "../src/governance/event-writes";
 import { createSafetyCollector } from "../src/governance/safety-collector";
 import { retainSafetyLoss, safetyQueue } from "../src/governance/safety-queue";
 import { latchSafety, safetyCatalogCreated, safetyFailureCause, SafetyCapacityExhausted, safetyFailureReason,
   SafetyRecordingUnavailable, SafetyUnavailable } from "../src/governance/safety-store";
 import { emitTurnError } from "../src/ws/bridge-capabilities/turn-error";
-import { guardAppWrites } from "./helpers/app-write-guard";
 import { holdSafetyRecovery } from "./helpers/hold-safety-recovery";
 import { failurePresentation, refusalReason } from "../../ui-react/src/lib/turn-failure";
 
@@ -48,6 +48,8 @@ async function next(f: F, turnId: string, sessionId: string | null) {
   await f.writes.safetyReady(turnId, "pi", 1);
 }
 const failed = (f: F) => (f.db.query("SELECT failed FROM safety_meta").get() as { failed: number }).failed;
+/** Rows this connection itself has changed so far: an app-connection write moves it, a write-worker commit does not. */
+const appChanges = (db: Database) => (db.query("SELECT total_changes() AS n").get() as { n: number }).n;
 function captureStderr() {
   const lines: string[] = [], descriptor = Object.getOwnPropertyDescriptor(process.stderr, "write")!;
   Object.defineProperty(process.stderr, "write", { ...descriptor, value: (chunk: string | Uint8Array) => { lines.push(String(chunk)); return true; } });
@@ -526,7 +528,6 @@ test("serving-phase automatic and owner safety recovery commit through writer wi
   const { createStatusRoutes } = await import("../src/routes/health");
   const { Hono } = await import("hono");
   const f = fixture();
-  const guard = guardAppWrites(f.db);
   let server: ReturnType<typeof Bun.serve> | undefined;
   try {
     await chat(f, "voyage", "ithaca");
@@ -538,9 +539,11 @@ test("serving-phase automatic and owner safety recovery commit through writer wi
 
     // 1. Automatic recovery via scheduled timer must not write on the app connection.
     latchSafety(f.db, null, "recording_failed", safetyFailureCause(new Error("storm"), "record", null));
+    const automatic = appChanges(f.db);
     scheduleSafetyRecovery(f.db);
     await until(() => !f.writes.recordingStatus().latched);
     expect(failed(f)).toBe(0);
+    expect(appChanges(f.db) - automatic, "AUTOMATIC_RECOVERY_ZERO_APP_WRITES").toBe(0);
     expect((f.db.query("SELECT failure FROM safety_collections WHERE turn_id='voyage'").get() as { failure: string | null }).failure).toBe("recording_failed");
 
     // 2. Owner-triggered recovery via real HTTP route must not write on the app connection.
@@ -555,9 +558,7 @@ test("serving-phase automatic and owner safety recovery commit through writer wi
         recoverSafetyRecording: f.writes.recoverRecording.bind(f.writes),
       }) as never);
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
-    guard.assertClean();
-    const ownerAppWrites: number[] = [];
-    observeAppWrites(f.db, write => { if (write.phase === "serving") ownerAppWrites.push(write.rows); });
+    const owner = appChanges(f.db);
     const response = await fetch(`http://127.0.0.1:${server.port}/api/status/safety-recording/recover`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -565,10 +566,8 @@ test("serving-phase automatic and owner safety recovery commit through writer wi
     });
     expect(response.status).toBe(200);
     expect(failed(f)).toBe(0);
-    expect(ownerAppWrites, "OWNER_RECOVERY_ZERO_APP_WRITES").toEqual([]);
+    expect(appChanges(f.db) - owner, "OWNER_RECOVERY_ZERO_APP_WRITES").toBe(0);
   } finally {
-    guard.stop();
-    observeAppWrites(f.db, undefined);
     server?.stop(true);
     await f.close();
   }
@@ -600,23 +599,21 @@ test("serving-phase safety recovery retries when writer is temporarily unavailab
     close: () => realWriter.close(),
   };
   const writes = createGovernanceWrites(db, flakyWriter);
-  const appWrites: number[] = [];
   try {
     markAppPhase(db, "serving");
     latchSafety(db, null, "recording_failed", safetyFailureCause(new Error("storm"), "record", null));
-    observeAppWrites(db, write => { if (write.phase === "serving") appWrites.push(write.rows); });
+    const before = appChanges(db);
     expect(await attemptSafetyRecovery(db), "UNAVAILABLE_WORKER_RETRIES_NO_INLINE_FALLBACK").toBe(false);
     expect(attempts).toBe(1);
     expect(writes.recordingStatus().latched).toBe(true);
-    expect(appWrites).toEqual([]);
+    expect(appChanges(db) - before, "UNAVAILABLE_WORKER_ZERO_APP_WRITES").toBe(0);
     // Automatic retry clears once the worker becomes available again, still with zero app writes.
     failRecover = false;
     scheduleSafetyRecovery(db);
     await until(() => !writes.recordingStatus().latched);
     expect(attempts).toBeGreaterThanOrEqual(2);
-    expect(appWrites).toEqual([]);
+    expect(appChanges(db) - before, "RETRIED_RECOVERY_ZERO_APP_WRITES").toBe(0);
   } finally {
-    observeAppWrites(db, undefined);
     await realWriter.close();
     db.close();
   }

@@ -1,8 +1,8 @@
 /**
  * The schedule root identity's first insert on the shared FULL write
- * connection (#5262). Boot creates it on the app connection; this is the same
- * insert for a service whose boot could not (the brain root was missing) and
- * whose app connection is read-only by the time an operation retries it.
+ * connection (#5262): a service with a writer records its root here, at boot
+ * or, when boot could not (the brain root was missing), at its first
+ * operation. The app connection writes nothing once the write worker opens.
  */
 import type { Database } from "bun:sqlite";
 

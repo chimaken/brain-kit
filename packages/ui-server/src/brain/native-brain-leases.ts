@@ -239,7 +239,10 @@ export async function createNativeBrainLeaseManager(
   }
   const generation = randomUUID();
   // Every durable intent commits on the write worker, off the event loop (#2814).
+  // This connection only reads from here on, and SQLite refuses any write on
+  // it, so it never races the worker for the same WAL file (#5262).
   const writer = openSqliteWriter(db);
+  db.exec("PRAGMA query_only = ON");
   const leases = writer.channel(nativeLeaseStore, { generation, boot, pidNamespace });
   try {
     await leases.ready;

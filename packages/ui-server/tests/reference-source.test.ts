@@ -9,6 +9,8 @@ import { createReferenceGrant, revokeReferenceGrant } from "../src/db/reference-
 import { createReferenceSources, referenceSourceName, type ReferenceSourceLease } from "../src/brain/reference-source";
 import { ReferenceTransportError, type ReferenceTransport } from "../src/brain/reference-transport";
 import { referencePoolDouble } from "./helpers/reference-pool-double";
+import { markAppPhase, openSqliteWriter } from "../src/db/write-worker";
+import { registerReferenceWrites } from "../src/brain/reference-writes";
 import { referenceRepository } from "../src/db/reference-grants";
 
 const BRAIN = "ithaca-brain", DAY = 86_400, TOKEN = "fixture-reference-token";
@@ -526,6 +528,32 @@ describe("review regressions", () => {
     expect(existsSync(join(reader.viewPath, reader.name)), "REFERENCE_SOURCE_RECOVERY_WITHDRAWS_REVOKED").toBe(false);
     expect(readdirSync(reader.viewPath)).toEqual([]);
     expect(db.query("SELECT COUNT(*) AS n FROM reference_sources").get()).toEqual({ n: 0 });
+  });
+
+  test("restart recovery on a read-only app connection commits every catalog change on the write worker (#5262)", async () => {
+    // The hosted app: a file database whose reference writes commit on its
+    // worker, and whose own connection is read-only once the worker opens.
+    db.close();
+    db = createUiDb(join(root, "ui.db"));
+    const writer = openSqliteWriter(db);
+    registerReferenceWrites(db, writer);
+    try {
+      const first = service();
+      const penelope = owner(), telemachus = agent(penelope.id);
+      const record = grant(telemachus.id, penelope.id);
+      const reader = await first.sources.request({ principalId: telemachus.id, repository: PRIVATE, revision: "main" });
+      reader.release();
+      revokeReferenceGrant(db, { brain: BRAIN, principalId: telemachus.id, id: record.id, now: Date.now() });
+      await first.pool.poolCreate("00000000-0000-4000-8000-0000000002c1", "source", null, 4096);
+      db.query("INSERT INTO reference_roots (id, domain, repository, revision, state, created_at) VALUES ('00000000-0000-4000-8000-0000000002c1', 'public', ?, 'main', 'staging', 1)").run(PUBLIC);
+      markAppPhase(db, "boot", { queryOnly: true });
+      const restarted = createReferenceSources({ db, pool: first.pool, transport: first.transport, brain: BRAIN, credentials: { BRAIN_UI_SYNC_GITHUB_TOKEN: TOKEN }, now: () => clock });
+      const result = await restarted.recover();
+      expect(result.retained, "REFERENCE_RECOVERY_ON_READ_ONLY_CONNECTION_RETAINS_NOTHING").toEqual([]);
+      expect(result.released, "REFERENCE_RECOVERY_ON_READ_ONLY_CONNECTION_RELEASES").toContain("00000000-0000-4000-8000-0000000002c1");
+      expect(db.query("SELECT COUNT(*) AS n FROM reference_sources").get(), "REFERENCE_RECOVERY_UNBINDS_THROUGH_THE_WRITER").toEqual({ n: 0 });
+      expect(db.query("SELECT COUNT(*) AS n FROM reference_roots WHERE id = '00000000-0000-4000-8000-0000000002c1'").get(), "REFERENCE_RECOVERY_SETTLES_THROUGH_THE_WRITER").toEqual({ n: 0 });
+    } finally { await writer.close(); }
   });
 
   test("a publication whose reply was lost restores the previous revision's name", async () => {

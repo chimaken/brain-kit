@@ -155,8 +155,13 @@ export function createSubscriptionMonitor(options: SubscriptionMonitorOptions): 
   catch (error) {
     expiryWarning = { reason: "invalid_mint_date", message: `expiry unknown: invalid mint date. ${error instanceof Error ? error.message : String(error)}`,
       errorClass: error instanceof Error ? error.name : "UnknownError", at: now().toISOString() };
-    // Retain the last cause even after the operator corrects the setting.
-    setSetting(options.db, "subscription.invalidMintDate", expiryWarning);
+    // Retain the last cause even after the operator corrects the setting. A
+    // hosted app commits it on its write worker (#5262), ahead of every later
+    // boot write.
+    const cause = expiryWarning;
+    if (options.settingsWrites) void Promise.resolve(options.settingsWrites.setSetting("subscription.invalidMintDate", cause)).catch((failure: unknown) =>
+      log.emit({ severityText: "WARN", body: `the invalid mint date could not be recorded: ${String(failure)}` }));
+    else setSetting(options.db, "subscription.invalidMintDate", cause);
     log.emit({ severityText: "WARN", body: expiryWarning.message,
       attributes: { "config.variable": MINTED_AT_ENV, "error.type": expiryWarning.errorClass,
         "warning.scope": "subscription_expiry", "warning.site": "createSubscriptionMonitor", "warning.at": expiryWarning.at } });
