@@ -219,9 +219,18 @@ export "." (./src/index.ts)
   type GoogleMailTrashProps
   type GoogleMailbox
   type GoogleReadAnswer
+  type GoogleReadAnsweredBy
+  type GoogleReadAnsweredEntry
+  GoogleReadAnsweredLine
+  type GoogleReadAnsweredLineProps
   GoogleReadApprovalCard
   type GoogleReadApprovalCardProps
   type GoogleReadClosure
+  type GoogleReadGrant
+  GoogleReadGrantList
+  type GoogleReadGrantListProps
+  type GoogleReadGrantState
+  type GoogleReadItem
   type GoogleReadOperation
   type GoogleReadRequest
   type GoogleRecipientMatch
@@ -2090,11 +2099,33 @@ signatures (every public export and the types it is made of)
         choice: string;
         forSession?: boolean;
     }
+  GoogleReadAnsweredBy (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
+    export type GoogleReadAnsweredBy = {
+        kind: "grant";
+        grant: GoogleReadGrantState;
+    } | {
+        kind: "search";
+    };
+  GoogleReadAnsweredEntry (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
+    export interface GoogleReadAnsweredEntry {
+        id: string;
+        request: GoogleReadRequest;
+        choice: string;
+    }
+  GoogleReadAnsweredLine (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
+    export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps): import("react").JSX.Element | null;
+  GoogleReadAnsweredLineProps (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
+    export interface GoogleReadAnsweredLineProps {
+        entries: readonly GoogleReadAnsweredEntry[];
+        answeredBy: GoogleReadAnsweredBy;
+        onEndGrant?: () => void;
+    }
   GoogleReadApprovalCard (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
     export function GoogleReadApprovalCard(p: GoogleReadApprovalCardProps): import("react").JSX.Element;
   GoogleReadApprovalCardProps (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
     export interface GoogleReadApprovalCardProps {
         request: GoogleReadRequest;
+        item?: GoogleReadItem;
         tainted?: boolean;
         answer?: GoogleReadAnswer;
         closed?: GoogleReadClosure;
@@ -2102,6 +2133,37 @@ signatures (every public export and the types it is made of)
     }
   GoogleReadClosure (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
     export type GoogleReadClosure = "answered" | "expired" | "ended" | "revoked" | "unlisted";
+  GoogleReadGrant (packages/ui-kit/src/google/GoogleReadGrantList.tsx)
+    export interface GoogleReadGrant {
+        id: string;
+        operation: GoogleReadOperation;
+        grantedAt: GmailDate;
+        expiresAt: GmailDate;
+        answeredCount: number;
+        limit: number;
+        state?: "live" | "ending" | "ended" | "unverified";
+    }
+  GoogleReadGrantList (packages/ui-kit/src/google/GoogleReadGrantList.tsx)
+    export function GoogleReadGrantList(p: GoogleReadGrantListProps): import("react").JSX.Element;
+  GoogleReadGrantListProps (packages/ui-kit/src/google/GoogleReadGrantList.tsx)
+    export interface GoogleReadGrantListProps {
+        grants: readonly GoogleReadGrant[];
+        onEnd?: (id: string) => void;
+    }
+  GoogleReadGrantState (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
+    export type GoogleReadGrantState = "live" | "ending" | "ended" | "unknown";
+  GoogleReadItem (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
+    export type GoogleReadItem = {
+        known: true;
+        subject: string | null;
+        subjectTruncated?: boolean;
+        sender: string | null;
+        senderTruncated?: boolean;
+        date: GmailDate | null;
+    } | {
+        known: false;
+        reason: "not_returned" | "unavailable";
+    };
   GoogleReadOperation (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
     export type GoogleReadOperation = "gmail.search" | "gmail.thread.get" | "gmail.message.get" | "gmail.draft.get" | "gmail.labels.list";
   GoogleReadRequest (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)

@@ -17,6 +17,7 @@ import type {
 } from "../../stores/chat-store.js";
 import type { AskUserAnnotation } from "@schlessera/brain-ui-sdk/protocol";
 import { ToolCallTimelineCell } from "./tool-call-timeline.js";
+import { GoogleReadAnsweredTurn } from "./google-read-answered.js";
 import { TurnStatus } from "./turn-status.js";
 import { awaitsDecision } from "../../stores/chat-store.js";
 import { MarkdownContent } from "./markdown-content.js";
@@ -200,6 +201,8 @@ export const MessageBubble = memo(function MessageBubble({
           latestTurn={latestTurn}
         />
       )}
+      {/* Google reads the host answered without a card, at the end of their turn (#5215). */}
+      {journalVisible && !isUser && <GoogleReadAnsweredTurn turnId={message.turnId ?? message.streamTurnId} />}
       {journalVisible && !isUser && !message.localExchange && <TurnJournal turnId={message.turnId ?? message.streamTurnId} summary={message.journal} live={message.journalLive} />}
     </motion.div>
   );

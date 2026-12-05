@@ -452,27 +452,28 @@ export function ActivityPage() {
     asked?: boolean,
     networkScope?: import("@schlessera/brain-ui-sdk/protocol").NetworkApprovalScope,
     google?: GoogleReadChoice | boolean
-  ) {
+  ): boolean {
     const tool = approvals.find((a) => a.tool.id === toolUseId)?.tool;
     const { receipt, frame } = approvalOutcome(tool, toolUseId, approved, asked, networkScope, google);
-    if (!frame) return;
+    if (!frame) return false;
     // Network approvals are host-owned (#4967): mark Sending… and wait for tool_resolution.
     if (tool?.approvalNetwork || tool?.approvalOrigin) {
       const chatState = root.stores.chat.getState();
       chatState.markNetworkApprovalSending(key, toolUseId, networkScope);
       if (!root.connection.send(frame)) {
         chatState.resetNetworkApprovalSending(key, toolUseId);
-        return;
+        return false;
       }
       pendingNetworkReceipts.current.set(toolUseId, { target: receipt.target });
-      return;
+      return true;
     }
     // A refused send keeps the card open and produces no decision receipt.
-    if (!root.connection.send(frame)) return;
+    if (!root.connection.send(frame)) return false;
     googleReceipt.current = tool?.approvalKind === "google" && typeof google === "object" ? { toolUseId, target: receipt.target } : null;
     setReceipt(receipt);
     setDrained(inbox.length + approvals.length <= 1);
     resolveToolApproval(key, toolUseId, typeof google === "object" ? google.choice !== "DENY_ONCE" : approved, typeof google === "object" ? google : undefined);
+    return true;
   }
   /**
    * The badge's one number (#684): live approvals plus open, non-FYI durable

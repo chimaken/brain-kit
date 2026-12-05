@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
-import { body, captureOffline, history, identical, main, messages, noInternalNotes, pairs, system, type Captures } from "../../../tests/helpers/provider-history.js";
-import { TOOL_SCENARIOS } from "../../../tests/fixtures/provider-history-scenarios.js";
+import { body, captureOffline, history, identical, main, messages, noInternalNotes, pairs, sameProviderRequests, system, type Captures } from "../../../tests/helpers/provider-history.js";
+import { GMAIL_NAMED_CARDS, GMAIL_SCENARIOS, GOOGLE_HISTORY_RESULTS, TOOL_SCENARIOS } from "../../../tests/fixtures/provider-history-scenarios.js";
 
 /** This backend's own plain-history scenarios; the host-tool ones are shared with the other backend. */
 const PLAIN_SCENARIOS = ["control", "repository", "facts", "promotion", "datatree", "safety", "budget", "retained", "retained_read"];
@@ -10,9 +10,9 @@ let captures: Captures;
 beforeAll(async () => { captures = await captureOffline(join(import.meta.dir, "fixtures/provider-history-probe.ts")); }, 180_000);
 
 test("Pi captures three real resumed interactive turns and a tool result through Responses", () => {
-  expect(Object.keys(captures).sort(), "EVERY_SHARED_SCENARIO_CAPTURED").toEqual([...TOOL_SCENARIOS, ...PLAIN_SCENARIOS].sort());
+  expect(Object.keys(captures).sort(), "EVERY_SHARED_SCENARIO_CAPTURED").toEqual([...TOOL_SCENARIOS, ...PLAIN_SCENARIOS, ...GMAIL_SCENARIOS].sort());
   for (const [name, capture] of Object.entries(captures)) {
-    if (TOOL_SCENARIOS.includes(name)) continue;
+    if (TOOL_SCENARIOS.includes(name) || GMAIL_SCENARIOS.includes(name)) continue;
     expect(capture.sessions).toHaveLength(3);
     expect(new Set(capture.sessions).size).toBe(1);
     expect(main(capture).map(e => e.turn)).toEqual([0, 0, 1, 2]);
@@ -240,5 +240,55 @@ test("google session retained before read approvals keeps its earlier append byt
   for (const exchange of main(capture)) {
     expect(JSON.stringify(system(exchange)), "GOOGLE_RETAINED_READ_OLD_TEXT").toContain("`gog`, `curl` and WebFetch cannot act as the user on Google.");
     expect(JSON.stringify(system(exchange)), "GOOGLE_RETAINED_READ_NO_NEW_TEXT").not.toContain("A read may wait for the owner's approval.");
+  }
+});
+
+// #5268: the record that names a read's mail on its card is display data. The
+// same hosted turns, searching Gmail and then reading what that search
+// returned through the production bridge, Google host and approval handler,
+// send the provider the same bytes with and without it.
+test("Pi Gmail reads send the provider the same bytes with and without the record that names their mail (#5268)", () => {
+  const named = captures.gmail_named!, unnamed = captures.gmail_unnamed!;
+  expect(named.gmail!.cards.map(card => card.item), "GMAIL_CARDS_NAMED: the record is there to leak").toEqual(GMAIL_NAMED_CARDS);
+  expect(unnamed.gmail!.cards.map(card => card.item), "without the record no card names anything").toEqual([null, null, null]);
+  // #5288's recorded data is present too: each card names the step that caused it, in both runs.
+  for (const capture of [named, unnamed]) expect(capture.gmail!.cards.map(card => card.sourceToolUseId), "GMAIL_CARDS_CARRY_SOURCE_IDS")
+    .toEqual([0, 1, 2].map(turn => expect.stringContaining(`call_odysseus_${turn}`)));
+  // A search asks for the label list alongside it (`search`, `packages/ui-server/src/google/host.ts`),
+  // so those two calls reach the fake server in either order. Compare the calls, not their order.
+  const sorted = (calls: string[]) => [...calls].sort();
+  expect(sorted(unnamed.gmail!.calls), "both runs asked Google exactly the same").toEqual(sorted(named.gmail!.calls));
+  expect(main(named).map(e => e.turn), "every turn calls Gmail and reads its result").toEqual([0, 0, 1, 1, 2, 2]);
+  for (const exchange of main(named).filter((_, index) => index % 2 === 1)) expect(exchange.raw, "GMAIL_RESULT_RETURNED").toContain('\\"ok\\":true');
+  sameProviderRequests(unnamed, named, "GMAIL_PROVIDER_BYTES_IDENTICAL");
+  for (const capture of [named, unnamed]) for (const [a, b] of pairs(capture)) {
+    identical(body(a).tools, body(b).tools, "GMAIL_TOOLS_STABLE");
+    identical(system(a), system(b), "GMAIL_SYSTEM_STABLE");
+    history(a, b);
+  }
+  expect(named.exchanges.map(e => e.raw).join("\n"), "GMAIL_DISPLAY_NAME_NOT_PROVIDER: only the record holds it").not.toContain("Telemachus");
+});
+
+// #5288: real runtime calls carry changing host-only source ids. A denial
+// between successful reads changes only the new result, never the prefix.
+test("Pi Gmail calls keep source ids out of results and preserve provider history", () => {
+  const capture = captures.google!;
+  expect(capture.sessions).toHaveLength(3);
+  expect(new Set(capture.sessions).size).toBe(1);
+  expect(main(capture).map(exchange => exchange.turn), "GOOGLE_EVERY_TURN_CALLS").toEqual([0, 0, 1, 1, 2, 2]);
+  expect(capture.calls, "GOOGLE_RUNTIME_CALL_CORRELATION").toEqual([0, 1, 2].map(turn => ({
+    call: { tool: "brain_google_gmail_search", input: { query: "loom", view: "structured" } },
+    sourceToolUseId: expect.stringContaining(`call_odysseus_${turn}`),
+  })));
+  for (const [a, b] of pairs(capture)) {
+    identical(body(a).tools, body(b).tools, "GOOGLE_TOOLS_STABLE");
+    identical(system(a), system(b), "GOOGLE_SYSTEM_STABLE");
+    history(a, b);
+  }
+  for (const exchange of main(capture).filter((_, index) => index % 2 === 1)) {
+    const results = messages(exchange).filter(item => item.type === "function_call_output").map(item => item.output);
+    // Exact result bytes, including every earlier result on resume: no
+    // sourceToolUseId field or call id may be inserted into the host answer.
+    expect(results, "GOOGLE_RESULTS_UNCHANGED").toEqual(GOOGLE_HISTORY_RESULTS.slice(0, exchange.turn + 1).map(result => JSON.stringify(result)));
   }
 });

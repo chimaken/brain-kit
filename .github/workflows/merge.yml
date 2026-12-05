@@ -1,0 +1,87 @@
+# The server-side merge (#5259, Re-ruling 10): one squash at a time, from
+# main's own gate code, with a GitHub App installation token. A push made with
+# the workflow's own token starts no `push` run, and every main gate reads the
+# main-push ci.yml run, so only the app token merges.
+#
+#   gh workflow run merge.yml -f pr=<n> -f head_sha=<sha> -f issues=owner/repo#N,... [-f confirm=true] -f dry_run=false
+#
+# `dry_run` (the default) evaluates every gate and merges nothing; it needs no
+# app secret, so it also runs from a branch. A real merge runs only from main.
+name: Merge
+run-name: ${{ inputs.dry_run && 'Dry-run merge' || 'Merge' }} of PR ${{ inputs.pr }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: PR number
+        required: true
+        type: string
+      head_sha:
+        description: Exact head SHA to merge
+        required: true
+        type: string
+      issues:
+        description: Every delivered or advanced issue, as owner/repo#N,...
+        required: true
+        type: string
+      confirm:
+        description: Request ready confirmation for a core-package PR and wait for it
+        required: false
+        type: boolean
+        default: false
+      dry_run:
+        description: Evaluate every gate and merge nothing
+        required: false
+        type: boolean
+        default: true
+
+# Reads only: the merge itself uses the app token.
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+  issues: read
+
+# One merge at a time; a queued merge waits and is never cancelled.
+concurrency:
+  group: merge-main
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    runs-on: ubuntu-24.04
+    # A confirming run waits up to 75 minutes for the candidate proof it requested.
+    timeout-minutes: 90
+    steps:
+      - name: Refuse a real merge from any ref but main
+        if: ${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}
+        run: |
+          echo "::error::A real merge runs only main's own gate code; dispatch from main, or set dry_run to test a branch."
+          exit 1
+      # The dispatch ref's code: main's for a real merge, never the PR head's.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: Mint the merge app's installation token
+        id: token
+        if: ${{ !inputs.dry_run }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3
+        with:
+          client-id: ${{ secrets.MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+      - name: Evaluate every merge gate, then squash-merge the exact head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRAIN_MERGE_TOKEN: ${{ steps.token.outputs.token }}
+          PR: ${{ inputs.pr }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          ISSUES: ${{ inputs.issues }}
+          CONFIRM: ${{ inputs.confirm }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: bun scripts/land.ts

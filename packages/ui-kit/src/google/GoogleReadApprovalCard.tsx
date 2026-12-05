@@ -5,7 +5,7 @@ import { Chip } from "../primitives/Chip.js";
 import { Icon } from "../primitives/Icon.js";
 import { accent, color, font, token } from "../tokens.js";
 import { revealInvisibles } from "./reveal-invisibles.js";
-import { accessibleName, CAPS, Field, META } from "./shared.js";
+import { accessibleName, CAPS, Field, META, When, type GmailDate } from "./shared.js";
 
 /**
  * Google's approval of one read, answered by the owner (#5208; ruling 8 and
@@ -19,6 +19,11 @@ import { accessibleName, CAPS, Field, META } from "./shared.js";
  *   labelled as Google's description, inert: bold and line breaks only, a
  *   link or an image stays text, every hidden character is drawn as its
  *   marker, and past three lines it folds behind "Show all" (D2, D3).
+ * - **A thread or message read names its mail** (#5268), between the title
+ *   and Google's message: the subject, the sender and the date that this
+ *   chat's own earlier results gave, inert, whatever Google's message says.
+ *   When the host reports `not_returned`, it says the mail is not from those
+ *   results and names nothing; for `unavailable`, it says it can't name it.
  * - **Every choice Google offers, in Google's order, one tap each** (D6).
  *   A known value takes Brain's label, which says in words what an Always
  *   choice covers for this operation (D5); any other shows Google's label,
@@ -72,8 +77,24 @@ export interface GoogleReadAnswer {
   forSession?: boolean;
 }
 
+/**
+ * The mail a thread or message read is for, as Brain recorded it from this
+ * chat's own earlier results (#5268), or `known: false` with why it is not
+ * named: `not_returned`, Brain's record of those results has no entry for
+ * the id and no gap, or `unavailable`, that record has a gap or cannot be
+ * read (`GOOGLE_READ_ITEM_UNKNOWN_REASONS` states the one residual). `subject`
+ * and `sender` (the display name) are
+ * untrusted; `null` is not given. The date arrives formatted: the kit never
+ * computes a time.
+ */
+export type GoogleReadItem =
+  | { known: true; subject: string | null; subjectTruncated?: boolean; sender: string | null; senderTruncated?: boolean; date: GmailDate | null }
+  | { known: false; reason: "not_returned" | "unavailable" };
+
 export interface GoogleReadApprovalCardProps {
   request: GoogleReadRequest;
+  /** The mail a thread or message read is for (#5268). Any other operation draws none. */
+  item?: GoogleReadItem;
   /** The chat has read input its owner did not write. */
   tainted?: boolean;
   /** Present once answered here: the card collapses to one line (D7). */
@@ -92,7 +113,7 @@ export interface GoogleReadApprovalCardProps {
   onAnswer?: (answer: GoogleReadAnswer) => void;
 }
 
-const OPERATION: Record<GoogleReadOperation, { question: string; short: string; any: string; one: string }> = {
+export const OPERATION: Record<GoogleReadOperation, { question: string; short: string; any: string; one: string }> = {
   "gmail.search": { question: "Search your mail?", short: "Mail search", any: "Always allow searching your mail", one: "Always allow this search" },
   "gmail.thread.get": { question: "Read this email thread?", short: "Read thread", any: "Always allow reading any thread", one: "Always allow this thread" },
   "gmail.message.get": { question: "Read this email?", short: "Read email", any: "Always allow reading any email", one: "Always allow this email" },
@@ -118,7 +139,7 @@ function knownChoiceLabel(operation: GoogleReadOperation, choice: string): strin
 }
 
 /** A choice as drawn: Brain's label, Google's label, or the raw value. */
-function choiceLabel(request: GoogleReadRequest, index: number): { text: string; known: boolean } {
+export function choiceLabel(request: GoogleReadRequest, index: number): { text: string; known: boolean } {
   const value = request.choices[index]!;
   const known = knownChoiceLabel(request.operation, value);
   if (known) return { text: known, known: true };
@@ -149,16 +170,19 @@ function answeredWords(request: GoogleReadRequest, answer: GoogleReadAnswer | Go
 }
 
 /** The first line of Google's message, with its bold markers dropped: the answered line's summary. */
-function firstLine(message: string | undefined): string | null {
+export function firstLine(message: string | undefined): string | null {
   const line = message?.split(/\r?\n/).find((l) => l.trim() !== "")?.replace(/\*\*/g, "").trim();
   return line ? line : null;
 }
+
+/** What a read's item is called, for the operations that name one (#5268). */
+const ITEM_NOUN: Partial<Record<GoogleReadOperation, string>> = { "gmail.thread.get": "thread", "gmail.message.get": "email" };
 
 const TAINT_LINE = "This chat may have read text you didn't write, and that text can steer this read. Allow it only if you asked for it.";
 const SESSION_NOTE = "Kept by Brain for this chat, up to 24 hours. Google gets Allow once each time.";
 const ALWAYS_NOTE = "Always choices are saved on your Google account, and Google stops asking for that tool, item or owner.";
 
-const box: CSSProperties = {
+export const box: CSSProperties = {
   border: `2px solid ${token("surface-border-amber")}`,
   background: token("surface-tint-amber"),
   borderRadius: 14,
@@ -170,9 +194,9 @@ const box: CSSProperties = {
   gap: 10,
   minWidth: 0,
 };
-const head: CSSProperties = { display: "flex", alignItems: "center", gap: 7, font: `600 11.5px/1.3 ${font.mono}`, color: color.ink };
+export const head: CSSProperties = { display: "flex", alignItems: "center", gap: 7, font: `600 11.5px/1.3 ${font.mono}`, color: color.ink };
 const title: CSSProperties = { margin: 0, font: `600 15px/1.35 ${font.body}`, color: color.ink, overflowWrap: "anywhere" };
-const note: CSSProperties = { margin: 0, font: `400 11px/1.5 ${font.body}`, color: color.inkMute };
+export const note: CSSProperties = { margin: 0, font: `400 11px/1.5 ${font.body}`, color: color.inkMute };
 
 /**
  * Google's message, inert (D2): `**bold**` and line breaks are the only
@@ -199,7 +223,7 @@ function InertMessage({ text }: { text: string }) {
 }
 
 /** Google's description under the title: a quoted block, three lines then "Show all" (D1–D3). */
-function GoogleMessage({ text, truncated }: { text: string; truncated?: boolean }) {
+export function GoogleMessage({ text, truncated }: { text: string; truncated?: boolean }) {
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
   const body = useRef<HTMLDivElement>(null);
@@ -252,6 +276,53 @@ function GoogleMessage({ text, truncated }: { text: string; truncated?: boolean 
         </button>
       ) : null}
       {truncated ? <span style={META}>Cut to fit · Google sent more</span> : null}
+    </figure>
+  );
+}
+
+/**
+ * The mail a read is for, under Brain's question (#5268). Named, it is a
+ * quoted block like Google's description, because the subject and the sender
+ * are text someone else wrote: inert through `Field`, captioned with where
+ * Brain got them. Not named, it is one plain line in Brain's own words: the
+ * not-from-this-chat line for `not_returned`, the incomplete-record line for
+ * `unavailable` (`GOOGLE_READ_ITEM_UNKNOWN_REASONS` states the residual).
+ */
+function Item({ operation, item }: { operation: GoogleReadOperation; item?: GoogleReadItem }) {
+  const noun = ITEM_NOUN[operation];
+  if (!item || !noun) return null;
+  if (!item.known) {
+    const sure = item.reason === "not_returned";
+    return (
+      <p style={{ margin: 0, font: `400 12.5px/1.5 ${font.body}`, color: color.inkDim }} data-google-item={sure ? "unknown" : "unavailable"}>
+        {sure ? `Not from this chat's results. Brain can't say which ${noun} this is.` : `Brain can't name this ${noun}: its record of this chat's results is incomplete.`}
+      </p>
+    );
+  }
+  // As a Gmail row says a missing one.
+  const absent: CSSProperties = { fontStyle: "italic", fontWeight: 400, color: color.inkMute };
+  return (
+    <figure
+      style={{ margin: 0, borderInlineStart: `3px solid ${accent.purple.mark}`, paddingInlineStart: 10, display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}
+      data-google-item="named"
+    >
+      <figcaption style={{ ...CAPS, marginBottom: 2 }}>From this chat's results</figcaption>
+      <span style={{ font: `600 13px/1.45 ${font.body}`, color: color.ink, overflowWrap: "anywhere", minWidth: 0 }} data-google-item-subject="">
+        {item.subject ? <Field text={item.subject} /> : <span style={absent}>— no subject</span>}
+        {item.subjectTruncated ? <span style={META}> (cut)</span> : null}
+      </span>
+      <span style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 6, font: `400 12px/1.5 ${font.body}`, color: color.inkDim, minWidth: 0 }} data-google-item-meta="">
+        <span style={{ minWidth: 0, overflowWrap: "anywhere" }} data-google-item-sender="">
+          {item.sender ? <Field text={item.sender} /> : <span style={absent}>— sender not given</span>}
+          {item.senderTruncated ? <span style={META}> (cut)</span> : null}
+        </span>
+        {item.date ? (
+          <>
+            <span aria-hidden="true">·</span>
+            <When date={item.date} style={META} />
+          </>
+        ) : null}
+      </span>
     </figure>
   );
 }
@@ -370,10 +441,11 @@ function TaintBanner() {
   );
 }
 
-/** Brain's question, Google's description and the inert arguments: shared by the pending card and the answered card's details. */
-function Request({ request, tainted, children }: { request: GoogleReadRequest; tainted?: boolean; children?: ReactNode }) {
+/** What follows Brain's question: the item, Google's description and the inert arguments, shared by the pending card and the answered card's details. */
+function Request({ request, item, tainted, children }: { request: GoogleReadRequest; item?: GoogleReadItem; tainted?: boolean; children?: ReactNode }) {
   return (
     <>
+      <Item operation={request.operation} item={item} />
       {tainted ? <TaintBanner /> : null}
       {request.message !== undefined && request.message !== "" ? <GoogleMessage text={request.message} truncated={request.messageTruncated} /> : null}
       <Arguments request={request} />
@@ -474,7 +546,7 @@ export function GoogleReadApprovalCard(p: GoogleReadApprovalCardProps) {
           {open ? (
             <>
               <h3 style={title}>{words.question}</h3>
-              <Request request={p.request} tainted={p.tainted}>
+              <Request request={p.request} item={p.item} tainted={p.tainted}>
                 {chosenLabel ? (
                   <p style={{ ...note, color: color.inkDim }} data-google-answer="">
                     You chose: {chosenLabel.known ? chosenLabel.text : <Field text={chosenLabel.text} />}
@@ -496,7 +568,7 @@ export function GoogleReadApprovalCard(p: GoogleReadApprovalCardProps) {
         <Chip label="Google asks" tone="amber" variant="soft" mono={false} />
       </div>
       <h3 style={title}>{words.question}</h3>
-      <Request request={p.request} tainted={p.tainted}>
+      <Request request={p.request} item={p.item} tainted={p.tainted}>
         <Choices request={p.request} onAnswer={p.onAnswer} />
       </Request>
     </div>

@@ -2,20 +2,61 @@
 import type { AgentBackend, ClientEnvironment, ServerMessage } from "@schlessera/brain-ui-sdk/server";
 import { createFixtureTurnHost } from "./turn-host-fixture.js";
 import { createUiDb } from "../../packages/ui-server/src/db/client.js";
-import { createPrincipal, isUsablePrincipal, resolvePrincipal } from "../../packages/ui-server/src/db/principals.js";
+import { createPrincipal, isUsablePrincipal, resolvePrincipal, type Principal } from "../../packages/ui-server/src/db/principals.js";
 import { createTurnBudgets } from "../../packages/ui-server/src/brain/turn-budgets.js";
 import { createStaticBackendRegistry } from "../../packages/ui-server/src/agent/backend.js";
 import { createSessionCatalog } from "../../packages/ui-server/src/ws/session-catalog.js";
 import { WsHost } from "../../packages/ui-server/src/ws/host.js";
 import { runSession } from "../../packages/ui-server/src/ws/run-session.js";
+import { handleToolApproval } from "../../packages/ui-server/src/ws/handlers/tool-permission.js";
+import { createGoogleToolsHost, googlePrincipalKind } from "../../packages/ui-server/src/google/host.js";
+import { createGoogleReadGrants } from "../../packages/ui-server/src/google/read-grants.js";
+import type { GoogleAvailabilityStatus } from "../../packages/ui-server/src/google/credential.js";
+import { fakeMcp, prompt } from "../../packages/common/tests/support/google-mcp.js";
+import { ithacaMail } from "../../packages/ui-server/tests/fixtures/google-host-fixture.js";
 
-export function historyHost(brainPath: string, backend: AgentBackend) {
+/** A governance policy enabling Gmail for the fixture account (#5268): the turn freezes it, and the host decides each read under it. */
+export const GMAIL_POLICY = "---\nschema_version: 1\ngoogle:\n  enabled: true\n  account: odysseus@example.com\n  services: [gmail]\n---\nIthaca's Gmail rules.\n";
+
+const AVAILABLE: GoogleAvailabilityStatus = { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" },
+  token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [],
+  connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus;
+
+/**
+ * The host Gmail tools over the loopback fake MCP server (#5268): the real
+ * tools host and, with `record`, the real read-approval store on the host's
+ * database, so a read's card names its mail from the chat's own results.
+ * Google asks before every read; the search is a last page, so no randomly
+ * minted cursor reaches a result.
+ */
+function gmailTools(db: ReturnType<typeof createUiDb>, brainPath: string, record: boolean) {
+  const mail = ithacaMail();
+  delete (mail.search_threads!.data as { nextPageToken?: string }).nextPageToken;
+  const counts = new Map<string, number>();
+  const fake = fakeMcp({ respond: (name, args) => {
+    const response = mail[`${name} ${args.threadId ?? args.messageId ?? args.draftId}`] ?? mail[name];
+    if (name === "list_labels") return response;
+    const key = `${name}:${args.threadId ?? args.messageId ?? args.query}`;
+    const n = counts.get(key) ?? 0; counts.set(key, n + 1);
+    return n % 2 === 0 ? { result: prompt() } : response;
+  } });
+  const kind = (id: string) => googlePrincipalKind(resolvePrincipal(db, id), "password", Date.now());
+  const reports: string[] = [];
+  const tools = createGoogleToolsHost({ credential: { status: async () => structuredClone(AVAILABLE), accessToken: async () => "loom", onInvalidToken: async () => false },
+    fetch: fake.fetch, principal: kind, untrusted: async () => {}, report: message => { reports.push(message); },
+    ...(record ? { readApprovals: { store: createGoogleReadGrants(db), brainId: brainPath, hostEpoch: "ithaca-history", policyHash: () => "ithaca-history-policy", answered() {} } } : {}) });
+  return { tools, owner: (principal: Principal) => kind(principal.id) === "owner", reports, calls: () => [...fake.calls], stop: () => fake.stop() };
+}
+
+export function historyHost(brainPath: string, backend: AgentBackend, options: { gmail?: { record: boolean } } = {}) {
   const db = createUiDb(":memory:");
   const principal = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
   const native = createFixtureTurnHost(brainPath, db);
   const budgets = createTurnBudgets(db, { resolve: () => null }, () => Date.parse("2026-07-12T00:00:00Z"));
+  const gmail = options.gmail ? gmailTools(db, brainPath, options.gmail.record) : undefined;
   const host = new WsHost({ ...native, brainPath, registry: createStaticBackendRegistry([backend], backend.id),
     catalog: createSessionCatalog(() => db), budgets, turnTimeoutMs: 30_000,
+    ...(gmail ? { googleTools: gmail.tools, googleOwner: gmail.owner } : {}),
     // Match application auth: every continuation reads the durable principal.
     isPrincipalAuthorized(id) {
       const current = resolvePrincipal(db, id);
@@ -23,7 +64,21 @@ export function historyHost(brainPath: string, backend: AgentBackend) {
     } });
   const authorization = host.coordinator.openAuthorization({ principalId: principal.id, valid: true, expiresAt: principal.expiresAt });
   const frames: ServerMessage[] = [];
-  host.clients.add({ send(text) { frames.push(JSON.parse(text)); } }, principal.id);
+  /** Each Google card in order: what it named (#5268), the payload's `item` or null, and the step that caused it (#5288), or null. */
+  const cards: { item: unknown; sourceToolUseId: string | null }[] = [];
+  const client = { send(text: string) {
+    const frame = JSON.parse(text) as ServerMessage;
+    frames.push(frame);
+    // The owner answers every card through the production handler, as the app's socket does.
+    if (gmail && frame.type === "tool_approval_request") queueMicrotask(() => { void answer(frame); });
+  } };
+  async function answer(frame: Extract<ServerMessage, { type: "tool_approval_request" }>) {
+    if (frame.kind === "google") cards.push({ item: (frame.input as { item?: unknown }).item ?? null, sourceToolUseId: frame.sourceToolUseId ?? null });
+    await handleToolApproval({ host, ws: client, requireEcho: false, connection: { principal: resolvePrincipal(db, principal.id)!, authorization } } as never,
+      { type: "tool_approval", toolUseId: frame.toolUseId, channel: "card", ...(frame.revision ? { revision: frame.revision } : {}),
+        ...(frame.kind === "google" ? { updatedInput: { choice: "ALLOW_ONCE" } } : {}) });
+  }
+  host.clients.add(client as never, principal.id);
   return {
     host, db, principalId: principal.id,
     async turn(text: string, client: ClientEnvironment, sessionId?: string): Promise<string> {
@@ -34,6 +89,8 @@ export function historyHost(brainPath: string, backend: AgentBackend) {
       return result.sessionId;
     },
     receipts() { return db.query("SELECT receipt FROM turn_budget_usage ORDER BY rowid").all(); },
-    async close() { host.close(); try { await native.close(); } finally { db.close(); } },
+    /** The Google side of the turns (#5268): what each card named, what the host reported and what the fake MCP server received. */
+    gmail: () => ({ cards: [...cards], reports: [...(gmail?.reports ?? [])], calls: gmail?.calls() ?? [] }),
+    async close() { host.close(); gmail?.stop(); try { await native.close(); } finally { db.close(); } },
   };
 }

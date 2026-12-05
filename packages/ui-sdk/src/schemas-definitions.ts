@@ -1463,6 +1463,7 @@ export const approvalDisplaySchema = z.looseObject({
 export const serverToolApprovalRequestSchema = z.looseObject({
   type: z.literal("tool_approval_request"),
   toolUseId: z.string().max(MAX_ID_CHARS),
+  sourceToolUseId: z.string().min(1).max(MAX_ID_CHARS).optional().catch(undefined),
   toolName: z.string(),
   input: z.record(z.string(), z.unknown()),
   description: z.string().optional(),

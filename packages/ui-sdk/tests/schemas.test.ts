@@ -6,6 +6,7 @@ import {
   serverToolApprovalRequestSchema,
   serverGoogleReadAnsweredSchema,
 } from "../src/schemas";
+import { GOOGLE_READ_APPROVAL_LIMITS, GOOGLE_READ_APPROVAL_SCHEMA } from "../src/tool-contracts/google";
 
 describe("clientMessageSchema", () => {
   test("accepts every legitimate frame kind", () => {
@@ -214,4 +215,35 @@ test("google read wire validates the bounded dialog and session answer", () => {
   const answer = { id: "answered-loom", sessionId: "ithaca", turnId: "voyage", at: 1783846800000, operation: "gmail.search", tool: "search_threads", choice: "ALLOW_ONCE", answeredBy: { kind: "grant", id: "grant-loom" }, approval: input };
   expect(serverGoogleReadAnsweredSchema.parse({ type: "google_read_answered", sessionId: "ithaca", turnId: "voyage", answer })).toMatchObject({ answer });
   expect(serverGoogleReadAnsweredSchema.safeParse({ type: "google_read_answered", answer: { ...answer, choice: "ALLOW_TOOL_ALWAYS" } }).success).toBe(false);
+});
+
+test("google read wire carries the mail a thread or message read is for, bounded, and only for those reads (#5268)", () => {
+  const read = { request: "read", operation: "gmail.thread.get", tool: "get_thread", arguments: { threadId: "19a0c3d2e4f50601", messageFormat: "FULL_CONTENT" },
+    choices: ["ALLOW_ONCE", "DENY_ONCE"], message: "Allow Brain to run get_thread?", sessionGrant: false };
+  const named = { known: true as const, subject: "Suitors at the hall", sender: "Penelope", date: "2026-07-12T08:00:00.000Z" };
+  const frame = (input: Record<string, unknown>) => ({ type: "tool_approval_request" as const, kind: "google" as const, toolUseId: "loom", toolName: "brain_google_gmail_read", input, rememberable: false });
+  for (const item of [named, { ...named, subject: null, sender: null, date: null }, { ...named, subjectTruncated: true, senderTruncated: true },
+    { ...named, subject: "s".repeat(GOOGLE_READ_APPROVAL_LIMITS.subjectChars), sender: "p".repeat(GOOGLE_READ_APPROVAL_LIMITS.senderChars) },
+    { known: false, reason: "not_returned" }, { known: false, reason: "unavailable" }]) {
+    expect(serverToolApprovalRequestSchema.safeParse(frame({ ...read, item })).success, `GOOGLE_ITEM_ACCEPTED: ${JSON.stringify(item).slice(0, 80)}`).toBe(true);
+  }
+  const message = { ...read, operation: "gmail.message.get", tool: "get_message", arguments: { messageId: "19a0c3d2e4f50602" } };
+  expect(serverToolApprovalRequestSchema.safeParse(frame({ ...message, item: named })).success, "GOOGLE_ITEM_MESSAGE_READ").toBe(true);
+  expect(GOOGLE_READ_APPROVAL_SCHEMA.parse({ ...read, item: named }).item, "the item survives parsing unchanged").toEqual(named);
+  const search = { ...read, operation: "gmail.search", tool: "search_threads", arguments: { query: "from:penelope" } };
+  const draft = { ...read, operation: "gmail.draft.get", tool: "get_draft", arguments: { draftId: "r-1234567890123456789" } };
+  for (const [label, input] of [
+    ["a search names no item", { ...search, item: named }],
+    ["a draft read names no item", { ...draft, item: { known: false, reason: "not_returned" } }],
+    ["subject past its bound", { ...read, item: { ...named, subject: "s".repeat(GOOGLE_READ_APPROVAL_LIMITS.subjectChars + 1) } }],
+    ["sender past its bound", { ...read, item: { ...named, sender: "p".repeat(GOOGLE_READ_APPROVAL_LIMITS.senderChars + 1) } }],
+    ["a date that is no RFC 3339 instant", { ...read, item: { ...named, date: "Sun, 12 Jul 2026 08:00" } }],
+    ["an unknown item that names something", { ...read, item: { known: false, reason: "not_returned", subject: "Suitors at the hall" } }],
+    ["an unknown item that does not say why (#5268 review F1)", { ...read, item: { known: false } }],
+    ["an unknown item with a reason the contract does not have", { ...read, item: { known: false, reason: "evicted" } }],
+    ["a named item missing a field", { ...read, item: { known: true, subject: "Suitors at the hall", sender: null } }],
+    ["a field the item does not have", { ...read, item: { ...named, viewUrl: "https://mail.example/loom" } }],
+  ] as const) {
+    expect(serverToolApprovalRequestSchema.safeParse(frame(input)).success, `GOOGLE_ITEM_REFUSED: ${label}`).toBe(false);
+  }
 });

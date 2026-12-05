@@ -183,7 +183,7 @@ export function escapes(root: HTMLElement): string[] {
   return out;
 }
 
-const CARD = "[data-gmail-results], [data-gmail-thread], [data-gmail-message], [data-gmail-labels], [data-google-read-approval]";
+const CARD = "[data-gmail-results], [data-gmail-thread], [data-gmail-message], [data-gmail-labels], [data-google-read-approval], [data-google-read-answered], [data-google-read-grants]";
 
 /** Every card the story drew, outermost only: a label list inside a card is part of that card. */
 export const cards = (canvasElement: HTMLElement) => [...canvasElement.querySelectorAll<HTMLElement>(CARD)].filter((el) => !el.parentElement?.closest(CARD));

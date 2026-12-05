@@ -175,6 +175,8 @@ export interface PermissionRequest {
   /** @internal Host-only live controller for Network taint cards (#4966, #3595). */
   networkCard?: NetworkCardController;
   toolUseId: string;
+  /** Causing tool call for a host-raised card; display correlation only. */
+  sourceToolUseId?: string;
   toolName: string;
   input: Record<string, unknown>;
   description?: string;
@@ -542,6 +544,8 @@ export interface BackendBridge {
    */
   google?(
     call: import("../tool-contracts/google.js").GoogleToolCall,
+    /** Runtime-issued causing call id; display correlation only, never authority. */
+    sourceToolUseId?: string,
   ): Promise<import("../tool-contracts/google.js").GoogleToolResult>;
   /**
    * Read one composer original the calling session was sent (#3154). The

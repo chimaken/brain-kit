@@ -142,12 +142,12 @@ export type GoogleHomeCheck =
  * ({@link googleHomeMask}).
  */
 export interface GoogleHomeMask {
-  /** The canonical home every worker view covers, or that no worker can reach ({@link unreachable}); null when boot laid no mask for it. */
+  /** The canonical home masked for the server identity, and masked or unreachable for the separate worker identity; null when boot laid none. */
   path: string | null;
   /**
-   * Boot laid no mask at {@link path} because no worker can reach it: an
-   * ancestor the separate worker identity cannot search. Each check confirms
-   * that still holds.
+   * Boot omitted this mask from the separate identity's list because that
+   * identity cannot search an ancestor. Each check confirms that still holds.
+   * Server-identity maintenance still needs an exact mask there.
    */
   unreachable?: true;
   /**
@@ -186,9 +186,9 @@ const RESTART = "so no worker view covers it. Restart the server.";
 /**
  * Checks a configured home: absolute; its symbolic links resolved; neither
  * inside nor holding any area; a directory; mode 0700; owned by the host
- * user; and still the directory boot held open and the worker masks cover
- * (or no worker can reach). The answer names the setting and the problem,
- * never the path. It never throws.
+ * user; and still the directory boot held open, masked for the server identity
+ * and masked or unreachable for the separate worker identity. The answer names
+ * the setting and the problem, never the path. It never throws.
  */
 export function checkGoogleHome(home: string | undefined, areas: readonly GoogleHomeArea[], options: GoogleHomeCheckOptions = {}): GoogleHomeCheck {
   if (!home) return refuse("home_unset", "is not set.");
@@ -261,14 +261,15 @@ function maskable(path: string, areas: readonly GoogleHomeArea[]): boolean {
 }
 
 /**
- * Whether a worker can reach `path`, and so needs a mask there. Always,
+ * Whether the separate worker identity can reach `path`, and needs a mask. Always,
  * without a separate worker identity. With one, the launcher widens a mask
  * whose ancestor that identity cannot search to the highest such ancestor
  * (`workerMaskCover`) and refuses every launch when that ancestor holds the
- * brain or the runtime; but no worker can pass that ancestor, so the place
+ * brain or the runtime; but that identity cannot pass the ancestor, so the place
  * needs no mask, and none is laid. A cover the launcher would refuse
  * (an ancestor linked, changed or owned by another user) counts as
- * unreachable too: laying it would refuse every launch.
+ * unreachable too: laying it would refuse every launch. This says nothing
+ * about maintenance running as the server, which needs an exact mask.
  */
 function reachable(path: string): boolean {
   try { return workerMaskCover(path) === path; } catch { return false; }
@@ -302,8 +303,9 @@ interface GoogleMaskOptions {
  * existing directory, its links resolved: a file mask over something every
  * worker runs would stop them all. Mode, owner and the check's own verdict do
  * not matter here, so a misplaced home inside the server's HOME, or one with
- * the wrong mode, is still covered while its check refuses it. A home no
- * worker can reach ({@link reachable}) gets no mask, and is marked so.
+ * the wrong mode, is still covered while its check refuses it. A home the
+ * separate identity cannot reach ({@link reachable}) is marked so; its exact
+ * path still goes to server-identity maintenance.
  */
 export function googleHomeMask(home: string | undefined, areas: readonly GoogleHomeArea[], options: GoogleMaskOptions = {}): GoogleHomeMask {
   if (!home || !isAbsolute(home)) return { path: null };
@@ -333,15 +335,15 @@ export const GOOGLE_DEFAULT_DIRS: readonly string[] = Object.freeze([BRAIN_GOOGL
  * the directory the default resolves to, its links resolved, so a default
  * linked elsewhere (outside HOME too) masks the directory `brain google`
  * would open. It is laid only for an existing directory where a mask is safe
- * ({@link maskable}: never into the brain) and a worker can reach
- * ({@link reachable}).
+ * ({@link maskable}: never into the brain). The separate identity's list omits
+ * unreachable homes ({@link reachable}); the server's list includes them.
  */
-function defaultMasks(serverHome: string | undefined, areas: readonly GoogleHomeArea[]): string[] {
+function defaultMasks(serverHome: string | undefined, areas: readonly GoogleHomeArea[], serverIdentity = false): string[] {
   if (!serverHome || !isAbsolute(serverHome) || canonical(serverHome) === "/") return [];
   return GOOGLE_DEFAULT_DIRS.flatMap(relative => {
     try {
       const path = canonical(join(serverHome, relative));
-      if (!maskable(path, areas) || !reachable(path)) return [];
+      if (!maskable(path, areas) || (!serverIdentity && !reachable(path))) return [];
       return lstatSync(path, { throwIfNoEntry: false })?.isDirectory() ? [path] : [];
     } catch { return []; }
   });
@@ -350,8 +352,10 @@ function defaultMasks(serverHome: string | undefined, areas: readonly GoogleHome
 /** Every Google mask boot lays, and what it laid for the configured home. */
 export interface GoogleWorkerMasks {
   home: GoogleHomeMask;
-  /** Exact worker masks: the configured home and the default homes under the server's HOME, each where it is safe and reachable. */
+  /** Separate-identity masks: the configured home and defaults, each where safe and reachable. */
   paths: readonly string[];
+  /** Exact masks for maintenance running as the server: also covers homes the separate identity cannot reach. */
+  serverPaths: readonly string[];
   /** Closes the descriptor a held home keeps open. Idempotent; a check after it refuses the home. */
   close(): void;
 }
@@ -369,20 +373,25 @@ function closeMask(mask: GoogleHomeMask): void {
  */
 export function googleWorkerMasks(home: string | undefined, layout: GoogleHomeLayout, options: GoogleMaskOptions = {}): GoogleWorkerMasks {
   let areas: GoogleHomeArea[];
-  try { areas = googleHomeAreas(layout); } catch { return { home: { path: null }, paths: [], close() {} }; }
+  try { areas = googleHomeAreas(layout); } catch { return { home: { path: null }, paths: [], serverPaths: [], close() {} }; }
   const mask = googleHomeMask(home, areas, options);
   let defaults: string[];
   try { defaults = defaultMasks(layout.serverHome, areas); } catch { defaults = []; }
-  return { home: mask, paths: [...new Set([...(mask.path && !mask.unreachable ? [mask.path] : []), ...defaults])], close: () => closeMask(mask) };
+  let serverDefaults: string[];
+  try { serverDefaults = defaultMasks(layout.serverHome, areas, true); } catch { serverDefaults = []; }
+  return { home: mask, paths: [...new Set([...(mask.path && !mask.unreachable ? [mask.path] : []), ...defaults])],
+    serverPaths: [...new Set([...(mask.path ? [mask.path] : []), ...serverDefaults])], close: () => closeMask(mask) };
 }
 
 /**
  * The cron runner's worker masks: the native manager's private paths and the
  * Google masks for its brain, database and HOME, as the server lays them. It
  * calls no Google endpoint and checks no home, so it holds nothing open.
+ * `serverIdentity` selects exact masks for any maintenance running as the server;
+ * pass no native paths there, since their existing widening stays unchanged.
  */
-export function cronWorkerMaskPaths(config: Pick<CronConfig, "googleHome" | "brainPath" | "dbPath" | "moduleDiscoveryEnv" | "childEnv">, privatePaths: readonly string[]): string[] {
+export function cronWorkerMaskPaths(config: Pick<CronConfig, "googleHome" | "brainPath" | "dbPath" | "moduleDiscoveryEnv" | "childEnv">, privatePaths: readonly string[], serverIdentity = false): string[] {
   // A sync job's SSH transport gets the job's environment.
   const google = googleWorkerMasks(config.googleHome, googleHostLayout({ brainPath: config.brainPath, dbPath: config.dbPath, serverHome: config.moduleDiscoveryEnv.HOME, transportEnv: config.childEnv }));
-  return [...privatePaths, ...google.paths];
+  return [...privatePaths, ...(serverIdentity ? google.serverPaths : google.paths)];
 }
