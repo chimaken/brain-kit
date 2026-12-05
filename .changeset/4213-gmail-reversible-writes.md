@@ -2,6 +2,8 @@
 "@schlessera/brain-common": minor
 "@schlessera/brain-ui-sdk": minor
 "@schlessera/brain-ui-server": minor
+"@schlessera/brain-ui-kit": minor
+"@schlessera/brain-ui-react": minor
 "@schlessera/brain": minor
 ---
 
