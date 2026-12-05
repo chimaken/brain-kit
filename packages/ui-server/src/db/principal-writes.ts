@@ -14,7 +14,8 @@ import { procedureCaller, registerWireErrors, type SqliteWriter } from "./write-
 import {
   createPrincipal, isLastSeenStale, isUsablePrincipal, PRINCIPAL_PRUNE_INTERVAL_MS, PrincipalCreatorNotUsableError,
   PrincipalCredentialNotFoundError, PrincipalLimitError, prunePrincipals, resolveAmbientPrincipal, resolvePrincipal,
-  touchLastSeen, ambientPrincipalId, type AmbientPrincipalSource, type CreatePrincipalInput, type Principal,
+  resolveSystemPrincipal, systemPrincipalId, touchLastSeen, ambientPrincipalId, type AmbientPrincipalSource,
+  type CreatePrincipalInput, type Principal,
 } from "./principals.js";
 
 export const url = import.meta.url;
@@ -24,6 +25,7 @@ export function setup(db: Database) {
     touch: (id: string, now: number) => touchLastSeen(db, id, now),
     prune: (now: number) => prunePrincipals(db, now),
     ambient: (source: AmbientPrincipalSource, identity: string, label: string) => resolveAmbientPrincipal(db, source, identity, label),
+    system: (identity: string, label: string) => resolveSystemPrincipal(db, { identity, label }),
     // A login prunes first, so expired rows never count against its cap.
     login(input: CreatePrincipalInput, now: number) { prunePrincipals(db, now); return createPrincipal(db, input); },
   };
@@ -45,6 +47,12 @@ export interface PrincipalWrites {
   ambient(source: AmbientPrincipalSource, identity: string, label: string): Principal | Promise<Principal>;
   /** A verified login's new principal, once it has committed. */
   login(input: CreatePrincipalInput): Promise<Principal>;
+  /**
+   * A system principal (#5507): read at once when it is current, created or
+   * relabelled where it commits, so the server's read-only app connection
+   * never writes it.
+   */
+  system(identity: string, label: string): Principal | Promise<Principal>;
 }
 
 const registered = new WeakMap<Database, PrincipalWrites>();
@@ -90,5 +98,11 @@ function createPrincipalWrites(db: Database, writer?: SqliteWriter): PrincipalWr
       return call("ambient", source, identity, label);
     },
     login: input => call("login", input, Date.now()),
+    system(identity, label) {
+      const existing = resolvePrincipal(db, systemPrincipalId(identity));
+      if (existing && existing.label === label && existing.kind === "system" && existing.authMethod === "ambient" && isUsablePrincipal(existing, Date.now()))
+        return existing;
+      return call("system", identity, label);
+    },
   };
 }
