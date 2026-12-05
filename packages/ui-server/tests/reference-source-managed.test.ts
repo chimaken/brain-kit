@@ -1715,3 +1715,62 @@ test("close(signal) rejects managedRequest stalled in initial pendingRecording w
     await f.close().catch(() => {});
   }
 });
+
+test("authority fences return to empty once no lease or acquisition holds their sources (#5398)", async () => {
+  const f = await fixture(), resolve = f.transport.resolve;
+  try {
+    const revisions = Array.from({ length: 12 }, (_, i) => `voyage-${i}`);
+    for (const [i, revision] of revisions.entries()) {
+      const acquisition = (turnId: string) => ({ turnId, egress: f.egress, current: () => f.state.current });
+      const held = await f.sources.request({ principalId: f.owner.id, repository, revision, acquisition: acquisition(`odysseus-${revision}`) });
+      try {
+        // Alternate a revision withdrawal (both domains) with a repository-wide denial.
+        f.transport.resolve = async () => ({ ok: false, reason: i % 2 ? "denied" : "missing", detail: "Poseidon sank this revision." });
+        await expect(f.sources.request({ principalId: f.owner.id, repository, revision, acquisition: acquisition(`odysseus-fence-${revision}`) }))
+          .rejects.toMatchObject({ code: i % 2 ? "unauthorized" : "missing" });
+        f.transport.resolve = resolve;
+        expect(() => held.assertAuthority(), "A_HELD_LEASE_IS_FENCED").toThrow();
+        expect(f.sources.authorityFenceKeys(), "A_LIVE_LEASE_KEEPS_ITS_FENCE").toBeGreaterThan(0);
+      } finally { f.transport.resolve = resolve; held.release(); }
+      expect(() => held.assertAuthority(), "A_RELEASED_LEASE_STAYS_FENCED").toThrow();
+    }
+    await f.sources.bindable(f.other.id);
+    expect(f.sources.authorityFenceKeys(), "AUTHORITY_FENCES_RETURN_TO_EMPTY").toBe(0);
+  } finally { f.transport.resolve = resolve; await f.close(); }
+});
+
+test("an acquisition that captured a key before its fence is still refused, and a released lease stays fenced once the key is forgotten (#5398)", async () => {
+  const f = await fixture(), arrived = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>(), observed = Promise.withResolvers<void>();
+  const publish = f.pool.poolPublish, open = f.github.open;
+  let earlier: Promise<{ lease?: Awaited<ReturnType<typeof f.request>>; error?: unknown }> | undefined, later: typeof earlier;
+  try {
+    const released = await f.request(); released.release();
+    expect(f.sources.authorityFenceKeys(), "NOTHING_HOLDS_A_RELEASED_SOURCE").toBe(0);
+    f.pool.poolPublish = async (...args) => { const result = await publish(...args); arrived.resolve(); await resume.promise; return result; };
+    earlier = f.sources.request({ principalId: f.owner.id, repository, revision: "return-home",
+      acquisition: { turnId: "odysseus-earlier-public-turn", egress: f.egress, current: () => f.state.current } })
+      .then(lease => ({ lease }), error => ({ error }));
+    await arrived.promise;
+    f.pool.poolPublish = publish;
+    // Its public and private revision and repository keys.
+    expect(f.sources.authorityFenceKeys(), "AN_IN_FLIGHT_ACQUISITION_HOLDS_ITS_KEYS").toBe(4);
+    // A newer private observation fences every public revision of the repository.
+    f.state.private = true; f.grant();
+    f.github.open = async input => {
+      try { return await open({ ...input, withdrawPublic: async () => { observed.resolve(); await input.withdrawPublic?.(); } }); }
+      finally { observed.resolve(); }
+    };
+    later = f.request().then(lease => ({ lease }), error => ({ error }));
+    await observed.promise;
+    await new Promise<void>(resolve => setImmediate(resolve));
+    resume.resolve();
+    expect((await earlier).error, "A_CAPTURE_BEFORE_THE_FENCE_IS_REFUSED").toMatchObject({ code: "unauthorized" });
+    (await later).lease?.release();
+    await f.sources.bindable(f.other.id);
+    expect(f.sources.authorityFenceKeys(), "FENCES_FORGOTTEN_ONCE_NOTHING_HOLDS_THEM").toBe(0);
+    expect(() => released.assertAuthority(), "A_RELEASED_LEASE_STAYS_FENCED_AFTER_ITS_KEY_IS_FORGOTTEN").toThrow();
+  } finally {
+    resume.resolve(); f.pool.poolPublish = publish; f.github.open = open;
+    (await earlier)?.lease?.release(); (await later)?.lease?.release(); await f.close();
+  }
+});

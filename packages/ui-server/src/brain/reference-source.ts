@@ -243,8 +243,33 @@ export function createReferenceSources(options: {
   }
   const leases = new Map<string, number>();
   const withdrawn = new Map<string, WithheldSource>();
-  /** A newer authority observation invalidates older managed requests, including before domain selection. */
+  /**
+   * A newer authority observation invalidates older managed requests, including before domain selection.
+   * A key lives only while something holds it (#5398): a lease or a managed
+   * acquisition that captured it, or a fence whose durable generation has not
+   * committed yet. Once none does, the durable generation each lease captured
+   * refuses anything this record would have, so the key is forgotten. Values
+   * come from one sequence and are compared by order, so a key forgotten and
+   * fenced again is always newer than every earlier capture.
+   */
   const authorityFences = new Map<string, number>();
+  const fenceHolds = new Map<string, number>();
+  let fenceSequence = 0;
+  /** Capture a key's fence and hold the key until the matching `releaseFence`. */
+  const holdFence = (key: string) => {
+    fenceHolds.set(key, (fenceHolds.get(key) ?? 0) + 1);
+    return authorityFences.get(key) ?? 0;
+  };
+  const releaseFence = (key: string) => {
+    const left = (fenceHolds.get(key) ?? 1) - 1;
+    if (left > 0) {
+      fenceHolds.set(key, left);
+      return;
+    }
+    fenceHolds.delete(key);
+    authorityFences.delete(key);
+  };
+  const fencedSince = (key: string, captured: number) => (authorityFences.get(key) ?? 0) > captured;
   /** In-flight withdrawals; an acquisition of the same source waits for its withdrawal to finish. */
   const withdrawals = new Map<string, Promise<void>>();
   /**
@@ -472,12 +497,14 @@ export function createReferenceSources(options: {
         "No usable authorized reference source exists.",
       );
     const key = sourceKey(source.domain, source.repository, source.revision);
-    const fence = authorityFences.get(key) ?? 0;
     const durable = sourceAuthority(db, source.domain, source.repository, source.revision);
+    // Held until release; a later check by a released lease still compares
+    // by order, and its durable generation covers a forgotten key.
+    const fence = holdFence(key);
     const assertAuthority = () => {
       if (closed || abandoned)
         throw new ReferenceSourceError("unavailable", "Reference sources are closed.");
-      if (fence !== (authorityFences.get(key) ?? 0) || withdrawn.has(key))
+      if (fencedSince(key, fence) || withdrawn.has(key))
         throw new ReferenceSourceError(
           suspended.has(key) ? "unavailable" : "unauthorized",
           "A newer observation invalidated this source's authority.",
@@ -512,6 +539,7 @@ export function createReferenceSources(options: {
     const release = () => {
       if (released) return;
       released = true;
+      releaseFence(key);
       const left = (leases.get(key) ?? 1) - 1;
       if (left > 0) {
         leases.set(key, left);
@@ -1070,9 +1098,24 @@ export function createReferenceSources(options: {
     );
   }
   function fenceSource(key: string): Promise<InvalidatedRoot[]> {
-    authorityFences.set(key, (authorityFences.get(key) ?? 0) + 1);
+    // Recorded even with no holder: until its durable generation commits, this
+    // record is all that refuses a released lease that captured the key earlier.
+    holdFence(key);
+    authorityFences.set(key, ++fenceSequence);
     const [domain, repository, revision] = splitKey(key);
-    return write("sourceFence", domain, authorityRepository(repository), revision, randomUUID());
+    const fenced = write(
+      "sourceFence",
+      domain,
+      authorityRepository(repository),
+      revision,
+      randomUUID(),
+    );
+    // A failed durable fence keeps the key for the life of the process.
+    fenced.then(
+      () => releaseFence(key),
+      () => {},
+    );
+    return fenced;
   }
   /** Repository metadata governs every cached or in-flight revision, not only the requested one. */
   function repositoryKeys(domain: string, repository: string, revision: string): string[] {
@@ -1442,16 +1485,6 @@ export function createReferenceSources(options: {
         ? AbortSignal.any([input.signal, controller.signal, closingController.signal])
         : AbortSignal.any([controller.signal, closingController.signal]);
     const id = context.operationId ?? randomUUID();
-    const publicFence = authorityFences.get(sourceKey(PUBLIC, repository.canonical, revision)) ?? 0;
-    const privateFence =
-      authorityFences.get(
-        sourceKey(privateDomain(input.principalId), repository.canonical, revision),
-      ) ?? 0;
-    const publicRepositoryFence =
-      authorityFences.get(sourceKey(PUBLIC, repository.canonical, "")) ?? 0;
-    const privateRepositoryFence =
-      authorityFences.get(sourceKey(privateDomain(input.principalId), repository.canonical, "")) ??
-      0;
     const publicAuthority = sourceAuthority(db, PUBLIC, repository.canonical, revision);
     const privateAuthority = sourceAuthority(
       db,
@@ -1459,16 +1492,29 @@ export function createReferenceSources(options: {
       repository.canonical,
       revision,
     );
+    // Held from here until the outer lifecycle settles, on every exit path.
+    const fenceKeys = [
+      sourceKey(PUBLIC, repository.canonical, revision),
+      sourceKey(privateDomain(input.principalId), repository.canonical, revision),
+      sourceKey(PUBLIC, repository.canonical, ""),
+      sourceKey(privateDomain(input.principalId), repository.canonical, ""),
+    ];
+    const [publicFence, privateFence, publicRepositoryFence, privateRepositoryFence] =
+      fenceKeys.map(holdFence) as [number, number, number, number];
     const assertFence = (domain: string) => {
       if (abandoned) {
         controller.abort(new ReferenceSourceError("cancelled", "Server shutting down."));
         return;
       }
       if (
-        (authorityFences.get(sourceKey(domain, repository.canonical, revision)) ?? 0) !==
-          (domain === PUBLIC ? publicFence : privateFence) ||
-        (authorityFences.get(sourceKey(domain, repository.canonical, "")) ?? 0) !==
-          (domain === PUBLIC ? publicRepositoryFence : privateRepositoryFence) ||
+        fencedSince(
+          sourceKey(domain, repository.canonical, revision),
+          domain === PUBLIC ? publicFence : privateFence,
+        ) ||
+        fencedSince(
+          sourceKey(domain, repository.canonical, ""),
+          domain === PUBLIC ? publicRepositoryFence : privateRepositoryFence,
+        ) ||
         !sourceAuthorityCurrent(db, domain === PUBLIC ? publicAuthority : privateAuthority)
       )
         controller.abort(
@@ -1827,6 +1873,7 @@ export function createReferenceSources(options: {
         throw failure;
       } finally {
         operations.delete(id);
+        for (const key of fenceKeys) releaseFence(key);
         scheduleSettle(...splitKey(operation.key), "managed source settle failed");
       }
     })();
@@ -2053,7 +2100,8 @@ export function createReferenceSources(options: {
           managed,
         );
         if (abandoned || !expired) return;
-        if (!managed) authorityFences.set(key, (authorityFences.get(key) ?? 0) + 1);
+        // Its durable generation has committed: only a holder needs the record.
+        if (!managed && fenceHolds.has(key)) authorityFences.set(key, ++fenceSequence);
         roots = expired;
       } else {
         roots = managed
@@ -2809,6 +2857,8 @@ export function createReferenceSources(options: {
       return track(work);
     },
     /** Operations admitted or waiting, for status reporting; private keys are not disclosed. */
+    /** Source keys with a process-local authority fence record or hold (#5398). */
+    authorityFenceKeys: () => new Set([...authorityFences.keys(), ...fenceHolds.keys()]).size,
     activity(): { active: number; waiting: number } {
       return { active, waiting: queue.length };
     },
