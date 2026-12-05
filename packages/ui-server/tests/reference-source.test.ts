@@ -1130,3 +1130,35 @@ describe("review regressions", () => {
     }
   });
 });
+
+test("unmanaged bind expiry keeps no fence once nothing holds its sources, and a lease released before it is refused by its durable generation (#5398)", async () => {
+  const { sources, state } = service({ limits: { validationMs: 600_000, refreshMs: 900_000 } });
+  const penelope = owner();
+  const revisions = ["main", ...Array.from({ length: 8 }, (_, i) => `voyage-${i}`)];
+  try {
+    const released: ReferenceSourceLease[] = [];
+    for (const revision of revisions) {
+      const lease = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision });
+      lease.release(); released.push(lease);
+    }
+    const held = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: "main" });
+    // Inside the bind margin, still valid, and the check cannot renew it: bind preparation fences each source's current validation.
+    clock += 600_000 - 30_000;
+    state.unavailable = true;
+    await sources.bindable(penelope.id);
+    state.unavailable = false;
+    expect(() => held.assertAuthority(), "A_HELD_LEASE_IS_REFUSED_AFTER_BIND_EXPIRY").toThrow("A newer observation invalidated this source's authority.");
+    expect(sources.authorityFenceKeys(), "ONLY_THE_HELD_SOURCE_KEEPS_ITS_FENCE").toBe(1);
+    held.release();
+    expect(sources.authorityFenceKeys(), "UNMANAGED_FENCES_RETURN_TO_EMPTY").toBe(0);
+    // A fresh validation restores the same root; the lease released before the fence still names it.
+    const victim = released[1]!;
+    const renewed = await sources.request({ principalId: penelope.id, repository: PUBLIC, revision: victim.revision });
+    try {
+      expect(renewed.rootId, "REVALIDATION_RESTORES_THE_SAME_ROOT").toBe(victim.rootId);
+      expect(() => victim.assertAuthority(), "A_RELEASED_LEASE_IS_REFUSED_BY_ITS_DURABLE_GENERATION_AFTER_ITS_KEY_IS_FORGOTTEN")
+        .toThrow("A newer durable observation invalidated this source's authority.");
+      expect(() => renewed.assertAuthority(), "THE_RENEWED_LEASE_STAYS_VALID").not.toThrow();
+    } finally { renewed.release(); }
+  } finally { await sources.close(); }
+});

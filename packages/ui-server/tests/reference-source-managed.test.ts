@@ -12,7 +12,7 @@ import type { TurnRun } from "../src/ws/session-run/types";
 import { holdSiblingEvidence } from "./helpers/pending-sibling-evidence";
 import { createGitHubReferenceAccess } from "../src/brain/github-reference-access";
 import { githubReferenceRepository } from "../src/brain/github-reference-identity";
-import { createReferenceSources } from "../src/brain/reference-source";
+import { createReferenceSources, ReferenceSourceError } from "../src/brain/reference-source";
 import type { ReferenceTransport } from "../src/brain/reference-transport";
 import { createUiDb } from "../src/db/client";
 import { createPrincipal, revokePrincipal } from "../src/db/principals";
@@ -25,6 +25,7 @@ import { registerReferenceWrites } from "../src/brain/reference-writes";
 import { createReferenceWorktrees } from "../src/brain/reference-worktrees";
 import { sourceWrites } from "../src/brain/reference-source-writes";
 import * as probe from "./fixtures/write-worker-probe";
+import { until } from "../../../tests/helpers/until";
 
 const repository = "https://github.com/odysseus/ithaca", commit = "a".repeat(40), tree = "b".repeat(40), brain = "ithaca-brain";
 let root: string, tls: ReturnType<typeof fixtureTls>;
@@ -1730,17 +1731,17 @@ test("authority fences return to empty once no lease or acquisition holds their 
         await expect(f.sources.request({ principalId: f.owner.id, repository, revision, acquisition: acquisition(`odysseus-fence-${revision}`) }))
           .rejects.toMatchObject({ code: i % 2 ? "unauthorized" : "missing" });
         f.transport.resolve = resolve;
-        expect(() => held.assertAuthority(), "A_HELD_LEASE_IS_FENCED").toThrow();
+        expect(() => held.assertAuthority(), "A_HELD_LEASE_IS_FENCED").toThrow(ReferenceSourceError);
         expect(f.sources.authorityFenceKeys(), "A_LIVE_LEASE_KEEPS_ITS_FENCE").toBeGreaterThan(0);
       } finally { f.transport.resolve = resolve; held.release(); }
-      expect(() => held.assertAuthority(), "A_RELEASED_LEASE_STAYS_FENCED").toThrow();
+      expect(() => held.assertAuthority(), "A_RELEASED_LEASE_STAYS_REFUSED").toThrow(ReferenceSourceError);
     }
     await f.sources.bindable(f.other.id);
     expect(f.sources.authorityFenceKeys(), "AUTHORITY_FENCES_RETURN_TO_EMPTY").toBe(0);
   } finally { f.transport.resolve = resolve; await f.close(); }
 });
 
-test("an acquisition that captured a key before its fence is still refused, and a released lease stays fenced once the key is forgotten (#5398)", async () => {
+test("an acquisition that captured a key before its fence is still refused, and a withdrawn released lease stays refused (#5398)", async () => {
   const f = await fixture(), arrived = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>(), observed = Promise.withResolvers<void>();
   const publish = f.pool.poolPublish, open = f.github.open;
   let earlier: Promise<{ lease?: Awaited<ReturnType<typeof f.request>>; error?: unknown }> | undefined, later: typeof earlier;
@@ -1769,7 +1770,8 @@ test("an acquisition that captured a key before its fence is still refused, and 
     (await later).lease?.release();
     await f.sources.bindable(f.other.id);
     expect(f.sources.authorityFenceKeys(), "FENCES_FORGOTTEN_ONCE_NOTHING_HOLDS_THEM").toBe(0);
-    expect(() => released.assertAuthority(), "A_RELEASED_LEASE_STAYS_FENCED_AFTER_ITS_KEY_IS_FORGOTTEN").toThrow();
+    // Withdrawn and gone from the catalog; the unmanaged bind-expiry test proves the durable refusal alone.
+    expect(() => released.assertAuthority(), "A_WITHDRAWN_RELEASED_LEASE_STAYS_REFUSED").toThrow("This source publication is no longer authoritative.");
   } finally {
     resume.resolve(); f.pool.poolPublish = publish; f.github.open = open;
     (await earlier)?.lease?.release(); (await later)?.lease?.release(); await f.close();
@@ -1806,6 +1808,14 @@ test("an in-flight acquisition is refused by a fence whose durable generation ha
     await denied.promise;
     await new Promise<void>(next => setImmediate(next));
     f.transport.resolve = resolve;
+    // A third acquisition holds the same keys while it waits for admission, then gives up:
+    // another holder's release must not forget a key the paused acquisition still holds.
+    const cancel = new AbortController();
+    const waiting = f.sources.request({ principalId: f.other.id, repository, revision: "main", signal: cancel.signal,
+      acquisition: { turnId: "telemachus-waiting-turn", egress: f.secondEgress, current: () => true } }).then(() => "admitted", error => error);
+    await until(() => f.sources.activity().waiting === 1, "the third acquisition waiting for admission");
+    cancel.abort();
+    expect(await waiting, "THE_WAITING_ACQUISITION_RELEASES_ITS_HOLDS").toMatchObject({ code: "cancelled" });
     resume.resolve();
     expect(await fenced.promise, "IN_PROCESS_FENCE_REFUSES_BEFORE_THE_DURABLE_COMMIT").toBe("refused");
     unblock(); await gate;
