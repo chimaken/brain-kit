@@ -15,7 +15,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:
 import { join, resolve } from "node:path";
 import { GOOGLE_GENERATION_FILE, GoogleTokenError } from "@schlessera/brain-common/internal/google-token";
 import { openGoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
-import { GMAIL_CONFIRMATION_NOT_SHOWN, gmailDraftFingerprint, type GmailWriteConfirmationState } from "@schlessera/brain-common/internal/google-mcp";
+import { GMAIL_CONFIRMATION_NOT_SHOWN, gmailDraftFingerprint, type GmailWriteConfirmationState, type McpDraft } from "@schlessera/brain-common/internal/google-mcp";
 import { GMAIL_LIMITS, type GoogleError, type GooglePolicy, type GoogleRoutingVerdict } from "@schlessera/brain-common/internal/google-operations";
 import { GOOGLE_RESULT_SCHEMAS, type GoogleToolCall, type GoogleToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
@@ -489,6 +489,22 @@ test("host send's edited approval is refused, and nothing is sent or reserved", 
   expect(await f.call(sendCall(draftId)), "HOST_SEND_EDITED_REFUSED").toMatchObject({ ok: false, error: { code: "approval_declined", reason: "edited" } });
   const digest = (f.cards[0]!.input as SendCardInput).payload.message.digest;
   expect([f.mailbox.sent.length, f.ledger.sentDigest(ACCOUNT, digest)], "HOST_SEND_EDITED_NOTHING_SENT").toEqual([0, null]);
+});
+
+test("host send whose draft changes while its card is open refuses after the card: nothing sent, nothing reserved", async () => {
+  const cases: [string, (draft: McpDraft) => void, Pick<GoogleError, "code" | "reason">][] = [
+    ["the body", draft => { draft.plaintextBody = "Send the suitors home."; }, { code: "policy_denied", reason: "prepared_changed" }],
+    ["a recipient", draft => { draft.ccRecipients = ["medon@example.com"]; }, { code: "policy_denied", reason: "prepared_changed" }],
+    ["a whitespace-only HTML part", draft => { draft.htmlBody = " \n\t "; }, { code: "draft_not_displayable", reason: "send_draft_has_html" }],
+  ];
+  for (const [name, change, error] of cases) {
+    const f = fixture();
+    const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+    f.answer(async () => { change(f.mailbox.drafts.get(draftId)!); return { behavior: "allow" }; });
+    expect(await f.call(sendCall(draftId)), `HOST_SEND_CHANGED_REFUSED ${name}`).toMatchObject({ ok: false, error });
+    const digest = (f.cards[0]!.input as SendCardInput).payload.message.digest;
+    expect([f.cards.length, f.writes().length, f.ledger.sentDigest(ACCOUNT, digest)], `HOST_SEND_CHANGED_NOTHING_SENT ${name}`).toEqual([1, 0, null]);
+  }
 });
 
 test("host send lock: a draft save while the send card is open refuses, and a save card answered after a send locked the draft refuses", async () => {

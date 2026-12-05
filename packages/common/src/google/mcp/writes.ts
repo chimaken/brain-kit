@@ -464,7 +464,8 @@ async function prepareUpdate(ctx: GmailWriteContext, input: GmailDraftInput, pro
   const labels = await read.targetLabels(current.labelIds ?? [], current.threadId);
   // `update_draft` merges (#4213 F4): it drops an HTML part when a plain body is
   // sent and drops every attachment it is not sent, so such a draft is refused.
-  if (current.htmlBody?.trim()) undisplayable("update_draft_has_html",
+  // Any HTML part, even one of only whitespace: the update keeps it, and the card draws only text.
+  if (current.htmlBody) undisplayable("update_draft_has_html",
     "This draft has an HTML part, which a plain-text update would drop; nothing was changed.");
   if (!isGmailMessageId(current.messageId)) return undisplayable();
   // The draft read names no attachments; its message read does.
@@ -594,7 +595,8 @@ export async function prepareGmailSend(ctx: GmailWriteContext, draftId: string):
     labels = [...labels, ...threadLabels];
     if (thread.messages.some(message => message.id !== draft.messageId)) replyThreadId = draft.threadId;
   } else if (ctx.hiddenLabels.length > 0) missing();
-  if (draft.htmlBody?.trim() || stored.htmlBody?.trim()) unsendable("send_draft_has_html",
+  // Any HTML part, even one of only whitespace: Gmail shows that part, and the send carries only text.
+  if (draft.htmlBody || stored.htmlBody) unsendable("send_draft_has_html",
     "This draft has an HTML part, which a plain-text send would drop. Nothing was sent.");
   if ((stored.attachments?.length ?? 0) > 0 || (stored.attachmentIds?.length ?? 0) > 0) unsendable("send_draft_has_attachments",
     "This draft has attachments, which brain-kit does not send. Nothing was sent.");

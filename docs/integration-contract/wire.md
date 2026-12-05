@@ -4272,7 +4272,11 @@ the MCP transport proves Google never ran (it answered `dispatched: false`:
 nothing left, or Google's confirmation was declined or its answer never left)
 releases the reservation with the cause `mcp/not_dispatched`
 (`PRE_REQUEST_FAILURES`, `packages/common/src/google/pre-request.ts`) and
-answers its own refusal. Every other failure after the request keeps the
+answers its own refusal; when that release cannot be recorded it answers
+`outcome_unknown/digest_failure_recording_failed` (nothing was sent, and the
+digest stays pending, so that input is never sent). Every other failure after
+the request, a definite refusal from Google such as `forbidden/http_403`
+included, keeps the
 digest pending and answers `outcome_unknown` saying the send may have gone;
 an ambiguous send is never retried (#4657). A confirmed send records its
 digest as sent; when that record fails it answers

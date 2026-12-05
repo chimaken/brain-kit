@@ -131,6 +131,17 @@ test("a send binds exactly the send_message input its card shows, never a draftI
   expect(h.seen.admits, "SEND_ONE_ADMISSION").toBe(1);
   // The draft stays where it is: there is no draft-delete tool, and nothing else was called.
   expect([s.mailbox.drafts.has(draftId), s.writes().length], "SEND_DRAFT_STAYS").toEqual([true, 1]);
+  // Several recipients per field keep the draft's order and case, on the card and in the input sent.
+  const many = setup();
+  const order = { toRecipients: ["telemachus@example.com", "Penelope@example.com"], ccRecipients: ["medon@example.com", "eumaeus@example.com"],
+    bccRecipients: ["philoetius@example.com", "eurycleia@example.com"] };
+  const ordered = await prepareGmailSend(many.ctx, hallDraft(many, order));
+  expect((["to", "cc", "bcc"] as const).map(field => ordered.payload.message[field].map(m => m.address)), "SEND_CARD_RECIPIENT_ORDER")
+    .toEqual([order.toRecipients, order.ccRecipients, order.bccRecipients]);
+  await ordered.execute(hooks().value);
+  const input = many.writes()[0]!.params.arguments as { to: string[]; cc: string[]; bcc: string[] };
+  expect([input.to, input.cc, input.bcc], "SEND_INPUT_RECIPIENT_ORDER").toEqual([order.toRecipients, order.ccRecipients, order.bccRecipients]);
+  expect(ordered.digest, "SEND_DIGEST_RECIPIENT_ORDER").toBe(sha256(sortedJson(input)));
 });
 
 test("a draft alone in its own thread is a new conversation: no replyThreadId is sent", async () => {
@@ -163,6 +174,7 @@ test("a draft send_message cannot carry exactly refuses before any card, and not
   const atLimit = "\u{1F6F6}".repeat(GMAIL_LIMITS.draftBodyChars);
   for (const [name, over, reason] of [
     ["html", { htmlBody: "<p>Keep the suitors at the hall.</p>" }, "send_draft_has_html"],
+    ["whitespace-only html", { htmlBody: " \n\t " }, "send_draft_has_html"],
     ["attachments", { attachmentIds: ["map"] }, "send_draft_has_attachments"],
     ["body over the bound", { plaintextBody: `${atLimit}x` }, "send_body_too_large"],
     ["body the input refuses", { plaintextBody: "Keep the suitors\u0007 at the hall." }, "send_body_not_plain"],

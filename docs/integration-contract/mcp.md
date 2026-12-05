@@ -2416,9 +2416,14 @@ exists; inputs and results follow Google's public reference.
   never sends it again). When the transport proves Google ran nothing (the
   request never left, or Google asked to confirm and the host declined or its
   answer never left), the reservation is released and the call answers that
-  failure. Anything else may have reached Google: the digest stays pending,
-  the call answers `outcome_unknown` saying the send may have gone, and it is
-  never retried (#4657).
+  failure; if the release cannot be recorded, the call answers
+  `outcome_unknown/digest_failure_recording_failed`: nothing was sent, but the
+  digest stays pending, so that input is never sent. Anything else may have
+  reached Google: the digest stays pending, the call answers `outcome_unknown`
+  saying the send may have gone, and it is never retried (#4657). This holds
+  for a definite refusal from Google too, such as `forbidden/http_403`: unlike
+  a reversible write, which keeps that code, a send answers
+  `outcome_unknown`, because only the transport's proof releases a digest.
 - **The draft stays.** Google's server has no draft-delete tool, so a sent
   draft stays in Drafts; the recorded digest refuses to send it again
   unchanged, from it or from any draft with the same fields. The result is
@@ -2427,8 +2432,12 @@ exists; inputs and results follow Google's public reference.
   draft refuses `draft_locked/draft_locked`, whether it starts while the card
   is open or its own card is answered after the lock was taken, and a second
   send of it refuses the same way. After the card, the host reads the draft
-  again under the account's write lock; any change refuses
-  `policy_denied/prepared_changed`.
+  again under the account's write lock; any change to what the card showed
+  or to the facts its decision used (the input, the recipients, the labels)
+  refuses `policy_denied/prepared_changed`, and a draft that became
+  unsendable refuses as before any card. A change that alters neither, such
+  as a draft alone in its thread moving to another thread of its own, sends
+  exactly what was shown.
 - **Trash** takes the message ids (a thread resolved to its messages, at most
   25 and at most `limits.items_per_call`), pre-reads each like a modify, with
   the same hidden-label and hidden-thread refusals, and makes one

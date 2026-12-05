@@ -431,6 +431,7 @@ test("an update that would clear a field, or drop an HTML part or attachments, r
   const cases = [
     ["clear", {}, { body: "" }, { code: "invalid_input", reason: "update_would_clear" }],
     ["html", { htmlBody: "<p>The ship is ready.</p>" }, { body: "The ship sails." }, { code: "draft_not_displayable", reason: "update_draft_has_html" }],
+    ["whitespace-only html", { htmlBody: " \n\t " }, { body: "The ship sails." }, { code: "draft_not_displayable", reason: "update_draft_has_html" }],
     ["attachments", { attachmentIds: ["map"] }, { body: "The ship sails." }, { code: "draft_not_displayable", reason: "update_draft_has_attachments" }],
   ] as const;
   for (const [name, draft, change, error] of cases) {

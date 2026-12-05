@@ -361,8 +361,8 @@ google:
   syntax, comments and quoted local parts refused, domains compared in
   lower-case ASCII (punycode) with no subdomain match. Anything it cannot parse
   refuses.
-- **`self`** resolves from the account's primary address and verified send-as
-  aliases, cached per process, so personal addresses stay out of the file.
+- **`self`** resolves to the connected account's address, the only address a
+  send goes from (#4214), so personal addresses stay out of the file.
 - **An address, not an alias.** `account` names the connected account by one
   plain address, read through the address parser; `auto` is refused. The
   account's identity comes from connect (§10), and the host compares the two.
