@@ -156,21 +156,27 @@ export function StatusIndicator(p: StatusIndicatorProps) {
   // a first mount and detached while the trigger is hidden (#5265, #5481).
   // The target starts as the document's body and follows the trigger's own
   // document as the trigger attaches (the same body, so no second render);
-  // the scheme is taken there too, and stays unset while it is the body's,
-  // which the portalled content inherits anyway (so no second render either).
-  // Both stay while the trigger is out, so open details are still placed,
-  // in the trigger's scheme, when the trigger comes back.
+  // it stays while the trigger is out, so open details are still placed when
+  // the trigger comes back. The scheme is taken as the trigger attaches and
+  // again as a tooltip or details are asked for (a theme may have changed
+  // since), in the trigger's scheme when it comes back; it stays unset while
+  // it is the body's, which the portalled content inherits anyway, so a plain
+  // mount renders once.
   const [portal, setPortal] = useState<HTMLElement | null>(() => typeof document === "undefined" ? null : document.body);
   const [scheme, setScheme] = useState<string | undefined>(undefined);
-  const attach = useCallback((node: HTMLButtonElement | null) => {
-    assignRef(trigger, node);
-    if (!node) return;
-    setPortal(node.ownerDocument.body);
+  const takeScheme = useCallback((node: HTMLElement) => {
     const view = node.ownerDocument.defaultView;
     if (!view) return;
     const own = view.getComputedStyle(node).colorScheme;
     setScheme(own === view.getComputedStyle(node.ownerDocument.body).colorScheme ? undefined : own);
-  }, [trigger]);
+  }, []);
+  const attach = useCallback((node: HTMLButtonElement | null) => {
+    assignRef(trigger, node);
+    if (!node) return;
+    setPortal(node.ownerDocument.body);
+    takeScheme(node);
+  }, [trigger, takeScheme]);
+  const retakeScheme = () => { if (trigger.current) takeScheme(trigger.current); };
   const returnFocus = () => trigger.current?.isConnected ? trigger.current : p.returnFocus?.() ?? null;
   // Exactly one live region exists: inside the modal while it is open (the
   // rest of the page is inert then), beside the trigger otherwise.
@@ -182,7 +188,9 @@ export function StatusIndicator(p: StatusIndicatorProps) {
       type="button" ref={attach} className="bk-control bk-status-indicator-btn"
       aria-label={name} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-details`} aria-describedby={shown ? `${id}-tooltip` : undefined}
       {...triggerProps}
-      onClick={openDetails}>
+      onPointerEnter={(event) => { retakeScheme(); triggerProps.onPointerEnter(event); }}
+      onFocus={() => { retakeScheme(); triggerProps.onFocus(); }}
+      onClick={() => { retakeScheme(); openDetails(); }}>
       <span className="bk-status-glyph" aria-hidden="true"><Icon icon={s.icon} size={20} /></span>
       {count > 1 && <span className="bk-status-count" aria-hidden="true">{count}</span>}
     </button>}

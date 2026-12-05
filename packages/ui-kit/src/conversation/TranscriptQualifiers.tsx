@@ -85,20 +85,23 @@ export function TranscriptQualifiers(p: TranscriptQualifiersProps) {
   const name = [vocabulary[p.kind].role, source, ...(p.kind === "recognized" ? ["unverified"] : []), ...(p.kind === "generated" ? [`playback ${p.playback ?? "unknown"}`] : []), ...(p.restored ? ["restored"] : []), ...(p.unsaved ? ["unsaved"] : [])].join("; ") + ". Transcript details.";
   const returnFocus = () => trigger.current?.isConnected ? trigger.current : anchor.current?.isConnected ? anchor.current : owner?.returnFocus() ?? null;
   const portal = trigger.current?.ownerDocument.body;
-  // The trigger's colour scheme is kept in state, taken as the trigger
-  // attaches, never read off its ref during render (#5481). It stays unset
-  // while it is the body's, which the portalled content inherits anyway, so
-  // a plain mount renders once.
+  // The trigger's colour scheme is kept in state, never read off its ref
+  // during render (#5481): taken as the trigger attaches and again as a
+  // tooltip or details are asked for (a theme may have changed since). It
+  // stays unset while it is the body's, which the portalled content inherits
+  // anyway, so a plain mount renders once.
   const [scheme, setScheme] = useState<string | undefined>(undefined);
-  const attach = useCallback((node: HTMLButtonElement | null) => {
-    assignRef(trigger, node);
-    if (!node) return;
+  const takeScheme = useCallback((node: HTMLElement) => {
     const view = node.ownerDocument.defaultView;
     if (!view) return;
     const own = view.getComputedStyle(node).colorScheme;
     setScheme(own === view.getComputedStyle(node.ownerDocument.body).colorScheme ? undefined : own);
-  }, [trigger]);
-  const opened = () => { anchor.current = trigger.current?.closest<HTMLElement>("[data-arrival-key],[data-transcript-anchor]") ?? null; if (trigger.current) owner?.onRead(trigger.current); openDetails(); };
+  }, []);
+  const attach = useCallback((node: HTMLButtonElement | null) => {
+    assignRef(trigger, node);
+    if (node) takeScheme(node);
+  }, [trigger, takeScheme]);
+  const opened = () => { anchor.current = trigger.current?.closest<HTMLElement>("[data-arrival-key],[data-transcript-anchor]") ?? null; if (trigger.current) { owner?.onRead(trigger.current); takeScheme(trigger.current); } openDetails(); };
   const control = p.trigger === "reveal"
     ? <button
       // raw-button: kit — The reveal stop is clipped at rest, not hidden, so browse mode still finds it.
@@ -113,7 +116,8 @@ export function TranscriptQualifiers(p: TranscriptQualifiersProps) {
       type="button" ref={attach} className="bk-control bk-transcript-qualifiers" data-transcript-qualifiers={p.kind}
       aria-label={name} aria-haspopup="dialog" aria-expanded={open} aria-controls={`${id}-details`} aria-describedby={shown ? `${id}-tooltip` : undefined}
       {...triggerProps}
-      onFocus={() => { if (trigger.current) owner?.onRead(trigger.current); triggerProps.onFocus(); }}
+      onPointerEnter={(event) => { if (trigger.current) takeScheme(trigger.current); triggerProps.onPointerEnter(event); }}
+      onFocus={() => { if (trigger.current) { owner?.onRead(trigger.current); takeScheme(trigger.current); } triggerProps.onFocus(); }}
       onClick={opened}>
       <span className="bk-transcript-glyphs" aria-hidden="true">{keys.map(key => <Icon key={key} icon={vocabulary[key].icon} size={14} />)}</span>
     </button>;

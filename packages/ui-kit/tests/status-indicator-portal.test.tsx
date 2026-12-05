@@ -41,7 +41,7 @@ beforeAll(() => {
   // The components read the scheme through the trigger's own window.
   Object.defineProperty(win, "getComputedStyle", { configurable: true, writable: true, value: scheme });
 });
-afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; win.document.body.innerHTML = ""; });
+afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; win.document.body.innerHTML = ""; win.document.documentElement.removeAttribute("data-theme"); });
 afterAll(() => {
   for (const [key, descriptor] of saved) {
     if (descriptor) Object.defineProperty(globalThis, key, descriptor);
@@ -112,4 +112,71 @@ test("transcript qualifiers in the page's own scheme mount in one render, and th
   expect(commits(qualifiers), "PLAIN_QUALIFIERS_MOUNT_RENDERS_ONCE").toBe(1);
   act(() => { host.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!.click(); });
   expect(qualifierScheme(), "PLAIN_TRANSCRIPT_DETAILS_TAKE_THE_PAGE_SCHEME").toBe("dark");
+});
+
+/** A theme changed after the trigger mounted: a tooltip or details asked for since take the scheme as it is now. */
+const scope = () => host.querySelector<HTMLElement>("[data-theme]")!;
+const indicatorTrigger = () => host.querySelector<HTMLButtonElement>("button[aria-haspopup=dialog]")!;
+const tooltipScheme = () => scheme(document.body.querySelector("[role=tooltip]")!).colorScheme;
+/** Past the hint's 300 ms hover/focus delay. */
+const pastHintDelay = () => act(async () => { await Bun.sleep(350); });
+
+test("status details opened after the trigger's scope changed theme take its scheme as it is now (#5481)", () => {
+  render(lightDraft("visible"));
+  scope().setAttribute("data-theme", "dark");
+  act(() => { indicatorTrigger().click(); });
+  expect(detailsScheme(), "DETAILS_TAKE_THE_SCOPE_AS_IT_IS_NOW").toBe("dark");
+});
+
+test("status details stay in a pinned scope's scheme when the page's theme changes around it (#5481)", () => {
+  // The scope matches the page at mount, so nothing is set; then the page turns light.
+  render(<div data-theme="dark">{draft("visible")}</div>);
+  document.documentElement.setAttribute("data-theme", "light");
+  act(() => { indicatorTrigger().click(); });
+  expect(detailsScheme(), "DETAILS_KEEP_THE_PINNED_SCOPE").toBe("dark");
+});
+
+test("a status tooltip shown after the trigger's scope changed theme takes its scheme as it is now (#5481)", async () => {
+  render(lightDraft("visible"));
+  scope().setAttribute("data-theme", "dark");
+  act(() => { indicatorTrigger().focus(); });
+  await pastHintDelay();
+  expect(tooltipScheme(), "TOOLTIP_TAKES_THE_SCOPE_AS_IT_IS_NOW").toBe("dark");
+});
+
+/** A mouse moving onto `element`, as React reads it (from `pointerover`). */
+const hover = (element: Element) => act(() => { element.dispatchEvent(new win.PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }) as unknown as Event); });
+
+test("a status tooltip shown on hover after the trigger's scope changed theme takes its scheme as it is now (#5481)", async () => {
+  render(lightDraft("visible"));
+  scope().setAttribute("data-theme", "dark");
+  hover(indicatorTrigger());
+  await pastHintDelay();
+  expect(tooltipScheme(), "HOVER_TOOLTIP_TAKES_THE_SCOPE_AS_IT_IS_NOW").toBe("dark");
+});
+
+test("a transcript tooltip shown on hover after the trigger's scope changed theme takes its scheme as it is now (#5481)", async () => {
+  render(<div data-theme="light">{qualifiers}</div>);
+  scope().setAttribute("data-theme", "dark");
+  hover(indicatorTrigger());
+  await pastHintDelay();
+  expect(tooltipScheme(), "TRANSCRIPT_HOVER_TOOLTIP_TAKES_THE_SCOPE_AS_IT_IS_NOW").toBe("dark");
+});
+
+test("transcript details and tooltip shown after the trigger's scope changed theme take its scheme as it is now (#5481)", async () => {
+  render(<div data-theme="light">{qualifiers}</div>);
+  scope().setAttribute("data-theme", "dark");
+  act(() => { indicatorTrigger().focus(); });
+  await pastHintDelay();
+  expect(tooltipScheme(), "TRANSCRIPT_TOOLTIP_TAKES_THE_SCOPE_AS_IT_IS_NOW").toBe("dark");
+  scope().setAttribute("data-theme", "light");
+  act(() => { indicatorTrigger().click(); });
+  expect(qualifierScheme(), "TRANSCRIPT_DETAILS_TAKE_THE_SCOPE_AS_IT_IS_NOW").toBe("light");
+});
+
+test("transcript details stay in a pinned scope's scheme when the page's theme changes around it (#5481)", () => {
+  render(<div data-theme="dark">{qualifiers}</div>);
+  document.documentElement.setAttribute("data-theme", "light");
+  act(() => { indicatorTrigger().click(); });
+  expect(qualifierScheme(), "TRANSCRIPT_DETAILS_KEEP_THE_PINNED_SCOPE").toBe("dark");
 });
