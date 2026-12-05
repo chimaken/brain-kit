@@ -8,7 +8,7 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "fs";
 import { dirname, join, resolve } from "path";
 import { tempDirs } from "../../tests/helpers/temp";
-import { BASELINE, compare, lintGate, type BaselineEntry, type Site } from "../check-react-ratchet";
+import { BASELINE, compare, lintGate, lintSites, type BaselineEntry, type Site } from "../check-react-ratchet";
 
 const ROOT = resolve(import.meta.dir, "../..");
 /** The pinned binary, run directly: the test preload rewrites a spawned `bun x` into a package-script lookup. */
@@ -112,4 +112,16 @@ test("the real oxlint run fails on a new render-phase ref read naming its site, 
   const listed = runGate(tree([entry("packages/ui-react/src/chat/oar.tsx", 1)]));
   expect(listed.out, "SUMMARY").toBe("React ratchet: 0 of 1 ui-react/ui-kit files held at zero; 1 grandfathered entries in 1 files (sites: react/refs 1, react/set-state-in-effect 0).");
   expect(listed.code, "LISTED_SITE_PASSES").toBe(0);
+});
+
+test("only the two ratcheted rules are counted, whatever else oxlint reports", () => {
+  // A stand-in for oxlint that reports one ratcheted site among other rules' diagnostics.
+  const root = tempDir("react-ratchet-stub-");
+  const report = { diagnostics: [
+    { code: "react(jsx-key)", message: "Missing key", filename: HELM, labels: [{ span: { line: 2, column: 3 } }] },
+    { code: "eslint(no-empty)", message: "Empty block", filename: HELM, labels: [{ span: { line: 4, column: 1 } }] },
+    { code: "react(refs)", message: "Cannot access refs during render", filename: HELM, labels: [{ span: { line: 3, column: 5 } }] },
+  ] };
+  writeFileSync(join(root, "oxlint-stub.ts"), `console.log(${JSON.stringify(JSON.stringify(report))});\n`);
+  expect(lintSites(root, [HELM], [process.execPath, join(root, "oxlint-stub.ts")]), "OTHER_RULES_NOT_COUNTED").toEqual([site(HELM, 3)]);
 });
