@@ -25,6 +25,11 @@ describe("the refused shapes", () => {
       'const { Database } = require("bun:sqlite");',
       'const { Database } = await import("bun:sqlite");',
       'export { Database } from "bun:sqlite";',
+      'const { Database } = createRequire(import.meta.url)("bun:sqlite");',
+      'const load = createRequire(import.meta.url); const { Database } = load("bun:sqlite");',
+      'const { Database } = import.meta.require("bun:sqlite");',
+      'const { Database } = process.getBuiltinModule("bun:sqlite");',
+      'const { Database } = globalThis.require("bun:sqlite");',
     ]) {
       const text = `// The harbour's ledger.\n${binding}\nexport const open = (path: string) => path;\n`;
       expect({ binding, findings: run(text).map(f => ({ file: f.file, line: f.line })) }).toEqual({ binding, findings: [{ file: FILE, line: 2 }] });

@@ -4,7 +4,8 @@
 // `session_history` frame through the real client handler into the store and
 // renders what the store holds. Queries come from `render()`, never `screen`
 // — see tests/render/dom.ts for why.
-import { unregisterAskUserListDom } from "./ask-user-list-dom.js";
+import { registerAskUserListDom, unregisterAskUserListDom } from "./ask-user-list-dom.js";
+registerAskUserListDom();
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";

@@ -2,7 +2,8 @@
 // answer attached to the assistant message as kit blocks, and the message
 // bubble drawing them — no markdown bullet list anywhere. Queries come from
 // `render()`, never `screen` — see tests/render/dom.ts for why.
-import { unregisterStatsAnswerDom } from "./stats-answer-dom.js";
+import { registerStatsAnswerDom, unregisterStatsAnswerDom } from "./stats-answer-dom.js";
+registerStatsAnswerDom();
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { cleanup, render, fireEvent } from "@testing-library/react";

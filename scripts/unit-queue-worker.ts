@@ -106,9 +106,9 @@ export function startWorkQueueServer(
   const dispose = () => {
     if (closed) return;
     closed = true;
-    try { listener?.stop(true); } catch {}
-    try { unlinkSync(socketPath); } catch {}
-    try { closeSync(dirFd); } catch {}
+    try { listener?.stop(true); } catch { /* the listener stopped already */ }
+    try { unlinkSync(socketPath); } catch { /* the socket file is gone already */ }
+    try { closeSync(dirFd); } catch { /* the directory closed already */ }
   };
   try {
     listener = Bun.listen<Peer>({

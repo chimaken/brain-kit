@@ -96,6 +96,42 @@ describe("draft identity", () => {
     }
   });
 
+  test("after a sign-out's reset, with or without a release first, the new-chat view is never handed an id it had before (#5412)", () => {
+    for (const end of ["reset", "release then reset"] as const) {
+      const { s, state } = store();
+      state().setSupport(true);
+      // The page's first new-chat id, sent as a new chat: the host's row for it is a tombstone now.
+      const initial = state().idFor(null);
+      const handed = new Set([initial]);
+      state().edit(initial, null, { text: "Which harbour is safest?" });
+      state().saved(initial, { revision: 1, edit: state().drafts[initial]!.edit, sessionId: null, attachmentIds: [], updatedAt: 1 }, new Map());
+      state().beginSend({ requestId: `req-${end}`, draftId: initial, sessionId: null, text: "Which harbour is safest?", attachments: [], message: message("Which harbour is safest?") }, "Which harbour is safest?");
+      state().accepted(`req-${end}`, ITHACA);
+      state().newChat();
+      handed.add(state().idFor(null));
+      if (end !== "reset") {
+        state().release();
+        handed.add(state().idFor(null));
+      }
+      // Every state a subscriber sees from the reset on names a new id.
+      const seen: string[] = [];
+      const stop = s.subscribe((next) => { seen.push(next.idFor(null)); });
+      s.setState(s.getInitialState(), true);
+      stop();
+      const after = state().idFor(null);
+      expect([...handed].includes(after), `after a ${end}, the new-chat view is handed a new id`).toBe(false);
+      expect(seen.filter((id) => handed.has(id)), `no state after a ${end} hands an earlier id`).toEqual([]);
+      // A read still changes nothing.
+      let notified = 0;
+      const count = s.subscribe(() => { notified++; });
+      const before = s.getState();
+      expect(state().idFor(null)).toBe(after);
+      expect(notified, "a read notifies nobody").toBe(0);
+      expect(s.getState(), "a read changes nothing").toBe(before);
+      count();
+    }
+  });
+
   test("Send again and an abandoned send leave no editable target behind (#5264)", () => {
     const { state } = store();
     const id = state().idFor(RAFT);

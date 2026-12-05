@@ -31,12 +31,6 @@
   },
   {
     "rule": "react/refs",
-    "file": "packages/ui-kit/src/conversation/TranscriptQualifiers.tsx",
-    "count": 4,
-    "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"
-  },
-  {
-    "rule": "react/refs",
     "file": "packages/ui-kit/src/decisions/AskUserRankCard.tsx",
     "count": 4,
     "reason": "grandfathered at #5265; fix incrementally, no big-bang sweep"

@@ -3,7 +3,8 @@
 // clamped output. Each test clicks the control a person would and reads what
 // reached the clipboard. Queries come from `render()`, never `screen` — see
 // tests/render/dom.ts for why.
-import { unregisterCopyControlDom } from "./copy-control-dom.js";
+import { registerCopyControlDom, unregisterCopyControlDom } from "./copy-control-dom.js";
+registerCopyControlDom();
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
