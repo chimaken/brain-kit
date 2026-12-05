@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent } from "react";
 import { GOOGLE_MAIL_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { googleMailApprovalProps } from "./google-mail-approval.js";
-import { ApprovalCard, GoogleMailApprovalCard, googleApprovalKeys } from "@schlessera/brain-ui-kit";
+import { ApprovalCard, GoogleMailApprovalCard, GoogleUnreadableApprovalCard, googleApprovalKeys } from "@schlessera/brain-ui-kit";
 import { useBrainUiRoot } from "../../root-context.js";
 import { awaitsDecision, offersAlwaysAllow, useChatStore, type ToolCall } from "../../stores/chat-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
@@ -72,7 +72,13 @@ export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: 
     {google ? <GoogleMailApprovalCard {...googleMailApprovalProps(google)} shortcuts={printKeys}
       onAllow={onApproval ? () => decide(true) : undefined} onDeny={onApproval ? () => decide(false) : undefined}
       {...(onApproval && google.effect === "reversible" && (google.tainted ? google.offers.allow_for_session : google.offers.allow_always)
-        ? { onStanding: () => google.tainted ? decide(true, undefined, true) : decide(true, true) } : {})} /> : <ApprovalCard tool={toolCall.name} target={target} toolIcon="approval"
+        ? { onStanding: () => google.tainted ? decide(true, undefined, true) : decide(true, true) } : {})} />
+      // A Google request this client reads as neither a read nor a mail write can only be refused (#5471).
+      // The host refuses any approval of it, so the kit card draws no allow.
+      : toolCall.approvalKind === "google" ? <GoogleUnreadableApprovalCard restored={toolCall.restored}
+        {...(printKeys ? { shortcuts: { deny: boundKeys.deny } } : {})} onDeny={onApproval ? () => decide(false) : undefined}>
+        {Input ? <Input tool={toolCall} /> : null}
+      </GoogleUnreadableApprovalCard> : <ApprovalCard tool={toolCall.name} target={target} toolIcon="approval"
       badge={`Approval needed${apifyRun ? " · paid run" : ""}${toolCall.restored ? " · restored" : ""}`}
       {...(apifyApprovalTarget(toolCall) !== null ? { allowLabel: "Allow once" } : {})}
       {...(github ? { allowLabel: github.allowLabel, denyLabel: github.denyLabel } : {})}

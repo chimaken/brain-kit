@@ -1,7 +1,7 @@
 import { registerGoogleApprovalDom, unregisterGoogleApprovalDom } from "./google-approval-dom.js";
 registerGoogleApprovalDom();
 import { afterAll, afterEach, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
 import type { ClientMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { GOOGLE_MAIL_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
@@ -17,7 +17,9 @@ import { GMAIL_TOOL_NAMES } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { googleApproval } from "../fixtures/google-approval.js";
 
 const roots: BrainUiRoot[] = [];
-afterEach(() => { cleanup(); for (const root of roots.splice(0)) root.dispose(); });
+/** Undone after each test, last first: a socket scene's connection lease and the `WebSocket` it replaced. */
+const teardowns: (() => void)[] = [];
+afterEach(() => { cleanup(); for (const undo of teardowns.splice(0).reverse()) undo(); for (const root of roots.splice(0)) root.dispose(); });
 afterAll(unregisterGoogleApprovalDom);
 function scene(input: Record<string, unknown> = googleApproval(), timeline = false, sessionId: string | null = null, surface?: "actions" | "subagent" | "restored") {
   const root = createBrainUiRoot({ storage: null, request: async () => { throw new Error("No approval lookup"); } });
@@ -98,13 +100,103 @@ test("reversible a plus a press sends exactly one frame", () => {
   expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
   expect(s.card()).toBeNull();
 });
-test("parse failure keeps raw input visible and answerable with no standing flag", () => {
-  const s = scene({ operation: "gmail.modify", payload: { message_ids: ["invalid"] } });
-  expect(s.view.container.textContent).toContain("invalid");
-  expect(s.view.container.textContent).toContain("Approval needed");
-  expect(s.view.queryByRole("button", { name: /Always allow|for this chat/ })).toBeNull();
-  fireEvent.click(s.view.getByRole("button", { name: "Allow" }));
-  expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
+/** The host's end of the socket (#5471): what the real client sent, and the frames the host delivers. */
+class HostSocket {
+  static last: HostSocket | undefined;
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onclose: ((event: CloseEvent) => void) | null = null;
+  onerror: (() => void) | null = null;
+  readonly sent: string[] = [];
+  constructor(readonly url = "") { HostSocket.last = this; }
+  send(data: string): void { this.sent.push(data); }
+  close(code = 1000, reason = ""): void { if (this.readyState === 3) return; this.readyState = 3; this.onclose?.({ code, reason } as CloseEvent); }
+  open(): void { this.readyState = 1; this.onopen?.(); }
+  deliver(frame: unknown): void { this.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent); }
+}
+
+/** A `google` card this client reads as neither a read nor a mail write, and that does not name itself a read (#5471). */
+const UNREADABLE = { operation: "gmail.modify", payload: { message_ids: ["invalid"] } };
+const DENIAL: Extract<ClientMessage, { type: "tool_denial" }> = { type: "tool_denial", toolUseId: "google-card", message: "Denied by user", channel: "card" };
+
+/**
+ * The open chat "ithaca" on a connected client (#5471). The turn arrives over the socket. The card enters
+ * where the client hands frames on (`connection.handleServerMessage`), because the socket's frame schema
+ * drops a `google` request that parses as neither shape. The card, its drill-in or its subagent step
+ * answers through the chat's reply path (`replyToToolApproval`, as `ChatPage` binds it) and the client's
+ * own `send`. `answers` is each approval or denial that reached the socket.
+ */
+function socketScene(input: Record<string, unknown>, surface: "card" | "timeline" | "subagent") {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "WebSocket");
+  Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: HostSocket });
+  teardowns.push(() => { if (descriptor) Object.defineProperty(globalThis, "WebSocket", descriptor); else Reflect.deleteProperty(globalThis, "WebSocket"); });
+  const root = createBrainUiRoot({ storage: null, request: async () => { throw new Error("No approval lookup"); } });
+  roots.push(root);
+  root.stores.chat.getState().setActiveSession("ithaca");
+  teardowns.push(root.connection.connect());
+  const socket = HostSocket.last!;
+  act(() => {
+    socket.open();
+    socket.deliver({ type: "text_delta", text: "Tidying the hall's mail", sessionId: "ithaca", turnId: "turn-ithaca" });
+    root.connection.flushChatDeltas();
+    root.connection.handleServerMessage({ type: "tool_approval_request", sessionId: "ithaca", turnId: "turn-ithaca", toolUseId: "google-card", toolName: "brain_google_gmail_modify", input, kind: "google" });
+  });
+  const span = { spanId: "ithaca-agent", runId: "ithaca-run", kind: "subagent" as const, origin: "session" as const, name: "Agent", startedAt: 0 };
+  const child = { ...span, spanId: "google-card", parentSpanId: span.spanId, kind: "tool" as const, name: "gmail" };
+  root.stores.activity.setState({ spans: { [span.runId]: { [span.spanId]: span, [child.spanId]: child } }, spanRun: { [span.spanId]: span.runId, [child.spanId]: child.runId } });
+  const decide = (id: string, approved: boolean, always?: boolean, choice?: boolean | { choice: string; forSession?: boolean }) =>
+    replyToToolApproval(root, "ithaca", frame => root.connection.send(frame), id, approved, always, choice);
+  function View() {
+    const messages = useChatStore(s => activeChat(s).messages);
+    const calls = messages.flatMap(m => m.toolCalls);
+    if (surface === "subagent") return <SubagentView spanId={span.spanId} onApproval={decide} />;
+    return surface === "timeline" ? <ToolCallTimeline live toolCalls={calls} onApproval={decide} /> : calls[0] ? <ToolPermissionCard toolCall={calls[0]} onApproval={decide} /> : null;
+  }
+  const view = render(<BrainUiProvider root={root}><View /><textarea data-composer /></BrainUiProvider>);
+  const answers = () => socket.sent.map(frame => JSON.parse(frame) as ClientMessage).filter(frame => frame.type === "tool_approval" || frame.type === "tool_denial");
+  return { view, decide, answers, card: () => view.container.querySelector<HTMLElement>("[data-approval-card]") };
+}
+
+test.each(["card", "timeline", "subagent"] as const)("parse failure keeps raw input visible and offers only Deny, which sends one denial (%s)", surface => {
+  const s = socketScene(UNREADABLE, surface);
+  const card = s.card();
+  expect(card, "UNREADABLE_CARD_DRAWN").not.toBeNull();
+  expect(card!.textContent, "UNREADABLE_RAW_INPUT").toContain("invalid");
+  expect(card!.textContent, "UNREADABLE_APPROVAL_NEEDED").toContain("Approval needed");
+  expect(within(card!).queryAllByRole("button").map(button => button.getAttribute("aria-label") ?? button.textContent), "UNREADABLE_ONLY_DENY").toEqual(["Don't allow"]);
+  fireEvent.click(within(card!).getByRole("button", { name: "Don't allow" }));
+  expect(s.answers(), "UNREADABLE_DENY_SENDS_ONE_DENIAL").toEqual([DENIAL]);
+  expect(s.card(), "UNREADABLE_SETTLED_BY_DENIAL").toBeNull();
+});
+test.each([
+  ["neither shape", UNREADABLE],
+  ["a read it cannot read", { request: "read", operation: "gmail.thread.get", payload: { thread: "invalid" } }],
+] as const)("no path sends an approval for a Google card that parses as %s, and its denial still goes", (_shape, input) => {
+  const s = socketScene(input, "card");
+  for (const [always, choice] of [[undefined, undefined], [true, undefined], [undefined, true], [true, true], [undefined, { choice: "ALLOW_ONCE" }]] as const) {
+    let accepted: unknown;
+    act(() => { accepted = s.decide("google-card", true, always, choice); });
+    expect(accepted, `UNREADABLE_ALLOW_REFUSED ${JSON.stringify([always, choice])}`).toBe(false);
+  }
+  expect(s.answers(), "UNREADABLE_NO_APPROVAL_FRAME").toEqual([]);
+  expect(s.card(), "UNREADABLE_STILL_ANSWERABLE").not.toBeNull();
+  let denied: unknown;
+  act(() => { denied = s.decide("google-card", false); });
+  expect(denied, "UNREADABLE_DENIAL_ACCEPTED").toBe(true);
+  expect(s.answers(), "UNREADABLE_DENIAL_AFTER_REFUSED_ALLOW").toEqual([DENIAL]);
+});
+test("a readable mail card on the same socket still offers Allow and sends one approval", () => {
+  const s = socketScene(googleApproval(), "card");
+  fireEvent.click(s.card()!.querySelector<HTMLElement>("[data-kit-approval-actions] [role=button]")!);
+  expect(s.answers(), "READABLE_MAIL_ALLOW_SENDS").toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
+});
+// The chat store marks a card raised with no live turn on screen restored; the socket scene's turn is live.
+test.each([true, false])("a Google card the app cannot read says restored on the card only when the chat marked it, restored=%p", restored => {
+  const card = restored ? scene(UNREADABLE, false, "ithaca", "restored").card() : socketScene(UNREADABLE, "card").card();
+  expect(card, "UNREADABLE_CARD_DRAWN").not.toBeNull();
+  expect(within(card!).queryByText("restored") !== null, "UNREADABLE_RESTORED_ON_CARD").toBe(restored);
+  expect(card!.querySelector("[data-google-unreadable-approval]"), "UNREADABLE_KIT_CARD_WIRED").not.toBeNull();
 });
 test("parse failure has an unknown effect, so no single-key allow, but d denies", () => {
   const s = scene({ operation: "gmail.draft.send", payload: { message_ids: ["invalid"] } });
@@ -222,6 +314,20 @@ test("a failed send leaves the card answerable for a later press", () => {
   fireEvent.click(allow);
   expect(s.sent).toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card" }]);
 });
+test.each([[true, true], [false, true], [true, false]] as const)("a Google card the app cannot read prints d only with a fine pointer (%p) and setting (%p)", (fine, enabled) => {
+  const descriptor = Object.getOwnPropertyDescriptor(window, "matchMedia");
+  Object.defineProperty(window, "matchMedia", { configurable: true, value: (query: string) => ({
+    matches: query === "(any-pointer: fine)" && fine, media: query, addEventListener() {}, removeEventListener() {},
+  }) });
+  try {
+    const s = scene(UNREADABLE); act(() => s.root.stores.ui.getState().setSingleKeyShortcuts(enabled));
+    const deny = within(s.card()).getByRole("button", { name: "Don't allow" });
+    expect(deny.querySelector("span")?.textContent, "UNREADABLE_DENY_KEY_PRINTED").toBe(fine && enabled ? "Don't allow d" : "Don't allow");
+  } finally {
+    cleanup();
+    if (descriptor) Object.defineProperty(window, "matchMedia", descriptor); else Reflect.deleteProperty(window, "matchMedia");
+  }
+});
 test.each(["gmail.modify", "gmail.draft.save"] as const)("reversible %s can deny with d", operation => {
   const s = scene(googleApproval(operation)); fireEvent.keyDown(s.card(), { key: "d" });
   expect(s.sent).toEqual([{ type: "tool_denial", toolUseId: "google-card", message: "Denied by user", channel: "card" }]);
@@ -272,7 +378,7 @@ for (const surface of ["card", "timeline", "restored", "actions", "subagent"] as
   expect(s.sent, "GOOGLE_UI_CROSS_ANSWER_NO_FRAME").toEqual([]);
   if (shape === "read" && (surface === "timeline" || surface === "restored")) {
     fireEvent.click(s.view.getByRole("button", { name: /^Allow once$/ }));
-    expect(s.sent).toHaveLength(1);
+    expect(s.sent, "GOOGLE_READ_ALLOW_ONCE_SENDS_ITS_CHOICE").toEqual([{ type: "tool_approval", toolUseId: "google-card", updatedInput: { choice: "ALLOW_ONCE" }, turnId: "turn-ithaca", channel: "card" }]);
     expect(s.view.container.querySelector("[data-google-read-approval][data-answered]")?.textContent ?? "", "GOOGLE_READ_TIMELINE_RECEIPT").toContain("Allowed once");
   }
   if (surface === "actions") {

@@ -40,8 +40,12 @@ export function replyToToolApproval(root: BrainUiRoot, sessionId: string | null,
   const forSession = typeof choice === "boolean" ? choice : undefined;
   const mail = pending.approvalKind === "google" ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(pending.input) : null;
   if (pending.approvalKind === "google" && google && !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.input).success) return false;
-  // Revalidate at dispatch against the current request. Generic Google cards
-  // and invalid, unoffered or conflicting standing choices grant only once.
+  // Nothing allows a Google request this client reads as neither a read nor a mail write (#5471).
+  // The host refuses any approval of it (`handleToolApproval`, packages/ui-server/src/ws/handlers/tool-permission.ts),
+  // so only its denial is sent.
+  if (approved && mail && !mail.success && !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.input).success) return false;
+  // Revalidate at dispatch against the current request. Invalid, unoffered
+  // or conflicting standing choices grant only once.
   const standing = mail?.success && mail.data.effect === "reversible" && !(always && forSession)
     ? mail.data.tainted
       ? forSession && mail.data.offers.allow_for_session ? { forSession: true as const } : {}

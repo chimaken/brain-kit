@@ -236,6 +236,8 @@ export "." (./src/index.ts)
   type GoogleRecipientMatch
   type GoogleStandingAction
   type GoogleStandingOffers
+  GoogleUnreadableApprovalCard
+  type GoogleUnreadableApprovalCardProps
   type GraphEdge
   type GraphLegendItem
   type GraphNode
@@ -2206,6 +2208,17 @@ signatures (every public export and the types it is made of)
     export interface GoogleStandingOffers {
         allowAlways: boolean;
         allowForSession: boolean;
+    }
+  GoogleUnreadableApprovalCard (packages/ui-kit/src/google/GoogleUnreadableApprovalCard.tsx)
+    export function GoogleUnreadableApprovalCard(p: GoogleUnreadableApprovalCardProps): import("react").JSX.Element;
+  GoogleUnreadableApprovalCardProps (packages/ui-kit/src/google/GoogleUnreadableApprovalCard.tsx)
+    export interface GoogleUnreadableApprovalCardProps {
+        children?: ReactNode;
+        restored?: boolean;
+        shortcuts?: {
+            deny: string;
+        };
+        onDeny?: () => void;
     }
   GraphEdge (packages/ui-kit/src/agents/GraphView.tsx)
     export type GraphEdge = [

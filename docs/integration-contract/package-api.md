@@ -1170,6 +1170,14 @@ character shown as its marker.
   operation, grantedAt, expiresAt, answeredCount, limit, state? }`, where both
   times are a `GmailDate` and `state` is `"live" | "ending" | "ended" |
   "unverified"` (absent means live).
+- `GoogleUnreadableApprovalCard` (`GoogleUnreadableApprovalCardProps`,
+  `packages/ui-kit/src/google/GoogleUnreadableApprovalCard.tsx`): the card for
+  a `google` request the client reads as neither a read nor a mail write
+  (#5471). Optional `children` (the raw input, drawn by the caller),
+  `restored` (a "restored" chip in its head), `shortcuts` (`{ deny }`, the
+  key printed after Don't allow) and `onDeny()`. Its one decision is Don't
+  allow, and it draws nothing that allows; without `onDeny` it cannot be
+  pressed. Raw input wider than the card scrolls sideways inside it.
 
 `@schlessera/brain-ui-react` adds no export name; three of its exported types
 carry the read approvals:

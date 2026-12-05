@@ -122,6 +122,7 @@ import * as googleAllowances from "../../stories/google/GoogleAllowanceList.stor
 import * as gReadApproval from "../../stories/google/GoogleReadApprovalCard.stories.js";
 import * as gReadAnswered from "../../stories/google/GoogleReadAnsweredLine.stories.js";
 import * as gReadGrants from "../../stories/google/GoogleReadGrantList.stories.js";
+import * as gUnreadable from "../../stories/google/GoogleUnreadableApprovalCard.stories.js";
 import * as commandPalette from "../../stories/desktop/CommandPalette.stories.js";
 import * as sideRail from "../../stories/desktop/SideRail.stories.js";
 import * as iconButton from "../../stories/primitives/IconButton.stories.js";
@@ -713,6 +714,12 @@ const GOOGLE_READ: [story: unknown, name: string, width: 320 | 760 | 1280, heigh
   [gReadApproval.SearchIgnoresItem, "google-read-item-search", 760, 600],
   [gReadApproval.ItemUnavailable, "google-read-item-unavailable", 760, 680],
   [gReadApproval.ItemUnavailableNarrow, "google-read-item-unavailable-phone", 320, 820],
+  // A Google approval the app cannot read (#5471): the words, the raw input and
+  // Don't allow only, with the deny key printed, and the restored chip.
+  [gUnreadable.Pending, "google-unreadable", 760, 360],
+  [gUnreadable.PendingNarrow, "google-unreadable-phone", 320, 480],
+  [gUnreadable.DenyKeyPrinted, "google-unreadable-key", 760, 360],
+  [gUnreadable.RestoredNarrow, "google-unreadable-restored-phone", 320, 480],
 ];
 
 // Google's reads answered without a card and the chat's read grants (#5215),
