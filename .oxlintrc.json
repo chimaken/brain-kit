@@ -48,8 +48,10 @@
         // A render reads no clock and declares no component (#5265).
         "react/purity": "error",
         "react/static-components": "error",
-        // React-compiler-alignment rules whose fixes are refactors, not
-        // check-only adoption; revisit deliberately, not via a lint gate.
+        // Off here on purpose: scripts/check-react-ratchet.ts enforces both per
+        // file against scripts/react-ratchet-baseline.json (zero in every file
+        // it does not list), and reporting them here too would fail the
+        // grandfathered files (#5265).
         "react/set-state-in-effect": "off",
         "react/refs": "off"
       }
