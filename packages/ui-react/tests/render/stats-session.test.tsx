@@ -3,7 +3,8 @@
 // again from replayed history, and marked on screen when it is not kept.
 // The root talks to a fake socket, so what is asserted is the frames this
 // client actually sent and the store they left behind.
-import { unregisterStatsSessionDom } from "./stats-session-dom.js";
+import { registerStatsSessionDom, unregisterStatsSessionDom } from "./stats-session-dom.js";
+registerStatsSessionDom();
 
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, render } from "@testing-library/react";

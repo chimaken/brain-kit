@@ -5,10 +5,15 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act } from "react";
 
-if (!GlobalRegistrator.isRegistered) {
-  GlobalRegistrator.register();
+/** Registers happy-dom; called at import and again by a repeated evaluation of the test file. */
+export function registerDictationSettingsSaveDom(): void {
+  if (!GlobalRegistrator.isRegistered) {
+    GlobalRegistrator.register();
+  }
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 }
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+registerDictationSettingsSaveDom();
 
 export async function unregisterDictationSettingsSaveDom(): Promise<void> {
   if (GlobalRegistrator.isRegistered) {

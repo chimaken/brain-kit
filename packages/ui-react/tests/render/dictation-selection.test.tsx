@@ -3,7 +3,8 @@
 // services; discovery, the session request and the ASR clients are fakes on
 // the root, so no microphone and no network are involved. The real-browser
 // proof against mounted server routes is dictation-selection-runtime.test.ts.
-import { unregisterDictationSelectionDom } from "./dictation-selection-dom.js";
+import { registerDictationSelectionDom, unregisterDictationSelectionDom } from "./dictation-selection-dom.js";
+registerDictationSelectionDom();
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
