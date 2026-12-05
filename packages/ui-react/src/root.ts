@@ -171,7 +171,11 @@ export function createRoot(
           if (recovery) return unavailable;
           throw new DOMException("Account context changed", "AbortError");
         }
-        if (!auth && error instanceof Error && error.name === "ApiRequestError" && "status" in error && error.status === 401) {
+        // A reason that throws as it is examined is not a 401 this guard can
+        // recognise. It reaches the caller as it is (#5425).
+        let unauthorized = false;
+        try { unauthorized = !auth && error instanceof Error && error.name === "ApiRequestError" && "status" in error && error.status === 401; } catch { /* passed on below */ }
+        if (unauthorized) {
           await authLock?.expire();
           if (recovery) return { ok: false, reason: "unauthorized" };
         }
