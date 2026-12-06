@@ -118,6 +118,7 @@ import {
 } from "./operational-state.js";
 import { prepareMaintenanceGit, prepareMaintenanceGitTargets } from "./maintenance-git.js";
 import { createScratchIgnoreQuery } from "./scratch-mask-query.js";
+import type { GoogleMaskedHome } from "../google/home.js";
 
 /** Why `governed` cannot run on this server. */
 
@@ -356,6 +357,28 @@ const real = (path: string) => {
   }
 };
 
+/**
+ * The masked Google home an operator-configured read path would show a
+ * worker, if any (#5350). The launcher binds a read path back over the host
+ * masks and lays again only the masks strictly inside it
+ * (`runtimeMaskOverlays`, `packages/host-runtime/src/server/worker-launcher.ts`),
+ * so a read path that is a home, or lies inside one, puts the home's token
+ * file in view. The path is resolved as the launcher resolves what it binds:
+ * Bun's realpathSync, which collapses `link/..` lexically.
+ */
+function googleHomeRead(
+  path: string,
+  homes: readonly GoogleMaskedHome[],
+): GoogleMaskedHome | undefined {
+  let bound: string;
+  try {
+    bound = realpathSync(path);
+  } catch {
+    return undefined; // Missing: the launcher binds nothing for it either.
+  }
+  return homes.find((home) => within(home.path, bound));
+}
+
 /** A verdict for one preparation only; never retained across turns. */
 type OperationalStateCheck = { refusal: ReturnType<typeof operationalStateRefusal> };
 
@@ -481,6 +504,12 @@ export interface HostBoundaryOptions {
   nativeMaskPaths?: readonly string[];
   /** Additional exact masks for maintenance using the server identity. */
   serverMaskPaths?: readonly string[];
+  /**
+   * The Google homes boot masks, named (#5350). A launch whose
+   * operator-configured read path (the exec wrapper, a module repository's
+   * mirror) is one of them, or lies inside one, is refused.
+   */
+  googleHomes?: readonly GoogleMaskedHome[];
   /** The writer gate, once the database is open. */
   gate?: () => WriterGate | null;
   /** Whether a governed turn has ever started on this brain: the durable record in the UI database. */
@@ -771,6 +800,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
     ...(options.nativeMaskPaths ?? []),
   ];
   const serverMaskPaths = options.serverMaskPaths ?? [];
+  const googleHomes = options.googleHomes ?? [];
   // Every launch for this brain is qualified against the same layout, resolved per launch (#4301).
   const stateLayout = {
     brainPath: brain,
@@ -934,6 +964,24 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
     // The wrapper runs inside the worker; one that is not there fails here, as a host spawn of it would.
     if (exec.wrapper && !existsSync(exec.wrapper))
       throw new Error(`The exec wrapper ${exec.wrapper} does not exist`);
+    // An operator-configured read path that is a masked Google home, or lies
+    // inside one, refuses this launch only, checked as it resolves now (#5350).
+    // Re-laying the home's mask over it instead would leave the read path
+    // empty: the launch would still fail, with no cause to show for it.
+    const wrapperHome = exec.wrapper ? googleHomeRead(exec.wrapper, googleHomes) : undefined;
+    if (wrapperHome)
+      throw new Error(
+        `BRAIN_UI_EXEC_WRAPPER is ${wrapperHome.name}, or a path inside it: a maintenance worker would see its token file, so nothing ran. ` +
+          "Point BRAIN_UI_EXEC_WRAPPER at a program outside every Google home.",
+      );
+    for (const repository of execution.repositories ?? []) {
+      const mirrorHome = googleHomeRead(repository.mirror, googleHomes);
+      if (mirrorHome)
+        throw new Error(
+          `The host mirror of module repository ${repository.url} (BRAIN_UI_MODULE_REPOSITORIES) is ${mirrorHome.name}, or a path inside it: ` +
+            "a maintenance worker would see its token file, so nothing ran. Keep every Google home out of the UI database's directory, where the host keeps its mirrors.",
+        );
+    }
     const repositories = execution.repositories?.length
       ? moduleRepositoryWorkerAccess(execution.repositories)
       : undefined;
