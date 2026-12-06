@@ -5,13 +5,17 @@
  *
  * While a session grant holds, or once a search has run, the host answers
  * Google's read requests with Allow once and records each answer. Google's
- * elicitation guide still wants every request shown, so each record is one
- * line in the transcript, at the end of the turn it belongs to. A record
- * names no call, so this client never infers that two records share one: the
- * kit's grouped line waits for records that carry an explicit call identity.
- * The records are session-only display data: they live beside the
- * transcript's messages, never in one, so nothing this client sends the host
- * can carry Google's dialog.
+ * elicitation guide still wants every request shown, so each record is a line
+ * in the transcript, or an entry in one, at the end of the turn it belongs
+ * to. A record that names its causing call (`sourceToolUseId`, #5343) shares
+ * the kit's grouped line with that call's other records ("Google asked to
+ * read 3 threads: allowed with the search"); the id alone decides, so records
+ * of two calls never share a line however alike they are. One call's records
+ * that the kit cannot draw as one line (another tool, or another answerer)
+ * are a line of their own, and a record that names no call is a line by
+ * itself: this client never infers a call. The records are session-only
+ * display data: they live beside the transcript's messages, never in one, so
+ * nothing this client sends the host can carry Google's dialog.
  *
  * The chat's live grants are listed beside its network grants, and each
  * grant ends from its list row or from a line it answered: one press, one
@@ -276,35 +280,65 @@ function useGrantState(sessionId: string, answeredBy: GoogleReadAnswered["answer
   });
 }
 
-/** One answered record, as one line. */
-function AnsweredRecord({ answer }: { answer: GoogleReadAnswered }) {
+/**
+ * The lines a turn's records are drawn as, in the order of each line's first
+ * record. Records that name the same causing call share a line when they are
+ * for the same tool and were answered by the same grant or by the search: the
+ * kit's grouped line holds one tool and one answerer. Nothing but that id puts
+ * two records on one line; a record that names no call is a line of its own.
+ */
+function answeredLines(answers: readonly GoogleReadAnswered[]): { key: string; answers: GoogleReadAnswered[] }[] {
+  const lines: { key: string; answers: GoogleReadAnswered[] }[] = [];
+  const calls = new Map<string, GoogleReadAnswered[]>();
+  for (const answer of answers) {
+    if (answer.sourceToolUseId === undefined) {
+      lines.push({ key: JSON.stringify(["record", answer.id]), answers: [answer] });
+      continue;
+    }
+    const by = answer.answeredBy.kind === "grant" ? ["grant", answer.answeredBy.id] : ["search"];
+    const key = JSON.stringify(["call", answer.sourceToolUseId, answer.tool, ...by]);
+    const line = calls.get(key);
+    if (line) line.push(answer);
+    else {
+      const next = [answer];
+      calls.set(key, next);
+      lines.push({ key, answers: next });
+    }
+  }
+  return lines;
+}
+
+/** One line: a record, or a run of one call's records, oldest first. */
+function AnsweredLine({ answers }: { answers: readonly GoogleReadAnswered[] }) {
   const root = useBrainUiRoot();
-  const grant = useGrantState(answer.sessionId, answer.answeredBy);
-  const entries = useMemo(() => [{ id: answer.id, request: answer.approval, choice: answer.choice }], [answer]);
-  const grantId = answer.answeredBy.kind === "grant" ? answer.answeredBy.id : null;
+  const first = answers[0]!;
+  const grant = useGrantState(first.sessionId, first.answeredBy);
+  const entries = useMemo(() => answers.map((answer) => ({ id: answer.id, request: answer.approval, choice: answer.choice })), [answers]);
+  const grantId = first.answeredBy.kind === "grant" ? first.answeredBy.id : null;
   return (
-    <div data-google-read-answered-record={answer.id}>
+    <div data-google-read-answered-record={answers.map((answer) => answer.id).join(" ")}>
       <GoogleReadAnsweredLine
         entries={entries}
         answeredBy={grant === null ? { kind: "search" } : { kind: "grant", grant }}
-        onEndGrant={grantId === null ? undefined : () => { void endGoogleReadGrant(root, answer.sessionId, grantId); }}
+        onEndGrant={grantId === null ? undefined : () => { void endGoogleReadGrant(root, first.sessionId, grantId); }}
       />
     </div>
   );
 }
 
 function AnsweredRecords({ answers, turnId }: { answers: readonly GoogleReadAnswered[]; turnId?: string }) {
-  if (answers.length === 0) return null;
+  const lines = useMemo(() => answeredLines(answers), [answers]);
+  if (lines.length === 0) return null;
   return (
     <div className="flex flex-col gap-1.5 pt-2" data-google-read-answered-turn={turnId ?? ""}>
-      {answers.map((answer) => <AnsweredRecord key={answer.id} answer={answer} />)}
+      {lines.map((line) => <AnsweredLine key={line.key} answers={line.answers} />)}
     </div>
   );
 }
 
 const NO_ANSWERS: GoogleReadAnswered[] = [];
 
-/** The open chat's records for one turn, one line each, drawn by that turn's last message. */
+/** The open chat's records for one turn, as their lines, drawn by that turn's last message. */
 export function GoogleReadAnsweredTurn({ turnId }: { turnId: string | undefined }) {
   const answers = useChatStore((s) => activeChat(s).googleReadAnswers ?? NO_ANSWERS);
   const mine = useMemo(() => (turnId ? answers.filter((a) => a.turnId === turnId) : NO_ANSWERS), [answers, turnId]);
@@ -313,8 +347,9 @@ export function GoogleReadAnsweredTurn({ turnId }: { turnId: string | undefined 
 
 /**
  * The open chat's records whose turn has no message in the transcript yet (a
- * read answered before the turn's first output), after the transcript: every
- * record is drawn, and once.
+ * read answered before the turn's first output), or never will (the display
+ * route's body read under a grant, #5278, which names no turn), after the
+ * transcript: every record is drawn, and once.
  */
 export function GoogleReadAnsweredOrphans() {
   const answers = useChatStore((s) => activeChat(s).googleReadAnswers ?? NO_ANSWERS);
