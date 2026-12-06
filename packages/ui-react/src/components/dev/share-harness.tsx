@@ -28,11 +28,7 @@ import { formatBytes } from "../../lib/format-bytes.js";
  *     anything about how an UNAUTHENTICATED share behaves.
  */
 
-export function ShareHarness({
-  path = DEFAULT_SHARE_TARGET_PATH,
-}: {
-  path?: string;
-}) {
+export function ShareHarness({ path = DEFAULT_SHARE_TARGET_PATH }: { path?: string }) {
   const [title, setTitle] = useState("");
   const [text, setText] = useState("An article worth keeping");
   const [url, setUrl] = useState("https://example.com/post");
@@ -62,8 +58,7 @@ export function ShareHarness({
     update();
     navigator.serviceWorker.addEventListener("controllerchange", update);
     void refresh();
-    return () =>
-      navigator.serviceWorker.removeEventListener("controllerchange", update);
+    return () => navigator.serviceWorker.removeEventListener("controllerchange", update);
   }, [refresh]);
 
   async function send() {
@@ -103,8 +98,8 @@ export function ShareHarness({
       <header className="flex flex-col gap-1">
         <h1 className="text-xl font-semibold">Share target harness</h1>
         <p className="text-sm text-muted-foreground">
-          Posts a multipart share to <code>{path}</code> from inside the page.
-          The service worker handles it exactly as it would a real share.
+          Posts a multipart share to <code>{path}</code> from inside the page. The service worker
+          handles it exactly as it would a real share.
         </p>
       </header>
 
@@ -112,10 +107,9 @@ export function ShareHarness({
         <div className="flex items-start gap-2 rounded-lg border border-border bg-surface-raised p-3 text-sm">
           <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            No service worker controls this page, so the POST goes to the
-            network and the server answers with the no-worker fallback rather
-            than stashing anything. Load a production build (the worker is
-            disabled in dev) and reload once after it installs.
+            No service worker controls this page, so the POST goes to the network and the server
+            answers with the no-worker fallback rather than stashing anything. Load a production
+            build (the worker is disabled in dev) and reload once after it installs.
           </span>
         </div>
       )}
@@ -178,9 +172,7 @@ export function ShareHarness({
           </button>
         </div>
 
-        {pending.length === 0 && (
-          <p className="text-sm text-muted-foreground">Nothing stashed.</p>
-        )}
+        {pending.length === 0 && <p className="text-sm text-muted-foreground">Nothing stashed.</p>}
 
         {pending.map((share) => (
           <div
@@ -188,9 +180,7 @@ export function ShareHarness({
             className="flex flex-col gap-1 rounded-lg border border-border p-3 text-sm"
           >
             <div className="flex items-center justify-between gap-2">
-              <code className="break-all text-xs text-muted-foreground">
-                {share.id}
-              </code>
+              <code className="break-all text-xs text-muted-foreground">{share.id}</code>
               <button /* raw-button: dev — Dev-only shared intake harness control. */
                 type="button"
                 onClick={() => void drop(share.id)}

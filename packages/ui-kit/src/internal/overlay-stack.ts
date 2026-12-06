@@ -14,7 +14,10 @@ interface Registered extends Entry {
    */
   watch: CloseRequestWatch | null;
 }
-const stacks = new WeakMap<Document, { entries: Registered[]; keys: (event: KeyboardEvent) => void }>();
+const stacks = new WeakMap<
+  Document,
+  { entries: Registered[]; keys: (event: KeyboardEvent) => void }
+>();
 
 export function registerOverlay(document: Document, entry: Entry): () => void {
   let stack = stacks.get(document);
@@ -28,7 +31,16 @@ export function registerOverlay(document: Document, entry: Entry): () => void {
       // is taken here (#4230). An entry with a surface opened above it (a
       // dictation field over a drawer) is not the topmost surface, so the
       // Escape is that surface's.
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !top || top.modal || (top.watch?.watching && event.isTrusted) || top.watch?.topmost === false) return;
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        !top ||
+        top.modal ||
+        (top.watch?.watching && event.isTrusted) ||
+        top.watch?.topmost === false
+      )
+        return;
       event.preventDefault();
       event.stopPropagation();
       top.escape();
@@ -41,7 +53,10 @@ export function registerOverlay(document: Document, entry: Entry): () => void {
   // this same order as showModal(): the parent opens last and owns the top layer.
   // One document listener hands Escape to the topmost entry only, so the
   // watcher brings no keydown fallback of its own (`escape: false`).
-  const registered: Registered = { ...entry, watch: entry.modal ? null : watchCloseRequests(document, entry.escape, { escape: false }) };
+  const registered: Registered = {
+    ...entry,
+    watch: entry.modal ? null : watchCloseRequests(document, entry.escape, { escape: false }),
+  };
   stack.entries.push(registered);
   let removed = false;
   return () => {

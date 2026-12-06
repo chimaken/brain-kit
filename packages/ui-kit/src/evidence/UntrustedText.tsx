@@ -10,12 +10,7 @@ import { getDomain } from "tldts";
 import { Overlay } from "../chrome/Overlay.js";
 import { classifyLink } from "../links.js";
 import { accent, color, font, token } from "../tokens.js";
-import {
-  parseUntrusted,
-  inlineText,
-  type Block,
-  type Inline,
-} from "./untrusted-markdown.js";
+import { parseUntrusted, inlineText, type Block, type Inline } from "./untrusted-markdown.js";
 
 /**
  * `UntrustedText` — text written somewhere Brain does not control, shown as
@@ -93,8 +88,7 @@ export function registrableDomain(host: string): string {
 
 function readLink(url: string): LinkReading {
   const verdict = classifyLink(url);
-  if (!verdict.ok)
-    return { kind: verdict.reason === "scheme" ? "scheme" : "removed" };
+  if (!verdict.ok) return { kind: verdict.reason === "scheme" ? "scheme" : "removed" };
   if (verdict.insecure) return { kind: "insecure" };
   return {
     kind: "asks",
@@ -115,10 +109,7 @@ const MONO_META: CSSProperties = {
   color: color.inkMute,
 };
 
-type Open = (
-  link: Extract<LinkReading, { kind: "asks" }>,
-  button: HTMLButtonElement
-) => void;
+type Open = (link: Extract<LinkReading, { kind: "asks" }>, button: HTMLButtonElement) => void;
 
 function Inlines({ nodes, open }: { nodes: Inline[]; open: Open }) {
   return (
@@ -156,9 +147,7 @@ function InlineNode({ node, open }: { node: Inline; open: Open }) {
     case "url":
       // Not autolinked: the address is text.
       return (
-        <span
-          style={{ font: `400 0.9em/1 ${font.mono}`, overflowWrap: "anywhere" }}
-        >
+        <span style={{ font: `400 0.9em/1 ${font.mono}`, overflowWrap: "anywhere" }}>
           <bdi>{node.text}</bdi>
         </span>
       );
@@ -183,13 +172,7 @@ function InlineNode({ node, open }: { node: Inline; open: Open }) {
   }
 }
 
-function LinkNode({
-  node,
-  open,
-}: {
-  node: Extract<Inline, { type: "link" }>;
-  open: Open;
-}) {
+function LinkNode({ node, open }: { node: Extract<Inline, { type: "link" }>; open: Open }) {
   const reading = readLink(node.url);
   const words = (
     <bdi>
@@ -201,8 +184,8 @@ function LinkNode({
       reading.kind === "insecure"
         ? "http link · won't open"
         : reading.kind === "scheme"
-        ? "not a web link"
-        : "link removed";
+          ? "not a web link"
+          : "link removed";
     return (
       <>
         {words}{" "}
@@ -223,9 +206,7 @@ function LinkNode({
       onClick={(event) => open(reading, event.currentTarget)}
     >
       <span className="bk-ut-link-words">{words}</span>{" "}
-      <span
-        style={{ font: `500 0.86em/1 ${font.mono}`, color: accent.purple.ink }}
-      >
+      <span style={{ font: `500 0.86em/1 ${font.mono}`, color: accent.purple.ink }}>
         {reading.domain}
         <span aria-hidden="true"> ↗</span>
       </span>
@@ -273,19 +254,13 @@ function Blocks({ blocks, open }: { blocks: Block[]; open: Open }) {
             const List = block.ordered ? "ol" : "ul";
             const tasks = block.items.every((item) => item.task !== null);
             return (
-              <List
-                key={i}
-                className="bk-ut-list"
-                data-tasks={tasks ? "" : undefined}
-              >
+              <List key={i} className="bk-ut-list" data-tasks={tasks ? "" : undefined}>
                 {block.items.map((item, j) => (
                   <li key={j} style={{ marginInlineStart: item.depth * 16 }}>
                     {item.task !== null ? (
                       <>
                         <span aria-hidden="true">{item.task ? "☑" : "☐"} </span>
-                        <span className="bk-sr-only">
-                          {item.task ? "Done: " : "Not done: "}
-                        </span>
+                        <span className="bk-sr-only">{item.task ? "Done: " : "Not done: "}</span>
                       </>
                     ) : null}
                     <Inlines nodes={item.children} open={open} />
@@ -359,11 +334,7 @@ function LinkGate(p: {
           </div>
           <div>
             <div className="bk-ut-gate-label">Full address</div>
-            <FullAddress
-              href={link.href}
-              host={link.host}
-              domain={link.domain}
-            />
+            <FullAddress href={link.href} host={link.host} domain={link.domain} />
           </div>
           <p style={{ margin: 0, color: color.inkMute, fontSize: 11.5 }}>
             Opens in a new tab. Brain doesn't send anything with it.
@@ -397,20 +368,11 @@ function LinkGate(p: {
 }
 
 /** The parsed address, never truncated: subdomains dim, the registrable domain bold and underlined. */
-function FullAddress({
-  href,
-  host,
-  domain,
-}: {
-  href: string;
-  host: string;
-  domain: string;
-}) {
+function FullAddress({ href, host, domain }: { href: string; host: string; domain: string }) {
   const start = href.indexOf("//") + 2;
   const hostname = host.replace(/:\d+$/, "");
   const parsed =
-    href.slice(start, start + hostname.length) === hostname &&
-    hostname.endsWith(domain);
+    href.slice(start, start + hostname.length) === hostname && hostname.endsWith(domain);
   const box: CSSProperties = {
     margin: 0,
     padding: "8px 10px",
@@ -447,9 +409,7 @@ function FullAddress({
         >
           {domain}
         </strong>
-        <span style={{ color: color.inkDim }}>
-          {href.slice(start + hostname.length)}
-        </span>
+        <span style={{ color: color.inkDim }}>{href.slice(start + hostname.length)}</span>
       </bdi>
     </p>
   );
@@ -463,10 +423,7 @@ export function UntrustedText(p: UntrustedTextProps) {
   const shown = cut ? chars.slice(0, max).join("") : p.text;
   const blocks = parseUntrusted(shown);
 
-  const [active, setActive] = useState<Extract<
-    LinkReading,
-    { kind: "asks" }
-  > | null>(null);
+  const [active, setActive] = useState<Extract<LinkReading, { kind: "asks" }> | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
   const open: Open = (link, button) => {
     opener.current = button;
@@ -491,10 +448,7 @@ export function UntrustedText(p: UntrustedTextProps) {
   const caption =
     p.caption === false || frame === "none"
       ? null
-      : p.caption ??
-        `Written on ${p.source} by ${
-          p.author ?? "an unknown author"
-        } · not checked`;
+      : (p.caption ?? `Written on ${p.source} by ${p.author ?? "an unknown author"} · not checked`);
   const outer: CSSProperties =
     frame === "box"
       ? {
@@ -504,11 +458,11 @@ export function UntrustedText(p: UntrustedTextProps) {
           background: color.surface,
         }
       : frame === "rule"
-      ? {
-          borderInlineStart: `2px solid ${token("provenance-border")}`,
-          paddingInlineStart: 10,
-        }
-      : {};
+        ? {
+            borderInlineStart: `2px solid ${token("provenance-border")}`,
+            paddingInlineStart: 10,
+          }
+        : {};
 
   return (
     <div
@@ -582,9 +536,7 @@ export function UntrustedText(p: UntrustedTextProps) {
         </button>
       ) : null}
       {cut || p.truncated ? (
-        <div
-          style={{ font: `400 10.5px/1.5 ${font.mono}`, color: color.inkMute }}
-        >
+        <div style={{ font: `400 10.5px/1.5 ${font.mono}`, color: color.inkMute }}>
           {p.truncatedNote ?? "Truncated"}
         </div>
       ) : null}

@@ -14,10 +14,7 @@ import {
 } from "@schlessera/brain-ui-sdk/client";
 
 const ASK_USER_TOOL_NAME = visibleToolName(ASK_USER_CONTRACT.name, "claude");
-export const GET_LOCATION_TOOL_NAME = visibleToolName(
-  GET_CURRENT_LOCATION_CONTRACT.name,
-  "claude"
-);
+export const GET_LOCATION_TOOL_NAME = visibleToolName(GET_CURRENT_LOCATION_CONTRACT.name, "claude");
 
 const LEGACY_MCP_PREFIX = "mcp__brain_ui__";
 const MCP_PREFIX = "mcp__brain-ui__";
@@ -38,9 +35,7 @@ export function normalizeToolName(name: string): string {
 const PI_ASK_USER_TOOL_NAME = visibleToolName(ASK_USER_CONTRACT.name, "pi");
 
 export const isAskUserTool = (name: string | undefined): boolean =>
-  !!name &&
-  (normalizeToolName(name) === ASK_USER_TOOL_NAME ||
-    name === PI_ASK_USER_TOOL_NAME);
+  !!name && (normalizeToolName(name) === ASK_USER_TOOL_NAME || name === PI_ASK_USER_TOOL_NAME);
 
 const ASK_USER_LIST_TOOL_NAME = visibleToolName(ASK_USER_LIST_CONTRACT.name, "claude");
 const PI_ASK_USER_LIST_TOOL_NAME = visibleToolName(ASK_USER_LIST_CONTRACT.name, "pi");
@@ -48,8 +43,7 @@ const PI_ASK_USER_LIST_TOOL_NAME = visibleToolName(ASK_USER_LIST_CONTRACT.name, 
 /** An `ask_user_list` call (#583), under either backend's spelling. */
 export const isAskUserListTool = (name: string | undefined): boolean =>
   !!name &&
-  (normalizeToolName(name) === ASK_USER_LIST_TOOL_NAME ||
-    name === PI_ASK_USER_LIST_TOOL_NAME);
+  (normalizeToolName(name) === ASK_USER_LIST_TOOL_NAME || name === PI_ASK_USER_LIST_TOOL_NAME);
 
 /**
  * A call that opens an ask exchange — `ask_user` or `ask_user_list`. Both
@@ -57,16 +51,17 @@ export const isAskUserListTool = (name: string | undefined): boolean =>
  * must count them together or a list card would take a question's slot.
  */
 export const isAskExchangeTool = (name: string | undefined): boolean =>
-  isAskUserTool(name) || isAskUserListTool(name) || isAskUserRankTool(name) || isAskUserFormTool(name);
+  isAskUserTool(name) ||
+  isAskUserListTool(name) ||
+  isAskUserRankTool(name) ||
+  isAskUserFormTool(name);
 
 const SHOW_BLOCK_TOOL_NAME = visibleToolName(SHOW_BLOCK_CONTRACT.name, "claude");
 const PI_SHOW_BLOCK_TOOL_NAME = visibleToolName(SHOW_BLOCK_CONTRACT.name, "pi");
 
 /** A `show_block` call, under either backend's spelling (D41). */
 export const isShowBlockTool = (name: string | undefined): boolean =>
-  !!name &&
-  (normalizeToolName(name) === SHOW_BLOCK_TOOL_NAME ||
-    name === PI_SHOW_BLOCK_TOOL_NAME);
+  !!name && (normalizeToolName(name) === SHOW_BLOCK_TOOL_NAME || name === PI_SHOW_BLOCK_TOOL_NAME);
 
 // `isLocationTool` used to live here and was never called: the location result
 // is rendered by the contract-bound renderer now, which matches every spelling
@@ -76,4 +71,5 @@ export const isShowBlockTool = (name: string | undefined): boolean =>
 export const isAskUserRankTool = (name: string | undefined): boolean =>
   name === "ask_user_rank" || name === "mcp__brain-ui__ask_user_rank";
 
-export const isAskUserFormTool = (name: string | undefined): boolean => name === "ask_user_form" || name === "mcp__brain-ui__ask_user_form";
+export const isAskUserFormTool = (name: string | undefined): boolean =>
+  name === "ask_user_form" || name === "mcp__brain-ui__ask_user_form";

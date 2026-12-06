@@ -64,11 +64,7 @@ export function useServiceWorkerUpdates({
   reloadRef.current = reload;
 
   useEffect(() => {
-    if (
-      !enabled ||
-      typeof navigator === "undefined" ||
-      !("serviceWorker" in navigator)
-    ) {
+    if (!enabled || typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
       return;
     }
 
@@ -86,7 +82,8 @@ export function useServiceWorkerUpdates({
     // The DOM probe is also asked directly: while a replaced root's holds
     // are rebinding, the new root has no probe registered yet, and a hold
     // on the old one ending then must not reload over a field's text.
-    const busy = () => isBusyRef.current || probeUnsentTextRef.current() || updateHeld(rootRef.current);
+    const busy = () =>
+      isBusyRef.current || probeUnsentTextRef.current() || updateHeld(rootRef.current);
     const doReload = () => {
       if (refreshingRef.current || disposed) return;
       refreshingRef.current = true;
@@ -147,7 +144,7 @@ export function useServiceWorkerUpdates({
       if (registrationListener) {
         registrationListener.registration.removeEventListener(
           "updatefound",
-          registrationListener.onUpdateFound
+          registrationListener.onUpdateFound,
         );
       }
       for (const [worker, listener] of workerStateListeners) {
@@ -165,17 +162,23 @@ export function useServiceWorkerUpdates({
     const unsubscribe = subscribeUpdateHolds(root, () => tryReloadRef.current());
     // DOM drafts are component-local rather than store-backed. An input
     // event supplies their transition-to-idle signal.
-    const releaseProbe = typeof document === "undefined" ? () => {} : registerUpdateHold(root, {
-      busy: () => probeUnsentTextRef.current(),
-      subscribe: (onChange) => {
-        document.addEventListener("input", onChange);
-        return () => document.removeEventListener("input", onChange);
-      },
-    });
+    const releaseProbe =
+      typeof document === "undefined"
+        ? () => {}
+        : registerUpdateHold(root, {
+            busy: () => probeUnsentTextRef.current(),
+            subscribe: (onChange) => {
+              document.addEventListener("input", onChange);
+              return () => document.removeEventListener("input", onChange);
+            },
+          });
     tryReloadRef.current();
     // Stop listening first: releasing the probe notifies, and a replaced
     // root must not be judged before its own probe is registered.
-    return () => { unsubscribe(); releaseProbe(); };
+    return () => {
+      unsubscribe();
+      releaseProbe();
+    };
   }, [root]);
 
   // Store-driven state changes rerender the caller. This is the normal idle

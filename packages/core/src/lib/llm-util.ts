@@ -55,7 +55,7 @@ export interface RetryOptions {
 
 function defaultOnRetry(info: { kind: ErrorKind; delayMs: number }): void {
   console.warn(
-    `${info.kind === "rate-limit" ? "Rate limited" : "Transient API error"}, retrying in ${info.delayMs}ms...`
+    `${info.kind === "rate-limit" ? "Rate limited" : "Transient API error"}, retrying in ${info.delayMs}ms...`,
   );
 }
 

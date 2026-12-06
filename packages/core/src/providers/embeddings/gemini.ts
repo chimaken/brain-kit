@@ -11,19 +11,39 @@ import type { EmbeddingProvider } from "../../lib/seams.js";
 import { withRetry } from "../../lib/llm-util.js";
 import { EMBEDDING_MODEL, EMBEDDING_DIMENSIONS } from "../../lib/llm-defaults.js";
 import { missingKeyMessage } from "@schlessera/brain-common/internal/provider-unavailable";
-import { PROVIDER_RELAY_PLACEHOLDER, providerCredential, providerRelayFetch } from "@schlessera/brain-common/internal/provider-relay";
+import {
+  PROVIDER_RELAY_PLACEHOLDER,
+  providerCredential,
+  providerRelayFetch,
+} from "@schlessera/brain-common/internal/provider-relay";
 
 const TEXT_BATCH_SIZE = 100;
-const installedProviders = new WeakMap<object, { initialize(): Promise<unknown>; recipient(): string | undefined }>();
+const installedProviders = new WeakMap<
+  object,
+  { initialize(): Promise<unknown>; recipient(): string | undefined }
+>();
 /** Concrete factory/client provenance, never a provider's self-declared model id. */
-export async function geminiEmbeddingRecipient(provider: EmbeddingProvider | undefined): Promise<string | undefined> {
-  try { const installed = provider && installedProviders.get(provider); await installed?.initialize(); return installed?.recipient(); }
-  catch { return undefined; }
+export async function geminiEmbeddingRecipient(
+  provider: EmbeddingProvider | undefined,
+): Promise<string | undefined> {
+  try {
+    const installed = provider && installedProviders.get(provider);
+    await installed?.initialize();
+    return installed?.recipient();
+  } catch {
+    return undefined;
+  }
 }
 
 /** Synchronous admission beside the actual call, after asynchronous work. */
-export function currentGeminiEmbeddingRecipient(provider: EmbeddingProvider | undefined): string | undefined {
-  try { return provider && installedProviders.get(provider)?.recipient(); } catch { return undefined; }
+export function currentGeminiEmbeddingRecipient(
+  provider: EmbeddingProvider | undefined,
+): string | undefined {
+  try {
+    return provider && installedProviders.get(provider)?.recipient();
+  } catch {
+    return undefined;
+  }
 }
 
 // gemini-embedding-2 (GA) has no taskType parameter. Retrieval asymmetry is
@@ -70,15 +90,21 @@ export function geminiEmbeddings(config: GeminiEmbeddingConfig = {}): EmbeddingP
       const relay = providerRelayFetch("gemini", apiKeyEnv);
       const apiKey = relay ? PROVIDER_RELAY_PLACEHOLDER : providerCredential(apiKeyEnv);
       if (!apiKey) {
-        throw new Error(missingKeyMessage(apiKeyEnv, "gemini", "embeddings",
-          `${apiKeyEnv} environment variable is required for Gemini embeddings`));
+        throw new Error(
+          missingKeyMessage(
+            apiKeyEnv,
+            "gemini",
+            "embeddings",
+            `${apiKeyEnv} environment variable is required for Gemini embeddings`,
+          ),
+        );
       }
 
       const { GoogleGenAI } = await import("@google/genai").catch(() => {
         throw new Error(
           "@google/genai is not installed — it is an optional peer dependency " +
             "of @schlessera/brain used only by the built-in Gemini providers. " +
-            "Install it with `bun add @google/genai`."
+            "Install it with `bun add @google/genai`.",
         );
       });
       // When both GOOGLE_API_KEY and GEMINI_API_KEY are set, the SDK logs a
@@ -111,12 +137,12 @@ export function geminiEmbeddings(config: GeminiEmbeddingConfig = {}): EmbeddingP
           config: {
             outputDimensionality: dimensions,
           },
-        })
+        }),
       );
 
       if (response.embeddings.length !== batch.length) {
         throw new Error(
-          `Embedding count mismatch: sent ${batch.length} texts, got ${response.embeddings.length} embeddings`
+          `Embedding count mismatch: sent ${batch.length} texts, got ${response.embeddings.length} embeddings`,
         );
       }
       for (const embedding of response.embeddings) {
@@ -148,7 +174,7 @@ export function geminiEmbeddings(config: GeminiEmbeddingConfig = {}): EmbeddingP
   async function embedImage(
     buffer: Uint8Array,
     mimeType: string,
-    description: string
+    description: string,
   ): Promise<Float32Array> {
     const ai = await getClient();
 
@@ -171,7 +197,7 @@ export function geminiEmbeddings(config: GeminiEmbeddingConfig = {}): EmbeddingP
         config: {
           outputDimensionality: dimensions,
         },
-      })
+      }),
     );
 
     return new Float32Array(response.embeddings[0].values);
@@ -199,7 +225,7 @@ export function geminiEmbeddings(config: GeminiEmbeddingConfig = {}): EmbeddingP
         config: {
           outputDimensionality: dimensions,
         },
-      })
+      }),
     );
 
     return new Float32Array(response.embeddings[0].values);
@@ -213,17 +239,30 @@ export function geminiEmbeddings(config: GeminiEmbeddingConfig = {}): EmbeddingP
     embedImage,
     embedPdf,
   };
-  installedProviders.set(provider, { initialize: getClient, recipient() {
-    const ai = client;
-    if (!ai || Object.entries({ embed, embedQuery, embedImage, embedPdf })
-      .some(([name, method]) => Object.getOwnPropertyDescriptor(provider, name)?.value !== method)) return undefined;
-    // Inspect this concrete SDK client's resolved transport, including SDK
-    // environment/default endpoint overrides. Unknown SDK shapes fail closed.
-    const endpoint = ai.apiClient?.getBaseUrl?.();
-    if (ai.vertexai !== false || typeof endpoint !== "string") return undefined;
-    const url = new URL(endpoint);
-    return url.protocol === "https:" && url.hostname === "generativelanguage.googleapis.com"
-      && !url.port && !url.username && !url.password ? "google" : undefined;
-  } });
+  installedProviders.set(provider, {
+    initialize: getClient,
+    recipient() {
+      const ai = client;
+      if (
+        !ai ||
+        Object.entries({ embed, embedQuery, embedImage, embedPdf }).some(
+          ([name, method]) => Object.getOwnPropertyDescriptor(provider, name)?.value !== method,
+        )
+      )
+        return undefined;
+      // Inspect this concrete SDK client's resolved transport, including SDK
+      // environment/default endpoint overrides. Unknown SDK shapes fail closed.
+      const endpoint = ai.apiClient?.getBaseUrl?.();
+      if (ai.vertexai !== false || typeof endpoint !== "string") return undefined;
+      const url = new URL(endpoint);
+      return url.protocol === "https:" &&
+        url.hostname === "generativelanguage.googleapis.com" &&
+        !url.port &&
+        !url.username &&
+        !url.password
+        ? "google"
+        : undefined;
+    },
+  });
   return provider;
 }

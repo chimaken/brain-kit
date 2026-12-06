@@ -1,7 +1,14 @@
 /** Consume the sync route's complete SSE events; disconnect never proves job cancellation. */
-export async function readSyncResult(response: Response): Promise<{ success: boolean; message: string }> {
-  const incomplete = (reason: string, cause?: unknown) => new Error(`Sync result incomplete: ${reason}`, { cause });
-  if (response.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() !== "text/event-stream" || !response.body) {
+export async function readSyncResult(
+  response: Response,
+): Promise<{ success: boolean; message: string }> {
+  const incomplete = (reason: string, cause?: unknown) =>
+    new Error(`Sync result incomplete: ${reason}`, { cause });
+  if (
+    response.headers.get("Content-Type")?.split(";")[0]?.trim().toLowerCase() !==
+      "text/event-stream" ||
+    !response.body
+  ) {
     throw incomplete("expected an event stream");
   }
   const reader = response.body.getReader();
@@ -18,10 +25,24 @@ export async function readSyncResult(response: Response): Promise<{ success: boo
       const payload = data.join("\n");
       data = [];
       let event: unknown;
-      try { event = JSON.parse(payload); }
-      catch (cause) { throw incomplete("malformed event data", cause); }
-      if (typeof event !== "object" || event === null || !("type" in event) || event.type !== "done") return;
-      if (!("success" in event) || typeof event.success !== "boolean" || !("text" in event) || typeof event.text !== "string") {
+      try {
+        event = JSON.parse(payload);
+      } catch (cause) {
+        throw incomplete("malformed event data", cause);
+      }
+      if (
+        typeof event !== "object" ||
+        event === null ||
+        !("type" in event) ||
+        event.type !== "done"
+      )
+        return;
+      if (
+        !("success" in event) ||
+        typeof event.success !== "boolean" ||
+        !("text" in event) ||
+        typeof event.text !== "string"
+      ) {
         throw incomplete("malformed terminal event");
       }
       return { success: event.success, message: event.text };

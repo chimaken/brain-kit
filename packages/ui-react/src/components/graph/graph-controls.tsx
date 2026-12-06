@@ -44,7 +44,13 @@ export function GraphControls() {
         <SlidersHorizontal className="h-4.5 w-4.5" />
       </button>
 
-      <Overlay open={mobileOpen} variant="sheet" title="Graph options" closeLabel="Close graph options" onClose={() => setMobileOpen(false)}>
+      <Overlay
+        open={mobileOpen}
+        variant="sheet"
+        title="Graph options"
+        closeLabel="Close graph options"
+        onClose={() => setMobileOpen(false)}
+      >
         <ControlsBody />
       </Overlay>
     </>
@@ -86,7 +92,11 @@ function ColourControls() {
   const setColorBy = useGraphStore((s) => s.setDiscoveryColorBy);
   return (
     <Field label="Colour">
-      <Segmented options={COLOUR_RULES} value={colorBy} onChange={(v) => setColorBy(v as DiscoveryColorBy)} />
+      <Segmented
+        options={COLOUR_RULES}
+        value={colorBy}
+        onChange={(v) => setColorBy(v as DiscoveryColorBy)}
+      />
     </Field>
   );
 }
@@ -107,7 +117,12 @@ function SceneSearch() {
         spellCheck={false}
       />
       {sceneQuery && (
-        <IconButton size="sm" name="Clear search" glyph={<X className="h-3 w-3" />} onClick={() => setSceneQuery("")} />
+        <IconButton
+          size="sm"
+          name="Clear search"
+          glyph={<X className="h-3 w-3" />}
+          onClick={() => setSceneQuery("")}
+        />
       )}
     </label>
   );
@@ -120,10 +135,7 @@ function LocalControls() {
   return (
     <>
       <Field label="Center note">
-        <NotePicker
-          value={local.center}
-          onPick={(path) => setLocalParams({ center: path })}
-        />
+        <NotePicker value={local.center} onPick={(path) => setLocalParams({ center: path })} />
       </Field>
       <Field label="Direction">
         <Segmented
@@ -164,7 +176,11 @@ function DiscoveryControls() {
           onPick={(path) => setDiscoveryParams({ root: path })}
         />
         {discovery.root && defaultRoot && (
-          <TextButton tone="meta" label="Reset to default root" onClick={() => setDiscoveryParams({ root: null })} />
+          <TextButton
+            tone="meta"
+            label="Reset to default root"
+            onClick={() => setDiscoveryParams({ root: null })}
+          />
         )}
       </Field>
       <Field label={`Max depth: ${discovery.maxDepth}`}>
@@ -283,7 +299,9 @@ function NotePicker({
   const blurTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
-    setQuery(""); setEditing(false); setResults([]);
+    setQuery("");
+    setEditing(false);
+    setResults([]);
     const cleanup = () => clearTimeout(blurTimer.current);
     return cleanup;
   }, [root]);
@@ -344,7 +362,10 @@ function NotePicker({
       {editing && results.length > 0 && (
         <div className="bk-focus-clip absolute inset-x-0 top-full z-20 mt-1 max-h-56 overflow-y-auto rounded-lg border border-border bg-surface-overlay shadow-2xl">
           {results.map((hit) => (
-            <button style={{ "--hv-bg": "var(--bk-color-raised)" } as CSSProperties} /* raw-button: row — Composite search result keeps focus in the field. */
+            <button
+              style={
+                { "--hv-bg": "var(--bk-color-raised)" } as CSSProperties
+              } /* raw-button: row — Composite search result keeps focus in the field. */
               key={hit.path}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
@@ -353,9 +374,7 @@ function NotePicker({
               }}
               className="bk-row flex w-full flex-col px-3 py-2 text-left transition-colors"
             >
-              <span className="truncate text-xs text-foreground">
-                {hit.title || hit.path}
-              </span>
+              <span className="truncate text-xs text-foreground">{hit.title || hit.path}</span>
               <span className="truncate font-mono text-[10px] text-muted-foreground/60">
                 {hit.path}
               </span>

@@ -1,4 +1,8 @@
-import { DefaultPackageManager, SettingsManager, getAgentDir } from "@earendil-works/pi-coding-agent";
+import {
+  DefaultPackageManager,
+  SettingsManager,
+  getAgentDir,
+} from "@earendil-works/pi-coding-agent";
 import { BackendRequestError, type AgentBackend } from "@schlessera/brain-ui-sdk/server";
 
 /**
@@ -30,18 +34,28 @@ export type PiExtensionInspection =
  * An inspection failure is reported, never treated as "no extensions": a
  * caller that must fail closed refuses on it.
  */
-export async function inspectPiExtensions(brainPath: string, agentDir: string = getAgentDir()): Promise<PiExtensionInspection> {
+export async function inspectPiExtensions(
+  brainPath: string,
+  agentDir: string = getAgentDir(),
+): Promise<PiExtensionInspection> {
   try {
     const settingsManager = SettingsManager.create(brainPath, agentDir);
     const missing: PiExtensionFinding[] = [];
-    const resolved = await new DefaultPackageManager({ cwd: brainPath, agentDir, settingsManager })
-      .resolve(async (source) => {
-        missing.push({ path: source, source, scope: "configured", missing: true });
-        return "skip";
-      });
+    const resolved = await new DefaultPackageManager({
+      cwd: brainPath,
+      agentDir,
+      settingsManager,
+    }).resolve(async (source) => {
+      missing.push({ path: source, source, scope: "configured", missing: true });
+      return "skip";
+    });
     const findings = resolved.extensions
       .filter((resource) => resource.enabled)
-      .map((resource) => ({ path: resource.path, source: resource.metadata.source, scope: resource.metadata.scope }));
+      .map((resource) => ({
+        path: resource.path,
+        source: resource.metadata.source,
+        scope: resource.metadata.scope,
+      }));
     return { ok: true, findings: [...findings, ...missing] };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -52,7 +66,10 @@ export async function inspectPiExtensions(brainPath: string, agentDir: string = 
 export function describePiExtensionFindings(inspection: PiExtensionInspection): string {
   if (!inspection.ok) return `extension inspection failed (${inspection.error})`;
   return inspection.findings
-    .map((finding) => `${finding.path} (${finding.missing ? "configured, not installed" : `${finding.scope}, ${finding.source}`})`)
+    .map(
+      (finding) =>
+        `${finding.path} (${finding.missing ? "configured, not installed" : `${finding.scope}, ${finding.source}`})`,
+    )
     .join(", ");
 }
 
@@ -75,21 +92,33 @@ export const PI_EXTENSIONS_ENV = "BRAIN_UI_PI_EXTENSIONS";
  * managed workers require prepared packages even when they load no extension.
  * An inspection failure is never "nothing found".
  */
-export function blockingPiConfiguration(inspection: PiExtensionInspection, discover: boolean): PiExtensionInspection | undefined {
+export function blockingPiConfiguration(
+  inspection: PiExtensionInspection,
+  discover: boolean,
+): PiExtensionInspection | undefined {
   if (!inspection.ok) return inspection;
-  const findings = discover ? inspection.findings : inspection.findings.filter(finding => finding.missing);
+  const findings = discover
+    ? inspection.findings
+    : inspection.findings.filter((finding) => finding.missing);
   return findings.length > 0 ? { ok: true, findings } : undefined;
 }
 
 /** Why Pi cannot run managed turns in this configuration, with the way out. */
-export function unsupportedConfigurationMessage(blocking: PiExtensionInspection, discover: boolean): string {
+export function unsupportedConfigurationMessage(
+  blocking: PiExtensionInspection,
+  discover: boolean,
+): string {
   if (!discover && blocking.ok) {
-    return `Pi cannot run managed turns: configured Pi packages are not installed: ${describePiExtensionFindings(blocking)}. ` +
-      "Install them on the host or remove them from Pi's settings.";
+    return (
+      `Pi cannot run managed turns: configured Pi packages are not installed: ${describePiExtensionFindings(blocking)}. ` +
+      "Install them on the host or remove them from Pi's settings."
+    );
   }
-  return `Pi cannot run managed turns with extension discovery on: ${describePiExtensionFindings(blocking)}. ` +
+  return (
+    `Pi cannot run managed turns with extension discovery on: ${describePiExtensionFindings(blocking)}. ` +
     "Managed input-safety collection does not support loaded Pi extensions. " +
-    `Set ${PI_EXTENSIONS_ENV}=curated (the default) to use the curated tools; installed extensions are kept.`;
+    `Set ${PI_EXTENSIONS_ENV}=curated (the default) to use the curated tools; installed extensions are kept.`
+  );
 }
 
 /**
@@ -117,7 +146,11 @@ export function gateUnsupportedConfiguration(
     },
     async listUnavailableProfiles() {
       if (!(await blocked())) return (await backend.listUnavailableProfiles?.()) ?? [];
-      return (await backend.listProfiles()).map(profile => ({ id: profile.id, label: profile.label, reason: "unsupported-configuration" as const }));
+      return (await backend.listProfiles()).map((profile) => ({
+        id: profile.id,
+        label: profile.label,
+        reason: "unsupported-configuration" as const,
+      }));
     },
     async startTurn(req) {
       // Restricted autonomous turns load neither extensions nor packages.

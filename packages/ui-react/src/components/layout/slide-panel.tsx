@@ -65,8 +65,18 @@ export function SlidePanel({
   }
 
   return (
-    <Overlay open={open} variant="panel" modal={!destination} size={wide ? "md" : "sm"}
-      title={title} data-panel={title} closedBy={closedBy} onClose={onClose} surfaceRef={panelRef} returnFocus={returnFocus}>
+    <Overlay
+      open={open}
+      variant="panel"
+      modal={!destination}
+      size={wide ? "md" : "sm"}
+      title={title}
+      data-panel={title}
+      closedBy={closedBy}
+      onClose={onClose}
+      surfaceRef={panelRef}
+      returnFocus={returnFocus}
+    >
       <div className="flex-1 overflow-y-auto">{children}</div>
     </Overlay>
   );

@@ -4,7 +4,14 @@ import { SEARCH_SORTS, type ChunkMatch, type SearchResult, type SearchOptions } 
 import type { EmbeddingProvider, RerankCandidate, Reranker } from "./seams.js";
 import type { Taxonomy } from "./taxonomy.js";
 import { providerUnavailableNotice } from "@schlessera/brain-common/internal/provider-unavailable";
-import { hasVecSupport, getMeta, embeddingIdentityMatches, hasDocumentsColumn, indexShape, vecStoreHasRows } from "./db.js";
+import {
+  hasVecSupport,
+  getMeta,
+  embeddingIdentityMatches,
+  hasDocumentsColumn,
+  indexShape,
+  vecStoreHasRows,
+} from "./db.js";
 import { nameKey } from "./name-key.js";
 import { isIsoDate } from "./iso-date.js";
 import {
@@ -152,7 +159,7 @@ function buildFilters(opts: SearchOptions): FilterResult {
 
   if (opts.tag) {
     clauses.push(
-      "d.id IN (SELECT dt.document_id FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE t.name = ?)"
+      "d.id IN (SELECT dt.document_id FROM document_tags dt JOIN tags t ON t.id = dt.tag_id WHERE t.name = ?)",
     );
     params.push(opts.tag);
   }
@@ -253,16 +260,101 @@ export function filterSearch(db: Database, opts: SearchOptions): SearchResult[] 
  * built for `search.language: none` gets no stopwords at all.
  */
 export const FTS_STOPWORDS = new Set([
-  "a", "about", "after", "all", "also", "am", "an", "and", "any", "are", "as",
-  "at", "be", "been", "before", "being", "but", "by", "can", "could", "did",
-  "do", "does", "doing", "for", "from", "had", "has", "have", "having", "he",
-  "her", "here", "hers", "him", "his", "how", "i", "if", "in", "into", "is",
-  "it", "its", "just", "me", "my", "no", "nor", "not", "of", "on", "or",
-  "our", "ours", "out", "over", "she", "should", "so", "some", "than", "that",
-  "the", "their", "theirs", "them", "then", "there", "these", "they", "this",
-  "those", "to", "too", "under", "up", "us", "was", "we", "were", "what",
-  "when", "where", "which", "while", "who", "whom", "why", "will", "with",
-  "would", "you", "your", "yours",
+  "a",
+  "about",
+  "after",
+  "all",
+  "also",
+  "am",
+  "an",
+  "and",
+  "any",
+  "are",
+  "as",
+  "at",
+  "be",
+  "been",
+  "before",
+  "being",
+  "but",
+  "by",
+  "can",
+  "could",
+  "did",
+  "do",
+  "does",
+  "doing",
+  "for",
+  "from",
+  "had",
+  "has",
+  "have",
+  "having",
+  "he",
+  "her",
+  "here",
+  "hers",
+  "him",
+  "his",
+  "how",
+  "i",
+  "if",
+  "in",
+  "into",
+  "is",
+  "it",
+  "its",
+  "just",
+  "me",
+  "my",
+  "no",
+  "nor",
+  "not",
+  "of",
+  "on",
+  "or",
+  "our",
+  "ours",
+  "out",
+  "over",
+  "she",
+  "should",
+  "so",
+  "some",
+  "than",
+  "that",
+  "the",
+  "their",
+  "theirs",
+  "them",
+  "then",
+  "there",
+  "these",
+  "they",
+  "this",
+  "those",
+  "to",
+  "too",
+  "under",
+  "up",
+  "us",
+  "was",
+  "we",
+  "were",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "who",
+  "whom",
+  "why",
+  "will",
+  "with",
+  "would",
+  "you",
+  "your",
+  "yours",
 ]);
 
 /** Quote one token as an FTS5 phrase so `/ - : * (` stay literal. */
@@ -299,7 +391,6 @@ function sanitizeFtsQuery(query: string, stopwords: boolean): string {
 
 type FtsRow = Omit<SearchResult, "chunks">;
 
-
 /**
  * A query that is, case-folded with its spacing collapsed, a document's exact
  * title or one of its aliases names that document: it goes first, whatever
@@ -312,7 +403,12 @@ type FtsRow = Omit<SearchResult, "chunks">;
  * index from before schema 14 has no `name_keys`: only the ranked candidates
  * are compared there.
  */
-function promoteExactNames(db: Database, query: string, candidates: SearchResult[], opts: SearchOptions): SearchResult[] {
+function promoteExactNames(
+  db: Database,
+  query: string,
+  candidates: SearchResult[],
+  opts: SearchOptions,
+): SearchResult[] {
   const key = nameKey(query);
   if (!key) return candidates;
   let named: Set<string>;
@@ -323,14 +419,16 @@ function promoteExactNames(db: Database, query: string, candidates: SearchResult
         db
           .prepare(
             `SELECT d.path AS path FROM name_keys k JOIN documents d ON d.id = k.document_id
-             WHERE k.key = ? ${filters.where}`
+             WHERE k.key = ? ${filters.where}`,
           )
           .all(key, ...filters.params) as { path: string }[]
-      ).map((row) => row.path)
+      ).map((row) => row.path),
     );
   } else {
     const titles = new Map(candidates.map((r) => [r.path, r.title]));
-    named = new Set([...titles].filter(([, title]) => nameKey(title) === key).map(([path]) => path));
+    named = new Set(
+      [...titles].filter(([, title]) => nameKey(title) === key).map(([path]) => path),
+    );
   }
   if (named.size === 0) return candidates;
   const ranked = new Set(candidates.map((r) => r.path));
@@ -344,14 +442,18 @@ function promoteExactNames(db: Database, query: string, candidates: SearchResult
             db
               .prepare(
                 `SELECT ${ftsDocColumns(db)}, d.content AS content
-                 FROM documents d WHERE d.path IN (${missing.map(() => "?").join(",")})`
+                 FROM documents d WHERE d.path IN (${missing.map(() => "?").join(",")})`,
               )
               .all(...missing) as Array<SearchResult & { content: string }>
           )
             .sort((x, y) => (x.path < y.path ? -1 : x.path > y.path ? 1 : 0))
-            .map(({ content, ...row }) => ({ ...row, score: 0, snippet: makeSnippet(content) }))
+            .map(({ content, ...row }) => ({ ...row, score: 0, snippet: makeSnippet(content) })),
         );
-  return [...candidates.filter((r) => named.has(r.path)), ...fetched, ...candidates.filter((r) => !named.has(r.path))];
+  return [
+    ...candidates.filter((r) => named.has(r.path)),
+    ...fetched,
+    ...candidates.filter((r) => !named.has(r.path)),
+  ];
 }
 
 /** The document fields a full-text row carries, as SQL. */
@@ -384,7 +486,7 @@ function ftsSearch(
   db: Database,
   query: string,
   opts: SearchOptions,
-  candidates = (opts.limit ?? 20) * 2
+  candidates = (opts.limit ?? 20) * 2,
 ): SearchResult[] {
   // Stopwords follow the index: English ones only for an English (Porter)
   // index, so a query and the text it searches are read the same way. The
@@ -394,7 +496,12 @@ function ftsSearch(
   return db.transaction(() => ftsSearchInSnapshot(db, query, opts, candidates))();
 }
 
-function ftsSearchInSnapshot(db: Database, query: string, opts: SearchOptions, candidates: number): SearchResult[] {
+function ftsSearchInSnapshot(
+  db: Database,
+  query: string,
+  opts: SearchOptions,
+  candidates: number,
+): SearchResult[] {
   const filters = buildFilters(opts);
   const match = sanitizeFtsQuery(query, ftsIsEnglish(indexShape(db).ftsTokenizer));
   const columns = ftsDocColumns(db);
@@ -413,7 +520,7 @@ function ftsSearchInSnapshot(db: Database, query: string, opts: SearchOptions, c
          JOIN documents d ON d.id = fts.rowid
          WHERE documents_fts MATCH ? ${filters.where}
          ORDER BY bm25(documents_fts, 5.0, 3.0, 1.0, 2.0, 5.0)
-         LIMIT ?`
+         LIMIT ?`,
       )
       .all(expression, ...filters.params, limit) as SearchResult[];
   if (!indexShape(db).chunksFts) return wholeDocument(match, candidates);
@@ -427,9 +534,13 @@ function ftsSearchInSnapshot(db: Database, query: string, opts: SearchOptions, c
        JOIN documents d ON d.id = fts.rowid
        WHERE documents_fts MATCH ? ${filters.where}
        ORDER BY bm25(documents_fts, 5.0, 3.0, 0.0, 2.0, 5.0)
-       LIMIT ?`
+       LIMIT ?`,
     )
-    .all(`{${indexShape(db).ftsAliases ? "title summary tags aliases" : "title summary tags"}} : (${match})`, ...filters.params, candidates) as FtsRow[];
+    .all(
+      `{${indexShape(db).ftsAliases ? "title summary tags aliases" : "title summary tags"}} : (${match})`,
+      ...filters.params,
+      candidates,
+    ) as FtsRow[];
 
   // Each document's best chunk, chosen over every matching chunk before the
   // document limit applies: a document whose best section is strong is not
@@ -450,7 +561,7 @@ function ftsSearchInSnapshot(db: Database, query: string, opts: SearchOptions, c
        JOIN documents d ON d.id = best.doc_id
        WHERE best.nth = 1 ${filters.where}
        ORDER BY best.rank, d.path
-       LIMIT ?`
+       LIMIT ?`,
     )
     .all(match, ...filters.params, candidates) as Array<FtsRow & { chunkId: number }>;
 
@@ -475,7 +586,9 @@ function ftsSearchInSnapshot(db: Database, query: string, opts: SearchOptions, c
   // whatever the lifecycle factors say (see hybridSearch).
   if (ranked.length >= candidates) return ranked as SearchResult[];
   const found = new Set(ranked.map((row) => row.path));
-  const acrossSections = (wholeDocument(match, candidates) as FtsRow[]).filter((row) => !found.has(row.path));
+  const acrossSections = (wholeDocument(match, candidates) as FtsRow[]).filter(
+    (row) => !found.has(row.path),
+  );
   const floor = ranked.at(-1)?.score;
   const top = acrossSections[0]?.score ?? 0;
   const below = acrossSections.map((row) => ({
@@ -498,7 +611,11 @@ const ACROSS_SECTIONS = Symbol("acrossSections");
  * summary or tags, its best chunk that matches at all. A document with no
  * matching chunk keeps its document-row snippet.
  */
-function chunkSnippets(db: Database, match: string, ranked: Array<FtsRow & { chunkId?: number }>): void {
+function chunkSnippets(
+  db: Database,
+  match: string,
+  ranked: Array<FtsRow & { chunkId?: number }>,
+): void {
   const needBest = ranked.filter((row) => row.chunkId === undefined).map((row) => row.path);
   if (needBest.length > 0) {
     const placeholders = needBest.map(() => "?").join(",");
@@ -513,11 +630,12 @@ function chunkSnippets(db: Database, match: string, ranked: Array<FtsRow & { chu
                   ROW_NUMBER() OVER (PARTITION BY d.id ORDER BY hits.rank, hits.chunk_id) AS nth
            FROM hits JOIN chunks c ON c.id = hits.chunk_id JOIN documents d ON d.id = c.document_id
            WHERE d.path IN (${placeholders})
-         ) WHERE nth = 1`
+         ) WHERE nth = 1`,
       )
       .all(match, ...needBest) as { path: string; chunk_id: number }[];
     const byPath = new Map(rows.map((r) => [r.path, r.chunk_id]));
-    for (const row of ranked) if (row.chunkId === undefined && byPath.has(row.path)) row.chunkId = byPath.get(row.path);
+    for (const row of ranked)
+      if (row.chunkId === undefined && byPath.has(row.path)) row.chunkId = byPath.get(row.path);
   }
   const ids = ranked.map((row) => row.chunkId).filter((id): id is number => id !== undefined);
   if (ids.length === 0) return;
@@ -526,10 +644,10 @@ function chunkSnippets(db: Database, match: string, ranked: Array<FtsRow & { chu
       db
         .prepare(
           `SELECT rowid AS id, snippet(chunks_fts, 1, '>>>', '<<<', '...', 40) AS snippet
-           FROM chunks_fts WHERE chunks_fts MATCH ? AND rowid IN (${ids.map(() => "?").join(",")})`
+           FROM chunks_fts WHERE chunks_fts MATCH ? AND rowid IN (${ids.map(() => "?").join(",")})`,
         )
         .all(match, ...ids) as { id: number; snippet: string }[]
-    ).map((r) => [r.id, r.snippet])
+    ).map((r) => [r.id, r.snippet]),
   );
   for (const row of ranked) {
     const snippet = row.chunkId === undefined ? undefined : snippets.get(row.chunkId);
@@ -564,7 +682,7 @@ function makeSnippet(content: string, targetLength = 200): string {
 async function embedSearchQuery(
   embeddings: EmbeddingProvider,
   query: string,
-  timeoutMs: number
+  timeoutMs: number,
 ): Promise<Float32Array> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -593,19 +711,27 @@ async function vectorSearch(
   query: string,
   opts: SearchOptions,
   embeddings: EmbeddingProvider,
-  queryTimeoutMs: number
+  queryTimeoutMs: number,
 ): Promise<SearchResult[]> {
   const limit = opts.limit ?? 20;
   const filters = buildFilters(opts);
 
   const queryEmbedding = await embedSearchQuery(embeddings, query, queryTimeoutMs);
-  const queryBytes = new Uint8Array(queryEmbedding.buffer, queryEmbedding.byteOffset, queryEmbedding.byteLength);
+  const queryBytes = new Uint8Array(
+    queryEmbedding.buffer,
+    queryEmbedding.byteOffset,
+    queryEmbedding.byteLength,
+  );
 
   // Only is_archived and doc_type are KNN-prefiltered; tag/relevance/status/
   // assets/date filters run post-KNN, so widen the candidate window when they are
   // present or filtering starves the result set.
   const hasPostFilters = !!(
-    opts.tag || opts.relevance || opts.status || opts.assetsOnly || opts.paths ||
+    opts.tag ||
+    opts.relevance ||
+    opts.status ||
+    opts.assetsOnly ||
+    opts.paths ||
     DATE_FILTERS.some(([key]) => opts[key] !== undefined)
   );
   let k = Math.min(Math.max(1, limit * (hasPostFilters ? 10 : 3)), 500);
@@ -631,16 +757,14 @@ async function vectorSearch(
     try {
       knnResults = db
         .prepare(
-          `SELECT chunk_id, distance FROM vec_chunks WHERE embedding MATCH ? AND k = ?${knnWhere}`
+          `SELECT chunk_id, distance FROM vec_chunks WHERE embedding MATCH ? AND k = ?${knnWhere}`,
         )
         .all(queryBytes, k, ...knnParams) as typeof knnResults;
     } catch {
       // Pre-v2 vec schema without metadata columns (read-only session before
       // the next writable migration) — fall back to unfiltered KNN
       knnResults = db
-        .prepare(
-          `SELECT chunk_id, distance FROM vec_chunks WHERE embedding MATCH ? AND k = ?`
-        )
+        .prepare(`SELECT chunk_id, distance FROM vec_chunks WHERE embedding MATCH ? AND k = ?`)
         .all(queryBytes, k) as typeof knnResults;
     }
 
@@ -747,7 +871,7 @@ export function ftsLaneWeight(ftsCount: number, limit: number): number {
  * sums the lanes' weighted terms.
  */
 export function weightedRankFusion(
-  lanes: { results: SearchResult[]; weight: number }[]
+  lanes: { results: SearchResult[]; weight: number }[],
 ): SearchResult[] {
   const scoreMap = new Map<string, { score: number; result: SearchResult }>();
 
@@ -781,7 +905,7 @@ export function weightedRankFusion(
 export async function hybridSearch(
   db: Database,
   opts: SearchOptions,
-  deps: SearchDeps = {}
+  deps: SearchDeps = {},
 ): Promise<SearchResponse> {
   const queryTimeoutMs = deps.queryTimeoutMs ?? 3_000;
   if (!Number.isFinite(queryTimeoutMs) || queryTimeoutMs <= 0) {
@@ -799,7 +923,10 @@ export async function hybridSearch(
   // chunks are an empty list.
   if (!opts.query) {
     const results = markSuperseded(db, filterSearch(db, opts));
-    return { results: opts.chunks ? results.map((r) => ({ ...r, chunks: [] })) : results, warnings };
+    return {
+      results: opts.chunks ? results.map((r) => ({ ...r, chunks: [] })) : results,
+      warnings,
+    };
   }
 
   const query = opts.query;
@@ -834,8 +961,16 @@ export async function hybridSearch(
     if (!hasVecSupport(db)) {
       warnings.push(`vector search unavailable: sqlite-vec extension not loaded${degraded}`);
     } else if (!embeddings && deps.withheldEmbeddings) {
-      warnings.push(`vector search unavailable: ${providerUnavailableNotice({ ...deps.withheldEmbeddings, capability: "embeddings",
-        degradedTo: mode === "hybrid" ? "keyword_search" : null }, mode === "hybrid" ? "results are FTS-only" : undefined)}`);
+      warnings.push(
+        `vector search unavailable: ${providerUnavailableNotice(
+          {
+            ...deps.withheldEmbeddings,
+            capability: "embeddings",
+            degradedTo: mode === "hybrid" ? "keyword_search" : null,
+          },
+          mode === "hybrid" ? "results are FTS-only" : undefined,
+        )}`,
+      );
     } else if (!embeddings) {
       warnings.push(`vector search unavailable: no embedding provider configured${degraded}`);
     } else if (!embeddingIdentityMatches(getMeta(db, "embedding_model"), embeddings.id)) {
@@ -846,11 +981,11 @@ export async function hybridSearch(
       warnings.push(
         `vector search skipped: stored vectors were produced by ` +
           `'${getMeta(db, "embedding_model") ?? "unknown"}' but the current model is ` +
-          `'${embeddings.id}' — run 'brain index --embeddings' to rebuild them${degraded}`
+          `'${embeddings.id}' — run 'brain index --embeddings' to rebuild them${degraded}`,
       );
     } else if (!vecStoreHasRows(db)) {
       warnings.push(
-        `vector search unavailable: no stored vectors — run 'brain index --embeddings'${degraded}`
+        `vector search unavailable: no stored vectors — run 'brain index --embeddings'${degraded}`,
       );
     } else {
       try {
@@ -896,13 +1031,21 @@ export async function hybridSearch(
   // leaves the retrieval order, which measured better than the multipliers.
   // Disabled judgment instead selects local heuristic ordering.
   const requestedRerank: RerankMode =
-    opts.rerank ?? envRerankMode() ?? (deps.rerankerEnabled === true && deps.reranker ? "jev" : "heuristic");
-  const disabled = requestedRerank === "jev" && deps.rerankerEnabled !== true && !deps.rerankPreview;
+    opts.rerank ??
+    envRerankMode() ??
+    (deps.rerankerEnabled === true && deps.reranker ? "jev" : "heuristic");
+  const disabled =
+    requestedRerank === "jev" && deps.rerankerEnabled !== true && !deps.rerankPreview;
   const rerankMode: RerankMode = disabled ? "heuristic" : requestedRerank;
-  if (disabled) warnings.push('rerank "jev" disabled: reranker.enabled is false; results are in lifecycle order');
+  if (disabled)
+    warnings.push(
+      'rerank "jev" disabled: reranker.enabled is false; results are in lifecycle order',
+    );
   if (rerankMode === "jev") {
     if (!deps.reranker) {
-      warnings.push('rerank "jev" requested but no reranker is configured; results are in retrieval order');
+      warnings.push(
+        'rerank "jev" requested but no reranker is configured; results are in retrieval order',
+      );
     } else if (candidates.length > 1) {
       const ordered = await applyReranker(query, candidates, mode, vecResults, deps, warnings);
       if (ordered) candidates = ordered;
@@ -915,7 +1058,11 @@ export async function hybridSearch(
     if (mode === "vector") {
       candidates = candidates.map((result, i) => ({ ...result, score: 1 / (RRF_K + i + 1) }));
     }
-    candidates = rerank(query, candidates, { mode: "heuristic", now: opts.now, taxonomy: deps.taxonomy });
+    candidates = rerank(query, candidates, {
+      mode: "heuristic",
+      now: opts.now,
+      taxonomy: deps.taxonomy,
+    });
   }
   candidates = demoteSuperseded(db, candidates);
   // A full-text result found only across its sections stays after every one
@@ -925,7 +1072,9 @@ export async function hybridSearch(
   // vectors, a failed embedding call, no vector hits). With vector hits the
   // fused rank decides.
   if (ftsResults !== null && (vecResults === null || vecResults.length === 0)) {
-    candidates = [...candidates].sort((a, b) => Number(ACROSS_SECTIONS in a) - Number(ACROSS_SECTIONS in b));
+    candidates = [...candidates].sort(
+      (a, b) => Number(ACROSS_SECTIONS in a) - Number(ACROSS_SECTIONS in b),
+    );
   }
   if (mode !== "vector") candidates = promoteExactNames(db, query, candidates, opts);
   if (opts.sort === "updated" || opts.sort === "deadline") {
@@ -949,7 +1098,12 @@ export async function hybridSearch(
  * treated like a failed lane: the results stand, each with an empty list, and
  * `warnings` says why.
  */
-function withChunks(db: Database, results: SearchResult[], query: string, warnings: string[]): SearchResult[] {
+function withChunks(
+  db: Database,
+  results: SearchResult[],
+  query: string,
+  warnings: string[],
+): SearchResult[] {
   if (results.length === 0) return results;
   const none = () => results.map((r) => ({ ...r, chunks: [] as ChunkMatch[] }));
   if (!hasLexicalTerm(query) || !indexShape(db).chunksFts) return none();
@@ -965,7 +1119,7 @@ function withChunks(db: Database, results: SearchResult[], query: string, warnin
            JOIN chunks c ON c.id = chunks_fts.rowid
            JOIN documents d ON d.id = c.document_id
            WHERE chunks_fts MATCH ? AND d.path IN (${results.map(() => "?").join(",")})
-           ORDER BY d.path, score DESC, c.chunk_index`
+           ORDER BY d.path, score DESC, c.chunk_index`,
         )
         .all(match, ...results.map((r) => r.path)) as ChunkMatch[];
     })();
@@ -991,7 +1145,12 @@ function hasLexicalTerm(query: string): boolean {
  * `brain context` uses it to tell which source section of a chunk the chunker
  * folded together holds the match.
  */
-export function chunkMatchLine(db: Database, query: string, path: string, chunkIndex: number): string | null {
+export function chunkMatchLine(
+  db: Database,
+  query: string,
+  path: string,
+  chunkIndex: number,
+): string | null {
   if (!hasLexicalTerm(query) || !indexShape(db).chunksFts) return null;
   try {
     const row = db.transaction(() => {
@@ -1002,7 +1161,7 @@ export function chunkMatchLine(db: Database, query: string, path: string, chunkI
            FROM chunks_fts
            JOIN chunks c ON c.id = chunks_fts.rowid
            JOIN documents d ON d.id = c.document_id
-           WHERE chunks_fts MATCH ? AND d.path = ? AND c.chunk_index = ?`
+           WHERE chunks_fts MATCH ? AND d.path = ? AND c.chunk_index = ?`,
         )
         .get(match, path, chunkIndex) as { marked: string } | null;
     })();
@@ -1011,7 +1170,10 @@ export function chunkMatchLine(db: Database, query: string, path: string, chunkI
     if (!marked || at === -1) return null;
     const start = marked.lastIndexOf("\n", at) + 1;
     const end = marked.indexOf("\n", at);
-    const line = marked.slice(start, end === -1 ? marked.length : end).replace(/[\u0001\u0002]/g, "").trim();
+    const line = marked
+      .slice(start, end === -1 ? marked.length : end)
+      .replace(/[\u0001\u0002]/g, "")
+      .trim();
     return line || null;
   } catch {
     return null;
@@ -1066,7 +1228,7 @@ function supersededByOf(db: Database, results: SearchResult[]): Map<string, stri
        JOIN documents old ON old.id = s.target_id
        JOIN documents new ON new.id = s.source_id
        WHERE old.path IN (${placeholders})
-       GROUP BY old.path`
+       GROUP BY old.path`,
     )
     .all(...results.map((r) => r.path)) as { path: string; by: string }[];
   return new Map(rows.map((row) => [row.path, row.by]));
@@ -1083,11 +1245,17 @@ function dateSortPool(limit: number): number {
  * fractional seconds), with a missing or malformed date last. The sort is
  * stable, so documents with the same instant keep their ranked order.
  */
-function sortByDate(db: Database, candidates: SearchResult[], sort: "updated" | "deadline"): SearchResult[] {
+function sortByDate(
+  db: Database,
+  candidates: SearchResult[],
+  sort: "updated" | "deadline",
+): SearchResult[] {
   if (candidates.length === 0) return candidates;
   const placeholders = candidates.map(() => "?").join(",");
   const rows = db
-    .prepare(`SELECT d.path AS path, ${DATE_SORT_KEY[sort]} AS day FROM documents d WHERE d.path IN (${placeholders})`)
+    .prepare(
+      `SELECT d.path AS path, ${DATE_SORT_KEY[sort]} AS day FROM documents d WHERE d.path IN (${placeholders})`,
+    )
     .all(...candidates.map((r) => r.path)) as { path: string; day: number | null }[];
   const keys = new Map(rows.map((r) => [r.path, r.day]));
   const direction = sort === "updated" ? -1 : 1;
@@ -1141,7 +1309,7 @@ async function applyReranker(
   mode: NonNullable<SearchOptions["mode"]>,
   vecResults: SearchResult[] | null,
   deps: SearchDeps,
-  warnings: string[]
+  warnings: string[],
 ): Promise<SearchResult[] | null> {
   const reranker = deps.reranker!;
   if (!supportsMode(reranker, mode)) return null;
@@ -1153,12 +1321,16 @@ async function applyReranker(
   }
 
   const depth = deps.rerankDepth ?? DEFAULT_RERANK_DEPTH;
-  if (!Number.isInteger(depth) || depth < 2) throw new Error("rerankDepth must be an integer of at least 2");
+  if (!Number.isInteger(depth) || depth < 2)
+    throw new Error("rerankDepth must be an integer of at least 2");
   const head = candidates.slice(0, depth);
   const tail = candidates.slice(depth);
 
   const exclude = reranker.capabilities.network ? deps.rerankExclude : undefined;
-  const { sendable, withheld } = partitionForRerank(head, exclude ? (r) => exclude(r.path) : undefined);
+  const { sendable, withheld } = partitionForRerank(
+    head,
+    exclude ? (r) => exclude(r.path) : undefined,
+  );
   if (sendable.length < 2) return null;
   const input = sendable.map(toRerankCandidate);
 
@@ -1167,7 +1339,9 @@ async function applyReranker(
       ? reranker.preview({ query, candidates: input, mode })
       : { reranker: reranker.id, note: "this reranker exposes no request preview" };
     deps.rerankPreview(request);
-    warnings.push(`rerank dry run (${reranker.id}): nothing was sent; results are in retrieval order`);
+    warnings.push(
+      `rerank dry run (${reranker.id}): nothing was sent; results are in retrieval order`,
+    );
     return null;
   }
 
@@ -1195,7 +1369,9 @@ async function applyReranker(
     const ordered = ranked.map(({ item }) => byPath.get(item.id)!);
     return [...mergeWithheld(ordered, withheld, head.length), ...tail];
   } catch (e) {
-    warnings.push(`rerank skipped (${reranker.id}): ${(e as Error).message}; results are in retrieval order`);
+    warnings.push(
+      `rerank skipped (${reranker.id}): ${(e as Error).message}; results are in retrieval order`,
+    );
     return null;
   } finally {
     if (timer) clearTimeout(timer);

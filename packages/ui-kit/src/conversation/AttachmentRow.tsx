@@ -181,7 +181,14 @@ export function AttachmentRow(p: AttachmentRowProps) {
             </div>
           ) : null}
           {meta.map((line, index) => (
-            <span key={index} style={{ font: `400 10px/1.4 ${font.mono}`, color: accent.neutral.ink, overflowWrap: "anywhere" }}>
+            <span
+              key={index}
+              style={{
+                font: `400 10px/1.4 ${font.mono}`,
+                color: accent.neutral.ink,
+                overflowWrap: "anywhere",
+              }}
+            >
               {line}
             </span>
           ))}

@@ -30,11 +30,17 @@ export interface GitHubThreadProps {
 
 export function GitHubThread(p: GitHubThreadProps) {
   return (
-    <section style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }} aria-label={p.label ?? "Conversation"} data-github-thread="">
+    <section
+      style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}
+      aria-label={p.label ?? "Conversation"}
+      data-github-thread=""
+    >
       {p.label ? <h3 style={{ ...CAPS, margin: 0 }}>{p.label}</h3> : null}
       {p.before}
       {p.items.length === 0 ? (
-        <p style={{ margin: 0, font: `400 12px/1.5 ${font.body}`, color: color.inkMute }}>— {p.emptyText ?? "No comments on GitHub yet."}</p>
+        <p style={{ margin: 0, font: `400 12px/1.5 ${font.body}`, color: color.inkMute }}>
+          — {p.emptyText ?? "No comments on GitHub yet."}
+        </p>
       ) : (
         p.items.map((item) => {
           if (item.kind === "comment") {

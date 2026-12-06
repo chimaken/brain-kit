@@ -80,7 +80,7 @@ export function createSkillManager(brainPath: string): SkillManager {
   function assertValidName(name: string): void {
     if (!NAME_PATTERN.test(name)) {
       throw new SkillValidationError(
-        "Skill name must be lowercase kebab-case (a-z, 0-9, hyphens), max 64 chars."
+        "Skill name must be lowercase kebab-case (a-z, 0-9, hyphens), max 64 chars.",
       );
     }
   }
@@ -103,7 +103,10 @@ export function createSkillManager(brainPath: string): SkillManager {
       return { description: "", warning: "SKILL.md is missing" };
     }
     try {
-      const data = parseFrontmatter(readFileSync(file, "utf-8"), { dataOnly: true }).data as Record<string, unknown>;
+      const data = parseFrontmatter(readFileSync(file, "utf-8"), { dataOnly: true }).data as Record<
+        string,
+        unknown
+      >;
       const description = typeof data.description === "string" ? data.description : "";
       if (!description) return { description: "", warning: "frontmatter has no description" };
       return { description };
@@ -115,7 +118,12 @@ export function createSkillManager(brainPath: string): SkillManager {
     }
   }
 
-  function entryFor(name: string, dir: string, source: "builtin" | "custom", enabled: boolean): SkillEntry {
+  function entryFor(
+    name: string,
+    dir: string,
+    source: "builtin" | "custom",
+    enabled: boolean,
+  ): SkillEntry {
     const parsed = parseSkillFile(dir);
     return {
       name,
@@ -129,26 +137,24 @@ export function createSkillManager(brainPath: string): SkillManager {
   /** Validate content as a plausible skill for directory `name`. */
   function validateContent(name: string, content: string): void {
     if (Buffer.byteLength(content, "utf-8") > MAX_SKILL_CONTENT_BYTES) {
-      throw new SkillValidationError(
-        `SKILL.md exceeds ${MAX_SKILL_CONTENT_BYTES / 1024}KB.`
-      );
+      throw new SkillValidationError(`SKILL.md exceeds ${MAX_SKILL_CONTENT_BYTES / 1024}KB.`);
     }
     let data: Record<string, unknown>;
     try {
       data = parseFrontmatter(content, { dataOnly: true }).data as Record<string, unknown>;
     } catch (e) {
       throw new SkillValidationError(
-        `Frontmatter does not parse: ${e instanceof Error ? e.message : String(e)}`
+        `Frontmatter does not parse: ${e instanceof Error ? e.message : String(e)}`,
       );
     }
     if (data.name !== name) {
       throw new SkillValidationError(
-        `Frontmatter \`name\` must equal the skill directory name ("${name}").`
+        `Frontmatter \`name\` must equal the skill directory name ("${name}").`,
       );
     }
     if (typeof data.description !== "string" || !data.description.trim()) {
       throw new SkillValidationError(
-        "Frontmatter needs a non-empty `description` — it is what makes agents find the skill."
+        "Frontmatter needs a non-empty `description` — it is what makes agents find the skill.",
       );
     }
   }
@@ -162,7 +168,7 @@ export function createSkillManager(brainPath: string): SkillManager {
     if (kindOf(disabled) === "dir") return { dir: disabled, enabled: false };
     if (kindOf(enabled) === "symlink") {
       throw new SkillConflictError(
-        `"${name}" is a package skill (managed by brain-kit); it cannot be edited here.`
+        `"${name}" is a package skill (managed by brain-kit); it cannot be edited here.`,
       );
     }
     throw new SkillNotFoundError(`No custom skill named "${name}".`);

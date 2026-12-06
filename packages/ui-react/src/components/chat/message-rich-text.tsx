@@ -18,12 +18,18 @@ export async function renderMessageRichText(
 ): Promise<string> {
   const { renderToStaticMarkup } = await import("react-dom/server");
   const segments = shareSegments(message);
-  const pieces = await Promise.all(segments.map(async (segment, index) => {
-    if (segment.kind === "markdown") return <BrainMarkdown key={index} content={segment.text} fileLinks />;
-    const block = segment.block;
-    const track = block.kind === "track" ? await loadTrackDisplay(root, block.source.path, block.title) : undefined;
-    return <BlockCard key={index} block={block} isStatic trackDisplay={track} />;
-  }));
+  const pieces = await Promise.all(
+    segments.map(async (segment, index) => {
+      if (segment.kind === "markdown")
+        return <BrainMarkdown key={index} content={segment.text} fileLinks />;
+      const block = segment.block;
+      const track =
+        block.kind === "track"
+          ? await loadTrackDisplay(root, block.source.path, block.title)
+          : undefined;
+      return <BlockCard key={index} block={block} isStatic trackDisplay={track} />;
+    }),
+  );
   return renderToStaticMarkup(
     <BrainUiRootScope value={root}>
       <ContentRendererSurface.Provider value={{ mode: "share" }}>

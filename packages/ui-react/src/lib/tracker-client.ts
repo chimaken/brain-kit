@@ -2,7 +2,12 @@ import { SESSION_RECOVERY_CAPABILITY, type ServerMessage } from "@schlessera/bra
 import type { BrainUiServices } from "../root.js";
 import { isSettledExchange, pendingApprovals, type ChatState } from "../stores/chat-state.js";
 import { applySnapshot, evidenceFromRecord, isWork, trackerEventsForFrame } from "./trackers.js";
-import { answeredByResult, closureFromEnvelope, openRestoredCards, type RestoredApprovalClosure } from "./restored-approvals.js";
+import {
+  answeredByResult,
+  closureFromEnvelope,
+  openRestoredCards,
+  type RestoredApprovalClosure,
+} from "./restored-approvals.js";
 import { trackerViews } from "../stores/tracker-state.js";
 import { createTrackerAnnouncer } from "./tracker-announcer.js";
 
@@ -35,7 +40,8 @@ export function createTrackerClient(root: BrainUiServices) {
     // A follow-up sent while the session was busy waits as a local entry
     // (#1002), not in the transcript; it is the newest send when present.
     const local = root.stores.followUp.getState().local[sessionId]?.at(-1)?.requestId;
-    const requestId = local ?? state.buffers[sessionId]?.messages.findLast((m) => m.role === "user")?.requestId;
+    const requestId =
+      local ?? state.buffers[sessionId]?.messages.findLast((m) => m.role === "user")?.requestId;
     if (!requestId) return null;
     if (trackers.getState().refusedRequests.includes(requestId)) return null;
     // The composer consumes a receipt once it has acted on it, so a missing
@@ -60,12 +66,23 @@ export function createTrackerClient(root: BrainUiServices) {
     if (buffer) {
       // The composer opens the answer's bubble before the host has accepted
       // anything; only a bubble a host frame has named a turn for is work.
-      if (buffer.isStreaming && buffer.messages.some((m) => m.role === "assistant" && m.isStreaming && m.turnId)) return true;
-      if (pendingApprovals({ buffers: { [sessionId]: buffer }, draft: null }).length > 0) return true;
+      if (
+        buffer.isStreaming &&
+        buffer.messages.some((m) => m.role === "assistant" && m.isStreaming && m.turnId)
+      )
+        return true;
+      if (pendingApprovals({ buffers: { [sessionId]: buffer }, draft: null }).length > 0)
+        return true;
       if (buffer.askUser && !isSettledExchange(buffer.askUser)) return true;
     }
     const evidence = trackers.getState().evidence[sessionId];
-    if (evidence && (evidence.pending.length > 0 || evidence.latest?.state === "running" || evidence.latest?.state === "queued")) return true;
+    if (
+      evidence &&
+      (evidence.pending.length > 0 ||
+        evidence.latest?.state === "running" ||
+        evidence.latest?.state === "queued")
+    )
+      return true;
     // A follow-up the host reports holding; a local entry it has not
     // reported is an unconfirmed send, not accepted work.
     return root.stores.followUp.getState().pending[sessionId]?.some((p) => p.confirmed) ?? false;
@@ -86,11 +103,17 @@ export function createTrackerClient(root: BrainUiServices) {
       const buf = state.buffers[sessionId];
       const tools = buf?.messages.flatMap((m) => m.toolCalls) ?? [];
       const receipts = buf?.networkReceipts ?? [];
-      const decided = approvals.filter((p) =>
-        tools.some((t) => t.id === p.requestId && (t.status === "approved" || t.status === "denied"))
-        || receipts.some((r) => r.toolUseId === p.requestId)
+      const decided = approvals.filter(
+        (p) =>
+          tools.some(
+            (t) => t.id === p.requestId && (t.status === "approved" || t.status === "denied"),
+          ) || receipts.some((r) => r.toolUseId === p.requestId),
       );
-      if (decided.length > 0) store.live(sessionId, decided.map((p) => ({ kind: "settled" as const, requestId: p.requestId })));
+      if (decided.length > 0)
+        store.live(
+          sessionId,
+          decided.map((p) => ({ kind: "settled" as const, requestId: p.requestId })),
+        );
     }
   }
 
@@ -115,16 +138,26 @@ export function createTrackerClient(root: BrainUiServices) {
    * evidence: a closed card waits on nobody, even when a frame held behind a
    * read listed it again.
    */
-  function closeRestored(sessionId: string, closures: Array<{ toolUseId: string; closure: RestoredApprovalClosure }>): void {
+  function closeRestored(
+    sessionId: string,
+    closures: Array<{ toolUseId: string; closure: RestoredApprovalClosure }>,
+  ): void {
     if (closures.length === 0) return;
     chat.getState().closeRestoredApprovals(sessionId, closures);
-    settleRequests(sessionId, closures.map((c) => c.toolUseId));
+    settleRequests(
+      sessionId,
+      closures.map((c) => c.toolUseId),
+    );
   }
 
   function settleRequests(sessionId: string, requestIds: string[]): void {
     const store = trackers.getState();
-    if (requestIds.length === 0 || (!store.evidence[sessionId] && !store.reading[sessionId])) return;
-    store.live(sessionId, requestIds.map((requestId) => ({ kind: "settled" as const, requestId })));
+    if (requestIds.length === 0 || (!store.evidence[sessionId] && !store.reading[sessionId]))
+      return;
+    store.live(
+      sessionId,
+      requestIds.map((requestId) => ({ kind: "settled" as const, requestId })),
+    );
   }
 
   /**
@@ -150,8 +183,15 @@ export function createTrackerClient(root: BrainUiServices) {
     const store = trackers.getState();
     // A tracked session, or one holding a restored card: the card's controls
     // follow this same read (#1072), so there is no second poller.
-    if (!store.records[sessionId] && openRestoredCards(chat.getState().buffers[sessionId]).length === 0) return;
-    if (!store.beginRead(sessionId)) { again.add(sessionId); return; }
+    if (
+      !store.records[sessionId] &&
+      openRestoredCards(chat.getState().buffers[sessionId]).length === 0
+    )
+      return;
+    if (!store.beginRead(sessionId)) {
+      again.add(sessionId);
+      return;
+    }
     const epoch = store.epoch;
     // Only cards restored before the read began: a request raised after the
     // host took its snapshot is not in it, and its absence proves nothing.
@@ -159,46 +199,69 @@ export function createTrackerClient(root: BrainUiServices) {
     // Bounded, so a stalled request cannot hold the session's live frames
     // forever: a timeout reads as host unreachable, and the next end of a
     // turn or hello asks again.
-    void root.api.sessionRecovery(sessionId, { signal: AbortSignal.timeout(RECOVERY_READ_TIMEOUT_MS) }).then((result) => {
-      if (disposed) return;
-      const current = trackers.getState().epoch === epoch;
-      // Whether the evidence accepts the envelope itself, judged before the
-      // frames held behind it are replayed: live proof clears a rollback
-      // mark, but it does not make the rejected snapshot's pending list true.
-      const before = trackers.getState().evidence[sessionId] ?? evidenceFromRecord(trackers.getState().records[sessionId]);
-      const rejected = result.ok && applySnapshot(before, result.recovery).rolledBack;
-      const ambiguous = trackers.getState().endRead(sessionId, result, epoch);
-      // After the envelope and the frames held behind it are applied: a
-      // closure then settles whatever they listed for the card.
-      if (current) {
-        // A card decided on this page while the read was out is not the
-        // host's to close: its absence is this page's own answer.
-        const open = new Set(openRestoredCards(chat.getState().buffers[sessionId]).map((c) => c.toolUseId));
-        const still = cards.filter((card) => open.has(card.toolUseId));
-        if (result.ok) {
-          // A snapshot the evidence rejected (a rollback, or a contradiction
-          // at one revision) proves nothing, its pending list included: the
-          // cards stop taking a decision, with no reason, until a read the
-          // evidence accepts.
-          if (rejected) {
-            closeRestored(sessionId, still.map((card) => ({ toolUseId: card.toolUseId, closure: "unlisted" as const })));
-          } else {
-            const closures = still.map((card) => ({ toolUseId: card.toolUseId, closure: closureFromEnvelope(card, result.recovery) }));
-            // Listed again by an envelope that counts: live again.
-            chat.getState().reopenRestoredApprovals(sessionId, closures.filter((c) => c.closure === null).map((c) => c.toolUseId));
-            closeRestored(sessionId, closures.flatMap((c) => (c.closure ? [{ toolUseId: c.toolUseId, closure: c.closure }] : [])));
+    void root.api
+      .sessionRecovery(sessionId, { signal: AbortSignal.timeout(RECOVERY_READ_TIMEOUT_MS) })
+      .then((result) => {
+        if (disposed) return;
+        const current = trackers.getState().epoch === epoch;
+        // Whether the evidence accepts the envelope itself, judged before the
+        // frames held behind it are replayed: live proof clears a rollback
+        // mark, but it does not make the rejected snapshot's pending list true.
+        const before =
+          trackers.getState().evidence[sessionId] ??
+          evidenceFromRecord(trackers.getState().records[sessionId]);
+        const rejected = result.ok && applySnapshot(before, result.recovery).rolledBack;
+        const ambiguous = trackers.getState().endRead(sessionId, result, epoch);
+        // After the envelope and the frames held behind it are applied: a
+        // closure then settles whatever they listed for the card.
+        if (current) {
+          // A card decided on this page while the read was out is not the
+          // host's to close: its absence is this page's own answer.
+          const open = new Set(
+            openRestoredCards(chat.getState().buffers[sessionId]).map((c) => c.toolUseId),
+          );
+          const still = cards.filter((card) => open.has(card.toolUseId));
+          if (result.ok) {
+            // A snapshot the evidence rejected (a rollback, or a contradiction
+            // at one revision) proves nothing, its pending list included: the
+            // cards stop taking a decision, with no reason, until a read the
+            // evidence accepts.
+            if (rejected) {
+              closeRestored(
+                sessionId,
+                still.map((card) => ({ toolUseId: card.toolUseId, closure: "unlisted" as const })),
+              );
+            } else {
+              const closures = still.map((card) => ({
+                toolUseId: card.toolUseId,
+                closure: closureFromEnvelope(card, result.recovery),
+              }));
+              // Listed again by an envelope that counts: live again.
+              chat.getState().reopenRestoredApprovals(
+                sessionId,
+                closures.filter((c) => c.closure === null).map((c) => c.toolUseId),
+              );
+              closeRestored(
+                sessionId,
+                closures.flatMap((c) =>
+                  c.closure ? [{ toolUseId: c.toolUseId, closure: c.closure }] : [],
+                ),
+              );
+            }
+          } else if (result.reason === "unauthorized") {
+            revokeRestored();
+          } else if (result.reason === "session_not_found") {
+            // The session is gone, and the turn that raised the card with it.
+            closeRestored(
+              sessionId,
+              still.map((card) => ({ toolUseId: card.toolUseId, closure: "ended" as const })),
+            );
           }
-        } else if (result.reason === "unauthorized") {
-          revokeRestored();
-        } else if (result.reason === "session_not_found") {
-          // The session is gone, and the turn that raised the card with it.
-          closeRestored(sessionId, still.map((card) => ({ toolUseId: card.toolUseId, closure: "ended" as const })));
         }
-      }
-      // A card decided while the read held its approval's frame.
-      settleDecidedApprovals(chat.getState());
-      if (again.delete(sessionId) || ambiguous) refresh(sessionId);
-    });
+        // A card decided while the read held its approval's frame.
+        settleDecidedApprovals(chat.getState());
+        if (again.delete(sessionId) || ambiguous) refresh(sessionId);
+      });
   }
 
   function refreshAll(): void {
@@ -219,9 +282,18 @@ export function createTrackerClient(root: BrainUiServices) {
     for (const [sessionId, buffer] of Object.entries(state.buffers)) {
       const before = prev.buffers[sessionId];
       if (buffer === before) continue;
-      closeRestored(sessionId, answeredByResult(before, buffer).map((toolUseId) => ({ toolUseId, closure: "answered" as const })));
+      closeRestored(
+        sessionId,
+        answeredByResult(before, buffer).map((toolUseId) => ({
+          toolUseId,
+          closure: "answered" as const,
+        })),
+      );
       const known = new Set(openRestoredCards(before).map((c) => c.toolUseId));
-      if (openRestoredCards(chat.getState().buffers[sessionId]).some((c) => !known.has(c.toolUseId))) refresh(sessionId);
+      if (
+        openRestoredCards(chat.getState().buffers[sessionId]).some((c) => !known.has(c.toolUseId))
+      )
+        refresh(sessionId);
     }
   }
 
@@ -237,7 +309,8 @@ export function createTrackerClient(root: BrainUiServices) {
     if (left !== null && left !== state.activeSessionId) leave(left);
     // Opening a tracked session is a reason to ask again: a read that failed
     // earlier may succeed now, and the latest turn is what seen needs.
-    if (state.activeSessionId !== null && state.activeSessionId !== left) refresh(state.activeSessionId);
+    if (state.activeSessionId !== null && state.activeSessionId !== left)
+      refresh(state.activeSessionId);
   });
 
   // Leaving the page, or the tab going to the background, leaves the session
@@ -247,18 +320,23 @@ export function createTrackerClient(root: BrainUiServices) {
     const active = chat.getState().activeSessionId;
     if (active !== null) leave(active);
   };
-  const onVisibility = () => { if (document.visibilityState === "hidden") leavePage(); };
+  const onVisibility = () => {
+    if (document.visibilityState === "hidden") leavePage();
+  };
   // Trackers taken in from another tab's write, when this tab wrote: read them.
   // And every change is a chance for an announcement (D52 §3): only a
   // settled change into needs you, failed or done is one.
   const announcer = createTrackerAnnouncer();
   const unsubscribeReads = trackers.subscribe((state, prev) => {
     // A revocation: no restored card is this principal's to answer (#1072).
-    if (state.suspended && !prev.suspended && state.recoverySupported === true) chat.getState().revokeRestoredApprovals();
-    if (state.pendingReads.length > 0) for (const sessionId of trackers.getState().takePendingReads()) refresh(sessionId);
+    if (state.suspended && !prev.suspended && state.recoverySupported === true)
+      chat.getState().revokeRestoredApprovals();
+    if (state.pendingReads.length > 0)
+      for (const sessionId of trackers.getState().takePendingReads()) refresh(sessionId);
     // Writing an announcement re-enters here with nothing new to say.
     const now = trackers.getState();
-    for (const a of announcer.observe(trackerViews(now, chat.getState().queueNotes))) now.announce(a);
+    for (const a of announcer.observe(trackerViews(now, chat.getState().queueNotes)))
+      now.announce(a);
   });
 
   // Another tab of this root stored its trackers: take them in.
@@ -282,17 +360,27 @@ export function createTrackerClient(root: BrainUiServices) {
       if (!sessionId) return;
       // The turn that raised a restored card ended: the card ended with it.
       const frameTurn = (msg as { turnId?: string }).turnId;
-      if (recovering() && frameTurn && (msg.type === "result" || (msg.type === "status" && msg.status === "cancelled"))) {
-        closeRestored(sessionId, openRestoredCards(chat.getState().buffers[sessionId])
-          .filter((card) => card.turnId === frameTurn)
-          .map((card) => ({ toolUseId: card.toolUseId, closure: "ended" as const })));
+      if (
+        recovering() &&
+        frameTurn &&
+        (msg.type === "result" || (msg.type === "status" && msg.status === "cancelled"))
+      ) {
+        closeRestored(
+          sessionId,
+          openRestoredCards(chat.getState().buffers[sessionId])
+            .filter((card) => card.turnId === frameTurn)
+            .map((card) => ({ toolUseId: card.toolUseId, closure: "ended" as const })),
+        );
       }
       const store = trackers.getState();
       if (msg.type === "error" && msg.requestId && !(msg as { turnId?: string }).turnId) {
         // Refused, unless the host had already accepted it: an accepted
         // request that fails before its turn exists ends it, and the
         // envelope then says how.
-        if (store.evidence[sessionId]?.latest?.requestId === msg.requestId || store.acceptedRequests.includes(msg.requestId)) {
+        if (
+          store.evidence[sessionId]?.latest?.requestId === msg.requestId ||
+          store.acceptedRequests.includes(msg.requestId)
+        ) {
           refresh(sessionId);
           return;
         }
@@ -304,21 +392,42 @@ export function createTrackerClient(root: BrainUiServices) {
         return;
       }
       // A queue report lists requests the host holds: each was accepted.
-      if (msg.type === "session_queue") store.accepted([...msg.followUps.map((f) => f.requestId), msg.started?.requestId]);
+      if (msg.type === "session_queue")
+        store.accepted([...msg.followUps.map((f) => f.requestId), msg.started?.requestId]);
       // A late duplicate of a request whose restored card the host already
       // closed with a reason waits on nobody: it is not pending work.
       const closedHere = (requestId: string) => {
         const buf = chat.getState().buffers[sessionId];
         if (!buf) return false;
-        return buf.messages.some((m) =>
-          m.toolCalls.some((t) => t.id === requestId && t.restored && t.readOnly !== undefined && t.readOnly !== "unlisted"))
-          || (buf.networkApprovals?.some((n) => n.toolUseId === requestId && n.restored && n.readOnly !== undefined && n.readOnly !== "unlisted") ?? false);
+        return (
+          buf.messages.some((m) =>
+            m.toolCalls.some(
+              (t) =>
+                t.id === requestId &&
+                t.restored &&
+                t.readOnly !== undefined &&
+                t.readOnly !== "unlisted",
+            ),
+          ) ||
+          (buf.networkApprovals?.some(
+            (n) =>
+              n.toolUseId === requestId &&
+              n.restored &&
+              n.readOnly !== undefined &&
+              n.readOnly !== "unlisted",
+          ) ??
+            false)
+        );
       };
-      const events = trackerEventsForFrame(msg).filter((e) => e.kind !== "pending" || e.entry.kind !== "approval" || !closedHere(e.entry.requestId));
+      const events = trackerEventsForFrame(msg).filter(
+        (e) =>
+          e.kind !== "pending" || e.entry.kind !== "approval" || !closedHere(e.entry.requestId),
+      );
       const tracked = store.records[sessionId] !== undefined;
       // In view, in a visible document: a hidden tab watches nothing.
-      const watched = chat.getState().activeSessionId === sessionId
-        && (typeof document === "undefined" || document.visibilityState === "visible");
+      const watched =
+        chat.getState().activeSessionId === sessionId &&
+        (typeof document === "undefined" || document.visibilityState === "visible");
       if (!tracked && !watched) {
         if (!isWork(events)) return;
         announcer.background(sessionId);
@@ -328,17 +437,23 @@ export function createTrackerClient(root: BrainUiServices) {
       // say whether it is that work, older work or newer.
       const unknownBefore = store.evidence[sessionId]?.latest?.state === "unknown";
       store.live(sessionId, events);
-      if (unknownBefore && events.some((e) => e.kind === "running" && e.dispatch) && trackers.getState().evidence[sessionId]?.latest?.state === "unknown") refresh(sessionId);
+      if (
+        unknownBefore &&
+        events.some((e) => e.kind === "running" && e.dispatch) &&
+        trackers.getState().evidence[sessionId]?.latest?.state === "unknown"
+      )
+        refresh(sessionId);
       // The end of a turn is when the host has times and an outcome to give.
       // A turn-scoped `error` may be the only frame a failed start sends,
       // with no result after it: it changes no state here, but the host's
       // envelope then says how the turn ended.
-      const ended = events.some((e) => e.kind === "terminal")
-        || (msg.type === "status" && msg.status === "idle")
-        || msg.type === "error"
+      const ended =
+        events.some((e) => e.kind === "terminal") ||
+        (msg.type === "status" && msg.status === "idle") ||
+        msg.type === "error" ||
         // A queue report that dropped a request (an expired or revoked
         // sender's) ends it without a turn frame.
-        || (msg.type === "session_queue" && (msg.dropped?.length ?? 0) > 0);
+        (msg.type === "session_queue" && (msg.dropped?.length ?? 0) > 0);
       if (!tracked && !watched) refresh(sessionId);
       else if (ended) refresh(sessionId);
     },
@@ -364,7 +479,8 @@ export function createTrackerClient(root: BrainUiServices) {
       again.clear();
       if (typeof window !== "undefined") window.removeEventListener("pagehide", leavePage);
       if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
-      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisibility);
+      if (typeof document !== "undefined")
+        document.removeEventListener("visibilitychange", onVisibility);
     },
   };
 }

@@ -90,7 +90,12 @@ interface Hunk<T> {
   units: T[];
 }
 
-function hunksOf<T>(side: Hunk<T>["side"], matches: [number, number][], baseLength: number, units: T[]): Hunk<T>[] {
+function hunksOf<T>(
+  side: Hunk<T>["side"],
+  matches: [number, number][],
+  baseLength: number,
+  units: T[],
+): Hunk<T>[] {
   const hunks: Hunk<T>[] = [];
   let b = 0;
   let u = 0;
@@ -119,7 +124,12 @@ export interface UnitMergeHooks<T> {
   removed?(unit: T, removedBy: "ours" | "theirs"): void;
 }
 
-export function mergeUnits<T extends Mergeable>(base: T[], ours: T[], theirs: T[], hooks: UnitMergeHooks<T>): T[] {
+export function mergeUnits<T extends Mergeable>(
+  base: T[],
+  ours: T[],
+  theirs: T[],
+  hooks: UnitMergeHooks<T>,
+): T[] {
   const matchesA = align(base, ours);
   const matchesB = align(base, theirs);
   const inA = new Map(matchesA);
@@ -170,7 +180,7 @@ function mergeGroup<T extends Mergeable>(
   theirs: T[],
   inA: Map<number, number>,
   inB: Map<number, number>,
-  hooks: UnitMergeHooks<T>
+  hooks: UnitMergeHooks<T>,
 ): T[] {
   const cellsOf = (side: Hunk<T>["side"]) => {
     const units = side === "ours" ? ours : theirs;

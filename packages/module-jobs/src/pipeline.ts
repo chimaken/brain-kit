@@ -23,7 +23,14 @@ import { safeResolve, splitFrontmatterBlock, writeFileSafely } from "@schlessera
 
 import type { JobsConfig } from "./module.js";
 
-export const STAGES = ["researching", "applied", "screening", "interviewing", "offer", "closed"] as const;
+export const STAGES = [
+  "researching",
+  "applied",
+  "screening",
+  "interviewing",
+  "offer",
+  "closed",
+] as const;
 export type Stage = (typeof STAGES)[number];
 
 /** Stages still in play; everything but `closed`. */
@@ -61,13 +68,14 @@ export const PIPELINE_REGISTRY_YAML = [
 export function ensurePipelineIndex(
   root: string,
   opportunitiesDir: string,
-  today: string
+  today: string,
 ): { path: string; action: "created" | "added" | "kept" } {
   const path = join(opportunitiesDir, "_index.md");
   // Canonical, and inside the root, before anything is created: a symlinked
   // parent must not get a directory made outside the brain.
   const full = safeResolve(root, path);
-  if (full === null) throw new Error(`${path} leaves the brain root; refusing to create or change it`);
+  if (full === null)
+    throw new Error(`${path} leaves the brain root; refusing to create or change it`);
   if (!existsSync(full)) {
     mkdirSync(dirname(full), { recursive: true });
     writeFileSafely(
@@ -89,7 +97,7 @@ export function ensurePipelineIndex(
         "frontmatter by `brain registry`; edit the opportunities, not the tables.",
         "",
       ].join("\n"),
-      { replace: false }
+      { replace: false },
     );
     return { path, action: "created" };
   }
@@ -98,10 +106,13 @@ export function ensurePipelineIndex(
   try {
     ({ frontmatter } = splitFrontmatterBlock(raw));
   } catch (error) {
-    throw new Error(`${path}: ${(error as Error).message}; fix it by hand before adding the registry spec`);
+    throw new Error(
+      `${path}: ${(error as Error).message}; fix it by hand before adding the registry spec`,
+    );
   }
   if (!frontmatter) throw new Error(`${path} has no frontmatter block to add a registry spec to`);
-  if (parseFrontmatter(raw, { dataOnly: true }).data.registry !== undefined) return { path, action: "kept" };
+  if (parseFrontmatter(raw, { dataOnly: true }).data.registry !== undefined)
+    return { path, action: "kept" };
   // The block ends in its closing `---`; the spec goes on the lines before it.
   const beforeClose = frontmatter.slice(0, -3);
   const eol = beforeClose.endsWith("\r\n") ? "\r\n" : "\n";
@@ -109,17 +120,19 @@ export function ensurePipelineIndex(
   if (!readsBackWithSpec(raw, next)) {
     throw new Error(
       `${path}: its frontmatter layout cannot take the registry spec as appended lines (a flow mapping or a \`...\` end, for example); ` +
-        "add the `registry:` block by hand, or rewrite the frontmatter as a block mapping"
+        "add the `registry:` block by hand, or rewrite the frontmatter as a block mapping",
     );
   }
   // An edit since the read (an editor saving the index) is not overwritten.
-  if (readFileSync(full, "utf8") !== raw) throw new Error(`${path} changed while the registry spec was being added; run it again`);
+  if (readFileSync(full, "utf8") !== raw)
+    throw new Error(`${path} changed while the registry spec was being added; run it again`);
   writeFileSafely(full, next);
   return { path, action: "added" };
 }
 
 /** The registry spec as the pipeline index should read it back. */
-const PIPELINE_SPEC = parseFrontmatter(`---\n${PIPELINE_REGISTRY_YAML}\n---\n`, { dataOnly: true }).data.registry as unknown;
+const PIPELINE_SPEC = parseFrontmatter(`---\n${PIPELINE_REGISTRY_YAML}\n---\n`, { dataOnly: true })
+  .data.registry as unknown;
 
 /**
  * Whether `next` parses to `raw`'s frontmatter plus exactly the pipeline
@@ -138,7 +151,8 @@ function readsBackWithSpec(raw: string, next: string): boolean {
   if (JSON.stringify(after.registry) !== JSON.stringify(PIPELINE_SPEC)) return false;
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
   keys.delete("registry");
-  for (const key of keys) if (JSON.stringify(after[key]) !== JSON.stringify(before[key])) return false;
+  for (const key of keys)
+    if (JSON.stringify(after[key]) !== JSON.stringify(before[key])) return false;
   return true;
 }
 
@@ -149,7 +163,10 @@ const MS_PER_DAY = 86_400_000;
  * `researching` whose `updated` is older than RESEARCHING_STALE_DAYS (info:
  * close or advance it). Archived opportunities are left alone.
  */
-export function checkOpportunityStages(ctx: HygieneContext<JobsConfig>, now = new Date()): AuditIssue[] {
+export function checkOpportunityStages(
+  ctx: HygieneContext<JobsConfig>,
+  now = new Date(),
+): AuditIssue[] {
   // The complete path-ordered candidate set; null status is excluded with archived.
   const found = ctx.queries.findIndexDocuments({ type: "opportunity", excludeStatus: "archived" });
   if (!found.ok) throw new Error(indexFailure(found.error.code));
@@ -158,7 +175,9 @@ export function checkOpportunityStages(ctx: HygieneContext<JobsConfig>, now = ne
   for (const row of rows) {
     let data: Record<string, unknown>;
     try {
-      data = parseFrontmatter(readFileSync(join(ctx.root, row.path), "utf8"), { dataOnly: true }).data;
+      data = parseFrontmatter(readFileSync(join(ctx.root, row.path), "utf8"), {
+        dataOnly: true,
+      }).data;
     } catch {
       continue; // unreadable or invalid frontmatter: `brain validate` reports it
     }
@@ -205,9 +224,12 @@ function isStatusFile(path: string): boolean {
 /** A failed index read fails the check: it is never an empty, clean result. */
 function indexFailure(code: string): string {
   const action =
-    code === "missing_index" ? "run `brain index`"
-    : code === "incompatible_index" || code === "corrupt_index" ? "run `brain index --force`"
-    : code === "busy_index" ? "retry"
-    : "check the index";
+    code === "missing_index"
+      ? "run `brain index`"
+      : code === "incompatible_index" || code === "corrupt_index"
+        ? "run `brain index --force`"
+        : code === "busy_index"
+          ? "retry"
+          : "check the index";
   return `opportunity stages could not read the content index (${code}): ${action}`;
 }

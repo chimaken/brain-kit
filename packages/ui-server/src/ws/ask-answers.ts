@@ -49,7 +49,7 @@ function settledReceipt(
   coordinator: TurnCoordinator,
   requestId: string,
   submissionId: string,
-  principalId: string
+  principalId: string,
 ): Pick<ServerAskAnswerReceipt, "state" | "reason" | "sessionId" | "turnId"> {
   const outcome = coordinator.askOutcome(requestId);
   if (!outcome) return { state: "closed", reason: "not_recognized" };
@@ -57,7 +57,8 @@ function settledReceipt(
     ...(outcome.sessionId ? { sessionId: outcome.sessionId } : {}),
     turnId: outcome.turnId,
   };
-  if (outcome.state === "closed") return { state: "closed", reason: outcome.reason ?? "ended", ...scope };
+  if (outcome.state === "closed")
+    return { state: "closed", reason: outcome.reason ?? "ended", ...scope };
   // Accepted: by THIS submission from this principal, or by something else.
   // A receipt is bound to its caller, like a retry receipt: another principal
   // learns nothing about whose answer settled it.
@@ -71,7 +72,7 @@ function sendReceipt(
   ws: WSContext,
   requestId: string,
   submissionId: string,
-  receipt: Pick<ServerAskAnswerReceipt, "state" | "reason" | "sessionId" | "turnId">
+  receipt: Pick<ServerAskAnswerReceipt, "state" | "reason" | "sessionId" | "turnId">,
 ): void {
   host.sendMessage(ws, { type: "ask_answer_receipt", requestId, submissionId, ...receipt });
 }
@@ -85,7 +86,7 @@ export function handleAskAnswer(
   host: WsHost,
   ws: WSContext,
   msg: AskAnswer,
-  principalId: string
+  principalId: string,
 ): void {
   const { coordinator } = host;
   if (!msg.submissionId) {
@@ -103,7 +104,13 @@ export function handleAskAnswer(
   const submissionId = msg.submissionId;
   const pending = findPendingAsk(coordinator, msg.requestId);
   if (!pending) {
-    sendReceipt(host, ws, msg.requestId, submissionId, settledReceipt(coordinator, msg.requestId, submissionId, principalId));
+    sendReceipt(
+      host,
+      ws,
+      msg.requestId,
+      submissionId,
+      settledReceipt(coordinator, msg.requestId, submissionId, principalId),
+    );
     return;
   }
   const { entry } = pending;
@@ -117,9 +124,15 @@ export function handleAskAnswer(
   if (
     pending.kind !== ANSWER_KIND[msg.type] ||
     msg.turnId !== entry.turnId ||
-    (msg.sessionId !== undefined && entry.turn.sessionId !== null && msg.sessionId !== entry.turn.sessionId)
+    (msg.sessionId !== undefined &&
+      entry.turn.sessionId !== null &&
+      msg.sessionId !== entry.turn.sessionId)
   ) {
-    sendReceipt(host, ws, msg.requestId, submissionId, { state: "closed", reason: "refused", ...scope });
+    sendReceipt(host, ws, msg.requestId, submissionId, {
+      state: "closed",
+      reason: "refused",
+      ...scope,
+    });
     return;
   }
 
@@ -142,11 +155,17 @@ export function handleAskAnswerStatus(
   host: WsHost,
   ws: WSContext,
   msg: ClientAskAnswerStatus,
-  principalId: string
+  principalId: string,
 ): void {
   const pending = findPendingAsk(host.coordinator, msg.requestId);
   if (!pending) {
-    sendReceipt(host, ws, msg.requestId, msg.submissionId, settledReceipt(host.coordinator, msg.requestId, msg.submissionId, principalId));
+    sendReceipt(
+      host,
+      ws,
+      msg.requestId,
+      msg.submissionId,
+      settledReceipt(host.coordinator, msg.requestId, msg.submissionId, principalId),
+    );
     return;
   }
   const { entry } = pending;
@@ -154,8 +173,16 @@ export function handleAskAnswerStatus(
     ...(entry.turn.sessionId ? { sessionId: entry.turn.sessionId } : {}),
     turnId: entry.turnId,
   };
-  if (msg.sessionId !== undefined && entry.turn.sessionId !== null && msg.sessionId !== entry.turn.sessionId) {
-    sendReceipt(host, ws, msg.requestId, msg.submissionId, { state: "closed", reason: "refused", ...scope });
+  if (
+    msg.sessionId !== undefined &&
+    entry.turn.sessionId !== null &&
+    msg.sessionId !== entry.turn.sessionId
+  ) {
+    sendReceipt(host, ws, msg.requestId, msg.submissionId, {
+      state: "closed",
+      reason: "refused",
+      ...scope,
+    });
     return;
   }
   sendReceipt(host, ws, msg.requestId, msg.submissionId, { state: "pending", ...scope });

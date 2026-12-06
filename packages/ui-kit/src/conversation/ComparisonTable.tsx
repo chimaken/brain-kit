@@ -57,15 +57,35 @@ const FALLBACK_COLUMNS: ComparisonColumn[] = [
 ];
 
 const FALLBACK_ROWS: ComparisonRow[] = [
-  { label: "Losses", cells: [{ v: "6 men", tone: "gold" }, { v: "all hands", tone: "red" }] },
-  { label: "Certainty", cells: [{ v: "certain", tone: "red" }, { v: "three times a day", tone: "gold" }] },
-  { label: "Ship", cells: [{ v: "survives", tone: "teal" }, { v: "lost", tone: "red" }] },
+  {
+    label: "Losses",
+    cells: [
+      { v: "6 men", tone: "gold" },
+      { v: "all hands", tone: "red" },
+    ],
+  },
+  {
+    label: "Certainty",
+    cells: [
+      { v: "certain", tone: "red" },
+      { v: "three times a day", tone: "gold" },
+    ],
+  },
+  {
+    label: "Ship",
+    cells: [
+      { v: "survives", tone: "teal" },
+      { v: "lost", tone: "red" },
+    ],
+  },
   { label: "Recoverable", cells: ["no", "no"] },
 ];
 
 export function ComparisonTable(p: ComparisonTableProps) {
-  if (p.columns && !Array.isArray(p.columns)) warnOnce("ComparisonTable: `columns` is not an array; no columns will render.");
-  if (p.rows && !Array.isArray(p.rows)) warnOnce("ComparisonTable: `rows` is not an array; no rows will render.");
+  if (p.columns && !Array.isArray(p.columns))
+    warnOnce("ComparisonTable: `columns` is not an array; no columns will render.");
+  if (p.rows && !Array.isArray(p.rows))
+    warnOnce("ComparisonTable: `rows` is not an array; no rows will render.");
 
   const cols = p.columns || FALLBACK_COLUMNS;
   const src = p.rows || FALLBACK_ROWS;
@@ -163,7 +183,8 @@ export function ComparisonTable(p: ComparisonTableProps) {
             {r.label}
           </span>
           {(r.cells || []).map((raw, i) => {
-            const cell = typeof raw === "object" && raw !== null ? raw : { v: raw, tone: undefined };
+            const cell =
+              typeof raw === "object" && raw !== null ? raw : { v: raw, tone: undefined };
             const isRec = i === recIdx;
             // An untoned cell in the recommended column reads teal; every
             // other untoned cell reads as plain ink.

@@ -145,7 +145,7 @@ issue, so this entry fixes the behaviour and not the look.
 
 **Question.** D48 puts every model-authored link card behind `classifyLink`.
 A markdown link in the answer's prose gets none of it. The `a` override
-(`a: ({ href`, `packages/ui-react/src/components/chat/brain-markdown.tsx`)
+(`a: ({`, `packages/ui-react/src/components/chat/brain-markdown.tsx`)
 draws every link that is not a repo path as a bare
 `<a target="_blank" rel="noopener noreferrer">`. The only filter is
 react-markdown's default `urlTransform`, which strips `javascript:` and

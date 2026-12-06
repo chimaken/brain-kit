@@ -39,7 +39,7 @@ plugin({
       } else if (path.endsWith("worker-launch.ts")) {
         source = `import { measurementWorkerEnv } from ${receipts};\n` + source;
         source = replaceExactly(source, 'command: [process.execPath,', `command: [process.execPath, "--preload", ${JSON.stringify(workerPreload)},`);
-        source = replaceExactly(source, 'env: workerEnv, credentialEnv, sandbox,', 'env: { ...workerEnv, ...measurementWorkerEnv() }, credentialEnv, sandbox,');
+        source = replaceExactly(source, "env: workerEnv,", "env: { ...workerEnv, ...measurementWorkerEnv() },");
       } else if (path.endsWith("worker-reader.ts")) {
         source = `import { acceptMeasurementFiles } from ${receipts};\n` + source;
         source = replaceExactly(source, 'if (msg.event.type === "tool_execution_end") {', 'if (acceptMeasurementFiles(msg.event)) continue;\n      if (msg.event.type === "tool_execution_end") {');

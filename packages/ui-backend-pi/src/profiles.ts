@@ -13,9 +13,7 @@ export interface ModelSpec {
   thinkingLevel?: PiProfile["thinkingLevel"];
 }
 
-export function configuredProfiles(
-  options: CreatePiBackendOptions
-): PiProfile[] | undefined {
+export function configuredProfiles(options: CreatePiBackendOptions): PiProfile[] | undefined {
   return typeof options.profiles === "function" ? options.profiles() : options.profiles;
 }
 
@@ -27,11 +25,12 @@ export function parseModelString(spec: string): ModelSpec {
 
 export function resolveModelSpec(
   options: CreatePiBackendOptions,
-  profileId?: string
+  profileId?: string,
 ): ModelSpec | undefined {
   const profiles = configuredProfiles(options);
   if (profileId) {
-    if (profileId === "default" && !profiles?.length && options.model) return parseModelString(options.model);
+    if (profileId === "default" && !profiles?.length && options.model)
+      return parseModelString(options.model);
     const p = profiles?.find((x) => x.id === profileId);
     if (p) return { vendor: p.vendor, model: p.model, thinkingLevel: p.thinkingLevel };
     // Ad-hoc "vendor/modelId" profile ids are accepted (config-driven UIs may
@@ -60,16 +59,14 @@ export function toModel(spec: ModelSpec | undefined): Model<any> | undefined {
   try {
     // Cast: getBuiltinModel is literal-typed over the static catalog; at
     // runtime it's a lookup returning undefined for unknown vendor/model.
-    model = getBuiltinModel(spec.vendor as never, spec.model as never) as
-      | Model<any>
-      | undefined;
+    model = getBuiltinModel(spec.vendor as never, spec.model as never) as Model<any> | undefined;
   } catch {
     model = undefined;
   }
   if (!model) {
     throw new BackendRequestError(
       `Unknown model "${spec.vendor}/${spec.model}" — not in pi's builtin catalog. ` +
-        "Fix the profile's vendor/model or update the pi SDK."
+        "Fix the profile's vendor/model or update the pi SDK.",
     );
   }
   return model;
@@ -93,7 +90,10 @@ export function listPiProfiles(options: CreatePiBackendOptions): ProviderInfo[] 
       // session time) gets no knob either.
       let model: Model<any> | undefined;
       try {
-        model = p.vendor !== undefined ? getBuiltinModel(p.vendor as never, p.model as never) as Model<any> | undefined : undefined;
+        model =
+          p.vendor !== undefined
+            ? (getBuiltinModel(p.vendor as never, p.model as never) as Model<any> | undefined)
+            : undefined;
       } catch {
         model = undefined;
       }
@@ -102,16 +102,24 @@ export function listPiProfiles(options: CreatePiBackendOptions): ProviderInfo[] 
         model: p.model,
         label: p.label,
         vendor: p.vendor,
-        ...(model?.reasoning ? {
-          thinkingLevel: resolveThinkingLevel(p.thinkingLevel ?? "medium", getSupportedThinkingLevels(model)),
-          supportedThinkingLevels: getSupportedThinkingLevels(model),
-        } : {}),
+        ...(model?.reasoning
+          ? {
+              thinkingLevel: resolveThinkingLevel(
+                p.thinkingLevel ?? "medium",
+                getSupportedThinkingLevels(model),
+              ),
+              supportedThinkingLevels: getSupportedThinkingLevels(model),
+            }
+          : {}),
       };
     });
   }
   if (options.model) {
     const spec = parseModelString(options.model);
-    return listPiProfiles({ ...options, profiles: [{ ...spec, id: "default", label: options.model }] });
+    return listPiProfiles({
+      ...options,
+      profiles: [{ ...spec, id: "default", label: options.model }],
+    });
   }
   return [];
 }

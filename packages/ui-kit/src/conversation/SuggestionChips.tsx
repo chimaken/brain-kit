@@ -108,7 +108,8 @@ const FALLBACK: SuggestionItem[] = [
 ];
 
 export function SuggestionChips(p: SuggestionChipsProps) {
-  if (p.items && !Array.isArray(p.items)) warnOnce("SuggestionChips: `items` is not an array; no chips will render.");
+  if (p.items && !Array.isArray(p.items))
+    warnOnce("SuggestionChips: `items` is not an array; no chips will render.");
   const src = p.items || FALLBACK;
 
   return (
@@ -137,7 +138,7 @@ export function SuggestionChips(p: SuggestionChipsProps) {
         className={p.wrap === false ? "bk-scroll-x" : undefined}
         tabIndex={p.wrap === false ? 0 : undefined}
         role={p.wrap === false ? "region" : undefined}
-        aria-label={p.wrap === false ? (p.label || "Next") : undefined}
+        aria-label={p.wrap === false ? p.label || "Next" : undefined}
         style={{
           display: "flex",
           flexWrap: p.wrap === false ? "nowrap" : "wrap",
@@ -183,8 +184,12 @@ export function SuggestionChips(p: SuggestionChipsProps) {
               ? { flexWrap: "wrap", whiteSpace: "normal", overflowWrap: "anywhere" }
               : { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }),
             ...({
-              "--hv-bg": tone ? HOVER_TINTS[tone] || HOVER_TINTS.neutral : token("hover-veil-strong"),
-              "--hv-bd": tone ? HOVER_BORDERS[tone] || HOVER_BORDERS.neutral : token("hover-border"),
+              "--hv-bg": tone
+                ? HOVER_TINTS[tone] || HOVER_TINTS.neutral
+                : token("hover-veil-strong"),
+              "--hv-bd": tone
+                ? HOVER_BORDERS[tone] || HOVER_BORDERS.neutral
+                : token("hover-border"),
               // The tone never changes on hover — a control that looks like
               // something else on hover has lied about what it does.
               "--hv-fg": ink,
@@ -202,16 +207,32 @@ export function SuggestionChips(p: SuggestionChipsProps) {
             <span
               key={i}
               style={chip}
-              className={act ? [off ? "bk-suggestion" : "bk-control bk-suggestion", p.wrap !== false && "bk-control-inset"].filter(Boolean).join(" ") : undefined}
+              className={
+                act
+                  ? [
+                      off ? "bk-suggestion" : "bk-control bk-suggestion",
+                      p.wrap !== false && "bk-control-inset",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")
+                  : undefined
+              }
               role={act ? "button" : undefined}
               tabIndex={act ? 0 : undefined}
               aria-disabled={off ? true : undefined}
               onClick={off ? undefined : it.onClick}
-              onFocus={act && p.wrap === false ? (event) => event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }) : undefined}
+              onFocus={
+                act && p.wrap === false
+                  ? (event) =>
+                      event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" })
+                  : undefined
+              }
               onKeyDown={act ? onKeyDown : undefined}
             >
               {off ? (
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 6, opacity: 0.45 }}>
+                <span
+                  style={{ display: "inline-flex", alignItems: "center", gap: 6, opacity: 0.45 }}
+                >
                   {glyph}
                   {it.label}
                 </span>
@@ -223,7 +244,9 @@ export function SuggestionChips(p: SuggestionChipsProps) {
               )}
               {it.cost ? <Chip variant="effect" tone="gold" label={it.cost} /> : null}
               {why ? (
-                <span style={{ font: `500 10px/1.3 ${font.mono}`, color: color.inkMute }}>{why}</span>
+                <span style={{ font: `500 10px/1.3 ${font.mono}`, color: color.inkMute }}>
+                  {why}
+                </span>
               ) : null}
             </span>
           );

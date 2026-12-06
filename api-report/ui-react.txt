@@ -195,7 +195,7 @@ signatures (every public export and the types it is made of)
   BrainApi (packages/ui-react/src/lib/api-client.ts)
     export type BrainApi = ReturnType<typeof createBrainApi>;
   BrainMarkdown (packages/ui-react/src/components/chat/brain-markdown.tsx)
-    const BrainMarkdown: React.MemoExoticComponent<({ content, className, entityTags, fileLinks }: BrainMarkdownProps) => React.JSX.Element>;
+    const BrainMarkdown: React.MemoExoticComponent<({ content, className, entityTags, fileLinks, }: BrainMarkdownProps) => React.JSX.Element>;
   BrainMarkdownProps (packages/ui-react/src/components/chat/brain-markdown.tsx)
     interface BrainMarkdownProps {
         content: string;
@@ -552,7 +552,7 @@ signatures (every public export and the types it is made of)
         timesliceMs?: number;
     }
   LocalCaptureScreen (packages/ui-react/src/components/connectivity/local-capture-screen.tsx)
-    export function LocalCaptureScreen({ reachable, onContinue }: {
+    export function LocalCaptureScreen({ reachable, onContinue, }: {
         reachable: boolean;
         onContinue: () => void;
     }): import("react").JSX.Element | null;
@@ -584,7 +584,7 @@ signatures (every public export and the types it is made of)
         reason?: string;
     }
   LocalRecordingSheet (packages/ui-react/src/components/voice/local-recording-sheet.tsx)
-    export function LocalRecordingSheet({ open, onStop, onDiscard, store, inline = false }: {
+    export function LocalRecordingSheet({ open, onStop, onDiscard, store, inline = false, }: {
         open: boolean;
         store?: RecordingStore;
         inline?: boolean;
@@ -779,7 +779,7 @@ signatures (every public export and the types it is made of)
         dispose(): void;
     }
   RecordingsTray (packages/ui-react/src/components/voice/recordings-tray.tsx)
-    export function RecordingsTray({ composerRef, onAccepted }: {
+    export function RecordingsTray({ composerRef, onAccepted, }: {
         composerRef?: RefObject<HTMLDivElement | null>;
         onAccepted?: () => void;
     }): import("react").JSX.Element;
@@ -801,7 +801,7 @@ signatures (every public export and the types it is made of)
         inlineMermaid: (markdown: string) => Promise<string>;
     }
   ShareHarness (packages/ui-react/src/components/dev/share-harness.tsx)
-    export function ShareHarness({ path = DEFAULT_SHARE_TARGET_PATH, }: {
+    export function ShareHarness({ path = DEFAULT_SHARE_TARGET_PATH }: {
         path?: string;
     }): import("react").JSX.Element;
   ShareOption (packages/ui-react/src/components/share/share-menu.tsx)
@@ -860,7 +860,7 @@ signatures (every public export and the types it is made of)
         signal?: AbortSignal;
     }
   StaticDiagramShareMenu (packages/ui-react/src/components/chat/static-diagram-share.tsx)
-    export function StaticDiagramShareMenu({ svg, filename = "diagram" }: {
+    export function StaticDiagramShareMenu({ svg, filename = "diagram", }: {
         svg: () => Promise<string>;
         filename?: string;
     }): import("react").JSX.Element;

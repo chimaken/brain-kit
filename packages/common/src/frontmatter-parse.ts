@@ -15,7 +15,10 @@
 import matter from "gray-matter";
 
 /** gray-matter options plus the first-party YAML/data-only boundary. */
-export interface FrontmatterParseOptions extends matter.GrayMatterOption<string, FrontmatterParseOptions> {
+export interface FrontmatterParseOptions extends matter.GrayMatterOption<
+  string,
+  FrontmatterParseOptions
+> {
   /** Refuse executable/unsupported selection before dispatch; only explicit legacy callers also permit JSON. */
   dataOnly?: boolean | "yaml-json";
   /** Aliases accepted by gray-matter defaults but absent from its published types. */
@@ -31,14 +34,21 @@ export type ParsedFrontmatter = matter.GrayMatterFile<string>;
  * process. The caller's options are kept; an object is always passed, so the
  * global cache is neither read nor written.
  */
-export function parseFrontmatter(input: string, options?: FrontmatterParseOptions): ParsedFrontmatter {
+export function parseFrontmatter(
+  input: string,
+  options?: FrontmatterParseOptions,
+): ParsedFrontmatter {
   const { dataOnly, ...parserOptions } = options ?? {};
   if (dataOnly) assertDataLanguage(input, parserOptions, dataOnly === "yaml-json");
   return matter(input, { ...parserOptions });
 }
 
 /** Mirror gray-matter 4.0.3's selection, including BOM, delimiter aliases and no-newline input. */
-function assertDataLanguage(input: string, options: FrontmatterParseOptions, allowJson: boolean): void {
+function assertDataLanguage(
+  input: string,
+  options: FrontmatterParseOptions,
+  allowJson: boolean,
+): void {
   const delimiters = options.delims || options.delimiters || "---";
   const open = Array.isArray(delimiters) ? delimiters[0]! : delimiters;
   const text = input.replace(/^\uFEFF/, "");
@@ -49,5 +59,7 @@ function assertDataLanguage(input: string, options: FrontmatterParseOptions, all
   const declared = rest.slice(0, rest.search(/\r?\n/)).trim();
   const language = declared || (options.language || options.lang || "yaml").toLowerCase();
   if (!/^(yaml|yml)$/i.test(language) && !(allowJson && language === "json"))
-    throw new Error(`Unsupported frontmatter language ${JSON.stringify(language)}; use ${allowJson ? "YAML or JSON" : "YAML"} data only`);
+    throw new Error(
+      `Unsupported frontmatter language ${JSON.stringify(language)}; use ${allowJson ? "YAML or JSON" : "YAML"} data only`,
+    );
 }

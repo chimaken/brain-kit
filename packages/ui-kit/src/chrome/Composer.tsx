@@ -214,9 +214,18 @@ const TEXT_LIFT = (MIC_SLOT - LINE) / 2;
 
 /** Each state's placeholder and hint; `why` is the offline reason. */
 const STATE: Record<ComposerState, { ph: string; hint: string; why?: string }> = {
-  ready: { ph: "Ask your brain anything…", hint: "⌘K for commands · ⏎ to send · ⇧⏎ for a new line" },
-  streaming: { ph: "Add to the question while it works…", hint: "esc or the stop button ends the run" },
-  reconnecting: { ph: "Reconnecting to the host…", hint: "queued locally · sends when the host answers" },
+  ready: {
+    ph: "Ask your brain anything…",
+    hint: "⌘K for commands · ⏎ to send · ⇧⏎ for a new line",
+  },
+  streaming: {
+    ph: "Add to the question while it works…",
+    hint: "esc or the stop button ends the run",
+  },
+  reconnecting: {
+    ph: "Reconnecting to the host…",
+    hint: "queued locally · sends when the host answers",
+  },
   dictating: { ph: "Dictating…", hint: "Stop to review your words" },
   offline: { ph: "The host is unreachable", hint: "", why: "needs the host · your draft is kept" },
 };
@@ -331,7 +340,9 @@ export function Composer(p: ComposerProps) {
   const sendAct = Boolean(p.onSend);
   const sendStyle: CSSProperties = {
     ...disc(28, accent.amber.fill, false),
-    ...(sendDisabled ? { opacity: 0.45, cursor: "default", pointerEvents: "none" } : { cursor: sendAct ? "pointer" : "default" }),
+    ...(sendDisabled
+      ? { opacity: 0.45, cursor: "default", pointerEvents: "none" }
+      : { cursor: sendAct ? "pointer" : "default" }),
   };
   const send = () => p.onSend?.(p.value ?? "");
 
@@ -342,7 +353,11 @@ export function Composer(p: ComposerProps) {
   const lastLine: CSSProperties | undefined = micControl ? { marginBottom: LIFT } : undefined;
 
   const mono = (weight: number, size: number): string => `${weight} ${size}px/1.5 ${font.mono}`;
-  const oneLine: CSSProperties = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" };
+  const oneLine: CSSProperties = {
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  };
 
   return (
     <div
@@ -359,19 +374,41 @@ export function Composer(p: ComposerProps) {
       {recall.length > 0 ? (
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           {recall.map((r, i) => (
-            <RecallChip key={`${i}:${r.label}`} {...r} onRemove={p.onRecallRemove ? () => p.onRecallRemove?.(i) : undefined} />
+            <RecallChip
+              key={`${i}:${r.label}`}
+              {...r}
+              onRemove={p.onRecallRemove ? () => p.onRecallRemove?.(i) : undefined}
+            />
           ))}
         </div>
       ) : null}
       <div style={{ display: "flex", alignItems: "flex-end", gap: 10 }}>
         <div style={field} className="bk-field">
           {showAttach ? (
-            <IconButton icon="attach" label={p.attachLabel || ATTACH_LABEL} haspopup="menu" tip lift={lastLine} onClick={dictating ? undefined : p.onAttach} />
+            <IconButton
+              icon="attach"
+              label={p.attachLabel || ATTACH_LABEL}
+              haspopup="menu"
+              tip
+              lift={lastLine}
+              onClick={dictating ? undefined : p.onAttach}
+            />
           ) : null}
           {p.status !== undefined && v !== "plain" ? (
             // 44px, with -8px margins: 28px in the row like the icons beside
             // it, its target filling the field's padding and the gaps.
-            <span data-composer-status="" style={{ display: "flex", flex: "none", width: 44, height: 44, margin: -8, alignItems: "center", justifyContent: "center" }}>
+            <span
+              data-composer-status=""
+              style={{
+                display: "flex",
+                flex: "none",
+                width: 44,
+                height: 44,
+                margin: -8,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
               {p.status}
             </span>
           ) : null}
@@ -385,7 +422,11 @@ export function Composer(p: ComposerProps) {
             aria-describedby={hintRow ? hintId : undefined}
             value={p.value}
             readOnly={!editable}
-            onChange={editable ? (e: ChangeEvent<HTMLTextAreaElement>) => p.onChange?.(e.target.value) : undefined}
+            onChange={
+              editable
+                ? (e: ChangeEvent<HTMLTextAreaElement>) => p.onChange?.(e.target.value)
+                : undefined
+            }
             onKeyDown={onKeyDown}
           />
           {micControl ? (
@@ -395,10 +436,23 @@ export function Composer(p: ComposerProps) {
               {p.micControl}
             </span>
           ) : null}
-          {showMic ? <IconButton icon="mic" label={p.micLabel ?? (dictating ? "Stop dictation" : "Dictate")} tip={p.micTip === true && !dictating} unavailable={dictating ? undefined : p.micUnavailable} targetSize={dictating ? 44 : 28} onClick={p.onMic} /> : null}
+          {showMic ? (
+            <IconButton
+              icon="mic"
+              label={p.micLabel ?? (dictating ? "Stop dictation" : "Dictate")}
+              tip={p.micTip === true && !dictating}
+              unavailable={dictating ? undefined : p.micUnavailable}
+              targetSize={dictating ? 44 : 28}
+              onClick={p.onMic}
+            />
+          ) : null}
           {showStop ? (
             <span
-              style={{ ...disc(28, accent.red.fill, false), cursor: stopAct ? "pointer" : "default", ...lastLine }}
+              style={{
+                ...disc(28, accent.red.fill, false),
+                cursor: stopAct ? "pointer" : "default",
+                ...lastLine,
+              }}
               className={stopAct ? "bk-control" : undefined}
               role={stopAct ? "button" : undefined}
               aria-label={stopAct ? "Stop generating" : undefined}
@@ -426,7 +480,10 @@ export function Composer(p: ComposerProps) {
         </div>
         {v === "voice" && p.mic !== false ? (
           <span
-            style={{ ...disc(54, accent.amber.fill, true), ...(voiceUnavailable ? { opacity: 0.45, cursor: "not-allowed" } : {}) }}
+            style={{
+              ...disc(54, accent.amber.fill, true),
+              ...(voiceUnavailable ? { opacity: 0.45, cursor: "not-allowed" } : {}),
+            }}
             className={voiceAct ? "bk-control" : undefined}
             role={voiceAct ? "button" : undefined}
             aria-label={voiceAct ? (p.micLabel ?? "Hold to talk") : undefined}
@@ -438,7 +495,11 @@ export function Composer(p: ComposerProps) {
             onKeyDown={p.onMic && !voiceUnavailable ? pressable(() => p.onMic?.()) : undefined}
           >
             <Icon icon="mic" size={24} color={color.onFill} />
-            {voiceUnavailable ? <span id={voiceReasonId} hidden>{p.micUnavailable}</span> : null}
+            {voiceUnavailable ? (
+              <span id={voiceReasonId} hidden>
+                {p.micUnavailable}
+              </span>
+            ) : null}
           </span>
         ) : null}
       </div>
@@ -447,7 +508,23 @@ export function Composer(p: ComposerProps) {
         // with the connection must not change the composer's height, which
         // would move the field under the writer. Text that does not fit ends
         // in an ellipsis, and the hint gives way first.
-        <div id={hintId} className={p.hint === undefined && st === "ready" && !p.provider && !blockedWhy ? "bk-keyboard-hint" : undefined} data-composer-hint="" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "nowrap", minHeight: 14, minWidth: 0 }}>
+        <div
+          id={hintId}
+          className={
+            p.hint === undefined && st === "ready" && !p.provider && !blockedWhy
+              ? "bk-keyboard-hint"
+              : undefined
+          }
+          data-composer-hint=""
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            flexWrap: "nowrap",
+            minHeight: 14,
+            minWidth: 0,
+          }}
+        >
           {p.provider ? (
             <span
               style={
@@ -467,7 +544,11 @@ export function Composer(p: ComposerProps) {
               }
               className={p.onProvider ? "bk-control" : undefined}
               role={p.onProvider ? "button" : undefined}
-              aria-label={p.onProvider ? `Model — ${p.provider}${p.providerDetail ? ` · effort ${p.providerDetail} for the next message${p.providerDetailExplanation ? ` (${p.providerDetailExplanation})` : ""}` : ""}` : undefined}
+              aria-label={
+                p.onProvider
+                  ? `Model — ${p.provider}${p.providerDetail ? ` · effort ${p.providerDetail} for the next message${p.providerDetailExplanation ? ` (${p.providerDetailExplanation})` : ""}` : ""}`
+                  : undefined
+              }
               aria-haspopup={p.onProvider ? (p.providerControls ? "dialog" : "listbox") : undefined}
               aria-expanded={p.onProvider ? p.providerExpanded : undefined}
               aria-controls={p.onProvider ? p.providerControls : undefined}
@@ -477,11 +558,44 @@ export function Composer(p: ComposerProps) {
               onKeyDown={p.onProvider ? pressable(() => p.onProvider?.()) : undefined}
             >
               {p.provider}
-              {p.providerDetail ? <span style={{ color: accent.amber.ink }}> · {p.providerDetail}</span> : null}
+              {p.providerDetail ? (
+                <span style={{ color: accent.amber.ink }}> · {p.providerDetail}</span>
+              ) : null}
             </span>
           ) : null}
-          {hint ? <span className={p.hint === undefined && st === "ready" ? "bk-keyboard-hint" : undefined} style={{ flex: "1 1 0", minWidth: 0, ...oneLine, font: mono(400, 10), color: color.inkMute }}>{p.hint === undefined && st === "streaming" ? <><span className="bk-keyboard-hint">esc or </span>the stop button ends the run</> : hint}</span> : null}
-          {blockedWhy ? <span style={{ flex: "0 1 auto", minWidth: 0, ...oneLine, font: mono(500, 10), color: accent.gold.ink }}>{blockedWhy}</span> : null}
+          {hint ? (
+            <span
+              className={p.hint === undefined && st === "ready" ? "bk-keyboard-hint" : undefined}
+              style={{
+                flex: "1 1 0",
+                minWidth: 0,
+                ...oneLine,
+                font: mono(400, 10),
+                color: color.inkMute,
+              }}
+            >
+              {p.hint === undefined && st === "streaming" ? (
+                <>
+                  <span className="bk-keyboard-hint">esc or </span>the stop button ends the run
+                </>
+              ) : (
+                hint
+              )}
+            </span>
+          ) : null}
+          {blockedWhy ? (
+            <span
+              style={{
+                flex: "0 1 auto",
+                minWidth: 0,
+                ...oneLine,
+                font: mono(500, 10),
+                color: accent.gold.ink,
+              }}
+            >
+              {blockedWhy}
+            </span>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -514,10 +628,17 @@ function armTip(trigger: HTMLElement) {
   tipListeners.get(trigger)?.abort();
   const controller = new AbortController();
   tipListeners.set(trigger, controller);
-  trigger.ownerDocument.addEventListener("keydown", (event) => {
-    if (!trigger.isConnected) { controller.abort(); return; }
-    if (event.key === "Escape") dismissTip(trigger);
-  }, { signal: controller.signal });
+  trigger.ownerDocument.addEventListener(
+    "keydown",
+    (event) => {
+      if (!trigger.isConnected) {
+        controller.abort();
+        return;
+      }
+      if (event.key === "Escape") dismissTip(trigger);
+    },
+    { signal: controller.signal },
+  );
 }
 
 function resetTip(trigger: HTMLElement, left: boolean) {
@@ -555,7 +676,16 @@ function resetTip(trigger: HTMLElement, left: boolean) {
  * keystroke: Escape, or opening the menu, hides it until the pointer leaves or
  * focus moves away. An inert trigger — a dictating composer — has no tooltip.
  */
-function IconButton(props: { icon: "attach" | "mic"; label: string; haspopup?: "menu"; tip?: boolean; unavailable?: string; targetSize?: number; lift?: CSSProperties; onClick?: () => void }) {
+function IconButton(props: {
+  icon: "attach" | "mic";
+  label: string;
+  haspopup?: "menu";
+  tip?: boolean;
+  unavailable?: string;
+  targetSize?: number;
+  lift?: CSSProperties;
+  onClick?: () => void;
+}) {
   const reasonId = useId();
   const unavailable = props.unavailable;
   // Unavailable still names itself and explains why, so it stays reachable.
@@ -593,17 +723,33 @@ function IconButton(props: { icon: "attach" | "mic"; label: string; haspopup?: "
       aria-haspopup={act ? props.haspopup : undefined}
       tabIndex={act ? 0 : undefined}
       onClick={act ? (event) => activate(event.currentTarget) : undefined}
-      onKeyDown={act ? (event) => {
-        if (tip && event.key === "Escape") { dismissTip(event.currentTarget); return; }
-        const target = event.currentTarget;
-        pressable(() => activate(target))(event);
-      } : undefined}
+      onKeyDown={
+        act
+          ? (event) => {
+              if (tip && event.key === "Escape") {
+                dismissTip(event.currentTarget);
+                return;
+              }
+              const target = event.currentTarget;
+              pressable(() => activate(target))(event);
+            }
+          : undefined
+      }
       onPointerEnter={tip ? (event) => armTip(event.currentTarget) : undefined}
       onPointerLeave={tip ? (event) => resetTip(event.currentTarget, true) : undefined}
       onBlur={tip ? (event) => resetTip(event.currentTarget, false) : undefined}
     >
       <Icon icon={props.icon} size={17} color={color.inkMute} />
-      {tip ? <span id={unavailable !== undefined ? reasonId : undefined} className="bk-tip" data-composer-tip="" aria-hidden="true">{unavailable ?? props.label}</span> : null}
+      {tip ? (
+        <span
+          id={unavailable !== undefined ? reasonId : undefined}
+          className="bk-tip"
+          data-composer-tip=""
+          aria-hidden="true"
+        >
+          {unavailable ?? props.label}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -638,7 +784,12 @@ function RecallChip(props: ComposerRecall & { onRemove?: () => void }) {
       <Icon icon={props.icon ?? "thread"} size={12} color={fg} />
       <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{props.label}</span>
       <span
-        style={{ marginLeft: 1, font: `600 12px/1 ${font.body}`, color: fg, cursor: act ? "pointer" : "default" }}
+        style={{
+          marginLeft: 1,
+          font: `600 12px/1 ${font.body}`,
+          color: fg,
+          cursor: act ? "pointer" : "default",
+        }}
         className={act ? "bk-control" : undefined}
         role={act ? "button" : undefined}
         aria-label={act ? `Remove ${props.label}` : undefined}

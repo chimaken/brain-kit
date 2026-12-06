@@ -67,7 +67,12 @@ const endOf = (node: MdNode) => node.position?.end.offset ?? 0;
 export function headingText(source: string): string {
   const atx = source.match(/^ {0,3}#{1,6}(?:[ \t]+|$)(.*)$/s);
   if (atx) return atx[1].trim();
-  return source.split("\n").slice(0, -1).map((line) => line.trim()).join(" ").trim();
+  return source
+    .split("\n")
+    .slice(0, -1)
+    .map((line) => line.trim())
+    .join(" ")
+    .trim();
 }
 
 /** The line ending a document uses: CRLF when it has one, else LF. Joins keep it. */
@@ -97,7 +102,10 @@ function trimBlankLines(text: string): string {
  * Cut `content` at its top-level headings of `depth`. The part before the
  * first one has a null heading. Headings with no text are content.
  */
-function splitAtHeadings(content: string, depth: number): Array<{ heading: string | null; content: string; span: [number, number] }> {
+function splitAtHeadings(
+  content: string,
+  depth: number,
+): Array<{ heading: string | null; content: string; span: [number, number] }> {
   const parts: Array<{ heading: string | null; content: string; span: [number, number] }> = [];
   // A part's text, and where it sits: from its heading, or for the part
   // before the first heading from its first non-blank line, to just after
@@ -106,7 +114,11 @@ function splitAtHeadings(content: string, depth: number): Array<{ heading: strin
     const slice = content.slice(from, to);
     const text = trimBlankLines(slice);
     const lead = leadingBlankLength(slice);
-    return { heading, content: text, span: [heading === null ? from + lead : head, from + lead + text.length] as [number, number] };
+    return {
+      heading,
+      content: text,
+      span: [heading === null ? from + lead : head, from + lead + text.length] as [number, number],
+    };
   };
   let heading: string | null = null;
   let head = 0;
@@ -128,7 +140,11 @@ function splitAtHeadings(content: string, depth: number): Array<{ heading: strin
 function splitBySections(content: string): Section[] {
   return splitAtHeadings(content, 2)
     .filter((part) => part.content)
-    .map((part) => ({ heading: part.heading ?? "(intro)", content: part.content, span: part.span }));
+    .map((part) => ({
+      heading: part.heading ?? "(intro)",
+      content: part.content,
+      span: part.span,
+    }));
 }
 
 /**
@@ -140,7 +156,11 @@ function splitBySections(content: string): Section[] {
 export const CHUNKER_VERSION = 5;
 
 /** Every code block in the subtree, as [start, end) offsets: nothing is split inside one. HTML is not code. */
-function codeRanges(node: MdNode, base: number, ranges: Array<[number, number]>): Array<[number, number]> {
+function codeRanges(
+  node: MdNode,
+  base: number,
+  ranges: Array<[number, number]>,
+): Array<[number, number]> {
   if (node.type === "code") ranges.push([base + startOf(node), base + endOf(node)]);
   for (const child of node.children ?? []) codeRanges(child, base, ranges);
   return ranges;
@@ -207,12 +227,14 @@ function lineUnits(block: string, node: MdNode, base: number, tables = false): L
     if (rows.length === 0) continue;
     const headerLine = lineAt(startOf(rows[0]) - base);
     // The separator's last line: before the first data row, or the table's last line when it has none.
-    const separatorEnd = rows.length > 1 ? lineAt(startOf(rows[1]) - base) - 1 : lineAt(endOf(table) - base - 1);
+    const separatorEnd =
+      rows.length > 1 ? lineAt(startOf(rows[1]) - base) - 1 : lineAt(endOf(table) - base - 1);
     // As at the top level, the header and separator pass the limit together
     // only when the header line alone does; otherwise the table is cut at
     // lines like any text.
     const headerRows = lines.slice(headerLine, separatorEnd + 1).join("\n");
-    if (estimateTokens(headerRows) > MAX_TOKENS && estimateTokens(lines[headerLine]) <= MAX_TOKENS) continue;
+    if (estimateTokens(headerRows) > MAX_TOKENS && estimateTokens(lines[headerLine]) <= MAX_TOKENS)
+      continue;
     joinTo[headerLine] = Math.max(joinTo[headerLine], separatorEnd);
     if (rows.length < 2) continue;
     const firstRow = separatorEnd + 1;
@@ -224,7 +246,7 @@ function lineUnits(block: string, node: MdNode, base: number, tables = false): L
     for (const row of rows.slice(1)) headers[lineAt(startOf(row) - base)] = header;
   }
   const units: LineUnit[] = [];
-  for (let index = 0; index < lines.length; ) {
+  for (let index = 0; index < lines.length;) {
     let end = joinTo[index];
     for (let k = index; k <= end; k++) end = Math.max(end, joinTo[k]);
     units.push({ text: lines.slice(index, end + 1).join("\n"), header: headers[index] });
@@ -329,7 +351,8 @@ function packBlocks(content: string): string[] {
   const size = (parts: string[]) => estimateTokens(parts.join(gap));
   for (const node of topLevel(content)) {
     const block = content.slice(startOf(node), endOf(node));
-    const parts = estimateTokens(block) > MAX_TOKENS ? splitBlock(block, node, startOf(node)) : [block];
+    const parts =
+      estimateTokens(block) > MAX_TOKENS ? splitBlock(block, node, startOf(node)) : [block];
     for (const part of parts) {
       if (current.length > 0 && size([...current, part]) > MAX_TOKENS) {
         pieces.push(current.join(gap));
@@ -371,16 +394,26 @@ function splitLargeSection(section: Section): Section[] {
   const parts = splitAtSubheadings(section);
   for (let i = 0; i < parts.length - 1; i++) {
     if (estimateTokens(parts[i].content) >= MIN_TOKENS) continue;
-    const label = parts[i].heading === section.heading ? "" : `### ${parts[i].heading.split(" › ").pop()}\n\n`;
-    parts[i + 1] = { heading: parts[i + 1].heading, content: `${label}${parts[i].content}\n\n${parts[i + 1].content}`, span: null };
+    const label =
+      parts[i].heading === section.heading ? "" : `### ${parts[i].heading.split(" › ").pop()}\n\n`;
+    parts[i + 1] = {
+      heading: parts[i + 1].heading,
+      content: `${label}${parts[i].content}\n\n${parts[i + 1].content}`,
+      span: null,
+    };
     parts.splice(i, 1);
     i--;
   }
   const result: Section[] = [];
   for (const part of parts) {
-    const pieces = estimateTokens(part.content) > MAX_TOKENS ? packBlocks(part.content) : [part.content];
+    const pieces =
+      estimateTokens(part.content) > MAX_TOKENS ? packBlocks(part.content) : [part.content];
     pieces.forEach((content, index) => {
-      result.push({ heading: index === 0 ? part.heading : `${part.heading} (cont.)`, content, span: null });
+      result.push({
+        heading: index === 0 ? part.heading : `${part.heading} (cont.)`,
+        content,
+        span: null,
+      });
     });
   }
   // Repacking can bring the section back as one chunk (its paragraphs'
@@ -466,7 +499,11 @@ export function chunkDocument(input: ChunkInput): Omit<Chunk, "id">[] {
       const label = foldLabel(last.heading, previous.heading);
       const content = `${previous.content}\n\n${label}${last.content}`;
       if (estimateTokens(content) <= MAX_TOKENS) {
-        final.splice(final.length - 2, 2, { heading: previous.heading, content, span: joinSpans(previous.span, last.span) });
+        final.splice(final.length - 2, 2, {
+          heading: previous.heading,
+          content,
+          span: joinSpans(previous.span, last.span),
+        });
       }
     }
   }
@@ -486,7 +523,10 @@ export function chunkDocument(input: ChunkInput): Omit<Chunk, "id">[] {
 }
 
 /** Two consecutive sections' spans as one, or null when either is a piece. */
-function joinSpans(first: [number, number] | null, second: [number, number] | null): [number, number] | null {
+function joinSpans(
+  first: [number, number] | null,
+  second: [number, number] | null,
+): [number, number] | null {
   return first && second ? [first[0], second[1]] : null;
 }
 
@@ -519,7 +559,7 @@ export function chunkTextForEmbedding(
   title: string,
   heading: string,
   content: string,
-  context?: string | null
+  context?: string | null,
 ): string {
   const contextLine = context ? `${context}\n` : "";
   return `[${title}] [${heading}]\n${contextLine}${content}`;

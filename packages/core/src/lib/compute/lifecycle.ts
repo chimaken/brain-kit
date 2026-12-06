@@ -68,7 +68,11 @@ export function redact(text: string, secret: string | undefined): string {
  * its JSON text: a secret holding a quote or a backslash is escaped in JSON
  * and would slip past a text match.
  */
-export function redactDeep(value: unknown, secret: string | undefined, seen = new WeakSet<object>()): unknown {
+export function redactDeep(
+  value: unknown,
+  secret: string | undefined,
+  seen = new WeakSet<object>(),
+): unknown {
   if (typeof value === "string") return redact(value, secret);
   if (typeof value !== "object" || value === null) return value;
   if (seen.has(value)) return "[circular]";
@@ -108,7 +112,7 @@ function redactOutcome<T>(value: T, secret: string | undefined): T {
 export async function callProvider<T>(
   deps: Pick<LifecycleDeps, "clock" | "instance" | "callTimeoutMs" | "fetch" | "log">,
   deadline: number,
-  fn: (ctx: ComputeContext) => Promise<T>
+  fn: (ctx: ComputeContext) => Promise<T>,
 ): Promise<T | ComputeUncertain> {
   const { instance } = deps;
   const controller = new AbortController();
@@ -128,8 +132,12 @@ export async function callProvider<T>(
     abortTimer = setTimeout(() => {
       controller.abort(new Error("compute call deadline"));
       graceTimer = setTimeout(
-        () => resolve({ kind: "uncertain", reason: "the provider did not answer before the call deadline" }),
-        ABORT_GRACE_MS
+        () =>
+          resolve({
+            kind: "uncertain",
+            reason: "the provider did not answer before the call deadline",
+          }),
+        ABORT_GRACE_MS,
       );
     }, ms);
   });
@@ -151,11 +159,16 @@ export async function callProvider<T>(
 }
 
 function outcomeLabel(value: unknown): string {
-  return typeof value === "object" && value !== null && "kind" in value ? String((value as { kind: unknown }).kind) : "unknown";
+  return typeof value === "object" && value !== null && "kind" in value
+    ? String((value as { kind: unknown }).kind)
+    : "unknown";
 }
 
 function outcomeReason(value: unknown, secret: string | undefined): string | undefined {
-  const reason = typeof value === "object" && value !== null && "reason" in value ? (value as { reason: unknown }).reason : undefined;
+  const reason =
+    typeof value === "object" && value !== null && "reason" in value
+      ? (value as { reason: unknown }).reason
+      : undefined;
   return typeof reason === "string" ? redact(reason, secret).slice(0, 2000) : undefined;
 }
 
@@ -163,17 +176,29 @@ function outcomeReason(value: unknown, secret: string | undefined): string | und
  * A usage report as the record keeps it: unknown coverage is `null`, never a
  * number, and a missing or invalid amount is unknown.
  */
-export function normaliseUsage(usage: unknown): { usd: number | null; coverage: "complete" | "partial" | "unknown" } {
-  const report = typeof usage === "object" && usage !== null ? (usage as { usd?: unknown; coverage?: unknown }) : {};
-  const usd = typeof report.usd === "number" && Number.isFinite(report.usd) && report.usd >= 0 ? report.usd : null;
-  const coverage = report.coverage === "complete" || report.coverage === "partial" ? report.coverage : "unknown";
-  return usd === null || coverage === "unknown" ? { usd: null, coverage: "unknown" } : { usd, coverage };
+export function normaliseUsage(usage: unknown): {
+  usd: number | null;
+  coverage: "complete" | "partial" | "unknown";
+} {
+  const report =
+    typeof usage === "object" && usage !== null
+      ? (usage as { usd?: unknown; coverage?: unknown })
+      : {};
+  const usd =
+    typeof report.usd === "number" && Number.isFinite(report.usd) && report.usd >= 0
+      ? report.usd
+      : null;
+  const coverage =
+    report.coverage === "complete" || report.coverage === "partial" ? report.coverage : "unknown";
+  return usd === null || coverage === "unknown"
+    ? { usd: null, coverage: "unknown" }
+    : { usd, coverage };
 }
 
 export class JobDriver {
   constructor(
     private readonly job: ComputeJobRecord,
-    private readonly deps: LifecycleDeps
+    private readonly deps: LifecycleDeps,
   ) {}
 
   private get now(): number {
@@ -217,7 +242,9 @@ export class JobDriver {
    * the first visit after the lease, within the release allowance.
    */
   private collectDeadline(): number {
-    return this.expired() ? Math.min(this.allowanceEnd(), this.now + this.deps.callTimeoutMs) : this.leaseDeadline();
+    return this.expired()
+      ? Math.min(this.allowanceEnd(), this.now + this.deps.callTimeoutMs)
+      : this.leaseDeadline();
   }
 
   /** One provider effect with its intent and outcome receipts. */
@@ -225,13 +252,18 @@ export class JobDriver {
     step: ComputeReceipt["step"],
     deadline: number,
     fn: (ctx: ComputeContext) => Promise<T>,
-    beforeCall?: () => void
+    beforeCall?: () => void,
   ): Promise<T | ComputeUncertain> {
     beforeCall?.();
     this.note({ step, phase: "intent" });
     this.save();
     const result = await callProvider(this.deps, deadline, fn);
-    this.note({ step, phase: "outcome", outcome: outcomeLabel(result), detail: outcomeReason(result, this.deps.instance.secret) });
+    this.note({
+      step,
+      phase: "outcome",
+      outcome: outcomeLabel(result),
+      detail: outcomeReason(result, this.deps.instance.secret),
+    });
     return result;
   }
 
@@ -265,7 +297,15 @@ export class JobDriver {
 
   private snapshot(): string {
     const j = this.job;
-    return JSON.stringify([j.state, j.cleanup, j.reservation.settled, j.allocation, j.command, j.stageAttempts, j.collectAttempts]);
+    return JSON.stringify([
+      j.state,
+      j.cleanup,
+      j.reservation.settled,
+      j.allocation,
+      j.command,
+      j.stageAttempts,
+      j.collectAttempts,
+    ]);
   }
 
   /** Advance until the job needs time to pass, ends, or needs an operator. */
@@ -288,9 +328,11 @@ export class JobDriver {
     const expired = this.expired();
     switch (job.state) {
       case "admitted":
-        if (cancel) return this.finish("cancelled", "cancelled before allocation", "none"), true;
-        if (expired) return this.finish("expired", "the lease ended before allocation", "none"), true;
-        if (mode !== "start") return this.finish("cancelled", "interrupted_before_allocation", "none"), true;
+        if (cancel) return (this.finish("cancelled", "cancelled before allocation", "none"), true);
+        if (expired)
+          return (this.finish("expired", "the lease ended before allocation", "none"), true);
+        if (mode !== "start")
+          return (this.finish("cancelled", "interrupted_before_allocation", "none"), true);
         return this.allocate();
       case "allocating":
         // Only a process that died between intent and outcome leaves this behind.
@@ -300,15 +342,16 @@ export class JobDriver {
       case "uncertain":
         return this.resolveUncertain(cancel, expired);
       case "staging":
-        if (cancel) return this.conclude("cancelled", "cancelled"), true;
-        if (expired) return this.conclude("expired", "the lease ended while staging"), true;
+        if (cancel) return (this.conclude("cancelled", "cancelled"), true);
+        if (expired) return (this.conclude("expired", "the lease ended while staging"), true);
         return this.stage();
       case "running":
         return this.running(mode, cancel, expired);
       case "collecting":
-        if (cancel) return this.markUncollected(), this.conclude("cancelled", "cancelled"), true;
+        if (cancel) return (this.markUncollected(), this.conclude("cancelled", "cancelled"), true);
         // The command exited on its own: past the release allowance nothing more is collected.
-        if (expired && this.now >= this.allowanceEnd()) return this.markUncollected(), this.concludeFromExit(), true;
+        if (expired && this.now >= this.allowanceEnd())
+          return (this.markUncollected(), this.concludeFromExit(), true);
         return this.collect();
       case "releasing":
         return this.release();
@@ -328,17 +371,24 @@ export class JobDriver {
     return {
       key: job.allocation.key,
       leaseSeconds: job.lease.seconds,
-      remoteExpirySeconds: this.caps.remoteExpiry ? Math.max(1, job.lease.seconds + job.lease.releaseAllowanceSeconds) : undefined,
+      remoteExpirySeconds: this.caps.remoteExpiry
+        ? Math.max(1, job.lease.seconds + job.lease.releaseAllowanceSeconds)
+        : undefined,
       retain: job.request.retain,
     };
   }
 
   private async allocate(): Promise<boolean> {
     const job = this.job;
-    const result = await this.effect("allocate", this.leaseDeadline(), (ctx) => this.provider.allocate(this.allocateRequest(), ctx), () => {
-      job.state = "allocating";
-      job.allocation.attempts += 1;
-    });
+    const result = await this.effect(
+      "allocate",
+      this.leaseDeadline(),
+      (ctx) => this.provider.allocate(this.allocateRequest(), ctx),
+      () => {
+        job.state = "allocating";
+        job.allocation.attempts += 1;
+      },
+    );
     switch (result.kind) {
       case "ok":
         job.allocation.sandbox = result.sandbox;
@@ -352,15 +402,25 @@ export class JobDriver {
         if (job.allocation.attempts > 1) {
           // An earlier attempt was uncertain; this answer does not prove it left nothing.
           job.state = "uncertain";
-          job.uncertain = { step: "allocate", reason: outcomeReason(result, this.deps.instance.secret) ?? result.kind };
+          job.uncertain = {
+            step: "allocate",
+            reason: outcomeReason(result, this.deps.instance.secret) ?? result.kind,
+          };
           return false;
         }
         job.exit = { code: null, signal: null, reason: "provider_error" };
-        this.finish("failed", `allocation ${result.kind}: ${outcomeReason(result, this.deps.instance.secret) ?? ""}`.trim(), "none");
+        this.finish(
+          "failed",
+          `allocation ${result.kind}: ${outcomeReason(result, this.deps.instance.secret) ?? ""}`.trim(),
+          "none",
+        );
         return true;
       default:
         job.state = "uncertain";
-        job.uncertain = { step: "allocate", reason: outcomeReason(result, this.deps.instance.secret) ?? "uncertain" };
+        job.uncertain = {
+          step: "allocate",
+          reason: outcomeReason(result, this.deps.instance.secret) ?? "uncertain",
+        };
         return false;
     }
   }
@@ -372,20 +432,28 @@ export class JobDriver {
       // The command may be running. It is never started again.
       if (cancel || expired) {
         job.exit = { code: null, signal: null, reason: "unknown" };
-        this.conclude(cancel ? "cancelled" : "expired", cancel ? "cancelled with the command's start unknown" : "the lease ended with the command's start unknown");
+        this.conclude(
+          cancel ? "cancelled" : "expired",
+          cancel
+            ? "cancelled with the command's start unknown"
+            : "the lease ended with the command's start unknown",
+        );
         return true;
       }
       return false;
     }
     // A lost allocation.
     if (caps.findByKey && this.provider.find) {
-      const found = await this.effect("find", this.cleanupDeadline(), (ctx) => this.provider.find!(job.allocation.key, ctx));
+      const found = await this.effect("find", this.cleanupDeadline(), (ctx) =>
+        this.provider.find!(job.allocation.key, ctx),
+      );
       if (found.kind === "ok") {
         job.allocation.sandbox = found.sandbox;
         job.cleanup.state = "pending";
         job.uncertain = null;
         if (cancel) this.conclude("cancelled", "cancelled");
-        else if (expired) this.conclude("expired", "the lease ended while the allocation was uncertain");
+        else if (expired)
+          this.conclude("expired", "the lease ended while the allocation was uncertain");
         else job.state = "staging";
         return true;
       }
@@ -393,7 +461,8 @@ export class JobDriver {
       // An empty listing is not proof: never provision on it, except under an idempotency key.
     }
     if (!caps.idempotentAllocate) return false;
-    if (!cancel && !expired) return job.allocation.attempts < MAX_ALLOCATE_ATTEMPTS ? this.allocate() : false;
+    if (!cancel && !expired)
+      return job.allocation.attempts < MAX_ALLOCATE_ATTEMPTS ? this.allocate() : false;
     // Cancelled or expired with an allocation that may exist: one allocate
     // with the same key only recovers its reference (idempotency means it
     // cannot duplicate one), so it can be released rather than left running.
@@ -409,10 +478,13 @@ export class JobDriver {
       (ctx) => this.provider.allocate(this.allocateRequest(), ctx),
       () => {
         job.allocation.attempts += 1;
-      }
+      },
     );
     if (result.kind !== "ok") {
-      job.uncertain = { step: "allocate", reason: outcomeReason(result, this.deps.instance.secret) ?? result.kind };
+      job.uncertain = {
+        step: "allocate",
+        reason: outcomeReason(result, this.deps.instance.secret) ?? result.kind,
+      };
       return false;
     }
     job.allocation.sandbox = result.sandbox;
@@ -435,14 +507,22 @@ export class JobDriver {
         this.conclude("failed", `staging refused: ${bundle.refused}`);
         return true;
       }
-      const result = await this.effect("stage", this.leaseDeadline(), (ctx) => this.provider.stage!(sandbox, bundle, ctx), () => {
-        job.stageAttempts += 1;
-      });
+      const result = await this.effect(
+        "stage",
+        this.leaseDeadline(),
+        (ctx) => this.provider.stage!(sandbox, bundle, ctx),
+        () => {
+          job.stageAttempts += 1;
+        },
+      );
       if (result.kind !== "ok") {
         // Staging only overwrites files in our own sandbox, so it may be repeated.
         if (result.kind === "uncertain" && job.stageAttempts < MAX_STAGE_ATTEMPTS) return true;
         job.exit = { code: null, signal: null, reason: "provider_error" };
-        this.conclude("failed", `staging ${result.kind}: ${outcomeReason(result, this.deps.instance.secret) ?? ""}`.trim());
+        this.conclude(
+          "failed",
+          `staging ${result.kind}: ${outcomeReason(result, this.deps.instance.secret) ?? ""}`.trim(),
+        );
         return true;
       }
     }
@@ -459,16 +539,22 @@ export class JobDriver {
         job.uncertain = { step: "exec", reason: "the command's start was never recorded" };
         return true;
       }
-      if (cancel) return this.conclude("cancelled", "cancelled before the command started"), true;
-      if (expired) return this.conclude("expired", "the lease ended before the command started"), true;
+      if (cancel) return (this.conclude("cancelled", "cancelled before the command started"), true);
+      if (expired)
+        return (this.conclude("expired", "the lease ended before the command started"), true);
       const sandbox = job.allocation.sandbox!;
       const result = await this.effect(
         "exec",
         this.leaseDeadline(),
-        (ctx) => this.provider.exec(sandbox, { argv: job.request.argv, cwd: job.request.cwd ?? undefined, env: job.request.env }, ctx),
+        (ctx) =>
+          this.provider.exec(
+            sandbox,
+            { argv: job.request.argv, cwd: job.request.cwd ?? undefined, env: job.request.env },
+            ctx,
+          ),
         () => {
           job.command.intentAt = this.now;
-        }
+        },
       );
       switch (result.kind) {
         case "ok":
@@ -478,17 +564,25 @@ export class JobDriver {
         case "refused":
         case "failed":
           job.exit = { code: null, signal: null, reason: "provider_error" };
-          this.conclude("failed", `exec ${result.kind}: ${outcomeReason(result, this.deps.instance.secret) ?? ""}`.trim());
+          this.conclude(
+            "failed",
+            `exec ${result.kind}: ${outcomeReason(result, this.deps.instance.secret) ?? ""}`.trim(),
+          );
           return true;
         default:
           job.state = "uncertain";
-          job.uncertain = { step: "exec", reason: outcomeReason(result, this.deps.instance.secret) ?? "uncertain" };
+          job.uncertain = {
+            step: "exec",
+            reason: outcomeReason(result, this.deps.instance.secret) ?? "uncertain",
+          };
           return false;
       }
     }
     if (cancel || expired) {
       // The command may have ended on its own since the last visit: look before killing it.
-      const seen = await this.effect("poll", this.cleanupDeadline(), (ctx) => this.provider.poll(handle, ctx));
+      const seen = await this.effect("poll", this.cleanupDeadline(), (ctx) =>
+        this.provider.poll(handle, ctx),
+      );
       if (seen.kind === "exited") {
         this.recordExit(seen);
         if (cancel) {
@@ -497,7 +591,9 @@ export class JobDriver {
         } else job.state = "collecting";
         return true;
       }
-      const killed = await this.effect("kill", this.cleanupDeadline(), (ctx) => this.provider.kill(handle, ctx));
+      const killed = await this.effect("kill", this.cleanupDeadline(), (ctx) =>
+        this.provider.kill(handle, ctx),
+      );
       job.exit = { code: null, signal: null, reason: killed.kind === "ok" ? "killed" : "unknown" };
       this.markUncollected();
       if (cancel) this.conclude("cancelled", "cancelled");
@@ -505,7 +601,9 @@ export class JobDriver {
       return true;
     }
     if (mode === "start") return false;
-    const status = await this.effect("poll", this.leaseDeadline(), (ctx) => this.provider.poll(handle, ctx));
+    const status = await this.effect("poll", this.leaseDeadline(), (ctx) =>
+      this.provider.poll(handle, ctx),
+    );
     if (status.kind !== "exited") return false;
     this.recordExit(status);
     job.state = "collecting";
@@ -526,7 +624,11 @@ export class JobDriver {
       this.deps.store.putOutput(job.id, stream, data);
       return { bytes: data.byteLength, sha256: sha256Hex(data) };
     };
-    job.output = { stdout: keep(status.stdout, "stdout"), stderr: keep(status.stderr, "stderr"), truncated };
+    job.output = {
+      stdout: keep(status.stdout, "stdout"),
+      stderr: keep(status.stderr, "stderr"),
+      truncated,
+    };
   }
 
   private markUncollected(): void {
@@ -541,10 +643,15 @@ export class JobDriver {
       const result = await this.effect(
         "collect",
         this.collectDeadline(),
-        (ctx) => this.provider.collect!(sandbox, { paths: pending.map((a) => ({ path: a.path, maxBytes: a.maxBytes })) }, ctx),
+        (ctx) =>
+          this.provider.collect!(
+            sandbox,
+            { paths: pending.map((a) => ({ path: a.path, maxBytes: a.maxBytes })) },
+            ctx,
+          ),
         () => {
           job.collectAttempts += 1;
-        }
+        },
       );
       if (result.kind !== "ok") {
         if (job.collectAttempts < MAX_COLLECT_ATTEMPTS) return true;
@@ -564,7 +671,7 @@ export class JobDriver {
             }
           } else {
             artifact.status = got.status;
-            artifact.bytes = got.status === "too_large" ? got.bytes ?? null : null;
+            artifact.bytes = got.status === "too_large" ? (got.bytes ?? null) : null;
           }
         }
       }
@@ -578,10 +685,16 @@ export class JobDriver {
     const job = this.job;
     const exit = job.exit!;
     if (exit.reason === "exited" && exit.code === 0) {
-      if (job.artifacts.every((a) => a.status === "collected")) this.conclude("succeeded", "exited 0");
+      if (job.artifacts.every((a) => a.status === "collected"))
+        this.conclude("succeeded", "exited 0");
       else this.conclude("failed", "artifacts_missing");
     } else {
-      const why = exit.reason === "exited" ? `exited ${exit.code}` : exit.reason === "signal" ? `signal ${exit.signal ?? "unknown"}` : exit.reason;
+      const why =
+        exit.reason === "exited"
+          ? `exited ${exit.code}`
+          : exit.reason === "signal"
+            ? `signal ${exit.signal ?? "unknown"}`
+            : exit.reason;
       this.conclude("failed", why);
     }
   }
@@ -594,9 +707,14 @@ export class JobDriver {
       this.finish(outcome.state, outcome.reason, "unknown");
       return true;
     }
-    const result = await this.effect("release", this.cleanupDeadline(), (ctx) => this.provider.release(sandbox, job.cleanup.mode, ctx), () => {
-      job.cleanup.attempts += 1;
-    });
+    const result = await this.effect(
+      "release",
+      this.cleanupDeadline(),
+      (ctx) => this.provider.release(sandbox, job.cleanup.mode, ctx),
+      () => {
+        job.cleanup.attempts += 1;
+      },
+    );
     this.applyRelease(result);
     if (job.state === "releasing") {
       job.state = outcome.state;
@@ -620,8 +738,14 @@ export class JobDriver {
     } else {
       // A failed or uncertain release is never success; it is retried with backoff.
       cleanup.state = "release_failed";
-      cleanup.lastError = `${result.kind}: ${outcomeReason(result, this.deps.instance.secret) ?? ""}`.trim();
-      cleanup.nextAttemptAt = this.now + Math.min(RELEASE_BACKOFF_MS * 2 ** Math.max(0, cleanup.attempts - 1), RELEASE_BACKOFF_MAX_MS);
+      cleanup.lastError =
+        `${result.kind}: ${outcomeReason(result, this.deps.instance.secret) ?? ""}`.trim();
+      cleanup.nextAttemptAt =
+        this.now +
+        Math.min(
+          RELEASE_BACKOFF_MS * 2 ** Math.max(0, cleanup.attempts - 1),
+          RELEASE_BACKOFF_MAX_MS,
+        );
     }
   }
 
@@ -633,9 +757,14 @@ export class JobDriver {
       if (cleanup.nextAttemptAt !== null && this.now < cleanup.nextAttemptAt) return false;
       const sandbox = job.allocation.sandbox;
       if (!sandbox) return false;
-      const result = await this.effect("release", this.cleanupDeadline(), (ctx) => this.provider.release(sandbox, cleanup.mode, ctx), () => {
-        cleanup.attempts += 1;
-      });
+      const result = await this.effect(
+        "release",
+        this.cleanupDeadline(),
+        (ctx) => this.provider.release(sandbox, cleanup.mode, ctx),
+        () => {
+          cleanup.attempts += 1;
+        },
+      );
       this.applyRelease(result);
       return cleanup.state !== "release_failed";
     }
@@ -644,14 +773,22 @@ export class JobDriver {
     if (sandbox && this.caps.usage === "actual" && this.provider.usage) {
       const reads = job.receipts.filter((r) => r.step === "usage" && r.phase === "intent").length;
       if (reads < MAX_USAGE_READS) {
-        const usage = await this.effect("usage", this.cleanupDeadline(), (ctx) => this.provider.usage!(sandbox, ctx));
+        const usage = await this.effect("usage", this.cleanupDeadline(), (ctx) =>
+          this.provider.usage!(sandbox, ctx),
+        );
         const reading = normaliseUsage(usage);
         // An unknown reading never replaces a lower bound an earlier one gave.
-        if (reading.coverage !== "unknown" || job.cost.actual.coverage !== "partial") job.cost.actual = { ...reading, source: "provider" };
+        if (reading.coverage !== "unknown" || job.cost.actual.coverage !== "partial")
+          job.cost.actual = { ...reading, source: "provider" };
         // A partial report is a lower bound while the sandbox can still
         // accrue, so it is read again. Once the sandbox is released nothing
         // more accrues and no later read can complete it.
-        if (job.cost.actual.coverage === "partial" && job.cleanup.state !== "released" && reads + 1 < MAX_USAGE_READS) return false;
+        if (
+          job.cost.actual.coverage === "partial" &&
+          job.cleanup.state !== "released" &&
+          reads + 1 < MAX_USAGE_READS
+        )
+          return false;
       }
     } else {
       job.cost.actual = { usd: null, coverage: "unknown", source: "none" };
@@ -661,10 +798,18 @@ export class JobDriver {
         // The ledger takes one amount: a partial lower bound settled as the
         // actual cost would release the rest of the reservation, so anything
         // short of complete settles as unknown.
-        await this.deps.budget.settle(job.id, job.cost.actual.coverage === "complete" ? job.cost.actual.usd : null);
+        await this.deps.budget.settle(
+          job.id,
+          job.cost.actual.coverage === "complete" ? job.cost.actual.usd : null,
+        );
         this.note({ step: "settle", phase: "outcome", outcome: "settled" });
       } catch (error) {
-        this.note({ step: "settle", phase: "outcome", outcome: "failed", detail: (error as Error).message });
+        this.note({
+          step: "settle",
+          phase: "outcome",
+          outcome: "failed",
+          detail: (error as Error).message,
+        });
         return false;
       }
     }

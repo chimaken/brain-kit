@@ -39,10 +39,7 @@ export interface DiscoveryResult {
   warnings: string[];
 }
 
-export function discoverSkills(
-  sources: SkillSources,
-  opts: DiscoverOptions = {}
-): DiscoveryResult {
+export function discoverSkills(sources: SkillSources, opts: DiscoverOptions = {}): DiscoveryResult {
   const warnings: string[] = [];
   const byName = new Map<string, SkillManifest>();
 
@@ -63,7 +60,7 @@ export function discoverSkills(
       const existing = byName.get(skill.name);
       if (existing && existing.source === "module") {
         warnings.push(
-          `skill "${skill.name}" is defined by more than one module; keeping the first`
+          `skill "${skill.name}" is defined by more than one module; keeping the first`,
         );
         continue;
       }
@@ -83,7 +80,7 @@ export function discoverSkills(
 function readSkillsDir(
   dir: string,
   source: SkillManifest["source"],
-  warnings: string[]
+  warnings: string[],
 ): SkillManifest[] {
   if (!existsSync(dir)) return [];
 
@@ -106,7 +103,10 @@ function readSkillsDir(
 
     let data: Record<string, unknown>;
     try {
-      data = parseFrontmatter(readFileSync(skillFile, "utf8"), { dataOnly: true }).data as Record<string, unknown>;
+      data = parseFrontmatter(readFileSync(skillFile, "utf8"), { dataOnly: true }).data as Record<
+        string,
+        unknown
+      >;
     } catch (e) {
       warnings.push(`${skillFile}: could not parse frontmatter (${(e as Error).message}); skipped`);
       continue;

@@ -112,7 +112,15 @@ export function blockSummary({ block }: ShowBlockPayload): string {
   }
 }
 
-function BlockView({ block, isStatic, trackDisplay }: { block: Block; isStatic: boolean; trackDisplay?: TrackDisplay }) {
+function BlockView({
+  block,
+  isStatic,
+  trackDisplay,
+}: {
+  block: Block;
+  isStatic: boolean;
+  trackDisplay?: TrackDisplay;
+}) {
   switch (block.kind) {
     case "comparison": {
       const { kind: _kind, footnote, ...props } = block;
@@ -120,9 +128,7 @@ function BlockView({ block, isStatic, trackDisplay }: { block: Block; isStatic: 
     }
     case "stats":
       return (
-        <StatTiles
-          tiles={block.tiles.map((tile) => ({ ...tile, icon: kitIcon(tile.icon) }))}
-        />
+        <StatTiles tiles={block.tiles.map((tile) => ({ ...tile, icon: kitIcon(tile.icon) }))} />
       );
     case "trend": {
       const { kind: _kind, label, value, ticks, ...props } = block;
@@ -200,7 +206,11 @@ function BlockView({ block, isStatic, trackDisplay }: { block: Block; isStatic: 
  * Memoized (#4749): the answer hands it the same cached payload on every
  * frame, so an unchanged block renders once.
  */
-export const BlockCard = memo(function BlockCard({ block, isStatic = false, trackDisplay }: ShowBlockPayload & { isStatic?: boolean; trackDisplay?: TrackDisplay }) {
+export const BlockCard = memo(function BlockCard({
+  block,
+  isStatic = false,
+  trackDisplay,
+}: ShowBlockPayload & { isStatic?: boolean; trackDisplay?: TrackDisplay }) {
   return (
     <div data-block={block.kind}>
       <BlockView block={block} isStatic={isStatic} trackDisplay={trackDisplay} />

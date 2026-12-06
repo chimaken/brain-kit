@@ -33,7 +33,7 @@ const storedRunSchema = z.object({
       id: z.string(),
       class: z.string(),
       hit_at: z.record(z.string(), z.boolean()).nullable(),
-    })
+    }),
   ),
 });
 
@@ -44,7 +44,10 @@ export type StoredRun = z.infer<typeof storedRunSchema>;
  * `detail` is the JSON parser's own words, which can.
  */
 export class BaselineError extends Error {
-  constructor(readonly summary: string, readonly detail?: string) {
+  constructor(
+    readonly summary: string,
+    readonly detail?: string,
+  ) {
     super(detail === undefined ? summary : `${summary} (${detail})`);
   }
 }
@@ -59,7 +62,9 @@ export function parseStoredRun(text: string): StoredRun {
   const parsed = storedRunSchema.safeParse(value);
   if (!parsed.success) {
     const first = parsed.error.issues[0];
-    throw new BaselineError(`not a brain eval run: ${first.path.join(".") || "(root)"}: ${first.message}`);
+    throw new BaselineError(
+      `not a brain eval run: ${first.path.join(".") || "(root)"}: ${first.message}`,
+    );
   }
   checkCoverage(parsed.data);
   return parsed.data;
@@ -86,14 +91,18 @@ function checkCoverage(run: StoredRun): void {
     if (ids!.has(q.id)) fail(`query "${q.id}" appears twice in mode ${q.mode}`);
     ids!.add(q.id);
     const cls = classOf.get(q.id) ?? q.class;
-    if (cls !== q.class) fail(`query "${q.id}" is class ${cls} in one mode and ${q.class} in another`);
+    if (cls !== q.class)
+      fail(`query "${q.id}" is class ${cls} in one mode and ${q.class} in another`);
     classOf.set(q.id, cls);
     const noAnswer = q.class === NO_ANSWER_CLASS;
-    if (noAnswer && q.hit_at !== null) fail(`query "${q.id}" in mode ${q.mode} is ${NO_ANSWER_CLASS} but has hits`);
-    if (!noAnswer && q.hit_at === null) fail(`query "${q.id}" in mode ${q.mode} is answerable but has no hits`);
+    if (noAnswer && q.hit_at !== null)
+      fail(`query "${q.id}" in mode ${q.mode} is ${NO_ANSWER_CLASS} but has hits`);
+    if (!noAnswer && q.hit_at === null)
+      fail(`query "${q.id}" in mode ${q.mode} is answerable but has no hits`);
     if (q.hit_at !== null) {
       const missing = ks.filter((k) => typeof q.hit_at![k] !== "boolean");
-      if (missing.length > 0) fail(`query "${q.id}" in mode ${q.mode} has no hit at k ${missing.join(", ")}`);
+      if (missing.length > 0)
+        fail(`query "${q.id}" in mode ${q.mode} has no hit at k ${missing.join(", ")}`);
     }
   }
   const [first, ...rest] = [...seen.values()];
@@ -119,7 +128,8 @@ export function signTestP(lost: number, gained: number): number {
   // reaches the size of a large query set (C(1024, 512) is about 10^306).
   const logFactorial = [0];
   for (let i = 1; i <= n; i++) logFactorial.push(logFactorial[i - 1] + Math.log(i));
-  const logTerm = (i: number) => logFactorial[n] - logFactorial[i] - logFactorial[n - i] - n * Math.LN2;
+  const logTerm = (i: number) =>
+    logFactorial[n] - logFactorial[i] - logFactorial[n - i] - n * Math.LN2;
   // log-sum-exp over i = 0..k, scaled by the largest term (the last one).
   const top = logTerm(k);
   let scaled = 0;
@@ -185,22 +195,32 @@ function flipsOf(pairs: { id: string; before: boolean; after: boolean }[]): Flip
  * which case only the queries both have are compared. A no-answer query
  * (hit_at null) has nothing to lose and is not compared.
  */
-export function compareRuns(baseline: StoredRun, run: StoredRun, opts: CompareOptions): Omit<BaselineReport, "file"> {
+export function compareRuns(
+  baseline: StoredRun,
+  run: StoredRun,
+  opts: CompareOptions,
+): Omit<BaselineReport, "file"> {
   const notComparable: string[] = [];
   const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
   if (baseline.schema_version !== EVAL_SCHEMA_VERSION) {
-    notComparable.push(`the baseline's schema_version is ${baseline.schema_version}, this run's is ${EVAL_SCHEMA_VERSION}`);
+    notComparable.push(
+      `the baseline's schema_version is ${baseline.schema_version}, this run's is ${EVAL_SCHEMA_VERSION}`,
+    );
   }
   if (!same(baseline.meta.modes, run.meta.modes)) {
-    notComparable.push(`modes differ: baseline ${baseline.meta.modes.join(",")}, run ${run.meta.modes.join(",")}`);
+    notComparable.push(
+      `modes differ: baseline ${baseline.meta.modes.join(",")}, run ${run.meta.modes.join(",")}`,
+    );
   }
   if (baseline.meta.embedding_model !== run.meta.embedding_model) {
     notComparable.push(
-      `embedding model differs: baseline ${baseline.meta.embedding_model ?? "none"}, run ${run.meta.embedding_model ?? "none"}`
+      `embedding model differs: baseline ${baseline.meta.embedding_model ?? "none"}, run ${run.meta.embedding_model ?? "none"}`,
     );
   }
   if (!same(baseline.meta.k, run.meta.k)) {
-    notComparable.push(`k differs: baseline ${baseline.meta.k.join(",")}, run ${run.meta.k.join(",")}`);
+    notComparable.push(
+      `k differs: baseline ${baseline.meta.k.join(",")}, run ${run.meta.k.join(",")}`,
+    );
   }
 
   const idsOf = (r: StoredRun) => new Set(r.per_query.map((q) => q.id));
@@ -210,13 +230,22 @@ export function compareRuns(baseline: StoredRun, run: StoredRun, opts: CompareOp
   const onlyInRun = [...runIds].filter((id) => !baseIds.has(id)).sort();
   if (!opts.allowSetChange) {
     if (baseline.meta.set_sha256 !== run.meta.set_sha256) {
-      notComparable.push("the query set changed since the baseline (set_sha256 differs); pass --allow-set-change to compare the queries both runs have");
+      notComparable.push(
+        "the query set changed since the baseline (set_sha256 differs); pass --allow-set-change to compare the queries both runs have",
+      );
     } else if (onlyInBaseline.length > 0 || onlyInRun.length > 0) {
-      notComparable.push("the runs score different queries; pass --allow-set-change to compare the queries both runs have");
+      notComparable.push(
+        "the runs score different queries; pass --allow-set-change to compare the queries both runs have",
+      );
     }
   }
 
-  const gate = { max_net_loss: opts.maxNetLoss, must_pass: opts.mustPass, failed: false, reasons: [] as string[] };
+  const gate = {
+    max_net_loss: opts.maxNetLoss,
+    must_pass: opts.mustPass,
+    failed: false,
+    reasons: [] as string[],
+  };
   const report = {
     version: baseline.meta.version,
     comparable: notComparable.length === 0,
@@ -239,7 +268,13 @@ export function compareRuns(baseline: StoredRun, run: StoredRun, opts: CompareOp
     });
     const hitAt: ModeComparison["hit_at"] = {};
     for (const k of run.meta.k.map(String)) {
-      const flips = flipsOf(pairs.map(({ after, was }) => ({ id: after.id, before: was.hit_at![k], after: after.hit_at![k] })));
+      const flips = flipsOf(
+        pairs.map(({ after, was }) => ({
+          id: after.id,
+          before: was.hit_at![k],
+          after: after.hit_at![k],
+        })),
+      );
       hitAt[k] = { ...flips, sign_test_p: signTestP(flips.lost.length, flips.gained.length) };
     }
     const classes = [...new Set(pairs.map((p) => p.after.class))];
@@ -247,7 +282,13 @@ export function compareRuns(baseline: StoredRun, run: StoredRun, opts: CompareOp
       const inClass = pairs.filter((p) => p.after.class === cls);
       const byK: Record<string, Flips> = {};
       for (const k of run.meta.k.map(String)) {
-        byK[k] = flipsOf(inClass.map(({ after, was }) => ({ id: after.id, before: was.hit_at![k], after: after.hit_at![k] })));
+        byK[k] = flipsOf(
+          inClass.map(({ after, was }) => ({
+            id: after.id,
+            before: was.hit_at![k],
+            after: after.hit_at![k],
+          })),
+        );
       }
       return { class: cls, hit_at: byK };
     });
@@ -256,11 +297,14 @@ export function compareRuns(baseline: StoredRun, run: StoredRun, opts: CompareOp
     const at1 = hitAt["1"];
     const net = at1.lost.length - at1.gained.length;
     if (net >= opts.maxNetLoss) {
-      gate.reasons.push(`${mode}: net loss of ${net} on hit@1 (lost ${at1.lost.length}, gained ${at1.gained.length}; limit ${opts.maxNetLoss})`);
+      gate.reasons.push(
+        `${mode}: net loss of ${net} on hit@1 (lost ${at1.lost.length}, gained ${at1.gained.length}; limit ${opts.maxNetLoss})`,
+      );
     }
     for (const cls of opts.mustPass) {
       const lost = perClass.find((c) => c.class === cls)?.hit_at["1"].lost ?? [];
-      if (lost.length > 0) gate.reasons.push(`${mode}: must-pass class "${cls}" lost ${lost.join(", ")} on hit@1`);
+      if (lost.length > 0)
+        gate.reasons.push(`${mode}: must-pass class "${cls}" lost ${lost.join(", ")} on hit@1`);
     }
   }
   gate.failed = gate.reasons.length > 0;

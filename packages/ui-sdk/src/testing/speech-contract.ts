@@ -9,7 +9,12 @@ export interface SpeechProviderContractProbe {
   /** Terms observed by the actual provider's transport, when keyterms is true. */
   keyterms(): readonly string[];
   /** Observe saved-audio transport input/result, when the method is supplied. */
-  recording?(): { audio: Uint8Array; contentType: string; keyterms: readonly string[]; text: string };
+  recording?(): {
+    audio: Uint8Array;
+    contentType: string;
+    keyterms: readonly string[];
+    text: string;
+  };
   dispose(): void | Promise<void>;
 }
 
@@ -42,8 +47,11 @@ export function runSpeechProviderContract(
           expect(typeof provider[name]).toBe("string");
           expect(provider[name]!.trim().length).toBeGreaterThan(0);
         }
-        if (provider.capabilities.smartTranscription !== undefined) expect(typeof provider.capabilities.smartTranscription).toBe("boolean");
-      } finally { await probe.dispose(); }
+        if (provider.capabilities.smartTranscription !== undefined)
+          expect(typeof provider.capabilities.smartTranscription).toBe("boolean");
+      } finally {
+        await probe.dispose();
+      }
     });
 
     test("a provider declaring SMART transcription mints a serializable session for each mode", async () => {
@@ -55,7 +63,9 @@ export function runSpeechProviderContract(
           expect(typeof session.url).toBe("string");
           expect(JSON.parse(JSON.stringify(session))).toEqual(session);
         }
-      } finally { await probe.dispose(); }
+      } finally {
+        await probe.dispose();
+      }
     });
 
     test("mints a serializable session and forwards supported nonempty keyterms without mutating input", async () => {
@@ -76,46 +86,78 @@ export function runSpeechProviderContract(
           for (const value of Object.values(session.params)) expect(typeof value).toBe("string");
         }
         expect(JSON.parse(JSON.stringify(session))).toEqual(session);
-      } finally { await probe.dispose(); }
+      } finally {
+        await probe.dispose();
+      }
     });
 
     test("optional saved-audio method forwards unmodified bytes and rejects transport failure", async () => {
       const probe = harness.create();
       try {
         const method = probe.provider.transcribeRecording;
-        if (probe.provider.capabilities.savedAudio !== undefined) expect(probe.provider.capabilities.savedAudio).toBe(typeof method === "function");
+        if (probe.provider.capabilities.savedAudio !== undefined)
+          expect(probe.provider.capabilities.savedAudio).toBe(typeof method === "function");
         if (!method) return;
         const audio = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
         const keyterms = ["Ithaca"];
-        const result = await method.call(probe.provider, { audio, contentType: "audio/webm;codecs=opus", keyterms, signal: new AbortController().signal });
-        expect(typeof result.text).toBe("string"); expect(result.text.trim().length).toBeGreaterThan(0);
+        const result = await method.call(probe.provider, {
+          audio,
+          contentType: "audio/webm;codecs=opus",
+          keyterms,
+          signal: new AbortController().signal,
+        });
+        expect(typeof result.text).toBe("string");
+        expect(result.text.trim().length).toBeGreaterThan(0);
         expect(audio).toEqual(new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]));
         expect(keyterms).toEqual(["Ithaca"]);
         // A fixture without transport observation is not a conformance proof.
         expect(typeof probe.recording).toBe("function");
-        expect(probe.recording!()).toEqual({ audio, contentType: "audio/webm;codecs=opus", keyterms: probe.provider.capabilities.keyterms ? keyterms : [], text: result.text });
-      } finally { await probe.dispose(); }
+        expect(probe.recording!()).toEqual({
+          audio,
+          contentType: "audio/webm;codecs=opus",
+          keyterms: probe.provider.capabilities.keyterms ? keyterms : [],
+          text: result.text,
+        });
+      } finally {
+        await probe.dispose();
+      }
       if (harness.failing) {
         const failure = harness.failing();
         try {
           expect(typeof failure.provider.transcribeRecording).toBe("function");
           let caught: unknown;
-          try { await failure.provider.transcribeRecording!({ audio: new Uint8Array([1]), contentType: "audio/mp4", keyterms: [], signal: new AbortController().signal }); }
-          catch (error) { caught = error; }
+          try {
+            await failure.provider.transcribeRecording!({
+              audio: new Uint8Array([1]),
+              contentType: "audio/mp4",
+              keyterms: [],
+              signal: new AbortController().signal,
+            });
+          } catch (error) {
+            caught = error;
+          }
           expect(caught).toBeInstanceOf(Error);
-        } finally { await failure.dispose(); }
+        } finally {
+          await failure.dispose();
+        }
       }
     });
 
-    if (harness.failing) test("rejects a session transport failure instead of returning fallback connection material", async () => {
-      const probe = harness.failing!();
-      try {
-        let failure: unknown;
-        try { await probe.provider.createSession({ keyterms: ["Ithaca"] }); }
-        catch (error) { failure = error; }
-        expect(failure).toBeInstanceOf(Error);
-      } finally { await probe.dispose(); }
-    });
+    if (harness.failing)
+      test("rejects a session transport failure instead of returning fallback connection material", async () => {
+        const probe = harness.failing!();
+        try {
+          let failure: unknown;
+          try {
+            await probe.provider.createSession({ keyterms: ["Ithaca"] });
+          } catch (error) {
+            failure = error;
+          }
+          expect(failure).toBeInstanceOf(Error);
+        } finally {
+          await probe.dispose();
+        }
+      });
   });
 }
 
@@ -148,8 +190,13 @@ export function runAsrClientContract(
 ): void {
   describe(`AsrClient contract: ${harness.name}`, () => {
     const makeProbe = () => {
-      const events: AsrEvent[] = [], errors: Error[] = [];
-      const probe = harness.create({ session: harness.session, onEvent: (event) => events.push(event), onError: (error) => errors.push(error) });
+      const events: AsrEvent[] = [],
+        errors: Error[] = [];
+      const probe = harness.create({
+        session: harness.session,
+        onEvent: (event) => events.push(event),
+        onError: (error) => errors.push(error),
+      });
       return { probe, events, errors };
     };
 
@@ -164,13 +211,20 @@ export function runAsrClientContract(
           await probe.deliver({ type: "partial", text: "At the" });
           expect(events).toEqual([{ type: "partial", text: "At the" }]);
         }
-        const final: AsrEvent = { type: "final", text: "At the harbor", endsTurn: harness.session.capabilities.endpointing };
+        const final: AsrEvent = {
+          type: "final",
+          text: "At the harbor",
+          endsTurn: harness.session.capabilities.endpointing,
+        };
         await probe.deliver(final);
         expect(events[events.length - 1]).toEqual(final);
         await probe.fail();
         expect(errors).toHaveLength(1);
         expect(errors[0]).toBeInstanceOf(Error);
-      } finally { probe.client.stop(); await probe.dispose(); }
+      } finally {
+        probe.client.stop();
+        await probe.dispose();
+      }
     });
 
     test("hard stop releases capture without waiting for a graceful final", async () => {
@@ -182,7 +236,10 @@ export function runAsrClientContract(
         expect(probe.captureActive()).toBe(false);
         expect(probe.connectionActive()).toBe(false);
         expect(events).toHaveLength(0);
-      } finally { probe.client.stop(); await probe.dispose(); }
+      } finally {
+        probe.client.stop();
+        await probe.dispose();
+      }
     });
 
     test("drain delivers the buffered final before resolving and releases capture", async () => {
@@ -191,20 +248,29 @@ export function runAsrClientContract(
         await probe.client.start();
         expect(probe.captureActive()).toBe(true);
         let settled = false;
-        const draining = probe.client.drainAndStop().then(() => { settled = true; });
+        const draining = probe.client.drainAndStop().then(() => {
+          settled = true;
+        });
         // The fixture holds a buffered final: an implementation that returns
         // before its transport flush completes must fail here. Yield a whole
         // task, not one microtask: a drain that awaits a few resolved promises
         // and then stops without flushing would otherwise still read pending.
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
         expect(settled).toBe(false);
-        const final: AsrEvent & { type: "final" } = { type: "final", text: "Departure tomorrow", endsTurn: harness.session.capabilities.endpointing };
+        const final: AsrEvent & { type: "final" } = {
+          type: "final",
+          text: "Departure tomorrow",
+          endsTurn: harness.session.capabilities.endpointing,
+        };
         await probe.finishDrain(final);
         await draining;
         expect(events).toEqual([final]);
         expect(probe.captureActive()).toBe(false);
         expect(probe.connectionActive()).toBe(false);
-      } finally { probe.client.stop(); await probe.dispose(); }
+      } finally {
+        probe.client.stop();
+        await probe.dispose();
+      }
     });
   });
 }

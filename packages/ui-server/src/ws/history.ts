@@ -1,4 +1,7 @@
-import type { SessionHistoryMessage, StateRoomObservation } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  SessionHistoryMessage,
+  StateRoomObservation,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { type WSContext, sendTo } from "./clients.js";
 import { HISTORY_CHUNK_BYTES, jsonBytes, shrinkForReplication } from "./shrink.js";
 
@@ -22,7 +25,12 @@ export function sendSessionHistory(
   stateRoom?: StateRoomObservation,
 ): void {
   if (messages.length === 0) {
-    sendTo(ws, { type: "session_history", sessionId, messages: [], ...(stateRoom ? { stateRoom } : {}) });
+    sendTo(ws, {
+      type: "session_history",
+      sessionId,
+      messages: [],
+      ...(stateRoom ? { stateRoom } : {}),
+    });
     return;
   }
 

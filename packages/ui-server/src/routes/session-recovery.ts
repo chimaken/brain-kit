@@ -26,16 +26,28 @@ export function createSessionRecoveryRoutes(host: WsHost): Hono<AppEnv> {
           // The established auth envelope, and nothing about the session.
           return c.json({ error: "Authentication required", authRequired: true }, 401);
         case "not_found":
-          return c.json({ error: SESSION_NOT_FOUND, message: "This host has no such session." }, 404);
+          return c.json(
+            { error: SESSION_NOT_FOUND, message: "This host has no such session." },
+            404,
+          );
       }
     } catch (err) {
       host.log.emit({
         severityText: "ERROR",
         body: "session recovery read failed",
-        attributes: { "session.id": sessionId, error: err instanceof Error ? err.message : String(err) },
+        attributes: {
+          "session.id": sessionId,
+          error: err instanceof Error ? err.message : String(err),
+        },
       });
       // Never a successful `unknown`: unknown means the read worked.
-      return c.json({ error: SESSION_RECOVERY_FAILED, message: "The host could not read this session's recovery state." }, 500);
+      return c.json(
+        {
+          error: SESSION_RECOVERY_FAILED,
+          message: "The host could not read this session's recovery state.",
+        },
+        500,
+      );
     }
   });
 }

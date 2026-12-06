@@ -74,7 +74,11 @@ export function spanFor(accuracyMeters: number): number {
  * the pin's latitude, grown to the envelope above and centred on the pin.
  * Clamped to the server's 5° limit and to the poles.
  */
-export function viewBox(lat: number, lon: number, spanKm: number): [number, number, number, number] {
+export function viewBox(
+  lat: number,
+  lon: number,
+  spanKm: number,
+): [number, number, number, number] {
   const cos = Math.max(0.2, Math.cos((lat * Math.PI) / 180));
   const degLon = Math.min(4.5, (spanKm / 111 / cos) * BLEED_ACROSS);
   const degLat = Math.min(4.5, (spanKm / 111) * BLEED_DOWN);
@@ -123,9 +127,7 @@ export function LocationResultCard({
   }, [api, latitude, longitude, spanKm]);
 
   const when = new Date(retrievedAt);
-  const stamp = Number.isNaN(when.getTime())
-    ? retrievedAt
-    : clockTime(when.getTime());
+  const stamp = Number.isNaN(when.getTime()) ? retrievedAt : clockTime(when.getTime());
   const paths = geo ? geometryPaths(geo) : [];
   const land: MapLand | undefined = geo && geo.land.length ? { rings: geo.land } : undefined;
   const drawn = paths.length > 0 || land !== undefined;
@@ -134,7 +136,15 @@ export function LocationResultCard({
     // The kit owns the span rule, the uncertainty ring, the note and the
     // 420px cap (D37); the card passes the payload through.
     <MapView
-      pins={[{ lat: latitude, lon: longitude, label: place ?? "Here", meta: accuracy(accuracyMeters), tone: "amber" }]}
+      pins={[
+        {
+          lat: latitude,
+          lon: longitude,
+          label: place ?? "Here",
+          meta: accuracy(accuracyMeters),
+          tone: "amber",
+        },
+      ]}
       accuracyM={accuracyMeters}
       paths={paths}
       land={land}

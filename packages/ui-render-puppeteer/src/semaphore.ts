@@ -6,7 +6,8 @@ export class Semaphore {
   private closed = false;
 
   constructor(slots: number, maxQueue = Infinity) {
-    if (!Number.isInteger(slots) || slots < 1) throw new Error("maxConcurrent must be a positive integer");
+    if (!Number.isInteger(slots) || slots < 1)
+      throw new Error("maxConcurrent must be a positive integer");
     if (maxQueue !== Infinity && (!Number.isInteger(maxQueue) || maxQueue < 0)) {
       throw new Error("maxQueue must be a non-negative integer");
     }

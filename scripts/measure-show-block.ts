@@ -399,7 +399,7 @@ export function optionsFor(arm: ArmName, abortController: AbortController, alway
   return {
     cwd: BRAIN_PATH,
     // Production aborts a turn at this budget rather than letting it run on
-    // (`timeoutHandle = setTimeout`, `packages/ui-server/src/ws/session-run/admission.ts:47`). Without it the harness
+    // (`timeoutHandle = setTimeout`, `packages/ui-server/src/ws/session-run/admission.ts`). Without it the harness
     // would score an answer no reader could ever have received: five turns of
     // an earlier run took 190-306 s. `maxTurns` bounds the conversation, not
     // the clock.
@@ -450,7 +450,7 @@ export function optionsFor(arm: ArmName, abortController: AbortController, alway
     mcpServers: {
       // A SECOND named divergence, and it is material to a tool-search claim:
       // production's `createBridgeMcpServer` registers up to five tools on
-      // this server (`ask-user-tool.ts:97-110`) and this registers one. They
+      // this server (`createAskUserTool`, `ask-user-tool.ts`) and this registers one. They
       // are deferred together, so a real deployment's `ToolSearch` returns a
       // roster this one never shows, and a model weighing whether to spend
       // the round-trip is weighing a different payoff. It cannot move the

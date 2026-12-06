@@ -74,7 +74,12 @@ function shellHook<K extends keyof BrainStores, S>(
 ): ShellStoreHook<S> {
   const store = defaultRoot.stores[key] as unknown as {
     getState(): ExtractState<BrainStores[K]>;
-    subscribe(listener: (state: ExtractState<BrainStores[K]>, previous: ExtractState<BrainStores[K]>) => void): () => void;
+    subscribe(
+      listener: (
+        state: ExtractState<BrainStores[K]>,
+        previous: ExtractState<BrainStores[K]>,
+      ) => void,
+    ): () => void;
   };
   return Object.assign(
     function useShellStore<T>(selector: (state: S) => T): T {

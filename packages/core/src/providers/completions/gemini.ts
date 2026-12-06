@@ -11,7 +11,11 @@ import { withRetry } from "../../lib/llm-util.js";
 import { withVideoFiles } from "./video.js";
 import { GEMINI_FLASH_MODEL } from "../../lib/llm-defaults.js";
 import { missingKeyMessage } from "@schlessera/brain-common/internal/provider-unavailable";
-import { PROVIDER_RELAY_PLACEHOLDER, providerCredential, providerRelayFetch } from "@schlessera/brain-common/internal/provider-relay";
+import {
+  PROVIDER_RELAY_PLACEHOLDER,
+  providerCredential,
+  providerRelayFetch,
+} from "@schlessera/brain-common/internal/provider-relay";
 
 export interface GeminiCompletionConfig {
   /** Generation model (default: gemini-3-flash-preview). */
@@ -27,10 +31,14 @@ function toGeminiPart(part: ContentPart): Record<string, unknown> {
       if (!("uri" in part)) throw new Error("Local video must be uploaded before generation");
       return {
         fileData: { fileUri: part.uri, mimeType: part.mimeType },
-        ...(part.clip ? { videoMetadata: {
-          ...(part.clip.start !== undefined ? { startOffset: `${part.clip.start}s` } : {}),
-          ...(part.clip.end !== undefined ? { endOffset: `${part.clip.end}s` } : {}),
-        } } : {}),
+        ...(part.clip
+          ? {
+              videoMetadata: {
+                ...(part.clip.start !== undefined ? { startOffset: `${part.clip.start}s` } : {}),
+                ...(part.clip.end !== undefined ? { endOffset: `${part.clip.end}s` } : {}),
+              },
+            }
+          : {}),
       };
     }
     case "text":
@@ -41,7 +49,10 @@ function toGeminiPart(part: ContentPart): Record<string, unknown> {
       };
     case "pdf":
       return {
-        inlineData: { mimeType: "application/pdf", data: Buffer.from(part.data).toString("base64") },
+        inlineData: {
+          mimeType: "application/pdf",
+          data: Buffer.from(part.data).toString("base64"),
+        },
       };
   }
 }
@@ -66,26 +77,44 @@ export function geminiCompletions(config: GeminiCompletionConfig = {}): Completi
       const relay = providerRelayFetch("gemini", apiKeyEnv);
       const apiKey = relay ? PROVIDER_RELAY_PLACEHOLDER : providerCredential(apiKeyEnv);
       if (!apiKey) {
-        throw new Error(missingKeyMessage(apiKeyEnv, "gemini", "completions", `${apiKeyEnv} environment variable is required for Gemini completions`));
+        throw new Error(
+          missingKeyMessage(
+            apiKeyEnv,
+            "gemini",
+            "completions",
+            `${apiKeyEnv} environment variable is required for Gemini completions`,
+          ),
+        );
       }
       const { GoogleGenAI } = await import("@google/genai").catch(() => {
         throw new Error(
           "@google/genai is not installed — it is an optional peer dependency " +
             "of @schlessera/brain used only by the built-in Gemini providers. " +
-            "Install it with `bun add @google/genai`."
+            "Install it with `bun add @google/genai`.",
         );
       });
       // The SDK may log a cosmetic dual-key warning when both GOOGLE_API_KEY
       // and GEMINI_API_KEY are set; the explicit apiKey option still wins
       // (see embeddings provider for the evidence).
       const send = relay ?? fetch;
-      const created = new GoogleGenAI({ apiKey, ...(signal ? { httpOptions: {
-        // The SDK uploader ignores per-call abortSignal. Bind every HTTP request,
-        // including binary upload requests, at client level instead.
-        fetch: (input: string | URL | Request, init?: RequestInit) => send(input, {
-          ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
-        }),
-      } } : relay ? { httpOptions: { fetch: relay } } : {}) });
+      const created = new GoogleGenAI({
+        apiKey,
+        ...(signal
+          ? {
+              httpOptions: {
+                // The SDK uploader ignores per-call abortSignal. Bind every HTTP request,
+                // including binary upload requests, at client level instead.
+                fetch: (input: string | URL | Request, init?: RequestInit) =>
+                  send(input, {
+                    ...init,
+                    signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+                  }),
+              },
+            }
+          : relay
+            ? { httpOptions: { fetch: relay } }
+            : {}),
+      });
       if (signal) return created;
       client = created;
     }
@@ -110,10 +139,12 @@ export function geminiCompletions(config: GeminiCompletionConfig = {}): Completi
       if (req.system) genConfig.systemInstruction = req.system;
       if (req.maxTokens !== undefined) genConfig.maxOutputTokens = req.maxTokens;
       if (signal) genConfig.abortSignal = signal;
-      const call = () => ai.models.generateContent({
-        model, contents: [{ role: "user", parts }],
-        ...(Object.keys(genConfig).length ? { config: genConfig } : {}),
-      });
+      const call = () =>
+        ai.models.generateContent({
+          model,
+          contents: [{ role: "user", parts }],
+          ...(Object.keys(genConfig).length ? { config: genConfig } : {}),
+        });
       // A video call has one bounded attempt. No retry or provider fallback
       // after uploading potentially sensitive content.
       const response = hasVideo ? await call() : await withRetry(call);
@@ -123,7 +154,13 @@ export function geminiCompletions(config: GeminiCompletionConfig = {}): Completi
     if (!hasVideo) return generate(req.parts ?? []);
     // In a worker without the key, the Files upload, poll and delete go
     // through the host relay too, which admits only this turn's own files (#2738).
-    return withVideoFiles(ai, req.parts ?? [], signal!, generate, providerRelayFetch("gemini", apiKeyEnv));
+    return withVideoFiles(
+      ai,
+      req.parts ?? [],
+      signal!,
+      generate,
+      providerRelayFetch("gemini", apiKeyEnv),
+    );
   }
 
   return {

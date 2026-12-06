@@ -88,10 +88,7 @@ export interface ShareFetchEvent {
 }
 
 export interface ShareTargetScope {
-  addEventListener(
-    type: "fetch",
-    listener: (event: ShareFetchEvent) => void
-  ): void;
+  addEventListener(type: "fetch", listener: (event: ShareFetchEvent) => void): void;
 }
 
 const encoder = new TextEncoder();
@@ -126,7 +123,7 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
       (err) => {
         clearTimeout(timer);
         reject(err);
-      }
+      },
     );
   });
 }
@@ -134,7 +131,7 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 /** True when this request is a payload being delivered to the share target. */
 export function isShareTargetRequest(
   request: Request,
-  path: string = DEFAULT_SHARE_TARGET_PATH
+  path: string = DEFAULT_SHARE_TARGET_PATH,
 ): boolean {
   if (request.method !== "POST") return false;
   try {
@@ -187,7 +184,7 @@ function collectFiles(form: FormData): File[] {
  */
 export async function handleShareTargetRequest(
   request: Request,
-  options: ShareTargetOptions = {}
+  options: ShareTargetOptions = {},
 ): Promise<Response> {
   const landing = options.landingPath ?? "/";
   const fail = (reason: ShareTargetError) =>
@@ -262,4 +259,3 @@ export async function handleShareTargetRequest(
 
   return redirect(landing, request.url, { [SHARE_QUERY_PARAM]: record.id });
 }
-

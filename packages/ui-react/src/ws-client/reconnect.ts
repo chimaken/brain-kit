@@ -33,7 +33,8 @@ export function createReconnectHealing(
    * frames, so the last turn's end takes the refresh instead.
    */
   function refreshFollowUpHistory(sessionId: string | null): boolean {
-    if (!sessionId || (root.stores.followUp.getState().pending[sessionId]?.length ?? 0) > 0) return false;
+    if (!sessionId || (root.stores.followUp.getState().pending[sessionId]?.length ?? 0) > 0)
+      return false;
     if (!followUpRefresh.delete(sessionId)) return false;
     if (resyncSessionId === sessionId) resyncSessionId = null;
     send({ type: "session_resume", sessionId });
@@ -52,7 +53,13 @@ export function createReconnectHealing(
     // yet (a backend may keep it only once it ends, and a first chunk may
     // stop before it): the turn's end replays again.
     const replayed = key === null ? undefined : root.stores.chat.getState().buffers[key];
-    if (key !== null && key === resyncSessionId && !replayed?.isStreaming && !replayed?.replay?.base.isStreaming) resyncSessionId = null;
+    if (
+      key !== null &&
+      key === resyncSessionId &&
+      !replayed?.isStreaming &&
+      !replayed?.replay?.base.isStreaming
+    )
+      resyncSessionId = null;
   }
 
   function disconnected(): void {
@@ -88,12 +95,23 @@ export function createReconnectHealing(
     disconnected,
     connected,
     /** A started follow-up arrived incomplete: its session's history is read again once its turn ends. */
-    refreshAfterTurn(sessionId: string): void { followUpRefresh.add(sessionId); },
-    reattaching(): string | null { return reattachSessionId; },
-    endReattach(): void { reattachSessionId = null; },
+    refreshAfterTurn(sessionId: string): void {
+      followUpRefresh.add(sessionId);
+    },
+    reattaching(): string | null {
+      return reattachSessionId;
+    },
+    endReattach(): void {
+      reattachSessionId = null;
+    },
     /** The account's context was dropped: nothing pending survives it. */
-    drop(): void { followUpRefresh.clear(); resyncSessionId = null; },
-    dispose(): void { resyncSessionId = null; },
+    drop(): void {
+      followUpRefresh.clear();
+      resyncSessionId = null;
+    },
+    dispose(): void {
+      resyncSessionId = null;
+    },
   };
 }
 

@@ -34,7 +34,7 @@ function requestGrant(apiKey: string, ttlSeconds: number): Promise<Response> {
 
 export async function mintDeepgramToken(
   apiKey: string | null,
-  ttlSeconds = 60
+  ttlSeconds = 60,
 ): Promise<{
   token: string;
   expiresAt: number;
@@ -60,13 +60,11 @@ export async function mintDeepgramToken(
         throw new DeepgramGrantError(
           "Deepgram grant rejected (403): the DEEPGRAM_API_KEY lacks Member " +
             "permission. Grant it at least Member in the Deepgram console to " +
-            "enable short-lived voice tokens."
+            "enable short-lived voice tokens.",
         );
       }
       lastError = new Error(
-        `Deepgram grant failed (${res.status}): ${await res
-          .text()
-          .catch(() => "")}`
+        `Deepgram grant failed (${res.status}): ${await res.text().catch(() => "")}`,
       );
     } catch (err) {
       if (err instanceof DeepgramGrantError) throw err; // terminal — do not retry
@@ -77,6 +75,6 @@ export async function mintDeepgramToken(
   throw new Error(
     `Deepgram grant unavailable after retry: ${
       lastError instanceof Error ? lastError.message : String(lastError)
-    }`
+    }`,
   );
 }

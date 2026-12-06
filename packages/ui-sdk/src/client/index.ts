@@ -8,11 +8,7 @@ export type {
 export { registerToolRenderers } from "./renderers.js";
 
 export type { AsrClient, AsrClientFactory, AsrClientOptions, AsrClientRegistry } from "./asr.js";
-export {
-  createAsrClientRegistry,
-  registerAsrClient,
-  createAsrClient,
-} from "./asr.js";
+export { createAsrClientRegistry, registerAsrClient, createAsrClient } from "./asr.js";
 
 export {
   BrainUiClient,
@@ -38,9 +34,7 @@ export * from "../protocol.js";
 
 // How a `map` block is drawn (#44): a pure plan from its places, so the
 // renderer only fetches geometry and hands the kit literal data.
-export {
-  planPlaces,
-} from "../places.js";
+export { planPlaces } from "../places.js";
 export type {
   PlaceFrame,
   PlaceFrameHeight,
@@ -51,6 +45,15 @@ export type {
   UnpinnedReason,
 } from "../places.js";
 
-export type { ContentRenderer, ContentRendererPack, ContentRendererProps, ContentRendererRegistry } from "./content-renderers.js";
-export { createContentRendererRegistry, defaultContentRendererRegistry, registerContentRenderers } from "./content-renderers.js";
+export type {
+  ContentRenderer,
+  ContentRendererPack,
+  ContentRendererProps,
+  ContentRendererRegistry,
+} from "./content-renderers.js";
+export {
+  createContentRendererRegistry,
+  defaultContentRendererRegistry,
+  registerContentRenderers,
+} from "./content-renderers.js";
 export type { ContentRendererTheme } from "../render.js";

@@ -23,7 +23,22 @@ export interface TextButtonProps {
 
 /** An inline text action, with native keyboard and disabled behaviour. */
 export const TextButton = forwardRef<HTMLButtonElement, TextButtonProps>(function TextButton(
-  { label, tone = "link", inline = false, icon, glyph, iconEnd, ariaLabel, disabled, expanded, haspopup, controls, onClick, style, ...data },
+  {
+    label,
+    tone = "link",
+    inline = false,
+    icon,
+    glyph,
+    iconEnd,
+    ariaLabel,
+    disabled,
+    expanded,
+    haspopup,
+    controls,
+    onClick,
+    style,
+    ...data
+  },
   ref,
 ) {
   return (
@@ -42,9 +57,17 @@ export const TextButton = forwardRef<HTMLButtonElement, TextButtonProps>(functio
       onClick={onClick}
       style={style}
     >
-      {icon || glyph ? <span className="bk-text-btn-glyph" aria-hidden="true">{icon ? <Icon icon={icon} size={12} /> : glyph}</span> : null}
+      {icon || glyph ? (
+        <span className="bk-text-btn-glyph" aria-hidden="true">
+          {icon ? <Icon icon={icon} size={12} /> : glyph}
+        </span>
+      ) : null}
       {label}
-      {iconEnd ? <span aria-hidden="true"><Icon icon={iconEnd} size={12} /></span> : null}
+      {iconEnd ? (
+        <span aria-hidden="true">
+          <Icon icon={iconEnd} size={12} />
+        </span>
+      ) : null}
     </button>
   );
 });

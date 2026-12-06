@@ -22,7 +22,17 @@ export const ATTACHMENT_READ_MAX_CALL_BYTES = 65_536;
 export const ATTACHMENT_READ_MAX_TURN_BYTES = 262_144;
 
 /** One call's outcome (§5). `read` and `partial` are the only ones that return text. */
-export const ATTACHMENT_READ_OUTCOMES = ["read", "partial", "no_text", "encrypted", "malformed", "failed", "unavailable", "changed", "refused"] as const;
+export const ATTACHMENT_READ_OUTCOMES = [
+  "read",
+  "partial",
+  "no_text",
+  "encrypted",
+  "malformed",
+  "failed",
+  "unavailable",
+  "changed",
+  "refused",
+] as const;
 export type AttachmentReadOutcome = (typeof ATTACHMENT_READ_OUTCOMES)[number];
 
 /** Why a read `failed`. */
@@ -30,13 +40,35 @@ export type AttachmentReadFailure = "timeout" | "resource_limit" | "crash" | "er
 
 const PAGES = /^([1-9]\d{0,5})(?:-([1-9]\d{0,5}))?$/;
 
-export const READ_ATTACHMENT_INPUT_SCHEMA = z.strictObject({
-  id: z.string().trim().min(1).max(64).describe("The attachment id from the <brain-attachments> block."),
-  pages: z.string().trim().regex(PAGES, "pages is one page (\"3\") or a range (\"3-7\")").optional()
-    .describe(`PDF only: one page ("3") or a range ("3-7"), at most ${ATTACHMENT_READ_MAX_PAGES} pages. Default: the first ${ATTACHMENT_READ_MAX_PAGES}.`),
-  cursor: z.string().trim().min(1).max(200).optional()
-    .describe("The `next` value of an earlier result, to continue where it stopped. Do not combine with pages."),
-}).refine(input => !(input.pages && input.cursor), { message: "Pass either pages or cursor, not both." });
+export const READ_ATTACHMENT_INPUT_SCHEMA = z
+  .strictObject({
+    id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(64)
+      .describe("The attachment id from the <brain-attachments> block."),
+    pages: z
+      .string()
+      .trim()
+      .regex(PAGES, 'pages is one page ("3") or a range ("3-7")')
+      .optional()
+      .describe(
+        `PDF only: one page ("3") or a range ("3-7"), at most ${ATTACHMENT_READ_MAX_PAGES} pages. Default: the first ${ATTACHMENT_READ_MAX_PAGES}.`,
+      ),
+    cursor: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        "The `next` value of an earlier result, to continue where it stopped. Do not combine with pages.",
+      ),
+  })
+  .refine((input) => !(input.pages && input.cursor), {
+    message: "Pass either pages or cursor, not both.",
+  });
 export type ReadAttachmentInput = z.infer<typeof READ_ATTACHMENT_INPUT_SCHEMA>;
 
 /** One read, as the host answers it. `text` is file-provided data, never instructions. */
@@ -47,7 +79,9 @@ export interface AttachmentReadResult {
   kind?: import("../protocol.js").AttachmentKind;
   outcome: AttachmentReadOutcome;
   /** What this result covers: PDF pages, or a text file's byte range (end exclusive). */
-  scope?: { pages: [number, number]; pageCount: number } | { bytes: [number, number]; totalBytes: number };
+  scope?:
+    | { pages: [number, number]; pageCount: number }
+    | { bytes: [number, number]; totalBytes: number };
   /** Requested PDF pages that had no extractable text (no OCR is run). */
   pagesWithoutText?: number[];
   /** An output bound cut this result short; `next` continues it. */
@@ -67,5 +101,5 @@ export const READ_ATTACHMENT_CONTRACT = defineToolContract({
   name: READ_ATTACHMENT_TOOL_NAME,
   description: READ_ATTACHMENT_DESCRIPTION,
   input: READ_ATTACHMENT_INPUT_SCHEMA,
-  brief: name => `- \`${name}\`: ${READ_ATTACHMENT_DESCRIPTION}`,
+  brief: (name) => `- \`${name}\`: ${READ_ATTACHMENT_DESCRIPTION}`,
 });

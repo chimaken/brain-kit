@@ -24,7 +24,7 @@ import type { ExistingDoc, IndexOptions, IndexRun, ParseResult } from "./types.j
  */
 export function getMarkdownFiles(root: string, taxonomy: Taxonomy): string[] {
   const files: string[] = [];
-  for (const path of discoveryFiles(root, path => taxonomy.isExcludedDirectory(path))) {
+  for (const path of discoveryFiles(root, (path) => taxonomy.isExcludedDirectory(path))) {
     if (path.endsWith(".md") && !taxonomy.isExcludedPath(path)) {
       files.push(path);
     }
@@ -53,9 +53,10 @@ const MIME_TYPES: Record<string, string> = {
  */
 export function getAssetFiles(root: string, taxonomy: Taxonomy): Asset[] {
   const assets: Asset[] = [];
-  const candidates=[...discoveryFiles(root,path=>taxonomy.isExcludedDirectory(path))]
-    .filter(path=>!taxonomy.isExcludedPath(path));
-  const ignored = gitIgnoredMatcher(root,candidates.filter(isAssetPath));
+  const candidates = [...discoveryFiles(root, (path) => taxonomy.isExcludedDirectory(path))].filter(
+    (path) => !taxonomy.isExcludedPath(path),
+  );
+  const ignored = gitIgnoredMatcher(root, candidates.filter(isAssetPath));
 
   for (const path of candidates) {
     // The path as it is on disk, the way the markdown scan, the stats corpus
@@ -71,7 +72,12 @@ export function getAssetFiles(root: string, taxonomy: Taxonomy): Asset[] {
     const dot = path.lastIndexOf(".");
     if (dot <= path.lastIndexOf("/")) continue;
     const suffix = path.slice(dot + 1);
-    if (!ASSET_EXTENSIONS.some(ext => suffix === ext.slice(1) || suffix === ext.slice(1).toUpperCase())) continue;
+    if (
+      !ASSET_EXTENSIONS.some(
+        (ext) => suffix === ext.slice(1) || suffix === ext.slice(1).toUpperCase(),
+      )
+    )
+      continue;
     const ext = "." + suffix.toLowerCase();
     const mimeType = MIME_TYPES[ext];
     if (!mimeType) continue;
@@ -107,7 +113,9 @@ export function getAssetFiles(root: string, taxonomy: Taxonomy): Asset[] {
  */
 export function loadExistingDocs(db: Database): Map<string, ExistingDoc> {
   const rows = db
-    .prepare("SELECT id, path, asset_type, content_hash, chunker_version, accepted_mtime, stat_fingerprint FROM documents")
+    .prepare(
+      "SELECT id, path, asset_type, content_hash, chunker_version, accepted_mtime, stat_fingerprint FROM documents",
+    )
     .all() as (ExistingDoc & { path: string })[];
   const existing = new Map<string, ExistingDoc>();
   for (const row of rows) {
@@ -137,9 +145,17 @@ export interface TargetedScan {
 function isScannedMarkdown(root: string, taxonomy: Taxonomy, path: string): boolean {
   const parts = path.split("/");
   // `Glob` skips dot-entries and never yields traversal or an empty segment.
-  if (!path.endsWith(".md") || parts.some((part) => !part || part === "." || part === ".." || part.startsWith("."))) return false;
+  if (
+    !path.endsWith(".md") ||
+    parts.some((part) => !part || part === "." || part === ".." || part.startsWith("."))
+  )
+    return false;
   if (taxonomy.isExcludedPath(path)) return false;
-  try { return statSync(resolve(root, path)).isFile(); } catch { return false; }
+  try {
+    return statSync(resolve(root, path)).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -151,7 +167,11 @@ function isScannedMarkdown(root: string, taxonomy: Taxonomy, path: string): bool
  * full-text table is not being rebuilt. Anything else, including the very
  * first index of a brain, is a complete run.
  */
-export function targetedScan(run: IndexRun, options: IndexOptions, existingDocs: Map<string, ExistingDoc>): TargetedScan | undefined {
+export function targetedScan(
+  run: IndexRun,
+  options: IndexOptions,
+  existingDocs: Map<string, ExistingDoc>,
+): TargetedScan | undefined {
   if (!options.paths || run.force || run.wantEmbeddings || run.ftsRebuilt) return undefined;
   const markdown: string[] = [];
   const assetsIndexed = new Set<string>();
@@ -160,7 +180,8 @@ export function targetedScan(run: IndexRun, options: IndexOptions, existingDocs:
       assetsIndexed.add(path);
       continue;
     }
-    if (existing.content_hash === null || existing.chunker_version !== CHUNKER_VERSION) return undefined;
+    if (existing.content_hash === null || existing.chunker_version !== CHUNKER_VERSION)
+      return undefined;
     markdown.push(path);
   }
   if (markdown.length === 0) return undefined;
@@ -212,7 +233,10 @@ function storedAliasKeys(run: IndexRun, row: CorpusRow): string[] {
   const lines = (row.aliases ?? "").split("\n");
   if (row.name_keys !== null && mayHoldMultiLineAlias(lines, new Set(row.name_keys.split("\n")))) {
     try {
-      return aliasKeys(parseFrontmatter(readFileSync(resolve(run.root, row.path), "utf-8"), { dataOnly: true }).data.aliases);
+      return aliasKeys(
+        parseFrontmatter(readFileSync(resolve(run.root, row.path), "utf-8"), { dataOnly: true })
+          .data.aliases,
+      );
     } catch {
       // Gone or unparseable: the lines are what the index has.
     }
@@ -226,18 +250,23 @@ function storedAliasKeys(run: IndexRun, row: CorpusRow): string[] {
  * found unchanged), as the index recorded them from that row's own
  * frontmatter. Link resolution then sees the same corpus a full parse does.
  */
-export function completeCorpusMaps(run: IndexRun, parsed: ParseResult, fromIndex: readonly string[]): ParseResult {
+export function completeCorpusMaps(
+  run: IndexRun,
+  parsed: ParseResult,
+  fromIndex: readonly string[],
+): ParseResult {
   const wanted = new Set(fromIndex);
   const titles = new Map(parsed.fileMap);
   const aliases = new Map<string, string[]>();
-  for (const [alias, paths] of parsed.aliasMap) for (const path of paths) aliases.set(path, [...(aliases.get(path) ?? []), alias]);
+  for (const [alias, paths] of parsed.aliasMap)
+    for (const path of paths) aliases.set(path, [...(aliases.get(path) ?? []), alias]);
   // One statement for the whole corpus, not one per row it fills. Name keys
   // are read only for a row whose aliases span lines.
   const rows = run.db.prepare<CorpusRow, []>(
     `SELECT d.path, d.title, f.aliases,
        CASE WHEN instr(f.aliases, char(10)) > 0
          THEN (SELECT group_concat(k.key, char(10)) FROM name_keys k WHERE k.document_id = d.id) END AS name_keys
-     FROM documents d LEFT JOIN documents_fts f ON f.rowid = d.id WHERE d.asset_type = 'markdown'`
+     FROM documents d LEFT JOIN documents_fts f ON f.rowid = d.id WHERE d.asset_type = 'markdown'`,
   );
   for (const row of rows.iterate()) {
     const path = row.path;
@@ -250,6 +279,8 @@ export function completeCorpusMaps(run: IndexRun, parsed: ParseResult, fromIndex
   const order = [...titles.keys()].sort();
   const fileMap = new Map(order.map((path) => [path, titles.get(path)!]));
   const aliasMap = new Map<string, string[]>();
-  for (const path of order) for (const key of aliases.get(path) ?? []) aliasMap.set(key, [...(aliasMap.get(key) ?? []), path]);
+  for (const path of order)
+    for (const key of aliases.get(path) ?? [])
+      aliasMap.set(key, [...(aliasMap.get(key) ?? []), path]);
   return { files: parsed.files, fileMap, aliasMap };
 }

@@ -1,7 +1,14 @@
 import { GhostBand } from "../internal/GhostBand.js";
 import { useId, useRef, type CSSProperties, type KeyboardEvent } from "react";
 
-import { Ghosted, ghostLength, useArrival, useLastLengths, useLoadingValue, type GhostTextProps } from "../internal/GhostText.js";
+import {
+  Ghosted,
+  ghostLength,
+  useArrival,
+  useLastLengths,
+  useLoadingValue,
+  type GhostTextProps,
+} from "../internal/GhostText.js";
 import { Icon, type IconName } from "../primitives/Icon.js";
 import { Placeholder } from "../states/Placeholder.js";
 import { accent, color, font, token } from "../tokens.js";
@@ -80,7 +87,9 @@ export function SearchResultCard(p: SearchResultCardProps) {
   const last = useLastLengths(view === "ready", {
     path: path.length,
     score: score.length,
-    snippet: p.segments?.reduce((n, segment) => n + segment.text.length, 0) ?? before.length + highlight.length + after.length,
+    snippet:
+      p.segments?.reduce((n, segment) => n + segment.text.length, 0) ??
+      before.length + highlight.length + after.length,
   });
   const lengths = useLoadingValue(loading, {
     path: ghostLength(last.path, undefined, 26),
@@ -93,7 +102,10 @@ export function SearchResultCard(p: SearchResultCardProps) {
     return (
       <Placeholder
         variant={view}
-        message={p.stateMessage ?? (view === "empty" ? "No matches" : view === "error" ? "Search index offline" : undefined)}
+        message={
+          p.stateMessage ??
+          (view === "empty" ? "No matches" : view === "error" ? "Search index offline" : undefined)
+        }
         detail={
           p.stateDetail ??
           (view === "empty"
@@ -145,7 +157,12 @@ export function SearchResultCard(p: SearchResultCardProps) {
     color: color.inkDim,
     overflowWrap: "anywhere",
   };
-  const ghost = (slot: string, length: number, _line: number, role: "sans" | "mono"): GhostTextProps => ({
+  const ghost = (
+    slot: string,
+    length: number,
+    _line: number,
+    role: "sans" | "mono",
+  ): GhostTextProps => ({
     role,
     line: role === "mono",
     size: role === "mono" ? 11 : 12,
@@ -184,7 +201,11 @@ export function SearchResultCard(p: SearchResultCardProps) {
             quote its rates. Replaced with this world's, which is the standing
             rule for fixture content and applies to a runtime fallback too. */}
         <span style={pathStyle} title={loading ? undefined : path}>
-          <Ghosted loading={loading} arriving={arriving} ghost={ghost("path", lengths.path, 0, "mono")}>
+          <Ghosted
+            loading={loading}
+            arriving={arriving}
+            ghost={ghost("path", lengths.path, 0, "mono")}
+          >
             {path}
           </Ghosted>
         </span>
@@ -193,23 +214,62 @@ export function SearchResultCard(p: SearchResultCardProps) {
             which is the design's own test for which props get a fallback. */}
         {score ? (
           <span style={scoreStyle}>
-            <Ghosted loading={loading} arriving={arriving} ghost={ghost("score", lengths.score, 0, "mono")}>
+            <Ghosted
+              loading={loading}
+              arriving={arriving}
+              ghost={ghost("score", lengths.score, 0, "mono")}
+            >
               {score}
             </Ghosted>
           </span>
         ) : null}
       </div>
       {p.title || p.type ? (
-        <div style={{ marginTop: 6, color: color.ink, font: `500 12px/1.5 ${font.body}`, overflowWrap: "anywhere" }}>
+        <div
+          style={{
+            marginTop: 6,
+            color: color.ink,
+            font: `500 12px/1.5 ${font.body}`,
+            overflowWrap: "anywhere",
+          }}
+        >
           {p.title ? <span>{p.title}</span> : null}
-          {p.type ? <span style={{ marginLeft: p.title ? 7 : 0, color: color.inkMute, font: `400 10px/1.5 ${font.mono}` }}>{p.type}</span> : null}
+          {p.type ? (
+            <span
+              style={{
+                marginLeft: p.title ? 7 : 0,
+                color: color.inkMute,
+                font: `400 10px/1.5 ${font.mono}`,
+              }}
+            >
+              {p.type}
+            </span>
+          ) : null}
         </div>
       ) : null}
       <div style={snippetStyle}>
-        <Ghosted loading={loading} arriving={arriving} ghost={ghost("snippet", lengths.snippet, 1, "sans")}>
-          {p.segments ? p.segments.map((segment, index) => segment.hit
-            ? <mark key={index} style={markStyle}>{segment.text}</mark>
-            : <span key={index}>{segment.text}</span>) : <>{before}<mark style={markStyle}>{highlight}</mark>{after}</>}
+        <Ghosted
+          loading={loading}
+          arriving={arriving}
+          ghost={ghost("snippet", lengths.snippet, 1, "sans")}
+        >
+          {p.segments ? (
+            p.segments.map((segment, index) =>
+              segment.hit ? (
+                <mark key={index} style={markStyle}>
+                  {segment.text}
+                </mark>
+              ) : (
+                <span key={index}>{segment.text}</span>
+              ),
+            )
+          ) : (
+            <>
+              {before}
+              <mark style={markStyle}>{highlight}</mark>
+              {after}
+            </>
+          )}
         </Ghosted>
       </div>
       <GhostBand loading={loading} arriving={arriving} />

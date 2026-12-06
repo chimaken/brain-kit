@@ -19,9 +19,20 @@ import type { CommandContext, CommandModule } from "@schlessera/brain";
 
 import type { ImagesConfig } from "./module.js";
 import { availableModels, providerFor, PROVIDERS } from "./providers/index.js";
-import { isWithheldKey, providerUnavailableNotice } from "@schlessera/brain-common/internal/provider-unavailable";
-import { PROVIDER_RELAY_PLACEHOLDER, providerCredential, relayedKey } from "@schlessera/brain-common/internal/provider-relay";
-import { estimateOpenAiOutputCost, openAiRequestQuality, openAiRequestSize } from "./providers/openai.js";
+import {
+  isWithheldKey,
+  providerUnavailableNotice,
+} from "@schlessera/brain-common/internal/provider-unavailable";
+import {
+  PROVIDER_RELAY_PLACEHOLDER,
+  providerCredential,
+  relayedKey,
+} from "@schlessera/brain-common/internal/provider-relay";
+import {
+  estimateOpenAiOutputCost,
+  openAiRequestQuality,
+  openAiRequestSize,
+} from "./providers/openai.js";
 import { markupProblem } from "./markup.js";
 import { isRetiredModel, retiredModelMessage } from "./retired.js";
 import { route, type RoutingDecision } from "./routing.js";
@@ -42,7 +53,11 @@ import {
 const FORMATS = IMAGE_FORMATS;
 
 /** A whole number within an inclusive range, or why not. */
-function wholeInRange(flag: string, raw: string, range: { min: number; max: number }): number | string {
+function wholeInRange(
+  flag: string,
+  raw: string,
+  range: { min: number; max: number },
+): number | string {
   const n = Number(raw);
   return /^\d+$/.test(raw) && n >= range.min && n <= range.max
     ? n
@@ -122,7 +137,14 @@ interface ParsedArgs {
 }
 
 const BOOLEANS = new Set([
-  "transparent", "dry-run", "text-in-image", "characters", "no-watermark", "draft", "json", "human",
+  "transparent",
+  "dry-run",
+  "text-in-image",
+  "characters",
+  "no-watermark",
+  "draft",
+  "json",
+  "human",
   "scratch",
 ]);
 const REPEATABLE = new Set(["ref"]);
@@ -222,7 +244,9 @@ export const imageCommand: CommandModule<ImagesConfig> = {
         console.log("No image models available — set OPENAI_API_KEY or GEMINI_API_KEY.");
       } else {
         for (const r of rows) {
-          console.log(`${r.model.padEnd(30)} ${`${price(r.approxCostUsd1K)}/image`.padEnd(18)} ${r.summary}`);
+          console.log(
+            `${r.model.padEnd(30)} ${`${price(r.approxCostUsd1K)}/image`.padEnd(18)} ${r.summary}`,
+          );
         }
       }
       return 0;
@@ -240,8 +264,13 @@ export const imageCommand: CommandModule<ImagesConfig> = {
       return 1;
     }
     const complexity = parsed.flags.complexity as string | undefined;
-    if (complexity !== undefined && !(IMAGE_COMPLEXITIES as readonly string[]).includes(complexity)) {
-      console.error(`--complexity must be one of ${IMAGE_COMPLEXITIES.join(", ")} (got "${complexity}")`);
+    if (
+      complexity !== undefined &&
+      !(IMAGE_COMPLEXITIES as readonly string[]).includes(complexity)
+    ) {
+      console.error(
+        `--complexity must be one of ${IMAGE_COMPLEXITIES.join(", ")} (got "${complexity}")`,
+      );
       return 1;
     }
     const format = parsed.flags.format as string | undefined;
@@ -251,9 +280,15 @@ export const imageCommand: CommandModule<ImagesConfig> = {
     }
     // Frame settings are GIF settings: checked here, before routing or any
     // request, so a typo never reaches a paid call (#3783).
-    const frameFlags = { frames: GIF_FRAME_COUNT, "frame-duration": GIF_FRAME_DURATION_MS } as const;
+    const frameFlags = {
+      frames: GIF_FRAME_COUNT,
+      "frame-duration": GIF_FRAME_DURATION_MS,
+    } as const;
     const frameValues: Partial<Record<keyof typeof frameFlags, number>> = {};
-    for (const [flag, range] of Object.entries(frameFlags) as [keyof typeof frameFlags, { min: number; max: number }][]) {
+    for (const [flag, range] of Object.entries(frameFlags) as [
+      keyof typeof frameFlags,
+      { min: number; max: number },
+    ][]) {
       const raw = parsed.flags[flag];
       if (raw === undefined) continue;
       if (format !== "gif") {
@@ -283,7 +318,9 @@ export const imageCommand: CommandModule<ImagesConfig> = {
         transparent: parsed.flags.transparent === true,
         references: (parsed.repeated.ref ?? []).map((r) => loadImage(ctx.root, r)),
         mask: parsed.flags.mask ? loadImage(ctx.root, parsed.flags.mask as string) : undefined,
-        markup: parsed.flags.markup ? loadImage(ctx.root, parsed.flags.markup as string) : undefined,
+        markup: parsed.flags.markup
+          ? loadImage(ctx.root, parsed.flags.markup as string)
+          : undefined,
       };
     } catch (e) {
       console.error((e as Error).message);
@@ -317,25 +354,39 @@ export const imageCommand: CommandModule<ImagesConfig> = {
 
     if (decision.kind === "impossible") {
       // In an agent worker the host may hold the keys back (#1666): name each provider it withheld.
-      const pinned = (parsed.flags.provider as string | undefined)
-        ?? PROVIDERS.find((p) => p.models.some((m) => m.id === parsed.flags.model))?.id;
-      const withheld = PROVIDERS.filter((p) => isWithheldKey(p.apiKeyEnv) && (pinned ? p.id === pinned : models.length === 0));
-      console.error(withheld.length
-        ? withheld.map((p) => providerUnavailableNotice({ provider: p.id, capability: "image", key: p.apiKeyEnv, degradedTo: null })).join("\n")
-        : decision.reason);
+      const pinned =
+        (parsed.flags.provider as string | undefined) ??
+        PROVIDERS.find((p) => p.models.some((m) => m.id === parsed.flags.model))?.id;
+      const withheld = PROVIDERS.filter(
+        (p) => isWithheldKey(p.apiKeyEnv) && (pinned ? p.id === pinned : models.length === 0),
+      );
+      console.error(
+        withheld.length
+          ? withheld
+              .map((p) =>
+                providerUnavailableNotice({
+                  provider: p.id,
+                  capability: "image",
+                  key: p.apiKeyEnv,
+                  degradedTo: null,
+                }),
+              )
+              .join("\n")
+          : decision.reason,
+      );
       return 1;
     }
     if (decision.kind === "ambiguous") {
       const lines = decision.candidates.map(
-        (m) => `  --model ${m.id.padEnd(30)} ${price(m.approxCostUsd1K)}  ${m.summary}`
+        (m) => `  --model ${m.id.padEnd(30)} ${price(m.approxCostUsd1K)}  ${m.summary}`,
       );
       if (ctx.json) {
         console.log(
           JSON.stringify(
             { status: "ambiguous", reason: decision.reason, candidates: decision.candidates },
             null,
-            2
-          )
+            2,
+          ),
         );
       } else {
         console.error(`${decision.reason}\n\nPick one:\n${lines.join("\n")}`);
@@ -356,7 +407,9 @@ export const imageCommand: CommandModule<ImagesConfig> = {
     // earlier draft must keep showing that draft.
     const toScratch = parsed.flags.scratch === true;
     const outRel =
-      (parsed.flags.out === undefined ? undefined : brainRelativeArgument(ctx.root, parsed.flags.out as string)) ??
+      (parsed.flags.out === undefined
+        ? undefined
+        : brainRelativeArgument(ctx.root, parsed.flags.out as string)) ??
       (toScratch
         ? `${SCRATCH_DIR}/${scratchName(slugify(prompt), ext)}`
         : `${cfg.imagesDir}/${slugify(prompt)}-${new Date().toISOString().slice(0, 10)}.${ext}`);
@@ -390,8 +443,12 @@ export const imageCommand: CommandModule<ImagesConfig> = {
         request.format === "gif" || request.format === "svg"
           ? null
           : model.provider === "openai"
-          ? (estimateOpenAiOutputCost(model.id, openAiRequestQuality(request), openAiRequestSize(request, model.id)) ?? null)
-          : model.approxCostUsd1K;
+            ? (estimateOpenAiOutputCost(
+                model.id,
+                openAiRequestQuality(request),
+                openAiRequestSize(request, model.id),
+              ) ?? null)
+            : model.approxCostUsd1K;
       const payload = {
         status: "dry-run",
         output: report(outAbs),
@@ -406,10 +463,10 @@ export const imageCommand: CommandModule<ImagesConfig> = {
           request.format === "gif"
             ? "cost unknown — OpenAI publishes no per-frame token count for GIF"
             : request.format === "svg"
-            ? "cost unknown — SVG authoring is billed at a rate not published here"
-            : estimatedCostUsd === null && model.provider === "openai"
-            ? "cost unknown — pass --size or --aspect (and a quality other than auto) to price it"
-            : price(estimatedCostUsd);
+              ? "cost unknown — SVG authoring is billed at a rate not published here"
+              : estimatedCostUsd === null && model.provider === "openai"
+                ? "cost unknown — pass --size or --aspect (and a quality other than auto) to price it"
+                : price(estimatedCostUsd);
         console.log(`Would use ${describe(decision)}`);
         console.log(`Would write ${payload.output} (${cost})`);
       }
@@ -418,11 +475,20 @@ export const imageCommand: CommandModule<ImagesConfig> = {
 
     const provider = providerFor(model.provider);
     // A worker without the key reaches the provider through the host's metered relay (#1673).
-    const apiKey = providerCredential(provider.apiKeyEnv) ?? (relayedKey(provider.apiKeyEnv) ? PROVIDER_RELAY_PLACEHOLDER : undefined);
+    const apiKey =
+      providerCredential(provider.apiKeyEnv) ??
+      (relayedKey(provider.apiKeyEnv) ? PROVIDER_RELAY_PLACEHOLDER : undefined);
     if (!apiKey) {
-      console.error(isWithheldKey(provider.apiKeyEnv)
-        ? providerUnavailableNotice({ provider: provider.id, capability: "image", key: provider.apiKeyEnv, degradedTo: null })
-        : `${provider.apiKeyEnv} is not set.`);
+      console.error(
+        isWithheldKey(provider.apiKeyEnv)
+          ? providerUnavailableNotice({
+              provider: provider.id,
+              capability: "image",
+              key: provider.apiKeyEnv,
+              degradedTo: null,
+            })
+          : `${provider.apiKeyEnv} is not set.`,
+      );
       return 1;
     }
 
@@ -475,7 +541,8 @@ export const imageCommand: CommandModule<ImagesConfig> = {
       }
     };
     // Reported repo-relative, like the dry run: the UI opens a link by that.
-    const repoRelative = (rel: string) => relative(ctx.root, resolve(ctx.root, rel)).split(sep).join("/");
+    const repoRelative = (rel: string) =>
+      relative(ctx.root, resolve(ctx.root, rel)).split(sep).join("/");
     if (!write(finalRel, first.data)) return 1;
     const written = [repoRelative(finalRel)];
     for (const [i, extra] of rest.entries()) {

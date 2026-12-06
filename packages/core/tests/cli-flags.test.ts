@@ -19,9 +19,9 @@
  * the flags or the raw arguments and a literal name (`stringFlag(flags, "x")`,
  * `repeatedFlag(args, "x")`), a literal `"--name"` compared or searched for,
  * and the bin's reads before dispatch: the command's `WRITE_INTENT` row in
- * `write-intent.ts` and a read-only.ts line that names one command. It cannot
+ * `write-intent.ts` and a read-only.ts condition that names one command. It cannot
  * see a read in another module that receives the whole flags object or the
- * argument list, a name built at run time, a read-only.ts line that names two
+ * argument list, a name built at run time, a read-only.ts condition that names two
  * commands, any other bin read outside those two shapes, or a read through a
  * per-verb table (`geo`, `schedule`, `queue` and `compute`, whose tables are
  * compared with their declarations instead).
@@ -29,6 +29,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
+import ts from "typescript";
 
 import { GLOBAL_FLAGS } from "../src/cli/command-flags";
 import { WRITE_INTENT } from "../src/cli/write-intent";
@@ -102,18 +103,31 @@ const INTENT_ROWS: Record<string, string> = Object.fromEntries(
 /** The commands the bin treats as writing in at least one form. */
 const WRITING_COMMANDS = new Set(Object.keys(WRITE_INTENT));
 
+const readOnlySource = ts.createSourceFile(
+  "read-only.ts",
+  readFileSync(join(CLI, "read-only.ts"), "utf8"),
+  ts.ScriptTarget.Latest,
+);
+const writeTarget = readOnlySource.statements
+  .filter(ts.isFunctionDeclaration)
+  .find((declaration) => declaration.name?.text === "writeTarget");
+if (!writeTarget?.body) throw new Error("Cannot locate the CLI write-target precheck");
+const READ_ONLY_CONDITIONS = writeTarget.body.statements
+  .filter(ts.isIfStatement)
+  .map((statement) => statement.expression.getText(readOnlySource));
+
 /**
- * Reads the bin entry makes for one command before dispatch: its
- * `WRITE_INTENT` row, and each read-only.ts line that names that command
- * alone (`command === "<word>"`). A read-only.ts line that names two commands
- * is not attributed.
+ * Reads made before dispatch come from the command's `WRITE_INTENT` row
+ * and each read-only.ts condition naming that command alone.
  */
 function binReads(word: string): Set<string> {
   const reads = new Set<string>();
   if (INTENT_ROWS[word] !== undefined) for (const r of readsIn(INTENT_ROWS[word]!)) reads.add(r);
-  for (const line of readFileSync(join(CLI, "read-only.ts"), "utf8").split("\n")) {
-    const named = [...line.matchAll(/command === "([a-z-]+)"/g)].map((m) => m[1]);
-    if (named.length === 1 && named[0] === word) for (const r of readsIn(line)) reads.add(r);
+  for (const condition of READ_ONLY_CONDITIONS) {
+    const named = [...condition.matchAll(/\bcommand\s*===\s*["']([a-z-]+)["']/g)];
+    if (named.length === 1 && named[0]![1] === word) {
+      for (const flag of readsIn(condition)) reads.add(flag);
+    }
   }
   return reads;
 }

@@ -78,7 +78,7 @@ async function inScratchDir<T>(fn: (cwd: string) => Promise<T>): Promise<T> {
 /** Register the AgentRunner contract suite for one runner harness. */
 export function runAgentRunnerContract(
   harness: AgentRunnerContractHarness,
-  primitives: ContractTestPrimitives
+  primitives: ContractTestPrimitives,
 ): void {
   const { describe, expect, test } = primitives;
 
@@ -115,7 +115,7 @@ export function runAgentRunnerContract(
         const started = performance.now();
         const outcome = await settleWithin(
           runner.run(PROMPT, { cwd, timeoutMs: SHORT_TIMEOUT_MS }),
-          SHORT_TIMEOUT_MS + GRACE_MS
+          SHORT_TIMEOUT_MS + GRACE_MS,
         );
         expect(outcome.state).toBe("rejected");
         // Rejecting before the deadline would be a failure, not a timeout.
@@ -147,7 +147,10 @@ export function runAgentRunnerContract(
             writeFileSync(join(cwd, TOOL_EVENT_SEEN_FILE), "");
           }
         };
-        const outcome = await settleWithin(runner.runStreaming!(PROMPT, { cwd, onEvent }), STREAM_SETTLE_MS);
+        const outcome = await settleWithin(
+          runner.runStreaming!(PROMPT, { cwd, onEvent }),
+          STREAM_SETTLE_MS,
+        );
 
         // A runner that holds the tool event back leaves the agent waiting.
         expect(outcome.state).toBe("resolved");

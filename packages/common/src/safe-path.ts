@@ -51,7 +51,8 @@ export function isWithin(root: string, path: string, rule: WithinRule = {}): boo
   }
   if (path === root) return rule.includeRoot ?? true;
   const separator = rule.separator ?? "/";
-  const prefix = rule.trailingSeparator === "boundary" && root.endsWith(separator) ? root : root + separator;
+  const prefix =
+    rule.trailingSeparator === "boundary" && root.endsWith(separator) ? root : root + separator;
   return path.startsWith(prefix);
 }
 
@@ -87,18 +88,24 @@ export interface ContainmentPolicy {
 }
 
 /** Why a request was refused. */
-export type ContainmentRefusal = "nul" | "missing-root" | "escape" | "dangling" | "link-budget" | "refused-link";
+export type ContainmentRefusal =
+  | "nul"
+  | "missing-root"
+  | "escape"
+  | "dangling"
+  | "link-budget"
+  | "refused-link";
 
 export type ContainedPath =
   | {
-    readonly ok: true;
-    /** The root's realpath (its lexical path when a missing root is allowed). */
-    readonly root: string;
-    /** The request resolved under {@link root}, links as written. */
-    readonly lexical: string;
-    /** The request with every existing link followed; the missing tail as written. */
-    readonly canonical: string;
-  }
+      readonly ok: true;
+      /** The root's realpath (its lexical path when a missing root is allowed). */
+      readonly root: string;
+      /** The request resolved under {@link root}, links as written. */
+      readonly lexical: string;
+      /** The request with every existing link followed; the missing tail as written. */
+      readonly canonical: string;
+    }
   | { readonly ok: false; readonly reason: ContainmentRefusal }
   /** A filesystem failure that is neither absence nor a refusal (EIO, ...). */
   | { readonly ok: false; readonly reason: "error"; readonly error: NodeJS.ErrnoException };
@@ -126,8 +133,13 @@ const unresolvable = (reply: FsReply) => !reply.ok && UNRESOLVABLE.has(reply.err
 
 function querySync(query: FsQuery): FsReply {
   try {
-    if (query.op === "lstat") return { ok: true, value: query.path, link: lstatSync(query.path).isSymbolicLink() };
-    return { ok: true, value: query.op === "realpath" ? realpathSync(query.path) : readlinkSync(query.path), link: false };
+    if (query.op === "lstat")
+      return { ok: true, value: query.path, link: lstatSync(query.path).isSymbolicLink() };
+    return {
+      ok: true,
+      value: query.op === "realpath" ? realpathSync(query.path) : readlinkSync(query.path),
+      link: false,
+    };
   } catch (error) {
     return failed(error);
   }
@@ -135,8 +147,13 @@ function querySync(query: FsQuery): FsReply {
 
 async function queryAsync(query: FsQuery): Promise<FsReply> {
   try {
-    if (query.op === "lstat") return { ok: true, value: query.path, link: (await lstat(query.path)).isSymbolicLink() };
-    return { ok: true, value: query.op === "realpath" ? await realpath(query.path) : await readlink(query.path), link: false };
+    if (query.op === "lstat")
+      return { ok: true, value: query.path, link: (await lstat(query.path)).isSymbolicLink() };
+    return {
+      ok: true,
+      value: query.op === "realpath" ? await realpath(query.path) : await readlink(query.path),
+      link: false,
+    };
   } catch (error) {
     return failed(error);
   }
@@ -149,7 +166,11 @@ async function queryAsync(query: FsQuery): Promise<FsReply> {
  * outside the root. A dangling link is not "missing": a write through it is
  * created at its target, so it is followed and re-checked, or refused.
  */
-function* canonicalise(root: string, path: string, policy: ContainmentPolicy): Steps<ContainedPath> {
+function* canonicalise(
+  root: string,
+  path: string,
+  policy: ContainmentPolicy,
+): Steps<ContainedPath> {
   let existing = path;
   let tail: string[] = [];
   let hops = 0;
@@ -168,14 +189,17 @@ function* canonicalise(root: string, path: string, policy: ContainmentPolicy): S
       if (++hops > MAX_LINK_HOPS) return { ok: false, reason: "link-budget" };
       const target = yield { op: "readlink", path: existing };
       if (!target.ok) return { ok: false, reason: "error", error: target.error };
-      const resolved = isAbsolute(target.value) ? resolve(target.value) : resolve(dirname(existing), target.value);
+      const resolved = isAbsolute(target.value)
+        ? resolve(target.value)
+        : resolve(dirname(existing), target.value);
       const rejoined = tail.length > 0 ? join(resolved, ...tail) : resolved;
       if (!isWithin(root, rejoined, CANONICAL)) return { ok: false, reason: "escape" };
       existing = rejoined;
       tail = [];
       continue;
     }
-    if (!entry.ok && !unresolvable(entry)) return { ok: false, reason: "error", error: entry.error };
+    if (!entry.ok && !unresolvable(entry))
+      return { ok: false, reason: "error", error: entry.error };
     // Not there (yet), or there but not resolvable as a whole: canonicalise
     // what is above it. The walk ends at the root, which resolved.
     tail.unshift(basename(existing));
@@ -185,7 +209,11 @@ function* canonicalise(root: string, path: string, policy: ContainmentPolicy): S
   }
 }
 
-function* containedSteps(root: string, rel: string, policy: ContainmentPolicy): Steps<ContainedPath> {
+function* containedSteps(
+  root: string,
+  rel: string,
+  policy: ContainmentPolicy,
+): Steps<ContainedPath> {
   // A NUL would make the later fs call throw: a containment failure, not a
   // deferred TypeError.
   if (rel.includes("\0")) return { ok: false, reason: "nul" };
@@ -193,7 +221,8 @@ function* containedSteps(root: string, rel: string, policy: ContainmentPolicy): 
   const rootReal = yield { op: "realpath", path: lexicalRoot };
   if (!rootReal.ok) {
     if (policy.missingRoot === "refuse") return { ok: false, reason: "missing-root" };
-    if (rootReal.error.code !== "ENOENT") return { ok: false, reason: "error", error: rootReal.error };
+    if (rootReal.error.code !== "ENOENT")
+      return { ok: false, reason: "error", error: rootReal.error };
     // Present but unresolvable means a dangling link stands in its place.
     const entry = yield { op: "lstat", path: lexicalRoot };
     if (entry.ok) return { ok: false, reason: "dangling" };
@@ -234,7 +263,11 @@ function* containedSteps(root: string, rel: string, policy: ContainmentPolicy): 
 }
 
 /** {@link resolveContained}, synchronously. */
-export function resolveContainedSync(root: string, rel: string, policy: ContainmentPolicy): ContainedPath {
+export function resolveContainedSync(
+  root: string,
+  rel: string,
+  policy: ContainmentPolicy,
+): ContainedPath {
   const steps = containedSteps(root, rel, policy);
   let step = steps.next();
   while (!step.done) step = steps.next(querySync(step.value));
@@ -247,7 +280,11 @@ export function resolveContainedSync(root: string, rel: string, policy: Containm
  * filesystem again: the answer describes the moment of the call, so a
  * caller that opens the path later still owns the race between the two.
  */
-export async function resolveContained(root: string, rel: string, policy: ContainmentPolicy): Promise<ContainedPath> {
+export async function resolveContained(
+  root: string,
+  rel: string,
+  policy: ContainmentPolicy,
+): Promise<ContainedPath> {
   const steps = containedSteps(root, rel, policy);
   let step = steps.next();
   while (!step.done) step = steps.next(await queryAsync(step.value));

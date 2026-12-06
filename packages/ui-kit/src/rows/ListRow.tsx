@@ -108,7 +108,12 @@ function StandardRow(p: ListRowProps) {
       background: selected ? token("listrow-tint-selected") : color.surface,
       borderRadius: 13,
     },
-    launcher: { padding: "13px 14px", border: `1px solid ${color.edge}`, background: color.surface, borderRadius: 15 },
+    launcher: {
+      padding: "13px 14px",
+      border: `1px solid ${color.edge}`,
+      background: color.surface,
+      borderRadius: 15,
+    },
     plain: { padding: "8px 2px" },
   };
   const skin = skins[v] || skins.group;
@@ -172,9 +177,17 @@ function StandardRow(p: ListRowProps) {
       onFocus={act ? p.onFocus : undefined}
       onKeyDown={act ? onKeyDown : undefined}
     >
-      {p.icon ? <Icon icon={p.icon} size={Number(p.iconSize) || (v === "launcher" ? 19 : 17)} color={tone} /> : null}
+      {p.icon ? (
+        <Icon
+          icon={p.icon}
+          size={Number(p.iconSize) || (v === "launcher" ? 19 : 17)}
+          color={tone}
+        />
+      ) : null}
       <span style={textWrap}>
-        <span style={titleStyle} id={titleId} title={p.title ?? "Tomorrow morning"}>{p.title ?? "Tomorrow morning"}</span>
+        <span style={titleStyle} id={titleId} title={p.title ?? "Tomorrow morning"}>
+          {p.title ?? "Tomorrow morning"}
+        </span>
         {p.subtitle ? <span style={subStyle}>{p.subtitle}</span> : null}
       </span>
       {p.value ? <span style={valueStyle}>{p.value}</span> : null}
@@ -182,7 +195,9 @@ function StandardRow(p: ListRowProps) {
           the switch is pure geometry, so it points at the text a sighted user
           reads as its label. Still decorative here (no handler, so no role);
           the name is what an operable switch composed the same way would take. */}
-      {p.toggle !== undefined ? <Toggle on={p.toggle === true} tone={p.toggleTone || "amber"} labelledBy={titleId} /> : null}
+      {p.toggle !== undefined ? (
+        <Toggle on={p.toggle === true} tone={p.toggleTone || "amber"} labelledBy={titleId} />
+      ) : null}
       {p.actionLabel ? <Button label={p.actionLabel} tone="ghost" size="sm" block={false} /> : null}
       {p.chevron === true ? <Icon icon="next" size={16} color={color.inkMute} /> : null}
     </div>
@@ -221,9 +236,15 @@ function PillRow(p: ListRowProps) {
     >
       {p.icon ? <Icon icon={p.icon} size={Number(p.iconSize) || 15} color={tone} /> : null}
       <span className="bk-pill-text">
-        <span className="bk-pill-title" data-pill-title="" title={p.title}>{p.title}</span>
+        <span className="bk-pill-title" data-pill-title="" title={p.title}>
+          {p.title}
+        </span>
         {p.value ? (
-          <span className="bk-pill-value" data-pill-value="" style={{ color: accent[p.valueTone || "neutral"]?.ink || color.inkMute }}>
+          <span
+            className="bk-pill-value"
+            data-pill-value=""
+            style={{ color: accent[p.valueTone || "neutral"]?.ink || color.inkMute }}
+          >
             {p.value}
           </span>
         ) : null}

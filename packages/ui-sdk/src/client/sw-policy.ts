@@ -32,9 +32,7 @@ export interface RouteHandlerOptions {
 }
 
 export type RouteMatchCallback = (options: RouteMatchOptions) => boolean;
-export type RouteHandlerCallback = (
-  options: RouteHandlerOptions
-) => Promise<Response>;
+export type RouteHandlerCallback = (options: RouteHandlerOptions) => Promise<Response>;
 
 export interface CacheLike {
   add(request: RequestInfo | URL): Promise<void>;
@@ -60,10 +58,7 @@ export interface ServiceWorkerPolicyScope {
   fetch(request: Request): Promise<Response>;
   skipWaiting(): Promise<unknown>;
   addEventListener(type: "install", listener: () => void): void;
-  addEventListener(
-    type: "activate",
-    listener: (event: ExtendableEventLike) => void
-  ): void;
+  addEventListener(type: "activate", listener: (event: ExtendableEventLike) => void): void;
 }
 
 export interface ExpirationOptions {
@@ -86,23 +81,18 @@ export interface RegisterDefaultRoutesDeps<
 > {
   registerRoute(
     capture: RouteMatchCallback,
-    handler:
-      | NetworkOnlyInstance
-      | CacheFirstInstance
-      | RouteHandlerCallback
+    handler: NetworkOnlyInstance | CacheFirstInstance | RouteHandlerCallback,
   ): unknown;
   NetworkOnly: new () => NetworkOnlyInstance;
   CacheFirst: new (options: {
     cacheName: string;
     plugins: ExpirationPluginInstance[];
   }) => CacheFirstInstance;
-  ExpirationPlugin: new (
-    options: ExpirationOptions
-  ) => ExpirationPluginInstance;
+  ExpirationPlugin: new (options: ExpirationOptions) => ExpirationPluginInstance;
   CacheExpiration: CacheExpirationConstructor;
   precacheAndRoute(
     entries: Array<string | PrecacheEntry>,
-    options: { ignoreURLParametersMatching: RegExp[] }
+    options: { ignoreURLParametersMatching: RegExp[] },
   ): unknown;
   cleanupOutdatedCaches(): unknown;
   createHandlerBoundToURL(url: string): RouteHandlerCallback;
@@ -129,9 +119,7 @@ export async function purgeLegacyApiCaches({
 }: PurgeLegacyApiCachesDeps): Promise<void> {
   // 1. The old NetworkFirst /api cache: bodies AND its expiration index.
   await caches.delete("api-cache");
-  await new CacheExpiration("api-cache", { maxEntries: 1 })
-    .delete()
-    .catch(() => {});
+  await new CacheExpiration("api-cache", { maxEntries: 1 }).delete().catch(() => {});
 
   // 2. /api responses that landed in the asset cache back when the CacheFirst
   //    route was registered first (file bytes fetched through <img>).
@@ -168,7 +156,7 @@ export function registerDefaultRoutes<
     NetworkOnlyInstance,
     CacheFirstInstance,
     ExpirationPluginInstance
-  >
+  >,
 ): void {
   const {
     registerRoute,
@@ -197,7 +185,7 @@ export function registerDefaultRoutes<
       Promise.all([
         scope.clients.claim(),
         purgeLegacyApiCaches({ caches: scope.caches, CacheExpiration }),
-      ])
+      ]),
     );
   });
 
@@ -211,12 +199,7 @@ export function registerDefaultRoutes<
   // app would never boot, and the stashed record would be stranded with nobody
   // holding its id.
   precacheAndRoute(manifest, {
-    ignoreURLParametersMatching: [
-      /^utm_/,
-      /^fbclid$/,
-      /^share$/,
-      /^share_error$/,
-    ],
+    ignoreURLParametersMatching: [/^utm_/, /^fbclid$/, /^share$/, /^share_error$/],
   });
 
   // API - network only, NEVER cached. API responses carry personal data (search
@@ -228,10 +211,7 @@ export function registerDefaultRoutes<
   // registration order, and /api/files/content?raw=1 is loaded through <img>
   // (destination "image"), so a leading CacheFirst route would swallow personal
   // file bytes into the asset cache.
-  registerRoute(
-    ({ url }) => url.pathname.startsWith("/api"),
-    new NetworkOnly()
-  );
+  registerRoute(({ url }) => url.pathname.startsWith("/api"), new NetworkOnly());
 
   // Cache static assets (JS, CSS, images) - cache first. The ExpirationPlugin
   // bounds the cache so orphaned assets can't accumulate unbounded across deploys.
@@ -244,7 +224,7 @@ export function registerDefaultRoutes<
     new CacheFirst({
       cacheName: ASSET_CACHE,
       plugins: [assetExpiration],
-    })
+    }),
   );
 
   // Navigation requests - network first, then the precached app shell, and only
@@ -263,8 +243,7 @@ export function registerDefaultRoutes<
   // not the app shell at the app's own origin.
   const shellHandler = createHandlerBoundToURL("/index.html");
   registerRoute(
-    ({ request, url }) =>
-      request.mode === "navigate" && !url.pathname.startsWith("/api"),
+    ({ request, url }) => request.mode === "navigate" && !url.pathname.startsWith("/api"),
     async (options) => {
       try {
         return await scope.fetch(options.request);
@@ -276,14 +255,17 @@ export function registerDefaultRoutes<
           const cached = await cache.match("/offline.html");
           return (
             cached ||
-            new Response("Brain needs to load once while online before it can work offline on this device.", {
-              status: 503,
-              headers: { "Content-Type": "text/html" },
-            })
+            new Response(
+              "Brain needs to load once while online before it can work offline on this device.",
+              {
+                status: 503,
+                headers: { "Content-Type": "text/html" },
+              },
+            )
           );
         }
       }
-    }
+    },
   );
 
   // Cache the offline page on activate
@@ -291,7 +273,7 @@ export function registerDefaultRoutes<
     event.waitUntil(
       scope.caches
         .open("offline-fallback")
-        .then((cache) => cache.add("/offline.html").catch(() => {}))
+        .then((cache) => cache.add("/offline.html").catch(() => {})),
     );
   });
 }

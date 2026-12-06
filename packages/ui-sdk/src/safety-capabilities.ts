@@ -7,5 +7,14 @@
 import type { SafetyCapabilities } from "./safety.js";
 
 export const SESSION_SAFETY_CAPABILITY = "sessionSafetyHistory";
-export const SAFETY_READ_CAPABILITIES: SafetyCapabilities = {version:1,read:true,review:false,originRules:false,repositoryRules:false,recipientRules:false,readOnlyReason:"review_unavailable",detectorVersion:1,
-  limits:{pageRecords:100,frameBytes:262144,cursorBytes:512,cursorLifetimeMs:300000}};
+export const SAFETY_READ_CAPABILITIES: SafetyCapabilities = {
+  version: 1,
+  read: true,
+  review: false,
+  originRules: false,
+  repositoryRules: false,
+  recipientRules: false,
+  readOnlyReason: "review_unavailable",
+  detectorVersion: 1,
+  limits: { pageRecords: 100, frameBytes: 262144, cursorBytes: 512, cursorLifetimeMs: 300000 },
+};

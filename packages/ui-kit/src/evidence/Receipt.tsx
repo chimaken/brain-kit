@@ -122,7 +122,11 @@ export function Receipt(p: ReceiptProps) {
     <div style={box}>
       {title ? (
         <div style={head}>
-          <Icon icon={p.titleIcon ?? "capability"} size={12} color={valueInk(p.titleTone || "amber", "amber")} />
+          <Icon
+            icon={p.titleIcon ?? "capability"}
+            size={12}
+            color={valueInk(p.titleTone || "amber", "amber")}
+          />
           {title}
         </div>
       ) : null}
@@ -158,7 +162,11 @@ export function Receipt(p: ReceiptProps) {
       ) : null}
       {footnote ? (
         <div style={foot}>
-          <Icon icon={p.footIcon ?? "scope"} size={12} color={valueInk(p.footTone || "teal", "teal")} />
+          <Icon
+            icon={p.footIcon ?? "scope"}
+            size={12}
+            color={valueInk(p.footTone || "teal", "teal")}
+          />
           {footnote}
         </div>
       ) : null}

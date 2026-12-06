@@ -11,7 +11,11 @@ import { createTrackUploads, trackReady } from "./track-uploads.js";
  * view by its draft id. They are uploads staged on the host for the next
  * message, not draft content, and are not saved with the draft.
  */
-type Entry = { uploads: ReturnType<typeof createTrackUploads>; listeners: Set<() => void>; changedAt: number };
+type Entry = {
+  uploads: ReturnType<typeof createTrackUploads>;
+  listeners: Set<() => void>;
+  changedAt: number;
+};
 
 /**
  * One root's queues, and who watches all of them (#1112): Sessions lists a
@@ -20,7 +24,10 @@ type Entry = { uploads: ReturnType<typeof createTrackUploads>; listeners: Set<()
  * snapshot of the queues is stable between changes.
  */
 type Registry = {
-  entries: Map<string, Entry>; watchers: Set<() => void>; version: number; snapshot: { version: number; views: StagedTracks[] } | null;
+  entries: Map<string, Entry>;
+  watchers: Set<() => void>;
+  version: number;
+  snapshot: { version: number; views: StagedTracks[] } | null;
   /** The page's leave guard while a queue holds a track (#1150), or null. */
   leaving: ((event: BeforeUnloadEvent) => void) | null;
 };
@@ -29,7 +36,10 @@ const registries = new WeakMap<object, Registry>();
 
 function registry(root: BrainUiServices): Registry {
   let reg = registries.get(root.stores);
-  if (!reg) { reg = { entries: new Map(), watchers: new Set(), version: 0, snapshot: null, leaving: null }; registries.set(root.stores, reg); }
+  if (!reg) {
+    reg = { entries: new Map(), watchers: new Set(), version: 0, snapshot: null, leaving: null };
+    registries.set(root.stores, reg);
+  }
   return reg;
 }
 
@@ -46,7 +56,10 @@ function guardLeaving(reg: Registry) {
   if (typeof window === "undefined") return;
   const staged = [...reg.entries.values()].some((entry) => entry.uploads.files.length > 0);
   if (staged && !reg.leaving) {
-    reg.leaving = (event) => { event.preventDefault(); event.returnValue = ""; };
+    reg.leaving = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
     window.addEventListener("beforeunload", reg.leaving);
   } else if (!staged && reg.leaving) {
     window.removeEventListener("beforeunload", reg.leaving);
@@ -63,7 +76,8 @@ function changed(reg: Registry) {
 }
 
 /** The key a composer view's tracks live under. */
-export const trackKey = (sessionId: string | null, draftId: string): string => (sessionId !== null ? `session:${sessionId}` : `draft:${draftId}`);
+export const trackKey = (sessionId: string | null, draftId: string): string =>
+  sessionId !== null ? `session:${sessionId}` : `draft:${draftId}`;
 
 export function tracksFor(root: BrainUiServices, key: string): Entry {
   const reg = registry(root);
@@ -76,7 +90,10 @@ export function tracksFor(root: BrainUiServices, key: string): Entry {
     const created: Entry = {
       uploads: createTrackUploads(root.request, apiBaseFor(root.config), () => {
         const now = created.uploads.files.map((t) => `${t.id}:${t.state}`).join("\n");
-        if (now !== seen) { seen = now; created.changedAt = Date.now(); }
+        if (now !== seen) {
+          seen = now;
+          created.changedAt = Date.now();
+        }
         for (const l of listeners) l();
         changed(reg);
       }),
@@ -113,7 +130,9 @@ export function stagedTrackViews(root: BrainUiServices): StagedTracks[] {
       key,
       count: files.length,
       failed: files.filter((t) => t.state === "failed").length,
-      pending: files.filter((t) => t.state === "uploading" || t.state === "parsing" || t.state === "paused").length,
+      pending: files.filter(
+        (t) => t.state === "uploading" || t.state === "parsing" || t.state === "paused",
+      ).length,
       changedAt: entry.changedAt,
     });
   }
@@ -133,13 +152,16 @@ export function trackRefs(root: BrainUiServices, key: string): SharedFileMeta[] 
 }
 
 /** Any queue of this root holds a track: a reload would lose it. */
-export const anyStagedTracks = (root: BrainUiServices): boolean => stagedTrackViews(root).length > 0;
+export const anyStagedTracks = (root: BrainUiServices): boolean =>
+  stagedTrackViews(root).length > 0;
 
 /** Called on every change to any of this root's queues, including a queue moving to its session. */
 export function subscribeAllTracks(root: BrainUiServices, fn: () => void): () => void {
   const reg = registry(root);
   reg.watchers.add(fn);
-  return () => { reg.watchers.delete(fn); };
+  return () => {
+    reg.watchers.delete(fn);
+  };
 }
 
 /** The host accepted a message: the tracks it carried are its now. */

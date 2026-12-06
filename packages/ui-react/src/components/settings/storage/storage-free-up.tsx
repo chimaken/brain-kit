@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { Button, Disclosure, ToolList, ToolRow } from "@schlessera/brain-ui-kit";
-import type { StorageGuidanceResponse, StorageMaintenanceRow, StorageSnapshot } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  StorageGuidanceResponse,
+  StorageMaintenanceRow,
+  StorageSnapshot,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { StorageDelta } from "./storage-observations.js";
 import { humanReason } from "./storage-model.js";
 import { toolRowView } from "./storage-tools.js";
@@ -44,9 +48,15 @@ export function StorageFreeUp({
   const [started, setStarted] = useState<StorageMaintenanceRow["id"] | null>(null);
   const slots = useSlotFocus<HTMLDivElement>();
   const live = view.maintenanceReceipt;
-  const pendingId = view.maintenanceId ? live?.operation ?? started : null;
-  const inFlight = !!view.maintenanceId && (!live || running(live.state) || live.state === "unknown");
-  const relevant = relevantTools(view.maintenance, { inventory, volumes, selected, keep: pendingId });
+  const pendingId = view.maintenanceId ? (live?.operation ?? started) : null;
+  const inFlight =
+    !!view.maintenanceId && (!live || running(live.state) || live.state === "unknown");
+  const relevant = relevantTools(view.maintenance, {
+    inventory,
+    volumes,
+    selected,
+    keep: pendingId,
+  });
   const rows = relevant.tools.map((row) => {
     const mine = row.id === pendingId;
     const latest = mine && live ? live : row.latest;
@@ -60,12 +70,18 @@ export function StorageFreeUp({
     }
     return { row, props, mine, unconfirmed };
   });
-  const announcement = live && pendingId
-    ? `${view.maintenance.find((row) => row.id === pendingId)?.label ?? "Maintenance"}: ${humanReason(live.state)}`
-    : "";
+  const announcement =
+    live && pendingId
+      ? `${view.maintenance.find((row) => row.id === pendingId)?.label ?? "Maintenance"}: ${humanReason(live.state)}`
+      : "";
   return (
     <div ref={slots} className="grid min-w-0 gap-2">
-      <ToolList heading="Free up space" headingLevel={3} onFindLargeFiles={onFindLargeFiles} announcement={announcement}>
+      <ToolList
+        heading="Free up space"
+        headingLevel={3}
+        onFindLargeFiles={onFindLargeFiles}
+        announcement={announcement}
+      >
         {relevant.empty ? (
           <p className="text-xs text-muted-foreground" data-storage-no-tools="">
             {relevant.empty}
@@ -109,8 +125,10 @@ export function StorageFreeUp({
                       <StorageDelta before={live.before ?? null} after={live.after ?? null} />
                       {live.outcome && (
                         <p>
-                          Owner result: {live.outcome.removed ?? "unknown"} removed, {live.outcome.failed ?? "unknown"} failed,{" "}
-                          {live.outcome.deferred ?? "unknown"} deferred. Pinned files: {live.outcome.pinnedFiles ?? "unknown"}.
+                          Owner result: {live.outcome.removed ?? "unknown"} removed,{" "}
+                          {live.outcome.failed ?? "unknown"} failed,{" "}
+                          {live.outcome.deferred ?? "unknown"} deferred. Pinned files:{" "}
+                          {live.outcome.pinnedFiles ?? "unknown"}.
                         </p>
                       )}
                     </Disclosure>

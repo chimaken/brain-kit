@@ -97,7 +97,7 @@ interface SettingsLike {
 export function settingsRefusal(
   report: CliSettingsReport | undefined,
   /** Exact values the host itself pinned in flag settings (the autonomous relay route). */
-  pinned: Readonly<Record<string, string>> = {}
+  pinned: Readonly<Record<string, string>> = {},
 ): string | null {
   if (!report) return "the CLI did not report its settings";
   const layers: Array<[string, SettingsLike | undefined]> = [
@@ -120,7 +120,8 @@ export function settingsRefusal(
     }
     for (const key of Object.keys(CLEARED_API_CREDENTIALS)) {
       const value = settings?.env?.[key];
-      if (typeof value === "string" && value.trim() !== "" && pinned[key] !== value) return `${name} set ${key}`;
+      if (typeof value === "string" && value.trim() !== "" && pinned[key] !== value)
+        return `${name} set ${key}`;
     }
   }
   return null;

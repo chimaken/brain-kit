@@ -45,7 +45,8 @@ const HTML_NS = "http://www.w3.org/1999/xhtml";
  * in another namespace and does not count.
  */
 export function titleElement(root: ParentNode): HtmlElement | undefined {
-  for (const el of elements(root)) if (el.tagName === "title" && el.namespaceURI === HTML_NS) return el;
+  for (const el of elements(root))
+    if (el.tagName === "title" && el.namespaceURI === HTML_NS) return el;
   return undefined;
 }
 
@@ -161,7 +162,11 @@ export function cssFetches(css: string): number {
     } else if (c === "@" && /^@import\b/i.test(css.slice(i, i + 8))) {
       count++;
       i += 7;
-    } else if ((c === "u" || c === "U") && /^url\(/i.test(css.slice(i, i + 4)) && !/[\w-]/.test(css[i - 1] ?? "")) {
+    } else if (
+      (c === "u" || c === "U") &&
+      /^url\(/i.test(css.slice(i, i + 4)) &&
+      !/[\w-]/.test(css[i - 1] ?? "")
+    ) {
       let j = i + 4;
       while (j < n && isSpace(css.charCodeAt(j))) j++;
       const quoted = css[j] === '"' || css[j] === "'";

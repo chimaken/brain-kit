@@ -109,8 +109,21 @@ const STATUS: Record<VolumeStatus, StatusSkin> = {
 /** The radio mark: a ring, filled when selected. Geometry, not a glyph. */
 function RadioMark({ on }: { on: boolean }) {
   return (
-    <svg aria-hidden="true" width={14} height={14} viewBox="0 0 14 14" style={{ flex: "none", display: "block" }}>
-      <circle cx={7} cy={7} r={6} fill="none" stroke={on ? color.ink : color.inkMute} strokeWidth={1.5} />
+    <svg
+      aria-hidden="true"
+      width={14}
+      height={14}
+      viewBox="0 0 14 14"
+      style={{ flex: "none", display: "block" }}
+    >
+      <circle
+        cx={7}
+        cy={7}
+        r={6}
+        fill="none"
+        stroke={on ? color.ink : color.inkMute}
+        strokeWidth={1.5}
+      />
       {on ? <circle cx={7} cy={7} r={3.25} fill={color.ink} /> : null}
     </svg>
   );
@@ -138,17 +151,48 @@ function Note({ icon, children }: { icon: IconName; children: ReactNode }) {
 }
 
 const factKey: CSSProperties = { font: `400 11px/16px ${font.mono}`, color: color.inkMute };
-const factValue: CSSProperties = { margin: 0, font: `500 11px/16px ${font.mono}`, color: color.ink, overflowWrap: "anywhere", minWidth: 0 };
+const factValue: CSSProperties = {
+  margin: 0,
+  font: `500 11px/16px ${font.mono}`,
+  color: color.ink,
+  overflowWrap: "anywhere",
+  minWidth: 0,
+};
 
-function Stores({ stores, listId, tabStop, onOpen }: { stores: readonly string[]; listId: string; tabStop: boolean; onOpen?: () => void }) {
+function Stores({
+  stores,
+  listId,
+  tabStop,
+  onOpen,
+}: {
+  stores: readonly string[];
+  listId: string;
+  tabStop: boolean;
+  onOpen?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const count = `${stores.length} ${stores.length === 1 ? "store" : "stores"}`;
-  const line: CSSProperties = { font: `400 12px/16px ${font.body}`, color: color.inkDim, minWidth: 0 };
+  const line: CSSProperties = {
+    font: `400 12px/16px ${font.body}`,
+    color: color.inkDim,
+    minWidth: 0,
+  };
   if (stores.length < 2) {
-    return stores.length ? <p style={{ ...line, margin: 0, overflowWrap: "anywhere" }}>{stores[0]}</p> : null;
+    return stores.length ? (
+      <p style={{ ...line, margin: 0, overflowWrap: "anywhere" }}>{stores[0]}</p>
+    ) : null;
   }
   return (
-    <div style={{ position: "relative", zIndex: 2, display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+    <div
+      style={{
+        position: "relative",
+        zIndex: 2,
+        display: "flex",
+        flexDirection: "column",
+        gap: 4,
+        minWidth: 0,
+      }}
+    >
       <button
         /* raw-button: a disclosure inside a selectable card; Button's block
          * paint would turn one quiet line into a second primary control */
@@ -184,14 +228,32 @@ function Stores({ stores, listId, tabStop, onOpen }: { stores: readonly string[]
         }}
       >
         <span style={{ flex: "none", color: color.ink }}>{count}</span>
-        <span style={{ flex: "1 1 auto", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <span
+          style={{
+            flex: "1 1 auto",
+            minWidth: 0,
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
           {` · ${stores.join(", ")}`}
         </span>
         <span aria-hidden="true" style={{ display: "inline-flex", flex: "none" }}>
           <Icon icon={open ? "collapse" : "next"} size={12} />
         </span>
       </button>
-      <ul id={listId} hidden={!open} style={{ margin: 0, padding: "0 0 0 14px", font: `400 12px/18px ${font.body}`, color: color.inkDim, overflowWrap: "anywhere" }}>
+      <ul
+        id={listId}
+        hidden={!open}
+        style={{
+          margin: 0,
+          padding: "0 0 0 14px",
+          font: `400 12px/18px ${font.body}`,
+          color: color.inkDim,
+          overflowWrap: "anywhere",
+        }}
+      >
         {stores.map((store, i) => (
           <li key={`${store}-${i}`}>{store}</li>
         ))}
@@ -236,17 +298,37 @@ export function VolumeCard(p: VolumeCardProps) {
   };
 
   const notes: Array<[string, IconName, string]> = [];
-  if (p.unidentified) notes.push(["unidentified", "unverified", `${p.unidentified} · couldn't tell which volume`]);
-  if (p.stale) notes.push(["stale", "later", p.measured ? `${p.measured} · out of date` : "Out of date"]);
-  if (p.scopeChanged) notes.push(["scope", "history", `Scope changed ${p.scopeChanged} · earlier history is a different volume`]);
+  if (p.unidentified)
+    notes.push(["unidentified", "unverified", `${p.unidentified} · couldn't tell which volume`]);
+  if (p.stale)
+    notes.push(["stale", "later", p.measured ? `${p.measured} · out of date` : "Out of date"]);
+  if (p.scopeChanged)
+    notes.push([
+      "scope",
+      "history",
+      `Scope changed ${p.scopeChanged} · earlier history is a different volume`,
+    ]);
 
   const figure = p.capacity ? p.format(p.capacity.available) : "?";
-  const ofTotal = p.capacity ? `available of ${p.format(p.capacity.total)}` : "available · capacity not reported";
-  const facts = identified ? ([["Trend", p.trend], ["Runway", p.runway]] as const).filter(([, v]) => v !== undefined) : [];
+  const ofTotal = p.capacity
+    ? `available of ${p.format(p.capacity.total)}`
+    : "available · capacity not reported";
+  const facts = identified
+    ? (
+        [
+          ["Trend", p.trend],
+          ["Runway", p.runway],
+        ] as const
+      ).filter(([, v]) => v !== undefined)
+    : [];
   // The radio's description, spelled out once rather than computed from the
   // visible spans: flex items carry no whitespace between them, so a
   // description built from the DOM would read "16.4 GBavailable".
-  const description = [skin.label, identified ? `${figure} ${ofTotal}` : null, ...notes.map(([, , text]) => text)]
+  const description = [
+    skin.label,
+    identified ? `${figure} ${ofTotal}` : null,
+    ...notes.map(([, , text]) => text),
+  ]
     .filter(Boolean)
     .join(", ");
 
@@ -270,13 +352,33 @@ export function VolumeCard(p: VolumeCardProps) {
             zIndex: 1,
             borderRadius: 10,
             cursor: "pointer",
-            ...({ "--hv-bg": token("hover-veil-firm"), "--hv-bd": "transparent", "--hv-fg": color.ink } as CSSProperties),
+            ...({
+              "--hv-bg": token("hover-veil-firm"),
+              "--hv-bd": "transparent",
+              "--hv-fg": color.ink,
+            } as CSSProperties),
           }}
         />
       ) : null}
 
-      <div style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", columnGap: 8, rowGap: 6 }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 8, flex: "1 1 140px", minWidth: 0 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          flexWrap: "wrap",
+          columnGap: 8,
+          rowGap: 6,
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: 8,
+            flex: "1 1 140px",
+            minWidth: 0,
+          }}
+        >
           {selectable ? (
             <span style={{ paddingTop: 2 }}>
               <RadioMark on={selected} />
@@ -299,7 +401,16 @@ export function VolumeCard(p: VolumeCardProps) {
             {p.name}
           </span>
         </div>
-        <span data-volume-status="" style={{ display: "inline-flex", alignItems: "center", gap: 4, flex: "none", marginLeft: "auto" }}>
+        <span
+          data-volume-status=""
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 4,
+            flex: "none",
+            marginLeft: "auto",
+          }}
+        >
           {p.stale ? (
             <span aria-hidden="true" style={{ display: "inline-flex", color: color.inkDim }}>
               <Icon icon="later" size={12} />
@@ -310,7 +421,16 @@ export function VolumeCard(p: VolumeCardProps) {
       </div>
 
       {identified ? (
-        <p style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 6, margin: 0, minWidth: 0 }}>
+        <p
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "baseline",
+            columnGap: 6,
+            margin: 0,
+            minWidth: 0,
+          }}
+        >
           <span style={{ font: `600 22px/26px ${font.body}`, whiteSpace: "nowrap" }}>{figure}</span>
           <span style={{ font: `400 13px/18px ${font.body}`, color: color.inkDim }}>{ofTotal}</span>
         </p>
@@ -339,7 +459,15 @@ export function VolumeCard(p: VolumeCardProps) {
       ) : null}
 
       {facts.length ? (
-        <dl style={{ display: "grid", gridTemplateColumns: "auto minmax(0, 1fr)", columnGap: 12, rowGap: 2, margin: 0 }}>
+        <dl
+          style={{
+            display: "grid",
+            gridTemplateColumns: "auto minmax(0, 1fr)",
+            columnGap: 12,
+            rowGap: 2,
+            margin: 0,
+          }}
+        >
           {facts.map(([key, value]) => (
             <div key={key} style={{ display: "contents" }}>
               <dt style={factKey}>{key}</dt>
@@ -350,7 +478,12 @@ export function VolumeCard(p: VolumeCardProps) {
       ) : null}
 
       {identified && p.stores?.length ? (
-        <Stores stores={p.stores} listId={`${id}-stores`} tabStop={!selectable || selected} onOpen={p.onSelect} />
+        <Stores
+          stores={p.stores}
+          listId={`${id}-stores`}
+          tabStop={!selectable || selected}
+          onOpen={p.onSelect}
+        />
       ) : null}
 
       {selectable ? (
@@ -364,7 +497,10 @@ export function VolumeCard(p: VolumeCardProps) {
 }
 
 /** One card of a {@link VolumeGroup}, without the selection props the group owns. */
-export interface VolumeGroupItem extends Omit<VolumeCardProps, "selected" | "onSelect" | "tabStop" | "thresholds" | "format"> {
+export interface VolumeGroupItem extends Omit<
+  VolumeCardProps,
+  "selected" | "onSelect" | "tabStop" | "thresholds" | "format"
+> {
   id: string;
 }
 
@@ -407,12 +543,19 @@ export function VolumeGroup(p: VolumeGroupProps) {
     const from = event.target as HTMLElement;
     if (from.getAttribute("role") !== "radio") return;
     const edge = edgeFor(event.key);
-    const delta = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    const delta =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? 1
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? -1
+          : 0;
     if (!edge && delta === 0) return;
     event.preventDefault();
     const RADIO = '[role="radio"]';
     const GROUP = '[role="radiogroup"]';
-    const next = edge ? focusEdge(from, edge, RADIO, GROUP) : focusSibling(from, delta, RADIO, GROUP);
+    const next = edge
+      ? focusEdge(from, edge, RADIO, GROUP)
+      : focusSibling(from, delta, RADIO, GROUP);
     // Selection follows focus, as a radio group's does. Driven off the
     // element, as FilterRow is.
     next?.click();
@@ -420,7 +563,12 @@ export function VolumeGroup(p: VolumeGroupProps) {
 
   return (
     <div className="bk-volume-group">
-      <div role="radiogroup" aria-label={p.label ?? "Volumes"} className="bk-volume-grid" onKeyDown={onKeyDown}>
+      <div
+        role="radiogroup"
+        aria-label={p.label ?? "Volumes"}
+        className="bk-volume-grid"
+        onKeyDown={onKeyDown}
+      >
         {p.volumes.map((volume, i) => {
           const { id, ...card } = volume;
           return (

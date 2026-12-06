@@ -30,7 +30,8 @@ function brainOriginAvatar(src: string | null | undefined): string | null {
   try {
     const base = new URL(document.baseURI);
     const url = new URL(src, base);
-    if (url.origin !== base.origin || (url.protocol !== "https:" && url.protocol !== "http:")) return null;
+    if (url.origin !== base.origin || (url.protocol !== "https:" && url.protocol !== "http:"))
+      return null;
     return url.href;
   } catch {
     return null;
@@ -59,7 +60,21 @@ function GitHubAvatar({ person, size = 22 }: { person: GitHubPerson; size?: numb
     color: color.inkDim,
   };
   return (
-    <span style={box} aria-hidden="true" data-avatar-state={person.login === null ? "ghost" : !src ? "initials" : loaded === src ? "loaded" : failed === src ? "failed" : "pending"}>
+    <span
+      style={box}
+      aria-hidden="true"
+      data-avatar-state={
+        person.login === null
+          ? "ghost"
+          : !src
+            ? "initials"
+            : loaded === src
+              ? "loaded"
+              : failed === src
+                ? "failed"
+                : "pending"
+      }
+    >
       {person.login === null ? null : initials(person.login)}
       {src ? (
         <img
@@ -76,7 +91,14 @@ function GitHubAvatar({ person, size = 22 }: { person: GitHubPerson; size?: numb
             setFailed(src);
           }}
           // Hidden until it has loaded: the initials stay until then, and stay after a failure.
-          style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", visibility: loaded === src ? "visible" : "hidden" }}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            visibility: loaded === src ? "visible" : "hidden",
+          }}
         />
       ) : null}
     </span>
@@ -95,15 +117,30 @@ const TAG: CSSProperties = {
 export function GitHubIdentity(p: GitHubIdentityProps) {
   const ghost = p.login === null;
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "2px 6px", minWidth: 0 }} data-github-identity="">
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: "2px 6px",
+        minWidth: 0,
+      }}
+      data-github-identity=""
+    >
       <GitHubAvatar person={p} size={p.size ?? 22} />
       <span style={{ font: `600 11.5px/1.4 ${font.mono}`, color: color.ink, minWidth: 0 }}>
         @<Field>{ghost ? "ghost" : p.login}</Field>
       </span>
-      {ghost ? <span style={{ font: `400 11px/1.4 ${font.body}`, color: color.inkMute }}>account deleted</span> : null}
+      {ghost ? (
+        <span style={{ font: `400 11px/1.4 ${font.body}`, color: color.inkMute }}>
+          account deleted
+        </span>
+      ) : null}
       {!ghost && p.association ? <span style={TAG}>{p.association}</span> : null}
       {!ghost && p.bot ? <span style={TAG}>bot</span> : null}
-      {p.meta !== undefined && p.meta !== null ? <span style={{ font: `400 11px/1.4 ${font.body}`, color: color.inkMute }}>{p.meta}</span> : null}
+      {p.meta !== undefined && p.meta !== null ? (
+        <span style={{ font: `400 11px/1.4 ${font.body}`, color: color.inkMute }}>{p.meta}</span>
+      ) : null}
     </span>
   );
 }
@@ -120,14 +157,37 @@ export const HOST_ACCOUNT = "The host's GitHub account";
  */
 export function GitHubHostAccount(p: { meta?: ReactNode }) {
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", flexWrap: "wrap", gap: "2px 6px", minWidth: 0 }} data-github-identity="" data-github-host-account="">
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        flexWrap: "wrap",
+        gap: "2px 6px",
+        minWidth: 0,
+      }}
+      data-github-identity=""
+      data-github-host-account=""
+    >
       <span
         aria-hidden="true"
         data-avatar-state="host"
-        style={{ flex: "none", display: "inline-flex", width: 22, height: 22, boxSizing: "border-box", borderRadius: 999, border: `1px solid ${color.edge}`, background: "transparent" }}
+        style={{
+          flex: "none",
+          display: "inline-flex",
+          width: 22,
+          height: 22,
+          boxSizing: "border-box",
+          borderRadius: 999,
+          border: `1px solid ${color.edge}`,
+          background: "transparent",
+        }}
       />
-      <span style={{ font: `600 11.5px/1.4 ${font.body}`, color: color.ink, minWidth: 0 }}>{HOST_ACCOUNT}</span>
-      {p.meta !== undefined && p.meta !== null ? <span style={{ font: `400 11px/1.4 ${font.body}`, color: color.inkMute }}>{p.meta}</span> : null}
+      <span style={{ font: `600 11.5px/1.4 ${font.body}`, color: color.ink, minWidth: 0 }}>
+        {HOST_ACCOUNT}
+      </span>
+      {p.meta !== undefined && p.meta !== null ? (
+        <span style={{ font: `400 11px/1.4 ${font.body}`, color: color.inkMute }}>{p.meta}</span>
+      ) : null}
     </span>
   );
 }
@@ -146,15 +206,42 @@ export function GitHubParticipants(p: GitHubParticipantsProps) {
   const faces = p.people.slice(0, 4);
   const rest = p.count - faces.length;
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }} data-github-participants="">
+    <span
+      style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
+      data-github-participants=""
+    >
       <span aria-hidden="true" style={{ display: "inline-flex", alignItems: "center" }}>
         {faces.map((person, i) => (
-          <span key={i} style={{ marginInlineStart: i === 0 ? 0 : -5, display: "inline-flex", borderRadius: 999, boxShadow: `0 0 0 2px ${color.surface}` }}>
+          <span
+            key={i}
+            style={{
+              marginInlineStart: i === 0 ? 0 : -5,
+              display: "inline-flex",
+              borderRadius: 999,
+              boxShadow: `0 0 0 2px ${color.surface}`,
+            }}
+          >
             <GitHubAvatar person={person} size={20} />
           </span>
         ))}
         {rest > 0 ? (
-          <span style={{ marginInlineStart: -5, minWidth: 20, height: 20, padding: "0 4px", boxSizing: "border-box", borderRadius: 999, display: "inline-flex", alignItems: "center", justifyContent: "center", background: color.raised, boxShadow: `0 0 0 2px ${color.surface}`, font: `600 8.5px/1 ${font.mono}`, color: color.inkDim }}>
+          <span
+            style={{
+              marginInlineStart: -5,
+              minWidth: 20,
+              height: 20,
+              padding: "0 4px",
+              boxSizing: "border-box",
+              borderRadius: 999,
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              background: color.raised,
+              boxShadow: `0 0 0 2px ${color.surface}`,
+              font: `600 8.5px/1 ${font.mono}`,
+              color: color.inkDim,
+            }}
+          >
             +{rest}
           </span>
         ) : null}

@@ -22,12 +22,18 @@ export function createMarkupTool(handler: MarkupHandler) {
     REQUEST_IMAGE_MARKUP_INPUT_SCHEMA.shape,
     async (input) => {
       try {
-        const payload = await handleRequestImageMarkup(REQUEST_IMAGE_MARKUP_INPUT_SCHEMA.parse(input), { requestImageMarkup: handler });
+        const payload = await handleRequestImageMarkup(
+          REQUEST_IMAGE_MARKUP_INPUT_SCHEMA.parse(input),
+          { requestImageMarkup: handler },
+        );
         return { content: [{ type: "text" as const, text: JSON.stringify(payload, null, 2) }] };
       } catch (err) {
-        return { content: [{ type: "text" as const, text: (err as Error).message }], isError: true };
+        return {
+          content: [{ type: "text" as const, text: (err as Error).message }],
+          isError: true,
+        };
       }
-    }
+    },
   );
 }
 

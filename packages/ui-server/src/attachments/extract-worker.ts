@@ -9,7 +9,12 @@
  * memory bounds and kills this process when one is hit.
  */
 import { ATTACHMENT_MAX_FILE_BYTES } from "@schlessera/brain-ui-sdk/protocol";
-import { cutUtf8, pageHeader, type ExtractRequest, type ExtractResponse } from "./extract-protocol.js";
+import {
+  cutUtf8,
+  pageHeader,
+  type ExtractRequest,
+  type ExtractResponse,
+} from "./extract-protocol.js";
 
 async function readStdin(): Promise<Uint8Array> {
   const chunks: Uint8Array[] = [];
@@ -25,15 +30,23 @@ async function readStdin(): Promise<Uint8Array> {
 /** One page's text: items joined, a newline where pdf.js marks the end of a line. */
 function pageText(items: Array<{ str?: string; hasEOL?: boolean }>): string {
   let text = "";
-  for (const item of items) if (typeof item.str === "string") text += item.str + (item.hasEOL ? "\n" : "");
+  for (const item of items)
+    if (typeof item.str === "string") text += item.str + (item.hasEOL ? "\n" : "");
   return text.trimEnd();
 }
 
 export async function extract(data: Uint8Array, request: ExtractRequest): Promise<ExtractResponse> {
-  const { getDocument, PasswordException, InvalidPDFException } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { getDocument, PasswordException, InvalidPDFException } =
+    await import("pdfjs-dist/legacy/build/pdf.mjs");
   let doc;
   try {
-    doc = await getDocument({ data, useWorkerFetch: false, disableFontFace: true, stopAtErrors: false, verbosity: 0 }).promise;
+    doc = await getDocument({
+      data,
+      useWorkerFetch: false,
+      disableFontFace: true,
+      stopAtErrors: false,
+      verbosity: 0,
+    }).promise;
   } catch (error) {
     if (error instanceof PasswordException) return { outcome: "encrypted" };
     if (error instanceof InvalidPDFException) return { outcome: "malformed" };
@@ -47,8 +60,13 @@ export async function extract(data: Uint8Array, request: ExtractRequest): Promis
   const pagesWithoutText: number[] = [];
   for (let number = request.startPage; number <= end; number++) {
     const page = await doc.getPage(number);
-    const text = Buffer.from(pageText((await page.getTextContent()).items as Array<{ str?: string; hasEOL?: boolean }>));
-    if (text.length === 0) { pagesWithoutText.push(number); continue; }
+    const text = Buffer.from(
+      pageText((await page.getTextContent()).items as Array<{ str?: string; hasEOL?: boolean }>),
+    );
+    if (text.length === 0) {
+      pagesWithoutText.push(number);
+      continue;
+    }
     const from = number === request.startPage ? Math.min(request.offset, text.length) : 0;
     const header = Buffer.from(`${parts.length ? "\n" : ""}${pageHeader(number, from > 0)}`);
     const body = text.subarray(from);
@@ -56,14 +74,29 @@ export async function extract(data: Uint8Array, request: ExtractRequest): Promis
       // Cut on a code-point boundary; the cursor resumes inside this page.
       const room = Math.max(0, request.maxBytes - used - header.length);
       const taken = cutUtf8(body, room);
-      if (taken.length > 0) { parts.push(header, taken); used += header.length + taken.length; }
-      return { outcome: "text", pageCount, pages: [request.startPage, number], text: Buffer.concat(parts).toString(), pagesWithoutText,
-        next: { page: number, offset: from + taken.length } };
+      if (taken.length > 0) {
+        parts.push(header, taken);
+        used += header.length + taken.length;
+      }
+      return {
+        outcome: "text",
+        pageCount,
+        pages: [request.startPage, number],
+        text: Buffer.concat(parts).toString(),
+        pagesWithoutText,
+        next: { page: number, offset: from + taken.length },
+      };
     }
     parts.push(header, body);
     used += header.length + body.length;
   }
-  return { outcome: "text", pageCount, pages: [request.startPage, end], text: Buffer.concat(parts).toString(), pagesWithoutText };
+  return {
+    outcome: "text",
+    pageCount,
+    pages: [request.startPage, end],
+    text: Buffer.concat(parts).toString(),
+    pagesWithoutText,
+  };
 }
 
 if (import.meta.main) {

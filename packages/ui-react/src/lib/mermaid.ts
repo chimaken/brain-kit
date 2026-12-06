@@ -12,7 +12,6 @@
 import { mermaidThemeVariables, type MermaidTheme } from "./mermaid-theme.js";
 import { tokenizedMermaidSvg } from "./mermaid-svg.js";
 
-
 type MermaidApi = typeof import("mermaid").default;
 
 let mermaidPromise: Promise<MermaidApi> | null = null;
@@ -60,7 +59,7 @@ function serialized<T>(fn: () => Promise<T>): Promise<T> {
   const run = renderChain.then(fn, fn);
   renderChain = run.then(
     () => undefined,
-    () => undefined
+    () => undefined,
   );
   return run;
 }
@@ -85,7 +84,7 @@ export function peekMermaidSvg(source: string, theme: MermaidTheme = "dark"): st
  */
 export async function renderMermaidSvg(
   source: string,
-  theme: MermaidTheme = "dark"
+  theme: MermaidTheme = "dark",
 ): Promise<string | null> {
   const trimmed = source.trim();
   if (!trimmed) return null;
@@ -190,7 +189,7 @@ export function findMermaidFences(md: string): MermaidFence[] {
  */
 export function replaceMermaidFences(
   md: string,
-  replacement: (fence: MermaidFence, index: number) => string | null
+  replacement: (fence: MermaidFence, index: number) => string | null,
 ): string {
   const fences = findMermaidFences(md);
   let out = md;
@@ -222,7 +221,7 @@ const INLINE_BUDGET_CHARS = 480_000;
 export function inlineRenderedFences(
   md: string,
   rendered: (string | null)[],
-  budget: number = INLINE_BUDGET_CHARS
+  budget: number = INLINE_BUDGET_CHARS,
 ): string {
   let total = md.length;
   return replaceMermaidFences(md, (fence, i) => {
@@ -278,7 +277,10 @@ export function isMermaidPath(path: string): boolean {
 }
 
 /** @deprecated Use the generic browser content-renderer preflight. */
-export async function inlineMermaidDiagrams(markdown: string, theme: MermaidTheme = "print"): Promise<string> {
+export async function inlineMermaidDiagrams(
+  markdown: string,
+  theme: MermaidTheme = "print",
+): Promise<string> {
   const { preRenderBrowserFences } = await import("./content-renderer-share.js");
   return preRenderBrowserFences(markdown, theme);
 }

@@ -20,7 +20,16 @@ function isThemePreference(value: unknown): value is ThemePreference {
  * Which section the Settings surface shows. The same eight sections appear
  * in the desktop column and compact strip; Models remains the default.
  */
-export type SettingsTab = "appearance" | "accounts" | "models" | "voice" | "skills" | "security" | "devices" | "modules" | "storage";
+export type SettingsTab =
+  | "appearance"
+  | "accounts"
+  | "models"
+  | "voice"
+  | "skills"
+  | "security"
+  | "devices"
+  | "modules"
+  | "storage";
 
 /** Full-screen surface currently shown inside the AppShell. */
 export type ActiveView = "chat" | "graph" | "activity";
@@ -199,7 +208,10 @@ const CLOSED = {
  */
 function isShown(s: UIState, destination: Destination): boolean {
   if (destination === "chat" || destination === "activity") {
-    return s.activeView === destination && (Object.keys(CLOSED) as Array<keyof typeof CLOSED>).every((k) => !s[k]);
+    return (
+      s.activeView === destination &&
+      (Object.keys(CLOSED) as Array<keyof typeof CLOSED>).every((k) => !s[k])
+    );
   }
   return s[PANEL_FLAG[destination]] && PANEL_VIEWS[destination].includes(s.activeView);
 }
@@ -210,7 +222,8 @@ export function createUIStore(env?: Pick<StoreEnvironment, "storage" | "storageK
   const singleKeyKey = env?.storageKey(SINGLE_KEY_KEY) ?? SINGLE_KEY_KEY;
   const storedSingleKey = env?.storage()?.getItem(singleKeyKey);
   let navigationGuard: ((leave: () => void) => void) | null = null;
-  const leaveSettings = (change: () => void) => navigationGuard ? navigationGuard(change) : change();
+  const leaveSettings = (change: () => void) =>
+    navigationGuard ? navigationGuard(change) : change();
   return createStore<UIState>((set, get) => ({
     ...CLOSED,
     activeView: "chat",
@@ -222,7 +235,10 @@ export function createUIStore(env?: Pick<StoreEnvironment, "storage" | "storageK
     setPaletteOpen: (open) => set({ paletteOpen: open }),
     settingsNavigationProtected: false,
     afterLeavingSettings: (change) => leaveSettings(change),
-    setSettingsNavigationGuard: (guard) => { navigationGuard = guard; set({ settingsNavigationProtected: guard !== null }); },
+    setSettingsNavigationGuard: (guard) => {
+      navigationGuard = guard;
+      set({ settingsNavigationProtected: guard !== null });
+    },
     theme: isThemePreference(stored) ? stored : "dark",
     setTheme: (theme) => {
       env?.storage()?.setItem(themeKey, theme);
@@ -234,17 +250,17 @@ export function createUIStore(env?: Pick<StoreEnvironment, "storage" | "storageK
       set({ singleKeyShortcuts: on });
     },
     subagentStack: [],
-    pushSubagentView: (spanId) =>
-      set((s) => ({ subagentStack: [...s.subagentStack, spanId] })),
+    pushSubagentView: (spanId) => set((s) => ({ subagentStack: [...s.subagentStack, spanId] })),
     popSubagentView: () => set((s) => ({ subagentStack: s.subagentStack.slice(0, -1) })),
     setActiveView: (view) => leaveSettings(() => set({ ...CLOSED, activeView: view })),
     openPanel: (panel) => {
       const flag = PANEL_FLAG[panel];
-      const change = () => set((s) => ({
-        ...CLOSED,
-        [flag]: true,
-        activeView: PANEL_VIEWS[panel].includes(s.activeView) ? s.activeView : "chat",
-      }));
+      const change = () =>
+        set((s) => ({
+          ...CLOSED,
+          [flag]: true,
+          activeView: PANEL_VIEWS[panel].includes(s.activeView) ? s.activeView : "chat",
+        }));
       // Settings already open stays put without asking its leave guard:
       // nothing is being left.
       if (panel === "settings" && get().settingsPanelOpen) return;
@@ -254,13 +270,20 @@ export function createUIStore(env?: Pick<StoreEnvironment, "storage" | "storageK
     pressDestination: (destination, how) => {
       const s = get();
       if (isShown(s, destination)) {
-        set({ destinationPress: { destination, n: (s.destinationPress?.n ?? 0) + 1, keyboard: how?.keyboard === true } });
+        set({
+          destinationPress: {
+            destination,
+            n: (s.destinationPress?.n ?? 0) + 1,
+            keyboard: how?.keyboard === true,
+          },
+        });
         return;
       }
       if (destination === "chat" || destination === "activity") s.setActiveView(destination);
       else {
         s.openPanel(destination);
-        if (get()[PANEL_FLAG[destination]]) set({ panelPress: { panel: destination, keyboard: how?.keyboard === true } });
+        if (get()[PANEL_FLAG[destination]])
+          set({ panelPress: { panel: destination, keyboard: how?.keyboard === true } });
       }
     },
     panelPress: null,
@@ -268,7 +291,11 @@ export function createUIStore(env?: Pick<StoreEnvironment, "storage" | "storageK
     focusSessionsPane: () => {
       const s = get();
       const keyboard = s.panelPress?.panel === "sessions" && s.panelPress.keyboard;
-      set({ sessionPanelOpen: false, panelPress: null, sessionsPaneFocus: { n: (s.sessionsPaneFocus?.n ?? 0) + 1, keyboard } });
+      set({
+        sessionPanelOpen: false,
+        panelPress: null,
+        sessionsPaneFocus: { n: (s.sessionsPaneFocus?.n ?? 0) + 1, keyboard },
+      });
     },
     takeSessionsPaneFocus: () => {
       const request = get().sessionsPaneFocus;
@@ -296,7 +323,10 @@ export function createUIStore(env?: Pick<StoreEnvironment, "storage" | "storageK
     setAddPanelOpen: (open) => set({ addPanelOpen: open }),
     setSessionPanelOpen: (open) => set({ sessionPanelOpen: open }),
     setFilePanelOpen: (open) => set({ filePanelOpen: open }),
-    setSettingsPanelOpen: (open) => open ? set({ settingsPanelOpen: true }) : leaveSettings(() => set({ settingsPanelOpen: false })),
+    setSettingsPanelOpen: (open) =>
+      open
+        ? set({ settingsPanelOpen: true })
+        : leaveSettings(() => set({ settingsPanelOpen: false })),
     openSettings: (tab) =>
       leaveSettings(() => set({ ...CLOSED, settingsPanelOpen: true, settingsTab: tab })),
     setSettingsTab: (tab) => leaveSettings(() => set({ settingsTab: tab })),

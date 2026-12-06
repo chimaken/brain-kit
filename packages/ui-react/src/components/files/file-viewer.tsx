@@ -3,7 +3,12 @@ import type { FileState } from "../../stores/file-state.js";
 import { useLayoutEffect, useRef, useState } from "react";
 import { focusFileEntryHeading } from "../../lib/file-entry-focus.js";
 import { useFileStore } from "../../stores/file-store.js";
-import { useContentRendererDeclarations, ContentRendererSurface, ContentRendererView, rendererForPath } from "../content-renderer.js";
+import {
+  useContentRendererDeclarations,
+  ContentRendererSurface,
+  ContentRendererView,
+  rendererForPath,
+} from "../content-renderer.js";
 import { FileViewerMarkdown } from "./file-viewer-markdown.js";
 import { FileViewerHtml } from "./file-viewer-html.js";
 import { SvgSource } from "./svg-source.js";
@@ -19,7 +24,13 @@ import { preRenderBrowserFences } from "../../lib/content-renderer-share.js";
 import { buildDiagramShareOptions } from "../chat/mermaid-share.js";
 import { buildImageShareOptions } from "../images/image-share.js";
 import type { FileContentResponse } from "@schlessera/brain-ui-sdk/protocol";
-import { ViewerEmpty, ViewerFailure, ViewerExpired, ViewerLoading, ViewerToolbar } from "./file-viewer-frame.js";
+import {
+  ViewerEmpty,
+  ViewerFailure,
+  ViewerExpired,
+  ViewerLoading,
+  ViewerToolbar,
+} from "./file-viewer-frame.js";
 import { UntrustedMarksScope, useUntrustedToolbar } from "./untrusted-marks.js";
 
 /**
@@ -28,7 +39,11 @@ import { UntrustedMarksScope, useUntrustedToolbar } from "./untrusted-marks.js";
  * `file-viewer-frame.tsx`, rendered from props.
  */
 export function FileViewer() {
-  return <UntrustedMarksScope><FileViewerContent /></UntrustedMarksScope>;
+  return (
+    <UntrustedMarksScope>
+      <FileViewerContent />
+    </UntrustedMarksScope>
+  );
 }
 
 function FileViewerContent() {
@@ -45,7 +60,12 @@ function FileViewerContent() {
   const viewMode = useFileStore((s) => s.viewMode);
   const setViewMode = useFileStore((s) => s.setViewMode);
   const setTreeExpanded = useFileStore((s) => s.setTreeExpanded);
-  useLayoutEffect(() => { focusFileEntryHeading(root, viewer.current?.querySelector<HTMLElement>("[data-file-title]") ?? null); });
+  useLayoutEffect(() => {
+    focusFileEntryHeading(
+      root,
+      viewer.current?.querySelector<HTMLElement>("[data-file-title]") ?? null,
+    );
+  });
 
   if (!currentPath) return <ViewerEmpty />;
 
@@ -54,7 +74,13 @@ function FileViewerContent() {
     content?.kind === "markdown" ||
     content?.kind === "html" ||
     (content?.kind === "binary" && content.mime === "image/svg+xml") ||
-    (content?.kind === "text" && (rendererForPath(content.path) !== null || declarations.some(entry => entry.extensions?.some(extension => content.path.toLowerCase().endsWith(extension.toLowerCase())))));
+    (content?.kind === "text" &&
+      (rendererForPath(content.path) !== null ||
+        declarations.some((entry) =>
+          entry.extensions?.some((extension) =>
+            content.path.toLowerCase().endsWith(extension.toLowerCase()),
+          ),
+        )));
 
   return (
     <div ref={viewer} className="flex h-full min-w-0 flex-col">
@@ -68,41 +94,101 @@ function FileViewerContent() {
         content={content ?? null}
         // The mark applies to a file this view loaded: none on a failure, a forbidden or a missing file.
         markLoaded={!loading && !error && !expired && content?.path === currentPath}
-        focusTitle={() => viewer.current?.querySelector<HTMLElement>("[data-file-title]")?.focus({ preventScroll: true })}
+        focusTitle={() =>
+          viewer.current
+            ?.querySelector<HTMLElement>("[data-file-title]")
+            ?.focus({ preventScroll: true })
+        }
         onRevealInTree={() => setTreeExpanded(true)}
       />
 
-      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">File status: {loading ? "Loading file" : expired ? "This file has expired" : error ?? (content ? "File loaded" : "")}</span>
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        File status:{" "}
+        {loading
+          ? "Loading file"
+          : expired
+            ? "This file has expired"
+            : (error ?? (content ? "File loaded" : ""))}
+      </span>
       <div className="min-h-0 flex-1 overflow-auto">
         {loading && <ViewerLoading />}
-        {error && <ViewerFailure failure={failure ?? { kind: "unknown" }} onRetry={() => {
-          viewer.current?.querySelector<HTMLElement>("[data-file-title]")?.focus({ preventScroll: true });
-          void retry();
-        }} />}
+        {error && (
+          <ViewerFailure
+            failure={failure ?? { kind: "unknown" }}
+            onRetry={() => {
+              viewer.current
+                ?.querySelector<HTMLElement>("[data-file-title]")
+                ?.focus({ preventScroll: true });
+              void retry();
+            }}
+          />
+        )}
         {expired && <ViewerExpired />}
-        {!loading && !error && !expired && content && <ViewerBody content={content} viewMode={viewMode} />}
+        {!loading && !error && !expired && content && (
+          <ViewerBody content={content} viewMode={viewMode} />
+        )}
       </div>
     </div>
   );
 }
 
-function ViewerBody({ content, viewMode }: { content: NonNullable<FileState["currentContent"]>; viewMode: "preview" | "raw" }) {
+function ViewerBody({
+  content,
+  viewMode,
+}: {
+  content: NonNullable<FileState["currentContent"]>;
+  viewMode: "preview" | "raw";
+}) {
   const root = useBrainUiRoot();
   const declarations = useContentRendererDeclarations();
   if (content.kind === "binary") {
-    if (viewMode === "raw" && content.mime === "image/svg+xml") return <SvgSource key={`${content.path}@${content.mtime}`} content={content} />;
-    return <FileViewerBinary content={content} onCheckFailure={() => root.stores.file.getState().checkPreview(content)} />;
+    if (viewMode === "raw" && content.mime === "image/svg+xml")
+      return <SvgSource key={`${content.path}@${content.mtime}`} content={content} />;
+    return (
+      <FileViewerBinary
+        content={content}
+        onCheckFailure={() => root.stores.file.getState().checkPreview(content)}
+      />
+    );
   }
-  if (viewMode === "preview" && (rendererForPath(content.path) || declarations.some(entry => entry.extensions?.some(extension => content.path.toLowerCase().endsWith(extension.toLowerCase()))))) {
-    return <ContentRendererSurface.Provider value={{mode:"file",path:content.path}}><ContentRendererView path={content.path} source={content.content ?? ""} fallback={<FileViewerRaw content={content.content ?? ""} fileName={content.path} />} /></ContentRendererSurface.Provider>;
+  if (
+    viewMode === "preview" &&
+    (rendererForPath(content.path) ||
+      declarations.some((entry) =>
+        entry.extensions?.some((extension) =>
+          content.path.toLowerCase().endsWith(extension.toLowerCase()),
+        ),
+      ))
+  ) {
+    return (
+      <ContentRendererSurface.Provider value={{ mode: "file", path: content.path }}>
+        <ContentRendererView
+          path={content.path}
+          source={content.content ?? ""}
+          fallback={<FileViewerRaw content={content.content ?? ""} fileName={content.path} />}
+        />
+      </ContentRendererSurface.Provider>
+    );
   }
   if (viewMode === "raw" || (content.kind !== "markdown" && content.kind !== "html")) {
     return <FileViewerRaw content={content.content ?? ""} fileName={content.path} />;
   }
   if (content.kind === "markdown") {
-    return <ContentRendererSurface.Provider value={{mode:"file",path:content.path}}><FileViewerMarkdown content={content.content ?? ""} /></ContentRendererSurface.Provider>;
+    return (
+      <ContentRendererSurface.Provider value={{ mode: "file", path: content.path }}>
+        <FileViewerMarkdown content={content.content ?? ""} />
+      </ContentRendererSurface.Provider>
+    );
   }
-  return <FileViewerHtml key={`${content.path}@${content.mtime}`} src={htmlPreviewUrl(root, content.path)} onCheck={() => { void root.stores.file.getState().checkPreview(content, true); }} />;
+  return (
+    <FileViewerHtml
+      key={`${content.path}@${content.mtime}`}
+      src={htmlPreviewUrl(root, content.path)}
+      onCheck={() => {
+        void root.stores.file.getState().checkPreview(content, true);
+      }}
+    />
+  );
 }
 
 /** The sandboxed, script-running HTML route (#1084), for the iframe and a new tab. */
@@ -160,7 +246,11 @@ function Toolbar({
   );
 }
 
-function buildFileShareOptions(root: BrainUiRoot, content: FileContentResponse, fileName: string): ShareOption[] {
+function buildFileShareOptions(
+  root: BrainUiRoot,
+  content: FileContentResponse,
+  fileName: string,
+): ShareOption[] {
   const rawUrl = `${root.apiBase()}/files/content?path=${encodeURIComponent(content.path)}&raw=1`;
 
   if (content.kind === "binary") {
@@ -253,9 +343,13 @@ function buildFileShareOptions(root: BrainUiRoot, content: FileContentResponse, 
         id: "html-file",
         label: "Share as .html file",
         run: async () => {
-          const file = new File([html], fileName.endsWith(".html") ? fileName : `${fileName}.html`, {
-            type: "text/html",
-          });
+          const file = new File(
+            [html],
+            fileName.endsWith(".html") ? fileName : `${fileName}.html`,
+            {
+              type: "text/html",
+            },
+          );
           return shareFile(file, { title: fileName });
         },
       },

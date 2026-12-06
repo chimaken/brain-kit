@@ -14,13 +14,7 @@ type State = "loading" | "done" | "empty" | "error" | "cancelled";
  * the abort controller and the "still my request" checks live here;
  * `BriefingOutput` draws from props. Retry reads the briefing again.
  */
-export function WhatsupPanel({
-  open,
-  onClose,
-}: {
-  open: boolean;
-  onClose: () => void;
-}) {
+export function WhatsupPanel({ open, onClose }: { open: boolean; onClose: () => void }) {
   const root = useBrainUiRoot();
   const [state, setState] = useState<State>("loading");
   const [content, setContent] = useState("");
@@ -43,9 +37,13 @@ export function WhatsupPanel({
     (async () => {
       try {
         // A failure throws `ApiRequestError`, whose message is the host's text.
-        const body = await requestJson<{ content?: unknown } | null>(root.request, root.backendUrl("/api/brain/briefing"), {
-          signal: controller.signal,
-        }).catch((err: unknown) => {
+        const body = await requestJson<{ content?: unknown } | null>(
+          root.request,
+          root.backendUrl("/api/brain/briefing"),
+          {
+            signal: controller.signal,
+          },
+        ).catch((err: unknown) => {
           if (err instanceof SyntaxError) return null;
           throw err;
         });
@@ -88,7 +86,14 @@ export function WhatsupPanel({
       <BriefingOutput
         state={state}
         error={error}
-        content={<BrainMarkdown content={content} className="whatsup-briefing brain-prose" entityTags fileLinks />}
+        content={
+          <BrainMarkdown
+            content={content}
+            className="whatsup-briefing brain-prose"
+            entityTags
+            fileLinks
+          />
+        }
         onRetry={() => setAttempt((n) => n + 1)}
         onCancel={() => {
           controllerRef.current?.abort();

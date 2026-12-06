@@ -146,7 +146,7 @@ exec "${REAL_GIT}" "$@"`,
     realGit(peer, "commit", "-m", "Peer edit");
     realGit(peer, "push", "origin", "main");
 
-    // Start a no-commit squash merge with clean index (nothing staged) to exercise merge-state.ts:75.
+    // A no-commit squash merge with a clean index exercises `pendingState` in `merge-state.ts`.
     realGit(local, "fetch", "origin", "main");
     realGit(local, "merge", "--squash", "origin/main");
     realGit(local, "reset", "HEAD", "--", "notes.md");
@@ -332,7 +332,7 @@ exec "${REAL_GIT}" "$@"`,
     realGit(peer, "push", "origin", "main");
 
     // Untracked derived cache + local dirty notes.md so setAside succeeds (1st rm --cached),
-    // merge refuses, and putDerivedCachesBack runs 2nd rm --cached (pull.ts:69).
+    // the merge refuses and the rollback runs `rm --cached` again (`putDerivedCachesBack`, `pull.ts`).
     mkdirSync(join(local, ".brain-cache"), { recursive: true });
     writeFileSync(join(local, ".brain-cache", "contexts.jsonl"), '{"k":"u","v":"untracked"}\n');
     writeFileSync(join(local, "notes.md"), "Uncommitted local change to notes.\n");

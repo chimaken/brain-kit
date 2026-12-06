@@ -1,5 +1,9 @@
 import type { AttachmentRowProps } from "@schlessera/brain-ui-kit";
-import type { AttachmentFile, AttachmentReadEntry, SharedFileMeta } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  AttachmentFile,
+  AttachmentReadEntry,
+  SharedFileMeta,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { trackBytes } from "./track-uploads.js";
 import { fileKindLabel } from "./attachment-queue.js";
 
@@ -7,7 +11,9 @@ import { fileKindLabel } from "./attachment-queue.js";
 export function trackRowProps(file: SharedFileMeta): AttachmentRowProps {
   const label = file.incomingName || file.name || "Unnamed track";
   const format = file.detected
-    ? file.detected === "geojson" ? "GeoJSON" : file.detected.toUpperCase()
+    ? file.detected === "geojson"
+      ? "GeoJSON"
+      : file.detected.toUpperCase()
     : "track file";
   const size = Number.isFinite(file.bytes) && file.bytes >= 0 ? trackBytes(file.bytes) : undefined;
   const meta = [[format, size, "sent"].filter(Boolean).join(" · ")];
@@ -31,7 +37,8 @@ function union(ranges: [number, number][]): [number, number][] {
   return out;
 }
 
-const pageList = (ranges: [number, number][]) => ranges.map(([a, b]) => (a === b ? `${a}` : `${a}\u2013${b}`)).join(", ");
+const pageList = (ranges: [number, number][]) =>
+  ranges.map(([a, b]) => (a === b ? `${a}` : `${a}\u2013${b}`)).join(", ");
 
 /**
  * What the host's read records say about one sent original (design §8.4,
@@ -40,9 +47,12 @@ const pageList = (ranges: [number, number][]) => ranges.map(([a, b]) => (a === b
  * across calls, so a later page range never hides an earlier one; a failure
  * shows only when nothing was read, and a changed original always shows.
  */
-export function readCopy(entries: readonly AttachmentReadEntry[]): { text: string; tone: AttachmentRowProps["tone"] } | null {
+export function readCopy(
+  entries: readonly AttachmentReadEntry[],
+): { text: string; tone: AttachmentRowProps["tone"] } | null {
   if (entries.length === 0) return null;
-  if (entries.at(-1)!.outcome === "changed") return { text: "original changed since sending", tone: "amber" };
+  if (entries.at(-1)!.outcome === "changed")
+    return { text: "original changed since sending", tone: "amber" };
   const done = entries.filter((e) => (e.outcome === "read" || e.outcome === "partial") && e.scope);
   if (done.length > 0) {
     const allRead = done.every((e) => e.outcome === "read");
@@ -59,18 +69,28 @@ export function readCopy(entries: readonly AttachmentReadEntry[]): { text: strin
     const total = Math.max(...spans.map((s) => s.totalBytes));
     // Byte scopes end exclusive; as inclusive ranges, two adjacent calls join.
     const covered = union(spans.map((s) => [s.bytes[0], s.bytes[1] - 1]));
-    if (covered.length === 1 && covered[0]![0] === 0 && covered[0]![1] >= total - 1) return { text: "read", tone: "teal" };
+    if (covered.length === 1 && covered[0]![0] === 0 && covered[0]![1] >= total - 1)
+      return { text: "read", tone: "teal" };
     const head = covered[0]![0] === 0 ? covered[0]![1] + 1 : 0;
-    return { text: head > 0 ? `read stopped at ${trackBytes(head)}` : "partly read", tone: "amber" };
+    return {
+      text: head > 0 ? `read stopped at ${trackBytes(head)}` : "partly read",
+      tone: "amber",
+    };
   }
   switch (entries.at(-1)!.outcome) {
-    case "no_text": return { text: "no text found \u00b7 may be scanned", tone: "amber" };
-    case "encrypted": return { text: "couldn't read: password-protected", tone: "amber" };
-    case "malformed": return { text: "couldn't read: damaged file", tone: "amber" };
+    case "no_text":
+      return { text: "no text found \u00b7 may be scanned", tone: "amber" };
+    case "encrypted":
+      return { text: "couldn't read: password-protected", tone: "amber" };
+    case "malformed":
+      return { text: "couldn't read: damaged file", tone: "amber" };
     // A record keeps the outcome, not the reason, so the row names none.
-    case "failed": return { text: "couldn't read", tone: "amber" };
-    case "unavailable": return { text: "no reader for this kind of file", tone: "neutral" };
-    default: return null;
+    case "failed":
+      return { text: "couldn't read", tone: "amber" };
+    case "unavailable":
+      return { text: "no reader for this kind of file", tone: "neutral" };
+    default:
+      return null;
   }
 }
 
@@ -80,22 +100,48 @@ export function readCopy(entries: readonly AttachmentReadEntry[]): { text: strin
  * undefined while they are unknown (an older host, or the session's records
  * not arrived yet): then the row claims neither "read" nor "not read yet".
  */
-export function attachmentRowProps(file: AttachmentFile, recorded?: readonly AttachmentReadEntry[]): AttachmentRowProps {
+export function attachmentRowProps(
+  file: AttachmentFile,
+  recorded?: readonly AttachmentReadEntry[],
+): AttachmentRowProps {
   // An image reaches the agent as its frame and its original, never through a
   // reader: its row makes no claim about reading (#3155).
   const reads = file.kind === "image" ? undefined : recorded;
   const read = reads ? readCopy(reads) : null;
   if (file.kind === "track" && file.track && !file.trackRejected) {
-    const row = trackRowProps({ ...file.track, incomingName: file.incomingName ?? file.track.incomingName });
+    const row = trackRowProps({
+      ...file.track,
+      incomingName: file.incomingName ?? file.track.incomingName,
+    });
     if (!read) return row;
-    return { ...row, meta: [...(Array.isArray(row.meta) ? row.meta : row.meta ? [row.meta] : []), read.text], tone: read.tone };
+    return {
+      ...row,
+      meta: [...(Array.isArray(row.meta) ? row.meta : row.meta ? [row.meta] : []), read.text],
+      tone: read.tone,
+    };
   }
   const label = file.incomingName || file.name || "Unnamed file";
   const size = Number.isFinite(file.bytes) && file.bytes >= 0 ? trackBytes(file.bytes) : undefined;
   const kind = file.trackRejected ? "Text" : fileKindLabel(file);
   const readable = file.reader === "pdf" || file.reader === "text" || file.reader === "track";
-  const state = read?.text ?? (reads && readable ? "not read yet" : reads && file.reader === "none" ? "no reader for this kind of file" : "sent");
-  const meta = [[file.reader === "none" && reads ? undefined : kind, size, state].filter(Boolean).join(" \u00b7 ")];
+  const state =
+    read?.text ??
+    (reads && readable
+      ? "not read yet"
+      : reads && file.reader === "none"
+        ? "no reader for this kind of file"
+        : "sent");
+  const meta = [
+    [file.reader === "none" && reads ? undefined : kind, size, state]
+      .filter(Boolean)
+      .join(" \u00b7 "),
+  ];
   if (file.reader === "none" && !reads) meta.push("No reader for this kind of file here.");
-  return { kind: file.kind === "image" ? "image" : "doc", label, meta, tone: read?.tone ?? "neutral", actionIcon: "" };
+  return {
+    kind: file.kind === "image" ? "image" : "doc",
+    label,
+    meta,
+    tone: read?.tone ?? "neutral",
+    actionIcon: "",
+  };
 }

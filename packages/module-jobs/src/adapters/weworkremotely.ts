@@ -16,9 +16,12 @@ export class WeWorkRemotelyAdapter extends BaseAdapter {
     try {
       this.ctx.log("[weworkremotely] Fetching RSS feed...");
 
-      const page = await this.http.getPage(RSS_URL, this.fetchOptions(opts, {
-        headers: { Accept: "application/rss+xml, application/xml, text/xml" },
-      }));
+      const page = await this.http.getPage(
+        RSS_URL,
+        this.fetchOptions(opts, {
+          headers: { Accept: "application/rss+xml, application/xml, text/xml" },
+        }),
+      );
 
       const items = parseRssItems(page.body);
       // The FULL feed is ingested every run (single cheap request) so the

@@ -17,11 +17,12 @@ export function recordPendingCancellations(
   host: WsHost,
   turn: RunningTurn,
   billing: RunBilling | undefined,
-  lifecycle?: TurnLifecycle
+  lifecycle?: TurnLifecycle,
 ): void {
   if (turn.pendingCancellationPrincipalIds.length === 0) return;
   if (lifecycle && !turn.recorder) {
-    for (const principalId of turn.pendingCancellationPrincipalIds) lifecycle.recordCancellation(principalId);
+    for (const principalId of turn.pendingCancellationPrincipalIds)
+      lifecycle.recordCancellation(principalId);
     turn.pendingCancellationPrincipalIds.length = 0;
     return;
   }
@@ -41,7 +42,7 @@ export function recordPendingCancellations(
             sessionId: turn.sessionId,
             principalId: turn.principalId,
             ...billing,
-          }
+          },
         )
       : undefined);
   for (const principalId of turn.pendingCancellationPrincipalIds) {

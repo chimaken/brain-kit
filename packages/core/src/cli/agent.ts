@@ -21,7 +21,10 @@ export interface AgentInvocation {
  * the runtime reported itself keeps that report.
  */
 export class AgentRunError extends Error {
-  constructor(readonly invocation: AgentInvocation, cause: unknown) {
+  constructor(
+    readonly invocation: AgentInvocation,
+    cause: unknown,
+  ) {
     super(invocation.error ?? "agent run failed", { cause });
     this.name = "AgentRunError";
   }
@@ -40,13 +43,14 @@ export async function runAgent(
   runner: AgentRunner,
   prompt: string,
   cwd: string,
-  opts: { quiet?: boolean } = {}
+  opts: { quiet?: boolean } = {},
 ): Promise<AgentInvocation> {
   let observed: AgentRuntime | undefined;
   const onRuntime = (runtime: AgentRuntime) => {
     observed ??= runtime;
   };
-  const runtime = () => (observed ? { name: observed.name, version: observed.version ?? null } : null);
+  const runtime = () =>
+    observed ? { name: observed.name, version: observed.version ?? null } : null;
   let text: string;
   try {
     text = runner.runStreaming
@@ -60,7 +64,10 @@ export async function runAgent(
       : await runner.run(prompt, { cwd, onRuntime });
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
-    throw new AgentRunError({ runner: runner.id, outcome: "failed", runtime: runtime(), text: null, error }, e);
+    throw new AgentRunError(
+      { runner: runner.id, outcome: "failed", runtime: runtime(), text: null, error },
+      e,
+    );
   }
   if (text && !opts.quiet) console.log(text);
   return { runner: runner.id, outcome: "success", runtime: runtime(), text: text || null };

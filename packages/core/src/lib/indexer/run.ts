@@ -35,9 +35,22 @@ import { runEmbeddingPhase } from "./embeddings.js";
 import { acquireEmbeddingLock } from "./embedding-lock.js";
 import { parseMarkdownFiles } from "./parse.js";
 import { persistMarkdown } from "./persist.js";
-import { completeCorpusMaps, getAssetFiles, getMarkdownFiles, loadExistingDocs, targetedScan } from "./scan.js";
+import {
+  completeCorpusMaps,
+  getAssetFiles,
+  getMarkdownFiles,
+  loadExistingDocs,
+  targetedScan,
+} from "./scan.js";
 import type { AssetEmbedTask, IndexOptions, IndexRun, IndexStats, ParseResult } from "./types.js";
-import { carryMarkdownVectors, dropCarriedVectors, dropIneligibleVectors, dropMarkdownVectors, dropOrphanedVectors, syncVectorFilters } from "./vectors.js";
+import {
+  carryMarkdownVectors,
+  dropCarriedVectors,
+  dropIneligibleVectors,
+  dropMarkdownVectors,
+  dropOrphanedVectors,
+  syncVectorFilters,
+} from "./vectors.js";
 
 function emptyStats(): IndexStats {
   return {
@@ -63,7 +76,10 @@ function emptyStats(): IndexStats {
 async function createRun(db: Database, options: IndexOptions): Promise<IndexRun> {
   const quiet = options.quiet ?? false;
   const checked = checkGovernancePolicy(options.root);
-  if (!checked.ok) console.warn(`provider_policy_invalid: embedding and enrichment disabled; ${checked.errors.join("; ")}`);
+  if (!checked.ok)
+    console.warn(
+      `provider_policy_invalid: embedding and enrichment disabled; ${checked.errors.join("; ")}`,
+    );
   const rules = checked.ok ? checked.effective.providers : [{ paths: ["**"], allow: [] }];
   const recipient = rules.length ? await geminiEmbeddingRecipient(options.provider) : undefined;
   // The run's start, before it reads any file, rounded up to the next
@@ -112,7 +128,7 @@ function precomputeGraph(run: IndexRun): void {
     run.stats.graphMs = graph.durationMs;
     run.stats.graphNodes = graph.nodes;
     run.report(
-      `Graph: ${graph.nodes} nodes, ${graph.edges} edges, ${graph.communities} communities (${graph.durationMs}ms)`
+      `Graph: ${graph.nodes} nodes, ${graph.edges} edges, ${graph.communities} communities (${graph.durationMs}ms)`,
     );
   } catch (e) {
     run.warn(`  Graph precompute failed: ${(e as Error).message}`);
@@ -155,9 +171,13 @@ function checkpointWal(run: IndexRun): void {
   try {
     timeout = (run.db.prepare("PRAGMA busy_timeout").get() as { timeout: number }).timeout;
     run.db.run("PRAGMA busy_timeout=0");
-    const result = run.db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy: number } | null;
+    const result = run.db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as {
+      busy: number;
+    } | null;
     if (result?.busy) {
-      run.report("WAL checkpoint busy: another connection holds a lock; the WAL is left for a later run");
+      run.report(
+        "WAL checkpoint busy: another connection holds a lock; the WAL is left for a later run",
+      );
     }
   } catch (e) {
     run.report(`WAL checkpoint skipped: ${(e as Error).message}`);
@@ -196,7 +216,6 @@ async function runIndex(db: Database, options: IndexOptions): Promise<IndexStats
 }
 
 async function runPipeline(run: IndexRun, options: IndexOptions): Promise<IndexStats> {
-
   // --- scan ---------------------------------------------------------------
   const existingDocs = loadExistingDocs(run.db);
   // The full-text table follows search.language; a rebuild has every
@@ -216,7 +235,10 @@ async function runPipeline(run: IndexRun, options: IndexOptions): Promise<IndexS
     parsed = completeCorpusMaps(run, named, [...targeted.unnamed, ...named.unparsed]);
     // A named path that is no longer a valid document leaves the index, as a
     // fresh build would never have written it.
-    markdownOnDisk = new Set([...targeted.unnamed, ...targeted.present.filter((path) => parsed.fileMap.has(path))]);
+    markdownOnDisk = new Set([
+      ...targeted.unnamed,
+      ...targeted.present.filter((path) => parsed.fileMap.has(path)),
+    ]);
   } else {
     const markdownFiles = getMarkdownFiles(run.root, run.taxonomy);
     const read = parseMarkdownFiles(run, markdownFiles, existingDocs);
@@ -231,7 +253,8 @@ async function runPipeline(run: IndexRun, options: IndexOptions): Promise<IndexS
   // persist phase replaces those chunks. Whatever the embedding phase can
   // reuse is copied into the run's carry table first.
   if (run.force) {
-    if (run.wantEmbeddings && run.provider) run.carriedVectors = carryMarkdownVectors(run.db, run.provider);
+    if (run.wantEmbeddings && run.provider)
+      run.carriedVectors = carryMarkdownVectors(run.db, run.provider);
     dropMarkdownVectors(run.db);
   }
 
@@ -242,7 +265,7 @@ async function runPipeline(run: IndexRun, options: IndexOptions): Promise<IndexS
     existingDocs,
     markdownOnDisk,
     assetsOnDisk,
-    targeted ? new Set(options.paths) : undefined
+    targeted ? new Set(options.paths) : undefined,
   );
   if (!persisted) {
     // Another connection changed the index after this targeted run read it.
@@ -258,7 +281,7 @@ async function runPipeline(run: IndexRun, options: IndexOptions): Promise<IndexS
 
   run.report(
     `Indexed: ${run.stats.added} added, ${run.stats.updated} updated, ` +
-      `${run.stats.deleted} deleted, ${run.stats.unchanged} unchanged, ${run.stats.chunks} chunks`
+      `${run.stats.deleted} deleted, ${run.stats.unchanged} unchanged, ${run.stats.chunks} chunks`,
   );
 
   // --- assets + embeddings ------------------------------------------------
@@ -283,7 +306,10 @@ async function runPipeline(run: IndexRun, options: IndexOptions): Promise<IndexS
   // nor does it read every note, so it leaves context lines alone too.
   if (options.pruneCaches !== false) {
     const pruneAssets = !targeted && indexCoversAssets(run, assetFiles);
-    const pruned = pruneSidecarCaches(run.db, run.root, run.warn, { assets: pruneAssets, contexts: !targeted });
+    const pruned = pruneSidecarCaches(run.db, run.root, run.warn, {
+      assets: pruneAssets,
+      contexts: !targeted,
+    });
     if (pruned.assets || pruned.contexts) {
       run.report(`  Pruned ${pruned.assets} asset and ${pruned.contexts} context cache entries`);
     }

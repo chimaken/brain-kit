@@ -16,7 +16,8 @@ import type {
 } from "../chat-state.js";
 import type { ChatSliceContext } from "./buffers.js";
 
-type ApprovalsSliceSlice = Pick<ChatState,
+type ApprovalsSliceSlice = Pick<
+  ChatState,
   | "networkGrants"
   | "setNetworkGrants"
   | "markNetworkApprovalSending"
@@ -34,11 +35,12 @@ type ApprovalsSliceSlice = Pick<ChatState,
 export function formatNetworkOriginLabel(
   origin: string | undefined,
   network: NetworkApprovalOffer | undefined,
-  input: Record<string, unknown>
+  input: Record<string, unknown>,
 ): string {
   if (network) {
-    const defaultPort = (network.scheme === "http" && network.port === 80)
-      || ((network.scheme === "https" || network.scheme === "connect") && network.port === 443);
+    const defaultPort =
+      (network.scheme === "http" && network.port === 80) ||
+      ((network.scheme === "https" || network.scheme === "connect") && network.port === 443);
     const hostPort = defaultPort ? network.host : `${network.host}:${network.port}`;
     return network.transport === "connect" && !network.managedReference
       ? `${hostPort} · tunnel`
@@ -54,10 +56,10 @@ export function formatNetworkOriginLabel(
 function receiptFromResolution(
   msg: ServerToolResolution,
   existing: Pick<PendingNetworkApproval, "origin" | "originLabel" | "turnId"> | undefined,
-  nextId: () => string
+  nextId: () => string,
 ): NetworkApprovalReceipt {
   const origin = existing?.origin ?? msg.toolUseId;
-  const originLabel = existing?.originLabel ?? (msg.reason?.match(/for ([^\s]+)/)?.[1] ?? "network");
+  const originLabel = existing?.originLabel ?? msg.reason?.match(/for ([^\s]+)/)?.[1] ?? "network";
   let state: NetworkApprovalReceipt["state"];
   let reason = msg.reason;
   if (msg.outcome === "granted") {
@@ -78,11 +80,15 @@ function receiptFromResolution(
   return {
     id: nextId(),
     toolUseId: msg.toolUseId,
-    ...(msg.turnId ?? existing?.turnId ? { turnId: msg.turnId ?? existing?.turnId } : {}),
+    ...((msg.turnId ?? existing?.turnId) ? { turnId: msg.turnId ?? existing?.turnId } : {}),
     origin,
     originLabel,
     state,
-    ...(msg.networkScope ? { scope: msg.networkScope } : msg.outcome === "granted" ? { scope: "legacy" as const } : {}),
+    ...(msg.networkScope
+      ? { scope: msg.networkScope }
+      : msg.outcome === "granted"
+        ? { scope: "legacy" as const }
+        : {}),
     ...(msg.grantedByGrant ? { grantedByGrant: true } : {}),
     ...(reason ? { reason } : {}),
     at: Date.now(),
@@ -91,7 +97,7 @@ function receiptFromResolution(
 
 function appendReceipt(
   current: readonly NetworkApprovalReceipt[] | undefined,
-  receipt: NetworkApprovalReceipt
+  receipt: NetworkApprovalReceipt,
 ): NetworkApprovalReceipt[] {
   const list = [...(current ?? [])];
   const idx = list.findIndex((r) => r.toolUseId === receipt.toolUseId);
@@ -120,7 +126,7 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           networkApprovals: list.map((item) =>
             item.toolUseId === toolUseId
               ? { ...item, sending: true, ...(scope ? { sendingScope: scope } : {}) }
-              : item
+              : item,
           ),
         };
       }),
@@ -140,13 +146,14 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
 
     applyToolResolution: (msg) => {
       const state = get();
-      const candidateKeys: ChatKey[] = msg.sessionId !== undefined
-        ? [msg.sessionId]
-        : [
-            ...(state.activeSessionId ? [state.activeSessionId] : []),
-            ...Object.keys(state.buffers).filter((k) => k !== state.activeSessionId),
-            null,
-          ];
+      const candidateKeys: ChatKey[] =
+        msg.sessionId !== undefined
+          ? [msg.sessionId]
+          : [
+              ...(state.activeSessionId ? [state.activeSessionId] : []),
+              ...Object.keys(state.buffers).filter((k) => k !== state.activeSessionId),
+              null,
+            ];
       let matchedKey: ChatKey | undefined;
       let matchedItem: PendingNetworkApproval | undefined;
       for (const k of candidateKeys) {
@@ -161,7 +168,9 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
       if (matchedKey !== undefined && matchedItem) {
         const receipt = receiptFromResolution(msg, matchedItem, nextId);
         mutateBuffer(matchedKey, (chat) => ({
-          networkApprovals: (chat.networkApprovals ?? []).filter((item) => item.toolUseId !== msg.toolUseId),
+          networkApprovals: (chat.networkApprovals ?? []).filter(
+            (item) => item.toolUseId !== msg.toolUseId,
+          ),
           networkReceipts: appendReceipt(chat.networkReceipts, receipt),
         }));
         return;
@@ -187,9 +196,10 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
       }
       // Standalone standing-grant receipt (no prior card or receipt).
       if (msg.grantedByGrant) {
-        const targetKey: ChatKey | undefined = msg.sessionId !== undefined
-          ? msg.sessionId
-          : state.activeSessionId ?? (state.draft ? null : undefined);
+        const targetKey: ChatKey | undefined =
+          msg.sessionId !== undefined
+            ? msg.sessionId
+            : (state.activeSessionId ?? (state.draft ? null : undefined));
         if (targetKey !== undefined) {
           const receipt = receiptFromResolution(msg, undefined, nextId);
           mutateBuffer(targetKey, (chat) => ({
@@ -201,7 +211,14 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
       // Also settle ordinary tool cards if the host resolved them (e.g. expired/unknown) without a tool_result.
       for (const k of candidateKeys) {
         const buf = k === null ? state.draft : state.buffers[k];
-        if (!buf?.messages.some((m) => m.toolCalls.some((t) => t.id === msg.toolUseId && (t.status === "pending_approval" || t.approvalSending)))) {
+        if (
+          !buf?.messages.some((m) =>
+            m.toolCalls.some(
+              (t) =>
+                t.id === msg.toolUseId && (t.status === "pending_approval" || t.approvalSending),
+            ),
+          )
+        ) {
           continue;
         }
         mutateToolHolder(k, msg.toolUseId, (holder) => ({
@@ -212,12 +229,14 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
             // closure semantics (`answered on another device` / `ended with the turn`).
             if (t.restored && !t.approvalSending) {
               if (t.readOnly && t.readOnly !== "unlisted") return t;
-              const closure = msg.outcome === "granted" || msg.outcome === "denied"
-                ? ("answered" as const)
-                : ("ended" as const);
+              const closure =
+                msg.outcome === "granted" || msg.outcome === "denied"
+                  ? ("answered" as const)
+                  : ("ended" as const);
               return { ...t, readOnly: closure };
             }
-            const nextStatus = msg.outcome === "granted" ? ("approved" as const) : ("denied" as const);
+            const nextStatus =
+              msg.outcome === "granted" ? ("approved" as const) : ("denied" as const);
             return {
               ...t,
               status: nextStatus,
@@ -230,7 +249,18 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
       }
     },
 
-    requestToolApproval: (key, toolUseId, toolName, input, description, kind, rememberable, turnId, display, meta) =>
+    requestToolApproval: (
+      key,
+      toolUseId,
+      toolName,
+      input,
+      description,
+      kind,
+      rememberable,
+      turnId,
+      display,
+      meta,
+    ) =>
       mutateBuffer(key, (chat) => {
         // Network taint approval cards live in the open chat's pinned stack (#4967),
         // never creating synthetic `Network` rows in the transcript.
@@ -239,7 +269,8 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           const now = Date.now();
           const list = [...(chat.networkApprovals ?? [])];
           const idx = list.findIndex((item) => item.toolUseId === toolUseId);
-          const origin = meta?.origin ?? (typeof input.target === "string" ? input.target : toolUseId);
+          const origin =
+            meta?.origin ?? (typeof input.target === "string" ? input.target : toolUseId);
           const originLabel = formatNetworkOriginLabel(origin, meta?.network, input);
           if (idx >= 0) {
             const prev = list[idx]!;
@@ -287,7 +318,9 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           inputJson: JSON.stringify(input, null, 2),
           status: "pending_approval",
           ...(kind ? { approvalKind: kind } : {}),
-          ...(kind === "policy" && POLICY_CHANGE_REVIEW_SCHEMA.safeParse(input.policyReview).success ? { policyChange: POLICY_CHANGE_REVIEW_SCHEMA.parse(input.policyReview) } : {}),
+          ...(kind === "policy" && POLICY_CHANGE_REVIEW_SCHEMA.safeParse(input.policyReview).success
+            ? { policyChange: POLICY_CHANGE_REVIEW_SCHEMA.parse(input.policyReview) }
+            : {}),
           ...(rememberable === false ? { approvalRememberable: false } : {}),
           ...(description ? { approvalDescription: description } : {}),
           ...(display ? { approvalDisplay: display } : {}),
@@ -298,21 +331,33 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
             ? { restored: true as const, ...(turnId ? { approvalTurnId: turnId } : {}) }
             : {}),
         });
-        const holder = msgs.findLastIndex((m) => m.role === "assistant" && m.toolCalls.some((t) => t.id === toolUseId));
+        const holder = msgs.findLastIndex(
+          (m) => m.role === "assistant" && m.toolCalls.some((t) => t.id === toolUseId),
+        );
         if (holder !== -1) {
           const target = msgs[holder]!;
           msgs[holder] = {
             ...target,
-            toolCalls: target.toolCalls.map((t) => t.id !== toolUseId || (t.readOnly && t.readOnly !== "unlisted") ? t : request(t, !target.isStreaming)),
+            toolCalls: target.toolCalls.map((t) =>
+              t.id !== toolUseId || (t.readOnly && t.readOnly !== "unlisted")
+                ? t
+                : request(t, !target.isStreaming),
+            ),
           };
           return { messages: msgs };
         }
-        let index = turnId ? msgs.findLastIndex((m) => m.role === "assistant" && m.turnId === turnId) : -1;
+        let index = turnId
+          ? msgs.findLastIndex((m) => m.role === "assistant" && m.turnId === turnId)
+          : -1;
         if (index === -1) {
           const last = msgs.findLastIndex((m) => m.role === "assistant");
           const lastUser = msgs.findLastIndex((m) => m.role === "user");
           const candidate = last === -1 ? undefined : msgs[last]!;
-          if (candidate && (candidate.isStreaming || last > lastUser) && (!candidate.turnId || !turnId || candidate.turnId === turnId)) {
+          if (
+            candidate &&
+            (candidate.isStreaming || last > lastUser) &&
+            (!candidate.turnId || !turnId || candidate.turnId === turnId)
+          ) {
             index = last;
           }
         }
@@ -332,7 +377,7 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
         }
         const last = msgs[index]!;
         const existingIdx = last.toolCalls.findIndex(
-          (t) => t.name === toolName && t.status === "streaming"
+          (t) => t.name === toolName && t.status === "streaming",
         );
         const tools = [...last.toolCalls];
         const toolCall = request(undefined, !last.isStreaming);
@@ -350,12 +395,28 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
     applyVoicePermission: (receipt) => {
       const key = receipt.sessionId;
       const chat = get().buffers[key];
-      const owns = (m: ChatMessage, t: ToolCall) => t.id === receipt.toolUseId && (t.approvalTurnId ?? m.turnId ?? m.streamTurnId) === receipt.turnId;
-      if (!chat?.messages.some(m => m.toolCalls.some(t => owns(m, t) && t.voicePermission !== receipt))) return;
-      mutateBuffer(key, current => ({ messages: current.messages.map(m => !m.toolCalls.some(t => owns(m, t) && t.voicePermission !== receipt) ? m : { ...m, toolCalls: m.toolCalls.map(t => {
-        if (!owns(m, t) || t.voicePermission === receipt) return t;
-        return { ...t, voicePermission: receipt };
-      }) }) }));
+      const owns = (m: ChatMessage, t: ToolCall) =>
+        t.id === receipt.toolUseId &&
+        (t.approvalTurnId ?? m.turnId ?? m.streamTurnId) === receipt.turnId;
+      if (
+        !chat?.messages.some((m) =>
+          m.toolCalls.some((t) => owns(m, t) && t.voicePermission !== receipt),
+        )
+      )
+        return;
+      mutateBuffer(key, (current) => ({
+        messages: current.messages.map((m) =>
+          !m.toolCalls.some((t) => owns(m, t) && t.voicePermission !== receipt)
+            ? m
+            : {
+                ...m,
+                toolCalls: m.toolCalls.map((t) => {
+                  if (!owns(m, t) || t.voicePermission === receipt) return t;
+                  return { ...t, voicePermission: receipt };
+                }),
+              },
+        ),
+      }));
     },
 
     resolveToolApproval: (key, toolUseId, approved) =>
@@ -364,11 +425,11 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
         toolCalls: last.toolCalls.map((t) =>
           t.id === toolUseId
             ? {
-              ...t,
-              status: approved ? ("approved" as const) : ("denied" as const),
-              ...(approved ? { startedAt: Date.now() } : {}),
-            }
-            : t
+                ...t,
+                status: approved ? ("approved" as const) : ("denied" as const),
+                ...(approved ? { startedAt: Date.now() } : {}),
+              }
+            : t,
         ),
       })),
 
@@ -401,69 +462,91 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
           return { ...item, readOnly: closure };
         });
         return changed || netChanged
-          ? { ...(changed ? { messages } : {}), ...(netChanged && networkApprovals ? { networkApprovals } : {}) }
+          ? {
+              ...(changed ? { messages } : {}),
+              ...(netChanged && networkApprovals ? { networkApprovals } : {}),
+            }
           : {};
       });
     },
 
     reopenRestoredApprovals: (key, toolUseIds) => {
-      const reopen = (t: ToolCall) => toolUseIds.includes(t.id) && t.readOnly === "unlisted" && t.status === "pending_approval";
-      const reopenNet = (item: PendingNetworkApproval) => toolUseIds.includes(item.toolUseId) && item.readOnly === "unlisted";
+      const reopen = (t: ToolCall) =>
+        toolUseIds.includes(t.id) && t.readOnly === "unlisted" && t.status === "pending_approval";
+      const reopenNet = (item: PendingNetworkApproval) =>
+        toolUseIds.includes(item.toolUseId) && item.readOnly === "unlisted";
       const chat = key === null ? get().draft : get().buffers[key];
       const hasTool = chat?.messages.some((m) => m.toolCalls.some(reopen));
       const hasNet = chat?.networkApprovals?.some(reopenNet);
       if (!hasTool && !hasNet) return;
       mutateBuffer(key, (current) => ({
-        ...(hasTool ? {
-          messages: current.messages.map((m) => {
-            if (!m.toolCalls.some(reopen)) return m;
-            return {
-              ...m,
-              toolCalls: m.toolCalls.map((t) => {
-                if (!reopen(t)) return t;
-                const { readOnly: _closed, ...open } = t;
+        ...(hasTool
+          ? {
+              messages: current.messages.map((m) => {
+                if (!m.toolCalls.some(reopen)) return m;
+                return {
+                  ...m,
+                  toolCalls: m.toolCalls.map((t) => {
+                    if (!reopen(t)) return t;
+                    const { readOnly: _closed, ...open } = t;
+                    return open;
+                  }),
+                };
+              }),
+            }
+          : {}),
+        ...(hasNet && current.networkApprovals
+          ? {
+              networkApprovals: current.networkApprovals.map((item) => {
+                if (!reopenNet(item)) return item;
+                const { readOnly: _closed, ...open } = item;
                 return open;
               }),
-            };
-          }),
-        } : {}),
-        ...(hasNet && current.networkApprovals ? {
-          networkApprovals: current.networkApprovals.map((item) => {
-            if (!reopenNet(item)) return item;
-            const { readOnly: _closed, ...open } = item;
-            return open;
-          }),
-        } : {}),
+            }
+          : {}),
       }));
     },
 
     revokeRestoredApprovals: () =>
       set((state) => {
         const revoke = (chat: SessionChat): SessionChat => {
-          const hasTool = chat.messages.some((m) => m.toolCalls.some((t) => t.restored && t.readOnly !== "revoked"));
-          const hasNet = chat.networkApprovals?.some((item) => item.restored && item.readOnly !== "revoked");
+          const hasTool = chat.messages.some((m) =>
+            m.toolCalls.some((t) => t.restored && t.readOnly !== "revoked"),
+          );
+          const hasNet = chat.networkApprovals?.some(
+            (item) => item.restored && item.readOnly !== "revoked",
+          );
           if (!hasTool && !hasNet) return chat;
-          const messages = hasTool ? chat.messages.map((m) => {
-            if (!m.toolCalls.some((t) => t.restored && t.readOnly !== "revoked")) return m;
-            const toolCalls = m.toolCalls.map((t) => {
-              if (!t.restored || t.readOnly === "revoked") return t;
-              const { approvalTurnId: _turn, ...rest } = t;
-              return { ...rest, id: `revoked-${nextId()}`, readOnly: "revoked" as const };
-            });
-            if (!m.turnShell) return { ...m, toolCalls };
-            const { turnId: _shellTurn, ...shell } = m;
-            return { ...shell, toolCalls };
-          }) : chat.messages;
-          const networkApprovals = hasNet && chat.networkApprovals
-            ? chat.networkApprovals.map((item) => {
-                if (!item.restored || item.readOnly === "revoked") return item;
-                const { turnId: _t, ...rest } = item;
-                return { ...rest, toolUseId: `revoked-${nextId()}`, readOnly: "revoked" as const };
+          const messages = hasTool
+            ? chat.messages.map((m) => {
+                if (!m.toolCalls.some((t) => t.restored && t.readOnly !== "revoked")) return m;
+                const toolCalls = m.toolCalls.map((t) => {
+                  if (!t.restored || t.readOnly === "revoked") return t;
+                  const { approvalTurnId: _turn, ...rest } = t;
+                  return { ...rest, id: `revoked-${nextId()}`, readOnly: "revoked" as const };
+                });
+                if (!m.turnShell) return { ...m, toolCalls };
+                const { turnId: _shellTurn, ...shell } = m;
+                return { ...shell, toolCalls };
               })
-            : chat.networkApprovals;
+            : chat.messages;
+          const networkApprovals =
+            hasNet && chat.networkApprovals
+              ? chat.networkApprovals.map((item) => {
+                  if (!item.restored || item.readOnly === "revoked") return item;
+                  const { turnId: _t, ...rest } = item;
+                  return {
+                    ...rest,
+                    toolUseId: `revoked-${nextId()}`,
+                    readOnly: "revoked" as const,
+                  };
+                })
+              : chat.networkApprovals;
           return { ...chat, messages, ...(networkApprovals ? { networkApprovals } : {}) };
         };
-        const buffers = Object.fromEntries(Object.entries(state.buffers).map(([id, chat]) => [id, revoke(chat)]));
+        const buffers = Object.fromEntries(
+          Object.entries(state.buffers).map(([id, chat]) => [id, revoke(chat)]),
+        );
         const changed = Object.keys(buffers).some((id) => buffers[id] !== state.buffers[id]);
         const draft = state.draft ? revoke(state.draft) : state.draft;
         if (!changed && draft === state.draft) return state;

@@ -13,19 +13,29 @@ import type {
   StorageMaintenanceReceipt,
   StorageMaintenanceRow,
 } from "@schlessera/brain-ui-sdk/protocol";
-import type { ToolChange, ToolHeadroom, ToolNotMeasuredReason, ToolRowProps } from "@schlessera/brain-ui-kit";
+import type {
+  ToolChange,
+  ToolHeadroom,
+  ToolNotMeasuredReason,
+  ToolRowProps,
+} from "@schlessera/brain-ui-kit";
 import { humanReason } from "./storage-model.js";
 import { signedBytes, storageFormat, type StorageFormat } from "./storage-volumes.js";
 
 /** The one capacity an observation's scope lives on, or why there is none. */
 function scopeCapacity(observation: StorageMaintenanceObservation) {
   const ids = new Set(observation.stores.map((store) => store.id));
-  const held = observation.capacities.filter((capacity) => capacity.rootIds.some((id) => ids.has(id)));
+  const held = observation.capacities.filter((capacity) =>
+    capacity.rootIds.some((id) => ids.has(id)),
+  );
   return held.length === 1 ? held[0]! : null;
 }
 
 /** The run's change in available space, or the reason it was not measured. */
-export function toolChange(receipt: StorageMaintenanceReceipt | null, format: StorageFormat = storageFormat()): ToolChange {
+export function toolChange(
+  receipt: StorageMaintenanceReceipt | null,
+  format: StorageFormat = storageFormat(),
+): ToolChange {
   const notMeasured = (reason: ToolNotMeasuredReason): ToolChange => ({ notMeasured: reason });
   if (!receipt?.before) return notMeasured("before measurement missing");
   if (!receipt.after) return notMeasured("after measurement missing");
@@ -33,8 +43,10 @@ export function toolChange(receipt: StorageMaintenanceReceipt | null, format: St
     after = scopeCapacity(receipt.after);
   if (!before || !after) return notMeasured("measurement incomplete");
   const sameRoots =
-    before.rootIds.length === after.rootIds.length && before.rootIds.every((id) => after.rootIds.includes(id));
-  if (before.id !== after.id || !sameRoots || before.total !== after.total) return notMeasured("volume changed");
+    before.rootIds.length === after.rootIds.length &&
+    before.rootIds.every((id) => after.rootIds.includes(id));
+  if (before.id !== after.id || !sameRoots || before.total !== after.total)
+    return notMeasured("volume changed");
   if (before.identity !== "resolved" || before.available === null || after.available === null)
     return notMeasured("measurement incomplete");
   return { delta: signedBytes(after.available - before.available, format) };
@@ -48,18 +60,19 @@ export function toolChange(receipt: StorageMaintenanceReceipt | null, format: St
 export function toolHeadroom(
   row: StorageMaintenanceRow,
   guidance: StorageGuidanceResponse | null,
-  format: StorageFormat = storageFormat()
+  format: StorageFormat = storageFormat(),
 ): ToolHeadroom | undefined {
   if (row.id !== "pack-git") return undefined;
   const required = row.latest?.headroom.packingRequiredBytes ?? null;
   const observation = row.latest?.after ?? row.latest?.before ?? null;
   const capacity = observation ? scopeCapacity(observation) : null;
   const evidence = capacity
-    ? guidance?.capacities.find((pressure) => pressure.identity === capacity.id)?.evidence ?? null
+    ? (guidance?.capacities.find((pressure) => pressure.identity === capacity.id)?.evidence ?? null)
     : null;
   const available = evidence?.fresh && evidence.available !== null ? evidence.available : null;
   const headroom: ToolHeadroom = {
-    required: required !== null && required > 0 ? { bytes: required, text: format.bytes(required) } : null,
+    required:
+      required !== null && required > 0 ? { bytes: required, text: format.bytes(required) } : null,
     available: available !== null ? { bytes: available, text: format.bytes(available) } : null,
   };
   if (headroom.required && headroom.available && headroom.available.bytes < headroom.required.bytes)
@@ -71,7 +84,7 @@ export function toolHeadroom(
 export function toolRowView(
   row: StorageMaintenanceRow,
   guidance: StorageGuidanceResponse | null,
-  format: StorageFormat = storageFormat()
+  format: StorageFormat = storageFormat(),
 ): Omit<ToolRowProps, "onRun" | "onCancel" | "cancelling"> {
   const receipt = row.latest;
   const state = receipt?.state ?? "never";
@@ -79,8 +92,8 @@ export function toolRowView(
     state === "waiting"
       ? receipt?.requestedAt
       : state === "running"
-      ? receipt?.startedAt ?? receipt?.requestedAt
-      : receipt?.completedAt ?? receipt?.startedAt ?? receipt?.requestedAt;
+        ? (receipt?.startedAt ?? receipt?.requestedAt)
+        : (receipt?.completedAt ?? receipt?.startedAt ?? receipt?.requestedAt);
   const view: Omit<ToolRowProps, "onRun" | "onCancel" | "cancelling"> = {
     name: row.label,
     description: row.effect,

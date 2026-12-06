@@ -40,10 +40,13 @@ export class RemoteOKAdapter extends BaseAdapter {
     try {
       this.ctx.log("[remoteok] Fetching API...");
 
-      const data = await this.http.getJson<RemoteOKJob[]>(API_URL, this.fetchOptions(opts, {
-        headers: { Accept: "application/json" },
-        delayMs: 1000,
-      }));
+      const data = await this.http.getJson<RemoteOKJob[]>(
+        API_URL,
+        this.fetchOptions(opts, {
+          headers: { Accept: "application/json" },
+          delayMs: 1000,
+        }),
+      );
 
       // The feed is a legal notice followed by one object per posting. The
       // notice is dropped by NAME rather than by position, because the two
@@ -64,7 +67,8 @@ export class RemoteOKAdapter extends BaseAdapter {
       let newestDate = opts.incremental && opts.cursor ? opts.cursor : "";
 
       for (const entry of jobEntries) {
-        const pubDate = entry.date || (entry.epoch ? new Date(entry.epoch * 1000).toISOString() : undefined);
+        const pubDate =
+          entry.date || (entry.epoch ? new Date(entry.epoch * 1000).toISOString() : undefined);
 
         if (pubDate && pubDate > newestDate) newestDate = pubDate;
 
@@ -75,7 +79,9 @@ export class RemoteOKAdapter extends BaseAdapter {
           company: entry.company || "",
           description: entry.description,
           url: entry.apply_url || entry.url,
-          source_url: entry.url || (entry.slug ? `https://remoteok.com/remote-jobs/${entry.slug}` : undefined),
+          source_url:
+            entry.url ||
+            (entry.slug ? `https://remoteok.com/remote-jobs/${entry.slug}` : undefined),
           location: entry.location || "Remote",
           remote_type: "fully_remote",
           job_type: "full_time",

@@ -90,7 +90,11 @@ export interface IndexRun {
    *  clock has passed it. */
   now: string;
   /** Frozen policy and concrete recipient for this embedding run. */
-  embeddingRouting?: { rules: import("@schlessera/brain-common/internal/governance-policy").EffectiveGovernancePolicy["providers"]; recipient?: string; excludedDocuments: number[] };
+  embeddingRouting?: {
+    rules: import("@schlessera/brain-common/internal/governance-policy").EffectiveGovernancePolicy["providers"];
+    recipient?: string;
+    excludedDocuments: number[];
+  };
 
   stats: IndexStats;
   /**
@@ -164,4 +168,3 @@ export interface AssetEmbedTask {
   description: string;
   docType: string;
 }
-

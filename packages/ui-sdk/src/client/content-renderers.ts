@@ -13,7 +13,9 @@ export interface ContentRenderer extends StaticRenderer {
   Component: ComponentType<ContentRendererProps>;
 }
 /** @experimental Part of the content-renderer seam. */
-export interface ContentRendererPack { renderers: readonly ContentRenderer[] }
+export interface ContentRendererPack {
+  renderers: readonly ContentRenderer[];
+}
 /** @experimental Part of the content-renderer seam. */
 export interface ContentRendererRegistry {
   register(pack: ContentRendererPack): void;
@@ -32,17 +34,26 @@ export function createContentRendererRegistry(): ContentRendererRegistry {
       if (packs.has(pack)) return;
       packs.add(pack);
       for (const renderer of pack.renderers) {
-        for (const language of renderer.languages) if (!languages.has(language)) languages.set(language, renderer);
-        for (const extension of renderer.extensions) if (!extensions.has(extension)) extensions.set(extension, renderer);
+        for (const language of renderer.languages)
+          if (!languages.has(language)) languages.set(language, renderer);
+        for (const extension of renderer.extensions)
+          if (!extensions.has(extension)) extensions.set(extension, renderer);
       }
     },
     has: (pack) => packs.has(pack),
     forLanguage: (language) => languages.get(language) ?? null,
     forExtension: (extension) => extensions.get(extension) ?? null,
-    reset() { packs.clear(); languages.clear(); extensions.clear(); },
+    reset() {
+      packs.clear();
+      languages.clear();
+      extensions.clear();
+    },
   };
 }
 /** @experimental The build's default registry. */
-export const defaultContentRendererRegistry: ContentRendererRegistry = createContentRendererRegistry();
+export const defaultContentRendererRegistry: ContentRendererRegistry =
+  createContentRendererRegistry();
 /** @experimental Registers client entries only; the static build registers its own entries independently. */
-export function registerContentRenderers(pack: ContentRendererPack): void { defaultContentRendererRegistry.register(pack); }
+export function registerContentRenderers(pack: ContentRendererPack): void {
+  defaultContentRendererRegistry.register(pack);
+}

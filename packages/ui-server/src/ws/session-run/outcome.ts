@@ -25,7 +25,11 @@ export interface TurnOutcome {
 }
 
 /** What teardown records when classification itself never ran. */
-export const UNCLASSIFIED_OUTCOME: TurnOutcome = { lifecycle: "error", work: "error", cancelledBeforeStart: false };
+export const UNCLASSIFIED_OUTCOME: TurnOutcome = {
+  lifecycle: "error",
+  work: "error",
+  cancelledBeforeStart: false,
+};
 
 /**
  * Native admission awaits can outlive principal revocation or expiry. The
@@ -61,9 +65,18 @@ type CompletedTurn = TurnOutcome & {
  * so itself, and every other owner names its cause. An abort that named
  * nothing is still the host's, never a timeout (#4565).
  */
-function hostAbort(facts: TurnFacts): { readonly recorder: "timeout" | "error"; readonly reason: string; readonly hostStopped: boolean } {
-  if (facts.timedOut && !facts.hostStop) return { recorder: "timeout", reason: "Turn timed out", hostStopped: false };
-  return { recorder: "error", reason: facts.hostStop ? HOST_STOP_REASONS[facts.hostStop] : HOST_STOP_UNSPECIFIED_REASON, hostStopped: true };
+function hostAbort(facts: TurnFacts): {
+  readonly recorder: "timeout" | "error";
+  readonly reason: string;
+  readonly hostStopped: boolean;
+} {
+  if (facts.timedOut && !facts.hostStop)
+    return { recorder: "timeout", reason: "Turn timed out", hostStopped: false };
+  return {
+    recorder: "error",
+    reason: facts.hostStop ? HOST_STOP_REASONS[facts.hostStop] : HOST_STOP_UNSPECIFIED_REASON,
+    hostStopped: true,
+  };
 }
 
 /**
@@ -83,17 +96,25 @@ function cancelledFirst(facts: TurnFacts): boolean {
  * the receipt keeps the reason.
  */
 export function classifyCompletedTurn(facts: TurnFacts): CompletedTurn {
-  const { aborted, lastResult, stops } = facts, cancelled = cancelledFirst(facts);
-  const work: HostWorkOutcome = cancelled || aborted || lastResult === "cancelled"
-    ? "cancelled"
-    : lastResult === "error"
-      ? "error"
-      : "completed";
+  const { aborted, lastResult, stops } = facts,
+    cancelled = cancelledFirst(facts);
+  const work: HostWorkOutcome =
+    cancelled || aborted || lastResult === "cancelled"
+      ? "cancelled"
+      : lastResult === "error"
+        ? "error"
+        : "completed";
   const host = aborted && !cancelled ? hostAbort(facts) : undefined;
   const reason = stops.scope ? stops.scope : host?.reason;
   // Terminal precedence: cancellation, timeout and a host stop are host-owned
   // facts; otherwise the recorder refines from the buffered result frame.
-  const recorder: RecorderDisposition = cancelled ? "cancelled" : host ? host.recorder : lastResult === "error" ? "error" : "success";
+  const recorder: RecorderDisposition = cancelled
+    ? "cancelled"
+    : host
+      ? host.recorder
+      : lastResult === "error"
+        ? "error"
+        : "success";
   return {
     lifecycle: recorder,
     work,
@@ -133,30 +154,59 @@ type FailedTurn = TurnOutcome & {
 
 /** Classify a turn whose admission or backend call threw. */
 export function classifyFailedTurn(facts: FailedTurnFacts): FailedTurn {
-  const { aborted, stops, egressFailure, enteredBackend, error } = facts, cancelled = cancelledFirst(facts);
-  const budget = stops.budget, journal = stops.journal, scope = stops.scope;
+  const { aborted, stops, egressFailure, enteredBackend, error } = facts,
+    cancelled = cancelledFirst(facts);
+  const budget = stops.budget,
+    journal = stops.journal,
+    scope = stops.scope;
   const revoked = error instanceof AdmissionRevoked;
   const terminal = budget ?? journal ?? egressFailure ?? error;
-  const admissionBlock = terminal instanceof BudgetExceeded && terminal.stage === "admission" ? terminal : undefined;
-  const cancelledBeforeStart = !enteredBackend && (cancelled || revoked) && !budget && !journal && !egressFailure && !scope;
+  const admissionBlock =
+    terminal instanceof BudgetExceeded && terminal.stage === "admission" ? terminal : undefined;
+  const cancelledBeforeStart =
+    !enteredBackend && (cancelled || revoked) && !budget && !journal && !egressFailure && !scope;
   const delivery: FailedTurnDelivery = cancelledBeforeStart
     ? "cancelled_before_start"
-    : !scope || budget || journal || egressFailure ? "reported" : "scope_stopped";
+    : !scope || budget || journal || egressFailure
+      ? "reported"
+      : "scope_stopped";
   // Only an abort that no recorded stop explains is read from the signal.
-  const host = !cancelled && !revoked && !budget && !journal && !egressFailure && aborted ? hostAbort(facts) : undefined;
-  const recorder: RecorderDisposition = budget ? "error" : cancelled || revoked ? "cancelled" : journal || egressFailure ? "error" : host ? host.recorder : "error";
+  const host =
+    !cancelled && !revoked && !budget && !journal && !egressFailure && aborted
+      ? hostAbort(facts)
+      : undefined;
+  const recorder: RecorderDisposition = budget
+    ? "error"
+    : cancelled || revoked
+      ? "cancelled"
+      : journal || egressFailure
+        ? "error"
+        : host
+          ? host.recorder
+          : "error";
   // A host timeout or stop is host-terminal like a cancel: its late result
   // is never narrated (the work keeps the reason).
-  const work: HostWorkOutcome = budget ? "error" : cancelled || revoked || !journal && !egressFailure && aborted ? "cancelled" : "error";
-  const reason = host ? host.reason : terminal instanceof Error ? terminal.message : String(terminal);
+  const work: HostWorkOutcome = budget
+    ? "error"
+    : cancelled || revoked || (!journal && !egressFailure && aborted)
+      ? "cancelled"
+      : "error";
+  const reason = host
+    ? host.reason
+    : terminal instanceof Error
+      ? terminal.message
+      : String(terminal);
   return {
     lifecycle: admissionBlock ? "denied" : recorder,
     work,
     reason,
     // A journal or egress failure is host-owned too: its reason, not the
     // runtime's buffered result, is the run's account.
-    ...(host?.hostStopped ? { recorderReason: host.reason }
-      : !budget && !cancelled && !revoked && (journal || egressFailure) ? { recorderReason: reason } : {}),
+    ...(host?.hostStopped
+      ? { recorderReason: host.reason }
+      : !budget && !cancelled && !revoked && (journal || egressFailure)
+        ? { recorderReason: reason }
+        : {}),
     cancelledBeforeStart,
     delivery,
     recorder,

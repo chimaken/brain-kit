@@ -18,7 +18,9 @@ export interface BudgetAttribution {
 type BudgetBlockStage = "admission" | "mid_turn" | "sdk_backstop";
 
 /** Read a budget event's attribution from the live turn. */
-export function budgetAttribution(run: Pick<TurnRun, "turn" | "origin" | "mainModel" | "held">): BudgetAttribution {
+export function budgetAttribution(
+  run: Pick<TurnRun, "turn" | "origin" | "mainModel" | "held">,
+): BudgetAttribution {
   const hold = run.held.governedHold;
   return {
     turnId: run.turn.turnId,
@@ -35,26 +37,60 @@ export function budgetAttribution(run: Pick<TurnRun, "turn" | "origin" | "mainMo
  * observation. A scope is reported in dollars once its cost crosses the
  * limit in question, otherwise in tokens; the SDK backstop is always dollars.
  */
-export function budgetEvent(kind: "budget_warning", item: BudgetObservation, attribution: BudgetAttribution): GovernanceEventInput<"budget_warning">;
-export function budgetEvent(kind: "budget_block", item: BudgetObservation, attribution: BudgetAttribution, stage: BudgetBlockStage): GovernanceEventInput<"budget_block">;
+export function budgetEvent(
+  kind: "budget_warning",
+  item: BudgetObservation,
+  attribution: BudgetAttribution,
+): GovernanceEventInput<"budget_warning">;
+export function budgetEvent(
+  kind: "budget_block",
+  item: BudgetObservation,
+  attribution: BudgetAttribution,
+  stage: BudgetBlockStage,
+): GovernanceEventInput<"budget_block">;
 export function budgetEvent(
   kind: "budget_warning" | "budget_block",
   item: BudgetObservation,
   attribution: BudgetAttribution,
-  stage?: BudgetBlockStage
+  stage?: BudgetBlockStage,
 ): GovernanceEventInput<"budget_warning"> | GovernanceEventInput<"budget_block"> {
   const { turnId, sessionId, actor, model, profile, source } = attribution;
   if (kind === "budget_warning") {
     const usd = item.costUsd !== null && item.costUsd >= item.warnUsd;
-    return { kind, turnId, sessionId, actor, model, profile,
-      payload: { scope: item.scope, unit: usd ? "usd" : "tokens", limit: usd ? item.warnUsd : item.warnTokens!,
-        observed: usd ? item.costUsd! : item.tokens!, source } };
+    return {
+      kind,
+      turnId,
+      sessionId,
+      actor,
+      model,
+      profile,
+      payload: {
+        scope: item.scope,
+        unit: usd ? "usd" : "tokens",
+        limit: usd ? item.warnUsd : item.warnTokens!,
+        observed: usd ? item.costUsd! : item.tokens!,
+        source,
+      },
+    };
   }
   const backstop = stage === "sdk_backstop";
-  const usd = backstop || item.costUsd !== null && item.costUsd >= item.blockUsd;
-  return { kind, turnId, sessionId, actor, model, profile,
-    payload: { scope: item.scope, unit: usd ? "usd" : "tokens", limit: usd ? item.blockUsd : item.blockTokens,
-      observed: backstop ? item.costUsd ?? 0 : usd ? item.costUsd! : item.tokens!, source, stage: stage! } };
+  const usd = backstop || (item.costUsd !== null && item.costUsd >= item.blockUsd);
+  return {
+    kind,
+    turnId,
+    sessionId,
+    actor,
+    model,
+    profile,
+    payload: {
+      scope: item.scope,
+      unit: usd ? "usd" : "tokens",
+      limit: usd ? item.blockUsd : item.blockTokens,
+      observed: backstop ? (item.costUsd ?? 0) : usd ? item.costUsd! : item.tokens!,
+      source,
+      stage: stage!,
+    },
+  };
 }
 
 /** One governed turn's mid-turn budget accounting: warnings, blocks and write commits. */
@@ -82,19 +118,35 @@ export function createTurnBudget(run: TurnRun): TurnBudget {
   const unavailable = () => {
     stops.budget = new BudgetUnavailable();
     recorder?.recordBudgetStop(stops.budget.message, "budget_unavailable");
-    host.coordinator.drainPendingForTurn(turn, "Inference budget accounting became unavailable.", { terminal: true }); abortController.abort(stops.budget);
+    host.coordinator.drainPendingForTurn(turn, "Inference budget accounting became unavailable.", {
+      terminal: true,
+    });
+    abortController.abort(stops.budget);
   };
   const block = (item: BudgetObservation, backstop: boolean) => {
-    host.activity?.governance?.(budgetEvent("budget_block", item, budgetAttribution(run), backstop ? "sdk_backstop" : "mid_turn"));
+    host.activity?.governance?.(
+      budgetEvent(
+        "budget_block",
+        item,
+        budgetAttribution(run),
+        backstop ? "sdk_backstop" : "mid_turn",
+      ),
+    );
     stops.budget = new BudgetExceeded(item, backstop ? "sdk_backstop" : "mid_turn");
     recorder?.recordBudgetStop(stops.budget.message);
-    host.coordinator.drainPendingForTurn(turn, stops.budget.message, { terminal: true }); abortController.abort(stops.budget);
+    host.coordinator.drainPendingForTurn(turn, stops.budget.message, { terminal: true });
+    abortController.abort(stops.budget);
   };
   const warn = (warnings: readonly BudgetObservation[]) => {
-    for (const item of warnings) host.activity?.governance?.(budgetEvent("budget_warning", item, budgetAttribution(run)));
+    for (const item of warnings)
+      host.activity?.governance?.(budgetEvent("budget_warning", item, budgetAttribution(run)));
   };
   const write = (work: Promise<unknown>) => {
-    const pending = work.catch(() => { if (!stops.budget) unavailable(); }).finally(() => budgetWrites.delete(pending));
+    const pending = work
+      .catch(() => {
+        if (!stops.budget) unavailable();
+      })
+      .finally(() => budgetWrites.delete(pending));
     budgetWrites.add(pending);
   };
   const observeUsage = (usage: TurnUsage, backstop = false): TurnUsage | undefined => {
@@ -104,24 +156,46 @@ export function createTurnBudget(run: TurnRun): TurnBudget {
     const live = () => !stops.budget && !abortController.signal.aborted && !turn.cancelled;
     try {
       if (backstop) {
-        write(budgets.backstop(turn.turnId).then(saved => { if (live()) block({ ...saved.scopes[0]!, blocked: true }, true); }));
+        write(
+          budgets.backstop(turn.turnId).then((saved) => {
+            if (live()) block({ ...saved.scopes[0]!, blocked: true }, true);
+          }),
+        );
         return;
       }
       const observed = budgets.observe(turn.turnId, usage);
       if (!observed) return;
       const listPrice = budgets.listPrice(turn.turnId, usage);
-      write(observed.then(result => {
-        if (!live()) return;
-        warn(result.warnings);
-        const { costUsd: reportedCost, ...counts } = usage;
-        void reportedCost;
-        host.sendToClients(withTurnScope({ type: "usage", turnId: turn.turnId, usage: { ...counts,
-          ...(result.receipt.listPriceCostUsd !== null ? { costUsd: result.receipt.listPriceCostUsd } : {}) },
-          observedAt: result.receipt.observedAt, budget: result.receipt }, turn));
-        if (result.blocked) block(result.blocked, false);
-      }));
+      write(
+        observed.then((result) => {
+          if (!live()) return;
+          warn(result.warnings);
+          const { costUsd: reportedCost, ...counts } = usage;
+          void reportedCost;
+          host.sendToClients(
+            withTurnScope(
+              {
+                type: "usage",
+                turnId: turn.turnId,
+                usage: {
+                  ...counts,
+                  ...(result.receipt.listPriceCostUsd !== null
+                    ? { costUsd: result.receipt.listPriceCostUsd }
+                    : {}),
+                },
+                observedAt: result.receipt.observedAt,
+                budget: result.receipt,
+              },
+              turn,
+            ),
+          );
+          if (result.blocked) block(result.blocked, false);
+        }),
+      );
       return { ...usage, ...(listPrice !== null ? { costUsd: listPrice } : {}) };
-    } catch { unavailable(); }
+    } catch {
+      unavailable();
+    }
   };
   return { warn, block, unavailable, write, observeUsage };
 }

@@ -181,15 +181,11 @@ export function getOutputMeta(tool: ToolCall): string | null {
     const lines = countLines(tool.output.trimEnd());
     switch (tool.name) {
       case "Grep":
-        parts.push(
-          /no matches/i.test(tool.output) ? "no matches" : `${lines} matches`
-        );
+        parts.push(/no matches/i.test(tool.output) ? "no matches" : `${lines} matches`);
         break;
       case "Glob":
         parts.push(
-          /no files/i.test(tool.output)
-            ? "no files"
-            : `${lines} file${lines === 1 ? "" : "s"}`
+          /no files/i.test(tool.output) ? "no files" : `${lines} file${lines === 1 ? "" : "s"}`,
         );
         break;
       case "Read":
@@ -333,9 +329,7 @@ export function BashCommandView({ tool }: { tool: ToolCall }) {
     <div className="rounded-md bg-background/60 p-2 font-[family-name:var(--font-mono)] text-[11px] leading-relaxed">
       <div className="flex gap-1.5">
         <span className="select-none text-primary">$</span>
-        <span className="min-w-0 whitespace-pre-wrap break-all text-foreground/90">
-          {command}
-        </span>
+        <span className="min-w-0 whitespace-pre-wrap break-all text-foreground/90">{command}</span>
       </div>
       {flags.length > 0 && (
         <div className="mt-1.5 flex flex-wrap gap-1">
@@ -346,7 +340,7 @@ export function BashCommandView({ tool }: { tool: ToolCall }) {
                 "rounded px-1.5 py-0.5 text-[10px]",
                 f === "sandbox disabled"
                   ? "bg-destructive-fill/15 text-destructive"
-                  : "bg-surface-raised text-muted-foreground"
+                  : "bg-surface-raised text-muted-foreground",
               )}
             >
               {f}
@@ -393,12 +387,13 @@ export function KeyValueView({ tool }: { tool: ToolCall }) {
   return (
     <div className="space-y-1 rounded-md bg-background/60 p-2">
       {entries.map(([key, value]) => (
-        <div key={key} className="flex gap-2 font-[family-name:var(--font-mono)] text-[11px] leading-relaxed">
+        <div
+          key={key}
+          className="flex gap-2 font-[family-name:var(--font-mono)] text-[11px] leading-relaxed"
+        >
           <span className="shrink-0 text-muted-foreground/50">{key}:</span>
           <span className="max-h-40 min-w-0 overflow-y-auto whitespace-pre-wrap break-words text-muted-foreground">
-            {typeof value === "string"
-              ? linkifyPaths(value)
-              : JSON.stringify(value, null, 1)}
+            {typeof value === "string" ? linkifyPaths(value) : JSON.stringify(value, null, 1)}
           </span>
         </div>
       ))}
@@ -456,13 +451,15 @@ export function ClampedPre({ text, isError }: { text: string; isError?: boolean 
   const enclosingCopy = useEnclosingCopy();
   return (
     <div>
-      <div className={cn("group/copy relative", clampable && !showAll && "max-h-56 overflow-hidden")}>
+      <div
+        className={cn("group/copy relative", clampable && !showAll && "max-h-56 overflow-hidden")}
+      >
         <pre
           className={cn(
             "overflow-x-auto rounded-md p-2 pr-9 font-[family-name:var(--font-mono)] text-[11px] leading-relaxed",
             isError
               ? "bg-destructive-fill/10 text-destructive"
-              : "bg-background/60 text-muted-foreground"
+              : "bg-background/60 text-muted-foreground",
           )}
         >
           {linkifyPaths(shown)}
@@ -475,7 +472,13 @@ export function ClampedPre({ text, isError }: { text: string; isError?: boolean 
         )}
       </div>
       {clampable && (
-        <TextButton tone="meta" label={showAll ? "Collapse" : `Show all (${lines} lines)`} expanded={showAll} onClick={() => setShowAll(!showAll)} style={{ marginTop: 4 }} />
+        <TextButton
+          tone="meta"
+          label={showAll ? "Collapse" : `Show all (${lines} lines)`}
+          expanded={showAll}
+          onClick={() => setShowAll(!showAll)}
+          style={{ marginTop: 4 }}
+        />
       )}
     </div>
   );
@@ -492,7 +495,13 @@ function ClampedBox({ children, lineLabel }: { children: ReactNode; lineLabel: s
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 rounded-b-md bg-gradient-to-t from-surface to-transparent" />
         )}
       </div>
-      <TextButton tone="meta" label={showAll ? "Collapse" : `Show all (${lineLabel})`} expanded={showAll} onClick={() => setShowAll(!showAll)} style={{ marginTop: 4 }} />
+      <TextButton
+        tone="meta"
+        label={showAll ? "Collapse" : `Show all (${lineLabel})`}
+        expanded={showAll}
+        onClick={() => setShowAll(!showAll)}
+        style={{ marginTop: 4 }}
+      />
     </div>
   );
 }
@@ -591,7 +600,7 @@ export function FileRowsView({ output, pattern }: { output: string; pattern?: st
             </mark>
           ) : (
             <span key={i}>{linkifyPaths(seg.text)}</span>
-          )
+          ),
         )}
       </>
     );
@@ -626,15 +635,15 @@ export function parseWebSearchResults(output: string): WebResult[] {
     // Trim trailing sentence punctuation, but keep brackets that are balanced
     // inside the URL itself — e.g. `…/Function_(mathematics)` must keep its `)`.
     let u = url.trim().replace(/[.,;:'"]+$/, "");
-    while (
-      (u.endsWith(")") && !u.includes("(")) ||
-      (u.endsWith("]") && !u.includes("["))
-    ) {
+    while ((u.endsWith(")") && !u.includes("(")) || (u.endsWith("]") && !u.includes("["))) {
       u = u.slice(0, -1).replace(/[.,;:'"]+$/, "");
     }
     if (!/^https?:\/\//i.test(u) || seen.has(u)) return;
     seen.add(u);
-    const t = title.trim().replace(/^[-*\d.)\s]+/, "").trim();
+    const t = title
+      .trim()
+      .replace(/^[-*\d.)\s]+/, "")
+      .trim();
     results.push({ title: t || u, url: u });
   };
 
@@ -707,8 +716,13 @@ function ReadOutputStub({ output }: { output: string }) {
   const lines = countLines(output.trimEnd());
   return (
     <div>
-      <TextButton tone="meta" label={`${lines} lines read`} expanded={open} onClick={() => setOpen(!open)}
-        glyph={<ChevronRight className={cn("h-3 w-3 transition-transform", open && "rotate-90")} />} />
+      <TextButton
+        tone="meta"
+        label={`${lines} lines read`}
+        expanded={open}
+        onClick={() => setOpen(!open)}
+        glyph={<ChevronRight className={cn("h-3 w-3 transition-transform", open && "rotate-90")} />}
+      />
       {open && (
         <div className="mt-1">
           <ClampedPre text={output} />

@@ -363,7 +363,11 @@ function clipSegment(a: Coord, b: Coord, bbox: BBox): [Coord, Coord] | null {
 /** 4 dp, and drop a line that simplification collapsed to a point. */
 function round(lines: Coord[][]): Coord[][] {
   return lines
-    .map((line) => line.map(([lon, lat]) => [Number(lon.toFixed(PRECISION)), Number(lat.toFixed(PRECISION))] as Coord))
+    .map((line) =>
+      line.map(
+        ([lon, lat]) => [Number(lon.toFixed(PRECISION)), Number(lat.toFixed(PRECISION))] as Coord,
+      ),
+    )
     .filter((line) => line.length > 1);
 }
 
@@ -548,7 +552,8 @@ function perimeterAt([lon, lat]: Coord, bbox: BBox): number | null {
 
   // Clamped because a corner point is on two edges at once, and the one that
   // wins by a few ulps may be the one it is a hair past the end of.
-  const along = (value: number, from: number, size: number) => Math.min(1, Math.max(0, (value - from) / size));
+  const along = (value: number, from: number, size: number) =>
+    Math.min(1, Math.max(0, (value - from) / size));
   switch (edge) {
     case 0:
       return along(lon, west, width);
@@ -798,7 +803,11 @@ const LAND_WITNESS_MIN = 20;
  * becomes an area by being closed against something, and `closeAgainstViewport`
  * is that, checked afterwards against `options.onLand`.
  */
-export function prepareLand(lines: Coord[][], request: CoastlineRequest, options: LandOptions = {}): Coord[][] {
+export function prepareLand(
+  lines: Coord[][],
+  request: CoastlineRequest,
+  options: LandOptions = {},
+): Coord[][] {
   const toleranceM = toleranceMetres(request.bbox, request.widthPx);
   const midLat = (request.bbox[1] + request.bbox[3]) / 2;
   const { dLat, dLon } = degreesFor(toleranceM, midLat);

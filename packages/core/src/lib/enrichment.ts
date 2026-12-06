@@ -31,7 +31,7 @@ export interface Enrichment {
     docText: string,
     chunkHeading: string,
     chunkContent: string,
-    docSummary?: string | null
+    docSummary?: string | null,
   ): Promise<string>;
 }
 
@@ -88,7 +88,13 @@ export function outlineOf(docText: string): string {
   // Take from both ends in turn while the result, marker included, still fits.
   for (let fromFront = true; i <= j; fromFront = !fromFront) {
     const next = fromFront ? sections[i] : sections[j];
-    const trial = [...head, ...(fromFront ? [next] : []), marker(j - i), ...(fromFront ? [] : [next]), ...tail];
+    const trial = [
+      ...head,
+      ...(fromFront ? [next] : []),
+      marker(j - i),
+      ...(fromFront ? [] : [next]),
+      ...tail,
+    ];
     if (!fits(trial)) break;
     if (fromFront) head.push(sections[i++]);
     else tail.unshift(sections[j--]);
@@ -100,7 +106,8 @@ export function outlineOf(docText: string): string {
 function sectionHeadings(docText: string): Array<{ at: number; text: string }> {
   const found: Array<{ at: number; text: string }> = [];
   const pattern = /^##[ \t]+(.+?)[ \t]*$/gm;
-  for (let m = pattern.exec(docText); m; m = pattern.exec(docText)) found.push({ at: m.index, text: m[1] });
+  for (let m = pattern.exec(docText); m; m = pattern.exec(docText))
+    found.push({ at: m.index, text: m[1] });
   return found;
 }
 
@@ -165,7 +172,7 @@ export function documentForChunk(
   docText: string,
   chunkContent: string,
   chunkHeading: string,
-  docSummary?: string | null
+  docSummary?: string | null,
 ): string {
   if (docText.length <= CONTEXT_DOCUMENT_BUDGET) return docText;
 
@@ -192,7 +199,7 @@ export function createEnrichment(provider: CompletionProvider): Enrichment {
   async function describeAsset(
     buffer: Uint8Array,
     mimeType: string,
-    context: string
+    context: string,
   ): Promise<string | null> {
     if (!provider.capabilities.vision) return null;
 
@@ -214,7 +221,7 @@ export function createEnrichment(provider: CompletionProvider): Enrichment {
     docText: string,
     chunkHeading: string,
     chunkContent: string,
-    docSummary?: string | null
+    docSummary?: string | null,
   ): Promise<string> {
     const document = documentForChunk(docText, chunkContent, chunkHeading, docSummary);
     const text = await provider.complete({
