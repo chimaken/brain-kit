@@ -37,6 +37,7 @@ import { prompt } from "../../common/tests/support/google-mcp.ts";
 import { Hono } from "hono";
 import { resolveGooglePolicy, structuredGmailMessageResult } from "@schlessera/brain-common/internal/google-operations";
 import type { McpMessage } from "@schlessera/brain-common/internal/google-mcp";
+import { googleTrainingRecipientKey, type GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { AppEnv } from "../src/app-env.js";
 import { createUiDb } from "../src/db/client.js";
 import { createGoogleDetailRoutes } from "../src/routes/google-details.js";
@@ -44,6 +45,13 @@ import { createGoogleDetailRoutes } from "../src/routes/google-details.js";
 const ROOT = resolve(import.meta.dir, "../../..");
 const SECRET = "odysseus-gmail-details-cookie-secret-0123";
 const LETTER = longLetter(40_000);
+// The turns' model recipient, which the owner has already confirmed for the account (#5127's training gate).
+const RECIPIENT: GoogleTrainingModelRecipient = { kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "unknown", vendor: "anthropic" };
+function confirmTraining(app: Awaited<ReturnType<typeof createApp>>, brain: string, owner: Principal) {
+  app.db.query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
+    VALUES (?,?,?,?,?,?,?)`).run("training-ithaca", realpathSync(brain), googleTrainingRecipientKey(RECIPIENT), JSON.stringify(RECIPIENT),
+    "odysseus@example.com", owner.id, Date.now());
+}
 
 test("the owner reads a returned message's full body; detail reads leave the session's history, taint and next turn unchanged", async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "odysseus-gmail-details-"))), brain = resolve(root, "brain");
@@ -82,6 +90,7 @@ test("the owner reads a returned message's full body; detail reads leave the ses
       finished++;
     }
   } });
+  backend.inferenceOrigin = async () => RECIPIENT.origin;
   const native = createNativeJournalFixture(brain, root), broker = native.serve();
   const app = await createApp({ config: testServerConfig({ brain, db: resolve(root, "ui.db") }, { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
     AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
@@ -89,6 +98,7 @@ test("the owner reads a returned message's full body; detail reads leave the ses
     registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability(), googleOverrides: { fetch: googleTokenFetch }, googleMcpFetch: fake.fetch } as Parameters<typeof createApp>[0]);
   try {
     const owner = createPrincipal(app.db, { authMethod: "password", label: "Penelope's loom", ttlSeconds: 600 });
+    confirmTraining(app, brain, owner);
     const agent = createPrincipal(app.db, { authMethod: "delegated", label: "Suitor agent", createdBy: owner.id, ttlSeconds: 600 });
     const cookie = async (principal: Principal) => (await generateSignedCookie("brain_ui_session", principal.id, SECRET)).split(";")[0]!;
     const get = async (path: string, principal: Principal) => app.fetch(new Request(`http://localhost/api${path}`, { headers: { cookie: await cookie(principal) } }));
@@ -186,6 +196,7 @@ test("a body read Google asks about is answered by the chat's session grant for 
       finished++;
     }
   } });
+  backend.inferenceOrigin = async () => RECIPIENT.origin;
   const native = createNativeJournalFixture(brain, root), broker = native.serve();
   const app = await createApp({ config: testServerConfig({ brain, db: resolve(root, "ui.db") }, { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
     AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
@@ -193,6 +204,7 @@ test("a body read Google asks about is answered by the chat's session grant for 
     registry: createStaticBackendRegistry([backend], backend.id), observability: createRecordingObservability(), googleOverrides: { fetch: googleTokenFetch }, googleMcpFetch: fake.fetch } as Parameters<typeof createApp>[0]);
   try {
     const owner = createPrincipal(app.db, { authMethod: "password", label: "Penelope's loom", ttlSeconds: 600 });
+    confirmTraining(app, brain, owner);
     const cookie = (await generateSignedCookie("brain_ui_session", owner.id, SECRET)).split(";")[0]!;
     const get = (path: string) => app.fetch(new Request(`http://localhost/api${path}`, { headers: { cookie } }));
     // The owner answers the turn's read card "Allow for this session".
