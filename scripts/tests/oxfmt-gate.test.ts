@@ -4,9 +4,19 @@
  * spawned `bun x` into a package-script lookup.
  */
 import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  linkSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { batches, OXFMT_EXCLUSIONS, oxfmtFiles, runOxfmt } from "../check-oxfmt";
 import { git } from "../lib/git";
 import { listTree } from "../lib/source";
@@ -83,6 +93,105 @@ test("oxfmt checks and formats listed JS/TS sources even when a local formatter 
 test("oxfmt gate refuses an empty scope instead of passing silently", () => {
   const dir = fixtureRepo();
   expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN], scope: [] }), "EMPTY_SCOPE_REFUSED").toBe(1);
+});
+
+test.each(["file", "directory"] as const)(
+  "a %s symlink leaves an excluded formatter fixture intact",
+  (kind) => {
+    const dir = fixtureRepo();
+    const base = "packages/core/src";
+    const fixture = `${base}/fixtures/odysseus.ts`;
+    const source = kind === "file" ? `${base}/odysseus.ts` : `${base}/redirect/odysseus.ts`;
+    const input = "export const   port='Ithaca';\n";
+    mkdirSync(join(dir, base, "fixtures"));
+    writeFileSync(join(dir, fixture), input);
+    if (kind === "file") {
+      symlinkSync("./fixtures/odysseus.ts", join(dir, source), "file");
+      git(dir, ["add", "--force", "--", source, fixture]);
+    } else {
+      const redirect = join(dir, base, "redirect");
+      mkdirSync(redirect);
+      writeFileSync(join(dir, source), input);
+      git(dir, ["add", "--force", "--", source, fixture]);
+      rmSync(redirect, { recursive: true });
+      symlinkSync("./fixtures", redirect, "dir");
+    }
+    expect(oxfmtFiles(dir)).toEqual([source]);
+    const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+    const contents = readFileSync(join(dir, fixture), "utf8");
+    expect({ status, contents }, "LINKED_EXCLUSION_STAYS_INTACT").toEqual({
+      status: 1,
+      contents: input,
+    });
+  },
+);
+
+test("formatting an in-scope target preserves its symlink", () => {
+  const dir = fixtureRepo();
+  const source = "packages/core/src/ithaca.ts";
+  const alias = "packages/core/src/odysseus.ts";
+  writeFileSync(join(dir, source), "export const   port='Ithaca';\n");
+  symlinkSync("./ithaca.ts", join(dir, alias), "file");
+  git(dir, ["add", "--", source, alias]);
+
+  expect(oxfmtFiles(dir)).toEqual([source, alias]);
+  expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] })).toBe(0);
+  expect(readFileSync(join(dir, source), "utf8")).toBe('export const port = "Ithaca";\n');
+  expect(lstatSync(join(dir, alias)).isSymbolicLink()).toBe(true);
+});
+
+test("the formatter leaves files inside a substituted source directory untouched", () => {
+  const dir = fixtureRepo();
+  const source = "packages/core/src/odysseus.ts";
+  writeFileSync(join(dir, source), "export const port = 'Ithaca';\n");
+  git(dir, ["add", "--", source]);
+  rmSync(join(dir, source));
+  mkdirSync(join(dir, source));
+  const data = join(dir, source, "ports.json");
+  const input = '{ "port":"Ithaca" }\n';
+  writeFileSync(data, input);
+  const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+  expect({ status, contents: readFileSync(data, "utf8") }, "SOURCE_DIRECTORY_STAYS_INTACT").toEqual(
+    {
+      status: 1,
+      contents: input,
+    },
+  );
+});
+
+test("an excluded fixture sharing a source inode stays intact", () => {
+  const dir = fixtureRepo();
+  const base = "packages/core/src";
+  const fixture = join(dir, base, "fixtures", "odysseus.ts");
+  const source = join(dir, base, "odysseus.ts");
+  const input = "export const   port='Ithaca';\n";
+  mkdirSync(join(dir, base, "fixtures"));
+  writeFileSync(fixture, input);
+  linkSync(fixture, source);
+  git(dir, ["add", "--force", "--", source, fixture]);
+  const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+  expect(
+    { status, contents: readFileSync(fixture, "utf8") },
+    "HARD_LINKED_FIXTURE_STAYS_INTACT",
+  ).toEqual({
+    status: 1,
+    contents: input,
+  });
+});
+
+test("generated TypeScript uses Bun when Node is absent from PATH", () => {
+  const dir = fixtureRepo();
+  const module = pathToFileURL(join(ROOT, "scripts/check-oxfmt.ts")).href;
+  const source = `const { formatGeneratedTypeScript } = await import(${JSON.stringify(module)});
+    process.stdout.write(formatGeneratedTypeScript(${JSON.stringify(ROOT)}, "odysseus.ts", "export const   port='Ithaca';\\n"));`;
+  const child = Bun.spawnSync([process.execPath, "--no-env-file", "-e", source], {
+    cwd: ROOT,
+    env: { ...process.env, PATH: dir },
+    stderr: "pipe",
+    stdout: "pipe",
+  });
+  expect(child.exitCode, "BUN_FORMATTER_EXIT").toBe(0);
+  expect(child.stdout.toString()).toBe('export const port = "Ithaca";\n');
 });
 
 test("batches preserve listing order and stay within the byte limit", () => {

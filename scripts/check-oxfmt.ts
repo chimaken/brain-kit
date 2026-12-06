@@ -7,6 +7,7 @@
 // (#5064) rather than oxfmt's own directory walk so local runs and CI check
 // the exact same set.
 
+import { lstatSync, realpathSync } from "node:fs";
 import { devNull } from "node:os";
 import { join, resolve } from "path";
 import { listTree } from "./lib/source";
@@ -92,7 +93,7 @@ function formatterConfigArgs(root: string): string[] {
 export function formatGeneratedTypeScript(root: string, file: string, source: string): string {
   const formatter = join(root, "node_modules/.bin/oxfmt");
   const result = Bun.spawnSync(
-    [formatter, ...formatterConfigArgs(root), "--stdin-filepath", file],
+    [process.execPath, formatter, ...formatterConfigArgs(root), "--stdin-filepath", file],
     { stdin: Buffer.from(source), stderr: "pipe" },
   );
   if (result.exitCode !== 0) {
@@ -121,7 +122,32 @@ export function runOxfmt(
   }
   const command = options.binary ?? ["bun", "x", "oxfmt"];
   const configArgs = formatterConfigArgs(root);
-  const pathBatches = batches(files.map((file) => `./${file}`));
+  const canonicalRoot = realpathSync(root);
+  const selectedPaths = new Set(files.map((file) => join(canonicalRoot, file)));
+  const directPaths: string[] = [];
+  for (const file of files) {
+    const path = join(canonicalRoot, file);
+    const target = realpathSync(path);
+    if (!selectedPaths.has(target)) {
+      console.error(`check-oxfmt: ${file} links outside the selected source files.`);
+      return 1;
+    }
+    // An in-scope alias is covered by formatting its already selected target.
+    if (path !== target) continue;
+    const source = lstatSync(path);
+    if (!source.isFile()) {
+      console.error(`check-oxfmt: expected a regular source file at ${file}.`);
+      return 1;
+    }
+    if (mode === "write" && source.nlink > 1) {
+      console.error(
+        `check-oxfmt: ${file} shares an inode with another path. Formatting requires a separate source file.`,
+      );
+      return 1;
+    }
+    directPaths.push(`./${file}`);
+  }
+  const pathBatches = batches(directPaths);
   const invoke = (flag: "--check" | "--write", quiet = false): number => {
     let code = 0;
     for (const batch of pathBatches) {
