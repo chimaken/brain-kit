@@ -1,19 +1,21 @@
 import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { DEFAULT_PROFILES } from "../src/profiles.js";
-import { providerTools, body, bytes, captureOffline, canonicalMessageContent, newest, sentMessages, withoutMessageCacheControls, type Exchange, history, identical, identicalSystemPromptOptions, main, noInternalNotes, pairs, system, type Captures } from "../../../tests/helpers/provider-history.js";
+import { providerTools, discoveredToolNames, body, bytes, captureOffline, canonicalMessageContent, newest, sentMessages, withoutMessageCacheControls, type Exchange, history, identical, identicalSystemPromptOptions, main, noInternalNotes, pairs, system, type Captures } from "../../../tests/helpers/provider-history.js";
 import { TOOL_SCENARIOS } from "../../../tests/fixtures/provider-history-scenarios.js";
 
 /** This backend's own plain-history scenarios; the host-tool ones are shared with the other backend. */
 const PLAIN_SCENARIOS = ["control", "repository", "facts", "posture", "promotion", "title", "datatree", "safety", "budget"];
+/** First-party relayed bridged scenarios with tool discovery on the managed worker path (#4306). */
+const RELAY_SCENARIOS = ["discovery"];
 
 let captures: Captures;
 beforeAll(async () => { captures = await captureOffline(join(import.meta.dir, "fixtures/provider-history-probe.ts")); }, 180_000);
 
 test("Claude captures three real resumed interactive turns and a tool result", () => {
-  expect(Object.keys(captures).sort(), "EVERY_SHARED_SCENARIO_CAPTURED").toEqual([...TOOL_SCENARIOS, ...PLAIN_SCENARIOS].sort());
+  expect(Object.keys(captures).sort(), "EVERY_SHARED_SCENARIO_CAPTURED").toEqual([...TOOL_SCENARIOS, ...PLAIN_SCENARIOS, ...RELAY_SCENARIOS].sort());
   for (const [name, capture] of Object.entries(captures)) {
-    if (TOOL_SCENARIOS.includes(name)) continue;
+    if (TOOL_SCENARIOS.includes(name) || RELAY_SCENARIOS.includes(name)) continue;
     expect(capture.sessions).toHaveLength(3);
     expect(new Set(capture.sessions).size).toBe(1);
     expect(main(capture).map(e => e.turn)).toEqual([0, 0, 1, 2]);
@@ -272,4 +274,78 @@ test("the guard's string equivalence is one non-empty text block with the same t
     ["extra field", { role: "system", content: [{ type: "text", text: "Ithaca", citations: [] }] }]] as const)
     expect(() => history(...pair(resent)), `STRICT_${label}`).toThrow("messages turn 0 -> 0");  // Text blocks are never empty, so an empty string has no block form.
   expect(canonicalMessageContent([{ role: "system", content: "" }]), "EMPTY_STRING_STAYS_AS_SENT").toEqual([{ role: "system", content: "" }]);
+});
+
+// #4306: first-party bridged tool search through the real managed Claude
+// worker, loopback inference relay, and sandboxed brain MCP forwarder.
+test("#4306 managed Claude worker relay keeps inline reads and bridge tools, defers brain_graph, and preserves prefix across discovery and resume", () => {
+  const capture = captures.discovery!;
+  const exchanges = main(capture);
+  expect(capture.sessions, "WORKER_RELAY_THREE_RESUMED_TURNS").toHaveLength(3);
+  expect(new Set(capture.sessions).size, "WORKER_RELAY_SINGLE_SESSION").toBe(1);
+  expect(exchanges.map(exchange => exchange.turn), "WORKER_RELAY_DISCOVERY_READ_AND_TWO_RESUMES").toEqual([0, 0, 0, 1, 2]);
+  expect(exchanges.every(exchange => exchange.path === "/v1/messages")).toBe(true);
+  expect(capture.qualification!.brainBridgeInventory, "WORKER_RELAY_CORE_ONLY_INVENTORY").toBe("core-only");
+  expect(Number(capture.qualification!.workerLaunches), "WORKER_RELAY_REAL_MANAGED_WORKERS_STARTED").toBe(6);
+  const first = body(exchanges[0]!), second = body(exchanges[1]!);
+  expect(first.model, "WORKER_RELAY_PRODUCTION_MODEL").toBe(DEFAULT_PROFILES[0]!.model);
+  expect(first.tools.some((tool: any) => tool.name === "ToolSearch"), "WORKER_RELAY_TOOL_SEARCH_PRESENT").toBe(true);
+  const coreReads = ["brain_context", "brain_list", "brain_read", "brain_read_many", "brain_search"].map(name => `mcp__brain__${name}`);
+  expect(first.tools.filter((tool: any) => tool.name.startsWith("mcp__brain__")).map((tool: any) => tool.name).sort(), "WORKER_RELAY_FIVE_CORE_READS_ONLY_INITIALLY")
+    .toEqual(coreReads);
+  const hostTools = [
+    "show_block", "propose_policy_change", "get_current_location", "ask_user", "ask_user_list",
+    "ask_user_rank", "ask_user_form", "request_image_mask", "request_image_markup", "query_activity",
+    "turn_temp", "inbox_list", "inbox_get", "inbox_add", "resolve_action",
+    "complete_share", "reference_source", "reference_worktree", "reference_read", "brain_compute_health",
+    "brain_compute_plan", "brain_compute_run", "brain_compute_status", "brain_compute_cancel", "brain_compute_collect",
+    "brain_apify_availability", "brain_apify_approvals", "brain_apify_revoke", "brain_apify_discover", "brain_apify_inspect",
+    "brain_apify_prepare", "brain_apify_run", "brain_apify_status", "brain_apify_results", "brain_apify_abort",
+    "brain_github_issue_read", "brain_github_issue_search", "brain_github_issue_create", "brain_github_issue_comment", "read_attachment",
+    "brain_add", "brain_update", "brain_archive", "write_file", "edit_file",
+    "apply_staged_changes", "brain_read_base",
+  ].map(name => `mcp__brain-ui__${name}`).sort();
+  expect(first.tools.filter((tool: any) => tool.name.startsWith("mcp__brain-ui__")).map((tool: any) => tool.name).sort(), "WORKER_RELAY_EVERY_HOST_BRIDGE_TOOL_INLINE")
+    .toEqual(hostTools);
+  for (const name of [...coreReads, ...hostTools]) {
+    const definition = first.tools.find((tool: any) => tool.name === name);
+    expect(definition, `WORKER_RELAY_INLINE_DEFINITION_${name}`).toBeDefined();
+    expect(definition.defer_loading, `WORKER_RELAY_NOT_DEFERRED_${name}`).not.toBe(true);
+  }
+  const prior = new Set(first.tools.map((tool: any) => tool.name));
+  const added = second.tools.filter((tool: any) => !prior.has(tool.name));
+  expect(added.map((tool: any) => ({ name: tool.name, defer_loading: tool.defer_loading })), "WORKER_RELAY_ONLY_DEFERRED_GRAPH_ADDED")
+    .toEqual([{ name: "mcp__brain__brain_graph", defer_loading: true }]);
+  expect(discoveredToolNames(exchanges[0]!, exchanges[1]!), "WORKER_RELAY_GRAPH_REFERENCED_BY_TOOL_SEARCH").toEqual(["mcp__brain__brain_graph"]);
+  const forwardedRead = JSON.stringify(newest(exchanges[2]!));
+  expect(forwardedRead, "WORKER_RELAY_FORWARDED_CORE_READ_SUCCEEDS").toContain("Odysseus repairs the raft.");
+  expect(forwardedRead, "WORKER_RELAY_FORWARDED_CORE_READ_NOT_ERROR").not.toContain('"is_error":true');
+  for (const [a, b] of pairs(capture)) {
+    providerTools(a, b, "WORKER_RELAY_PROVIDER_TOOLS");
+    identical(system(a), system(b), "WORKER_RELAY_SYSTEM_STABLE");
+    history(a, b);
+  }
+  identicalSystemPromptOptions(capture.appends, "WORKER_RELAY_SYSTEM_OPTION_STABLE");
+  noInternalNotes(capture);
+});
+
+test("#4306 providerTools enforces referenced deferred discovery and prior byte/order rules", () => {
+  const baseTools = [{ name: "Read", description: "read" }, { name: "mcp__brain__brain_read", description: "brain read" }];
+  const graph = { name: "mcp__brain__brain_graph", description: "graph", defer_loading: true };
+  const searchCall = { role: "assistant", content: [{ type: "tool_use", id: "toolu_search", name: "ToolSearch", input: { query: "select:mcp__brain__brain_graph" } }] };
+  const searchResult = { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_search", content: [{ type: "tool_reference", tool_name: "mcp__brain__brain_graph" }] }] };
+  const before: Exchange = { turn: 0, path: "/v1/messages", main: true, raw: JSON.stringify({ tools: baseTools, messages: [{ role: "user", content: "Odysseus asks." }] }), answer: searchCall };
+  const nextWith = (tools: unknown[]): Exchange => ({ turn: 0, path: "/v1/messages", main: true, raw: JSON.stringify({ tools, messages: [{ role: "user", content: "Odysseus asks." }, searchCall, searchResult] }), answer: { role: "assistant", content: [{ type: "text", text: "Done." }] } });
+  // Referenced deferred insertion (at any position) preserving prior bytes and relative order passes.
+  expect(() => providerTools(before, nextWith([baseTools[0], graph, baseTools[1]]), "REFERENCED_DEFERRED_INSERTION")).not.toThrow();
+  // Unreferenced extra tool fails.
+  expect(() => providerTools(before, nextWith([...baseTools, graph, { name: "mcp__brain__brain_stats", description: "stats", defer_loading: true }]), "UNREFERENCED_EXTRA_TOOL")).toThrow();
+  // Non-deferred discovered tool fails.
+  expect(() => providerTools(before, nextWith([...baseTools, { ...graph, defer_loading: false }]), "NON_DEFERRED_DISCOVERED_TOOL")).toThrow();
+  // Reordered prior tools fail.
+  expect(() => providerTools(before, nextWith([baseTools[1], baseTools[0], graph]), "REORDERED_PRIOR_TOOLS")).toThrow();
+  // Edited prior tool fails.
+  expect(() => providerTools(before, nextWith([{ ...baseTools[0], description: "changed" }, baseTools[1], graph]), "EDITED_PRIOR_TOOL")).toThrow();
+  // Removed prior tool fails.
+  expect(() => providerTools(before, nextWith([baseTools[0], graph]), "REMOVED_PRIOR_TOOL")).toThrow();
 });

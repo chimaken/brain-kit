@@ -1,11 +1,18 @@
 import { watchdogMs } from "../../../../scripts/test-deadlines.js";
+import { until } from "../../../../tests/helpers/until.js";
 /** The caller confines the SDK, bundled CLI and every tool to loopback. */
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, linkSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join, resolve } from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
+import { openDatabase } from "@schlessera/brain/internal";
+import { INFERENCE_PLACEHOLDER, launchLimits, processStateLedger, resolveTurnTempLimits, restrictedReadPaths, startInferenceRelay } from "@schlessera/brain-host-runtime/internal";
+import { createKeyedLock } from "@schlessera/brain-ui-sdk/server";
+import { brainInventoryEntry, probeBrainBridgeInventory } from "../../src/brain-tool-forwarder.js";
 import { createClaudeSdkTurn } from "../../src/sdk-options.js";
 import { createClaudeBackend } from "../../src/backend.js";
 import { DEFAULT_PROFILES } from "../../src/profiles.js";
+import { createTurnLockBinding } from "../../src/turn-lock.js";
 import { historyHost } from "../../../../tests/fixtures/provider-history-host.js";
 import { createFixtureWorkerStartupView, prepareFixtureWorkerSandbox } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { replaceNativeStartupAcquisitionForFixture } from "../../../ui-server/tests/helpers/fixture-native-startup.js";
@@ -20,9 +27,16 @@ const scratch = process.argv[2]!;
  * received, so the guard holds the request shape production actually sends.
  */
 const PRODUCTION_MODEL = DEFAULT_PROFILES[0]!.model!;
+const CANONICAL_MCP = JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } });
+const sdkRequire = createRequire(createRequire(import.meta.url).resolve("@anthropic-ai/claude-agent-sdk"));
+const CLAUDE_BINARY = [
+  `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}/claude`,
+  `@anthropic-ai/claude-agent-sdk-${process.platform}-${process.arch}-musl/claude`,
+].map(id => { try { return sdkRequire.resolve(id); } catch { return undefined; } }).find((path): path is string => path !== undefined)!;
 const captures: Captures = {};
 let capture: HistoryCapture;
 let turnIndex = 0, sequence = 0, turnOpen = false;
+let discoveryQueue: Array<{ name: string; input: object }> = [];
 let scenario = "";
 let brain = "";
 const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) {
@@ -30,9 +44,12 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) 
   if (path !== "/v1/messages") return Response.json({});
   const raw = await request.text(), body = JSON.parse(raw);
   const main = body.tools?.some((tool: any) => tool.name === "Read") === true;
-  const tool = main && (TOOL_SCENARIOS.includes(scenario) ? turnOpen : sequence++ === 0);
+  const discoveryStep = scenario === "discovery" && main ? discoveryQueue.shift() : undefined;
+  const tool = scenario === "discovery" ? discoveryStep !== undefined : main && (TOOL_SCENARIOS.includes(scenario) ? turnOpen : sequence++ === 0);
   if (main) turnOpen = false;
-  const content = tool ? [scenario === "compute"
+  const content = discoveryStep
+    ? [{ type: "tool_use", id: `toolu_odysseus_discovery_${capture.exchanges.length}`, ...discoveryStep }]
+    : tool ? [scenario === "compute"
     ? { type: "tool_use", id: `toolu_odysseus_${turnIndex}`, name: "mcp__brain-ui__brain_compute_status", input: { job: "cj_ithaca" } }
     : scenario === "immutable"
     ? { type: "tool_use", id: `toolu_odysseus_${turnIndex}`, name: "mcp__brain-ui__reference_read", input: { repository: "https://github.com/odysseus/ithaca", revision: "main", path: "README.md", offset: 0, maximum: 64 } }
@@ -137,5 +154,89 @@ try {
     }
     capture.budgets = hosted.receipts();
   } finally { await hosted.close(); }
+  // #4306: first-party bridged tool search through the real managed Claude
+  // worker, loopback inference relay, and sandboxed brain MCP forwarder.
+  scenario = "discovery";
+  brain = fixtureBrain(scratch, scenario);
+  mkdirSync(join(brain, "node_modules/.bin"), { recursive: true });
+  mkdirSync(join(brain, "node_modules/@schlessera"), { recursive: true });
+  symlinkSync(resolve("packages/core"), join(brain, "node_modules/@schlessera/brain"));
+  writeFileSync(join(brain, ".mcp.json"), CANONICAL_MCP);
+  const brainCli = resolve("packages/core/src/cli/brain.ts");
+  const brainEntry = join(brain, "node_modules/.bin/brain");
+  writeFileSync(brainEntry, `#!/usr/bin/env bun\nimport ${JSON.stringify(brainCli)};\n`);
+  chmodSync(brainEntry, 0o755);
+  openDatabase(join(brain, ".brain-index/brain.db")).close();
+  const discoveryHome = join(scratch, "home-discovery");
+  mkdirSync(join(discoveryHome, ".claude"), { recursive: true });
+  const relay = startInferenceRelay({ upstream: server.url.origin, routes: ["/v1/messages"], credentials: { "x-api-key": "offline-odysseus" } });
+  linkSync(relay.socketPath, join(relay.dir, "inference.sock"));
+  const proxy = Bun.serve({ unix: join(relay.dir, "proxy.sock"), fetch() { return new Response("Unused fixture proxy", { status: 403 }); } });
+  chmodSync(join(relay.dir, "proxy.sock"), 0o600);
+  const discoveryReadPaths = restrictedReadPaths([
+    CLAUDE_BINARY, brainCli, brainEntry, brainInventoryEntry(), resolve("packages/core/package.json"),
+  ]);
+  capture = captures[scenario] = { sessions: [], exchanges: [], appends: [], qualification: { workerLaunches: 0 } };
+  try {
+    let sessionId: string | undefined;
+    let brainBridgeInventory: "core-only" | "module-tools" | "unavailable" | undefined;
+    for (turnIndex = 0; turnIndex < 3; turnIndex++) {
+      discoveryQueue = turnIndex === 0 ? [
+        { name: "ToolSearch", input: { query: "select:mcp__brain__brain_graph", max_results: 1 } },
+        { name: "mcp__brain__brain_read", input: { path: "notes/raft.md" } },
+      ] : [];
+      const controller = new AbortController();
+      const view = createFixtureWorkerStartupView(brain);
+      const sandbox = { ...prepareFixtureWorkerSandbox(brain, { profile: "strict", areas: [] }), readPaths: discoveryReadPaths };
+      const hostInference = { proxyDir: relay.dir, placeholders: { ANTHROPIC_API_KEY: INFERENCE_PLACEHOLDER } };
+      const turnEnvironment = {
+        HOME: discoveryHome, CLAUDE_CONFIG_DIR: join(discoveryHome, ".claude"),
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+      };
+      const turnLock = createTurnLockBinding({ turn: { pendingReleases: new Map(), ended: false }, writeLock: createKeyedLock(), lockWaitMs: 1000, log() {} });
+      const timer = setTimeout(() => controller.abort(), watchdogMs(45_000));
+      let turn: ReturnType<typeof createClaudeSdkTurn> | undefined;
+      try {
+        if (turnIndex === 0) {
+          brainBridgeInventory = await probeBrainBridgeInventory({
+            brainPath: brain, exec: {}, sandbox, startupView: view,
+            env: { PATH: process.env.PATH, ...turnEnvironment },
+            limits: launchLimits({}), turnTempLimits: resolveTurnTempLimits({}),
+            req: { bridge: {} } as never, egress: hostInference, credentialEnv: [],
+          }, controller.signal);
+          capture.qualification!.brainBridgeInventory = brainBridgeInventory;
+        }
+        turn = createClaudeSdkTurn({
+          backend: { brainPath: brain },
+          brainBridgeInventory,
+          hostInference,
+          turnEnvironment,
+          req: {
+            prompt: `Odysseus checks voyage step ${turnIndex}.`, sessionId, signal: controller.signal,
+            turnId: `odysseus-discovery-${turnIndex}`, applicationAuthority: "server",
+            workerStartupView: view, workerSandbox: sandbox,
+            workerStarted() { capture.qualification!.workerLaunches = Number(capture.qualification!.workerLaunches ?? 0) + 1; },
+            bridge: { emit() {}, checkpointPermission() {}, async requestPermission() { return { behavior: "allow" as const }; },
+              async proposePolicyChange() { throw new Error("Unused fixture capability"); } },
+          },
+          profile: { id: "fixture", label: "Fixture", model: PRODUCTION_MODEL, billing: "api", requiredEnvKeys: [], buildEnv: () => ({}) },
+          abortController: controller, allowedTools: ["Read"], confirmPatterns: [], turnLock, log() {},
+        });
+        capture.appends.push(turn.options.systemPrompt);
+        turn.startBrainTools?.();
+        let success = false;
+        for await (const message of query({ prompt: turn.prompt, options: turn.options })) {
+          if (message.type === "assistant") for (const block of message.message.content) if (block.type === "text") turn.observeAnswerText(block.text);
+          if (message.type === "result") {
+            if (message.subtype !== "success") throw new Error(JSON.stringify(message));
+            sessionId = message.session_id; success = true;
+          }
+        }
+        if (!success || !sessionId) throw new Error("Missing successful SDK session result");
+        capture.sessions.push(sessionId);
+      } finally { clearTimeout(timer); await turn?.finishWorker(); turnLock.close(); view.cleanup(); }
+    }
+    await until(() => processStateLedger().turnTempHeld === 0, "bridge cleanup settled", 10_000);
+  } finally { proxy.stop(true); relay.stop(); }
   writeFileSync(join(scratch, "requests.json"), JSON.stringify(captures));
 } finally { restore(); server.stop(true); }
