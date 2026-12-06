@@ -446,8 +446,12 @@ A Gmail write needs a connection made with `--write`. On a read-only
 connection, `brain google gmail modify` and `gmail draft create`, and every
 hosted Gmail write tool, refuse `unavailable` / `write_scope_missing` before
 any ledger entry, card or Google request; the message says to run
-`brain google connect --write`. Reads work on either connection, and status
-reports the grant's state as `scopes.write`.
+`brain google connect --write`. `brain google` checks the scope when the write
+starts, so a reconnect while it runs does not stop it; the host reads the
+account again after recording and before sending (see the integration
+contract).
+Reads work on either connection, and status reports the grant's state as
+`scopes.write`.
 
 For a remote shell, `connect --remote` prints the URL and saves an encrypted,
 mode-0600 attempt for ten minutes. Finish with the same command plus
