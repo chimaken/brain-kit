@@ -193,6 +193,20 @@ export function observationRunTimeout(sizes?: ObservationTree): number {
   return Math.max(5_100_000, sizes ? treeWatchdogBase(sizes) * 15 : 0);
 }
 
+/**
+ * Fixture principal lifetime in seconds (#4384). Default qualification stays at
+ * 3600 s; observation-timing runs exceed the effective per-test timeout
+ * (including large-tree scaling and any load deadline factor).
+ */
+export function observationPrincipalTtlSeconds(
+  observationTiming: boolean,
+  sizes?: ObservationTree,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+  if (!observationTiming) return 3600;
+  return Math.max(3600, Math.ceil(watchdogMs(observationRunTimeout(sizes), env) / 1000) + 300);
+}
+
 /** Workspace admission mode for the observation-timing harbour turns (#4383). */
 export type HarbourWorkspaceMode = "code-changes" | "inspect";
 
