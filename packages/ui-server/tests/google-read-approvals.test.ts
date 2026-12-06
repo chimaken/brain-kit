@@ -46,7 +46,7 @@ function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefi
     answeredFails: false,
     status: { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true },
       account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus };
-  const cards: PermissionRequest[] = [], events: GoogleReadAnswered[] = [], audits: GoogleCallAudit[] = [], reports: string[] = [];
+  const cards: PermissionRequest[] = [], events: GoogleReadAnswered[] = [], deliveries: GoogleReadAnswered[] = [], audits: GoogleCallAudit[] = [], reports: string[] = [];
   // A write the database refuses (#5268 review F1). Its message quotes mail, so a report must never repeat it.
   const refused = () => Promise.reject(Object.assign(new Error("Disk full while writing Penelope's letter"), { name: "SQLiteError", code: "SQLITE_FULL" }));
   // Wrapped on the store itself, so a test's spy on `h.store` still reaches the host.
@@ -74,7 +74,7 @@ function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefi
     untrusted: async () => { if (state.taintFails) throw new Error("The taint ledger is full."); },
     // Without the record (#5268): a host with no chat state to keep names in, so nothing can name a later read's mail.
     readApprovals: options.record === false ? undefined : { store, brainId: "ithaca", hostEpoch: state.epoch, policyHash: () => state.hash,
-      answered: answer => { if (state.answeredFails) throw new Error("The herald lost the way to the hall"); events.push(answer); } } });
+      answered: answer => { deliveries.push(answer); if (state.answeredFails) throw new Error("The herald lost the way to the hall"); events.push(answer); } } });
   let tools = host();
   const turn = (overrides: Partial<GoogleToolsTurn> = {}): GoogleToolsTurn => {
     const hash = state.hash;
@@ -90,7 +90,7 @@ function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefi
   const resetPrompts = () => counts.clear();
   const rows = () => db.query("SELECT * FROM google_read_grants").all() as { id: string; answered_count: number }[];
   const answers = () => fake.requests.filter(r => r.params.inputResponses).map(r => r.params);
-  return { db, owner, store, state, cards, events, audits, reports, fake, tools, turn, read, search, thread, message, gaps, resetPrompts, rows, answers,
+  return { db, owner, store, state, cards, events, deliveries, audits, reports, fake, tools, turn, read, search, thread, message, gaps, resetPrompts, rows, answers,
     decide: (next: typeof decide) => { decide = next; }, restart: async () => { state.epoch = "ithaca-host-next"; tools = host(); await store.clearOldEpochs(state.epoch); } };
 }
 
@@ -814,6 +814,7 @@ for (const path of ["grant", "search hit"] as const)
     const h = harness({ incompleteSearch: path === "search hit" });
     const before = path === "grant" ? await grantSession(h) : null;
     h.state.answeredFails = true;
+    const tried = h.deliveries.length;
     const result = path === "grant" ? await h.read() : await h.search();
     const answeredBy = path === "grant" ? { kind: "grant" as const, id: before!.grants[0] } : { kind: "search" as const };
     expect(h.audits.at(-1)?.approvals?.at(-1), `GOOGLE_DELIVERY_FAILURE_AUDIT [${row}]`).toEqual({ tool: "get_thread", answeredBy: answeredBy.kind, choice: "ALLOW_ONCE", reason: null });
@@ -822,6 +823,8 @@ for (const path of ["grant", "search hit"] as const)
       ["get_thread", { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } }],
     ]);
     expect(h.events, `GOOGLE_DELIVERY_FAILURE_NOTHING_DELIVERED [${row}]`).toEqual([]);
+    // The delivery was tried, with the answer, and threw.
+    expect(h.deliveries.slice(tried), `GOOGLE_DELIVERY_FAILURE_DELIVERY_TRIED [${row}]`).toEqual([expect.objectContaining({ tool: "get_thread", choice: "ALLOW_ONCE", answeredBy })]);
     // A client that missed the event replays the committed record.
     expect(h.store.answers("session-ithaca"), `GOOGLE_DELIVERY_FAILURE_RECORD_REPLAYED [${row}]`).toEqual([expect.objectContaining({
       sessionId: "session-ithaca", operation: path === "grant" ? "gmail.thread.get" : "gmail.search", tool: "get_thread", choice: "ALLOW_ONCE", answeredBy })]);
