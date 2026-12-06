@@ -2051,8 +2051,12 @@ own card or grant. Each request answered without a card records and emits one
 session-only `google_read_answered` item, which names the call that caused
 the read (`sourceToolUseId`, #5343) when the runtime named one. The
 display-only message-body route raises no card: only the chat's session grant
-for reading emails answers Google for it (#5278), and without one it sends
-Google no answer and refuses `approval_denied` (`no_session_grant`). A thread or message read's card names its mail
+for reading emails answers Google for it (#5278), and while any label is
+hidden the read of its thread for labels needs the chat's grant for reading
+threads too. Without a grant that can answer it sends Google no answer and
+refuses `approval_denied` (`no_session_grant`), or `not_found` while any label
+is hidden, as a missing message does. A grant ended after it is reserved
+applies to the next read ([the route](../http-api.md)). A thread or message read's card names its mail
 from the subject, sender display name and date that the session's own
 successful search and read results returned, which the host records with the
 chat's state as it returns them, whichever view the model got; nothing is

@@ -1583,7 +1583,11 @@ login, the request is live, the grant's policy hash is that of the policy the
 route decided with and still the host's current one, and the credential is
 unchanged), one of the grant's 100 answers, and one session-only
 `google_read_answered` record ([wire](integration-contract/wire.md#google-read-approvals-additive-4207))
-whose `turnId` names this request, not a turn. While any label is hidden,
+whose `turnId` names this request, not a turn. Once the grant is reserved,
+an End, withdrawal or void applies to the next read, not this one; and once
+the answer is prepared it is sent, even if the login is revoked or the request
+cancelled while the host fetches its access token, when the route answers 401
+or nobody and the body reaches no one. While any label is hidden,
 the read of the message's thread for its labels is a thread read Google asks
 about too, and only the chat's grant for reading threads answers it. With no
 grant that can answer, Google gets no answer, and the route refuses 403
