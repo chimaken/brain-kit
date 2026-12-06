@@ -68,6 +68,26 @@ describe("brain-ui-cron subprocess", () => {
     expect(witness, "CRON_BOUNDARY_RECEIVES_SERVER_MASKS").toBeDefined();
     expect(JSON.parse(witness!).googleServerMasks, "CRON_BOUNDARY_RECEIVES_BOTH_EXACT_HOMES").toEqual([home, standalone]);
   });
+  test("a job whose exec wrapper is the Google home is refused, and its run records the cause by setting, not path (#5350)", async () => {
+    const parent = resolve(import.meta.dir, "../../../tmp"); mkdirSync(parent, { recursive: true });
+    const root = realpathSync(mkdtempSync(join(parent, "odysseus-cron-google-wrapper-")));
+    const brain = join(root, "brain"), home = join(root, "google-home"), serverHome = join(root, "server-home");
+    for (const path of [brain, home, serverHome]) mkdirSync(path, { recursive: true, mode: 0o700 });
+    writeFileSync(join(home, "token.enc"), "Odysseus's fixture credential", { mode: 0o600 });
+    const proc = nativeProcess(brain, ["run", "odysseus-google-wrapper", "--", process.execPath, "--no-install", "-e", "console.log('Ithaca')"],
+      { PATH: process.env.PATH, HOME: serverHome, DB_PATH: dbPath, BRAIN_UI_GOOGLE_HOME: home, BRAIN_UI_EXEC_WRAPPER: home });
+    nativeCleanup.push(async () => { rmSync(root, { recursive: true, force: true }); });
+    const [code, output, errors] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    expect(code, `CRON_JOB_WITH_A_GOOGLE_HOME_WRAPPER_FAILS: ${errors}`).not.toBe(0);
+    expect(output, "CRON_JOB_WITH_A_GOOGLE_HOME_WRAPPER_NEVER_RAN").toBe("");
+    const cause = "BRAIN_UI_EXEC_WRAPPER is the Google home BRAIN_UI_GOOGLE_HOME names, or a path inside it";
+    const db = createUiDb(dbPath);
+    const row = db.query("SELECT status, error_message FROM cron_runs WHERE job_name = ?").get("odysseus-google-wrapper") as { status: string; error_message: string } | null;
+    db.close();
+    expect(row, `CRON_RUN_RECORDS_THE_NAMED_CAUSE: ${errors}`).toMatchObject({ status: "error", error_message: expect.stringContaining(cause) });
+    expect(String(row?.error_message), `CRON_RUN_CAUSE_NEVER_NAMES_THE_PATH: ${JSON.stringify(row)}`).not.toContain(root);
+    expect(errors, "CRON_RUNNER_REPORTS_THE_NAMED_CAUSE").toContain(cause);
+  });
 
   test("run records a row and returns the child's exit code", async () => {
     const bun = Bun.which("bun");

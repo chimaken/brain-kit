@@ -568,7 +568,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // Events before Activity exists are kept and recorded once it does (F9).
   const bootPrivateStateEvents: { event: WorkerPrivateStateEvent; at: number }[] = [];
   let onPrivateStateEvent: ((event: WorkerPrivateStateEvent, at?: number) => void) = event => { bootPrivateStateEvents.push({ event, at: Date.now() }); };
-  const hostExecution = createHostExecution({ nativeManager, nativeMaskPaths, serverMaskPaths: googleMasks.serverPaths, ...(providerRelay ? { providerRelay } : {}), profile: options.workerProfile, brainPath: config.brainPath, dbPath: config.dbPath, exec: config.exec, maintenanceTemp: config.maintenanceTemp, privateStatePaths,
+  const hostExecution = createHostExecution({ nativeManager, nativeMaskPaths, serverMaskPaths: googleMasks.serverPaths, googleHomes: googleMasks.homes, ...(providerRelay ? { providerRelay } : {}), profile: options.workerProfile, brainPath: config.brainPath, dbPath: config.dbPath, exec: config.exec, maintenanceTemp: config.maintenanceTemp, privateStatePaths,
     ...(subprocessEnv("brainCli").HOME ? { home: subprocessEnv("brainCli").HOME! } : {}), log: brainLog, workerHost: latestOrdinary,
     privateStateEvents: event => onPrivateStateEvent(event) });
   disposal.own("host-execution", () => hostExecution.release());
