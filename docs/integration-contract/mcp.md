@@ -2082,10 +2082,12 @@ bytes }`, the output's size. A failed call's span keeps the fixed reason "The
 Google tool returned an error. Activity keeps no Google output." (or the
 host's stop, when the host stopped the turn), and a run's rollup, which
 outlives span detail, never takes its failure reason from a Google tool span.
-A Google tool span and its events are pruned once the span started 30 days
-ago, whatever the detail retention and the digest floor; the rest of its run
-keeps the usual retention. A tool counts as a Google tool when its name, in
-either backend's form, is in the catalog's `GOOGLE_TOOL_NAMES`
+The hourly Activity prune deletes a Google tool span and its events once the
+span started more than 30 days ago, whatever the detail retention and the
+digest floor, up to 1,000 spans a pass (a larger backlog drains over the next
+passes); the rest of its run keeps the usual retention. A call counts as a
+Google tool call when the name either of its frames carries, in either
+backend's form, is in the catalog's `GOOGLE_TOOL_NAMES`
 (`isGoogleActivityTool`, `packages/ui-server/src/activity/google-spans.ts`).
 
 Both backends' fixed system brief, the append each interactive session retains

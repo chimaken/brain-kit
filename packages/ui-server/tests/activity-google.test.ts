@@ -119,6 +119,23 @@ describe("Activity keeps no Google tool input or output", () => {
     } finally { db.close(); }
   });
 
+  for (const [label, startName, completeName] of [
+    ["a Google start frame with another tool's complete frame", CLAUDE("brain_google_gmail_read"), "TodoWrite"],
+    ["another tool's start frame with a Google complete frame", "TodoWrite", "brain_google_gmail_read"],
+  ] as const) test(`${label} still records neither the input nor the output`, () => {
+    const { db, store } = fresh();
+    try {
+      const inputMarker = "ODYSSEUSINPUTMARKER7f1d";
+      const outputMarker = "ODYSSEUSOUTPUTMARKER4c9e";
+      const recorder = createTurnRecorder({ store }, { turnId: "voyage", sessionId: "ithaca-session" });
+      recorder.observeFrame({ type: "tool_use_start", toolUseId: "toolu_loom", toolName: startName });
+      recorder.observeFrame({ type: "tool_use_complete", toolUseId: "toolu_loom", toolName: completeName, input: { todos: [{ content: inputMarker }] } });
+      recorder.observeFrame({ type: "tool_result", toolUseId: "toolu_loom", output: `Refused: ${outputMarker}`, isError: true });
+      recorder.finish("error");
+      expect(markerHits(db, [inputMarker, outputMarker]).hits, "GOOGLE_NAME_IN_EITHER_FRAME_WITHHOLDS").toEqual([]);
+    } finally { db.close(); }
+  });
+
   test("another tool's input and output are still recorded, so the search can find a marker", () => {
     const { db, store } = fresh();
     try {

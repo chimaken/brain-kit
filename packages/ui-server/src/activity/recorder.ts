@@ -399,11 +399,15 @@ export function createTurnRecorder(
             // frames stay ignored, no accumulation needed. Recorded as a
             // span event so the Activity drill-in can expand the call (R14).
             // A Google tool's input is Google content: only its record is kept.
+            // Either frame naming a Google tool makes the call one, so a
+            // complete frame that disagrees with its start withholds both.
+            const google = isGoogleActivityTool(msg.toolName) || googleCalls.has(msg.toolUseId);
+            if (google) googleCalls.add(msg.toolUseId);
             const input = safeStringify(msg.input);
             store.appendEvent(
               msg.toolUseId,
               "tool_input",
-              isGoogleActivityTool(msg.toolName) ? googleInputRecord(msg.toolName, msg.input, input) : input,
+              google ? googleInputRecord(msg.toolName, msg.input, input) : input,
               undefined,
               PAYLOAD_EVENT_CAP
             );
