@@ -50,6 +50,7 @@ import { isMarkedUntrusted } from "../files/untrusted-marks.js";
 import { MAX_PROVIDER_UNAVAILABLE_PER_TURN, providerUnavailablePayloads } from "../governance/provider-unavailable.js";
 import type { AwaitableActivityStore, SpanOutcome, SpanUsage } from "./store.js";
 import { orderedWrites } from "./ordered-writes.js";
+import { GOOGLE_TOOL_ERROR_REASON, googleInputRecord, googleOutputRecord, isGoogleActivityTool } from "./google-spans.js";
 import { HOST_STOP_REASONS } from "../ws/host-stop.js";
 
 export interface TurnRecorderDeps {
@@ -220,6 +221,10 @@ export function createTurnRecorder(
   let providerUnavailableRecorded = 0;
   /** Set once the turn's egress proxy is up; its connection taint replaces the shell classifier (#3429). */
   let shellProxied = false;
+  // Google tool calls (#5125): the result frame names no tool, so the call's
+  // id is kept from its start, which opens its span. Activity keeps none of
+  // their input or output.
+  const googleCalls = new Set<string>();
   const traceCall = (toolUseId: string, toolName?: string): TracedCall | undefined => {
     let call = calls.get(toolUseId);
     if (!call && toolName && calls.size < MAX_TRACED_CALLS) {
@@ -347,6 +352,7 @@ export function createTurnRecorder(
           }
           case "tool_use_start": {
             traceCall(msg.toolUseId, msg.toolName);
+            if (isGoogleActivityTool(msg.toolName)) googleCalls.add(msg.toolUseId);
             ensureRoot();
             const isSubagent = msg.toolName === "Agent";
             store.startSpan({
@@ -392,10 +398,16 @@ export function createTurnRecorder(
             // The complete input object in one frame — tool_input_delta
             // frames stay ignored, no accumulation needed. Recorded as a
             // span event so the Activity drill-in can expand the call (R14).
+            // A Google tool's input is Google content: only its record is kept.
+            // Either frame naming a Google tool makes the call one, so a
+            // complete frame that disagrees with its start withholds both.
+            const google = isGoogleActivityTool(msg.toolName) || googleCalls.has(msg.toolUseId);
+            if (google) googleCalls.add(msg.toolUseId);
+            const input = safeStringify(msg.input);
             store.appendEvent(
               msg.toolUseId,
               "tool_input",
-              safeStringify(msg.input),
+              google ? googleInputRecord(msg.toolName, msg.input, input) : input,
               undefined,
               PAYLOAD_EVENT_CAP
             );
@@ -454,16 +466,19 @@ export function createTurnRecorder(
             // span id is equally a no-op — no bookkeeping set needed.
             const outcome: SpanOutcome = msg.isError ? "error" : "success";
             const interrupted = msg.isError ? deps.hostStop?.() : undefined;
+            // A Google tool's output, error output included, is Google content (#5125).
+            const google = googleCalls.has(msg.toolUseId);
             store.endSpan(msg.toolUseId, {
               outcome,
               // A tool the host cut short records the host's stop, not the
               // runtime's text, which reads as the user refusing it (#4565).
-              reason: outcome === "error" ? interrupted ? HOST_STOP_REASONS[interrupted] : clip(msg.output, 500) : undefined,
+              reason: outcome === "error" ? interrupted ? HOST_STOP_REASONS[interrupted] : google ? GOOGLE_TOOL_ERROR_REASON : clip(msg.output, 500) : undefined,
             });
             // Error output rides along too — a failed call's output is what
             // the drill-in needs most. appendEvent no-ops on unknown spans.
             // A tool the host cut short shows the host's account here too.
-            store.appendEvent(msg.toolUseId, "tool_output", interrupted ? HOST_STOP_REASONS[interrupted] : msg.output, undefined, PAYLOAD_EVENT_CAP);
+            store.appendEvent(msg.toolUseId, "tool_output", google ? googleOutputRecord(msg.output)
+              : interrupted ? HOST_STOP_REASONS[interrupted] : msg.output, undefined, PAYLOAD_EVENT_CAP);
             onWrite?.();
             break;
           }
