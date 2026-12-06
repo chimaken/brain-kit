@@ -816,7 +816,7 @@ empty directory metadata is not invented.
 | Supported operation | Inputs/defaults | Success and observable behavior | Errors |
 | --- | --- | --- | --- |
 | GET `/api/activity/runs` | Optional origin/job/session/status strings; `activityCompute=1` declares the client parses `compute`-origin runs, which are omitted otherwise (#3108); limit defaults 50, Number-converted and clamped 1–200 (zero/NaN → 50); before Number-converted, default now+1 (zero/NaN → default) | `{ live: ActivityRunSummary[], history: ActivityRunSummary[] }`. Live open roots match origin/job/session, are not limited/paginated or filtered by before/status. History is newest-first rollups strictly before before, with all filters and limit; live IDs excluded. SDK summary preserves unknown/null accounting. | Read failures 500 `{ error }`; filters are not enum-validated by the route. |
-| GET `/api/activity/runs/:runId` | Run ID; `include=payloads` opts into tool_input/tool_output events; a `compute:` run needs `activityCompute=1` and is an unknown run without it (#3108) | `ActivityRunDetail`: retained `{ runId, detailPruned:false, spans, events, highWaterSeq, rollup? }`; after pruning `{ runId, detailPruned:true, rollup }`. Same wire mappers and accounting semantics as activity WS frames. | Never-existed run 404 `{ error: "Unknown run" }`; read failures 500 `{ error }`. Pruned detail is a successful resolution, not a missing run. |
+| GET `/api/activity/runs/:runId` | Run ID; `include=payloads` opts into tool_input/tool_output events (a host Google tool's two events hold only its operation and sizes, never its input or output; #5125); a `compute:` run needs `activityCompute=1` and is an unknown run without it (#3108) | `ActivityRunDetail`: retained `{ runId, detailPruned:false, spans, events, highWaterSeq, rollup? }`; after pruning `{ runId, detailPruned:true, rollup }`. The hourly Activity prune deletes a host Google tool span and its events once the span started more than 30 days ago, up to 1,000 spans a pass, so a retained run can still show one until a later pass deletes it ([Activity](integration-contract/mcp.md#host-gmail-tools-additive-0460-4207)). Same wire mappers and accounting semantics as activity WS frames. | Never-existed run 404 `{ error: "Unknown run" }`; read failures 500 `{ error }`. Pruned detail is a successful resolution, not a missing run. |
 | GET `/api/activity/rollups` | days: truncate Number, zero/NaN/absent → 7, clamp 1–90 | `ActivityRollups`: `{ timeZone, days, jobs, sessions }`, aggregates over runs started at/after now−days. Days newest-first, in configured timezone (default UTC); invalid timezone grouping degrades to UTC. Root-only sums; unknown list cost is a floor, unknown effective cost is counted by unpricedRuns. | Read failures 500 `{ error }`. No upper bound is applied by this older aggregate route. Both cost axes round each completed group sum to four decimals at the response boundary; stored costs retain their original precision. |
 | GET `/api/activity/stats` | days: truncate Number, zero/NaN/absent → 30, clamp 1–90 | Full `ActivityRuntimeStats`, specified in the [runtime-stats contract](integration-contract/http.md#runtime-stats-get-apiactivitystats-additive-in-0370). Closed window, labeled coverage, raw sums, independent unpriced counters and nullable incomplete averages. | Read/computation failures 500 `{ error }`. Does not read brain.db. |
 | GET `/api/activity/turn-timings/summary` | Positive integer `limit` (default 100, capped at 200), epoch-millisecond bounds `since` and `before`, optional `origin` and `outcome` | Returns `{ limit, groups }` with per-build timings and counts of open and absent observations. See the [turn timing summary contract](integration-contract/wire.md#turn-timing-summary). | Invalid limit or window returns 400. Requires owner authorization. |
@@ -1575,22 +1575,47 @@ answers 404 `not_found` with no reason, as a missing one does. It is not
 routed: the host sends Google only an id Google minted, and nothing returns to
 a turn.
 
+**Google's read approval (#5278).** Google asks before every message read.
+The route raises no card. When Google asks, the chat's live session grant for
+reading emails (`gmail.message.get`, made by "Allow for this session" on a
+read card in that chat; [read grants](integration-contract/http.md#google-read-grants-additive-4207))
+answers `ALLOW_ONCE`, exactly as it would a turn's read: the same checks
+while the answer is prepared (the caller still owns the chat with a valid
+login, the request is live, the grant's policy hash is that of the policy the
+route decided with and still the host's current one, and the credential is
+unchanged), one of the grant's 100 answers, and one session-only
+`google_read_answered` record ([wire](integration-contract/wire.md#google-read-approvals-additive-4207))
+whose `turnId` names this request, not a turn. Once the grant is reserved,
+an End, withdrawal or void applies to the next read, not this one; and once
+the answer is prepared it is sent, even if the login is revoked or the request
+cancelled while the host fetches its access token, when the route answers 401
+or nobody and the body reaches no one. While any label is hidden,
+the read of the message's thread for its labels is a thread read Google asks
+about too, and only the chat's grant for reading threads answers it. With no
+grant that can answer, Google gets no answer, and the route refuses 403
+`approval_denied` with reason `no_session_grant` and a message saying how to
+make one; while any label is hidden it answers 404 `not_found` instead, as a
+missing message does. When Google asks nothing, the read runs as before.
+
 `200` returns `GMAIL_MESSAGE_BODY_SCHEMA` `{ message_id, body_text,
 body_length, body_truncated }` with `Cache-Control: no-store`: the text body
 up to `GMAIL_DETAIL_LIMITS.bodyChars` (1,048,576 characters), marked
 untrusted, or `null` when the message has none. Failures are `{ error: { code,
 reason, message } }` (`GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA`) with the tools'
 codes: 503 `unavailable` or `transport_incompatible`, 429 `rate_limited`, 403
-`policy_denied`, `forbidden` or `approval_denied` (Google asked for an
-approval; the route runs outside a turn, so it raises no card and sends Google
-no answer: `createGoogleToolsHost`, `packages/ui-server/src/google/host.ts`),
-404 `not_found` and 502 `upstream_error`. A
-revoked or expired login gets the guard's 401.
+`policy_denied`, `forbidden` or `approval_denied` (reason `no_session_grant`:
+Google asked and the chat holds no grant that can answer; reason `approval`:
+an answer the host could not stand behind, such as a credential that changed
+while it was prepared, or Google refusing after it: `createGoogleToolsHost`,
+`packages/ui-server/src/google/host.ts`), 404 `not_found` and 502
+`upstream_error`. A revoked or expired login gets the guard's 401.
 
 **Display data only.** A response is never added to the session's provider
 conversation, not journaled as turn input, and records no taint. A read the
 host decides records one `google_call` audit event (`tool`
-`gmail_message_body`, `actor` `user`), which is never safety evidence.
+`gmail_message_body`, `actor` `user`), which is never safety evidence. Its
+`approvals` entries record how each of Google's requests was answered:
+`grant`, or `none` with the host's reason; never `card`.
 Reading it changes nothing the next turn sends.
 
 <a id="github-detail-pages-internal-0450-3796"></a>

@@ -349,6 +349,23 @@ function defaultMasks(serverHome: string | undefined, areas: readonly GoogleHome
   });
 }
 
+/**
+ * A Google home boot masks, with the name a refusal gives it instead of its
+ * path (#5350): an operator-configured read path that is this home, or lies
+ * inside it, is refused for the launch that would bind it.
+ */
+export interface GoogleMaskedHome {
+  /** Canonical, as boot masked it. */
+  path: string;
+  /** The setting that names the home, or the standalone default's description. */
+  name: string;
+}
+
+/** How a refusal names the configured home: by its setting, never its path. */
+const GOOGLE_CONFIGURED_HOME_NAME = "the Google home BRAIN_UI_GOOGLE_HOME names";
+/** How a refusal names a default home under the server's HOME. */
+const GOOGLE_STANDALONE_HOME_NAME = "the standalone `brain google` home under the server's HOME";
+
 /** Every Google mask boot lays, and what it laid for the configured home. */
 export interface GoogleWorkerMasks {
   home: GoogleHomeMask;
@@ -356,6 +373,8 @@ export interface GoogleWorkerMasks {
   paths: readonly string[];
   /** Exact masks for maintenance running as the server: also covers homes the separate identity cannot reach. */
   serverPaths: readonly string[];
+  /** Every home in {@link serverPaths}, named: what no operator-configured read path may be (#5350). */
+  homes: readonly GoogleMaskedHome[];
   /** Closes the descriptor a held home keeps open. Idempotent; a check after it refuses the home. */
   close(): void;
 }
@@ -373,14 +392,18 @@ function closeMask(mask: GoogleHomeMask): void {
  */
 export function googleWorkerMasks(home: string | undefined, layout: GoogleHomeLayout, options: GoogleMaskOptions = {}): GoogleWorkerMasks {
   let areas: GoogleHomeArea[];
-  try { areas = googleHomeAreas(layout); } catch { return { home: { path: null }, paths: [], serverPaths: [], close() {} }; }
+  try { areas = googleHomeAreas(layout); } catch { return { home: { path: null }, paths: [], serverPaths: [], homes: [], close() {} }; }
   const mask = googleHomeMask(home, areas, options);
   let defaults: string[];
   try { defaults = defaultMasks(layout.serverHome, areas); } catch { defaults = []; }
   let serverDefaults: string[];
   try { serverDefaults = defaultMasks(layout.serverHome, areas, true); } catch { serverDefaults = []; }
+  // A default the configured home resolves to keeps the configured home's name.
+  const homes = new Map<string, string>();
+  if (mask.path) homes.set(mask.path, GOOGLE_CONFIGURED_HOME_NAME);
+  for (const path of serverDefaults) if (!homes.has(path)) homes.set(path, GOOGLE_STANDALONE_HOME_NAME);
   return { home: mask, paths: [...new Set([...(mask.path && !mask.unreachable ? [mask.path] : []), ...defaults])],
-    serverPaths: [...new Set([...(mask.path ? [mask.path] : []), ...serverDefaults])], close: () => closeMask(mask) };
+    serverPaths: [...homes.keys()], homes: [...homes].map(([path, name]) => ({ path, name })), close: () => closeMask(mask) };
 }
 
 /**
@@ -391,7 +414,17 @@ export function googleWorkerMasks(home: string | undefined, layout: GoogleHomeLa
  * pass no native paths there, since their existing widening stays unchanged.
  */
 export function cronWorkerMaskPaths(config: Pick<CronConfig, "googleHome" | "brainPath" | "dbPath" | "moduleDiscoveryEnv" | "childEnv">, privatePaths: readonly string[], serverIdentity = false): string[] {
-  // A sync job's SSH transport gets the job's environment.
-  const google = googleWorkerMasks(config.googleHome, googleHostLayout({ brainPath: config.brainPath, dbPath: config.dbPath, serverHome: config.moduleDiscoveryEnv.HOME, transportEnv: config.childEnv }));
+  const google = cronGoogleMasks(config);
   return [...privatePaths, ...(serverIdentity ? google.serverPaths : google.paths)];
+}
+
+/** The Google homes the cron runner masks, named as the server names them: no job's operator-configured read path may be one (#5350). */
+export function cronGoogleHomes(config: Parameters<typeof cronWorkerMaskPaths>[0]): readonly GoogleMaskedHome[] {
+  return cronGoogleMasks(config).homes;
+}
+
+/** The cron runner's Google masks for its brain, database and HOME. */
+function cronGoogleMasks(config: Parameters<typeof cronWorkerMaskPaths>[0]): GoogleWorkerMasks {
+  // A sync job's SSH transport gets the job's environment.
+  return googleWorkerMasks(config.googleHome, googleHostLayout({ brainPath: config.brainPath, dbPath: config.dbPath, serverHome: config.moduleDiscoveryEnv.HOME, transportEnv: config.childEnv }));
 }

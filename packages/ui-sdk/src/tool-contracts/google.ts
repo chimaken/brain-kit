@@ -379,6 +379,12 @@ export const GOOGLE_READ_ANSWERED_SCHEMA = z.strictObject({
   choice: z.literal("ALLOW_ONCE"),
   answeredBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("grant"), id: z.string().min(1).max(200) }), z.strictObject({ kind: z.literal("search") })]),
   approval: GOOGLE_READ_APPROVAL_SCHEMA,
+  /**
+   * The tool call whose read Google asked about (additive, #5343), as a read card's `sourceToolUseId` names it
+   * (#5288): display correlation only, never authority. Absent when the read had no causing call the runtime
+   * named, and dropped when it is not a 1 to 256 character string, so the record still parses.
+   */
+  sourceToolUseId: z.string().min(1).max(256).optional().catch(undefined),
 });
 /** A session-only chat item, replayed by id, never a provider message. */
 export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;

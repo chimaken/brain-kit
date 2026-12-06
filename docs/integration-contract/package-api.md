@@ -1013,9 +1013,12 @@ and the grant list's routes are in [the HTTP component](http.md#google-read-gran
   `tool_approval.updatedInput`. It has no exported type.
 - `GoogleReadAnswered` (`GOOGLE_READ_ANSWERED_SCHEMA`,
   `packages/ui-sdk/src/tool-contracts/google.ts`): strict `{ id, sessionId,
-  turnId, at, operation, tool, choice: "ALLOW_ONCE", answeredBy, approval }`,
-  where `at` is epoch milliseconds, `answeredBy` is `{ kind: "grant", id } |
-  { kind: "search" }` and `approval` is a `GoogleReadApproval`.
+  turnId, at, operation, tool, choice: "ALLOW_ONCE", answeredBy, approval,
+  sourceToolUseId? }`, where `at` is epoch milliseconds, `answeredBy` is
+  `{ kind: "grant", id } | { kind: "search" }`, `approval` is a
+  `GoogleReadApproval` and the optional `sourceToolUseId` (additive, #5343)
+  is the causing tool call's id, 1 to 256 characters; a value outside that
+  is dropped on parse, not refused.
 
 The string arguments, `labels`, `message`, `question` and the item's
 `subject` and `sender` are marked `untrusted: true` in their JSON Schema.

@@ -11618,6 +11618,7 @@ signatures (every public export and the types it is made of)
             "gmail.thread.get": "gmail.thread.get";
         }>;
         sessionId: z.ZodString;
+        sourceToolUseId: z.ZodCatch<z.ZodOptional<z.ZodString>>;
         tool: z.ZodEnum<{
             get_draft: "get_draft";
             get_message: "get_message";

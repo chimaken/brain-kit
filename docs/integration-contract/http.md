@@ -1884,7 +1884,13 @@ session, principal, brain, account identity and operation. It expires after
 disconnect, reconnection or authority loss. Taint does not end a read grant.
 A grant is created only by an on-screen read card, before its `ALLOW_ONCE`
 answer is dispatched; the initial card answer does not consume an automatic
-answer. Concurrent requests reserve from the 100-answer limit atomically.
+answer. A grant for reading emails (`gmail.message.get`) also answers Google
+for the chat's display-only message-body route (#5278,
+[the route](../http-api.md#gmail-message-body-internal-0460-4207)), one
+automatic answer each, under the same checks as a turn's read; that route
+raises no card, so without such a grant it refuses `approval_denied`
+(`no_session_grant`) and Google gets no answer.
+Concurrent requests reserve from the 100-answer limit atomically.
 A failed/uncertain dispatch is not refunded. Deletion scrubs grants, and
 handoff, fork and import carry none.
 
