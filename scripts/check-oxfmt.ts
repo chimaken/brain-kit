@@ -121,8 +121,8 @@ export function runOxfmt(
     return 1;
   }
   const command = options.binary ?? ["bun", "x", "oxfmt"];
-  const configArgs = formatterConfigArgs(root);
   const canonicalRoot = realpathSync(root);
+  const configArgs = formatterConfigArgs(canonicalRoot);
   const selectedPaths = new Set(files.map((file) => join(canonicalRoot, file)));
   const directPaths: string[] = [];
   for (const file of files) {
@@ -133,26 +133,33 @@ export function runOxfmt(
       return 1;
     }
     // An in-scope alias is covered by formatting its already selected target.
-    if (path !== target) continue;
-    const source = lstatSync(path);
-    if (!source.isFile()) {
+    if (path === target) directPaths.push(`./${file}`);
+  }
+  const regularInput = (file: string): boolean => {
+    const path = join(canonicalRoot, file);
+    const source = lstatSync(path, { throwIfNoEntry: false });
+    if (!source?.isFile() || realpathSync(path) !== path) {
       console.error(`check-oxfmt: expected a regular source file at ${file}.`);
-      return 1;
+      return false;
     }
     if (mode === "write" && source.nlink > 1) {
       console.error(
         `check-oxfmt: ${file} shares an inode with another path. Formatting requires a separate source file.`,
       );
-      return 1;
+      return false;
     }
-    directPaths.push(`./${file}`);
-  }
+    return true;
+  };
+  if (!directPaths.every(regularInput)) return 1;
   const pathBatches = batches(directPaths);
-  const invoke = (flag: "--check" | "--write", quiet = false): number => {
+  const invoke = (flag: "--check" | "--write", quiet = false): number | null => {
     let code = 0;
     for (const batch of pathBatches) {
+      // Recheck because an earlier formatter invocation may have finished
+      // before another process replaced a source path.
+      if (!batch.every(regularInput)) return null;
       const run = Bun.spawnSync([...command, flag, ...configArgs, ...batch], {
-        cwd: root,
+        cwd: canonicalRoot,
         stdout: quiet ? "pipe" : "inherit",
         stderr: quiet ? "pipe" : "inherit",
       });
@@ -160,15 +167,17 @@ export function runOxfmt(
     }
     return code;
   };
-  if (mode === "check") return invoke("--check");
+  if (mode === "check") return invoke("--check") ?? 1;
   const pass1 = invoke("--write");
-  if (pass1 !== 0) return pass1;
+  if (pass1 !== 0) return pass1 ?? 1;
   // oxfmt 0.81.0 takes two passes to reach a fixed point on a handful of densely
   // packed files; verify silently and run one stabilizing pass when needed so a
   // single `bun run format` leaves `bun run format:check` green.
-  if (invoke("--check", true) === 0) return 0;
+  const verified = invoke("--check", true);
+  if (verified === null) return 1;
+  if (verified === 0) return 0;
   const pass2 = invoke("--write");
-  return pass2 !== 0 ? pass2 : invoke("--check");
+  return (pass2 !== 0 ? pass2 : invoke("--check")) ?? 1;
 }
 
 export function lintGate(root: string): number {
