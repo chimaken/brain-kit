@@ -1154,8 +1154,10 @@ reads:
   receives it instead of the frame being dropped and reported, and the client
   remembers the request's turn, so a `tool_denial` it sends for it echoes that
   turn. Without the option, the frame drops and is reported as any other, and
-  every other refused frame drops either way. The host refuses any approval of
-  such a request; its one answer is a `tool_denial`.
+  every other refused frame drops either way. The first-party chat answers
+  such a request only with a `tool_denial`; the host refuses an approval only
+  of a card it cannot parse itself, so a card a newer host can parse but this
+  client cannot is refuse-only by the client's choice.
 
 `@schlessera/brain-ui-kit` exports the components that draw it. They take
 props and callbacks only: no client, fetch or store. Every date arrives

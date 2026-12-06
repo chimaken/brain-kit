@@ -4399,8 +4399,11 @@ only the request's `toolUseId`, `toolName`, raw `input`, `sessionId`, `turnId`
 and `revision`, and remembers the turn for the reply. The first-party chat
 draws such a request, and one that names itself a read but does not parse
 (#5483), as a refuse-only card with the raw input. Its one answer is a plain
-`tool_denial` echoing the turn; the chat sends no approval for it, and the
-host refuses any approval of it, leaves it pending and sends it again. Who may
+`tool_denial` echoing the turn, and the chat sends no approval for it. The
+host checks an approval against its own schemas: it refuses any approval of
+a card it cannot parse itself, leaves it pending and sends it again, but a
+card only an older client cannot read is one the host can parse, so the
+refuse-only rule for that case is the first-party client's. Who may
 answer a Google card never depends on whether its input parses: a host built
 without `googleOwner` takes the turn's own principal as the owner for every
 Google card (#5479). For a read, `input` is
