@@ -9,6 +9,7 @@
  * is a maintainer step, not part of tests.
  */
 import { join } from "node:path";
+import { formatGeneratedTypeScript } from "../../../scripts/check-oxfmt";
 const [dir, chrome = "google-chrome"] = process.argv.slice(2);
 if (!dir) throw Error("usage: measure-fonts.ts <locked-fonts-dir> [chrome]");
 const root = join(import.meta.dir, "../../..");
@@ -39,8 +40,9 @@ const skin = join(import.meta.dir, "../src/skin.ts"), current = await Bun.file(s
 const begin = current.indexOf("// BEGIN font metrics"), end = current.indexOf("// END font metrics");
 if (begin < 0 || end < begin) throw Error("skin.ts has no font-metrics markers");
 const header = current.slice(begin, current.indexOf("export const DIAGRAM_ADVANCES", begin));
-await Bun.write(skin, `${current.slice(0, begin)}${header}export const DIAGRAM_ADVANCES: Record<"title" | "name" | "sub" | "label" | "note", readonly number[]> = {
+const updated = `${current.slice(0, begin)}${header}export const DIAGRAM_ADVANCES: Record<"title" | "name" | "sub" | "label" | "note", readonly number[]> = {
 ${body}
 };
-${current.slice(end)}`);
+${current.slice(end)}`;
+await Bun.write(skin, formatGeneratedTypeScript(root, "skin.ts", updated));
 console.log("rewrote the font-metrics block in src/skin.ts");

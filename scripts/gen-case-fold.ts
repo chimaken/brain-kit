@@ -12,6 +12,7 @@
 
 import { writeFileSync } from "fs";
 import { join } from "path";
+import { formatGeneratedTypeScript } from "./check-oxfmt";
 
 const source = process.argv[2];
 if (!source) {
@@ -81,5 +82,9 @@ export function caseFold(text: string): string {
   return out.normalize("NFD");
 }
 `;
-writeFileSync(join(import.meta.dir, "../packages/core/src/lib/case-fold.ts"), out);
+const root = join(import.meta.dir, "..");
+writeFileSync(
+  join(root, "packages/core/src/lib/case-fold.ts"),
+  formatGeneratedTypeScript(root, "case-fold.ts", out),
+);
 console.log(`wrote ${entries.length} differences from Unicode ${version}`);

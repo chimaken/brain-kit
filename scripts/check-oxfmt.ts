@@ -76,6 +76,31 @@ export function batches(files: readonly string[], limit = BATCH_BYTES): string[]
   return out;
 }
 
+function formatterConfigArgs(root: string): string[] {
+  // listTree already applies Git's selection rules. Oxfmt's default ignore
+  // files could hide tracked sources that listTree deliberately includes.
+  return [
+    "--config",
+    join(root, ".oxfmtrc.json"),
+    "--disable-nested-config",
+    "--ignore-path",
+    devNull,
+  ];
+}
+
+/** Give generated TypeScript the same formatting as the tracked-file gate before writing it. */
+export function formatGeneratedTypeScript(root: string, file: string, source: string): string {
+  const formatter = join(root, "node_modules/.bin/oxfmt");
+  const result = Bun.spawnSync(
+    [formatter, ...formatterConfigArgs(root), "--stdin-filepath", file],
+    { stdin: Buffer.from(source), stderr: "pipe" },
+  );
+  if (result.exitCode !== 0) {
+    throw new Error(`Could not format generated ${file}. ${result.stderr.toString()}`);
+  }
+  return result.stdout.toString();
+}
+
 export function runOxfmt(
   root: string,
   mode: "check" | "write",
@@ -95,10 +120,7 @@ export function runOxfmt(
     return 1;
   }
   const command = options.binary ?? ["bun", "x", "oxfmt"];
-  const config = join(root, ".oxfmtrc.json");
-  // listTree already applies Git's selection rules. Oxfmt's default ignore
-  // files could hide tracked sources that listTree deliberately includes.
-  const configArgs = ["--config", config, "--disable-nested-config", "--ignore-path", devNull];
+  const configArgs = formatterConfigArgs(root);
   const pathBatches = batches(files.map((file) => `./${file}`));
   const invoke = (flag: "--check" | "--write", quiet = false): number => {
     let code = 0;
