@@ -1,5 +1,5 @@
 import { admissionTimingSample } from "./admission-timing.js";
-import { seedObservationTree, observationTreeWatchdog, observationRunTimeout, coldCacheRow, requestHostCacheDrop, type ColdCacheRequest, type ObservationTree } from "./observation-tree.js";
+import { seedObservationTree, observationTreeWatchdog, observationRunTimeout, coldCacheRow, requestHostCacheDrop, harbourWorkspaceMode, harbourTurnFrame, enableDraftCodeChanges, harbourWorkspaceSamples, type ColdCacheRequest, type HarbourWorkspaceMode, type ObservationTree } from "./observation-tree.js";
 import { backendStartupSamples, requireAdmissionSteps } from "./lifecycle-timing.js";
 import { observationWindowTrace, type RecordedTrace } from "./observation-recording.js";
 import { observationMatrixRequest } from "./observation-hold.js";
@@ -360,9 +360,9 @@ print(json.dumps(result))`;
 
       const median = (values: number[]) => values.length ? [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]! : null;
       const p95 = (values: number[]) => values.length ? [...values].sort((a, b) => a - b)[Math.ceil(values.length * 0.95) - 1]! : null;
-      const turn = async (text: string, requestId: string, sessionId: string | undefined, deadline: number) => {
+      const turn = async (text: string, requestId: string, sessionId: string | undefined, deadline: number, workspaceMode: HarbourWorkspaceMode = "inspect") => {
         const start = performance.now();
-        sender.ws.send(JSON.stringify({ type: "chat_message", text, requestId, ...(sessionId ? { sessionId } : { draftId: `${requestId}-draft` }) }));
+        sender.ws.send(JSON.stringify(harbourTurnFrame(text, requestId, sessionId, workspaceMode)));
         await until(() => sender.frames.some(f => f.type === "session_info" && f.requestId === requestId), 45000);
         const ack = sender.frames.find(f => f.type === "session_info" && f.requestId === requestId)!;
         expect(ack.workerProfile?.actualProfile, "OBSERVATION_TIMING_GOVERNED_TURN").toBe("governed");
@@ -418,8 +418,12 @@ print(json.dumps(result))`;
       }
       const harbour: string[] = [];
       let harbourSession: string | undefined;
+      const workspaceMode = harbourWorkspaceMode(treeSizes);
+      if (workspaceMode === "code-changes") {
+        await enableDraftCodeChanges(origin, cookie, "odysseus-ithaca-harbour-0-draft", healthLimitMs);
+      }
       for (let i = 0; i < 10; i++) {
-        const ack = await turn(`Odysseus requests the Ithaca harbour record ${i} on 2026-07-12.`, `odysseus-ithaca-harbour-${i}`, harbourSession, 60000);
+        const ack = await turn(`Odysseus requests the Ithaca harbour record ${i} on 2026-07-12.`, `odysseus-ithaca-harbour-${i}`, harbourSession, 60000, workspaceMode);
         harbourSession = ack.sessionId; harbour.push(ack.turnId);
       }
       // #3355: every lifecycle phase and its steps, for three cold scenarios and five warm turns.
@@ -508,7 +512,14 @@ print(json.dumps(result))`;
           const trace = observationWindowTrace(traces, pathMatrix.turnId, sample);
           return { phases: observationPhases(trace, managerSpans), measuredMs: sample.frozenMs };
         })) };
-      const result = { ...(tree ? { tree: { ...tree, coldCache, warmTurns: warm.length, stepMedians,
+      const warmWorkspaceModes = tree ? harbourWorkspaceSamples(harbour.slice(-5), journalRows) : undefined;
+      if (warmWorkspaceModes) {
+        expect(
+          warmWorkspaceModes.every(sample => sample.workspaceMode === "code-changes" && sample.workspacesWritable),
+          `LARGE_TREE_WARM_TURNS_SCANNED_WRITABLE_WORKSPACES ${JSON.stringify(warmWorkspaceModes)}`,
+        ).toBe(true);
+      }
+      const result = { ...(tree ? { tree: { ...tree, workspaceMode, warmSamples: warmWorkspaceModes, coldCache, warmTurns: warm.length, stepMedians,
         observerBootstrap: eventLog.read("observer-bootstrap").filter(row => row.kind === "observer_bootstrap").map(row => ({ elapsedMs: row.elapsedMs, outcome: row.outcome })) } } : {}), backend: BACKEND, appUid: APP_UID, files: FILES, bytes: BYTES, loadBefore, loadAfter: load(), elapsedMs: performance.now() - timingStart, timelineTurnIds, pathMatrix: { ...pathMatrix, cells: pathCells, onePathHistory },
         tools: timeline?.tools ?? null, admission, backendStartup, journal: { begin: { medianMs: median(total("beginMs")), p95Ms: p95(total("beginMs")) }, finish: { medianMs: median(total("finishMs")), p95Ms: p95(total("finishMs")) },
           beginPlusFinish: { medianMs: median(total("totalMs")), p95Ms: p95(total("totalMs")) }, turns: beginFinish }, phases: observationSteps, calls: timeline?.calls ?? null };

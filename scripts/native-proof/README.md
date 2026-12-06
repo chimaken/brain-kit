@@ -65,7 +65,14 @@ content-addressed journal objects before the app starts. Defaults:
 nested `node_modules`, with `.git` directories and `.gitignore` files. Counts
 are generated entries, separate from the pre-existing CLI/notes fixture.
 The `tree` artifact section records these counts, five warm turns' per-step
-medians and observer bootstrap time. Compare a default run, a full large run,
+medians, observer bootstrap time, `workspaceMode` and each warm sample's
+`{ turnId, workspaceMode, workspacesWritable }`. For `--tree=large`, the warm
+harbour session opts in to code changes through
+`PUT /api/drafts/:id/code-changes` and `profileDraftId` (`workspaceMode:
+"code-changes"`), so `resolveWorkspacesMount` runs the `workspaces/`
+outside-link scan and mounts `workspaces/` writable (`workspacesWritable:
+true`); default (small) runs stay in `"inspect"` mode and omit the `tree`
+section. Compare a default run, a full large run,
 and a large run with `--workspace-entries=40000` on the same runner. The tenfold
 and proportional sensitivity criteria are qualification measurements, never
 shared-runner CI time budgets. The `tree.coldCache` row is unavailable by

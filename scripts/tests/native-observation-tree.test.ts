@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nativeHostDockerArgs } from "../prove-native-host";
-import { observationTreeOptions, seedObservationTree, traceObserverBootstrap } from "../native-proof/observation-tree";
+import { enableDraftCodeChanges, harbourTurnFrame, harbourWorkspaceMode, harbourWorkspaceSamples, observationTreeOptions, seedObservationTree, traceObserverBootstrap } from "../native-proof/observation-tree";
+import { resolveWorkspacesMount, WORKER_MOUNT_SCAN_LIMIT } from "../../packages/host-runtime/src/server/worker-mount-scan";
 
 test("large observation fixture validates parameter sizes and leaves default Docker arguments unchanged", () => {
   expect(observationTreeOptions(["--observation-timing"])).toBeUndefined();
@@ -172,4 +173,57 @@ test("the host answers the container's one cache-drop request, and only that one
     try { await expect(requestHostCacheDrop(refused, 5000, 5), "HOST_REFUSAL_REACHES_THE_ROW").rejects.toThrow("a password is required"); }
     finally { failing.stop(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("large-tree harbour mode opts in to code changes, runs the workspaces link scan, and leaves small mode unchanged (#4383)", async () => {
+  const sizes = { workspaceEntries: 8, dependencyEntries: 3, journalObjects: 4, checkouts: 2 };
+  expect(harbourWorkspaceMode(undefined), "SMALL_TREE_STAYS_INSPECT").toBe("inspect");
+  expect(harbourWorkspaceMode(sizes), "LARGE_TREE_OPTS_IN_CODE_CHANGES").toBe("code-changes");
+  expect(harbourTurnFrame("Odysseus", "req-0", undefined, "inspect"), "SMALL_FRAME_OMITS_PROFILE_DRAFT_ID")
+    .toEqual({ type: "chat_message", text: "Odysseus", requestId: "req-0", draftId: "req-0-draft" });
+  expect(harbourTurnFrame("Odysseus", "req-0", undefined, "code-changes"), "LARGE_FRAME_CARRIES_PROFILE_DRAFT_ID")
+    .toEqual({ type: "chat_message", text: "Odysseus", requestId: "req-0", draftId: "req-0-draft", profileDraftId: "req-0-draft" });
+  expect(harbourTurnFrame("Odysseus", "req-1", "sid-1", "code-changes"), "RESUMED_FRAME_REUSES_SESSION")
+    .toEqual({ type: "chat_message", text: "Odysseus", requestId: "req-1", sessionId: "sid-1" });
+
+  // Verify draft code-changes route wiring and error refusal.
+  const calls: Array<{ url: string; method?: string; body?: string; cookie?: string }> = [];
+  await enableDraftCodeChanges("http://127.0.0.1:4100", "brain_ui_session=odysseus", "req-0-draft", 5000, async (url, init) => {
+    calls.push({ url, method: init?.method, body: String(init?.body ?? ""), cookie: (init?.headers as Record<string, string>)?.cookie });
+    return Response.json({ enabled: true });
+  });
+  expect(calls).toEqual([{ url: "http://127.0.0.1:4100/api/drafts/req-0-draft/code-changes", method: "PUT", body: '{"enabled":true}', cookie: "brain_ui_session=odysseus" }]);
+  await expect(enableDraftCodeChanges("http://127.0.0.1:4100", "brain_ui_session=odysseus", "req-0-draft", 5000, async () => Response.json({ enabled: false }, { status: 401 }))).rejects.toThrow("ENABLE_DRAFT_CODE_CHANGES_FAILED");
+
+  // Prove on a real seeded observation tree that inspect mode skips the link scan
+  // while code-changes mode runs scanForOutsideLinks and yields a writable mount.
+  const root = mkdtempSync(join(tmpdir(), "ithaca-ws-scan-"));
+  try {
+    const brain = join(root, "brain");
+    seedObservationTree(brain, join(root, "objects"), sizes);
+    const inspectMount = resolveWorkspacesMount(brain, WORKER_MOUNT_SCAN_LIMIT, false);
+    expect(inspectMount.writable, "INSPECT_MODE_LEAVES_WORKSPACES_READ_ONLY").toBe(false);
+    const writableMount = resolveWorkspacesMount(brain, WORKER_MOUNT_SCAN_LIMIT, true);
+    expect(writableMount, "CODE_CHANGES_SCANS_AND_MOUNTS_WORKSPACES_WRITABLE").toEqual({ writable: true, path: join(brain, "workspaces") });
+    // Plant an outside hard link: inspect mode still ignores it, while code-changes mode catches it via scanForOutsideLinks.
+    const outside = join(root, "outside-secret.txt");
+    writeFileSync(outside, "Athena outside witness.\n");
+    linkSync(outside, join(brain, "workspaces", "ithaca-000", "aliased.txt"));
+    const inspectWithLink = resolveWorkspacesMount(brain, WORKER_MOUNT_SCAN_LIMIT, false);
+    expect(inspectWithLink.writable, "INSPECT_MODE_WITH_LINK_STAYS_READ_ONLY").toBe(false);
+    expect(!inspectWithLink.writable ? inspectWithLink.reason : "", "INSPECT_MODE_SKIPS_OUTSIDE_LINK_SCAN").not.toContain("hard-linked");
+    expect(resolveWorkspacesMount(brain, WORKER_MOUNT_SCAN_LIMIT, true), "CODE_CHANGES_ACTUALLY_RAN_OUTSIDE_LINK_SCAN")
+      .toMatchObject({ writable: false, reason: expect.stringContaining("hard-linked to files outside workspaces/") });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+
+  // Sample mode attribution records each turn's admitted mode and rejects missing admission events.
+  const attributed = harbourWorkspaceSamples(["turn-5", "turn-6"], [
+    { kind: "governed_begin_end", turnId: "turn-5", codeChanges: true, workspacesWritable: true },
+    { kind: "governed_begin_end", turnId: "turn-6", codeChanges: false, workspacesWritable: false },
+  ]);
+  expect(attributed).toEqual([
+    { turnId: "turn-5", workspaceMode: "code-changes", workspacesWritable: true },
+    { turnId: "turn-6", workspaceMode: "inspect", workspacesWritable: false },
+  ]);
+  expect(() => harbourWorkspaceSamples(["turn-missing"], [])).toThrow("MISSING_GOVERNED_ADMISSION_EVENT");
 });

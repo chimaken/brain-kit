@@ -192,3 +192,69 @@ function treeWatchdogBase(sizes: ObservationTree): number {
 export function observationRunTimeout(sizes?: ObservationTree): number {
   return Math.max(5_100_000, sizes ? treeWatchdogBase(sizes) * 15 : 0);
 }
+
+/** Workspace admission mode for the observation-timing harbour turns (#4383). */
+export type HarbourWorkspaceMode = "code-changes" | "inspect";
+
+export function harbourWorkspaceMode(sizes?: ObservationTree): HarbourWorkspaceMode {
+  return sizes ? "code-changes" : "inspect";
+}
+
+export function harbourTurnFrame(
+  text: string,
+  requestId: string,
+  sessionId: string | undefined,
+  mode: HarbourWorkspaceMode = "inspect",
+): Record<string, unknown> {
+  if (sessionId) return { type: "chat_message", text, requestId, sessionId };
+  const draftId = `${requestId}-draft`;
+  return {
+    type: "chat_message",
+    text,
+    requestId,
+    draftId,
+    ...(mode === "code-changes" ? { profileDraftId: draftId } : {}),
+  };
+}
+
+/** Opt a draft into session code changes through the real host profile route (#4383). */
+export async function enableDraftCodeChanges(
+  origin: string,
+  cookie: string,
+  draftId: string,
+  timeoutMs: number,
+  fetchFn: (input: string, init?: RequestInit) => Promise<Response> = fetch,
+): Promise<void> {
+  const response = await fetchFn(`${origin}/api/drafts/${encodeURIComponent(draftId)}/code-changes`, {
+    method: "PUT",
+    headers: { cookie, "content-type": "application/json" },
+    body: JSON.stringify({ enabled: true }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const body = await response.json() as { enabled?: unknown; error?: unknown };
+  if (!response.ok || body.enabled !== true) {
+    throw Error(`ENABLE_DRAFT_CODE_CHANGES_FAILED (${response.status}): ${JSON.stringify(body)}`);
+  }
+}
+
+export interface HarbourWorkspaceSample {
+  turnId: string;
+  workspaceMode: HarbourWorkspaceMode;
+  workspacesWritable: boolean;
+}
+
+/** Attribute each sampled harbour turn to the workspace mode its admission actually resolved (#4383). */
+export function harbourWorkspaceSamples(
+  turnIds: readonly string[],
+  events: readonly Record<string, unknown>[],
+): HarbourWorkspaceSample[] {
+  return turnIds.map(turnId => {
+    const admitted = events.find(row => row.kind === "governed_begin_end" && row.turnId === turnId);
+    if (!admitted) throw Error(`MISSING_GOVERNED_ADMISSION_EVENT ${turnId}`);
+    return {
+      turnId,
+      workspaceMode: admitted.codeChanges === true ? "code-changes" : "inspect",
+      workspacesWritable: admitted.workspacesWritable === true,
+    };
+  });
+}
