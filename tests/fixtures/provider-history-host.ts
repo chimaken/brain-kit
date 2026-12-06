@@ -19,7 +19,7 @@ import { ithacaMail } from "../../packages/ui-server/tests/fixtures/google-host-
 export const GMAIL_POLICY = "---\nschema_version: 1\ngoogle:\n  enabled: true\n  account: odysseus@example.com\n  services: [gmail]\n---\nIthaca's Gmail rules.\n";
 
 const AVAILABLE: GoogleAvailabilityStatus = { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" },
-  token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [],
+  token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], writeScope: false,
   connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus;
 
 /**

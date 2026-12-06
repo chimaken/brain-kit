@@ -43,7 +43,7 @@ function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefi
     // Runs as each credential check starts (#5380, #5381): it may change the credential, or throw as a failed check does.
     onStatus: undefined as (() => void) | undefined,
     status: { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true },
-      account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus };
+      account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], writeScope: false, connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus };
   const cards: PermissionRequest[] = [], events: GoogleReadAnswered[] = [], audits: GoogleCallAudit[] = [], reports: string[] = [];
   // A write the database refuses (#5268 review F1). Its message quotes mail, so a report must never repeat it.
   const refused = () => Promise.reject(Object.assign(new Error("Disk full while writing Penelope's letter"), { name: "SQLiteError", code: "SQLITE_FULL" }));

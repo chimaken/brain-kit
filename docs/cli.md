@@ -410,8 +410,8 @@ change's inverse kept in `BRAIN_GOOGLE_LEDGER`.
 
 | Command | Behavior |
 |---|---|
-| `google status` | Local policy, home and token-file checks, connected identity and granted scopes; warns on broader scopes |
-| `google connect [address] [--credentials FILE] [--remote [--auth-url URL]] [--write]` | OAuth PKCE connect; `--write` refuses while write scopes remain undecided |
+| `google status` | Local policy, home and token-file checks, connected identity and granted scopes, and whether they hold the Gmail write scope; warns on broader scopes |
+| `google connect [address] [--credentials FILE] [--remote [--auth-url URL]] [--write]` | OAuth PKCE connect, read-only; `--write` also asks for the Gmail write scope every Gmail write needs |
 | `google gmail search <query…>` | One page of threads; accepts `--view structured\|content` and `--limit` (default 10, maximum 25) |
 | `google gmail read thread\|message\|draft <id>` | Reads one target; accepts `--view structured\|content` |
 | `google gmail labels` | Structured labels, with hidden labels omitted |
@@ -434,16 +434,32 @@ Pass it with `--credentials FILE`; a reconnect can reuse the client from an
 existing token record that opens. The address defaults to `google.account` in
 the governance policy. Connect prints an authorization URL on stderr without
 launching a browser. Open it to consent to Gmail read-only plus `openid` and
-`email`. An invalid address answers `invalid_input` / `account_invalid`. The returned identity must match the requested address; a refusal names both addresses so the policy can be corrected. A missing or
-broader scope grant refuses without storing a token. Calendar's three read
+`email`. With `--write` it also asks for
+`https://www.googleapis.com/auth/gmail.modify`, the one scope every Gmail write
+tool accepts; it allows no permanent delete. An invalid address answers `invalid_input` / `account_invalid`. The returned identity must match the requested address; a refusal names both addresses so the policy can be corrected. A grant
+missing a requested scope (`scopes_missing`, naming it) or broader than the
+requested set (`scopes_broader`) refuses without storing a token, so a
+`--write` grant without the write scope stores nothing. Calendar's three read
 scopes join when the Calendar increment enables its policy service.
 
+A Gmail write needs a connection made with `--write`. On a read-only
+connection, `brain google gmail modify` and `gmail draft create`, and every
+hosted Gmail write tool, refuse `unavailable` / `write_scope_missing` before
+any ledger entry, card or Google request; the message says to run
+`brain google connect --write`. `brain google` checks the scope when the write
+starts, so a reconnect while it runs does not stop it; the host reads the
+account again after recording and before sending (see the integration
+contract).
+Reads work on either connection, and status reports the grant's state as
+`scopes.write`.
+
 For a remote shell, `connect --remote` prints the URL and saves an encrypted,
-mode-0600 attempt for ten minutes. Finish with
-`connect --remote --auth-url 'http://127.0.0.1:PORT/?state=…&code=…'`, pasting
+mode-0600 attempt for ten minutes. Finish with the same command plus
+`--auth-url 'http://127.0.0.1:PORT/?state=…&code=…'`, pasting
 the redirected URL even if the browser could not reach that loopback address.
-An attempt is single-use, including refusals. `--write` refuses before OAuth:
-its scopes await the write-tool decisions (#4213, #4214).
+An attempt started with `--write` must be finished with `--write`: a finish
+that asks for another scope set refuses `pending_changed`. An attempt is
+single-use, including refusals.
 
 A completed connect publishes a new connection generation beside the sealed
 token, including when reconnecting the same account. A running host reads that

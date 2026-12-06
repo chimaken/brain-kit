@@ -1,5 +1,5 @@
 /** Synthetic Odysseus mail on example.com, 2026-07-12, served by the loopback MCP fixture. */
-import { writeGoogleTokenFile } from "@schlessera/brain-common/internal/google-token";
+import { GOOGLE_GMAIL_WRITE_SCOPE, writeGoogleTokenFile } from "@schlessera/brain-common/internal/google-token";
 import type { McpMessage } from "@schlessera/brain-common/internal/google-mcp";
 import { fakeMcp, type Step } from "../../../common/tests/support/google-mcp.js";
 
@@ -66,8 +66,11 @@ export function longLetter(chars: number): { text: string; answer: Step } {
 
 export const GOOGLE_TEST_KEY = "penelope-weaves-by-day-unweaves-by-night-0123";
 export const googleTokenFetch = async () => Response.json({ access_token: "loom", token_type: "Bearer", expires_in: 3600 });
-export const seedGoogleToken = (home: string) => writeGoogleTokenFile(home, {
+/** The grant `brain google connect` stores; a write needs `connect --write`'s grant, with the Gmail write scope (#5518). */
+export const GOOGLE_READ_GRANT = ["https://www.googleapis.com/auth/gmail.readonly"];
+export const GOOGLE_WRITE_GRANT = [...GOOGLE_READ_GRANT, GOOGLE_GMAIL_WRITE_SCOPE];
+export const seedGoogleToken = (home: string, scopes: readonly string[] = GOOGLE_READ_GRANT) => writeGoogleTokenFile(home, {
   version: 1, clientId: "ithaca-client.apps.example.com", clientSecret: "loom-client", refreshToken: "loom-refresh",
-  account: { email: "odysseus@example.com" }, scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+  account: { email: "odysseus@example.com" }, scopes: [...scopes],
   connectedAt: "2026-07-12T09:00:00Z",
 }, GOOGLE_TEST_KEY);

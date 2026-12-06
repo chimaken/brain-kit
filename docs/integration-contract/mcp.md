@@ -1876,7 +1876,11 @@ adds `draft_id` ([#4213](#reversible-gmail-writes-4213)).
 `recipient_unproven`, …); a reason the host's credential gives for its
 configuration, home and token (`home_unset`, `token_key_unset`,
 `token_missing`, `token_key_mismatch`, `account_mismatch`, `revoked` and other credential reasons),
-with code `unavailable`; or the MCP transport's coded reason (`approval` with
+with code `unavailable`; `write_scope_missing` with code `unavailable`, which
+the four write tools answer on a connection whose stored grant lacks
+`https://www.googleapis.com/auth/gmail.modify` (made by `brain google connect`
+without `--write`), before any pre-read, card or Google request, with a
+message that says to run `brain google connect --write` (#5518). The account is read again after the write is recorded and before it is sent (a session grant once more), so a connection reconnected without the scope while a card is open refuses there, its recorded inverse withdrawn and no write sent; the card's pre-reads may already have run again, as reads may. The send itself does not read the scope again: a reconnect after that last read does not stop the call. Or the MCP transport's coded reason (`approval` with
 `approval_denied`, catalog and response-shape failures with
 `transport_incompatible`, cancellation and request failures with
 `upstream_error`); or one of the host's own: `writes_unavailable` (a host

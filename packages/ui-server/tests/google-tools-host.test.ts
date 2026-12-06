@@ -56,7 +56,7 @@ function harness(options: { principal?: GooglePrincipalKind; untrusted?: (event:
     report: message => { reports.push(message); },
     audit: (scope, event) => { audits.push({ ...event, scope }); },
     fetch: fake.fetch,
-    credential: options.credential ?? { status: async () => ({ state: "available", reason: null, detail: null, home: { path: home, check: "ok" }, token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: null }, scopes: [], connectedAt: "2026-07-12T09:00:00Z", revoked: false }),
+    credential: options.credential ?? { status: async () => ({ state: "available", reason: null, detail: null, home: { path: home, check: "ok" }, token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: null }, scopes: [], writeScope: false, connectedAt: "2026-07-12T09:00:00Z", revoked: false }),
       accessToken: async () => { opened.push("odysseus@example.com"); return "loom"; }, onInvalidToken: async () => true },
     principal: () => options.principal ?? "owner",
     untrusted: async (_turn, event) => { if (options.untrusted) await options.untrusted(event); taints.push(event); },
@@ -612,7 +612,7 @@ test("a transport-incompatible read refusal still records its audit", async () =
 test("an audit that fails and a log that throws change no answer", async () => {
   const fake = createIthacaMcp();
   cleanups.push(() => { void fake.stop(); });
-  const host = createGoogleToolsHost({ fetch: fake.fetch, credential: { status: async () => ({ state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: null }, scopes: [], connectedAt: "2026-07-12T09:00:00Z", revoked: false }), accessToken: async () => "loom", onInvalidToken: async () => true }, principal: () => "owner",
+  const host = createGoogleToolsHost({ fetch: fake.fetch, credential: { status: async () => ({ state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: null }, scopes: [], writeScope: false, connectedAt: "2026-07-12T09:00:00Z", revoked: false }), accessToken: async () => "loom", onInvalidToken: async () => true }, principal: () => "owner",
     // A rejection that cannot even be shown as text.
     untrusted: async () => {}, audit: async () => { throw Object.create(null); },
     report: () => { throw new Error("the log is gone"); } });

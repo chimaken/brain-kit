@@ -49,7 +49,7 @@
  */
 import { googleAccountsMatch } from "@schlessera/brain-common/internal/google-operations";
 import {
-  createGoogleTokenReader, createGoogleTokenSession, googleTokenKeyProblem,
+  createGoogleTokenReader, createGoogleTokenSession, GOOGLE_GMAIL_WRITE_SCOPE, googleTokenKeyProblem,
   type GoogleTokenEvent, type GoogleTokenFetch, type GoogleTokenReadFailure, type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
 import type { GoogleHostEnv } from "../config/env.js";
@@ -81,6 +81,12 @@ export interface GoogleAvailabilityStatus {
   token: { present: boolean; opens: boolean } | null;
   account: { email: string; subject: string | null } | null;
   scopes: readonly string[] | null;
+  /**
+   * Whether those scopes hold Gmail's write scope (`brain google connect
+   * --write`, #5518): a write on a connection without it refuses
+   * `write_scope_missing` (`resolveAccount`). Null when `scopes` is.
+   */
+  writeScope: boolean | null;
   /** When the account was connected, as the token file records it. */
   connectedAt: string | null;
   /**
@@ -138,7 +144,12 @@ export interface GoogleCredential {
   onInvalidToken(signal: AbortSignal, expectedAccount?: string): Promise<boolean>;
   /** The probe: configuration, home, token file and revocation. Reaches no network. Never rejects. */
   status(expectedAccount?: string): Promise<GoogleAvailabilityStatus>;
-  /** Fresh token-file identity; never an alias and never a network request. */
+  /**
+   * The identity a Gmail write runs as: fresh from the token file, never an
+   * alias and never a network request. A connection without the Gmail write
+   * scope refuses `unavailable/write_scope_missing` (#5518), so the write
+   * engine stops before any pre-read, card or Google request.
+   */
   resolveAccount(expectedAccount: string): Promise<{ ok: true; value: string } | { ok: false; error: import("@schlessera/brain-common/internal/google-operations").GoogleError }>;
 }
 
@@ -156,6 +167,8 @@ const DETAILS: Readonly<Record<Exclude<GoogleUnavailableReason, GoogleHomeReason
   revoked: "Google refused to refresh the connected account's access: it was revoked, or the grant ended. No Google call runs with this grant; connect the account again from the host's shell, and calls resume with the new one.",
 };
 const PROBE_FAILED = "The Google availability check failed unexpectedly; the next call checks again.";
+const WRITE_SCOPE_MISSING = "This Google account was connected without Gmail write access; nothing was sent. "
+  + "Run brain google connect --write from the host's shell to grant it.";
 
 type Gate = { ok: true; home: string; key: string } | { ok: false; reason: GoogleUnavailableReason; detail: string; check: "ok" | GoogleHomeReason | null };
 
@@ -190,7 +203,7 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
    */
   async function inspect(expectedAccount?: string): Promise<{ status: GoogleAvailabilityStatus; record?: GoogleTokenRecord }> {
     // Built where it is used, so nothing in it predates the awaited read below.
-    const blank = () => ({ home: { path: env.home ?? null, check: null }, token: null, account: null, scopes: null, connectedAt: null, revoked: session.revoked() });
+    const blank = () => ({ home: { path: env.home ?? null, check: null }, token: null, account: null, scopes: null, writeScope: null, connectedAt: null, revoked: session.revoked() });
     const opened = gate();
     if (!opened.ok) return { status: { ...blank(), state: "unavailable", reason: opened.reason, detail: opened.detail, home: { path: env.home ?? null, check: opened.check } } };
     const read = await reader.read(opened.home, opened.key);
@@ -205,7 +218,7 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     }
     const { record } = read;
     const known = { ...blank(), home, token: { present: true, opens: true }, account: { email: record.account.email, subject: record.account.subject ?? null },
-      scopes: [...record.scopes], connectedAt: record.connectedAt, revoked: session.revoked(record) };
+      scopes: [...record.scopes], writeScope: record.scopes.includes(GOOGLE_GMAIL_WRITE_SCOPE), connectedAt: record.connectedAt, revoked: session.revoked(record) };
     if (expectedAccount !== undefined && !googleAccountsMatch(expectedAccount, record.account.email)) {
       return { status: { ...known, state: "unavailable", reason: "account_mismatch", detail: DETAILS.account_mismatch } };
     }
@@ -270,9 +283,9 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
     maskPaths: masks.paths,
     async resolveAccount(expectedAccount) {
       const status = await this.status(expectedAccount);
-      return status.state === "available" && status.account
-        ? { ok: true, value: status.account.email.toLowerCase() }
-        : { ok: false, error: { code: "unavailable", reason: status.reason, message: status.detail ?? PROBE_FAILED } };
+      if (status.state !== "available" || !status.account) return { ok: false, error: { code: "unavailable", reason: status.reason, message: status.detail ?? PROBE_FAILED } };
+      if (status.writeScope !== true) return { ok: false, error: { code: "unavailable", reason: "write_scope_missing", message: WRITE_SCOPE_MISSING } };
+      return { ok: true, value: status.account.email.toLowerCase() };
     },
     // The session loads first on every call: the home, the key and the token file, as `inspect` reads them.
     accessToken: (signal, expectedAccount) => session.accessToken(signal, expectedAccount),
@@ -282,7 +295,7 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
       try { status = (await inspect(expectedAccount)).status; }
       catch {
         status = { state: "unavailable", reason: "probe_failed", detail: PROBE_FAILED, home: { path: env.home ?? null, check: null }, token: null,
-          account: null, scopes: null, connectedAt: null, revoked: session.revoked() };
+          account: null, scopes: null, writeScope: null, connectedAt: null, revoked: session.revoked() };
       }
       note(status);
       return status;

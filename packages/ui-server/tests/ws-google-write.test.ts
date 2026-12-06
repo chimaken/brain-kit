@@ -1,4 +1,4 @@
-import { createIthacaMcp, seedGoogleToken, GOOGLE_TEST_KEY, googleTokenFetch, DRAFT, HALL, HALL_REPLY, SWINE, ithacaMail } from "./fixtures/google-host-fixture.js";
+import { createIthacaMcp, seedGoogleToken, GOOGLE_TEST_KEY, GOOGLE_WRITE_GRANT, googleTokenFetch, DRAFT, HALL, HALL_REPLY, SWINE, ithacaMail } from "./fixtures/google-host-fixture.js";
 import { existsSync } from "node:fs";
 import { generateSignedCookie } from "hono/cookie";
 import { runCli } from "../../core/tests/cli-harness.js";
@@ -50,6 +50,8 @@ interface Options {
   linkedBrain?: boolean;
   explicitLedger?: boolean;
   reversible?: "ask" | "allow";
+  /** Connect without the Gmail write scope, as `brain google connect` without `--write` does (#5518). */
+  readOnly?: boolean;
   /** Fake MCP answers by `<tool>` or `<tool> <id>`, and an observer of each call as it arrives. */
   mcp?: Record<string, Step | Step[]>;
   onMcp?: (app: App, name: string) => void;
@@ -65,7 +67,7 @@ async function hosted(backendId: "pi" | "claude", options: Options = {}) {
   const fake = createIthacaMcp(options.mcp, name => options.onMcp?.(app, name));
   const googleHome = resolve(root, "google-home");
   await mkdir(googleHome, { mode: 0o700 });
-  await seedGoogleToken(googleHome);
+  await seedGoogleToken(googleHome, options.readOnly ? undefined : GOOGLE_WRITE_GRANT);
   cleanups.push(() => fake.stop());
   // The fake resolves identity; no real credential is ever opened.
   const layout = spyOn(home, "googleHostLayout").mockImplementation(input => ({ brainPath: input.brainPath, dbPath: input.dbPath, workerMounts: [], transportReads: [] }));
@@ -455,4 +457,14 @@ for (const answer of ["edit", "decline"] as const) test(`google WebSocket ${answ
   const f = await hosted("pi", { concrete: true, answer, mcp: CONFIRMING(), script: async bridge => bridge.google!(ARCHIVE_HALL) });
   expect(f.result, "MCP_CONFIRM_NOT_APPROVED").toMatchObject({ ok: false, error: { code: "approval_declined" } });
   expect(writesOf(f), "MCP_CONFIRM_NOT_APPROVED_NO_WRITE").toEqual([]);
+}, 60_000);
+
+// ------------------------------------------------------------------ #5518 the Gmail write scope
+
+for (const backend of ["claude", "pi"] as const) test(`google ${backend} WebSocket write on a read-only connection refuses write_scope_missing before any pre-read, card or Google request`, async () => {
+  const f = await hosted(backend, { concrete: true, readOnly: true, mcp: archiveMail(), script: async bridge => bridge.google!(ARCHIVE_HALL) });
+  expect(f.result, "WS_READ_ONLY_WRITE_REFUSED").toEqual({ ok: false, tool: "brain_google_gmail_modify",
+    error: { code: "unavailable", reason: "write_scope_missing", message: expect.stringContaining("brain google connect --write") } });
+  expect([f.cards.length, f.fake.requests.length, f.dispatches], "WS_READ_ONLY_NO_CARD_NO_REQUEST").toEqual([0, 0, 0]);
+  expect(googleCalls(f.app).map(event => event.payload), "WS_READ_ONLY_REFUSAL_AUDITED").toEqual([expect.objectContaining({ outcome: "refused", reason: "write_scope_missing" })]);
 }, 60_000);

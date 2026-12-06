@@ -91,6 +91,11 @@ export interface GoogleWriteOptions {
   hostEpoch: string;
   ledger(): GoogleLedger;
   allowances: ReturnType<typeof createGoogleAllowances>;
+  /**
+   * The identity a write runs as, read before any pre-read or card and again
+   * before dispatch. The host's (`GoogleCredential.resolveAccount`) refuses a
+   * connection without the Gmail write scope (#5518).
+   */
   resolveAccount(alias: string): Promise<{ ok: true; value: string } | { ok: false; error: GoogleError }>;
   /** Full governance hash, not merely the Google block. */
   currentPolicyHash(): string;
