@@ -179,37 +179,46 @@ test("an excluded fixture sharing a source inode stays intact", () => {
   });
 });
 
-test("each formatter pass rechecks the shape of the selected inputs", () => {
-  const dir = fixtureRepo();
-  const source = "packages/core/src/odysseus.ts";
-  writeFileSync(join(dir, source), "export const   port='Ithaca';\n");
-  git(dir, ["add", "--", source]);
-  mkdirSync(join(dir, "fixtures"));
-  const wrapper = join(dir, "fixtures/formatter.ts");
-  const data = `${source}/ports.json`;
-  const input = '{ "port":"Ithaca" }\n';
-  writeFileSync(
-    wrapper,
-    `
+test.each(["directory", "alias"] as const)(
+  "each formatter pass rechecks a changed %s input",
+  (kind) => {
+    const dir = fixtureRepo();
+    const base = "packages/core/src";
+    const source = `${base}/odysseus.ts`;
+    writeFileSync(join(dir, source), "export const   port='Ithaca';\n");
+    git(dir, ["add", "--", source]);
+    const replaced = kind === "alias" ? `${base}/ithaca.ts` : source;
+    if (kind === "alias") {
+      symlinkSync("./odysseus.ts", join(dir, replaced), "file");
+      git(dir, ["add", "--", replaced]);
+    }
+    mkdirSync(join(dir, "fixtures"));
+    const wrapper = join(dir, "fixtures/formatter.ts");
+    const data = kind === "directory" ? `${source}/ports.json` : replaced;
+    const input = kind === "directory" ? '{ "port":"Ithaca" }\n' : "export const   port='Troy';\n";
+    writeFileSync(
+      wrapper,
+      `
     import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
     const args = process.argv.slice(2);
     const run = Bun.spawnSync([${JSON.stringify(OXFMT_BIN)}, ...args]);
     if (run.exitCode !== 0) process.exit(run.exitCode ?? 1);
     if (args[0] === "--write" && !existsSync("fixtures/first-pass")) {
       writeFileSync("fixtures/first-pass", "");
-      rmSync(${JSON.stringify(source)});
-      mkdirSync(${JSON.stringify(source)});
+      rmSync(${JSON.stringify(replaced)});
+      ${kind === "directory" ? `mkdirSync(${JSON.stringify(replaced)});` : ""}
       writeFileSync(${JSON.stringify(data)}, ${JSON.stringify(input)});
     }
   `,
-  );
-  const status = runOxfmt(dir, "write", { binary: [process.execPath, wrapper] });
-  const contents = readFileSync(join(dir, data), "utf8");
-  expect({ status, contents }, "REPLACEMENT_BETWEEN_PASSES_STAYS_INTACT").toEqual({
-    status: 1,
-    contents: input,
-  });
-});
+    );
+    const status = runOxfmt(dir, "write", { binary: [process.execPath, wrapper] });
+    const contents = readFileSync(join(dir, data), "utf8");
+    expect({ status, contents }, "REPLACEMENT_BETWEEN_PASSES_STAYS_INTACT").toEqual({
+      status: 1,
+      contents: input,
+    });
+  },
+);
 
 test("generated TypeScript uses Bun when Node is absent from PATH", () => {
   const dir = fixtureRepo();

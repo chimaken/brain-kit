@@ -125,6 +125,7 @@ export function runOxfmt(
   const configArgs = formatterConfigArgs(canonicalRoot);
   const selectedPaths = new Set(files.map((file) => join(canonicalRoot, file)));
   const directPaths: string[] = [];
+  const resolvedInputs: { file: string; path: string; target: string }[] = [];
   for (const file of files) {
     const path = join(canonicalRoot, file);
     const target = realpathSync(path);
@@ -132,32 +133,38 @@ export function runOxfmt(
       console.error(`check-oxfmt: ${file} links outside the selected source files.`);
       return 1;
     }
+    resolvedInputs.push({ file, path, target });
     // An in-scope alias is covered by formatting its already selected target.
     if (path === target) directPaths.push(`./${file}`);
   }
-  const regularInput = (file: string): boolean => {
-    const path = join(canonicalRoot, file);
-    const source = lstatSync(path, { throwIfNoEntry: false });
-    if (!source?.isFile() || realpathSync(path) !== path) {
-      console.error(`check-oxfmt: expected a regular source file at ${file}.`);
-      return false;
-    }
-    if (mode === "write" && source.nlink > 1) {
-      console.error(
-        `check-oxfmt: ${file} shares an inode with another path. Formatting requires a separate source file.`,
-      );
-      return false;
+  const inputsStillMatch = (): boolean => {
+    for (const { file, path, target } of resolvedInputs) {
+      const source = lstatSync(path, { throwIfNoEntry: false });
+      if (!source || realpathSync(path) !== target) {
+        console.error(`check-oxfmt: the selected source path changed at ${file}.`);
+        return false;
+      }
+      if (path !== target) continue;
+      if (!source.isFile()) {
+        console.error(`check-oxfmt: expected a regular source file at ${file}.`);
+        return false;
+      }
+      if (mode === "write" && source.nlink > 1) {
+        console.error(
+          `check-oxfmt: ${file} shares an inode with another path. Formatting requires a separate source file.`,
+        );
+        return false;
+      }
     }
     return true;
   };
-  if (!directPaths.every(regularInput)) return 1;
   const pathBatches = batches(directPaths);
   const invoke = (flag: "--check" | "--write", quiet = false): number | null => {
     let code = 0;
     for (const batch of pathBatches) {
-      // Recheck because an earlier formatter invocation may have finished
-      // before another process replaced a source path.
-      if (!batch.every(regularInput)) return null;
+      // Recheck the selection, including aliases that are covered by another
+      // argument, before reusing the path batch.
+      if (!inputsStillMatch()) return null;
       const run = Bun.spawnSync([...command, flag, ...configArgs, ...batch], {
         cwd: canonicalRoot,
         stdout: quiet ? "pipe" : "inherit",
@@ -165,7 +172,7 @@ export function runOxfmt(
       });
       if (run.exitCode !== 0) code = run.exitCode ?? 1;
     }
-    return code;
+    return inputsStillMatch() ? code : null;
   };
   if (mode === "check") return invoke("--check") ?? 1;
   const pass1 = invoke("--write");
