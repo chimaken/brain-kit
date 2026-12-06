@@ -941,7 +941,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // record that is not made withholds it; a structured view records nothing.
   const googleReadGrants = createGoogleReadGrants(db, writer, body => brainLog.emit({ severityText: "WARN", body })), googleEpoch = crypto.randomUUID();
   const googleBrain = realpathSync(config.brainPath);
-  const googlePolicyHash = () => governancePolicyReaderFor(config.brainPath).load().hash ?? "missing";
+  // The admitted policy's `google` block and hash from one read, so a grant is checked against the policy a read decides with.
+  const googlePolicy = () => {
+    const loaded = governancePolicyReaderFor(config.brainPath).load();
+    return { google: loaded.policy.google, hash: loaded.hash ?? "missing" };
+  };
+  const googlePolicyHash = () => googlePolicy().hash;
   const googleOwner = (principal: Principal) => googlePrincipalKind(resolvePrincipal(db, principal.id), authMode, Date.now()) === "owner";
   // Old epochs are unusable even if cleanup fails; the next read reconciles again.
   await googleReadGrants.clearOldEpochs(googleEpoch).catch(() => brainLog.emit({ severityText: "WARN", body: "Old Google read grants could not be removed; old epochs remain unusable." }));
@@ -1380,7 +1385,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     settled: () => host.historySettled() }));
   // The Gmail display route (#4207): a returned message's full body for the
   // owner, decided again under the brain's current policy, never provider context.
-  app.route("/api", createGoogleDetailRoutes({ tools: googleTools, policy: () => governancePolicyReaderFor(config.brainPath).load().policy.google,
+  app.route("/api", createGoogleDetailRoutes({ tools: googleTools, policy: googlePolicy,
     principalValid: principal => host.isPrincipalValid(principal),
     owns: (principal, sessionId) => { const chat = resolveChat(db, { sessionId }); return !("refused" in chat) && chatOwnedBy(db, chat, principal.id); },
     retired: sessionId => host.catalog.chatRetired?.({ sessionId }) === true,

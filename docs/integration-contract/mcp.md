@@ -2048,8 +2048,11 @@ the principal's authority void it. It survives taint and answers voice reads.
 A search's own `get_thread` requests are answered `ALLOW_ONCE` without a card,
 because the search already ran; a model's `gmail.thread.get` still needs its
 own card or grant. Each request answered without a card records and emits one
-session-only `google_read_answered` item. The display-only message-body route
-still sends Google no answer. A thread or message read's card names its mail
+session-only `google_read_answered` item, which names the call that caused
+the read (`sourceToolUseId`, #5343) when the runtime named one. The
+display-only message-body route raises no card: only the chat's session grant
+for reading emails answers Google for it (#5278), and without one it sends
+Google no answer and refuses `approval_denied` (`no_session_grant`). A thread or message read's card names its mail
 from the subject, sender display name and date that the session's own
 successful search and read results returned, which the host records with the
 chat's state as it returns them, whichever view the model got; nothing is
