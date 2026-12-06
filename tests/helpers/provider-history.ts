@@ -24,7 +24,10 @@ export interface HistoryCapture {
   /** Digests of the tool roster a backend assembled for each turn, where the client may replay an earlier one. */
   rosters?: (string | null)[];
   /** #5268: what each Google card named, what the Google host reported and the MCP tools it called, in order. */
-  gmail?: { cards: { item: unknown; sourceToolUseId: string | null }[]; reports: string[]; calls: string[] };
+  gmail?: { cards: { item: unknown; sourceToolUseId: string | null }[]; reports: string[]; calls: string[];
+    /** #5127: each training warning's recipient and account, every Google card in order, and the confirmations recorded. */
+    warnings: { recipient: unknown; account: unknown }[]; order: ("training" | "read")[];
+    confirmations: { id: string; recipient: unknown; account: string; confirmedAt: number }[] };
 }
 export type Captures = Record<string, HistoryCapture>;
 

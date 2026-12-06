@@ -172,6 +172,7 @@ export async function admitGovernedTurn(run: TurnRun): Promise<GovernedAdmission
   const inferenceOrigin = host.governedTurns && isRelayed(backend) && backend.inferenceOrigin
     ? await backend.inferenceOrigin({ ...(profileId ? { profileId } : {}), ...(resumeId ? { sessionId: resumeId } : {}) }).catch(() => undefined) : undefined;
   originLookup?.();
+  if (inferenceOrigin) held.inferenceOrigin = inferenceOrigin;
   abortController.signal.throwIfAborted();
   const handoffSource = !resumeId && turn.turnId === slot.firstTurnId ? initial.handoffHooks?.sourceSessionId : undefined;
   held.governedHold = await host.governedTurns?.begin(turn.turnId, abortController.signal, origin, preference, {

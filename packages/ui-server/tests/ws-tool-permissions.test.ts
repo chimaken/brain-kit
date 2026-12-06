@@ -245,6 +245,36 @@ describe("always-allow grants over the ws bridge", () => {
     } finally { controls[0]!.finish(); }
   });
 
+  // #5127: the training warning is a `google` card that takes exactly Proceed, never for a session or always,
+  // and never by voice; Don't send is the owner's denial.
+  test("google training warning accepts only Proceed from the owner's card, and a denial is marked", async () => {
+    for (const final of ["proceed", "deny"] as const) {
+      const { backend, controls } = permissionBackend(); setBackendForTests(backend);
+      const { host, client } = await startTurn(controls);
+      const request = { toolName: "brain_google_gmail_read", kind: "google" as const, input: { request: "training",
+        recipient: { kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "subscription", vendor: "anthropic" }, account: "odysseus@example.com" } };
+      let decision: PermissionDecision | null = null;
+      const pending = controls[0]!.request(request, "google-training").then(value => { decision = value; });
+      try {
+        await waitFor(() => host.coordinator.pendingApprovals.size === 1 || decision !== null);
+        expect(decision, "TRAINING_NOT_AUTO_ALLOWED").toBeNull();
+        const frame = client.sent.find(frame => frame.type === "tool_approval_request") as { turnId: string; rememberable?: boolean };
+        expect(frame.rememberable, "TRAINING_NOT_REMEMBERABLE").toBe(false);
+        for (const extra of [{ updatedInput: { choice: "ALLOW_ONCE" } }, { updatedInput: { choice: "PROCEED" }, forSession: true },
+          { updatedInput: { choice: "PROCEED" }, always: true }, { updatedInput: { choice: "PROCEED" }, channel: "voice" as const }, {}]) {
+          await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "google-training", turnId: frame.turnId, ...extra });
+          expect(host.coordinator.pendingApprovals.size, `TRAINING_INVALID_ANSWER_STAYS_PENDING ${JSON.stringify(extra)}`).toBe(1);
+          expect(decision).toBeNull();
+        }
+        if (final === "proceed") await handleClientMessage(client.ws, { type: "tool_approval", toolUseId: "google-training", turnId: frame.turnId, updatedInput: { choice: "PROCEED" } });
+        else await handleClientMessage(client.ws, { type: "tool_denial", toolUseId: "google-training", turnId: frame.turnId, message: "Keep the mail at home" });
+        await pending;
+        expect(decision as PermissionDecision | null, `TRAINING_ANSWER_REACHES_HOST ${final}`).toEqual(final === "proceed"
+          ? { behavior: "allow", updatedInput: { choice: "PROCEED" } } : { behavior: "deny", message: "Keep the mail at home", userDenied: true });
+      } finally { controls[0]!.finish(); }
+    }
+  });
+
   test("Actor always approval reaches its consent service without remembering the generic execution tool", async () => {
     const { backend, controls } = permissionBackend();
     setBackendForTests(backend);

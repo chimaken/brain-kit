@@ -20,6 +20,11 @@
  *    (owner only, an enabled block naming an account, Gmail listed), input,
  *    mode, card need and posture, and routing as the provider-policy
  *    recipient `google`. A refusal sends Google nothing.
+ *    Then, once the account's credential is available, the training gate
+ *    (#5127, `./training.ts`): the result may reach the turn's model provider
+ *    only under the owner's confirmation that it does not train on their
+ *    data, for this account, asked for on a warning card the first time. A
+ *    refusal sends Google nothing.
  * 4. The read, through the account's transport. A thread read, a message
  *    read and a draft read under a non-empty `hidden_labels` also read the
  *    target's thread, so the decision sees the labels of every message in it.
@@ -55,6 +60,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { createGoogleReadApprovals, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage } from "./read-approvals.js";
+import type { GoogleTrainingGate } from "./training.js";
 import { createItemGaps, itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
 import { randomBytes } from "node:crypto";
 import { readGoogleGeneration } from "@schlessera/brain-common/internal/google-token";
@@ -71,7 +77,7 @@ import {
 import {
   GMAIL_DETAIL_LIMITS, GMAIL_TOOL_NAMES, isGmailReadToolName,
   type GmailMessageBody, type GmailReadPayload, type GmailReadToolName, type GmailSearchPayload, type GmailToolName, type GoogleToolCall,
-  type GoogleToolResult,
+  type GoogleToolResult, type GoogleTrainingModelRecipient,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { RecipientRoutingRefusal } from "../web-tools/routing.js";
 import type { AuthMode } from "../middleware/auth.js";
@@ -118,10 +124,18 @@ export interface GoogleToolsTurn {
   readonly requestPermission?: (request: PermissionRequest) => Promise<PermissionDecision>;
   readonly isCurrent?: () => boolean;
   readonly toolName?: (name: string) => string;
+  /**
+   * The model provider this turn's backend sends to (#5127), named by the
+   * host before the turn started; null or absent when it could not be named,
+   * and then no Google result may reach it.
+   */
+  readonly trainingRecipient?: () => GoogleTrainingModelRecipient | null;
 }
 
 interface GoogleToolsHostOptions {
   readApprovals?: GoogleReadApprovalStorage;
+  /** The training gate (#5127): whether a result may reach the turn's model provider, asked before anything reaches Google. */
+  training: GoogleTrainingGate;
   /** The host's credential: the account's transport, or why Google is unavailable. */
   credential: Pick<GoogleCredential, "accessToken" | "onInvalidToken" | "status">;
   /** Test transport; production uses Google’s fixed MCP endpoint. */
@@ -421,8 +435,12 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         if (gate.outcome === "refused") return refusal(tool, gate.error);
         if (gate.outcome !== "admitted") return refusal(tool, { code: "policy_denied", reason: "needs_card", message: "This read needs an approval the host cannot ask for." });
         const admitted = policy!;
+        // The account's transport, checked against the credential: opening it sends Google nothing.
         const opened = await transportFor(admitted.account!);
         if (!opened.ok) return refusal(tool, opened.error);
+        // The training gate (#5127): the owner's confirmation for this provider and account, or nothing reaches Google.
+        const untrained = await options.training.admit(turn, admitted.account!, tool);
+        if (untrained) return refusal(tool, untrained);
         // Label names come from reading the label list, so only where the policy admits that read itself.
         const names = decideGoogleCall(admitted, { operation: "gmail.labels.list", input: { target: "labels" } }, facts).outcome === "admitted";
         const result = tool === GMAIL_TOOL_NAMES.search
