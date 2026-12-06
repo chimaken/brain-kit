@@ -1,0 +1,81 @@
+/**
+ * The host's Google disconnect records in `ui.db` (#5124), run on the write
+ * worker: the content-free mark each chat gets at its first Google result of
+ * either view (`google_chat_markers`, migration 108), and the purge of each
+ * G1b host store that holds data from the account. Kept apart from
+ * `./disconnect.ts` so the write worker loads no Google transport or token
+ * code.
+ */
+import type { Database } from "bun:sqlite";
+import { z } from "zod";
+import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
+import { assertLive } from "../ws/chat-lifecycle.js";
+
+/** The host stores the purge empties at G1b, in order. A chat the owner keeps keeps its own rows in the chat-scoped ones. */
+export const GOOGLE_HOST_STORES = ["google_read_grants", "google_read_answers", "google_read_items", "google_read_item_gaps", "google_call_events"] as const;
+export type GoogleHostStore = typeof GOOGLE_HOST_STORES[number];
+
+/** How each store is emptied: `keep` holds the chats whose own rows stay. Authority and audit go whatever is kept. */
+const STORE_SQL: Readonly<Record<GoogleHostStore, { table: string; where: string; chatScoped: boolean }>> = {
+  // Session read authority: void on disconnect, whatever chat it belongs to.
+  google_read_grants: { table: "google_read_grants", where: "1=1", chatScoped: false },
+  // The answered dialog shows Google's message in its chat: kept with a kept chat.
+  google_read_answers: { table: "google_read_answers", where: "1=1", chatScoped: true },
+  google_read_items: { table: "google_read_items", where: "1=1", chatScoped: true },
+  google_read_item_gaps: { table: "google_read_item_gaps", where: "1=1", chatScoped: true },
+  // Audit lines of host Google calls. The `google_result` taint stays: it holds no Google value, and a kept chat's writes still ask.
+  google_call_events: { table: "governance_events", where: "kind='google_call'", chatScoped: false },
+};
+
+const id = z.string().min(1).max(2048);
+const ids = z.array(id).max(10_000);
+
+export const url = import.meta.url;
+export function setup(db: Database) {
+  const scoped = (store: GoogleHostStore) => {
+    const { table, where, chatScoped } = STORE_SQL[store];
+    return { table, clause: chatScoped ? `${where} AND session_id NOT IN (SELECT value FROM json_each(?))` : where, chatScoped };
+  };
+  return {
+    /** Marks a live chat as holding Google data, once; a retired chat refuses. */
+    mark(sessionId: string, at: number): void {
+      id.parse(sessionId); z.number().int().nonnegative().parse(at);
+      db.transaction(() => {
+        assertLive(db, [["session", sessionId]]);
+        db.query("INSERT INTO google_chat_markers (session_id, marked_at) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING").run(sessionId, at);
+      }).immediate();
+    },
+    /** Empties one store but the kept chats' own rows; answers how many rows it should have removed remain. */
+    purge(store: GoogleHostStore, keep: string[]): number {
+      z.enum(GOOGLE_HOST_STORES).parse(store); ids.parse(keep);
+      const { table, clause, chatScoped } = scoped(store);
+      const args = chatScoped ? [JSON.stringify(keep)] : [];
+      return db.transaction(() => {
+        db.query(`DELETE FROM ${table} WHERE ${clause}`).run(...args);
+        return (db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE ${clause}`).get(...args) as { n: number }).n;
+      }).immediate();
+    },
+  };
+}
+
+/** One marked chat as the owner reviews it. */
+export interface GoogleMarkedChat { sessionId: string; title: string | null; markedAt: string }
+
+/** Every live chat marked as holding Google data, oldest mark first. A retired chat's deletion is already under way. */
+export function googleMarkedChats(db: Database): GoogleMarkedChat[] {
+  return (db.query(`SELECT m.session_id AS id, m.marked_at AS at, COALESCE(s.title, s.label) AS title FROM google_chat_markers m
+    LEFT JOIN sessions s ON s.id = m.session_id
+    WHERE m.session_id NOT IN (SELECT id FROM chat_retired_identities WHERE kind = 'session')
+    ORDER BY m.marked_at, m.session_id`).all() as { id: string; at: number; title: string | null }[])
+    .map(row => ({ sessionId: row.id, title: row.title, markedAt: new Date(row.at).toISOString() }));
+}
+
+export function createGoogleDisconnectStore(db: Database, writer?: SqliteWriter) {
+  const call = procedureCaller(db, { url, setup }, undefined, writer);
+  return {
+    mark: (sessionId: string, at: number) => call("mark", sessionId, at),
+    purge: (store: GoogleHostStore, keep: string[]) => call("purge", store, keep),
+    marked: () => googleMarkedChats(db),
+  };
+}
+export type GoogleDisconnectStore = ReturnType<typeof createGoogleDisconnectStore>;

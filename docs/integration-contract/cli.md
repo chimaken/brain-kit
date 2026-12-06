@@ -6,17 +6,19 @@ Its [shared scope and versioning policy](../integration-contract.md) apply to ev
 ## Google commands (additive, 0.46.0, #4208)
 
 `brain google status`, `connect [address] [--credentials FILE]
-[--remote [--auth-url URL]] [--write]` and `gmail search|read|labels` return
+[--remote [--auth-url URL]] [--write]`, `disconnect [--yes]` and
+`gmail search|read|labels` return
 `{ ok: true, operation, data }` or
 `{ ok: false, operation, error: { code, reason, message } }` with `--json`, and
-exit `0` or `1`. Without `--json`, successes print the data and refusals print
+exit `0` or `1`; `disconnect` exits `1` unless its `data.status` is `complete`. Without `--json`, successes print the data and refusals print
 the message on stderr. OAuth URLs go to stderr; automatic answered-approval
 lines go only to the controlling terminal and print nothing without one.
 Human and JSON output escape C1 controls, Unicode formatting characters and
 U+2028/U+2029 as JSON-compatible Unicode escapes, preserving parsed values.
 
 `status` is local and reports `{ state: "available" | "unavailable", reason,
-boundary, statement, home, token, account, scopes, connectedAt, policy }`:
+boundary, statement, home, token, account, scopes, connectedAt, revocation,
+policy }`:
 
 - `home`: `{ path, source, exists, ok, reason, hostCheck }`. Existence is
   independent of validity. `hostCheck` is `"not_checked"` for a host home,
@@ -30,6 +32,17 @@ boundary, statement, home, token, account, scopes, connectedAt, policy }`:
   `https://www.googleapis.com/auth/userinfo.email` compare as the same scope.
   Broader grants produce a warning; missing grants make reads unavailable.
 - `connectedAt`: the record's connection timestamp, or `null`.
+- `revocation`: `{ cause, at, kept }` when the account is restricted after a
+  definite revocation (since 0.46.0, #5124), else `null`. `cause` is
+  `refresh_refused` (Google refused the stored grant's refresh as revoked,
+  including the refresh a call's HTTP 401 with `invalid_token` sets off) or
+  `record_unreadable` (a kept record is present but cannot be read, which
+  restricts too). `at` is when the refusal was kept, or `null`; `kept` says
+  whether it outlives the process. The record lives beside the token file
+  (`revocation.json`, holding a digest of the grant, never a token), so the
+  host and the CLI read the same one. A restricted account reports reason
+  `revoked`, and reads refuse `unavailable` / `revoked` before any request.
+  Connect removes the record; a record for another grant restricts nothing.
 - `policy`: `{ status, enabled, account, services, read, standalone_reversible }`.
 
 An identity different from `policy.account` reports `account_mismatch` and
@@ -85,6 +98,37 @@ message lines, escape untrusted controls, run one at a time and decline after
 five minutes without an answer. Policy refusals use `policy_denied`;
 missing credentials use `unavailable`; unreadable MCP shapes use
 `transport_incompatible`. Standalone has no session taint.
+
+`disconnect` (since 0.46.0, #5124) revokes the stored grant at Google's OAuth
+revocation endpoint, then removes the token file and every other Google file
+connect and the session leave in the home: the connection generation, a pending
+remote attempt, a kept revocation and interrupted writes' temporary files
+(`purgeGoogleHome`, `packages/common/src/google/token/purge.ts`). It removes
+them even when the revocation fails. Without `--yes` it shows the account, the
+files and what it cannot reach on the controlling terminal and runs only when
+the owner types `yes`; without a terminal it refuses `invalid_input` /
+`confirmation_required`, and a declined prompt refuses `approval_declined` /
+`declined`, both changing nothing. A host home (`BRAIN_UI_GOOGLE_HOME` set)
+refuses `unavailable` / `host_home` and is left untouched: the server's chats
+and stores are out of the CLI's reach, and the server's
+[disconnect action](http.md#google-disconnect) purges them. It succeeds with
+`{ status, account, home, revocation, token, removed, failed, unreachable }`:
+
+- `status`: `complete`, `revocation_failed` (the home is empty, but the grant
+  may still stand at Google) or `partial` (a file could not be removed).
+- `revocation`: `{ state, reason, manualStep }`. `state` is `revoked`,
+  `already_invalid` (Google answered 400 `invalid_token`), `already_revoked`
+  (a kept revocation restricts the grant, so nothing is sent), `no_token` or
+  `failed`. A failure's `reason` is `revoke_unavailable` (network, timeout, 429
+  or 5xx), `revoke_refused` (any other answer) or the reason the token could
+  not be opened; `manualStep` then names Google's account connections page,
+  where the owner removes the access by hand. Otherwise both are `null`.
+- `token`: `removed`, `absent` or `failed`. `removed` lists the names removed,
+  `failed` each `{ name, code }` that could not be, with an error code only.
+- `account`: the address the removed token named, or `null` when it did not
+  open. `home` is the home's resolved path.
+- `unreachable`: `provider_copies`, `backups`, `exports`, `note_history` and
+  `command_output` (what `brain google` printed or the owner saved).
 
 The selected home is `BRAIN_UI_GOOGLE_HOME` when set, otherwise
 `BRAIN_GOOGLE_HOME`, otherwise `$XDG_DATA_HOME/brain/google` (absolute XDG

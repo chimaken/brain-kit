@@ -5,7 +5,7 @@ import { renameSync, symlinkSync, chmodSync, existsSync, readFileSync, statSync,
 import { join } from "node:path";
 import { Server } from "node:http";
 import { connect as rawConnect, type AddressInfo } from "node:net";
-import { GOOGLE_GENERATION_FILE, openGoogleEnvelope, readGoogleGeneration, readGoogleTokenFile, sealGoogleEnvelope } from "@schlessera/brain-common/internal/google-token";
+import { GOOGLE_GENERATION_FILE, GOOGLE_REVOCATION_FILE, openGoogleEnvelope, readGoogleGeneration, readGoogleTokenFile, sealGoogleEnvelope } from "@schlessera/brain-common/internal/google-token";
 import { GOOGLE_PENDING_FILE, googleReadScopes } from "../src/lib/google/oauth.ts";
 import { createStandaloneGoogle } from "../src/lib/google/standalone.ts";
 import { googleFixture, GOOGLE_TEST_KEY, GOOGLE_TEST_NOW, GOOGLE_TEST_SCOPES } from "./support/google.ts";
@@ -374,4 +374,20 @@ test("connect invalid address is invalid_input before OAuth", async () => {
   expect(await h.service.connect({ write: false, remote: true, address: "Odysseus <odysseus@example.com>", credentials: h.credentials }))
     .toMatchObject({ ok: false, error: { code: "invalid_input", reason: "account_invalid" } });
   expect(h.forms).toEqual([]); expect(h.urls).toEqual([]);
+});
+
+test("connect clears a kept revocation, so the new grant is not restricted, and refuses before storing when it cannot (#5124)", async () => {
+  const h = harness();
+  expect(await h.run()).toMatchObject({ ok: true });
+  // Google refused the old grant, and a record that cannot be read restricts whatever grant the file holds.
+  writeFileSync(join(h.home, GOOGLE_REVOCATION_FILE), "unravelled by night");
+  expect(await h.service.status(), "GOOGLE_RECORD_RESTRICTS_BEFORE").toMatchObject({ ok: true, data: { reason: "revoked", revocation: { cause: "record_unreadable" } } });
+  expect(await h.run(), "GOOGLE_RECONNECTED").toMatchObject({ ok: true });
+  expect(existsSync(join(h.home, GOOGLE_REVOCATION_FILE)), "GOOGLE_CONNECT_CLEARS_THE_REVOCATION").toBe(false);
+  expect(await h.service.status(), "GOOGLE_NEW_GRANT_UNRESTRICTED").toMatchObject({ ok: true, data: { state: "available", revocation: null } });
+  // A record connect cannot remove: nothing is stored, and the owner is told how to repair it.
+  const before = readFileSync(join(h.home, "token.enc"), "utf8");
+  fs.mkdirSync(join(h.home, GOOGLE_REVOCATION_FILE));
+  expect(await h.run(), "GOOGLE_CONNECT_REFUSES_A_STUCK_RECORD").toMatchObject({ ok: false, error: { reason: "revocation_record", message: expect.stringContaining("revocation.json") } });
+  expect(readFileSync(join(h.home, "token.enc"), "utf8"), "GOOGLE_NOTHING_STORED").toBe(before);
 });

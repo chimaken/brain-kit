@@ -32,9 +32,11 @@
  *    every hit whose thread carries one, and the label list drops the
  *    hidden labels themselves. Label names come from the label list, so a
  *    result carries them only where the policy admits `gmail.labels.list`.
- * 6. Provenance: a `content` result records `google_result` through the
- *    `untrusted` callback before it returns, and a failure to record it
- *    withholds the result. A `structured` result records nothing: the
+ * 6. Provenance: every result, of either view, marks its chat as holding
+ *    Google data through the `marked` callback before it returns (#5124), so
+ *    disconnect can find the chat; a failure to mark it withholds the
+ *    result. A `content` result then records `google_result` through the
+ *    `untrusted` callback, and a failure to record it withholds the result. A `structured` result records nothing: the
  *    call's collector obligation is discharged by its result with nothing to
  *    record, as for any result without an input or output signal. The label
  *    list is always structured.
@@ -135,6 +137,13 @@ interface GoogleToolsHostOptions {
    */
   untrusted: (turn: GoogleToolsTurn, event: { tool: GmailReadToolName; detail: string }) => Promise<void>;
   /**
+   * Marks the turn's chat as holding Google data (#5124): content-free, at
+   * its first Google result of either view. Awaited before any result is
+   * returned; when it throws, the result is withheld. Without it nothing is
+   * marked.
+   */
+  marked?: (turn: GoogleToolsTurn) => Promise<void>;
+  /**
    * Records one audit line per Google call (plan §6 step 13): the governance
    * event `google_call`, which the safety projection never reads. Awaited, but
    * never load-bearing: a failure to record it is reported and changes no
@@ -178,6 +187,12 @@ export interface GoogleToolsHost {
    * recorded as taint. The route scopes the id to this session's results.
    */
   messageBody(principalId: string, policy: GooglePolicy | null | undefined, messageId: string, sessionId?: string | null): Promise<GoogleMessageBodyResult>;
+  /**
+   * Forgets everything this host holds in memory from the account (disconnect,
+   * #5124): the account's transports with their label lists and tool catalog,
+   * and every search cursor with Google's page token.
+   */
+  purge(): void;
 }
 
 /** A search cursor stands this long. */
@@ -197,6 +212,8 @@ const CONNECTION_CHANGED: GoogleError = { code: "unavailable", reason: "connecti
   message: "The Google connection changed or its generation could not be read. Search again without the cursor." };
 const NOT_RECORDED: GoogleError = { code: "recording_unavailable", reason: "recording_unavailable",
   message: "The read could not be recorded as untrusted input, so its content was withheld." };
+const NOT_MARKED: GoogleError = { code: "recording_unavailable", reason: "chat_not_marked",
+  message: "The read could not be recorded for this chat, so its result was withheld." };
 const NOT_FOUND: GoogleError = { code: "not_found", reason: null, message: GOOGLE_NOT_FOUND_MESSAGE };
 
 /** A refusal in the result envelope, bounded. A real miss reads exactly as a hidden target does. */
@@ -429,6 +446,14 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           ? await search(turn, opened.transport, admitted, input as GmailSearchInput, names, opened.connection)
           : await read(opened.transport, admitted, input as GmailReadInput, facts, operation, names, turn.signal);
         if (!("kind" in result)) return refusal(tool, result);
+        // The chat holds Google data from here on (#5124): marked before anything returns, or nothing returns.
+        if (options.marked) {
+          try { await options.marked(turn); }
+          catch (error) {
+            report(() => `Gmail ${operation} result not marked on its chat, result withheld: ${shown(error)}`);
+            return refusal(tool, NOT_MARKED);
+          }
+        }
         // Provenance before return: a content view taints first, and an unrecorded taint withholds it.
         if (result.view === "content") {
           const target = tool === GMAIL_TOOL_NAMES.read ? ` ${(input as GmailReadInput).target}` : "";
@@ -491,6 +516,14 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         view: result.ok ? "content" : null, outcome: result.ok ? "returned" : "refused", code: result.ok ? null : result.error.code,
         reason: result.ok ? null : result.error.reason, ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
       return result;
+    },
+
+    purge() {
+      clients.clear();
+      observeConnection(null);
+      cursors.clear();
+      cursorBindings.clear();
+      reportedGeneration = undefined;
     },
   };
 

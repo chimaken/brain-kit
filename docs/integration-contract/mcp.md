@@ -1978,7 +1978,8 @@ call: reads continue, but the host reloads both the MCP catalog and label list,
 reuses no cached state and returns `next_cursor: null`. On entering this state
 for an identity, the host reports one owner-visible warning naming
 `brain google connect` as the repair; repeated calls in that state do not
-repeat it. Recovery resets that warning. The host never writes the marker.
+repeat it. Recovery resets that warning. The host never writes the marker; only
+the owner's [disconnect](http.md#google-disconnect) removes it with the token file.
 The shared name and reader are `GOOGLE_GENERATION_FILE` and
 `readGoogleGeneration` (`packages/common/src/google/token/generation.ts`).
 

@@ -127,6 +127,8 @@ row's real mounting check. They do not establish mounting by themselves.
 | `GET /api/sessions/:sessionId/turns/:turnId/revert/:operationId` | `mounted supported handler: GET /api/sessions/:sessionId/turns/:turnId/revert/:operationId` | RV |
 | `POST /api/chat-deletions` | `mounted supported handler: POST /api/chat-deletions` | CD |
 | `GET /api/chat-deletions/:operationId` | `mounted supported handler: GET /api/chat-deletions/:operationId` | CD |
+| `GET /api/google/disconnect` | `mounted supported handler: GET /api/google/disconnect` | GD |
+| `POST /api/google/disconnect` | `mounted supported handler: POST /api/google/disconnect` | GD |
 | `POST /api/sessions/:sessionId/turns/:turnId/revert` | `mounted supported handler: POST /api/sessions/:sessionId/turns/:turnId/revert` | RV |
 | `GET /api/sessions/:sessionId/turns/:turnId/journal` | `mounted supported handler: GET /api/sessions/:sessionId/turns/:turnId/journal` | J |
 | `GET /api/sessions/:sessionId/turns/:turnId/journal/:sequence/preview` | `mounted supported handler: GET /api/sessions/:sessionId/turns/:turnId/journal/:sequence/preview` | J |
@@ -592,6 +594,14 @@ byte-identical `not_admitted` for unknown, foreign, refused, agent and ambient
 callers, a read admitting and cleaning nothing, and revocation during the read;
 [the real-host test](../packages/ui-server/tests/chat-deletion-http.test.ts) repeats
 the owner, foreign, agent and unknown answers through `createApp` and cookies.
+
+GD: [Google disconnect on a real file-backed writer](../packages/ui-server/tests/google-disconnect.test.ts)
+drives the real credential, Gmail tools and chat-deletion lifecycle: the marker
+each result writes first, the purge of every G1b store against a whole-database
+scan, marked chats deleted unless kept, kept and unmarked chats compared row for
+row, a stale preview, a failed revocation that still purges, the restriction a
+refused refresh keeps across a restart, and the routes' owner, unauthenticated,
+media-type and invalid-body cases.
 
 The safety read additionally runs real password-authenticated loopback HTTP/WS
 fixtures in `packages/ui-server/tests/safety-history.test.ts`, including stale
