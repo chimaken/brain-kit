@@ -33,10 +33,15 @@ boundary, statement, home, token, account, scopes, connectedAt, policy }`:
 - `token`: `{ path, present, opens, reason }`. A failed home check stops token
   inspection (`present: false`, `opens: false`, reason names the home failure).
 - `account`: `{ email, subject? }` from the sealed record, or `null`.
-- `scopes`: `{ granted, required, missing, broader, warning }`; `granted` is
+- `scopes`: `{ granted, required, missing, broader, write, warning }`; `granted` is
   `null` when the record could not be opened. `email` and Google's
   `https://www.googleapis.com/auth/userinfo.email` compare as the same scope.
-  Broader grants produce a warning; missing grants make reads unavailable.
+  `missing` compares `granted` with the reads' `required` set and makes reads
+  unavailable. `broader` compares it with what `connect --write` asks for, so
+  the Gmail write scope is never broader, and produces a warning. `write`
+  (#5518) is `true` when `granted` holds
+  `https://www.googleapis.com/auth/gmail.modify`, `false` when it does not,
+  and `null` when `granted` is `null`.
 - `connectedAt`: the record's connection timestamp, or `null`.
 - `policy`: `{ status, enabled, account, services, read, standalone_reversible }`.
 
@@ -51,9 +56,13 @@ token sealed with the selected key in the selected home (`connectGoogleOAuth`,
 It succeeds with `{ account, scopes, home, connectedAt }`, where
 `account` is the verified address and `scopes` is the granted set. It requests
 Gmail read-only, `openid` and `email`, and only the planned Calendar read scopes
-when that service is enabled. Missing or extra scopes, invalid ID-token claims
-or another address refuse without storing a token. `--write` answers
-`unavailable` / `write_scopes_undecided` before OAuth. A missing client answers
+when that service is enabled. Since #5518, `--write` requests the same scopes
+plus `https://www.googleapis.com/auth/gmail.modify`, the one scope every v1
+Gmail write tool accepts. Scopes missing from the requested set
+(`scopes_missing`, whose message names them) or beyond it (`scopes_broader`),
+invalid ID-token claims or another address refuse without storing a token. A
+`--remote` attempt is finished with the same `--write` choice; a finish that
+requests another set refuses `pending_changed`. A missing client answers
 `credentials_required`; `--credentials` accepts only Desktop `installed` JSON.
 A reconnect may reuse the client in a record that opens. An invalid connect
 address answers `invalid_input` / `account_invalid`. An account mismatch
@@ -1664,7 +1673,11 @@ create --to … --subject … --body …` (#4213) run card-less, only where the
 policy's `google.standalone.reversible` is `allow` and the operation's
 effective mode is `allow`, with `BRAIN_GOOGLE_LEDGER` set
 (`unavailable/ledger_unset` otherwise). The full decision runs before any
-credential, ledger or request; the account's write lock (a mutex beside the
+credential, ledger or request. A stored connection without the Gmail write
+scope (status `scopes.write` not `true`) then refuses
+`unavailable/write_scope_missing`, whose message says to run
+`brain google connect --write`, before the write lock, the ledger or any
+request (#5518), as the host's write tools do. The account's write lock (a mutex beside the
 ledger) is held across the pre-reads and the write, and the body-free inverse
 is committed in the ledger before Google is called. They return
 `{ ok: true, operation: "gmail.modify", data: { message_ids, add_label_ids,

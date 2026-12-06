@@ -2,13 +2,16 @@
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { writeGoogleTokenFile, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
+import { GOOGLE_GMAIL_WRITE_SCOPE, writeGoogleTokenFile, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
 import { createStandaloneGoogle, type StandaloneGoogleOptions } from "../../src/lib/google/standalone.ts";
 export const GOOGLE_TEST_KEY = "ithaca-sealed-token-key-odysseus-2026";
 export const GOOGLE_TEST_SCOPES = ["https://www.googleapis.com/auth/gmail.readonly", "openid", "email"];
+/** What `connect --write` asks for and stores (#5518): the read and identity scopes plus Gmail's write scope. */
+export const GOOGLE_TEST_WRITE_SCOPES = [...GOOGLE_TEST_SCOPES, GOOGLE_GMAIL_WRITE_SCOPE];
 export const GOOGLE_TEST_NOW = Date.parse("2026-07-12T09:00:00Z");
 export const GOOGLE_TEST_RECORD: GoogleTokenRecord = { version: 1, clientId: "ithaca-desktop", clientSecret: "loom-client-secret",
   refreshToken: "loom-refresh-token", account: { email: "odysseus@example.com", subject: "ithaca-owner" }, scopes: GOOGLE_TEST_SCOPES, connectedAt: "2026-07-12T09:00:00Z" };
+export const GOOGLE_TEST_WRITE_RECORD: GoogleTokenRecord = { ...GOOGLE_TEST_RECORD, scopes: GOOGLE_TEST_WRITE_SCOPES };
 export function googlePolicy(root: string, extra = "", account = "odysseus@example.com") {
   mkdirSync(join(root, "context/policies"), { recursive: true });
   writeFileSync(join(root, "context/policies/governance.md"), `---\nschema_version: 1\ngoogle:\n  enabled: true\n  account: ${account}\n  services: [gmail]\n${extra}---\n`);

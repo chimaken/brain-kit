@@ -6,9 +6,9 @@ import { join } from "node:path";
 import { Server } from "node:http";
 import { connect as rawConnect, type AddressInfo } from "node:net";
 import { GOOGLE_GENERATION_FILE, openGoogleEnvelope, readGoogleGeneration, readGoogleTokenFile, sealGoogleEnvelope } from "@schlessera/brain-common/internal/google-token";
-import { GOOGLE_PENDING_FILE, googleReadScopes } from "../src/lib/google/oauth.ts";
+import { GOOGLE_PENDING_FILE, googleConnectScopes, googleReadScopes } from "../src/lib/google/oauth.ts";
 import { createStandaloneGoogle } from "../src/lib/google/standalone.ts";
-import { googleFixture, GOOGLE_TEST_KEY, GOOGLE_TEST_NOW, GOOGLE_TEST_SCOPES } from "./support/google.ts";
+import { googleFixture, GOOGLE_TEST_KEY, GOOGLE_TEST_NOW, GOOGLE_TEST_SCOPES, GOOGLE_TEST_WRITE_SCOPES } from "./support/google.ts";
 
 const dispose: (() => unknown)[] = [];
 afterEach(() => { for (const close of dispose.splice(0).reverse()) close(); });
@@ -21,7 +21,7 @@ const rawStatus = (url: URL, target: string) => new Promise<string>((resolve, re
   socket.on("data", chunk => { text += chunk; }).on("end", () => resolve(text.split("\r\n")[0]!)).on("error", reject);
 });
 function harness(options: { claims?: Record<string, unknown>; body?: Record<string, unknown>; redirect?: (url: URL) => void; remote?: boolean; status?: number; probes?: boolean;
-  exchange?: () => Response } = {}) {
+  exchange?: () => Response; write?: boolean } = {}) {
   const f = googleFixture(); dispose.push(f.dispose);
   const urls: URL[] = [], output: string[] = [], forms: URLSearchParams[] = [];
   const callbacks: Promise<unknown>[] = [];
@@ -46,7 +46,7 @@ function harness(options: { claims?: Record<string, unknown>; body?: Record<stri
     ...(exchange ? { fetch: async () => exchange() } : {}) },
     stderr: line => { output.push(line); const url = new URL(line); urls.push(url); if (!options.remote) callbacks.push(fetch(url).then(response => response.text())); } });
   const service = newService();
-  const run = async () => { const result = await service.connect({ write: false, remote: !!options.remote, credentials: f.credentials }); await Promise.all(callbacks); output.push(JSON.stringify(result)); return result; };
+  const run = async () => { const result = await service.connect({ write: !!options.write, remote: !!options.remote, credentials: f.credentials }); await Promise.all(callbacks); output.push(JSON.stringify(result)); return result; };
   return { ...f, service, newService, run, urls, output, forms };
 }
 
@@ -170,9 +170,9 @@ test("connect accepts URL-form email scope and normalized domain identity", asyn
   expect(await h.run()).toMatchObject({ ok: true });
 });
 
-test("connect write refuses before OAuth; client and key guards never contact endpoints", async () => {
+test("client and key guards never contact endpoints", async () => {
   const h = harness({ remote: true });
-  expect(await h.service.connect({ write: true, remote: true })).toMatchObject({ ok: false, error: { reason: "write_scopes_undecided", message: expect.stringContaining("not decided") } });
+  expect(await h.service.connect({ write: true, remote: true })).toMatchObject({ ok: false, error: { reason: "credentials_required" } });
   expect(await h.service.connect({ write: false, remote: true })).toMatchObject({ ok: false, error: { reason: "credentials_required" } });
   writeFileSync(h.credentials, JSON.stringify({ web: { client_id: "ithaca-desktop", client_secret: "loom-client-secret" } }));
   expect(await h.run()).toMatchObject({ ok: false, error: { reason: "credentials_invalid" } });
@@ -217,11 +217,53 @@ for (const expired of [true, false]) test(`remote connect consumes ${expired ? "
   expect(h.forms).toEqual([]);
 });
 
+const WRITE_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
+/** The scope parameter an authorization URL asked for, as a sorted set. */
+const asked = (url: URL) => url.searchParams.get("scope")!.split(" ").sort();
+
+test("connect --write requests exactly the read and identity scopes plus gmail.modify and stores the grant (#5518)", async () => {
+  const h = harness({ write: true, body: { scope: GOOGLE_TEST_WRITE_SCOPES.join(" ") } });
+  expect(await h.run(), "CONNECT_WRITE_SUCCEEDS").toMatchObject({ ok: true, operation: "connect", data: { account: "odysseus@example.com", scopes: GOOGLE_TEST_WRITE_SCOPES } });
+  expect(asked(h.urls[0]!), "CONNECT_WRITE_REQUESTED_SET").toEqual([...GOOGLE_TEST_SCOPES, WRITE_SCOPE].sort());
+  expect(await readGoogleTokenFile(h.home, GOOGLE_TEST_KEY), "CONNECT_WRITE_STORES_GRANT").toMatchObject({ ok: true, record: { scopes: GOOGLE_TEST_WRITE_SCOPES } });
+  expect(await h.service.status(), "CONNECT_WRITE_STATUS").toMatchObject({ ok: true, data: { state: "available", scopes: { write: true, broader: [] } } });
+  // Without --write, connect still asks for the read and identity scopes alone.
+  const read = harness();
+  expect(await read.run()).toMatchObject({ ok: true });
+  expect(asked(read.urls[0]!), "CONNECT_READ_REQUESTED_SET").toEqual([...GOOGLE_TEST_SCOPES].sort());
+});
+
+for (const [label, scope, reason] of [
+  ["missing gmail.modify", GOOGLE_TEST_SCOPES.join(" "), "scopes_missing"],
+  ["missing gmail.readonly", ["openid", "email", WRITE_SCOPE].join(" "), "scopes_missing"],
+  ["broader than the write set", [...GOOGLE_TEST_WRITE_SCOPES, "https://www.googleapis.com/auth/gmail.compose"].join(" "), "scopes_broader"],
+] as const) test(`connect --write refuses a grant ${label} and stores nothing (#5518)`, async () => {
+  const h = harness({ write: true, body: { scope } });
+  const result = await h.run();
+  expect(result, `CONNECT_WRITE_REFUSES ${label}`).toMatchObject({ ok: false, operation: "connect", error: { code: "unavailable", reason } });
+  if (label === "missing gmail.modify") expect(structuredClone(result), "CONNECT_WRITE_NAMES_MISSING_SCOPE").toMatchObject({ error: { message: expect.stringContaining(WRITE_SCOPE) } });
+  expect(existsSync(join(h.home, "token.enc")), `CONNECT_WRITE_STORES_NOTHING ${label}`).toBe(false);
+  expect(readGoogleGeneration(h.home), `CONNECT_WRITE_KEEPS_GENERATION ${label}`).toBe("legacy");
+});
+
+test("remote connect --write keeps its requested set: finishing without --write refuses pending_changed, with it stores the grant (#5518)", async () => {
+  const h = harness({ remote: true, write: true, body: { scope: GOOGLE_TEST_WRITE_SCOPES.join(" ") } });
+  expect(await h.run()).toMatchObject({ ok: true, data: { state: "pending" } });
+  expect(asked(h.urls[0]!), "REMOTE_WRITE_REQUESTED_SET").toEqual([...GOOGLE_TEST_SCOPES, WRITE_SCOPE].sort());
+  expect(await h.service.connect({ write: false, remote: true, authUrl: redirected(h).href }), "REMOTE_WRITE_FINISHED_READ_ONLY").toMatchObject({ ok: false, error: { reason: "pending_changed" } });
+  expect(h.forms).toEqual([]);
+  expect(await h.service.connect({ write: true, remote: true, credentials: h.credentials })).toMatchObject({ ok: true, data: { state: "pending" } });
+  expect(await h.service.connect({ write: true, remote: true, authUrl: redirected(h).href }), "REMOTE_WRITE_FINISHED").toMatchObject({ ok: true, data: { scopes: GOOGLE_TEST_WRITE_SCOPES } });
+  expect(h.forms).toHaveLength(1);
+});
+
 test("Calendar scope calculation includes only the three planned read scopes", () => {
   expect(googleReadScopes(["gmail", "calendar"])).toEqual([
     "https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     "https://www.googleapis.com/auth/calendar.events.freebusy", "https://www.googleapis.com/auth/calendar.events.readonly", "openid", "email",
   ]);
+  expect(googleConnectScopes(["gmail", "calendar"], false), "CONNECT_SCOPES_READ").toEqual(googleReadScopes(["gmail", "calendar"]));
+  expect(googleConnectScopes(["gmail", "calendar"], true), "CONNECT_SCOPES_WRITE").toEqual([...googleReadScopes(["gmail", "calendar"]), WRITE_SCOPE]);
 });
 
 test("connect creates a private missing home and refuses a home inside the brain before OAuth", async () => {

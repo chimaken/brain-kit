@@ -2392,7 +2392,7 @@ function googleHost(deliver: (frame: unknown) => void, decide: (request: Permiss
   const owner = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 86400 * 365 });
   const store = createGoogleReadGrants(db);
   const status = { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true },
-    account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus;
+    account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], writeScope: false, connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus;
   const credential = { status: async () => structuredClone(status), accessToken: async () => "loom", onInvalidToken: async () => false };
   const mail = ithacaMail();
   const asked = new Map<string, number>();
