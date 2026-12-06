@@ -821,6 +821,110 @@ test("google display-only message body never raises or answers a read card", asy
   expect(h.audits[0]?.approvals, "GOOGLE_DISPLAY_NO_TURN_REASON").toEqual([{ tool: "get_message", answeredBy: "none", choice: null, reason: "no_card" }]);
 });
 
+// ── #5278: the display route answers Google's approval with the chat's session grant for reading emails, as a
+// turn's read under that grant would, and with nothing else. ──
+
+const ALLOW_ONCE_SENT = { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } };
+const HIDDEN_POLICY = resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"], gmail: { hidden_labels: ["Label_99"] } });
+
+/** The display route's body read for the harness's chat: its request decided under `hash`, live while `isCurrent`. */
+function routeBody(h: ReturnType<typeof harness>, options: { policy?: typeof POLICY; hash?: string; isCurrent?: () => boolean } = {}) {
+  return h.tools.messageBody(h.owner.id, options.policy ?? POLICY, HALL_REPLY, "session-ithaca",
+    { policyHash: options.hash ?? h.state.hash, isCurrent: options.isCurrent ?? (() => h.state.current) });
+}
+
+/** A turn's message read whose card the owner answered "Allow for this session": the chat's grant for reading emails. */
+async function grantEmails(h: ReturnType<typeof harness>) {
+  h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+  expect(await h.message()).toMatchObject({ ok: true });
+  const [grant] = h.rows();
+  expect(h.db.query("SELECT operation FROM google_read_grants").all(), "the card granted reading emails").toEqual([{ operation: "gmail.message.get" }]);
+  h.resetPrompts(); h.audits.length = 0;
+  return grant!;
+}
+
+test("the display route's body read is answered by the chat's grant for reading emails, with the answered record and audit a turn's read leaves (#5278)", async () => {
+  const h = harness();
+  const grant = await grantEmails(h);
+  const body = await routeBody(h);
+  expect(body, "GOOGLE_ROUTE_GRANT_BODY").toMatchObject({ ok: true, body: { message_id: HALL_REPLY, body_text: "I will sail for Pylos." } });
+  expect(h.answers().map(p => p.inputResponses), "GOOGLE_ROUTE_GRANT_SENDS_ALLOW_ONCE").toEqual([ALLOW_ONCE_SENT, ALLOW_ONCE_SENT]);
+  expect(h.cards, "GOOGLE_ROUTE_NEVER_RAISES_A_CARD").toHaveLength(1);
+  expect(h.rows()[0]!.answered_count, "GOOGLE_ROUTE_GRANT_COUNTED").toBe(1);
+  expect(h.events, "GOOGLE_ROUTE_ANSWERED_RECORD").toEqual([expect.objectContaining({ sessionId: "session-ithaca", operation: "gmail.message.get", tool: "get_message",
+    choice: "ALLOW_ONCE", answeredBy: { kind: "grant", id: grant.id }, approval: expect.objectContaining({ message: "Penelope waits at the loom", sessionGrant: false }) })]);
+  // The route is no turn: its record names this request, and no causing call.
+  expect(h.events[0]!.turnId, "GOOGLE_ROUTE_RECORD_NAMES_NO_TURN").not.toBe("turn-ithaca");
+  expect(h.events[0], "GOOGLE_ROUTE_RECORD_NAMES_NO_CALL").not.toHaveProperty("sourceToolUseId");
+  expect(h.store.answers("session-ithaca"), "GOOGLE_ROUTE_RECORD_REPLAYS").toEqual(h.events);
+  expect(h.audits.map(event => [event.tool, event.outcome, event.approvals]), "GOOGLE_ROUTE_GRANT_AUDIT")
+    .toEqual([["gmail_message_body", "returned", [{ tool: "get_message", answeredBy: "grant", choice: "ALLOW_ONCE", reason: null }]]]);
+  expect(JSON.stringify(h.audits), "GOOGLE_ROUTE_AUDIT_NO_DIALOG").not.toContain("Penelope waits at the loom");
+});
+
+for (const absent of ["no grant", "a grant for reading threads only", "a lapsed grant", "an ended grant", "a stale request", "a policy edited since the route decided"] as const)
+  test(`the display route's body read with ${absent} is refused approval_denied and Google gets no ALLOW_ONCE (#5278)`, async () => {
+    const h = harness();
+    let grantId: string | null = null;
+    if (absent === "a grant for reading threads only") {
+      h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+      expect(await h.read()).toMatchObject({ ok: true });
+      h.resetPrompts(); h.audits.length = 0;
+    } else if (absent !== "no grant") grantId = (await grantEmails(h)).id;
+    if (absent === "a lapsed grant") h.state.now += 86_400_000;
+    if (absent === "an ended grant") await h.store.end("session-ithaca", h.owner.id, "ithaca", grantId!);
+    const sent = h.answers().length, counted = h.rows().map(row => row.answered_count);
+    const body = await routeBody(h, { ...(absent === "a stale request" ? { isCurrent: () => false } : {}),
+      ...(absent === "a policy edited since the route decided" ? { hash: "ithaca-policy-before" } : {}) });
+    expect(body, "GOOGLE_ROUTE_NO_GRANT_REFUSED").toMatchObject({ ok: false, error: { code: "approval_denied", reason: "no_session_grant" } });
+    expect(h.answers().length, "GOOGLE_ROUTE_NO_GRANT_NO_ALLOW_ONCE").toBe(sent);
+    expect(h.rows().filter(row => row.answered_count > 0).length, "GOOGLE_ROUTE_NO_GRANT_COUNTS_NOTHING").toBe(counted.filter(n => n > 0).length);
+    expect(h.cards.length, "GOOGLE_ROUTE_NO_GRANT_NO_CARD").toBe(absent === "no grant" ? 0 : 1);
+    expect(h.events, "GOOGLE_ROUTE_NO_GRANT_NO_RECORD").toEqual([]);
+    expect(h.audits.at(-1)?.approvals, "GOOGLE_ROUTE_NO_GRANT_AUDIT").toEqual([{ tool: "get_message", answeredBy: "none", choice: null, reason: "no_card" }]);
+  });
+
+test("while a label is hidden, the display route's body read with no grant is a miss, and with grants for both reads it returns (#5278)", async () => {
+  const h = harness();
+  const denied = await routeBody(h, { policy: HIDDEN_POLICY });
+  expect(denied, "GOOGLE_ROUTE_HIDDEN_NO_GRANT_IS_A_MISS").toEqual({ ok: false, error: { code: "not_found", reason: null, message: "No such Gmail thread, message or draft was found." } });
+  expect(h.answers(), "GOOGLE_ROUTE_HIDDEN_NO_ALLOW_ONCE").toEqual([]);
+  // The label pre-read is a thread read Google asks about too: as a turn's read, it needs the chat's thread grant.
+  h.resetPrompts();
+  await grantEmails(h);
+  expect(await h.read()).toMatchObject({ ok: true });
+  h.resetPrompts();
+  const body = await routeBody(h, { policy: HIDDEN_POLICY });
+  expect(body, "GOOGLE_ROUTE_HIDDEN_BOTH_GRANTS_BODY").toMatchObject({ ok: true, body: { message_id: HALL_REPLY } });
+  expect(h.events.map(event => [event.tool, event.answeredBy.kind]), "GOOGLE_ROUTE_HIDDEN_BOTH_ANSWERED").toEqual([["get_message", "grant"], ["get_thread", "grant"]]);
+});
+
+// ── #5343: each answered record names the call that caused its read, from that call's own scope. ──
+
+test("answered records carry their causing call's id: a search's hit reads and a grant's read each name their own call, and a read with none names none (#5343)", async () => {
+  const h = harness({ incompleteSearch: true });
+  expect(await h.search({ sourceToolUseId: "toolu-search-loom" })).toMatchObject({ ok: true });
+  h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+  expect(await h.read({ sourceToolUseId: "toolu-read-first" })).toMatchObject({ ok: true });
+  h.resetPrompts();
+  expect(await h.read({ sourceToolUseId: "toolu-read-again" })).toMatchObject({ ok: true });
+  h.resetPrompts();
+  expect(await h.read()).toMatchObject({ ok: true });
+  h.resetPrompts();
+  expect(await h.read({ sourceToolUseId: "x".repeat(257) }), "GOOGLE_ANSWERED_BAD_CALL_KEEPS_READ").toMatchObject({ ok: true });
+  expect(h.events.map(event => [event.answeredBy.kind, event.sourceToolUseId]), "GOOGLE_ANSWERED_NAMES_ITS_CALL")
+    .toEqual([["search", "toolu-search-loom"], ["grant", "toolu-read-again"], ["grant", undefined], ["grant", undefined]]);
+  expect("sourceToolUseId" in h.events[2]!, "GOOGLE_ANSWERED_NO_CALL_NO_FIELD").toBe(false);
+  // An id the record cannot carry is left out, live and stored alike.
+  expect("sourceToolUseId" in h.events[3]!, "GOOGLE_ANSWERED_BAD_CALL_LEFT_OUT").toBe(false);
+  // Replay orders by time, then id: these share the harness's clock.
+  const byId = (list: GoogleReadAnswered[]) => [...list].sort((a, b) => a.id.localeCompare(b.id));
+  expect(byId(h.store.answers("session-ithaca")), "GOOGLE_ANSWERED_CALL_REPLAYS").toEqual(byId(h.events));
+  for (const id of ["toolu-search-loom", "toolu-read-again"]) {
+    expect(JSON.stringify(h.fake.requests), "GOOGLE_ANSWERED_CALL_NOT_GOOGLE_INPUT").not.toContain(id);
+  }
+});
+
 for (const answer of [{ choice: "UNKNOWN", forSession: false }, { choice: "ALLOW_TOOL_ALWAYS", forSession: true }])
   test(`google host rejects an invalid returned choice ${answer.choice}`, async () => {
     const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: answer.choice }, forSession: answer.forSession }));

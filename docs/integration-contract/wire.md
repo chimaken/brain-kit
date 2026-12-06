@@ -4161,8 +4161,20 @@ session grant.
 `google_read_answered` is a server frame with `sessionId`, `turnId` and
 `answer: GoogleReadAnswered`. The answer has `id`, `sessionId`, `turnId`, `at`
 (epoch milliseconds), `operation`, `tool`, `choice: "ALLOW_ONCE"`,
-`answeredBy: { kind: "grant", id } | { kind: "search" }`, and `approval`
-(the bounded read payload). Each automatic answer commits one session-owned
+`answeredBy: { kind: "grant", id } | { kind: "search" }`, `approval`
+(the bounded read payload) and, additive (#5343), an optional
+`sourceToolUseId`: the id of the tool call whose read Google asked about, as
+the read card's `sourceToolUseId` above names it. The host sets it from the
+same per-call scope, so every answer of one call carries the same id: a
+search's own thread reads carry the search's. It is absent when the runtime
+named no causing call, and a value that is not a 1 to 256 character string
+is dropped on parse rather than refusing the record. It is display
+correlation only, and a client groups records by it alone: records that name
+the same call may share one line, and records without it are never grouped.
+An answer the display-only message-body route gave (#5278,
+[the route](../http-api.md#gmail-message-body-internal-0460-4207)) names no turn and no call: its `turnId` is an id
+the host minted for that request, which no turn has, and it carries no
+`sourceToolUseId`. Each automatic answer commits one session-owned
 record before dispatch and emits it once live. A reload replays the same ids;
 clients deduplicate by `answer.id`. These are selected answers, not Google
 acceptance receipts. They do not enter canonical dialogue or provider history.

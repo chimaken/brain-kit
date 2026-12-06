@@ -204,6 +204,57 @@ describe("answered Google reads in the open chat (#5215)", () => {
     } finally { page.done(); }
   });
 
+  // #5343: a record that names its causing call shares a line with that call's other records, by that id alone.
+  const ofCall = (call: string, answer: GoogleReadAnswered): GoogleReadAnswered => ({ ...answer, sourceToolUseId: call });
+  const drawnRecords = (page: ReturnType<typeof openChat>) =>
+    [...page.view.container.querySelectorAll<HTMLElement>("[data-google-read-answered-record]")].map((el) => el.dataset.googleReadAnsweredRecord);
+
+  test("a search's hit reads that name the search's call are one line naming the count, each read still in it once (#5343)", async () => {
+    const { root } = pageRoot(() => Response.json({ grants: LIVE }));
+    const page = openChat(root);
+    try {
+      page.say("t1", "Searching the hall's mail.");
+      const records = [
+        ofCall("toolu-search", record("h1", "t1", AT + 1, "The loom, again", SEARCH, true)),
+        ofCall("toolu-search", record("h2", "t1", AT + 2, "Wool for the shroud", SEARCH, true)),
+        ofCall("toolu-search", record("h3", "t1", AT + 3, "Suitors at supper, a count", SEARCH, true)),
+      ];
+      for (const answer of records) page.answered(answer);
+      page.answered(records[1]!);
+      await act(flushPromises);
+      expect(page.lines().map((line) => [line.dataset.answeredBy, line.dataset.entries]), "SEARCH_READS_ONE_LINE").toEqual([["search", "3"]]);
+      expect(page.lines()[0]!.querySelector("[data-google-answered-summary]")!.textContent, "SEARCH_LINE_NAMES_COUNT").toBe("Google asked to read 3 threads: allowed with the search");
+      expect(page.lines()[0]!.querySelectorAll("[data-bk-button]"), "a search's line offers no end").toHaveLength(0);
+      expect(drawnRecords(page), "the line holds the call's records, oldest first").toEqual(["h1 h2 h3"]);
+      expect(openAll(page.view.container), "SEARCH_LINE_EACH_READ_ONCE").toEqual(["h1", "h2", "h3"]);
+    } finally { page.done(); }
+  });
+
+  test("two calls in one turn with the same tool and grant are two lines, and a record that names no call is its own (#5343)", async () => {
+    const { root } = pageRoot(() => Response.json({ grants: LIVE }));
+    const page = openChat(root);
+    try {
+      page.say("t1", "Reading two threads twice.");
+      const records = [
+        ofCall("toolu-first", record("f1", "t1", AT + 1, "The loom, again", GRANT)),
+        ofCall("toolu-second", record("s1", "t1", AT + 2, "Wool for the shroud", GRANT)),
+        ofCall("toolu-first", record("f2", "t1", AT + 3, "Suitors at supper, a count", GRANT)),
+        record("n1", "t1", AT + 4, "The bow of Eurytus", GRANT),
+        ofCall("toolu-second", record("s2", "t1", AT + 5, "The loom, again", GRANT)),
+        // The same call answered by another grant: the kit's line holds one answerer.
+        ofCall("toolu-second", record("s3", "t1", AT + 6, "Wool for the shroud", { kind: "grant", id: "grant-threads-again" })),
+        record("n2", "t1", AT + 7, "Suitors at supper, a count", GRANT),
+      ];
+      for (const answer of records) page.answered(answer);
+      await act(flushPromises);
+      expect(drawnRecords(page), "TWO_CALLS_TWO_LINES").toEqual(["f1 f2", "s1 s2", "n1", "s3", "n2"]);
+      expect(page.lines().map((line) => line.dataset.entries), "NO_CALL_OWN_LINE").toEqual(["2", "2", "1", "1", "1"]);
+      expect(page.lines()[0]!.querySelector("[data-google-answered-summary]")!.textContent).toBe("Google asked to read 2 threads: allowed for this session");
+      expect(openAll(page.view.container).sort(), "every record is drawn exactly once").toEqual(records.map((r) => r.id).sort());
+      await waitFor(() => expect(lineEnds(page), "each grant line ends the grant").toHaveLength(4));
+    } finally { page.done(); }
+  });
+
   test("a failed read after a success shows the listed grants unconfirmed, an empty list is not stale, and the next success recovers", async () => {
     let answer: "live" | "fail" | "empty" = "live";
     const SEARCHES = { id: "grant-search", operation: "gmail.search", grantedAt: AT - 120_000, expiresAt: AT + 86_280_000, answeredCount: 7, limit: 100 };
