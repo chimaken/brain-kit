@@ -10,9 +10,9 @@ import { Window } from "happy-dom";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { contentThreads, L, loomMessages, structuredThreads } from "../fixtures/gmail.js";
+import { contentThreads, herdsMessage, herdsRest, L, loomMessages, structuredThreads } from "../fixtures/gmail.js";
 import { GmailLabels } from "../src/google/GmailLabels.js";
-import { GmailMessage } from "../src/google/GmailMessage.js";
+import { GmailMessage, type GmailDetailState } from "../src/google/GmailMessage.js";
 import { GmailResultList } from "../src/google/GmailResultList.js";
 import { GmailThread } from "../src/google/GmailThread.js";
 
@@ -100,6 +100,24 @@ test("Show more moves focus to the first new content row's toggle", () => {
   mount(<GmailResultList view="content" threads={threads} />);
   press(host.querySelector<HTMLElement>("[data-bk-button]")!);
   expect(active()).toBe(host.querySelectorAll("[data-gmail-row]")[8]!.querySelector(":scope > button") as HTMLElement);
+});
+
+test("Try again on a rest that waits on the session grant asks again; once the host answers, focus is on the message body (#5542)", () => {
+  const asked: string[] = [];
+  const draw = (state: GmailDetailState) => (
+    <GmailMessage view="content" message={{ ...herdsMessage, detail: { state, rest: state === "loaded" ? herdsRest : null, onRetry: () => asked.push(state) } }} />
+  );
+  mount(draw("needs-grant"));
+  // The kit's Button is a role="button" div, not a <button>.
+  const retry = host.querySelector<HTMLElement>("[data-gmail-detail='needs-grant'] [data-bk-button]")!;
+  expect(retry.textContent).toBe("Try again");
+  press(retry);
+  expect(asked, "GMAIL_NEEDS_GRANT_TRY_AGAIN_ASKS").toEqual(["needs-grant"]);
+  // The host answers the press with loading, then the rest: Try again is gone, and the body has focus.
+  act(() => root!.render(draw("loading")));
+  act(() => root!.render(draw("loaded")));
+  expect(host.querySelector("[data-gmail-detail='loaded']"), "GMAIL_NEEDS_GRANT_THEN_LOADS").not.toBeNull();
+  expect(active(), "GMAIL_NEEDS_GRANT_FOCUS_TO_BODY").toBe(host.querySelector<HTMLElement>("[data-gmail-message-body]")!);
 });
 
 // happy-dom's CSS.escape, for the panel id React's useId makes.

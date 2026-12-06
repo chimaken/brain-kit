@@ -1849,7 +1849,7 @@ signatures (every public export and the types it is made of)
         iso?: string;
     }
   GmailDetailState (packages/ui-kit/src/google/GmailMessage.tsx)
-    export type GmailDetailState = "idle" | "loading" | "loaded" | "error" | "rate-limited" | "unavailable" | "gone";
+    export type GmailDetailState = "idle" | "loading" | "loaded" | "error" | "rate-limited" | "unavailable" | "gone" | "needs-grant";
   GmailFlags (packages/ui-kit/src/google/shared.tsx)
     export interface GmailFlags {
         unread?: boolean | null;
