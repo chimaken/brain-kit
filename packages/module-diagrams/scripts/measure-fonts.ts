@@ -9,7 +9,6 @@
  * is a maintainer step, not part of tests.
  */
 import { join } from "node:path";
-import { formatGeneratedTypeScript } from "../../../scripts/check-oxfmt";
 const [dir, chrome = "google-chrome"] = process.argv.slice(2);
 if (!dir) throw Error("usage: measure-fonts.ts <locked-fonts-dir> [chrome]");
 const root = join(import.meta.dir, "../../..");
@@ -44,5 +43,9 @@ const updated = `${current.slice(0, begin)}${header}export const DIAGRAM_ADVANCE
 ${body}
 };
 ${current.slice(end)}`;
-await Bun.write(skin, formatGeneratedTypeScript(root, "skin.ts", updated));
+const formatter = Bun.file(join(root, "scripts/check-oxfmt.ts"));
+const source = await formatter.exists()
+  ? (await import("../../../scripts/check-oxfmt")).formatGeneratedTypeScript(root, "skin.ts", updated)
+  : updated;
+await Bun.write(skin, source);
 console.log("rewrote the font-metrics block in src/skin.ts");

@@ -110,9 +110,19 @@ function readOnlyReads(source: string): Map<string, Set<string>> {
     .find((declaration) => declaration.name?.text === "writeTarget");
   if (!writeTarget?.body) throw new Error("Cannot locate the CLI write-target precheck");
 
+  // Keep the original line scan and add syntax spans for conditions and
+  // returns that the formatter wraps across lines.
+  const checks = source.split("\n");
+  function collectBranches(node: ts.Node): void {
+    if (ts.isIfStatement(node)) {
+      checks.push(`${node.expression.getText(file)}\n${node.thenStatement.getText(file)}`);
+    }
+    ts.forEachChild(node, collectBranches);
+  }
+  collectBranches(writeTarget.body);
+
   const byCommand = new Map<string, Set<string>>();
-  for (const statement of writeTarget.body.statements.filter(ts.isIfStatement)) {
-    const branch = `${statement.expression.getText(file)}\n${statement.thenStatement.getText(file)}`;
+  for (const branch of checks) {
     const names = [...branch.matchAll(/\bcommand\s*===\s*["']([a-z-]+)["']/g)];
     if (names.length !== 1) continue;
     const command = names[0]![1]!;
@@ -174,12 +184,14 @@ describe("read check", () => {
       function writeTarget(command, args) {
         if (command === "add" && args.includes("--note"))
           return args.includes("--peek") ? "scratch" : "root";
-        if (command === "render" || command === "image")
+        else if (command === "render" && args.includes("--troy")) return "root";
+        if (command === "scratch" || command === "image")
           return args.includes("--share") ? "scratch" : "root";
       }
     `);
     expect(reads.get("add"), "READ_ONLY_BRANCH_FLAGS").toEqual(new Set(["note", "peek"]));
-    expect([...reads.keys()]).toEqual(["add"]);
+    expect(reads.get("render"), "READ_ONLY_CHAIN_FLAGS").toEqual(new Set(["troy"]));
+    expect([...reads.keys()].sort()).toEqual(["add", "render"]);
   });
 
   test("every flag a command's source reads is declared or global", () => {
