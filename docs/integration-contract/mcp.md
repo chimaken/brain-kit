@@ -2073,6 +2073,21 @@ failure to record it changes no answer. A call the backend runtime or the
 toolkit handler refuses for its input never reaches the host and records
 none.
 
+**Activity** (#5125). Activity keeps no Google tool's input or output. The call's `tool_input`
+event holds `{ withheld: "google", operation, bytes }`: the catalog operation
+its input names, as the `google_call` audit line records it (null when the
+input names none), and the serialized input's size in UTF-8 bytes. Its
+`tool_output` event, a failed call's included, holds `{ withheld: "google",
+bytes }`, the output's size. A failed call's span keeps the fixed reason "The
+Google tool returned an error. Activity keeps no Google output." (or the
+host's stop, when the host stopped the turn), and a run's rollup, which
+outlives span detail, never takes its failure reason from a Google tool span.
+A Google tool span and its events are pruned once the span started 30 days
+ago, whatever the detail retention and the digest floor; the rest of its run
+keeps the usual retention. A tool counts as a Google tool when its name, in
+either backend's form, is in the catalog's `GOOGLE_TOOL_NAMES`
+(`isGoogleActivityTool`, `packages/ui-server/src/activity/google-spans.ts`).
+
 Both backends' fixed system brief, the append each interactive session retains
 once, gains one line: Gmail goes through these tools, under the backend's
 visible names; `curl`, WebFetch and shell commands cannot act as the user on
