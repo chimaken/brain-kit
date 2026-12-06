@@ -312,7 +312,14 @@ try {
           if (label === "governed_begin" && value?.end) {
             const end = value.end.bind(value); value.end = async () => { const began = performance.now(); event("governed_end_start"); try { return await end(); } finally { event("governed_end_end", { elapsedMs: performance.now() - began }); } };
           }
-          event(`${label}_end`, { turnId: args[0], elapsedMs: performance.now() - start }); return value;
+          event(`${label}_end`, {
+            turnId: args[0],
+            elapsedMs: performance.now() - start,
+            ...(label === "governed_begin" ? {
+              codeChanges: value?.sandbox?.codeChanges === true,
+              workspacesWritable: value?.sandbox?.areas?.some((area: any) => area.name === "workspaces" && area.mount?.writable === true) === true,
+            } : {}),
+          }); return value;
         },
           (error: any) => { event(`${label}_error`, { turnId: args[0], elapsedMs: performance.now() - start, error: String(error) }); throw error; });
         event(`${label}_end`, { turnId: args[0], elapsedMs: performance.now() - start }); return result;
