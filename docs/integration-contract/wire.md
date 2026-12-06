@@ -4390,7 +4390,20 @@ reads additionally require `request: "read"`. Server/client unions preserve
 both shapes. Host answers route by the stored pending input, never a client
 kind or answer shape: a read choice cannot approve mail and a bare mail allow
 cannot answer a read. UI rows, subagents, Actions and restored transcripts
-select the card by the same input schema. For a read, `input` is
+select the card by the same input schema.
+
+A frame whose Google input matches neither schema fails the frame schema, for
+example from a host of a later release. `BrainUiClient` drops and reports it
+unless its consumer passes `onUnreadableGoogleApproval` (#5478). It then keeps
+only the request's `toolUseId`, `toolName`, raw `input`, `sessionId`, `turnId`
+and `revision`, and remembers the turn for the reply. The first-party chat
+draws such a request, and one that names itself a read but does not parse
+(#5483), as a refuse-only card with the raw input. Its one answer is a plain
+`tool_denial` echoing the turn; the chat sends no approval for it, and the
+host refuses any approval of it, leaves it pending and sends it again. Who may
+answer a Google card never depends on whether its input parses: a host built
+without `googleOwner` takes the turn's own principal as the owner for every
+Google card (#5479). For a read, `input` is
 `GoogleReadApproval` (`@schlessera/brain-ui-sdk/tool-contracts`), validated on
 receipt: `request: "read"`, `operation` (one of the five Gmail reads), `tool`
 (the MCP tool), `arguments`, `choices` in Google's order, optional parallel

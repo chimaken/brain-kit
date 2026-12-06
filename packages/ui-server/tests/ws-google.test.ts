@@ -323,6 +323,28 @@ test("google WebSocket denial sends DENY_ONCE and returns approval_denied", asyn
     .toEqual([{ approval_choice: { action: "accept", content: { approval_choice: "DENY_ONCE" } } }]);
 }, 60_000);
 
+// #5478: the chat's one answer to a Google card it cannot read is a plain denial echoing the card's turn. The app
+// host refuses any approval of such a card and redelivers it; it takes that denial and settles the card with it.
+test("google app host refuses an approval of a card that is neither shape, and settles the chat's plain denial", async () => {
+  const decisions: unknown[] = [];
+  const answered: string[] = [];
+  const outcome = await hostedTurn("pi", async (_call, bridge) => {
+    decisions.push(await bridge.requestPermission({ toolUseId: "ithaca-unreadable", toolName: "brain_google_gmail_modify", kind: "google",
+      input: { operation: "gmail.modify", payload: { message_ids: ["shroud"] } } }));
+  }, {
+    answer: frame => {
+      if (frame.type !== "tool_approval_request" || frame.toolUseId !== "ithaca-unreadable") return undefined;
+      answered.push(answered.length === 0 ? "approval" : "denial");
+      return answered.length === 1
+        ? { type: "tool_approval", toolUseId: frame.toolUseId, turnId: frame.turnId, channel: "card" }
+        : { type: "tool_denial", toolUseId: frame.toolUseId, message: "Denied by user", channel: "card", turnId: frame.turnId };
+    },
+  });
+  expect(answered, "GOOGLE_UNREADABLE_APPROVAL_REFUSED_AND_REDELIVERED").toEqual(["approval", "denial"]);
+  expect(decisions, "GOOGLE_UNREADABLE_DENIAL_SETTLES").toEqual([{ behavior: "deny", message: "Denied by user" }]);
+  expect(outcome.mcp(), "GOOGLE_UNREADABLE_SENDS_GOOGLE_NOTHING").toEqual([]);
+}, 60_000);
+
 // ── #5388: the owner sees an answered item only for a read the host answered: live, on resume, and from the
 // session route. A read it declined shows none, even when the delete of its recorded answer fails. ──
 

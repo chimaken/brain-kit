@@ -1437,6 +1437,17 @@ export interface ServerToolApprovalRequest extends SessionScoped {
   network?: NetworkApprovalOffer;
 }
 
+/**
+ * What a client keeps of a `google` approval request whose `input` parses as
+ * neither the read nor the mail schema (#5478). `parseServerMessage` refuses
+ * such a frame. `BrainUiClient` hands this to `onUnreadableGoogleApproval`
+ * instead of dropping it, so the owner can see the raw input and refuse it.
+ * It carries no other field of the frame, and nothing in it can be approved:
+ * the only answer the host takes for it is a `tool_denial`.
+ */
+export type UnreadableGoogleApproval =
+  Pick<ServerToolApprovalRequest, "type" | "toolUseId" | "toolName" | "input" | "sessionId" | "turnId" | "revision"> & { kind: "google" };
+
 /** Host-verified facts an approval card may show (#4154). Display only. */
 export interface ApprovalDisplay {
   /** A GitHub comment approval: who would post it, and on what. */

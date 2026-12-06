@@ -111,6 +111,7 @@ import type {
   ServerTextDelta,
   ServerThinkingDelta,
   ServerToolApprovalRequest,
+  UnreadableGoogleApproval,
   ServerGoogleReadAnswered,
   ApprovalDisplay,
   ServerToolInputDelta,
@@ -1477,6 +1478,23 @@ export const serverToolApprovalRequestSchema = z.looseObject({
 }).refine(value => value.kind !== "google" || (GOOGLE_READ_APPROVAL_SCHEMA.safeParse(value.input).success !== GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(value.input).success),
   "Invalid Google approval payload") satisfies z.ZodType<ServerToolApprovalRequest>;
 
+/**
+ * The part of a `google` approval request a client keeps when its `input`
+ * parses as neither the read nor the mail schema (#5478). The request's own
+ * fields keep their frame bounds; every other field is ignored. An input that
+ * parses as either shape is never kept: such a frame is readable, or broken
+ * in a way a refusal-only card must not paper over.
+ */
+const unreadableGoogleApprovalSchema = z.looseObject({
+  type: z.literal("tool_approval_request"),
+  kind: z.literal("google"),
+  toolUseId: z.string().min(1).max(MAX_ID_CHARS),
+  toolName: z.string(),
+  input: z.record(z.string(), z.unknown()),
+  revision: z.string().max(MAX_ID_CHARS).optional().catch(undefined),
+  ...sessionScoped,
+}).refine(value => !GOOGLE_READ_APPROVAL_SCHEMA.safeParse(value.input).success && !GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(value.input).success);
+
 export const serverGoogleReadAnsweredSchema = z.looseObject({
   type: z.literal("google_read_answered"), answer: GOOGLE_READ_ANSWERED_SCHEMA, ...sessionScoped,
 }) satisfies z.ZodType<ServerGoogleReadAnswered>;
@@ -2363,25 +2381,9 @@ export const serverMessageSchema = z.discriminatedUnion("type", [
 export function parseServerMessage(
   raw: string | ArrayBufferView | ArrayBuffer
 ): ParseFrameResult<ServerMessage> {
-  if (typeof raw !== "string") {
-    if (raw.byteLength > MAX_SERVER_FRAME_BYTES) {
-      return { ok: false, error: `Frame exceeds ${MAX_SERVER_FRAME_BYTES} bytes` };
-    }
-  }
-  const text =
-    typeof raw === "string" ? raw : new TextDecoder().decode(raw as unknown as ArrayBuffer);
-  if (typeof raw === "string" && utf8ByteLength(text) > MAX_SERVER_FRAME_BYTES) {
-    return { ok: false, error: `Frame exceeds ${MAX_SERVER_FRAME_BYTES} bytes` };
-  }
-  let json: unknown;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    return { ok: false, error: "Frame is not valid JSON" };
-  }
-  if (exceedsDepth(json, MAX_JSON_DEPTH)) {
-    return { ok: false, error: `Frame nesting exceeds ${MAX_JSON_DEPTH} levels` };
-  }
+  const decoded = decodeServerFrame(raw);
+  if (!decoded.ok) return decoded;
+  const json = decoded.message;
   const parsed = serverMessageSchema.safeParse(json);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -2412,6 +2414,50 @@ export function parseServerMessage(
     }
   }
   return { ok: true, message };
+}
+
+/** One inbound server frame's JSON, inside the frame's size and nesting bounds. Never throws. */
+function decodeServerFrame(raw: string | ArrayBufferView | ArrayBuffer): ParseFrameResult<unknown> {
+  if (typeof raw !== "string") {
+    if (raw.byteLength > MAX_SERVER_FRAME_BYTES) {
+      return { ok: false, error: `Frame exceeds ${MAX_SERVER_FRAME_BYTES} bytes` };
+    }
+  }
+  const text =
+    typeof raw === "string" ? raw : new TextDecoder().decode(raw as unknown as ArrayBuffer);
+  if (typeof raw === "string" && utf8ByteLength(text) > MAX_SERVER_FRAME_BYTES) {
+    return { ok: false, error: `Frame exceeds ${MAX_SERVER_FRAME_BYTES} bytes` };
+  }
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return { ok: false, error: "Frame is not valid JSON" };
+  }
+  if (exceedsDepth(json, MAX_JSON_DEPTH)) {
+    return { ok: false, error: `Frame nesting exceeds ${MAX_JSON_DEPTH} levels` };
+  }
+  return { ok: true, message: json };
+}
+
+/**
+ * What a client keeps of a frame `parseServerMessage` refused because it is a
+ * `google` approval request whose `input` parses as neither shape (#5478), or
+ * `null` for any other frame. Never throws. Only `BrainUiClient` calls it, and
+ * only after `parseServerMessage` refused the same frame.
+ */
+export function parseUnreadableGoogleApproval(raw: string | ArrayBufferView | ArrayBuffer): UnreadableGoogleApproval | null {
+  const decoded = decodeServerFrame(raw);
+  if (!decoded.ok) return null;
+  const kept = unreadableGoogleApprovalSchema.safeParse(decoded.message);
+  if (!kept.success) return null;
+  const { toolUseId, toolName, input, sessionId, turnId, revision } = kept.data;
+  return {
+    type: "tool_approval_request", kind: "google", toolUseId, toolName, input,
+    ...(sessionId !== undefined ? { sessionId } : {}),
+    ...(turnId !== undefined ? { turnId } : {}),
+    ...(revision !== undefined ? { revision } : {}),
+  };
 }
 
 /** Strict intake input never accepts authority, profile or target overrides. */

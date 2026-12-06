@@ -69,11 +69,18 @@ function isStaleOrArmingReply(pending: { request: { revision?: string }; revisio
   return pending.revisionUpdatedAt !== undefined && Date.now() - pending.revisionUpdatedAt < REVISIONLESS_ARMING_WINDOW_MS;
 }
 
-/** Only a currently authorized owner can answer a Google card, including a denial. */
+/**
+ * Only a currently authorized owner can answer a Google card, including a
+ * denial. A host built without `googleOwner` has no owner predicate, so the
+ * turn's own principal answers every Google card, whatever its input parses
+ * as (#5479): who may answer never depends on whether the payload is
+ * readable. What an answer may be is `handleToolApproval`'s check below,
+ * which still refuses any approval of a card that is neither shape.
+ */
 function mayAnswer(ctx: HandlerContext, pending: PendingApproval): boolean {
   if (pending.request.kind !== "google") return true;
   if (ctx.host.googleOwner) return ctx.host.googleOwner(ctx.connection.principal);
-  return GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(pending.request.input).success && ctx.connection.principal.id === pending.turn.principalId;
+  return ctx.connection.principal.id === pending.turn.principalId;
 }
 
 export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (ctx, msg) => {
