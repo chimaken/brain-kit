@@ -690,8 +690,9 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           if (!live(flight)) return withheld();
         }
         // Only now is it this session's successful result: what it named is kept for a later read's card.
-        // A fence raised while it was kept stops its next write, and `call` withholds the result.
+        // A fence raised while it was kept stops its next write and withholds the result here, before anything else is consulted.
         await remember(turn, result, flight);
+        if (!live(flight)) return withheld();
         // Last, before the result reaches the model: a recipient that changed while Google answered withholds it (#5550).
         const late = training.recheck("release");
         if (late) return refusal(tool, late);

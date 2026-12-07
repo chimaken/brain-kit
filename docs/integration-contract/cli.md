@@ -67,10 +67,14 @@ It succeeds with `{ account, scopes, home, connectedAt }`, where
 `account` is the verified address and `scopes` is the granted set. It requests
 Gmail read-only, `openid` and `email`, and only the planned Calendar read scopes
 when that service is enabled. Missing or extra scopes, invalid ID-token claims
-or another address refuse without storing a token. Connect removes a kept
-revocation and a kept disconnect before it stores the token; one it cannot
-remove refuses `revocation_record` or `disconnect_record` (since #5571),
-storing nothing. `--write` answers
+or another address refuse without storing a token. A kept revocation and a
+kept disconnect stay in force until the new connection is published (since
+#5571): connect stores the token, checks the home again and publishes the new
+connection marker, and only then removes the revocation and, last, the
+disconnect. A connect that fails at any of those steps leaves Google closed,
+and the next connect completes it. A record it cannot remove refuses
+`revocation_record` or `disconnect_record`; the new token was stored, and the
+message says so. `--write` answers
 `unavailable` / `write_scopes_undecided` before OAuth. A missing client answers
 `credentials_required`; `--credentials` accepts only Desktop `installed` JSON.
 A reconnect may reuse the client in a record that opens. An invalid connect
@@ -131,7 +135,8 @@ and stores are out of the CLI's reach, and the server's
 `{ status, account, home, revocation, token, intent, removed, failed, unreachable }`:
 
 - `status`: `complete`, `revocation_failed` (the home is empty, but the grant
-  may still stand at Google) or `partial` (a file could not be removed).
+  may still stand at Google) or `partial` (a file could not be removed, or the
+  disconnect could not be kept in the home: `intent` is `failed`).
 - `revocation`: `{ state, reason, manualStep }`. `state` is `revoked`,
   `already_invalid` (Google answered 400 `invalid_token`), `already_revoked`
   (Google refused this grant's refresh, as a readable kept record or this
@@ -144,9 +149,9 @@ and stores are out of the CLI's reach, and the server's
 - `token`: `removed`, `absent` or `failed`. `removed` lists the names removed,
   `failed` each `{ name, code }` that could not be, with an error code only.
 - `intent` (since #5571): `kept` when the disconnect is kept in the home,
-  `failed` when it could not be written (then only the token file's removal
-  keeps later commands from Google), or `null` when there is no home to keep
-  it in.
+  `failed` when it could not be written (then `status` is `partial`, and only
+  the token file's removal keeps later commands from Google), or `null` when
+  there is no home to keep it in.
 - `account`: the address the removed token named, or `null` when it did not
   open. `home` is the home's resolved path.
 - `unreachable`: `provider_copies`, `backups`, `exports`, `note_history` and

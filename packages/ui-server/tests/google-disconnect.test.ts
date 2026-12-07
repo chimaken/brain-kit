@@ -16,15 +16,16 @@
  * read approvals, governance writes and Activity recorder, the loopback MCP
  * fake and a fake OAuth endpoint. Keyless, offline, Odysseus fixtures only.
  */
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Hono } from "hono";
 import {
   createGoogleTokenReader, GOOGLE_DISCONNECT_FILE, GOOGLE_GENERATION_FILE, GOOGLE_REVOCATION_FILE, GOOGLE_REVOKE_ENDPOINT, GOOGLE_TOKEN_ENDPOINT, GOOGLE_TOKEN_FILE,
-  GoogleTokenError, readGoogleDisconnectIntent, removeGoogleDisconnectIntent, removeGoogleRevocation, writeGoogleRevocation, writeGoogleTokenFile,
+  GoogleTokenError, readGoogleDisconnectIntent, removeGoogleDisconnectIntent, removeGoogleRevocation, writeGoogleDisconnectIntent, writeGoogleRevocation, writeGoogleTokenFile,
   type GoogleTokenFetch, type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
 import { createGoogleMcpClient, type McpFetch } from "@schlessera/brain-common/internal/google-mcp";
@@ -34,6 +35,8 @@ import type { GoogleToolCall, GoogleToolResult } from "@schlessera/brain-ui-sdk/
 import { watchdogMs } from "../../../scripts/test-deadlines";
 import { until } from "../../../tests/helpers/until";
 import { prompt, type Step } from "../../common/tests/support/google-mcp.js";
+import { createStandaloneGoogle } from "../../core/src/lib/google/standalone.js";
+import { googlePolicy } from "../../core/tests/support/google.js";
 import { createTurnRecorder } from "../src/activity/recorder.js";
 import type { AppEnv } from "../src/app-env.js";
 import { googleHostEnv } from "../src/config/env.js";
@@ -202,14 +205,14 @@ async function fixture(options: FixtureOptions = {}) {
     await recorder.settled();
   }
   /**
-   * A completed connect, as `brain google connect` leaves the home (#5571): the kept revocation and disconnect removed, the token stored,
-   * then a new connection marker published last.
+   * A completed connect, as `brain google connect` leaves the home (#5571): the token stored, a new connection marker published,
+   * then the kept revocation and, last, the kept disconnect removed.
    */
   async function reconnect(over: Partial<GoogleTokenRecord> = { refreshToken: "1//odysseus-reconnected-grant", connectedAt: "2026-07-12T11:00:00.000Z" }) {
-    removeGoogleRevocation(home);
-    removeGoogleDisconnectIntent(home);
     await writeGoogleTokenFile(home, record(over), KEY);
     writeFileSync(join(home, GOOGLE_GENERATION_FILE), `${randomBytes(16).toString("hex")}\n`, { mode: 0o600 });
+    removeGoogleRevocation(home);
+    removeGoogleDisconnectIntent(home);
   }
   /** A restart: a new credential and tools host over the same home and database, with an OAuth endpoint and a transport that count what they are sent. */
   function restart() {
@@ -930,13 +933,16 @@ describe("the disconnect kept in the home (#5571)", () => {
       revocation: null, disconnect: { phase: "ended", cause: "token_not_removed", at: expect.any(String) } });
   });
 
-  test("google disconnect: one that cannot be kept in the home says so, and never claims to outlive a restart", async () => {
+  test("google disconnect: one that cannot be kept in the home says so, is partial, and never claims to outlive a restart", async () => {
     const f = await fixture();
     // A directory where the record belongs: it cannot be written.
     mkdirSync(join(f.home, GOOGLE_DISCONNECT_FILE));
     writeFileSync(join(f.home, GOOGLE_DISCONNECT_FILE, "loom"), "woven");
     const outcome = await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] });
-    expect(outcome, "GOOGLE_INTENT_FAILURE_REPORTED").toMatchObject({ ok: true, result: { intent: "failed", token: "removed" } });
+    // Every other step finished: the grant revoked, the token removed, every store emptied. Only the record is missing.
+    expect(outcome, "GOOGLE_INTENT_FAILURE_REPORTED").toMatchObject({ ok: true, result: { status: "partial", intent: "failed", token: "removed",
+      revocation: { state: "revoked" }, home: { failed: [] }, chats: { failed: [] } } });
+    expect(outcome.ok && outcome.result.stores.every(store => store.outcome === "purged"), "GOOGLE_INTENT_FAILURE_ONLY_CAUSE").toBe(true);
     expect(f.logged.some(line => line.includes("could not be kept in the home")), "GOOGLE_INTENT_FAILURE_LOGGED").toBe(true);
   });
 });
@@ -964,6 +970,77 @@ describe("the fence lifts only on a completed connect (#5571)", () => {
     expect(await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] }), "GOOGLE_UNKNOWN_MARKER_DISCONNECTED").toMatchObject({ ok: true, result: { status: "complete" } });
     await f.reconnect();
     expect(await f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_UNKNOWN_MARKER_LIFTS_ON_RECONNECT").toMatchObject({ ok: true });
+  });
+});
+
+describe("a connect keeps the disconnect until it completes (#5571)", () => {
+  const signal = () => new AbortController().signal;
+  const failure = (pending: Promise<unknown>) => pending.then(() => "resolved", (error: unknown) => error instanceof GoogleTokenError ? error.reason : `threw ${String(error)}`);
+  /**
+   * `brain google connect` run against the host's home from its shell, the remote flow: the attempt is started, then completed
+   * from the redirect, with Google's code exchange answered offline.
+   */
+  function brainGoogle(f: Awaited<ReturnType<typeof fixture>>) {
+    googlePolicy(f.layout.brainPath);
+    const credentials = join(f.root, "desktop.json");
+    writeFileSync(credentials, JSON.stringify({ installed: { client_id: record().clientId, client_secret: record().clientSecret } }));
+    const now = Date.parse("2026-07-12T11:00:00Z"), urls: URL[] = [];
+    const claims = { iss: "https://accounts.google.com", aud: record().clientId, exp: now / 1000 + 3600, email_verified: true, email: "odysseus@example.com", sub: "110248495921238986420" };
+    const exchange: GoogleTokenFetch = async () => Response.json({ refresh_token: "1//odysseus-reconnected-grant", access_token: "ya29.unused", token_type: "Bearer",
+      scope: "https://www.googleapis.com/auth/gmail.readonly openid email", id_token: `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.loom-signature` });
+    const command = () => createStandaloneGoogle({ root: f.layout.brainPath, terminal: null, oauth: { fetch: exchange, now: () => now }, stderr: line => { urls.push(new URL(line)); },
+      env: { BRAIN_UI_GOOGLE_HOME: f.home, BRAIN_UI_GOOGLE_TOKEN_KEY: KEY, BRAIN_GOOGLE_ROOT_UID: String(statSync("/").uid) } });
+    return {
+      command,
+      async connect() {
+        const service = command();
+        expect(await service.connect({ write: false, remote: true, credentials }), "GOOGLE_CONNECT_STARTED_CONTROL").toMatchObject({ ok: true, data: { state: "pending" } });
+        const auth = urls.at(-1)!, redirect = new URL(auth.searchParams.get("redirect_uri")!);
+        redirect.search = new URLSearchParams({ state: auth.searchParams.get("state")!, code: "loom-auth-code" }).toString();
+        return structuredClone(await service.connect({ write: false, remote: true, authUrl: redirect.href }));
+      },
+    };
+  }
+
+  /** The step of connect a test makes fail: storing the token, publishing the new connection marker, or removing the kept disconnect, the last step. */
+  function failAt(home: string, step: "token" | "marker" | "removal") {
+    const rename = fs.renameSync, unlink = fs.unlinkSync;
+    if (step === "removal") return spyOn(fs, "unlinkSync").mockImplementation(path => {
+      if (path === join(home, GOOGLE_DISCONNECT_FILE)) throw Object.assign(new Error("the loom holds it"), { code: "EACCES" });
+      return unlink(path);
+    });
+    return spyOn(fs, "renameSync").mockImplementation((from, to) => {
+      if (step === "token" && to === join(home, GOOGLE_TOKEN_FILE)) throw new Error("the loom cannot store the token");
+      if (step === "marker" && to === join(home, GOOGLE_GENERATION_FILE) && readFileSync(from, "utf8") !== "connecting\n") throw new Error("the loom cannot mark it");
+      return rename(from, to);
+    });
+  }
+
+  for (const step of ["token", "marker", "removal"] as const) test(`google connect: one that fails at the ${step} over a kept disconnect leaves a restarted host and brain google refusing, and the next connect opens Google`, async () => {
+    const label = `GOOGLE_HOST_${step.toUpperCase()}_FAILURE`;
+    const f = await fixture();
+    await f.chat("ithaca", "The hall at Ithaca");
+    // The owner's disconnect could not remove the token file: the old grant is still in the home, closed by the kept record alone.
+    writeGoogleDisconnectIntent(f.home, { connection: "11111111111111111111111111111111", phase: "ended", cause: "token_not_removed" }, new Date("2026-07-12T09:30:00Z"));
+    const google = brainGoogle(f);
+    const spy = failAt(f.home, step);
+    cleanups.push(() => spy.mockRestore());
+    const failed = await google.connect();
+    spy.mockRestore();
+    expect(failed, `${label}_REFUSED`).toMatchObject({ ok: false, error: { reason: step === "removal" ? "disconnect_record" : "connect_failed" } });
+    const restarted = f.restart();
+    expect(await restarted.credential.status(), `${label}_STAYS_CLOSED`).toMatchObject({ state: "unavailable", reason: "disconnected" });
+    expect(existsSync(join(f.home, GOOGLE_DISCONNECT_FILE)), `${label}_KEEPS_THE_DISCONNECT`).toBe(true);
+    expect(await f.credential.status(), `${label}_RUNNING_HOST_STAYS_CLOSED`).toMatchObject({ state: "unavailable", reason: "disconnected" });
+    expect(await restarted.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), `${label}_CALL_REFUSED`)
+      .toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+    expect(await failure(restarted.credential.accessToken(signal())), `${label}_NO_TOKEN`).toBe("disconnected");
+    expect([restarted.requests, restarted.oauth.calls], `${label}_SENDS_GOOGLE_NOTHING`).toEqual([[], []]);
+    expect(await google.command().status(), `${label}_BRAIN_GOOGLE_STAYS_CLOSED`).toMatchObject({ ok: true, data: { boundary: "host", reason: "disconnected" } });
+    // Another connect completes it: Google opens again for the restarted host and for brain google.
+    expect(await google.connect(), `${label}_NEXT_CONNECT`).toMatchObject({ ok: true, data: { account: "odysseus@example.com" } });
+    expect(await restarted.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), `${label}_NEXT_CONNECT_OPENS`).toMatchObject({ ok: true });
+    expect(await google.command().status(), `${label}_NEXT_CONNECT_OPENS_BRAIN_GOOGLE`).toMatchObject({ ok: true, data: { state: "available" } });
   });
 });
 

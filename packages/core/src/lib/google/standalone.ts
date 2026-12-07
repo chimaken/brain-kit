@@ -80,7 +80,10 @@ export interface GoogleConnectInput {
 export const GOOGLE_STANDALONE_UNREACHABLE = ["provider_copies", "backups", "exports", "note_history", "command_output"] as const;
 /** `brain google disconnect`'s data (#5124). */
 export interface GoogleDisconnectData {
-  /** `complete`, `revocation_failed` (the home is empty, but the grant may stand at Google), or `partial` (a file stayed). */
+  /**
+   * `complete`, `revocation_failed` (the home is empty, but the grant may stand at Google), or `partial` (a file stayed, or the
+   * disconnect could not be kept in the home: `intent: "failed"`, #5571).
+   */
   status: "complete" | "revocation_failed" | "partial";
   account: string | null;
   home: string;
@@ -89,7 +92,8 @@ export interface GoogleDisconnectData {
   /**
    * Whether the disconnect is kept in the home (#5571), so every later
    * command refuses until a connect completes: `kept`, `failed` when it could
-   * not be written, or null when there is no home to keep it in.
+   * not be written (the disconnect is then `partial`), or null when there is
+   * no home to keep it in.
    */
   intent: "kept" | "failed" | null;
   removed: string[];
@@ -252,7 +256,8 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
       // Nothing the account gave stays in this process: the session's tokens and the reader's decrypted record.
       session.forget();
       reader.forget();
-      const local = purged.token !== "failed" && purged.failed.length === 0;
+      // A disconnect that could not be kept in the home is not done: a later command would not know of it.
+      const local = purged.token !== "failed" && purged.failed.length === 0 && intent !== "failed";
       const data: GoogleDisconnectData = { status: !local ? "partial" : revocation.state === "failed" ? "revocation_failed" : "complete",
         account: record?.account.email ?? null, home: check.path, revocation, token: purged.token, intent, removed: purged.removed, failed: purged.failed,
         unreachable: [...GOOGLE_STANDALONE_UNREACHABLE] };

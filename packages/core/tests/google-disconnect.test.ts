@@ -10,7 +10,7 @@
  * loopback MCP fake; Odysseus fixtures only.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   createGoogleTokenReader, GOOGLE_DISCONNECT_FILE, GOOGLE_GENERATION_FILE, GOOGLE_PENDING_FILE, GOOGLE_REVOCATION_FILE, GOOGLE_REVOKE_ENDPOINT, GOOGLE_TOKEN_ENDPOINT,
@@ -242,6 +242,21 @@ describe("the disconnect kept in the home (#5571)", () => {
     expect(await f.command().disconnect({ yes: true }), "GOOGLE_CLI_DISCONNECTED").toMatchObject({ ok: true, data: { status: "complete", intent: "kept" } });
     expect(seen as unknown, "GOOGLE_CLI_KEPT_BEFORE_THE_REVOCATION").toEqual({ state: "kept",
       intent: { connection: "22222222222222222222222222222222", phase: "started", cause: null, at: expect.any(String) } });
+  });
+
+  test("google disconnect: one that cannot be kept in the home is partial, so the CLI exits 1 and says so in --json", async () => {
+    const f = await connected();
+    // A directory where the record belongs: it cannot be written.
+    mkdirSync(join(f.home, GOOGLE_DISCONNECT_FILE));
+    writeFileSync(join(f.home, GOOGLE_DISCONNECT_FILE, "loom"), "woven");
+    const saved = googleCommandDeps.create;
+    dispose.push(() => { googleCommandDeps.create = saved; });
+    googleCommandDeps.create = root => createStandaloneGoogle({ root, env: f.env, terminal: null, confirm: null, oauth: { fetch: f.google.fetch } });
+    const run = await runCliInProcess(f.root, ["google", "disconnect", "--yes", "--json"]);
+    // Every other step finished: the grant revoked and the home emptied. Only the record is missing.
+    expect(JSON.parse(run.stdout), "GOOGLE_CLI_INTENT_FAILURE_PARTIAL").toMatchObject({ ok: true, operation: "disconnect", data: { status: "partial", intent: "failed",
+      token: "removed", revocation: { state: "revoked" }, failed: [] } });
+    expect(run.code, "GOOGLE_CLI_INTENT_FAILURE_EXIT_1").toBe(1);
   });
 
   test("google disconnect: a kept disconnect that cannot be read restricts every command as one that can", async () => {

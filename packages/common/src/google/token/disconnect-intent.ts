@@ -8,7 +8,8 @@
  * (`unavailable` / `disconnected`) and send Google nothing, after a restart
  * too, even when the token file could not be removed. It is not one of the
  * purge's names (`GOOGLE_HOME_FILES`): only a completed connect removes it
- * (`connectGoogleOAuth`, core), and refuses to store a token when it cannot.
+ * (`connectGoogleOAuth`, core), last, once the new token and connection
+ * marker are in place, so a connect that fails part-way leaves it in force.
  *
  * - **Unknown is not clean.** A record that is present but cannot be read or
  *   does not parse restricts as a readable one does.

@@ -248,22 +248,36 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
     return promise;
   }
 
+  /**
+   * Refuses an access operation a forget overtook. Every caller-side await
+   * resumes in a later microtask than the one that settled it, so a check
+   * inside `current` or `run` does not cover what the caller does next: each
+   * continuation checks again before it starts a refresh, reads the file or
+   * answers (#5571).
+   */
+  function still(started: number): void {
+    if (epoch !== started) throw new GoogleTokenError("token_changed");
+  }
+
   return {
     async accessToken(signal, expectedAccount) {
       // The forget epoch this operation runs in, fixed before its first await.
       const started = epoch;
       const { record, grant, restricted } = await current(signal, started, expectedAccount);
+      still(started);
       if (refused.has(grant) || restricted) throw new GoogleTokenError("revoked");
       const hit = cache.get(grant);
       // Nothing is awaited between the load above and this return: a cached
       // token goes out only for the grant the file holds now.
       if (hit && hit.expiresAt - now() > GOOGLE_REFRESH_MARGIN_MS) return hit.token;
       const outcome = await until(refresh(record, grant), signal);
+      still(started);
       if (!outcome.ok) throw new GoogleTokenError(outcome.reason);
       // The refresh was awaited, so the file may have changed meanwhile: a
       // disconnect, an unsafe home, a reconnect or a refusal decided after
       // this call loaded overrides the token it is about to hand out.
       const latest = await current(signal, started, expectedAccount);
+      still(started);
       if (latest.grant !== grant) throw new GoogleTokenError("token_changed");
       if (refused.has(grant) || latest.restricted) throw new GoogleTokenError("revoked");
       return outcome.token;
@@ -271,9 +285,11 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
     async onInvalidToken(signal, expectedAccount) {
       const started = epoch;
       const { record, grant, restricted } = await current(signal, started, expectedAccount);
+      still(started);
       if (refused.has(grant) || restricted) return true;
       cache.delete(grant);
       const outcome = await until(refresh(record, grant), signal);
+      still(started);
       // No token leaves here, so nothing needs the file again: false sends the
       // transport back to `accessToken`, which reads it before returning one,
       // and true or a throw only fails this call.

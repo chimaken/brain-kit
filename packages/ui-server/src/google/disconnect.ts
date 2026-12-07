@@ -83,7 +83,9 @@ interface GoogleDisconnectResult {
    * `complete`: revoked at Google (or nothing was left to revoke) and every
    * local step done. `revocation_failed`: every local step done, but the
    * grant may still stand at Google; `revocation.manualStep` says how to end
-   * it. `partial`: a local step did not finish; preview and confirm again.
+   * it. `partial`: a local step did not finish, the disconnect's record in
+   * the Google home (`intent: "failed"`, #5571) included; preview and
+   * confirm again.
    */
   status: "complete" | "revocation_failed" | "partial";
   account: string | null;
@@ -93,7 +95,7 @@ interface GoogleDisconnectResult {
    * Whether the disconnect is kept in the Google home (#5571): `kept`, so
    * Google stays closed after a restart until a connect completes; `failed`,
    * so only this process keeps it closed, and the token file's removal once
-   * it restarts.
+   * it restarts. `failed` makes the disconnect `partial`.
    */
   intent: GoogleHomeDisconnect["intent"];
   home: { removed: string[]; failed: { name: string; code: string }[] };
@@ -207,11 +209,12 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
             failed.push({ sessionId: chat.sessionId, reason: "deletion_failed" });
           }
         }
-        const local = (home.token === "removed" || home.token === "absent") && home.failed.length === 0
+        // A disconnect that could not be kept in the home is not done: only this process keeps Google closed, until it restarts.
+        const local = (home.token === "removed" || home.token === "absent") && home.failed.length === 0 && home.intent === "kept"
           && stores.every(store => store.outcome === "purged") && failed.length === 0;
         const status: GoogleDisconnectResult["status"] = !local ? "partial" : home.revocation.state === "failed" ? "revocation_failed" : "complete";
         if (status !== "complete") tell(`Google disconnect ended ${status}: the grant at Google is ${home.revocation.state}, the token file is ${home.token}, `
-          + `${stores.filter(store => store.outcome === "failed").length} store(s) and ${failed.length} chat(s) did not finish.`);
+          + `the disconnect is ${home.intent} in the home, ${stores.filter(store => store.outcome === "failed").length} store(s) and ${failed.length} chat(s) did not finish.`);
         return { ok: true, result: {
           status, account: home.account,
           revocation: { ...home.revocation, manualStep: home.revocation.state === "failed" ? manualStep : null },

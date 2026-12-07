@@ -327,6 +327,68 @@ describe("the token session's durable restriction", () => {
     expect(google.calls, "GOOGLE_AFTER_FORGET_DURING_LOAD_REFRESHED_ONCE").toHaveLength(1);
   });
 
+  /**
+   * A session whose `at`th load answer, or whose first refresh, schedules one forget as it answers. The load's answer is asked
+   * for `restricted` last, after the session's own epoch check, and a refresh reports `refreshed` after its own: the forget runs
+   * after both checks and before the access operation's continuation resumes (#5571).
+   */
+  function overtaken(at: number | "refresh") {
+    const google = endpoint(granted, granted);
+    let loads = 0, armed = true;
+    const seen = { sent: -1, loads: -1 };
+    const forget = () => {
+      if (!armed) return;
+      armed = false;
+      queueMicrotask(() => { seen.sent = google.calls.length; seen.loads = loads; session.forget(); });
+    };
+    const session = createGoogleTokenSession({ fetch: google.fetch,
+      load: async () => {
+        const n = ++loads;
+        return { ok: true, record: record(), get restricted() { if (at === n) forget(); return false; } };
+      },
+      report: event => { if (at === "refresh" && event.kind === "refreshed") forget(); } });
+    const settle = (pending: Promise<unknown>) => pending.then(value => value, (error: unknown) => error instanceof GoogleTokenError ? error.reason : String(error));
+    return {
+      access: () => settle(session.accessToken(signal())),
+      rejected: () => settle(session.onInvalidToken(signal())),
+      /** What happened after the forget ran: requests sent to Google, loads of the file. */
+      after: () => ({ forgotten: seen.sent >= 0, sent: google.calls.length - seen.sent, loads: loads - seen.loads }),
+    };
+  }
+
+  test("google session: a forget scheduled after the first load answered, before the access operation resumes, starts no refresh", async () => {
+    const s = overtaken(1);
+    expect(await s.access(), "GOOGLE_FORGET_AFTER_THE_LOAD_HANDS_OUT_NOTHING").toBe("token_changed");
+    expect(s.after(), "GOOGLE_FORGET_AFTER_THE_LOAD_STARTS_NO_REFRESH").toEqual({ forgotten: true, sent: 0, loads: 0 });
+    // The next operation runs in the new epoch: it loads, refreshes and answers.
+    expect(await s.access(), "GOOGLE_AFTER_AN_OVERTAKEN_LOAD").toBe("ya29.odysseus");
+  });
+
+  test("google session: a forget scheduled after the refresh answered, before the access operation resumes, reads nothing more", async () => {
+    const s = overtaken("refresh");
+    expect(await s.access(), "GOOGLE_FORGET_AFTER_THE_REFRESH_HANDS_OUT_NOTHING").toBe("token_changed");
+    expect(s.after(), "GOOGLE_FORGET_AFTER_THE_REFRESH_READS_NOTHING").toEqual({ forgotten: true, sent: 0, loads: 0 });
+  });
+
+  test("google session: a forget scheduled after the last load answered, before the access operation resumes, hands out no token", async () => {
+    const s = overtaken(2);
+    expect(await s.access(), "GOOGLE_FORGET_AFTER_THE_LAST_LOAD_HANDS_OUT_NOTHING").toBe("token_changed");
+    expect(s.after(), "GOOGLE_FORGET_AFTER_THE_LAST_LOAD_CONTROL").toEqual({ forgotten: true, sent: 0, loads: 0 });
+  });
+
+  test("google session: a forget scheduled after a rejected token's load answered starts no refresh", async () => {
+    const s = overtaken(1);
+    expect(await s.rejected(), "GOOGLE_FORGET_AFTER_THE_REJECTION_LOAD_ANSWERS_NOTHING").toBe("token_changed");
+    expect(s.after(), "GOOGLE_FORGET_AFTER_THE_REJECTION_LOAD_STARTS_NO_REFRESH").toEqual({ forgotten: true, sent: 0, loads: 0 });
+  });
+
+  test("google session: a forget scheduled after a rejected token's refresh answered gets no answer", async () => {
+    const s = overtaken("refresh");
+    expect(await s.rejected(), "GOOGLE_FORGET_AFTER_THE_REJECTION_REFRESH_ANSWERS_NOTHING").toBe("token_changed");
+    expect(s.after(), "GOOGLE_FORGET_AFTER_THE_REJECTION_REFRESH_CONTROL").toEqual({ forgotten: true, sent: 0, loads: 0 });
+    expect(await s.access(), "GOOGLE_AFTER_AN_OVERTAKEN_REFRESH").toBe("ya29.odysseus");
+  });
+
   test("google session: forget aborts the refresh in flight, so its request and record do not outlive it", async () => {
     const signals: AbortSignal[] = [];
     const google: GoogleTokenFetch = async (url, init) => {

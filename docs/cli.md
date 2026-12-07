@@ -474,7 +474,10 @@ account and those files on the controlling terminal and asks you to type
 disconnect in the home (`disconnect.json`, content-free), which it keeps:
 until you connect again, `brain google status` reports `disconnected` and
 every read refuses without contacting Google, even if the token file could
-not be deleted. The answer's `intent` says whether that record was written.
+not be deleted. Connect removes it last, once the new token and connection
+generation are in place, so a connect that fails part-way leaves Google closed
+until the next one completes. The answer's `intent` says whether that record
+was written; when it was not, the disconnect is `partial`.
 It cannot reach copies a model provider holds, backups, exports, notes and
 their git history, or output you saved from `brain google`. It exits `1`
 unless everything finished.

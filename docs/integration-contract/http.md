@@ -1975,7 +1975,9 @@ Otherwise confirm, in order:
    seconds). In the same step it keeps the disconnect in the Google home
    (`disconnect.json`, content-free, #5571): from then on, a restart included,
    every call refuses `disconnected` and no Google request is sent, until a
-   connect completes and removes it. Admission reopens by itself only once a
+   connect completes and removes it: last, once the new token and connection
+   marker are in place, so a connect that fails part-way leaves Google
+   closed. Admission reopens by itself only once a
    connect completed after the disconnect, which publishes a new connection
    marker; a grant put back by hand, or one that becomes readable again, never
    reopens it;
@@ -2018,15 +2020,16 @@ which can quote mail (#5537).
 
 The answer's `status` is `complete`, `revocation_failed` (every local step
 finished, but the grant may still stand at Google) or `partial` (a local step
-did not finish, or a listed chat's deletion did not; preview and confirm
+did not finish, the disconnect could not be kept in the Google home (`intent`
+is `failed`), or a listed chat's deletion did not; preview and confirm
 again). `complete` needs every listed chat's cleanup finished. `revocation` is `{ state, reason,
 manualStep }`, with `state` `revoked`, `already_invalid`, `already_revoked`,
 `no_token` or `failed`; a failure names Google's account connections page in
 `manualStep`. `token` is `removed`, `absent` or `failed`. `intent` is `kept`
 when the disconnect is kept in the Google home, so Google stays closed after a
-restart until a connect completes, or `failed` when it could not be written:
-then only the running host keeps Google closed, and after a restart only the
-token file's removal does. `home` is `{
+restart until a connect completes, or `failed` when it could not be written,
+which makes the answer `partial`: then only the running host keeps Google
+closed, and after a restart only the token file's removal does. `home` is `{
 removed, failed }` with file names and error codes only. `stores` is `[{
 store, outcome: "purged" | "failed" }]`. `chats` is `{ deleted, kept, failed
 }`: `kept` entries are `{ sessionId, holdsGoogleData: true }`, because a kept
