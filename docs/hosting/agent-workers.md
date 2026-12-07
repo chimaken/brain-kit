@@ -651,7 +651,9 @@ the bind, so the launcher reads the finished mount table
 
 - A later mount that lands on that place or above it (a mask, or a bind the
   launcher checks in turn) hides the home there. A `--*-try` bind whose
-  source is missing is never laid, so it hides nothing.
+  source is missing is never laid, so it hides nothing and refuses nothing.
+  One whose source the server may not look at is judged as laid for a
+  refusal, but hides nothing.
 - Otherwise, in an agent or maintenance view (the restricted agent
   included), the launcher lays the home's mask there after every other
   mount: an empty read-only tmpfs over a directory, `/dev/null` over any
@@ -660,30 +662,55 @@ the bind, so the launcher reads the finished mount table
   could hide the remote's hooks or storage and change what the push does,
   so a transport bind that holds a home the plan leaves in view refuses the
   launch instead.
-- A home that is now a symbolic link refuses every launch with a bind that
-  holds the link's place, whatever mounts follow, the root bind of a full
-  view included. A mask at the link's place would land on whatever the link
-  points to, so nothing establishes what a worker sees there. Putting the
-  home back in place of the link clears it on the next launch.
+- A home whose path now passes through a symbolic link (the home itself, or a
+  directory above it, replaced since boot) refuses every launch with a bind
+  that is, lies inside or holds its registered place or any path it now
+  resolves to, whatever mounts follow, the root bind of a full view
+  included. A mask at the link's place would land on whatever the link
+  points to, and one at the target could hide anything, so nothing
+  establishes what a worker sees there. Putting a directory back in place of
+  the link clears it on the next launch.
+
+Every bind is judged by the paths it resolves to, against where each home
+resolves now, so a path a planner canonicalized before planning is judged
+as well: a restricted worker's read path, or a sync's local remote, that
+names a home's old place or leads to where it moved.
 
 Under the separate worker identity, a directory between the bind's root
 (included) and the home that the identity cannot search leaves the home
 behind it, as boot does for a home it left unmasked. A server-owned
-directory counts when neither the server's shared group nor others may
-search it. Another user's directory counts only when a real probe verified
-the identity's uid (`verifiedWorkerIdentity`,
+directory counts when its mode bits give neither the server's shared group
+nor others search. Another user's directory counts only when a real probe
+verified the identity's uid (`verifiedWorkerIdentity`,
 `packages/host-runtime/src/server/worker-launcher.ts`), that uid does not own
-it, and neither the shared group (the only group the identity keeps) nor
-others may search it. A barrier above the bind's root does not count: a bind
-below it rebuilds the path without it and gets the mask.
+it, and its mode bits give neither the shared group (the only group the
+identity keeps) nor others search. A barrier above the bind's root does not
+count: a bind below it rebuilds the path without it and gets the mask.
+
+Either way, the mode bits must tell the whole story. When a directory's
+group-class search bit is set, that bit may be an access ACL's mask standing
+for a grant the mode bits do not show. The launcher then reads the ACL itself
+(`aclDenies`, `packages/host-runtime/src/server/worker-private-homes.ts`),
+and the directory counts only when the ACL also denies the identity search:
+
+- the identity's own named entry decides, when a probe verified its uid;
+  with none verified, any named user's grant may be the identity's;
+- a named group's grant counts whichever group it names, since no probe
+  verifies the identity's groups;
+- otherwise the owning group decides when it is the shared group, and
+  others decide when it is not.
+
+A directory with no ACL keeps its mode bits' answer. One whose ACL cannot be
+read is no barrier, and the home's mask is laid.
 
 A helper is therefore refused only for the backend that binds it: an agent
 worker binds the exec wrapper, a pi worker the exec killer
 (`BRAIN_UI_EXEC_KILLER`) as well, and Claude's restricted envelope neither.
 Claude also binds its runtime and the scripts it runs, and pi its prepared
 npm resources from its agent directory. A Git transport binds a local remote
-(an absolute or `file:` URL) writable, so a sync whose remote is a home, lies
-inside one or holds one is refused before the transport starts. An
+(an absolute or `file:` URL) writable, at the path it resolves to, so a sync
+whose remote is a home, lies inside one or holds one there, or reaches a home
+now behind a symbolic link, is refused before the transport starts. An
 autonomous inbox run refused this way records the cause on its run and in
 one structured log line, as an interactive turn does.
 
