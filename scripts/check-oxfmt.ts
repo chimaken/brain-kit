@@ -206,24 +206,47 @@ function realpathIfResolved(path: string): string | undefined {
 
 function reverseAliasCandidates(root: string): string[] {
   const paths = new Set(listTree(root, { includeLinks: () => true }));
-  // Discover fixture roots in the physical checkout, then follow their
-  // directory aliases within the checkout. Visiting each real directory once
-  // finds indirect fixture links and keeps directory cycles finite.
-  const options = { cwd: root, dot: true, onlyFiles: false, followSymlinks: false };
-  const pending = [...new Bun.Glob("**/fixtures").scanSync(options)];
-  const visited = new Set<string>();
   const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`;
-  while (pending.length > 0) {
-    const file = pending.pop()!;
+  const inCheckout = (target: string): boolean => target === root || target.startsWith(rootPrefix);
+  const fixtures: string[] = [];
+  const directories = [""];
+  while (directories.length > 0) {
+    const directory = directories.pop()!;
+    for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
+      if (entry.name === ".git") continue;
+      const file = join(directory, entry.name);
+      if (entry.name === "fixtures") {
+        fixtures.push(file);
+      } else if (entry.isDirectory()) {
+        directories.push(file);
+      } else if (entry.isSymbolicLink()) {
+        const target = realpathIfResolved(join(root, file));
+        if (
+          target &&
+          !inCheckout(target) &&
+          lstatSync(target, { throwIfNoEntry: false })?.isDirectory()
+        ) {
+          // A directory alias can expose fixtures even when its name differs.
+          throw new Error(`${file} resolves to a directory outside the checkout`);
+        }
+      }
+    }
+  }
+
+  // Follow directory aliases beneath fixture roots in the checkout. Visiting
+  // each real directory once finds indirect fixture links and bounds cycles.
+  const visited = new Set<string>();
+  while (fixtures.length > 0) {
+    const file = fixtures.pop()!;
     paths.add(file);
     const target = realpathIfResolved(join(root, file));
     if (!target || visited.has(target)) continue;
     if (!lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) continue;
-    if (target !== root && !target.startsWith(rootPrefix)) {
+    if (!inCheckout(target)) {
       throw new Error(`${file} resolves to a fixture directory outside the checkout`);
     }
     visited.add(target);
-    for (const child of readdirSync(target)) pending.push(join(file, child));
+    for (const child of readdirSync(target)) fixtures.push(join(file, child));
   }
   return [...paths].sort();
 }
@@ -416,6 +439,8 @@ export function runOxfmt(
       }
       if (changedUnder.size > 0) {
         const checkedAliases = new Map(aliases.map(({ path, target }) => [path, target]));
+        const installedPackage = new Bun.Glob("**/node_modules/{*,@*/*}");
+        const workspaceRoot = join(canonicalRoot, "packages");
         let candidates: string[];
         try {
           candidates = reverseAliasCandidates(canonicalRoot);
@@ -436,6 +461,15 @@ export function runOxfmt(
           if (!target || target === path) continue;
           const changed = changedUnder.get(target);
           if (!changed) continue;
+          // Bun's installed workspace links expose the same workspace by name.
+          if (
+            changed[0] !== target &&
+            dirname(target) === workspaceRoot &&
+            installedPackage.match(file) &&
+            !file.split(sep).includes("fixtures")
+          ) {
+            continue;
+          }
           // A checked file alias has already accepted the target bytes.
           if (
             changed.length === 1 &&

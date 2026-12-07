@@ -524,6 +524,54 @@ test("a fixture directory alias protects a source linked through its ignored tar
   expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
 });
 
+test.each(["Git", "exported"] as const)(
+  "%s checkouts format sources with installed workspace links",
+  (kind) => {
+    const dir = fixtureRepo({ gitTree: kind === "Git" });
+    const workspace = "packages/core";
+    const source = `${workspace}/src/ithaca.ts`;
+    const dependency = "node_modules/@schlessera/brain";
+    mkdirSync(join(dir, dirname(dependency)), { recursive: true });
+    writeFileSync(join(dir, source), "export const   port='Ithaca';\n");
+    symlinkSync(relative(dirname(dependency), workspace), join(dir, dependency), "dir");
+    if (kind === "Git") {
+      writeFileSync(join(dir, ".gitignore"), "/node_modules/\n");
+      git(dir, ["add", "--", source]);
+    }
+
+    expect(
+      runOxfmt(dir, "write", { binary: [OXFMT_BIN] }),
+      "WORKSPACE_DEPENDENCY_LINK_FORMATS",
+    ).toBe(0);
+    expect(readFileSync(join(dir, dependency, "src/ithaca.ts"), "utf8")).toBe(
+      'export const port = "Ithaca";\n',
+    );
+  },
+);
+
+test("a directory link to a separate fixture tree protects enrolled source bytes", () => {
+  const dir = fixtureRepo();
+  const corpus = mkdtempSync(join(tmpdir(), "odysseus-fixtures-"));
+  dirs.push(corpus);
+  const source = "packages/core/src/ithaca.ts";
+  const alias = "packages/core/test-data";
+  const input = "export const   port='Ithaca';\n";
+  writeFileSync(join(dir, source), input);
+  mkdirSync(join(corpus, "fixtures"));
+  symlinkSync(join(dir, source), join(corpus, "fixtures/ithaca.ts"), "file");
+  symlinkSync(corpus, join(dir, alias), "dir");
+  git(dir, ["add", "--", source, alias]);
+
+  const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+  expect(
+    { status, contents: readFileSync(join(dir, alias, "fixtures/ithaca.ts"), "utf8") },
+    "EXTERNAL_FIXTURE_ALIAS_INTACT",
+  ).toEqual({ status: 1, contents: input });
+  rmSync(join(dir, alias));
+  expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] })).toBe(0);
+  expect(readFileSync(join(dir, source), "utf8")).toBe('export const port = "Ithaca";\n');
+});
+
 test("an unsearchable fixture directory protects its linked source", () => {
   const dir = fixtureRepo();
   const target = "packages/core/src/ithaca.ts";
