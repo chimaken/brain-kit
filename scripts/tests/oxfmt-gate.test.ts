@@ -353,6 +353,35 @@ test("aliases are checked using their own source extension", () => {
   expect(lstatSync(join(dir, alias)).isSymbolicLink()).toBe(true);
 });
 
+test("a target edited during an alias check is refused", () => {
+  const dir = fixtureRepo();
+  const target = "packages/core/src/ithaca.ts";
+  const alias = "packages/core/src/odysseus.ts";
+  const edited = "export const   port='Troy';\n";
+  writeFileSync(join(dir, target), 'export const port = "Ithaca";\n');
+  symlinkSync("./ithaca.ts", join(dir, alias), "file");
+  git(dir, ["add", "--", target, alias]);
+
+  mkdirSync(join(dir, "fixtures"));
+  const wrapper = join(dir, "fixtures/formatter.ts");
+  writeFileSync(
+    wrapper,
+    `
+      import { writeFileSync } from "node:fs";
+      const args = process.argv.slice(2);
+      if (args.some((argument) => argument.endsWith(${JSON.stringify("/" + alias)}))) {
+        writeFileSync(${JSON.stringify(join(dir, target))}, ${JSON.stringify(edited)});
+      }
+      const result = Bun.spawnSync([${JSON.stringify(OXFMT_BIN)}, ...args]);
+      process.exit(result.exitCode ?? 1);
+    `,
+  );
+
+  const status = runOxfmt(dir, "check", { binary: [process.execPath, wrapper] });
+  expect(status, "ALIAS_TARGET_EDIT_REFUSED").toBe(1);
+  expect(readFileSync(join(dir, target), "utf8")).toBe(edited);
+});
+
 test("format diagnostics name the source in the checkout", () => {
   const dir = fixtureRepo();
   const file = "packages/core/src/ithaca.ts";

@@ -313,22 +313,20 @@ export function runOxfmt(
       }
     }
 
-    const finalSources = new Map<string, Buffer>();
-    for (const { file, path, staged, before, contents } of sources) {
+    const plannedSources = new Map<string, Buffer>();
+    for (const { file, path, staged, contents } of sources) {
       try {
-        requireUnchangedSource(path, before);
-        let final = contents;
+        let planned = contents;
         if (mode === "write") {
           const formatted = readFileSync(staged);
           if (
             !contents.equals(formatted) &&
             (!verificationFailed || invoke("--check", [`./${file}`], true) === 0)
           ) {
-            replaceSource(path, before, contents, formatted);
-            final = formatted;
+            planned = formatted;
           }
         }
-        finalSources.set(path, final);
+        plannedSources.set(path, planned);
       } catch (error) {
         report(file, error);
       }
@@ -339,7 +337,7 @@ export function runOxfmt(
     const stagedAliases: string[] = [];
     for (const { file, target } of aliases) {
       try {
-        const contents = finalSources.get(target);
+        const contents = plannedSources.get(target);
         if (!contents) throw new Error("alias target was unavailable for formatting");
         const staged = join(scratch, file);
         mkdirSync(dirname(staged), { recursive: true });
@@ -356,6 +354,20 @@ export function runOxfmt(
     for (const { file, path, target } of aliases) {
       try {
         if (realpathSync(path) !== target) throw new Error("alias changed during formatting");
+      } catch (error) {
+        report(file, error);
+      }
+    }
+    // Check the originals after the last formatter invocation, including
+    // alias checks and individual retries, before applying any output.
+    for (const { file, path, before, contents } of sources) {
+      const formatted = plannedSources.get(path);
+      if (!formatted) continue;
+      try {
+        requireUnchangedSource(path, before);
+        if (mode === "write" && !contents.equals(formatted)) {
+          replaceSource(path, before, contents, formatted);
+        }
       } catch (error) {
         report(file, error);
       }
