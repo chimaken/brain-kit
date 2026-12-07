@@ -365,7 +365,8 @@ export function Breakdown({
             }}
           >
             <span>
-              No files or folders match &ldquo;{noMatchesFor}&rdquo; in{" "}
+              No files or folders match &ldquo;{noMatchesFor}
+              {"” in "}
               {trail.map((c) => c.label).join(" › ")}.
             </span>
           </span>

@@ -46,7 +46,7 @@ test("after details close under a resting pointer, the tooltip waits for the poi
   await mount(
     <>
       <p>
-        Odysseus asks for the raft list.{" "}
+        {"Odysseus asks for the raft list. "}
         <TranscriptQualifiers
           kind="recognized"
           source="Ithaca dictation"
@@ -86,7 +86,7 @@ test("after details close by keyboard with the pointer elsewhere, the first hove
   await mount(
     <>
       <p>
-        Odysseus asks for the raft list.{" "}
+        {"Odysseus asks for the raft list. "}
         <TranscriptQualifiers
           kind="recognized"
           source="Ithaca dictation"

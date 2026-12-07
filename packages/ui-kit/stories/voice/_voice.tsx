@@ -272,8 +272,8 @@ export function dictation(id: DictationId, motion?: VoiceMotion): ReactNode {
         >
           <VoiceText text="Ask Calypso about the axe and the sail cloth.">
             <>
-              Ask Calypso about the axe and the <UncertainWord onClick={fn()}>sail</UncertainWord>{" "}
-              cloth.
+              Ask Calypso about the axe and the <UncertainWord onClick={fn()}>sail</UncertainWord>
+              {" cloth."}
             </>
           </VoiceText>
         </VoiceField>
@@ -538,7 +538,7 @@ const DRAFT_TEXT = "Ask Calypso when the axe is back and add it to the tally.";
 const draftWords = (
   <VoiceText text={DRAFT_TEXT}>
     <>
-      Ask Calypso when the axe is back and add it to the{" "}
+      {"Ask Calypso when the axe is back and add it to the "}
       <UncertainWord onClick={fn()}>tally</UncertainWord>.
     </>
   </VoiceText>
@@ -587,7 +587,7 @@ export function live(id: LiveId, motion?: VoiceMotion): ReactNode {
       // R2: an inline notice at the start of the live section; Details opens the existing sheet.
       return (
         <Callout variant="plain" tone="neutral" icon="history">
-          Started with the last 12 messages ·{" "}
+          {"Started with the last 12 messages · "}
           <TextButton label="Details" ariaLabel="Prior context details" inline onClick={fn()} />
         </Callout>
       );
