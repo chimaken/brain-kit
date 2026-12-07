@@ -496,6 +496,34 @@ test.each([
   },
 );
 
+test("a fixture directory alias protects a source linked through its ignored target", () => {
+  const dir = fixtureRepo();
+  const base = "packages/core/src";
+  const target = `${base}/ithaca.ts`;
+  const independent = `${base}/troy.ts`;
+  const fixtures = "packages/core/fixtures";
+  const voyage = "odyssey/voyage";
+  const harbor = "odyssey/harbor";
+  const input = "export const   port='Ithaca';\n";
+  mkdirSync(join(dir, voyage), { recursive: true });
+  mkdirSync(join(dir, harbor));
+  writeFileSync(join(dir, ".gitignore"), "/odyssey/\n");
+  writeFileSync(join(dir, target), input);
+  writeFileSync(join(dir, independent), "export const   port='Troy';\n");
+  symlinkSync(relative(dirname(fixtures), voyage), join(dir, fixtures), "dir");
+  symlinkSync("../harbor", join(dir, voyage, "harbor"), "dir");
+  symlinkSync("../voyage", join(dir, harbor, "voyage"), "dir");
+  symlinkSync(relative(harbor, target), join(dir, harbor, "ithaca.ts"), "file");
+  git(dir, ["add", "--", target, independent, fixtures]);
+
+  const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+  expect(
+    { status, contents: readFileSync(join(dir, fixtures, "harbor/ithaca.ts"), "utf8") },
+    "INDIRECT_FIXTURE_ALIAS_INTACT",
+  ).toEqual({ status: 1, contents: input });
+  expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
+});
+
 test("an unsearchable fixture directory protects its linked source", () => {
   const dir = fixtureRepo();
   const target = "packages/core/src/ithaca.ts";
@@ -558,20 +586,25 @@ test("a target stays intact when its enrolled alias cannot be staged", () => {
   expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
 });
 
-test("tracked children of a dangling directory alias are reported", () => {
-  const dir = fixtureRepo();
-  const source = "packages/core/src/ithaca.ts";
-  const directory = "packages/core/src/voyage";
-  const child = `${directory}/port.ts`;
-  mkdirSync(join(dir, directory));
-  writeFileSync(join(dir, source), 'export const port = "Ithaca";\n');
-  writeFileSync(join(dir, child), 'export const port = "Troy";\n');
-  git(dir, ["add", "--", source, child]);
-  rmSync(join(dir, directory), { recursive: true });
-  symlinkSync("./fixtures/dangling", join(dir, directory), "dir");
+test.each(["dangling", "live"] as const)(
+  "missing tracked children of a %s directory alias are reported",
+  (kind) => {
+    const dir = fixtureRepo();
+    const source = "packages/core/src/ithaca.ts";
+    const directory = "packages/core/src/voyage";
+    const child = `${directory}/port.ts`;
+    mkdirSync(join(dir, directory));
+    writeFileSync(join(dir, source), 'export const port = "Ithaca";\n');
+    writeFileSync(join(dir, child), 'export const port = "Troy";\n');
+    git(dir, ["add", "--", source, child]);
+    rmSync(join(dir, directory), { recursive: true });
+    const destination = "packages/core/src/fixtures/voyage";
+    if (kind === "live") mkdirSync(join(dir, destination), { recursive: true });
+    symlinkSync("./fixtures/voyage", join(dir, directory), "dir");
 
-  expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "DANGLING_PARENT_REPORTED").toBe(1);
-});
+    expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "MISSING_ALIASED_CHILD_REPORTED").toBe(1);
+  },
+);
 
 test("a target edited during an alias check is refused", () => {
   const dir = fixtureRepo();

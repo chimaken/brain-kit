@@ -91,9 +91,9 @@ export function listTree(
     for (let path = leaf; path !== absoluteRoot; path = dirname(path)) {
       try {
         const entry = lstatSync(path, { throwIfNoEntry: false });
-        if (entry) return entry.isSymbolicLink() && (path === leaf || !existsSync(path));
+        if (entry?.isSymbolicLink()) return true;
       } catch (error) {
-        // Inspect missing ancestor entries for dangling links. Other
+        // Inspect the ancestors of a missing entry for directory links. Other
         // errors stay visible to the caller at the scoped source path.
         const code = (error as NodeJS.ErrnoException).code;
         if (code !== "ENOENT" && code !== "ENOTDIR") return true;

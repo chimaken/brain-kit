@@ -15,6 +15,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -193,15 +194,38 @@ function writeSource(path: string, before: BigIntStats, original: Buffer, format
   }
 }
 
+function realpathIfResolved(path: string): string | undefined {
+  try {
+    return realpathSync(path);
+  } catch (error) {
+    const reason = (error as NodeJS.ErrnoException).code;
+    if (reason === "ENOENT" || reason === "ENOTDIR" || reason === "ELOOP") return undefined;
+    throw error;
+  }
+}
+
 function reverseAliasCandidates(root: string): string[] {
-  const listed = listTree(root, { includeLinks: () => true });
-  // Fixture paths can share bytes with enrolled sources even in an ignored
-  // directory or an embedded Git checkout. Inspect them without following links.
+  const paths = new Set(listTree(root, { includeLinks: () => true }));
+  // Discover fixture roots in the physical checkout, then follow their
+  // directory aliases within the checkout. Visiting each real directory once
+  // finds indirect fixture links and keeps directory cycles finite.
   const options = { cwd: root, dot: true, onlyFiles: false, followSymlinks: false };
-  const fixtures = ["**/fixtures", "**/fixtures/**"].flatMap((pattern) => [
-    ...new Bun.Glob(pattern).scanSync(options),
-  ]);
-  return [...new Set([...listed, ...fixtures])].sort();
+  const pending = [...new Bun.Glob("**/fixtures").scanSync(options)];
+  const visited = new Set<string>();
+  const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`;
+  while (pending.length > 0) {
+    const file = pending.pop()!;
+    paths.add(file);
+    const target = realpathIfResolved(join(root, file));
+    if (!target || visited.has(target)) continue;
+    if (!lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) continue;
+    if (target !== root && !target.startsWith(rootPrefix)) {
+      throw new Error(`${file} resolves to a fixture directory outside the checkout`);
+    }
+    visited.add(target);
+    for (const child of readdirSync(target)) pending.push(join(file, child));
+  }
+  return [...paths].sort();
 }
 
 export function runOxfmt(
@@ -401,17 +425,15 @@ export function runOxfmt(
         }
         for (const file of candidates) {
           const path = join(canonicalRoot, file);
-          let target: string;
+          let target: string | undefined;
           try {
-            target = realpathSync(path);
+            target = realpathIfResolved(path);
           } catch (error) {
-            const reason = (error as NodeJS.ErrnoException).code;
-            if (reason === "ENOENT" || reason === "ENOTDIR" || reason === "ELOOP") continue;
             // An unreadable alias could share any of the proposed writes.
             report(file, error);
             return code || 1;
           }
-          if (target === path) continue;
+          if (!target || target === path) continue;
           const changed = changedUnder.get(target);
           if (!changed) continue;
           // A checked file alias has already accepted the target bytes.
