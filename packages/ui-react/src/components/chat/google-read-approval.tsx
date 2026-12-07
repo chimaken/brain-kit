@@ -8,8 +8,7 @@ import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
 import type { GoogleReadChoice } from "../../lib/tool-approval.js";
 import { useActiveChatTainted } from "./chat-policy.js";
 import { gmailDate } from "./renderers/gmail-mapping.js";
-import { GENERIC_RENDERER } from "./renderers/generic.js";
-import { getToolLabel } from "./tool-views.js";
+import { getToolLabel, PlainInputView } from "./tool-views.js";
 
 /**
  * The mail the host named for a thread or message read (#5268), in the kit's
@@ -69,23 +68,22 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
     // The host checks the payload before it raises the card, so this is a
     // client that cannot read it (#5483). It draws the kit's card for a Google
     // approval this app cannot read, as a request that does not name itself a
-    // read gets (`ToolPermissionCard`): the raw input, Don't allow with its
-    // printed key, and the restored chip. Its words claim no sender and no
-    // cause, and nothing on it allows: `replyToToolApproval` refuses any
-    // approval of it, and Don't allow sends one plain denial.
+    // read gets (`ToolPermissionCard`): the raw input as plain text (#5560),
+    // Don't allow with its printed key, and the restored chip. Its words claim
+    // no sender and no cause, and nothing on it allows: `replyToToolApproval`
+    // refuses any approval of it, and Don't allow sends one plain denial.
     if (!pending) return null;
     const deny = googleApprovalKeys("irreversible").deny;
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
       if (!keys || singleKey(event) !== deny) return;
       event.preventDefault(); send(false);
     };
-    const RawInput = GENERIC_RENDERER.Input;
     return (
       <div ref={card} data-approval-card data-tool-use-id={toolCall.id} role="group" aria-label={`Approval: ${getToolLabel(toolCall.name)}`} tabIndex={0} onKeyDown={onKeyDown}
         className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary/50" style={{ overflowWrap: "anywhere" }}>
         <GoogleUnreadableApprovalCard restored={toolCall.restored} {...(printKeys ? { shortcuts: { deny } } : {})}
           onDeny={onApproval ? () => send(false) : undefined}>
-          {RawInput ? <RawInput tool={toolCall} /> : null}
+          <PlainInputView input={toolCall.input} />
         </GoogleUnreadableApprovalCard>
       </div>
     );

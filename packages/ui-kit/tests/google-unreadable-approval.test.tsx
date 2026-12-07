@@ -60,6 +60,12 @@ describe("what the card shows", () => {
     expect(deny.style.minWidth, "UNREADABLE_KIT_DENY_96_WIDE").toBe("96px");
   });
 
+  test("the raw input scrolls inside the card past 256px tall, as past its width, and from the keyboard (#5560)", () => {
+    const slot = draw(<GoogleUnreadableApprovalCard onDeny={noop}>{RAW}</GoogleUnreadableApprovalCard>).querySelector<HTMLElement>("[data-google-unreadable-input]")!;
+    expect([slot.style.maxHeight, slot.style.overflowX, slot.style.overflowY], "UNREADABLE_KIT_INPUT_CLAMPED").toEqual(["256px", "auto", "auto"]);
+    expect(slot.getAttribute("tabindex"), "UNREADABLE_KIT_INPUT_KEYBOARD_SCROLLS").toBe("0");
+  });
+
   test("with no raw input, the card draws no empty input slot", () => {
     const doc = draw(<GoogleUnreadableApprovalCard onDeny={noop} />);
     expect(doc.querySelector("[data-google-unreadable-input]"), "UNREADABLE_KIT_NO_EMPTY_SLOT").toBeNull();

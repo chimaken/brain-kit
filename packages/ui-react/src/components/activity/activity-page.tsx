@@ -28,7 +28,7 @@ import type {
   ActivityRunSummary,
 } from "../../lib/api-client.js";
 import { useActivityStore } from "../../stores/activity-store.js";
-import { useChatStore, pendingApprovals } from "../../stores/chat-store.js";
+import { useChatStore, pendingApprovals, type ToolCall } from "../../stores/chat-store.js";
 import { EmptyState, FilterRow, InlineToast, Label } from "@schlessera/brain-ui-kit";
 import { cn } from "../../lib/utils.js";
 import { ApprovalCard, approvalOutcome } from "./approval-card.js";
@@ -447,17 +447,22 @@ export function ActivityPage() {
   }
   function decideApproval(
     key: string | null,
-    toolUseId: string,
+    drawn: ToolCall,
     approved: boolean,
     asked?: boolean,
     networkScope?: import("@schlessera/brain-ui-sdk/protocol").NetworkApprovalScope,
     google?: GoogleReadChoice | boolean
   ): boolean {
-    const tool = approvals.find((a) => a.tool.id === toolUseId)?.tool;
+    // The request as it stands now, as the chat's reply path reads it (`replyToToolApproval`), never
+    // the render's copy (#5560): a press that lands after its card settled, while its answer is on its
+    // way, or after the host made it another request decides nothing.
+    const tool = pendingApprovals(root.stores.chat.getState()).find((a) => a.key === key && a.tool.id === drawn.id)?.tool;
+    if (!tool || tool.approvalSending || !sameRequest(tool, drawn)) return false;
+    const toolUseId = tool.id;
     const { receipt, frame } = approvalOutcome(tool, toolUseId, approved, asked, networkScope, google);
     if (!frame) return false;
     // Network approvals are host-owned (#4967): mark Sending… and wait for tool_resolution.
-    if (tool?.approvalNetwork || tool?.approvalOrigin) {
+    if (tool.approvalNetwork || tool.approvalOrigin) {
       const chatState = root.stores.chat.getState();
       chatState.markNetworkApprovalSending(key, toolUseId, networkScope);
       if (!root.connection.send(frame)) {
@@ -469,7 +474,7 @@ export function ActivityPage() {
     }
     // A refused send keeps the card open and produces no decision receipt.
     if (!root.connection.send(frame)) return false;
-    googleReceipt.current = tool?.approvalKind === "google" && typeof google === "object" ? { toolUseId, target: receipt.target } : null;
+    googleReceipt.current = tool.approvalKind === "google" && typeof google === "object" ? { toolUseId, target: receipt.target } : null;
     setReceipt(receipt);
     setDrained(inbox.length + approvals.length <= 1);
     resolveToolApproval(key, toolUseId, typeof google === "object" ? google.choice !== "DENY_ONCE" : approved, typeof google === "object" ? google : undefined);
@@ -763,7 +768,7 @@ export function ActivityPage() {
                           origin={key ? `session ${key.slice(0, 8)}` : "this conversation"}
                           tainted={key !== null && key === activeSessionId && activeTainted}
                           keys={keys}
-                          onDecide={(approved, always, networkScope, google) => decideApproval(key, tool.id, approved, always, networkScope, google)}
+                          onDecide={(approved, always, networkScope, google) => decideApproval(key, tool, approved, always, networkScope, google)}
                         />
                       ))}
                     </div>
@@ -992,6 +997,19 @@ export function ActivityPage() {
       )}
     </div>
   );
+}
+
+/**
+ * Whether the pending request is still the one a card was drawn for (#5560):
+ * the host raised it again with nothing changed, or not at all. A new
+ * revision, kind or input makes it another request, which that card's
+ * answer does not decide.
+ */
+function sameRequest(current: ToolCall, drawn: ToolCall): boolean {
+  return current.name === drawn.name
+    && current.approvalKind === drawn.approvalKind
+    && current.approvalRevision === drawn.approvalRevision
+    && (current.input === drawn.input || JSON.stringify(current.input) === JSON.stringify(drawn.input));
 }
 
 /** How many watched-and-ended runs wait for a REST refresh at most. */

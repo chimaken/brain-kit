@@ -406,6 +406,37 @@ export function KeyValueView({ tool }: { tool: ToolCall }) {
   );
 }
 
+/** How many of a raw input's fields `PlainInputView` draws before it counts the rest. */
+const PLAIN_INPUT_FIELDS = 12;
+
+/**
+ * A request's raw input that nothing on this side vouches for (#5560): the
+ * input of a Google approval this app cannot read. Every value is plain text,
+ * as `KeyValueView` draws it but with no file links, whatever a value looks
+ * like, and no shape read into it: a `command` is one field among the others.
+ * React escapes any markup. It draws the first `PLAIN_INPUT_FIELDS` fields and
+ * counts the rest. The card's input region bounds its height
+ * (`GoogleUnreadableApprovalCard`).
+ */
+export function PlainInputView({ input }: { input: Record<string, unknown> | undefined }) {
+  const entries = Object.entries(input ?? {});
+  const more = entries.length - PLAIN_INPUT_FIELDS;
+  return (
+    <div className="space-y-1 rounded-md bg-background/60 p-2 font-[family-name:var(--font-mono)] text-[11px] leading-relaxed" data-plain-input="">
+      {entries.length === 0 ? <span className="text-muted-foreground">{"{}"}</span> : null}
+      {entries.slice(0, PLAIN_INPUT_FIELDS).map(([key, value]) => (
+        <div key={key} className="flex gap-2" data-plain-input-field="">
+          <span className="shrink-0 text-muted-foreground/50">{key}:</span>
+          <span className="min-w-0 whitespace-pre-wrap break-words text-muted-foreground">
+            {typeof value === "string" ? value : JSON.stringify(value, null, 1)}
+          </span>
+        </div>
+      ))}
+      {more > 0 ? <p className="text-muted-foreground/50" data-plain-input-more="">{more} more {more === 1 ? "field" : "fields"}</p> : null}
+    </div>
+  );
+}
+
 // ============================================================
 // Output views
 // ============================================================

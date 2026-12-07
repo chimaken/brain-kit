@@ -177,9 +177,10 @@ const UNREADABLE_WORDS = "Approval needed. This app cannot read what this Google
  * The `actions` surface is the Actions pane (#5548): the real `ActivityPage`, which answers through its own
  * `decideApproval` and the same client. With `history`, the chat's history arrives instead of a live turn, so
  * the card is raised with no live turn on screen and the chat marks it restored.
+ * `cards` draws every call's chat card on its own, with no timeline (and none of its motion) around them.
  * `answers` is each approval or denial that reached the socket.
  */
-function socketScene(input: Record<string, unknown>, surface: "card" | "timeline" | "subagent" | "actions", frame: Record<string, unknown> = {}, history = false) {
+function socketScene(input: Record<string, unknown>, surface: "card" | "cards" | "timeline" | "subagent" | "actions", frame: Record<string, unknown> = {}, history = false) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "WebSocket");
   Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: HostSocket });
   teardowns.push(() => { if (descriptor) Object.defineProperty(globalThis, "WebSocket", descriptor); else Reflect.deleteProperty(globalThis, "WebSocket"); });
@@ -207,6 +208,7 @@ function socketScene(input: Record<string, unknown>, surface: "card" | "timeline
     const calls = messages.flatMap(m => m.toolCalls);
     if (surface === "subagent") return <SubagentView spanId={span.spanId} onApproval={decide} />;
     if (surface === "actions") return <ActivityPage />;
+    if (surface === "cards") return <>{calls.map(call => <ToolPermissionCard key={call.id} toolCall={call} onApproval={decide} />)}</>;
     return surface === "timeline" ? <ToolCallTimeline live toolCalls={calls} onApproval={decide} /> : calls[0] ? <ToolPermissionCard toolCall={calls[0]} onApproval={decide} /> : null;
   }
   const view = render(<BrainUiProvider root={root}><View /><textarea data-composer /></BrainUiProvider>);
@@ -607,4 +609,131 @@ test.each([
   fireEvent.click(allow(card));
   await settle();
   expect(s.answers(), "PANE_READABLE_ANSWER_SENDS").toEqual([sent]);
+});
+
+/* ── #5560: a pane decision rereads its request, raw input is plain and bounded, single keys skip repeats and compositions ── */
+
+/** A fine or coarse pointer for one test, undone after it. */
+function pointer(fine: boolean) {
+  const descriptor = Object.getOwnPropertyDescriptor(window, "matchMedia");
+  Object.defineProperty(window, "matchMedia", { configurable: true, value: (query: string) => ({
+    matches: query === "(any-pointer: fine)" && fine, media: query, addEventListener() {}, removeEventListener() {},
+  }) });
+  teardowns.push(() => { if (descriptor) Object.defineProperty(window, "matchMedia", descriptor); else Reflect.deleteProperty(window, "matchMedia"); });
+}
+/** A mail card's own buttons: its allow, then its refusal. */
+const mailButtons = (card: HTMLElement) => [...card.querySelectorAll<HTMLElement>("[data-kit-approval-actions] [role=button]")];
+/** The host raises the same card again, as `revision` and with `input`. */
+const reraise = (input: Record<string, unknown>, revision: string) =>
+  ({ type: "tool_approval_request", sessionId: "ithaca", turnId: "turn-ithaca", toolUseId: "google-card", toolName: "brain_google_gmail_modify", input, kind: "google", revision });
+
+test.each(["card", "actions"] as const)("two presses of a mail card's refusal that land before the page redraws send one denial (%s) (#5560)", async surface => {
+  const s = socketScene(googleApproval(), surface);
+  await settle();
+  const deny = mailButtons(s.card()!)[1]!;
+  // Both presses reach the card as it was drawn: the first answer has not redrawn the page yet.
+  act(() => { deny.click(); deny.click(); });
+  await settle();
+  expect(s.answers(), "STALE_DENIAL_SENDS_ONCE").toEqual([DENIAL]);
+});
+
+test("two presses of a network card's Allow once on the Actions pane, both before it redraws as Sending, send one approval (#5560)", async () => {
+  const s = socketScene(googleApproval(), "actions");
+  act(() => s.socket.deliver({ type: "tool_approval_request", sessionId: "ithaca", turnId: "turn-ithaca", toolUseId: "ithaca-net", toolName: "Network", input: {}, kind: "tool",
+    origin: "https://ithaca.example:443", revision: "net-rev-1", network: { transport: "http", scheme: "https", host: "ithaca.example", port: 443, scopes: ["once"] } }));
+  await settle();
+  const allowOnce = s.view.getByRole("button", { name: "Allow once" });
+  // The first press marks the card Sending in the store; the second lands on the card as it was drawn before that.
+  act(() => { allowOnce.click(); allowOnce.click(); });
+  await settle();
+  expect(s.answers(), "PANE_STALE_NETWORK_ALLOW_SENDS_ONCE").toEqual([{ type: "tool_approval", toolUseId: "ithaca-net", revision: "net-rev-1", networkScope: "once", channel: "card", turnId: "turn-ithaca" }]);
+});
+
+test.each([
+  ["one this app cannot read", UNREADABLE, (card: HTMLElement) => within(card).getByRole("button", { name: "Don't allow" })],
+  ["another mail write", googleApproval("gmail.trash"), (card: HTMLElement) => mailButtons(card)[1]!],
+] as const)("an Allow on the Actions pane that lands after the host replaced its request with %s sends nothing, and the redrawn card answers the new request (#5560)", async (_change, input, refusal) => {
+  const s = socketScene(googleApproval(), "actions", { revision: "ithaca-rev-1" });
+  await settle();
+  const allow = mailButtons(s.card()!)[0]!;
+  // The new request arrives, and the press lands on the card as it was drawn before it.
+  act(() => { s.socket.deliver(reraise(input, "ithaca-rev-2")); allow.click(); });
+  await settle();
+  expect(s.answers(), "PANE_STALE_ALLOW_SENDS_NOTHING").toEqual([]);
+  const tool = activeChat(s.root.stores.chat.getState()).messages.flatMap(m => m.toolCalls).find(call => call.id === "google-card");
+  expect([tool?.status, tool?.approvalRevision], "PANE_CHANGED_REQUEST_STILL_PENDING").toEqual(["pending_approval", "ithaca-rev-2"]);
+  fireEvent.click(refusal(s.card()!));
+  await settle();
+  expect(s.answers(), "PANE_REDRAWN_CARD_ANSWERS_NEW_REQUEST").toEqual([{ ...DENIAL, revision: "ithaca-rev-2" }]);
+});
+
+/** A long command, one line per voyage: a Google request this app cannot read may carry anything. */
+const LONG_COMMAND = `unweave ${"the shroud by night\n".repeat(200)}`;
+/** Raw input nothing on this side vouches for (#5560): a repository path and markup, a long command, many fields. */
+const HOSTILE = [
+  ["a path and markup", { operation: "gmail.modify", note: "notes/ithaca.md", markup: "<img src=x onerror=alert(1)>" }],
+  ["a long command", { operation: "gmail.modify", command: LONG_COMMAND, note: "notes/ithaca.md" }],
+  ["many fields", { operation: "gmail.modify", ...Object.fromEntries(Array.from({ length: 30 }, (_, i) => [`suitor_${i + 1}`, `notes/suitor-${i + 1}.md`])) }],
+] as const;
+/** How many of a raw input's fields a card draws before it counts the rest. */
+const RAW_FIELDS = 12;
+
+for (const [where, surface, read] of [["the chat", "card", false], ["the chat's read fallback", "card", true], ["the Actions pane", "actions", false]] as const) {
+  test.each(HOSTILE)(`raw input with %s renders as bounded plain text in ${where} (#5560)`, async (_shape, hostile) => {
+    const input: Record<string, unknown> = read ? { request: "read", ...hostile } : hostile;
+    const s = socketScene(input, surface);
+    await settle();
+    const region = s.card()?.querySelector<HTMLElement>("[data-google-unreadable-input]") ?? null;
+    expect(region, "RAW_INPUT_REGION_DRAWN").not.toBeNull();
+    expect(region!.querySelectorAll("a, [href]").length, "RAW_INPUT_NO_LINK").toBe(0);
+    expect(region!.querySelector("img"), "RAW_INPUT_MARKUP_ESCAPED").toBeNull();
+    expect([region!.style.maxHeight, region!.style.overflowY], "RAW_INPUT_HEIGHT_CLAMPED").toEqual(["256px", "auto"]);
+    const fields = Object.keys(input);
+    const drawn = [...region!.querySelectorAll("[data-plain-input-field]")].map(row => row.firstElementChild?.textContent);
+    expect(drawn, "RAW_INPUT_FIELDS_UP_TO_CAP").toEqual(fields.slice(0, RAW_FIELDS).map(key => `${key}:`));
+    expect(region!.querySelector("[data-plain-input-more]")?.textContent ?? null, "RAW_INPUT_REST_COUNTED")
+      .toBe(fields.length > RAW_FIELDS ? `${fields.length - RAW_FIELDS} more fields` : null);
+    for (const [key, value] of Object.entries(input).slice(0, RAW_FIELDS)) {
+      expect(region!.textContent, `RAW_INPUT_VALUE_AS_TEXT ${key}`).toContain(String(value));
+    }
+  });
+}
+
+test.each(["cards", "actions"] as const)("a held d, or a d inside a composition, denies at most the focused one of two pending cards, once (%s) (#5560)", async surface => {
+  const s = socketScene(UNREADABLE, surface);
+  act(() => s.socket.deliver({ type: "tool_approval_request", sessionId: "ithaca", turnId: "turn-ithaca", toolUseId: "google-card-2", toolName: "brain_google_gmail_modify", input: UNREADABLE, kind: "google" }));
+  await settle();
+  const cards = () => [...s.view.container.querySelectorAll<HTMLElement>("[data-approval-card]")];
+  expect(cards().length, "TWO_PENDING_CARDS").toBe(2);
+  act(() => cards()[0]!.focus());
+  // A d that is part of an IME composition is text being typed, never an answer.
+  fireEvent.keyDown(cards()[0]!, { key: "d", isComposing: true });
+  expect(s.answers(), "COMPOSING_D_DENIES_NOTHING").toEqual([]);
+  // A held d: one press, then the key's repeats, wherever focus went after the first answer.
+  fireEvent.keyDown(cards()[0]!, { key: "d" });
+  for (let i = 0; i < 3; i++) fireEvent.keyDown(document.activeElement!, { key: "d", repeat: true });
+  await settle();
+  expect(s.answers().map(frame => frame.toolUseId), "HELD_D_DENIES_FOCUSED_CARD_ONCE").toEqual(["google-card"]);
+  expect(cards().length, "OTHER_CARD_STILL_PENDING").toBe(1);
+});
+
+test.each([
+  ["gmail.modify", true, true], ["gmail.modify", false, true], ["gmail.modify", true, false],
+  ["gmail.trash", true, true], ["gmail.trash", false, true],
+] as const)("the Actions pane's %s card prints only keys it binds, only with a fine pointer (%p) and setting (%p) (#5560)", async (operation, fine, enabled) => {
+  pointer(fine);
+  const s = socketScene(googleApproval(operation), "actions"); act(() => s.root.stores.ui.getState().setSingleKeyShortcuts(enabled));
+  await settle();
+  const card = s.card()!;
+  const printed = mailButtons(card).map(button => / ([ad])$/.exec(button.querySelector("span")?.textContent ?? "")?.[1]).filter(Boolean);
+  const bound = operation === "gmail.modify" ? ["a", "d"] : ["d"];
+  expect(printed, "PANE_MAIL_PRINTS_ONLY_BOUND_KEYS").toEqual(fine && enabled ? bound : []);
+  // An irreversible card has no allow key, printed or bound (M4).
+  fireEvent.keyDown(card, { key: "a" });
+  const allowed: Extract<ClientMessage, { type: "tool_approval" }>[] = operation === "gmail.modify" && enabled ? [{ type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca" }] : [];
+  expect(s.answers(), "PANE_MAIL_A_AS_BOUND").toEqual(allowed);
+  if (allowed.length === 0) {
+    fireEvent.keyDown(card, { key: "d" });
+    expect(s.answers(), "PANE_MAIL_D_AS_BOUND").toEqual(enabled ? [DENIAL] : []);
+  }
 });

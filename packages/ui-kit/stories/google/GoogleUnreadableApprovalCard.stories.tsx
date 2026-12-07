@@ -128,6 +128,39 @@ export const WideRawInputNarrow = meta.story({
   },
 });
 
+/** A request whose raw input runs long, one message per suitor: invented for the story, in the Odysseus world. */
+const TALL_INPUT = {
+  operation: "gmail.modify",
+  payload: { message_ids: Array.from({ length: 40 }, (_, i) => `ithaca-suitor-${i + 1}`), label: "Suitors/Unanswered" },
+};
+
+/**
+ * A raw input taller than the card allows (#5560) scrolls down inside it: the
+ * input stops at 256px, the reader can scroll it from the keyboard, none of it
+ * is cut off, and Don't allow stays in reach below it.
+ */
+export const TallRawInput = meta.story({
+  ...desktop,
+  render: (args) => (
+    <GoogleUnreadableApprovalCard {...(args as GoogleUnreadableApprovalCardProps)}>
+      <pre data-story-raw-input="" style={{ margin: 0, font: `400 11.5px/1.5 ${font.mono}`, color: color.inkDim, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+        {JSON.stringify(TALL_INPUT, null, 2)}
+      </pre>
+    </GoogleUnreadableApprovalCard>
+  ),
+  play: async ({ canvasElement, args, parameters, userEvent }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
+    const slot = cards(canvasElement)[0]!.querySelector<HTMLElement>("[data-google-unreadable-input]")!;
+    await expect(slot.getBoundingClientRect().height, "the input stops at 256px").toBeLessThanOrEqual(256);
+    await expect(slot.scrollHeight, "the tall input is taller than its region").toBeGreaterThan(slot.clientHeight);
+    await expect(["auto", "scroll"], "the reader can scroll it down").toContain(getComputedStyle(slot).overflowY);
+    await expect(slot.tabIndex, "and reach it by keyboard").toBe(0);
+    await expect(slot.textContent, "none of the input is cut off").toBe(JSON.stringify(TALL_INPUT, null, 2));
+    await refusesOnly(canvasElement, args.onDeny, userEvent, "ithaca-suitor-40");
+  },
+});
+export const TallRawInputNarrow = TallRawInput.extend({ ...narrow });
+
 /**
  * A request that names itself a read (`request: "read"`) but does not read as
  * one: invented for the story, in the Odysseus world. Its `choices` are not

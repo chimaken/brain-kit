@@ -7,9 +7,8 @@ import { googleReadApprovalFrame, type GoogleReadChoice } from "../../lib/tool-a
 import { offersAlwaysAllow, type ToolCall } from "../../stores/chat-store.js";
 import { formatNetworkOriginLabel } from "../../stores/chat-slices/approvals.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
-import { effectOf, getToolLabel, getToolSummary } from "../chat/tool-views.js";
+import { effectOf, getToolLabel, getToolSummary, PlainInputView } from "../chat/tool-views.js";
 import { googleReadItem } from "../chat/google-read-approval.js";
-import { GENERIC_RENDERER } from "../chat/renderers/generic.js";
 import { KeyCap } from "../layout/key-cap.js";
 import { useFinePointer } from "../../hooks/use-fine-pointer.js";
 
@@ -207,12 +206,11 @@ export function ApprovalCard(p: ApprovalCardProps) {
     const mail = GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(p.tool.input);
     if (!request.success && !mail.success) {
       // A Google request this client reads as neither a read nor a mail write
-      // (#5548) gets the kit card the chat draws for it (#5483): its raw input,
-      // Don't allow with its printed and bound `d`, and the restored chip.
-      // Nothing on it allows, and `approvalOutcome` sends no approval of it:
-      // Don't allow sends the chat's one plain denial.
+      // (#5548) gets the kit card the chat draws for it (#5483): its raw input
+      // as plain text (#5560), Don't allow with its printed and bound `d`, and
+      // the restored chip. Nothing on it allows, and `approvalOutcome` sends no
+      // approval of it: Don't allow sends the chat's one plain denial.
       const deny = googleApprovalKeys("irreversible").deny;
-      const RawInput = GENERIC_RENDERER.Input;
       const onUnreadableKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
         if (!p.keys || sending || singleKey(event) !== deny) return;
         event.preventDefault();
@@ -223,19 +221,30 @@ export function ApprovalCard(p: ApprovalCardProps) {
           className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
           <GoogleUnreadableApprovalCard restored={p.tool.restored} {...(printKeys ? { shortcuts: { deny } } : {})}
             onDeny={sending ? undefined : () => decide(cardOf(), false)}>
-            {RawInput ? <RawInput tool={p.tool} /> : null}
+            <PlainInputView input={p.tool.input} />
           </GoogleUnreadableApprovalCard>
           <span className="px-1 text-[11px] text-muted-foreground">{p.origin}</span>
         </div>
       );
     }
-    // The same card the transcript draws (D37), with every choice Google offers; no single-key answers.
+    // The same card the transcript draws (D37), with every choice Google offers. A read card answers
+    // only with Google's choices. A mail card also answers to the keys the chat binds for it
+    // (`googleApprovalKeys`), and prints them only where the chat does: with a fine pointer (#5560).
+    const mailKeys = mail.success ? googleApprovalKeys(mail.data.effect) : null;
+    const onMailKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+      if (!mailKeys || !p.keys || sending) return;
+      const key = singleKey(event);
+      if (key === null || (key !== mailKeys.allow && key !== mailKeys.deny)) return;
+      event.preventDefault();
+      decide(event.currentTarget, key === mailKeys.allow);
+    };
     return (
-      <div data-approval-card="" tabIndex={-1} className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+      <div data-approval-card="" tabIndex={-1} onKeyDown={mailKeys ? onMailKeyDown : undefined}
+        className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
         {request.success ? (
           <GoogleReadApprovalCard request={request.data} item={googleReadItem(request.data.item)} tainted={p.tainted} onAnswer={sending ? undefined : (answer) => decide(cardOf(), true, undefined, undefined, answer)} />
         ) : mail.success ? (
-          <GoogleMailApprovalCard {...googleMailApprovalProps(mail.data)} shortcuts={p.keys}
+          <GoogleMailApprovalCard {...googleMailApprovalProps(mail.data)} shortcuts={printKeys}
             onAllow={sending ? undefined : () => decide(cardOf(), true)}
             onDeny={sending ? undefined : () => decide(cardOf(), false)}
             {...(!sending && mail.data.effect === "reversible" && (mail.data.tainted ? mail.data.offers.allow_for_session : mail.data.offers.allow_always)
