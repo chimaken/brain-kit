@@ -1,8 +1,10 @@
 /** Bounded process-lifetime witness inside the fixed offline native container. */
 import { readFileSync, readdirSync, readlinkSync, writeFileSync, openSync, closeSync } from "node:fs";
 import { join } from "node:path";
+import { hostProcessScanLimit } from "./native-release-observation.js";
 
 export function observeIndexDescendants(directory: string, options: { retainMountNamespace?: boolean } = {}) {
+  const processLimit = hostProcessScanLimit(readdirSync("/proc").filter(name => /^\d+$/.test(name)).length);
   type Row = { pid: number; start: string; firstWallAt: number; lastLiveWallAt: number; deadObservedWallAt?: number; cwd: string; mountNamespace: string; ancestry: string[] };
   const records = new Map<string, Row>();
   let truncated = false;
@@ -17,8 +19,8 @@ export function observeIndexDescendants(directory: string, options: { retainMoun
       if (live(row.pid, row.start)) row.lastLiveWallAt = at; else row.deadObservedWallAt = at;
     }
     const names = readdirSync("/proc").filter(name => /^\d+$/.test(name));
-    truncated ||= names.length > 256;
-    for (const name of names.slice(0, 256)) try {
+    truncated ||= names.length > processLimit;
+    for (const name of names.slice(0, processLimit)) try {
       if (readFileSync(`/proc/${name}/comm`, "utf8").trim() !== "odysseus-index") continue;
       const fields = readFileSync(`/proc/${name}/stat`, "utf8").replace(/^.*\) /s, "").split(" "), start = fields[19]!;
       if (fields[0] === "Z" || records.has(`${name}:${start}`)) continue;

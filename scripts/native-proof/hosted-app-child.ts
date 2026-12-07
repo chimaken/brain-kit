@@ -91,10 +91,27 @@ if (APPLY_TIMING) {
 // #2834: time every tool frame and every journal observation, without changing either.
 const OBSERVATION_TIMING = process.env.BRAIN_NATIVE_PROOF_OBSERVATION_TIMING === "1";
 if (OBSERVATION_TIMING) {
+  let openNativeStep: { name: string; startedAt: number; endedAt: number | null; target?: string } | undefined;
   const captures = await import(join(source!, "packages/ui-server/src/brain/native-journal-capture.ts"));
   const createCapture = captures.createNativeJournalCapture;
+  type TracedManager = {
+    checkpoint(id: string, signal?: AbortSignal): unknown;
+    delta(from: string, to: string, signal?: AbortSignal): unknown;
+  };
   spyOn(captures, "createNativeJournalCapture").mockImplementation((...args: Parameters<typeof createCapture>) => {
-    const capture = createCapture(...args);
+    const manager = args[0] as TracedManager;
+    // #4419 G2: stamp the exact checkpoint/delta target onto the open journal trace step.
+    const tracedManager = Object.assign(Object.create(manager), {
+      checkpoint(id: string, signal?: AbortSignal) {
+        if (openNativeStep?.name === "observe_checkpoint") openNativeStep.target = id;
+        return manager.checkpoint(id, signal);
+      },
+      delta(from: string, to: string, signal?: AbortSignal) {
+        if (openNativeStep?.name === "observe_delta") openNativeStep.target = `${from}:${to}`;
+        return manager.delta(from, to, signal);
+      },
+    });
+    const capture = createCapture(tracedManager, ...(args.slice(1) as [any, any?, any?, any?, any?]));
     capture.initialize = traceObserverBootstrap(capture.initialize.bind(capture), span => event("observer_bootstrap", span));
     return capture;
   });
@@ -106,12 +123,15 @@ if (OBSERVATION_TIMING) {
   const clock = () => performance.timeOrigin + performance.now();
   const observationTrace = (db: Parameters<typeof recordingCursors>[0]) => (traceKind: string, turnId: string | null, toolUseId?: string) => {
     const observations: ReturnType<typeof recordedWindows> = [];
-    const steps: { name: string; startedAt: number; endedAt: number | null }[] = [];
+    const steps: { name: string; startedAt: number; endedAt: number | null; target?: string }[] = [];
     return (name: string) => {
       const before = name === "observe_record" ? recordingCursors(db) : undefined;
-      const step = { name, startedAt: clock(), endedAt: null as number | null }; steps.push(step);
+      const step: { name: string; startedAt: number; endedAt: number | null; target?: string } = { name, startedAt: clock(), endedAt: null };
+      steps.push(step);
+      if (name === "observe_checkpoint" || name === "observe_delta") openNativeStep = step;
       return () => {
         step.endedAt = clock();
+        if (openNativeStep === step) openNativeStep = undefined;
         if (before) observations.push(...recordedWindows(db, before, step.startedAt, step.endedAt));
         if (name === "hold") event("observation_trace", { traceKind, turnId, toolUseId: toolUseId ?? null, steps, observations });
       };
@@ -331,8 +351,9 @@ try {
   if (OBSERVATION_TIMING) {
     const journal = app.wsHost.journal, observe = journal.observe.bind(journal), ended = journal.toolEnded?.bind(journal);
     journal.observe = async (...args: Parameters<typeof observe>) => { const start = performance.now(); try { return await observe(...args); } finally { event("timeline_observe", { start, ms: performance.now() - start }); } };
-    // Every completed capture, periodic and scope-limit ones included, reports here once per active turn.
-    journal.onObservation?.((turnId: string) => event("timeline_capture", { turnId, at: performance.now() }));
+    // Every completed capture, periodic and scope-limit ones included, reports here once per active turn (#4419 G3: keep toolUseId).
+    journal.onObservation?.((turnId: string, facts?: { observationToolUseId?: string }) =>
+      event("timeline_capture", { turnId, toolUseId: facts?.observationToolUseId ?? null, at: performance.now() }));
     if (ended) journal.toolEnded = (turnId: string, toolUseId: string) => {
       const start = performance.now(), work = ended(turnId, toolUseId);
       void work.finally(() => event("timeline_tool_ended", { toolUseId, start, ms: performance.now() - start })).catch(() => {});

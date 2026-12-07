@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nativeHostDockerArgs } from "../prove-native-host";
 import { assertIntegratedWorktreeJournal, shouldProveCodeChangeReceipts } from "../native-proof/code-change-receipts";
-import { enableDraftCodeChanges, harbourTurnFrame, harbourWorkspaceMode, harbourWorkspaceSamples, observationPrincipalTtlSeconds, observationRunTimeout, observationTreeOptions, seedObservationTree, traceObserverBootstrap } from "../native-proof/observation-tree";
+import { enableDraftCodeChanges, harbourTurnFrame, harbourWorkspaceMode, harbourWorkspaceSamples, observationPrincipalTtlSeconds, observationRunTimeout, observationTreeOptions, schedulePublicationTimeout, seedObservationTree, traceObserverBootstrap } from "../native-proof/observation-tree";
+import { hostProcessScanLimit } from "../native-proof/native-release-observation";
 import { DEADLINE_FACTOR_ENV, watchdogMs } from "../test-deadlines";
 import { resolveWorkspacesMount, WORKER_MOUNT_SCAN_LIMIT } from "../../packages/host-runtime/src/server/worker-mount-scan";
 import { referenceWorktreeJournalPath } from "../../packages/ui-server/src/brain/reference-worktree-journal";
@@ -313,4 +314,33 @@ test("integrated proof expects one worktree receipt with zero file rows, skips i
   expect(appCreateEvent, "APP_CREATE_COMPLETE_EMITTED").toBeGreaterThan(0);
   expect(receiptCall, "RECEIPT_PROOF_PRESENT").toBeGreaterThan(appCreateEvent);
   expect(childSource, "LARGE_TREE_GATES_RECEIPT_PROOF").toContain("shouldProveCodeChangeReceipts(OBSERVATION_TIMING, treeSizes)");
+});
+
+test("G1, G4, and G4b: host-derived process limit, lifecycle endedAt barrier, and large-tree schedule publication watchdog (#4419)", async () => {
+  // G1: host-derived cap clears ~415-process VMs with 256 headroom while still bounding runaway growth.
+  expect(hostProcessScanLimit(0), "MIN_PROCESS_CAP_IS_256").toBe(256);
+  expect(hostProcessScanLimit(415), "HOST_415_PROCESSES_HAS_HEADROOM").toBe(671);
+  expect(hostProcessScanLimit(10_000), "RUNAWAY_PROCESS_CAP_BOUNDED_AT_4096").toBe(4096);
+
+  // G4: verify the exact ui.db readiness query detects endedAt null -> non-null transition.
+  const db = createUiDb(":memory:");
+  try {
+    db.query("INSERT INTO activity_turn_lifecycles (turn_id, session_id, accepted_at, ended_at, record) VALUES (?, ?, ?, ?, ?)")
+      .run("turn-claude-9", "sid-1", 1000, null, JSON.stringify({ turnId: "turn-claude-9", endedAt: null }));
+    const query = "SELECT 1 FROM activity_turn_lifecycles WHERE turn_id = ? AND json_extract(record, '$.endedAt') IS NOT NULL";
+    expect(Boolean(db.query(query).get("turn-claude-9")), "NULL_ENDED_AT_IS_NOT_READY").toBe(false);
+    db.query("UPDATE activity_turn_lifecycles SET ended_at = ?, record = ? WHERE turn_id = ?")
+      .run(1250, JSON.stringify({ turnId: "turn-claude-9", endedAt: 1250 }), "turn-claude-9");
+    expect(Boolean(db.query(query).get("turn-claude-9")), "COMMITTED_ENDED_AT_IS_READY").toBe(true);
+  } finally { db.close(); }
+
+  // G4b: schedule publication timeout scales with --tree=large while keeping 30s default.
+  const sizes = { workspaceEntries: 80000, dependencyEntries: 19000, journalObjects: 30000, checkouts: 40 };
+  expect(schedulePublicationTimeout(undefined), "DEFAULT_SCHEDULE_PUBLICATION_TIMEOUT").toBe(30_000);
+  expect(schedulePublicationTimeout(sizes), "LARGE_TREE_SCHEDULE_PUBLICATION_TIMEOUT_SCALES").toBe(378_320);
+  const hostedSource = await Bun.file(new URL("../native-proof/hosted-app.test.ts", import.meta.url)).text();
+  expect(hostedSource, "HOSTED_APP_SCALES_SCHEDULE_PUBLICATION_TIMEOUT").toContain("schedulePublicationTimeout(TREE_SIZES)");
+  expect(hostedSource, "HOSTED_APP_WAITS_FOR_LIFECYCLE_ENDED_AT").toContain("json_extract(record, '$.endedAt') IS NOT NULL");
+  const scheduleSource = await Bun.file(new URL("../native-proof/schedule-folder-admission.ts", import.meta.url)).text();
+  expect(scheduleSource, "SCHEDULE_PEER_READINESS_USES_WATCHDOG").toContain("watchdogMs(5000)");
 });
