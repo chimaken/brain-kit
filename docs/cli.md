@@ -470,9 +470,17 @@ reached or refuses; the answer then says `revocation_failed` and names the
 page where you remove brain-kit's access by hand. Before it runs, it lists the
 account and those files on the controlling terminal and asks you to type
 `yes`. `--yes` skips the question for scripts; without a terminal and without
-`--yes` it refuses and changes nothing. It cannot reach copies a model
-provider holds, backups, exports, notes and their git history, or output you
-saved from `brain google`. It exits `1` unless everything finished.
+`--yes` it refuses and changes nothing. Before it revokes, it records the
+disconnect in the home (`disconnect.json`, content-free), which it keeps:
+until you connect again, `brain google status` reports `disconnected` and
+every read refuses without contacting Google, even if the token file could
+not be deleted. Connect removes it last, once the new token and connection
+generation are in place, so a connect that fails part-way leaves Google closed
+until the next one completes. The answer's `intent` says whether that record
+was written; when it was not, the disconnect is `partial`.
+It cannot reach copies a model provider holds, backups, exports, notes and
+their git history, or output you saved from `brain google`. It exits `1`
+unless everything finished.
 
 A host home (`BRAIN_UI_GOOGLE_HOME` set) is refused with `host_home`: the
 server holds chats and stores this command cannot reach. Disconnect the host
@@ -480,6 +488,9 @@ through the server's disconnect action (`POST /api/google/disconnect`, after
 `GET /api/google/disconnect` lists what it will do), which also deletes every
 chat marked as holding Google data unless you keep it; a kept chat still holds
 its Google data ([the action](integration-contract/http.md#google-disconnect)).
+The server records its disconnect in its home the same way, so `brain google`
+run against the host's home refuses `disconnected` too, and the server stays
+disconnected across restarts until `brain google connect` completes.
 
 **Revocation.** When Google refuses to refresh the stored grant because access
 was revoked, including the refresh an expired or revoked token's HTTP 401 sets

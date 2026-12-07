@@ -20,3 +20,11 @@ INSERT OR IGNORE INTO google_chat_markers (session_id, marked_at)
 INSERT OR IGNORE INTO google_chat_markers (session_id, marked_at)
   SELECT session_id, MIN(at) FROM google_read_answers
   WHERE session_id NOT IN (SELECT id FROM chat_retired_identities WHERE kind = 'session') GROUP BY session_id;
+-- Each chat deletion a Google disconnect started (#5571), recorded before the deletion starts: a later
+-- disconnect continues an unfinished one only when it is recorded here, because whoever starts a deletion
+-- chooses its operation id. Content-free: an operation id and a chat id.
+CREATE TABLE google_disconnect_deletions (
+  operation_id TEXT PRIMARY KEY,
+  session_id TEXT NOT NULL,
+  started_at INTEGER NOT NULL
+);

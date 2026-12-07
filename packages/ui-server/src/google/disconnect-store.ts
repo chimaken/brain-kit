@@ -1,10 +1,11 @@
 /**
  * The host's Google disconnect records in `ui.db` (#5124), run on the write
  * worker: the content-free mark each chat gets at its first Google result of
- * either view (`google_chat_markers`, migration 109), and the purge of each
- * G1b host store that holds data from the account. Kept apart from
- * `./disconnect.ts` so the write worker loads no Google transport or token
- * code.
+ * either view (`google_chat_markers`, migration 109), each chat deletion a
+ * disconnect started (`google_disconnect_deletions`, migration 109, #5571),
+ * and the purge of each G1b host store that holds data from the account.
+ * Kept apart from `./disconnect.ts` so the write worker loads no Google
+ * transport or token code.
  */
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
@@ -45,6 +46,11 @@ export function setup(db: Database) {
         db.query("INSERT INTO google_chat_markers (session_id, marked_at) VALUES (?, ?) ON CONFLICT(session_id) DO NOTHING").run(sessionId, at);
       }).immediate();
     },
+    /** Records a chat deletion as a disconnect's own, before the disconnect starts it (#5571). Content-free: an operation and a chat id. */
+    started(operationId: string, sessionId: string, at: number): void {
+      id.parse(operationId); id.parse(sessionId); z.number().int().nonnegative().parse(at);
+      db.query("INSERT INTO google_disconnect_deletions (operation_id, session_id, started_at) VALUES (?, ?, ?)").run(operationId, sessionId, at);
+    },
     /** Empties one store but the kept chats' own rows; answers how many rows it should have removed remain. */
     purge(store: GoogleHostStore, keep: string[]): number {
       z.enum(GOOGLE_HOST_STORES).parse(store); ids.parse(keep);
@@ -61,7 +67,12 @@ export function setup(db: Database) {
 /** One marked chat as the owner reviews it. */
 export interface GoogleMarkedChat { sessionId: string; title: string | null; markedAt: string }
 
-/** The operation key every chat deletion a Google disconnect starts carries, so a later disconnect finds and continues it. */
+/**
+ * The operation key every chat deletion a Google disconnect starts carries. A
+ * name only: any caller can choose such an id on the public route, so a
+ * deletion is a disconnect's own only when `google_disconnect_deletions`
+ * recorded it (#5571).
+ */
 export const GOOGLE_DISCONNECT_OPERATION_PREFIX = "google-disconnect:";
 
 /** A chat an earlier disconnect retired whose cleanup has not finished: its next confirm continues it under the same operation. */
@@ -69,8 +80,10 @@ export interface GoogleUnfinishedChat { sessionId: string; operationId: string; 
 
 /** Every chat a disconnect retired whose cleanup is not yet confirmed by each store, oldest first. Content-free. */
 export function googleUnfinishedChats(db: Database): GoogleUnfinishedChat[] {
+  // Only the deletions a disconnect recorded as its own (#5571): an operation id alone proves nothing.
+  const own = new Set((db.query("SELECT operation_id AS id FROM google_disconnect_deletions").all() as { id: string }[]).map(row => row.id));
   // A disconnect retires a chat by its session, so the lifecycle is named by that session.
-  return unfinishedChatRetirements(db).flatMap(retirement => retirement.operationId.startsWith(GOOGLE_DISCONNECT_OPERATION_PREFIX) && retirement.cleanup !== "removed"
+  return unfinishedChatRetirements(db).flatMap(retirement => own.has(retirement.operationId) && retirement.cleanup !== "removed"
     ? [{ sessionId: retirement.lifecycleId, operationId: retirement.operationId, cleanup: retirement.cleanup }] : []);
 }
 
@@ -87,6 +100,7 @@ export function createGoogleDisconnectStore(db: Database, writer?: SqliteWriter)
   const call = procedureCaller(db, { url, setup }, undefined, writer);
   return {
     mark: (sessionId: string, at: number) => call("mark", sessionId, at),
+    started: (operationId: string, sessionId: string) => call("started", operationId, sessionId, Date.now()),
     purge: (store: GoogleHostStore, keep: string[]) => call("purge", store, keep),
     marked: () => googleMarkedChats(db),
     unfinished: () => googleUnfinishedChats(db),
