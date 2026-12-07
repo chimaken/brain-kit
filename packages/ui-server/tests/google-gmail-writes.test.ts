@@ -12,7 +12,7 @@
  */
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { GOOGLE_GENERATION_FILE, GoogleTokenError } from "@schlessera/brain-common/internal/google-token";
 import { openGoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
@@ -91,6 +91,18 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
   };
   const fake = fakeMcp({ respond, onCall: name => options.onCall?.(name) });
   cleanup.push(() => { void fake.stop(); });
+  // Every request the host makes, in order, as `<method> <tool>`; and the tools whose response is lost after Google answered (#4657).
+  const fetched: string[] = [], dropped = new Set<string>();
+  const fetchMcp: typeof fake.fetch = async (url, init) => {
+    const headers = new Headers(init.headers);
+    const tool = headers.get("mcp-name") ?? headers.get("mcp-method") ?? "";
+    fetched.push(`${init.method ?? "GET"} ${tool}`);
+    const response = await fake.fetch(url, init);
+    if (!dropped.has(tool)) return response;
+    // Google ran the request and answered; the connection resets before the host reads a byte of it.
+    await response.body?.cancel();
+    throw new TypeError("The connection was reset");
+  };
   const base = googlePolicy(mode);
   const limited: GooglePolicy = { ...base, limits: { ...base.limits, ...options.limits } };
   const procedures = createGoogleStateWrites(db), state = options.state ? options.state(procedures) : procedures;
@@ -125,7 +137,7 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
   let identified = true;
   const store = createGoogleReadGrants(db);
   const production = createGmailWriteFactories({ db, brainId: "brain", ...(options.noLedger ? {} : { ledger: () => ledger }) });
-  const host = createGoogleToolsHost({ fetch: fake.fetch, principal: () => "owner", untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
+  const host = createGoogleToolsHost({ fetch: fetchMcp, principal: () => "owner", untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
     credential: { status: async () => structuredClone(status),
       accessToken: async (_signal, _account, issued) => {
         onToken();
@@ -143,7 +155,8 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
   /** Read cards and write cards, in the order shown. */
   const readCards = () => cards.filter(card => (card.input as { request?: string }).request === "read");
   const writeCards = () => cards.filter(card => (card.input as { request?: string }).request !== "read");
-  return { db, fake, mailbox, host, cards, readCards, writeCards, answered, writes, audits, ledger, status, answer: (next: typeof answer) => { answer = next; },
+  return { db, fake, mailbox, host, cards, readCards, writeCards, answered, writes, audits, ledger, status, fetched, ledgerPath: join(root, "approvals.db"),
+    dropResponse: (tool: string) => { dropped.add(tool); }, answer: (next: typeof answer) => { answer = next; },
     end: () => { current = false; }, abort: () => controller.abort(), beforeToken: (next: () => void) => { onToken = next; }, route: (next: GoogleRoutingVerdict) => { routingNow = next; },
     routing: (next: typeof routing) => { routing = next; }, posture: (next: string) => { posture = next as GoogleToolsTurn["posture"]; },
     livePolicy: (next: GooglePolicy) => { livePolicy = next; }, store, resolve: (next: typeof resolveAccount) => { resolveAccount = next; },
@@ -1484,3 +1497,122 @@ test("host read whose own check was still waiting when its preparation ended is 
   expect(f.fake.requests.filter(request => request.params.arguments?.messageId === LOOM), "STRAY_CHECKING_READ_NOT_SENT").toEqual([]);
 });
 
+// ------------------------------------------------------------------ #5521: a cancelled write that never left; #4657: one approved write, one request
+
+/** The engine's answer when the turn ends before a request leaves, and its form once an earlier call of the same write changed a message. */
+const CANCELLED: GoogleError = { code: "policy_denied", reason: "cancelled", message: "The turn ended before dispatch; nothing was changed. Call again in a current turn." };
+const CANCELLED_AFTER_CHANGE: GoogleError = { ...CANCELLED, message: "The turn ended before dispatch; no further changes were made. Call again in a current turn." };
+const DRAFT_CREATE: GoogleToolCall = { tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } };
+
+test("host card-less draft create cancelled while it waits for its token answers policy_denied/cancelled: Google receives nothing, and its inverse is withdrawn (#5521)", async () => {
+  // The first request of a fresh host is the catalog's; the second create's first request is its own.
+  for (const when of ["first request", "own request"] as const) {
+    const f = fixture("allow");
+    if (when === "own request") expect(await f.call(DRAFT_CREATE), "CANCELLED_CREATE_EARLIER").toMatchObject({ ok: true, admission: "policy" });
+    const before = { requests: f.fake.requests.length, inverses: inverses(f.db), drafts: f.mailbox.drafts.size };
+    f.beforeToken(() => f.abort());
+    const result = await f.call(DRAFT_CREATE);
+    expect(result, `CANCELLED_CREATE_ANSWER ${when}`).toEqual({ ok: false, tool: "brain_google_gmail_draft", error: CANCELLED });
+    expect(f.fake.requests.length - before.requests, `CANCELLED_CREATE_NOTHING_RECEIVED ${when}`).toBe(0);
+    expect([inverses(f.db), f.mailbox.drafts.size], `CANCELLED_CREATE_INVERSE_WITHDRAWN ${when}`).toEqual([before.inverses, before.drafts]);
+  }
+});
+
+test("host card-less modify whose second call is cancelled while it waits for its token answers policy_denied/cancelled and lists that message unchanged (#5521)", async () => {
+  let armed = false;
+  const f: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "update_message_labels") armed = true; } });
+  f.beforeToken(() => { if (armed) f.abort(); });
+  const result = await f.call(ARCHIVE_TWO);
+  expect(result, "CANCELLED_MODIFY_ANSWER").toEqual({ ok: false, tool: "brain_google_gmail_modify", error: CANCELLED_AFTER_CHANGE,
+    partial: { changed_message_ids: [HALL], unchanged_message_ids: [SWINE], unknown_message_ids: [] } });
+  expect(valid(result), "CANCELLED_MODIFY_SCHEMA").toBe(true);
+  expect([f.writes().map(request => request.params.arguments?.messageId), f.mailbox.messages.get(SWINE)!.labelIds?.includes("INBOX")], "CANCELLED_MODIFY_SECOND_NOT_SENT")
+    .toEqual([[HALL], true]);
+  expect(inverses(f.db).map(row => [row.state, row.inverse]), "CANCELLED_MODIFY_EARNED_INVERSE").toEqual([["confirmed",
+    { kind: "gmail.modify", changes: [undoArchive(HALL)], unknown_message_ids: [] }]]);
+});
+
+test("host write cancelled once its request left still answers outcome_unknown: a draft create, and a modify's second call (#5521)", async () => {
+  let f: ReturnType<typeof fixture> | undefined;
+  f = fixture("allow", { onCall: name => { if (name === "create_draft") f!.abort(); } });
+  expect(await f.call(DRAFT_CREATE), "CANCELLED_AFTER_ADMISSION_CREATE").toMatchObject({ ok: false, error: { code: "outcome_unknown", reason: "cancelled" } });
+  expect([inverses(f.db).map(row => row.state), f.mailbox.drafts.size], "CANCELLED_AFTER_ADMISSION_CREATE_UNKNOWN").toEqual([["unknown"], 1]);
+  let g: ReturnType<typeof fixture> | undefined, calls = 0;
+  g = fixture("allow", { onCall: name => { if (name === "update_message_labels" && ++calls === 2) g!.abort(); } });
+  expect(await g.call(ARCHIVE_TWO), "CANCELLED_AFTER_ADMISSION_MODIFY").toMatchObject({ ok: false, error: { code: "outcome_unknown", reason: "cancelled" },
+    partial: { changed_message_ids: [HALL], unchanged_message_ids: [], unknown_message_ids: [SWINE] } });
+});
+
+/** A digest's ledger row as stored, its cause included; null when there is none. */
+function digestRow(path: string, digest: string): { state: string; cause: string | null } | null {
+  if (!existsSync(path)) return null;
+  const db = new Database(path, { readonly: true });
+  try { return db.query<{ state: string; cause: string | null }, [string]>("SELECT state,cause FROM sent_digests WHERE digest=?").get(digest); }
+  finally { db.close(); }
+}
+const sendRequests = (f: ReturnType<typeof fixture>) => f.fetched.filter(entry => entry === "POST send_message").length;
+const shownDigest = (f: ReturnType<typeof fixture>) => (f.cards[0]!.input as SendCardInput).payload.message.digest;
+
+/** What can follow a send's request when its answer never says it sent (#4657). Only the first was run by Google here. */
+const SEND_AFTER_REQUEST: Array<[string, (f: ReturnType<typeof fixture>) => void, string]> = [
+  ["accepted with its response dropped", f => f.dropResponse("send_message"), "connection"],
+  ["a 5xx", f => f.mailbox.script("send_message", { status: 500 }), "transient_http"],
+  ["a stream that ends without a result", f => f.mailbox.script("send_message", { stream: ["event: message\n", 'data: {"jsonrpc":"2.0","result":'] }), "invalid_json"],
+  ["a 401", f => f.mailbox.script("send_message", { status: 401 }), "revoked"],
+  ["a 403", f => f.mailbox.script("send_message", { status: 403 }), "http_403"],
+];
+for (const [what, arrange, reason] of SEND_AFTER_REQUEST)
+  test(`host send ${what} made exactly one request and nothing after it, keeps its digest pending with an outcome-unknown cause, and refuses a second approval (#4657)`, async () => {
+    const f = fixture();
+    const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+    arrange(f);
+    expect(await f.call(sendCall(draftId)), `ONE_SEND_ANSWER ${what}`)
+      .toEqual({ ok: false, tool: "brain_google_gmail_send", error: { code: "outcome_unknown", reason, message: SEND_MAY_HAVE_GONE } });
+    expect([sendRequests(f), f.fetched.at(-1)], `ONE_SEND_ONE_REQUEST_NOTHING_AFTER ${what}`).toEqual([1, "POST send_message"]);
+    expect(digestRow(f.ledgerPath, shownDigest(f)), `ONE_SEND_PENDING_UNKNOWN_CAUSE ${what}`).toEqual({ state: "pending", cause: `outcome_unknown/${reason}` });
+    // The same input approved again: refused before any card, and Google receives no second send.
+    expect(await f.call(sendCall(draftId)), `ONE_SEND_SECOND_REFUSED ${what}`).toMatchObject({ ok: false, error: { code: "outcome_unknown", reason: "digest_pending" } });
+    expect([f.cards.length, sendRequests(f), f.mailbox.sent.length], `ONE_SEND_NEVER_TWICE ${what}`).toEqual([1, 1, what.startsWith("accepted") ? 1 : 0]);
+  });
+
+test("host send whose token refresh fails before its request reserves nothing and sends nothing; approved again, it sends once (#4657)", async () => {
+  let executions = 0, armed = false;
+  // The send's own token is the first one after its execution starts: the catalog is already known. Only the first send's fails.
+  const f = fixture("ask", { factories: base => ({ ...base, "gmail.draft.send": async (...args) => {
+    const prepared = await base["gmail.draft.send"]!(...args);
+    return { ...prepared, execute: (admit, hooks) => { armed = ++executions === 1; return prepared.execute(admit, hooks); } };
+  } }) });
+  f.beforeToken(() => { if (armed) { armed = false; throw new GoogleTokenError("refresh_refused"); } });
+  const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+  expect(await f.call(sendCall(draftId)), "TOKEN_FAILED_SEND_ANSWER").toMatchObject({ ok: false, error: { code: "unavailable", reason: "refresh_refused" } });
+  expect([digestRow(f.ledgerPath, shownDigest(f)), sendRequests(f)], "TOKEN_FAILED_SEND_NOTHING_RESERVED_OR_SENT").toEqual([null, 0]);
+  expect(await f.call(sendCall(draftId)), "TOKEN_FAILED_SEND_APPROVED_AGAIN").toMatchObject({ ok: true, admission: "card" });
+  expect([f.cards.length, sendRequests(f), f.mailbox.sent.length], "TOKEN_FAILED_SEND_ONCE").toEqual([2, 1, 1]);
+});
+
+test("host send whose allowed confirmation answer fails its token refresh releases its reservation as not dispatched; approved again, it sends once (#4657)", async () => {
+  let armed = false;
+  const f = fixture("ask", { onCall: name => { if (name === "send_message") armed = true; } });
+  f.beforeToken(() => { if (armed) { armed = false; throw new GoogleTokenError("refresh_refused"); } });
+  const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+  f.mailbox.script("send_message", { result: prompt() });
+  expect(await f.call(sendCall(draftId)), "TOKEN_FAILED_ANSWER_ANSWER").toMatchObject({ ok: false, error: { code: "unavailable", reason: "refresh_refused" } });
+  expect(f.writes().map(request => request.params.inputResponses ?? null), "TOKEN_FAILED_ANSWER_NOT_SENT").toEqual([null]);
+  expect([digestRow(f.ledgerPath, shownDigest(f)), f.ledger.sentDigest(ACCOUNT, shownDigest(f))], "TOKEN_FAILED_ANSWER_RELEASED")
+    .toEqual([{ state: "pending", cause: "mcp/not_dispatched" }, null]);
+  expect(await f.call(sendCall(draftId)), "TOKEN_FAILED_ANSWER_APPROVED_AGAIN").toMatchObject({ ok: true, admission: "card" });
+  expect([f.cards.length, sendRequests(f), f.mailbox.sent.length], "TOKEN_FAILED_ANSWER_SENDS_ONCE").toEqual([2, 2, 1]);
+});
+
+test("host send whose execution asks for a second admission is refused already_dispatched: one approved card is one send (#4657)", async () => {
+  let second: unknown;
+  const f = fixture("ask", { factories: base => ({ ...base, "gmail.draft.send": async (...args) => {
+    const prepared = await base["gmail.draft.send"]!(...args);
+    // A factory that tries the same send again after it went: the engine admits one dispatch per card.
+    return { ...prepared, execute: async (admit, hooks) => { const first = await prepared.execute(admit, hooks); second = await prepared.execute(admit, hooks); return first; } };
+  } }) });
+  const draftId = f.mailbox.seedDraft(SEND_FIELDS);
+  expect(await f.call(sendCall(draftId)), "SECOND_ADMISSION_FIRST_SENT").toMatchObject({ ok: true, admission: "card" });
+  expect(second, "SECOND_ADMISSION_REFUSED").toMatchObject({ ok: false, notDispatched: true, error: { code: "policy_denied", reason: "already_dispatched" } });
+  expect([sendRequests(f), f.mailbox.sent.length, f.ledger.sentDigest(ACCOUNT, shownDigest(f))], "SECOND_ADMISSION_ONE_SEND").toEqual([1, 1, "sent"]);
+});

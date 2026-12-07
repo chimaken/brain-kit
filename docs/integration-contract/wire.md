@@ -3792,14 +3792,30 @@ answered with the draft's id adds that `draft_id` (#4213; never verified). New h
 `missing_confirmation` and `admission_closed` (`policy_denied`; a misused
 admission of a write that needs no call, an answer to Google's confirmation
 with none allowed, or an admission after the call ended, #4213; nothing is
-sent), `card_schema` (`draft_not_displayable`; a prepared change the card
+sent), `already_dispatched` (`policy_denied`; an admission asked for more
+often than the call's decision allows, a send once and a modify or trash once
+per message it changes, #5521;
+`already_dispatched`, `packages/ui-server/src/google/write-engine.ts`; nothing
+more is sent), `missing_admission` (`policy_denied`; a prepared write that
+ended without passing its final admission, or a confirmation of a call that
+sent nothing, #5521;
+`missing_admission`, `packages/ui-server/src/google/write-engine.ts`; nothing
+is sent), `cancelled` (`policy_denied`; the turn ended before a request left,
+the transport's own cancellation of a write request still waiting for its
+catalog, write slot or token included, #5521; nothing was sent, a single-call
+write withdraws its inverse, and a modify or trash lists that message
+unchanged; a cancellation once a request may have left stays
+`outcome_unknown/cancelled`), `card_schema` (`draft_not_displayable`; a prepared change the card
 schema cannot represent, #4213), `transport_unavailable` (`unavailable`; a
 host without a Google transport for writes, #4213), `card_too_large`
 (`draft_not_displayable`: the card's JSON exceeds `GOOGLE_APPROVAL_CARD_BYTES`
 and is never shown, so an approval frame is never shrunk in transit), and
 `recording_unavailable` or `state_unavailable` (`unavailable`). A timeout or
 ambiguous failure after dispatch is `outcome_unknown`: the write may have
-happened; the host never retries it. A send's own refusal reasons are
+happened; the host never retries it. Each write request the host admits
+leaves once, and when Google asks to confirm it, one answer follows; the
+transport never sends a write request again, whatever follows it, a 401 or
+403 included (#4657). A send's own refusal reasons are
 [below](#irreversible-gmail-writes-4214).
 
 Additively (#4212), reversible untainted cards offer `allow_always`; reversible
@@ -4267,18 +4283,34 @@ The account-scoped digest ledger refuses a recorded digest as
 `outcome_unknown/digest_pending`, including after restart, before any card;
 missing or unreadable digest storage refuses
 `unavailable/digest_store_unavailable`. The send reserves its digest
-synchronously at its final admission, immediately before the request. A send
-the MCP transport proves Google never ran (it answered `dispatched: false`:
+synchronously at its final admission, immediately before the request; a
+failure before it (a token refresh that fails, the turn ending) reserves
+nothing and sends nothing.
+
+**Attempts (#4657).** One approved card makes exactly one `send_message`
+request. When Google asks to confirm it, the host sends at most one answer to
+that request, and nothing after a confirmation asked again. Nothing sends it
+again: not the engine, which admits one dispatch per send and refuses a
+second as `policy_denied/already_dispatched`, and not the transport, which
+never repeats a write request, whatever follows it (a timeout, a lost
+connection or response, a body that ends without a result, a 5xx, a 401 or a
+403).
+
+A send the MCP transport proves Google never ran (it answered `dispatched: false`:
 nothing left, or Google's confirmation was declined or its answer never left)
 releases the reservation with the cause `mcp/not_dispatched`
-(`PRE_REQUEST_FAILURES`, `packages/common/src/google/pre-request.ts`) and
-answers its own refusal; when that release cannot be recorded it answers
+(`PRE_REQUEST_FAILURES`, `packages/common/src/google/pre-request.ts`), the
+only cause that releases one, and answers its own refusal (a cancellation as
+`policy_denied/cancelled`); when that release cannot be recorded it answers
 `outcome_unknown/digest_failure_recording_failed` (the draft was not sent, and
 the digest stays pending, so that input is never sent). Every other failure after
 the request, a definite refusal from Google such as `forbidden/http_403`
-included, keeps the
-digest pending and answers `outcome_unknown` saying the send may have gone;
-an ambiguous send is never retried (#4657). A confirmed send records its
+included, is `outcome_unknown`: the request may have reached Google, so the
+message may have been sent. The digest stays pending with the cause
+`outcome_unknown/<reason>` (still pending, without it, when that cause cannot
+be recorded), so that input is never sent again, and the answer keeps the
+failure's reason and tells the owner to check Gmail's Sent folder, or to edit
+the draft to send new input. A confirmed send records its
 digest as sent; when that record fails it answers
 `outcome_unknown/digest_confirmation_failed` and the digest stays pending.
 The ledger stores no body, address headers or conversation content.

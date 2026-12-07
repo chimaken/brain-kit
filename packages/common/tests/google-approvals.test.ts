@@ -134,7 +134,7 @@ test("Google send digest retry clears its cause atomically across connections", 
   const path = resolve(scratch(), "ledger.sqlite"), ledger = openGoogleLedger(path), digest = "c".repeat(64);
   cleanups.push(() => ledger.close());
   ledger.reserveSentDigest("odysseus@example.com", digest, 1);
-  ledger.failSentDigest("odysseus@example.com", digest, "unavailable/config");
+  ledger.failSentDigest("odysseus@example.com", digest, "mcp/not_dispatched");
   expect(ledger.sentDigest("odysseus@example.com", digest)).toBeNull();
   expect(ledger.reserveSentDigest("odysseus@example.com", digest, 3), "DIGEST_FAILED_REACQUIRED").toBe(true);
   const second = openGoogleLedger(path);
@@ -169,6 +169,18 @@ test("Google ledger made before sends still reads approvals without a sent_diges
   expect(ledger.reserveSentDigest(scope.account_identity, "a".repeat(64), 2)).toBe(true);
   expect(ledger.approvals(scope)).toHaveLength(1);
 });
+
+// Re-derived for the MCP transport (#4657): only its proof that nothing was dispatched releases. The retired
+// process transport's pre-request pairs no longer do, so a row that carries one stays pending.
+for (const cause of ["transport_incompatible/spawn_failed", "unavailable/config", "unavailable/credential", "outcome_unknown/connection", "mcp/dispatched"])
+  test(`Google send digest pending with ${cause} is never released`, () => {
+    const path = resolve(scratch(), "ledger.sqlite"), ledger = openGoogleLedger(path), digest = "e".repeat(64);
+    cleanups.push(() => ledger.close());
+    ledger.reserveSentDigest("odysseus@example.com", digest, 1);
+    ledger.failSentDigest("odysseus@example.com", digest, cause);
+    expect([ledger.sentDigest("odysseus@example.com", digest), ledger.reserveSentDigest("odysseus@example.com", digest, 2)], `DIGEST_ONLY_MCP_PROOF_RELEASES ${cause}`)
+      .toEqual(["pending", false]);
+  });
 
 for (const reason of ["spawn_failed", "usage", "config"]) test(`Google unknown send cannot release on a colliding ${reason} reason`, () => {
   const path = resolve(scratch(), "ledger.sqlite"), ledger = openGoogleLedger(path), digest = "d".repeat(64);
