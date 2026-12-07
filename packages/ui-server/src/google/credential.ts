@@ -131,8 +131,12 @@ export interface GoogleCredential {
    * grant the file holds now. Throws (`GoogleTokenError`, with its reason)
    * when Google is unavailable; the transport then sends nothing. The host
    * supplies its policy account, checked against this load's exact record.
+   * `issued` is told the identity of the connection the token belongs to, as
+   * `status()` reports it, synchronously immediately before it is returned
+   * (#5563).
    */
-  accessToken(signal: AbortSignal, expectedAccount?: string): Promise<string>;
+  accessToken(signal: AbortSignal, expectedAccount?: string,
+    issued?: (identity: Pick<GoogleAvailabilityStatus, "connectedAt"> & { account: NonNullable<GoogleAvailabilityStatus["account"]> }) => void): Promise<string>;
   /**
    * `McpConnection.onInvalidToken`: Google rejected a token. Forces a
    * refresh of the grant the file holds now, and answers true only when
@@ -167,7 +171,7 @@ const DETAILS: Readonly<Record<Exclude<GoogleUnavailableReason, GoogleHomeReason
   revoked: "Google refused to refresh the connected account's access: it was revoked, or the grant ended. No Google call runs with this grant; connect the account again from the host's shell, and calls resume with the new one.",
 };
 const PROBE_FAILED = "The Google availability check failed unexpectedly; the next call checks again.";
-const WRITE_SCOPE_MISSING = "This Google account was connected without Gmail write access; nothing was sent. "
+const WRITE_SCOPE_MISSING = "This Google account was connected without Gmail write access; nothing was changed. "
   + "Run brain google connect --write from the host's shell to grant it.";
 
 type Gate = { ok: true; home: string; key: string } | { ok: false; reason: GoogleUnavailableReason; detail: string; check: "ok" | GoogleHomeReason | null };
@@ -288,7 +292,8 @@ export function createGoogleCredential(options: GoogleCredentialOptions): Google
       return { ok: true, value: status.account.email.toLowerCase() };
     },
     // The session loads first on every call: the home, the key and the token file, as `inspect` reads them.
-    accessToken: (signal, expectedAccount) => session.accessToken(signal, expectedAccount),
+    accessToken: (signal, expectedAccount, issued) => session.accessToken(signal, expectedAccount, issued && (record => issued({
+      account: { email: record.account.email, subject: record.account.subject ?? null }, connectedAt: record.connectedAt }))),
     onInvalidToken: (signal, expectedAccount) => session.onInvalidToken(signal, expectedAccount),
     async status(expectedAccount) {
       let status: GoogleAvailabilityStatus;

@@ -25,9 +25,9 @@ import { SEND_MAY_HAVE_GONE, type GoogleWriteFactories, type PreparedGoogleWrite
 
 /** How long an inverse, and an update's snapshot, is kept: seven days (plan §7). */
 const INVERSE_LIFETIME_MS = 604_800_000;
-const NOT_ADMITTED = { code: "policy_denied", reason: "check_not_admitted", message: "This Google change has no admission without a dispatch; nothing was sent." } as const;
+const NOT_ADMITTED = { code: "policy_denied", reason: "check_not_admitted", message: "This Google change has no admission without a dispatch; nothing was changed." } as const;
 
-const STORE_UNAVAILABLE: GoogleError = { code: "unavailable", reason: "digest_store_unavailable", message: "Send replay protection is unavailable; nothing was sent." };
+const STORE_UNAVAILABLE: GoogleError = { code: "unavailable", reason: "digest_store_unavailable", message: "Send replay protection is unavailable; the draft was not sent." };
 /** What a recorded or pending digest answers: the same input is never sent twice, even from the draft a send left in place. */
 const replay = (state: "pending" | "sent"): GoogleError => state === "sent"
   ? { code: "already_sent", reason: "digest_recorded", message: "Exactly this input has already been sent, and it will not be sent again. Edit the draft to send something new." }
@@ -37,6 +37,8 @@ const replay = (state: "pending" | "sent"): GoogleError => state === "sent"
 function clientHooks(finalAdmission: () => GoogleError | null, hooks: Parameters<PreparedGoogleWrite["execute"]>[1]): GmailWriteHooks {
   return { admit: finalAdmission,
     check: () => hooks ? hooks.check() : NOT_ADMITTED,
+    // Without the engine there is no inverse to record a change in, so a modify stops before its next call.
+    changed: messageId => hooks ? hooks.changed(messageId) : Promise.reject(new Error("No inverse records this change")),
     confirm: request => hooks ? hooks.confirm(request) : GMAIL_CONFIRMATION_NOT_SHOWN,
     answer: () => hooks ? hooks.answer() : GMAIL_CONFIRMATION_NOT_SHOWN,
     unanswered: request => hooks?.unanswered(request),
@@ -173,7 +175,7 @@ export function createGmailWriteFactories(options: { db: Database; brainId: stri
             if (reserved) {
               try { ledger().failSentDigest(accountIdentity, digest, MCP_NOT_DISPATCHED); }
               catch { return { ok: false, error: { code: "outcome_unknown", reason: "digest_failure_recording_failed",
-                message: "Nothing was sent, but the send could not be released: this input will not be sent again. Edit the draft to send new input." } }; }
+                message: "The draft was not sent, but its send could not be released: this input will not be sent again. Edit the draft to send new input." } }; }
             }
             return { ok: false, error: answer.error, notDispatched: true };
           }

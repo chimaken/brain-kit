@@ -63,6 +63,13 @@ export interface GmailWriteHooks extends McpWriteHooks {
    * already hold the change) still passes them once, synchronously, before it answers.
    */
   check(): GoogleError | null;
+  /**
+   * A modify's message whose call Google confirmed: the caller records it as
+   * changed, durably, before the modify makes its next call (#5520), so a
+   * process that dies between calls keeps the undo of what it changed. A
+   * record that fails stops the modify before its next call.
+   */
+  changed(messageId: string): Promise<void>;
 }
 
 /** Body-free operation intent; the identity and fingerprint follow at confirmation. */
@@ -157,6 +164,9 @@ const undisplayable = (reason = "draft_not_displayable", message = "The draft ca
 const shape = (): never => fail("transport_incompatible", "unexpected_shape", "The Google pre-read did not match its target.");
 const UNCONFIRMED: GoogleError = { code: "outcome_unknown", reason: "write_unconfirmed",
   message: "The write may have happened, but its result could not be confirmed. Check before trying again." };
+/** A modify's changed message whose record failed: no further call goes without one (#5520). */
+const UNRECORDED: GoogleError = { code: "unavailable", reason: "state_unavailable",
+  message: "Google write state is unavailable, so this change stopped before its next message. The partial result lists what changed." };
 const sorted = (values: readonly string[]) => [...new Set(values)].sort();
 
 async function sha256(text: string): Promise<string> {
@@ -212,6 +222,18 @@ export function gmailDraftFingerprint(draft: McpDraft): Promise<string> {
 /** The failure modes of a call that leave nothing changed: refused before or by Google, or never sent. */
 const definite = (error: GoogleError) => error.code !== "outcome_unknown" && error.code !== "upstream_error";
 
+/**
+ * A failed call after earlier calls of the same write changed messages
+ * (#5563): the caller's refusals between calls (a policy, authority, safety
+ * or decision check, or a declined confirmation) say nothing was changed,
+ * which holds only before the first change. Here they say no further changes
+ * were made, and the partial result says what did change.
+ */
+const noFurtherChanges = (error: GoogleError): GoogleError => {
+  const message = error.message.replace(/\b([Nn])othing was changed\b/g, (_said, n: string) => `${n}o further changes were made`);
+  return message === error.message ? error : { ...error, message };
+};
+
 function reader(ctx: GmailWriteContext) {
   const hidden = (labels: readonly string[]) => { if (labels.some(id => ctx.hiddenLabels.includes(id))) missing(); };
   /** A target's failed pre-read cannot tell hidden mail from a miss while anything is hidden. */
@@ -257,7 +279,8 @@ const REVERSIBLE = new Set<string>(GMAIL_REVERSIBLE_SYSTEM_LABELS);
  * message the change applies to. The inverse is the opposite delta on
  * exactly the messages that change. A failed call stops the rest: the
  * messages already changed keep their inverses, and the rest are reported
- * unchanged, or unknown when the failed call may have run.
+ * unchanged, or unknown when the failed call may have run. Each message a
+ * call changed is recorded (`hooks.changed`) before the next call (#5520).
  */
 export async function prepareGmailModify(ctx: GmailWriteContext, input: GmailModifyInput): Promise<GmailPrepared<GmailModifyResult, GmailModifyResult>> {
   const read = reader(ctx);
@@ -317,12 +340,18 @@ export async function prepareGmailModify(ctx: GmailWriteContext, input: GmailMod
         const now = answer.ok ? answer.value.labelIds ?? [] : [];
         if (answer.ok && answer.value.messageId === change.message_id && add.every(id => now.includes(id)) && !remove.some(id => now.includes(id))) {
           changed.push(change.message_id);
+          // Durable before the next call (#5520). After the last one, the caller's confirmation records the whole inverse.
+          const recorded = await hooks.changed(change.message_id).then(() => true, () => false);
+          if (!recorded && changed.length < changes.length) return { ok: false, error: UNRECORDED, partial: {
+            result: { changed_message_ids: changed, unchanged_message_ids: ids.filter(id => !changed.includes(id)), unknown_message_ids: [] },
+            inverse: { kind: "gmail.modify", changes: changes.filter(item => changed.includes(item.message_id)), unknown_message_ids: [] },
+          } };
           continue;
         }
         const error = answer.ok ? UNCONFIRMED : answer.error;
         if (changed.length === 0 && !answer.ok && !answer.dispatched) return { ok: false, error, notDispatched: true };
         const unknown = answer.ok || (answer.dispatched && !definite(answer.error)) ? [change.message_id] : [];
-        return { ok: false, error, partial: {
+        return { ok: false, error: changed.length > 0 ? noFurtherChanges(error) : error, partial: {
           result: { changed_message_ids: changed, unchanged_message_ids: ids.filter(id => !changed.includes(id) && !unknown.includes(id)), unknown_message_ids: unknown },
           inverse: { kind: "gmail.modify", changes: changes.filter(item => changed.includes(item.message_id)), unknown_message_ids: unknown },
         } };
@@ -586,7 +615,7 @@ export async function prepareGmailSend(ctx: GmailWriteContext, draftId: string):
   const draft = read.value(await ctx.client.execute("gmail.draft.get", { draftId, messageFormat: "FULL_CONTENT" }, ctx.signal));
   if (draft.id !== draftId) read.mismatch();
   read.hidden(draft.labelIds ?? []);
-  if (!isGmailMessageId(draft.messageId)) return unsendable("send_draft_unreadable", "The draft's message could not be read, so it cannot be shown exactly. Nothing was sent.");
+  if (!isGmailMessageId(draft.messageId)) return unsendable("send_draft_unreadable", "The draft's message could not be read, so it cannot be shown exactly. The draft was not sent.");
   // The draft read names no attachments; its message read does.
   const stored = await read.message(draft.messageId, "FULL_CONTENT");
   let labels = [...(draft.labelIds ?? []), ...stored.labelIds];
@@ -600,36 +629,36 @@ export async function prepareGmailSend(ctx: GmailWriteContext, draftId: string):
   } else if (ctx.hiddenLabels.length > 0) missing();
   // Any HTML part, even one of only whitespace: Gmail shows that part, and the send carries only text.
   if (draft.htmlBody || stored.htmlBody) unsendable("send_draft_has_html",
-    "This draft has an HTML part, which a plain-text send would drop. Nothing was sent.");
+    "This draft has an HTML part, which a plain-text send would drop. The draft was not sent.");
   if ((stored.attachments?.length ?? 0) > 0 || (stored.attachmentIds?.length ?? 0) > 0) unsendable("send_draft_has_attachments",
-    "This draft has attachments, which brain-kit does not send. Nothing was sent.");
+    "This draft has attachments, which brain-kit does not send. The draft was not sent.");
   // From is always the account: `send_message` has no send-as field.
   const sender = draft.sender ?? stored.sender;
   const from = sender === undefined ? null : parseGoogleMailbox(sender);
-  if (!from?.ok) return unsendable("send_header_unreadable", "The draft's sender could not be read. Nothing was sent.");
+  if (!from?.ok) return unsendable("send_header_unreadable", "The draft's sender could not be read. The draft was not sent.");
   if (from.mailbox.address.toLowerCase() !== plain(ctx.account).address.toLowerCase()) unsendable("send_from_not_account",
-    "This draft is from another address than the connected account, and brain-kit sends only as the account. Nothing was sent.");
+    "This draft is from another address than the connected account, and brain-kit sends only as the account. The draft was not sent.");
   const field = (values: readonly string[] | undefined): GoogleMailbox[] => (values ?? []).map(value => {
     const parsed = parseGoogleMailbox(value);
-    if (!parsed.ok) return unsendable("send_header_unreadable", "A recipient of this draft could not be read. Nothing was sent.");
+    if (!parsed.ok) return unsendable("send_header_unreadable", "A recipient of this draft could not be read. The draft was not sent.");
     if (parsed.mailbox.display_name !== null || parsed.mailbox.address !== value) unsendable("send_address_not_plain",
-      "A recipient of this draft is not a plain email address, which is all a send can carry. Nothing was sent.");
+      "A recipient of this draft is not a plain email address, which is all a send can carry. The draft was not sent.");
     return parsed.mailbox;
   });
   const to = field(draft.toRecipients), cc = field(draft.ccRecipients), bcc = field(draft.bccRecipients);
-  if (to.length === 0) unsendable("send_draft_no_to", "This draft has no To recipient, which a send needs. Nothing was sent.");
+  if (to.length === 0) unsendable("send_draft_no_to", "This draft has no To recipient, which a send needs. The draft was not sent.");
   const subject = draft.subject ?? "";
   if (subject !== "" && !inputFor("send_message").shape.subject.safeParse(subject).success)
-    unsendable("send_header_unreadable", "The draft's subject cannot be sent exactly as one plain line. Nothing was sent.");
+    unsendable("send_header_unreadable", "The draft's subject cannot be sent exactly as one plain line. The draft was not sent.");
   const body = lines(draft.plaintextBody ?? stored.plaintextBody ?? "");
   if (!fits(body)) unsendable("send_body_too_large",
-    `The draft's body exceeds ${GMAIL_LIMITS.draftBodyChars} characters (Unicode code points), more than its card can show. Nothing was sent.`);
+    `The draft's body exceeds ${GMAIL_LIMITS.draftBodyChars} characters (Unicode code points), more than its card can show. The draft was not sent.`);
   if (!inputFor("send_message").shape.body.safeParse(body).success)
-    unsendable("send_body_not_plain", "The draft's body holds characters a plain-text send cannot carry as shown. Nothing was sent.");
+    unsendable("send_body_not_plain", "The draft's body holds characters a plain-text send cannot carry as shown. The draft was not sent.");
   const outbound = inputFor("send_message").safeParse({ to: to.map(m => m.address), ...(cc.length ? { cc: cc.map(m => m.address) } : {}),
     ...(bcc.length ? { bcc: bcc.map(m => m.address) } : {}), ...(subject ? { subject } : {}), body,
     ...(replyThreadId ? { replyThreadId } : {}), includeSignature: false });
-  if (!outbound.success) return unsendable("send_draft_unreadable", "This draft cannot be sent exactly as it is. Nothing was sent.");
+  if (!outbound.success) return unsendable("send_draft_unreadable", "This draft cannot be sent exactly as it is. The draft was not sent.");
   const input = outbound.data;
   const serialized = canonicalJson(input);
   const digest = await sha256(serialized);
@@ -699,7 +728,7 @@ export async function prepareGmailTrash(ctx: GmailWriteContext, input: GmailTras
         }
         if (trashed.length === 0 && !answer.dispatched) return { ok: false, error: answer.error, notDispatched: true };
         const unknown = answer.dispatched && !definite(answer.error) ? [id] : [];
-        return { ok: false, error: answer.error, partial: { result: { changed_message_ids: trashed,
+        return { ok: false, error: trashed.length > 0 ? noFurtherChanges(answer.error) : answer.error, partial: { result: { changed_message_ids: trashed,
           unchanged_message_ids: ids.filter(item => !trashed.includes(item) && !unknown.includes(item)), unknown_message_ids: unknown } } };
       }
       return { ok: true, result: { message_ids: trashed } };

@@ -1,0 +1,7 @@
+---
+"@schlessera/brain-common": patch
+"@schlessera/brain-ui-server": patch
+"@schlessera/brain": patch
+---
+
+A Gmail modify that dies between its calls keeps the undo of the messages it changed (#5520). Each message whose `update_message_labels` call Google confirms is recorded in the prepared inverse before the next call goes, on the host and in `brain google`'s ledger. At the next host start, before writes are ready and before expired inverses are pruned, or at the next `brain google` write that takes the ledger's lock, before it records its own inverse, every modify a stopped process left becomes `unknown`: its inverse keeps only the messages recorded as changed, every other message it was to change is listed in `unknown_message_ids`, even when none was recorded, and nothing runs again. A modify whose outcome turns unknown in the running process keeps only its recorded calls the same way. If a record fails, the modify stops before its next call with `unavailable/state_unavailable` and its `partial`. A write that never dispatched still leaves no row. A `brain google` write whose ledger or inverse is gone when it settles no longer reports success: it refuses `unavailable/recording_unavailable`, saying Gmail made the change and its undo record is missing. The docs now say that a draft create's and a reply's recorded inverse, deleting that draft, cannot run until Google's server has a draft-delete tool, why both stay reversible, and exactly which standing admissions let one run without a card (#5525).

@@ -636,7 +636,10 @@ export "./internal" (./src/internal.ts)
   TranscriptReadingScope
   TranscriptSymbols
   canvas
+  googleReadCardName
+  guardApprovalActivation
   mapViewBounds
+  networkAllowKeyChoice
   printThemeCss
   watchCloseRequests
 

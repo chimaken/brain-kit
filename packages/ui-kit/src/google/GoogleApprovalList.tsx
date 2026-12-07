@@ -1,6 +1,7 @@
 import { useId, useRef, type CSSProperties, type KeyboardEvent } from "react";
 
 import { Button } from "../primitives/Button.js";
+import { guardApprovalActivation } from "../internal/approval-activation.js";
 import { Callout } from "../primitives/Callout.js";
 import { Icon } from "../primitives/Icon.js";
 import { Label } from "../primitives/Label.js";
@@ -195,7 +196,8 @@ function ApprovalRow(p: ApprovalRowProps) {
   const revoke = () => {
     if (!p.held) p.onRevoke(p.id);
   };
-  // Enter and Space, as every role="button" in the kit takes both.
+  // Enter and Space, as every role="button" in the kit takes both; a held or composing one is
+  // stopped first (`guardApprovalActivation`, #5560).
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
@@ -221,6 +223,7 @@ function ApprovalRow(p: ApprovalRowProps) {
       data-busy={p.busy ? "" : undefined}
       style={box}
       onClick={revoke}
+      onKeyDownCapture={guardApprovalActivation}
       onKeyDown={onKeyDown}
     >
       <span className="bk-google-row-icon">

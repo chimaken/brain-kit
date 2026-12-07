@@ -56,14 +56,27 @@ export interface McpWriteConfirmation {
 export interface McpUnansweredConfirmation extends McpWriteConfirmation {
   reason: "confirmation_unreadable" | "confirmation_repeated";
 }
+/** The caller's decision on one read (#5563), as a write's {@link McpWriteHooks.admit}. */
+export interface McpReadHooks {
+  /**
+   * The read's admission: called synchronously immediately before each
+   * request that may complete it (the read, its retry, and an approval answer
+   * other than `DENY_ONCE`), after every transport wait: catalog discovery,
+   * the account's semaphore and the token. An error ends the read, and that
+   * request is not sent. A denial goes unchecked: it carries nothing and
+   * stops Google.
+   */
+  admit(): GoogleError | null;
+}
 /** The caller's two decisions on one write. */
 export interface McpWriteHooks {
   /**
    * The write's final admission: called synchronously immediately before the
-   * request that may execute it, after every transport wait. An error ends
-   * the call, and nothing is sent.
+   * request that may execute it, after every transport wait, with the
+   * credential that request's token was issued under (null when the
+   * connection named none, #5563). An error ends the call, and nothing is sent.
    */
-  admit(): GoogleError | null;
+  admit(credential: string | null): GoogleError | null;
   /**
    * Google asked to confirm the write. Null answers `ALLOW_ONCE`; an error
    * declines, and Google is sent nothing more, so the write did not run.
@@ -89,8 +102,12 @@ type McpWriteResult<T> = { ok: true; value: T } | { ok: false; error: GoogleErro
 export interface GoogleMcpClient {
   /** Discover the catalog now. The first execute also discovers it if needed. */
   start(signal?: AbortSignal): Promise<McpResult<void>>;
-  /** Search omits target-dependent read failures while labels are hidden; this local policy is never sent to Google. */
-  execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal, hiddenLabels?: readonly string[]): Promise<McpResult<McpValue<O>>>;
+  /**
+   * Search omits target-dependent read failures while labels are hidden; this local policy is never sent to Google.
+   * `hooks.admit` refusing answers its own error, and that request was never sent.
+   */
+  execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal, hiddenLabels?: readonly string[],
+    hooks?: McpReadHooks): Promise<McpResult<McpValue<O>>>;
   /** One write tool call, never retried, under the account's write limit. */
   write<T extends McpWriteTool>(tool: T, input: McpWriteInput<T>, signal: AbortSignal, hooks: McpWriteHooks): Promise<McpWriteResult<McpWriteValue<T>>>;
 }
@@ -118,7 +135,8 @@ const listPage = z.object({ tools: z.array(z.unknown()), nextCursor: z.string().
 async function result<T>(work: () => Promise<T>): Promise<McpResult<T>> {
   try { return { ok: true, value: await work() }; }
   catch (error) {
-    return { ok: false, error: (error instanceof Failure ? error : incompatible("unexpected_shape")).detail };
+    // The caller's own admission refusal answers as itself: the request it stopped never left.
+    return { ok: false, error: (error instanceof Failure || error instanceof AdmissionRefusal ? error : incompatible("unexpected_shape")).detail };
   }
 }
 
@@ -169,11 +187,14 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
     });
   }
 
-  async function call<T extends McpReadTool>(operation: McpReadOperation, tool: T, args: Record<string, unknown>, signal: AbortSignal): Promise<z.output<(typeof outputs)[T]>> {
+  async function call<T extends McpReadTool>(operation: McpReadOperation, tool: T, args: Record<string, unknown>, signal: AbortSignal,
+    hooks?: McpReadHooks): Promise<z.output<(typeof outputs)[T]>> {
     const headers = (await discover(signal)).get(tool);
     if (!headers) throw incompatible("catalog_mismatch");
     const params = { name: tool, arguments: args };
-    let reply = await request({ method: "tools/call", params, headers }, "read", signal);
+    // Checked again immediately before each request that may complete the read, after discovery, the semaphore and its token (#5563).
+    const admit = hooks ? { admit: () => hooks.admit() } : {};
+    let reply = await request({ method: "tools/call", params, headers, ...admit }, "read", signal);
     const prompted = reply.resultType === "input_required";
     if (prompted) {
       const form = approvalForm.safeParse(reply);
@@ -193,7 +214,7 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
         throw denied();
       }
       if (!answer || !choices.includes(answer)) throw denied();
-      reply = await request({ method: "tools/call", headers, params: {
+      reply = await request({ method: "tools/call", headers, ...(answer === "DENY_ONCE" ? {} : admit), params: {
         ...params, requestState: form.data.requestState,
         inputResponses: { approval_choice: { action: "accept", content: { approval_choice: answer } } },
       } }, "read", signal, true);
@@ -223,8 +244,8 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
     const headers = (await discover(signal)).get(tool);
     if (!headers) throw incompatible("catalog_mismatch");
     const params = { name: tool, arguments: args };
-    let reply = await request({ method: "tools/call", params, headers, admit: () => {
-      const refusal = hooks.admit();
+    let reply = await request({ method: "tools/call", params, headers, admit: credential => {
+      const refusal = hooks.admit(credential);
       state.dispatched = refusal === null;
       return refusal;
     } }, "write", signal);
@@ -274,13 +295,14 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
     return data.data as McpWriteValue<T>;
   }
 
-  async function search(args: Record<string, unknown>, signal: AbortSignal, hiddenLabels: readonly string[], omitted: McpOmission[]): Promise<McpSearchPage> {
+  async function search(args: Record<string, unknown>, signal: AbortSignal, hiddenLabels: readonly string[], omitted: McpOmission[],
+    hooks?: McpReadHooks): Promise<McpSearchPage> {
     // The search view lists at most five messages per thread, so a hit establishes its
     // thread's labels only when it lists the whole thread. Every other hit is read before it
     // is exposed, retaining only the fields from that read. The read belongs to this search,
     // so its approval request names the search's operation (#4553).
     if (!(await discover(signal)).has("get_thread")) throw incompatible("catalog_mismatch");
-    const page = await call("gmail.search", "search_threads", args, signal);
+    const page = await call("gmail.search", "search_threads", args, signal, hooks);
     if (page.threads.length > Number(args.pageSize)) throw incompatible("search_page_size");
     const threads: McpSearchPage["threads"] = [];
     for (const hit of page.threads) {
@@ -291,7 +313,7 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
       try {
         const parsed = inputFor("get_thread").safeParse({ threadId: hit.id, messageFormat: "MINIMAL" });
         if (!parsed.success) throw incompatible("thread_id");
-        threads.push(await call("gmail.search", "get_thread", parsed.data, signal));
+        threads.push(await call("gmail.search", "get_thread", parsed.data, signal, hooks));
       } catch (error) {
         // Cancellation ends the search even when its last hit could not be read.
         if (hiddenLabels.length > 0 && signal.aborted) throw cancelled();
@@ -314,14 +336,15 @@ export function createGoogleMcpClient(options: GoogleMcpOptions): GoogleMcpClien
     start(signal = new AbortController().signal) {
       return result(() => accountCall(options.account, "read", signal, async () => { await discover(signal); }));
     },
-    async execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal = new AbortController().signal, hiddenLabels: readonly string[] = []) {
+    async execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal = new AbortController().signal, hiddenLabels: readonly string[] = [],
+      hooks?: McpReadHooks) {
       const omitted: McpOmission[] = [];
       const outcome = await result(() => accountCall(options.account, "read", signal, async () => {
         if (options.server !== "gmail" || typeof operation !== "string" || !Object.hasOwn(operations, operation)) throw new Failure("invalid_input", "unlisted_operation");
         const tool = operations[operation];
         const args = inputFor(tool).safeParse(input);
         if (!args.success) throw new Failure("invalid_input", "arguments");
-        const value = tool === "search_threads" ? await search(args.data, signal, hiddenLabels, omitted) : await call(operation, tool, args.data, signal);
+        const value = tool === "search_threads" ? await search(args.data, signal, hiddenLabels, omitted, hooks) : await call(operation, tool, args.data, signal, hooks);
         return value as McpValue<O>;
       }));
       return outcome.ok && omitted.length > 0 ? { ...outcome, omitted } : outcome;

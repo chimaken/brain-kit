@@ -16,8 +16,13 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 
 /**
  * The letter a keydown means as a shortcut, lowercase, or `null` when it is
- * not one: a modifier is held, the key is not a single character, or the
- * reader is typing into a field.
+ * not one: a modifier is held, the key is not a single character, the reader
+ * is typing into a field, the key is held down, or it is part of an input
+ * method's composition.
+ *
+ * A held key repeats, and focus moves to the next card after each decision,
+ * so a repeat would answer card after card: only the first press counts
+ * (#5560). A composing key is text the reader is typing, never an answer.
  */
 export function singleKey(event: {
   key: string;
@@ -25,7 +30,12 @@ export function singleKey(event: {
   ctrlKey: boolean;
   altKey: boolean;
   target: EventTarget | null;
+  repeat?: boolean;
+  /** A React event carries the DOM's composition flag here, not on itself. */
+  nativeEvent?: { isComposing?: boolean };
 }): string | null {
+  if (event.repeat) return null;
+  if (event.nativeEvent?.isComposing) return null;
   if (event.metaKey || event.ctrlKey || event.altKey) return null;
   if (event.key.length !== 1) return null;
   if (isEditableTarget(event.target)) return null;

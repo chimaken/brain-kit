@@ -80,6 +80,13 @@ export const OneGrant = meta.story({
     await expect(revoke, "until has the host's full time as its description").toHaveAccessibleDescription("until Sunday 12 July 2026 at 18:02");
     await expect(revoke.classList.contains("bk-hit"), "the Revoke reaches under a coarse pointer").toBe(true);
     await expect(listIn(context.canvasElement).textContent, "one account: no address").not.toContain(ODYSSEUS);
+    // #5579: a held or composing Enter or Space revokes nothing. Counted, not asserted absent: a subject run keeps its spies.
+    const revokes = () => (context.args.onRevoke as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
+    const before = revokes();
+    for (const key of ["Enter", " "]) {
+      for (const init of [{ repeat: true }, { isComposing: true }]) revoke.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...init }));
+    }
+    await expect(revokes(), "a held or composing Enter or Space revokes nothing").toBe(before);
     await userEvent.click(revoke);
     await expect(context.args.onRevoke).toHaveBeenCalledWith("card-archive");
     blurActive();
