@@ -1,6 +1,7 @@
 /// <reference types="@vitest/browser-playwright" />
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
+import type { Page } from "playwright";
 import type { BrowserCommand } from "vitest/node";
 import {
   paintedDesignFonts,
@@ -83,6 +84,7 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
   });
   const timeout = ctx.project.config.testTimeout;
   const timeoutReason = "Keyboard hints live fixture timed out";
+  let page: Page | undefined;
   let timedClose: Promise<void> | undefined;
   // Playwright's locator deadline does not cover evaluate, including the scene
   // import. Close the owned context to interrupt any operation that hangs.
@@ -97,11 +99,23 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
       [],
       "uncaught errors in the live page",
     );
+  let failureCaptured = false;
+  const captureFailure = async () => {
+    if (failureCaptured || timedClose || !page || page.isClosed()) return;
+    try {
+      await page.screenshot({
+        path: "../../.vitest-attachments/keyboard-hints/1280-live-failure.png",
+      });
+      failureCaptured = true;
+    } catch (error) {
+      console.error("Could not capture the live keyboard hints failure", error);
+    }
+  };
   try {
     await context.addInitScript({
       content: `window.keyboardHintsWorkerBoundary = (${installWorkerBoundary.toString()})(window);`,
     });
-    const page = await context.newPage();
+    page = await context.newPage();
     page.on("pageerror", (error) => pageErrors.push(error));
     page.setDefaultTimeout(timeout);
     await page.route(url, (route) => route.fulfill({ contentType: "text/html", body: html }));
@@ -246,36 +260,29 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
       );
       assertNoPageErrors();
     } catch (error) {
-      if (!timedClose && !page.isClosed()) {
-        await page
-          .screenshot({ path: "../../.vitest-attachments/keyboard-hints/1280-live-failure.png" })
-          .catch((captureError) =>
-            console.error("Could not capture the live keyboard hints failure", captureError),
-          );
-      }
+      await captureFailure();
       throw error;
     } finally {
       if (!timedClose) {
         try {
           await page.evaluate(() => window.keyboardHintsFixture?.dispose());
+          assert.deepEqual(
+            await page.evaluate(designFontInputs),
+            fontInputs,
+            "design font inputs remain stable through fixture cleanup",
+          );
         } finally {
-          // A separate browser task observes microtasks queued by the app's teardown.
-          await page.evaluate(() => {
-            const boundary = window.keyboardHintsWorkerBoundary;
-            try {
-              boundary.assert("after keyboard hints fixture cleanup");
-            } finally {
-              boundary.restore();
-            }
-          });
+          // Check deferred teardown work and keep the boundary installed until the page closes.
+          await page.evaluate(() =>
+            window.keyboardHintsWorkerBoundary.assert("after keyboard hints fixture cleanup"),
+          );
         }
-        assert.deepEqual(
-          await page.evaluate(designFontInputs),
-          fontInputs,
-          "design font inputs remain stable through fixture cleanup",
-        );
       }
     }
+    assertNoPageErrors();
+  } catch (error) {
+    await captureFailure();
+    throw error;
   } finally {
     clearTimeout(watchdog);
     await (timedClose ?? context.close());
