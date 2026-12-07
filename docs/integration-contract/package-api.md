@@ -683,9 +683,18 @@ payload contract changes here.
   (`GmailThreadProps`), `GmailMessage` (`GmailMessageProps`, with
   `GmailStructuredMessage`, `GmailContentMessage`, `GmailAttachment`, and
   `GmailBodyDetail` whose `GmailDetailState` is `"idle" | "loading" |
-  "loaded" | "error" | "rate-limited" | "unavailable" | "gone"`) and
-  `GmailLabels` (`GmailLabelsProps`). Shared types: `GmailDate`
-  (`{ short, full, iso? }`), `GmailFlags`, `GmailLabel` and `GmailSizeBucket`.
+  "loaded" | "error" | "rate-limited" | "unavailable" | "gone" |
+  "needs-grant"`) and `GmailLabels` (`GmailLabelsProps`). Shared types:
+  `GmailDate` (`{ short, full, iso? }`), `GmailFlags`, `GmailLabel` and
+  `GmailSizeBucket`.
+- `needs-grant` (additive, 0.46.0, #5542) is the rest of a cut body waiting on
+  the chat's session grant for reading emails: Google asked to approve the
+  display route's read and the chat holds no grant to answer with (403
+  `approval_denied`, reason `no_session_grant`). The section says the rest
+  shows once the chat holds that grant, given by "Allow for this session" on a
+  Google read card, and offers Try again; it never says Gmail failed or didn't
+  answer. ui-react draws only that refusal so; every other `approval_denied`
+  stays `error`.
 - A structured view has no slot for anything a sender wrote. A content view
   renders every sender-controlled string as untrusted text; a link opens only
   through the full-address interstitial. When `bodyTruncated` is true the body
