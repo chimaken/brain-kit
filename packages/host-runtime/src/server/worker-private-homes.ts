@@ -6,15 +6,17 @@
  * launcher checks every bind of every launch against the homes every brain in
  * the process registered (#5565; `workerCommand`, `worker-launcher.ts`): a
  * bind source that is a home, or lies inside one, refuses the launch, as does
- * a bind that holds a home now replaced by a symbolic link. In an agent or
- * maintenance view, a bind that holds a home gets the home's mask laid inside
- * it unless the finished mount table already hides the home there; a Git
- * transport's bind refuses instead, since a mask could change what the
- * transport does. The check reads the finished mount plan, so it covers
- * whatever a backend, an injected backend registry or a later envelope adds,
- * and refuses only what a launch would actually bind.
+ * a bind that reaches a home now behind a symbolic link, at its registered
+ * place or wherever it now resolves (#5580). In an agent or maintenance view,
+ * a bind that holds a home gets the home's mask laid inside it unless the
+ * finished mount table already hides the home there; a Git transport's bind
+ * refuses instead, since a mask could change what the transport does. The
+ * check reads the finished mount plan, so it covers whatever a backend, an
+ * injected backend registry or a later envelope adds, and refuses only what a
+ * launch would actually bind.
  */
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync, statSync, type Stats } from "node:fs";
+import { createRequire } from "node:module";
 import { join, normalize, relative } from "node:path";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
@@ -103,8 +105,9 @@ export const WORKER_BIND_ROLES = {
 /**
  * Why a bind refuses its launch: it is a home or lies inside one (`is`); it
  * holds one in a Git transport, where a mask would change what the transport
- * does (`holds`, #5565); or it holds a home that is now a symbolic link, whose
- * confidentiality nothing establishes (`linked`, #5565).
+ * does (`holds`, #5565); or it reaches a home that is now a symbolic link or
+ * lies below one, whose confidentiality nothing establishes (`linked`, #5565,
+ * #5580).
  */
 type RefusalReason = "is" | "holds" | "linked";
 const REFUSAL_REASONS: readonly RefusalReason[] = ["is", "holds", "linked"];
@@ -121,9 +124,9 @@ function refusalMessage(
     : "Move that path apart from it";
   if (reason === "linked")
     return (
-      `${subject} holds ${home}, which is now a symbolic link: ` +
-      "a worker could see what it points to, so this launch did not start. " +
-      "Put the home back in place of the link; the next launch is checked again."
+      `${subject} reaches ${home}, which is now a symbolic link or is reached through one: ` +
+      "a worker could see whatever the link points to, so this launch did not start. " +
+      "Put a directory back in place of the link; the next launch is checked again."
     );
   return reason === "holds"
     ? `${subject} holds ${home}: ` +
@@ -222,14 +225,32 @@ const FRESH_MOUNTS = new Set(["--tmpfs", "--proc", "--dev", "--mqueue"]);
 
 /**
  * One mount of a plan: its place in the argv, its host source when it binds
- * one, where it lands, and whether bubblewrap lays it at all: a `--*-try`
- * bind whose source is missing is skipped.
+ * one, where it lands, and what is known of whether bubblewrap lays it: a
+ * `--*-try` bind whose source is missing is skipped. `laid`: its source is
+ * there, so it lands. `skipped`: its source is missing, whoever looks (#5580).
+ * A source this process cannot look at is neither.
  */
 interface PlannedMount {
   at: number;
   source?: string;
   destination: string;
-  mounted: boolean;
+  laid: boolean;
+  skipped: boolean;
+}
+
+/**
+ * Whether a bind source is there, followed as bubblewrap's stat follows it:
+ * missing (`ENOENT`, `ENOTDIR`) for every identity alike, and unknown when
+ * this process may not look (`EACCES`), since another identity might.
+ */
+function sourceFound(source: string): boolean | undefined {
+  try {
+    statSync(source);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? false : undefined;
+  }
 }
 
 /** Every mount of a bubblewrap mount section, in the order bubblewrap lays them. */
@@ -239,16 +260,18 @@ function plannedMounts(mounts: readonly string[]): PlannedMount[] {
     const option = mounts[at]!;
     if (BIND_OPTIONS.has(option) && at + 2 < mounts.length) {
       const source = mounts[at + 1]!;
+      // As bubblewrap decides at mount time, by the source it follows; the plan is read just before.
+      const found = option.endsWith("-try") ? sourceFound(source) : true;
       planned.push({
         at,
         source,
         destination: normalize(mounts[at + 2]!),
-        // As bubblewrap decides at mount time, by the source it follows; the plan is read just before.
-        mounted: !option.endsWith("-try") || existsSync(source),
+        laid: found === true,
+        skipped: found === false,
       });
       at += 2;
     } else if (FRESH_MOUNTS.has(option) && at + 1 < mounts.length) {
-      planned.push({ at, destination: normalize(mounts[at + 1]!), mounted: true });
+      planned.push({ at, destination: normalize(mounts[at + 1]!), laid: true, skipped: false });
       at += 1;
     }
   }
@@ -259,19 +282,35 @@ function plannedMounts(mounts: readonly string[]): PlannedMount[] {
 const holdsStrictly = (path: string, inside: string) =>
   path !== inside && isWithin(path, inside, { trailingSeparator: "boundary" });
 
+/** `root` is `path` or holds it; `/` holds every absolute path. */
+const overlaps = (root: string, path: string) =>
+  isWithin(root, path, { trailingSeparator: "boundary" });
+
 /**
- * What a home is now: a directory or another node a mask can cover, a
- * symbolic link (its target is wherever the link says, so no mask at the
- * home's own name establishes anything), or nothing at all (missing).
+ * What a home is now. `linked`: its path passes through a symbolic link, the
+ * home itself or a directory above it replaced since boot (#5580), so what a
+ * worker sees there is wherever the link points: `resolved` holds the
+ * registered path and every name it now resolves to, and no mask at either
+ * establishes anything. Otherwise the node a mask can cover there, or nothing
+ * at all (missing).
  */
-function homeNode(path: string): "directory" | "file" | "link" | undefined {
-  try {
-    const info = lstatSync(path);
-    if (info.isSymbolicLink()) return "link";
-    return info.isDirectory() ? "directory" : "file";
-  } catch {
-    return undefined;
+type HomeState =
+  | { linked: true; resolved: string[] }
+  | { linked: false; node?: "directory" | "file" };
+function homeState(path: string): HomeState {
+  let at = "/",
+    info: Stats | undefined;
+  for (const part of path.split("/").filter(Boolean)) {
+    at = join(at, part);
+    try {
+      info = lstatSync(at);
+    } catch {
+      return { linked: false };
+    }
+    if (info.isSymbolicLink()) return { linked: true, resolved: resolutions(path) };
   }
+  if (!info) return { linked: false };
+  return { linked: false, node: info.isDirectory() ? "directory" : "file" };
 }
 
 /** Whether `path` is the node at `home` itself, not a link to it. */
@@ -313,6 +352,9 @@ function boundRoot(source: string): string {
  *   its group is not the shared group (the only one the identity keeps) with
  *   a search bit, and others have no search bit. Without a verified uid,
  *   nothing proves who could pass it.
+ *
+ * Either way the mode bits must tell the whole story: where an access ACL
+ * could grant the identity search, that ACL decides (`aclDenies`, #5580).
  */
 function searchBarrier(root: string, below: string, workerUid?: number): boolean {
   const serverUid = process.getuid?.(),
@@ -320,16 +362,18 @@ function searchBarrier(root: string, below: string, workerUid?: number): boolean
   const parts = below.split("/").filter(Boolean);
   for (let depth = 0; depth < parts.length; depth++) {
     try {
-      const info = lstatSync(join(root, ...parts.slice(0, depth)));
+      const path = join(root, ...parts.slice(0, depth)),
+        info = lstatSync(path);
       if (!info.isDirectory() || info.isSymbolicLink()) continue;
       if (info.uid === serverUid) {
         const searchable = info.gid === sharedGid ? info.mode & 0o010 : info.mode & 0o001;
-        if (!searchable) return true;
+        if (!searchable && aclDenies(path, info, sharedGid, workerUid)) return true;
         continue;
       }
       if (workerUid === undefined || info.uid === workerUid) continue;
       const groupSearches = info.gid === sharedGid && info.mode & 0o010;
-      if (!groupSearches && !(info.mode & 0o001)) return true;
+      if (!groupSearches && !(info.mode & 0o001) && aclDenies(path, info, sharedGid, workerUid))
+        return true;
     } catch {
       /* Unknown: proves no barrier. */
     }
@@ -338,23 +382,144 @@ function searchBarrier(root: string, below: string, workerUid?: number): boolean
 }
 
 /**
+ * Whether a directory whose mode bits deny the worker identity search denies
+ * it under its access ACL too (#5580). With no group-class search bit, no ACL
+ * entry grants search: that bit is the ACL's mask. With it, the bit may be a
+ * mask standing for a named user's or group's grant, so the ACL itself
+ * decides; a directory without one keeps its mode bits' answer, and one
+ * whose ACL cannot be read proves nothing.
+ */
+function aclDenies(
+  path: string,
+  info: Stats,
+  sharedGid: number | undefined,
+  workerUid: number | undefined,
+): boolean {
+  if (!(info.mode & 0o010)) return true;
+  const acl = accessAcl(path);
+  return (
+    acl === null || (acl !== undefined && aclDeniesSearch(acl, info.gid, sharedGid, workerUid))
+  );
+}
+
+/** An access ACL's entry as the kernel stores it (`system.posix_acl_access`). */
+interface AclEntry {
+  tag: number;
+  perm: number;
+  id: number;
+}
+const ACL_USER_OBJ = 0x01,
+  ACL_USER = 0x02,
+  ACL_GROUP_OBJ = 0x04,
+  ACL_GROUP = 0x08,
+  ACL_MASK = 0x10,
+  ACL_OTHER = 0x20;
+
+/**
+ * Whether an access ACL denies the worker identity search, as the kernel
+ * judges it for a process that does not own the directory: its own named
+ * entry, when a probe verified its uid (with none verified, any named user's
+ * grant may be its own); else the group class, where the owning group counts
+ * when it is the shared group and a named group's grant counts whichever
+ * group it names, since no probe verified the identity's groups; else others.
+ * An entry of a kind the kernel does not define proves nothing.
+ */
+function aclDeniesSearch(
+  acl: readonly AclEntry[],
+  gid: number,
+  sharedGid: number | undefined,
+  workerUid: number | undefined,
+): boolean {
+  const known = [ACL_USER_OBJ, ACL_USER, ACL_GROUP_OBJ, ACL_GROUP, ACL_MASK, ACL_OTHER];
+  if (acl.some((entry) => !known.includes(entry.tag))) return false;
+  const mask = acl.find((entry) => entry.tag === ACL_MASK)?.perm ?? 0o7;
+  const grants = (entry: AclEntry) => Boolean(entry.perm & mask & 0o1);
+  const users = acl.filter((entry) => entry.tag === ACL_USER);
+  const own = users.find((entry) => entry.id === workerUid);
+  if (own) return !grants(own);
+  if (workerUid === undefined && users.some(grants)) return false;
+  const named = acl.filter((entry) => entry.tag === ACL_GROUP);
+  if (named.some(grants)) return false;
+  const groups = [
+    ...named.filter((entry) => entry.id === sharedGid),
+    ...acl.filter((entry) => entry.tag === ACL_GROUP_OBJ && gid === sharedGid),
+  ];
+  if (groups.length) return !groups.some(grants);
+  const other = acl.find((entry) => entry.tag === ACL_OTHER);
+  return other !== undefined && !(other.perm & 0o1);
+}
+
+/** The errors that mean a node keeps no access ACL beyond its mode bits: `ENODATA`, and `EOPNOTSUPP` for a filesystem that keeps none. */
+const NO_ACL = new Set([61, 95]);
+/** Room for every entry a filesystem keeps in one attribute block. */
+const ACL_BYTES = 4096;
+let readAcl: ((path: string) => AclEntry[] | null | undefined) | undefined;
+
+/**
+ * The access ACL `path` itself carries (a link is not followed), entry by
+ * entry: `null` when it carries none beyond its mode bits, `undefined` when
+ * it cannot be read, so nothing is known. Node consumers import the package
+ * without evaluating `bun:ffi`; there nothing is known of any ACL.
+ */
+function accessAcl(path: string): AclEntry[] | null | undefined {
+  if (!readAcl) {
+    readAcl = () => undefined;
+    if (process.platform === "linux" && process.versions.bun) {
+      try {
+        const { dlopen, ptr, read } = createRequire(import.meta.url)(
+          "bun:ffi",
+        ) as typeof import("bun:ffi");
+        const api = dlopen("libc.so.6", {
+          lgetxattr: { args: ["ptr", "ptr", "ptr", "u64"], returns: "i64" },
+          __errno_location: { args: [], returns: "ptr" },
+        });
+        const name = Buffer.from("system.posix_acl_access\0");
+        readAcl = (file) => {
+          const value = Buffer.alloc(ACL_BYTES);
+          const size = Number(
+            api.symbols.lgetxattr(ptr(Buffer.from(`${file}\0`)), ptr(name), ptr(value), ACL_BYTES),
+          );
+          if (size < 0)
+            return NO_ACL.has(read.i32(api.symbols.__errno_location()!, 0)) ? null : undefined;
+          // The kernel's layout: a version 2 header, then 8-byte entries.
+          if (size < 4 || (size - 4) % 8 || value.readUInt32LE(0) !== 2) return undefined;
+          return Array.from({ length: (size - 4) / 8 }, (_, at) => ({
+            tag: value.readUInt16LE(4 + 8 * at),
+            perm: value.readUInt16LE(6 + 8 * at),
+            id: value.readUInt32LE(8 + 8 * at),
+          }));
+        };
+      } catch {
+        /* No libc or FFI: nothing is known of any ACL. */
+      }
+    }
+  }
+  return readAcl(path);
+}
+
+/**
  * The private homes in a launch's finished mount plan (#5540, #5565), as the
  * masks it still needs. `mounts` is the bubblewrap mount section, before any
  * variable or the command; the masks this returns go after it, before the
  * namespace seal.
  *
+ * - A `--*-try` bind whose source is missing is never laid: it refuses
+ *   nothing, holds nothing and replaces nothing (#5580).
  * - A bind source that is a registered home, or lies inside one, refuses the
  *   launch: laying the home's mask again over it would leave the bound path
  *   empty.
- * - A bind that holds a home that is now a symbolic link refuses the launch,
+ * - A home whose path now passes through a symbolic link (the home itself, or
+ *   a directory above it) refuses every launch with a bind that is, lies
+ *   inside or holds its registered place or any name it now resolves to,
  *   whatever mounts follow: the link shows what it points to, and masking
- *   that target could hide anything (#5565).
+ *   that target could hide anything (#5565, #5580). Every bind is judged by
+ *   what it resolves to, so a path a caller canonicalized before planning is
+ *   judged as well.
  * - A bind source that holds a home puts the home at a place inside the
  *   worker. A later mount over that place, or over a directory above it,
  *   replaces what the bind shows there: a mask hides it, and a later bind is
- *   checked as a bind of its own. A `--*-try` bind whose source is missing is
- *   never laid, so it replaces nothing. Otherwise the home's mask is laid at
- *   that place after every other mount, in an agent or maintenance view.
+ *   checked as a bind of its own. Otherwise the home's mask is laid at that
+ *   place after every other mount, in an agent or maintenance view.
  * - `transport`: a Git transport's view gets no mask from this check. A mask
  *   inside a local remote or the mirror could hide its hooks or storage and
  *   change what the push does, so a bind there that holds a home the plan
@@ -364,7 +529,8 @@ function searchBarrier(root: string, below: string, workerUid?: number): boolean
  *   and the home leaves the home behind it, as boot does for a home it left
  *   unmasked; a bind below that directory gets the mask. `workerUid` is that
  *   identity's verified uid, when a probe established it: only against it
- *   does another user's directory count (`searchBarrier`).
+ *   does another user's directory count, and an access ACL that could grant
+ *   it search decides for any directory (`searchBarrier`).
  *
  * `roles` names a bind by the source the caller knows it as, for a refusal
  * no setting explains.
@@ -382,8 +548,11 @@ export function privateHomeMasks(
   const { homes, settings } = workerPrivateHomes(brain);
   if (!homes.length) return [];
   const planned = plannedMounts(mounts);
+  // Every bind bubblewrap may lay: one it skips shows nothing, so it refuses nothing (#5580).
   const binds = planned.flatMap((mount) =>
-    mount.source === undefined ? [] : [{ ...mount, sources: resolutions(mount.source) }],
+    mount.source === undefined || mount.skipped
+      ? []
+      : [{ ...mount, sources: resolutions(mount.source) }],
   );
   function refuse(bind: (typeof binds)[number], home: string, reason: RefusalReason): never {
     const setting = settingOf(bind.sources, settings);
@@ -395,24 +564,33 @@ export function privateHomeMasks(
       reason,
     );
   }
+  const states = homes.map((home) => ({ ...home, state: homeState(home.path) }));
   for (const bind of binds)
-    for (const home of homes)
-      if (bind.sources.some((source) => isWithin(home.path, source))) refuse(bind, home.name, "is");
-  const present = homes.flatMap((home) => {
-    const node = homeNode(home.path);
-    return node ? [{ ...home, node }] : [];
-  });
+    for (const { path, name, state } of states) {
+      if (!state.linked) {
+        if (bind.sources.some((source) => isWithin(path, source))) refuse(bind, name, "is");
+        continue;
+      }
+      // Whatever mounts follow: a mask at the link's place lands on its target, and one at the target hides whatever the link points to.
+      if (
+        state.resolved.some((place) =>
+          bind.sources.some((source) => overlaps(place, source) || overlaps(source, place)),
+        )
+      )
+        refuse(bind, name, "linked");
+    }
+  const present = states.flatMap(({ state, ...home }) =>
+    !state.linked && state.node ? [{ ...home, node: state.node }] : [],
+  );
   const masks = new Map<string, "directory" | "file">();
   for (const bind of binds) {
-    if (!bind.mounted) continue;
+    if (!bind.laid) continue;
     const holding = present.filter((home) =>
       bind.sources.some((source) => holdsStrictly(source, home.path)),
     );
     if (!holding.length) continue;
     const root = boundRoot(bind.source!);
     for (const home of holding) {
-      // Whatever mounts follow: a mask at the link's place lands on its target.
-      if (home.node === "link") refuse(bind, home.name, "linked");
       for (const source of bind.sources) {
         if (!holdsStrictly(source, home.path)) continue;
         const below = relative(source, home.path);
@@ -424,7 +602,7 @@ export function privateHomeMasks(
           planned.some(
             (later) =>
               later.at > bind.at &&
-              later.mounted &&
+              later.laid &&
               isWithin(later.destination, place, { trailingSeparator: "boundary" }),
           )
         )
