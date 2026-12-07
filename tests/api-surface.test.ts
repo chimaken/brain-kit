@@ -12,10 +12,24 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join, relative, resolve } from "path";
-import { generateReports, isInternalSubpath, seamSignatures, SEAMS, SIGNATURES_HEADING } from "../scripts/api-report";
+import {
+  generateReports,
+  isInternalSubpath,
+  seamSignatures,
+  SEAMS,
+  SIGNATURES_HEADING,
+} from "../scripts/api-report";
 
 const ROOT = resolve(import.meta.dir, "..");
 const REPORT_DIR = join(ROOT, "api-report");
@@ -39,7 +53,7 @@ describe("api surface reports", () => {
     const checkedIn = () => {
       expect(
         existsSync(join(REPORT_DIR, file)),
-        `api-report/${file} is missing — run \`bun run api-report\` and commit it`
+        `api-report/${file} is missing — run \`bun run api-report\` and commit it`,
       ).toBe(true);
       return sections(readFileSync(join(REPORT_DIR, file), "utf8"));
     };
@@ -81,7 +95,8 @@ describe("api surface reports", () => {
       const signatures = sections(content).signatures.split("\n");
       for (const name of names) {
         const recorded = signatures.some(
-          (line) => line.startsWith(`  ${name} (`) || line.startsWith(`  ${name} re-exported from `)
+          (line) =>
+            line.startsWith(`  ${name} (`) || line.startsWith(`  ${name} re-exported from `),
         );
         if (!recorded) {
           expect.unreachable(`${name} has no signature entry in api-report/${file}`);
@@ -98,7 +113,9 @@ describe("api surface reports", () => {
       for (const name of Object.values(subpaths).flat()) {
         const at = lines.findIndex((line) => line.startsWith(`  ${name} (`));
         expect(at, `${name} has no entry in api-report/${dir}.txt`).toBeGreaterThan(-1);
-        expect(lines[at + 1]).toMatch(new RegExp(`^    export (interface|type|function) ${name}\\b`));
+        expect(lines[at + 1]).toMatch(
+          new RegExp(`^    export (interface|type|function) ${name}\\b`),
+        );
       }
     }
   });
@@ -184,9 +201,21 @@ ${member}
   });
 
   test.each([
-    ["an initialized property", `  value = "x";`, "client.ts:2 Client: property `value` has no type annotation"],
-    ["a default parameter", `  get(n = 1): number { return n; }`, "client.ts:2 Client: parameter `n` has no type annotation"],
-    ["a constructor parameter property", `  constructor(public limit = 1) {}`, "client.ts:2 Client: parameter `limit` has no type annotation"],
+    [
+      "an initialized property",
+      `  value = "x";`,
+      "client.ts:2 Client: property `value` has no type annotation",
+    ],
+    [
+      "a default parameter",
+      `  get(n = 1): number { return n; }`,
+      "client.ts:2 Client: parameter `n` has no type annotation",
+    ],
+    [
+      "a constructor parameter property",
+      `  constructor(public limit = 1) {}`,
+      "client.ts:2 Client: parameter `limit` has no type annotation",
+    ],
   ])("a seam-reachable class with %s is refused", (_, member, message) => {
     expect(() => generate(reachedClass(member))).toThrow(message);
   });

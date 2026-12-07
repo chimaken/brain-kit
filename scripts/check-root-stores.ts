@@ -24,18 +24,25 @@ export function checkRootStores(source: string, file = "source.tsx"): string[] {
   const findings: string[] = [];
   function visit(node: ts.Node) {
     if (ts.isImportDeclaration(node)) return;
-    const named = ts.isIdentifier(node) && hooks.has(node.text)
-      && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node);
-    const namespace = (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))
-      && ts.isIdentifier(node.expression) && namespaces.has(node.expression.text)
-      && (ts.isPropertyAccessExpression(node) ? isHook(node.name.text)
+    const named =
+      ts.isIdentifier(node) &&
+      hooks.has(node.text) &&
+      !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node);
+    const namespace =
+      (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+      ts.isIdentifier(node.expression) &&
+      namespaces.has(node.expression.text) &&
+      (ts.isPropertyAccessExpression(node)
+        ? isHook(node.name.text)
         : ts.isStringLiteral(node.argumentExpression) && isHook(node.argumentExpression.text));
     if (named || namespace) {
       // Even aliasing/destructuring the hook is rejected: it can hide a later
       // static access. Call the selector hook directly or use an explicit root.
       if (!(ts.isCallExpression(node.parent) && node.parent.expression === node)) {
         const { line } = tree.getLineAndCharacterOfPosition(node.getStart(tree));
-        findings.push(`${file}:${line + 1}: store hooks are selectors; use root.stores for imperative access`);
+        findings.push(
+          `${file}:${line + 1}: store hooks are selectors; use root.stores for imperative access`,
+        );
       }
     }
     ts.forEachChild(node, visit);
@@ -48,7 +55,12 @@ export function checkRootStores(source: string, file = "source.tsx"): string[] {
 function scanRootStores(root: string): string[] {
   const findings: string[] = [];
   for (const file of treeFiles(root, "packages/ui-react/src/**/*.{ts,tsx}")) {
-    findings.push(...checkRootStores(readFileSync(resolve(root, file), "utf8"), relative(root, resolve(root, file))));
+    findings.push(
+      ...checkRootStores(
+        readFileSync(resolve(root, file), "utf8"),
+        relative(root, resolve(root, file)),
+      ),
+    );
   }
   return findings;
 }

@@ -14,7 +14,8 @@ const PACKAGES = join(ROOT, "packages");
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === "node_modules" || entry.name === "dist" ? [] : sources(path);
+    if (entry.isDirectory())
+      return entry.name === "node_modules" || entry.name === "dist" ? [] : sources(path);
     return /\.(ts|tsx|js|mjs)$/.test(entry.name) ? [path] : [];
   });
 }

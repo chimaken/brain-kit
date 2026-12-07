@@ -1,6 +1,7 @@
 /**
- * The Stage 2 gate checks listed workspace sources except its named exclusions
- * (#5233). Use the pinned formatter to test selection, diagnostics and writes.
+ * The Stage 2 gate checks listed workspace sources and repository tooling
+ * outside its named exclusions (#5233). Use the pinned formatter to test
+ * selection, diagnostics and writes.
  */
 import { afterAll, expect, test } from "bun:test";
 import {
@@ -43,14 +44,14 @@ function fixtureRepo({ gitTree = true } = {}): string {
   return dir;
 }
 
-test("oxfmtFiles enrolls every listed JS/TS workspace source except named exclusions", () => {
+test("oxfmtFiles enrolls listed JS/TS workspace sources and tooling except named exclusions", () => {
   const excluded = OXFMT_EXCLUSIONS.map((entry) => new Bun.Glob(entry.pattern));
-  const workspaceSource = (file: string): boolean =>
-    /^packages\/[^/]+\/src\//.test(file) &&
+  const inScope = (file: string): boolean =>
+    /^(?:packages\/[^/]+\/src|scripts|tests|experiments|website|evals|template)\//.test(file) &&
     EXTENSIONS.includes(extname(file)) &&
     !excluded.some((glob) => glob.match(file));
-  const expected = listTree(ROOT, { includeLinks: workspaceSource }).filter(workspaceSource);
-  expect(oxfmtFiles(ROOT), "ALL_LISTED_WORKSPACE_SOURCES_ENROLLED").toEqual(expected);
+  const expected = listTree(ROOT, { includeLinks: inScope }).filter(inScope);
+  expect(oxfmtFiles(ROOT), "ALL_LISTED_SOURCES_AND_TOOLS_ENROLLED").toEqual(expected);
 });
 
 test("each named exclusion explains why the gate leaves it alone", () => {
@@ -247,13 +248,30 @@ test.skipIf(process.platform !== "linux")("a bind-mounted fixture keeps its sour
   const run = Bun.spawnSync([
     "bwrap",
     "--unshare-user",
-    "--ro-bind", "/", "/",
-    "--dev", "/dev",
-    "--bind", dir, dir,
-    "--ro-bind", source, fixture,
-    "--setenv", "TMPDIR", scratch,
+    "--ro-bind",
+    "/",
+    "/",
+    "--dev",
+    "/dev",
+    "--bind",
+    dir,
+    dir,
+    "--ro-bind",
+    source,
+    fixture,
+    "--setenv",
+    "TMPDIR",
+    scratch,
     "--",
-    process.execPath, "--no-env-file", "-e", probe, dir, source, fixture, receipt, OXFMT_BIN,
+    process.execPath,
+    "--no-env-file",
+    "-e",
+    probe,
+    dir,
+    source,
+    fixture,
+    receipt,
+    OXFMT_BIN,
   ]);
   expect(run.exitCode, run.stderr.toString()).toBe(0);
   expect(JSON.parse(readFileSync(receipt, "utf8")), "BIND_MOUNTED_FIXTURE_STAYS_INTACT").toEqual({
@@ -478,36 +496,33 @@ test.each([
   ["tracked", "src"],
   ["ignored", "src"],
   ["ignored", "dist"],
-] as const)(
-  "%s fixture file alias under %s protects its enrolled target",
-  (kind, directory) => {
-    const dir = fixtureRepo();
-    const base = "packages/core/src";
-    const target = `${base}/ithaca.ts`;
-    const fixtures = `packages/core/${directory}/fixtures`;
-    const alias = `${fixtures}/odysseus.tsx`;
-    const independent = `${base}/troy.ts`;
-    const generic = "export const identity = <T,>(arg: T) => arg;\n";
-    mkdirSync(join(dir, fixtures), { recursive: true });
-    writeFileSync(join(dir, target), generic);
-    writeFileSync(join(dir, independent), "export const   port='Troy';\n");
-    symlinkSync(relative(fixtures, target), join(dir, alias), "file");
-    if (kind === "ignored") {
-      writeFileSync(join(dir, ".gitignore"), `/${fixtures}/\n`);
-      git(dir, ["add", "--", target, independent]);
-      expect(git(dir, ["check-ignore", "--", alias], { trim: true })).toBe(alias);
-    } else {
-      git(dir, ["add", "--force", "--", target, alias, independent]);
-    }
+] as const)("%s fixture file alias under %s protects its enrolled target", (kind, directory) => {
+  const dir = fixtureRepo();
+  const base = "packages/core/src";
+  const target = `${base}/ithaca.ts`;
+  const fixtures = `packages/core/${directory}/fixtures`;
+  const alias = `${fixtures}/odysseus.tsx`;
+  const independent = `${base}/troy.ts`;
+  const generic = "export const identity = <T,>(arg: T) => arg;\n";
+  mkdirSync(join(dir, fixtures), { recursive: true });
+  writeFileSync(join(dir, target), generic);
+  writeFileSync(join(dir, independent), "export const   port='Troy';\n");
+  symlinkSync(relative(fixtures, target), join(dir, alias), "file");
+  if (kind === "ignored") {
+    writeFileSync(join(dir, ".gitignore"), `/${fixtures}/\n`);
+    git(dir, ["add", "--", target, independent]);
+    expect(git(dir, ["check-ignore", "--", alias], { trim: true })).toBe(alias);
+  } else {
+    git(dir, ["add", "--force", "--", target, alias, independent]);
+  }
 
-    const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
-    expect(
-      { status, contents: readFileSync(join(dir, alias), "utf8") },
-      "EXCLUDED_FIXTURE_ALIAS_INTACT",
-    ).toEqual({ status: 1, contents: generic });
-    expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
-  },
-);
+  const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+  expect(
+    { status, contents: readFileSync(join(dir, alias), "utf8") },
+    "EXCLUDED_FIXTURE_ALIAS_INTACT",
+  ).toEqual({ status: 1, contents: generic });
+  expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
+});
 
 test.each([
   ["tracked", "src"],
@@ -660,10 +675,9 @@ test("an enrolled directory alias with a validated child permits formatting", ()
   symlinkSync("./voyage", join(dir, aliasDir), "dir");
 
   expect(oxfmtFiles(dir)).toEqual([alias, target]);
-  expect(
-    runOxfmt(dir, "write", { binary: [OXFMT_BIN] }),
-    "VALIDATED_DIRECTORY_ALIAS_FORMATS",
-  ).toBe(0);
+  expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] }), "VALIDATED_DIRECTORY_ALIAS_FORMATS").toBe(
+    0,
+  );
   expect(readFileSync(join(dir, alias), "utf8")).toBe('export const port = "Ithaca";\n');
 
   const second = `${targetDir}/troy.ts`;
@@ -728,8 +742,9 @@ test.skipIf(process.platform !== "linux")(
     for (const name of ["harbor", "voyage"]) {
       symlinkSync(join(corpus, name), join(dir, aliases, name), "dir");
     }
-    const [short, long] = readdirSync(join(dir, aliases), { withFileTypes: true })
-      .map((entry) => entry.name);
+    const [short, long] = readdirSync(join(dir, aliases), { withFileTypes: true }).map(
+      (entry) => entry.name,
+    );
     symlinkSync(fixtures, join(corpus, short!), "dir");
     let destination = fixtures;
     // The checkout link and the corpus entry account for two of Linux's 40 links.
@@ -922,7 +937,9 @@ test.each(["dangling", "live"] as const)(
     if (kind === "live") mkdirSync(join(dir, destination), { recursive: true });
     symlinkSync("./fixtures/voyage", join(dir, directory), "dir");
 
-    expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "MISSING_ALIASED_CHILD_REPORTED").toBe(1);
+    expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "MISSING_ALIASED_CHILD_REPORTED").toBe(
+      1,
+    );
   },
 );
 

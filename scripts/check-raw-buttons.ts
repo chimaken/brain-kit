@@ -8,7 +8,8 @@ import { parse, treeFiles } from "./lib/source";
 const SOURCES = "packages/ui-react/src/**/*.tsx";
 const CODES = ["row", "select", "surface", "canvas", "kit", "api", "dev"];
 const VALID_MARKER = /^raw-button:\s*(row|select|surface|canvas|kit|api|dev)\s*[—-]\s*\S.{11,}/;
-const MISSING = "raw <button> — use Button, IconButton or TextButton from " +
+const MISSING =
+  "raw <button> — use Button, IconButton or TextButton from " +
   "@schlessera/brain-ui-kit, or mark it: // raw-button: <code> — <why>";
 
 export interface Finding {
@@ -30,12 +31,20 @@ export function scanSource(file: string, text: string): Finding[] {
     findings.push({ file, line: line + 1, column: character + 1, kind, message });
   };
   const visit = (node: ts.Node) => {
-    if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
-        ts.isIdentifier(node.tagName) && node.tagName.text === "button") {
+    if (
+      (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
+      ts.isIdentifier(node.tagName) &&
+      node.tagName.text === "button"
+    ) {
       buttons.push({ start: node.tagName.end, end: node.end, position: node.getStart(source) });
     }
-    if (ts.isStringLiteralLike(node) || ts.isRegularExpressionLiteral(node) ||
-        ts.isTemplateMiddle(node) || ts.isTemplateTail(node) || ts.isJsxText(node)) {
+    if (
+      ts.isStringLiteralLike(node) ||
+      ts.isRegularExpressionLiteral(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node) ||
+      ts.isJsxText(node)
+    ) {
       literals.push({ pos: node.getStart(source), end: node.end });
     }
     // Token boundaries expose all trivia, including comments between JSX
@@ -47,7 +56,8 @@ export function scanSource(file: string, text: string): Finding[] {
         ...(ts.getLeadingCommentRanges(text, node.pos) ?? []),
         ...(ts.getTrailingCommentRanges(text, node.pos) ?? []),
         ...(ts.getTrailingCommentRanges(text, node.end) ?? []),
-      ]) comments.set(range.pos, range);
+      ])
+        comments.set(range.pos, range);
     } else {
       for (const child of children) visit(child);
     }
@@ -56,25 +66,37 @@ export function scanSource(file: string, text: string): Finding[] {
 
   const markers: { position: number; end: number; text: string }[] = [];
   for (const comment of comments.values()) {
-    if (literals.some(literal => comment.pos >= literal.pos && comment.pos < literal.end)) continue;
+    if (literals.some((literal) => comment.pos >= literal.pos && comment.pos < literal.end))
+      continue;
     // Neither the closing */ nor an attribute after it counts towards the
     // reason's twelve characters.
-    const body = text.slice(comment.pos + 2,
-      comment.kind === ts.SyntaxKind.MultiLineCommentTrivia ? comment.end - 2 : comment.end);
+    const body = text.slice(
+      comment.pos + 2,
+      comment.kind === ts.SyntaxKind.MultiLineCommentTrivia ? comment.end - 2 : comment.end,
+    );
     const matches = [...body.matchAll(/raw-button:/g)];
     for (let i = 0; i < matches.length; i++) {
       const start = matches[i]!.index;
-      markers.push({ position: comment.pos + 2 + start, end: comment.end,
-        text: body.slice(start, matches[i + 1]?.index).trim() });
+      markers.push({
+        position: comment.pos + 2 + start,
+        end: comment.end,
+        text: body.slice(start, matches[i + 1]?.index).trim(),
+      });
     }
   }
   for (const button of buttons) {
-    const owned = markers.filter(marker => marker.position >= button.start && marker.end <= button.end);
+    const owned = markers.filter(
+      (marker) => marker.position >= button.start && marker.end <= button.end,
+    );
     let unknown = false;
     for (const marker of owned) {
       const code = /^raw-button:\s*([^\s—-]+)/.exec(marker.text)?.[1];
       if (code && !CODES.includes(code)) {
-        record(marker.position, "unknown-code", `unknown raw-button code '${code}' — valid codes: ${CODES.join(", ")}`);
+        record(
+          marker.position,
+          "unknown-code",
+          `unknown raw-button code '${code}' — valid codes: ${CODES.join(", ")}`,
+        );
         unknown = true;
       }
     }
@@ -83,8 +105,12 @@ export function scanSource(file: string, text: string): Finding[] {
     }
   }
   for (const marker of markers) {
-    if (!buttons.some(button => marker.position >= button.start && marker.end <= button.end)) {
-      record(marker.position, "orphan-marker", "orphan raw-button marker — put the comment inside a <button> opening tag");
+    if (!buttons.some((button) => marker.position >= button.start && marker.end <= button.end)) {
+      record(
+        marker.position,
+        "orphan-marker",
+        "orphan raw-button marker — put the comment inside a <button> opening tag",
+      );
     }
   }
   return findings.sort((a, b) => a.line - b.line || a.column - b.column);
@@ -92,8 +118,9 @@ export function scanSource(file: string, text: string): Finding[] {
 
 export function scanRoot(root: string): Finding[] {
   const files = treeFiles(root, SOURCES);
-  if (files.length === 0) throw new Error(`raw-buttons: no files match ${SOURCES}; the gate checked nothing`);
-  return files.flatMap(file => scanSource(file, readFileSync(resolve(root, file), "utf8")));
+  if (files.length === 0)
+    throw new Error(`raw-buttons: no files match ${SOURCES}; the gate checked nothing`);
+  return files.flatMap((file) => scanSource(file, readFileSync(resolve(root, file), "utf8")));
 }
 
 /** The gate as `bun run lint` runs it: prints its findings, returns its exit code. */
@@ -104,7 +131,9 @@ export function lintGate(root: string): number {
       console.error(`${finding.file}:${finding.line}:${finding.column} ${finding.message}`);
     }
     if (findings.length) return 1;
-    console.log("raw-buttons: every native button in ui-react has an intentional-raw marker (D55).");
+    console.log(
+      "raw-buttons: every native button in ui-react has an intentional-raw marker (D55).",
+    );
     return 0;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

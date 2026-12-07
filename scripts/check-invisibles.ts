@@ -141,13 +141,13 @@ if (import.meta.main) {
   for (const finding of findings) {
     console.error(
       `  ${finding.file}:${finding.line}:${finding.column}: ${finding.name} ` +
-        `- write it as ${escapeHint(finding.codepoint)} instead`
+        `- write it as ${escapeHint(finding.codepoint)} instead`,
     );
   }
   console.error(
     "\nA raw NUL byte makes grep/ripgrep treat the whole file as binary, so it " +
       "disappears from searches. Replacing the raw character with its escape " +
-      "sequence keeps the runtime bytes identical."
+      "sequence keeps the runtime bytes identical.",
   );
   process.exit(1);
 }

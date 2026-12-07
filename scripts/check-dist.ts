@@ -5,9 +5,7 @@ const CORE_HOOKS = ["pre-commit", "post-commit", "post-checkout", "post-merge"];
 
 function requireFile(path: string, packageName: string): void {
   if (!existsSync(path) || !statSync(path).isFile()) {
-    throw new Error(
-      `${packageName} publish refused: required build artifact is missing: ${path}`
-    );
+    throw new Error(`${packageName} publish refused: required build artifact is missing: ${path}`);
   }
 }
 
@@ -23,7 +21,9 @@ export function exportedDistFiles(packageDir: string): string[] {
   };
   return Object.values(manifest.exports ?? {})
     .map((target) => (typeof target === "string" ? target : target.default))
-    .filter((target): target is string => typeof target === "string" && /^\.\/dist\/.+\.js$/.test(target))
+    .filter(
+      (target): target is string => typeof target === "string" && /^\.\/dist\/.+\.js$/.test(target),
+    )
     .map((target) => join(packageDir, target));
 }
 
@@ -55,10 +55,7 @@ export function assertPublishArtifacts(packageDir: string, packageName: string):
     }
   }
 
-  if (
-    packageName === "@schlessera/brain-ui-react" ||
-    packageName === "@schlessera/brain-ui-kit"
-  ) {
+  if (packageName === "@schlessera/brain-ui-react" || packageName === "@schlessera/brain-ui-kit") {
     requireFile(join(packageDir, "dist", "styles.css"), packageName);
     requireFile(join(packageDir, "dist", "theme.css"), packageName);
   }
@@ -79,7 +76,7 @@ export function assertPublishArtifacts(packageDir: string, packageName: string):
   const hooksDir = join(packageDir, "dist", "hooks");
   if (!existsSync(hooksDir) || !statSync(hooksDir).isDirectory()) {
     throw new Error(
-      `${packageName} publish refused: required hooks directory is missing: ${hooksDir}`
+      `${packageName} publish refused: required hooks directory is missing: ${hooksDir}`,
     );
   }
   if (readdirSync(hooksDir).length === 0) {
@@ -92,7 +89,7 @@ export function assertPublishArtifacts(packageDir: string, packageName: string):
 
 if (import.meta.main) {
   const packageDir = resolve(process.cwd());
-  const manifest = await Bun.file(join(packageDir, "package.json")).json() as {
+  const manifest = (await Bun.file(join(packageDir, "package.json")).json()) as {
     name?: string;
   };
   const packageName = manifest.name ?? packageDir;

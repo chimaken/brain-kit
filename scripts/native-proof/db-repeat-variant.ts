@@ -3,9 +3,10 @@ import { createHash } from "node:crypto";
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 export function dbRepeatStageVariant(source: string) {
   const before =
-    '    if (String(info.dev) !== stage.rootDevice || String(info.ino) !== stage.rootInode)\n' +
+    "    if (String(info.dev) !== stage.rootDevice || String(info.ino) !== stage.rootInode)\n" +
     '      throw Error("Native stage mounted-root identity differs from its receipt");';
-  if (!source.includes(before) || source.indexOf(before) !== source.lastIndexOf(before)) throw Error("DB repeat stage fixture anchor changed");
+  if (!source.includes(before) || source.indexOf(before) !== source.lastIndexOf(before))
+    throw Error("DB repeat stage fixture anchor changed");
   const after = `${before}
     const fixtureDbSlot = Object.getOwnPropertyDescriptor(globalThis, Symbol.for("brain-kit.fixture.db-repeat-stage"));
     if (fixtureDbSlot) {
@@ -22,5 +23,9 @@ export function dbRepeatStageVariant(source: string) {
         namespacePid: stage.namespacePid, namespaceStart: stage.namespaceStart });
     }`;
   const output = source.replace(before, after);
-  return { source: output, substitution: { before, after }, hashes: { original: hash(source), variant: hash(output) } };
+  return {
+    source: output,
+    substitution: { before, after },
+    hashes: { original: hash(source), variant: hash(output) },
+  };
 }

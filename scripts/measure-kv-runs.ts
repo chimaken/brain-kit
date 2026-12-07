@@ -123,7 +123,7 @@ export interface KvRunColumns extends KvRunCounts {
 /** The three columns for one turn's text parts. */
 export function kvRunColumns(textParts: readonly string[]): KvRunColumns {
   const detected = (planClassification(textParts)?.candidates ?? []).filter(
-    (planned) => planned.candidate.kind === "kv_run"
+    (planned) => planned.candidate.kind === "kv_run",
   ).length;
   return { ...countKvRuns(...textParts), detected };
 }
@@ -133,7 +133,9 @@ export function kvRunColumns(textParts: readonly string[]): KvRunColumns {
  * three columns, because the middle one is a corpus-authoring choice and has
  * to be read as one, not folded into a rate.
  */
-export function kvRunRows(groups: readonly { label: string; turns: readonly KvRunColumns[] }[]): string[] {
+export function kvRunRows(
+  groups: readonly { label: string; turns: readonly KvRunColumns[] }[],
+): string[] {
   const rows = [
     "| arm | turns | kv-shaped runs written | of those, carrying an address | `kv_run` candidates detected |",
     "| --- | --- | --- | --- | --- |",
@@ -142,7 +144,7 @@ export function kvRunRows(groups: readonly { label: string; turns: readonly KvRu
     const sum = (pick: (turn: KvRunColumns) => number): number =>
       turns.reduce((total, turn) => total + pick(turn), 0);
     rows.push(
-      `| ${label} | ${turns.length} | ${sum((t) => t.written)} | ${sum((t) => t.withAddress)} | ${sum((t) => t.detected)} |`
+      `| ${label} | ${turns.length} | ${sum((t) => t.written)} | ${sum((t) => t.withAddress)} | ${sum((t) => t.detected)} |`,
     );
   }
   return rows;

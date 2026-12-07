@@ -8,5 +8,7 @@ import { dirname, isAbsolute, relative } from "node:path";
 
 export function repoArtifactMask(root: string, artifact: string): string[] {
   const rel = relative(root, dirname(artifact));
-  return rel && !rel.startsWith("..") && !isAbsolute(rel) ? ["--mount", `type=tmpfs,destination=/repo/${rel},tmpfs-mode=0555`] : [];
+  return rel && !rel.startsWith("..") && !isAbsolute(rel)
+    ? ["--mount", `type=tmpfs,destination=/repo/${rel},tmpfs-mode=0555`]
+    : [];
 }

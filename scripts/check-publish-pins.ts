@@ -43,19 +43,16 @@ function checkPublishPins(root: string): PinFinding[] {
   const findings: PinFinding[] = [];
   for (const dir of dirs) {
     const manifest = manifests.get(dir)!;
-    const internal = Object.keys(manifest.dependencies ?? {}).filter((d) =>
-      versions.has(d)
-    );
+    const internal = Object.keys(manifest.dependencies ?? {}).filter((d) => versions.has(d));
     if (internal.length === 0) continue;
     const tarball = join(root, "node_modules", ".pin-probe.tgz");
-    const pack = Bun.spawnSync(
-      [process.execPath, "pm", "pack", "--filename", tarball],
-      { cwd: join(root, "packages", dir) }
-    );
+    const pack = Bun.spawnSync([process.execPath, "pm", "pack", "--filename", tarball], {
+      cwd: join(root, "packages", dir),
+    });
     if (pack.exitCode !== 0) {
       throw new Error(
         `Pin probe failed: could not pack ${manifest.name}:\n` +
-          new TextDecoder().decode(pack.stderr)
+          new TextDecoder().decode(pack.stderr),
       );
     }
     const tar = Bun.spawnSync(["tar", "-xzOf", tarball, "package/package.json"]);
@@ -83,13 +80,13 @@ export function assertPublishPins(root: string): void {
   for (const f of findings) {
     console.error(
       `Publish refused: ${f.package} would ship ${f.dep}@${f.pinned}, ` +
-        `but the workspace version is ${f.expected}.`
+        `but the workspace version is ${f.expected}.`,
     );
   }
   console.error(
     "bun.lock still records the old workspace versions (a plain — or even " +
       "--force — install does not refresh them): run `rm bun.lock && bun " +
-      "install` after versioning, then release again."
+      "install` after versioning, then release again.",
   );
   process.exit(1);
 }

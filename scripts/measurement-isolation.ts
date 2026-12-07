@@ -32,7 +32,8 @@ export function measurementPath(brain: string, candidate: string): string | null
     const target = realpathSync(resolve(root, candidate));
     const local = relative(root, target);
     return local === "" || (!isAbsolute(local) && local !== ".." && !local.startsWith("../"))
-      ? local || "." : null;
+      ? local || "."
+      : null;
   } catch {
     // A missing or malformed path has no established containment proof.
     return null;
@@ -41,7 +42,9 @@ export function measurementPath(brain: string, candidate: string): string | null
 
 /** This fires before tool execution, including when permissions are bypassed. */
 export function measurementIsolationHook(
-  brain: string, blockTool: string, audit: MeasurementToolAccess[],
+  brain: string,
+  blockTool: string,
+  audit: MeasurementToolAccess[],
 ): HookCallback {
   return async (input) => {
     if (input.hook_event_name !== "PreToolUse") return {};
@@ -53,18 +56,27 @@ export function measurementIsolationHook(
     } else if (tool === "Glob" || tool === "Grep") {
       const path = data.path ?? ".";
       target = typeof path === "string" ? measurementPath(brain, path) : null;
-      if (tool === "Glob" && (typeof data.pattern !== "string" || isAbsolute(data.pattern) ||
-        data.pattern.split(/[\\/]/).includes(".."))) target = null;
+      if (
+        tool === "Glob" &&
+        (typeof data.pattern !== "string" ||
+          isAbsolute(data.pattern) ||
+          data.pattern.split(/[\\/]/).includes(".."))
+      )
+        target = null;
     } else if ([blockTool, "TodoWrite", "TaskOutput", "TaskStop"].includes(tool)) {
       target = "non-filesystem";
     }
     const allowed = target !== null;
     audit.push({ tool, allowed, target: target ?? "outside-or-unproved" });
-    return allowed ? {} : {
-      hookSpecificOutput: {
-        hookEventName: "PreToolUse", permissionDecision: "deny",
-        permissionDecisionReason: "Live measurement tools may only read the staged fictional fixture brain.",
-      },
-    };
+    return allowed
+      ? {}
+      : {
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason:
+              "Live measurement tools may only read the staged fictional fixture brain.",
+          },
+        };
   };
 }

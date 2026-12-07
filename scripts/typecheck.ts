@@ -40,15 +40,34 @@ export const PARTITION_CONCURRENCY = 2;
 /** The heap each compiler may use: the largest program peaks near 2.2 GiB. */
 export const HEAP_MIB = 3072;
 
-const BUILD_ONLY = new Set(["--build", "-b", "--force", "-f", "--verbose", "-v", "--dry", "-d", "--clean", "--stopBuildOnErrors"]);
+const BUILD_ONLY = new Set([
+  "--build",
+  "-b",
+  "--force",
+  "-f",
+  "--verbose",
+  "-v",
+  "--dry",
+  "-d",
+  "--clean",
+  "--stopBuildOnErrors",
+]);
 
 /** The compiler invocations, in order: the checkJs project, the package projects, then the partitions. */
 export function typecheckRuns(flags: readonly string[]): { name: string; args: string[] }[] {
-  const partitionFlags = flags.filter(flag => flag !== "--force" && flag !== "-f");
+  const partitionFlags = flags.filter((flag) => flag !== "--force" && flag !== "-f");
   return [
-    { name: "JavaScript (checkJs)", args: ["--noEmit", "-p", "scripts/tsconfig.mjs.json", ...flags.filter(flag => !BUILD_ONLY.has(flag))] },
+    {
+      name: "JavaScript (checkJs)",
+      args: [
+        "--noEmit",
+        "-p",
+        "scripts/tsconfig.mjs.json",
+        ...flags.filter((flag) => !BUILD_ONLY.has(flag)),
+      ],
+    },
     { name: "package sources", args: ["-b", "tsconfig.check.json", "--force", ...partitionFlags] },
-    ...PARTITIONS.map(config => ({ name: config, args: ["-b", config, ...partitionFlags] })),
+    ...PARTITIONS.map((config) => ({ name: config, args: ["-b", config, ...partitionFlags] })),
   ];
 }
 
@@ -65,18 +84,32 @@ if (import.meta.main) {
   let failed = 0;
   /** One compiler; its output is printed whole when it exits, so concurrent partitions never interleave. */
   async function run({ name, args }: { name: string; args: string[] }): Promise<void> {
-    const child = Bun.spawn([bun, "run", "tsc", ...args], { cwd: root, env, stdout: "pipe", stderr: "pipe" });
-    const [code, out, err] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    const child = Bun.spawn([bun, "run", "tsc", ...args], {
+      cwd: root,
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [code, out, err] = await Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]);
     process.stdout.write(`typecheck: ${name}\n${out}`);
     if (err) process.stderr.write(err);
-    if (code !== 0) { failed++; console.error(`typecheck: ${name} failed (${code})`); }
+    if (code !== 0) {
+      failed++;
+      console.error(`typecheck: ${name} failed (${code})`);
+    }
   }
   const [checkJs, packages, ...partitions] = typecheckRuns(process.argv.slice(2));
   await run(checkJs!);
   await run(packages!);
   const queue = [...partitions];
-  await Promise.all(Array.from({ length: PARTITION_CONCURRENCY }, async () => {
-    for (let next = queue.shift(); next; next = queue.shift()) await run(next);
-  }));
+  await Promise.all(
+    Array.from({ length: PARTITION_CONCURRENCY }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) await run(next);
+    }),
+  );
   process.exitCode = failed ? 1 : 0;
 }

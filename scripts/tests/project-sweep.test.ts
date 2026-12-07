@@ -18,7 +18,11 @@ const url = (n: number) => `https://github.com/${REPO}/issues/${n}`;
 const option = (name: string) => ({ id: `opt-${name}`, name });
 const fields = new Map(
   [
-    { id: "f-status", name: "Status", options: ["Backlog", "Ready", "In progress", "In review", "Done"].map(option) },
+    {
+      id: "f-status",
+      name: "Status",
+      options: ["Backlog", "Ready", "In progress", "In review", "Done"].map(option),
+    },
     { id: "f-priority", name: "Priority", options: ["P0", "P1", "P2", "P3"].map(option) },
     { id: "f-track", name: "Track", options: [option("Design system")] },
   ].map((field) => [field.name, field]),
@@ -29,23 +33,72 @@ const fixture = () => ({
   issues: [
     // On the board in Backlog, now agent-ready: a Status change. Its Priority
     // is already right on the board, so that field must not be written again.
-    { number: 1, title: "ready now", url: url(1), repo: REPO, body: "", labels: [{ name: "agent-ready" }, { name: "priority: p2" }] },
+    {
+      number: 1,
+      title: "ready now",
+      url: url(1),
+      repo: REPO,
+      body: "",
+      labels: [{ name: "agent-ready" }, { name: "priority: p2" }],
+    },
     // Not on the board: an add, then its Priority, Track and Status.
-    { number: 2, title: "new", url: url(2), repo: REPO, body: "", labels: [{ name: "agent-ready" }, { name: "priority: p1" }] },
+    {
+      number: 2,
+      title: "new",
+      url: url(2),
+      repo: REPO,
+      body: "",
+      labels: [{ name: "agent-ready" }, { name: "priority: p1" }],
+    },
     // Blocked by a closed issue: an unblock, and the Status that follows from it.
-    { number: 3, title: "unblocks", url: url(3), repo: REPO, body: "Blocked by #9", labels: [{ name: "agent-ready" }, { name: "blocked" }] },
+    {
+      number: 3,
+      title: "unblocks",
+      url: url(3),
+      repo: REPO,
+      body: "Blocked by #9",
+      labels: [{ name: "agent-ready" }, { name: "blocked" }],
+    },
     // A person moved it to In progress: nothing.
-    { number: 4, title: "in progress", url: url(4), repo: REPO, body: "", labels: [{ name: "agent-ready" }] },
+    {
+      number: 4,
+      title: "in progress",
+      url: url(4),
+      repo: REPO,
+      body: "",
+      labels: [{ name: "agent-ready" }],
+    },
     // Unblocked, but a `needs:` label still holds it: the unblock, and no Status
     // change. A dry run that projected more than the `blocked` removal would
     // plan Ready here while --apply keeps Backlog.
-    { number: 5, title: "still needs design", url: url(5), repo: REPO, body: "Blocked by #9", labels: [{ name: "agent-ready" }, { name: "blocked" }, { name: "needs: design" }] },
+    {
+      number: 5,
+      title: "still needs design",
+      url: url(5),
+      repo: REPO,
+      body: "Blocked by #9",
+      labels: [{ name: "agent-ready" }, { name: "blocked" }, { name: "needs: design" }],
+    },
     // Labelled `blocked` with no declaration: reported, never cleared, and it
     // stays Backlog. It is agent-ready, so a dry run that wrongly projected
     // the unblock would plan Ready.
-    { number: 6, title: "unverifiable", url: url(6), repo: REPO, body: "", labels: [{ name: "agent-ready" }, { name: "blocked" }] },
+    {
+      number: 6,
+      title: "unverifiable",
+      url: url(6),
+      repo: REPO,
+      body: "",
+      labels: [{ name: "agent-ready" }, { name: "blocked" }],
+    },
     // An open PR says it closes this one: In review, from the review set.
-    { number: 7, title: "in review", url: url(7), repo: REPO, body: "", labels: [{ name: "agent-ready" }] },
+    {
+      number: 7,
+      title: "in review",
+      url: url(7),
+      repo: REPO,
+      body: "",
+      labels: [{ name: "agent-ready" }],
+    },
   ],
   items: new Map<string, { itemId?: string; current?: Record<string, string | undefined> }>([
     [url(1), { itemId: "item-1", current: { Status: "Backlog", Priority: "P2" } }],
@@ -169,7 +222,9 @@ describe("sweep", () => {
     expect(dry.counts).toEqual({ added: 1, edited: 6 });
     expect(applied.counts).toEqual({ added: 1, edited: 6 });
     expect(summaryLine(false, dry.counts)).toBe("Dry run: 1 item(s) added, 6 field value(s) set.");
-    expect(summaryLine(true, applied.counts)).toBe("Applied: 1 item(s) added, 6 field value(s) set.");
+    expect(summaryLine(true, applied.counts)).toBe(
+      "Applied: 1 item(s) added, 6 field value(s) set.",
+    );
   });
 
   test("a failed write stops the run, is not counted and is not logged as set", async () => {

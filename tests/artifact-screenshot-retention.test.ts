@@ -9,7 +9,8 @@ const helper = "packages/ui-react/tests/fixtures/artifact-recovery-capture.ts";
 test("artifact recovery retains exact captures after later failure and fixture teardown", () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-artifact-retention-"));
   try {
-    const fixture = join(root, "scratch"), path = join(fixture, "artifact-dark-320.png");
+    const fixture = join(root, "scratch"),
+      path = join(fixture, "artifact-dark-320.png");
     mkdirSync(fixture);
     const module = join(root, helper);
     mkdirSync(resolve(module, ".."), { recursive: true });
@@ -17,7 +18,9 @@ test("artifact recovery retains exact captures after later failure and fixture t
     // worker. The real-browser cases supply PNG proof; these bytes test handoff.
     writeFileSync(module, readFileSync(join(ROOT, helper)));
     const probe = join(root, "capture.ts");
-    writeFileSync(probe, `
+    writeFileSync(
+      probe,
+      `
       import { readFileSync, rmSync, writeFileSync } from "node:fs";
       import { artifactRecoveryCapture } from ${JSON.stringify(module)};
       const path = ${JSON.stringify(path)}, paths = [];
@@ -34,17 +37,31 @@ test("artifact recovery retains exact captures after later failure and fixture t
       } finally {
         rmSync(${JSON.stringify(fixture)}, { recursive: true });
       }
-    `);
+    `,
+    );
     const child = Bun.spawnSync([process.execPath, probe], {
-      cwd: join(root, "packages/ui-react"), timeout: 10000,
+      cwd: join(root, "packages/ui-react"),
+      timeout: 10000,
     });
-    expect(new TextDecoder().decode(child.stderr)).toContain("error: LATER_ARTIFACT_ASSERTION_FAILURE");
+    expect(new TextDecoder().decode(child.stderr)).toContain(
+      "error: LATER_ARTIFACT_ASSERTION_FAILURE",
+    );
     expect(child.exitCode).toBe(1);
-    expect(JSON.parse(new TextDecoder().decode(child.stdout))).toEqual({ paths: [path, path], lastScratchBytes: "capture-2" });
+    expect(JSON.parse(new TextDecoder().decode(child.stdout))).toEqual({
+      paths: [path, path],
+      lastScratchBytes: "capture-2",
+    });
     expect(existsSync(fixture)).toBe(false);
-    const files = [...new Bun.Glob("packages/ui-react/.vitest-attachments/artifact-recovery/**/artifact-dark-320.png").scanSync({ cwd: root })];
+    const files = [
+      ...new Bun.Glob(
+        "packages/ui-react/.vitest-attachments/artifact-recovery/**/artifact-dark-320.png",
+      ).scanSync({ cwd: root }),
+    ];
     expect(files, "ARTIFACT_CAPTURES_SURVIVE_FIXTURE_TEARDOWN").toHaveLength(2);
-    expect(files.map(file => readFileSync(join(root, file), "utf8")).sort()).toEqual(["capture-1", "capture-2"]);
+    expect(files.map((file) => readFileSync(join(root, file), "utf8")).sort()).toEqual([
+      "capture-1",
+      "capture-2",
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

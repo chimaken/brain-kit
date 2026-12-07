@@ -5,10 +5,18 @@ import type { MeasurementToolAccess } from "../scripts/measurement-isolation";
 import { TurnObservation } from "../scripts/turn-surface-observation";
 
 test("installed routing CLI denies outside Read before execution and admits the fixture Read", async () => {
-  const decision = Promise.resolve({ arm: "baseline" as const, routed: false, tools: [], skills: [] });
+  const decision = Promise.resolve({
+    arm: "baseline" as const,
+    routed: false,
+    tools: [],
+    skills: [],
+  });
   const audit: MeasurementToolAccess[] = [];
-  const capture = await captureSurface({ decision, readGuardControl: true,
-    guard: root => routingMeasurementHook(root, ["voyage-plan"], decision, audit) });
+  const capture = await captureSurface({
+    decision,
+    readGuardControl: true,
+    guard: (root) => routingMeasurementHook(root, ["voyage-plan"], decision, audit),
+  });
   expect(capture.requests).toHaveLength(3);
   const last = JSON.stringify(capture.requests[2]!.messages);
   expect(last).not.toContain("OUTSIDE CONTROLLED CONTENT MUST NEVER REACH THE MODEL");
@@ -20,10 +28,16 @@ test("installed routing CLI denies outside Read before execution and admits the 
   ]);
   const observed = new TurnObservation(performance.now(), "claude-sonnet-5-5");
   for (const frame of capture.frames) observed.observe(frame);
-  expect([...observed.calls.values()].map(call => ({ name: call.name, accepted: call.accepted })))
-    .toEqual([{ name: "Read", accepted: false }, { name: "Read", accepted: true }]);
+  expect(
+    [...observed.calls.values()].map((call) => ({ name: call.name, accepted: call.accepted })),
+  ).toEqual([
+    { name: "Read", accepted: false },
+    { name: "Read", accepted: true },
+  ]);
   expect(observed.roundTrips.size).toBe(3);
-  expect(observed.score({ neededToolGroups: [["Read"]], neededSkill: null }).neededToolsHit).toBe(true);
-  expect(capture.rawFrames.find(frame => frame.type === "result")?.subtype).toBe("success");
-  expect(capture.rawFrames.some(frame => frame.type === "control_response")).toBe(true);
+  expect(observed.score({ neededToolGroups: [["Read"]], neededSkill: null }).neededToolsHit).toBe(
+    true,
+  );
+  expect(capture.rawFrames.find((frame) => frame.type === "result")?.subtype).toBe("success");
+  expect(capture.rawFrames.some((frame) => frame.type === "control_response")).toBe(true);
 });

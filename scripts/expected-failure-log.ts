@@ -12,7 +12,10 @@
 export const EXPECTED_FAILURE_PREFIX = "expected-failure control | ";
 
 /** Copies `stream` to `write`, prefixing every line, including a final line without a newline. */
-async function relayExpectedFailure(stream: ReadableStream<Uint8Array>, write: (text: string) => void): Promise<void> {
+async function relayExpectedFailure(
+  stream: ReadableStream<Uint8Array>,
+  write: (text: string) => void,
+): Promise<void> {
   const decoder = new TextDecoder();
   let pending = "";
   for await (const chunk of stream) {
@@ -29,8 +32,8 @@ async function relayExpectedFailure(stream: ReadableStream<Uint8Array>, write: (
 export async function runExpectedFailureControl(argv: string[]): Promise<number> {
   const child = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   await Promise.all([
-    relayExpectedFailure(child.stdout, text => process.stdout.write(text)),
-    relayExpectedFailure(child.stderr, text => process.stderr.write(text)),
+    relayExpectedFailure(child.stdout, (text) => process.stdout.write(text)),
+    relayExpectedFailure(child.stderr, (text) => process.stderr.write(text)),
   ]);
   return await child.exited;
 }

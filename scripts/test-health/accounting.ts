@@ -18,7 +18,11 @@
 import { REDUCING_ACTIONS } from "./catalog";
 import type { Finding } from "./worksheet";
 
-export interface Declared { removes: string[]; renames: Array<{ from: string; to: string }>; removedCases: number }
+export interface Declared {
+  removes: string[];
+  renames: Array<{ from: string; to: string }>;
+  removedCases: number;
+}
 
 /** What the fixed findings on one file say will disappear from it. */
 export function declaredFor(file: string, findings: readonly Finding[]): Declared {
@@ -49,29 +53,49 @@ function minus(left: readonly string[], right: readonly string[]): string[] {
   const out: string[] = [];
   for (const item of left) {
     const count = remaining.get(item) ?? 0;
-    if (count > 0) remaining.set(item, count - 1); else out.push(item);
+    if (count > 0) remaining.set(item, count - 1);
+    else out.push(item);
   }
   return out;
 }
 
-export function staticAccounting(before: readonly string[], after: readonly string[], declared: Declared): StaticAccounting {
+export function staticAccounting(
+  before: readonly string[],
+  after: readonly string[],
+  declared: Declared,
+): StaticAccounting {
   const gone = minus(before, after);
   const problems: string[] = [];
-  const accountedFor = [...declared.removes, ...declared.renames.map(rename => rename.from)];
+  const accountedFor = [...declared.removes, ...declared.renames.map((rename) => rename.from)];
   const undeclared = minus(gone, accountedFor);
   if (undeclared.length) {
-    problems.push(`${undeclared.length} test(s) disappeared without being declared: ${undeclared.map(title => JSON.stringify(title)).join(", ")}`);
+    problems.push(
+      `${undeclared.length} test(s) disappeared without being declared: ${undeclared.map((title) => JSON.stringify(title)).join(", ")}`,
+    );
   }
   // A declaration that names something still present would let the record claim a removal that did not happen.
   const stillThere = minus(accountedFor, gone);
-  if (stillThere.length) problems.push(`declared as removed or renamed but still present: ${stillThere.map(title => JSON.stringify(title)).join(", ")}`);
+  if (stillThere.length)
+    problems.push(
+      `declared as removed or renamed but still present: ${stillThere.map((title) => JSON.stringify(title)).join(", ")}`,
+    );
   const added = minus(after, before);
-  const missingTargets = minus(declared.renames.map(rename => rename.to), added);
-  if (missingTargets.length) problems.push(`renamed to a title that does not exist after the change: ${missingTargets.map(title => JSON.stringify(title)).join(", ")}`);
+  const missingTargets = minus(
+    declared.renames.map((rename) => rename.to),
+    added,
+  );
+  if (missingTargets.length)
+    problems.push(
+      `renamed to a title that does not exist after the change: ${missingTargets.map((title) => JSON.stringify(title)).join(", ")}`,
+    );
   return { before: before.length, after: after.length, gone, problems };
 }
 
-export interface CaseSummary { name: string; state: "passed" | "failed" | "skipped"; assertions: number | null }
+export interface CaseSummary {
+  name: string;
+  state: "passed" | "failed" | "skipped";
+  assertions: number | null;
+}
 
 interface RuntimeAccounting {
   casesBefore: number;
@@ -81,19 +105,44 @@ interface RuntimeAccounting {
   problems: string[];
 }
 
-export function runtimeAccounting(before: readonly CaseSummary[], after: readonly CaseSummary[], removedCases: number): RuntimeAccounting {
-  const passed = (cases: readonly CaseSummary[]) => cases.filter(entry => entry.state === "passed");
-  const executed = (cases: readonly CaseSummary[]) => passed(cases).reduce((sum, entry) => sum + (entry.assertions ?? 0), 0);
+export function runtimeAccounting(
+  before: readonly CaseSummary[],
+  after: readonly CaseSummary[],
+  removedCases: number,
+): RuntimeAccounting {
+  const passed = (cases: readonly CaseSummary[]) =>
+    cases.filter((entry) => entry.state === "passed");
+  const executed = (cases: readonly CaseSummary[]) =>
+    passed(cases).reduce((sum, entry) => sum + (entry.assertions ?? 0), 0);
   const [was, is] = [passed(before), passed(after)];
   const problems: string[] = [];
   const lost = was.length - is.length;
-  if (lost > removedCases) problems.push(`${lost} executed case(s) fewer than before, and the findings declare ${removedCases}`);
-  const earlier = new Map(before.map(entry => [entry.name, entry]));
-  const hollow = is.filter(entry => entry.assertions === 0 && (earlier.get(entry.name)?.assertions ?? 0) > 0).map(entry => entry.name);
-  if (hollow.length) problems.push(`now pass without executing an assertion: ${hollow.map(name => JSON.stringify(name)).join(", ")}`);
-  const skipped = after.filter(entry => entry.state === "skipped" && earlier.get(entry.name)?.state === "passed").map(entry => entry.name);
-  if (skipped.length) problems.push(`ran before and are skipped now: ${skipped.map(name => JSON.stringify(name)).join(", ")}`);
-  return { casesBefore: was.length, casesAfter: is.length, assertionsBefore: executed(before), assertionsAfter: executed(after), problems };
+  if (lost > removedCases)
+    problems.push(
+      `${lost} executed case(s) fewer than before, and the findings declare ${removedCases}`,
+    );
+  const earlier = new Map(before.map((entry) => [entry.name, entry]));
+  const hollow = is
+    .filter((entry) => entry.assertions === 0 && (earlier.get(entry.name)?.assertions ?? 0) > 0)
+    .map((entry) => entry.name);
+  if (hollow.length)
+    problems.push(
+      `now pass without executing an assertion: ${hollow.map((name) => JSON.stringify(name)).join(", ")}`,
+    );
+  const skipped = after
+    .filter((entry) => entry.state === "skipped" && earlier.get(entry.name)?.state === "passed")
+    .map((entry) => entry.name);
+  if (skipped.length)
+    problems.push(
+      `ran before and are skipped now: ${skipped.map((name) => JSON.stringify(name)).join(", ")}`,
+    );
+  return {
+    casesBefore: was.length,
+    casesAfter: is.length,
+    assertionsBefore: executed(before),
+    assertionsAfter: executed(after),
+    problems,
+  };
 }
 
 /** One file's accounting as the ledger keeps it. `runtime` is `null` where the runner reports no cases (browser tiers). */
@@ -106,4 +155,5 @@ export interface FileAccounting {
 }
 
 /** Bun test files report every case; the browser runner reports only an exit code. */
-export const reportsCases = (file: string): boolean => /(?:\.test|\.spec|_test|_spec)\.(?:[cm]?[jt]s|[jt]sx)$/.test(file);
+export const reportsCases = (file: string): boolean =>
+  /(?:\.test|\.spec|_test|_spec)\.(?:[cm]?[jt]s|[jt]sx)$/.test(file);

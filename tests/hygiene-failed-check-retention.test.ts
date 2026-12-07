@@ -8,8 +8,12 @@ import { conflict, prepare, DAY } from "./fixtures/canonical-conflicts/prepare";
 import { reconcile, readHygieneLog, type HygieneCandidate } from "../packages/core/src/lib/hygiene";
 
 const record = (root: string, extra: HygieneCandidate[], incomplete = false) => {
-  const r = reconcile(root, [], new Map(), { now: new Date(DAY), extra, failedChecks: incomplete ? ["canonical-conflicts"] : [] });
-  return { r, entries: readHygieneLog(root).filter(e => e.id.startsWith("conflict-")) };
+  const r = reconcile(root, [], new Map(), {
+    now: new Date(DAY),
+    extra,
+    failedChecks: incomplete ? ["canonical-conflicts"] : [],
+  });
+  return { r, entries: readHygieneLog(root).filter((e) => e.id.startsWith("conflict-")) };
 };
 
 test("abstention retains an existing conflict through the real failed-check reconciliation path", () => {
@@ -22,5 +26,7 @@ test("abstention retains an existing conflict through the real failed-check reco
     expect(retained.entries).toHaveLength(1);
     expect(retained.entries[0]!.state).toBe("open");
     expect(retained.r.changedFiles).toEqual([]);
-  } finally { p.close(); }
+  } finally {
+    p.close();
+  }
 });

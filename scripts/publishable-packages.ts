@@ -68,22 +68,24 @@ export function listPublishablePackages(root: string = REPO_ROOT): PublishablePa
     found.map((pkg) => [
       pkg.name,
       new Set(
-        Object.keys({ ...pkg.manifest.dependencies, ...pkg.manifest.optionalDependencies })
-          .filter((dep) => byName.has(dep) && dep !== pkg.name)
+        Object.keys({ ...pkg.manifest.dependencies, ...pkg.manifest.optionalDependencies }).filter(
+          (dep) => byName.has(dep) && dep !== pkg.name,
+        ),
       ),
-    ])
+    ]),
   );
 
   const ordered: PublishablePackage[] = [];
   const placed = new Set<string>();
   while (ordered.length < found.length) {
     const next = found.find(
-      (pkg) => !placed.has(pkg.name) && [...dependsOn.get(pkg.name)!].every((dep) => placed.has(dep))
+      (pkg) =>
+        !placed.has(pkg.name) && [...dependsOn.get(pkg.name)!].every((dep) => placed.has(dep)),
     );
     if (!next) {
       const stuck = found.filter((pkg) => !placed.has(pkg.name)).map((pkg) => pkg.name);
       throw new Error(
-        `Cannot order the publishable packages: their internal dependencies form a cycle among ${stuck.join(", ")}`
+        `Cannot order the publishable packages: their internal dependencies form a cycle among ${stuck.join(", ")}`,
       );
     }
     ordered.push(next);
@@ -93,18 +95,25 @@ export function listPublishablePackages(root: string = REPO_ROOT): PublishablePa
 }
 
 /** Forward build inputs include dev and peer edges, without changing publish order. */
-export function selectBuildPackages(root: string, directories?: readonly string[]): PublishablePackage[] {
+export function selectBuildPackages(
+  root: string,
+  directories?: readonly string[],
+): PublishablePackage[] {
   const ordered = listPublishablePackages(root);
   if (directories === undefined) return ordered;
-  const byDirectory = new Map(ordered.map(pkg => [pkg.dir, pkg]));
-  const byName = new Map(ordered.map(pkg => [pkg.name, pkg]));
+  const byDirectory = new Map(ordered.map((pkg) => [pkg.dir, pkg]));
+  const byName = new Map(ordered.map((pkg) => [pkg.name, pkg]));
   const selected = new Set<string>();
   function visit(pkg: PublishablePackage): void {
     if (selected.has(pkg.name)) return;
     selected.add(pkg.name);
     const manifest = pkg.manifest;
-    for (const name of Object.keys({ ...manifest.dependencies, ...manifest.devDependencies,
-      ...manifest.peerDependencies, ...manifest.optionalDependencies })) {
+    for (const name of Object.keys({
+      ...manifest.dependencies,
+      ...manifest.devDependencies,
+      ...manifest.peerDependencies,
+      ...manifest.optionalDependencies,
+    })) {
       const dependency = byName.get(name);
       if (dependency) visit(dependency);
     }
@@ -115,7 +124,7 @@ export function selectBuildPackages(root: string, directories?: readonly string[
     if (!pkg) throw new Error(`Unknown build package directory: ${directory || "(empty)"}`);
     visit(pkg);
   }
-  return ordered.filter(pkg => selected.has(pkg.name));
+  return ordered.filter((pkg) => selected.has(pkg.name));
 }
 
 if (import.meta.main) {

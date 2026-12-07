@@ -18,13 +18,27 @@
  * clean run covered.
  */
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { discoverTests } from "./test-shards";
 import { git } from "./lib/git";
 
-const EXPERIMENT_GIT = { trim: true, error: (args: readonly string[], _code: number | null, stderr: string) => `git ${args.join(" ")} failed: ${stderr.trim()}` } as const;
+const EXPERIMENT_GIT = {
+  trim: true,
+  error: (args: readonly string[], _code: number | null, stderr: string) =>
+    `git ${args.join(" ")} failed: ${stderr.trim()}`,
+} as const;
 
 /** The experiment tier's only root. Outside `DEFAULT_ROOTS` by construction. */
 export const EXPERIMENT_ROOT = "experiments";
@@ -115,15 +129,23 @@ export function readJunit(xml: string): Omit<TierResult, "exitCode"> {
   if (!root) throw new Error("The experiment tier wrote no JUnit report");
   const number = (name: string) => {
     const value = Number(attribute(root, name));
-    if (!Number.isSafeInteger(value) || value < 0) throw new Error(`The JUnit report has no valid ${name} total`);
+    if (!Number.isSafeInteger(value) || value < 0)
+      throw new Error(`The JUnit report has no valid ${name} total`);
     return value;
   };
   const files = new Set<string>();
   for (const [tag] of xml.matchAll(/<testsuite\b[^>]*>/g)) {
-    const name = attribute(tag, "name"), file = attribute(tag, "file");
-    if (name !== undefined && name === file && attribute(tag, "line") === undefined) files.add(name);
+    const name = attribute(tag, "name"),
+      file = attribute(tag, "file");
+    if (name !== undefined && name === file && attribute(tag, "line") === undefined)
+      files.add(name);
   }
-  return { files: [...files].sort(), tests: number("tests"), failures: number("failures"), skipped: number("skipped") };
+  return {
+    files: [...files].sort(),
+    tests: number("tests"),
+    failures: number("failures"),
+    skipped: number("skipped"),
+  };
 }
 
 /** Why a finished run does not prove the tier for `expected`. Empty means it does. */
@@ -131,46 +153,73 @@ export function runProblems(expected: Candidate, result: TierResult, after: Cand
   const problems: string[] = [];
   if (result.exitCode !== 0) problems.push(`bun test exited ${result.exitCode}`);
   if (result.failures !== 0) problems.push(`${result.failures} test(s) failed`);
-  if (result.skipped !== 0) problems.push(`${result.skipped} test(s) were skipped or todo; the tier admits neither`);
+  if (result.skipped !== 0)
+    problems.push(`${result.skipped} test(s) were skipped or todo; the tier admits neither`);
   if (expected.inventory.files.length === 0) problems.push(`${EXPERIMENT_ROOT}/ has no test files`);
   if (result.tests === 0) problems.push("no test executed");
   const ran = new Set(result.files);
   const missing = expected.inventory.files.filter((file) => !ran.has(file));
   const unexpected = result.files.filter((file) => !expected.inventory.files.includes(file));
-  if (missing.length) problems.push(`${missing.length} inventoried file(s) did not execute: ${missing.join(", ")}`);
-  if (unexpected.length) problems.push(`file(s) outside the inventory executed: ${unexpected.join(", ")}`);
-  problems.push(...candidateProblems(expected, after).map((problem) => `the run changed its own candidate: ${problem}`));
+  if (missing.length)
+    problems.push(`${missing.length} inventoried file(s) did not execute: ${missing.join(", ")}`);
+  if (unexpected.length)
+    problems.push(`file(s) outside the inventory executed: ${unexpected.join(", ")}`);
+  problems.push(
+    ...candidateProblems(expected, after).map(
+      (problem) => `the run changed its own candidate: ${problem}`,
+    ),
+  );
   return problems;
 }
 
 /** Field-by-field differences between a recorded candidate and the current one. */
 function candidateProblems(recorded: Candidate, current: Candidate): string[] {
   const problems: string[] = [];
-  if (recorded.tree !== current.tree) problems.push(`source tree ${recorded.tree} is not the current ${current.tree}`);
+  if (recorded.tree !== current.tree)
+    problems.push(`source tree ${recorded.tree} is not the current ${current.tree}`);
   if (recorded.lock.sha256 !== current.lock.sha256) problems.push("bun.lock changed since the run");
-  if (recorded.inventory.sha256 !== current.inventory.sha256 ||
-      recorded.inventory.files.join("\n") !== current.inventory.files.join("\n")) problems.push("the experiment test inventory changed since the run");
-  if (recorded.bun !== current.bun) problems.push(`the run used Bun ${recorded.bun}, this is Bun ${current.bun}`);
+  if (
+    recorded.inventory.sha256 !== current.inventory.sha256 ||
+    recorded.inventory.files.join("\n") !== current.inventory.files.join("\n")
+  )
+    problems.push("the experiment test inventory changed since the run");
+  if (recorded.bun !== current.bun)
+    problems.push(`the run used Bun ${recorded.bun}, this is Bun ${current.bun}`);
   return problems;
 }
 
 /** Why `receipt` does not describe a clean complete run of `current`. Empty means it does. */
 export function receiptProblems(receipt: unknown, current: Candidate): string[] {
   const value = receipt as Partial<Receipt> | null;
-  if (!value || typeof value !== "object" || value.schema !== RECEIPT_SCHEMA || !value.candidate || !value.result) {
+  if (
+    !value ||
+    typeof value !== "object" ||
+    value.schema !== RECEIPT_SCHEMA ||
+    !value.candidate ||
+    !value.result
+  ) {
     return ["the receipt is not an experiment-tier receipt"];
   }
   const problems = candidateProblems(value.candidate, current);
   const { result } = value;
-  if (result.failures !== 0 || result.skipped !== 0) problems.push("the recorded run had failures or skips");
-  if (result.files !== current.inventory.files.length || !(result.tests > 0)) problems.push("the recorded run did not execute the complete inventory");
+  if (result.failures !== 0 || result.skipped !== 0)
+    problems.push("the recorded run had failures or skips");
+  if (result.files !== current.inventory.files.length || !(result.tests > 0))
+    problems.push("the recorded run did not execute the complete inventory");
   return problems;
 }
 
 /** The `bun test` run: through the root wrapper, so the offline preload applies. */
 export function experimentRunArgv(junit: string, bun: string = process.execPath): string[] {
-  return [bun, join(import.meta.dir, "test.ts"), `./${EXPERIMENT_ROOT}`, "--timeout", "30000",
-    "--reporter=junit", `--reporter-outfile=${junit}`];
+  return [
+    bun,
+    join(import.meta.dir, "test.ts"),
+    `./${EXPERIMENT_ROOT}`,
+    "--timeout",
+    "30000",
+    "--reporter=junit",
+    `--reporter-outfile=${junit}`,
+  ];
 }
 
 /**
@@ -183,8 +232,10 @@ export function experimentRunArgv(junit: string, bun: string = process.execPath)
 export function danglingBins(root: string): string[] {
   const dir = join(root, "node_modules/.bin");
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((name) => lstatSync(join(dir, name)).isSymbolicLink() && !existsSync(join(dir, name)))
-    .map((name) => `node_modules/.bin/${name}`).sort();
+  return readdirSync(dir)
+    .filter((name) => lstatSync(join(dir, name)).isSymbolicLink() && !existsSync(join(dir, name)))
+    .map((name) => `node_modules/.bin/${name}`)
+    .sort();
 }
 
 /** The reinstall that gives the harnesses runtime bytes they own. */
@@ -204,29 +255,36 @@ export function externallyHardlinked(root: string): string | undefined {
   const inodes = new Map<string, { path: string; seen: number; links: number }>();
   const walk = (dir: string) => {
     for (const name of readdirSync(dir)) {
-      const full = join(dir, name), stat = lstatSync(full);
+      const full = join(dir, name),
+        stat = lstatSync(full);
       if (stat.isDirectory()) walk(full);
       else if (stat.isFile()) {
-        const key = `${stat.dev}:${stat.ino}`, entry = inodes.get(key);
+        const key = `${stat.dev}:${stat.ino}`,
+          entry = inodes.get(key);
         if (entry) entry.seen++;
         else inodes.set(key, { path: full, seen: 1, links: stat.nlink });
       }
     }
   };
   walk(top);
-  for (const entry of inodes.values()) if (entry.links > entry.seen) return entry.path.slice(root.length + 1);
+  for (const entry of inodes.values())
+    if (entry.links > entry.seen) return entry.path.slice(root.length + 1);
   return undefined;
 }
 
-export function missingTools(which: (name: string) => string | null = (name) => Bun.which(name)): string[] {
+export function missingTools(
+  which: (name: string) => string | null = (name) => Bun.which(name),
+): string[] {
   return REQUIRED_TOOLS.filter((name) => !which(name));
 }
 
 async function main(): Promise<number> {
   const root = resolve(import.meta.dir, "..");
   if (process.argv.length > 2) {
-    console.error("test:experiments takes no arguments: it runs the complete tier. " +
-      "To run part of it, use `bun run test experiments/<file>` (no receipt is recorded).");
+    console.error(
+      "test:experiments takes no arguments: it runs the complete tier. " +
+        "To run part of it, use `bun run test experiments/<file>` (no receipt is recorded).",
+    );
     return 2;
   }
   const receiptPath = join(root, RECEIPT_PATH);
@@ -235,23 +293,42 @@ async function main(): Promise<number> {
   rmSync(receiptPath, { force: true });
   const missing = missingTools();
   if (missing.length) {
-    console.error(`Experiment tier refused: missing ${missing.join(", ")}. These tests need them; none may be skipped.`);
+    console.error(
+      `Experiment tier refused: missing ${missing.join(", ")}. These tests need them; none may be skipped.`,
+    );
     return 1;
   }
   const dangling = danglingBins(root);
   if (dangling.length) {
-    console.error(`Experiment tier refused: the workspace is not built (${dangling.join(", ")} dangle). Run \`bun run build\` first.`);
+    console.error(
+      `Experiment tier refused: the workspace is not built (${dangling.join(", ")} dangle). Run \`bun run build\` first.`,
+    );
     return 1;
   }
   const linked = externallyHardlinked(root);
   if (linked) {
-    console.error(`Experiment tier refused: node_modules is hard-linked to Bun's cache (${linked}), which the ` +
-      `offline harnesses reject. Preserve evidence and move aside the owned node_modules, then prepare the same lock: ${COPY_INSTALL}`);
+    console.error(
+      `Experiment tier refused: node_modules is hard-linked to Bun's cache (${linked}), which the ` +
+        `offline harnesses reject. Preserve evidence and move aside the owned node_modules, then prepare the same lock: ${COPY_INSTALL}`,
+    );
     return 1;
   }
-  const namespace = Bun.spawnSync(["bwrap", "--unshare-net", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "/usr/bin/true"]);
+  const namespace = Bun.spawnSync([
+    "bwrap",
+    "--unshare-net",
+    "--ro-bind",
+    "/",
+    "/",
+    "--proc",
+    "/proc",
+    "--dev",
+    "/dev",
+    "/usr/bin/true",
+  ]);
   if (namespace.exitCode !== 0) {
-    console.error("Experiment tier refused: user/network namespaces are not permitted here; the offline launchers need them.");
+    console.error(
+      "Experiment tier refused: user/network namespaces are not permitted here; the offline launchers need them.",
+    );
     return 1;
   }
   // The JUnit report stays outside the checkout: failure messages carry
@@ -266,29 +343,45 @@ async function main(): Promise<number> {
 
 async function runTier(root: string, receiptPath: string, junitPath: string): Promise<number> {
   const before = candidate(root);
-  console.log(`Experiment tier: ${before.inventory.files.length} files under ${EXPERIMENT_ROOT}/, tree ${before.tree}, HEAD ${before.head}.`);
+  console.log(
+    `Experiment tier: ${before.inventory.files.length} files under ${EXPERIMENT_ROOT}/, tree ${before.tree}, HEAD ${before.head}.`,
+  );
   // CI=true makes Bun fail a file containing test.only, which would otherwise
   // hide that file's other tests from both the run and the report.
-  const proc = Bun.spawn(experimentRunArgv(junitPath), { cwd: root, stdio: ["inherit", "inherit", "inherit"],
-    env: { ...process.env, CI: "true" } });
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => proc.kill(signal));
+  const proc = Bun.spawn(experimentRunArgv(junitPath), {
+    cwd: root,
+    stdio: ["inherit", "inherit", "inherit"],
+    env: { ...process.env, CI: "true" },
+  });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+    process.on(signal, () => proc.kill(signal));
   const exitCode = await proc.exited;
   let result: TierResult;
   try {
     result = { exitCode, ...readJunit(readFileSync(junitPath, "utf8")) };
   } catch (error) {
-    console.error(`Experiment tier failed: ${error instanceof Error ? error.message : String(error)} (bun test exited ${exitCode}).`);
+    console.error(
+      `Experiment tier failed: ${error instanceof Error ? error.message : String(error)} (bun test exited ${exitCode}).`,
+    );
     return exitCode || 1;
   }
   const problems = runProblems(before, result, candidate(root));
   if (problems.length) {
-    console.error(`Experiment tier failed; no receipt recorded:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);
+    console.error(
+      `Experiment tier failed; no receipt recorded:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`,
+    );
     return exitCode || 1;
   }
-  const receipt: Receipt = { schema: RECEIPT_SCHEMA, candidate: before,
-    result: { files: result.files.length, tests: result.tests, failures: 0, skipped: 0 }, recordedAt: new Date().toISOString() };
+  const receipt: Receipt = {
+    schema: RECEIPT_SCHEMA,
+    candidate: before,
+    result: { files: result.files.length, tests: result.tests, failures: 0, skipped: 0 },
+    recordedAt: new Date().toISOString(),
+  };
   writeFileSync(receiptPath, JSON.stringify(receipt, null, 2) + "\n");
-  console.log(`Experiment tier passed: ${result.tests} tests in ${result.files.length} files. Receipt: ${RECEIPT_PATH}.`);
+  console.log(
+    `Experiment tier passed: ${result.tests} tests in ${result.files.length} files. Receipt: ${RECEIPT_PATH}.`,
+  );
   return 0;
 }
 

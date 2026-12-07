@@ -13,21 +13,37 @@ const HELPER = resolve(import.meta.dir, "helpers/temp.ts");
 const PRELOAD = resolve(import.meta.dir, "../scripts/test-network-child-preload.ts");
 const tempDir = tempDirs();
 const scratches: string[] = [];
-afterEach(() => { for (const dir of scratches.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => {
+  for (const dir of scratches.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 /** Run one child test file under Bun's runner and the repository's child preload. */
 async function child(body: string) {
   const scratch = mkdtempSync(join(tmpdir(), "temp-helper-parent-"));
   scratches.push(scratch);
-  writeFileSync(join(scratch, "temp-child.test.ts"), `import { expect, test } from "bun:test";
+  writeFileSync(
+    join(scratch, "temp-child.test.ts"),
+    `import { expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDirs } from ${JSON.stringify(HELPER)};
 ${body}
-`);
-  const run = Bun.spawn([process.execPath, "test", "--preload", PRELOAD, "./temp-child.test.ts"], { cwd: scratch, stdout: "pipe", stderr: "pipe" });
-  const [code, stdout, stderr] = await Promise.all([run.exited, new Response(run.stdout).text(), new Response(run.stderr).text()]);
-  const dirs = stdout.split("\n").filter((line) => line.startsWith("TEMP_DIR ")).map((line) => line.slice("TEMP_DIR ".length));
+`,
+  );
+  const run = Bun.spawn([process.execPath, "test", "--preload", PRELOAD, "./temp-child.test.ts"], {
+    cwd: scratch,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [code, stdout, stderr] = await Promise.all([
+    run.exited,
+    new Response(run.stdout).text(),
+    new Response(run.stderr).text(),
+  ]);
+  const dirs = stdout
+    .split("\n")
+    .filter((line) => line.startsWith("TEMP_DIR "))
+    .map((line) => line.slice("TEMP_DIR ".length));
   return { code, dirs, output: stdout + stderr };
 }
 
@@ -76,7 +92,8 @@ test("the second still finds it", () => { expect(existsSync(kept)).toBe(true); }
       const dir = tempDir("temp-helper-redirected-");
       expect(dirname(dir)).toBe(redirected);
     } finally {
-      if (saved === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = saved;
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
     }
   });
 });

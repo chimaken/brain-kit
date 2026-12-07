@@ -78,9 +78,11 @@ function withoutUploadImages(line: string): string {
       if (
         url.protocol === "https:" &&
         url.host === UPLOAD_HOST &&
-        !url.username && !url.password &&
+        !url.username &&
+        !url.password &&
         url.pathname.startsWith("/gh/")
-      ) return "";
+      )
+        return "";
     } catch {
       // Malformed URLs remain subject to the same personal-string scan.
     }
@@ -88,11 +90,7 @@ function withoutUploadImages(line: string): string {
   });
 }
 
-export function scanText(
-  file: string,
-  text: string,
-  options: ScanTextOptions = {},
-): Finding[] {
+export function scanText(file: string, text: string, options: ScanTextOptions = {}): Finding[] {
   const pattern = leakagePattern();
   const findings: Finding[] = [];
   const lines = text.split("\n");

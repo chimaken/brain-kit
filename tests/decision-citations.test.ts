@@ -65,26 +65,39 @@ describe("all documentation", () => {
     for (const file of ["AGENTS.md", "docs/decisions/README.md", "scripts/check-citations.ts"]) {
       const text = readFileSync(join(ROOT, file), "utf8");
       const example = text.match(/\(`enforcementHook`, `[^`]+`\)/)?.[0];
-      expect({ file, example }).toEqual({ file, example: "(`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts`)" });
+      expect({ file, example }).toEqual({
+        file,
+        example: "(`enforcementHook`, `packages/ui-backend-claude/src/permission-hooks.ts`)",
+      });
       const [report] = checkRecords([{ doc: file, body: example! }], undefined, {});
       expect({ file, verdict: report.verdict.kind }).toEqual({ file, verdict: "anchored" });
     }
   });
 
   test("bun run lint runs the checker on every PR, which accepts the root lint passes", () => {
-    expect(readFileSync(join(ROOT, "scripts/lint.ts"), "utf8"), "CITATIONS_IN_LINT").toContain('"check-citations.ts"');
-    const run = Bun.spawnSync([process.execPath, join(ROOT, "scripts/check-citations.ts"), ROOT], { cwd: ROOT });
+    expect(readFileSync(join(ROOT, "scripts/lint.ts"), "utf8"), "CITATIONS_IN_LINT").toContain(
+      '"check-citations.ts"',
+    );
+    const run = Bun.spawnSync([process.execPath, join(ROOT, "scripts/check-citations.ts"), ROOT], {
+      cwd: ROOT,
+    });
     expect(run.stdout.toString().trim()).toBe(summarize(checkRecords()).join("\n").trim());
   });
 });
 
 describe("a symbol-only citation", () => {
   test("passes while its file contains the anchor", () => {
-    expect(check("(`enforcementHook`, `src/hooks.ts`)").map((r) => r.verdict), "SYMBOL_CITATION_PASSES").toEqual([{ kind: "anchored", file: "src/hooks.ts" }]);
+    expect(
+      check("(`enforcementHook`, `src/hooks.ts`)").map((r) => r.verdict),
+      "SYMBOL_CITATION_PASSES",
+    ).toEqual([{ kind: "anchored", file: "src/hooks.ts" }]);
   });
 
   test("still passes when lines are inserted above the symbol", () => {
-    const shifted = SOURCE.replace("export function enforcementHook", "\n\n\nexport function enforcementHook");
+    const shifted = SOURCE.replace(
+      "export function enforcementHook",
+      "\n\n\nexport function enforcementHook",
+    );
     const [report] = check("(`enforcementHook`, `src/hooks.ts`)", { "src/hooks.ts": shifted });
     expect(report.verdict.kind, "MOVED_CODE_KEEPS_SYMBOL_CITATION").toBe("anchored");
   });
@@ -92,10 +105,15 @@ describe("a symbol-only citation", () => {
   test("goes red when the anchor is renamed or deleted", () => {
     const renamed = SOURCE.replace("enforcementHook", "permissionHook");
     const reports = check("(`enforcementHook`, `src/hooks.ts`)", { "src/hooks.ts": renamed });
-    expect(reports.map((r) => r.verdict), "RENAMED_ANCHOR_FAILS").toEqual([{ kind: "missing", file: "src/hooks.ts" }]);
+    expect(
+      reports.map((r) => r.verdict),
+      "RENAMED_ANCHOR_FAILS",
+    ).toEqual([{ kind: "missing", file: "src/hooks.ts" }]);
     const [report] = reports;
     expect(failsCheck(report)).toBe(true);
-    expect(describeReport(report)).toContain("names `enforcementHook`, which src/hooks.ts no longer contains");
+    expect(describeReport(report)).toContain(
+      "names `enforcementHook`, which src/hooks.ts no longer contains",
+    );
   });
 
   test("goes red when the file moves", () => {
@@ -139,7 +157,10 @@ describe("a symbol-only citation", () => {
       expect({ body, reports: check(body) }).toEqual({ body, reports: [] });
     }
     // Code that merely looks dotted still anchors.
-    expect(check("(`redMain.name`, `src/hooks.ts`)", { "src/hooks.ts": "redMain.name\n" })[0]?.verdict.kind).toBe("anchored");
+    expect(
+      check("(`redMain.name`, `src/hooks.ts`)", { "src/hooks.ts": "redMain.name\n" })[0]?.verdict
+        .kind,
+    ).toBe("anchored");
   });
 
   test("a dotted name that is no file is prose, not a citation", () => {
@@ -150,7 +171,10 @@ describe("a symbol-only citation", () => {
 describe("a line citation", () => {
   test("into a live file fails, and says how to cite the symbol", () => {
     const reports = check("(`enforcementHook`, `src/hooks.ts:2-4`)");
-    expect(reports.map((r) => r.verdict), "LIVE_LINE_CITATION_FAILS").toEqual([{ kind: "line", file: "src/hooks.ts", found: [2] }]);
+    expect(
+      reports.map((r) => r.verdict),
+      "LIVE_LINE_CITATION_FAILS",
+    ).toEqual([{ kind: "line", file: "src/hooks.ts", found: [2] }]);
     const [report] = reports;
     expect(failsCheck(report)).toBe(true);
     expect(describeReport(report)).toContain("cite the symbol instead: (`anchor`, `src/hooks.ts`)");
@@ -158,11 +182,20 @@ describe("a line citation", () => {
   });
 
   test("fails however its range is written, and names what --write cannot fix", () => {
-    for (const body of ["(`export function`, `src/hooks.ts:2,6`)", "(`mutatingHook`, `src/hooks.ts:\n6`)", "See `src/hooks.ts:2`."]) {
-      expect({ body, kinds: check(body).map((r) => r.verdict.kind) }).toEqual({ body, kinds: ["line"] });
+    for (const body of [
+      "(`export function`, `src/hooks.ts:2,6`)",
+      "(`mutatingHook`, `src/hooks.ts:\n6`)",
+      "See `src/hooks.ts:2`.",
+    ]) {
+      expect({ body, kinds: check(body).map((r) => r.verdict.kind) }).toEqual({
+        body,
+        kinds: ["line"],
+      });
     }
     expect(describeReport(check("See `src/hooks.ts:2`.")[0])).toContain("it names no anchor");
-    expect(describeReport(check("(`gone`, `src/hooks.ts:2`)")[0])).toContain("its anchor `gone` is not in the file");
+    expect(describeReport(check("(`gone`, `src/hooks.ts:2`)")[0])).toContain(
+      "its anchor `gone` is not in the file",
+    );
   });
 
   test("a bare `:line` continues the file cited before it", () => {
@@ -188,13 +221,19 @@ describe("a GitHub permalink pinned to a full commit SHA", () => {
       `See [upstream](https://github.com/oven-sh/bun/blob/${SHA}/src/cli.zig#L12-L20).`,
     ]) {
       const reports = check(body);
-      expect({ body, kinds: reports.map((r) => r.verdict.kind), fails: reports.map(failsCheck) }).toEqual({ body, kinds: ["pinned"], fails: [false] });
+      expect({
+        body,
+        kinds: reports.map((r) => r.verdict.kind),
+        fails: reports.map(failsCheck),
+      }).toEqual({ body, kinds: ["pinned"], fails: [false] });
     }
   });
 
   test("a branch or short SHA is not pinned", () => {
     for (const ref of ["main", SHA.slice(0, 12)]) {
-      const [report] = check(`See [the hook](https://github.com/schlessera/brain-kit/blob/${ref}/src/hooks.ts#L2).`);
+      const [report] = check(
+        `See [the hook](https://github.com/schlessera/brain-kit/blob/${ref}/src/hooks.ts#L2).`,
+      );
       expect({ ref, kind: report.verdict.kind }).toEqual({ ref, kind: "unanchored" });
     }
   });
@@ -202,10 +241,18 @@ describe("a GitHub permalink pinned to a full commit SHA", () => {
   test("into a private repository fails, whatever an exception says", () => {
     for (const repo of ["brain-ui", "brain", "Brain-UI"]) {
       const url = `https://github.com/schlessera/${repo}/blob/${SHA}/Dockerfile#L12`;
-      const reports = checkRecords([{ doc: "docs/decisions/x.md", body: `See [it](${url}).` }], tree({}), {
-        [`docs/decisions/x.md|${url}`]: "tried to excuse it",
-      });
-      expect({ repo, kinds: reports.map((r) => r.verdict.kind), fails: reports.map(failsCheck) }).toEqual({ repo, kinds: ["private"], fails: [true] });
+      const reports = checkRecords(
+        [{ doc: "docs/decisions/x.md", body: `See [it](${url}).` }],
+        tree({}),
+        {
+          [`docs/decisions/x.md|${url}`]: "tried to excuse it",
+        },
+      );
+      expect({
+        repo,
+        kinds: reports.map((r) => r.verdict.kind),
+        fails: reports.map(failsCheck),
+      }).toEqual({ repo, kinds: ["private"], fails: [true] });
     }
   });
 
@@ -233,7 +280,9 @@ describe("what the check cannot verify is reported, not skipped", () => {
   });
 
   test("a citation into a public repository of the project is accepted, not verified (#303)", () => {
-    const [report] = check("(`entrypoint`, `[brain-hosting-template] scripts/entrypoint.sh:59-85`)");
+    const [report] = check(
+      "(`entrypoint`, `[brain-hosting-template] scripts/entrypoint.sh:59-85`)",
+    );
     expect(report.verdict).toEqual({ kind: "external", repo: "brain-hosting-template" });
     expect(failsCheck(report)).toBe(false);
     const [template] = check("(`init`, `[brain-template] brain.config.ts:3`)");
@@ -265,16 +314,28 @@ describe("what the check cannot verify is reported, not skipped", () => {
   });
 
   test("a private citation in any spelling fails even with an exception (#303)", () => {
-    for (const text of ["[brain-ui]Dockerfile:12", "[brain-ui](Dockerfile:12)", "[Brain] notes/x.md:1"]) {
-      const reports = checkRecords([{ doc: "docs/decisions/x.md", body: `(\`a\`, \`${text}\`)` }], tree({}), {
-        [`docs/decisions/x.md|${text}`]: "tried to excuse it",
-      });
+    for (const text of [
+      "[brain-ui]Dockerfile:12",
+      "[brain-ui](Dockerfile:12)",
+      "[Brain] notes/x.md:1",
+    ]) {
+      const reports = checkRecords(
+        [{ doc: "docs/decisions/x.md", body: `(\`a\`, \`${text}\`)` }],
+        tree({}),
+        {
+          [`docs/decisions/x.md|${text}`]: "tried to excuse it",
+        },
+      );
       expect({ text, fails: reports.map(failsCheck) }).toEqual({ text, fails: [true] });
     }
   });
 
   test("a bracket that names no repository of the project is not a citation into one (#303)", () => {
-    for (const span of ["`[data-x] { flex:1 }`", "`[server] http://localhost:3000`", "`[x] foo:1`"]) {
+    for (const span of [
+      "`[data-x] { flex:1 }`",
+      "`[server] http://localhost:3000`",
+      "`[x] foo:1`",
+    ]) {
       const kinds = check(`See ${span}.`).map((r) => r.verdict.kind);
       expect({ span, private: kinds.includes("private") || kinds.includes("external") }).toEqual({
         span,
@@ -293,7 +354,10 @@ describe("what the check cannot verify is reported, not skipped", () => {
       "git@github.com:schlessera/brain-template.git",
     ]) {
       const kinds = check(`(\`init\`, \`[${prefix}] brain.config.ts:3\`)`).map((r) => r.verdict);
-      expect({ prefix, kinds }).toEqual({ prefix, kinds: [{ kind: "external", repo: "brain-template" }] });
+      expect({ prefix, kinds }).toEqual({
+        prefix,
+        kinds: [{ kind: "external", repo: "brain-template" }],
+      });
     }
     const [spaced] = check("(`init`, `[brain-template] docs/a file.md:3`)");
     expect(spaced.verdict.kind).toBe("external");
@@ -487,14 +551,16 @@ describe("what the check cannot verify is reported, not skipped", () => {
 
   test("an extensionless file name counts when the file exists, and CSS does not", () => {
     const files = { "src/hooks.ts": SOURCE, "hooks/post-commit": "#!/bin/sh\n" };
-    expect(check("See `post-commit:12`.", files).map((r) => r.verdict.kind)).toEqual(["unresolved"]);
+    expect(check("See `post-commit:12`.", files).map((r) => r.verdict.kind)).toEqual([
+      "unresolved",
+    ]);
     expect(check("See `flex-shrink:0` and `gap:10`.", files)).toEqual([]);
   });
 
   test("a URL with a port is not a citation", () => {
-    expect(check("Serve on `http://localhost:6006/mcp` or `https://example.invalid:8443/x`.")).toEqual(
-      [],
-    );
+    expect(
+      check("Serve on `http://localhost:6006/mcp` or `https://example.invalid:8443/x`."),
+    ).toEqual([]);
   });
 
   test("a bare host and port in log text is not a citation", () => {
@@ -506,9 +572,9 @@ describe("what the check cannot verify is reported, not skipped", () => {
   });
 
   test("a ratio or a port is not a citation", () => {
-    expect(check("Contrast is 4.5:1 in prose, `localhost:6006/mcp` and `width:100%` in code.")).toEqual(
-      [],
-    );
+    expect(
+      check("Contrast is 4.5:1 in prose, `localhost:6006/mcp` and `width:100%` in code."),
+    ).toEqual([]);
   });
 
   test("a listed exception is carried with its reason, not turned into a pass", () => {
@@ -559,22 +625,29 @@ describe("--write converts line citations to symbol-only form", () => {
       tree({ "src/hooks.ts": SOURCE }),
       { "docs/decisions/x.md|src/hooks.ts:2": "describes the hook before #1" },
     );
-    expect(result.records[0]!.body, "CONVERTS_ONLY_ANCHORED_LINE_CITATIONS").toBe([
-      "Range: (`enforcementHook`, `src/hooks.ts`).",
-      "Continuation: (`mutatingHook`, `src/hooks.ts`).",
-      "Short and wrapped: (`export function`, `hooks.ts`).",
-      "Excepted: (`enforcementHook`, `src/hooks.ts:2`).",
-      "Gone: (`retiredHook`, `src/hooks.ts:9`).",
-      "No anchor: `src/hooks.ts:6`.",
-      "Already symbol-only: (`mutatingHook`, `src/hooks.ts`).",
-    ].join("\n"));
+    expect(result.records[0]!.body, "CONVERTS_ONLY_ANCHORED_LINE_CITATIONS").toBe(
+      [
+        "Range: (`enforcementHook`, `src/hooks.ts`).",
+        "Continuation: (`mutatingHook`, `src/hooks.ts`).",
+        "Short and wrapped: (`export function`, `hooks.ts`).",
+        "Excepted: (`enforcementHook`, `src/hooks.ts:2`).",
+        "Gone: (`retiredHook`, `src/hooks.ts:9`).",
+        "No anchor: `src/hooks.ts:6`.",
+        "Already symbol-only: (`mutatingHook`, `src/hooks.ts`).",
+      ].join("\n"),
+    );
     expect(result.rewrites.map((r) => [r.line, r.before, r.after])).toEqual([
       [1, "src/hooks.ts:2-4", "src/hooks.ts"],
       [2, ":6", "src/hooks.ts"],
       [3, "hooks.ts: 2,6", "hooks.ts"],
     ]);
-    expect(result.reportsAfter.filter((r) => r.citation.symbol).map((r) => r.verdict.kind)).toEqual(["anchored", "anchored", "anchored", "anchored"]);
-    expect(result.reportsAfter.filter(failsCheck).map((r) => r.citation.text)).toEqual(["src/hooks.ts:9", "src/hooks.ts:6"]);
+    expect(result.reportsAfter.filter((r) => r.citation.symbol).map((r) => r.verdict.kind)).toEqual(
+      ["anchored", "anchored", "anchored", "anchored"],
+    );
+    expect(result.reportsAfter.filter(failsCheck).map((r) => r.citation.text)).toEqual([
+      "src/hooks.ts:9",
+      "src/hooks.ts:6",
+    ]);
   });
 
   test("the command rewrites files on disk and exits 0 only when nothing fails", () => {
@@ -582,12 +655,19 @@ describe("--write converts line citations to symbol-only form", () => {
     tempDirs.push(dir);
     mkdirSync(join(dir, "docs/decisions"), { recursive: true });
     mkdirSync(join(dir, "src"), { recursive: true });
-    writeFileSync(join(dir, "src/voyage.ts"), ["// 1", "export function sailHome() {", "  return 'Ithaca';", "}"].join("\n") + "\n");
+    writeFileSync(
+      join(dir, "src/voyage.ts"),
+      ["// 1", "export function sailHome() {", "  return 'Ithaca';", "}"].join("\n") + "\n",
+    );
     const docPath = join(dir, "docs/decisions/voyage.md");
     writeFileSync(docPath, "See (`sailHome`, `src/voyage.ts:2-4`).\n");
     expect(Bun.spawnSync(["git", "init", "--quiet"], { cwd: dir }).exitCode).toBe(0);
     const run = (...args: string[]) =>
-      Bun.spawnSync([process.execPath, join(ROOT, "scripts/check-citations.ts"), ...args], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
+      Bun.spawnSync([process.execPath, join(ROOT, "scripts/check-citations.ts"), ...args], {
+        cwd: ROOT,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
 
     const read = run("--root", dir);
     expect(read.exitCode, "READ_ONLY_EXITS_1_ON_A_LINE_CITATION").toBe(1);

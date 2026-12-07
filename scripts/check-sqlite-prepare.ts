@@ -40,34 +40,43 @@ import ts from "typescript";
 import { declarationOf } from "./lib/scope";
 import { parse, treeFiles } from "./lib/source";
 
-export interface Allowed { file: string; match: RegExp; reason: string }
+export interface Allowed {
+  file: string;
+  match: RegExp;
+  reason: string;
+}
 
 /** The `prepare` sites that stay on `prepare`, each matched by its SQL argument's text. */
 export const ALLOWED: readonly Allowed[] = [
   {
     file: "packages/ui-server/src/drafts/store.ts",
-    match: /^"SELECT draft_id, session_id, revision, text, attachment_ids, file_ids, outgoing_snapshots, updated_at, deleted_at FROM session_drafts WHERE draft_id = \?"$/,
+    match:
+      /^"SELECT draft_id, session_id, revision, text, attachment_ids, file_ids, outgoing_snapshots, updated_at, deleted_at FROM session_drafts WHERE draft_id = \?"$/,
     reason: "selectDraft: created once per draft store and kept for its lifetime",
   },
   {
     file: "packages/ui-server/src/drafts/store.ts",
-    match: /^"SELECT attachment_id, mime, name, bytes, size_bytes, attached FROM session_draft_attachments WHERE draft_id = \?"$/,
+    match:
+      /^"SELECT attachment_id, mime, name, bytes, size_bytes, attached FROM session_draft_attachments WHERE draft_id = \?"$/,
     reason: "selectAttachments: created once per draft store and kept for its lifetime",
   },
   {
     file: "packages/ui-server/src/drafts/store.ts",
-    match: /^"SELECT attachment_id, size_bytes, attached FROM session_draft_attachments WHERE draft_id = \?"$/,
+    match:
+      /^"SELECT attachment_id, size_bytes, attached FROM session_draft_attachments WHERE draft_id = \?"$/,
     reason: "selectAttachmentSizes: created once per draft store and kept for its lifetime",
   },
   {
     file: "packages/ui-server/src/inbox/snapshot.ts",
     match: /^`INSERT INTO "\$\{row\.name\}" VALUES/,
-    reason: "SQL built per table name and column count, on a throwaway copy database closed after the export",
+    reason:
+      "SQL built per table name and column count, on a throwaway copy database closed after the export",
   },
   {
     file: "packages/ui-server/src/db/client.ts",
     match: /^journal\s*\?\s*`INSERT INTO \$\{JOURNAL_MIGRATIONS_TABLE\}/,
-    reason: "the migration receipt insert: runs once per migration file while the database opens, never again on that connection",
+    reason:
+      "the migration receipt insert: runs once per migration file while the database opens, never again on that connection",
   },
   {
     file: "packages/ui-server/src/ws/chat-store-cleanup.ts",
@@ -83,14 +92,27 @@ export const ALLOWED: readonly Allowed[] = [
 
 const SCOPE = "packages/ui-server/src/**/*.{ts,tsx}";
 
-export interface Site { file: string; line: number; column: number; sql: string }
-export interface Finding extends Site { message: string }
+export interface Site {
+  file: string;
+  line: number;
+  column: number;
+  sql: string;
+}
+export interface Finding extends Site {
+  message: string;
+}
 
 /** Strip parentheses and `as`/`satisfies`/`!` wrappers from an expression. */
 function unwrap(node: ts.Expression): ts.Expression {
   for (;;) {
-    if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) ||
-      ts.isNonNullExpression(node) || ts.isTypeAssertionExpression(node)) node = node.expression;
+    if (
+      ts.isParenthesizedExpression(node) ||
+      ts.isAsExpression(node) ||
+      ts.isSatisfiesExpression(node) ||
+      ts.isNonNullExpression(node) ||
+      ts.isTypeAssertionExpression(node)
+    )
+      node = node.expression;
     else return node;
   }
 }
@@ -105,8 +127,16 @@ const SQL_NAME = /sql/i;
  */
 function constInitializer(use: ts.Identifier): ts.Expression | null {
   const declaration = declarationOf(use);
-  if (!declaration || !ts.isVariableDeclaration(declaration) || !ts.isVariableDeclarationList(declaration.parent)) return null;
-  const plainConst = declaration.parent.flags & ts.NodeFlags.Const && ts.isIdentifier(declaration.name) && declaration.initializer;
+  if (
+    !declaration ||
+    !ts.isVariableDeclaration(declaration) ||
+    !ts.isVariableDeclarationList(declaration.parent)
+  )
+    return null;
+  const plainConst =
+    declaration.parent.flags & ts.NodeFlags.Const &&
+    ts.isIdentifier(declaration.name) &&
+    declaration.initializer;
   return plainConst ? declaration.initializer! : null;
 }
 
@@ -117,7 +147,12 @@ function constInitializer(use: ts.Identifier): ts.Expression | null {
 function isSqlText(node: ts.Expression, seen = new Set<ts.Expression>()): boolean {
   const sql = (next: ts.Expression) => isSqlText(next, seen);
   node = unwrap(node);
-  if (ts.isStringLiteralLike(node) || ts.isTemplateExpression(node) || ts.isTaggedTemplateExpression(node)) return true;
+  if (
+    ts.isStringLiteralLike(node) ||
+    ts.isTemplateExpression(node) ||
+    ts.isTaggedTemplateExpression(node)
+  )
+    return true;
   if (ts.isConditionalExpression(node)) return sql(node.whenTrue) || sql(node.whenFalse);
   if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.PlusToken) {
     return sql(node.left) || sql(node.right);
@@ -132,7 +167,8 @@ function isSqlText(node: ts.Expression, seen = new Set<ts.Expression>()): boolea
   }
   if (ts.isPropertyAccessExpression(node)) return SQL_NAME.test(node.name.text);
   // `sql.replace(…)`, `SQL.trim()`: a string method called on SQL text.
-  if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) return sql(node.expression.expression);
+  if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression))
+    return sql(node.expression.expression);
   return false;
 }
 
@@ -141,10 +177,22 @@ function sqlPrepareSites(file: string, text: string): Site[] {
   const source = parse(file, text);
   const sites: Site[] = [];
   const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === "prepare" && node.arguments.length > 0 && isSqlText(node.arguments[0]!)) {
-      const { line, character } = source.getLineAndCharacterOfPosition(node.expression.name.getStart(source));
-      sites.push({ file, line: line + 1, column: character + 1, sql: node.arguments[0]!.getText(source) });
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "prepare" &&
+      node.arguments.length > 0 &&
+      isSqlText(node.arguments[0]!)
+    ) {
+      const { line, character } = source.getLineAndCharacterOfPosition(
+        node.expression.name.getStart(source),
+      );
+      sites.push({
+        file,
+        line: line + 1,
+        column: character + 1,
+        sql: node.arguments[0]!.getText(source),
+      });
     }
     ts.forEachChild(node, visit);
   };
@@ -152,21 +200,35 @@ function sqlPrepareSites(file: string, text: string): Site[] {
   return sites;
 }
 
-export interface Result { findings: Finding[]; allowed: (Site & { reason: string })[]; unmatched: Allowed[] }
+export interface Result {
+  findings: Finding[];
+  allowed: (Site & { reason: string })[];
+  unmatched: Allowed[];
+}
 
 /** Checks `files` (path → text) against `allow`. */
-export function check(files: ReadonlyMap<string, string>, allow: readonly Allowed[] = ALLOWED): Result {
-  const findings: Finding[] = [], allowed: Result["allowed"] = [];
+export function check(
+  files: ReadonlyMap<string, string>,
+  allow: readonly Allowed[] = ALLOWED,
+): Result {
+  const findings: Finding[] = [],
+    allowed: Result["allowed"] = [];
   const matched = new Map<Allowed, number>();
   for (const [file, text] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
     for (const site of sqlPrepareSites(file, text)) {
-      const entry = allow.find((candidate) => candidate.file === file && candidate.match.test(site.sql));
+      const entry = allow.find(
+        (candidate) => candidate.file === file && candidate.match.test(site.sql),
+      );
       if (entry) {
         matched.set(entry, (matched.get(entry) ?? 0) + 1);
         allowed.push({ ...site, reason: entry.reason });
       } else {
-        findings.push({ ...site, message: "db.prepare() compiles its SQL on every call — use db.query(), which " +
-          "compiles a fixed SQL string once per connection, or add the site to ALLOWED with its reason" });
+        findings.push({
+          ...site,
+          message:
+            "db.prepare() compiles its SQL on every call — use db.query(), which " +
+            "compiles a fixed SQL string once per connection, or add the site to ALLOWED with its reason",
+        });
       }
     }
   }
@@ -177,7 +239,8 @@ export function check(files: ReadonlyMap<string, string>, allow: readonly Allowe
 
 export function scanTree(root: string): Result {
   const files = new Map<string, string>();
-  for (const file of treeFiles(root, SCOPE)) files.set(file, readFileSync(resolve(root, file), "utf8"));
+  for (const file of treeFiles(root, SCOPE))
+    files.set(file, readFileSync(resolve(root, file), "utf8"));
   const result = check(files);
   // An entry whose file is gone is stale too.
   for (const entry of ALLOWED) if (!files.has(entry.file)) result.unmatched.push(entry);
@@ -187,9 +250,12 @@ export function scanTree(root: string): Result {
 /** The gate as `bun run lint` runs it: prints its findings, returns its exit code. */
 export function lintGate(root: string): number {
   const { findings, allowed, unmatched } = scanTree(root);
-  const where = (site: Site) => `${relative(root, resolve(root, site.file))}:${site.line}:${site.column}`;
+  const where = (site: Site) =>
+    `${relative(root, resolve(root, site.file))}:${site.line}:${site.column}`;
   if (findings.length === 0 && unmatched.length === 0) {
-    console.log("ui-server takes fixed-text SQLite statements from db.query(); the prepare() sites that stay:");
+    console.log(
+      "ui-server takes fixed-text SQLite statements from db.query(); the prepare() sites that stay:",
+    );
     for (const site of allowed) console.log(`  ${where(site)}: ${site.reason}`);
     return 0;
   }
@@ -198,10 +264,14 @@ export function lintGate(root: string): number {
     for (const f of findings) console.error(`  ${where(f)}: ${f.message}`);
   }
   if (unmatched.length) {
-    console.error("ALLOWED entries in scripts/check-sqlite-prepare.ts that do not match exactly one site:");
+    console.error(
+      "ALLOWED entries in scripts/check-sqlite-prepare.ts that do not match exactly one site:",
+    );
     for (const entry of unmatched) console.error(`  ${entry.file} ${entry.match}: ${entry.reason}`);
   }
-  console.error(`\n${findings.length + unmatched.length} finding(s); see scripts/check-sqlite-prepare.ts.`);
+  console.error(
+    `\n${findings.length + unmatched.length} finding(s); see scripts/check-sqlite-prepare.ts.`,
+  );
   return 1;
 }
 

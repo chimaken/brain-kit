@@ -6,11 +6,24 @@ export function frontmatterEngineSentinel(value: Record<string, unknown> = { sch
   const saved = Object.getOwnPropertyDescriptors(engines);
   const dispatched: string[] = [];
   for (const name of ["javascript", "js", "json", "coffee", "coffeescript", "cson", "odyssey"]) {
-    Object.defineProperty(engines, name, { configurable: true, writable: true, enumerable: true,
-      value: { parse: () => { dispatched.push(name); return structuredClone(value); } } });
+    Object.defineProperty(engines, name, {
+      configurable: true,
+      writable: true,
+      enumerable: true,
+      value: {
+        parse: () => {
+          dispatched.push(name);
+          return structuredClone(value);
+        },
+      },
+    });
   }
-  return { dispatched, restore() {
-    for (const name of Object.keys(engines)) if (!Object.hasOwn(saved, name)) delete engines[name];
-    Object.defineProperties(engines, saved);
-  } };
+  return {
+    dispatched,
+    restore() {
+      for (const name of Object.keys(engines))
+        if (!Object.hasOwn(saved, name)) delete engines[name];
+      Object.defineProperties(engines, saved);
+    },
+  };
 }

@@ -15,14 +15,16 @@ const ROOT = resolve(import.meta.dir, "..");
 const PACKAGES = join(ROOT, "packages");
 
 /** Every Node, Bun or stream call that writes a file in place. */
-const PLAIN_WRITE = /\b(writeFileSync|appendFileSync|writeFile|appendFile|createWriteStream)\s*\(|\bBun\.write\s*\(/;
+const PLAIN_WRITE =
+  /\b(writeFileSync|appendFileSync|writeFile|appendFile|createWriteStream)\s*\(|\bBun\.write\s*\(/;
 
 /**
  * Module sources that may still write in place, and why none of their writes
  * replaces a user document. Paths are relative to `packages/`.
  */
 const PLAIN_WRITERS: Record<string, string> = {
-  "module-travel/src/photo.ts": "writes an exclusive (`wx`) temporary file by descriptor, then links it into place; never a document in place",
+  "module-travel/src/photo.ts":
+    "writes an exclusive (`wx`) temporary file by descriptor, then links it into place; never a document in place",
 };
 
 function sources(dir: string): string[] {

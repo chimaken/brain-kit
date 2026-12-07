@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { parseCatalogue } from "../scripts/captures/catalogue.ts";
 
-const source = await Bun.file(new URL("../docs/process/feature-captures.md", import.meta.url)).text();
+const source = await Bun.file(
+  new URL("../docs/process/feature-captures.md", import.meta.url),
+).text();
 
 describe("canonical editorial capture source", () => {
   test("a missing marker cannot select an unrelated JSON fence", () => {
@@ -24,6 +26,10 @@ describe("canonical editorial capture source", () => {
       recipes: Array<{ id: string; readiness: { required_visible_text: string[] } }>;
     };
     expect(catalogue.recipes.length).toBe(9);
-    expect(catalogue.recipes.every((entry) => entry.id && entry.readiness.required_visible_text.length > 0)).toBe(true);
+    expect(
+      catalogue.recipes.every(
+        (entry) => entry.id && entry.readiness.required_visible_text.length > 0,
+      ),
+    ).toBe(true);
   });
 });
