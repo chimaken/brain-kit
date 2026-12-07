@@ -1,5 +1,9 @@
 # Server-side merge workflow and shared CI steps
 
+> **2026-12-07:** real merges now use `queue: max` FIFO queueing with server-side
+> clean-merge branch refresh for stale queued PRs, and dry runs use a per-run
+> concurrency group: [merge-queue.md](merge-queue.md).
+>
 > **2026-12-04:** the merge app's token also carries Actions write, for the
 > expedited fix path now in `merge.yml`:
 > [merge-workflow-expedited-fixes.md](merge-workflow-expedited-fixes.md).

@@ -1,9 +1,11 @@
 /**
- * The server-side merge (#5259, Re-ruling 10). `.github/workflows/merge.yml`
- * runs this from main's own code, one run at a time in its `merge-main`
- * concurrency group. It evaluates the gates `integrate.ts` evaluates
- * (`scripts/merge-gates.ts`) and
- * squash-merges the exact head with the merge app's token.
+ * The server-side merge (#5259, Re-ruling 10; #5620 queue and clean refresh).
+ * `.github/workflows/merge.yml` runs this from main's own code: real merges
+ * queue FIFO in `merge-main` (`queue: max`), while dry runs execute immediately
+ * in a per-run group. When `main` advances while a PR waits in the queue, a
+ * real merge refreshes the branch with a clean two-parent merge of `main`
+ * (`update-branch`, `expected_head_sha`), verifies its parents and tree, waits
+ * for fresh hosted checks and merges with the app token.
  *
  *   PR=<n> HEAD_SHA=<sha> ISSUES=owner/repo#N,... [CONFIRM=true | FIXES_MAIN_RUN=<run>] [MERGE_METHOD=squash|merge] [DRY_RUN=true] bun scripts/land.ts
  *
@@ -13,11 +15,12 @@
  * head's fast invariants, waits for them inside the merge queue, and records
  * the expedited squash on the red-main record.
  *
- * Reads use `GH_TOKEN` (the workflow's read-only token). Only the ready
- * transition and the merge use `BRAIN_MERGE_TOKEN`, the app installation token:
- * a push made with the workflow's own token starts no `push` run, and every
- * main gate reads the main-push `ci.yml` run. A dry run evaluates every gate,
- * prints what it would do, and writes nothing; it needs no app token.
+ * Reads use `GH_TOKEN` (the workflow's read-only token). Only branch refresh,
+ * the ready transition, expedited probe/record writes and the merge use
+ * `BRAIN_MERGE_TOKEN`, the app installation token: a write made with the
+ * workflow's own token starts no downstream workflow run, and every main gate
+ * reads those runs. A dry run evaluates every gate, prints what it would do,
+ * and writes nothing; it needs no app token.
  */
 import {
   verifyIntegrationProof as provedIntegration,
@@ -29,6 +32,7 @@ import {
   checkMilestones,
   exactMainCandidate,
   expeditedEvidence,
+  ordinaryMainCandidate,
   probeRuns,
   proofSystemRefusal,
   redMainRefusal,
@@ -49,8 +53,15 @@ import { gitResult } from "./lib/git";
 import { gh as runGh } from "./lib/gh";
 import type { API } from "./proof-api";
 
-/** How long a `CONFIRM` run waits for the candidate confirmation it requested, inside the workflow's 90-minute limit. */
+/** How long a `CONFIRM` run waits for the candidate confirmation it requested, inside the workflow's 105-minute limit. */
 export const CONFIRM_WAIT_MS = 75 * 60_000;
+/** How long a stale-base refresh waits for GitHub's async `update-branch` commit to land on the PR (#5620). */
+export const UPDATE_WAIT_MS = 2 * 60_000;
+const UPDATE_POLL_MS = 5_000;
+/** How long a refreshed head waits for GitHub to create its `contract.yml` or `ci.yml` runs after `update-branch` (#5620). */
+export const RUN_APPEAR_WAIT_MS = 3 * 60_000;
+/** How long a refreshed fast-lane head waits for its `synchronize` CI run to finish (#5620). */
+export const FAST_CI_WAIT_MS = 20 * 60_000;
 /**
  * How long a merge waits for GitHub to close the PR's closing issues. GitHub closes them
  * asynchronously after a merge, and skips them without an error when the merging app lacks
@@ -261,27 +272,64 @@ export async function runLand(io: LandIO): Promise<number> {
           `repos/${repository}/git/ref/heads/main?merge_clock=${io.now()}`,
         ),
       );
-    /** The candidate must still be the requested head on main's current tip. */
+    const initial = await ordinaryMainCandidate(ctx, request.pr);
+    if (initial.candidate.head !== request.head) {
+      throw new Error(
+        `PR #${request.pr} moved: its head is ${initial.candidate.head}, not the requested ${request.head}; dispatch again for the new head`,
+      );
+    }
+    let expectedHead = request.head;
+    /** The candidate must still be the expected head on main's current tip. */
     const live = async (): Promise<Candidate> => {
-      const desired = await exactMainCandidate(ctx, request.pr);
-      if (desired.head !== request.head)
+      const current = await exactMainCandidate(ctx, request.pr);
+      if (current.head !== expectedHead)
         throw new Error(
-          `PR #${request.pr} moved: its head is ${desired.head}, not the requested ${request.head}; dispatch again for the new head`,
+          `PR #${request.pr} moved: its head is ${current.head}, not the requested ${expectedHead}; dispatch again for the new head`,
         );
-      return desired;
+      return current;
     };
     const refuse = (refusal: string | null) => {
       if (refusal) throw new Error(refusal);
     };
+    const cleanTree = (candidate: Candidate, message: string) => {
+      for (const sha of [candidate.base, candidate.head])
+        if (!io.hasCommit(sha, store.root)) store.git(["fetch", "origin", sha]);
+      const merged = io.mergeTree(candidate.base, candidate.head, store.root);
+      const sha = merged.stdout.split("\n")[0]?.trim() ?? "";
+      if (merged.exitCode !== 0 || !/^[a-f0-9]{40}$/.test(sha)) throw new Error(message);
+      return sha;
+    };
 
-    const desired = await live();
-    pass("exact-head candidate on main's tip");
-    if (request.fixesRun !== undefined)
+    let desired = initial.candidate;
+    const staleBase = initial.staleBase;
+    pass(
+      staleBase
+        ? "ordinary candidate behind main's tip (clean refresh eligible)"
+        : "exact-head candidate on main's tip",
+    );
+    if (request.fixesRun !== undefined) {
       return await landExpedited(
         io,
         { ...request, fixesRun: request.fixesRun },
-        { ctx, api, store, repository, desired, clock, live, pass, gates },
+        {
+          ctx,
+          api,
+          store,
+          repository,
+          desired,
+          clock,
+          live,
+          pass,
+          gates,
+          staleBase,
+          recordedBase: initial.recordedBase,
+          setHead: (head) => {
+            expectedHead = head;
+          },
+          cleanTree,
+        },
       );
+    }
     refuse(redMainRefusal(ctx, desired));
     pass("main is not red for this candidate");
     await checkMilestones(ctx, desired.pr, request.issues);
@@ -301,25 +349,68 @@ export async function runLand(io: LandIO): Promise<number> {
     const lane = touchesCorePackages(paths) ? "full" : "fast";
     pass(`${lane} lane`);
 
+    let refreshed = false,
+      updatedFrom: string | undefined;
+    if (staleBase) {
+      const refreshTree = cleanTree(desired, "The head does not merge cleanly onto main's tip");
+      if (request.dryRun) {
+        pass("would auto-update onto main's tip (clean merge)");
+        pass(
+          lane === "full"
+            ? "would request ready confirmation and wait for it after branch refresh"
+            : "would wait for refreshed exact-head CI, contract run and check:pr receipt",
+        );
+        io.out(
+          JSON.stringify({
+            dryRun: true,
+            wouldMerge: true,
+            wouldUpdateBranch: true,
+            staleBase: initial.recordedBase,
+            method: request.method,
+            pr: desired.pr,
+            head: desired.head,
+            base: desired.base,
+            lane,
+            proofRun: null,
+            tree: refreshTree,
+            gates,
+          }),
+        );
+        return 0;
+      }
+      updatedFrom = desired.head;
+      desired = await refreshStaleBase(io, ctx, desired, refreshTree);
+      expectedHead = desired.head;
+      refreshed = true;
+      pass("refreshed PR branch cleanly onto main's tip");
+      // Re-verify the clean merge kept both the review record and proof-system qualification valid.
+      refuse(await reviewRefusal(ctx, desired));
+      refuse(await proofSystemRefusal(ctx, desired, undefined));
+    }
+
     let tree: string | undefined, proofRun: number | undefined;
     if (lane === "fast") {
-      const contract = contractReadiness(
-        await latestIntegrationRun(api, "contract.yml", desired),
-        desired.head,
-      );
-      if (contract.state !== "passed") throw new Error(contract.message);
+      if (refreshed) {
+        await waitForContract(io, api, desired, live, true);
+        await waitForFastLaneCI(io, api, desired, live);
+      } else {
+        const contract = contractReadiness(
+          await latestIntegrationRun(api, "contract.yml", desired),
+          desired.head,
+        );
+        if (contract.state !== "passed") throw new Error(contract.message);
+      }
       const evidence = await fastLaneEvidence(api, desired);
       if ("refusal" in evidence) throw new Error(evidence.refusal);
       refuse(receiptRefusal(body, evidence.covered));
       pass("exact-head CI, contract run and check:pr receipt");
-      const merged = io.mergeTree(desired.base, desired.head, store.root);
-      if (merged.exitCode !== 0) throw new Error("The head does not merge cleanly onto main's tip");
-      tree = merged.stdout.split("\n")[0]!.trim();
+      tree = cleanTree(desired, "The head does not merge cleanly onto main's tip");
       proofRun = evidence.run;
     } else if (request.confirm && request.dryRun) {
       pass("would request ready confirmation and wait for it");
     } else {
-      if (request.confirm) await requestConfirmation(io, api, desired, live);
+      if (request.confirm || refreshed)
+        await requestConfirmation(io, api, desired, live, refreshed);
       const proof = await io.verifyIntegrationProof(store.root, repository, desired, api, (sha) => {
         store.git(["fetch", "origin", sha]);
       });
@@ -364,6 +455,7 @@ export async function runLand(io: LandIO): Promise<number> {
         issues,
         head: desired.head,
         base: desired.base,
+        ...(updatedFrom ? { updatedFrom } : {}),
         lane,
         proofRun: proofRun ?? null,
         gates,
@@ -390,6 +482,12 @@ type Landing = {
   pass(gate: string): void;
   gates: string[];
 };
+type ExpeditedLanding = Landing & {
+  staleBase: boolean;
+  recordedBase: string;
+  setHead(head: string): void;
+  cleanTree(candidate: Candidate, message: string): string;
+};
 
 /**
  * The expedited red-main fix (#2940, ruling 7 of #2938), ported from `integrate.ts confirm
@@ -401,40 +499,45 @@ type Landing = {
 async function landExpedited(
   io: LandIO,
   request: ReturnType<typeof landRequest> & { fixesRun: number },
-  landing: Landing,
+  landing: ExpeditedLanding,
 ): Promise<number> {
-  const { ctx, api, store, repository, desired, clock, live, pass, gates } = landing;
+  const {
+    ctx,
+    api,
+    store,
+    repository,
+    clock,
+    live,
+    pass,
+    gates,
+    staleBase,
+    recordedBase,
+    setHead,
+    cleanTree,
+  } = landing;
+  let desired = landing.desired;
   const refuse = (refusal: string | null) => {
     if (refusal) throw new Error(refusal);
   };
   const tests = expeditedTests(store.read().redMain, request.fixesRun);
   pass(`expedited fix of the open red-main record's failing test files (${tests.join(", ")})`);
-  if (request.dryRun) {
-    // Evaluate the red gate as it will read once this PR is declared; write nothing.
-    const declared = declareFix(store.read().redMain, desired.pr, await clock());
-    refuse(
-      redMainRefusal(
-        { ...ctx, store: { ...store, read: () => ({ ...store.read(), redMain: declared }) } },
-        desired,
-      ),
-    );
-  } else {
-    if (!request.dispatcher)
-      throw new Error(
-        "An expedited fix records its dispatcher's numeric GitHub ID (DISPATCHER_ID)",
-      );
-    await updateRedMain(
-      io.writeStore(repository),
-      clock,
-      (ms) => io.sleep(ms),
-      (record, now) => declareFix(record, desired.pr, now),
-    );
-    refuse(redMainRefusal(ctx, desired));
-  }
-  pass("declared fix of the open red-main record");
+  const simulated = declareFix(store.read().redMain, desired.pr, await clock());
+  refuse(
+    redMainRefusal(
+      { ...ctx, store: { ...store, read: () => ({ ...store.read(), redMain: simulated }) } },
+      desired,
+    ),
+  );
+  if (!request.dryRun && !request.dispatcher)
+    throw new Error("An expedited fix records its dispatcher's numeric GitHub ID (DISPATCHER_ID)");
   await checkMilestones(ctx, desired.pr, request.issues);
-  pass("release milestones");
+  const preTree = staleBase
+    ? cleanTree(desired, "The fix head does not merge cleanly onto the exact base")
+    : undefined;
   if (request.dryRun) {
+    pass("declared fix of the open red-main record");
+    pass("release milestones");
+    if (staleBase) pass("would auto-update onto main's tip (clean merge)");
     pass(
       "would dispatch fix probes at the exact base and head, request the head's fast invariants and wait for them",
     );
@@ -442,6 +545,7 @@ async function landExpedited(
       JSON.stringify({
         dryRun: true,
         wouldMerge: true,
+        ...(staleBase ? { wouldUpdateBranch: true, staleBase: recordedBase, tree: preTree } : {}),
         expedited: { fixesMainRun: request.fixesRun, tests },
         pr: desired.pr,
         head: desired.head,
@@ -451,6 +555,22 @@ async function landExpedited(
     );
     return 0;
   }
+  let updatedFrom: string | undefined;
+  if (staleBase) {
+    updatedFrom = desired.head;
+    desired = await refreshStaleBase(io, ctx, desired, preTree!);
+    setHead(desired.head);
+    pass("refreshed PR branch cleanly onto main's tip");
+  }
+  await updateRedMain(
+    io.writeStore(repository),
+    clock,
+    (ms) => io.sleep(ms),
+    (record, now) => declareFix(record, desired.pr, now),
+  );
+  refuse(redMainRefusal(ctx, desired));
+  pass("declared fix of the open red-main record");
+  pass("release milestones");
   const after = {
     probe: Math.max(0, ...(await probeRuns(ctx)).map((run) => run.id)),
     run: (await latestIntegrationRun(api, "ci.yml", desired))?.id ?? 0,
@@ -498,16 +618,8 @@ async function landExpedited(
     "fix probes red on the exact base and green on the exact head, and the head's fast invariants",
   );
   // The squash must equal the exact base merged with the exact probed head.
-  const merged = io.mergeTree(desired.base, desired.head, store.root);
-  if (merged.exitCode !== 0)
-    throw new Error("The fix head does not merge cleanly onto the exact base");
-  const squash = await mergeExactHead(
-    io,
-    landing,
-    merged.stdout.split("\n")[0]!.trim(),
-    request.issues,
-    "squash",
-  );
+  const tree = cleanTree(desired, "The fix head does not merge cleanly onto the exact base");
+  const squash = await mergeExactHead(io, { ...landing, desired }, tree, request.issues, "squash");
   await updateRedMain(
     io.writeStore(repository),
     clock,
@@ -538,6 +650,7 @@ async function landExpedited(
       issues,
       head: desired.head,
       base: desired.base,
+      ...(updatedFrom ? { updatedFrom } : {}),
       lane: "expedited",
       expedited: {
         fixesMainRun: request.fixesRun,
@@ -551,6 +664,137 @@ async function landExpedited(
     }),
   );
   return 0;
+}
+
+/**
+ * Clean-merges `main`'s live tip into a queued PR whose base fell behind while it waited (#5620).
+ * Uses GitHub's atomic `update-branch` endpoint pinned to `expected_head_sha` with the merge app
+ * token, then verifies the new commit is strictly the two-parent clean automatic merge of
+ * `[previousHead, base]` with the exact tree computed locally by `git merge-tree`.
+ */
+async function refreshStaleBase(
+  io: LandIO,
+  ctx: GateContext,
+  desired: Candidate,
+  expectedTree: string,
+): Promise<Candidate> {
+  const { api, store, repository } = ctx;
+  const previousHead = desired.head,
+    base = desired.base;
+  if (io.isAncestor(base, previousHead, store.root)) {
+    for (const started = io.now(); ;) {
+      const current = await ordinaryMainCandidate(ctx, desired.pr);
+      if (current.candidate.head !== previousHead)
+        throw new Error(
+          `PR #${desired.pr} moved while waiting for base metadata: head is ${current.candidate.head}, not ${previousHead}`,
+        );
+      if (current.candidate.base !== base)
+        throw new Error(
+          `main moved while refreshing PR #${desired.pr}: tip is ${current.candidate.base}, not ${base}`,
+        );
+      if (!current.staleBase) return current.candidate;
+      if (io.now() - started >= UPDATE_WAIT_MS)
+        throw new Error(
+          `PR #${desired.pr} already contains main ${base.slice(0, 12)}, but GitHub's recorded PR base did not catch up within ${UPDATE_WAIT_MS / 60_000} minutes`,
+        );
+      await io.sleep(UPDATE_POLL_MS);
+    }
+  }
+  await io.ghWrite(
+    "api",
+    "--method",
+    "PUT",
+    `repos/${repository}/pulls/${desired.pr}/update-branch`,
+    "-f",
+    `expected_head_sha=${previousHead}`,
+  );
+  for (const started = io.now(); ;) {
+    const current = await ordinaryMainCandidate(ctx, desired.pr);
+    if (current.candidate.base !== base)
+      throw new Error(
+        `main moved while refreshing PR #${desired.pr}: tip is ${current.candidate.base}, not ${base}`,
+      );
+    if (current.candidate.head !== previousHead) {
+      const newHead = current.candidate.head;
+      const commit = await api.json(`git/commits/${newHead}`);
+      const parents: string[] = Array.isArray(commit?.parents)
+        ? commit.parents.map((p: { sha?: string }) => p.sha ?? "")
+        : [];
+      if (
+        parents.length !== 2 ||
+        parents[0] !== previousHead ||
+        parents[1] !== base ||
+        commit?.tree?.sha !== expectedTree
+      ) {
+        throw new Error(
+          `PR #${desired.pr} refresh produced unexpected commit ${newHead} (parents ${parents.join(",") || "none"}, tree ${String(commit?.tree?.sha)}); expected clean merge of ${previousHead} and ${base} with tree ${expectedTree}`,
+        );
+      }
+      if (!current.staleBase) {
+        if (!io.hasCommit(newHead, store.root)) store.git(["fetch", "origin", newHead]);
+        return current.candidate;
+      }
+    }
+    if (io.now() - started >= UPDATE_WAIT_MS)
+      throw new Error(
+        `PR #${desired.pr} branch update onto ${base.slice(0, 12)} did not complete within ${UPDATE_WAIT_MS / 60_000} minutes`,
+      );
+    await io.sleep(UPDATE_POLL_MS);
+  }
+}
+
+/** Waits for the exact head's newest contract run to pass; newly refreshed heads allow a bounded appearance window (#5620). */
+async function waitForContract(
+  io: LandIO,
+  api: API,
+  desired: Candidate,
+  live: () => Promise<Candidate>,
+  newlyRefreshed: boolean,
+) {
+  for (const started = io.now(); ;) {
+    if (!sameCandidate(await live(), desired))
+      throw new Error("Candidate changed while waiting for contract run");
+    const run = await latestIntegrationRun(api, "contract.yml", desired);
+    const readiness = contractReadiness(run, desired.head);
+    if (readiness.state === "passed") return;
+    const elapsed = io.now() - started;
+    if (!run && newlyRefreshed && elapsed < RUN_APPEAR_WAIT_MS) {
+      await io.sleep(UPDATE_POLL_MS);
+      continue;
+    }
+    if (readiness.state === "refused" || elapsed >= CONTRACT_WAIT_MS)
+      throw new Error(readiness.message);
+    await io.sleep(POLL_MS);
+  }
+}
+
+/** Waits for a newly refreshed fast-lane head's `synchronize` CI run to appear and finish (#5620). */
+async function waitForFastLaneCI(
+  io: LandIO,
+  api: API,
+  desired: Candidate,
+  live: () => Promise<Candidate>,
+) {
+  for (const started = io.now(); ;) {
+    if (!sameCandidate(await live(), desired))
+      throw new Error("Candidate changed while waiting for fast-lane CI run");
+    const run = await latestIntegrationRun(api, "ci.yml", desired);
+    const elapsed = io.now() - started;
+    if (!run) {
+      if (elapsed >= RUN_APPEAR_WAIT_MS)
+        throw new Error(
+          `No CI run appeared for refreshed head ${desired.head} within ${RUN_APPEAR_WAIT_MS / 60_000} minutes`,
+        );
+      await io.sleep(UPDATE_POLL_MS);
+      continue;
+    }
+    if (run.status === "completed") return;
+    if (elapsed >= FAST_CI_WAIT_MS)
+      throw new Error(
+        `Fast-lane CI run ${run.id} for refreshed head ${desired.head} did not complete within ${FAST_CI_WAIT_MS / 60_000} minutes`,
+      );
+    await io.sleep(POLL_MS);
+  }
 }
 
 /**
@@ -657,17 +901,9 @@ async function requestConfirmation(
   api: API,
   desired: Candidate,
   live: () => Promise<Candidate>,
+  newlyRefreshed = false,
 ) {
-  for (let waited = 0; ; waited += POLL_MS) {
-    const readiness = contractReadiness(
-      await latestIntegrationRun(api, "contract.yml", desired),
-      desired.head,
-    );
-    if (readiness.state === "passed") break;
-    if (readiness.state === "refused" || waited >= CONTRACT_WAIT_MS)
-      throw new Error(readiness.message);
-    await io.sleep(POLL_MS);
-  }
+  await waitForContract(io, api, desired, live, newlyRefreshed);
   const previous = await latestIntegrationRun(api, "ci.yml", desired);
   const repository = desired.repository.replace("https://github.com/", "");
   if (!(await api.json(`pulls/${desired.pr}`)).draft)

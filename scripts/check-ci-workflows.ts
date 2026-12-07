@@ -1030,16 +1030,25 @@ export const MERGE_TOKEN_STEP = {
   },
 };
 
+/** Real merges serialize FIFO in `merge-main`; read-only dry runs use a per-run group (#5620). */
+export const MERGE_CONCURRENCY_GROUP =
+  "${{ inputs.dry_run && format('merge-dry-{0}', github.run_id) || 'merge-main' }}";
+/** The run-name `heavy-feedback.ts` reads to tell a dry run from a real merge (#5620). */
+export const MERGE_RUN_NAME =
+  "${{ inputs.dry_run && 'Dry-run merge' || 'Merge' }} of PR ${{ inputs.pr }}";
+
 /**
- * The server-side merge (#5259): a manual dispatch serialized in one
- * never-cancelled group, running the dispatch ref's code (main's, for a real
- * merge) with a read-only workflow token. Its one secret use mints the app
- * token, only outside a dry run, and that token reaches only `scripts/land.ts`.
+ * The server-side merge (#5259, #5620): a manual dispatch whose real merges
+ * queue FIFO in one `merge-main` group (`queue: max`, never cancelling) while
+ * read-only dry runs execute immediately in a per-run group. It runs the
+ * dispatch ref's code (main's, for a real merge) with a read-only workflow
+ * token. Its one secret use mints the app token, only outside a dry run, and
+ * that token reaches only `scripts/land.ts`.
  */
 export function mergeWorkflowProblems(text: string, actions: Actions = ownActions()): string[] {
   const errors: string[] = [],
     fail = (message: string) => errors.push(`merge.yml: ${message}`);
-  let workflow: Workflow & { concurrency?: Record<string, unknown> };
+  let workflow: Workflow & { "run-name"?: string; concurrency?: Record<string, unknown> };
   try {
     workflow = Bun.YAML.parse(text) as typeof workflow;
   } catch {
@@ -1050,6 +1059,10 @@ export function mergeWorkflowProblems(text: string, actions: Actions = ownAction
     fail("a merge runs only on a manual dispatch");
   if (JSON.stringify(Object.keys(workflow.on ?? {})) !== JSON.stringify(["workflow_dispatch"]))
     fail("a merge runs only on a manual dispatch");
+  if (workflow["run-name"] !== MERGE_RUN_NAME)
+    fail(
+      "run-name must distinguish dry runs from real merges so heavy feedback yields only to real merges",
+    );
   const inputs = (workflow.on?.workflow_dispatch as any)?.inputs ?? {};
   if (
     !["pr", "head_sha", "issues"].every((name) => inputs[name]?.required === true) ||
@@ -1074,10 +1087,14 @@ export function mergeWorkflowProblems(text: string, actions: Actions = ownAction
   )
     fail("the workflow token must stay read-only; only the app token writes");
   if (
-    workflow.concurrency?.group !== "merge-main" ||
+    workflow.concurrency?.group !== MERGE_CONCURRENCY_GROUP ||
+    workflow.concurrency?.queue !== "max" ||
     workflow.concurrency?.["cancel-in-progress"] !== false
-  )
-    fail("merges must queue in the one merge-main group and never cancel each other");
+  ) {
+    fail(
+      "real merges must queue FIFO in merge-main with queue: max and never cancel each other, while dry runs use a per-run group",
+    );
+  }
   if (JSON.stringify(Object.keys(workflow.jobs ?? {})) !== JSON.stringify(["merge"]))
     fail("the workflow must contain only the merge job");
   const job = workflow.jobs?.merge;

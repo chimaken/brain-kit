@@ -3,12 +3,22 @@ import { expect, test } from "bun:test";
 import { emptyRedMain, openRed, type RedMainRecord } from "../red-main";
 import { fixProbeTitle, PROBE_RECEIPT } from "../red-main-expedite";
 import { receiptBlock, type CheckReceipt } from "../check-receipt";
-import { CLOSE_WAIT, fastLaneCoverage, landRequest, runLand, type LandIO } from "../land";
+import {
+  CLOSE_WAIT,
+  fastLaneCoverage,
+  landRequest,
+  RUN_APPEAR_WAIT_MS,
+  runLand,
+  UPDATE_WAIT_MS,
+  type LandIO,
+} from "../land";
 
 const REPO = "odysseus/brain-kit",
   URL = `https://github.com/${REPO}`;
 const HEAD = "a".repeat(40),
   BASE = "b".repeat(40),
+  OLD_BASE = "1".repeat(40),
+  REFRESHED = "2".repeat(40),
   SQUASH = "c".repeat(40),
   TREE = "d".repeat(40),
   PROOF_TREE = "e".repeat(40);
@@ -47,7 +57,7 @@ type Options = {
   liveHead?: string;
   issueMilestone?: string;
   jobs?: ReturnType<typeof job>[];
-  proof?: () => Promise<any>;
+  proof?: LandIO["verifyIntegrationProof"];
   review?: string | null;
   squashTree?: string;
   /** An open record of test-level failures from main run 11, for the expedited path; `category` makes it category-level. */
@@ -63,6 +73,12 @@ type Options = {
   parents?: readonly string[];
   /** The PR body's check:pr receipt, when not the default passing one. */
   receipt?: CheckReceipt;
+  /** Recorded PR base when it lags main's tip (`BASE`), for stale-base queue refresh (#5620). */
+  recordedBase?: string;
+  /** `git merge-tree` reports a conflict. */
+  conflict?: boolean;
+  /** Controls how `update-branch` behaves in stale-base tests. */
+  refresh?: "clean" | "tampered-parents" | "tampered-tree" | "never-lands" | "no-ci";
 };
 function fixture(options: Options = {}) {
   const writes: string[][] = [],
@@ -71,20 +87,33 @@ function fixture(options: Options = {}) {
     published: RedMainRecord[] = [];
   let merged = false,
     dispatched = 0,
-    readied = false;
+    readied = false,
+    updateRequested = false,
+    updatePolls = 0,
+    refreshedContractPolls = 0,
+    refreshedCiPolls = 0;
   let elapsed = NOW;
-  const pull = () => ({
-    state: "open",
-    draft: true,
-    merged,
-    merge_commit_sha: merged ? SQUASH : null,
-    body:
-      receiptBlock(options.receipt ?? RECEIPT) +
-      (options.qualification === undefined ? "" : "\n## Off-main qualification\n"),
-    milestone: { title: "0.45.0" },
-    head: { sha: options.liveHead ?? HEAD, repo: { full_name: REPO } },
-    base: { ref: "main", sha: BASE, repo: { full_name: REPO } },
-  });
+  const refreshedLanded = () =>
+    updateRequested && options.refresh !== "never-lands" && updatePolls >= 2;
+  const currentHead = () => (refreshedLanded() ? REFRESHED : (options.liveHead ?? HEAD));
+  const currentBase = () => (refreshedLanded() ? BASE : (options.recordedBase ?? BASE));
+  const pull = () => {
+    if (updateRequested) updatePolls++;
+    return {
+      state: "open",
+      draft: true,
+      merged,
+      merge_commit_sha: merged ? SQUASH : null,
+      body:
+        receiptBlock(options.receipt ?? RECEIPT) +
+        (options.qualification === undefined ? "" : "\n## Off-main qualification\n"),
+      milestone: { title: "0.45.0" },
+      head: { sha: currentHead(), repo: { full_name: REPO } },
+      base: { ref: "main", sha: currentBase(), repo: { full_name: REPO } },
+    };
+  };
+  const refreshedRun = (id: number, extra: Record<string, unknown> = {}) =>
+    run(id, { head_sha: REFRESHED, ...extra });
   const replies: Record<string, () => unknown> = {
     "pulls/7": pull,
     "git/ref/heads/main": () => ({ object: { sha: BASE } }),
@@ -94,9 +123,25 @@ function fixture(options: Options = {}) {
     }),
     [`actions/workflows/contract.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=10`]:
       () => ({ workflow_runs: [run(18)] }),
+    [`actions/workflows/contract.yml/runs?event=pull_request&head_sha=${REFRESHED}&per_page=10`]:
+      () => {
+        refreshedContractPolls++;
+        // Simulate a brief post-update appearance delay before the contract run exists.
+        return { workflow_runs: refreshedContractPolls < 2 ? [] : [refreshedRun(28)] };
+      },
     [`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${HEAD}&per_page=10`]: () => ({
       workflow_runs: [run(17), ...(readied ? [run(23)] : [])],
     }),
+    [`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${REFRESHED}&per_page=10`]: () => {
+      if (options.refresh === "no-ci") return { workflow_runs: [] };
+      refreshedCiPolls++;
+      const syncRun =
+        refreshedCiPolls < 2
+          ? []
+          : [refreshedRun(27, { status: refreshedCiPolls < 3 ? "in_progress" : "completed" })];
+      const confirmRun = readied ? [refreshedRun(29)] : [];
+      return { workflow_runs: [...syncRun, ...confirmRun] };
+    },
     "actions/runs/17/attempts/1/jobs?per_page=100": () => {
       const jobs = options.jobs ?? [
         job("changeset", "success"),
@@ -107,6 +152,21 @@ function fixture(options: Options = {}) {
       ];
       return { total_count: jobs.length, jobs };
     },
+    "actions/runs/27/attempts/1/jobs?per_page=100": () => {
+      const jobs = options.jobs ?? [
+        job("changeset", "success"),
+        job("verify", "success"),
+        job("proof", "failure"),
+      ];
+      return { total_count: jobs.length, jobs };
+    },
+    "actions/runs/29/attempts/1/jobs?per_page=100": () => ({
+      total_count: 2,
+      jobs: [
+        { id: 290, name: "changeset", status: "completed", conclusion: "success" },
+        { id: 291, name: "verify", status: "completed", conclusion: "success" },
+      ],
+    }),
     "actions/workflows/red-main-probe.yml/runs?event=workflow_dispatch&per_page=50": () => ({
       workflow_runs: [
         { id: 5 },
@@ -122,7 +182,7 @@ function fixture(options: Options = {}) {
               {
                 id: 62,
                 run_attempt: 1,
-                display_title: fixProbeTitle(11, HEAD),
+                display_title: fixProbeTitle(11, currentHead()),
                 status: "completed",
                 conclusion: options.headProbe ?? "success",
               },
@@ -138,6 +198,15 @@ function fixture(options: Options = {}) {
         { id: 230, name: "changeset", status: "completed", conclusion: "success" },
         { id: 231, name: "verify", status: "completed", conclusion: "success" },
       ],
+    }),
+    [`git/commits/${REFRESHED}`]: () => ({
+      parents: (options.refresh === "tampered-parents" ? [HEAD] : [HEAD, BASE]).map((sha) => ({
+        sha,
+      })),
+      tree: {
+        sha:
+          options.refresh === "tampered-tree" ? "f".repeat(40) : options.core ? PROOF_TREE : TREE,
+      },
     }),
     [`git/commits/${SQUASH}`]: () => ({
       parents: (options.parents ?? [BASE]).map((sha) => ({ sha })),
@@ -185,8 +254,9 @@ function fixture(options: Options = {}) {
       : emptyRedMain();
   const logs: Record<string, string> = {
     "actions/jobs/610/logs": `${PROBE_RECEIPT} ${JSON.stringify({ purpose: "fix", sha: BASE, tests: ["tests/raft.test.ts"], absent: [], exitCode: 1 })}`,
-    "actions/jobs/620/logs": `${PROBE_RECEIPT} ${JSON.stringify({ purpose: "fix", sha: HEAD, tests: ["tests/raft.test.ts"], absent: [], exitCode: options.headProbe === "failure" ? 1 : 0 })}`,
+    "actions/jobs/620/logs": `${PROBE_RECEIPT} ${JSON.stringify({ purpose: "fix", sha: options.recordedBase ? REFRESHED : HEAD, tests: ["tests/raft.test.ts"], absent: [], exitCode: options.headProbe === "failure" ? 1 : 0 })}`,
     "actions/jobs/230/logs": `{ "cadence": "feedback" }`,
+    "actions/jobs/290/logs": `{ "cadence": "${options.fix ? "feedback" : "confirmation"}" }`,
   };
   const snapshot = () => ({ oid: null, redMain });
   const io: LandIO = {
@@ -212,6 +282,12 @@ function fixture(options: Options = {}) {
     async ghWrite(...args) {
       writes.push(args);
       if (args[1] === "merge") merged = true;
+      if (
+        args[0] === "api" &&
+        args.includes("PUT") &&
+        args.some((arg) => arg.endsWith("/update-branch"))
+      )
+        updateRequested = true;
       if (args[0] === "api" && args.at(-1)!.startsWith("inputs[tests]=")) dispatched++;
       if (args[0] === "pr" && args[1] === "ready" && !args.includes("--undo")) readied = true;
       return "";
@@ -242,8 +318,11 @@ function fixture(options: Options = {}) {
     out: (line) => outs.push(line),
     err: (line) => errs.push(line),
     hasCommit: () => true,
-    mergeTree: () => ({ exitCode: 0, stdout: `${TREE}\n` }),
-    isAncestor: () => options.red ?? false,
+    mergeTree: () =>
+      options.conflict
+        ? { exitCode: 1, stdout: "" }
+        : { exitCode: 0, stdout: `${options.core ? PROOF_TREE : TREE}\n` },
+    isAncestor: (a, b) => (options.red ?? false) && a === BASE && b === BASE,
     reviewGate: async () => options.review ?? null,
     classify: () =>
       ({
@@ -717,4 +796,268 @@ test("merge_method=merge lands a merge commit with the exact base first and the 
   });
   expect(await runLand(squash.io), "SQUASH_WITH_TWO_PARENTS_REFUSED").toBe(1);
   expect(squash.errs.join("\n")).toContain("Actual squash parent/tree differ");
+});
+
+// Server-side clean-merge refresh when `main` advances while a PR waits in the FIFO queue (#5620).
+test("a stale-base dry run reports clean auto-update eligibility without writing, and refuses a conflict", async () => {
+  const fast = fixture({ recordedBase: OLD_BASE });
+  expect(await runLand(fast.io)).toBe(0);
+  expect(fast.writes).toEqual([]);
+  expect(JSON.parse(fast.outs[0]!)).toMatchObject({
+    dryRun: true,
+    wouldMerge: true,
+    wouldUpdateBranch: true,
+    staleBase: OLD_BASE,
+    head: HEAD,
+    base: BASE,
+    lane: "fast",
+    tree: TREE,
+  });
+
+  const core = fixture({ recordedBase: OLD_BASE, core: true });
+  expect(await runLand(core.io)).toBe(0);
+  expect(core.writes).toEqual([]);
+  expect(JSON.parse(core.outs[0]!).gates).toContain(
+    "would request ready confirmation and wait for it after branch refresh",
+  );
+
+  const conflicted = fixture({ recordedBase: OLD_BASE, conflict: true });
+  expect(await runLand(conflicted.io), "CONFLICT_DRY_RUN_REFUSED").toBe(1);
+  expect(conflicted.errs.join("\n")).toContain("does not merge cleanly onto main's tip");
+  expect(conflicted.writes).toEqual([]);
+});
+
+test("a stale-base fast-lane merge refreshes cleanly via update-branch, waits for refreshed CI and contract, and squashes the refreshed head", async () => {
+  const { io, writes, outs } = fixture({
+    recordedBase: OLD_BASE,
+    refresh: "clean",
+    env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" },
+  });
+  expect(await runLand(io)).toBe(0);
+  expect(writes[0], "ATOMIC_UPDATE_BRANCH").toEqual([
+    "api",
+    "--method",
+    "PUT",
+    `repos/${REPO}/pulls/7/update-branch`,
+    "-f",
+    `expected_head_sha=${HEAD}`,
+  ]);
+  expect(writes.at(-1), "SQUASH_REFRESHED_HEAD").toEqual([
+    "pr",
+    "merge",
+    "7",
+    "--repo",
+    REPO,
+    "--squash",
+    "--match-head-commit",
+    REFRESHED,
+  ]);
+  expect(JSON.parse(outs[0]!)).toMatchObject({
+    merged: true,
+    sha: SQUASH,
+    head: REFRESHED,
+    updatedFrom: HEAD,
+    base: BASE,
+    lane: "fast",
+    proofRun: 27,
+  });
+});
+
+test("a stale-base core-package merge refreshes cleanly, requests confirmation automatically and squashes the verified head", async () => {
+  const verified: string[] = [];
+  const { io, writes, outs } = fixture({
+    recordedBase: OLD_BASE,
+    core: true,
+    refresh: "clean",
+    env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" }, // CONFIRM defaults to false; refreshed core PR still requests confirmation.
+    proof: async (_root, _repo, candidate) => {
+      verified.push(candidate.head);
+      return {
+        run: 29,
+        checkout: { tree: PROOF_TREE } as any,
+        covered: new Set(["changeset", "verify", "unit"] as const),
+      };
+    },
+  });
+  expect(await runLand(io)).toBe(0);
+  expect(writes[0]).toEqual([
+    "api",
+    "--method",
+    "PUT",
+    `repos/${REPO}/pulls/7/update-branch`,
+    "-f",
+    `expected_head_sha=${HEAD}`,
+  ]);
+  expect(
+    writes.some((args) => args[0] === "pr" && args[1] === "ready"),
+    "CONFIRMATION_REQUESTED",
+  ).toBe(true);
+  expect(verified, "VERIFIED_REFRESHED_HEAD").toEqual([REFRESHED]);
+  expect(writes.at(-1)).toEqual([
+    "pr",
+    "merge",
+    "7",
+    "--repo",
+    REPO,
+    "--squash",
+    "--match-head-commit",
+    REFRESHED,
+  ]);
+  expect(JSON.parse(outs[0]!)).toMatchObject({
+    merged: true,
+    sha: SQUASH,
+    head: REFRESHED,
+    updatedFrom: HEAD,
+    base: BASE,
+    lane: "full",
+    proofRun: 29,
+  });
+});
+
+for (const [label, options, refusal] of [
+  [
+    "STALE_CONFLICT",
+    {
+      recordedBase: OLD_BASE,
+      conflict: true,
+      env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" },
+    },
+    "does not merge cleanly onto main's tip",
+  ],
+  [
+    "STALE_RED_MAIN",
+    {
+      recordedBase: OLD_BASE,
+      red: true,
+      env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" },
+    },
+    "only a declared fix may confirm or merge",
+  ],
+  [
+    "STALE_MILESTONE_MISMATCH",
+    {
+      recordedBase: OLD_BASE,
+      issueMilestone: "0.46.0",
+      env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" },
+    },
+    `Release milestone mismatch: ${REPO}#9`,
+  ],
+  [
+    "STALE_MISSING_REVIEW",
+    {
+      recordedBase: OLD_BASE,
+      review: "No recorded independent review",
+      env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" },
+    },
+    "No recorded independent review",
+  ],
+  [
+    "STALE_CLOSED_PROOF_LANE",
+    {
+      recordedBase: OLD_BASE,
+      proofSystem: true,
+      laneClosed: true,
+      env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" },
+    },
+    "Proof-system lane closed:",
+  ],
+] as const)
+  test(`a stale-base real merge refuses before calling update-branch: ${label}`, async () => {
+    const { io, writes, errs } = fixture(options as Options);
+    expect(await runLand(io), label).toBe(1);
+    expect(errs.join("\n"), label).toContain(refusal);
+    expect(writes, `${label}_NO_UPDATE_BRANCH`).toEqual([]);
+  });
+
+test("a refresh commit whose parents or tree differ from the clean automatic merge is refused before any confirmation or merge", async () => {
+  for (const kind of ["tampered-parents", "tampered-tree"] as const) {
+    const { io, writes, errs } = fixture({
+      recordedBase: OLD_BASE,
+      refresh: kind,
+      env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" },
+    });
+    expect(await runLand(io), kind).toBe(1);
+    expect(errs.join("\n"), kind).toContain("refresh produced unexpected commit");
+    expect(
+      writes.some((args) => args[1] === "merge"),
+      `${kind}_NO_MERGE`,
+    ).toBe(false);
+  }
+});
+
+test("stale-base branch refresh and post-refresh CI appearance waits stay bounded", async () => {
+  const stalled = fixture({
+    recordedBase: OLD_BASE,
+    refresh: "never-lands",
+    env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" },
+  });
+  expect(await runLand(stalled.io), "STALLED_UPDATE").toBe(1);
+  expect(stalled.errs.join("\n")).toContain(
+    `did not complete within ${UPDATE_WAIT_MS / 60_000} minutes`,
+  );
+  expect(stalled.elapsed()).toBe(UPDATE_WAIT_MS);
+
+  const missingCi = fixture({
+    recordedBase: OLD_BASE,
+    refresh: "no-ci",
+    env: { DRY_RUN: "false", BRAIN_MERGE_TOKEN: "ghs_odysseus" },
+  });
+  expect(await runLand(missingCi.io), "MISSING_REFRESHED_CI").toBe(1);
+  expect(missingCi.errs.join("\n")).toContain(
+    `No CI run appeared for refreshed head ${REFRESHED} within ${RUN_APPEAR_WAIT_MS / 60_000} minutes`,
+  );
+  expect(missingCi.writes.some((args) => args[1] === "merge")).toBe(false);
+});
+
+test("a stale-base expedited red-main fix refreshes cleanly, probes main and the refreshed head, and refuses a conflict before declaring", async () => {
+  const conflicted = fixture({
+    recordedBase: OLD_BASE,
+    conflict: true,
+    fix: "test",
+    red: true,
+    env: EXPEDITED,
+  });
+  expect(await runLand(conflicted.io), "STALE_EXPEDITED_CONFLICT").toBe(1);
+  expect(conflicted.writes, "NO_WRITE_ON_CONFLICT").toEqual([]);
+  expect(conflicted.published, "NO_DECLARE_ON_CONFLICT").toEqual([]);
+
+  const ok = fixture({
+    recordedBase: OLD_BASE,
+    fix: "test",
+    red: true,
+    refresh: "clean",
+    env: EXPEDITED,
+  });
+  expect(await runLand(ok.io), "STALE_EXPEDITED_MERGES").toBe(0);
+  expect(ok.writes[0]).toEqual([
+    "api",
+    "--method",
+    "PUT",
+    `repos/${REPO}/pulls/7/update-branch`,
+    "-f",
+    `expected_head_sha=${HEAD}`,
+  ]);
+  expect(
+    ok.writes
+      .filter((args) => args[0] === "api" && args.includes("POST"))
+      .map((args) => args.find((arg) => arg.startsWith("inputs[sha]="))),
+    "PROBES_ON_BASE_AND_REFRESHED",
+  ).toEqual([`inputs[sha]=${BASE}`, `inputs[sha]=${REFRESHED}`]);
+  expect(ok.writes.at(-1)).toEqual([
+    "pr",
+    "merge",
+    "7",
+    "--repo",
+    REPO,
+    "--squash",
+    "--match-head-commit",
+    REFRESHED,
+  ]);
+  expect(JSON.parse(ok.outs[0]!)).toMatchObject({
+    merged: true,
+    sha: SQUASH,
+    head: REFRESHED,
+    updatedFrom: HEAD,
+    lane: "expedited",
+  });
 });
