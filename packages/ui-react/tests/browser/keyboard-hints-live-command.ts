@@ -12,14 +12,15 @@ import {
 } from "../../../ui-kit/tests/visual/design-font-probes.ts";
 import { formConsumerStyles } from "../../../ui-kit/tests/visual/form-browser.ts";
 import { installWorkerBoundary } from "../../../../scripts/browser-worker-boundary.ts";
-import { watchdogMs } from "../../../../scripts/test-deadlines.ts";
 
 declare global {
   interface Window {
     mountKeyboardHintsFixture(): Promise<void>;
     keyboardHintsWorkerBoundary: ReturnType<typeof installWorkerBoundary>;
     keyboardHintsFixture: {
+      filesOpen(): boolean;
       setFilesOpen(open: boolean): void;
+      setSingleKeyShortcuts(enabled: boolean): void;
       currentPath(): string | null;
       renderStandalone(): void;
       dispose(): void;
@@ -64,7 +65,9 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
     const { mountKeyboardHints, renderStandaloneHintRail } = await import(${JSON.stringify(`/@fs${scene}`)});
     const { ui, renderer } = mountKeyboardHints(document.querySelector("#scene"));
     window.keyboardHintsFixture = {
+      filesOpen: () => ui.stores.ui.getState().filePanelOpen,
       setFilesOpen: open => ui.stores.ui.getState().setFilePanelOpen(open),
+      setSingleKeyShortcuts: enabled => ui.stores.ui.getState().setSingleKeyShortcuts(enabled),
       currentPath: () => ui.stores.file.getState().currentPath,
       renderStandalone: () => renderStandaloneHintRail(renderer),
       dispose() {
@@ -78,7 +81,15 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
     viewport: { width: 1280, height: 800 },
     reducedMotion: "reduce",
   });
-  const timeout = watchdogMs(15_000);
+  const timeout = ctx.project.config.testTimeout;
+  const timeoutReason = "Keyboard hints live fixture timed out";
+  let timedClose: Promise<void> | undefined;
+  // Playwright's locator deadline does not cover evaluate, including the scene
+  // import. Close the owned context to interrupt any operation that hangs.
+  const watchdog = setTimeout(() => {
+    timedClose = context.close({ reason: timeoutReason });
+    void timedClose.catch(() => {});
+  }, timeout).unref();
   const pageErrors: Error[] = [];
   try {
     await context.addInitScript({
@@ -130,20 +141,63 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
       const commands = page.getByRole("button", { name: "All commands" });
       const palette = page.getByRole("dialog", { name: "Command palette" });
       const composerHint = page.locator("[data-composer-hint]");
+      const picker = page.getByRole("combobox");
       await commands.click();
       await palette.waitFor();
-      assert.match(await palette.innerText(), /esc/);
+      const paletteText = await palette.innerText();
+      assert.match(paletteText, /esc/, "palette Escape hint");
+      assert.match(paletteText, /⏎/, "palette Enter fallback and footer");
+      assert.match(paletteText, /⌘4/, "palette explicit destination hint");
+      await picker.fill("Graph");
+      assert.match(
+        await page.getByRole("option", { name: "Graph" }).innerText(),
+        /⏎/,
+        "selected-row generated fallback",
+      );
+      await picker.fill("");
+      assert.ok(
+        await palette.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+        "picker fits",
+      );
       await page.screenshot({
         path: "../../.vitest-attachments/keyboard-hints/1280-live-fine-palette.png",
       });
-      const picker = page.getByRole("combobox");
+      await page.keyboard.press("Escape");
+      await palette.waitFor({ state: "detached" });
+      await commands.click();
       await picker.fill("Files");
       await picker.press("Enter");
+      assert.ok(
+        await composerHint.evaluate(
+          (element) =>
+            element.getBoundingClientRect().height > 0 &&
+            (element as HTMLElement).innerText.includes("⏎"),
+        ),
+        "visible composer keys before touch emulation",
+      );
+      await page.waitForFunction(() => window.keyboardHintsFixture.filesOpen());
       const tree = page.getByRole("treeitem", { name: /return.md/ });
       await tree.waitFor();
       const files = page.getByRole("region", { name: "Files" });
-      assert.match(await files.innerText(), /← → fold/);
-      assert.match(await composerHint.innerText(), /⏎/);
+      const instructions = await files.innerText();
+      assert.match(instructions, /← → fold/, "file instruction footer");
+      assert.match(instructions, /j \/ k move/, "single-key instruction footer");
+      await tree.focus();
+      await page.keyboard.press("j");
+      assert.ok(
+        await page
+          .getByRole("treeitem", { name: /circe.md/ })
+          .evaluate((row) => row === document.activeElement),
+        "j focuses the next file",
+      );
+      await page.keyboard.press("k");
+      assert.ok(
+        await tree.evaluate((row) => row === document.activeElement),
+        "k focuses the previous file",
+      );
+      await page.evaluate(() => window.keyboardHintsFixture.setSingleKeyShortcuts(false));
+      await files.getByText("j / k move", { exact: false }).waitFor({ state: "hidden" });
+      assert.match(await files.innerText(), /← → fold/, "arrow-key instructions remain");
 
       const session = await context.newCDPSession(page);
       await session.send("Emulation.setTouchEmulationEnabled", {
@@ -167,7 +221,7 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
       await palette.waitFor();
       assert.doesNotMatch(await palette.innerText(), /esc|⏎|⌘/);
       await page.keyboard.press("Escape");
-      await palette.waitFor({ state: "hidden" });
+      await palette.waitFor({ state: "detached" });
       await page.evaluate(() => window.keyboardHintsFixture.setFilesOpen(true));
       await tree.waitFor();
       await page.screenshot({
@@ -182,32 +236,35 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
       assert.match(standalone, /Ithaca/);
       assert.doesNotMatch(standalone, /⌘9/);
     } finally {
-      await page.evaluate(() => {
-        const boundary = window.keyboardHintsWorkerBoundary;
-        try {
-          boundary.assert("after keyboard hints case");
-        } finally {
+      if (!timedClose) {
+        await page.evaluate(() => {
+          const boundary = window.keyboardHintsWorkerBoundary;
           try {
-            window.keyboardHintsFixture?.dispose();
+            boundary.assert("after keyboard hints case");
           } finally {
             try {
-              boundary.assert("after keyboard hints fixture cleanup");
+              window.keyboardHintsFixture?.dispose();
             } finally {
-              boundary.restore();
+              try {
+                boundary.assert("after keyboard hints fixture cleanup");
+              } finally {
+                boundary.restore();
+              }
             }
           }
-        }
-      });
-      assert.deepEqual(
-        await page.evaluate(designFontInputs),
-        fontInputs,
-        "design font inputs remain stable through fixture cleanup",
-      );
+        });
+        assert.deepEqual(
+          await page.evaluate(designFontInputs),
+          fontInputs,
+          "design font inputs remain stable through fixture cleanup",
+        );
+      }
     }
   } finally {
-    // The test owns this context. Closing it destroys the emulated page.
-    await context.close();
+    clearTimeout(watchdog);
+    await (timedClose ?? context.close());
   }
+  assert.ok(!timedClose, timeoutReason);
   assert.deepEqual(
     pageErrors.map((error) => error.message),
     [],
