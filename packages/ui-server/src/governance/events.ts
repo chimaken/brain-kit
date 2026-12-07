@@ -539,7 +539,7 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
         .array(
           z.strictObject({
             tool: z.string().min(1).max(64),
-            answeredBy: z.enum(["card", "grant", "search", "none"]),
+            answeredBy: z.enum(["card", "grant", "search", "write", "none"]),
             choice: z.string().max(128).nullable(),
             reason: z.string().max(64).nullable(),
           }),

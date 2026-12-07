@@ -215,6 +215,13 @@ test("google read wire validates the bounded dialog and session answer", () => {
   const answer = { id: "answered-loom", sessionId: "ithaca", turnId: "voyage", at: 1783846800000, operation: "gmail.search", tool: "search_threads", choice: "ALLOW_ONCE", answeredBy: { kind: "grant", id: "grant-loom" }, approval: input };
   expect(serverGoogleReadAnsweredSchema.parse({ type: "google_read_answered", sessionId: "ithaca", turnId: "voyage", answer })).toMatchObject({ answer });
   expect(serverGoogleReadAnsweredSchema.safeParse({ type: "google_read_answered", answer: { ...answer, choice: "ALLOW_TOOL_ALWAYS" } }).success).toBe(false);
+  // A write's own reads (#5517): the kind carries nothing else.
+  const write = { ...answer, answeredBy: { kind: "write" } };
+  const parsed = serverGoogleReadAnsweredSchema.safeParse({ type: "google_read_answered", sessionId: "ithaca", turnId: "voyage", answer: write });
+  expect(parsed.success && parsed.data, "GOOGLE_WIRE_ANSWERED_BY_WRITE").toMatchObject({ answer: write });
+  for (const answeredBy of [{ kind: "write", id: "grant-loom" }, { kind: "card" }])
+    expect(serverGoogleReadAnsweredSchema.safeParse({ type: "google_read_answered", sessionId: "ithaca", turnId: "voyage", answer: { ...answer, answeredBy } }).success,
+      `GOOGLE_WIRE_ANSWERED_BY_CLOSED ${JSON.stringify(answeredBy)}`).toBe(false);
 });
 
 test("google read wire carries the mail a thread or message read is for, bounded, and only for those reads (#5268)", () => {

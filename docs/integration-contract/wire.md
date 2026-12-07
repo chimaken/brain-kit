@@ -4482,8 +4482,14 @@ session grant.
 `google_read_answered` is a server frame with `sessionId`, `turnId` and
 `answer: GoogleReadAnswered`. The answer has `id`, `sessionId`, `turnId`, `at`
 (epoch milliseconds), `operation`, `tool`, `choice: "ALLOW_ONCE"`,
-`answeredBy: { kind: "grant", id } | { kind: "search" }`, and `approval`
-(the bounded read payload). Each automatic answer commits one session-owned
+`answeredBy: { kind: "grant", id } | { kind: "search" } | { kind: "write" }`,
+and `approval` (the bounded read payload). `write` (additive, #5517) answers
+a read a Gmail write call makes for itself: in its re-preparation after its
+card, a read that repeats one its first preparation had answered Allow once
+(the same operation, tool and arguments, under the same credential), and,
+after its dispatch, the read-back of the draft its own request created or
+updated, under the credential the draft was written with. A client whose schema lacks `write` drops that record and draws no
+line for it. Each automatic answer commits one session-owned
 record before dispatch and emits it once live. A reload replays the same ids;
 clients deduplicate by `answer.id`. These are selected answers, not Google
 acceptance receipts. They do not enter canonical dialogue or provider history.

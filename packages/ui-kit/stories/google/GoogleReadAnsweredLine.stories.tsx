@@ -1,7 +1,7 @@
 import preview from "#.storybook/preview";
 import { expect, fn, waitFor } from "storybook/test";
 
-import { answeredHostile, answeredLong, answeredThread, searchHits } from "../../fixtures/google-read-answered.js";
+import { answeredHostile, answeredLong, answeredThread, changeReads, searchHits } from "../../fixtures/google-read-answered.js";
 import { GoogleReadAnsweredLine, type GoogleReadAnsweredBy } from "../../src/google/GoogleReadAnsweredLine.js";
 import { drawnText } from "../../tests/_drawn-text.js";
 import { stage } from "../_stage.js";
@@ -92,6 +92,23 @@ export const SearchGrouped = meta.story({
   },
 });
 export const SearchGroupedNarrow = SearchGrouped.extend({ ...narrow });
+
+/** A change's own reads (#5517), the ones its re-preparation repeated after its card: one line that names the change, and no grant to end. */
+export const ChangeReads = meta.story({
+  args: { entries: changeReads, answeredBy: { kind: "write" } },
+  ...desktop,
+  play: async ({ canvas, canvasElement, parameters, userEvent }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
+    await expect(summary(canvasElement).textContent).toBe("Google asked to read 2 emails: allowed with the change");
+    await expect(endControl(canvasElement), "WRITE_NO_END_CONTROL: a change's reads have no grant to end").toBeNull();
+    await userEvent.click(canvas.getByRole("button", { name: /^Google asked to read 2 emails/ }));
+    const entries = [...canvasElement.querySelectorAll<HTMLElement>("[data-google-answered-entry]")];
+    await expect(entries.map((li) => li.dataset.googleAnsweredEntry), "WRITE_ONE_ENTRY_EACH").toEqual(["answered-change-1", "answered-change-2"]);
+    await expect(canvasElement.querySelector("[data-google-answered-why]")!.textContent).toBe("Brain answered Allow once for you: these reads belong to a change you allowed.");
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
+  },
+});
+export const ChangeReadsNarrow = ChangeReads.extend({ ...narrow });
 
 /** A long dialog message folds behind "Show all" inside the details, as on the card. */
 export const LongDialog = meta.story({

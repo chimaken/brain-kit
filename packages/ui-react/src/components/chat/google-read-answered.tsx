@@ -286,7 +286,7 @@ function AnsweredRecord({ answer }: { answer: GoogleReadAnswered }) {
     <div data-google-read-answered-record={answer.id}>
       <GoogleReadAnsweredLine
         entries={entries}
-        answeredBy={grant === null ? { kind: "search" } : { kind: "grant", grant }}
+        answeredBy={answer.answeredBy.kind === "grant" ? { kind: "grant", grant: grant ?? "unknown" } : { kind: answer.answeredBy.kind }}
         onEndGrant={grantId === null ? undefined : () => { void endGoogleReadGrant(root, answer.sessionId, grantId); }}
       />
     </div>
