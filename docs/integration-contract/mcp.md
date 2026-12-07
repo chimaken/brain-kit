@@ -1906,8 +1906,18 @@ reaches Google:
    account ([the warning](wire.md#google-training-warning-additive-5127)). The
    provider is what the turn's host inference relay reported sending to
    (#5550): the backend, the one origin the relay forwards to, and the
-   billing class of the credential it holds there (`subscription` for a
-   login, `api` for a key). A resumed session that runs its saved model is
+   billing class of what it sends there (`subscription` for a login, `api`
+   for a key). The class is that of the credential the relay's requests
+   carry after configured header precedence (#5573): a configured
+   authorization header that replaces a stored login with a key is `api`, and
+   a login supplied only as a header (pi's `ANTHROPIC_AUTH_TOKEN`, a Claude
+   profile's `authTokenEnv`) is `subscription`. A credential that would send a
+   login and a key together has no class, and its turn is refused before the
+   relay starts. Every request is classified from its own credential
+   resolution, and pi's relays refuse a request whose credential changed
+   shape or class from the one the turn reported, as when a login is
+   replaced by a stored key or removed to expose an environment key during
+   the turn. A resumed session that runs its saved model is
    named by that model, whatever profile its turn names. A turn whose relay
    reported nothing, including every turn not on the relay, is refused
    `training_recipient_unknown`, one call at a time; the rest of the turn is
@@ -1921,25 +1931,35 @@ reaches Google:
    whose authority lapsed, and a turn with no owner's client connected, whose
    card could only wait for a reconnect, never ask: they refuse
    `training_unconfirmed`, whose message says to ask in a typed conversation,
-   and a later call asks again. The same holds where the card is delivered:
-   it is delivered only while an owner's client is still connected, and when
-   the last one leaves while it is open the card is withdrawn and the call
-   refuses `training_unconfirmed`. Any connected client of the owner counts;
-   no client capability says whether a connection shows cards. A confirmation
-   store that cannot be read, or a Proceed that cannot be recorded, refuses
-   `training_record_unavailable`.
+   and a later call asks again. The same holds where the card is first
+   delivered: it is delivered only while an owner's client is still
+   connected. Once delivered, the warning is an approval like any other
+   (#5573): it stays pending when the owner's clients disconnect, is
+   redelivered when one reconnects, and a card still unanswered when the turn
+   ends expires (`training_unconfirmed`). Any connected client of the owner
+   counts; no client capability says whether a connection shows cards. A
+   confirmation store that cannot be read, or a Proceed that cannot be
+   recorded, refuses `training_record_unavailable`.
 
    An admission holds for the recipient as it stood when it was decided. A
    relay that reports a second, different origin or billing class leaves the
    turn with no recipient for good: a warning still open is withdrawn, a
    Proceed on it records nothing, and a call waiting or admitted refuses
-   `training_recipient_unknown`. The host checks the recipient again
-   immediately before the Google request, which then sends nothing, and before
-   the result returns to the model, which withholds it.
+   `training_recipient_unknown`. A confirmation whose recipient changed while
+   it was being written is removed, exactly that attempt's row; when it cannot
+   be removed, the refusal says it was recorded for the recipient the warning
+   named, which is the only one it covers (#5573). The host checks the
+   recipient again immediately before the read, inside the transport before
+   each Google request leaves, after the request's token loaded (#5573), and
+   after every await on the way to the model: the taint, the names the call
+   recorded and its audit line. A request not yet sent then sends nothing,
+   and a result Google already answered is withheld. A change in the middle
+   of a read whose first request already reached Google stops its later
+   requests and withholds its result.
 5. A call refused at one of these steps sends Google nothing, returns no
    text and taints nothing. A refusal after the read (a hidden target, an
    answer the transport does not read, an unrecorded taint, a recipient that
-   changed while Google answered) returns no text either.
+   changed while Google answered or after) returns no text either.
 
 Beyond the training warning, a read needs no brain-kit card, so a voice turn
 whose provider is confirmed decides as a typed one does.
@@ -2108,7 +2128,9 @@ fetched to name it, and nothing of it enters a result
 **Audit.** Every call the host decides, returned or refused, records one governance event
 `google_call` ([governance events](../http-api.md)) with the tool, the
 operation, the view of a returned result, the outcome and a refusal's code and
-reason. Optional `approvals` entries carry only `tool`, `answeredBy`
+reason. A result withheld after its line was written, because the turn's model
+recipient changed while it was being written (#5573), records a second line for
+the same call: `refused`, with the withholding's code and reason. Optional `approvals` entries carry only `tool`, `answeredBy`
 (`card`, `grant`, `search` or `none`), `choice` (the value sent or null) and a
 host-owned `reason` (or null). A successful search that omits unreadable hits
 while labels are hidden also records optional `omitted: { count, causes }`:

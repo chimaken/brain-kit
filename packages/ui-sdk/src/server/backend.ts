@@ -178,9 +178,10 @@ export interface PermissionRequest {
    * @internal Host-only: withdraws a host-raised card whose question stopped
    * holding while it waited (#5550). Aborting `signal` expires the card
    * (`operation_cancelled`, with the abort reason as its text when that is a
-   * string), and a card whose `deliverable()` is false when it would be
-   * delivered expires at once instead of waiting for a reconnect. Never sent
-   * to a client.
+   * string), and a card whose `deliverable()` is false when it would first be
+   * delivered expires at once instead of waiting for a reconnect. A card
+   * already delivered stays pending across a disconnect and is redelivered
+   * on reconnect, as every approval is (#5573). Never sent to a client.
    */
   withdrawal?: { readonly signal: AbortSignal; deliverable?(): boolean };
   toolUseId: string;
@@ -906,11 +907,14 @@ export interface StartTurnRequest {
    * @internal What the turn's host inference relay actually sends to,
    * reported once the relay has started and before any model request,
    * whatever the provider folders (#5550): the exact origin
-   * (`scheme://host[:port]`) it forwards to, and the billing class of the
-   * credential it holds for that origin (`subscription` for a login, `api`
-   * for a key), classified from that credential and provider, never from a
-   * profile the turn does not run. The relay forwards to no other origin and
-   * keeps that credential class for the turn. The host names the turn's
+   * (`scheme://host[:port]`) it forwards to, and the billing class of what
+   * it sends there (`subscription` for a login, `api` for a key): the
+   * credential its requests carry after configured header precedence,
+   * classified from the credential resolution itself (#5573), never from a
+   * profile the turn does not run. A credential that would send a login and a
+   * key together has no class, and the backend refuses the turn. The relay
+   * forwards to no other origin and refuses a request whose credential would
+   * send another class. The host names the turn's
    * Google training recipient from this report alone: a turn that never
    * reports, including every turn not on the relay, sends no Google result
    * to its model, and a second report that differs leaves it with none.

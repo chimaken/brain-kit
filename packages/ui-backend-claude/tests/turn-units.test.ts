@@ -15,7 +15,7 @@ import type { Query, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import type { BackendActivityEvent, ServerMessage, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { WorkerHostError, WorkerPrivateStateError, type WorkerLimitReport } from "@schlessera/brain-host-runtime/internal";
 
-import { DEFAULT_PROFILES, type InferenceProfile } from "../src/profiles";
+import { DEFAULT_PROFILES, defineProfiles, type InferenceProfile } from "../src/profiles";
 import { StreamAdapter } from "../src/stream-adapter";
 import { createTurnInput } from "../src/turn-input";
 import { TurnInferenceRelay, hostLoginFile, sameRoute } from "../src/turn-inference-relay";
@@ -304,6 +304,49 @@ describe("TurnInferenceRelay", () => {
     expect(sameRoute("https://user@gateway.example/v1", "https://gateway.example/v1")).toBe(false);
     expect(sameRoute("https://gateway.example/v2", "https://gateway.example/v1")).toBe(false);
     expect(hostLoginFile(tempDir(), tempDir())).toEqual({ mask: [], inBrain: false });
+  });
+
+  // #5573: the class the relay reports is the class of the credential the profile sends, header by header:
+  // an Anthropic login token is a subscription credential wherever it travels, any other credential is a key.
+  // Fictional values only; each is read from a variable the profile names.
+  function profileRelay(declared: { authToken?: string; apiKey?: string }) {
+    const names = { authToken: "ITHACA_CLAUDE_BEARER", apiKey: "ITHACA_CLAUDE_KEY" } as const;
+    const previous = { authToken: process.env[names.authToken], apiKey: process.env[names.apiKey] };
+    const reports: { origin: string; billing: string }[] = [];
+    try {
+      for (const field of ["authToken", "apiKey"] as const) {
+        if (declared[field] === undefined) delete process.env[names[field]]; else process.env[names[field]] = declared[field];
+      }
+      const [profile] = defineProfiles([{ id: "ithaca-gateway", label: "Ithaca gateway",
+        ...(declared.authToken !== undefined ? { authTokenEnv: names.authToken } : {}), ...(declared.apiKey !== undefined ? { apiKeyEnv: names.apiKey } : {}) }]);
+      const req = { workerSandbox: { egress: { dir: tempDir() } },
+        inferenceRelayOrigin: (origin: string, billing: string) => { reports.push({ origin, billing }); } } as unknown as StartTurnRequest;
+      return { reports, relay: new TurnInferenceRelay({ req, profile: profile!, turnEnvironment: { CLAUDE_CONFIG_DIR: tempDir() }, brainPath: tempDir() }) };
+    } finally {
+      for (const field of ["authToken", "apiKey"] as const) {
+        if (previous[field] === undefined) delete process.env[names[field]]; else process.env[names[field]] = previous[field];
+      }
+    }
+  }
+
+  test("a login token a profile sends through ANTHROPIC_AUTH_TOKEN is reported as a subscription, another bearer as API (#5573)", () => {
+    for (const [token, billing, label] of [["sk-ant-oat01-odysseus-profile-login", "subscription", "CLAUDE_RELAY_AUTH_TOKEN_LOGIN_IS_SUBSCRIPTION"],
+      ["ithaca-gateway-bearer", "api", "CLAUDE_RELAY_AUTH_TOKEN_KEY_IS_API"]] as const) {
+      const { relay, reports } = profileRelay({ authToken: token });
+      try {
+        relay.start();
+        expect(reports, label).toEqual([{ origin: "https://api.anthropic.com", billing }]);
+      } finally { relay.stop(); relay.unlink(); }
+    }
+  });
+
+  test("a profile that would send a login token and an API key together has no class and is refused (#5573)", () => {
+    const outcome = (() => {
+      try { return profileRelay({ authToken: "sk-ant-oat01-odysseus-profile-login", apiKey: "ithaca-gateway-key" }).relay; }
+      catch (error) { return error; }
+    })();
+    expect(outcome, "CLAUDE_RELAY_MIXED_CLASS_REFUSES").toBeInstanceOf(Error);
+    expect(String((outcome as Error).message)).toContain("cannot tell which one");
   });
 });
 

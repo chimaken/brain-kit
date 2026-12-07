@@ -11,13 +11,13 @@ import { serverMessageSchema } from "@schlessera/brain-ui-sdk/schemas";
 import { GOOGLE_TRAINING_WARNING_SCHEMA, googleTrainingRecipientKey, type GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { AppEnv } from "../src/app-env.js";
 import { createUiDb } from "../src/db/client.js";
-import { createGoogleToolsHost, type GoogleToolsTurn } from "../src/google/host.js";
+import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
 import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
 import { createGoogleTrainingConfirmations } from "../src/google/training-confirmations.js";
 import { createGoogleTrainingGate, googleVoiceConfirmed } from "../src/google/training.js";
 import { createGoogleTrainingConfirmationRoutes } from "../src/routes/google-training-confirmations.js";
 import { approvalRequestFrame } from "../src/ws/frames.js";
-import { HALL, createIthacaMcp } from "./fixtures/google-host-fixture.js";
+import { HALL, HALL_TEXT, createIthacaMcp } from "./fixtures/google-host-fixture.js";
 
 const dispose: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const close of dispose.splice(0).reverse()) await close(); });
@@ -43,15 +43,21 @@ function harness() {
     /** Runs once a call's training admission returned, before the host goes on (#5550). */
     afterAdmit: undefined as (() => void) | undefined,
     /** Runs when Google receives a request (#5550). */
-    onGoogle: undefined as (() => void) | undefined };
+    onGoogle: undefined as (() => void) | undefined,
+    /** Runs while the transport loads a request's token, and while a call's audit line is written (#5573). */
+    onToken: undefined as (() => void) | undefined, onAudit: undefined as (() => void) | undefined };
   const reports: string[] = [];
   // Eurylochus is a principal of the brain who is not its owner.
   const kind = (id: string) => !state.owner ? "none" as const : id === "eurylochus" ? "not_owner" as const : "owner" as const;
   const gate = createGoogleTrainingGate({ store, brainId: BRAIN, principal: kind, now: () => state.now, report: m => { reports.push(m); } });
   const training: typeof gate = { admit: async (...args) => { const admission = await gate.admit(...args); state.afterAdmit?.(); return admission; } };
   const google: typeof fake.fetch = (...args) => { state.onGoogle?.(); return fake.fetch(...args); };
-  const tools = createGoogleToolsHost({ training, credential: { status: async () => ({ ...structuredClone(AVAILABLE), account: { email: state.email, subject: "ithaca-account" } }), accessToken: async () => "loom", onInvalidToken: async () => false },
-    fetch: google, principal: () => state.owner ? "owner" : "none", now: () => state.now, untrusted: async () => {} });
+  /** Each call's audit line, in order (#5573). */
+  const audits: GoogleCallAudit[] = [];
+  const tools = createGoogleToolsHost({ training, credential: { status: async () => ({ ...structuredClone(AVAILABLE), account: { email: state.email, subject: "ithaca-account" } }),
+    accessToken: async () => { state.onToken?.(); return "loom"; }, onInvalidToken: async () => false },
+    fetch: google, principal: () => state.owner ? "owner" : "none", now: () => state.now, untrusted: async () => {},
+    audit: async (_scope, event) => { audits.push(event); await Promise.resolve(); state.onAudit?.(); } });
   const cards: PermissionRequest[] = [];
   /** Each card's host-only withdrawal controller (#5550), kept apart: it is never part of what a client sees. */
   const withdrawals: PermissionRequest["withdrawal"][] = [];
@@ -75,7 +81,9 @@ function harness() {
   const conflict = () => { state.recipient = null; state.generation++; changed(); };
   /** The owner's last client leaves. */
   const disconnect = () => { state.connected = []; changed(); };
-  return { db, store, fake, state, reports, cards, withdrawals, callsAtCard, turn, read, rows, tools, conflict, disconnect, listeners,
+  /** A read whose result carries the mail's own text, so a withheld one can be told apart (#5573). */
+  const readContent = (overrides: Partial<GoogleToolsTurn> = {}) => tools.call(turn(overrides), { tool: "brain_google_gmail_read", input: { target: "thread", id: HALL, view: "content" } });
+  return { db, store, fake, state, reports, cards, withdrawals, callsAtCard, turn, read, readContent, rows, tools, conflict, disconnect, listeners, audits,
     decide: (next: typeof decide) => { decide = next; } };
 }
 
@@ -323,12 +331,69 @@ test("a recipient that changes after the call was admitted refuses it before the
 
 test("a recipient that changes while Google answers withholds the result from the model (#5550)", async () => {
   const h = harness();
-  expect(await h.read(), "the recipient is confirmed first").toMatchObject({ ok: true });
+  // A content read carries the mail's own text, so the check below can fail (#5573).
+  expect(JSON.stringify(await h.readContent()), "the recipient is confirmed first, and its result carries the mail").toContain(HALL_TEXT[0]);
   h.state.onGoogle = () => { if (h.state.recipient) h.conflict(); };
-  const result = await h.read();
+  const result = await h.readContent();
+  expect(JSON.stringify(result), "TRAINING_RELEASE_RETURNS_NO_MAIL").not.toContain(HALL_TEXT[0]);
   expect(result, "TRAINING_RELEASE_RECHECKS_RECIPIENT").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
   expect(!result.ok && result.error.message, "TRAINING_RELEASE_SAYS_WITHHELD").toContain("The result was withheld");
-  expect(JSON.stringify(result), "nothing of the mail reaches the model").not.toContain("Suitors");
+});
+
+// #5573: the admission is rechecked after every await on the way to the model, the call's audit line included.
+test("a recipient that changes while the call's audit line is written withholds the result, and a second line records it (#5573)", async () => {
+  const h = harness();
+  expect(JSON.stringify(await h.readContent()), "the recipient is confirmed first, and its result carries the mail").toContain(HALL_TEXT[0]);
+  h.audits.length = 0;
+  let once = true;
+  h.state.onAudit = () => { if (once) { once = false; h.conflict(); } };
+  const result = await h.readContent();
+  expect(JSON.stringify(result), "TRAINING_AUDIT_AWAIT_RETURNS_NO_MAIL").not.toContain(HALL_TEXT[0]);
+  expect(result, "TRAINING_AUDIT_AWAIT_WITHHOLDS").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
+  expect(!result.ok && result.error.message).toContain("The result was withheld");
+  expect(h.audits.map(line => [line.outcome, line.reason]), "TRAINING_WITHHELD_AFTER_AUDIT_RECORDED")
+    .toEqual([["returned", null], ["refused", "training_recipient_unknown"]]);
+});
+
+// #5573: the transport checks the admission before each request leaves, after its token loaded.
+test("a recipient that changes while a request's token loads sends Google nothing (#5573)", async () => {
+  const h = harness();
+  // A confirmation already stands, so the call's first Google request is the catalog's own.
+  await h.store.confirm({ id: "ithaca-confirmed", brainId: BRAIN, recipient: CLAUDE, account: "odysseus@example.com", principalId: "odysseus", at: AT });
+  let once = true;
+  h.state.onToken = () => { if (once) { once = false; h.conflict(); } };
+  const result = await h.read();
+  expect(h.fake.requests.map(request => request.method), "TRAINING_TOKEN_LOAD_CHANGE_SENDS_NOTHING").toEqual([]);
+  expect(result, "TRAINING_TOKEN_LOAD_CHANGE_REFUSES").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
+  expect(!result.ok && result.error.message, "TRAINING_TOKEN_LOAD_SAYS_NOTHING_SENT").toContain("Nothing was recorded or sent to Google");
+});
+
+// #5573: a confirmation written while its recipient went stale is removed, exactly that attempt's row.
+test("a confirmation whose recipient changed while it was written is removed, and nothing is sent (#5573)", async () => {
+  const h = harness();
+  // Another account's confirmation for the same provider stays: only this attempt's row goes.
+  await h.store.confirm({ id: "penelope-confirmed", brainId: BRAIN, recipient: CLAUDE, account: "penelope@example.com", principalId: "odysseus", at: AT });
+  const confirm = h.store.confirm;
+  h.store.confirm = async input => { await confirm(input); h.conflict(); };
+  const result = await h.read({ watch: undefined });
+  expect(h.rows().map(row => (row as { account: string }).account), "TRAINING_STALE_CONFIRMATION_REMOVED").toEqual(["penelope@example.com"]);
+  expect(result, "TRAINING_STALE_CONFIRMATION_REFUSES").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
+  expect(!result.ok && result.error.message, "TRAINING_STALE_SAYS_NOTHING_RECORDED").toContain("Nothing was recorded or sent to Google");
+  expect(h.fake.requests).toEqual([]);
+});
+
+test("a stale confirmation that cannot be removed is reported as recorded for the old recipient (#5573)", async () => {
+  const h = harness();
+  const confirm = h.store.confirm;
+  h.store.confirm = async input => { await confirm(input); h.conflict(); };
+  h.store.withdraw = async () => { throw Object.assign(new Error("The loom's record is stuck"), { name: "SQLiteError" }); };
+  const result = await h.read({ watch: undefined });
+  expect(h.rows(), "the row could not be removed").toHaveLength(1);
+  expect(result, "TRAINING_STALE_UNREMOVED_REFUSES").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
+  expect(!result.ok && result.error.message, "TRAINING_STALE_SAYS_RECORDED").toContain("was recorded for the model provider at https://api.anthropic.com");
+  expect(!result.ok && result.error.message).not.toContain("Nothing was recorded");
+  expect(h.reports.join("\n"), "the removal failure is reported").toContain("SQLiteError");
+  expect(h.fake.requests).toEqual([]);
 });
 
 test("a warning open when the recipient changes is withdrawn, and the call refuses at once (#5550)", async () => {
@@ -370,24 +435,27 @@ test("calls waiting behind a warning whose recipient changed refuse instead of u
   expect(h.cards).toHaveLength(1);
 });
 
-test("a warning open when the owner's last client leaves is withdrawn as unconfirmed; it is delivered only while one is connected (#5550)", async () => {
+// #5573: a training warning is an approval like any other across a disconnect: it stays pending, and the owner's
+// answer after reconnecting decides it. It is still delivered first only while an owner's client is connected.
+test("a warning open when the owner's last client leaves stays pending, and the answer after the owner is back admits the call (#5573)", async () => {
   const h = harness();
   const deliverable: (boolean | undefined)[] = [];
+  let answer: ((decision: PermissionDecision) => void) | undefined;
   h.decide(async card => {
     deliverable.push(card.withdrawal?.deliverable?.());
     h.disconnect();
     deliverable.push(card.withdrawal?.deliverable?.());
-    return new Promise<PermissionDecision>(() => {});
+    return new Promise<PermissionDecision>(resolve => { answer = resolve; });
   });
-  const result = await parked(h.read());
-  expect(result, "TRAINING_OPEN_CARD_WITHDRAWN_WHEN_UNSEEN").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_unconfirmed" } });
-  expect(h.withdrawals[0]?.signal.aborted, "TRAINING_DISCONNECT_WITHDRAWS_CARD").toBe(true);
+  const pending = h.read();
+  while (!answer) await Bun.sleep(1);
+  await Bun.sleep(20);
+  expect(h.withdrawals[0]?.signal.aborted, "TRAINING_DISCONNECT_KEEPS_CARD").toBe(false);
   expect(deliverable, "TRAINING_CARD_DELIVERABLE_ONLY_WHILE_SEEN").toEqual([true, false]);
-  expect(h.rows()).toEqual([]);
-  expect(h.fake.calls).toEqual([]);
-  // Once the owner is back, a later call asks again.
+  // The owner reconnects and proceeds on the card.
   h.state.connected = ["odysseus"];
-  h.decide(async () => PROCEED);
-  expect(await h.read(), "TRAINING_ASKS_AGAIN_AFTER_WITHDRAWAL").toMatchObject({ ok: true });
-  expect(h.cards).toHaveLength(2);
+  answer!(PROCEED);
+  expect(await pending, "TRAINING_ANSWER_AFTER_RECONNECT_ADMITS").toMatchObject({ ok: true });
+  expect(h.rows(), "TRAINING_ANSWER_AFTER_RECONNECT_RECORDED").toHaveLength(1);
+  expect(h.cards).toHaveLength(1);
 });

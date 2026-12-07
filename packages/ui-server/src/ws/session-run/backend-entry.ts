@@ -166,7 +166,7 @@ export async function openTurnBridge(
 /**
  * The model provider a Google result would reach (#5127, #5550): the backend,
  * and the one origin its host inference relay reported forwarding to with the
- * billing class of the credential it holds there. Both come from that one
+ * billing class of what it sends there (#5573). Both come from that one
  * report of what the turn actually sends to, never from a profile: a resumed
  * pi session runs its saved model, whatever the pin. Null until the relay
  * reports, and for good once two reports disagree, so a turn that is not on

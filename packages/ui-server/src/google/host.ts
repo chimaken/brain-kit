@@ -25,9 +25,12 @@
  *    only under the owner's confirmation that it does not train on their
  *    data, for this account, asked for on a warning card the first time. A
  *    refusal sends Google nothing. The admission is for one recipient
- *    generation (#5550): it is checked again immediately before the read and
- *    before the result returns, and a recipient that changed in between
- *    refuses (`training_recipient_unknown`), sending or returning nothing.
+ *    generation (#5550): it is checked again immediately before the read,
+ *    inside the transport before each Google request leaves, after its token
+ *    loaded (#5573), and after every await on the way to the model, the
+ *    taint, the names and the audit line included, up to `call`'s return. A
+ *    recipient that changed in between refuses (`training_recipient_unknown`):
+ *    a request not yet sent sends nothing, and a result is withheld.
  * 4. The read, through the account's transport. A thread read, a message
  *    read and a draft read under a non-empty `hidden_labels` also read the
  *    target's thread, so the decision sees the labels of every message in it.
@@ -129,8 +132,8 @@ export interface GoogleToolsTurn {
   readonly toolName?: (name: string) => string;
   /**
    * The model provider this turn's backend sends to (#5127): the origin its
-   * host inference relay reported forwarding to and the billing class of the
-   * credential the relay holds there (#5550). Null or absent when the host
+   * host inference relay reported forwarding to and the billing class of what
+   * it sends there (#5550, #5573). Null or absent when the host
    * cannot name it, and then no Google result may reach it.
    */
   readonly trainingRecipient?: () => GoogleTrainingModelRecipient | null;
@@ -145,17 +148,16 @@ export interface GoogleToolsTurn {
   readonly trainingGeneration?: () => number;
   /**
    * The principals with a client connected now, where a card could be shown
-   * (#5550). The training warning is raised only while one of them is the
-   * owner, and is delivered only while one still is; absent, empty or
-   * throwing, a call that would need it is refused instead of parking a card
-   * for a reconnect.
+   * (#5550). The training warning is raised, and first delivered, only while
+   * one of them is the owner; absent, empty or throwing, a call that would
+   * need it is refused instead of parking a card for a reconnect. Once
+   * delivered, the warning stays pending across a disconnect like any other
+   * approval and is redelivered on reconnect (#5573).
    */
   readonly connectedPrincipals?: () => readonly string[];
   /**
-   * Calls `listener` whenever the turn's recipient or its connected clients
-   * change (#5550), so an open training warning is withdrawn when the
-   * recipient changes or the last owner's client leaves. Returns the
-   * unsubscribe.
+   * Calls `listener` whenever the turn's recipient changes (#5550), so an
+   * open training warning is withdrawn. Returns the unsubscribe.
    */
   readonly watch?: (listener: () => void) => () => void;
 }
@@ -304,7 +306,15 @@ function cut(text: string, max: number): string {
 interface GoogleConnection { identity: string; generation: string | symbol }
 const sameConnection = (a: GoogleConnection | null, b: GoogleConnection): boolean =>
   a?.identity === b.identity && a.generation === b.generation;
-type GoogleCallContext = { turn?: GoogleReadApprovalTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen };
+type GoogleTrainingAdmitted = Extract<Awaited<ReturnType<GoogleTrainingGate["admit"]>>, { ok: true }>;
+type GoogleCallContext = { turn?: GoogleReadApprovalTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen;
+  /**
+   * A turn's call's training admission, once decided (#5573): the transport
+   * checks it before each request leaves, and `call` after each await.
+   */
+  training?: GoogleTrainingAdmitted;
+  /** How many of this call's requests the transport let leave (#5573). */
+  sent?: number };
 
 export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleToolsHost {
   const now = options.now ?? Date.now;
@@ -394,6 +404,19 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     }
   }
 
+  /**
+   * The per-request guard (#5573): a turn's call whose recipient changed after
+   * it was admitted sends no further request, the first included. It runs in
+   * the call's own scope, after the request's token loaded.
+   */
+  function admitRequest(): string | null {
+    const scope = approvalScope.getStore();
+    const changed = scope?.training?.recheck("dispatch");
+    if (changed) return changed.reason ?? "training_recipient_unknown";
+    if (scope) scope.sent = (scope.sent ?? 0) + 1;
+    return null;
+  }
+
   /** Probe before using cached labels, and build the client with the policy's account. */
   async function transportFor(account: string): Promise<{ ok: true; transport: GoogleMcpClient; connection: GoogleConnection } | { ok: false; error: GoogleError }> {
     try {
@@ -427,6 +450,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         const transport = observed(createGoogleMcpClient({ account, server: "gmail", fetch: options.fetch,
           accessToken: signal => options.credential.accessToken(signal, account),
           onInvalidToken: signal => options.credential.onInvalidToken(signal, account),
+          admitRequest,
           // Google's read approval (#4207): the owner's card, a session grant, or the search the read belongs to.
           approve: (request, signal) => {
             const scope = approvalScope.getStore();
@@ -490,6 +514,9 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         // The training gate (#5127): the owner's confirmation for this provider and account, or nothing reaches Google.
         const training = await options.training.admit(turn, admitted.account!, tool);
         if (!training.ok) return refusal(tool, training.error);
+        // The admission travels with the call (#5573): the transport checks it before each request, `call` after each await.
+        const scope = approvalScope.getStore();
+        if (scope) scope.training = training;
         // Label names come from reading the label list, so only where the policy admits that read itself.
         const names = decideGoogleCall(admitted, { operation: "gmail.labels.list", input: { target: "labels" } }, facts).outcome === "admitted";
         // Immediately before the Google request: the recipient this call was admitted for still stands (#5550).
@@ -498,7 +525,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         const result = tool === GMAIL_TOOL_NAMES.search
           ? await search(turn, opened.transport, admitted, input as GmailSearchInput, names, opened.connection)
           : await read(opened.transport, admitted, input as GmailReadInput, facts, operation, names, turn.signal);
-        if (!("kind" in result)) return refusal(tool, training.recheck("release") ?? result);
+        // A recipient that changed before any request left sent Google nothing; after one, the result is withheld.
+        if (!("kind" in result)) return refusal(tool, training.recheck(scope?.sent ? "release" : "dispatch") ?? result);
         // Provenance before return: a content view taints first, and an unrecorded taint withholds it.
         if (result.view === "content") {
           const target = tool === GMAIL_TOOL_NAMES.read ? ` ${(input as GmailReadInput).target}` : "";
@@ -545,16 +573,30 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         report(() => `Gmail tool ${String(tool)} failed: ${shown(error)}`);
         result = refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, { code: "upstream_error", reason: null, message: "The Gmail read failed." });
       }
-      const answer = result;
-      await audited(() => {
+      // After each await on the way to the model, the admission is checked again (#5573): a recipient that
+      // changed withholds the answer, unless it already refuses for that reason.
+      const withheld = (answer: GoogleToolResult): GoogleToolResult => {
+        const late = callScope.training?.recheck("release");
+        return late && (answer.ok || answer.error.reason !== late.reason) ? refusal(answer.tool, late) : answer;
+      };
+      const scope = () => {
         let sessionId: string | null = null;
         try { sessionId = turn.sessionId(); } catch { /* Unbound. */ }
         return { turnId: turn.turnId, sessionId, actor: turn.posture };
-      }, () => ({ tool, operation: parsed?.ok ? parsed.call.operation : null, view: answer.ok ? answer.result.view : null,
+      };
+      const operation = () => parsed?.ok ? parsed.call.operation : null;
+      const answer = withheld(result);
+      await audited(scope, () => ({ tool, operation: operation(), view: answer.ok ? answer.result.view : null,
         outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason,
         ...(approvalAudit.length ? { approvals: approvalAudit } : {}),
         ...(callScope.omitted ? { omitted: callScope.omitted } : {}) }));
-      return answer;
+      // The line was written while the answer waited: a result withheld since then records a second line.
+      const final = withheld(answer);
+      if (final !== answer && !final.ok) {
+        const { code, reason } = final.error;
+        await audited(scope, () => ({ tool, operation: operation(), view: null, outcome: "refused", code, reason }));
+      }
+      return final;
     },
 
     async messageBody(principalId, policy, messageId, sessionId = null, request) {

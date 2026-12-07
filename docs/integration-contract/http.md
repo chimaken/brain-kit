@@ -1924,9 +1924,11 @@ creates a confirmation: only the owner's Proceed on a warning card does.
 `{ kind: "model", backend, origin, billing, vendor }` or
 `{ kind: "voice", provider: "gpt-live" | "gemini-live" }`. A model recipient
 is identified by the backend, the exact origin the turn's host inference relay
-reported forwarding to and the billing class of the credential that relay held
-there (`StartTurnRequest.inferenceRelayOrigin`, #5550): `subscription` or `api`,
-never the owner's billing override nor a profile the turn did not run;
+reported forwarding to and the billing class of what that relay sent there
+(`StartTurnRequest.inferenceRelayOrigin`, #5550): `subscription` or `api`, the
+class of the credential its requests carried after configured header
+precedence (#5573), never the owner's billing override nor a profile the turn
+did not run;
 `unknown` appears only on confirmations recorded before #5550. `vendor` is the provider-policy name of a
 built-in first-party origin, for display only, and never part of the identity.
 `account` is the Google account address as the mailbox parser normalizes it.
@@ -1935,3 +1937,6 @@ listed oldest first; a stored row that no longer parses, or whose recipient no
 longer matches its key, is skipped, reported in the host log and covers
 nothing. A withdrawal deletes the row; the next Google call reads the table
 again, so it applies to that call. An unknown id answers `{ withdrawn: false }`.
+The host itself deletes a confirmation it was writing when the turn's model
+recipient changed (#5573); one it cannot delete stays listed and covers only
+the recipient it names.

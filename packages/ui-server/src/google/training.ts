@@ -21,9 +21,10 @@
  *    naming the recipient and the account. Voice, a turn whose card could
  *    only wait for a reconnect and a turn whose authority lapsed never ask
  *    and never grant (`training_unconfirmed`, with how to confirm); a later
- *    call asks again. The card is delivered only while an owner's client is
- *    still connected, and is withdrawn, unanswered, when the last one leaves
- *    (`training_unconfirmed`).
+ *    call asks again. The card is first delivered only while an owner's
+ *    client is still connected. Once delivered it is an approval like any
+ *    other (#5573): it stays pending across a disconnect, is redelivered on
+ *    reconnect, and expires with the turn (`training_unconfirmed`).
  * 4. Proceed records the confirmation, dated, before the call runs; a record
  *    that does not commit sends nothing (`training_record_unavailable`).
  *    Don't send sends nothing (`training_declined`), and a card that closes
@@ -33,7 +34,11 @@
  *    changes or is lost, an open warning is withdrawn, a Proceed records
  *    nothing, and a call still waiting or admitted refuses
  *    (`training_recipient_unknown`): the host checks again immediately before
- *    the Google request and before the result returns to the model.
+ *    the Google request, before each request leaves the transport, and after
+ *    each await on the way to the model (#5573). A confirmation written while
+ *    its recipient went stale is removed, exactly that attempt's row; one
+ *    that cannot be removed is named in the refusal as recorded for the
+ *    recipient the warning named, which is the only one it covers.
  *
  * Calls for the same recipient and account wait for each other's card, so
  * one answer serves them, and a sibling call never shows a second card.
@@ -49,8 +54,10 @@ import type { GoogleTrainingConfirmations } from "./training-confirmations.js";
  * One call's training admission (#5550). A refusal sends Google nothing. An
  * admission holds for the recipient generation it was decided under:
  * `recheck` answers null while that still stands, and otherwise the refusal
- * for that stage, `dispatch` immediately before the Google request (nothing
- * sent) and `release` before the result returns to the model (withheld).
+ * for that stage: `dispatch` before a Google request leaves, immediately
+ * before the read and inside the transport before each request (#5573),
+ * nothing sent; `release` after each await on the way to the model,
+ * withheld.
  */
 type GoogleTrainingAdmission =
   | { ok: false; error: GoogleError }
@@ -77,16 +84,18 @@ const RECIPIENT_CHANGED_WITHHELD: GoogleError = { code: "policy_denied", reason:
   message: "The model provider this turn sends to changed while Google answered, so the host cannot say which provider the result would reach. The result was withheld." };
 /** Why an open warning was withdrawn, shown where the card was. */
 const WITHDRAWN_CHANGED = "The model provider this turn sends to changed, so this warning no longer applies. Nothing was sent to Google.";
-const WITHDRAWN_UNSEEN = "No screen of the owner's is connected to answer this warning, so it was withdrawn. Brain asks again on a later Gmail call.";
 const RECORD_UNAVAILABLE: GoogleError = { code: "unavailable", reason: "training_record_unavailable",
   message: "The host could not read or record the owner's confirmation that this model provider does not train on their data, so nothing was sent to Google. The next call checks again." };
 const unconfirmed = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "policy_denied", reason: "training_unconfirmed",
   message: `Google results reach ${named(recipient)} only after the owner confirms on screen that it does not train on their data, and there is no such confirmation for this Google account. Nothing was sent to Google. Ask for this in a typed conversation, where Brain shows the owner that warning.` });
+/** A Proceed recorded while its recipient went stale, whose row could not be removed (#5573). */
+const recordedForChanged = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "policy_denied", reason: "training_recipient_unknown",
+  message: `The model provider this turn sends to changed while the owner's confirmation was recorded. The confirmation was recorded for ${named(recipient)}, the provider the warning named, and could not be removed; it covers only that provider. Nothing was sent to Google.` });
 const declined = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "approval_declined", reason: "training_declined",
   message: `The owner chose not to send Google results to ${named(recipient)}. Nothing was sent to Google.` });
 
 export function createGoogleTrainingGate(options: {
-  store: Pick<GoogleTrainingConfirmations, "find" | "confirm">;
+  store: Pick<GoogleTrainingConfirmations, "find" | "confirm" | "withdraw">;
   brainId: string;
   principal(principalId: string): GooglePrincipalKind;
   now(): number;
@@ -133,13 +142,11 @@ export function createGoogleTrainingGate(options: {
     // Voice never shows the warning and never grants it, and nor does a turn no owner can see now.
     if (turn.posture !== "interactive" || !turn.requestPermission || !current(turn) || !ownerSurface(turn)) return unconfirmed(recipient);
     const input = GOOGLE_TRAINING_WARNING_SCHEMA.parse({ request: "training", recipient, account });
-    // The warning holds only while its recipient stands and an owner's client can see it (#5550): it is
-    // withdrawn when either stops, and delivered only while both hold.
+    // The warning holds only while its recipient stands (#5550): it is withdrawn when that stops, and first
+    // delivered only while an owner's client can see it. Once delivered, a disconnect leaves it pending (#5573).
     const withdraw = new AbortController();
     const holds = () => {
-      if (withdraw.signal.aborted) return;
-      if (!stands(turn, admitted)) withdraw.abort(WITHDRAWN_CHANGED);
-      else if (!ownerSurface(turn)) withdraw.abort(WITHDRAWN_UNSEEN);
+      if (!withdraw.signal.aborted && !stands(turn, admitted)) withdraw.abort(WITHDRAWN_CHANGED);
     };
     let unwatch: (() => void) | undefined;
     try { unwatch = turn.watch?.(holds); } catch { unwatch = undefined; }
@@ -160,15 +167,25 @@ export function createGoogleTrainingGate(options: {
     if (decision.behavior === "deny") return decision.userDenied ? declined(recipient) : unconfirmed(recipient);
     // Only Proceed, from the owner who still holds the turn, records anything.
     if (!GOOGLE_TRAINING_ANSWER_SCHEMA.safeParse(decision.updatedInput).success || decision.forSession || decision.always || !current(turn)) return unconfirmed(recipient);
+    const id = randomUUID();
     try {
-      await options.store.confirm({ id: randomUUID(), brainId: options.brainId, recipient, account, principalId: turn.principalId, at: options.now() });
+      await options.store.confirm({ id, brainId: options.brainId, recipient, account, principalId: turn.principalId, at: options.now() });
       // The record is read back: a write whose reply said nothing proves nothing.
       if (!confirmed()) throw new Error("The confirmation was not found after it was recorded.");
     } catch (error) {
       report(`An accepted Google training warning could not be recorded (${failure(error)}); nothing was sent.`);
       return RECORD_UNAVAILABLE;
     }
-    if (!stands(turn, admitted)) return RECIPIENT_CHANGED;
+    if (!stands(turn, admitted)) {
+      // The recipient went stale while the confirmation was written (#5573): only this attempt's row goes, so
+      // nothing stays recorded; a row that cannot be removed is reported as recorded for the recipient it names.
+      try { await options.store.withdraw(options.brainId, id); }
+      catch (error) {
+        report(`A Google training confirmation recorded while its recipient changed could not be removed (${failure(error)}).`);
+        return recordedForChanged(recipient);
+      }
+      return RECIPIENT_CHANGED;
+    }
     return current(turn) ? null : unconfirmed(recipient);
   }
 

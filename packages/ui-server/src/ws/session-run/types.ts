@@ -112,7 +112,7 @@ interface TurnHeld {
   /**
    * What the turn's host inference relay reported (#5550), which names its
    * Google training recipient (#5127): the one origin it forwards to and the
-   * billing class of the credential it holds. `reported` is undefined until
+   * billing class of what it sends (#5573). `reported` is undefined until
    * it reports and null once two reports disagreed, and then it names none.
    * `generation` changes whenever `reported` does, so a training admission
    * stands only while it is unchanged; `listeners` hear each change.

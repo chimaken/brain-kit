@@ -2,7 +2,8 @@
  * A host-raised card whose question stopped holding is withdrawn, never
  * parked (#5550): the bridge's own permission surface, with the host's real
  * approval coordinator and client set. `PermissionRequest.withdrawal` is
- * checked where the card is delivered, and aborting it expires an open card.
+ * checked where the card is first delivered, and aborting it expires an open
+ * card; a disconnect after delivery leaves it pending for a reconnect (#5573).
  */
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -14,6 +15,7 @@ import { createStaticBackendRegistry } from "../src/agent/backend";
 import { createUiDb } from "../src/db/client";
 import { createPrincipal } from "../src/db/principals";
 import { makeBridge } from "../src/ws/bridge";
+import { resendPendingInteractive } from "../src/ws/resend";
 import { WsHost } from "../src/ws/host";
 import { createSessionCatalog } from "../src/ws/session-catalog";
 import type { RunningTurn } from "../src/ws/turns";
@@ -39,7 +41,7 @@ async function harness() {
   const card = (withdrawal: PermissionRequest["withdrawal"]): PermissionRequest => ({ kind: "google", toolUseId: `google-training-${frames.length}-${Math.random()}`,
     toolName: "brain_google_gmail_read", input: { request: "training" }, description: "Send Google results to this model provider?", withdrawal });
   const cards = () => frames.filter(frame => frame.type === "tool_approval_request");
-  return { host, bridge, card, cards };
+  return { host, bridge, card, cards, ws, principalId: principal.id };
 }
 
 /** A request still waiting after this long was parked, not answered. */
@@ -73,17 +75,21 @@ test("a card withdrawn before it is opened is never delivered (#5550)", async ()
   expect(h.cards()).toEqual([]);
 });
 
-test("the client set tells its watchers when a socket is attached or forgotten (#5550)", async () => {
+// #5573: once delivered, a card with a withdrawal is an approval like any other across a disconnect: it stays
+// pending when the last client leaves, and the reconnecting client receives it again.
+test("a delivered card stays pending when the last client leaves and is redelivered on reconnect (#5573)", async () => {
   const h = await harness();
-  let heard = 0;
-  // Read through the instance, so a client set without watchers fails the assertion below rather than this line.
-  const stop = (h.host.clients as Partial<typeof h.host.clients>).watch?.(() => { heard++; });
-  const ws = { send() {} };
-  h.host.clients.add(ws, "penelope");
-  h.host.clients.remove(ws);
-  h.host.clients.remove(ws);
-  expect(heard, "CLIENTS_WATCH_HEARS_CHANGES").toBe(2);
-  stop?.();
-  h.host.clients.add(ws, "penelope");
-  expect(heard, "an unsubscribed watcher hears nothing").toBe(2);
+  const controller = new AbortController();
+  const pending = settled(h.bridge.requestPermission(h.card({ signal: controller.signal, deliverable: () => true })));
+  while (h.cards().length === 0) await Bun.sleep(1);
+  const [delivered] = h.cards() as Extract<ServerMessage, { type: "tool_approval_request" }>[];
+  h.host.clients.remove(h.ws);
+  expect(await pending, "WITHDRAWAL_CARD_WAITS_ACROSS_DISCONNECT").toBe("parked");
+  const back: ServerMessage[] = [];
+  const ws = { send(text: string) { back.push(JSON.parse(text) as ServerMessage); } };
+  h.host.clients.add(ws, h.principalId);
+  resendPendingInteractive(h.host, ws as never);
+  expect(back.filter(frame => frame.type === "tool_approval_request").map(frame => (frame as { toolUseId: string }).toolUseId),
+    "WITHDRAWAL_CARD_REDELIVERED_ON_RECONNECT").toEqual([delivered!.toolUseId]);
+  controller.abort("The voyage ended.");
 });

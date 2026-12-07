@@ -13,6 +13,9 @@
  *   Google nothing.
  * - With no owner connected to see it, the warning is not parked for a
  *   reconnect: the call refuses, and a later call asks once the owner is back.
+ * - A warning already delivered behaves like any other approval across a
+ *   disconnect (#5573): it stays pending, is redelivered on reconnect and
+ *   expires with the turn.
  *
  * Keyless and offline: the fake MCP server from packages/common/tests/support
  * only, the OAuth fake, and a credential home outside every temp area.
@@ -100,8 +103,13 @@ async function hostedTurns(options: {
   confirmed?: GoogleTrainingModelRecipient[];
   /** The origins each turn's relay reports, each with the billing of the profile it runs; default the Anthropic origin once. */
   relay?: string[];
-  /** Instead of the owner's Proceed, runs when a training warning reaches the owner's socket, which leaves it open (#5550). */
-  hold?: (control: Control) => void;
+  /**
+   * Instead of the owner's Proceed, runs when a training warning reaches the owner's socket, which leaves it open (#5550);
+   * returning false proceeds after all (#5573).
+   */
+  hold?: (control: Control) => boolean | void;
+  /** The host's turn limit, after which a pending card expires (#5573). */
+  turnTimeoutMs?: number;
   /** Runs when Google receives a request (#5550). */
   onGoogle?: (control: Control) => void;
   turns: { providerId?: string; resume?: boolean; script: (search: Search, control: Control) => Promise<void> }[];
@@ -165,6 +173,7 @@ async function hostedTurns(options: {
     COOKIE_SECRET: "odysseus-recipient-cookie-secret-0123456789", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
     registry, observability: createRecordingObservability(), googleOverrides: { fetch: googleTokenFetch },
     googleMcpFetch: ((...args: Parameters<typeof fake.fetch>) => { options.onGoogle?.(control!); return fake.fetch(...args); }) as typeof fake.fetch } as Parameters<typeof createApp>[0]);
+  if (options.turnTimeoutMs !== undefined) app.wsHost.turnTimeoutMs = options.turnTimeoutMs;
   try {
     const owner = createPrincipal(app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 60 });
     for (const [n, confirmed] of (options.confirmed ?? []).entries()) app.db.query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
@@ -175,9 +184,10 @@ async function hostedTurns(options: {
         const frame = JSON.parse(text) as ServerMessage;
         if (frame.type !== "tool_approval_request" || frame.kind !== "google" || (frame.input as { request?: unknown }).request !== "training") return;
         warnings.push((frame.input as { recipient: GoogleTrainingModelRecipient }).recipient);
-        if (options.hold) { queueMicrotask(() => options.hold!(control!)); return; }
-        queueMicrotask(() => { void handlers.onMessage({ data: JSON.stringify({ type: "tool_approval", toolUseId: frame.toolUseId, turnId: frame.turnId,
-          updatedInput: { choice: "PROCEED" }, channel: "card" }) } as MessageEvent, ws); });
+        const proceed = () => { void handlers.onMessage({ data: JSON.stringify({ type: "tool_approval", toolUseId: frame.toolUseId, turnId: frame.turnId,
+          updatedInput: { choice: "PROCEED" }, channel: "card" }) } as MessageEvent, ws); };
+        const hold = options.hold;
+        queueMicrotask(() => { if (!hold || hold(control!) === false) proceed(); });
       }, close() {}, readyState: 1 } as WSContext;
       return { handlers, ws };
     };
@@ -297,8 +307,8 @@ test("a turn the host prepared no relay for names no recipient, whatever its bac
   expect(seen, "TRAINING_NO_RELAY_NO_RECIPIENT").toEqual([{ offered: false, recipient: null }]);
 }, 30_000);
 
-// #5550: the relay reports a second origin after the call was admitted, or while its warning is open, and
-// the owner's last client leaves while it is open. Through createApp and the real WebSocket handlers.
+// #5550: the relay reports a second origin after the call was admitted, or while its warning is open. Through
+// createApp and the real WebSocket handlers.
 test("a second relay origin reported while Google answers withholds the admitted call's result (#5550)", async () => {
   const results: Result[] = [];
   let moved = false;
@@ -323,17 +333,39 @@ test("a second relay origin reported while the warning is open withdraws it: not
   expect(outcome.mcp(), "TRAINING_CONFLICT_SENDS_NOTHING").toEqual([]);
 }, 60_000);
 
-test("a warning open when the owner's last client leaves is withdrawn as unconfirmed, not parked (#5550)", async () => {
+// #5573: a training warning already delivered is an approval like any other across a disconnect: it stays pending,
+// is redelivered when the owner reconnects, and Proceed there admits the call. It still expires with the turn.
+test("a warning open when the owner's last client leaves is redelivered on reconnect, where Proceed admits the call (#5573)", async () => {
   const results: (Result | "parked")[] = [];
-  const outcome = await hostedTurns({ profiles: [KEY], hold: control => control.disconnect(),
+  let held = false;
+  const outcome = await hostedTurns({ profiles: [KEY],
+    hold: control => { if (held) return false; held = true; control.disconnect(); return true; },
     turns: [{ script: async (search, control) => {
-      results.push(await Promise.race([search(), Bun.sleep(3_000).then(() => "parked" as const)]));
+      const pending = search();
+      while (!held) await Bun.sleep(5);
+      await Bun.sleep(50);
       await control.connect();
+      results.push(await Promise.race([pending, Bun.sleep(10_000).then(() => "parked" as const)]));
     } }] });
-  expect(results[0], "TRAINING_DISCONNECT_EXPIRES_WARNING").toEqual(expect.objectContaining({ ok: false,
+  expect(outcome.warnings, "TRAINING_REDELIVERED_ON_RECONNECT").toEqual([recipient("api"), recipient("api")]);
+  expect(results[0], "TRAINING_REDELIVERED_PROCEED_ADMITS").toEqual(expect.objectContaining({ ok: true }));
+  expect(outcome.confirmations, "TRAINING_REDELIVERED_PROCEED_RECORDED").toEqual([{ recipient_key: googleTrainingRecipientKey(recipient("api")) }]);
+}, 60_000);
+
+test("a warning left pending with no owner connected expires with the turn and sends nothing (#5573)", async () => {
+  const results: Result[] = [];
+  const waited: number[] = [];
+  const outcome = await hostedTurns({ profiles: [KEY], turnTimeoutMs: 3_000, hold: control => control.disconnect(),
+    turns: [{ script: async search => {
+      const started = performance.now();
+      results.push(await search());
+      waited.push(performance.now() - started);
+    } }] });
+  // The card was not withdrawn at the disconnect: it waited for the turn's limit.
+  expect(waited[0], "TRAINING_PENDING_WARNING_WAITS_FOR_THE_TURN_LIMIT").toBeGreaterThanOrEqual(1_000);
+  expect(results[0], "TRAINING_PENDING_WARNING_EXPIRES").toEqual(expect.objectContaining({ ok: false,
     error: expect.objectContaining({ code: "policy_denied", reason: "training_unconfirmed" }) }));
-  // A withdrawn warning is not delivered again when the owner reconnects.
-  expect(outcome.warnings, "TRAINING_WITHDRAWN_WARNING_NOT_REDELIVERED").toEqual([recipient("api")]);
+  expect(outcome.warnings, "the warning was shown once").toEqual([recipient("api")]);
   expect(outcome.confirmations).toEqual([]);
   expect(outcome.mcp()).toEqual([]);
 }, 60_000);
