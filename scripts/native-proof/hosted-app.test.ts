@@ -1,12 +1,12 @@
 import { admissionTimingSample } from "./admission-timing.js";
-import { seedObservationTree, observationTreeWatchdog, observationRunTimeout, coldCacheRow, requestHostCacheDrop, harbourWorkspaceMode, harbourTurnFrame, enableDraftCodeChanges, harbourWorkspaceSamples, type ColdCacheRequest, type HarbourWorkspaceMode, type ObservationTree } from "./observation-tree.js";
+import { seedObservationTree, observationTreeWatchdog, observationRunTimeout, schedulePublicationTimeout, coldCacheRow, requestHostCacheDrop, harbourWorkspaceMode, harbourTurnFrame, enableDraftCodeChanges, harbourWorkspaceSamples, type ColdCacheRequest, type HarbourWorkspaceMode, type ObservationTree } from "./observation-tree.js";
 import { backendStartupSamples, requireAdmissionSteps } from "./lifecycle-timing.js";
 import { observationWindowTrace, type RecordedTrace } from "./observation-recording.js";
 import { observationMatrixRequest } from "./observation-hold.js";
 import { afterAll, expect, test } from "bun:test";
 import { DEADLINE_FACTOR_ENV, watchdogMs } from "../test-deadlines.js";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
 import { linkSync, openSync, closeSync, readlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -15,7 +15,7 @@ import { deadlineClientError, deadlineKillEnded, nativeReleaseObservations } fro
 import { Database } from "bun:sqlite";
 import { NativeEventLog } from "./event-log.js";
 import { proveRecoveryInventory } from "./recovery-inventory.js";
-import { observationPhases, summarizePhases, median as phaseMedian, type ManagerSpan, type PhaseSample } from "./observation-phases.js";
+import { attributeManagerSpanTargets, matchCaptureRows, observationPhases, summarizePhases, median as phaseMedian, type ManagerSpan, type NativeSpawnTarget, type PhaseSample } from "./observation-phases.js";
 
 const SOURCE = "/repo";
 const ARTIFACTS = "/proof/run";
@@ -38,8 +38,27 @@ if (COLD_CACHE !== undefined && (!TREE_SIZES || !["isolated", "undeclared"].incl
 const healthLimitMs = LARGE_TREE_WATCHDOG ?? 1000, websocketLimitMs = LARGE_TREE_WATCHDOG ?? 1000, admissionLimitMs = LARGE_TREE_WATCHDOG ?? 10000;
 const releaseObservations = nativeReleaseObservations(ARTIFACTS);
 let releasePinnedNamespace: (() => void) | undefined;
+const spawnTargets: NativeSpawnTarget[] = [];
 const recordedSpawn = Bun.spawn;
-Bun.spawn = ((...args: any[]) => { const argv = Array.isArray(args[0]) ? args[0] : args[0].cmd; const native = argv[0]?.endsWith("/btrfs") || argv[0]?.endsWith("/python3"); const observeRelease = releaseObservations.prepare(argv); const start = performance.now(), child = Reflect.apply(recordedSpawn, Bun, args); observeRelease?.(child); if (native) { const command = argv[0].endsWith("/btrfs") ? argv.slice(1) : ["identity-inspect"]; appendFileSync(join(ARTIFACTS, "native-operations.jsonl"), JSON.stringify({ stage: "start", at: start, wallAt: Date.now(), command }) + "\n"); void child.exited.then((code: number) => { if (code !== 0 && argv[1] === "subvolume" && argv[2] === "sync") releasePinnedNamespace?.(); return appendFileSync(join(ARTIFACTS, "native-operations.jsonl"), JSON.stringify({ stage: "end", at: performance.now(), wallAt: Date.now(), ms: performance.now() - start, code, command }) + "\n"); }); } return child; }) as typeof Bun.spawn;
+Bun.spawn = ((...args: any[]) => {
+  const argv = Array.isArray(args[0]) ? args[0] : args[0].cmd;
+  const native = argv[0]?.endsWith("/btrfs") || argv[0]?.endsWith("/python3");
+  const observeRelease = releaseObservations.prepare(argv);
+  const start = performance.now(), clockAt = performance.timeOrigin + start, child = Reflect.apply(recordedSpawn, Bun, args);
+  observeRelease?.(child);
+  if (OBSERVATION_TIMING && argv[0]?.endsWith("/btrfs")) {
+    if (argv[1] === "subvolume" && argv[2] === "snapshot" && typeof argv[argv.length - 1] === "string") {
+      spawnTargets.push({ operation: "checkpoint", target: basename(argv[argv.length - 1]!), at: clockAt });
+    } else if (argv[1] === "send") {
+      const parentIdx = argv.indexOf("-p");
+      if (parentIdx > 0 && typeof argv[parentIdx + 1] === "string" && typeof argv[parentIdx + 2] === "string") {
+        spawnTargets.push({ operation: "delta", target: `${basename(argv[parentIdx + 1]!)}:${basename(argv[parentIdx + 2]!)}`, at: clockAt });
+      }
+    }
+  }
+  if (native) { const command = argv[0].endsWith("/btrfs") ? argv.slice(1) : ["identity-inspect"]; appendFileSync(join(ARTIFACTS, "native-operations.jsonl"), JSON.stringify({ stage: "start", at: start, wallAt: Date.now(), command }) + "\n"); void child.exited.then((code: number) => { if (code !== 0 && argv[1] === "subvolume" && argv[2] === "sync") releasePinnedNamespace?.(); return appendFileSync(join(ARTIFACTS, "native-operations.jsonl"), JSON.stringify({ stage: "end", at: performance.now(), wallAt: Date.now(), ms: performance.now() - start, code, command }) + "\n"); }); }
+  return child;
+}) as typeof Bun.spawn;
 afterAll(async () => { try { await releaseObservations.close(); } finally { Bun.spawn = recordedSpawn; } });
 const { serializeSigned } = await import(join(SOURCE, "node_modules/hono/dist/utils/cookie.js"));
 const NativeWebSocket = WebSocket as any;
@@ -370,6 +389,12 @@ print(json.dumps(result))`;
         expect(ack.workerProfile?.actualProfile, "OBSERVATION_TIMING_GOVERNED_TURN").toBe("governed");
         await until(() => sender.frames.some(f => f.receiptAt >= start && (f.type === "result" || f.type === "error") && f.sessionId === ack.sessionId), deadline);
         await until(() => eventLog.read("timeline-settlement").some(row => row.kind === "session_slot_released" && row.turnId === ack.turnId), 60000);
+        // #4419 G4: teardown writes lifecycle.endedAt on the off-loop SqliteWriter after recorder.settled(), so wait for the terminal row to commit before reading ui.db.
+        await until(() => {
+          const ui = new Database(join(dir, "ui.db"), { readonly: true });
+          try { return Boolean(ui.query("SELECT 1 FROM activity_turn_lifecycles WHERE turn_id = ? AND json_extract(record, '$.endedAt') IS NOT NULL").get(ack.turnId)); }
+          finally { ui.close(); }
+        }, 15000);
         const terminal = sender.frames.find(f => f.receiptAt >= start && (f.type === "result" || f.type === "error") && f.sessionId === ack.sessionId)!;
         expect(terminal.type === "result" && terminal.outcome === "success", `OBSERVATION_TIMING_TURN_SUCCEEDED ${JSON.stringify(terminal)}`).toBe(true);
         return ack;
@@ -390,8 +415,8 @@ print(json.dumps(result))`;
           const roundTripMs = next ? next.at - response.at : null, toolMs = started && result ? result.at - started.at : null;
           // Captures completed between this call's result and the next request,
           // and the worker hold that kept that request from leaving.
-          const within = (at: number) => result && next && at >= result.at - 1 && at <= next.at;
-          const observed = captures.filter(row => within(row.at));
+          const within = (at: number) => Boolean(result && next && at >= result.at - 1 && at <= next.at);
+          const observed = matchCaptureRows(captures as Array<{ at: number; toolUseId?: string | null }>, response.toolUseId, within);
           const frozenAt = freezes.find(row => within(row.at))?.at, resumedAt = frozenAt === undefined ? undefined : resumes.find(row => row.at >= frozenAt && (!next || row.at <= next.at))?.at;
           return { step: response.step, tool: response.tool, label: response.label as string, toolUseId: response.toolUseId as string, isError: result?.isError ?? null, roundTripMs, toolMs,
             addedMs: roundTripMs !== null && toolMs !== null ? roundTripMs - toolMs : null, resultToNextRequestMs: result && next ? next.at - result.at : null,
@@ -470,18 +495,19 @@ print(json.dumps(result))`;
       const beginFinish = harbour.map(turnId => ({ turnId, beginMs: elapsed("journal_begin_end", turnId) ?? null, finishMs: elapsed("journal_finish_end", turnId) ?? null }))
         .map(row => ({ ...row, totalMs: row.beginMs !== null && row.finishMs !== null ? row.beginMs + row.finishMs : null }));
       const total = (field: "beginMs" | "finishMs" | "totalMs") => beginFinish.map(row => row[field]).filter((value): value is number => value !== null);
-      // #2915: each writer's hold and each harbour turn's begin and finish, attributed to its steps.
+      // #2915 / #4419 G2: each writer's hold and each harbour turn's begin and finish, attributed to its steps with checkpoint/delta target correlation.
+      const attributedSpans = attributeManagerSpanTargets(managerSpans, spawnTargets);
       const traces: RecordedTrace[] = eventLog.read("observation-trace").filter(row => row.kind === "observation_trace")
         .map(row => ({ kind: row.traceKind, turnId: row.turnId, ...(row.toolUseId ? { toolUseId: row.toolUseId } : {}), steps: row.steps, observations: row.observations }));
-      writeFileSync(join(ARTIFACTS, "observation-traces.json"), JSON.stringify({ traces, managerSpans }));
+      writeFileSync(join(ARTIFACTS, "observation-traces.json"), JSON.stringify({ traces, managerSpans: attributedSpans }));
       const WRITERS = ["write_file", "edit_file", "bash write"];
       const writers = (timeline?.calls ?? []).filter(call => WRITERS.includes(call.label)).flatMap(call => {
         const trace = traces.find(item => item.kind === "tool" && item.toolUseId === call.toolUseId);
-        return trace ? [{ label: call.label, sample: { phases: observationPhases(trace, managerSpans), measuredMs: call.frozenMs } as PhaseSample }] : [];
+        return trace ? [{ label: call.label, sample: { phases: observationPhases(trace, attributedSpans), measuredMs: call.frozenMs } as PhaseSample }] : [];
       });
       const journalSamples = (kind: "begin" | "finish", field: "beginMs" | "finishMs") => beginFinish.flatMap(row => {
         const trace = traces.find(item => item.kind === kind && item.turnId === row.turnId);
-        return trace ? [{ phases: observationPhases(trace, managerSpans), measuredMs: row[field] }] : [];
+        return trace ? [{ phases: observationPhases(trace, attributedSpans), measuredMs: row[field] }] : [];
       });
       const begins = journalSamples("begin", "beginMs"), finishes = journalSamples("finish", "finishMs");
       const pairedTotals = begins.flatMap((begin, i) => finishes[i] ? [begin.phases.holdMs + finishes[i]!.phases.holdMs] : []);
@@ -502,7 +528,7 @@ print(json.dumps(result))`;
         const samples = pathMatrix.samples.filter(sample => sample.changedPaths === changedPaths);
         const attributed = samples.map(sample => {
           const trace = observationWindowTrace(traces, pathMatrix.turnId, sample);
-          return { phases: observationPhases(trace, managerSpans), measuredMs: sample.frozenMs };
+          return { phases: observationPhases(trace, attributedSpans), measuredMs: sample.frozenMs };
         });
         return { changedPaths, samples: samples.length, sharedHolds: samples.filter(sample => sample.sharedHold).length, medianMs: median(samples.map(sample => sample.frozenMs)), physicalHoldMedianMs: median(samples.map(sample => sample.frozenMs)), p95Ms: p95(samples.map(sample => sample.frozenMs)), phases: summarizePhases(attributed) };
       });
@@ -512,7 +538,7 @@ print(json.dumps(result))`;
         addedMedianMs: loadedOnePath.length && warmOnePath.length ? median(loadedOnePath)! - median(warmOnePath)! : null, loadedP95Ms: p95(loadedOnePath),
         phases: summarizePhases(pathMatrix.loadedSamples.map(sample => {
           const trace = observationWindowTrace(traces, pathMatrix.turnId, sample);
-          return { phases: observationPhases(trace, managerSpans), measuredMs: sample.frozenMs };
+          return { phases: observationPhases(trace, attributedSpans), measuredMs: sample.frozenMs };
         })) };
       const warmWorkspaceModes = tree ? harbourWorkspaceSamples(harbour.slice(-5), journalRows) : undefined;
       if (warmWorkspaceModes) {
@@ -818,4 +844,4 @@ if (BACKEND === "claude" && APP_UID === 1000) test("native recovery pages bound 
 if (BACKEND === "claude" && APP_UID === 0) test("schedule Git publication inherits active native peer folder admission", async () => {
   const { proveScheduleFolderAdmission } = await import("./schedule-folder-admission.js");
   await proveScheduleFolderAdmission(ARTIFACTS);
-}, 30000);
+}, schedulePublicationTimeout(TREE_SIZES));

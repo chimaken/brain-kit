@@ -6,6 +6,15 @@ type Child = { pid: number; exited: Promise<number>; kill(signal?: NodeJS.Signal
 type Root = { id: string; rootId: string; path: string; device: string; inode: string };
 const STORE = "/brain-fixture";
 const LIMITS = { processes: 256, descriptors: 256, references: 64, mounts: 16, samples: 4 };
+
+/**
+ * Derive a bounded `/proc` scan cap from the host's baseline process count (#4419 G1)
+ * so VMs running >256 background processes never truncate newly spawned proof children
+ * while still bounding runaway process growth.
+ */
+export function hostProcessScanLimit(baseline: number): number {
+  return Math.min(4096, Math.max(LIMITS.processes, baseline + 256));
+}
 function optional<T>(read: () => T): { value: T } | { error: string } {
   try { return { value: read() }; } catch (error) { return { error: String(error).slice(0, 512) }; }
 }
@@ -18,11 +27,11 @@ function pathReference(path: string) {
 function matchesRoot(root: Root, value: { target: string; device: string }) {
   return value.device === root.device || value.target === root.path || value.target.startsWith(`${root.path}/`) || value.target === `${root.path} (deleted)`;
 }
-function snapshot(root: Root, pid: number) {
+function snapshot(root: Root, pid: number, limits: typeof LIMITS = LIMITS) {
   const began = performance.now(), errors: string[] = [], references: object[] = [], mounts: object[] = [], processes: object[] = [], namespaceReferences: object[] = [];
   const names = readdirSync("/proc").filter(name => /^\d+$/.test(name));
   let descriptorsTruncated = false, referencesTruncated = false, mountsTruncated = false, namespaceReferencesTruncated = false;
-  for (const name of names.slice(0, LIMITS.processes)) {
+  for (const name of names.slice(0, limits.processes)) {
     const processRoot = `/proc/${name}`;
     const cwd = pathReference(`${processRoot}/cwd`), processRootPath = pathReference(`${processRoot}/root`);
     const identity = optional(() => ({ comm: readFileSync(`${processRoot}/comm`, "utf8").trim().slice(0, 64),
@@ -60,7 +69,7 @@ function snapshot(root: Root, pid: number) {
     } catch (error) { if (!["ENOENT", "ESRCH"].includes((error as NodeJS.ErrnoException).code ?? "")) errors.push(String(error)); }
   }
   return { at: began, wallAt: Date.now(), elapsedMs: performance.now() - began, sync: processState(pid), pathExists: existsSync(root.path), references, mounts, processes, namespaceReferences,
-    coverage: { processesSeen: names.length, processesTruncated: names.length > LIMITS.processes, descriptorsTruncated, referencesTruncated, mountsTruncated, namespaceReferencesTruncated, errorsTruncated: errors.length > 16 }, errors: errors.slice(0, 16).map(error => error.slice(0, 512)) };
+    coverage: { processesSeen: names.length, processesTruncated: names.length > limits.processes, descriptorsTruncated, referencesTruncated, mountsTruncated, namespaceReferencesTruncated, errorsTruncated: errors.length > 16 }, errors: errors.slice(0, 16).map(error => error.slice(0, 512)) };
 }
 
 /**
@@ -98,6 +107,7 @@ export function deadlineKillEnded(signals: unknown): boolean {
 
 /** Called only by the real native fixture's existing spawn observer, never production. */
 export function nativeReleaseObservations(directory: string) {
+  const limits = { ...LIMITS, processes: hostProcessScanLimit(readdirSync("/proc").filter(name => /^\d+$/.test(name)).length) };
   const roots = new Map<string, Root>(), active = new Set<Promise<void>>(), failures: unknown[] = [];
   const abortDescriptor = Object.getOwnPropertyDescriptor(AbortController.prototype, "abort")!;
   let currentAbort: { reason: string; stack: string | undefined } | undefined;
@@ -126,7 +136,7 @@ export function nativeReleaseObservations(directory: string) {
       const root = roots.get(argv[4]!); if (!root) return;
       return child => {
         const started = performance.now(), samples: ReturnType<typeof snapshot>[] = [], signals: object[] = [];
-        const timers = [1_000, 5_000, 15_000].map(delay => setTimeout(() => samples.push(snapshot(root, child.pid)), delay));
+        const timers = [1_000, 5_000, 15_000].map(delay => setTimeout(() => samples.push(snapshot(root, child.pid, limits)), delay));
         const descriptor = Object.getOwnPropertyDescriptor(child, "kill"), originalKill = child.kill;
         Object.defineProperty(child, "kill", { configurable: true, value(signal?: NodeJS.Signals | number) {
           const evidence = { signal: signal ?? "SIGTERM", at: performance.now(), wallAt: Date.now(), abort: currentAbort, stack: new Error("Native release termination").stack?.slice(0, 4096) };
@@ -136,10 +146,10 @@ export function nativeReleaseObservations(directory: string) {
           for (const timer of timers) clearTimeout(timer);
           if (descriptor) Object.defineProperty(child, "kill", descriptor); else delete (child as Partial<Child>).kill;
           if (code !== 0 || signals.length) {
-            samples.push(snapshot(root, child.pid));
+            samples.push(snapshot(root, child.pid, limits));
             const output = join(directory, "native-release"); mkdirSync(output, { recursive: true });
             writeFileSync(join(output, `${root.id}.json`), JSON.stringify({ version: 1, root, command: argv, pid: child.pid, started, ended: performance.now(), code,
-              signals, limits: LIMITS, samples: samples.slice(0, LIMITS.samples) }, null, 2));
+              signals, limits, samples: samples.slice(0, limits.samples) }, null, 2));
           }
           roots.delete(root.rootId);
         });

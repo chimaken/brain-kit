@@ -1,6 +1,6 @@
 /** #2915: attributing a native journal observation's hold to its steps on one clock. */
 import { expect, test } from "bun:test";
-import { observationPhases, summarizePhases, type ManagerSpan, type ObservationTrace } from "../native-proof/observation-phases.js";
+import { attributeManagerSpanTargets, matchCaptureRows, observationPhases, summarizePhases, type ManagerSpan, type ObservationTrace } from "../native-proof/observation-phases.js";
 
 const step = (name: string, startedAt: number, endedAt: number | null) => ({ name, startedAt, endedAt });
 /** A writer's hold at 1000-1100: it waited 5 ms, took a checkpoint that queued behind a release, then a delta. */
@@ -65,4 +65,44 @@ test("summaries take medians per phase with an absent phase as zero, and cover t
   expect(summary.unattributed.medianMs, "SUMMARY_UNATTRIBUTED").toBe(29);
   expect(summary.lockWaitsBehind, "SUMMARY_LOCK_WAITS_BEHIND").toEqual({ "observe_checkpoint:release": 3 });
   expect(summary.clock, "SUMMARY_CLOCK").toEqual({ paired: 6, unpaired: [], minStartSlackMs: 1, minEndSlackMs: 2 });
+});
+
+test("G2: concurrent background checkpoint inside observe_checkpoint pairs cleanly by target without weakening clock checks (#4419)", () => {
+  const concurrentRefresh: ManagerSpan[] = [
+    ...spans,
+    // A background refresh() checkpoint arriving inside [1006, 1066] after the journal's own checkpoint finishes.
+    { request: 4, operation: "checkpoint", phase: "lock_wait", startedAt: 1050, endedAt: 1064, holder: "checkpoint" },
+    { request: 4, operation: "checkpoint", phase: "held", startedAt: 1064, endedAt: 1072 },
+    { request: 4, operation: "checkpoint", phase: "snapshot", startedAt: 1065, endedAt: 1071 },
+  ];
+  // Without target identity, two checkpoint requests in [1006, 1066] fail pairing as observe_checkpoint:2.
+  expect(observationPhases(writer, concurrentRefresh).clock.unpaired, "AMBIGUOUS_WINDOW_UNPAIRED_WITHOUT_TARGET").toEqual(["observe_checkpoint:2"]);
+  const attributed = attributeManagerSpanTargets(concurrentRefresh, [
+    { operation: "checkpoint", target: "ckpt-journal", at: 1050 },
+    { operation: "checkpoint", target: "ckpt-refresh", at: 1066 },
+    { operation: "delta", target: "ckpt-prev:ckpt-journal", at: 1070 },
+  ]);
+  const targetedWriter: ObservationTrace = {
+    ...writer,
+    steps: writer.steps.map(item => item.name === "observe_checkpoint" ? { ...item, target: "ckpt-journal" } : item.name === "observe_delta" ? { ...item, target: "ckpt-prev:ckpt-journal" } : item),
+  };
+  const resolved = observationPhases(targetedWriter, attributed);
+  expect(resolved.clock, "TARGET_CORRELATION_PAIRS_CONCURRENT_CHECKPOINT").toEqual({ paired: 2, unpaired: [], minStartSlackMs: 1, minEndSlackMs: 2 });
+  expect(resolved.native["checkpoint.snapshot"], "ATTRIBUTES_JOURNAL_CHECKPOINT_NOT_REFRESH").toBe(10);
+  // Clock skew still fails even when the target matches.
+  const skewed = attributed.map(span => span.request === 2 ? { ...span, startedAt: span.startedAt - 30, endedAt: span.endedAt - 30 } : span);
+  expect(observationPhases(targetedWriter, skewed).clock.unpaired, "TARGET_NEVER_BYPASSES_CLOCK_WINDOW").toEqual(["observe_checkpoint:0"]);
+});
+
+test("G3: toolUseId attribution matches late captures when Pi sends the next request before onObservation (#4419)", () => {
+  const captures = [
+    { at: 150, toolUseId: "write-60" }, // arrived after next.at (120)
+    { at: 110, toolUseId: "write-59" }, // inside [100, 120] but belongs to another tool
+    { at: 115, toolUseId: null },       // unattributed periodic capture inside [100, 120]
+  ];
+  const within = (at: number) => at >= 100 && at <= 120;
+  expect(matchCaptureRows(captures, "write-60", within), "TOOL_USE_ID_PAIRS_LATE_CAPTURE_AND_IGNORES_OTHER_TOOL")
+    .toEqual([{ at: 150, toolUseId: "write-60" }, { at: 115, toolUseId: null }]);
+  expect(matchCaptureRows([{ at: 150, toolUseId: null }], "write-60", within), "UNATTRIBUTED_LATE_CAPTURE_STAYS_EXCLUDED")
+    .toEqual([]);
 });
