@@ -209,7 +209,10 @@ async function hostedTurns(options: {
       options.after?.(n, registry);
     }
     const confirmations = () => app.db.query("SELECT recipient_key FROM google_training_confirmations WHERE id NOT LIKE 'training-ithaca-%'").all();
-    return { profileIds, warnings, mcp: () => fake.calls, confirmations: confirmations() };
+    // Each Google call's durable audit line, as the owner's governance reads it (#5573 review Q7).
+    const audits = (app.db.query("SELECT payload FROM governance_events WHERE kind='google_call' ORDER BY rowid").all() as { payload: string }[])
+      .map(row => JSON.parse(row.payload) as Record<string, unknown>);
+    return { profileIds, warnings, mcp: () => fake.calls, confirmations: confirmations(), audits };
   } finally {
     await app.close(); broker.close(); await native.close();
   }
@@ -272,6 +275,9 @@ test("a relay that reports a credential with no billing class leaves its Google 
     error: expect.objectContaining({ code: "policy_denied", reason: "training_recipient_unknown", message: expect.stringContaining("a login and a key together") }) })]);
   expect(outcome.warnings, "TRAINING_UNCLASSIFIED_RELAY_ASKS_NOTHING").toEqual([]);
   expect(outcome.mcp(), "TRAINING_UNCLASSIFIED_RELAY_SENDS_NOTHING").toEqual([]);
+  // The cause is durable in governance, not only in the transcript (#5573 review Q7).
+  expect(outcome.audits.map(line => [line.outcome, line.reason, line.cause]), "TRAINING_UNCLASSIFIED_RELAY_AUDIT_CAUSE")
+    .toEqual([["refused", "training_recipient_unknown", "credential_unclassified"]]);
 }, 60_000);
 
 test("the warning names the origin the turn's relay reported, not the one admission looked up (#5550)", async () => {

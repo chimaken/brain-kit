@@ -13,7 +13,7 @@ import type { AppEnv } from "../src/app-env.js";
 import { createUiDb } from "../src/db/client.js";
 import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
 import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
-import { createGoogleTrainingConfirmations } from "../src/google/training-confirmations.js";
+import { createGoogleTrainingConfirmations, type GoogleTrainingConfirmInput } from "../src/google/training-confirmations.js";
 import { createGoogleTrainingGate, googleVoiceConfirmed } from "../src/google/training.js";
 import { createGoogleTrainingConfirmationRoutes } from "../src/routes/google-training-confirmations.js";
 import { governanceEventRow } from "../src/governance/events.js";
@@ -454,10 +454,91 @@ test("a stale confirmation that cannot be removed is reported as recorded for th
   expect(h.rows(), "the row could not be removed").toHaveLength(1);
   expect(result, "TRAINING_STALE_UNREMOVED_REFUSES").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
   expect(!result.ok && result.error.message, "TRAINING_STALE_SAYS_RECORDED").toContain("was recorded for the model provider at https://api.anthropic.com");
+  // The row was read back after the failed removal, so the refusal may say it stays (#5573 review F7).
+  expect(!result.ok && result.error.message, "TRAINING_STALE_READ_BACK_SAYS_STAYS_RECORDED").toContain("stays recorded");
   expect(!result.ok && result.error.message).not.toContain("Nothing was recorded");
   expect(h.reports.join("\n"), "the removal failure is reported").toContain("SQLiteError");
   expect(h.fake.requests).toEqual([]);
 });
+
+// #5573 review F7: a removal that threw may still have committed. The row is read back: gone, the refusal says nothing
+// was recorded; still there, that it stays recorded; unreadable, that it may remain. Never "could not be removed" unknown.
+test("a stale confirmation whose removal committed before its reply was lost is read back as gone, and nothing is said to remain (#5573)", async () => {
+  const h = harness();
+  const confirm = h.store.confirm, withdraw = h.store.withdraw;
+  h.store.confirm = async input => { await confirm(input); h.conflict(); };
+  let removed = false;
+  h.store.withdraw = async (...args) => { removed = await withdraw(...args); throw Object.assign(new Error("The loom's reply was lost"), { name: "SQLiteError" }); };
+  const result = await h.read({ watch: undefined });
+  expect(removed, "the removal committed before it threw").toBe(true);
+  expect(h.rows(), "no row remains").toEqual([]);
+  expect(result, "TRAINING_REMOVAL_REPLY_LOST_REFUSES").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
+  expect(!result.ok && result.error.message, "TRAINING_REMOVAL_REPLY_LOST_SAYS_NOTHING_RECORDED").toContain("Nothing was recorded or sent to Google");
+  expect(!result.ok && result.error.message, "TRAINING_REMOVAL_REPLY_LOST_NOT_UNREMOVED").not.toMatch(/could not be removed|could not remove|stays recorded/);
+  expect(h.fake.requests).toEqual([]);
+});
+
+test("a stale confirmation whose removal and read-back both fail may remain, and the refusal says so (#5573)", async () => {
+  const h = harness();
+  const confirm = h.store.confirm, find = h.store.find;
+  h.store.confirm = async input => { await confirm(input); h.conflict(); };
+  let removing = false;
+  h.store.withdraw = async () => { removing = true; throw Object.assign(new Error("The loom's reply was lost"), { name: "SQLiteError" }); };
+  h.store.find = (...args) => { if (removing) throw Object.assign(new Error("The loom's record is unreadable"), { name: "SQLiteError" }); return find(...args); };
+  const result = await h.read({ watch: undefined });
+  expect(removing, "the removal was attempted").toBe(true);
+  expect(result, "TRAINING_REMOVAL_UNKNOWN_REFUSES").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
+  const message = !result.ok ? result.error.message : "";
+  expect(message, "TRAINING_REMOVAL_UNKNOWN_SAYS_MAY_REMAIN").toContain("may remain recorded for the model provider at https://api.anthropic.com");
+  expect(message, "TRAINING_REMOVAL_UNKNOWN_NOT_UNREMOVED").not.toMatch(/could not be removed|could not remove|stays recorded|Nothing was recorded/);
+  expect(h.fake.requests).toEqual([]);
+});
+
+// #5573 review Q8: the cleanup removes this attempt's row by its own id. Another attempt's row for the same recipient
+// and account, minted by the same gate, survives it; one id shared by every attempt would remove it.
+test("a stale attempt's cleanup leaves another attempt's row for the same recipient and account (#5573)", async () => {
+  const h = harness();
+  const confirm = h.store.confirm;
+  const attempts: GoogleTrainingConfirmInput[] = [];
+  h.store.confirm = async input => { attempts.push(input); await confirm(input); };
+  expect(await h.read(), "an earlier attempt is recorded").toMatchObject({ ok: true });
+  const earlier = attempts[0]!, sent = h.fake.requests.length;
+  // The owner withdraws it, so the next call asks again.
+  expect(await h.store.withdraw(BRAIN, earlier.id), "the earlier attempt is withdrawn").toBe(true);
+  // This attempt records its row; the earlier attempt's row lands over it for the same recipient and account, then the
+  // recipient changes, so this attempt cleans up.
+  h.store.confirm = async input => { attempts.push(input); await confirm(input); await confirm(earlier); h.conflict(); };
+  const result = await h.read({ watch: undefined });
+  expect(attempts, "two attempts wrote").toHaveLength(2);
+  const ids = () => (h.db.query("SELECT id FROM google_training_confirmations").all() as { id: string }[]).map(row => row.id);
+  expect(ids(), "TRAINING_SAME_KEY_OTHER_ATTEMPT_SURVIVES").toEqual([earlier.id]);
+  expect(result, "the stale attempt refuses").toMatchObject({ ok: false, error: { reason: "training_recipient_unknown" } });
+  expect(h.fake.requests.length, "the stale attempt sends Google nothing").toBe(sent);
+});
+
+// #5573 review F6: a Proceed recorded cleanly while the recipient stood is the owner's valid consent, reusable across
+// turns. When the turn ends or loses the owner's authority meanwhile, the row stays and the refusal says so.
+for (const lapse of ["authority lapsed", "turn ended"] as const) {
+  test(`a confirmation recorded as the turn's ${lapse === "turn ended" ? "end came" : "authority lapsed"} stays, and the refusal says the next call uses it (#5573)`, async () => {
+    const h = harness();
+    const ended = new AbortController();
+    const confirm = h.store.confirm;
+    h.store.confirm = async input => { await confirm(input); if (lapse === "turn ended") ended.abort(); else h.state.current = false; };
+    const result = await h.read({ signal: ended.signal });
+    expect(h.rows(), `TRAINING_LAPSED_AFTER_RECORD_KEPT ${lapse}`).toHaveLength(1);
+    expect(result, "TRAINING_LAPSED_AFTER_RECORD_REFUSES").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_unconfirmed" } });
+    const message = !result.ok ? result.error.message : "";
+    expect(message, `TRAINING_LAPSED_AFTER_RECORD_SAYS_RECORDED ${lapse}`).toContain("was recorded for the model provider at https://api.anthropic.com");
+    expect(message, "TRAINING_LAPSED_AFTER_RECORD_SAYS_STOPPED").toContain("this call was stopped");
+    expect(message, "TRAINING_LAPSED_AFTER_RECORD_NEXT_CALL_USES_IT").toContain("The next call uses it");
+    expect(message, "TRAINING_LAPSED_AFTER_RECORD_NOT_DENIED").not.toContain("there is no such confirmation");
+    expect(h.fake.calls, "TRAINING_LAPSED_AFTER_RECORD_SENDS_NOTHING").toEqual([]);
+    h.state.current = true;
+    h.cards.length = 0;
+    expect(await h.read(), "the next call runs").toMatchObject({ ok: true });
+    expect(h.cards, "TRAINING_LAPSED_RECORD_USED_BY_NEXT_CALL").toEqual([]);
+  });
+}
 
 // #5573 review F1: a write whose reply or read-back failed may still have committed. This attempt's row is
 // reconciled by its id as on the clean path, and the refusal says whether a confirmation may remain.
@@ -511,6 +592,8 @@ for (const stale of [true, false]) {
       ? { code: "policy_denied", reason: "training_recipient_unknown" } : { code: "unavailable", reason: "training_record_unavailable" } });
     expect(!result.ok && result.error.message, "TRAINING_FAILED_WRITE_SAYS_MAY_REMAIN").toContain("may remain recorded for the model provider at https://api.anthropic.com");
     expect(!result.ok && result.error.message).not.toContain("Nothing was recorded");
+    // The removal threw, so whether it committed is unknown: the refusal never says it failed (#5573 review F7).
+    expect(!result.ok && result.error.message, "TRAINING_FAILED_WRITE_REMOVAL_NOT_CLAIMED").not.toMatch(/could not be removed|could not remove|nor remove/);
     expect(h.reports.join("\n"), "the removal failure is reported").toMatch(/could not be removed \(SQLiteError\)/);
     expect(h.fake.requests).toEqual([]);
   });
@@ -529,6 +612,15 @@ test("a turn whose relay credential has no billing class names no recipient, and
   // Any other turn with no recipient keeps the general refusal.
   const plain = await h.read();
   expect(!plain.ok && plain.error.message, "the general refusal names no credential").not.toContain("a login and a key together");
+  // The audit line keeps the cause where the owner reads governance (#5573 review Q7); the model's reason is unchanged.
+  const lines = h.audits as (GoogleCallAudit & { cause?: unknown })[];
+  expect(lines.map(line => [line.outcome, line.reason, line.cause]), "TRAINING_UNCLASSIFIED_AUDIT_CAUSE")
+    .toEqual([["refused", "training_recipient_unknown", "credential_unclassified"], ["refused", "training_recipient_unknown", undefined]]);
+  expect(JSON.stringify(result), "TRAINING_UNCLASSIFIED_CAUSE_NOT_MODEL_FACING").not.toContain("credential_unclassified");
+  for (const line of lines) {
+    expect(() => governanceEventRow({ kind: "google_call", payload: line, actor: "interactive", sessionId: "session-ithaca", turnId: "turn-ithaca",
+      model: null, profile: null, at: AT }), `GOOGLE_CALL_AUDIT_CAUSE_VALID ${String(line.cause)}`).not.toThrow();
+  }
 });
 
 test("a warning open when the recipient changes is withdrawn, and the call refuses at once (#5550)", async () => {

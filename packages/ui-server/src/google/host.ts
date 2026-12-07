@@ -66,7 +66,10 @@
  * running is cancelled: its transport is aborted, a card it waits on is
  * withdrawn, and its result is withheld, checked after every step that could
  * keep something, so it records no mark, taint, named item, cursor or audit
- * line. The fence lifts by itself on the first call that finds the home
+ * line. That includes the call's own audit line: one fenced while a line was
+ * being written answers `disconnected`, never Google's answer nor a training
+ * refusal, and writes no further line (#5573). The fence lifts by itself on
+ * the first call that finds the home
  * holding another grant, as a reconnect writes. It is held in memory: after a
  * restart the purge itself, with no token file left, refuses every call.
  *
@@ -272,6 +275,11 @@ export interface GoogleCallAudit {
   approvals?: GoogleReadApprovalAudit[];
   /** Owner-only causes for unreadable search hits; at most 25, with no ids or mail text. */
   omitted?: { count: number; causes: Pick<GoogleError, "code" | "reason">[] };
+  /**
+   * Why a refusal's reason holds, where the reason alone does not say (#5573 review Q7):
+   * `credential_unclassified` for `training_recipient_unknown` when the turn's relay credential has no billing class.
+   */
+  cause?: GoogleTrainingCause;
 }
 
 export interface GoogleToolsHost {
@@ -392,12 +400,15 @@ const grantOf = (status: { account: { email: string; subject: string | null } | 
 const sameConnection = (a: GoogleConnection | null, b: GoogleConnection): boolean =>
   a?.identity === b.identity && a.generation === b.generation;
 type GoogleTrainingAdmitted = Extract<Awaited<ReturnType<GoogleTrainingGate["admit"]>>, { ok: true }>;
+type GoogleTrainingCause = NonNullable<Extract<Awaited<ReturnType<GoogleTrainingGate["admit"]>>, { ok: false }>["cause"]>;
 type GoogleCallContext = { turn?: GoogleReadApprovalTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen;
   /**
    * A turn's call's training admission, once decided (#5573): the transport
    * checks it before each request leaves, and `call` after each await.
    */
   training?: GoogleTrainingAdmitted;
+  /** Why the training gate refused, for the audit line only (#5573 review Q7). */
+  cause?: GoogleTrainingCause;
   /** How many of this call's requests the transport let leave (#5573). */
   sent?: number };
 
@@ -679,9 +690,13 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         if (!opened.ok) return refusal(tool, opened.error);
         // The training gate (#5127): the owner's confirmation for this provider and account, or nothing reaches Google.
         const training = await options.training.admit(turn, decided.account!, tool);
-        if (!training.ok) return refusal(tool, training.error);
-        // The admission travels with the call (#5573): the transport checks it before each request, `call` after each await.
         const scope = approvalScope.getStore();
+        if (!training.ok) {
+          // The cause reaches only the audit line (#5573 review Q7), never the result.
+          if (scope && training.cause) scope.cause = training.cause;
+          return refusal(tool, training.error);
+        }
+        // The admission travels with the call (#5573): the transport checks it before each request, `call` after each await.
         if (scope) scope.training = training;
         // Label names come from reading the label list, so only where the policy admits that read itself.
         const names = decideGoogleCall(decided, { operation: "gmail.labels.list", input: { target: "labels" } }, facts).outcome === "admitted";
@@ -763,8 +778,10 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           report(() => `Gmail tool ${String(tool)} failed: ${shown(error)}`);
           result = refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, { code: "upstream_error", reason: null, message: "The Gmail read failed." });
         }
+        /** The fence took this call: nothing of it returns, and it writes no further line. */
+        const disconnected = () => refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, DISCONNECTED);
         // A call the fence refused or took records no audit line: the store it would land in is being emptied.
-        if (!live(flight) || !result) return refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, DISCONNECTED);
+        if (!live(flight) || !result) return disconnected();
         // After each await on the way to the model, the admission is checked again (#5573): a recipient that
         // changed withholds the answer, unless it already refuses for that reason.
         const released = (answer: GoogleToolResult): GoogleToolResult => {
@@ -781,7 +798,11 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         await audited(scope, () => ({ callId, tool, operation: operation(), view: answer.ok ? answer.result.view : null,
           outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason,
           ...(approvalAudit.length ? { approvals: approvalAudit } : {}),
-          ...(callScope.omitted ? { omitted: callScope.omitted } : {}) }));
+          ...(callScope.omitted ? { omitted: callScope.omitted } : {}),
+          ...(!answer.ok && callScope.cause ? { cause: callScope.cause } : {}) }));
+        // Fenced while the line was written (#5573 review F5): the fence wins over every other answer, a training
+        // refusal included, and no correction follows, since the purge may already have emptied the store.
+        if (!live(flight)) return disconnected();
         // The line was written while the answer waited: a returned result withheld since then records the
         // line's correction, the same call's id marked `withheld`. A refusal already returns nothing.
         if (!answer.ok) return answer;
@@ -789,6 +810,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         if (!final.ok) {
           const { code, reason } = final.error;
           await audited(scope, () => ({ callId, tool, operation: operation(), view: null, outcome: "withheld", code, reason }));
+          // Fenced while the correction was written: the fence's answer, and nothing more.
+          if (!live(flight)) return disconnected();
         }
         return final;
       } finally {
@@ -816,6 +839,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         await audited(() => ({ turnId: null, sessionId, actor: "user" }), () => ({ callId: randomUUID(), tool: GOOGLE_MESSAGE_BODY_ROUTE, operation: "gmail.message.get",
           view: result.ok ? "content" : null, outcome: result.ok ? "returned" : "refused", code: result.ok ? null : result.error.code,
           reason: result.ok ? null : result.error.reason, ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
+        // Fenced while the line was written (#5573 review F5): the body is withheld.
+        if (!live(flight)) return { ok: false, error: DISCONNECTED };
         return result;
       } finally {
         flight.end();

@@ -29,7 +29,10 @@
  *    reconnect, and expires with the turn (`training_unconfirmed`).
  * 4. Proceed records the confirmation, dated, before the call runs; a record
  *    that cannot be confirmed as committed sends nothing and is removed
- *    (`training_record_unavailable`, #5573).
+ *    (`training_record_unavailable`, #5573). One recorded cleanly while the
+ *    turn ended or lost the owner's authority stays: it is the owner's
+ *    consent, the call is stopped (`training_unconfirmed`), and the refusal
+ *    says the next call uses it (#5573).
  *    Don't send sends nothing (`training_declined`), and a card that closes
  *    unanswered sends nothing (`training_unconfirmed`).
  * 5. The admission is bound to the recipient's generation
@@ -40,9 +43,11 @@
  *    the Google request, before each request leaves the transport, and after
  *    each await on the way to the model (#5573). A confirmation written while
  *    its recipient went stale, or whose write or read-back failed, is removed,
- *    exactly that attempt's row; one that cannot be removed is named in the
- *    refusal as recorded (or, when the write failed, as possibly recorded) for
- *    the recipient the warning named, which is the only one it covers.
+ *    exactly that attempt's row. A removal that throws may still have
+ *    committed, so the row is read back: one still there is named in the
+ *    refusal as recorded for the recipient the warning named, which is the
+ *    only one it covers; one gone is not; and one that cannot be read back,
+ *    or whose write itself failed, is named as possibly recorded.
  *
  * Calls for the same recipient and account wait for each other's card, so
  * one answer serves them, and a sibling call never shows a second card.
@@ -61,10 +66,12 @@ import type { GoogleTrainingConfirmations } from "./training-confirmations.js";
  * for that stage: `dispatch` before a Google request leaves, immediately
  * before the read and inside the transport before each request (#5573),
  * nothing sent; `release` after each await on the way to the model,
- * withheld.
+ * withheld. A refusal for a credential with no billing class names that
+ * cause for the call's audit line (#5573 review Q7); the model-facing reason
+ * stays `training_recipient_unknown`.
  */
 type GoogleTrainingAdmission =
-  | { ok: false; error: GoogleError }
+  | { ok: false; error: GoogleError; cause?: "credential_unclassified" }
   | { ok: true; recheck(stage: "dispatch" | "release"): GoogleError | null };
 
 export interface GoogleTrainingGate {
@@ -92,18 +99,30 @@ const RECORD_UNAVAILABLE: GoogleError = { code: "unavailable", reason: "training
   message: "The host could not read or record the owner's confirmation that this model provider does not train on their data, so nothing was sent to Google. The next call checks again." };
 const unconfirmed = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "policy_denied", reason: "training_unconfirmed",
   message: `Google results reach ${named(recipient)} only after the owner confirms on screen that it does not train on their data, and there is no such confirmation for this Google account. Nothing was sent to Google. Ask for this in a typed conversation, where Brain shows the owner that warning.` });
-/** A Proceed recorded while its recipient went stale, whose row could not be removed (#5573). */
-const recordedForChanged = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "policy_denied", reason: "training_recipient_unknown",
-  message: `The model provider this turn sends to changed while the owner's confirmation was recorded. The confirmation was recorded for ${named(recipient)}, the provider the warning named, and could not be removed; it covers only that provider. Nothing was sent to Google.` });
 /**
- * A Proceed whose write or read-back failed, so it may have committed, and whose row could not be removed
- * (#5573 review F1): the refusal says it may remain, for the recipient the warning named.
+ * A Proceed recorded cleanly, for a recipient that stood, while the turn ended or lost the owner's authority (#5573
+ * review F6): the confirmation is the owner's and stays, and this call is stopped.
+ */
+const recordedButStopped = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "policy_denied", reason: "training_unconfirmed",
+  message: `The owner's confirmation that it does not train on their data was recorded for ${named(recipient)} and this Google account, but this call was stopped because the turn ended or no longer holds the owner's authority. Nothing was sent to Google. The next call uses it.` });
+/** A Proceed recorded while its recipient went stale, whose removal failed with its row read back as still there (#5573). */
+const recordedForChanged = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "policy_denied", reason: "training_recipient_unknown",
+  message: `The model provider this turn sends to changed while the owner's confirmation was recorded. The confirmation was recorded for ${named(recipient)}, the provider the warning named, and stays recorded: the host could not remove it. It covers only that provider. Nothing was sent to Google.` });
+/**
+ * A Proceed recorded while its recipient went stale, whose removal threw and whose row could not be read back (#5573
+ * review F7): the removal may have committed or not, so the refusal says it may remain.
+ */
+const removalUnknown = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "policy_denied", reason: "training_recipient_unknown",
+  message: `The model provider this turn sends to changed while the owner's confirmation was recorded, and the host could not confirm that it was removed. A confirmation may remain recorded for ${named(recipient)}, the provider the warning named; it covers only that provider. Nothing was sent to Google.` });
+/**
+ * A Proceed whose write or read-back failed, so it may have committed, and whose removal threw, so it may or may not
+ * have committed either (#5573 review F1, F7): the refusal says it may remain, for the recipient the warning named.
  */
 const mayRemain = (recipient: GoogleTrainingModelRecipient, changed: boolean): GoogleError => changed
   ? { code: "policy_denied", reason: "training_recipient_unknown",
-    message: `The model provider this turn sends to changed while the owner's confirmation was being recorded, and the host could neither confirm the record nor remove it. A confirmation may remain recorded for ${named(recipient)}, the provider the warning named; it covers only that provider. Nothing was sent to Google.` }
+    message: `The model provider this turn sends to changed while the owner's confirmation was being recorded, and the host could confirm neither the record nor its removal. A confirmation may remain recorded for ${named(recipient)}, the provider the warning named; it covers only that provider. Nothing was sent to Google.` }
   : { code: "unavailable", reason: "training_record_unavailable",
-    message: `The host could neither confirm that the owner's confirmation was recorded nor remove it, so nothing was sent to Google. A confirmation may remain recorded for ${named(recipient)}, the provider the warning named; it covers only that provider. The next call checks again.` };
+    message: `The host could confirm neither that the owner's confirmation was recorded nor that it was removed, so nothing was sent to Google. A confirmation may remain recorded for ${named(recipient)}, the provider the warning named; it covers only that provider. The next call checks again.` };
 /**
  * The turn's relay sends a credential with no billing class, such as a login and a key together (#5573 review
  * F3): the turn runs, and no Google result may reach it.
@@ -202,15 +221,21 @@ export function createGoogleTrainingGate(options: {
       failed = true;
     }
     const stale = !stands(turn, admitted);
-    if (!failed && !stale) return current(turn) ? null : unconfirmed(recipient);
+    // Recorded for the recipient that stood: the owner's consent stays, even when this call can no longer use it.
+    if (!failed && !stale) return current(turn) ? null : recordedButStopped(recipient);
     // This attempt's row is reconciled by its id (#5573): a write that failed may still have committed, and
     // one whose recipient went stale while it was written must not stay. Only this attempt's row goes, so the
-    // refusal can say nothing stays recorded; one that cannot be removed is named as recorded, or as possibly
-    // recorded when the write itself failed, for the recipient the warning named.
+    // refusal can say nothing stays recorded; one whose removal failed is named as recorded only when it reads
+    // back as still there, and as possibly recorded when that, or the write itself, cannot be known.
     try { await options.store.withdraw(options.brainId, id); }
     catch (error) {
       report(`A Google training confirmation ${failed ? "whose recording failed" : "recorded while its recipient changed"} could not be removed (${failure(error)}).`);
-      return failed ? mayRemain(recipient, stale) : recordedForChanged(recipient);
+      if (failed) return mayRemain(recipient, stale);
+      // A removal that threw may still have committed (#5573 review F7): the row is read back, by this attempt's id.
+      let remains: boolean | null = null;
+      try { remains = options.store.find(options.brainId, recipient, account)?.id === id; }
+      catch (readBack) { report(`A Google training confirmation whose removal failed could not be read back (${failure(readBack)}).`); }
+      return remains === null ? removalUnknown(recipient) : remains ? recordedForChanged(recipient) : RECIPIENT_CHANGED;
     }
     return stale ? RECIPIENT_CHANGED : RECORD_UNAVAILABLE;
   }
@@ -218,7 +243,7 @@ export function createGoogleTrainingGate(options: {
   return {
     async admit(turn, account, tool) {
       const admitted = recipientOf(turn);
-      if (!admitted) return { ok: false, error: unclassified(turn) ? RECIPIENT_UNCLASSIFIED : RECIPIENT_UNKNOWN };
+      if (!admitted) return unclassified(turn) ? { ok: false, error: RECIPIENT_UNCLASSIFIED, cause: "credential_unclassified" } : { ok: false, error: RECIPIENT_UNKNOWN };
       const mailbox = parseGoogleMailbox(account);
       if (!mailbox.ok) return { ok: false, error: RECORD_UNAVAILABLE };
       const address = mailbox.mailbox.address;

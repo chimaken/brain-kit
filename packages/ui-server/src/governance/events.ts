@@ -442,7 +442,10 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
    * the safety projection reads only taint records, and nothing Google
    * returned is in it. Additive (#5573): `callId`, the call's own opaque id
    * (absent on lines recorded before it), and the outcome `withheld`, which
-   * corrects the same call's earlier `returned` line.
+   * corrects the same call's earlier `returned` line; optional `cause`, why a
+   * refusal's reason holds where the reason alone does not say:
+   * `credential_unclassified` for `training_recipient_unknown` when the turn's
+   * relay credential has no billing class.
    */
   google_call: kind(
     1,
@@ -490,6 +493,7 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
         })
         .refine((omitted) => omitted.count === omitted.causes.length)
         .optional(),
+      cause: z.enum(["credential_unclassified"]).optional(),
     }),
   ),
   /** A provider a worker command needed but could not reach without a key (#1666). */

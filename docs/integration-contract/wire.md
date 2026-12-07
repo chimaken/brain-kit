@@ -4231,8 +4231,11 @@ open expires (`tool_resolution` `expired`, `expiryCause: "operation_cancelled"`,
 where the client asked for resolutions), a Proceed on it records nothing, and
 the call refuses `training_recipient_unknown`; a confirmation that was being
 written when the recipient changed, or whose write or read-back failed, is
-removed, or, when it cannot be, the refusal says it was recorded, or may
-remain recorded, for the recipient the card named (#5573). `vendor` is the provider-policy name of a built-in
+removed; when its removal fails, the host reads the row back, and the refusal
+says it stays recorded only when the row is still there, and otherwise that
+nothing was recorded (the row is gone) or that it may remain recorded (it
+cannot be read back, or its write failed), for the recipient the card named
+(#5573). `vendor` is the provider-policy name of a built-in
 first-party origin (`anthropic`, `openai`, …), display only; it never takes
 part in the identity (`googleTrainingRecipientKey`). `account` is the policy's
 Google account as the mailbox parser normalizes it. Bounds are

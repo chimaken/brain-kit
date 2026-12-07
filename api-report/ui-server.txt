@@ -786,6 +786,9 @@ signatures (every public export and the types it is made of)
                     tool: z.ZodString;
                 }, z.core.$strict>>>;
                 callId: z.ZodOptional<z.ZodString>;
+                cause: z.ZodOptional<z.ZodEnum<{
+                    credential_unclassified: "credential_unclassified";
+                }>>;
                 code: z.ZodNullable<z.ZodString>;
                 omitted: z.ZodOptional<z.ZodObject<{
                     causes: z.ZodArray<z.ZodObject<{

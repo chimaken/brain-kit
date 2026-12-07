@@ -1948,7 +1948,12 @@ reaches Google:
    confirmation store that cannot be read, or a Proceed whose record cannot
    be confirmed as committed, refuses `training_record_unavailable`; that
    attempt's row is removed, since a write that failed may still have
-   committed (#5573).
+   committed (#5573). A Proceed recorded cleanly, for a recipient that stood,
+   while the turn ended or stopped holding the owner's authority keeps the
+   confirmation, which is the owner's: the call refuses
+   `training_unconfirmed`, saying the confirmation was recorded, that this
+   call was stopped and sent Google nothing, and that the next call uses it
+   (#5573).
 
    An admission holds for the recipient as it stood when it was decided. A
    relay that reports a second, different origin or billing class leaves the
@@ -1956,11 +1961,13 @@ reaches Google:
    Proceed on it records nothing, and a call waiting or admitted refuses
    `training_recipient_unknown`. A confirmation whose recipient changed while
    it was being written is removed, exactly that attempt's row, whether or not
-   its write or read-back failed; when it cannot be removed, the refusal says
-   it was recorded (or, when its write failed, that it may remain recorded)
-   for the recipient the warning named, which is the only one it covers
-   (#5573). A refusal says nothing was recorded only once the row is known to
-   be gone. The host checks the
+   its write or read-back failed. A removal that fails may still have
+   committed, so the host reads that row back: the refusal says the
+   confirmation stays recorded only when the row is still there, says nothing
+   was recorded when it is gone, and says it may remain recorded when the row
+   cannot be read back or its write itself failed, each for the recipient the
+   warning named, which is the only one it covers (#5573). A refusal says
+   nothing was recorded only once the row is known to be gone. The host checks the
    recipient again immediately before the read, inside the transport before
    each Google request leaves, after the request's token loaded (#5573), and
    after every await on the way to the model: the taint, the names the call
@@ -2146,7 +2153,13 @@ written, because the turn's model recipient changed while it was being written
 (#5573), records that line's correction: a second line with the same `callId`,
 outcome `withheld`, `view` null, and the withholding's code and reason. Lines
 of different calls never share a `callId`, so one withheld call is never read
-as two calls. Optional `approvals` entries carry only `tool`, `answeredBy`
+as two calls. A call the disconnect fence takes while one of its lines is
+being written answers `disconnected`, never Google's answer nor a training
+refusal, and writes no further line (#5573). Optional `cause` says why a
+refusal's reason holds where the reason alone does not:
+`credential_unclassified` on a `training_recipient_unknown` refusal whose turn's
+relay credential has no billing class (#5573); it stays out of the tool result,
+whose reason is unchanged. Optional `approvals` entries carry only `tool`, `answeredBy`
 (`card`, `grant`, `search` or `none`), `choice` (the value sent or null) and a
 host-owned `reason` (or null). A successful search that omits unreadable hits
 while labels are hidden also records optional `omitted: { count, causes }`:
