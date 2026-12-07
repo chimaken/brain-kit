@@ -129,6 +129,10 @@ function sameSource(before: BigIntStats, current: BigIntStats): boolean {
   );
 }
 
+function inodeKey({ dev, ino }: BigIntStats): string {
+  return `${dev}:${ino}`;
+}
+
 function requireUnchangedSource(path: string, before: BigIntStats): void {
   if (!sameSource(before, lstatSync(path, { bigint: true })) || realpathSync(path) !== path) {
     throw new Error("source changed during formatting");
@@ -423,13 +427,18 @@ export function runOxfmt(
       }
     }
     if (mode === "write") {
+      const changedByInode = new Map<string, string[]>();
       const changedUnder = new Map<string, string[]>();
-      for (const { path, contents } of sources) {
+      for (const { path, before, contents } of sources) {
         const planned = plannedSources.get(path);
         if (!planned || contents.equals(planned)) continue;
+        const key = inodeKey(before);
+        const shared = changedByInode.get(key);
+        if (shared) shared.push(path);
+        else changedByInode.set(key, [path]);
         // A directory alias exposes every descendant, including outputs
         // whose own path is enrolled and has no symlink.
-        let location = path;
+        let location = dirname(path);
         while (true) {
           const changed = changedUnder.get(location);
           if (changed) changed.push(path);
@@ -454,19 +463,26 @@ export function runOxfmt(
         for (const { file, lookupPath } of candidates) {
           const path = join(canonicalRoot, file);
           let target: string | undefined;
+          let identity: BigIntStats | undefined;
           try {
             target = realpathIfResolved(lookupPath);
+            if (!target) continue;
+            identity = lstatSync(target, { bigint: true, throwIfNoEntry: false });
           } catch (error) {
             // An unreadable alias could share any of the proposed writes.
             report(file, error);
             return code || 1;
           }
-          if (!target || target === path) continue;
-          const changed = changedUnder.get(target);
+          if (!identity) continue;
+          // A bind mount can expose a file at a different path with the same inode.
+          const isFile = identity.isFile();
+          const changed = isFile
+            ? changedByInode.get(inodeKey(identity))
+            : changedUnder.get(target);
           if (!changed) continue;
           // Bun's installed workspace links expose the same workspace by name.
           if (
-            changed[0] !== target &&
+            identity.isDirectory() &&
             dirname(target) === workspaceRoot &&
             installedPackage?.match(file) &&
             !file.split(sep).includes("fixtures")
@@ -474,9 +490,10 @@ export function runOxfmt(
             continue;
           }
           // A checked projection has already accepted its target bytes.
-          const unchecked = changed.filter(
-            (source) => checkedAliases.get(join(path, relative(target, source))) !== source,
-          );
+          const unchecked = changed.filter((source) => {
+            const projection = isFile ? path : join(path, relative(target, source));
+            return projection !== source && checkedAliases.get(projection) !== source;
+          });
           if (unchecked.length === 0) continue;
           for (const source of unchecked) plannedSources.delete(source);
           report(file, "unchecked alias shares a selected source's bytes");

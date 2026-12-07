@@ -215,6 +215,55 @@ test.each([
   expect(readFileSync(independent, "utf8")).toBe('export const port = "Troy";\n');
 });
 
+test.skipIf(process.platform !== "linux")("a bind-mounted fixture keeps its source bytes", () => {
+  const dir = realpathSync(fixtureRepo());
+  const source = join(dir, "packages/core/src/ithaca.ts");
+  const independent = join(dir, "packages/core/src/troy.ts");
+  const fixture = join(dir, "fixtures/odysseus.ts");
+  const scratch = join(dir, "tmp");
+  const receipt = join(scratch, "format.json");
+  const input = "export const   port='Ithaca';\n";
+  mkdirSync(dirname(fixture));
+  mkdirSync(scratch);
+  writeFileSync(join(dir, ".gitignore"), "/fixtures/\n/tmp/\n");
+  writeFileSync(source, input);
+  writeFileSync(independent, "export const   port='Troy';\n");
+  writeFileSync(fixture, "");
+  git(dir, ["add", "--", source, independent]);
+
+  const probe = `
+    import { lstatSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+    import { runOxfmt } from ${JSON.stringify(pathToFileURL(join(ROOT, "scripts/check-oxfmt.ts")).href)};
+    const [root, source, fixture, receipt, formatter] = process.argv.slice(1);
+    const original = lstatSync(source, { bigint: true });
+    const mounted = lstatSync(fixture, { bigint: true });
+    if (original.dev !== mounted.dev || original.ino !== mounted.ino ||
+        mounted.nlink !== 1n || realpathSync(fixture) !== fixture) {
+      throw new Error("The fixture must expose the same inode through a separate path");
+    }
+    const status = runOxfmt(root, "write", { binary: [formatter] });
+    writeFileSync(receipt, JSON.stringify({ status, contents: readFileSync(fixture, "utf8") }));
+  `;
+  const run = Bun.spawnSync([
+    "bwrap",
+    "--unshare-user",
+    "--ro-bind", "/", "/",
+    "--dev", "/dev",
+    "--bind", dir, dir,
+    "--ro-bind", source, fixture,
+    "--setenv", "TMPDIR", scratch,
+    "--",
+    process.execPath, "--no-env-file", "-e", probe, dir, source, fixture, receipt, OXFMT_BIN,
+  ]);
+  expect(run.exitCode, run.stderr.toString()).toBe(0);
+  expect(JSON.parse(readFileSync(receipt, "utf8")), "BIND_MOUNTED_FIXTURE_STAYS_INTACT").toEqual({
+    status: 1,
+    contents: input,
+  });
+  expect(readFileSync(source, "utf8")).toBe(input);
+  expect(readFileSync(independent, "utf8")).toBe('export const port = "Troy";\n');
+});
+
 test.each(["directory", "alias"] as const)(
   "formatting refuses %s changes between passes",
   (kind) => {
