@@ -38,7 +38,7 @@ import { createGoogleDisconnectRoutes } from "../src/routes/google-disconnect.js
 import { createStatusRoutes } from "../src/routes/health.js";
 import { createChatDeletion } from "../src/ws/chat-deletion.js";
 import { createSessionCatalog } from "../src/ws/session-catalog.js";
-import { createIthacaMcp, HALL, HALL_TEXT } from "./fixtures/google-host-fixture.js";
+import { createIthacaMcp, HALL, HALL_TEXT, TRAINING_CONFIRMED } from "./fixtures/google-host-fixture.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
 const KEY = "penelope-weaves-by-day-unweaves-by-night-0123";
@@ -103,7 +103,7 @@ async function fixture(options: Parameters<typeof oauth>[0] & { marked?: boolean
   const mcp = createIthacaMcp();
   cleanups.push(() => { void mcp.stop(); });
   const reports: string[] = [];
-  const tools = createGoogleToolsHost({ credential, fetch: mcp.fetch, principal: () => "owner", untrusted: async () => {}, report: message => { reports.push(message); },
+  const tools = createGoogleToolsHost({ training: TRAINING_CONFIRMED, credential, fetch: mcp.fetch, principal: () => "owner", untrusted: async () => {}, report: message => { reports.push(message); },
     ...(options.marked === false ? {} : { marked: async (turn: GoogleToolsTurn) => { await store.mark(turn.sessionId()!, Date.parse("2026-07-12T09:05:00Z")); } }) });
   const removals: SessionHistoryRemovalRequest[] = [];
   const deletion = createChatDeletion({ catalog, backends: async () => [backend(removals)], busy: () => false, retired: () => {} });
@@ -185,7 +185,7 @@ describe("the chat marker", () => {
   test("google marker: a result whose chat cannot be marked is withheld, and a retired chat refuses a mark", async () => {
     const f = await fixture();
     await f.chat("voyage", "Odysseus sets sail");
-    const refused = createGoogleToolsHost({ credential: f.credential, fetch: f.mcp.fetch, principal: () => "owner", untrusted: async () => {},
+    const refused = createGoogleToolsHost({ training: TRAINING_CONFIRMED, credential: f.credential, fetch: f.mcp.fetch, principal: () => "owner", untrusted: async () => {},
       marked: async () => { throw new Error("the loom ledger is full"); } });
     const answer = await refused.call(f.turn("voyage"), { tool: "brain_google_gmail_search", input: { query: "from:penelope", view: "structured" } } as GoogleToolCall);
     expect(answer, "GOOGLE_UNMARKED_RESULT_WITHHELD").toEqual({ ok: false, tool: "brain_google_gmail_search",
