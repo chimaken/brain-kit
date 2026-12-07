@@ -796,3 +796,63 @@ test("G1, G4, and G4b: host-derived process limit, lifecycle endedAt barrier, an
   ).text();
   expect(scheduleSource, "SCHEDULE_PEER_READINESS_USES_WATCHDOG").toContain("watchdogMs(5000)");
 });
+
+test("claude-mcp comparison option validates bridge/stdio and leaves default Docker arguments unchanged (#4420)", async () => {
+  const { nativeRunnerOptions } = await import("../native-proof/observation-tree");
+  expect(nativeRunnerOptions(["--backend=claude"], {})).toEqual({});
+  expect(nativeRunnerOptions(["--backend=claude", "--claude-mcp=bridge"], {})).toEqual({
+    claudeMcp: "bridge",
+  });
+  expect(nativeRunnerOptions(["--backend=claude", "--claude-mcp=stdio"], {})).toEqual({
+    claudeMcp: "stdio",
+  });
+  for (const bad of [
+    ["--claude-mcp=invalid"],
+    ["--claude-mcp=bridge", "--claude-mcp=stdio"],
+    ["--backend=pi", "--claude-mcp=stdio"],
+  ])
+    expect(() => nativeRunnerOptions(bad, {})).toThrow();
+  const base = nativeHostDockerArgs(
+    "/repo",
+    "/proof/run",
+    "1000",
+    "claude",
+    false,
+    false,
+    "/bun",
+    false,
+    true,
+  );
+  expect(base.filter((arg) => arg.startsWith("--env=BRAIN_NATIVE_PROOF_CLAUDE_MCP="))).toEqual([]);
+  const withStdio = nativeHostDockerArgs(
+    "/repo",
+    "/proof/run",
+    "1000",
+    "claude",
+    false,
+    false,
+    "/bun",
+    false,
+    true,
+    undefined,
+    { claudeMcp: "stdio" },
+  );
+  expect(withStdio).toContain("--env=BRAIN_NATIVE_PROOF_CLAUDE_MCP=stdio");
+  const piWithStdio = nativeHostDockerArgs(
+    "/repo",
+    "/proof/run",
+    "1000",
+    "pi",
+    false,
+    false,
+    "/bun",
+    false,
+    true,
+    undefined,
+    { claudeMcp: "stdio" },
+  );
+  expect(
+    piWithStdio.filter((arg) => arg.startsWith("--env=BRAIN_NATIVE_PROOF_CLAUDE_MCP=")),
+    "CLAUDE_MCP_NEVER_LEAKS_TO_PI",
+  ).toEqual([]);
+});

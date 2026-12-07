@@ -1,3 +1,10 @@
+import {
+  claudeMcpConfig,
+  type ClaudeCapturedExchange,
+  type ClaudeMcpMode,
+  type ClaudeProviderHistorySummary,
+} from "./claude-inference.js";
+import { verifyClaudeProviderHistory } from "./claude-provider-history.js";
 import { admissionTimingSample } from "./admission-timing.js";
 import {
   seedObservationTree,
@@ -76,6 +83,10 @@ const LARGE_TREE_WATCHDOG = observationTreeWatchdog(TREE_SIZES);
 const COLD_CACHE = process.env.BRAIN_NATIVE_PROOF_COLD_CACHE as ColdCacheRequest | undefined;
 if (COLD_CACHE !== undefined && (!TREE_SIZES || !["isolated", "undeclared"].includes(COLD_CACHE)))
   throw Error("Unknown native cold-cache selection");
+// #4420 / #4325: bridge (eligible per-turn brain bridge, default) vs stdio (legacy project .mcp.json).
+const CLAUDE_MCP = (process.env.BRAIN_NATIVE_PROOF_CLAUDE_MCP ?? "bridge") as ClaudeMcpMode;
+if (!["bridge", "stdio"].includes(CLAUDE_MCP))
+  throw Error("Unknown native Claude MCP mode selection");
 const healthLimitMs = LARGE_TREE_WATCHDOG ?? 1000,
   websocketLimitMs = LARGE_TREE_WATCHDOG ?? 1000,
   admissionLimitMs = LARGE_TREE_WATCHDOG ?? 10000;
@@ -168,6 +179,8 @@ test(
     for (const path of [
       "notes",
       "node_modules/.bin",
+      "node_modules/@schlessera/brain",
+      ".claude",
       ".brain/scratch",
       "context/policies",
       ...(OBSERVATION_TIMING ? ["workspaces"] : []),
@@ -175,6 +188,17 @@ test(
       mkdirSync(join(brain, path), { recursive: true });
     for (const path of ["home", "agent", "pi"]) mkdirSync(join(dir, path));
     writeFileSync(join(dir, "agent/settings.json"), "{}");
+    writeFileSync(
+      join(brain, ".claude/settings.json"),
+      JSON.stringify({ enableAllProjectMcpServers: true }) + "\n",
+    );
+    writeFileSync(join(brain, ".mcp.json"), claudeMcpConfig(CLAUDE_MCP));
+    writeFileSync(
+      join(brain, "node_modules/@schlessera/brain/package.json"),
+      readFileSync(join(SOURCE, "packages/core/package.json")),
+    );
+    const { openDatabase } = await import(join(SOURCE, "packages/core/src/lib/db.ts"));
+    openDatabase(join(brain, ".brain-index/brain.db")).close();
     writeFileSync(join(brain, ".gitignore"), "node_modules/\n.brain/\n");
     writeFileSync(
       join(brain, "brain.config.ts"),
@@ -304,6 +328,9 @@ print(json.dumps(result))`;
           ...(OBSERVATION_TIMING ? { BRAIN_NATIVE_PROOF_OBSERVATION_TIMING: "1" } : {}),
           ...(process.env.BRAIN_NATIVE_PROOF_TREE
             ? { BRAIN_NATIVE_PROOF_TREE: process.env.BRAIN_NATIVE_PROOF_TREE }
+            : {}),
+          ...(process.env.BRAIN_NATIVE_PROOF_CLAUDE_MCP
+            ? { BRAIN_NATIVE_PROOF_CLAUDE_MCP: process.env.BRAIN_NATIVE_PROOF_CLAUDE_MCP }
             : {}),
           ...(process.env[DEADLINE_FACTOR_ENV]
             ? { [DEADLINE_FACTOR_ENV]: process.env[DEADLINE_FACTOR_ENV] }
@@ -524,8 +551,12 @@ print(json.dumps(result))`;
         expect(
           eventLog
             .read("relay-credential")
-            .filter((row) => row.kind === "pi_inference_unauthenticated"),
-          "NATIVE_PI_RELAY_INJECTS_HOST_KEY",
+            .filter(
+              (row) =>
+                row.kind === "pi_inference_unauthenticated" ||
+                row.kind === "claude_inference_unauthenticated",
+            ),
+          "NATIVE_RELAY_INJECTS_HOST_KEY",
         ).toEqual([]);
         if (phase === "first") {
           sender.ws.close();
@@ -652,20 +683,30 @@ print(json.dumps(result))`;
             ),
             "NATIVE_EGRESS_RECORD_ATTRIBUTED",
           ).toBe(true);
-          // pi's model requests reach the fixture model through the host relay: one record each, no credential in the worker.
-          expect(
-            rows
-              .filter((row) => row.payload.inference)
-              .map((row) => [row.payload.host, row.payload.path, row.payload.outcome]),
-            "NATIVE_EGRESS_INFERENCE_RECORDS",
-          ).toEqual(
-            BACKEND === "pi"
-              ? [
-                  ["127.0.0.1", "/v1/messages", "completed"],
-                  ["127.0.0.1", "/v1/messages", "completed"],
-                ]
-              : [],
-          );
+          // Model requests reach the fixture provider through the host relay: one record each, no credential in the worker.
+          const inferenceRecords = rows
+            .filter((row) => row.payload.inference)
+            .map((row) => [row.payload.host, row.payload.path, row.payload.outcome]);
+          if (BACKEND === "pi") {
+            expect(inferenceRecords, "NATIVE_EGRESS_INFERENCE_RECORDS").toEqual([
+              ["127.0.0.1", "/v1/messages", "completed"],
+              ["127.0.0.1", "/v1/messages", "completed"],
+            ]);
+          } else {
+            expect(
+              inferenceRecords.every(
+                ([host, path, outcome]) =>
+                  host === "api.anthropic.com" &&
+                  (path === "/v1/messages" || path === "/v1/messages/count_tokens") &&
+                  outcome === "completed",
+              ),
+              "NATIVE_CLAUDE_EGRESS_INFERENCE_RECORDS_VALID",
+            ).toBe(true);
+            expect(
+              inferenceRecords.filter(([, path]) => path === "/v1/messages").length,
+              "NATIVE_CLAUDE_EGRESS_MESSAGES_REQUESTS",
+            ).toBeGreaterThanOrEqual(2);
+          }
         }
       } finally {
         egressDb.close();
@@ -716,16 +757,27 @@ print(json.dumps(result))`;
           ),
         15000,
       );
-      expect(
-        performance.now() - cancelSentAt,
-        tree ? "LARGE_TREE_STOP_TERMINAL_WATCHDOG" : "HOSTED_STOP_TERMINAL_WITHIN_2_SECONDS",
-      ).toBeLessThan(LARGE_TREE_WATCHDOG ?? 2000);
       const stoppedWorker = eventLog
         .read("stopped-worker")
         .find((row) => row.kind === "worker_exit" && row.attempt === 3);
-      expect(stoppedWorker?.code, "HOSTED_STOP_KILLED_REAL_SLEEPING_WORKER").toBe(
-        BACKEND === "pi" ? 137 : null,
-      );
+      if (BACKEND === "claude") {
+        // Real Claude Agent SDK ProcessTransport.close() waits 2,000 ms after stdin.end() before SIGTERM/forwardedAbort (#2824, #4420).
+        expect(
+          performance.now() - cancelSentAt,
+          tree
+            ? "LARGE_TREE_STOP_TERMINAL_WATCHDOG"
+            : "HOSTED_STOP_TERMINAL_WITHIN_SDK_CLOSE_GRACE",
+        ).toBeLessThan(LARGE_TREE_WATCHDOG ?? 5000);
+        expect([137, 143], "HOSTED_STOP_KILLED_REAL_SLEEPING_WORKER").toContain(
+          stoppedWorker?.code,
+        );
+      } else {
+        expect(
+          performance.now() - cancelSentAt,
+          tree ? "LARGE_TREE_STOP_TERMINAL_WATCHDOG" : "HOSTED_STOP_TERMINAL_WITHIN_2_SECONDS",
+        ).toBeLessThan(LARGE_TREE_WATCHDOG ?? 2000);
+        expect(stoppedWorker?.code, "HOSTED_STOP_KILLED_REAL_SLEEPING_WORKER").toBe(137);
+      }
       const stoppedTurnId = sender.frames.find(
         (f) => f.type === "result" && f.outcome === "cancelled" && f.receiptAt >= cancelStart,
       )!.turnId;
@@ -1254,29 +1306,26 @@ print(json.dumps(result))`;
           };
         }
         const timelineTurnIds: string[] = [];
-        // One fresh conversation per cell (ithacaCells in hosted-app-child.ts).
-        if (BACKEND === "pi") {
-          // brain_search needs the index the earlier turns' automatic refresh builds.
-          await until(
-            () =>
-              eventLog
-                .read("timeline-index")
-                .some((row) => row.kind === "automatic_index_finished"),
-            120000,
+        // One fresh conversation per cell (11 cells for Pi; 3 focused cells for Claude: read_file, brain_read, bash write).
+        // brain_search / brain_read need the index the earlier turns' automatic refresh builds.
+        await until(
+          () =>
+            eventLog.read("timeline-index").some((row) => row.kind === "automatic_index_finished"),
+          120000,
+        );
+        const cellCount = BACKEND === "pi" ? 11 : 3;
+        for (let cell = 0; cell < cellCount; cell++)
+          timelineTurnIds.push(
+            (
+              await turn(
+                `Odysseus requests the Ithaca timeline cell ${cell} on 2026-07-12.`,
+                `odysseus-ithaca-cell-${cell}`,
+                undefined,
+                300000,
+              )
+            ).turnId,
           );
-          for (let cell = 0; cell < 11; cell++)
-            timelineTurnIds.push(
-              (
-                await turn(
-                  `Odysseus requests the Ithaca timeline cell ${cell} on 2026-07-12.`,
-                  `odysseus-ithaca-cell-${cell}`,
-                  undefined,
-                  300000,
-                )
-              ).turnId,
-            );
-          timeline = perTool();
-        }
+        timeline = perTool();
         const harbour: string[] = [];
         let harbourSession: string | undefined;
         const workspaceMode = harbourWorkspaceMode(treeSizes);
@@ -1313,7 +1362,7 @@ print(json.dumps(result))`;
           }
         };
         const phases = (record: Parameters<typeof admissionTimingSample>[0]) =>
-          admissionTimingSample(record, BACKEND === "claude" ? "claude_worker_fixture" : "native");
+          admissionTimingSample(record, "native");
         const lifecycleOf = (turnId: string) =>
           phases(lifecycles().find((record) => record.turnId === turnId));
         // (a) The process's first governed, journaled turn: the qualification's first admission.
@@ -1324,7 +1373,7 @@ print(json.dumps(result))`;
         );
         const warm = harbour.slice(-5).map(lifecycleOf);
         const startupSample = (record: Parameters<typeof admissionTimingSample>[0]) =>
-          admissionTimingSample(record, BACKEND === "claude" ? "claude_worker_fixture" : "native");
+          admissionTimingSample(record, "native");
         const backendStartup = backendStartupSamples(
           BACKEND === "claude" ? "claude" : "pi",
           startupSample(
@@ -1594,6 +1643,64 @@ print(json.dumps(result))`;
             `LARGE_TREE_WARM_TURNS_SCANNED_WRITABLE_WORKSPACES ${JSON.stringify(warmWorkspaceModes)}`,
           ).toBe(true);
         }
+        let claudeProvider: Record<string, unknown> | undefined;
+        if (BACKEND === "claude") {
+          const historyResponse = await fetch(origin + "/__native_claude_provider_history", {
+            signal: AbortSignal.timeout(healthLimitMs),
+          });
+          expect(historyResponse.status, "CLAUDE_PROVIDER_HISTORY_ENDPOINT_OK").toBe(200);
+          const captured = (await historyResponse.json()) as {
+            exchanges: ClaudeCapturedExchange[];
+            auxiliaryExchanges: number;
+          };
+          const providerHistory = verifyClaudeProviderHistory(
+            captured.exchanges,
+            captured.auxiliaryExchanges,
+          );
+          const firstMcpInit = backendStartup.firstAfterStart?.backendMcpInit ?? [];
+          const firstMissingEvidence = backendStartup.firstAfterStart?.backendMissingEvidence ?? [];
+          expect(
+            firstMcpInit.some((entry) => entry.name === "brain" && entry.status === "connected"),
+            `CLAUDE_MCP_BRAIN_CONNECTED ${JSON.stringify(firstMcpInit)}`,
+          ).toBe(true);
+          // `runTurnStream` excludes the in-process SDK `brain-ui` server from `backendMcpInit` and records `mcp_connect:brain-ui` in `backendMissingEvidence`.
+          expect(
+            firstMissingEvidence,
+            `CLAUDE_MCP_BRAIN_UI_OBSERVED ${JSON.stringify(firstMissingEvidence)}`,
+          ).toContain("mcp_connect:brain-ui");
+          expect(providerHistory.auxiliaryExchanges, "CLAUDE_NO_AUXILIARY_EXCHANGES").toBe(0);
+          expect(
+            providerHistory.toolSearchObserved,
+            `CLAUDE_MCP_MODE_TOOL_SEARCH ${CLAUDE_MCP}`,
+          ).toBe(CLAUDE_MCP === "bridge");
+          expect(providerHistory.brainReadObserved, "CLAUDE_MCP_BRAIN_READ_EXERCISED").toBe(true);
+          if (CLAUDE_MCP === "bridge")
+            expect(
+              providerHistory.deferredDiscoveries,
+              "CLAUDE_BRIDGE_DEFERRED_DISCOVERY_OBSERVED",
+            ).toContain("mcp__brain__brain_graph");
+          claudeProvider = {
+            mcpMode: CLAUDE_MCP,
+            mcpInit: firstMcpInit,
+            toolSearchEnabled: providerHistory.toolSearchObserved,
+            providerHistory,
+            postToolHold: timeline?.tools["bash write"] ?? null,
+          };
+          writeFileSync(
+            join(ARTIFACTS, "claude-provider-history.json"),
+            JSON.stringify(claudeProvider, null, 2),
+          );
+        }
+        const liveStatusResponse = await fetch(origin + "/api/status", {
+          headers: { cookie },
+          signal: AbortSignal.timeout(healthLimitMs),
+        });
+        expect(liveStatusResponse.status, "OBSERVATION_TIMING_LIVE_STATUS_OK").toBe(200);
+        const liveStatus = (await liveStatusResponse.json()) as typeof status;
+        const admissionMode = {
+          workspaceMode,
+          stateBoundaryMode: liveStatus.runtime.workerHost.governed?.stateBoundary?.mode ?? "walk",
+        };
         const result = {
           ...(tree
             ? {
@@ -1611,6 +1718,8 @@ print(json.dumps(result))`;
                 },
               }
             : {}),
+          admissionMode,
+          ...(claudeProvider ? { claudeProvider } : {}),
           backend: BACKEND,
           appUid: APP_UID,
           files: FILES,
@@ -1676,12 +1785,44 @@ print(json.dumps(result))`;
         // The cold admission, when it ran, entered the fixture model once more (#4284).
         expectedProviderAttempts =
           attemptBefore +
-          (BACKEND === "pi" ? 11 : 0) +
+          (BACKEND === "pi" ? 11 : 3) +
           10 +
           1 +
           BACKLOG +
           1 +
           (coldCache?.available ? 1 : 0);
+      }
+      let claudeHistoryReceipt: ClaudeProviderHistorySummary | undefined;
+      if (BACKEND === "claude" && !OBSERVATION_TIMING) {
+        const historyResponse = await fetch(origin + "/__native_claude_provider_history", {
+          signal: AbortSignal.timeout(healthLimitMs),
+        });
+        expect(historyResponse.status, "CLAUDE_PROVIDER_HISTORY_ENDPOINT_OK").toBe(200);
+        const captured = (await historyResponse.json()) as {
+          exchanges: ClaudeCapturedExchange[];
+          auxiliaryExchanges: number;
+        };
+        claudeHistoryReceipt = verifyClaudeProviderHistory(
+          captured.exchanges,
+          captured.auxiliaryExchanges,
+        );
+        expect(claudeHistoryReceipt.auxiliaryExchanges, "CLAUDE_NO_AUXILIARY_EXCHANGES").toBe(0);
+        expect(
+          claudeHistoryReceipt.toolSearchObserved,
+          `CLAUDE_MCP_MODE_TOOL_SEARCH ${CLAUDE_MCP}`,
+        ).toBe(CLAUDE_MCP === "bridge");
+        expect(claudeHistoryReceipt.brainReadObserved, "CLAUDE_MCP_BRAIN_READ_EXERCISED").toBe(
+          true,
+        );
+        if (CLAUDE_MCP === "bridge")
+          expect(
+            claudeHistoryReceipt.deferredDiscoveries,
+            "CLAUDE_BRIDGE_DEFERRED_DISCOVERY_OBSERVED",
+          ).toContain("mcp__brain__brain_graph");
+        writeFileSync(
+          join(ARTIFACTS, "claude-provider-history.json"),
+          JSON.stringify({ mcpMode: CLAUDE_MCP, summary: claudeHistoryReceipt }, null, 2),
+        );
       }
       // Drain the real queued refresh before shutdown intentionally discards pending work.
       await until(() => {
@@ -1723,6 +1864,12 @@ print(json.dumps(result))`;
       receipt = {
         source: SOURCE,
         backend: BACKEND,
+        ...(BACKEND === "claude"
+          ? {
+              claudeMcp: CLAUDE_MCP,
+              ...(claudeHistoryReceipt ? { claudeProviderHistory: claudeHistoryReceipt } : {}),
+            }
+          : {}),
         appUid: APP_UID,
         bootWorkerHost: status.runtime.workerHost,
         cancelElapsedMs,

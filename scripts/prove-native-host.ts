@@ -49,6 +49,9 @@ export function nativeHostDockerArgs(
     ...(applyTiming ? ["--env=BRAIN_NATIVE_PROOF_APPLY_TIMING=1"] : []),
     ...(observationTiming ? ["--env=BRAIN_NATIVE_PROOF_OBSERVATION_TIMING=1"] : []),
     ...(runner.coldCache ? [`--env=BRAIN_NATIVE_PROOF_COLD_CACHE=${runner.coldCache}`] : []),
+    ...(backend === "claude" && runner.claudeMcp
+      ? [`--env=BRAIN_NATIVE_PROOF_CLAUDE_MCP=${runner.claudeMcp}`]
+      : []),
     ...(tree ? [`--env=BRAIN_NATIVE_PROOF_TREE=${JSON.stringify(tree)}`] : []),
     // #2783: the media review flow's worker scenario, once per qualification, in the Claude UID 1000 cell.
     ...(backend === "claude" &&
@@ -114,7 +117,7 @@ if (import.meta.main) {
     if (
       selected.some(
         (value) =>
-          !/^--(?:tree|workspace-entries|dependency-entries|journal-objects|checkouts|cpus)=/.test(
+          !/^--(?:tree|workspace-entries|dependency-entries|journal-objects|checkouts|cpus|claude-mcp)=/.test(
             value,
           ) &&
           ![
@@ -131,7 +134,7 @@ if (import.meta.main) {
       new Set(selected.map((value) => value.split("=")[0])).size !== selected.length
     )
       throw Error(
-        "Usage: prove-native-host.ts [--backend=claude|--backend=pi] [--app-uid=0|--app-uid=1000] [--retain-index-namespace] [--apply-timing|--observation-timing] [--tree=large] [--workspace-entries=N] [--dependency-entries=N] [--journal-objects=N] [--checkouts=N] [--cold-cache] [--cpus=N]",
+        "Usage: prove-native-host.ts [--backend=claude|--backend=pi] [--app-uid=0|--app-uid=1000] [--retain-index-namespace] [--apply-timing|--observation-timing] [--tree=large] [--workspace-entries=N] [--dependency-entries=N] [--journal-objects=N] [--checkouts=N] [--cold-cache] [--cpus=N] [--claude-mcp=bridge|stdio]",
       );
     const backends = selected.find((value) => value.startsWith("--backend="))?.slice(10);
     const appUid = selected.find((value) => value.startsWith("--app-uid="))?.slice(10);
@@ -178,6 +181,7 @@ if (import.meta.main) {
             profile: apparmor ? "brain-kit-native-proof" : null,
             ...(runner.cpus ? { cpus: runner.cpus } : {}),
             ...(runner.coldCache ? { coldCache: runner.coldCache } : {}),
+            ...(backend === "claude" && runner.claudeMcp ? { claudeMcp: runner.claudeMcp } : {}),
           }),
         );
         if (!apparmor)

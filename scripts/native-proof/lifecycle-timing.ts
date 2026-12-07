@@ -119,36 +119,45 @@ export function lifecycleTimingSample(
     backendSteps: observed.filter((step) => step.phase === "backend"),
     backendEvidenceOmitted: record.backendEvidenceOmitted ?? null,
     backendMissingEvidence: record.backendMissingEvidence ?? null,
+    ...(record.backendMcpInit ? { backendMcpInit: record.backendMcpInit } : {}),
     steps,
   };
 }
+
+/** Claude CLI worker-clock metrics emitted on the turn's terminal `result` frame (after relay receipt). */
+const CLAUDE_POST_RELAY_WORKER_STEPS: readonly string[] = [
+  "cli_time_to_request",
+  "cli_ttft",
+  "cli_ttft_stream",
+];
 
 /** The first and five warm samples of the native observation fixture. */
 export function backendStartupSamples(
   backend: "claude" | "pi",
   firstAfterStart: ReturnType<typeof lifecycleTimingSample>,
   warm: ReturnType<typeof lifecycleTimingSample>[],
+  coverage: "native" | "claude_worker_fixture" = "native",
 ) {
   if (warm.length !== 5) throw Error("BACKEND_TIMING_FIVE_WARM_TURNS");
-  // hosted-app-child uses a hand-driven queryFn on Claude. Its worker is
-  // real, but it never runs the SDK process or sends a model request.
+  const claudeMockFixture = backend === "claude" && coverage === "claude_worker_fixture";
   const workerNames = ["bootstrap_imports", "resources", "session", "initialize"];
-  const required =
-    backend === "claude"
-      ? ["host_probe", "worker_host_probe", "worker_launch"]
+  const required = claudeMockFixture
+    ? ["host_probe", "worker_host_probe", "worker_launch"]
+    : backend === "claude"
+      ? ["host_probe", "worker_host_probe", "worker_launch", "runtime_to_sdk_init"]
       : ["preparation", "host_probe", "worker_spawn", ...workerNames];
   for (const sample of [firstAfterStart, ...warm]) {
     if (!sample) throw Error("BACKEND_TIMING_SAMPLE_MISSING");
     if (sample.backendInvokedAt === null || sample.firstFrameAt === null)
       throw Error("BACKEND_TIMING_MILESTONE_MISSING");
     if (
-      backend === "pi" &&
+      !claudeMockFixture &&
       (sample.invocationToRelayMs === null ||
         !Number.isFinite(sample.invocationToRelayMs) ||
         sample.invocationToRelayMs < 0)
     )
       throw Error("BACKEND_TIMING_FIRST_RELAY_RECEIPT");
-    if (backend === "claude" && sample.invocationToRelayMs !== null)
+    if (claudeMockFixture && sample.invocationToRelayMs !== null)
       throw Error("CLAUDE_WORKER_FIXTURE_MUST_NOT_CLAIM_RELAY_RECEIPT");
     const missing = required.filter(
       (name) =>
@@ -165,7 +174,7 @@ export function backendStartupSamples(
         ),
     );
     const milestones: Array<[string, number]> = [];
-    if (backend === "pi" && sample.firstRelayRequestAt !== null)
+    if (!claudeMockFixture && sample.firstRelayRequestAt !== null)
       milestones.push(["first_relay_request", sample.firstRelayRequestAt]);
     // Equal milliseconds do not reveal which callback ran first. The lifecycle
     // may legitimately omit the frame step when relay receipt won that race.
@@ -190,21 +199,29 @@ export function backendStartupSamples(
     }
     if (missing.length) throw Error(`BACKEND_TIMING_MISSING_STEPS ${missing.join(",")}`);
     // Worker durations keep their own clock; only their host observation point
-    // belongs in this bracket. Claude's shell fixture has no relay receipt;
-    // prompt_prefix can open Activity before launch, so its upper bound is the
-    // observed turn end, never the first Activity frame.
-    const boundary = backend === "claude" ? sample.endedAt : sample.firstRelayRequestAt;
+    // belongs in this bracket. Host startup steps end by firstRelayRequestAt
+    // (or endedAt for the historical mock worker fixture); Claude's CLI-reported
+    // post-relay timings arrive on the terminal result frame, within endedAt.
+    const boundary = claudeMockFixture ? sample.endedAt : sample.firstRelayRequestAt;
     if (boundary === null || !Number.isFinite(boundary))
       throw Error("BACKEND_TIMING_BOUNDARY_MISSING");
     for (const step of sample.backendSteps) {
+      const postRelayWorker =
+        !claudeMockFixture &&
+        backend === "claude" &&
+        step.timeBase === "worker" &&
+        CLAUDE_POST_RELAY_WORKER_STEPS.includes(step.name);
+      const upperBound = postRelayWorker ? sample.endedAt : boundary;
+      if (upperBound === null || !Number.isFinite(upperBound))
+        throw Error("BACKEND_TIMING_BOUNDARY_MISSING");
       if (
         !Number.isFinite(step.startedAt) ||
         step.startedAt < sample.backendInvokedAt ||
-        step.startedAt > boundary ||
+        step.startedAt > upperBound ||
         (step.endedAt !== null &&
           (!Number.isFinite(step.endedAt) ||
             step.endedAt < step.startedAt ||
-            step.endedAt > boundary))
+            step.endedAt > upperBound))
       )
         throw Error(`BACKEND_TIMING_OUTSIDE_STARTUP ${step.name}`);
       if (step.timeBase === "worker" && step.startedAt !== step.endedAt)
@@ -215,11 +232,10 @@ export function backendStartupSamples(
     clock:
       "host epoch timestamps; timeBase=worker uses workerElapsedMs, never subtracted from host time",
     backend,
-    coverage:
-      backend === "claude"
-        ? { worker: "native", sdk: "mock_query", firstRelayRequest: "not_exercised" }
-        : { worker: "native", sdk: "native", firstRelayRequest: "required" },
-    unobserved: backend === "claude" ? [...UNOBSERVED_CLAUDE_STEPS] : [],
+    coverage: claudeMockFixture
+      ? { worker: "native", sdk: "mock_query", firstRelayRequest: "not_exercised" }
+      : { worker: "native", sdk: "native", firstRelayRequest: "required" },
+    unobserved: claudeMockFixture ? [...UNOBSERVED_CLAUDE_STEPS] : [],
     firstAfterStart,
     warm,
   };
