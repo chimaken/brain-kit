@@ -8,6 +8,7 @@ import { BLOCKS } from "../packages/ui-react/tests/block-fixtures.ts";
 import { renderBlockHtml, shareStyle } from "../packages/ui-react/src/components/chat/share-document.tsx";
 import { buildHtmlDocument } from "../packages/render-template/src/template.ts";
 import puppeteer, { type Page, type ScreenshotOptions } from "puppeteer-core";
+import { launchTestPuppeteer } from "./helpers/browser-launch";
 import { createRenderer, type Renderer } from "../packages/ui-render-puppeteer/src/renderer.ts";
 import { expectAsyncRejection } from "./fixtures/async-rejection.ts";
 
@@ -46,7 +47,7 @@ beforeAll(() => { if (chromePath) renderer = createRenderer({ executablePath: ch
   launch: async (args) => {
     const id = ++launchSequence;
     record("launch-request", { id });
-    const browser = await puppeteer.launch(args);
+    const browser = await launchTestPuppeteer(puppeteer, args);
     const child = browser.process();
     const state = { id, pid: child?.pid, exitCode: child?.exitCode ?? null, signal: null as string | null, stderr: "" };
     launches.push(state);

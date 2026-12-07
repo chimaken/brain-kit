@@ -14,6 +14,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import puppeteer from "puppeteer-core";
+import { launchTestPuppeteer } from "../../../tests/helpers/browser-launch";
 
 import { createRenderer } from "../src/renderer";
 
@@ -158,7 +159,7 @@ describe.skipIf(!hasChrome)("renderer runtime policy", () => {
     try {
       const titles: string[] = [];
       const r = renderer({ launch: async args => {
-        const browser = await puppeteer.launch(args);
+        const browser = await launchTestPuppeteer(puppeteer, args);
         const newPage = browser.newPage.bind(browser);
         browser.newPage = async () => {
           const page = await newPage();

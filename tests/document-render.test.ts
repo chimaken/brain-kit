@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { inflateSync } from "node:zlib";
 import puppeteer, { type Browser } from "puppeteer-core";
+import { launchTestPuppeteer } from "./helpers/browser-launch";
 import { buildHtmlDocument } from "@schlessera/brain-render-template";
 import { DOCUMENT_KINDS, readSkeleton } from "@schlessera/brain-render-template/kinds";
 
@@ -100,7 +101,7 @@ describe.skipIf(!chromePath)("the document shell in real Chrome", () => {
   let renderer: Renderer;
 
   beforeAll(async () => {
-    browser = await puppeteer.launch({ executablePath: chromePath!, headless: true });
+    browser = await launchTestPuppeteer(puppeteer, { executablePath: chromePath!, headless: true });
     renderer = createRenderer({ executablePath: chromePath!, maxConcurrent: 1 });
   });
 

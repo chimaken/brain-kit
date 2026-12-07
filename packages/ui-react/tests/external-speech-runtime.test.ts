@@ -5,6 +5,7 @@ import { statSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
+import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import { defineSpeechProvider } from "@schlessera/brain-ui-sdk/server";
 import { createStaticBackendRegistry } from "@schlessera/brain-ui-server";
 import { httpContractApp, type HttpContractApp } from "../../ui-server/tests/helpers/http-contract-app";
@@ -77,7 +78,7 @@ if (worker) {
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.app.fetch, websocket: app.app.websocket });
     origin = `http://127.0.0.1:${server.port}`;
     process.stderr.write("[external-speech] launching real Chrome\n");
-    browser = await chromium.launch({ executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+    browser = await launchTestBrowser(chromium, { executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
   }, 180_000);
 
   afterAll(async () => {

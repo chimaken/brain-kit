@@ -384,6 +384,48 @@ describe("the bun-timeout-watchdog rule (#5166)", () => {
   });
 });
 
+describe("the browser-launch rule (#5043)", () => {
+  const launches = (text: string, file = "packages/ui-react/tests/ithaca-runtime.test.ts") =>
+    scanSource(file, text).filter((site) => site.rule === "browser-launch").map(({ line, name }) => `${line}:${name}`);
+
+  test("a direct Playwright launch fails with the file, the line and the call", () => {
+    const file = "packages/ui-react/tests/ithaca-runtime.test.ts";
+    const root = tree({ [file]: 'import { chromium } from "playwright";\n\nconst browser = await chromium.launch({ headless: true });\n' });
+    expect(scanTree(root).findings).toEqual([{ rule: "browser-launch", file, line: 3, name: "chromium.launch" }]);
+    const gate = runGate(root);
+    expect(gate.code).toBe(1);
+    expect(gate.stderr).toContain("launchTestBrowser");
+    expect(gate.stderr).toContain(`${file}:3: chromium.launch`);
+  });
+
+  test("every refused shape: Puppeteer, an alias, a namespace, a named launch, import() and require()", () => {
+    expect(launches('import puppeteer from "puppeteer-core";\nconst chrome = await puppeteer.launch({ headless: true });\n')).toEqual(["2:puppeteer.launch"]);
+    expect(launches('import { chromium as penelope } from "playwright";\nawait penelope.launch();\n')).toEqual(["2:penelope.launch"]);
+    expect(launches('import * as pw from "playwright-core";\nawait pw.chromium.launchPersistentContext("/profile");\n')).toEqual(["2:pw.chromium.launchPersistentContext"]);
+    expect(launches('import { launch } from "puppeteer";\nawait launch({});\n')).toEqual(["2:launch"]);
+    expect(launches([
+      'const { chromium } = await import("playwright");',
+      "await chromium.launchServer();",
+      'const ship = (await import("puppeteer-core")).default;',
+      "await ship.launch();",
+      'const oar = require("puppeteer");',
+      "oar.launch();",
+      "",
+    ].join("\n"))).toEqual(["2:chromium.launchServer", "4:ship.launch", "6:oar.launch"]);
+  });
+
+  test("the shared helper, a type import, an injected launcher, comments and strings are not launches", () => {
+    for (const text of [
+      'import { chromium } from "playwright";\nimport { launchTestBrowser } from "../../../tests/helpers/browser-launch";\nawait launchTestBrowser(chromium, { headless: true });\n',
+      'import puppeteer from "puppeteer-core";\nconst launch = puppeteer.launch.bind(puppeteer);\npuppeteer.launch = async options => launch(options);\n',
+      'import type { BrowserType } from "playwright";\nconst chromium = { launch() {} };\nchromium.launch();\n',
+      'import { chromium } from "playwright";\nconst renderer = createRenderer({ launch: args => renderer.launch(args) });\n',
+      'import { chromium } from "playwright";\n// chromium.launch({ headless: true })\nconst note = "chromium.launch()";\n',
+    ]) expect({ text, sites: launches(text) }).toEqual({ text, sites: [] });
+    expect(scanSource("tests/helpers/browser-launch.ts", 'import { chromium } from "playwright";\nawait chromium.launch();\n')).toEqual([]);
+  });
+});
+
 describe("the baseline", () => {
   const file = "packages/ui-server/tests/ws-ithaca.test.ts";
   const entry = (count: number): BaselineEntry => ({ rule: "polling-helper", file, count, reason: "follow-up slice of the Ithaca tests" });

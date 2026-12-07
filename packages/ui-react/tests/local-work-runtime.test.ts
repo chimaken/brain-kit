@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 import { chromium, type Browser, type Page } from "playwright";
+import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import { createRecordingObservability, createStaticBackendRegistry, resolveServerConfig } from "@schlessera/brain-ui-server";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
@@ -133,7 +134,7 @@ beforeAll(async () => {
   await writeFile(resolve(scratch, "shroud.png"), SHROUD);
   passwordHash = await Bun.password.hash(PASSWORD);
   host = await hook.phase("host-start", () => startHost("ithaca.db"));
-  browser = await hook.phase("chrome-launch", () => chromium.launch({ executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"], timeout: 120_000 }));
+  browser = await hook.phase("chrome-launch", () => launchTestBrowser(chromium, { executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"], timeout: 120_000 }));
 }, 180_000);
 
 afterAll(() => hook.phase("cleanup", async () => {

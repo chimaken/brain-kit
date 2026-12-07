@@ -16,6 +16,7 @@ export { createPrivateSocketDirectory, securePrivateSocket } from "./server/priv
 export { verifiedWorkerIdentity } from "./server/worker-launcher.js";
 export {
   kernelRealpath,
+  liveDescendantMounts,
   onUnqualifiedLaunch,
   privateStateRefusalOf,
   registerWorkerPrivateState,
@@ -31,6 +32,8 @@ export type {
   WorkerPrivateStateProvider,
   WorkerPrivateStateReason,
 } from "./server/worker-private-state.js";
+export { parseMountinfo } from "./server/namespace-qualification.js";
+export type { MountRow } from "./server/namespace-qualification.js";
 export {
   launchAgentWorker,
   launchAgentWorkerAsync,
@@ -179,6 +182,7 @@ export {
   assertManagedTurnStartupView,
   UNMANAGED_TURN_STORAGE,
   hasManagedNativeStorage,
+  hasNativeBrainBoundary,
 } from "./server/worker-startup-view.js";
 export type { WorkerStartupView } from "./server/worker-startup-view.js";
 export function maintenanceGitEntry(): string {

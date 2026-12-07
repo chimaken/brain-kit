@@ -17,6 +17,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { launchTestPuppeteer } from "./helpers/browser-launch";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TOKENS } from "@schlessera/brain-ui-kit/internal";
 
@@ -87,7 +88,7 @@ let browser: Browser | undefined;
 
 beforeAll(async () => {
   if (!chromePath) return;
-  browser = await puppeteer.launch({ executablePath: chromePath, headless: true, args: ["--no-sandbox"] });
+  browser = await launchTestPuppeteer(puppeteer, { executablePath: chromePath, headless: true, args: ["--no-sandbox"] });
 }, 120_000);
 
 afterAll(async () => {

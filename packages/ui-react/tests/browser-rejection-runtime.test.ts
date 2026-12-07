@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { statSync } from "node:fs";
 import { chromium } from "playwright";
+import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import { expectRejectedValue } from "./fixtures/expect-rejected-value.js";
 
 const executablePath = [process.env.PUPPETEER_EXECUTABLE_PATH, "/usr/bin/google-chrome-stable", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"]
@@ -21,7 +22,7 @@ type Connection = {
 };
 
 test.skipIf(!executablePath)("a browser rejection preserves creation before a later response reference", async () => {
-  const browser = await chromium.launch({ executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+  const browser = await launchTestBrowser(chromium, { executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
   let finishStream: (() => void) | undefined;
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(request) {
     if (new URL(request.url).pathname === "/probe") return new Response(new ReadableStream({ start(controller) {

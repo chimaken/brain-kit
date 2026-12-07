@@ -354,6 +354,63 @@ function deadlineLoops(file: string, text: string): Array<{ index: number; line:
   return found;
 }
 
+// The libraries a test can launch a browser with, and the calls that launch one.
+const BROWSER_LIBRARIES = new Set(["playwright", "playwright-core", "@playwright/test", "puppeteer", "puppeteer-core"]);
+const BROWSER_LAUNCHES = new Set(["launch", "launchPersistentContext", "launchServer"]);
+
+/**
+ * Calls that launch a browser through a value bound from Playwright or
+ * Puppeteer (#5043): `chromium.launch(…)`, `puppeteer.launch(…)`,
+ * `pw.chromium.launch(…)` or an imported `launch(…)`. A binding comes from a
+ * static import, `import()` or `require()` of the library. A call through any
+ * other value, such as a product launcher a test injects or wraps, is not a
+ * site: what it launches is the product's behaviour.
+ */
+function browserLaunches(file: string, text: string): Array<{ line: number; name: string }> {
+  if (!/playwright|puppeteer/.test(text)) return [];
+  const source = parse(file, text);
+  // Local names bound to a library or to one of its exports, with the export's name.
+  const bound = new Map<string, string>();
+  const isLibrary = (node: ts.Expression): boolean => {
+    while (ts.isAwaitExpression(node) || ts.isParenthesizedExpression(node) || (ts.isPropertyAccessExpression(node) && node.name.text === "default")) node = node.expression;
+    return ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+      (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
+      node.arguments.length > 0 && ts.isStringLiteral(node.arguments[0]!) && BROWSER_LIBRARIES.has(node.arguments[0].text);
+  };
+  const bind = (name: ts.BindingName, exported: string) => {
+    if (ts.isIdentifier(name)) { bound.set(name.text, exported); return; }
+    for (const element of name.elements) {
+      if (ts.isOmittedExpression(element)) continue;
+      const key = element.propertyName && ts.isIdentifier(element.propertyName) ? element.propertyName.text : undefined;
+      bind(element.name, key ?? (ts.isIdentifier(element.name) ? element.name.text : exported));
+    }
+  };
+  const found: Array<{ line: number; name: string }> = [];
+  const walk = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && BROWSER_LIBRARIES.has(node.moduleSpecifier.text)) {
+      const clause = node.importClause;
+      if (clause && !clause.isTypeOnly) {
+        if (clause.name) bound.set(clause.name.text, "default");
+        const bindings = clause.namedBindings;
+        if (bindings && ts.isNamespaceImport(bindings)) bound.set(bindings.name.text, "*");
+        else if (bindings) for (const element of bindings.elements) if (!element.isTypeOnly) bound.set(element.name.text, (element.propertyName ?? element.name).text);
+      }
+    } else if (ts.isVariableDeclaration(node) && node.initializer && isLibrary(node.initializer)) {
+      bind(node.name, "*");
+    } else if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      let root: ts.Expression = callee;
+      while (ts.isPropertyAccessExpression(root)) root = root.expression;
+      const launches = ts.isPropertyAccessExpression(callee) ? BROWSER_LAUNCHES.has(callee.name.text)
+        : ts.isIdentifier(callee) && BROWSER_LAUNCHES.has(bound.get(callee.text) ?? "");
+      if (launches && ts.isIdentifier(root) && bound.has(root.text)) found.push({ line: lineAt(text, node.getStart(source)), name: callee.getText(source) });
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(source);
+  return found;
+}
+
 // `resolveServerConfig({ … })` with both keys a test app boots with.
 const BOOT_CONFIG = /\bresolveServerConfig\s*\(\s*\{/g;
 // A path built under the shared temp root. Only `mkdtemp` makes one that is
@@ -425,6 +482,15 @@ export const RULES: readonly Rule[] = [
         found.push({ line, name: match[0].replace(/\s+/g, "").replace(/,$/, "") });
       }
       return found;
+    },
+  },
+  {
+    id: "browser-launch",
+    refused: "a direct Playwright or Puppeteer browser launch, whose default SIGTERM/SIGHUP handlers close the browser under a stopped worker's live case",
+    instead: "launch with `launchTestBrowser` or `launchTestPuppeteer` from tests/helpers/browser-launch.ts, which turn those handlers off so a stop signal ends the worker",
+    allowed: ["tests/helpers/browser-launch.ts"],
+    sites(text, file) {
+      return browserLaunches(file, text);
     },
   },
   {
