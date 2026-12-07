@@ -1,16 +1,8 @@
 import { expect } from "vitest";
 import { commands } from "vitest/browser";
+import { appendDesignFontProbes, previewFaces } from "./design-font-probes.js";
 
-export const previewFaces = [
-  { family: "DM Serif Text", weight: 400, style: "normal" },
-  { family: "DM Serif Text", weight: 400, style: "italic" },
-  ...[400, 500, 600, 700].map((weight) => ({ family: "JetBrains Mono", weight, style: "normal" })),
-  ...[400, 500, 600, 700].map((weight) => ({
-    family: "Plus Jakarta Sans",
-    weight,
-    style: "normal",
-  })),
-];
+export { previewFaces };
 
 // Internal names read from the checksum-locked TTF name tables (not CSS aliases).
 const identities: Record<string, Record<string, string>> = {
@@ -62,21 +54,7 @@ export async function requirePaintedFont(selector: string, family: string) {
 
 /** Every locked weight/style, including the host's synthesized 700 mono status. */
 export async function verifyDesignFonts() {
-  const host = document.createElement("div");
-  host.dataset.designFontChecks = "";
-  host.style.cssText =
-    "position:fixed;left:0;top:0;pointer-events:none;background:white;color:black";
-  for (const { family, weight, style } of previewFaces) {
-    const probe = document.createElement("span");
-    probe.dataset.fontFamily = family;
-    probe.style.font = `${style} ${weight} 16px '${family}'`;
-    probe.textContent = "Odysseus 09:12 accepted";
-    host.append(probe);
-  }
-  document.body.append(host);
-  // CSS.getPlatformFontsForNode reads existing layout and does not force it, so
-  // fresh probes queried before Chromium lays them out report no glyphs (#1599).
-  host.getBoundingClientRect();
+  const host = appendDesignFontProbes(previewFaces);
   try {
     const observations: Record<string, Awaited<ReturnType<typeof requirePaintedFont>>> = {};
     for (const family of ["DM Serif Text", "JetBrains Mono", "Plus Jakarta Sans"]) {

@@ -1,5 +1,6 @@
 /// <reference types="@vitest/browser-playwright" />
 import { randomUUID } from "node:crypto";
+import type { Frame, Page } from "playwright";
 import type { BrowserCommand } from "vitest/node";
 
 export interface PaintedFont {
@@ -10,15 +11,18 @@ export interface PaintedFont {
 }
 
 /** Inspect painted glyphs, rather than the declared CSS family or fonts.check(). */
-export const designFontUsage: BrowserCommand<[string], PaintedFont[][]> = async (ctx, selector) => {
-  const frame = await ctx.frame();
+export async function paintedDesignFonts(
+  page: Page,
+  frame: Frame,
+  selector: string,
+): Promise<PaintedFont[][]> {
   const marker = randomUUID();
   const count = await frame.locator(selector).evaluateAll((nodes, marker) => {
     nodes.forEach((node, i) => node.setAttribute("data-design-font-probe", `${marker}-${i}`));
     return nodes.length;
   }, marker);
   if (!count) throw new Error(`No painted font targets: ${selector}`);
-  const session = await ctx.page.context().newCDPSession(ctx.page);
+  const session = await page.context().newCDPSession(page);
   try {
     await session.send("DOM.enable");
     await session.send("CSS.enable");
@@ -50,7 +54,10 @@ export const designFontUsage: BrowserCommand<[string], PaintedFont[][]> = async 
         nodes.forEach((node) => node.removeAttribute("data-design-font-probe")),
       );
   }
-};
+}
+
+export const designFontUsage: BrowserCommand<[string], PaintedFont[][]> = async (ctx, selector) =>
+  paintedDesignFonts(ctx.page, await ctx.frame(), selector);
 
 declare module "vitest/browser" {
   interface BrowserCommands {

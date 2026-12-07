@@ -3,6 +3,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import { flushSync } from "react-dom";
 import type { Root } from "react-dom/client";
 import type { BrainUiRoot } from "../../src/root.js";
+import { verifyDesignFonts } from "../../../ui-kit/tests/visual/design-font-checks.js";
 import { mountKeyboardHints, renderStandaloneHintRail } from "./keyboard-hints-scene.js";
 
 let renderer: Root | undefined,
@@ -51,7 +52,8 @@ declare module "vitest" {
 const live = inject("keyboardHintsLive") === true;
 if (live) {
   test("1280: printed keys follow the real pointer while tap and keyboard actions work", async () => {
-    await commands.keyboardHintsLive();
+    const verifiedFonts = await verifyDesignFonts();
+    await commands.keyboardHintsLive(Object.values(verifiedFonts).flat());
   });
 } else
   for (const width of [320, 600, 1280]) {
