@@ -700,7 +700,7 @@ test.each(["fixtures", "harbor/fixtures"])(
       try {
         readdirSync(join(dir, parent));
       } catch (error) {
-        expect(["EACCES", "EPERM"]).toContain((error as NodeJS.ErrnoException).code);
+        expect(["EACCES", "EPERM"]).toContain((error as NodeJS.ErrnoException).code ?? "");
         listingAllowed = false;
       }
       const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
