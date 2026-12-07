@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createUiDb } from "../src/db/client";
+import { createPrincipal } from "../src/db/principals";
 import { createSessionCatalog } from "../src/ws/session-catalog";
 
 describe("session cost persistence", () => {
@@ -81,5 +82,44 @@ describe("session cost persistence", () => {
     const r2 = db.query("SELECT total_cost_usd FROM sessions WHERE id = 's2'").get() as any;
     expect(r1.total_cost_usd).toBeCloseTo(0.05);
     expect(r2.total_cost_usd).toBeCloseTo(0.10);
+  });
+
+  test("owned session stub acquires an immediate write lock so a concurrent writer cannot cause SQLITE_BUSY_SNAPSHOT (#5562)", () => {
+    const owner = createPrincipal(db, { authMethod: "password", label: "Odysseus device", ttlSeconds: 3600 });
+    const peer = createUiDb(join(root, "ui.db"));
+    peer.exec("PRAGMA busy_timeout = 0");
+    let peerBlockedByWriteLock = false;
+    let interleaved = false;
+    const originalQuery = db.query.bind(db);
+    const querySpy = spyOn(db, "query").mockImplementation(((sql: string) => {
+      const statement = originalQuery(sql);
+      if (!interleaved && sql === "SELECT 1 FROM sessions WHERE id=?") {
+        interleaved = true;
+        const originalGet = statement.get.bind(statement);
+        statement.get = ((...args: unknown[]) => {
+          const result = originalGet(...(args as []));
+          // On a deferred transaction, `db` only holds a read snapshot here, so
+          // `peer` commits and advances WAL, causing `db`'s subsequent INSERT to
+          // throw SQLITE_BUSY immediately (ignoring busy_timeout). Under BEGIN
+          // IMMEDIATE, `db` already holds the write lock so `peer` is blocked.
+          try {
+            peer.query("INSERT INTO sessions (id, title, created_at, last_active_at, total_cost_usd, num_turns, provider_id, backend_id) VALUES ('peer-session', 'Peer', 1, 1, 0, 0, NULL, 'fixture')").run();
+          } catch {
+            peerBlockedByWriteLock = true;
+          }
+          return result;
+        }) as typeof statement.get;
+      }
+      return statement;
+    }) as typeof db.query);
+    try {
+      createSessionCatalog(() => db).persistSessionStub("fixture-session", "Odysseus reaches the harbor.", "fixture", "fixture", owner.id);
+    } finally {
+      querySpy.mockRestore();
+      peer.close();
+    }
+    expect(interleaved).toBe(true);
+    expect(db.query("SELECT principal_id FROM chat_session_owners WHERE session_id = 'fixture-session'").get()).toEqual({ principal_id: owner.id });
+    expect(peerBlockedByWriteLock).toBe(true);
   });
 });

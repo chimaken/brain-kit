@@ -192,7 +192,7 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
           db.query("INSERT OR IGNORE INTO chat_session_owners(session_id,principal_id,principal_account,created_at) VALUES(?,?,?,?)").run(row.id, owner, principalAccount(db, owner), row.at);
           safetyCatalogCreated(db,row.id,owner,row.creatorTurnId);
         }
-      })();
+      }).immediate();
     },
     claudeUsage(sessionId: string, backendId: string, turnId: string, evidence: ClaudeUsageEvidence, resumed: boolean, context?: ClaudeUsageContext) {
       const { store, pricing } = account();
