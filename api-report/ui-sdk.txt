@@ -940,6 +940,7 @@ export "./client" (./src/client/index.ts)
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
   GOOGLE_ERROR_CODES
   GOOGLE_ERROR_SCHEMA
+  GOOGLE_PERMISSION_INPUT_SCHEMA
   GOOGLE_READ_ANSWERED_SCHEMA
   GOOGLE_READ_ANSWER_SCHEMA
   GOOGLE_READ_APPROVAL_ITEM_SCHEMA
@@ -951,6 +952,17 @@ export "./client" (./src/client/index.ts)
   GOOGLE_RESULT_SCHEMAS
   GOOGLE_TOOL_CONTRACTS
   GOOGLE_TOOL_NAMES
+  GOOGLE_TRAINING_ANSWER_SCHEMA
+  GOOGLE_TRAINING_BILLING
+  GOOGLE_TRAINING_CONFIRMATION_SCHEMA
+  GOOGLE_TRAINING_LIMITS
+  GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_PROCEED
+  GOOGLE_TRAINING_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_REFUSAL_REASONS
+  GOOGLE_TRAINING_VOICE_PROVIDERS
+  GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_WARNING_SCHEMA
   GOOGLE_VIEWS
   type GeoCoords
   type GeoRequestOptions
@@ -1008,6 +1020,7 @@ export "./client" (./src/client/index.ts)
   type GmailTrashInput
   type GmailWriteToolName
   type GoogleErrorCode
+  type GooglePermissionInput
   type GoogleReadAnswered
   type GoogleReadApproval
   type GoogleReadApprovalItem
@@ -1015,6 +1028,10 @@ export "./client" (./src/client/index.ts)
   type GoogleToolError
   type GoogleToolName
   type GoogleToolResult
+  type GoogleTrainingConfirmation
+  type GoogleTrainingModelRecipient
+  type GoogleTrainingRecipient
+  type GoogleTrainingWarning
   type GoogleView
   type GovernedStatus
   type GovernedUnavailableReason
@@ -1489,6 +1506,7 @@ export "./client" (./src/client/index.ts)
   githubBoundedList
   githubDirectUrl
   githubSearchUrl
+  googleTrainingRecipientKey
   hostStopFromOutcomeDetail
   hostStopOutcomeDetail
   isBillingMode
@@ -2953,6 +2971,7 @@ export "./server" (./src/server/index.ts)
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
   GOOGLE_ERROR_CODES
   GOOGLE_ERROR_SCHEMA
+  GOOGLE_PERMISSION_INPUT_SCHEMA
   GOOGLE_READ_ANSWERED_SCHEMA
   GOOGLE_READ_ANSWER_SCHEMA
   GOOGLE_READ_APPROVAL_ITEM_SCHEMA
@@ -2964,6 +2983,17 @@ export "./server" (./src/server/index.ts)
   GOOGLE_RESULT_SCHEMAS
   GOOGLE_TOOL_CONTRACTS
   GOOGLE_TOOL_NAMES
+  GOOGLE_TRAINING_ANSWER_SCHEMA
+  GOOGLE_TRAINING_BILLING
+  GOOGLE_TRAINING_CONFIRMATION_SCHEMA
+  GOOGLE_TRAINING_LIMITS
+  GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_PROCEED
+  GOOGLE_TRAINING_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_REFUSAL_REASONS
+  GOOGLE_TRAINING_VOICE_PROVIDERS
+  GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_WARNING_SCHEMA
   GOOGLE_VIEWS
   type GeoConfig
   type GeoConfigInput
@@ -3023,6 +3053,7 @@ export "./server" (./src/server/index.ts)
   type GmailTrashInput
   type GmailWriteToolName
   type GoogleErrorCode
+  type GooglePermissionInput
   type GooglePermissionRequest
   type GoogleReadAnswered
   type GoogleReadApproval
@@ -3031,6 +3062,10 @@ export "./server" (./src/server/index.ts)
   type GoogleToolError
   type GoogleToolName
   type GoogleToolResult
+  type GoogleTrainingConfirmation
+  type GoogleTrainingModelRecipient
+  type GoogleTrainingRecipient
+  type GoogleTrainingWarning
   type GoogleView
   type GovernedStatus
   type GovernedUnavailableReason
@@ -3578,6 +3613,7 @@ export "./server" (./src/server/index.ts)
   githubBoundedList
   githubDirectUrl
   githubSearchUrl
+  googleTrainingRecipientKey
   handleApifyTool
   handleAskUser
   handleAskUserForm
@@ -3882,6 +3918,7 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
   GOOGLE_ERROR_CODES
   GOOGLE_ERROR_SCHEMA
+  GOOGLE_PERMISSION_INPUT_SCHEMA
   GOOGLE_READ_ANSWERED_SCHEMA
   GOOGLE_READ_ANSWER_SCHEMA
   GOOGLE_READ_APPROVAL_ITEM_SCHEMA
@@ -3893,6 +3930,17 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   GOOGLE_RESULT_SCHEMAS
   GOOGLE_TOOL_CONTRACTS
   GOOGLE_TOOL_NAMES
+  GOOGLE_TRAINING_ANSWER_SCHEMA
+  GOOGLE_TRAINING_BILLING
+  GOOGLE_TRAINING_CONFIRMATION_SCHEMA
+  GOOGLE_TRAINING_LIMITS
+  GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_PROCEED
+  GOOGLE_TRAINING_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_REFUSAL_REASONS
+  GOOGLE_TRAINING_VOICE_PROVIDERS
+  GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA
+  GOOGLE_TRAINING_WARNING_SCHEMA
   GOOGLE_VIEWS
   type GetCurrentLocationInput
   type GetSearchContentInput
@@ -3947,6 +3995,7 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   type GmailTrashInput
   type GmailWriteToolName
   type GoogleErrorCode
+  type GooglePermissionInput
   type GoogleReadAnswered
   type GoogleReadApproval
   type GoogleReadApprovalItem
@@ -3954,6 +4003,10 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   type GoogleToolError
   type GoogleToolName
   type GoogleToolResult
+  type GoogleTrainingConfirmation
+  type GoogleTrainingModelRecipient
+  type GoogleTrainingRecipient
+  type GoogleTrainingWarning
   type GoogleView
   IMAGE_MARKUP_PAYLOAD_SCHEMA
   IMAGE_MASK_PAYLOAD_SCHEMA
@@ -4069,6 +4122,7 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   githubBoundedList
   githubDirectUrl
   githubSearchUrl
+  googleTrainingRecipientKey
   isGithubDetailPart
   isGithubRepositoryName
   isGithubSearchUrl
@@ -11434,6 +11488,69 @@ signatures (every public export and the types it is made of)
         message: z.ZodString;
         reason: z.ZodNullable<z.ZodString>;
     }, z.core.$strict>;
+  GOOGLE_PERMISSION_INPUT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_PERMISSION_INPUT_SCHEMA: z.ZodUnion<readonly [z.ZodObject<{
+        arguments: z.ZodObject<{
+            draftId: z.ZodOptional<z.ZodString>;
+            messageFormat: z.ZodOptional<z.ZodString>;
+            messageId: z.ZodOptional<z.ZodString>;
+            pageSize: z.ZodOptional<z.ZodNumber>;
+            query: z.ZodOptional<z.ZodString>;
+            threadId: z.ZodOptional<z.ZodString>;
+        }, z.core.$strict>;
+        argumentsTruncated: z.ZodOptional<z.ZodBoolean>;
+        choices: z.ZodArray<z.ZodString>;
+        item: z.ZodOptional<z.ZodDiscriminatedUnion<[z.ZodObject<{
+            date: z.ZodNullable<z.ZodString & z.ZodType<string, string, z.core.$ZodTypeInternals<string, string>>>;
+            known: z.ZodLiteral<true>;
+            sender: z.ZodNullable<z.ZodString>;
+            senderTruncated: z.ZodOptional<z.ZodBoolean>;
+            subject: z.ZodNullable<z.ZodString>;
+            subjectTruncated: z.ZodOptional<z.ZodBoolean>;
+        }, z.core.$strict>, z.ZodObject<{
+            known: z.ZodLiteral<false>;
+            reason: z.ZodEnum<{
+                not_returned: "not_returned";
+                unavailable: "unavailable";
+            }>;
+        }, z.core.$strict>], "known">>;
+        labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
+        labelsTruncated: z.ZodOptional<z.ZodArray<z.ZodBoolean>>;
+        message: z.ZodOptional<z.ZodString>;
+        messageTruncated: z.ZodOptional<z.ZodBoolean>;
+        operation: z.ZodEnum<{
+            "gmail.draft.get": "gmail.draft.get";
+            "gmail.labels.list": "gmail.labels.list";
+            "gmail.message.get": "gmail.message.get";
+            "gmail.search": "gmail.search";
+            "gmail.thread.get": "gmail.thread.get";
+        }>;
+        question: z.ZodOptional<z.ZodString>;
+        questionTruncated: z.ZodOptional<z.ZodBoolean>;
+        request: z.ZodLiteral<"read">;
+        sessionGrant: z.ZodBoolean;
+        tool: z.ZodEnum<{
+            get_draft: "get_draft";
+            get_message: "get_message";
+            get_thread: "get_thread";
+            list_labels: "list_labels";
+            search_threads: "search_threads";
+        }>;
+    }, z.core.$strict>, z.ZodObject<{
+        account: z.ZodString;
+        recipient: z.ZodObject<{
+            backend: z.ZodString;
+            billing: z.ZodEnum<{
+                api: "api";
+                subscription: "subscription";
+                unknown: "unknown";
+            }>;
+            kind: z.ZodLiteral<"model">;
+            origin: z.ZodString;
+            vendor: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>;
+        request: z.ZodLiteral<"training">;
+    }, z.core.$strict>]>;
   GOOGLE_READ_ANSWERED_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_READ_ANSWERED_SCHEMA: z.ZodObject<{
         answeredBy: z.ZodDiscriminatedUnion<[z.ZodObject<{
@@ -12366,6 +12483,103 @@ signatures (every public export and the types it is made of)
     }, z.core.$strict>>];
   GOOGLE_TOOL_NAMES (packages/common/src/google/catalog.ts)
     const GOOGLE_TOOL_NAMES: readonly GoogleToolName[];
+  GOOGLE_TRAINING_ANSWER_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_ANSWER_SCHEMA: z.ZodObject<{
+        choice: z.ZodLiteral<"PROCEED">;
+    }, z.core.$strict>;
+  GOOGLE_TRAINING_BILLING (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_BILLING: readonly ["subscription", "api", "unknown"];
+  GOOGLE_TRAINING_CONFIRMATION_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_CONFIRMATION_SCHEMA: z.ZodObject<{
+        account: z.ZodString;
+        confirmedAt: z.ZodNumber;
+        id: z.ZodString;
+        recipient: z.ZodDiscriminatedUnion<[z.ZodObject<{
+            backend: z.ZodString;
+            billing: z.ZodEnum<{
+                api: "api";
+                subscription: "subscription";
+                unknown: "unknown";
+            }>;
+            kind: z.ZodLiteral<"model">;
+            origin: z.ZodString;
+            vendor: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"voice">;
+            provider: z.ZodEnum<{
+                "gemini-live": "gemini-live";
+                "gpt-live": "gpt-live";
+            }>;
+        }, z.core.$strict>], "kind">;
+    }, z.core.$strict>;
+  GOOGLE_TRAINING_LIMITS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_LIMITS: Readonly<{
+        accountChars: 320;
+        backendChars: 64;
+        idChars: 200;
+        originChars: 2048;
+        vendorChars: 64;
+    }>;
+  GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA: z.ZodObject<{
+        backend: z.ZodString;
+        billing: z.ZodEnum<{
+            api: "api";
+            subscription: "subscription";
+            unknown: "unknown";
+        }>;
+        kind: z.ZodLiteral<"model">;
+        origin: z.ZodString;
+        vendor: z.ZodNullable<z.ZodString>;
+    }, z.core.$strict>;
+  GOOGLE_TRAINING_PROCEED (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_PROCEED: "PROCEED";
+  GOOGLE_TRAINING_RECIPIENT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_RECIPIENT_SCHEMA: z.ZodDiscriminatedUnion<[z.ZodObject<{
+        backend: z.ZodString;
+        billing: z.ZodEnum<{
+            api: "api";
+            subscription: "subscription";
+            unknown: "unknown";
+        }>;
+        kind: z.ZodLiteral<"model">;
+        origin: z.ZodString;
+        vendor: z.ZodNullable<z.ZodString>;
+    }, z.core.$strict>, z.ZodObject<{
+        kind: z.ZodLiteral<"voice">;
+        provider: z.ZodEnum<{
+            "gemini-live": "gemini-live";
+            "gpt-live": "gpt-live";
+        }>;
+    }, z.core.$strict>], "kind">;
+  GOOGLE_TRAINING_REFUSAL_REASONS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_REFUSAL_REASONS: readonly ["training_unconfirmed", "training_declined", "training_recipient_unknown", "training_record_unavailable"];
+  GOOGLE_TRAINING_VOICE_PROVIDERS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_VOICE_PROVIDERS: readonly ["gpt-live", "gemini-live"];
+  GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA: z.ZodObject<{
+        kind: z.ZodLiteral<"voice">;
+        provider: z.ZodEnum<{
+            "gemini-live": "gemini-live";
+            "gpt-live": "gpt-live";
+        }>;
+    }, z.core.$strict>;
+  GOOGLE_TRAINING_WARNING_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_TRAINING_WARNING_SCHEMA: z.ZodObject<{
+        account: z.ZodString;
+        recipient: z.ZodObject<{
+            backend: z.ZodString;
+            billing: z.ZodEnum<{
+                api: "api";
+                subscription: "subscription";
+                unknown: "unknown";
+            }>;
+            kind: z.ZodLiteral<"model">;
+            origin: z.ZodString;
+            vendor: z.ZodNullable<z.ZodString>;
+        }, z.core.$strict>;
+        request: z.ZodLiteral<"training">;
+    }, z.core.$strict>;
   GOOGLE_VIEWS (packages/common/src/google/catalog.ts)
     const GOOGLE_VIEWS: readonly ["structured", "content"];
   GeoConfig (packages/geo/src/config.ts) recorded in api-report/geo.txt
@@ -12554,10 +12768,12 @@ signatures (every public export and the types it is made of)
     export type GmailWriteToolName = Exclude<GmailToolName, GmailReadToolName>;
   GoogleErrorCode (packages/common/src/google/catalog.ts)
     export type GoogleErrorCode = typeof GOOGLE_ERROR_CODES[number];
+  GooglePermissionInput (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GooglePermissionInput = GoogleReadApproval | GoogleTrainingWarning;
   GooglePermissionRequest (packages/ui-sdk/src/server/backend.ts)
     export type GooglePermissionRequest = Omit<PermissionRequest, "kind" | "input"> & {
         kind: "google";
-        input: import("../tool-contracts/google.js").GoogleReadApproval;
+        input: import("../tool-contracts/google.js").GooglePermissionInput;
     };
   GoogleReadAnswered (packages/ui-sdk/src/tool-contracts/google.ts)
     export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;
@@ -12612,6 +12828,14 @@ signatures (every public export and the types it is made of)
         draft: string;
         send: string;
     }
+  GoogleTrainingConfirmation (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleTrainingConfirmation = z.infer<typeof GOOGLE_TRAINING_CONFIRMATION_SCHEMA>;
+  GoogleTrainingModelRecipient (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleTrainingModelRecipient = z.infer<typeof GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA>;
+  GoogleTrainingRecipient (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleTrainingRecipient = z.infer<typeof GOOGLE_TRAINING_RECIPIENT_SCHEMA>;
+  GoogleTrainingWarning (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleTrainingWarning = z.infer<typeof GOOGLE_TRAINING_WARNING_SCHEMA>;
   GoogleView (packages/common/src/google/catalog.ts)
     export type GoogleView = typeof GOOGLE_VIEWS[number];
   GovernedStatus (packages/ui-sdk/src/protocol.ts)
@@ -18641,6 +18865,8 @@ signatures (every public export and the types it is made of)
         owner: string;
         repo: string;
     } | null, q: string): string | null;
+  googleTrainingRecipientKey (packages/ui-sdk/src/tool-contracts/google.ts)
+    export function googleTrainingRecipientKey(recipient: GoogleTrainingRecipient): string;
   handleApifyTool (packages/ui-sdk/src/server/bridge-tools/apify.ts)
     export function handleApifyTool(name: ApifyToolName, input: unknown, bridge: Pick<BackendBridge, "apify">): Promise<{
         text: string;

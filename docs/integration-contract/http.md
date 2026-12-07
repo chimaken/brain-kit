@@ -1899,3 +1899,36 @@ array of `GoogleReadAnswered` records (see [wire](wire.md#google-read-approvals-
 Only the current Google owner who owns the chat receives the records;
 other callers receive an empty array. They never join `messages` or provider
 history. WebSocket session resume replays the corresponding frames by stable id.
+
+
+## Google training confirmations (additive, #5127)
+
+The owner's "does not train on my data" confirmations (ruling 7, Nov 30 Q7:
+warn and confirm per combination; [wire](wire.md#google-training-warning-additive-5127)).
+Both routes are internal UI transport for the Settings panel (#4218): the
+[HTTP inventory](../http-api.md) classes them `I`, so their raw paths and
+payloads carry no compatibility guarantee, while the authority rules below are
+security properties. Both require the brain's current Google owner. They
+return `Cache-Control: private, no-store`; missing authentication is 401, any
+other principal is 403, and a storage failure is a scoped 503. HTTP never
+creates a confirmation: only the owner's Proceed on a warning card does.
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `GET /api/google/training-confirmations` | none | `{ confirmations: [{ id, recipient, account, confirmedAt }] }` |
+| `POST /api/google/training-confirmations/withdraw` | strict JSON `{ id: string }` | `{ withdrawn: boolean }`; malformed input is 400 |
+
+`recipient` is `GoogleTrainingRecipient` (`@schlessera/brain-ui-sdk/tool-contracts`):
+`{ kind: "model", backend, origin, billing, vendor }` or
+`{ kind: "voice", provider: "gpt-live" | "gemini-live" }`. A model recipient
+is identified by the backend, the exact origin it named for the turn's
+inference (`AgentBackend.inferenceOrigin`, which turn admission also uses to
+name provider-policy recipients) and how the profile's account is billed
+(`subscription`, `api` or `unknown`); `vendor` is the provider-policy name of a
+built-in first-party origin, for display only, and never part of the identity.
+`account` is the Google account address as the mailbox parser normalizes it.
+`confirmedAt` is epoch milliseconds. Confirmations are scoped to the brain and
+listed oldest first; a stored row that no longer parses, or whose recipient no
+longer matches its key, is skipped, reported in the host log and covers
+nothing. A withdrawal deletes the row; the next Google call reads the table
+again, so it applies to that call. An unknown id answers `{ withdrawn: false }`.

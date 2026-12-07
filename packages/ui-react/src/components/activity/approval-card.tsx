@@ -1,8 +1,8 @@
-import { ActionCard, Button, GoogleReadApprovalCard } from "@schlessera/brain-ui-kit";
+import { ActionCard, Button, GoogleReadApprovalCard, GoogleTrainingWarningCard } from "@schlessera/brain-ui-kit";
 import type { KeyboardEvent } from "react";
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
-import { GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
-import { googleReadApprovalFrame, type GoogleReadChoice } from "../../lib/tool-approval.js";
+import { GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_PROCEED, GOOGLE_TRAINING_WARNING_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { GOOGLE_TRAINING_DONT_SEND, googleReadApprovalFrame, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import { offersAlwaysAllow, type ToolCall } from "../../stores/chat-store.js";
 import { formatNetworkOriginLabel } from "../../stores/chat-slices/approvals.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
@@ -46,6 +46,7 @@ function googleReceipt(google: GoogleReadChoice): string {
   if (google.forSession) return "Allowed for this session";
   if (google.choice === "ALLOW_ONCE") return "Allowed once";
   if (google.choice === "DENY_ONCE") return "Not allowed";
+  if (google.choice === GOOGLE_TRAINING_PROCEED) return "Confirmed";
   return google.choice.endsWith("_ALWAYS") ? "Always allowed" : "Answered";
 }
 
@@ -183,6 +184,16 @@ export function ApprovalCard(p: ApprovalCardProps) {
     }
   }
   if (p.tool.approvalKind === "google") {
+    // Brain's training warning (#5127): the transcript's card, Proceed or Don't send; no single-key answers.
+    const training = GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(p.tool.input);
+    if (training.success) return (
+      <div data-approval-card="" tabIndex={-1} className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+        <GoogleTrainingWarningCard recipient={training.data.recipient} account={training.data.account}
+          onAnswer={sending ? undefined : (answer) => decide(cardOf(), answer === "proceed", undefined, undefined,
+            { choice: answer === "proceed" ? GOOGLE_TRAINING_PROCEED : GOOGLE_TRAINING_DONT_SEND })} />
+        <span className="px-1 text-[11px] text-muted-foreground">{p.origin}</span>
+      </div>
+    );
     // The same card the transcript draws (D37), with every choice Google offers; no single-key answers.
     const request = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(p.tool.input);
     return (

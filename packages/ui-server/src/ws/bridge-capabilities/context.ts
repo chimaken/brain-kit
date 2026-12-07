@@ -47,6 +47,8 @@ export interface MakeBridgeOptions {
    * folders for tool data routing (G2, #4029).
    */
   governance?: { policy: TurnGovernancePolicy; typeFolders?: Readonly<Record<string, readonly string[]>> } | undefined;
+  /** The model provider this turn sends to, which a Google result would reach (#5127); absent when the host could not name it. */
+  trainingRecipient?: import("@schlessera/brain-ui-sdk/tool-contracts").GoogleTrainingModelRecipient | undefined;
 }
 
 interface WorkerProfileBinding { origin: "interactive" | "voice"; actualProfile: "governed" | "strict"; draftId?: string; preference?: "governed" | "strict" }
