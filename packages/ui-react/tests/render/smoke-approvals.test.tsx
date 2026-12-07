@@ -1308,7 +1308,9 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       expect(cards, named("both cards are listed")).toHaveLength(2);
       if (row.fromStore || row.fallback) {
         expect(cards[0]!.querySelector("[data-google-read-approval]"), named("input that does not parse draws no kit card")).toBeNull();
-        expect([...cards[0]!.querySelectorAll('[role="button"]')].map(b => b.textContent), named("the fallback offers only Don't allow")).toEqual(["Don't allow"]);
+        // The fallback is the kit's unreadable card, as in the chat (#5548), which may print its deny key after the label.
+        expect(cards[0]!.querySelector("[data-google-unreadable-approval]"), named("the fallback is the kit's unreadable card")).not.toBeNull();
+        expect([...cards[0]!.querySelectorAll('[role="button"]')].map(b => b.getAttribute("aria-label") ?? b.textContent), named("the fallback offers only Don't allow")).toEqual(["Don't allow"]);
       } else {
         expect(cards[0]!.querySelector("[data-google-read-approval]"), named("the Google read card comes first")).not.toBeNull();
       }
