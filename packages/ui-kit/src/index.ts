@@ -457,6 +457,31 @@ export {
 export { GOOGLE_SEND_RECIPIENT_REFUSAL, googleApprovalKeys, type GoogleEffect } from "./google/mail-approval.js";
 /* A Google approval the app cannot read: raw input and Don't allow only (#5471). */
 export { GoogleUnreadableApprovalCard, type GoogleUnreadableApprovalCardProps } from "./google/GoogleUnreadableApprovalCard.js";
+/* Settings › Google: presentational, props and callbacks only; policy edits are proposals (#4218). */
+export { GoogleSettingsSection, type GoogleSettingsSectionProps } from "./google/GoogleSettingsSection.js";
+export { GooglePolicyControls, type GooglePolicyControlsProps } from "./google/GooglePolicyControls.js";
+export { GoogleTrainingConfirmations, type GoogleTrainingConfirmationsProps } from "./google/GoogleTrainingConfirmations.js";
+export { GoogleDisconnectFlow, type GoogleDisconnectFlowProps } from "./google/GoogleDisconnectFlow.js";
+export {
+  GOOGLE_SETTINGS_CLASS_MODES,
+  type GoogleAccountView,
+  type GoogleDisconnectAnswer,
+  type GoogleDisconnectChoice,
+  type GoogleDisconnectPreview,
+  type GoogleEffectClassView,
+  type GoogleEndpointView,
+  type GoogleMarkedChatView,
+  type GoogleOperationOverrideView,
+  type GooglePolicyEdit,
+  type GooglePolicyField,
+  type GooglePolicyModesView,
+  type GooglePolicyModeView,
+  type GooglePolicyView,
+  type GoogleRevocationView,
+  type GoogleScopeView,
+  type GoogleTrainingConfirmation,
+  type GoogleTrainingRecipientView,
+} from "./google/google-settings.js";
 
 /* Storage volumes: one gauge per capacity scope, and the cards that select one (#4542). */
 export { CapacityGauge, type CapacityGaugeProps, type CapacityLevel } from "./storage/CapacityGauge.js";

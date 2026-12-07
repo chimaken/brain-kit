@@ -770,6 +770,71 @@ name. While `unshown` is above zero the empty line is never drawn, and a
 notice gives the count. These additions are optional and change no existing
 prop's meaning (additive, minor).
 
+## UI-kit Google settings (additive, 0.46.0, #4218)
+
+`@schlessera/brain-ui-kit` exports the presentational parts of Settings ›
+Google. They take props and callbacks only: no client, fetch or store, and
+the host formats every time (`GoogleHostTime`). Their prop types are local
+to the kit; ui-react maps the host's reads onto them when it wires the
+section, after the maintainer signs off the stories. No tool, wire, route or
+payload contract changes here.
+
+- `GoogleSettingsSection` (`GoogleSettingsSectionProps`,
+  `packages/ui-kit/src/google/GoogleSettingsSection.tsx`): `state`
+  (`"ready" | "loading" | "failed"`), optional `account`
+  (`GoogleAccountView`), `endpoints` (`GoogleEndpointView[]`),
+  `onCheckEndpoints()`, `checking`, `onOpenDisconnect()`, `onRetry()`,
+  `headingLevel` (2, 3 or 4; default 2) and `children`, drawn after the
+  account and endpoints. `GoogleAccountView` is `{ state, reason, detail,
+  email, connectedAt, scopes, write, policyWrites, revocation }`: the host's
+  availability, the connected address, each `GoogleScopeView` (`{ scope,
+  granted, needed }`), whether the grant holds Gmail's write scope, whether
+  the policy lets Brain change mail, and `GoogleRevocationView` (`{ cause:
+  "refresh_refused" | "record_unreadable", at, kept }`) or `null`. A
+  revocation draws the restricted state, whose one control is
+  `onOpenDisconnect`. `GoogleEndpointView` is `{ service, url, state:
+  "answering" | "not_answering" | "unchecked", checkedAt? }`.
+- `GooglePolicyControls` (`GooglePolicyControlsProps`,
+  `packages/ui-kit/src/google/GooglePolicyControls.tsx`): `policy`
+  (`GooglePolicyView`: `{ modes, operations, sendTo, hiddenLabels }`, where
+  `modes` is `GooglePolicyModesView` and each operation is
+  `GoogleOperationOverrideView`, `{ id, base, override }`), optional
+  `editable`, `readOnlyReason`, `pending` (`GooglePolicyField`) and `review`
+  (drawn under the pending key), and `checkSendTo(entry, list)`,
+  `checkHiddenLabel(id, list)` and `onPropose(edit)`. `GooglePolicyEdit` is
+  the complete new value of one key: `{ modes }`, `{ operations }` (the
+  whole override map), `{ send_to }` or `{ hidden_labels }`. A class or an
+  operation is offered only the modes `GOOGLE_SETTINGS_CLASS_MODES` lists for
+  its class. A check that returns a string refuses the entry in place and
+  proposes nothing. While `pending` is set or `editable` is `false`, no
+  control proposes.
+- `GoogleTrainingConfirmations` (`GoogleTrainingConfirmationsProps`,
+  `packages/ui-kit/src/google/GoogleTrainingConfirmations.tsx`): `state`,
+  `confirmations` (`GoogleTrainingConfirmation[]`: `{ id, recipient,
+  account, confirmedAt }`, where `recipient` is
+  `GoogleTrainingRecipientView`, `{ kind: "model", backend, origin, billing,
+  vendor }` or `{ kind: "voice", provider }`), `onWithdraw(id)`, and
+  optional `busy`, `error`, `onRetry()`, `voice` (`{ account, providers }`),
+  `giving` and `onGiveVoice({ provider, account })`. A voice provider with no
+  confirmation for `voice.account` is offered Confirm…, which opens the
+  training warning's words; only that question's Confirm calls
+  `onGiveVoice`.
+- `GoogleDisconnectFlow` (`GoogleDisconnectFlowProps`,
+  `packages/ui-kit/src/google/GoogleDisconnectFlow.tsx`): `state`
+  (`"loading" | "preview" | "running" | "done" | "failed"`), optional
+  `preview` (`GoogleDisconnectPreview`: `{ account, revoked, chats, purges,
+  unreachable }`, each chat a `GoogleMarkedChatView`, `{ sessionId, title,
+  markedAt }`), `answer` (`GoogleDisconnectAnswer`: `{ status, revocation,
+  token, home, stores, chats }`, as #5124's confirm answers), `error`,
+  `onConfirm(choice)`, `onCancel()`, `onRetry()` and `onClose()`. Every chat
+  is deleted unless the owner keeps it; Continue opens a confirmation step,
+  and only that step calls `onConfirm` with `GoogleDisconnectChoice`
+  (`{ reviewed, keep }`, both in the preview's order). A new `preview`
+  starts a new review.
+
+These exports are new and change no existing export, key or prop (additive,
+minor).
+
 ## UI-kit Gmail approval cards (additive, 0.46.0, #4215)
 
 `@schlessera/brain-ui-kit` exports the approval card for one Gmail write. It

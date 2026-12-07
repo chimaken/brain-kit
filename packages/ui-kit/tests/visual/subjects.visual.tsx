@@ -123,6 +123,10 @@ import * as gReadApproval from "../../stories/google/GoogleReadApprovalCard.stor
 import * as gReadAnswered from "../../stories/google/GoogleReadAnsweredLine.stories.js";
 import * as gReadGrants from "../../stories/google/GoogleReadGrantList.stories.js";
 import * as gUnreadable from "../../stories/google/GoogleUnreadableApprovalCard.stories.js";
+import * as gSettings from "../../stories/google/GoogleSettingsSection.stories.js";
+import * as gPolicy from "../../stories/google/GooglePolicyControls.stories.js";
+import * as gTraining from "../../stories/google/GoogleTrainingConfirmations.stories.js";
+import * as gDisconnect from "../../stories/google/GoogleDisconnectFlow.stories.js";
 import * as commandPalette from "../../stories/desktop/CommandPalette.stories.js";
 import * as sideRail from "../../stories/desktop/SideRail.stories.js";
 import * as iconButton from "../../stories/primitives/IconButton.stories.js";
@@ -759,6 +763,30 @@ const GOOGLE_READ_ANSWERED: [story: unknown, name: string, width: 320 | 760 | 12
   [gReadGrants.Empty, "google-read-grants-empty", 760, 200],
   [gReadGrants.EmptyNarrow, "google-read-grants-empty-phone", 320, 200],
 ];
+// Settings › Google (#4218), on the same matrix: the assembled section at both
+// widths, the restricted state and a read-only grant; the policy controls with
+// the operations unfolded, an entry refused in place and a proposal under
+// review; the confirmations and a voice provider's question; and disconnect's
+// review, its confirmation, and the two answers that are not complete. These
+// catch a segment that lost its checked ring, a refusal drawn away from its
+// field or a kept chat's fate gone grey; payloads, focus and the confirmation
+// step are the stories' own play functions.
+const GOOGLE_SETTINGS: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
+  [gSettings.Assembled, "google-settings", 760, 2200],
+  [gSettings.AssembledNarrow, "google-settings-phone", 320, 3600],
+  [gSettings.RestrictedNarrow, "google-settings-restricted-phone", 320, 1100],
+  [gSettings.ReadOnlyGrant, "google-settings-read-only", 760, 760],
+  [gPolicy.OperationsNarrow, "google-policy-operations-phone", 320, 2600],
+  [gPolicy.RefusedInPlaceNarrow, "google-policy-refused-phone", 320, 1500],
+  [gPolicy.Pending, "google-policy-pending", 760, 1200],
+  [gTraining.ConfirmedNarrow, "google-training-phone", 320, 760],
+  [gTraining.VoiceQuestionNarrow, "google-training-voice-question-phone", 320, 1100],
+  [gDisconnect.Review, "google-disconnect-review", 760, 900],
+  [gDisconnect.ReviewNarrow, "google-disconnect-review-phone", 320, 1200],
+  [gDisconnect.ConfirmKeepingOneNarrow, "google-disconnect-confirm-phone", 320, 640],
+  [gDisconnect.RevocationFailed, "google-disconnect-revocation-failed", 760, 560],
+  [gDisconnect.PartialNarrow, "google-disconnect-partial-phone", 320, 900],
+];
 /** Like `inViewport`, with the outer window grown to fit, so a tall card is captured at 1:1 rather than scaled down. */
 async function inTallViewport(width: number, height: number, body: () => Promise<void>) {
   const frameBefore = { width: window.innerWidth, height: window.innerHeight };
@@ -773,7 +801,7 @@ async function inTallViewport(width: number, height: number, body: () => Promise
   expectFullScale();
 }
 for (const light of [false, true]) {
-  for (const [story, name, width, height] of [...GITHUB, ...GMAIL, ...GOOGLE_READ, ...GOOGLE_READ_ANSWERED]) {
+  for (const [story, name, width, height] of [...GITHUB, ...GMAIL, ...GOOGLE_READ, ...GOOGLE_READ_ANSWERED, ...GOOGLE_SETTINGS]) {
     test(`${name}${light ? ", on paper" : ""}`, async () => {
       await inTallViewport(width, height, async () => {
         await (light ? looksRightOnPaper(story, name) : looksRight(story, name));
