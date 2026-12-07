@@ -28,6 +28,8 @@ import { createGoogleMcpClient } from "@schlessera/brain-common/internal/google-
 import * as envelope from "../../common/src/google/token/envelope.ts";
 import { GOOGLE_REVOCATION_FILE, GOOGLE_TOKEN_FILE, GoogleTokenError, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
 import * as hostRuntime from "@schlessera/brain-host-runtime/internal";
+import { workerExecHelpers } from "@schlessera/brain-host-runtime";
+import type { ExecWrapperConfig, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { workerSystemPaths } from "@schlessera/brain-host-runtime/internal";
 import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
@@ -36,7 +38,11 @@ import * as turnJournal from "../src/brain/turn-journal.js";
 import * as codeChangeHistory from "../src/brain/code-change-history.js";
 import * as hostExecution from "../src/brain/host-execution.js";
 import { createApp } from "../src/app.js";
-import { createStaticBackendRegistry } from "../src/agent/backend.js";
+import * as agentBackends from "../src/agent/backend.js";
+import { createStaticBackendRegistry, loadBackendDescriptor, type BackendRegistryOptions } from "../src/agent/backend.js";
+import { createWorkerSpawn } from "../../ui-backend-claude/src/worker-spawn.js";
+import { openPiWorkerSession } from "../../ui-backend-pi/src/worker-session.js";
+import { workerPrivateHomes } from "../../host-runtime/src/server/worker-private-homes.js";
 import { createHostBoundary } from "../src/brain/host-boundary.js";
 import { googleHostEnv, resolveCronConfig, subprocessEnv } from "../src/config/env.js";
 import { testServerConfig } from "./helpers/test-config";
@@ -53,7 +59,8 @@ import {
   type GoogleHomeArea, type GoogleHomeCheck, type GoogleHomeCheckOptions, type GoogleHomeLayout, type GoogleHomeMask, type GoogleHomeReason, type GoogleWorkerMasks,
 } from "../src/google/home.js";
 import { serverInstallation } from "../src/brain/host-boundary.js";
-import { syncTransportCommand } from "../src/brain/sync-mirror.js";
+import * as syncMirror from "../src/brain/sync-mirror.js";
+import { syncMirrorPath, syncTransportCommand } from "../src/brain/sync-mirror.js";
 import { createRecordingObservability } from "../src/observability/index.js";
 import type { WSContext } from "../src/ws/clients.js";
 import { createWsHandlers } from "../src/ws/connection.js";
@@ -69,6 +76,8 @@ const SECRET = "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ker-0412";
 const ACCESS = "ya29.odysseus-access-marker-0412";
 const GOOGLE_NAMES = ["BRAIN_UI_GOOGLE_HOME", "BRAIN_UI_GOOGLE_TOKEN_KEY", "BRAIN_GOOGLE_LEDGER", "BRAIN_GOOGLE_HOME", "BRAIN_UI_GOOGLE_ITHACA"] as const;
 const leaked = (env: Record<string, string | undefined>) => Object.keys(env).filter(name => /^(BRAIN_UI_GOOGLE_|BRAIN_GOOGLE_)/.test(name) || String(env[name]).includes(KEY));
+/** The registry factory itself, kept before a hosted app's case replaces it with its scripted one. */
+const realCreateBackendRegistry = agentBackends.createBackendRegistry;
 /** The Bun runtime's directory, which every worker binds, and its parent. */
 const RUNTIME = dirname(realpathSync(process.execPath));
 
@@ -899,8 +908,13 @@ describe("google availability probe", () => {
 
 describe("google and the host", () => {
   /** A real app on the fixture native manager, with a fake backend whose one turn runs `script`. */
+  /**
+   * `registries`, when given, receives what boot hands the host's own backend
+   * registry factory (#5540); the factory then answers with the scripted
+   * backend, and the backend runtime probes answer with none.
+   */
   async function hostedApp(google: (paths: { root: string; brain: string }) => Record<string, string>,
-    script: (app: Awaited<ReturnType<typeof createApp>>) => Promise<void>, fetch?: GoogleTokenFetch) {
+    script: (app: Awaited<ReturnType<typeof createApp>>) => Promise<void>, fetch?: GoogleTokenFetch, registries?: BackendRegistryOptions[]) {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "odysseus-host-google-"))), brain = join(root, "brain");
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     await createFixtureBrain(ROOT, brain);
@@ -924,11 +938,14 @@ describe("google and the host", () => {
     } });
     const observability = createRecordingObservability();
     const native = createNativeJournalFixture(brain, root), broker = native.serve();
+    const registry = createStaticBackendRegistry([backend], backend.id);
+    const factory = registries ? [spyOn(agentBackends, "assertBackendResolvable").mockReturnValue([]), spyOn(agentBackends, "probeBackendRuntimes").mockResolvedValue([]),
+      spyOn(agentBackends, "createBackendRegistry").mockImplementation(options => { registries.push(options); return registry; })] : [];
     try {
       app = await createApp({ config: testServerConfig({ brain, db: join(root, "ui.db") }, { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
         AUTH_MODE: "password", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
         COOKIE_SECRET: "odysseus-google-cookie-secret-0123456789" }),
-        registry: createStaticBackendRegistry([backend], backend.id), observability, ...(fetch ? { googleOverrides: { fetch } } : {}) });
+        ...(registries ? {} : { registry }), observability, ...(fetch ? { googleOverrides: { fetch } } : {}) });
       const sent: string[] = [];
       try {
         const principal = createPrincipal(app.db, { authMethod: "password", label: "Odysseus Google", ttlSeconds: 60 });
@@ -942,6 +959,7 @@ describe("google and the host", () => {
           logs: JSON.stringify(observability.logs.records()) };
       } finally { await app.close(); }
     } finally {
+      for (const spy of factory) spy.mockRestore();
       broker.close(); await native.close();
       for (const [name, value] of Object.entries(previous)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
     }
@@ -1035,7 +1053,25 @@ describe("google and the host", () => {
     const token = endpoint(granted(ACCESS, 3599, { refresh_token: `${REFRESH}-rewoven` }), granted(`${ACCESS}-2`), refused("invalid_grant"));
     /** This process's descriptors open on the home. */
     const holding = () => readdirSync("/proc/self/fd").filter(fd => { try { return fs.readlinkSync(`/proc/self/fd/${fd}`) === f.home; } catch { return false; } });
-    const outcome = await hostedApp(() => ({ BRAIN_UI_GOOGLE_HOME: f.home, BRAIN_UI_GOOGLE_TOKEN_KEY: KEY }), async app => {
+    const registries: BackendRegistryOptions[] = [];
+    const piAgentDir = join(f.root, "pi-agent");
+    let registered: ReturnType<typeof workerPrivateHomes> | undefined, claudeTurn = "", appBrain = "";
+    const claudeStarted: string[] = [];
+    const outcome = await hostedApp(({ brain }) => { appBrain = brain; return { BRAIN_UI_GOOGLE_HOME: f.home, BRAIN_UI_GOOGLE_TOKEN_KEY: KEY, PI_CODING_AGENT_DIR: piAgentDir }; }, async app => {
+      registered = workerPrivateHomes(appBrain);
+      // The registry boot builds hands Claude its turn whatever the exec killer is: Claude never binds the killer,
+      // and the launcher checks only what a launch binds (#5540, reversing the first round's uniform refusal).
+      const descriptor = await loadBackendDescriptor("claude"), resolveFromEnv = descriptor.resolveFromEnv;
+      const built = spyOn(descriptor, "resolveFromEnv").mockImplementation(async context => {
+        const resolution = await resolveFromEnv.call(descriptor, context);
+        if (resolution.ok) resolution.value.backend.startTurn = async request => { claudeStarted.push(request.prompt); };
+        return resolution;
+      });
+      try {
+        const backend = await realCreateBackendRegistry({ ...registries[0]!, exec: { killer: join(f.home, GOOGLE_TOKEN_FILE) } }).getDefaultBackend();
+        claudeTurn = await backend.startTurn({ prompt: "Odysseus asks the way home to Ithaca", signal: new AbortController().signal, bridge: {} as StartTurnRequest["bridge"] })
+          .then(() => "started", (error: unknown) => error instanceof Error ? error.message : String(error));
+      } finally { built.mockRestore(); }
       const google = app.wsHost.google!;
       status = await google.status();
       access = await google.accessToken(signal());
@@ -1043,7 +1079,7 @@ describe("google and the host", () => {
       invalid = await google.onInvalidToken(signal());
       revokedStatus = await google.status();
       whileServing = holding();
-    }, token.fetch);
+    }, token.fetch, registries);
     expect(served(outcome.frames), "CHAT_SERVED_WITH_A_GOOD_HOME").toBe(true);
     expect(outcome.maskPaths, "GOOD_HOME_IS_A_WORKER_MASK").toContain(f.home);
     expect(outcome.serverMaskPaths, "APP_BOUNDARY_RECEIVES_SERVER_MASKS").toContain(f.home);
@@ -1051,6 +1087,14 @@ describe("google and the host", () => {
     expect(history.mock.calls[0]?.[1]?.maintenance?.serverMaskPaths ?? [], "APP_CODE_HISTORY_RECEIVES_SERVER_MASKS").toContain(f.home);
     // Each named, so a launch whose operator-configured read path is one refuses (#5350).
     expect(execution.mock.calls[0]?.[0]?.googleHomes ?? [], "APP_BOUNDARY_RECEIVES_NAMED_GOOGLE_HOMES").toContainEqual({ path: f.home, name: "the Google home BRAIN_UI_GOOGLE_HOME names" });
+    // The registry boot builds refuses no turn for a helper: Claude never binds the killer (#5540).
+    expect(registries, "APP_BUILDS_ITS_REGISTRY_THROUGH_THE_FACTORY_ONCE").toHaveLength(1);
+    expect([claudeTurn, claudeStarted], "HOST_REGISTRY_STARTS_A_CLAUDE_TURN_WHOSE_KILLER_IS_IN_A_HOME").toEqual(["started", ["Odysseus asks the way home to Ithaca"]]);
+    // The launcher checks every launch on this brain instead, whichever backend or registry asks, with the
+    // settings a worker may bind, so a bind that would show the home refuses naming both (#5540).
+    expect(registered?.homes ?? [], "APP_REGISTERS_NAMED_GOOGLE_HOMES_FOR_EVERY_LAUNCH").toContainEqual({ path: f.home, name: "the Google home BRAIN_UI_GOOGLE_HOME names" });
+    expect(registered?.settings ?? [], "APP_REGISTERS_THE_SETTINGS_A_WORKER_BINDS").toContainEqual({ setting: "PI_CODING_AGENT_DIR", path: piAgentDir });
+    expect(workerPrivateHomes(appBrain).homes, "APP_CLOSE_UNREGISTERS_THE_HOMES").toEqual([]);
     expect(status, "GOOD_HOME_AVAILABLE").toMatchObject({ state: "available", account: { email: "odysseus@example.com" } });
     expect([access, second, invalid], "TOKENS_THEN_REVOKED").toEqual([ACCESS, `${ACCESS}-2`, true]);
     expect(revokedStatus, "HOST_PROBE_REPORTS_REVOKED").toMatchObject({ state: "unavailable", reason: "revoked", revoked: true });
@@ -1198,6 +1242,203 @@ describe("google homes and operator-configured read paths", () => {
     expect(next.outcome, "NEXT_LAUNCH_RUNS").toBe("ran");
     expect(next.views, "NEXT_LAUNCH_SEES_NEITHER_HOME").toEqual([{ home: "ENOENT", token: "ENOENT", standalone: "ENOENT", standaloneToken: "ENOENT", chart: "ENOENT" }]);
   }, 60_000);
+
+  /**
+   * #5540: what one agent backend hands the launcher for a turn, planned by
+   * the real launcher (`workerCommand`) and stopped there: the refusal, or the
+   * mount plan its worker would start with. The host registers its named
+   * homes and the operator's settings through a real host boundary, as boot
+   * does, and the turn's sandbox carries the boot masks, as the host's does.
+   * Claude builds its launch in its worker spawn, pi in its worker session.
+   */
+  async function agentLaunch(f: ReturnType<typeof readPathLayout>, backendId: "claude" | "pi",
+    options: { exec: ExecWrapperConfig; restricted?: boolean; claudeCodePath?: string; piAgentDir?: string }) {
+    const PLANNED = "Odysseus stops the launch once it is planned";
+    const plans: string[][] = [];
+    const host = spyOn(hostRuntime, "requireWorkerHostAsync").mockResolvedValue({ ok: true });
+    const probe = spyOn(hostRuntime.workerHostBoundary, "probe").mockReturnValue({ ok: true });
+    const launch = spyOn(hostRuntime, "launchAgentWorkerAsync").mockImplementation(async input => { plans.push(workerCommand(input)); throw new Error(PLANNED); });
+    const claudeCodePath = options.claudeCodePath ?? program(f, "claude");
+    const piAgentDir = options.piAgentDir ?? join(f.root, "pi-agent");
+    const boundary = createHostBoundary({ brainPath: f.brain, dbPath: f.dbPath, exec: options.exec, nativeMaskPaths: f.masks.paths, serverMaskPaths: f.masks.serverPaths,
+      googleHomes: f.masks.homes, boundSettings: [{ setting: "CLAUDE_CODE_PATH", path: claudeCodePath }, { setting: "PI_CODING_AGENT_DIR", path: piAgentDir }], history: () => true });
+    const restoreEnv = Object.fromEntries(["ANTHROPIC_API_KEY", "PI_CODING_AGENT_DIR"].map(name => [name, process.env[name]]));
+    const relay: { stop?: () => void } = {};
+    let view: ReturnType<typeof createFixtureWorkerStartupView> | undefined;
+    try {
+      let failure: unknown;
+      if (backendId === "claude") {
+        let inferenceDir: string | undefined;
+        if (options.restricted) {
+          // tmp-path: a prefix; createPrivateSocketDirectory makes the directory with mkdtemp.
+          inferenceDir = hostRuntime.createPrivateSocketDirectory(join(tmpdir(), "odysseus-relay-"), false);
+          const socket = join(inferenceDir, "relay.sock"), listener = Bun.listen({ unix: socket, socket: { data() {} } });
+          hostRuntime.securePrivateSocket(inferenceDir, socket, false);
+          relay.stop = () => { listener.stop(true); rmSync(inferenceDir!, { recursive: true, force: true }); };
+        }
+        const sandbox = { brain: f.brain, profile: "governed", restricted: false, areas: [], scratchAliasesRemoved: [], maskPaths: f.masks.paths };
+        const spawner = createWorkerSpawn(f.brain, options.exec, new AbortController().signal, inferenceDir ? { inferenceDir } : undefined,
+          inferenceDir ? undefined : sandbox as never, undefined, undefined, { ledger: hostRuntime.createStateLedger(),
+            limits: { allowanceBytes: 4 * 1024 * 1024, budgetBytes: 8 * 1024 * 1024 }, turnTempLimits: { allowanceBytes: 1024 * 1024, budgetBytes: 2 * 1024 * 1024 } });
+        const child = spawner.spawn({ command: claudeCodePath, args: [], env: { HOME: f.root }, signal: new AbortController().signal } as never);
+        child.on("error", () => {});
+        await spawner.finish();
+        failure = spawner.startFailure();
+      } else {
+        process.env.ANTHROPIC_API_KEY = "sk-odysseus-offline";
+        process.env.PI_CODING_AGENT_DIR = piAgentDir;
+        view = options.restricted ? createFixtureWorkerStartupView(f.brain) : undefined;
+        const sandbox = { brain: f.brain, profile: options.restricted ? "restricted" : "governed", restricted: Boolean(options.restricted), areas: [], scratchAliasesRemoved: [], maskPaths: f.masks.paths };
+        failure = await openPiWorkerSession({ brainPath: f.brain, model: "anthropic/claude-sonnet-4-6", exec: options.exec }, join(f.root, `pi-sessions-${plans.length}`), {
+          workerSandbox: sandbox as never, ...(view ? { workerStartupView: view } : {}), caps: { askUser: false, askUserList: false, askUserRank: false, location: false, activity: false, mask: false },
+          ...(options.restricted ? { autonomous: { origin: "autonomous" as const, persistence: "none" as const, containment: "restricted" as const, allowedTools: [], systemPromptAppend: "Odysseus offline fixture." } } : {}),
+        } as never).then(() => "a session opened", (error: unknown) => error);
+      }
+      const outcome = failure instanceof Error ? (failure.message === PLANNED ? "planned" : failure.message) : `no launch: ${String(failure)}`;
+      return { outcome, plans };
+    } finally {
+      launch.mockRestore(); probe.mockRestore(); host.mockRestore(); relay.stop?.(); await view?.cleanup();
+      for (const [name, value] of Object.entries(restoreEnv)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+      boundary.disposePrivateState?.();
+    }
+  }
+  /** A program an operator could point a setting at, outside every home. */
+  const program = (f: ReturnType<typeof readPathLayout>, name = "odysseus-wrapper") => {
+    const path = join(f.root, name);
+    writeFileSync(path, "#!/bin/sh\nexec \"$@\"\n", { mode: 0o755 });
+    return path;
+  };
+  /** Every bind in a launch's mount plan whose source is a home or lies inside one: what its worker would see of a home. */
+  const homeBinds = (f: ReturnType<typeof readPathLayout>, plans: readonly string[][]) => plans.flatMap(argv => argv.flatMap((arg, at) => {
+    if (!["--bind", "--ro-bind", "--bind-try", "--ro-bind-try"].includes(arg)) return [];
+    let source = argv[at + 1]!;
+    try { source = realpathSync(source); } catch { /* as written */ }
+    return [f.home, f.standalone].some(home => source === home || source.startsWith(`${home}/`)) ? [argv[at + 1]!] : [];
+  }));
+
+  test("google: an agent backend's own exec helper check takes a home's token file as a read path to bind, so the launcher refuses it", () => {
+    const f = readPathLayout();
+    const token = join(f.home, GOOGLE_TOKEN_FILE), standaloneToken = join(f.standalone, GOOGLE_TOKEN_FILE);
+    // The exposure #5540 closes: each backend binds what this returns into its worker's view.
+    expect(workerExecHelpers({ wrapper: token, killer: standaloneToken }), "AGENT_HELPER_CHECK_ALONE_BINDS_A_HOME_TOKEN_FILE").toEqual([token, standaloneToken]);
+  });
+
+  type AgentCase = [name: string, launch: (f: ReturnType<typeof readPathLayout>) => Parameters<typeof agentLaunch>[2], setting: string, home: string];
+  const agentRefusals: Record<"claude" | "pi", AgentCase[]> = {
+    claude: [
+      ["an exec wrapper that is the configured home's token file", f => ({ exec: { wrapper: join(f.home, GOOGLE_TOKEN_FILE) } }), "BRAIN_UI_EXEC_WRAPPER", CONFIGURED],
+      ["a runtime (CLAUDE_CODE_PATH) inside the standalone default home", f => ({ exec: {}, claudeCodePath: program({ ...f, root: f.standalone }, "claude") }), "CLAUDE_CODE_PATH", STANDALONE],
+    ],
+    pi: [
+      ["an exec wrapper that is the configured home's token file", f => ({ exec: { wrapper: join(f.home, GOOGLE_TOKEN_FILE) } }), "BRAIN_UI_EXEC_WRAPPER", CONFIGURED],
+      ["an exec killer that links to the standalone default home's token file", f => {
+        const link = join(f.root, "killer-link"); symlinkSync(join(f.standalone, GOOGLE_TOKEN_FILE), link);
+        return { exec: { wrapper: program(f), killer: link } };
+      }, "BRAIN_UI_EXEC_KILLER", STANDALONE],
+      ["prepared npm resources in an agent directory (PI_CODING_AGENT_DIR) inside the configured home", f => {
+        const agentDir = join(f.home, "pi-agent"); mkdirSync(join(agentDir, "npm", "node_modules"), { recursive: true });
+        return { exec: {}, piAgentDir: agentDir };
+      }, "PI_CODING_AGENT_DIR", CONFIGURED],
+      ["an exec killer that is the configured home's token file, in the restricted envelope, which binds both helpers", f => ({ exec: { wrapper: program(f), killer: join(f.home, GOOGLE_TOKEN_FILE) }, restricted: true }), "BRAIN_UI_EXEC_KILLER", CONFIGURED],
+    ],
+  };
+  for (const backendId of ["claude", "pi"] as const) for (const [name, options, setting, home] of agentRefusals[backendId]) test(`google: on the ${backendId} backend, ${name} refuses the worker's launch, naming the setting and the home, and no plan shows the home`, async () => {
+    const f = readPathLayout();
+    const { outcome, plans } = await agentLaunch(f, backendId, options(f));
+    // Before the launcher's check (#5540), the plan bound the home back over its own mask.
+    expect(homeBinds(f, plans), `AGENT_VIEW_NEVER_SHOWS_A_GOOGLE_HOME: ${backendId}, ${name}`).toEqual([]);
+    expect(outcome, `AGENT_LAUNCH_REFUSED_WITH_ITS_CAUSE: ${backendId}, ${name}`).toContain(`${setting} is ${home}, or a path inside it`);
+    for (const path of [f.home, f.standalone, f.root]) expect(outcome, `AGENT_REFUSAL_NEVER_NAMES_A_PATH: ${backendId}, ${name}`).not.toContain(path);
+  }, 60_000);
+
+  // A helper is checked only where it is bound (#5540, reversing the first round's uniform refusal):
+  // Claude never binds the killer, and its restricted envelope binds no wrapper.
+  const unbound: [name: string, launch: (f: ReturnType<typeof readPathLayout>) => Parameters<typeof agentLaunch>[2]][] = [
+    ["an exec killer in the configured home", f => ({ exec: { wrapper: program(f), killer: join(f.home, GOOGLE_TOKEN_FILE) } })],
+    ["an exec wrapper in the configured home, in the restricted envelope", f => ({ exec: { wrapper: join(f.home, GOOGLE_TOKEN_FILE) }, restricted: true })],
+  ];
+  for (const [name, options] of unbound) test(`google: on the claude backend, ${name} is not bound, so the worker's launch is planned and shows no home`, async () => {
+    const f = readPathLayout();
+    const { outcome, plans } = await agentLaunch(f, "claude", options(f));
+    expect(outcome, `CLAUDE_LAUNCH_WITH_AN_UNBOUND_HELPER_IN_A_HOME_PLANNED: ${name}`).toBe("planned");
+    expect(plans, `CLAUDE_LAUNCH_PLANNED_ONCE: ${name}`).toHaveLength(1);
+    expect(homeBinds(f, plans), `CLAUDE_VIEW_SHOWS_NO_HOME: ${name}`).toEqual([]);
+  }, 60_000);
+
+  for (const backendId of ["claude", "pi"] as const) test(`google: on the ${backendId} backend, exec helpers outside every home are bound, and the launch is planned as before`, async () => {
+    const f = readPathLayout();
+    const wrapper = program(f);
+    const { outcome, plans } = await agentLaunch(f, backendId, { exec: { wrapper, killer: program(f, "odysseus-killer") } });
+    expect(outcome, `AGENT_LAUNCH_WITH_HELPERS_OUTSIDE_EVERY_HOME_PLANNED: ${backendId}`).toBe("planned");
+    expect(plans[0]!.some((arg, at) => arg === "--ro-bind" && plans[0]![at + 1] === wrapper), `AGENT_VIEW_BINDS_THE_WRAPPER_CONTROL: ${backendId}`).toBe(true);
+    expect(homeBinds(f, plans), `AGENT_VIEW_SHOWS_NO_HOME: ${backendId}`).toEqual([]);
+  }, 60_000);
+
+  test("google: a refused agent launch refuses only itself: once the wrapper resolves outside every home, the next launch is planned", async () => {
+    const f = readPathLayout();
+    const wrapper = join(f.root, "wrapper-link");
+    symlinkSync(join(f.home, GOOGLE_TOKEN_FILE), wrapper);
+    expect((await agentLaunch(f, "claude", { exec: { wrapper } })).outcome, "FIRST_AGENT_LAUNCH_REFUSED").toContain(`BRAIN_UI_EXEC_WRAPPER is ${CONFIGURED}, or a path inside it`);
+    rmSync(wrapper); symlinkSync(program(f), wrapper);
+    expect((await agentLaunch(f, "claude", { exec: { wrapper } })).outcome, "NEXT_AGENT_LAUNCH_PLANNED_ONCE_THE_WRAPPER_MOVES").toBe("planned");
+  }, 60_000);
+
+  /**
+   * #5540: a brain, its database directory and the server's HOME, with the
+   * configured home placed where the host keeps this brain's sync mirror, in
+   * the database directory, or apart in a vault. A home strictly inside the
+   * database directory is masked, so it is the one masked home a mirror can be.
+   */
+  function mirrorLayout(placement: "mirror" | "apart") {
+    const f = layout();
+    const dbPath = join(f.state, "ui.db"), mirror = syncMirrorPath(f.brain, dbPath);
+    const home = placement === "mirror" ? mirror : join(f.root, "vault", "google-home");
+    mkdirSync(home, { recursive: true, mode: 0o700 }); chmodSync(home, 0o700);
+    writeFileSync(join(home, GOOGLE_TOKEN_FILE), "Odysseus's fixture credential", { mode: 0o600 });
+    const masks = heldMasks(home, googleHostLayout({ brainPath: f.brain, dbPath, serverHome: f.serverHome }));
+    return { ...f, dbPath, home, mirror, masks };
+  }
+
+  /**
+   * One hosted sync through a real host boundary, by `run` or `launch`. The
+   * mirror sync is a witness standing in for what binds the mirror into a
+   * worker: it records each mirror it is handed and succeeds.
+   */
+  async function syncRun(f: ReturnType<typeof mirrorLayout>, via: "run" | "launch") {
+    const synced: string[] = [];
+    const sync = spyOn(syncMirror, "runMirrorSync").mockImplementation(async input => { synced.push(input.mirror); return { stdout: "", stderr: "", exitCode: 0 }; });
+    const boundary = createHostBoundary({ brainPath: f.brain, dbPath: f.dbPath, nativeMaskPaths: f.masks.paths, serverMaskPaths: f.masks.serverPaths,
+      googleHomes: f.masks.homes, history: () => true });
+    try {
+      const execution = { argv: [process.execPath, "--version"], env: { PATH: "/usr/bin:/bin" }, credentials: false, gate: "none" as const,
+        purpose: "Odysseus syncs the ship's log", sync: true, timeoutMs: watchdogMs(20_000) };
+      const pending = via === "run" ? boundary.run(execution).then(result => `exit ${result.exitCode}`)
+        : boundary.launch(execution).then(async started => `exit ${await started.exited}`);
+      const outcome = await pending.then(answer => answer, (error: unknown) => error instanceof Error ? error.message : String(error));
+      return { outcome, synced };
+    } finally { sync.mockRestore(); boundary.disposePrivateState?.(); }
+  }
+
+  for (const via of ["run", "launch"] as const) test(`google: a sync by ${via} whose mirror is the configured home is refused before it binds the mirror, naming the home`, async () => {
+    const f = mirrorLayout("mirror");
+    expect(f.masks.homes, "MIRROR_PLACED_HOME_IS_MASKED_CONTROL").toContainEqual({ path: f.mirror, name: CONFIGURED });
+    const { outcome, synced } = await syncRun(f, via);
+    // Before the guard (#5540), the sync bound the home as its mirror: read-only, its objects and refs writable.
+    expect(synced, `SYNC_MIRROR_GOOGLE_HOME_NEVER_BOUND: ${via}`).toEqual([]);
+    expect(outcome, `SYNC_MIRROR_GOOGLE_HOME_REFUSED_WITH_ITS_CAUSE: ${via}`).toContain(`The host sync mirror, which the host keeps in the UI database's directory (DB_PATH), is ${CONFIGURED}, or a path inside it`);
+    expect(outcome, `SYNC_MIRROR_REFUSAL_NEVER_NAMES_A_PATH: ${via}`).not.toContain(f.root);
+  }, 60_000);
+
+  for (const via of ["run", "launch"] as const) test(`google: a sync by ${via} whose mirror is apart from every home binds its mirror as before`, async () => {
+    const f = mirrorLayout("apart");
+    const { outcome, synced } = await syncRun(f, via);
+    expect(outcome, `SYNC_MIRROR_APART_FROM_EVERY_HOME_RUNS: ${via}`).toBe("exit 0");
+    expect(synced, `SYNC_MIRROR_APART_FROM_EVERY_HOME_BOUND: ${via}`).toEqual([f.mirror]);
+  }, 60_000);
+
+  // Two consecutive real sync preparations against a home moved after boot, and the
+  // recovery once the setting moves, are in sync-mirror.test.ts (#5540 F5): they need
+  // the managed-storage fixture and a remote, and bind for real.
 });
 
 describe("google homes in a qualified credentialed maintenance launch", () => {

@@ -468,6 +468,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const googleLayout = googleHostLayout({ brainPath: config.brainPath, dbPath: config.dbPath, serverHome: cliEnv.HOME, transportEnv: cliEnv });
   const googleMasks = googleWorkerMasks(googleEnv.home, googleLayout, { hold: true });
   const nativeMaskPaths = [...nativeReady.privatePaths, ...googleMasks.paths];
+  // Pi's agent directory, as the pi backend reads it, holds the npm resources a pi worker binds (#5540).
+  const piAgentDir = resolveWebSearchEnv().PI_CODING_AGENT_DIR;
   try { assertOperationalStateOutsideBrain({ brainPath: config.brainPath, dbPath: config.dbPath, privateStatePaths }); }
   catch (error) {
     googleMasks.close();
@@ -574,7 +576,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // Events before Activity exists are kept and recorded once it does (F9).
   const bootPrivateStateEvents: { event: WorkerPrivateStateEvent; at: number }[] = [];
   let onPrivateStateEvent: ((event: WorkerPrivateStateEvent, at?: number) => void) = event => { bootPrivateStateEvents.push({ event, at: Date.now() }); };
-  const hostExecution = createHostExecution({ nativeManager, nativeMaskPaths, serverMaskPaths: googleMasks.serverPaths, googleHomes: googleMasks.homes, ...(providerRelay ? { providerRelay } : {}), profile: options.workerProfile, brainPath: config.brainPath, dbPath: config.dbPath, exec: config.exec, maintenanceTemp: config.maintenanceTemp, privateStatePaths,
+  const hostExecution = createHostExecution({ nativeManager, nativeMaskPaths, serverMaskPaths: googleMasks.serverPaths, googleHomes: googleMasks.homes,
+    // The settings an agent worker binds besides the exec helpers, named in a refusal of a bind that would show a Google home (#5540).
+    boundSettings: [...(config.agent.claudeCodePath ? [{ setting: "CLAUDE_CODE_PATH", path: config.agent.claudeCodePath }] : []),
+      ...(piAgentDir ? [{ setting: "PI_CODING_AGENT_DIR", path: piAgentDir }] : [])],
+    ...(providerRelay ? { providerRelay } : {}), profile: options.workerProfile, brainPath: config.brainPath, dbPath: config.dbPath, exec: config.exec, maintenanceTemp: config.maintenanceTemp, privateStatePaths,
     ...(subprocessEnv("brainCli").HOME ? { home: subprocessEnv("brainCli").HOME! } : {}), log: brainLog, workerHost: latestOrdinary,
     privateStateEvents: event => onPrivateStateEvent(event) });
   disposal.own("host-execution", () => hostExecution.release());

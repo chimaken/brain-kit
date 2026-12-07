@@ -1602,7 +1602,10 @@ about too, and only the chat's grant for reading threads answers it. With no
 grant that can answer, Google gets no answer, and the route refuses 403
 `approval_denied` with reason `no_session_grant` and a message saying how to
 make one; while any label is hidden it answers 404 `not_found` instead, as a
-missing message does. When Google asks nothing, the read runs as before.
+missing message does. When the chat's grants cannot be read, the host cannot
+tell whether one would answer, so Google gets no answer and the route refuses
+403 `approval_denied` with reason `approval`, never `no_session_grant` (or 404
+`not_found` while any label is hidden, #5542). When Google asks nothing, the read runs as before.
 
 `200` returns `GMAIL_MESSAGE_BODY_SCHEMA` `{ message_id, body_text,
 body_length, body_truncated }` with `Cache-Control: no-store`: the text body
@@ -1613,7 +1616,7 @@ codes: 503 `unavailable` or `transport_incompatible`, 429 `rate_limited`, 403
 `policy_denied`, `forbidden` or `approval_denied` (reason `no_session_grant`:
 Google asked and the chat holds no grant that can answer; reason `approval`:
 an answer the host could not stand behind, such as a credential that changed
-while it was prepared, or Google refusing after it: `createGoogleToolsHost`,
+while it was prepared or grants it could not read, or Google refusing after it: `createGoogleToolsHost`,
 `packages/ui-server/src/google/host.ts`), 404 `not_found` and 502
 `upstream_error`. A revoked or expired login gets the guard's 401.
 
