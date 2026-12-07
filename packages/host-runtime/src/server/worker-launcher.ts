@@ -1381,10 +1381,12 @@ export function workerCommand(
   if (emptyHome) argv.push("--tmpfs", WORKER_EMPTY_HOME, "--remount-ro", WORKER_EMPTY_HOME);
   // No bind of the finished plan may show a private home any host in this
   // process named (#5540, #5565), whatever envelope, backend or registry
-  // asked for it: a bind that is one, or holds one now a symbolic link,
-  // refuses the launch; one that holds one gets the home's mask after every
-  // other mount, unless the table already hides it there, except in a Git
-  // transport, where it refuses: a mask never changes what the transport does.
+  // asked for it: a bind that is one, or reaches one now behind a symbolic
+  // link, at its place or where it now resolves, refuses the launch, whatever
+  // path a caller canonicalized (#5580); one that holds one gets the home's
+  // mask after every other mount, unless the table already hides it there,
+  // except in a Git transport, where it refuses: a mask never changes what
+  // the transport does.
   const separateIdentity = separateWorkerIdentity(input);
   const workerUid = separateIdentity ? verifiedWorkerUid(brain) : undefined;
   argv.push(

@@ -12,7 +12,9 @@
  * lists is in the worker's view.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dlopen, ptr, read } from "bun:ffi";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { workerCommand, type WorkerLaunch } from "../src/server/worker-launcher.js";
@@ -23,6 +25,41 @@ const ROOT = resolve(import.meta.dir, "../../..");
 const CONFIGURED = "the Google home BRAIN_UI_GOOGLE_HOME names";
 const cleanups: Array<() => void> = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
+
+/** An access ACL as `setfacl` would write it, set through the kernel's own attribute: `setfacl` is not on every host. */
+type Acl = { users?: [uid: number, perm: number][]; groups?: [gid: number, perm: number][]; mask: number };
+const libc = dlopen("libc.so.6", {
+  lsetxattr: { args: ["ptr", "ptr", "ptr", "u64", "i32"], returns: "i32" },
+  __errno_location: { args: [], returns: "ptr" },
+});
+/** Sets `acl` on `path` (owner rwx, owning group and others nothing): 0, or the kernel's error number. */
+function setAcl(path: string, acl: Acl): number {
+  const named = (tag: number, entries: [number, number][] = []) =>
+    [...entries].sort(([a], [b]) => a - b).map(([id, perm]): [number, number, number] => [tag, perm, id]);
+  const none = 0xffffffff;
+  const entries: [tag: number, perm: number, id: number][] = [
+    [0x01, 0o7, none], ...named(0x02, acl.users), [0x04, 0, none], ...named(0x08, acl.groups), [0x10, acl.mask, none], [0x20, 0, none],
+  ];
+  const value = Buffer.alloc(4 + 8 * entries.length);
+  value.writeUInt32LE(2, 0);
+  entries.forEach(([tag, perm, id], at) => { value.writeUInt16LE(tag, 4 + 8 * at); value.writeUInt16LE(perm, 6 + 8 * at); value.writeUInt32LE(id, 8 + 8 * at); });
+  const set = libc.symbols.lsetxattr(ptr(Buffer.from(`${path}\0`)), ptr(Buffer.from("system.posix_acl_access\0")), ptr(value), value.length, 0);
+  return set === 0 ? 0 : read.i32(libc.symbols.__errno_location()!, 0);
+}
+/**
+ * The one uid and gid an ACL here may name: the test runner's user namespace
+ * maps only its own, and the kernel refuses an entry for an id it cannot map.
+ */
+const MAPPED_UID = process.getuid!(), MAPPED_GID = process.getgid!();
+/** Why the ACL cases cannot run here, or nothing: they need a filesystem that keeps an access ACL under the checkout. */
+const NO_ACL = (() => {
+  mkdirSync(join(ROOT, "tmp"), { recursive: true });
+  const probe = mkdtempSync(join(ROOT, "tmp/odysseus-acl-probe-"));
+  try {
+    const error = setAcl(probe, { users: [[MAPPED_UID, 0o1]], mask: 0o1 });
+    return error ? `the filesystem under the checkout keeps no access ACL (errno ${error})` : undefined;
+  } finally { rmSync(probe, { recursive: true, force: true }); }
+})();
 
 /**
  * A brain and, apart from it, a vault holding a Google home with a token file
@@ -54,10 +91,23 @@ const agent = (f: Layout, readPaths: string[], maskPaths: string[] = [f.home]): 
   sandbox: { brain: f.brain, profile: "governed", restricted: false, areas: [], scratchAliasesRemoved: [], readPaths: [process.execPath, ...readPaths], maskPaths },
 });
 /** A Git transport worker: an empty root, no host mask. */
-const transport = (f: Layout, writePaths: string[]): WorkerLaunch => ({
+const transport = (f: Layout, writePaths: string[], readPaths: string[] = []): WorkerLaunch => ({
   brainPath: f.brain, command: ["/usr/bin/git", "--version"], env: { PATH: "/usr/bin:/bin" },
-  transport: { mirror: f.mirror, readPaths: [], writePaths },
+  transport: { mirror: f.mirror, readPaths, writePaths },
 });
+/**
+ * A restricted agent worker: an empty root, its explicit read paths and its
+ * inference relay, a private directory holding the server's socket (in the
+ * system temp area: a socket's path is short).
+ */
+function restricted(f: Layout, readPaths: string[]): WorkerLaunch {
+  const relay = mkdtempSync(join(tmpdir(), "odysseus-relay-")); chmodSync(relay, 0o700);
+  const server = Bun.serve({ unix: join(relay, "relay.sock"), fetch: () => new Response("ithaca") });
+  chmodSync(join(relay, "relay.sock"), 0o600);
+  cleanups.push(() => { server.stop(true); rmSync(relay, { recursive: true, force: true }); });
+  return { brainPath: f.brain, command: [process.execPath, "--version"], env: { PATH: "/usr/bin:/bin" },
+    restricted: { readPaths: [process.execPath, ...readPaths], inferenceDir: relay } };
+}
 
 function plan(input: WorkerLaunch): { argv?: string[]; error?: unknown } {
   try { return { argv: workerCommand(input) }; } catch (error) { return { error }; }
@@ -257,7 +307,7 @@ describe("a registered home that is now a symbolic link (#5565)", () => {
     renameSync(f.home, moved); symlinkSync("moved-home", f.home);
     return () => { rmSync(f.home); renameSync(moved, f.home); };
   }
-  const LINKED = `holds ${CONFIGURED}, which is now a symbolic link: a worker could see what it points to`;
+  const LINKED = `reaches ${CONFIGURED}, which is now a symbolic link or is reached through one: a worker could see whatever the link points to`;
 
   const launches: [name: string, input: (f: Layout) => WorkerLaunch, subject: string][] = [
     ["agent root bind", f => agent(f, [], []), "A path this worker binds"],
@@ -295,6 +345,71 @@ describe("a registered home that is now a symbolic link (#5565)", () => {
   });
 });
 
+describe("a registered home moved behind a symbolic link, judged where it now resolves (#5580)", () => {
+  type Displaced = { moved: string; restore: () => void };
+  /** The home moved aside within its vault, a relative link left at its registered place: `moved` is the home's new place. */
+  function linkHome(f: Layout): Displaced {
+    const moved = join(f.vault, "moved-home");
+    renameSync(f.home, moved); symlinkSync("moved-home", f.home);
+    return { moved, restore: () => { rmSync(f.home); renameSync(moved, f.home); } };
+  }
+  /**
+   * The vault, the home's parent, moved aside, a relative link left in its
+   * place: the home is still a directory at its registered path, through the
+   * link. `moved` is the vault's new place, holding the home.
+   */
+  function linkParent(f: Layout): Displaced {
+    const moved = join(f.root, "vault-moved");
+    renameSync(f.vault, moved); symlinkSync("vault-moved", f.vault);
+    return { moved, restore: () => { rmSync(f.vault); renameSync(moved, f.vault); } };
+  }
+  const REACHES = `reaches ${CONFIGURED}, which is now a symbolic link or is reached through one: a worker could see whatever the link points to`;
+  const BOUND = "A path this worker binds";
+
+  // Each launch shows the home's content wherever the link now leads it; the planners canonicalize these paths first.
+  const launches: [name: string, displace: (f: Layout) => Displaced, input: (f: Layout, d: Displaced) => WorkerLaunch, subject: string][] = [
+    ["moved home, restricted read path naming its registered place", linkHome, f => restricted(f, [f.home]), BOUND],
+    ["moved home, restricted read path at its new place", linkHome, (f, d) => restricted(f, [d.moved]), BOUND],
+    ["moved home, transport read path naming its registered place", linkHome, f => transport(f, [], [f.home]), "A path the Git transport reads"],
+    ["moved home, transport remote at its new place", linkHome, (f, d) => transport(f, [d.moved]), "The brain's local Git remote"],
+    ["moved home, agent read path at its new place", linkHome, (f, d) => agent(f, [d.moved], []), BOUND],
+    ["moved home, maintenance write bind at its new place", linkHome, (f, d) => maintenance(f, [d.moved], []), BOUND],
+    ["linked parent, agent root bind", linkParent, f => agent(f, [], []), BOUND],
+    ["linked parent, agent root bind under the boot mask", linkParent, f => agent(f, []), BOUND],
+    ["linked parent, agent read path at the resolved parent", linkParent, (f, d) => agent(f, [d.moved], []), BOUND],
+    ["linked parent, maintenance write bind at the resolved parent", linkParent, (f, d) => maintenance(f, [d.moved], []), BOUND],
+    ["linked parent, restricted read path at the resolved parent", linkParent, (f, d) => restricted(f, [d.moved]), BOUND],
+    ["linked parent, restricted read path naming the home's registered place", linkParent, f => restricted(f, [f.home]), BOUND],
+    ["linked parent, transport remote at the resolved parent", linkParent, (f, d) => transport(f, [d.moved]), "The brain's local Git remote"],
+  ];
+  for (const [name, displace, input, subject] of launches) test(`a launch that reaches the home where it now resolves refuses, by the bind's role and the home, never a path: ${name}`, () => {
+    const f = layout();
+    const dispose = register(f);
+    const d = displace(f);
+    const refused = plan(input(f, d));
+    expect(refused.error, `DISPLACED_HOME_REFUSED: ${name}`).toBeInstanceOf(WorkerPrivateHomeError);
+    expect(refusal(refused), `DISPLACED_HOME_REFUSAL_NAMES_THE_ROLE_AND_THE_HOME: ${name}`).toContain(`${subject} ${REACHES}`);
+    expect(refusal(refused), `DISPLACED_HOME_REFUSAL_NEVER_NAMES_A_PATH: ${name}`).not.toContain(f.root);
+    expect(workerPrivateHomeRefusal(f.brain, refusal(refused)), `DISPLACED_HOME_REFUSAL_RECOGNIZED: ${name}`).toEqual({ subject, home: CONFIGURED });
+    // The control: unregistered, the same launch plans, so the home was its only cause.
+    dispose();
+    expect(plan(input(f, d)).error, `DISPLACED_HOME_LAUNCH_PLANS_UNREGISTERED_CONTROL: ${name}`).toBeUndefined();
+  });
+
+  test("a launch apart from the home and from where it now resolves plans, and with the parent back in place the launch is judged as before", () => {
+    const f = layout();
+    register(f);
+    const d = linkParent(f);
+    const apart = join(f.root, "remote.git"); mkdirSync(apart);
+    expect(plan(transport(f, [apart])).error, "DISPLACED_HOME_LEAVES_A_TRANSPORT_APART_PLANNED").toBeUndefined();
+    expect(plan(restricted(f, [f.mirror])).error, "DISPLACED_HOME_LEAVES_A_RESTRICTED_READ_APART_PLANNED").toBeUndefined();
+    // Nothing is kept: the vault back in place, its bind is masked again, and the agent's root bind plans.
+    d.restore();
+    expect(plan(agent(f, [], [])).error, "RESTORED_PARENT_ROOT_BIND_PLANS_AGAIN").toBeUndefined();
+    expect(refusal(plan(transport(f, [f.vault]))), "RESTORED_PARENT_REMOTE_REFUSED_AS_HELD").toContain(`holds ${CONFIGURED}: the Git transport`);
+  });
+});
+
 describe("an optional bind in a finished plan (#5565)", () => {
   test("a --*-try bind whose source is missing is never laid, so it covers no home's place; one whose source exists does", () => {
     const f = layout();
@@ -309,6 +424,24 @@ describe("an optional bind in a finished plan (#5565)", () => {
     // The test's own oracle reads a plan the same way.
     expect(shownHomes([...parent, "--ro-bind-try", missing, "/ithaca"], [f.home]), "ORACLE_MISSING_TRY_BIND_COVERS_NOTHING").toEqual([`${f.vault} shows ${f.home} at /ithaca/google-home`]);
     expect(shownHomes([...parent, "--ro-bind-try", present, "/ithaca"], [f.home]), "ORACLE_PRESENT_TRY_BIND_COVERS_CONTROL").toEqual([]);
+  });
+
+  test("a --*-try bind whose missing source lies inside a home refuses nothing; one that may be laid is judged (#5580)", () => {
+    const f = layout();
+    register(f);
+    const missing = join(f.home, "missing"), locked = join(f.home, "locked"), inner = join(locked, "inner");
+    mkdirSync(inner, { recursive: true }); chmodSync(locked, 0o000);
+    cleanups.push(() => chmodSync(locked, 0o700));
+    const outcome = (mounts: string[]) => {
+      try { return privateHomeMasks(f.brain, mounts); } catch (error) { return error instanceof WorkerPrivateHomeError ? `refused: ${error.reason}` : String(error); }
+    };
+    for (const option of ["--ro-bind-try", "--bind-try", "--dev-bind-try"]) {
+      // bubblewrap skips it, so it shows nothing.
+      expect(outcome([option, missing, "/ithaca"]), `MISSING_TRY_SOURCE_INSIDE_A_HOME_TAKES_NO_PART: ${option}`).toEqual([]);
+      // The controls: one whose source is there is the home's, and one this process may not look at might be there for another identity.
+      expect(outcome([option, f.token, "/ithaca"]), `PRESENT_TRY_SOURCE_INSIDE_A_HOME_REFUSED_CONTROL: ${option}`).toBe("refused: is");
+      expect(outcome([option, inner, "/ithaca"]), `UNREADABLE_TRY_SOURCE_INSIDE_A_HOME_REFUSED: ${option}`).toBe("refused: is");
+    }
   });
 });
 
@@ -366,14 +499,69 @@ describe("a separate worker identity and a home it cannot reach (#5565)", () => 
     expect(maskedAfter(server, seen.home, bound), "SERVER_IDENTITY_KEEP_BIND_MASKS_THE_HOME").toBe(true);
   }, 90_000);
 
-  test("another user's keep, which a verified worker uid neither owns nor may search, is a barrier: the root bind plans exactly as before", () => {
+  /**
+   * A keep holding a shelf with an open Google home on it, bound at `/ithaca`
+   * by the separate worker identity, checked as `workerCommand` checks it
+   * (`privateHomeMasks`), here in the test's own process: the keep's mode
+   * bits read 0710, and `acl`, when given, is a real access ACL on it whose
+   * mask they show. The shared group is 4243 here, so the keep's own group is
+   * not the identity's. With `foreign`, the server runs as uid 4242 here, so
+   * the keep this test made is another user's. `workerUid` is the uid a probe
+   * verified for the identity, or none. An ACL here may name only the mapped
+   * uid and gid, so a grant to the identity's own uid names the mapped uid as
+   * that uid.
+   */
+  function keepMasks(acl: Acl | undefined, options: { foreign?: boolean; workerUid?: number }) {
+    const f = layout();
+    const keep = join(f.root, "keep"), home = join(keep, "shelf", "google-home");
+    mkdirSync(home, { recursive: true }); chmodSync(keep, 0o710);
+    expect(acl ? setAcl(keep, acl) : 0, "KEEP_ACL_SET").toBe(0);
+    cleanups.push(registerWorkerPrivateHomes(f.brain, { homes: [{ path: home, name: CONFIGURED }] }));
+    const { getuid, getgid } = process;
+    if (options.foreign) process.getuid = () => 4242;
+    process.getgid = () => 4243;
+    try {
+      return { mode: lstatSync(keep).mode & 0o7777, masks: privateHomeMasks(f.brain, ["--ro-bind", keep, "/ithaca"],
+        { separateIdentity: true, ...(options.workerUid === undefined ? {} : { workerUid: options.workerUid }) }) };
+    } finally { process.getuid = getuid; process.getgid = getgid; }
+  }
+  const KEEP_HOME_MASK = ["--tmpfs", "/ithaca/shelf/google-home", "--remount-ro", "/ithaca/shelf/google-home"];
+  const ACL_NOTE = NO_ACL ? ` (ACL case skipped: ${NO_ACL})` : "";
+  /** A verified worker uid no entry here names. */
+  const OTHER_UID = 4245;
+
+  test(`another user's keep, which a verified worker uid neither owns nor may search, is a barrier: the root bind plans exactly as before; with an ACL whose grant may reach that uid, the home's mask is laid${ACL_NOTE}`, () => {
     const seen = identityPlans();
     const credited = argvOf(seen.foreignVerified.registered, "FOREIGN_KEEP_PLANNED");
     expect(bindAt(credited, "--ro-bind", "/"), "FOREIGN_KEEP_ROOT_BIND_CONTROL").toBeGreaterThan(-1);
     expect(maskedAfter(argvOf(seen.foreignVerified.unregistered, "UNREGISTERED_FOREIGN_KEEP_PLANNED"), seen.home, -1), "UNREGISTERED_FOREIGN_KEEP_SHOWS_NO_MASK_CONTROL").toBe(false);
     // As boot left the home unmasked behind that directory.
     expect(credited, "FOREIGN_BARRIER_CREDITED_AGAINST_THE_VERIFIED_WORKER").toEqual(argvOf(seen.foreignVerified.unregistered, "UNREGISTERED_FOREIGN_KEEP_PLANNED"));
+    // #5580: the same mode bits, 0710, can be an ACL's mask standing for a grant the mode bits do not show.
+    expect(keepMasks(undefined, { foreign: true, workerUid: OTHER_UID }).masks, "FOREIGN_KEEP_WITHOUT_AN_ACL_IS_A_BARRIER_CONTROL").toEqual([]);
+    if (NO_ACL) return;
+    // A named group's grant: no probe verified the identity's groups, so it may be one of them.
+    const granted = keepMasks({ groups: [[MAPPED_GID, 0o1]], mask: 0o1 }, { foreign: true, workerUid: OTHER_UID });
+    expect(granted.mode, "FOREIGN_KEEP_ACL_MASK_READS_AS_THE_GROUP_BITS_CONTROL").toBe(0o710);
+    expect(granted.masks, "FOREIGN_BARRIER_ACL_GRANT_KEEPS_THE_MASK").toEqual(KEEP_HOME_MASK);
+    // The control: a grant to the keep's own owner only reaches no one else.
+    expect(keepMasks({ users: [[MAPPED_UID, 0o1]], mask: 0o1 }, { foreign: true, workerUid: OTHER_UID }).masks, "FOREIGN_KEEP_ACL_GRANTING_ONLY_ITS_OWNER_IS_A_BARRIER_CONTROL").toEqual([]);
   }, 90_000);
+
+  (NO_ACL ? test.skip : test)(`a server-owned keep counts as a barrier only where its ACL also denies the identity search${ACL_NOTE}`, () => {
+    // The control: no ACL, so its mode bits (0710, a group the identity is not in) tell the whole story.
+    expect(keepMasks(undefined, { workerUid: MAPPED_UID }).masks, "SERVER_KEEP_WITHOUT_AN_ACL_IS_A_BARRIER_CONTROL").toEqual([]);
+    // The identity's own uid named with search: `user:<worker>:--x`, `mask::--x`.
+    const granted = keepMasks({ users: [[MAPPED_UID, 0o1]], mask: 0o1 }, { workerUid: MAPPED_UID });
+    expect(granted.mode, "SERVER_KEEP_ACL_MASK_READS_AS_THE_GROUP_BITS_CONTROL").toBe(0o710);
+    expect(granted.masks, "SERVER_KEEP_ACL_GRANTING_THE_WORKER_KEEPS_THE_MASK").toEqual(KEEP_HOME_MASK);
+    // With no verified uid, any named user's grant may be the identity's; a named group's may be one of its groups.
+    expect(keepMasks({ users: [[MAPPED_UID, 0o1]], mask: 0o1 }, {}).masks, "SERVER_KEEP_ACL_GRANTING_A_NAMED_USER_UNVERIFIED_KEEPS_THE_MASK").toEqual(KEEP_HOME_MASK);
+    expect(keepMasks({ groups: [[MAPPED_GID, 0o1]], mask: 0o1 }, { workerUid: OTHER_UID }).masks, "SERVER_KEEP_ACL_GRANTING_A_NAMED_GROUP_KEEPS_THE_MASK").toEqual(KEEP_HOME_MASK);
+    // The controls: a grant to another user only, or the identity's own entry without search (it decides, whatever groups grant), keeps the barrier.
+    expect(keepMasks({ users: [[MAPPED_UID, 0o1]], mask: 0o1 }, { workerUid: OTHER_UID }).masks, "SERVER_KEEP_ACL_GRANTING_ANOTHER_USER_IS_A_BARRIER_CONTROL").toEqual([]);
+    expect(keepMasks({ users: [[MAPPED_UID, 0o4]], groups: [[MAPPED_GID, 0o1]], mask: 0o5 }, { workerUid: MAPPED_UID }).masks, "SERVER_KEEP_ACL_DENYING_THE_WORKER_IS_A_BARRIER_CONTROL").toEqual([]);
+  });
 
   // Otherwise nothing proves the worker cannot pass another user's keep, and the home's mask is laid.
   for (const [name, label, why] of [
