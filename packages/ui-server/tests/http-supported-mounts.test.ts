@@ -53,7 +53,9 @@ const checks: Record<string, Check> = {
   "POST /api/hygiene/review": { init: json("POST", { operation: "pause" }), body: { review: { version: 1, status: "paused" }, action: null } },
   "GET /api/hygiene/review/details/:itemId": { path: "/api/hygiene/review/details/missing", body: { status: "gone" }, verify: async (r) => { expect(r.headers.get("cache-control")).toBe("no-store"); } },
   "POST /api/hygiene/review/preview": { init: json("POST", { itemId: "missing", optionId: "link-note", expectedVersion: 1, input: "notes/arrival.md" }), status: 409, body: { error: "preview_refused" } },
-  "GET /api/status": { body: { healthy: true, version: "dev", software: { sourceCommit: "dev" } } },
+  "GET /api/status": { body: { healthy: true, version: "dev", software: { sourceCommit: "dev" } },
+    // The Google owner's availability (#5124): no home is configured here.
+    verify: async r => { expect((await r.json()).google).toEqual({ state: "unavailable", reason: "home_unset", revocation: null }); } },
   "POST /api/status/safety-recording/recover": { init: json("POST", {}), verify: async (r) => { const b = await r.json(); expect(b.recovery).toMatchObject({ recovered: false, trigger: "owner" }); expect(b.safetyRecording.latched).toBe(false); } },
   "POST /api/status/worker-host": { init: { method: "POST" }, verify: async (r) => { const b = await r.json(); expect(b.ordinary).toMatchObject({ trigger: "check" }); expect(typeof b.ordinary.available).toBe("boolean"); } },
   "POST /api/auth/login": { init: json("POST", { password: "wrong-fixture-password" }), status: 401, body: { error: "Invalid credentials" } },
@@ -120,6 +122,11 @@ const checks: Record<string, Check> = {
       expect(t.app.db.query("SELECT COUNT(*) AS n FROM chat_lifecycles").get()).toEqual({ n: 0 }); } },
   "GET /api/chat-deletions/:operationId": { path: "/api/chat-deletions/fixture-deletion", status: 404, body: { error: "CHAT_DELETION_NOT_ADMITTED", reason: "not_admitted" },
     verify: async (r, t) => { expect(r.headers.get("cache-control")).toBe("no-store");
+      expect(t.app.db.query("SELECT COUNT(*) AS n FROM chat_lifecycles").get()).toEqual({ n: 0 }); } },
+  "GET /api/google/disconnect": { body: { credential: { state: "unavailable", reason: "home_unset", account: null, revocation: null }, chats: [] },
+    verify: async r => { expect(r.headers.get("cache-control")).toBe("private, no-store"); } },
+  "POST /api/google/disconnect": { init: json("POST", { reviewed: "fixture-session" }), status: 400, body: { error: "INVALID_GOOGLE_DISCONNECT", reason: "invalid" },
+    verify: async (r, t) => { expect(r.headers.get("cache-control")).toBe("private, no-store");
       expect(t.app.db.query("SELECT COUNT(*) AS n FROM chat_lifecycles").get()).toEqual({ n: 0 }); } },
   "POST /api/sessions/:sessionId/turns/:turnId/revert": { path: "/api/sessions/fixture-session/turns/unknown/revert", status: 409, init: json("POST", { id: "odysseus_unknown" }), body: { error: "This turn is not available for a user history operation." } },
   "GET /api/sessions/:sessionId/turns/:turnId/journal": { path: "/api/sessions/fixture-session/turns/unknown/journal", status: 404, body: { error: "No retained journal is available for this turn." } },

@@ -40,9 +40,11 @@
  *    every hit whose thread carries one, and the label list drops the
  *    hidden labels themselves. Label names come from the label list, so a
  *    result carries them only where the policy admits `gmail.labels.list`.
- * 6. Provenance: a `content` result records `google_result` through the
- *    `untrusted` callback before it returns, and a failure to record it
- *    withholds the result. A `structured` result records nothing: the
+ * 6. Provenance: every result, of either view, marks its chat as holding
+ *    Google data through the `marked` callback before it returns (#5124), so
+ *    disconnect can find the chat; a failure to mark it withholds the
+ *    result. A `content` result then records `google_result` through the
+ *    `untrusted` callback, and a failure to record it withholds the result. A `structured` result records nothing: the
  *    call's collector obligation is discharged by its result with nothing to
  *    record, as for any result without an input or output signal. The label
  *    list is always structured.
@@ -52,6 +54,16 @@
  *    (`./read-items.ts`), so a later read's card can name its mail. Display
  *    data: it never enters the result, and a failure to record it changes no
  *    answer.
+ *
+ * The admission fence (disconnect, #5124, `fence`): once the owner confirms a
+ * disconnect, every new call and display read refuses `unavailable` /
+ * `disconnected` before anything else, and records nothing. A call already
+ * running is cancelled: its transport is aborted, a card it waits on is
+ * withdrawn, and its result is withheld, checked after every step that could
+ * keep something, so it records no mark, taint, named item, cursor or audit
+ * line. The fence lifts by itself on the first call that finds the home
+ * holding another grant, as a reconnect writes. It is held in memory: after a
+ * restart the purge itself, with no token file left, refuses every call.
  *
  * Search cursors are host-minted (`gc_` and 18 random bytes) and kept here,
  * in memory, bound to the conversation and the query that produced them:
@@ -177,6 +189,13 @@ interface GoogleToolsHostOptions {
    */
   untrusted: (turn: GoogleToolsTurn, event: { tool: GmailReadToolName; detail: string }) => Promise<void>;
   /**
+   * Marks the turn's chat as holding Google data (#5124): content-free, at
+   * its first Google result of either view. Awaited before any result is
+   * returned; when it throws, the result is withheld. Without it nothing is
+   * marked.
+   */
+  marked?: (turn: GoogleToolsTurn) => Promise<void>;
+  /**
    * Records one audit line per Google call (plan §6 step 13): the governance
    * event `google_call`, which the safety projection never reads. Awaited, but
    * never load-bearing: a failure to record it is reported and changes no
@@ -189,6 +208,16 @@ interface GoogleToolsHostOptions {
   cursorTtlMs?: number;
   /** How long the account's label list is reused for label names. Default {@link GOOGLE_LABEL_TTL_MS}. */
   labelTtlMs?: number;
+  /**
+   * Withdraws a Google card a running call still waits on when disconnect
+   * fences it (#5124): the coordinator expires it with `reason`. False while
+   * the coordinator does not hold the card yet; it is asked again until the
+   * card's wait ends or the drain bound passes. Without it the call stops
+   * waiting all the same, and the card stays until its turn ends.
+   */
+  withdrawCard?: (toolUseId: string, reason: string) => boolean;
+  /** How long `fence` waits for running calls to end. Default {@link GOOGLE_FENCE_DRAIN_MS}. */
+  fenceDrainMs?: number;
 }
 
 type GoogleMessageBodyResult = { ok: true; body: GmailMessageBody } | { ok: false; error: GoogleError };
@@ -238,6 +267,21 @@ export interface GoogleToolsHost {
    */
   messageBody(principalId: string, policy: GooglePolicy | null | undefined, messageId: string, sessionId?: string | null,
     request?: GoogleMessageBodyRequest): Promise<GoogleMessageBodyResult>;
+  /**
+   * Closes Google admission for the grant the home holds (disconnect, #5124):
+   * every new call and display read refuses `unavailable` / `disconnected`
+   * and records nothing. Every call already running is cancelled, a card it
+   * waits on withdrawn, and its result withheld, recording nothing more.
+   * Resolves once each of those calls has ended, or once the drain bound
+   * passed. The fence lifts by itself once the home holds another grant.
+   */
+  fence(): Promise<void>;
+  /**
+   * Forgets everything this host holds in memory from the account (disconnect,
+   * #5124): the account's transports with their label lists and tool catalog,
+   * and every search cursor with Google's page token.
+   */
+  purge(): void;
 }
 
 /** A search cursor stands this long. */
@@ -246,6 +290,8 @@ const GOOGLE_CURSOR_TTL_MS = 30 * 60_000;
 const GOOGLE_CURSOR_LIMIT = 512;
 /** The account's label list is reused this long for label names. */
 const GOOGLE_LABEL_TTL_MS = 5 * 60_000;
+/** How long a fence waits for the calls it cancelled to end before disconnect goes on without them. */
+const GOOGLE_FENCE_DRAIN_MS = 30_000;
 
 const WRITES_UNAVAILABLE: GoogleError = { code: "unavailable", reason: "writes_unavailable",
   message: "Gmail changes are not available on this host yet: only search and read are. Nothing was changed." };
@@ -257,7 +303,14 @@ const CONNECTION_CHANGED: GoogleError = { code: "unavailable", reason: "connecti
   message: "The Google connection changed or its generation could not be read. Search again without the cursor." };
 const NOT_RECORDED: GoogleError = { code: "recording_unavailable", reason: "recording_unavailable",
   message: "The read could not be recorded as untrusted input, so its content was withheld." };
+const NOT_MARKED: GoogleError = { code: "recording_unavailable", reason: "chat_not_marked",
+  message: "The read could not be recorded for this chat, so its result was withheld." };
 const NOT_FOUND: GoogleError = { code: "not_found", reason: null, message: GOOGLE_NOT_FOUND_MESSAGE };
+/** The admission fence (#5124): a disconnect closed Google on this host until a reconnect. */
+const DISCONNECTED: GoogleError = { code: "unavailable", reason: "disconnected",
+  message: "Google was disconnected on this host, so this call did nothing and nothing from it was kept. Connect the account again to use Gmail." };
+/** What a card a fenced call waited on answers, and why the coordinator withdrew it. */
+const CARD_WITHDRAWN = "Google was disconnected on this host; this request was withdrawn.";
 /** Google asked to approve the display route's read and the chat holds no session grant to answer with (#5278). */
 const NO_SESSION_GRANT: GoogleError = { code: "approval_denied", reason: "no_session_grant",
   message: "Google asked to approve this read, and this chat has no session grant for reading emails. Choose \"Allow for this session\" on a Google read card for an email in this chat, then try again." };
@@ -302,6 +355,18 @@ function cut(text: string, max: number): string {
 }
 
 interface GoogleConnection { identity: string; generation: string | symbol }
+/**
+ * One call or display read while it runs: the fence epoch it was admitted
+ * under, its cancellation, and its end. `withheld` once the fence refused it
+ * or took its result: it records nothing more.
+ */
+interface GoogleFlight { readonly epoch: number; readonly controller: AbortController; readonly done: Promise<void>;
+  readonly end: () => void; withheld: boolean }
+/** The grant a fence closed admission for, as the credential names it; `undefined` until the fence has read it. */
+interface GoogleFence { grant: string | null | undefined }
+/** The grant the home holds, as the credential's status names it: the account and when it was connected. A reconnect changes it. */
+const grantOf = (status: { account: { email: string; subject: string | null } | null; connectedAt: string | null }): string | null =>
+  status.account ? JSON.stringify([status.account.email.toLowerCase(), status.account.subject, status.connectedAt]) : null;
 const sameConnection = (a: GoogleConnection | null, b: GoogleConnection): boolean =>
   a?.identity === b.identity && a.generation === b.generation;
 type GoogleCallContext = { turn?: GoogleReadApprovalTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen };
@@ -332,6 +397,85 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   // restart the server or wait for both the label and cursor lifetimes to pass.
   const clients = new Map<string, { generation: GoogleConnection["generation"]; transport: GoogleMcpClient }>();
   const { read, labelsOf, targetLabels, finalDecision, searchResult } = createGmailReads(now, labelTtl);
+  // The admission fence (#5124): the calls running now, and the fence a disconnect raised.
+  const flights = new Set<GoogleFlight>();
+  let fence: GoogleFence | null = null;
+  let fenceEpoch = 0;
+
+  /** A call or display read starts: it is counted before its first await, so a fence raised after this sees it. Reads nothing the caller gave. */
+  function enter(): GoogleFlight {
+    const controller = new AbortController();
+    let end!: () => void;
+    const done = new Promise<void>(resolve => { end = resolve; });
+    const flight: GoogleFlight = { epoch: fenceEpoch, controller, done, end: () => { flights.delete(flight); end(); }, withheld: false };
+    flights.add(flight);
+    return flight;
+  }
+  /** The caller's own signal, if any, ended by the fence too. */
+  const joined = (signal: AbortSignal | undefined, flight: GoogleFlight): AbortSignal => signal ? AbortSignal.any([signal, flight.controller.signal]) : flight.controller.signal;
+  /** Whether no fence was raised since the call was admitted. Read before each step that could keep something. */
+  const live = (flight: GoogleFlight): boolean => !flight.withheld && flight.epoch === fenceEpoch;
+
+  /**
+   * Whether a call may start: no fence, or one the home's new grant lifts.
+   * Reads the credential only while fenced; a fence still reading the grant
+   * it closed admits nothing.
+   */
+  async function admitted(flight: GoogleFlight): Promise<boolean> {
+    const raised = fence;
+    if (!raised) return flight.epoch === fenceEpoch;
+    if (raised.grant === undefined) return false;
+    let grant: string | null = null, available = false;
+    try {
+      const status = await options.credential.status();
+      grant = grantOf(status); available = status.state === "available";
+    } catch { return false; }
+    // Another call lifted this fence meanwhile, or another disconnect raised a new one.
+    if (fence !== raised) return fence === null && flight.epoch === fenceEpoch;
+    if (!available || grant === null || grant === raised.grant) return false;
+    fence = null;
+    report(() => "Google admission reopened on this host: the home holds a new grant.");
+    return flight.epoch === fenceEpoch;
+  }
+
+  /**
+   * The turn as the call's own steps see it: its signal ends with the fence,
+   * which every step that waits or decides reads, and a card it waits on is
+   * withdrawn by the fence. Everything else is the turn's own, read only when
+   * a step reads it, as before: a turn field that cannot be read fails that
+   * step, never the call's answer.
+   */
+  function fenced(turn: GoogleToolsTurn, flight: GoogleFlight): GoogleToolsTurn {
+    let signal: AbortSignal | undefined;
+    const wrap = (ask: NonNullable<GoogleToolsTurn["requestPermission"]>) => (request: PermissionRequest) => {
+      if (!live(flight)) return Promise.resolve({ behavior: "deny", message: CARD_WITHDRAWN } as PermissionDecision);
+      // The card waits for the owner or for the fence, whichever comes first; the fence withdraws it.
+      return new Promise<PermissionDecision>((resolve, reject) => {
+        let settled = false, until = 0, timer: ReturnType<typeof setTimeout> | undefined;
+        // A card the coordinator does not hold yet is still being raised: asked again until it is, its wait ends, or the drain bound passes.
+        const withdraw = () => {
+          let done = !options.withdrawCard;
+          try { done ||= options.withdrawCard!(request.toolUseId, CARD_WITHDRAWN); } catch { done = true; }
+          if (!done && !settled && Date.now() < until) timer = setTimeout(withdraw, 20);
+        };
+        const onFence = () => {
+          until = Date.now() + (options.fenceDrainMs ?? GOOGLE_FENCE_DRAIN_MS);
+          resolve({ behavior: "deny", message: CARD_WITHDRAWN });
+          withdraw();
+        };
+        flight.controller.signal.addEventListener("abort", onFence, { once: true });
+        ask(request).then(resolve, reject).finally(() => {
+          settled = true; clearTimeout(timer);
+          flight.controller.signal.removeEventListener("abort", onFence);
+        });
+        if (flight.controller.signal.aborted) onFence();
+      });
+    };
+    return Object.create(turn, {
+      signal: { enumerable: true, get: () => signal ??= joined(turn.signal, flight) },
+      requestPermission: { enumerable: true, get: () => { const ask = turn.requestPermission; return ask ? wrap(ask) : undefined; } },
+    }) as GoogleToolsTurn;
+  }
 
   function observeConnection(connection: GoogleConnection | null): void {
     currentConnection = connection;
@@ -467,11 +611,13 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   }
 
   /** One call, decided and run; the caller records its audit line. */
-  async function run(turn: GoogleToolsTurn, name: string, parsed: ReturnType<typeof parseGoogleToolCall>): Promise<GoogleToolResult> {
+  async function run(turn: GoogleToolsTurn, name: string, parsed: ReturnType<typeof parseGoogleToolCall>, flight: GoogleFlight): Promise<GoogleToolResult> {
       if (!parsed.ok) return refusal(isGmailToolName(name) ? name : GMAIL_TOOL_NAMES.search, parsed.error);
       const tool = parsed.call.tool;
       if (!isGmailReadToolName(tool)) return refusal(tool, WRITES_UNAVAILABLE);
       const { operation, input } = parsed.call;
+      /** The fence took this call: nothing more is kept, and nothing returns. */
+      const withheld = () => { flight.withheld = true; return refusal(tool, DISCONNECTED); };
       try {
         // Clear invalid grants even when this call is refused before transport.
         try { await approvals.context(turn); } catch { /* The callback refuses unproven grant storage. */ }
@@ -483,22 +629,34 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         const gate = decideGoogleCall(deferringHiddenLabels(policy), { operation, input }, facts);
         if (gate.outcome === "refused") return refusal(tool, gate.error);
         if (gate.outcome !== "admitted") return refusal(tool, { code: "policy_denied", reason: "needs_card", message: "This read needs an approval the host cannot ask for." });
-        const admitted = policy!;
+        const decided = policy!;
         // The account's transport, checked against the credential: opening it sends Google nothing.
-        const opened = await transportFor(admitted.account!);
+        const opened = await transportFor(decided.account!);
         if (!opened.ok) return refusal(tool, opened.error);
         // The training gate (#5127): the owner's confirmation for this provider and account, or nothing reaches Google.
-        const training = await options.training.admit(turn, admitted.account!, tool);
+        const training = await options.training.admit(turn, decided.account!, tool);
         if (!training.ok) return refusal(tool, training.error);
         // Label names come from reading the label list, so only where the policy admits that read itself.
-        const names = decideGoogleCall(admitted, { operation: "gmail.labels.list", input: { target: "labels" } }, facts).outcome === "admitted";
+        const names = decideGoogleCall(decided, { operation: "gmail.labels.list", input: { target: "labels" } }, facts).outcome === "admitted";
         // Immediately before the Google request: the recipient this call was admitted for still stands (#5550).
         const changed = training.recheck("dispatch");
         if (changed) return refusal(tool, changed);
         const result = tool === GMAIL_TOOL_NAMES.search
-          ? await search(turn, opened.transport, admitted, input as GmailSearchInput, names, opened.connection)
-          : await read(opened.transport, admitted, input as GmailReadInput, facts, operation, names, turn.signal);
+          ? await search(turn, opened.transport, decided, input as GmailSearchInput, names, opened.connection)
+          : await read(opened.transport, decided, input as GmailReadInput, facts, operation, names, turn.signal);
+        // Fenced while it ran: Google's answer is withheld and nothing of it is kept.
+        if (!live(flight)) return withheld();
         if (!("kind" in result)) return refusal(tool, training.recheck("release") ?? result);
+        // The chat holds Google data from here on (#5124): marked before anything returns, or nothing returns.
+        if (options.marked) {
+          try { await options.marked(turn); }
+          catch (error) {
+            report(() => `Gmail ${operation} result not marked on its chat, result withheld: ${shown(error)}`);
+            return refusal(tool, NOT_MARKED);
+          }
+          // A mark written while the fence went up names a chat the owner did not review: disconnect reports it, and this result is withheld.
+          if (!live(flight)) return withheld();
+        }
         // Provenance before return: a content view taints first, and an unrecorded taint withholds it.
         if (result.view === "content") {
           const target = tool === GMAIL_TOOL_NAMES.read ? ` ${(input as GmailReadInput).target}` : "";
@@ -507,8 +665,10 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
             report(() => `Gmail ${operation} taint not recorded, content withheld: ${shown(error)}`);
             return refusal(tool, NOT_RECORDED);
           }
+          if (!live(flight)) return withheld();
         }
         // Only now is it this session's successful result: what it named is kept for a later read's card.
+        // A fence raised while it was kept withholds the result in `call`, which reads the fence last.
         await remember(turn, result);
         // Last, before the result reaches the model: a recipient that changed while Google answered withholds it (#5550).
         const late = training.recheck("release");
@@ -530,50 +690,102 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   }
 
   return {
-    async call(turn, call) {
-      const approvalAudit: GoogleReadApprovalAudit[] = [];
-      const callScope: GoogleCallContext = { turn, audit: approvalAudit, seen: mailSeen() };
-      let tool: string = GMAIL_TOOL_NAMES.search;
-      let parsed: ReturnType<typeof parseGoogleToolCall> | null = null;
-      let result: GoogleToolResult;
-      // Always an answer: nothing a call brings, or any step throws, escapes as a rejection.
+    async call(given, call) {
+      // Counted before anything is awaited: a fence raised from here on cancels this call and waits for it.
+      const flight = enter();
       try {
-        tool = call.tool;
-        parsed = parseGoogleToolCall(tool, call.input);
-        result = await approvalScope.run(callScope, () => run(turn, tool, parsed!));
-      } catch (error) {
-        report(() => `Gmail tool ${String(tool)} failed: ${shown(error)}`);
-        result = refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, { code: "upstream_error", reason: null, message: "The Gmail read failed." });
+        const turn = fenced(given, flight);
+        const approvalAudit: GoogleReadApprovalAudit[] = [];
+        const callScope: GoogleCallContext = { turn, audit: approvalAudit, seen: mailSeen() };
+        let tool: string = GMAIL_TOOL_NAMES.search;
+        let parsed: ReturnType<typeof parseGoogleToolCall> | null = null;
+        let result: GoogleToolResult | undefined;
+        // Always an answer: nothing a call brings, or any step throws, escapes as a rejection.
+        try {
+          tool = call.tool;
+          // The fence first (#5124): a disconnected host sends Google nothing and keeps nothing for the call, its audit line included.
+          if (!await admitted(flight)) flight.withheld = true;
+          else {
+            parsed = parseGoogleToolCall(tool, call.input);
+            result = await approvalScope.run(callScope, () => run(turn, tool, parsed!, flight));
+          }
+        } catch (error) {
+          report(() => `Gmail tool ${String(tool)} failed: ${shown(error)}`);
+          result = refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, { code: "upstream_error", reason: null, message: "The Gmail read failed." });
+        }
+        // A call the fence refused or took records no audit line: the store it would land in is being emptied.
+        if (!live(flight) || !result) return refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, DISCONNECTED);
+        const answer = result;
+        await audited(() => {
+          let sessionId: string | null = null;
+          try { sessionId = turn.sessionId(); } catch { /* Unbound. */ }
+          return { turnId: turn.turnId, sessionId, actor: turn.posture };
+        }, () => ({ tool, operation: parsed?.ok ? parsed.call.operation : null, view: answer.ok ? answer.result.view : null,
+          outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason,
+          ...(approvalAudit.length ? { approvals: approvalAudit } : {}),
+          ...(callScope.omitted ? { omitted: callScope.omitted } : {}) }));
+        return answer;
+      } finally {
+        flight.end();
       }
-      const answer = result;
-      await audited(() => {
-        let sessionId: string | null = null;
-        try { sessionId = turn.sessionId(); } catch { /* Unbound. */ }
-        return { turnId: turn.turnId, sessionId, actor: turn.posture };
-      }, () => ({ tool, operation: parsed?.ok ? parsed.call.operation : null, view: answer.ok ? answer.result.view : null,
-        outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason,
-        ...(approvalAudit.length ? { approvals: approvalAudit } : {}),
-        ...(callScope.omitted ? { omitted: callScope.omitted } : {}) }));
-      return answer;
     },
 
-    async messageBody(principalId, policy, messageId, sessionId = null, request) {
-      const approvalAudit: GoogleReadApprovalAudit[] = [];
-      // The route's read as the approval sees it (#5278): this chat and owner, the policy the route decided under,
-      // and the request's own liveness. No `requestPermission`, so Google's approval is answered by the chat's
-      // session grant or not at all. The id names this request in the answered record; it is no turn's.
-      const turn: GoogleReadApprovalTurn | undefined = sessionId && request ? { turnId: randomUUID(), principalId, sessionId: () => sessionId,
-        posture: "interactive", policy: () => policy, policyHash: () => request.policyHash, isCurrent: request.isCurrent,
-        ...(request.signal ? { signal: request.signal } : {}) } : undefined;
-      const result = await approvalScope.run({ audit: approvalAudit, ...(turn ? { turn } : {}) }, () => body(principalId, policy, messageId, approvalAudit));
-      await audited(() => ({ turnId: null, sessionId, actor: "user" }), () => ({ tool: GOOGLE_MESSAGE_BODY_ROUTE, operation: "gmail.message.get",
-        view: result.ok ? "content" : null, outcome: result.ok ? "returned" : "refused", code: result.ok ? null : result.error.code,
-        reason: result.ok ? null : result.error.reason, ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
-      return result;
+    async messageBody(principalId, policy, messageId, sessionId = null, given) {
+      const flight = enter();
+      try {
+        if (!await admitted(flight)) return { ok: false, error: DISCONNECTED };
+        // The route's request as the approval sees it: its signal ends with the fence (#5124).
+        const request: GoogleMessageBodyRequest | undefined = given ? { ...given, signal: joined(given.signal, flight) } : undefined;
+        const approvalAudit: GoogleReadApprovalAudit[] = [];
+        // The route's read as the approval sees it (#5278): this chat and owner, the policy the route decided under,
+        // and the request's own liveness. No `requestPermission`, so Google's approval is answered by the chat's
+        // session grant or not at all. The id names this request in the answered record; it is no turn's.
+        const turn: GoogleReadApprovalTurn | undefined = sessionId && request ? { turnId: randomUUID(), principalId, sessionId: () => sessionId,
+          posture: "interactive", policy: () => policy, policyHash: () => request.policyHash, isCurrent: request.isCurrent,
+          ...(request.signal ? { signal: request.signal } : {}) } : undefined;
+        const result = await approvalScope.run({ audit: approvalAudit, ...(turn ? { turn } : {}) },
+          () => body(principalId, policy, messageId, approvalAudit, flight.controller.signal));
+        // Fenced while it ran: the body is withheld, and no audit line is kept.
+        if (!live(flight)) return { ok: false, error: DISCONNECTED };
+        await audited(() => ({ turnId: null, sessionId, actor: "user" }), () => ({ tool: GOOGLE_MESSAGE_BODY_ROUTE, operation: "gmail.message.get",
+          view: result.ok ? "content" : null, outcome: result.ok ? "returned" : "refused", code: result.ok ? null : result.error.code,
+          reason: result.ok ? null : result.error.reason, ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
+        return result;
+      } finally {
+        flight.end();
+      }
+    },
+
+    async fence() {
+      const raised: GoogleFence = { grant: undefined };
+      fence = raised;
+      fenceEpoch++;
+      const running = [...flights];
+      for (const flight of running) flight.controller.abort();
+      // The grant admission was closed for: only another one lifts the fence.
+      let grant: string | null = null;
+      try { grant = grantOf(await options.credential.status()); } catch { /* Unknown: any grant the home holds later lifts it. */ }
+      if (fence === raised) raised.grant = grant;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const bound = new Promise<"bound">(resolve => { timer = setTimeout(() => resolve("bound"), options.fenceDrainMs ?? GOOGLE_FENCE_DRAIN_MS); });
+      try {
+        const ended = await Promise.race([Promise.all(running.map(flight => flight.done)).then(() => "drained" as const), bound]);
+        if (ended === "bound") report(() => `Google disconnect went on while ${running.filter(flight => flights.has(flight)).length} cancelled Gmail call(s) still ran; their results are withheld.`);
+      } finally { clearTimeout(timer); }
+    },
+
+    purge() {
+      clients.clear();
+      observeConnection(null);
+      cursors.clear();
+      cursorBindings.clear();
+      reportedGeneration = undefined;
     },
   };
 
-  async function body(principalId: string, policy: GooglePolicy | null | undefined, messageId: string, approvals: readonly GoogleReadApprovalAudit[]): Promise<GoogleMessageBodyResult> {
+  /** `cancelled`: aborted when disconnect fences the read (#5124); the route's own signal does not end Google's answer. */
+  async function body(principalId: string, policy: GooglePolicy | null | undefined, messageId: string, approvals: readonly GoogleReadApprovalAudit[],
+    cancelled: AbortSignal): Promise<GoogleMessageBodyResult> {
       try {
         let principal: GooglePrincipalKind = "none";
         try { principal = options.principal(principalId); } catch { /* Unknown is nobody. */ }
@@ -585,7 +797,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           : { code: "policy_denied", reason: "needs_card", message: "This read needs an approval the host cannot ask for." } };
         const opened = await transportFor(policy!.account!);
         if (!opened.ok) return { ok: false, error: opened.error };
-        const message = await opened.transport.execute("gmail.message.get", { messageId, messageFormat: "FULL_CONTENT" });
+        const message = await opened.transport.execute("gmail.message.get", { messageId, messageFormat: "FULL_CONTENT" }, cancelled);
         if (!message.ok) {
           // While any label is hidden, a declined approval already reads as a miss here; only a plain refusal
           // can say what the owner can do about it.

@@ -21,12 +21,12 @@ import * as fs from "node:fs";
 import { spawn as spawnChild } from "node:child_process";
 import { chmodSync, closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { createGoogleToolsHost } from "../src/google/host.js";
 import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
 import { createGoogleMcpClient } from "@schlessera/brain-common/internal/google-mcp";
 import * as envelope from "../../common/src/google/token/envelope.ts";
-import { GOOGLE_TOKEN_FILE, GoogleTokenError, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
+import { GOOGLE_REVOCATION_FILE, GOOGLE_TOKEN_FILE, GoogleTokenError, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
 import * as hostRuntime from "@schlessera/brain-host-runtime/internal";
 import { workerExecHelpers } from "@schlessera/brain-host-runtime";
 import type { ExecWrapperConfig, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
@@ -578,7 +578,7 @@ describe("google availability probe", () => {
       const { google, token: google_, reports } = credential(f.home, f.homeLayout, options);
       const status = await google.status().then(value => value, (error: unknown) => ({ threw: String(error) }));
       expect(status, `TOKEN_ROW: ${name}`).toEqual({ state: "unavailable", reason, detail: expect.any(String), home: { path: f.home, check: "ok" }, token,
-        account: null, scopes: null, connectedAt: null, revoked: false });
+        account: null, scopes: null, connectedAt: null, revoked: false, revocation: null });
       expect(await failureOf(google.accessToken(signal())), `NO_ACCESS_TOKEN: ${name}`).toBe(reason);
       expect(google_.calls, `NO_REFRESH: ${name}`).toEqual([]);
       expect(reports.map(line => line.report), `REASON_LOGGED: ${name}`).toEqual([{ severity: "WARN", state: "unavailable", reason }]);
@@ -593,7 +593,7 @@ describe("google availability probe", () => {
     const status = await google.status();
     expect(status, "GOOGLE_AVAILABLE").toEqual({ state: "available", reason: null, detail: null, home: { path: f.home, check: "ok" }, token: { present: true, opens: true },
       account: { email: "odysseus@example.com", subject: "110248495921238986420" }, scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
-      connectedAt: "2026-07-12T09:00:00.000Z", revoked: false });
+      connectedAt: "2026-07-12T09:00:00.000Z", revoked: false, revocation: null });
     expect(secretsIn(JSON.stringify(status) + JSON.stringify(reports)), "STATUS_AND_LOG_HOLD_NO_SECRET").toEqual([]);
     expect(reports, "AVAILABILITY_LOGGED_ONCE").toEqual([{ message: "Google is available on this host.", report: { severity: "INFO", state: "available", reason: null } }]);
     await google.status();
@@ -630,7 +630,8 @@ describe("google availability probe", () => {
     expect(await client.execute("gmail.labels.list", {}), "REVOKED_AFTER_A_REFUSED_REFRESH").toEqual({ ok: false, error: expect.objectContaining({ code: "unavailable", reason: "revoked" }) });
     expect(await google.status(), "PROBE_REPORTS_REVOKED").toEqual({ state: "unavailable", reason: "revoked", detail: expect.stringContaining("revoked"),
       home: { path: f.home, check: "ok" }, token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: "110248495921238986420" },
-      scopes: ["https://www.googleapis.com/auth/gmail.readonly"], connectedAt: "2026-07-12T09:00:00.000Z", revoked: true });
+      scopes: ["https://www.googleapis.com/auth/gmail.readonly"], connectedAt: "2026-07-12T09:00:00.000Z", revoked: true,
+      revocation: { cause: "refresh_refused", at: expect.any(String), kept: true } });
     const requests = fake.requests.length;
     expect(await failureOf(google.accessToken(signal())), "LATER_TOKEN_REFUSED").toBe("revoked");
     expect(await google.onInvalidToken(signal()), "LATER_INVALID_TOKEN_IS_REVOKED").toBe(true);
@@ -664,7 +665,7 @@ describe("google availability probe", () => {
     expect(token.calls, "NO_REFRESH_AFTER_DISCONNECT").toHaveLength(3);
   });
 
-  test("google: the host never writes the token file across refreshes, a rotation and a revocation, and logs a rotation once without the token", async () => {
+  test("google: the host never writes the token file across refreshes, a rotation and a revocation, keeps only the revocation beside it, and logs a rotation once without the token", async () => {
     const f = layout();
     await connect(f.home);
     const file = join(f.home, GOOGLE_TOKEN_FILE);
@@ -674,9 +675,11 @@ describe("google availability probe", () => {
     const inHome = (path: unknown) => String(path).startsWith(`${f.home}/`) || String(path) === f.home;
     const fdInHome = (fd: number) => { try { return inHome(fs.readlinkSync(`/proc/self/fd/${fd}`)); } catch { return false; } };
     const WRITE_FLAGS = fs.constants.O_WRONLY | fs.constants.O_RDWR | fs.constants.O_CREAT | fs.constants.O_TRUNC;
+    // Each write names the file it touches, so the revocation record (#5124) is told apart from the token file.
+    const touched = (name: string, args: any[]) => basename(name === "writeSync" ? fs.readlinkSync(`/proc/self/fd/${args[0]}`) : String(name === "renameSync" ? args[1] : args[0]));
     const watch = <K extends "openSync" | "writeSync" | "renameSync" | "unlinkSync" | "writeFileSync">(name: K, written: (...args: any[]) => boolean) => {
       const real = fs[name] as (...args: any[]) => any;
-      const spy = spyOn(fs, name).mockImplementation(((...args: any[]) => { if (written(...args)) writes.push(name); return real(...args); }) as never);
+      const spy = spyOn(fs, name).mockImplementation(((...args: any[]) => { if (written(...args)) writes.push(`${name} ${touched(name, args)}`); return real(...args); }) as never);
       cleanups.push(() => spy.mockRestore());
     };
     watch("openSync", (path, flags) => inHome(path) && typeof flags === "number" && (flags & WRITE_FLAGS) !== 0);
@@ -692,7 +695,9 @@ describe("google availability probe", () => {
     expect(await google.onInvalidToken(signal()), "REVOKED").toBe(true);
     expect(await google.status(), "REVOKED_REPORTED").toMatchObject({ state: "unavailable", reason: "revoked" });
     expect(token.calls.map(form => form.get("refresh_token")), "ROTATED_TOKEN_SENT_FROM_MEMORY").toEqual([REFRESH, "1//odysseus-rotated-on-the-host", "1//odysseus-rotated-on-the-host"]);
-    expect(writes, "NOTHING_WRITTEN_IN_THE_HOME").toEqual([]);
+    // The one write in the home keeps Google's refusal (#5124): a temporary file renamed to the record, never the token file.
+    expect(writes.filter(write => !/ (?:\.revocation-[a-f0-9]{24}\.tmp|revocation\.json)$/.test(write)), "ONLY_THE_REVOCATION_RECORD_WRITTEN_IN_THE_HOME").toEqual([]);
+    expect(writes.at(-1), "THE_REVOCATION_IS_KEPT").toBe(`renameSync ${GOOGLE_REVOCATION_FILE}`);
     expect([readFileSync(file).equals(bytes), statSync(file, { bigint: true }).mtimeNs === mtime], "TOKEN_FILE_BYTES_AND_MTIME_UNCHANGED").toEqual([true, true]);
     const rotations = reports.filter(line => line.report.reason === "refresh_token_rotated");
     expect(rotations.map(line => line.report.severity), "ROTATION_WARNED_ONCE").toEqual(["WARN"]);
@@ -1098,7 +1103,8 @@ describe("google and the host", () => {
     expect(holding(), "APP_CLOSE_RELEASES_THE_HOME").toEqual([]);
     // Every file of the home, and everything the host logged: no secret in any form.
     const files = filesIn(f.home);
-    expect(files.map(path => path.slice(f.home.length + 1)), "ONLY_THE_TOKEN_FILE_IN_THE_HOME").toEqual([GOOGLE_TOKEN_FILE]);
+    // Beside the token file, only the revocation the host kept (#5124), which holds a digest of the grant, never a secret.
+    expect(files.map(path => path.slice(f.home.length + 1)).sort(), "ONLY_THE_TOKEN_FILE_AND_THE_REVOCATION_IN_THE_HOME").toEqual([GOOGLE_REVOCATION_FILE, GOOGLE_TOKEN_FILE]);
     for (const path of files) expect(secretsIn(readFileSync(path, "latin1")), `NO_SECRET_IN_A_HOME_FILE: ${path}`).toEqual([]);
     expect(outcome.logs.includes("Google is available on this host."), "LOG_CAPTURED_CONTROL").toBe(true);
     expect(outcome.logs.includes("revoked"), "REVOCATION_LOGGED").toBe(true);

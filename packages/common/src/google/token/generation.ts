@@ -1,4 +1,4 @@
-/** The connection marker connect publishes beside the sealed token. The host only reads it. */
+/** The connection marker connect publishes beside the sealed token. The host only reads it; disconnect (#5124) removes it. */
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 

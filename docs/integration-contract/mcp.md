@@ -1876,6 +1876,10 @@ format), `cursor` (a cursor this
 conversation's search for this query did not return, or one that expired),
 `connection_changed` with code `unavailable` (an earlier account identity or
 connection generation, or an unreadable generation; search again without the cursor),
+`disconnected` with code `unavailable` (since #5124: the owner disconnected
+Google on the host, so the call sent nothing and kept nothing, or a call
+running when the disconnect began had its result withheld; it lifts once the
+home holds a new grant from a reconnect),
 `recording_unavailable` (below) and the training gate's (#5127, step 4 below):
 `training_unconfirmed` with `policy_denied`, `training_declined` with
 `approval_declined`, `training_recipient_unknown` with `policy_denied` and
@@ -2018,7 +2022,8 @@ call: reads continue, but the host reloads both the MCP catalog and label list,
 reuses no cached state and returns `next_cursor: null`. On entering this state
 for an identity, the host reports one owner-visible warning naming
 `brain google connect` as the repair; repeated calls in that state do not
-repeat it. Recovery resets that warning. The host never writes the marker.
+repeat it. Recovery resets that warning. The host never writes the marker; only
+the owner's [disconnect](http.md#google-disconnect) removes it with the token file.
 The shared name and reader are `GOOGLE_GENERATION_FILE` and
 `readGoogleGeneration` (`packages/common/src/google/token/generation.ts`).
 

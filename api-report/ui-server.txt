@@ -2866,6 +2866,7 @@ signatures (every public export and the types it is made of)
         delete(input: Omit<RetireChatInput, "at" | "removableBackends">): Promise<ChatDeletionResult>;
         read(operationId: string, principalId: string): Promise<ChatDeletionReceipt | null>;
         reconcile(): Promise<void>;
+        resume(operationId: string): Promise<ChatDeletionReceipt | null>;
     };
   createConsoleLoggerProvider (packages/ui-server/src/observability/loggers.ts)
     export function createConsoleLoggerProvider(options?: ConsoleLoggerProviderOptions): LoggerProvider;

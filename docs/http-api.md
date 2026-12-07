@@ -10,7 +10,7 @@ compatibility guarantee. Authentication requirements are a separate property.
 A public liveness probe can be supported; an authenticated settings route can
 be internal.
 
-The inventory includes the additive Queue intake, poke, scheduled-task, session-draft, composer-file, session-recovery, attachment-read, interactive HTML preview, saved-audio transcription, human-started hygiene-review, governance-event, roadblock-report, reference-grant, session network-grant, Apify-state, Apify-policy, retained-journal/user-revert, untrusted-mark, chat-deletion, individual and combined future-source safety-review, safety-recording recovery, GitHub detail-page, Gmail message-body, Google read-grant, Google training-confirmation, live-persona and markup-upload, human trust Settings, sync policy-review and storage-events routes (whose `/api/settings/voice` also carries the live-service default) mounted by `createApp`: 215 unique declared
+The inventory includes the additive Queue intake, poke, scheduled-task, session-draft, composer-file, session-recovery, attachment-read, interactive HTML preview, saved-audio transcription, human-started hygiene-review, governance-event, roadblock-report, reference-grant, session network-grant, Apify-state, Apify-policy, retained-journal/user-revert, untrusted-mark, chat-deletion, individual and combined future-source safety-review, safety-recording recovery, GitHub detail-page, Gmail message-body, Google read-grant, Google training-confirmation, Google disconnect, live-persona and markup-upload, human trust Settings, sync policy-review and storage-events routes (whose `/api/settings/voice` also carries the live-service default) mounted by `createApp`: 217 unique declared
 method/path pairs, plus the conditional SPA fallback. It describes the current
 implementation, including limitations, rather than a proposed redesign.
 Unknown response fields must be tolerated. There is no HTTP API revision
@@ -186,6 +186,8 @@ client code has a gap. Source owners are listed after the table.
 | POST | `/api/sessions/:id/google/read-grants/end` | I | End one Google read grant of one owned chat | Google read approvals (#4207); same owner rule, strict JSON `{ id }`, matches only this session, principal, brain and grant id. |
 | GET | `/api/google/training-confirmations` | I | List the owner's "does not train on my data" confirmations | Google training warning (#5127); current Google owner, `private, no-store`, never creates a confirmation ([section](integration-contract/http.md#google-training-confirmations-additive-5127)). |
 | POST | `/api/google/training-confirmations/withdraw` | I | Withdraw one training confirmation | Google training warning (#5127); same owner rule, strict JSON `{ id }`, matches only this brain; applies to the next Google call. |
+| GET | `/api/google/disconnect` | S | Preview the owner's Google disconnect: the credential's state, the chats marked as holding Google data, an earlier disconnect's unfinished chat deletions, the stores it purges and what it cannot reach | Google disconnect (#5124) and the Settings panel (#4218); current Google owner only, `private, no-store` ([section](integration-contract/http.md#google-disconnect)). |
+| POST | `/api/google/disconnect` | S | Close Google admission, revoke the grant at Google, remove the token, purge the host's Google stores, delete every reviewed marked chat the owner does not keep and continue an earlier disconnect's unfinished deletions | Same owner rule; strict JSON `{ reviewed, keep }`; 409 when a chat was marked since the preview, changing nothing; a failed revocation still purges and names the manual step. |
 | GET | `/api/sessions/:id/attachment-reads` | S | Read a session's recorded attachment reads, outcome and scope only | Sent-row read states (#3589, #3155); preserve the session and message-reference filters, no text and no provider path. |
 | GET | `/api/sessions/:id/recovery` | S | Read a session's latest accepted work and pending interactions | Trackers and independent session clients (#964, D52); preserve the revision ordering, Activity terminal proof, honest unknown and the no-execution boundary. |
 | POST | `/api/queue` | S | Queue authenticated CLI intake without filing content | CLI and independent intake clients; preserve explicit key, provenance and queue receipt. |
@@ -248,7 +250,7 @@ Authentication factories live in [auth.ts](../packages/ui-server/src/middleware/
 [passkeys.ts](../packages/ui-server/src/middleware/passkeys.ts) and
 [principals.ts](../packages/ui-server/src/middleware/principals.ts).
 [app.ts](../packages/ui-server/src/app.ts) owns prefixing and middleware order.
-All 215 declared endpoints are mounted regardless of backend, renderer or
+All 217 declared endpoints are mounted regardless of backend, renderer or
 speech-provider availability: unavailable capabilities return the responses
 below rather than removing their handlers. Only static serving is conditional.
 
@@ -440,6 +442,11 @@ For the owner only, `safetyRecording` reports the brain-wide safety recorder
 is normally cleared by the host itself (#3812); **POST
 /api/status/safety-recording/recover** is the owner's fallback
 ([contract](integration-contract/http.md#safety-recording-status-additive-3810)).
+For the Google owner only, `google` reports `{ state, reason, revocation }`
+(#5124): whether Google is available on the host, and after Google refused the
+connected grant as revoked, the restriction's cause, kept across restarts until
+the owner disconnects or reconnects
+([contract](integration-contract/http.md#google-status)).
 While the server runs as uid 0, `workerHost` also carries
 `rootServer: { warning }` (#1638): the boot log's warning that its workers can
 read root-owned files and connect to root-owned and abstract Unix sockets.

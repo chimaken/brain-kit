@@ -22,7 +22,7 @@ Commands:
   doctor        Run the health check battery (add --fix to auto-repair)
   eval          Score a retrieval query set against this brain's index
   geo           Geocode, route, find POIs, measure tracks and export static maps
-  google        Google Workspace: status, connect and Gmail reads under the governance policy
+  google        Google Workspace: status, connect, disconnect and Gmail reads under the governance policy
   graph         Inspect and rebuild the derived wiki-link graph
   hygiene       Reconcile, read and triage the content-hygiene log
   import        Mechanical frontmatter stamping for imported markdown
@@ -324,6 +324,7 @@ Exit 0: valid result/fallback; 1: usage/input; 2: service/storage/renderer failu
   status                                           Report policy, home, identity and scopes
   connect [address] [--write] [--remote [--auth-url URL]] [--credentials FILE]
                                                    Connect a Desktop OAuth client read-only
+  disconnect [--yes]                               Revoke the grant at Google and empty the home
   gmail search <query…> [--view V] [--limit N]
   gmail read thread|message|draft <id> [--view V]
   gmail labels
@@ -336,6 +337,11 @@ policy and structured or content views (default content). Google approvals
 use the controlling terminal and decline without one. Search returns one page;
 --cursor refuses because host cursors require a server conversation.
 
+Disconnect revokes the grant at Google, then deletes the home's Google files,
+even when Google cannot be reached. It lists them and asks on the controlling
+terminal; --yes skips the question, and without a terminal it refuses. A host
+home is refused: the server's disconnect action purges the server's data too.
+
 The home is BRAIN_UI_GOOGLE_HOME when set, else BRAIN_GOOGLE_HOME,
 else $XDG_DATA_HOME/brain/google, else ~/.local/share/brain/google.
 Set BRAIN_UI_GOOGLE_TOKEN_KEY for the host home, or BRAIN_GOOGLE_TOKEN_KEY
@@ -344,7 +350,8 @@ is inside the standalone boundary; this CLI has no session taint.
 
 With --json, commands print { ok, operation, data } or { ok: false, operation,
 error: { code, reason, message } }. Otherwise successes print their data and
-refusals print their message on stderr. Commands exit 0 or 1.
+refusals print their message on stderr. Commands exit 0 or 1; disconnect exits
+1 unless its status is complete.
 "
 ,
   },

@@ -60,6 +60,9 @@ import { governancePolicyReaderFor } from "./brain/governance-policy.js";
 import { createGoogleReadGrants } from "./google/read-grants.js";
 import { createGoogleReadApprovals, type GoogleReadApprovalStorage } from "./google/read-approvals.js";
 import { createGoogleReadGrantRoutes } from "./routes/google-read-grants.js";
+import { createGoogleDisconnectRoutes } from "./routes/google-disconnect.js";
+import { createGoogleDisconnect } from "./google/disconnect.js";
+import { createGoogleDisconnectStore } from "./google/disconnect-store.js";
 import { createGoogleTrainingConfirmations } from "./google/training-confirmations.js";
 import { createGoogleTrainingGate, googleVoiceConfirmed } from "./google/training.js";
 import { createGoogleTrainingConfirmationRoutes } from "./routes/google-training-confirmations.js";
@@ -973,7 +976,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const googleTraining = createGoogleTrainingConfirmations(db, writer, body => brainLog.emit({ severityText: "WARN", body }));
   const googleTrainingGate = createGoogleTrainingGate({ store: googleTraining, brainId: googleBrain, now: Date.now,
     principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()), report: body => brainLog.emit({ severityText: "WARN", body }) });
+  // Each chat a Google result reaches is marked first (#5124), so disconnect finds it; a chat that cannot be marked gets no result.
+  const googleDisconnectStore = createGoogleDisconnectStore(db, writer);
   const googleTools = createGoogleToolsHost({ readApprovals: googleReadStorage, training: googleTrainingGate, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
+    marked: async turn => {
+      const sessionId = turn.sessionId();
+      if (!sessionId) throw new Error("The chat has no session to mark yet.");
+      await googleDisconnectStore.mark(sessionId, Date.now());
+    },
     untrusted: async (turn, event) => {
       const collection=db.query("SELECT id,policy_hash FROM safety_collections WHERE turn_id=?").get(turn.turnId) as {id:string;policy_hash:string|null}|null;
       const observed=occurrence(collection?.id??crypto.randomUUID(),"compute_input",null,"finalized");
@@ -986,6 +996,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     audit: async (scope, event) => {
       await activity.governanceWrites.record({ kind: "google_call", payload: event, sessionId: scope.sessionId, turnId: scope.turnId, actor: scope.actor, model: null, profile: null });
     },
+    // A disconnect withdraws the Google cards its cancelled calls still wait on (#5124).
+    withdrawCard: (toolUseId, reason) => host.coordinator.expireApproval(toolUseId, reason, "operation_cancelled", pending => pending.request.kind === "google"),
     report: message => brainLog.emit({ severityText: "WARN", body: message }) });
   const safetyHistory = new SafetyHistory(db, principal => { const current=resolvePrincipal(db,principal.id); return !!current && isUsablePrincipal(current,Date.now()); }, () => writer.idle());
   const accountSeed = await accountWrites(db).partitionSeed();
@@ -1370,6 +1382,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       },
       getSafetyRecording: () => activity.governanceWrites.recordingStatus(),
       recoverSafetyRecording: actor => activity.governanceWrites.recoverRecording(actor),
+      getGoogle: async principalId => {
+        if (googlePrincipalKind(resolvePrincipal(db, principalId), authMode, Date.now()) !== "owner") return undefined;
+        const status = await google.status();
+        return { state: status.state, reason: status.reason, revocation: status.revocation ?? null };
+      },
     })
   );
   // Host readers of the index wait for application updates queued before them (#2835).
@@ -1429,6 +1446,10 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     void chatDeletion.reconcile().catch(err => brainLog.emit({ severityText: "WARN", body: "chat deletion reconciliation failed",
       attributes: { error: err instanceof Error ? err.message : String(err) } }));
   }
+  // The owner's Google disconnect (#5124): revoke, remove the token, purge the host stores, delete the marked chats not kept.
+  app.route("/api", createGoogleDisconnectRoutes({ authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
+    disconnect: createGoogleDisconnect({ db, store: googleDisconnectStore, credential: google, tools: googleTools,
+      ...(host.chatDeletion ? { deletion: host.chatDeletion } : {}), report: body => brainLog.emit({ severityText: "WARN", body }) }) }));
   app.route("/api", createJournalRoutes({ journal, codeHistory }));
   const storageHistory = createStorageHistory(db, config.brainPath, { writer });
   disposal.own("storage-history-flush", async () => { await storageHistory.flush(); });
