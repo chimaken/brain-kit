@@ -50,6 +50,7 @@ export "./internal" (./src/internal.ts)
   type MaintenanceResult
   MaintenanceTempBusyError
   type MaintenanceTempKind
+  type MountRow
   NATIVE_MANAGER_MAX_DELTA_BYTES
   NATIVE_MANAGER_OPERATION_TIMEOUT_MS
   type NativeBrainDeltaCandidate
@@ -139,6 +140,7 @@ export "./internal" (./src/internal.ts)
   egressChargeRefusal
   envMaskedPaths
   hasManagedNativeStorage
+  hasNativeBrainBoundary
   heldCustomProviderKeys
   hostMaintenanceTempLimits
   hostOutputStagingLimits
@@ -149,6 +151,7 @@ export "./internal" (./src/internal.ts)
   launchLimits
   launchMaintenanceWorkerAsync
   limitFailureMessage
+  liveDescendantMounts
   maintenanceGitEntry
   maintenanceLaunch
   mergeLimitReports
@@ -163,6 +166,7 @@ export "./internal" (./src/internal.ts)
   outputStagingLimit
   ownedNames
   parseCliProviderOrigins
+  parseMountinfo
   parseNativeBrainDelta
   parseWorkerStateBytes
   piMaskFilename
