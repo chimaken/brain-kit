@@ -1090,7 +1090,7 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     title: string;
     control: string;
     input: Record<string, unknown>;
-    /** The wire refuses a Google card whose input does not parse, so this row's card is put in the store. */
+    /** This row's card is put in the store, where the socket handler puts a Google card the client keeps but cannot read (#5478). */
     fromStore?: true;
     /** The card's input does not parse, so it offers only the fallback "Don't allow" (#5392: a restored card). */
     fallback?: true;
@@ -1419,7 +1419,7 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     title: string;
     control: string;
     input: Record<string, unknown>;
-    /** The wire refuses a Google card whose input does not parse, so this row's card is put in the store. */
+    /** This row's card is put in the store, where the socket handler puts a Google card the client keeps but cannot read (#5478). */
     fromStore?: true;
     /** The card's input does not parse, so it offers only the fallback "Don't allow" (#5392: a restored card). */
     fallback?: true;
@@ -1654,7 +1654,7 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
         expect(tool().status, named("the replay keeps the card pending")).toBe("pending_approval");
         expect(tool().restored, named("the kept card is marked restored")).toBe(true);
       } else if (row.fromStore) {
-        // What the socket handler would store, had the wire let the card through.
+        // What the socket handler stores for a Google card the client keeps but cannot read (#5478).
         act(() => {
           const chat = card.root.stores.chat.getState();
           chat.requestToolApproval(chat.activeSessionId, ID, "brain_google_gmail_read", row.input, undefined, "google", undefined, "turn-ithaca", undefined, { sourceToolUseId: "step-loom" });
@@ -1681,7 +1681,8 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       expect(own(), named("the card is drawn on its surface")).not.toBeNull();
       if (row.fromStore || row.fallback) {
         expect(own()!.querySelector("[data-google-read-approval]"), named("input that does not parse draws no kit card")).toBeNull();
-        expect([...own()!.querySelectorAll('[role="button"]')].map(b => b.textContent), named("the fallback offers only Don't allow")).toEqual(["Don't allow"]);
+        // The fallback is the kit's unreadable card (#5483), which may print its deny key after the label.
+        expect([...own()!.querySelectorAll('[role="button"]')].map(b => b.getAttribute("aria-label") ?? b.textContent), named("the fallback offers only Don't allow")).toEqual(["Don't allow"]);
       } else {
         expect(own()!.querySelector("[data-google-read-approval]"), named("the kit card is drawn")).not.toBeNull();
       }

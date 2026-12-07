@@ -531,6 +531,7 @@ export "." (./src/index.ts)
   type TurnScopeSummary
   type TurnUsage
   type UnavailableProfileInfo
+  type UnreadableGoogleApproval
   type V1ResolutionEffect
   type VoiceCapabilitiesResponse
   type VoiceKeytermsResponse
@@ -1453,6 +1454,7 @@ export "./client" (./src/client/index.ts)
   type TurnUsage
   type UnavailableProfileInfo
   type UnpinnedReason
+  type UnreadableGoogleApproval
   type V1ResolutionEffect
   type VoiceCapabilitiesResponse
   type VoiceKeytermsResponse
@@ -2265,6 +2267,7 @@ export "./protocol" (./src/protocol.ts)
   type TurnScopeSummary
   type TurnUsage
   type UnavailableProfileInfo
+  type UnreadableGoogleApproval
   type V1ResolutionEffect
   type VoiceCapabilitiesResponse
   type VoiceKeytermsResponse
@@ -3521,6 +3524,7 @@ export "./server" (./src/server/index.ts)
   type TurnUsage
   type UnavailableProfile
   type UnavailableProfileInfo
+  type UnreadableGoogleApproval
   type V1ResolutionEffect
   type VersionProbeOptions
   type VersionProbeResult
@@ -7380,6 +7384,7 @@ signatures (every public export and the types it is made of)
         handlers?: ServerFrameHandlers;
         onStatusChange?: (status: ConnectionStatus) => void;
         onProtocolError?: (error: ProtocolError) => void;
+        onUnreadableGoogleApproval?: (approval: UnreadableGoogleApproval) => void;
         onClose?: (close: WebSocketClose) => void;
         onHello?: (hello: {
             protocolRev: number;
@@ -18714,6 +18719,10 @@ signatures (every public export and the types it is made of)
     }
   UnpinnedReason (packages/ui-sdk/src/places.ts)
     export type UnpinnedReason = "no position" | "0, 0 is usually a missing value" | "beyond the map's ±85°";
+  UnreadableGoogleApproval (packages/ui-sdk/src/protocol.ts)
+    export type UnreadableGoogleApproval = Pick<ServerToolApprovalRequest, "type" | "toolUseId" | "toolName" | "input" | "sessionId" | "turnId" | "revision"> & {
+        kind: "google";
+    };
   V1ResolutionEffect (packages/ui-sdk/src/protocol.ts)
     export type V1ResolutionEffect = Exclude<ResolutionEffect, {
         kind: "write_policy" | "open_session";

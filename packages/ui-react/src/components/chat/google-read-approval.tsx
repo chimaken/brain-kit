@@ -1,11 +1,15 @@
-import { useRef } from "react";
-import { Button, GoogleReadApprovalCard, type GoogleReadItem } from "@schlessera/brain-ui-kit";
+import { useRef, type KeyboardEvent } from "react";
+import { GoogleReadApprovalCard, GoogleUnreadableApprovalCard, googleApprovalKeys, type GoogleReadItem } from "@schlessera/brain-ui-kit";
 import { GOOGLE_READ_APPROVAL_SCHEMA, type GoogleReadApproval as GoogleReadApprovalPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { awaitsDecision, type ToolCall } from "../../stores/chat-store.js";
-import { focusAfterDecision } from "../../lib/single-key.js";
+import { useUIStore } from "../../stores/ui-store.js";
+import { useFinePointer } from "../../hooks/use-fine-pointer.js";
+import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
 import type { GoogleReadChoice } from "../../lib/tool-approval.js";
 import { useActiveChatTainted } from "./chat-policy.js";
 import { gmailDate } from "./renderers/gmail-mapping.js";
+import { GENERIC_RENDERER } from "./renderers/generic.js";
+import { getToolLabel } from "./tool-views.js";
 
 /**
  * The mail the host named for a thread or message read (#5268), in the kit's
@@ -40,6 +44,8 @@ export type ApprovalHandler = (toolUseId: string, approved: boolean, always?: bo
  */
 export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCall; onApproval?: ApprovalHandler }) {
   const tainted = useActiveChatTainted();
+  const keys = useUIStore(s => s.singleKeyShortcuts);
+  const printKeys = useFinePointer() && keys;
   const card = useRef<HTMLDivElement>(null);
   const decision = useRef({ id: toolCall.id, revision: toolCall.approvalRevision, sent: false });
   if (decision.current.id !== toolCall.id || decision.current.revision !== toolCall.approvalRevision) {
@@ -61,13 +67,26 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
 
   if (!request.success) {
     // The host checks the payload before it raises the card, so this is a
-    // client that cannot read it. It still lets the owner refuse.
+    // client that cannot read it (#5483). It draws the kit's card for a Google
+    // approval this app cannot read, as a request that does not name itself a
+    // read gets (`ToolPermissionCard`): the raw input, Don't allow with its
+    // printed key, and the restored chip. Its words claim no sender and no
+    // cause, and nothing on it allows: `replyToToolApproval` refuses any
+    // approval of it, and Don't allow sends one plain denial.
     if (!pending) return null;
+    const deny = googleApprovalKeys("irreversible").deny;
+    const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+      if (!keys || singleKey(event) !== deny) return;
+      event.preventDefault(); send(false);
+    };
+    const RawInput = GENERIC_RENDERER.Input;
     return (
-      <div ref={card} data-approval-card data-tool-use-id={toolCall.id} tabIndex={-1} className="rounded-md border border-border-subtle p-3 text-sm outline-none">
-        <p className="mb-2 text-muted-foreground">Google asked to approve a mail read that this app cannot show.</p>
-        <Button label="Don't allow" tone="danger" size="md" center block={false} style={{ minHeight: 44, minWidth: 96 }}
-          onClick={onApproval ? () => send(false) : undefined} />
+      <div ref={card} data-approval-card data-tool-use-id={toolCall.id} role="group" aria-label={`Approval: ${getToolLabel(toolCall.name)}`} tabIndex={0} onKeyDown={onKeyDown}
+        className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary/50" style={{ overflowWrap: "anywhere" }}>
+        <GoogleUnreadableApprovalCard restored={toolCall.restored} {...(printKeys ? { shortcuts: { deny } } : {})}
+          onDeny={onApproval ? () => send(false) : undefined}>
+          {RawInput ? <RawInput tool={toolCall} /> : null}
+        </GoogleUnreadableApprovalCard>
       </div>
     );
   }

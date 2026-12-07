@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA, GMAIL_LIMITS, type GoogleMailApproval } from "../src/tool-contracts/google.js";
-import { serverToolApprovalRequestSchema, serverMessageSchema, clientMessageSchema, clientToolApprovalSchema } from "../src/schemas.js";
+import { serverToolApprovalRequestSchema, serverMessageSchema, clientMessageSchema, clientToolApprovalSchema, parseServerMessage, MAX_SERVER_FRAME_BYTES } from "../src/schemas.js";
+import { parseUnreadableGoogleApproval } from "../src/schemas-definitions.js";
 
 const sender = { address: "odysseus@ithaca.invalid", local: "odysseus", domain: "ithaca.invalid", display_name: "Odysseus" };
 const message = { digest: "a".repeat(64), bytes: 400, from: sender, to: [sender], cc: [], bcc: [], reply_to: [],
@@ -115,4 +116,33 @@ test("google shared kind accepts exactly one strict shape through the server uni
   for (const answer of [{ updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }, { always: true }]) {
     expect(clientMessageSchema.safeParse({ type: "tool_approval", toolUseId: "card", ...answer }).success).toBe(true);
   }
+});
+
+// #5478: the frame schema still refuses a Google request that is neither shape; a client keeps only its refusal.
+test("a Google request that is neither shape still fails the frame, and the client keeps only what its refusal needs", () => {
+  const read = { request: "read", operation: "gmail.thread.get", tool: "get_thread", arguments: {}, choices: ["ALLOW_ONCE"], sessionGrant: true };
+  const frame = (input: unknown, extra: Record<string, unknown> = {}) => JSON.stringify({ type: "tool_approval_request", toolUseId: "loom", toolName: "brain_google_gmail_modify", kind: "google",
+    sessionId: "ithaca", turnId: "voyage", input, ...extra });
+  for (const input of [{ operation: "gmail.modify", payload: { message_ids: ["shroud"] } }, { ...read, choices: "ALLOW_ONCE" }, { ...cards[0], ...read }]) {
+    expect(parseServerMessage(frame(input)).ok, "UNREADABLE_GOOGLE_FRAME_STILL_REFUSED").toBe(false);
+    expect(parseUnreadableGoogleApproval(frame(input, { revision: "rev-1", rememberable: true, description: "Weave", origin: "https://ithaca.example:443", sourceToolUseId: "step", display: {} })),
+      "UNREADABLE_GOOGLE_KEPT").toEqual({ type: "tool_approval_request", kind: "google", toolUseId: "loom", toolName: "brain_google_gmail_modify", input, sessionId: "ithaca", turnId: "voyage", revision: "rev-1" });
+  }
+  // A readable request is never kept: it parses as a frame, or it is broken in a way a refusal must not cover.
+  for (const input of [read, ...cards]) {
+    expect(parseServerMessage(frame(input)).ok, "READABLE_GOOGLE_FRAME_PARSES").toBe(true);
+    expect(parseUnreadableGoogleApproval(frame(input)), "READABLE_GOOGLE_NOT_KEPT").toBeNull();
+    expect(parseUnreadableGoogleApproval(frame(input, { description: 7 })), "READABLE_GOOGLE_BROKEN_ELSEWHERE_NOT_KEPT").toBeNull();
+  }
+  const neither = { operation: "gmail.modify", payload: { message_ids: ["shroud"] } };
+  for (const [name, raw] of [
+    ["another kind", JSON.stringify({ type: "tool_approval_request", toolUseId: "loom", toolName: "Write", kind: "tool", input: neither })],
+    ["no kind", JSON.stringify({ type: "tool_approval_request", toolUseId: "loom", toolName: "Write", input: "not a record" })],
+    ["an input that is not a record", frame("shroud")],
+    ["no tool name", JSON.stringify({ type: "tool_approval_request", toolUseId: "loom", kind: "google", input: neither })],
+    ["an empty id", JSON.stringify({ type: "tool_approval_request", toolUseId: "", toolName: "gmail", kind: "google", input: neither })],
+    ["another frame", JSON.stringify({ type: "text_delta", text: 7 })],
+    ["not JSON", "{\"type\":\"tool_approval_request\""],
+    ["too large", frame({ ...neither, padding: "a".repeat(MAX_SERVER_FRAME_BYTES) })],
+  ] as const) expect(parseUnreadableGoogleApproval(raw), `NOT_KEPT ${name}`).toBeNull();
 });

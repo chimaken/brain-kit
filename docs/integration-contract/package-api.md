@@ -1143,6 +1143,21 @@ reads:
   owner answered a Google read card with a deny. A read card's deny without
   it, or on a read card that offers no `DENY_ONCE`, is declined as unanswered.
   A mail card's deny declines the write whether or not it carries `userDenied`.
+- A Google request the client cannot read (`UnreadableGoogleApproval`,
+  `packages/ui-sdk/src/protocol.ts`), from `/protocol`, `/client`, `/server`
+  and the root: `{ type: "tool_approval_request", kind: "google", toolUseId,
+  toolName, input, sessionId?, turnId?, revision? }`, what a client keeps of a
+  `google` request whose `input` parses as neither the read nor the mail
+  schema (#5478, additive in 0.46.0). `parseServerMessage` still refuses that
+  frame. `BrainUiClientOptions.onUnreadableGoogleApproval(approval)`
+  (`BrainUiClientOptions`, `packages/ui-sdk/src/client/ws-client.ts`)
+  receives it instead of the frame being dropped and reported, and the client
+  remembers the request's turn, so a `tool_denial` it sends for it echoes that
+  turn. Without the option, the frame drops and is reported as any other, and
+  every other refused frame drops either way. The first-party chat answers
+  such a request only with a `tool_denial`; the host refuses an approval only
+  of a card it cannot parse itself, so a card a newer host can parse but this
+  client cannot is refuse-only by the client's choice.
 
 `@schlessera/brain-ui-kit` exports the components that draw it. They take
 props and callbacks only: no client, fetch or store. Every date arrives
@@ -1177,7 +1192,8 @@ character shown as its marker.
 - `GoogleUnreadableApprovalCard` (`GoogleUnreadableApprovalCardProps`,
   `packages/ui-kit/src/google/GoogleUnreadableApprovalCard.tsx`): the card for
   a `google` request the client reads as neither a read nor a mail write
-  (#5471). Optional `children` (the raw input, drawn by the caller),
+  (#5471), including one that names itself a read (#5483). Optional
+  `children` (the raw input, drawn by the caller),
   `restored` (a "restored" chip in its head), `shortcuts` (`{ deny }`, the
   key printed after Don't allow) and `onDeny()`. Its one decision is Don't
   allow, and it draws nothing that allows; without `onDeny` it cannot be
