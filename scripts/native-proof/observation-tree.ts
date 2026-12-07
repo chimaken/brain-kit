@@ -108,11 +108,14 @@ export function seedObservationTree(brain: string, objects: string, sizes: Obser
 export const ISOLATED_RUNNER_ENV = "BRAIN_NATIVE_PROOF_ISOLATED_RUNNER";
 /** `isolated`: the runner opted in and declared isolation; `undeclared`: opted in without it. */
 export type ColdCacheRequest = "isolated" | "undeclared";
+/** Claude MCP startup mode for #4420 / #4325 paired comparison (`bridge` default, `stdio` legacy). */
+export type ClaudeMcpMode = "bridge" | "stdio";
 /** Opt-in runner conditions; a default run selects none and its Docker arguments are unchanged. */
 export interface NativeRunnerOptions {
   /** Docker `--cpus` for the whole proof container: app, workers and fixture (#4286). */
   cpus?: string;
   coldCache?: ColdCacheRequest;
+  claudeMcp?: ClaudeMcpMode;
 }
 export function nativeRunnerOptions(
   args: string[],
@@ -138,6 +141,16 @@ export function nativeRunnerOptions(
     if (!args.includes("--tree=large") || !args.includes("--observation-timing"))
       throw Error("--cold-cache requires --observation-timing --tree=large");
     options.coldCache = env[ISOLATED_RUNNER_ENV] === "1" ? "isolated" : "undeclared";
+  }
+  const mcp = args.filter((arg) => arg.startsWith("--claude-mcp="));
+  if (mcp.length > 1) throw Error("Only one --claude-mcp mode is allowed");
+  if (mcp[0] !== undefined) {
+    const raw = mcp[0].slice("--claude-mcp=".length);
+    if (raw !== "bridge" && raw !== "stdio")
+      throw Error("Invalid --claude-mcp mode (expected bridge or stdio)");
+    if (args.includes("--backend=pi"))
+      throw Error("--claude-mcp applies only to the Claude backend");
+    options.claudeMcp = raw;
   }
   return options;
 }
