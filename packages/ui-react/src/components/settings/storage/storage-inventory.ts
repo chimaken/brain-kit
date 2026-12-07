@@ -35,7 +35,7 @@ export const POLL_MS = 750;
 const running = (state: string | undefined) => state === "waiting" || state === "running";
 
 type Updater<T> = T | ((previous: T) => T);
-const apply = <T,>(next: Updater<T>, previous: T): T =>
+const apply = <T>(next: Updater<T>, previous: T): T =>
   typeof next === "function" ? (next as (previous: T) => T)(previous) : next;
 
 interface StorageInventoryState {
@@ -60,7 +60,10 @@ interface StorageInventoryState {
   /** A measurement this pane asked for: its end is announced. */
   requestScan(next: StorageStatus): void;
   /** Read the inventory again for each receipt that settled since the last time. */
-  receiptsChanged(receipt: StorageRemovalReceipt | null, maintenance: StorageMaintenanceReceipt | null): void;
+  receiptsChanged(
+    receipt: StorageRemovalReceipt | null,
+    maintenance: StorageMaintenanceReceipt | null,
+  ): void;
   setReceipt(next: Updater<StorageRemovalReceipt | null>): void;
   setSnapshot(next: StorageSnapshot | null): void;
   setError(error: string | null): void;
@@ -94,12 +97,25 @@ export function createStorageInventory({ api, authLock, timer = realTimer }: Inv
     }
     function acceptStatus(next: StorageStatus) {
       let announcement: string | undefined;
-      if (next.state === "idle" && requestedScan && (next.snapshot?.id === requestedScan || next.previous?.id === requestedScan || next.lastFailure?.scanId === requestedScan)) {
+      if (
+        next.state === "idle" &&
+        requestedScan &&
+        (next.snapshot?.id === requestedScan ||
+          next.previous?.id === requestedScan ||
+          next.lastFailure?.scanId === requestedScan)
+      ) {
         const requestedScanId = requestedScan;
         requestedScan = null;
-        announcement = next.lastFailure?.scanId === requestedScanId ? "Storage measurement did not complete. Previous observations remain available." : "Storage measurement updated. Existing file selections remain unchanged.";
+        announcement =
+          next.lastFailure?.scanId === requestedScanId
+            ? "Storage measurement did not complete. Previous observations remain available."
+            : "Storage measurement updated. Existing file selections remain unchanged.";
       }
-      set((state) => ({ status: next, snapshot: state.snapshot ?? next.snapshot, ...(announcement !== undefined ? { announcement } : {}) }));
+      set((state) => ({
+        status: next,
+        snapshot: state.snapshot ?? next.snapshot,
+        ...(announcement !== undefined ? { announcement } : {}),
+      }));
       // As the effect did on every new status: drop the wait for the last one.
       stopPoll();
       if (next.state !== "scanning") return;
@@ -113,7 +129,8 @@ export function createStorageInventory({ api, authLock, timer = realTimer }: Inv
               if (!controller.signal.aborted) get().acceptStatus(value);
             })
             .catch(() => {
-              if (!controller.signal.aborted) set({ error: "Measurement response unavailable. Check measurement status." });
+              if (!controller.signal.aborted)
+                set({ error: "Measurement response unavailable. Check measurement status." });
             });
         }, POLL_MS),
       };
@@ -137,7 +154,8 @@ export function createStorageInventory({ api, authLock, timer = realTimer }: Inv
           if (!current(controller)) return;
           if (inventory.status === "fulfilled") acceptStatus(inventory.value);
           else set({ error: "Storage inspection is unavailable. Human-owner access is required." });
-          if (removal.status === "fulfilled") set({ capability: removal.value, receipt: removal.value.latest });
+          if (removal.status === "fulfilled")
+            set({ capability: removal.value, receipt: removal.value.latest });
           if (owners.status === "fulfilled") set({ maintenance: owners.value.operations });
         });
       },
@@ -161,13 +179,23 @@ export function createStorageInventory({ api, authLock, timer = realTimer }: Inv
         refresh?.abort();
         refresh = null;
         const done = [
-          receipt && receipt.state !== "review" && !running(receipt.state) && receipt.state !== "unknown" ? receipt.review.id : null,
-          maintenance && !running(maintenance.state) && maintenance.state !== "unknown" ? maintenance.id : null,
+          receipt &&
+          receipt.state !== "review" &&
+          !running(receipt.state) &&
+          receipt.state !== "unknown"
+            ? receipt.review.id
+            : null,
+          maintenance && !running(maintenance.state) && maintenance.state !== "unknown"
+            ? maintenance.id
+            : null,
         ].filter((id): id is string => !!id && !refreshed.has(id));
         if (!done.length) return;
         const controller = new AbortController();
         refresh = controller;
-        void Promise.allSettled([api.status(controller.signal), api.maintenance(controller.signal)]).then(([inventory, owners]) => {
+        void Promise.allSettled([
+          api.status(controller.signal),
+          api.maintenance(controller.signal),
+        ]).then(([inventory, owners]) => {
           if (controller.signal.aborted) return;
           done.forEach((id) => refreshed.add(id));
           if (inventory.status === "fulfilled") acceptStatus(inventory.value);

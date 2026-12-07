@@ -5,11 +5,7 @@ import { connectionFrameHandlers } from "./connection.js";
 import { maskFrameHandlers } from "./mask.js";
 import { providerFrameHandlers } from "./provider.js";
 import { handoffFrameHandlers } from "./handoff.js";
-import type {
-  DispatchContext,
-  ServerMessageHandlerMap,
-  ServerMessageType,
-} from "./types.js";
+import type { DispatchContext, ServerMessageHandlerMap, ServerMessageType } from "./types.js";
 
 type HandlerKeys<T> = T extends unknown ? keyof T : never;
 type ClaimedFrame = HandlerKeys<

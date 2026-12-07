@@ -35,7 +35,9 @@ export function PathRef(p: PathRefProps) {
     plain: {},
   };
   const skin: CSSProperties =
-    v === "link" ? { borderBottom: `1px dotted ${fg}`, paddingBottom: 1 } : (skins[v] ?? skins.chip);
+    v === "link"
+      ? { borderBottom: `1px dotted ${fg}`, paddingBottom: 1 }
+      : (skins[v] ?? skins.chip);
 
   const box: CSSProperties = {
     display: "inline-flex",

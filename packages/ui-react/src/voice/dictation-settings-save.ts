@@ -8,7 +8,11 @@
 
 import { ApiRequestError } from "../lib/api-client.js";
 import type { BrainUiRoot } from "../root.js";
-import { confirmDictationSettings, invalidateDiscovery, loadDiscovery } from "./dictation-providers.js";
+import {
+  confirmDictationSettings,
+  invalidateDiscovery,
+  loadDiscovery,
+} from "./dictation-providers.js";
 import type { DictationChoice, DictationSaveState, DictationWriter } from "./voice-state.js";
 
 /**
@@ -20,11 +24,17 @@ import type { DictationChoice, DictationSaveState, DictationWriter } from "./voi
  * comes next.
  */
 type Ticket = DictationWriter & { connection: string | null };
-type Queue = { ticket: Ticket; desired: DictationChoice | null; running: Promise<void> | null; ended: boolean };
+type Queue = {
+  ticket: Ticket;
+  desired: DictationChoice | null;
+  running: Promise<void> | null;
+  ended: boolean;
+};
 const queues = new WeakMap<object, Queue>();
 
 const live = (root: BrainUiRoot, ticket: Ticket): boolean =>
-  root.authLock.epoch() === ticket.epoch && root.stores.connection.getState().accountKey === ticket.connection;
+  root.authLock.epoch() === ticket.epoch &&
+  root.stores.connection.getState().accountKey === ticket.connection;
 
 /** End a queue for good: nothing it still holds is written, and it shows nothing more. */
 function end(root: BrainUiRoot, queue: Queue): void {
@@ -40,7 +50,14 @@ function end(root: BrainUiRoot, queue: Queue): void {
 function queueFor(root: BrainUiRoot, writer: DictationWriter): Queue {
   const ticket: Ticket = { ...writer, connection: root.stores.connection.getState().accountKey };
   const queue = queues.get(root.stores);
-  if (queue && !queue.ended && live(root, queue.ticket) && queue.ticket.account === ticket.account && live(root, ticket)) return queue;
+  if (
+    queue &&
+    !queue.ended &&
+    live(root, queue.ticket) &&
+    queue.ticket.account === ticket.account &&
+    live(root, ticket)
+  )
+    return queue;
   if (queue) end(root, queue);
   const next: Queue = { ticket, desired: null, running: null, ended: false };
   queues.set(root.stores, next);
@@ -65,7 +82,10 @@ export async function refreshDictationDiscovery(root: BrainUiRoot): Promise<bool
   try {
     await loadDiscovery(root, { force: true });
     const status = root.stores.voice.getState().dictationSave.status;
-    patch(root, { refreshFailed: false, ...(status?.kind === "stale" ? { status: { kind: "stale", current: true } } : {}) });
+    patch(root, {
+      refreshFailed: false,
+      ...(status?.kind === "stale" ? { status: { kind: "stale", current: true } } : {}),
+    });
     return true;
   } catch {
     patch(root, { refreshFailed: true });
@@ -78,34 +98,60 @@ export async function refreshDictationDiscovery(root: BrainUiRoot): Promise<bool
  * shows it, while the same identity holds. A writer whose generation is
  * already over is not accepted.
  */
-export function saveDictationChoice(root: BrainUiRoot, choice: DictationChoice, writer: DictationWriter): Promise<void> {
+export function saveDictationChoice(
+  root: BrainUiRoot,
+  choice: DictationChoice,
+  writer: DictationWriter,
+): Promise<void> {
   const queue = queueFor(root, writer);
-  if (!live(root, queue.ticket)) { end(root, queue); return Promise.resolve(); }
+  if (!live(root, queue.ticket)) {
+    end(root, queue);
+    return Promise.resolve();
+  }
   queue.desired = choice;
   patch(root, { pending: choice, status: { kind: "saving" } });
-  return queue.running ??= drain(root, queue).finally(() => { queue.running = null; });
+  return (queue.running ??= drain(root, queue).finally(() => {
+    queue.running = null;
+  }));
 }
 
 async function drain(root: BrainUiRoot, queue: Queue): Promise<void> {
   const { ticket } = queue;
   // Auth loss and account changes end the queue at once, not only when the
   // write on its way answers.
-  const stopAuth = root.authLock.state.subscribe(() => { if (!live(root, ticket)) end(root, queue); });
-  const stopAccount = root.stores.connection.subscribe((next, prior) => { if (next.accountKey !== prior.accountKey) end(root, queue); });
+  const stopAuth = root.authLock.state.subscribe(() => {
+    if (!live(root, ticket)) end(root, queue);
+  });
+  const stopAccount = root.stores.connection.subscribe((next, prior) => {
+    if (next.accountKey !== prior.accountKey) end(root, queue);
+  });
   // Cancellation is final: a newer queued choice is never moved on to.
-  const over = () => { if (!queue.ended && !live(root, ticket)) end(root, queue); return queue.ended; };
+  const over = () => {
+    if (!queue.ended && !live(root, ticket)) end(root, queue);
+    return queue.ended;
+  };
   try {
     while (!over() && queue.desired) {
       const want: DictationChoice = queue.desired;
       const base = root.stores.voice.getState().discovery?.snapshot;
       if (!base) {
         queue.desired = null;
-        patch(root, { pending: null, status: { kind: "failed", retry: want, text: "Couldn't save. Your dictation service is unchanged." } });
+        patch(root, {
+          pending: null,
+          status: {
+            kind: "failed",
+            retry: want,
+            text: "Couldn't save. Your dictation service is unchanged.",
+          },
+        });
         return;
       }
       let saved: Awaited<ReturnType<BrainUiRoot["api"]["saveDictationSettings"]>>;
       try {
-        saved = await root.api.saveDictationSettings({ ...want, revision: base.dictation.revision });
+        saved = await root.api.saveDictationSettings({
+          ...want,
+          revision: base.dictation.revision,
+        });
       } catch (error) {
         if (over()) return;
         const status = error instanceof ApiRequestError ? error.status : 0;
@@ -113,7 +159,11 @@ async function drain(root: BrainUiRoot, queue: Queue): Promise<void> {
         if (status === 403) {
           // The server is the authority: this writer cannot write, so nothing queued can land.
           queue.desired = null;
-          patch(root, { pending: null, status: null, refused: { account: ticket.account, epoch: ticket.epoch } });
+          patch(root, {
+            pending: null,
+            status: null,
+            refused: { account: ticket.account, epoch: ticket.epoch },
+          });
           return;
         }
         if (status === 409 || status === 428) {
@@ -128,8 +178,20 @@ async function drain(root: BrainUiRoot, queue: Queue): Promise<void> {
         if (queue.desired !== want) continue;
         queue.desired = null;
         const unknown = code === "speech_provider_unknown";
-        patch(root, { pending: null, status: { kind: "failed", retry: want, text: unknown ? "That dictation service isn't available on this host." : "Couldn't save. Your dictation service is unchanged." } });
-        if (unknown) { invalidateDiscovery(root); await refreshDictationDiscovery(root); }
+        patch(root, {
+          pending: null,
+          status: {
+            kind: "failed",
+            retry: want,
+            text: unknown
+              ? "That dictation service isn't available on this host."
+              : "Couldn't save. Your dictation service is unchanged.",
+          },
+        });
+        if (unknown) {
+          invalidateDiscovery(root);
+          await refreshDictationDiscovery(root);
+        }
         return;
       }
       if (over()) return;
@@ -140,6 +202,7 @@ async function drain(root: BrainUiRoot, queue: Queue): Promise<void> {
     }
     if (!queue.ended) patch(root, { pending: null, status: null });
   } finally {
-    stopAuth(); stopAccount();
+    stopAuth();
+    stopAccount();
   }
 }

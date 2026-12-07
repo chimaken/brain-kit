@@ -30,7 +30,9 @@ export function NodePopover({
       title={node.title || node.path}
       path={node.path}
       topic={communityLabel}
-      topicColor={node.community !== undefined ? communityColor(node.community, theme.palette) : undefined}
+      topicColor={
+        node.community !== undefined ? communityColor(node.community, theme.palette) : undefined
+      }
       inDegree={node.inDegree}
       outDegree={node.outDegree}
       distance={node.distance}

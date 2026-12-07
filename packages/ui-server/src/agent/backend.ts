@@ -14,7 +14,11 @@ import type {
   BackendSettingsReaders,
   ResolvedBackendModule,
 } from "@schlessera/brain-ui-sdk/server";
-import { assertVersionRequirements, validateVersionMinimum, BackendProfileConfigError } from "@schlessera/brain-ui-sdk/server";
+import {
+  assertVersionRequirements,
+  validateVersionMinimum,
+  BackendProfileConfigError,
+} from "@schlessera/brain-ui-sdk/server";
 import type { BackendRuntimeReport } from "@schlessera/brain-ui-sdk/server";
 import { createRequire } from "module";
 
@@ -77,7 +81,14 @@ export interface BackendRegistry {
   listUnavailableProviders(): Promise<UnavailableProfileInfo[]>;
   getPreferredProfileId(): Promise<string | null>;
   getBackendsInfo(): Promise<
-    Record<string, { id: string; capabilities: BackendCapabilities; stateRoomAllowance?: { bytes: number; observedAt: number } }>
+    Record<
+      string,
+      {
+        id: string;
+        capabilities: BackendCapabilities;
+        stateRoomAllowance?: { bytes: number; observedAt: number };
+      }
+    >
   >;
   getModelSource(): Promise<ModelDiscoverySource | null>;
   invalidateProfiles(): void;
@@ -103,15 +114,13 @@ function buildSnapshot(
   backends: AgentBackend[],
   defaultBackendId: string,
   resolved = new Map<string, ResolvedBackendModule>(),
-  modelSource: BackendModelSource | null = null
+  modelSource: BackendModelSource | null = null,
 ): RegistrySnapshot {
   if (backends.length === 0) {
     throw new Error("Backend registry requires at least one backend.");
   }
   const byId = new Map(backends.map((backend) => [backend.id, backend]));
-  const resolvedDefaultId = byId.has(defaultBackendId)
-    ? defaultBackendId
-    : backends[0].id;
+  const resolvedDefaultId = byId.has(defaultBackendId) ? defaultBackendId : backends[0].id;
   const ordered = [
     byId.get(resolvedDefaultId)!,
     ...backends.filter((backend) => backend.id !== resolvedDefaultId),
@@ -156,15 +165,14 @@ function firstParty(id: string): FirstPartyBackend | undefined {
 function activeFirstPartyBackends(agent: AgentConfig): readonly FirstPartyBackend[] {
   const primary = agent.backend || "claude";
   return FIRST_PARTY_BACKENDS.filter(
-    (entry) =>
-      entry.id === primary || (entry.joinsPrimary && Boolean(entry.profiles(agent)))
+    (entry) => entry.id === primary || (entry.joinsPrimary && Boolean(entry.profiles(agent))),
   );
 }
 
 function unknownBackendError(primary: string): Error {
   return new Error(
     `AGENT_BACKEND="${primary}" does not match any configured backend ` +
-      `(expected "claude" or "pi").`
+      `(expected "claude" or "pi").`,
   );
 }
 
@@ -172,12 +180,12 @@ function missingBackendError(primary: "claude" | "pi"): Error {
   if (primary === "pi") {
     return new Error(
       'AGENT_BACKEND=pi but "@schlessera/brain-backend-pi" is not installed. ' +
-        "Add it (with its pi SDK dependencies) or set AGENT_BACKEND=claude."
+        "Add it (with its pi SDK dependencies) or set AGENT_BACKEND=claude.",
     );
   }
   return new Error(
     'AGENT_BACKEND=claude but "@schlessera/brain-backend-claude" is not installed. ' +
-      "Add it (it carries the Claude Agent SDK) or set AGENT_BACKEND=pi."
+      "Add it (it carries the Claude Agent SDK) or set AGENT_BACKEND=pi.",
   );
 }
 
@@ -185,12 +193,12 @@ function missingConfiguredBackendError(entry: FirstPartyBackend): Error {
   if (entry.id === "pi") {
     return new Error(
       'BRAIN_UI_PI_PROFILES is set but "@schlessera/brain-backend-pi" is not ' +
-        "installed. Add it (with its pi SDK dependencies) or unset the variable."
+        "installed. Add it (with its pi SDK dependencies) or unset the variable.",
     );
   }
   return new Error(
     'BRAIN_UI_CLAUDE_PROFILES is set but "@schlessera/brain-backend-claude" is not ' +
-      "installed. Add it (it carries the Claude Agent SDK) or unset the variable."
+      "installed. Add it (it carries the Claude Agent SDK) or unset the variable.",
   );
 }
 
@@ -212,7 +220,7 @@ function moduleNotFoundSpecifier(error: unknown): string | null {
 
 export async function loadBackendModule(
   key: "claude" | "pi",
-  importer: (specifier: string) => Promise<unknown> = (specifier) => import(specifier)
+  importer: (specifier: string) => Promise<unknown> = (specifier) => import(specifier),
 ): Promise<unknown> {
   const entry = firstParty(key)!;
   try {
@@ -228,7 +236,7 @@ export async function loadBackendModule(
 /** A first-party backend's `/internal` subpath, through the same non-literal import. */
 export async function loadBackendInternal(
   key: "claude" | "pi",
-  importer: (specifier: string) => Promise<unknown> = (specifier) => import(specifier)
+  importer: (specifier: string) => Promise<unknown> = (specifier) => import(specifier),
 ): Promise<unknown> {
   return await importer(`${firstParty(key)!.specifier}/internal`);
 }
@@ -236,15 +244,12 @@ export async function loadBackendInternal(
 /** Load and structurally validate the one descriptor exported by a backend package. */
 export async function loadBackendDescriptor(
   key: "claude" | "pi",
-  importer?: (specifier: string) => Promise<unknown>
+  importer?: (specifier: string) => Promise<unknown>,
 ): Promise<BackendModule> {
   return backendDescriptorFromModule(key, await loadBackendModule(key, importer));
 }
 
-function backendDescriptorFromModule(
-  key: "claude" | "pi",
-  loaded: unknown
-): BackendModule {
+function backendDescriptorFromModule(key: "claude" | "pi", loaded: unknown): BackendModule {
   const backendPackage = loaded as { backendModule?: unknown };
   const descriptor = backendPackage.backendModule as Partial<BackendModule> | undefined;
   if (
@@ -254,9 +259,7 @@ function backendDescriptorFromModule(
     typeof descriptor.profileSchema?.parse !== "function" ||
     !descriptor.settingsHooks
   ) {
-    throw new Error(
-      `The ${key} backend package does not export a valid backendModule descriptor.`
-    );
+    throw new Error(`The ${key} backend package does not export a valid backendModule descriptor.`);
   }
   return descriptor as BackendModule;
 }
@@ -264,13 +267,13 @@ function backendDescriptorFromModule(
 function parseBackendDescriptors(
   agent: AgentConfig,
   entries: readonly FirstPartyBackend[],
-  descriptors: ReadonlyMap<string, BackendModule>
+  descriptors: ReadonlyMap<string, BackendModule>,
 ): Map<string, ParsedBackendDescriptor> {
   const occupiedProfiles: { id: string; source: string }[] = [];
   const activeIds = new Set(entries.map((entry) => entry.id));
-  const inactiveRosters = FIRST_PARTY_BACKENDS.filter(
-    (entry) => !activeIds.has(entry.id)
-  ).map((entry) => ({ backendId: entry.id, raw: entry.profiles(agent) }));
+  const inactiveRosters = FIRST_PARTY_BACKENDS.filter((entry) => !activeIds.has(entry.id)).map(
+    (entry) => ({ backendId: entry.id, raw: entry.profiles(agent) }),
+  );
   const parsed = new Map<string, ParsedBackendDescriptor>();
   for (const entry of entries) {
     const descriptor = descriptors.get(entry.id);
@@ -300,9 +303,19 @@ export interface BackendBootFailure {
   at: string;
 }
 
-function backendBootFailure(backendId: string, phase: BackendBootFailure["phase"], error: unknown): BackendBootFailure {
-  return { backendId, phase, site: phase === "resolution" ? "assertBackendResolvable" : "probeBackendRuntimes", errorClass: error instanceof Error ? error.name : "UnknownError",
-    message: error instanceof Error ? error.message : String(error), at: new Date().toISOString() };
+function backendBootFailure(
+  backendId: string,
+  phase: BackendBootFailure["phase"],
+  error: unknown,
+): BackendBootFailure {
+  return {
+    backendId,
+    phase,
+    site: phase === "resolution" ? "assertBackendResolvable" : "probeBackendRuntimes",
+    errorClass: error instanceof Error ? error.name : "UnknownError",
+    message: error instanceof Error ? error.message : String(error),
+    at: new Date().toISOString(),
+  };
 }
 
 /**
@@ -319,7 +332,7 @@ export function assertBackendResolvable(
   },
   load: (specifier: string) => unknown = (specifier) => {
     return createRequire(import.meta.url)(specifier);
-  }
+  },
 ): BackendBootFailure[] {
   const primary = agent.backend || "claude";
   const primaryEntry = firstParty(primary);
@@ -330,16 +343,22 @@ export function assertBackendResolvable(
   const failures: BackendBootFailure[] = [];
   for (const entry of entries) {
     try {
-      try { resolve(entry.specifier); }
-      catch (error) {
+      try {
+        resolve(entry.specifier);
+      } catch (error) {
         if (moduleNotFoundSpecifier(error) === entry.specifier)
-          throw entry.id === primary ? missingBackendError(entry.id) : missingConfiguredBackendError(entry);
+          throw entry.id === primary
+            ? missingBackendError(entry.id)
+            : missingConfiguredBackendError(entry);
         throw error;
       }
-      try { descriptors.set(entry.id, backendDescriptorFromModule(entry.id, load(entry.specifier))); }
-      catch (error) {
+      try {
+        descriptors.set(entry.id, backendDescriptorFromModule(entry.id, load(entry.specifier)));
+      } catch (error) {
         if (moduleNotFoundSpecifier(error) === entry.specifier)
-          throw entry.id === primary ? missingBackendError(entry.id) : missingConfiguredBackendError(entry);
+          throw entry.id === primary
+            ? missingBackendError(entry.id)
+            : missingConfiguredBackendError(entry);
         throw error;
       }
     } catch (error) {
@@ -349,7 +368,11 @@ export function assertBackendResolvable(
   }
   // Invalid profile definitions and identity collisions still refuse: they
   // are shared routing configuration, not an unavailable runtime.
-  parseBackendDescriptors(agent, entries.filter(entry => descriptors.has(entry.id)), descriptors);
+  parseBackendDescriptors(
+    agent,
+    entries.filter((entry) => descriptors.has(entry.id)),
+    descriptors,
+  );
   return failures;
 }
 
@@ -360,30 +383,54 @@ export interface BackendRuntimeProbe {
 }
 
 /** Validate all requested backend identities before loading or probing them. */
-export function validateBackendVersionRequirements(agent: AgentConfig, value: unknown): Readonly<Record<string, BackendVersionRequirements>> | undefined {
+export function validateBackendVersionRequirements(
+  agent: AgentConfig,
+  value: unknown,
+): Readonly<Record<string, BackendVersionRequirements>> | undefined {
   if (value === undefined) return undefined;
-  const refuse = (message: string): never => { throw new Error(`Invalid host versionRequirements.backends during configuration validation: ${message}; detected identities unknown (not probed). Configure minima only for active backends that report the requested identity.`); };
-  if (!value || typeof value !== "object" || Array.isArray(value)) return refuse("expected a backend-id object");
-  const active = new Set(activeFirstPartyBackends(agent).map(entry => entry.id));
+  const refuse = (message: string): never => {
+    throw new Error(
+      `Invalid host versionRequirements.backends during configuration validation: ${message}; detected identities unknown (not probed). Configure minima only for active backends that report the requested identity.`,
+    );
+  };
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    return refuse("expected a backend-id object");
+  const active = new Set(activeFirstPartyBackends(agent).map((entry) => entry.id));
   const result: Record<string, BackendVersionRequirements> = {};
   for (const [id, pair] of Object.entries(value)) {
-    if (!active.has(id as "claude" | "pi")) return refuse(`backend ${JSON.stringify(id)} is unknown or inactive`);
-    if (!pair || typeof pair !== "object" || Array.isArray(pair)) return refuse(`backend ${JSON.stringify(id)} needs an sdk/runtime object`);
+    if (!active.has(id as "claude" | "pi"))
+      return refuse(`backend ${JSON.stringify(id)} is unknown or inactive`);
+    if (!pair || typeof pair !== "object" || Array.isArray(pair))
+      return refuse(`backend ${JSON.stringify(id)} needs an sdk/runtime object`);
     const minima: BackendVersionRequirements = {};
     for (const [identity, minimum] of Object.entries(pair)) {
-      if (identity !== "sdk" && identity !== "runtime") return refuse(`unsupported identity ${JSON.stringify(identity)} for backend ${JSON.stringify(id)}`);
-      minima[identity] = validateVersionMinimum(minimum, `host versionRequirements.backends.${id}.${identity}`, `${id} ${identity} during configuration validation`);
+      if (identity !== "sdk" && identity !== "runtime")
+        return refuse(
+          `unsupported identity ${JSON.stringify(identity)} for backend ${JSON.stringify(id)}`,
+        );
+      minima[identity] = validateVersionMinimum(
+        minimum,
+        `host versionRequirements.backends.${id}.${identity}`,
+        `${id} ${identity} during configuration validation`,
+      );
     }
     result[id] = Object.freeze(minima);
   }
   return Object.freeze(result);
 }
 
-async function verifyBackendRequirements(descriptor: BackendModule, context: BackendModuleContext, phase: string): Promise<BackendRuntimeReport | undefined> {
+async function verifyBackendRequirements(
+  descriptor: BackendModule,
+  context: BackendModuleContext,
+  phase: string,
+): Promise<BackendRuntimeReport | undefined> {
   const requirements = context.versionRequirements;
   const requested = requirements && Object.keys(requirements).length > 0;
   if (!descriptor.probeRuntime) {
-    if (requested) throw new Error(`Cannot verify host versionRequirements for backend ${descriptor.id} during ${phase}: detected identity unknown; declarations ${JSON.stringify(requirements)}; descriptor has no runtime probe. Use a descriptor that reports the requested SDK/runtime identity.`);
+    if (requested)
+      throw new Error(
+        `Cannot verify host versionRequirements for backend ${descriptor.id} during ${phase}: detected identity unknown; declarations ${JSON.stringify(requirements)}; descriptor has no runtime probe. Use a descriptor that reports the requested SDK/runtime identity.`,
+      );
     return undefined;
   }
   let report: BackendRuntimeReport;
@@ -391,7 +438,9 @@ async function verifyBackendRequirements(descriptor: BackendModule, context: Bac
     report = await descriptor.probeRuntime(context);
   } catch (error) {
     if (!requested) throw error;
-    throw new Error(`Cannot verify host versionRequirements for backend ${descriptor.id} during ${phase}: detected identity unknown; declarations ${JSON.stringify(requirements)}; ${error instanceof Error ? error.message : String(error)}. Install a compatible SDK/runtime and ensure its version probe succeeds.`);
+    throw new Error(
+      `Cannot verify host versionRequirements for backend ${descriptor.id} during ${phase}: detected identity unknown; declarations ${JSON.stringify(requirements)}; ${error instanceof Error ? error.message : String(error)}. Install a compatible SDK/runtime and ensure its version probe succeeds.`,
+    );
   }
   for (const identity of ["sdk", "runtime"] as const) {
     const minimum = requirements?.[identity];
@@ -400,7 +449,13 @@ async function verifyBackendRequirements(descriptor: BackendModule, context: Bac
     assertVersionRequirements({
       identity: `${descriptor.id} ${identity}${found?.name ? ` (${found.name})` : ""}`,
       version: found?.name && typeof found.version === "string" ? found.version : null,
-      requirements: [{ owner: `host versionRequirements.backends.${descriptor.id}.${identity}`, kind: "minimum", declaration: minimum }],
+      requirements: [
+        {
+          owner: `host versionRequirements.backends.${descriptor.id}.${identity}`,
+          kind: "minimum",
+          declaration: minimum,
+        },
+      ],
       phase,
       unknownReason: `descriptor does not report a verifiable ${identity} identity`,
       action: `Install a compatible ${descriptor.id} ${identity}, or use a descriptor that reports that identity.`,
@@ -424,36 +479,44 @@ export async function probeBackendRuntimes(
   load: (specifier: string) => unknown = (specifier) => createRequire(import.meta.url)(specifier),
   versionRequirements?: Readonly<Record<string, BackendVersionRequirements>>,
   exec?: import("@schlessera/brain-ui-sdk/server").ExecWrapperConfig,
-  failures: BackendBootFailure[] = []
+  failures: BackendBootFailure[] = [],
 ): Promise<BackendRuntimeProbe[]> {
   const validated = validateBackendVersionRequirements(agent, versionRequirements);
   const probes: BackendRuntimeProbe[] = [];
   for (const entry of activeFirstPartyBackends(agent)) {
-    if (failures.some(failure => failure.backendId === entry.id)) continue;
+    if (failures.some((failure) => failure.backendId === entry.id)) continue;
     try {
       const descriptor = backendDescriptorFromModule(entry.id, load(entry.specifier));
-      const report = await verifyBackendRequirements(descriptor, {
-        exec,
-        brainPath,
-        config: { ...agent },
-        profiles: [],
-        confirmBashPatterns: agent.confirmBashPatterns,
-        settings: {},
-        ...(validated?.[entry.id] ? { versionRequirements: validated[entry.id] } : {}),
-        ...(log ? { log: toBackendLog(log) } : {}),
-      }, "startup");
+      const report = await verifyBackendRequirements(
+        descriptor,
+        {
+          exec,
+          brainPath,
+          config: { ...agent },
+          profiles: [],
+          confirmBashPatterns: agent.confirmBashPatterns,
+          settings: {},
+          ...(validated?.[entry.id] ? { versionRequirements: validated[entry.id] } : {}),
+          ...(log ? { log: toBackendLog(log) } : {}),
+        },
+        "startup",
+      );
       if (!report) continue;
       const pair = (runtime: string, sdk?: string) => (sdk ? `${runtime} / SDK ${sdk}` : runtime);
       log?.emit({
         severityText: "INFO",
-        body: report.runtime ? `${entry.id} runtime: ${report.runtime.name} ${report.runtime.version}` : `${entry.id} SDK: ${report.sdk?.name} ${report.sdk?.version}`,
+        body: report.runtime
+          ? `${entry.id} runtime: ${report.runtime.name} ${report.runtime.version}`
+          : `${entry.id} SDK: ${report.sdk?.name} ${report.sdk?.version}`,
         attributes: {
           "backend.id": entry.id,
-          ...(report.runtime ? {
-            "runtime.version": report.runtime.version,
-            "runtime.command": report.runtime.command,
-            "runtime.host_provided": report.runtime.hostProvided,
-          } : {}),
+          ...(report.runtime
+            ? {
+                "runtime.version": report.runtime.version,
+                "runtime.command": report.runtime.command,
+                "runtime.host_provided": report.runtime.hostProvided,
+              }
+            : {}),
           ...(report.sdk ? { "sdk.version": report.sdk.version } : {}),
         },
       });
@@ -464,7 +527,10 @@ export async function probeBackendRuntimes(
             `${entry.id} runtime ${pair(report.runtime.version, report.sdk?.version)} is not the one its ` +
             `behaviour was measured against (${pair(report.measured.runtime, report.measured.sdk)}); ` +
             "continuing — re-run scripts/measure-claude-runtime.ts",
-          attributes: { "backend.id": entry.id, "runtime.host_provided": report.runtime.hostProvided },
+          attributes: {
+            "backend.id": entry.id,
+            "runtime.host_provided": report.runtime.hostProvided,
+          },
         });
       }
       probes.push({ backendId: entry.id, report });
@@ -478,7 +544,7 @@ export async function probeBackendRuntimes(
 
 function settingsFor(
   hooks: BackendSettingsHooks,
-  readers: BackendSettingsReaders
+  readers: BackendSettingsReaders,
 ): Partial<BackendSettingsReaders> {
   return {
     ...(hooks.hiddenModelIds ? { getHiddenModelIds: readers.getHiddenModelIds } : {}),
@@ -486,18 +552,17 @@ function settingsFor(
     ...(hooks.customOpenRouterModels
       ? { getCustomOpenRouterModels: readers.getCustomOpenRouterModels }
       : {}),
-    ...(hooks.thinkingOverrides
-      ? { getThinkingOverrides: readers.getThinkingOverrides }
-      : {}),
-    ...(hooks.billingOverrides
-      ? { getBillingOverrides: readers.getBillingOverrides }
-      : {}),
+    ...(hooks.thinkingOverrides ? { getThinkingOverrides: readers.getThinkingOverrides } : {}),
+    ...(hooks.billingOverrides ? { getBillingOverrides: readers.getBillingOverrides } : {}),
   };
 }
 
 export function createBackendRegistry(options: BackendRegistryOptions): BackendRegistry {
   const { brainPath, agent } = options;
-  const versionRequirements = validateBackendVersionRequirements(agent, options.versionRequirements);
+  const versionRequirements = validateBackendVersionRequirements(
+    agent,
+    options.versionRequirements,
+  );
   const primary = agent.backend || "claude";
   if (!firstParty(primary)) {
     return makeRegistry(async () => {
@@ -517,9 +582,11 @@ export function createBackendRegistry(options: BackendRegistryOptions): BackendR
   let loadedRegistry: RegistrySnapshot | null = null;
 
   async function buildRegistry(): Promise<RegistrySnapshot> {
-    if (options.unavailableBackends?.some(failure => failure.backendId === primary))
+    if (options.unavailableBackends?.some((failure) => failure.backendId === primary))
       throw new Error(`Default backend "${primary}" is unavailable.`);
-    const entries = activeFirstPartyBackends(agent).filter(entry => !options.unavailableBackends?.some(failure => failure.backendId === entry.id));
+    const entries = activeFirstPartyBackends(agent).filter(
+      (entry) => !options.unavailableBackends?.some((failure) => failure.backendId === entry.id),
+    );
     const descriptors = new Map<string, BackendModule>();
     for (const entry of entries) {
       descriptors.set(entry.id, await loadBackendDescriptor(entry.id));
@@ -541,7 +608,9 @@ export function createBackendRegistry(options: BackendRegistryOptions): BackendR
         profiles: parsed.profiles,
         confirmBashPatterns: agent.confirmBashPatterns,
         settings: settingsFor(descriptor.settingsHooks, readers),
-        ...(versionRequirements?.[entry.id] ? { versionRequirements: versionRequirements[entry.id] } : {}),
+        ...(versionRequirements?.[entry.id]
+          ? { versionRequirements: versionRequirements[entry.id] }
+          : {}),
         ...(backendLog ? { log: backendLog } : {}),
       };
       if (baseContext.versionRequirements && Object.keys(baseContext.versionRequirements).length) {
@@ -555,7 +624,7 @@ export function createBackendRegistry(options: BackendRegistryOptions): BackendR
       if (!resolution.ok) throw resolution.error;
       if (resolution.value.backend.id !== descriptor.id) {
         throw new Error(
-          `Backend descriptor "${descriptor.id}" built backend "${resolution.value.backend.id}".`
+          `Backend descriptor "${descriptor.id}" built backend "${resolution.value.backend.id}".`,
         );
       }
       resolved.set(descriptor.id, resolution.value);
@@ -566,7 +635,7 @@ export function createBackendRegistry(options: BackendRegistryOptions): BackendR
   }
 
   const getRegistry = (): Promise<RegistrySnapshot> => {
-    if (!cachedRegistry) cachedRegistry = buildRegistry().then(value => (loadedRegistry = value));
+    if (!cachedRegistry) cachedRegistry = buildRegistry().then((value) => (loadedRegistry = value));
     return cachedRegistry;
   };
   return makeRegistry(getRegistry, options, () => loadedRegistry);
@@ -585,7 +654,7 @@ export function createStaticBackendRegistry(
     getBillingOverrides?: () => Record<string, BillingMode>;
     modelSource?: BackendModelSource | null;
     log?: Logger;
-  } = {}
+  } = {},
 ): BackendRegistry {
   const resolved = new Map<string, ResolvedBackendModule>();
   const backends = entries.map((entry) => {
@@ -593,13 +662,12 @@ export function createStaticBackendRegistry(
     resolved.set(entry.backend.id, entry);
     return entry.backend;
   });
-  const snapshot = buildSnapshot(
-    backends,
-    defaultBackendId,
-    resolved,
-    options.modelSource ?? null
+  const snapshot = buildSnapshot(backends, defaultBackendId, resolved, options.modelSource ?? null);
+  return makeRegistry(
+    async () => snapshot,
+    options,
+    () => snapshot,
   );
-  return makeRegistry(async () => snapshot, options, () => snapshot);
 }
 
 function makeRegistry(
@@ -610,7 +678,7 @@ function makeRegistry(
     getBillingOverrides?: () => Record<string, BillingMode>;
     log?: Logger;
   },
-  peek?: () => RegistrySnapshot | null
+  peek?: () => RegistrySnapshot | null,
 ): BackendRegistry {
   let profileSnapshot: ProfileSnapshot | null = null;
 
@@ -628,7 +696,7 @@ function makeRegistry(
         const owner = owners.get(profile.id);
         if (owner && owner !== backend.id) {
           throw new Error(
-            `Profile id collision across backends: "${profile.id}" is exposed by "${owner}" and "${backend.id}".`
+            `Profile id collision across backends: "${profile.id}" is exposed by "${owner}" and "${backend.id}".`,
           );
         }
         owners.set(profile.id, backend.id);
@@ -676,7 +744,7 @@ function makeRegistry(
         const preference = registry.resolved.get(backend.id)?.preferredProfile;
         if (!preference) continue;
         const match = (snapshot.byBackend.get(backend.id) ?? []).find(
-          (profile) => preference.matches(profile) && !hidden.has(profile.id)
+          (profile) => preference.matches(profile) && !hidden.has(profile.id),
         );
         if (match) return (await preference.hasCredential()) ? match.id : null;
       }
@@ -727,7 +795,8 @@ function makeRegistry(
           .map((profile) => {
             const entry = { ...profile, backendId: backend.id };
             const resolvedBackend = registry.resolved.get(backend.id);
-            const billingMode = overrides[profile.id] ?? resolvedBackend?.classifyBilling?.(profile);
+            const billingMode =
+              overrides[profile.id] ?? resolvedBackend?.classifyBilling?.(profile);
             // The route is the backend's alone to say — no user override, no
             // ambient fallback: nothing outside the backend knows where a
             // profile's requests go. Absent stays absent, and pricing then
@@ -738,7 +807,7 @@ function makeRegistry(
               ...(billingMode ? { billingMode } : {}),
               ...(pricingRoute ? { pricingRoute } : {}),
             };
-          })
+          }),
       );
       const preferredId = await getPreferredProfileId();
       if (preferredId) {
@@ -787,9 +856,19 @@ function makeRegistry(
       return Object.fromEntries(
         backends.map((backend) => [
           backend.id,
-          { id: backend.id, capabilities: backend.capabilities,
-            ...(backend.stateRoomAllowanceBytes !== undefined ? { stateRoomAllowance: { bytes: backend.stateRoomAllowanceBytes, observedAt: Date.now() } } : {}) },
-        ])
+          {
+            id: backend.id,
+            capabilities: backend.capabilities,
+            ...(backend.stateRoomAllowanceBytes !== undefined
+              ? {
+                  stateRoomAllowance: {
+                    bytes: backend.stateRoomAllowanceBytes,
+                    observedAt: Date.now(),
+                  },
+                }
+              : {}),
+          },
+        ]),
       );
     },
     async getModelSource() {

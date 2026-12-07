@@ -42,7 +42,11 @@ interface AwaitingRestoredCard {
 
 /** A restored card is open: pending here, and not closed, or closed only as `unlisted`. */
 function isOpenRestored(tool: ToolCall): boolean {
-  return !!tool.restored && tool.status === "pending_approval" && (!tool.readOnly || tool.readOnly === "unlisted");
+  return (
+    !!tool.restored &&
+    tool.status === "pending_approval" &&
+    (!tool.readOnly || tool.readOnly === "unlisted")
+  );
 }
 
 /** The open restored cards in one buffer (both ordinary tool calls and network approval stack items). */
@@ -51,7 +55,8 @@ export function openRestoredCards(chat: SessionChat | null | undefined): Awaitin
   const out: AwaitingRestoredCard[] = [];
   for (const message of chat.messages) {
     for (const tool of message.toolCalls) {
-      if (isOpenRestored(tool)) out.push({ toolUseId: tool.id, turnId: tool.approvalTurnId ?? null });
+      if (isOpenRestored(tool))
+        out.push({ toolUseId: tool.id, turnId: tool.approvalTurnId ?? null });
     }
   }
   for (const item of chat.networkApprovals ?? []) {
@@ -68,7 +73,10 @@ export function openRestoredCards(chat: SessionChat | null | undefined): Awaitin
  * this page moves a card to approved or denied first, and a replay rebuilds
  * a call without the restored mark, so neither reads as answered.
  */
-export function answeredByResult(before: SessionChat | null | undefined, after: SessionChat | null | undefined): string[] {
+export function answeredByResult(
+  before: SessionChat | null | undefined,
+  after: SessionChat | null | undefined,
+): string[] {
   if (!before || !after || before === after) return [];
   const open = new Set(openRestoredCards(before).map((c) => c.toolUseId));
   if (open.size === 0) return [];
@@ -86,8 +94,12 @@ export function answeredByResult(before: SessionChat | null | undefined, after: 
  * it, or null while it does. Host facts only: a request the envelope does
  * not list, with no fact that says why, is `unlisted`.
  */
-export function closureFromEnvelope(card: AwaitingRestoredCard, recovery: SessionRecovery): RestoredApprovalClosure | null {
-  if (recovery.pending.some((p) => p.kind === "approval" && p.requestId === card.toolUseId)) return null;
+export function closureFromEnvelope(
+  card: AwaitingRestoredCard,
+  recovery: SessionRecovery,
+): RestoredApprovalClosure | null {
+  if (recovery.pending.some((p) => p.kind === "approval" && p.requestId === card.toolUseId))
+    return null;
   const latest = recovery.latest;
   if (card.turnId === null) return "unlisted";
   if (latest.turnId === card.turnId) {

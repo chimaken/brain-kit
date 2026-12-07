@@ -79,7 +79,11 @@ export function useExpansion(o: ExpansionOptions): Expansion {
     open,
     toggle,
     bodyId,
-    buttonProps: (p) => ({ "aria-expanded": open, "aria-controls": controls(p?.bodyMounted), onClick: toggle }),
+    buttonProps: (p) => ({
+      "aria-expanded": open,
+      "aria-controls": controls(p?.bodyMounted),
+      onClick: toggle,
+    }),
     roleButtonProps: (p) => ({
       role: "button",
       tabIndex: 0,

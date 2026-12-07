@@ -17,13 +17,17 @@ export function StorageIndicator() {
         ? storageIndicator(
             storageVolumes({ guidance: view.guidance, inventory: view.inventory }),
             view.guidance,
-            view.error
+            view.error,
           )
         : null,
-    [view.guidance, view.inventory, view.error]
+    [view.guidance, view.inventory, view.error],
   );
   if (!view.guidance || !indicator || view.error === "forbidden") return null;
-  const icon: IconName = indicator.severity ? "failed" : indicator.uncertain ? "unverified" : "ledger";
+  const icon: IconName = indicator.severity
+    ? "failed"
+    : indicator.uncertain
+      ? "unverified"
+      : "ledger";
   return (
     <div
       className="shrink-0 border-b border-border px-2"

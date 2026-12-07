@@ -13,7 +13,15 @@ import type { Tone } from "../types.js";
 
 /** The last run as the row shows it: the receipt states, plus `never` for a
  * tool with no receipt yet. Tool availability is a separate prop. */
-export type ToolRunState = "never" | "waiting" | "running" | "complete" | "partial" | "refused" | "cancelled" | "unknown";
+export type ToolRunState =
+  | "never"
+  | "waiting"
+  | "running"
+  | "complete"
+  | "partial"
+  | "refused"
+  | "cancelled"
+  | "unknown";
 
 /** Why a run's change could not be measured. These are the design's four,
  * and the only ones the row prints after "Change not measured". */
@@ -90,18 +98,32 @@ const busy = (state: ToolRunState) => state === "running" || state === "waiting"
 
 /** Glyph, word and detail for the state line. */
 export function toolStateLine(p: ToolStateInput): ToolStateLine {
-  if (p.available === false) return { glyph: "⊘", word: "Not available here", detail: p.unavailableReason || undefined, tone: "neutral" };
+  if (p.available === false)
+    return {
+      glyph: "⊘",
+      word: "Not available here",
+      detail: p.unavailableReason || undefined,
+      tone: "neutral",
+    };
   if (p.cancelling && busy(p.state)) return { glyph: "◌", word: "Cancelling…", tone: "amber" };
   const at = p.at || undefined;
   switch (p.state) {
-    case "never": return { glyph: "○", word: "Never run", tone: "neutral" };
-    case "waiting": return { glyph: "◌", word: "Waiting", detail: at && `queued ${at}`, tone: "neutral" };
-    case "running": return { glyph: "◐", word: "Running", detail: at && `since ${at}`, tone: "amber" };
-    case "complete": return { glyph: "●", word: "Done", detail: at, tone: "teal" };
-    case "partial": return { glyph: "◑", word: "Partly done", detail: at, tone: "gold" };
-    case "refused": return { glyph: "⊘", word: "Refused", detail: at, tone: "red" };
-    case "cancelled": return { glyph: "◇", word: "Cancelled", detail: at, tone: "neutral" };
-    case "unknown": return { glyph: "?", word: "Outcome unknown", detail: at, tone: "gold" };
+    case "never":
+      return { glyph: "○", word: "Never run", tone: "neutral" };
+    case "waiting":
+      return { glyph: "◌", word: "Waiting", detail: at && `queued ${at}`, tone: "neutral" };
+    case "running":
+      return { glyph: "◐", word: "Running", detail: at && `since ${at}`, tone: "amber" };
+    case "complete":
+      return { glyph: "●", word: "Done", detail: at, tone: "teal" };
+    case "partial":
+      return { glyph: "◑", word: "Partly done", detail: at, tone: "gold" };
+    case "refused":
+      return { glyph: "⊘", word: "Refused", detail: at, tone: "red" };
+    case "cancelled":
+      return { glyph: "◇", word: "Cancelled", detail: at, tone: "neutral" };
+    case "unknown":
+      return { glyph: "?", word: "Outcome unknown", detail: at, tone: "gold" };
   }
 }
 
@@ -111,7 +133,8 @@ export function toolStateLine(p: ToolStateInput): ToolStateLine {
  * never as `unknown → unknown`.
  */
 export function toolChangeLine(change: ToolChange | null | undefined): string {
-  if (change && "delta" in change && change.delta.trim()) return `Available ${change.delta.trim()} · unattributed`;
+  if (change && "delta" in change && change.delta.trim())
+    return `Available ${change.delta.trim()} · unattributed`;
   const reason = change && "notMeasured" in change ? change.notMeasured : "measurement incomplete";
   return `Change not measured · ${reason}`;
 }
@@ -119,8 +142,14 @@ export function toolChangeLine(change: ToolChange | null | undefined): string {
 /** `Removed 41 · failed 3 · deferred 2`, from the non-null counts only. */
 export function toolCountsLine(counts: ToolOutcomeCounts | null | undefined): string | null {
   if (!counts) return null;
-  const valid = (n: number | null | undefined): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
-  const entries: Array<[string, number | null | undefined]> = [["packed", counts.packed], ["removed", counts.removed], ["failed", counts.failed], ["deferred", counts.deferred]];
+  const valid = (n: number | null | undefined): n is number =>
+    typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
+  const entries: Array<[string, number | null | undefined]> = [
+    ["packed", counts.packed],
+    ["removed", counts.removed],
+    ["failed", counts.failed],
+    ["deferred", counts.deferred],
+  ];
   const parts = entries.flatMap(([word, n]) => (valid(n) ? [`${word} ${n}`] : []));
   if (counts.suspended) parts.push("paused by the brain");
   if (!parts.length) return null;
@@ -177,10 +206,18 @@ interface ToolAction {
 }
 
 /** Run, Try again, Cancel or nothing. Headroom never disables Run. */
-export function toolAction(p: { state: ToolRunState; available?: boolean; cancelling?: boolean }): ToolAction {
+export function toolAction(p: {
+  state: ToolRunState;
+  available?: boolean;
+  cancelling?: boolean;
+}): ToolAction {
   if (p.available === false) return { kind: "none", label: "", disabled: true };
-  if (busy(p.state)) return p.cancelling ? { kind: "cancel", label: "Cancelling…", disabled: true } : { kind: "cancel", label: "Cancel", disabled: false };
-  if (p.state === "never" || p.state === "complete") return { kind: "run", label: "Run", disabled: false };
+  if (busy(p.state))
+    return p.cancelling
+      ? { kind: "cancel", label: "Cancelling…", disabled: true }
+      : { kind: "cancel", label: "Cancel", disabled: false };
+  if (p.state === "never" || p.state === "complete")
+    return { kind: "run", label: "Run", disabled: false };
   return { kind: "retry", label: "Try again", disabled: false };
 }
 
@@ -205,8 +242,16 @@ type ToolHeadroomView =
       maxBytes: number;
     };
 
-const figure = (value: ToolHeadroomFigure | null | undefined, positive: boolean): ToolHeadroomFigure | null =>
-  value && Number.isFinite(value.bytes) && (positive ? value.bytes > 0 : value.bytes >= 0) && value.text.trim() ? value : null;
+const figure = (
+  value: ToolHeadroomFigure | null | undefined,
+  positive: boolean,
+): ToolHeadroomFigure | null =>
+  value &&
+  Number.isFinite(value.bytes) &&
+  (positive ? value.bytes > 0 : value.bytes >= 0) &&
+  value.text.trim()
+    ? value
+    : null;
 
 /**
  * Headroom as a meter when both figures exist, otherwise as text.
@@ -226,8 +271,16 @@ export function toolHeadroomView(headroom: ToolHeadroom | null | undefined): Too
     const note = headroom.note?.trim();
     if (note) return { kind: "text", text: note, evidence: "note" };
     return required
-      ? { kind: "text", text: `? · needs ${required.text} · available not measured`, evidence: "no-observation" }
-      : { kind: "text", text: "? · needs an estimate from a measured run", evidence: "no-estimate" };
+      ? {
+          kind: "text",
+          text: `? · needs ${required.text} · available not measured`,
+          evidence: "no-observation",
+        }
+      : {
+          kind: "text",
+          text: "? · needs an estimate from a measured run",
+          evidence: "no-estimate",
+        };
   }
   const max = Math.max(required.bytes, available.bytes);
   const short = available.bytes < required.bytes;

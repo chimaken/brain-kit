@@ -150,7 +150,7 @@ system gate. It is not a prerequisite to rebuild or a new independent package.
   (`export function sumEffectiveCost(`, `packages/ui-server/src/activity/store.ts`) explicitly counts unpriced runs.
   Reservations must cover in-flight work, not only this retrospective sum.
 - **Notifications:** (`CREATE TABLE IF NOT EXISTS notification_intents (`, `packages/ui-server/migrations/007_activity.sql`),
-  (`function createIntent(input: {`, `packages/ui-server/src/activity/notify.ts`) and
+  (`function createIntent(`, `packages/ui-server/src/activity/notify.ts`) and
   (`async deliverPending(notifier) {`, `packages/ui-server/src/activity/push-sender.ts`) are run-bound and do not
   maintain an Actions aggregate count.
 - **Share provenance/limits:** (`const result = await stageShareAt(`, `packages/ui-server/src/inbox/intake.ts`) assigns the source in server code.

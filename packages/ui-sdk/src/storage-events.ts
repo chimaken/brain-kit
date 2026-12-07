@@ -8,10 +8,14 @@ import type { StorageSeverity } from "./storage-guidance.js";
  * can share an `at` but never a `seq`.
  */
 export type StorageEventKind = "pressure" | "refusal" | "scope" | "maintenance";
-interface StorageEventBase { seq: number; at: number }
+interface StorageEventBase {
+  seq: number;
+  at: number;
+}
 /** One step of a warning episode on a capacity. `episode` is the `seq` of the episode's `start`. */
 export interface StoragePressureEvent extends StorageEventBase {
-  kind: "pressure"; identity: string;
+  kind: "pressure";
+  identity: string;
   /** `start` leaves Observed, `step` changes severity, `end` returns to Observed. */
   phase: "start" | "step" | "recovery-started" | "end";
   /** The severity after the event; for `recovery-started`, the severity being recovered from. */
@@ -20,22 +24,41 @@ export interface StoragePressureEvent extends StorageEventBase {
 }
 /** An owning operation's write refusal, or the first matching successful write after it. */
 export interface StorageRefusalEvent extends StorageEventBase {
-  kind: "refusal"; identity: string; phase: "refused" | "succeeded";
-  target: string; resource: "bytes" | "quota" | "inodes" | "unknown";
+  kind: "refusal";
+  identity: string;
+  phase: "refused" | "succeeded";
+  target: string;
+  resource: "bytes" | "quota" | "inodes" | "unknown";
 }
 /** The set of stores sharing a capacity changed. Both scopes are opaque digests. */
 export interface StorageScopeEvent extends StorageEventBase {
-  kind: "scope"; identity: string; phase: "changed"; rootScope: string; previousRootScope: string;
+  kind: "scope";
+  identity: string;
+  phase: "changed";
+  rootScope: string;
+  previousRootScope: string;
 }
 /**
  * A maintenance receipt of the current principal, as `GET /api/storage/maintenance/:id`
  * returns it. `receipt` is that receipt's `id`; match runs by it, never by time.
  */
-export type StorageMaintenanceEvent = StorageEventBase & { kind: "maintenance"; receipt: string; operation: StorageMaintenanceKind } & (
-  | { phase: "requested" }
-  | { phase: "finished"; state: Exclude<StorageMaintenanceReceipt["state"], "waiting" | "running">; reason: string | null }
-);
-export type StorageEvent = StoragePressureEvent | StorageRefusalEvent | StorageScopeEvent | StorageMaintenanceEvent;
+export type StorageMaintenanceEvent = StorageEventBase & {
+  kind: "maintenance";
+  receipt: string;
+  operation: StorageMaintenanceKind;
+} & (
+    | { phase: "requested" }
+    | {
+        phase: "finished";
+        state: Exclude<StorageMaintenanceReceipt["state"], "waiting" | "running">;
+        reason: string | null;
+      }
+  );
+export type StorageEvent =
+  | StoragePressureEvent
+  | StorageRefusalEvent
+  | StorageScopeEvent
+  | StorageMaintenanceEvent;
 export interface StorageEventsResponse {
   version: 1;
   /** The request's `since`, or 0. */

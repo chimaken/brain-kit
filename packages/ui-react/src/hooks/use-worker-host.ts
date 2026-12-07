@@ -22,19 +22,28 @@ export function useWorkerHostStatus() {
   const latest = useRef(0);
   const socketOpens = useRootStore("connection", (s) => s.socketOpens);
   const streaming = useRootStore("chat", anyStreaming);
-  const refused = useRootStore("chat", (s) => activeChat(s).messages.at(-1)?.failure?.errorClass === "worker_host_unsupported");
+  const refused = useRootStore(
+    "chat",
+    (s) => activeChat(s).messages.at(-1)?.failure?.errorClass === "worker_host_unsupported",
+  );
   const unavailable = status?.ordinary?.available === false;
 
   const read = useCallback(() => {
     const request = ++latest.current;
     root.api.status().then(
-      (s) => { if (request === latest.current) setStatus(s.runtime?.workerHost ?? null); },
-      () => { /* signed out, offline or an older server: keep what is known */ },
+      (s) => {
+        if (request === latest.current) setStatus(s.runtime?.workerHost ?? null);
+      },
+      () => {
+        /* signed out, offline or an older server: keep what is known */
+      },
     );
   }, [root]);
 
   useEffect(read, [read, socketOpens]);
-  useEffect(() => { if (refused) read(); }, [read, refused]);
+  useEffect(() => {
+    if (refused) read();
+  }, [read, refused]);
   const wasStreaming = useRef(streaming);
   useEffect(() => {
     if (wasStreaming.current && !streaming && unavailable) read();
@@ -44,10 +53,17 @@ export function useWorkerHostStatus() {
   const check = useCallback(() => {
     const request = ++latest.current;
     setChecking(true);
-    root.api.checkWorkerHost().then(
-      (s) => { if (request === latest.current) setStatus(s); },
-      () => { /* keep what is known; the notice stays as it was */ },
-    ).finally(() => setChecking(false));
+    root.api
+      .checkWorkerHost()
+      .then(
+        (s) => {
+          if (request === latest.current) setStatus(s);
+        },
+        () => {
+          /* keep what is known; the notice stays as it was */
+        },
+      )
+      .finally(() => setChecking(false));
   }, [root]);
 
   return { status, checking, check };

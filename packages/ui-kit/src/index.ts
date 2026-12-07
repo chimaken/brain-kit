@@ -99,14 +99,31 @@ export {
 } from "./evidence/DataTable.js";
 export { Receipt, type ReceiptProps, type ReceiptRow } from "./evidence/Receipt.js";
 export { SearchResultCard, type SearchResultCardProps } from "./evidence/SearchResultCard.js";
-export { UntrustedText, registrableDomain, type UntrustedTextProps } from "./evidence/UntrustedText.js";
+export {
+  UntrustedText,
+  registrableDomain,
+  type UntrustedTextProps,
+} from "./evidence/UntrustedText.js";
 export { TraceSteps, type TraceStep, type TraceStepsProps } from "./evidence/TraceSteps.js";
 
 /* Decision surfaces. */
-export { HygieneCard, HygieneEnd, HygieneBlocker, type HygieneCardProps } from "./decisions/HygieneCard.js";
+export {
+  HygieneCard,
+  HygieneEnd,
+  HygieneBlocker,
+  type HygieneCardProps,
+} from "./decisions/HygieneCard.js";
 export { ActionCard, type ActionCardProps } from "./decisions/ActionCard.js";
-export { EffectPreview, effectLineCount, type EffectPreviewProps } from "./decisions/EffectPreview.js";
-export { DispositionBar, type DispositionBarProps, type DispositionControl } from "./decisions/DispositionBar.js";
+export {
+  EffectPreview,
+  effectLineCount,
+  type EffectPreviewProps,
+} from "./decisions/EffectPreview.js";
+export {
+  DispositionBar,
+  type DispositionBarProps,
+  type DispositionControl,
+} from "./decisions/DispositionBar.js";
 export { ApprovalCard, type ApprovalCardProps } from "./decisions/ApprovalCard.js";
 export {
   NetworkApprovalCard,
@@ -116,8 +133,17 @@ export {
   type NetworkApprovalState,
 } from "./decisions/NetworkApprovalCard.js";
 export { ApprovalStack, type ApprovalStackProps } from "./decisions/ApprovalStack.js";
-export { AskUserCard, type AskUserCardProps, type AskUserOption, type AskUserState } from "./decisions/AskUserCard.js";
-export { AskUserGroupCard, type AskUserGroupCardProps, type AskUserGroupQuestion } from "./decisions/AskUserGroupCard.js";
+export {
+  AskUserCard,
+  type AskUserCardProps,
+  type AskUserOption,
+  type AskUserState,
+} from "./decisions/AskUserCard.js";
+export {
+  AskUserGroupCard,
+  type AskUserGroupCardProps,
+  type AskUserGroupQuestion,
+} from "./decisions/AskUserGroupCard.js";
 export {
   AskUserListCard,
   type AskUserListCardProps,
@@ -138,7 +164,12 @@ export type { GhostRole, GhostSpec } from "./internal/GhostText.js";
 
 /* In-chat content blocks — the shapes an answer can take inside a transcript. */
 export { CodeBlock, type CodeBlockProps } from "./blocks/CodeBlock.js";
-export { ContactCard, type ContactAction, type ContactCardProps, type ContactFact } from "./blocks/ContactCard.js";
+export {
+  ContactCard,
+  type ContactAction,
+  type ContactCardProps,
+  type ContactFact,
+} from "./blocks/ContactCard.js";
 export { Disclosure, type DisclosureProps } from "./blocks/Disclosure.js";
 export { Tray, type TrayProps } from "./blocks/Tray.js";
 export { FeedbackRow, type FeedbackRowProps } from "./blocks/FeedbackRow.js";
@@ -178,11 +209,7 @@ export {
 } from "./blocks/ScheduleList.js";
 export { StatTiles, type StatTile, type StatTilesProps } from "./blocks/StatTiles.js";
 export { StepList, type Step, type StepListProps } from "./blocks/StepList.js";
-export {
-  TimelineList,
-  type TimelineItem,
-  type TimelineListProps,
-} from "./blocks/TimelineList.js";
+export { TimelineList, type TimelineItem, type TimelineListProps } from "./blocks/TimelineList.js";
 export { TrendChart, type TrendChartProps } from "./blocks/TrendChart.js";
 
 /* Conversation lifecycle — what wraps an answer, before and after it lands. */
@@ -202,7 +229,11 @@ export {
 } from "./conversation/DigestCard.js";
 export { EmptyState, type EmptyStateProps } from "./conversation/EmptyState.js";
 export { InlineToast, type InlineToastProps } from "./conversation/InlineToast.js";
-export { TurnErrorCard, type TurnErrorCardProps, type TurnErrorAction } from "./conversation/TurnErrorCard.js";
+export {
+  TurnErrorCard,
+  type TurnErrorCardProps,
+  type TurnErrorAction,
+} from "./conversation/TurnErrorCard.js";
 export {
   RelatedFiles,
   type RelatedFileItem,
@@ -216,16 +247,8 @@ export {
 } from "./conversation/SuggestionChips.js";
 
 /* Agent and corpus views — what a run looks like from outside it. */
-export {
-  AgentOrbit,
-  type AgentOrbitProps,
-  type OrbitAgent,
-} from "./agents/AgentOrbit.js";
-export {
-  AgentRunCard,
-  type AgentRunCardProps,
-  type AgentRunTool,
-} from "./agents/AgentRunCard.js";
+export { AgentOrbit, type AgentOrbitProps, type OrbitAgent } from "./agents/AgentOrbit.js";
+export { AgentRunCard, type AgentRunCardProps, type AgentRunTool } from "./agents/AgentRunCard.js";
 export {
   GraphView,
   type GraphEdge,
@@ -244,7 +267,12 @@ export {
 
 /* Chrome — the frame a screen is assembled inside. */
 export { BottomSheet, type BottomSheetProps } from "./chrome/BottomSheet.js";
-export { DiscButton, DiscRow, type DiscButtonProps, type DiscRowProps } from "./chrome/DiscButton.js";
+export {
+  DiscButton,
+  DiscRow,
+  type DiscButtonProps,
+  type DiscRowProps,
+} from "./chrome/DiscButton.js";
 
 /* The voice surface (#3692): one mic, one field, one colour language for
  * dictation and live conversation. Presentational; ui-react wires the state. */
@@ -252,11 +280,28 @@ export { VOICE_SKINS, type VoiceMotion, type VoiceSkin, type VoiceTone } from ".
 export { VoiceMeter, type VoiceMeterMode, type VoiceMeterProps } from "./voice/VoiceMeter.js";
 export { VoiceStateLabel, type VoiceStateLabelProps } from "./voice/VoiceStateLabel.js";
 export { VoiceControlButton, type VoiceControlButtonProps } from "./voice/VoiceControlButton.js";
-export { VoiceField, VoiceText, type VoiceFieldLabel, type VoiceFieldProps, type VoiceFieldShape, type VoiceTextProps } from "./voice/VoiceField.js";
+export {
+  VoiceField,
+  VoiceText,
+  type VoiceFieldLabel,
+  type VoiceFieldProps,
+  type VoiceFieldShape,
+  type VoiceTextProps,
+} from "./voice/VoiceField.js";
 export { MicButton, type MicButtonProps, type MicPhase } from "./voice/MicButton.js";
 export { VoiceNotice, type VoiceNoticeAction, type VoiceNoticeProps } from "./voice/VoiceNotice.js";
-export { StartCard, type StartCardNotice, type StartCardPersona, type StartCardProps } from "./voice/StartCard.js";
-export { LiveServiceSettings, type LiveServiceOption, type LiveServiceSettingsProps, type LiveServiceStatus } from "./voice/LiveServiceSettings.js";
+export {
+  StartCard,
+  type StartCardNotice,
+  type StartCardPersona,
+  type StartCardProps,
+} from "./voice/StartCard.js";
+export {
+  LiveServiceSettings,
+  type LiveServiceOption,
+  type LiveServiceSettingsProps,
+  type LiveServiceStatus,
+} from "./voice/LiveServiceSettings.js";
 export {
   ConversationEndDivider,
   CutOffTag,
@@ -272,7 +317,12 @@ export {
   type UncertainWordProps,
   type VoiceToolChipProps,
 } from "./voice/SpokenTurn.js";
-export { Composer, type ComposerProps, type ComposerRecall, type ComposerState } from "./chrome/Composer.js";
+export {
+  Composer,
+  type ComposerProps,
+  type ComposerRecall,
+  type ComposerState,
+} from "./chrome/Composer.js";
 export { ComposerRow, type ComposerRowProps } from "./chrome/ComposerRow.js";
 export {
   PendingFollowUps,
@@ -290,7 +340,11 @@ export {
   type WorkingState,
 } from "./chrome/SessionStrip.js";
 export { ModelPicker, type ModelPickerProps } from "./chrome/ModelPicker.js";
-export { ChatProfileGroup, type ChatProfileFacts, type ChatProfileGroupProps } from "./chrome/ChatProfileGroup.js";
+export {
+  ChatProfileGroup,
+  type ChatProfileFacts,
+  type ChatProfileGroupProps,
+} from "./chrome/ChatProfileGroup.js";
 export {
   CHAT_POLICY_GLYPH,
   ChatPolicyPanel,
@@ -325,13 +379,36 @@ export { RankList } from "./decisions/AskUserRankCard.js";
 export type { RankListProps } from "./decisions/AskUserRankCard.js";
 
 export { AskUserFormCard } from "./decisions/AskUserFormCard.js";
-export type { AskUserFormCardProps, AskUserFormSubmission, FormNodeBase, FormNode, FormOption, FormAnswer, FormAnswers } from "./decisions/AskUserFormCard.js";
+export type {
+  AskUserFormCardProps,
+  AskUserFormSubmission,
+  FormNodeBase,
+  FormNode,
+  FormOption,
+  FormAnswer,
+  FormAnswers,
+} from "./decisions/AskUserFormCard.js";
 
 export { TrackMap, type TrackMapProps } from "./blocks/TrackMap.js";
-export { RecordingRow, type RecordingRowProps, type RecordingRowState } from "./rows/RecordingRow.js";
+export {
+  RecordingRow,
+  type RecordingRowProps,
+  type RecordingRowState,
+} from "./rows/RecordingRow.js";
 
-export { Overlay, type OverlayProps, type OverlayVariant, type OverlayCloseReason } from "./chrome/Overlay.js";
-export { StatusIndicator, type StatusIndicatorFact, type StatusIndicatorOperation, type StatusIndicatorProps, type StatusIndicatorState } from "./chrome/StatusIndicator.js";
+export {
+  Overlay,
+  type OverlayProps,
+  type OverlayVariant,
+  type OverlayCloseReason,
+} from "./chrome/Overlay.js";
+export {
+  StatusIndicator,
+  type StatusIndicatorFact,
+  type StatusIndicatorOperation,
+  type StatusIndicatorProps,
+  type StatusIndicatorState,
+} from "./chrome/StatusIndicator.js";
 
 export { IconButton, type IconButtonProps } from "./primitives/IconButton.js";
 export { TextButton, type TextButtonProps } from "./primitives/TextButton.js";
@@ -340,9 +417,19 @@ export { StorageMap, type StorageMapItem, type StorageMapProps } from "./storage
 
 /* The image editors (#3983): the shared frame, and the markup editor's parts. */
 export { ImageEditorFrame, type ImageEditorFrameProps } from "./images/ImageEditorFrame.js";
-export { MarkupEditor, MARKUP_CLOSED, MARKUP_EDITOR_TITLE, type MarkupEditorProps } from "./images/MarkupEditor.js";
+export {
+  MarkupEditor,
+  MARKUP_CLOSED,
+  MARKUP_EDITOR_TITLE,
+  type MarkupEditorProps,
+} from "./images/MarkupEditor.js";
 export { MarkupCanvas, type MarkupCanvasProps, type MarkupView } from "./images/MarkupCanvas.js";
-export { MarkupToolbar, MARKUP_EMPTY_HINT, MARKUP_TOOLS, type MarkupToolbarProps } from "./images/MarkupToolbar.js";
+export {
+  MarkupToolbar,
+  MARKUP_EMPTY_HINT,
+  MARKUP_TOOLS,
+  type MarkupToolbarProps,
+} from "./images/MarkupToolbar.js";
 export { MarkupNoteField, type MarkupNoteFieldProps } from "./images/MarkupNoteField.js";
 export {
   MarkupResultCard,
@@ -384,20 +471,50 @@ export {
 /* GitHub objects: presentational, props and callbacks only (#3800). */
 export { GitHubStateChip, type GitHubStateChipProps } from "./github/GitHubStateChip.js";
 export { GitHubRef, type GitHubRefProps } from "./github/GitHubRef.js";
-export { GitHubIdentity, GitHubParticipants, type GitHubIdentityProps, type GitHubParticipantsProps } from "./github/GitHubIdentity.js";
+export {
+  GitHubIdentity,
+  GitHubParticipants,
+  type GitHubIdentityProps,
+  type GitHubParticipantsProps,
+} from "./github/GitHubIdentity.js";
 export { GitHubPullRequest, type GitHubPullRequestProps } from "./github/GitHubPullRequest.js";
-export { GitHubIssue, GitHubWriteNotice, type GitHubIssueProps, type GitHubWriteNoticeProps } from "./github/GitHubIssue.js";
-export { GitHubThread, type GitHubThreadItem, type GitHubThreadProps } from "./github/GitHubThread.js";
+export {
+  GitHubIssue,
+  GitHubWriteNotice,
+  type GitHubIssueProps,
+  type GitHubWriteNoticeProps,
+} from "./github/GitHubIssue.js";
+export {
+  GitHubThread,
+  type GitHubThreadItem,
+  type GitHubThreadProps,
+} from "./github/GitHubThread.js";
 export { GitHubComment, type GitHubCommentProps } from "./github/GitHubComment.js";
-export { GitHubReview, type GitHubReviewProps, type GitHubReviewState } from "./github/GitHubReview.js";
+export {
+  GitHubReview,
+  type GitHubReviewProps,
+  type GitHubReviewState,
+} from "./github/GitHubReview.js";
 export { GitHubCommitRow, type GitHubCommitRowProps } from "./github/GitHubCommitRow.js";
 export { GitHubMergeEvent, type GitHubMergeEventProps } from "./github/GitHubMergeEvent.js";
-export { GitHubResultList, type GitHubResult, type GitHubResultListProps } from "./github/GitHubResultList.js";
-export { GitHubDetailSection, type GitHubDetailSectionProps, type GitHubDetailState } from "./github/GitHubDetailSection.js";
+export {
+  GitHubResultList,
+  type GitHubResult,
+  type GitHubResultListProps,
+} from "./github/GitHubResultList.js";
+export {
+  GitHubDetailSection,
+  type GitHubDetailSectionProps,
+  type GitHubDetailState,
+} from "./github/GitHubDetailSection.js";
 export { githubHref, type GitHubPerson, type GitHubState } from "./github/shared.js";
 
 /* Storage volumes: one gauge per capacity scope, and the cards that select one (#4542). */
-export { CapacityGauge, type CapacityGaugeProps, type CapacityLevel } from "./storage/CapacityGauge.js";
+export {
+  CapacityGauge,
+  type CapacityGaugeProps,
+  type CapacityLevel,
+} from "./storage/CapacityGauge.js";
 export {
   VolumeCard,
   VolumeGroup,
@@ -433,13 +550,39 @@ export {
 } from "./storage/history-geometry.js";
 /* Storage breakdown: ownership by tint, edge and label, legend and rows (#4544). */
 export { type StorageOwner } from "./storage/storage-geometry.js";
-export { StorageMapLegend, type StorageMapLegendOwner, type StorageMapLegendProps } from "./storage/StorageMapLegend.js";
-export { StorageConsumerList, type StorageConsumerListProps, type StorageSortDirection, type StorageSortKey } from "./storage/StorageConsumerList.js";
-export { StorageConsumerRow, StorageFilterRow, type StorageConsumerRowProps, type StorageFilterRowProps } from "./storage/StorageConsumerRow.js";
-export { StorageSelectionBar, type StorageSelectionBarProps } from "./storage/StorageSelectionBar.js";
-export { StorageBreadcrumb, type StorageBreadcrumbProps, type StorageCrumb } from "./storage/StorageBreadcrumb.js";
+export {
+  StorageMapLegend,
+  type StorageMapLegendOwner,
+  type StorageMapLegendProps,
+} from "./storage/StorageMapLegend.js";
+export {
+  StorageConsumerList,
+  type StorageConsumerListProps,
+  type StorageSortDirection,
+  type StorageSortKey,
+} from "./storage/StorageConsumerList.js";
+export {
+  StorageConsumerRow,
+  StorageFilterRow,
+  type StorageConsumerRowProps,
+  type StorageFilterRowProps,
+} from "./storage/StorageConsumerRow.js";
+export {
+  StorageSelectionBar,
+  type StorageSelectionBarProps,
+} from "./storage/StorageSelectionBar.js";
+export {
+  StorageBreadcrumb,
+  type StorageBreadcrumbProps,
+  type StorageCrumb,
+} from "./storage/StorageBreadcrumb.js";
 export { StorageSummaryRow, type StorageSummaryRowProps } from "./storage/StorageSummaryRow.js";
-export { STORAGE_PARTIAL_REASON, storageUnknownReason, type StorageEligibility, type StorageGitFacet } from "./storage/storage-copy.js";
+export {
+  STORAGE_PARTIAL_REASON,
+  storageUnknownReason,
+  type StorageEligibility,
+  type StorageGitFacet,
+} from "./storage/storage-copy.js";
 /* Storage maintenance tools: one row per owner-supported tool, and the list
  * with its single footnote (#4545). */
 export { ToolList, ToolRow, type ToolListProps, type ToolRowProps } from "./storage/ToolRow.js";

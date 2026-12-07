@@ -183,7 +183,7 @@ export const ICONS = {
   activity: Activity,
   settings: SlidersHorizontal,
   compose: SquarePen,
-  more: Ellipsis,  // lucide renames `more-horizontal`; the semantic key is the kit's vocabulary
+  more: Ellipsis, // lucide renames `more-horizontal`; the semantic key is the kit's vocabulary
   menu: EllipsisVertical,
   attach: Paperclip,
   mic: Mic,
@@ -224,7 +224,7 @@ export const ICONS = {
   repeat: Repeat,
   dedupe: CopyCheck,
   digest: Newspaper,
-  health: ChartColumn,  // lucide renames `bar-chart-3`; the semantic key is the kit's vocabulary
+  health: ChartColumn, // lucide renames `bar-chart-3`; the semantic key is the kit's vocabulary
   link: ArrowUpRight,
   /** Open content in its dedicated full-size viewer (a diagram's zoom). */
   enlarge: Expand,

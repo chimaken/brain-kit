@@ -14,7 +14,7 @@ const REVISIONLESS_ARMING_WINDOW_MS = 500;
 function replyResolution(
   { host, ws, connection, requireEcho }: HandlerContext,
   toolUseId: string,
-  echoed: string | undefined
+  echoed: string | undefined,
 ): void {
   if (connection.capabilities?.toolResolution !== true) return;
   const record = host.coordinator.resolvedApprovals.get(toolUseId);
@@ -45,26 +45,44 @@ function replyResolution(
     });
     return;
   }
-  host.sendMessage(ws, { type: "tool_resolution", toolUseId, outcome: "unknown", ...(echoed ? { turnId: echoed } : {}) });
+  host.sendMessage(ws, {
+    type: "tool_resolution",
+    toolUseId,
+    outcome: "unknown",
+    ...(echoed ? { turnId: echoed } : {}),
+  });
 }
 
-function redeliverCard(ctx: HandlerContext, pending: { request: Parameters<typeof approvalRequestFrame>[0]; turn: Parameters<typeof withTurnScope>[1]; turnId: string }): void {
+function redeliverCard(
+  ctx: HandlerContext,
+  pending: {
+    request: Parameters<typeof approvalRequestFrame>[0];
+    turn: Parameters<typeof withTurnScope>[1];
+    turnId: string;
+  },
+): void {
   ctx.host.sendMessage(
     ctx.ws,
     withTurnScope(
       approvalRequestFrame(pending.request, ctx.host.toolPermissions !== null),
       pending.turn,
-      pending.turnId
-    )
+      pending.turnId,
+    ),
   );
 }
 
 /** True when a reply carries an outdated revision or a revisionless reply lands inside the arming window (#4966). */
-function isStaleOrArmingReply(pending: { request: { revision?: string }; revisionUpdatedAt?: number }, echoedRevision: string | undefined): boolean {
+function isStaleOrArmingReply(
+  pending: { request: { revision?: string }; revisionUpdatedAt?: number },
+  echoedRevision: string | undefined,
+): boolean {
   const current = pending.request.revision;
   if (!current) return false;
   if (echoedRevision !== undefined) return echoedRevision !== current;
-  return pending.revisionUpdatedAt !== undefined && Date.now() - pending.revisionUpdatedAt < REVISIONLESS_ARMING_WINDOW_MS;
+  return (
+    pending.revisionUpdatedAt !== undefined &&
+    Date.now() - pending.revisionUpdatedAt < REVISIONLESS_ARMING_WINDOW_MS
+  );
 }
 
 export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (ctx, msg) => {
@@ -111,7 +129,7 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
       return;
     }
   }
-  const claimed = coordinator.claimApproval(msg.toolUseId, p => p === pending);
+  const claimed = coordinator.claimApproval(msg.toolUseId, (p) => p === pending);
   if (!claimed) {
     replyResolution(ctx, msg.toolUseId, msg.turnId);
     return;
@@ -121,10 +139,15 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
     const committed = await claimed.request.networkCard.commitScope(
       msg.networkScope,
       connection.authorization.principalId,
-      () => coordinator.isApprovalClaimed(msg.toolUseId, claimed)
+      () => coordinator.isApprovalClaimed(msg.toolUseId, claimed),
     );
     if (!committed.ok) {
-      coordinator.expireApproval(msg.toolUseId, committed.reason, committed.cause, p => p === claimed);
+      coordinator.expireApproval(
+        msg.toolUseId,
+        committed.reason,
+        committed.cause,
+        (p) => p === claimed,
+      );
       return;
     }
     const settled = coordinator.settleApproval(
@@ -135,7 +158,7 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
         principalId: connection.authorization.principalId,
         ...(msg.channel ? { channel: msg.channel } : {}),
         ...(committed.scope ? { networkScope: committed.scope } : {}),
-      }
+      },
     );
     if (settled) {
       committed.onSettled?.();
@@ -149,17 +172,33 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
   const store = host.toolPermissions;
   const remembers =
     store !== null &&
-    pending.request.kind !== "actor" && pending.request.kind !== "command" && pending.request.kind !== "policy" &&
+    pending.request.kind !== "actor" &&
+    pending.request.kind !== "command" &&
+    pending.request.kind !== "policy" &&
     !pending.request.outsideEnforcedAllowlist;
-  const actorAlways = pending.request.kind === "actor" && !pending.request.outsideEnforcedAllowlist && msg.always === true;
+  const actorAlways =
+    pending.request.kind === "actor" &&
+    !pending.request.outsideEnforcedAllowlist &&
+    msg.always === true;
   if (msg.always && remembers) {
-    try { await store.add(pending.request.toolName); }
-    catch (error) {
-      host.log.emit({ severityText: "ERROR", body: "tool grant storage failed",
-        attributes: { "tool.name": pending.request.toolName, "toolUse.id": msg.toolUseId,
-          error: error instanceof Error ? error.message : String(error) } });
-      coordinator.expireApproval(msg.toolUseId, "The tool grant could not be retained. Nothing ran; request a fresh decision.",
-        "grant_storage_failed", p => p === claimed);
+    try {
+      await store.add(pending.request.toolName);
+    } catch (error) {
+      host.log.emit({
+        severityText: "ERROR",
+        body: "tool grant storage failed",
+        attributes: {
+          "tool.name": pending.request.toolName,
+          "toolUse.id": msg.toolUseId,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      });
+      coordinator.expireApproval(
+        msg.toolUseId,
+        "The tool grant could not be retained. Nothing ran; request a fresh decision.",
+        "grant_storage_failed",
+        (p) => p === claimed,
+      );
       return;
     }
   } else if (msg.always && !actorAlways) {
@@ -188,23 +227,34 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
       principalId: connection.authorization.principalId,
       ...(msg.always && (remembers || actorAlways) ? { always: true } : {}),
       ...(msg.channel ? { channel: msg.channel } : {}),
-    }
+    },
   );
 };
 
 export const handleToolDenial: ClientMessageHandler<"tool_denial"> = (ctx, msg) => {
   const { host, connection, requireEcho } = ctx;
   const waiting = host.coordinator.pendingApprovals.get(msg.toolUseId);
-  if (waiting && turnIdMatches(waiting, msg.turnId, requireEcho) && isStaleOrArmingReply(waiting, msg.revision)) {
+  if (
+    waiting &&
+    turnIdMatches(waiting, msg.turnId, requireEcho) &&
+    isStaleOrArmingReply(waiting, msg.revision)
+  ) {
     redeliverCard(ctx, waiting);
     return;
   }
-  const pending = host.coordinator.claimApproval(msg.toolUseId, (p) => turnIdMatches(p, msg.turnId, requireEcho));
+  const pending = host.coordinator.claimApproval(msg.toolUseId, (p) =>
+    turnIdMatches(p, msg.turnId, requireEcho),
+  );
   if (pending) {
-    host.coordinator.settleApproval(msg.toolUseId, pending, { behavior: "deny", message: msg.message }, {
-      principalId: connection.authorization.principalId,
-      ...(msg.channel ? { channel: msg.channel } : {}),
-    });
+    host.coordinator.settleApproval(
+      msg.toolUseId,
+      pending,
+      { behavior: "deny", message: msg.message },
+      {
+        principalId: connection.authorization.principalId,
+        ...(msg.channel ? { channel: msg.channel } : {}),
+      },
+    );
   } else {
     // Already granted, expired, or never pending: a denial that lost a
     // race is told so, never confirmed (a visual grant stays a grant).

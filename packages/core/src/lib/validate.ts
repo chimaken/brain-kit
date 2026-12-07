@@ -23,11 +23,7 @@ import { VALID_STATUSES, VALID_RELEVANCES } from "./types.js";
 import type { Taxonomy } from "./taxonomy.js";
 import { createUnresolvedLinkDescriber, createWikiLinkResolver } from "./indexer/links.js";
 import { supersedesTargets } from "./supersedes.js";
-import {
-  getMarkdownFiles,
-  resolveAlias,
-  extractWikiLinks,
-} from "./indexer.js";
+import { getMarkdownFiles, resolveAlias, extractWikiLinks } from "./indexer.js";
 
 export interface ValidationIssue {
   file: string;
@@ -85,7 +81,10 @@ export function rawValue(value: unknown): string {
       seen.add(v);
       const out = Array.isArray(v)
         ? `[${v.map(render).join(",")}]`
-        : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${render((v as Record<string, unknown>)[k])}`).join(",")}}`;
+        : `{${Object.keys(v)
+            .sort()
+            .map((k) => `${JSON.stringify(k)}:${render((v as Record<string, unknown>)[k])}`)
+            .join(",")}}`;
       seen.delete(v);
       return out;
     }
@@ -116,15 +115,25 @@ function describeValue(value: unknown): string {
 function own<T>(value: T): T {
   if (typeof value === "string") return value.split("").join("") as T;
   if (Array.isArray(value)) return value.map(own) as T;
-  if (value !== null && typeof value === "object" && [Object.prototype, null].includes(Object.getPrototypeOf(value))) {
-    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [own(key), own(entry)])) as T;
+  if (
+    value !== null &&
+    typeof value === "object" &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value))
+  ) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [own(key), own(entry)]),
+    ) as T;
   }
   return value;
 }
 
 /** The corpus issues, as `brain validate` reports them. */
 export function validate(root: string, taxonomy: Taxonomy): ValidationIssue[] {
-  return validateDetailed(root, taxonomy).map(({ file, level, message }) => ({ file, level, message }));
+  return validateDetailed(root, taxonomy).map(({ file, level, message }) => ({
+    file,
+    level,
+    message,
+  }));
 }
 
 /** The corpus issues, each with its structured detail (`ValidationDetail`). */
@@ -146,7 +155,8 @@ export function validateDetailed(root: string, taxonomy: Taxonomy): DetailedVali
   // alias link is judged as the file is read; a link that resolves to no path
   // waits, as a copied string, until every file's aliases are known. Nothing
   // kept past its file shares that file's text (see `own`).
-  const checked: Array<{ file: string; issues: DetailedValidationIssue[]; aliasLinks: string[] }> = [];
+  const checked: Array<{ file: string; issues: DetailedValidationIssue[]; aliasLinks: string[] }> =
+    [];
   for (const filePath of files) {
     const raw = readFileSync(resolve(root, filePath), "utf-8");
     const fileIssues: DetailedValidationIssue[] = [];
@@ -203,7 +213,10 @@ export function validateDetailed(root: string, taxonomy: Taxonomy): DetailedVali
     }
     const { data, content } = parsed;
     // The field a rule checks, with its value as written.
-    const about = (field: string) => ({ field, value: rawValue(Object.hasOwn(data, field) ? data[field] : undefined) });
+    const about = (field: string) => ({
+      field,
+      value: rawValue(Object.hasOwn(data, field) ? data[field] : undefined),
+    });
 
     // Required fields
     if (!data.title) {
@@ -271,7 +284,10 @@ export function validateDetailed(root: string, taxonomy: Taxonomy): DetailedVali
         detail: { rule: "field-invalid", ...about("relevance") },
       });
     }
-    if ("generated_from" in data && (typeof data.generated_from !== "string" || data.generated_from.trim() === "")) {
+    if (
+      "generated_from" in data &&
+      (typeof data.generated_from !== "string" || data.generated_from.trim() === "")
+    ) {
       fileIssues.push({
         file: filePath,
         level: "error",
@@ -280,10 +296,20 @@ export function validateDetailed(root: string, taxonomy: Taxonomy): DetailedVali
       });
     }
     for (const field of ["propagation_scope", "propagation_reference"]) {
-      if (field in data && (typeof data[field] !== "string" || !data[field].trim() || (field === "propagation_scope" && data[field].length > 4000) ||
-        (field === "propagation_reference" && !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(data[field])))) {
-        fileIssues.push({ file: filePath, level: "error", message: `Invalid ${field}: expected ${field === "propagation_reference" ? "a full Git commit ID" : "a non-empty scope string"}`,
-          detail: { rule: "field-invalid", ...about(field) } });
+      if (
+        field in data &&
+        (typeof data[field] !== "string" ||
+          !data[field].trim() ||
+          (field === "propagation_scope" && data[field].length > 4000) ||
+          (field === "propagation_reference" &&
+            !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(data[field])))
+      ) {
+        fileIssues.push({
+          file: filePath,
+          level: "error",
+          message: `Invalid ${field}: expected ${field === "propagation_reference" ? "a full Git commit ID" : "a non-empty scope string"}`,
+          detail: { rule: "field-invalid", ...about(field) },
+        });
       }
     }
     // `verification` (#394): `unverified` is the one value brain reads. Any
@@ -347,11 +373,21 @@ export function validateDetailed(root: string, taxonomy: Taxonomy): DetailedVali
     for (const link of aliasLinks) {
       if (resolveAlias(link, aliasMap, file)) continue;
       // `brain audit` words its broken-link findings with the same describer.
-      issues.push({ file, level: "warning", message: describeUnresolved(link), detail: { rule: "link-unresolved", target: link } });
+      issues.push({
+        file,
+        level: "warning",
+        message: describeUnresolved(link),
+        detail: { rule: "link-unresolved", target: link },
+      });
     }
   }
 
-  issues.push(...validateSupersedes(supersedes, (target, from) => resolveLink(target, from) ?? resolveAlias(target, aliasMap, from)));
+  issues.push(
+    ...validateSupersedes(
+      supersedes,
+      (target, from) => resolveLink(target, from) ?? resolveAlias(target, aliasMap, from),
+    ),
+  );
   return issues;
 }
 
@@ -363,7 +399,7 @@ export function validateDetailed(root: string, taxonomy: Taxonomy): DetailedVali
  */
 function validateSupersedes(
   values: Map<string, unknown>,
-  resolveTarget: (target: string, from: string) => string | null
+  resolveTarget: (target: string, from: string) => string | null,
 ): DetailedValidationIssue[] {
   const issues: DetailedValidationIssue[] = [];
   const edges = new Map<string, string[]>();
@@ -382,7 +418,13 @@ function validateSupersedes(
     for (const target of targets) {
       const path = resolveTarget(target, file);
       if (path) resolved.push(path);
-      else issues.push({ file, level: "error", message: `Unresolved supersedes target: [[${target}]]`, detail: { rule: "supersedes-unresolved", field: "supersedes", target } });
+      else
+        issues.push({
+          file,
+          level: "error",
+          message: `Unresolved supersedes target: [[${target}]]`,
+          detail: { rule: "supersedes-unresolved", field: "supersedes", target },
+        });
     }
     edges.set(file, resolved);
   }
@@ -451,7 +493,7 @@ function stronglyConnected(edges: Map<string, string[]>): string[][] {
 export async function checkIndexDrift(
   root: string,
   dbPath: string,
-  taxonomy: Taxonomy
+  taxonomy: Taxonomy,
 ): Promise<ValidationIssue[]> {
   const issues: ValidationIssue[] = [];
   if (!existsSync(dbPath)) return issues;
@@ -461,8 +503,11 @@ export async function checkIndexDrift(
 
     const db = openDatabase(dbPath, { readonly: true });
     const dbPaths = new Set(
-      (db.prepare("SELECT path FROM documents WHERE asset_type = 'markdown'").all() as { path: string }[])
-        .map((r) => r.path)
+      (
+        db.prepare("SELECT path FROM documents WHERE asset_type = 'markdown'").all() as {
+          path: string;
+        }[]
+      ).map((r) => r.path),
     );
     db.close();
 

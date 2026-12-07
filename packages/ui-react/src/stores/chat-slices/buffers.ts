@@ -15,9 +15,17 @@ export interface ChatSliceContext {
   get: ChatGet;
   /** A new message id, unique within this store. */
   nextId(): string;
-  mutateBuffer(key: ChatKey, fn: (chat: SessionChat) => Partial<SessionChat>, createIfMissing?: boolean): void;
+  mutateBuffer(
+    key: ChatKey,
+    fn: (chat: SessionChat) => Partial<SessionChat>,
+    createIfMissing?: boolean,
+  ): void;
   mutateToolHolder(key: ChatKey, toolUseId: string, fn: (msg: ChatMessage) => ChatMessage): void;
-  mutateLastAssistant(key: ChatKey, fn: (msg: ChatMessage) => ChatMessage, extra?: (chat: SessionChat) => Partial<SessionChat>): void;
+  mutateLastAssistant(
+    key: ChatKey,
+    fn: (msg: ChatMessage) => ChatMessage,
+    extra?: (chat: SessionChat) => Partial<SessionChat>,
+  ): void;
 }
 
 /** Retained transcript buffers beyond the active one (LRU-evicted). */
@@ -31,7 +39,7 @@ export function emptyChat(): SessionChat {
 export function appendPart(
   parts: MessagePart[],
   kind: "thinking" | "text",
-  text: string
+  text: string,
 ): MessagePart[] {
   const last = parts[parts.length - 1];
   if (last && last.kind === kind) {
@@ -52,7 +60,8 @@ export function revokeAttachmentUrls(messages: ChatMessage[], retained: ChatMess
   const kept = new Set(retained.flatMap((m) => (m.attachments ?? []).map((a) => a.previewUrl)));
   for (const m of messages) {
     for (const a of m.attachments ?? []) {
-      if (a.previewUrl.startsWith("blob:") && !kept.has(a.previewUrl)) URL.revokeObjectURL(a.previewUrl);
+      if (a.previewUrl.startsWith("blob:") && !kept.has(a.previewUrl))
+        URL.revokeObjectURL(a.previewUrl);
     }
   }
 }
@@ -60,7 +69,7 @@ export function revokeAttachmentUrls(messages: ChatMessage[], retained: ChatMess
 /** Evict least-recently-touched non-active buffers beyond MAX_BUFFERS. */
 export function evictStale(
   buffers: Record<string, SessionChat>,
-  activeSessionId: string | null
+  activeSessionId: string | null,
 ): Record<string, SessionChat> {
   const ids = Object.keys(buffers);
   if (ids.length <= MAX_BUFFERS) return buffers;
@@ -91,21 +100,27 @@ export function createChatSliceContext(set: ChatSet, get: ChatGet): ChatSliceCon
   function mutateBuffer(
     key: ChatKey,
     fn: (chat: SessionChat) => Partial<SessionChat>,
-    createIfMissing = false
+    createIfMissing = false,
   ): void {
     // The updated buffer, or null when the call changes nothing: then the
     // store is left as it is and nobody is notified (#4739). A journal
     // restamp still owed is a change.
     function updated(chat: SessionChat): SessionChat | null {
       const patch = fn(chat);
-      let changed = (Object.keys(patch) as (keyof SessionChat)[]).some((field) => !Object.is(patch[field], chat[field]));
+      let changed = (Object.keys(patch) as (keyof SessionChat)[]).some(
+        (field) => !Object.is(patch[field], chat[field]),
+      );
       const next = { ...chat, ...patch };
       if (next.journals) {
         const last = new Map<string, number>();
-        next.messages.forEach((message, index) => { const id = message.turnId ?? message.streamTurnId; if (message.role === "assistant" && id) last.set(id, index); });
+        next.messages.forEach((message, index) => {
+          const id = message.turnId ?? message.streamTurnId;
+          if (message.role === "assistant" && id) last.set(id, index);
+        });
         let restamped = false;
         const messages = next.messages.map((message, index) => {
-          const id = message.turnId ?? message.streamTurnId, receipt = id && next.journals?.[id];
+          const id = message.turnId ?? message.streamTurnId,
+            receipt = id && next.journals?.[id];
           if (!receipt || last.get(id!) !== index || message.journal === receipt) return message;
           restamped = true;
           return { ...message, journal: receipt, journalLive: true };
@@ -147,9 +162,15 @@ export function createChatSliceContext(set: ChatSet, get: ChatGet): ChatSliceCon
    * (#964) while the turn's later output streams into a newer message, and
    * its decision and result must still reach the card.
    */
-  function mutateToolHolder(key: ChatKey, toolUseId: string, fn: (msg: ChatMessage) => ChatMessage): void {
+  function mutateToolHolder(
+    key: ChatKey,
+    toolUseId: string,
+    fn: (msg: ChatMessage) => ChatMessage,
+  ): void {
     mutateBuffer(key, (chat) => {
-      let index = chat.messages.findLastIndex((m) => m.role === "assistant" && m.toolCalls.some((t) => t.id === toolUseId));
+      let index = chat.messages.findLastIndex(
+        (m) => m.role === "assistant" && m.toolCalls.some((t) => t.id === toolUseId),
+      );
       if (index === -1) index = chat.messages.findLastIndex((m) => m.role === "assistant");
       if (index === -1) return {};
       const message = fn(chat.messages[index]!);
@@ -164,7 +185,7 @@ export function createChatSliceContext(set: ChatSet, get: ChatGet): ChatSliceCon
   function mutateLastAssistant(
     key: ChatKey,
     fn: (msg: ChatMessage) => ChatMessage,
-    extra?: (chat: SessionChat) => Partial<SessionChat>
+    extra?: (chat: SessionChat) => Partial<SessionChat>,
   ): void {
     mutateBuffer(key, (chat) => {
       const msgs = chat.messages;
@@ -178,7 +199,7 @@ export function createChatSliceContext(set: ChatSet, get: ChatGet): ChatSliceCon
       // appearing. Scanning backwards costs nothing at these lengths and
       // leaves single-message behaviour identical.
       let index = -1;
-      for (let i = msgs.length - 1;i >= 0;i--) {
+      for (let i = msgs.length - 1; i >= 0; i--) {
         if (msgs[i].role === "assistant") {
           index = i;
           break;

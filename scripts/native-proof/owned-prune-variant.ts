@@ -12,10 +12,39 @@ export function ownedPruneVariant(cronSource: string, boundarySource: string) {
   let cron = replace("cron", cronSource, "  const { brain, log } = options;", "  const { brain, log } = options;\n  " + observer("fixtureOwnedPrune"));
   cron = replace("cron", cron, "    if (tickFlight) return tickFlight;", '    if (tickFlight) { fixtureStage("tick:join-existing"); return tickFlight; }');
   cron = replace("cron", cron, "    const controller = new AbortController();", '    fixtureStage("tick:start-new");\n    const controller = new AbortController();');
-  cron = replace("cron", cron, "        try { await options.pins.refresh(controller.signal); }", '        try { fixtureStage("pins:start"); await options.pins.refresh(controller.signal); fixtureStage("pins:done"); }');
-  cron = replace("cron", cron, '      return brain.scratchPrune({ ...(request ?? {}), signal: controller.signal, ...(options.pins ? { pinsFile: options.pins.file } : {}) });', '      fixtureStage("cli:start");\n      const result = await brain.scratchPrune({ ...(request ?? {}), signal: controller.signal, ...(options.pins ? { pinsFile: options.pins.file } : {}) });\n      fixtureStage("cli:done"); return result;');
-  cron = replace("cron", cron, "    tickFlight = run().then(() => undefined).catch((error: unknown) => {", '    tickFlight = run().then(() => undefined).catch((error: unknown) => {\n      fixtureStage("pass:error");');
-  cron = replace("cron", cron, "      .finally(() => {", '      .finally(() => {\n        fixtureStage("pass:settled");');
+  const refreshPins = "          await options.pins.refresh(controller.signal);";
+  cron = replace(
+    "cron",
+    cron,
+    refreshPins,
+    `          fixtureStage("pins:start");
+${refreshPins}
+          fixtureStage("pins:done");`,
+  );
+  const pruneCall = `brain.scratchPrune({
+        ...(request ?? {}),
+        signal: controller.signal,
+        ...(options.pins ? { pinsFile: options.pins.file } : {}),
+      });`;
+  cron = replace(
+    "cron",
+    cron,
+    `      return ${pruneCall}`,
+    `      fixtureStage("cli:start");
+      const result = await ${pruneCall}
+      fixtureStage("cli:done");
+      return result;`,
+  );
+  const catchTick = `    tickFlight = run()
+      .then(() => undefined)
+      .catch((error: unknown) => {`;
+  cron = replace("cron", cron, catchTick, `${catchTick}\n        fixtureStage("pass:error");`);
+  cron = replace(
+    "cron",
+    cron,
+    "      .finally(() => {\n        tickFlight = null;",
+    '      .finally(() => {\n        fixtureStage("pass:settled");\n        tickFlight = null;',
+  );
   let boundary = replace("boundary", boundarySource, "    async run(execution) {", '    async run(execution) {\n      ' + observer("fixtureOwnedPruneBoundary", 'if (execution.purpose !== "brain scratch prune") return; ') + '\n      fixtureStage("entry");');
   const runStart = boundary.indexOf("    async run(execution) {"), runEnd = boundary.indexOf("    async launch(execution) {", runStart);
   if (runStart < 0 || runEnd < 0) throw Error("Owned prune fixture run boundary changed");

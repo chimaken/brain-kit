@@ -87,7 +87,12 @@ export class WebSpeechClient implements AsrClient {
 
     recognition.onerror = (event) => {
       if (this.closed) return;
-      this.opts.onError?.(speechError(`Speech recognition error: ${event.error ?? "unknown"}`, event.error ?? "unknown"));
+      this.opts.onError?.(
+        speechError(
+          `Speech recognition error: ${event.error ?? "unknown"}`,
+          event.error ?? "unknown",
+        ),
+      );
     };
 
     recognition.onend = () => {
@@ -105,7 +110,9 @@ export class WebSpeechClient implements AsrClient {
     this.recognition = null;
     try {
       recognition?.abort();
-    } catch { /* a recognition that already ended has nothing to abort */ }
+    } catch {
+      /* a recognition that already ended has nothing to abort */
+    }
     if (recognition) detach(recognition);
     this.settleEnd();
   }
@@ -124,7 +131,12 @@ export class WebSpeechClient implements AsrClient {
     // Bound the wait so a browser that never fires onend can't hang the UI;
     // the bound goes once the wait is over (#5264).
     let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([done, new Promise<void>((r) => { timer = setTimeout(r, 1500); })]);
+    await Promise.race([
+      done,
+      new Promise<void>((r) => {
+        timer = setTimeout(r, 1500);
+      }),
+    ]);
     clearTimeout(timer);
     // Whatever the browser reports after this belongs to no take.
     detach(recognition);

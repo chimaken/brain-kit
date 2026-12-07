@@ -1,24 +1,14 @@
 import { Glob } from "bun";
 import { frontmatterBlock } from "@schlessera/brain-common/internal/frontmatter-block";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
-import { parseFrontmatter, type ParsedFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 import {
-  existsSync,
-  mkdirSync,
-  lstatSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-} from "fs";
+  parseFrontmatter,
+  type ParsedFrontmatter,
+} from "@schlessera/brain-common/internal/frontmatter";
+import { existsSync, mkdirSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from "fs";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "path";
 
-import {
-  extractWikiLinks,
-  getAssetFiles,
-  getMarkdownFiles,
-  resolveAlias,
-} from "./indexer.js";
+import { extractWikiLinks, getAssetFiles, getMarkdownFiles, resolveAlias } from "./indexer.js";
 import { normalizeFrontmatterDates, stringifyDocument } from "./frontmatter.js";
 import { safeResolve, writeFileSafely } from "./safe-path.js";
 import { assertScratchWritable, isInScratch, pruneScratch, writeScratchFile } from "./scratch.js";
@@ -106,7 +96,14 @@ function selectPath(path: string, includes: string[], excludes: string[]): boole
 const EXPORT_MARKER = ".brain-okf-export";
 const EXPORT_MARKER_CONTENT = "brain-kit OKF export\n";
 const PROTECTED_OUTPUT_SEGMENTS = new Set([
-  ".git", ".agents", ".claude", ".brain-ui", "node_modules", "scripts", "workspaces", "logs",
+  ".git",
+  ".agents",
+  ".claude",
+  ".brain-ui",
+  "node_modules",
+  "scripts",
+  "workspaces",
+  "logs",
 ]);
 
 function assertDisposableOutput(absolute: string): void {
@@ -117,21 +114,30 @@ function assertDisposableOutput(absolute: string): void {
   if (readdirSync(absolute).length === 0) return;
   const marker = resolve(absolute, EXPORT_MARKER);
   try {
-    if (lstatSync(marker).isFile() && readFileSync(marker, "utf-8") === EXPORT_MARKER_CONTENT) return;
-  } catch { /* Missing or unreadable ownership marker: preserve the destination. */ }
+    if (lstatSync(marker).isFile() && readFileSync(marker, "utf-8") === EXPORT_MARKER_CONTENT)
+      return;
+  } catch {
+    /* Missing or unreadable ownership marker: preserve the destination. */
+  }
   throw new OkfExportError(
-    "Refusing to replace a nonempty directory not owned by the OKF exporter. Choose an empty output directory."
+    "Refusing to replace a nonempty directory not owned by the OKF exporter. Choose an empty output directory.",
   );
 }
 
-function outputLocation(root: string, requested: string, taxonomy: Taxonomy): {
+function outputLocation(
+  root: string,
+  requested: string,
+  taxonomy: Taxonomy,
+): {
   absolute: string;
   relative: string;
 } {
   const rootCanonical = safeResolve(root, ".");
   const absolute = safeResolve(root, requested);
   if (!rootCanonical || !absolute) {
-    throw new OkfExportError(`Output directory escapes the brain root or crosses an unsafe symlink: ${requested}`);
+    throw new OkfExportError(
+      `Output directory escapes the brain root or crosses an unsafe symlink: ${requested}`,
+    );
   }
   const lexical = resolve(rootCanonical, requested);
   if (absolute !== lexical) {
@@ -147,7 +153,7 @@ function outputLocation(root: string, requested: string, taxonomy: Taxonomy): {
   }
   if (!taxonomy.isExcludedDirectory(rel)) {
     throw new OkfExportError(
-      `Output directory must be excluded from indexing: ${rel}. Add it to brain.config exclude.dirs.`
+      `Output directory must be excluded from indexing: ${rel}. Add it to brain.config exclude.dirs.`,
     );
   }
   return { absolute, relative: rel };
@@ -190,7 +196,7 @@ function gitTimestamps(root: string, files: string[]): Map<string, string> {
 
 function transformedFrontmatter(
   source: Record<string, any>,
-  gitTimestamp?: string
+  gitTimestamp?: string,
 ): Record<string, any> {
   const data = normalizeFrontmatterDates(source);
   const out: Record<string, any> = {};
@@ -211,13 +217,22 @@ function transformedFrontmatter(
 
   if (Object.hasOwn(data, "tags")) out.tags = data.tags;
 
-  const fallbackDate = typeof data.updated === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.updated)
-    ? `${data.updated}T00:00:00Z`
-    : undefined;
+  const fallbackDate =
+    typeof data.updated === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.updated)
+      ? `${data.updated}T00:00:00Z`
+      : undefined;
   const timestamp = gitTimestamp || fallbackDate;
   if (timestamp) out.timestamp = timestamp;
 
-  const mapped = new Set(["type", "title", "summary", "description", "resource", "tags", "timestamp"]);
+  const mapped = new Set([
+    "type",
+    "title",
+    "summary",
+    "description",
+    "resource",
+    "tags",
+    "timestamp",
+  ]);
   for (const [key, value] of Object.entries(data)) {
     if (!mapped.has(key)) out[key] = value;
   }
@@ -275,7 +290,7 @@ function transformWikiLinks(
   sourcePath: string,
   resolveLink: ReturnType<typeof createWikiLinkResolver>,
   aliasMap: Map<string, string[]>,
-  report: Pick<OkfExportReport, "linksConverted" | "linksDegraded" | "degradedLinks">
+  report: Pick<OkfExportReport, "linksConverted" | "linksDegraded" | "degradedLinks">,
 ): string {
   // Reuse the indexer's extraction semantics as the authoritative set of prose links.
   const extracted = new Set(extractWikiLinks(body));
@@ -288,12 +303,14 @@ function transformWikiLinks(
       const hash = rawTarget.indexOf("#");
       const targetWithoutFragment = (hash === -1 ? rawTarget : rawTarget.slice(0, hash)).trim();
       const fragment = hash === -1 ? "" : rawTarget.slice(hash + 1).trim();
-      const display = pipe === -1
-        ? (targetWithoutFragment ? targetWithoutFragment.replace(/\/$/, "") : fragment)
-        : inner.slice(pipe + 1).trim();
+      const display =
+        pipe === -1
+          ? targetWithoutFragment
+            ? targetWithoutFragment.replace(/\/$/, "")
+            : fragment
+          : inner.slice(pipe + 1).trim();
       const resolved =
-        resolveLink(rawTarget, sourcePath) ??
-        resolveAlias(rawTarget, aliasMap, sourcePath);
+        resolveLink(rawTarget, sourcePath) ?? resolveAlias(rawTarget, aliasMap, sourcePath);
 
       if (!resolved) {
         report.linksDegraded++;
@@ -303,7 +320,7 @@ function transformWikiLinks(
 
       report.linksConverted++;
       return `[${display}](/${resolved}${fragment ? `#${fragment}` : ""})`;
-    })
+    }),
   );
 }
 
@@ -330,11 +347,7 @@ function oneLine(value: unknown): string {
   return String(value).replace(/\s+/g, " ").trim();
 }
 
-function generateIndex(
-  dir: string,
-  concepts: ParsedConcept[],
-  directories: Set<string>
-): string {
+function generateIndex(dir: string, concepts: ParsedConcept[], directories: Set<string>): string {
   const directConcepts = concepts
     .filter((concept) => slash(dirname(concept.path)) === (dir || "."))
     .sort((a, b) => a.path.localeCompare(b.path));
@@ -346,7 +359,9 @@ function generateIndex(
   for (const concept of directConcepts) {
     const title = oneLine(concept.exportedData.title ?? basename(concept.path, ".md"));
     const description = concept.exportedData.description;
-    lines.push(`* [${title}](${basename(concept.path)})${description ? ` - ${oneLine(description)}` : ""}`);
+    lines.push(
+      `* [${title}](${basename(concept.path)})${description ? ` - ${oneLine(description)}` : ""}`,
+    );
   }
 
   if (directSubdirs.length > 0) {
@@ -355,7 +370,9 @@ function generateIndex(
     for (const subdir of directSubdirs) {
       const indexConcept = concepts.find((concept) => concept.path === `${subdir}/_index.md`);
       const description = indexConcept?.exportedData.description;
-      lines.push(`* [${basename(subdir)}](${basename(subdir)}/)${description ? ` - ${oneLine(description)}` : ""}`);
+      lines.push(
+        `* [${basename(subdir)}](${basename(subdir)}/)${description ? ` - ${oneLine(description)}` : ""}`,
+      );
     }
   }
 
@@ -369,13 +386,14 @@ export async function exportOkfBundle(options: OkfExportOptions): Promise<OkfExp
   const includes = (options.include ?? []).map((value) => normalizeScopePrefix(value, "include"));
   const excludes = (options.exclude ?? []).map((value) => normalizeScopePrefix(value, "exclude"));
 
-  const markdownFiles = getMarkdownFiles(root, options.taxonomy)
-    .filter((path) => selectPath(path, includes, excludes));
+  const markdownFiles = getMarkdownFiles(root, options.taxonomy).filter((path) =>
+    selectPath(path, includes, excludes),
+  );
   for (const path of markdownFiles) {
     const name = basename(path);
     if (name === "index.md" || name === "log.md") {
       throw new OkfExportError(
-        `Source concept uses reserved OKF filename "${name}": ${path}. Rename it before exporting.`
+        `Source concept uses reserved OKF filename "${name}": ${path}. Rename it before exporting.`,
       );
     }
   }
@@ -408,9 +426,12 @@ export async function exportOkfBundle(options: OkfExportOptions): Promise<OkfExp
     }
   }
 
-  const assetFiles = (options.copyAssets ?? true)
-    ? getAssetFiles(root, options.taxonomy).filter((asset) => selectPath(asset.path, includes, excludes))
-    : [];
+  const assetFiles =
+    (options.copyAssets ?? true)
+      ? getAssetFiles(root, options.taxonomy).filter((asset) =>
+          selectPath(asset.path, includes, excludes),
+        )
+      : [];
   const report: OkfExportReport = {
     outDir: output.relative,
     filesExported: concepts.length,
@@ -419,11 +440,13 @@ export async function exportOkfBundle(options: OkfExportOptions): Promise<OkfExp
     linksDegraded: 0,
     degradedLinks: [],
     indexFilesGenerated: 0,
-    topLevelDirectories: [...new Set(
-      [...markdownFiles, ...assetFiles.map((asset) => asset.path)]
-        .filter((path) => path.includes("/"))
-        .map((path) => path.split("/")[0])
-    )].sort(),
+    topLevelDirectories: [
+      ...new Set(
+        [...markdownFiles, ...assetFiles.map((asset) => asset.path)]
+          .filter((path) => path.includes("/"))
+          .map((path) => path.split("/")[0]),
+      ),
+    ].sort(),
     warnings: [],
   };
 
@@ -456,14 +479,12 @@ export async function exportOkfBundle(options: OkfExportOptions): Promise<OkfExp
 
   const resolveLink = createWikiLinkResolver(fileMap, options.taxonomy.dirAnchors);
   for (const concept of concepts) {
-    const body = transformWikiLinks(
-      concept.content,
-      concept.path,
-      resolveLink,
-      aliasMap,
-      report
+    const body = transformWikiLinks(concept.content, concept.path, resolveLink, aliasMap, report);
+    put(
+      resolve(output.absolute, concept.path),
+      stringifyDocument(body, concept.exportedData),
+      true,
     );
-    put(resolve(output.absolute, concept.path), stringifyDocument(body, concept.exportedData), true);
   }
 
   for (const asset of assetFiles) {
@@ -475,7 +496,9 @@ export async function exportOkfBundle(options: OkfExportOptions): Promise<OkfExp
     for (const dir of parentDirectories(path)) directories.add(dir);
   }
   directories.add("");
-  for (const dir of [...directories].sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))) {
+  for (const dir of [...directories].sort(
+    (a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b),
+  )) {
     put(resolve(output.absolute, dir, "index.md"), generateIndex(dir, concepts, directories), true);
     report.indexFilesGenerated++;
   }
@@ -503,7 +526,12 @@ function markdownLinks(content: string): string[] {
 }
 
 function internalLinkExists(root: string, sourcePath: string, target: string): boolean {
-  if (!target || target.startsWith("#") || /^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("//")) {
+  if (
+    !target ||
+    target.startsWith("#") ||
+    /^[a-z][a-z0-9+.-]*:/i.test(target) ||
+    target.startsWith("//")
+  ) {
     return true;
   }
   const pathPart = target.split("#")[0].split("?")[0];
@@ -528,7 +556,11 @@ function internalLinkExists(root: string, sourcePath: string, target: string): b
 function checkIndexStructure(path: string, content: string, issues: OkfCheckIssue[]): void {
   const meaningful = content.split(/\r?\n/).filter((line) => line.trim());
   if (!meaningful.some((line) => /^#\s+\S/.test(line))) {
-    issues.push({ severity: "error", path, message: "index.md must contain at least one section heading" });
+    issues.push({
+      severity: "error",
+      path,
+      message: "index.md must contain at least one section heading",
+    });
   }
   for (const line of meaningful) {
     if (/^#\s+\S/.test(line) || /^\* \[[^\]]+\]\([^)]+\)(?: - .+)?$/.test(line)) continue;
@@ -539,7 +571,11 @@ function checkIndexStructure(path: string, content: string, issues: OkfCheckIssu
 function checkLogStructure(path: string, content: string, issues: OkfCheckIssue[]): void {
   const headings = content.split(/\r?\n/).filter((line) => /^##\s+/.test(line));
   if (headings.length === 0 || headings.some((line) => !/^## \d{4}-\d{2}-\d{2}$/.test(line))) {
-    issues.push({ severity: "error", path, message: "log.md date headings must use ## YYYY-MM-DD" });
+    issues.push({
+      severity: "error",
+      path,
+      message: "log.md date headings must use ## YYYY-MM-DD",
+    });
   }
 }
 
@@ -559,16 +595,25 @@ export function checkOkfBundle(directory: string): OkfCheckReport {
     try {
       parsed = parseFrontmatter(raw, { dataOnly: true });
     } catch (error) {
-      issues.push({ severity: "error", path, message: `invalid YAML frontmatter: ${(error as Error).message}` });
+      issues.push({
+        severity: "error",
+        path,
+        message: `invalid YAML frontmatter: ${(error as Error).message}`,
+      });
       continue;
     }
 
     if (name === "index.md") {
       if (hasFrontmatter(raw)) {
         const keys = Object.keys(parsed.data);
-        const rootVersionOnly = path === "index.md" && keys.length === 1 && keys[0] === "okf_version";
+        const rootVersionOnly =
+          path === "index.md" && keys.length === 1 && keys[0] === "okf_version";
         if (!rootVersionOnly) {
-          issues.push({ severity: "error", path, message: "index.md must not have frontmatter (except root okf_version only)" });
+          issues.push({
+            severity: "error",
+            path,
+            message: "index.md must not have frontmatter (except root okf_version only)",
+          });
         }
       }
       // Spec §9(3) makes reserved-file structure normative; this deliberately
@@ -581,15 +626,27 @@ export function checkOkfBundle(directory: string): OkfCheckReport {
       checkLogStructure(path, parsed.content, issues);
     } else {
       if (!hasFrontmatter(raw)) {
-        issues.push({ severity: "error", path, message: "concept document is missing YAML frontmatter" });
+        issues.push({
+          severity: "error",
+          path,
+          message: "concept document is missing YAML frontmatter",
+        });
       } else if (typeof parsed.data.type !== "string" || !parsed.data.type.trim()) {
-        issues.push({ severity: "error", path, message: "concept frontmatter requires a non-empty type string" });
+        issues.push({
+          severity: "error",
+          path,
+          message: "concept frontmatter requires a non-empty type string",
+        });
       }
     }
 
     for (const target of markdownLinks(parsed.content)) {
       if (!internalLinkExists(root, path, target)) {
-        issues.push({ severity: "warning", path, message: `broken internal markdown link: ${target}` });
+        issues.push({
+          severity: "warning",
+          path,
+          message: `broken internal markdown link: ${target}`,
+        });
       }
     }
   }

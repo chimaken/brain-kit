@@ -40,8 +40,14 @@ export function createMarkupStore() {
     return {
       request: null,
       queue: [],
-      open: (request) => settle([...get().queue.filter((r) => r.requestId !== request.requestId), request]),
-      close: (requestId) => settle(requestId === undefined ? get().queue.slice(1) : get().queue.filter((r) => r.requestId !== requestId)),
+      open: (request) =>
+        settle([...get().queue.filter((r) => r.requestId !== request.requestId), request]),
+      close: (requestId) =>
+        settle(
+          requestId === undefined
+            ? get().queue.slice(1)
+            : get().queue.filter((r) => r.requestId !== requestId),
+        ),
     };
   });
 }

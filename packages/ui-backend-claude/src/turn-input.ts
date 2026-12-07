@@ -47,7 +47,9 @@ type FollowUpState = "pushed" | "queued" | "started";
  * first pulls from it: the turn claims its input before its prompt exists
  * (#2790), and the SDK pulls only once that prompt is prepared.
  */
-export function createTurnInput(prompt: string | AsyncIterable<SDKUserMessage> | (() => string | AsyncIterable<SDKUserMessage>)): TurnInput {
+export function createTurnInput(
+  prompt: string | AsyncIterable<SDKUserMessage> | (() => string | AsyncIterable<SDKUserMessage>),
+): TurnInput {
   const queue: SDKUserMessage[] = [];
   const pending = new Map<string, FollowUpState>();
   let closed = false;
@@ -93,7 +95,8 @@ export function createTurnInput(prompt: string | AsyncIterable<SDKUserMessage> |
       if (!pending.has(frame.command_uuid)) return;
       if (frame.state === "queued" || frame.state === "started") {
         // Never step back: `queued` cannot follow `started`.
-        if (pending.get(frame.command_uuid) !== "started") pending.set(frame.command_uuid, frame.state);
+        if (pending.get(frame.command_uuid) !== "started")
+          pending.set(frame.command_uuid, frame.state);
       } else {
         // completed, cancelled or anything newer: the CLI is done with it.
         pending.delete(frame.command_uuid);
@@ -123,7 +126,12 @@ export function createTurnInput(prompt: string | AsyncIterable<SDKUserMessage> |
  */
 export function userMessage(text: string, attachments?: ChatImageAttachment[]): SDKUserMessage {
   if (!attachments?.length) {
-    return { type: "user", parent_tool_use_id: null, message: { role: "user", content: text }, session_id: "" };
+    return {
+      type: "user",
+      parent_tool_use_id: null,
+      message: { role: "user", content: text },
+      session_id: "",
+    };
   }
   const content = [
     ...(text ? [{ type: "text" as const, text }] : []),

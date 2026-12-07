@@ -11,9 +11,7 @@ import { useLocalCaptureSupport } from "../../voice/use-local-capture.js";
 import { AssociateRecordings } from "../voice/associate-recordings.js";
 import { LoginScreen } from "./login-screen.js";
 import { useVpnStatus } from "../../hooks/use-vpn-status.js";
-import { deriveConnectionIssue,
-  type ConnectionIssue,
-} from "../../lib/connection-issue.js";
+import { deriveConnectionIssue, type ConnectionIssue } from "../../lib/connection-issue.js";
 import { rebindPushSubscriptionAfterLogin } from "../../lib/push-registration.js";
 import { useNotificationZoneRefresh } from "../../hooks/use-notification-zone.js";
 import { formatBytes } from "../../lib/format-bytes.js";
@@ -44,22 +42,42 @@ export function ConnectionGate({ children }: { children: ReactNode }) {
   const auth = useStore(root.authLock.state);
   useEffect(() => root.localWorkFlow.attachGate(), [root]);
   const workFlow = useStore(root.localWorkFlow.state);
-  const account = useConnectionStore(s => s.accountKey);
+  const account = useConnectionStore((s) => s.accountKey);
   const [associationRoot, setAssociationRoot] = useState<BrainUiRoot | null>(null);
   useEffect(() => {
-    if (!account || vpnStatus !== "connected" || auth.phase !== "active" || workFlow.signingOut || workFlow.signingIn) return;
+    if (
+      !account ||
+      vpnStatus !== "connected" ||
+      auth.phase !== "active" ||
+      workFlow.signingOut ||
+      workFlow.signingIn
+    )
+      return;
     if (!root.localWorkFlow.hasSignIn()) return;
     let live = true;
     void (async () => {
       await root.partitions?.allowWritesAfterSignIn(account);
       const rows = await root.recordings?.list("unassigned");
       if (live && root.stores.connection.getState().accountKey === account) {
-        root.localWorkFlow.consumeSignIn(); if (rows?.some(r => r.state !== "recording")) setAssociationRoot(root);
+        root.localWorkFlow.consumeSignIn();
+        if (rows?.some((r) => r.state !== "recording")) setAssociationRoot(root);
       }
     })().catch(() => {});
-    return () => { live = false; };
-  }, [root, account, vpnStatus, auth.phase, workFlow.association, workFlow.signingOut, workFlow.signingIn]);
-  useLayoutEffect(() => { if (auth.phase === "locked") root.authLock.dropContext(); }, [root, auth.phase]);
+    return () => {
+      live = false;
+    };
+  }, [
+    root,
+    account,
+    vpnStatus,
+    auth.phase,
+    workFlow.association,
+    workFlow.signingOut,
+    workFlow.signingIn,
+  ]);
+  useLayoutEffect(() => {
+    if (auth.phase === "locked") root.authLock.dropContext();
+  }, [root, auth.phase]);
   const issue = deriveConnectionIssue({
     vpnStatus,
     handshakeFailures,
@@ -73,7 +91,9 @@ export function ConnectionGate({ children }: { children: ReactNode }) {
 
   const supported = useLocalCaptureSupport();
   const [captureRoot, setCaptureRoot] = useState<BrainUiRoot | null>(null);
-  const [controlled, setControlled] = useState(() => typeof navigator !== "undefined" && !!navigator.serviceWorker?.controller);
+  const [controlled, setControlled] = useState(
+    () => typeof navigator !== "undefined" && !!navigator.serviceWorker?.controller,
+  );
   useEffect(() => {
     const workers = navigator.serviceWorker;
     const update = () => setControlled(!!workers?.controller);
@@ -84,10 +104,15 @@ export function ConnectionGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (vpnStatus === "connected" && captureRoot !== root) setConnectedRoot(root);
   }, [vpnStatus, root, captureRoot]);
-  const canCapture = supported === true && root.partitions !== null && root.localCapture?.durable === true;
-  const localMode = captureRoot === root || (!everConnected && vpnStatus === "unreachable" && controlled && canCapture);
+  const canCapture =
+    supported === true && root.partitions !== null && root.localCapture?.durable === true;
+  const localMode =
+    captureRoot === root ||
+    (!everConnected && vpnStatus === "unreachable" && controlled && canCapture);
   const { successfulProbeCount, localStatus } = useVpnStatus(localMode);
-  useEffect(() => { if (localMode) setCaptureRoot(root); }, [root, localMode]);
+  useEffect(() => {
+    if (localMode) setCaptureRoot(root);
+  }, [root, localMode]);
 
   const pushRebind = useRef(newPushRebind());
 
@@ -137,15 +162,12 @@ export function ConnectionGate({ children }: { children: ReactNode }) {
         state.inFlight = false;
         state.retryReady = false;
         const delay = state.backoffMs;
-        state.backoffMs = Math.min(
-          state.backoffMs * 2,
-          MAX_PUSH_REBIND_BACKOFF_MS
-        );
+        state.backoffMs = Math.min(state.backoffMs * 2, MAX_PUSH_REBIND_BACKOFF_MS);
         state.retryTimer = setTimeout(() => {
           state.retryReady = true;
           state.retryTimer = undefined;
         }, delay);
-      }
+      },
     );
   }, [successfulProbeCount, vpnStatus, root, localMode]);
 
@@ -161,31 +183,59 @@ export function ConnectionGate({ children }: { children: ReactNode }) {
     if (issue === "capacity") {
       reportError(
         "WEBSOCKET_CAPACITY",
-        "The server refused the WebSocket because its connection limit was reached (close code 4008)."
+        "The server refused the WebSocket because its connection limit was reached (close code 4008).",
       );
     } else {
       reportError(
         "WEBSOCKET_REFUSED",
-        `The server is reachable and the session is valid, but it refused the WebSocket connection (close code ${lastCloseCode ?? 1006}).`
+        `The server is reachable and the session is valid, but it refused the WebSocket connection (close code ${lastCloseCode ?? 1006}).`,
       );
     }
   }, [issue, refused, lastCloseCode, reportError]);
 
   if (localMode) {
-    return <LocalCaptureScreen reachable={localStatus === "connected" || localStatus === "unauthorized" || localStatus === "forbidden"} onContinue={() => {
-      setCaptureRoot(null);
-      root.recheckVpn();
-      // Leaving the local screen is explicit. The next probe selects auth/chat.
-      root.stores.connection.getState().setVpnStatus("checking");
-    }} />;
+    return (
+      <LocalCaptureScreen
+        reachable={
+          localStatus === "connected" ||
+          localStatus === "unauthorized" ||
+          localStatus === "forbidden"
+        }
+        onContinue={() => {
+          setCaptureRoot(null);
+          root.recheckVpn();
+          // Leaving the local screen is explicit. The next probe selects auth/chat.
+          root.stores.connection.getState().setVpnStatus("checking");
+        }}
+      />
+    );
   }
 
   // Auth required (password mode) and no valid session: show the login screen,
   // even if we were connected before (an expired session must re-prompt).
-  if (workFlow.signingOut) return <div role="status" className="flex h-[100dvh] items-center justify-center bg-background text-foreground">Signing out…</div>;
+  if (workFlow.signingOut)
+    return (
+      <div
+        role="status"
+        className="flex h-[100dvh] items-center justify-center bg-background text-foreground"
+      >
+        Signing out…
+      </div>
+    );
   if (workFlow.signingIn) return <LoginScreen {...(workFlow.signInWarm ? { reauth: auth } : {})} />;
   if (auth.phase === "locked" || auth.phase === "restoring") {
-    return <LoginScreen reauth={auth} onLocalCapture={canCapture ? () => { if (root.authLock.state.getState().phase === "locked") setCaptureRoot(root); } : undefined} />;
+    return (
+      <LoginScreen
+        reauth={auth}
+        onLocalCapture={
+          canCapture
+            ? () => {
+                if (root.authLock.state.getState().phase === "locked") setCaptureRoot(root);
+              }
+            : undefined
+        }
+      />
+    );
   }
   if (issue === "unauthorized" && auth.phase !== "saving") {
     return <LoginScreen />;
@@ -199,10 +249,18 @@ export function ConnectionGate({ children }: { children: ReactNode }) {
           issue={issue}
         />
         {children}
-        {workFlow.notice && <p role="status" className="p-3 text-sm text-foreground">{workFlow.notice}</p>}
-        <div className="sr-only" aria-live="polite">{workFlow.associationNotice}</div>
+        {workFlow.notice && (
+          <p role="status" className="p-3 text-sm text-foreground">
+            {workFlow.notice}
+          </p>
+        )}
+        <div className="sr-only" aria-live="polite">
+          {workFlow.associationNotice}
+        </div>
         <LockedRecordingSize />
-        {associationRoot === root && <AssociateRecordings onClose={() => setAssociationRoot(null)} />}
+        {associationRoot === root && (
+          <AssociateRecordings onClose={() => setAssociationRoot(null)} />
+        )}
       </>
     );
   }
@@ -232,7 +290,11 @@ export function ConnectionGate({ children }: { children: ReactNode }) {
           {vpnStatus === "checking" && (
             <p className="text-sm text-muted-foreground">Connecting...</p>
           )}
-          {workFlow.notice && <p role="status" className="max-w-xs text-sm text-foreground">{workFlow.notice}</p>}
+          {workFlow.notice && (
+            <p role="status" className="max-w-xs text-sm text-foreground">
+              {workFlow.notice}
+            </p>
+          )}
 
           {vpnStatus === "forbidden" && (
             <>
@@ -253,7 +315,11 @@ export function ConnectionGate({ children }: { children: ReactNode }) {
               <p className="text-sm text-muted-foreground max-w-xs">
                 Check your connection and try again. Retrying automatically...
               </p>
-              {supported === false && <p className="text-sm text-muted-foreground max-w-xs">{LOCAL_CAPTURE_UNSUPPORTED}</p>}
+              {supported === false && (
+                <p className="text-sm text-muted-foreground max-w-xs">
+                  {LOCAL_CAPTURE_UNSUPPORTED}
+                </p>
+              )}
             </>
           )}
         </motion.div>
@@ -267,13 +333,7 @@ export function ConnectionGate({ children }: { children: ReactNode }) {
  * stays mounted and interactive; reconnection is automatic (VPN poll + WS
  * backoff both tighten while offline).
  */
-function OfflineBanner({
-  show,
-  issue,
-}: {
-  show: boolean;
-  issue: ConnectionIssue;
-}) {
+function OfflineBanner({ show, issue }: { show: boolean; issue: ConnectionIssue }) {
   const root = useBrainUiRoot();
   const message =
     issue === "forbidden"
@@ -307,7 +367,12 @@ function OfflineBanner({
             )}
             <span>{message}</span>
             {(issue === "refused" || issue === "capacity") && (
-              <TextButton tone="inherit" inline label="Retry now" onClick={root.connection.reconnectNow} />
+              <TextButton
+                tone="inherit"
+                inline
+                label="Retry now"
+                onClick={root.connection.reconnectNow}
+              />
             )}
             <span
               className="inline-block h-1.5 w-1.5 rounded-full bg-primary-mark"
@@ -327,10 +392,24 @@ function LockedRecordingSize() {
   const [bytes, setBytes] = useState(0);
   useEffect(() => {
     let current = true;
-    void root.partitions?.sizes("recording:chunk:").then((sizes) => {
-      if (current) setBytes(sizes.filter((s) => s.partition !== "unassigned" && s.partition !== `account:${key}`).reduce((n, s) => n + s.bytes, 0));
-    }).catch(() => {});
-    return () => { current = false; };
+    void root.partitions
+      ?.sizes("recording:chunk:")
+      .then((sizes) => {
+        if (current)
+          setBytes(
+            sizes
+              .filter((s) => s.partition !== "unassigned" && s.partition !== `account:${key}`)
+              .reduce((n, s) => n + s.bytes, 0),
+          );
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
   }, [root, key]);
-  return bytes > 0 ? <p data-locked-recordings className="text-xs text-muted-foreground">Locked recordings from another account · {formatBytes(bytes)}</p> : null;
+  return bytes > 0 ? (
+    <p data-locked-recordings className="text-xs text-muted-foreground">
+      Locked recordings from another account · {formatBytes(bytes)}
+    </p>
+  ) : null;
 }

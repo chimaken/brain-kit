@@ -1,9 +1,5 @@
 import React, { createContext } from "react";
-import {
-  classifyLink,
-  classifyMailto,
-  refusalSentence,
-} from "@schlessera/brain-ui-kit/links";
+import { classifyLink, classifyMailto, refusalSentence } from "@schlessera/brain-ui-kit/links";
 
 /**
  * A markdown link in prose, drawn so it shows where it goes (#551, D49).
@@ -29,9 +25,20 @@ export function ProseLink({ href, children }: { href: string; children?: React.R
 
   if (/^mailto:/i.test(href)) {
     const verdict = classifyMailto(href);
-    if (!verdict.ok) return <Withheld text={text === href ? verdict.shown : children} reason={refusalSentence(verdict)} />;
+    if (!verdict.ok)
+      return (
+        <Withheld
+          text={text === href ? verdict.shown : children}
+          reason={refusalSentence(verdict)}
+        />
+      );
     return (
-      <a href={verdict.href} rel="noopener noreferrer nofollow" referrerPolicy="no-referrer" className="bk-plink">
+      <a
+        href={verdict.href}
+        rel="noopener noreferrer nofollow"
+        referrerPolicy="no-referrer"
+        className="bk-plink"
+      >
         <Words>{children}</Words>
         {text === verdict.display ? null : <Suffix>{labelled(verdict.display)}</Suffix>}
         <span className="bk-sr"> , email</span>
@@ -40,7 +47,10 @@ export function ProseLink({ href, children }: { href: string; children?: React.R
   }
 
   const verdict = classifyLink(href);
-  if (!verdict.ok) return <Withheld text={text === href ? verdict.shown : children} reason={refusalSentence(verdict)} />;
+  if (!verdict.ok)
+    return (
+      <Withheld text={text === href ? verdict.shown : children} reason={refusalSentence(verdict)} />
+    );
   return (
     <a
       href={verdict.href}
@@ -95,16 +105,21 @@ function Withheld({ text, reason }: { text: React.ReactNode; reason: string }) {
  */
 export function sameDestination(
   text: string | undefined,
-  verdict: { href: string; host: string; path: string }
+  verdict: { href: string; host: string; path: string },
 ): boolean {
   if (text === undefined) return false;
-  return text === verdict.href || (verdict.path === "" && `${text}/` === verdict.href) || text === verdict.host;
+  return (
+    text === verdict.href ||
+    (verdict.path === "" && `${text}/` === verdict.href) ||
+    text === verdict.host
+  );
 }
 
 /** The children as one string, only when they are exactly one string. */
 function plainText(children: React.ReactNode): string | undefined {
   if (typeof children === "string") return children;
-  if (Array.isArray(children) && children.length === 1 && typeof children[0] === "string") return children[0];
+  if (Array.isArray(children) && children.length === 1 && typeof children[0] === "string")
+    return children[0];
   return undefined;
 }
 

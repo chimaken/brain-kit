@@ -19,10 +19,15 @@ export interface VoiceStateLabelProps {
 export function VoiceStateLabel(p: VoiceStateLabelProps) {
   return (
     <div className="bk-voice-label" data-voice-label="">
-      <span className={p.spin ? "bk-voice-label-icon bk-voice-spin" : "bk-voice-label-icon"} aria-hidden="true">
+      <span
+        className={p.spin ? "bk-voice-label-icon bk-voice-spin" : "bk-voice-label-icon"}
+        aria-hidden="true"
+      >
         <Icon icon={p.icon} size={13} strokeWidth={2.25} />
       </span>
-      <span aria-live={p.live} aria-atomic={p.live ? true : undefined} data-voice-word="">{p.word}</span>
+      <span aria-live={p.live} aria-atomic={p.live ? true : undefined} data-voice-word="">
+        {p.word}
+      </span>
       {p.meta ? <span className="bk-voice-label-meta">{p.meta}</span> : null}
     </div>
   );

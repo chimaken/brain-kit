@@ -9,12 +9,23 @@
  */
 
 /** The provider state `ApifyAuthority.status` reports (#3159). */
-export type ApifyProviderState = "disabled" | "authentication_required" | "configured" | "unavailable";
+export type ApifyProviderState =
+  | "disabled"
+  | "authentication_required"
+  | "configured"
+  | "unavailable";
 export type ApifyProviderReason =
-  | "not_enabled" | "policy_invalid"
-  | "token_missing" | "token_rejected" | "account_changed"
-  | "upstream_unreachable" | "upstream_incompatible";
-export interface ApifyAccountRead { id: string; username: string | null }
+  | "not_enabled"
+  | "policy_invalid"
+  | "token_missing"
+  | "token_rejected"
+  | "account_changed"
+  | "upstream_unreachable"
+  | "upstream_incompatible";
+export interface ApifyAccountRead {
+  id: string;
+  username: string | null;
+}
 export type ApifyPolicyMode = "deny" | "ask" | "allow";
 
 /** One standing grant from `apify.actor_grants`, with whether it can admit a run now. */
@@ -32,9 +43,17 @@ export interface ApifyGrantRead {
 
 /** The effective `apify.limits`, or null when the policy sets none (no run is admitted). */
 export interface ApifyLimitsRead {
-  run_usd: number; turn_usd: number; session_usd: number; day_usd: number;
-  max_runs_per_turn: number; max_requests_per_turn: number; max_concurrent_runs: number;
-  max_runtime_seconds: number; max_result_items: number; max_result_bytes: number; max_retention_seconds: number;
+  run_usd: number;
+  turn_usd: number;
+  session_usd: number;
+  day_usd: number;
+  max_runs_per_turn: number;
+  max_requests_per_turn: number;
+  max_concurrent_runs: number;
+  max_runtime_seconds: number;
+  max_result_items: number;
+  max_result_bytes: number;
+  max_retention_seconds: number;
 }
 
 export interface ApifyPolicyRead {
@@ -76,7 +95,16 @@ export interface ApifyUnresolvedRunRead {
   key: string;
   actor_id: string;
   build_number: string;
-  state: "dispatching" | "unknown" | "running" | "aborting" | "succeeded" | "failed" | "timed_out" | "aborted" | "refused";
+  state:
+    | "dispatching"
+    | "unknown"
+    | "running"
+    | "aborting"
+    | "succeeded"
+    | "failed"
+    | "timed_out"
+    | "aborted"
+    | "refused";
   abort: "requested" | "confirmed" | "unresolved" | null;
   cost_basis: "reserved" | "events" | "unknown" | "operator" | "none";
   reserved_usd: number;
@@ -127,7 +155,15 @@ export type ApifyPolicyChange =
   | { enabled: boolean }
   | { discovery: ApifyPolicyMode }
   | { actors: ApifyPolicyMode }
-  | { remove_grant: { account_id: string; actor_id: string; build_number: string; profile_id: string; expires_at: string } };
+  | {
+      remove_grant: {
+        account_id: string;
+        actor_id: string;
+        build_number: string;
+        profile_id: string;
+        expires_at: string;
+      };
+    };
 
 export interface ApifyPolicyProposalRead {
   turn_id: string;

@@ -84,14 +84,31 @@ export interface TrackerEvidence {
   settled: boolean;
 }
 
-export function emptyEvidence(revision: number | null = null, stored: TrackerEvidence["stored"] = null): TrackerEvidence {
-  return { revision, ahead: false, latest: null, behind: null, past: [], pending: [], rolledBack: false, stored, unavailable: null, settled: false };
+export function emptyEvidence(
+  revision: number | null = null,
+  stored: TrackerEvidence["stored"] = null,
+): TrackerEvidence {
+  return {
+    revision,
+    ahead: false,
+    latest: null,
+    behind: null,
+    past: [],
+    pending: [],
+    rolledBack: false,
+    stored,
+    unavailable: null,
+    settled: false,
+  };
 }
 
 /** What a page knows about a tracked session before anything has answered: its stored record. */
 export function evidenceFromRecord(record: TrackerRecord | undefined): TrackerEvidence {
   if (!record) return emptyEvidence();
-  const stored = record.requestId !== null || record.turnId !== null ? { requestId: record.requestId, turnId: record.turnId } : null;
+  const stored =
+    record.requestId !== null || record.turnId !== null
+      ? { requestId: record.requestId, turnId: record.turnId }
+      : null;
   return emptyEvidence(record.revision, stored);
 }
 
@@ -139,14 +156,23 @@ export function trackerEventsForFrame(msg: ServerMessage): TrackerLiveEvent[] {
       return [{ kind: "running", turnId, requestId: null }];
     case "tool_approval_request":
       return turnId
-        ? [{ kind: "running", turnId, requestId: null }, { kind: "pending", entry: { kind: "approval", requestId: msg.toolUseId, turnId } }]
+        ? [
+            { kind: "running", turnId, requestId: null },
+            { kind: "pending", entry: { kind: "approval", requestId: msg.toolUseId, turnId } },
+          ]
         : [{ kind: "running", turnId, requestId: null }];
     case "ask_user_request":
     case "ask_user_list_request":
     case "ask_user_rank_request":
     case "ask_user_form_request":
       return turnId
-        ? [{ kind: "running", turnId, requestId: null }, { kind: "pending", entry: { kind: ASK_KIND[msg.type]!, requestId: msg.requestId, turnId } }]
+        ? [
+            { kind: "running", turnId, requestId: null },
+            {
+              kind: "pending",
+              entry: { kind: ASK_KIND[msg.type]!, requestId: msg.requestId, turnId },
+            },
+          ]
         : [{ kind: "running", turnId, requestId: null }];
     case "tool_result":
       return [{ kind: "settled", requestId: msg.toolUseId }];
@@ -155,18 +181,26 @@ export function trackerEventsForFrame(msg: ServerMessage): TrackerLiveEvent[] {
       // a follow-up handed to the agent is its turn running, and the
       // newest one still waiting is the session's latest accepted work.
       const events: TrackerLiveEvent[] = [];
-      if (msg.started) events.push({ kind: "running", turnId: msg.started.turnId, requestId: msg.started.requestId ?? null, dispatch: true });
+      if (msg.started)
+        events.push({
+          kind: "running",
+          turnId: msg.started.turnId,
+          requestId: msg.started.requestId ?? null,
+          dispatch: true,
+        });
       const newest = msg.followUps.at(-1);
-      if (newest) events.push({ kind: "queued", requestId: newest.requestId ?? null, reported: true });
+      if (newest)
+        events.push({ kind: "queued", requestId: newest.requestId ?? null, reported: true });
       return events;
     }
     case "ask_answer_receipt":
       // Accepted or closed, the question is no longer waiting on anyone;
       // a refused submission leaves it waiting for a valid answer.
-      return msg.state === "pending" || msg.reason === "refused" ? [] : [{ kind: "settled", requestId: msg.requestId }];
+      return msg.state === "pending" || msg.reason === "refused"
+        ? []
+        : [{ kind: "settled", requestId: msg.requestId }];
     case "result": {
-      const outcome: ActivitySpanOutcome =
-        msg.outcome ?? (msg.isError ? "error" : "success");
+      const outcome: ActivitySpanOutcome = msg.outcome ?? (msg.isError ? "error" : "success");
       return [{ kind: "terminal", turnId, outcome }];
     }
     default:
@@ -179,7 +213,11 @@ export function isWork(events: readonly TrackerLiveEvent[]): boolean {
   return events.some((e) => e.kind === "queued" || e.kind === "running" || e.kind === "pending");
 }
 
-function fresh(requestId: string | null, turnId: string | null, state: "queued" | "running"): SessionRecoveryLatest {
+function fresh(
+  requestId: string | null,
+  turnId: string | null,
+  state: "queued" | "running",
+): SessionRecoveryLatest {
   return { requestId, turnId, state, outcome: null, startedAt: null, endedAt: null };
 }
 
@@ -188,14 +226,32 @@ function fresh(requestId: string | null, turnId: string | null, state: "queued" 
 const PAST_TURNS = 16;
 
 /** `past` after `latest` moves from `previous` to `next`. */
-function superseded(past: string[], previous: SessionRecoveryLatest | null, next: SessionRecoveryLatest): string[] {
+function superseded(
+  past: string[],
+  previous: SessionRecoveryLatest | null,
+  next: SessionRecoveryLatest,
+): string[] {
   const old = previous?.turnId ?? null;
   if (old === null || old === next.turnId || past.includes(old)) return past;
   return [...past, old].slice(-PAST_TURNS);
 }
 
-function proven(evidence: TrackerEvidence, latest: SessionRecoveryLatest, ahead: boolean, behind = evidence.behind): TrackerEvidence {
-  return { ...evidence, latest, ahead, behind, past: superseded(evidence.past, evidence.latest, latest), rolledBack: false, unavailable: null, settled: true };
+function proven(
+  evidence: TrackerEvidence,
+  latest: SessionRecoveryLatest,
+  ahead: boolean,
+  behind = evidence.behind,
+): TrackerEvidence {
+  return {
+    ...evidence,
+    latest,
+    ahead,
+    behind,
+    past: superseded(evidence.past, evidence.latest, latest),
+    rolledBack: false,
+    unavailable: null,
+    settled: true,
+  };
 }
 
 /**
@@ -203,7 +259,10 @@ function proven(evidence: TrackerEvidence, latest: SessionRecoveryLatest, ahead:
  * queued → running → terminal, and a terminal state never reverts. A newer
  * accepted request replaces `latest`, and a known old outcome never masks it.
  */
-export function applyLiveEvent(evidence: TrackerEvidence, event: TrackerLiveEvent): TrackerEvidence {
+export function applyLiveEvent(
+  evidence: TrackerEvidence,
+  event: TrackerLiveEvent,
+): TrackerEvidence {
   const latest = evidence.latest;
   switch (event.kind) {
     case "queued": {
@@ -215,15 +274,26 @@ export function applyLiveEvent(evidence: TrackerEvidence, event: TrackerLiveEven
       // Late frames of the turn running now belong to it, not to this
       // request; a request queued behind another queued one waits behind
       // the same turn.
-      const behind = latest?.state === "running" ? latest.turnId : latest?.state === "queued" ? evidence.behind : null;
+      const behind =
+        latest?.state === "running"
+          ? latest.turnId
+          : latest?.state === "queued"
+            ? evidence.behind
+            : null;
       return proven(evidence, fresh(event.requestId, null, "queued"), true, behind);
     }
     case "running": {
       const { turnId, requestId } = event;
       // A late frame of a turn already superseded.
-      if (turnId !== null && turnId !== latest?.turnId && evidence.past.includes(turnId)) return evidence;
+      if (turnId !== null && turnId !== latest?.turnId && evidence.past.includes(turnId))
+        return evidence;
       if (!latest) return proven(evidence, { ...fresh(requestId, turnId, "running") }, true, null);
-      if (latest.state === "unknown" && latest.turnId === null && latest.requestId !== null && requestId !== latest.requestId) {
+      if (
+        latest.state === "unknown" &&
+        latest.turnId === null &&
+        latest.requestId !== null &&
+        requestId !== latest.requestId
+      ) {
         // The latest request's fate is unknown. A frame naming no request
         // may be an earlier turn still running (a reconnect announces it
         // that way), and one naming another request may be an older queued
@@ -239,18 +309,29 @@ export function applyLiveEvent(evidence: TrackerEvidence, event: TrackerLiveEven
         // turn known not to be its dispatch.
         if (latest.requestId !== null) {
           if (requestId !== latest.requestId) return evidence;
-        } else if (requestId === null && (turnId === null || turnId === evidence.behind || (evidence.behind === null && !event.dispatch))) {
+        } else if (
+          requestId === null &&
+          (turnId === null ||
+            turnId === evidence.behind ||
+            (evidence.behind === null && !event.dispatch))
+        ) {
           // With no turn known to be running ahead of it, only a dispatch
           // proves its turn: any other frame may be an older turn's.
           return evidence;
         }
-        return proven(evidence, { ...latest, turnId, state: "running", requestId: latest.requestId ?? requestId }, evidence.ahead, null);
+        return proven(
+          evidence,
+          { ...latest, turnId, state: "running", requestId: latest.requestId ?? requestId },
+          evidence.ahead,
+          null,
+        );
       }
       const sameTurn = turnId !== null && latest.turnId === turnId;
       if (sameTurn) {
         if (latest.state === "terminal") return evidence;
         // The turn is live now: that also answers a failed or rolled-back read.
-        if (latest.state === "running" && !evidence.unavailable && !evidence.rolledBack) return evidence;
+        if (latest.state === "running" && !evidence.unavailable && !evidence.rolledBack)
+          return evidence;
         return proven(evidence, { ...latest, state: "running" }, evidence.ahead, null);
       }
       if (turnId === null) {
@@ -260,7 +341,11 @@ export function applyLiveEvent(evidence: TrackerEvidence, event: TrackerLiveEven
         if (latest.state !== "terminal" && latest.state !== "unknown") return evidence;
         return proven(evidence, fresh(requestId, null, "running"), true, null);
       }
-      if (latest.state === "running" && latest.turnId === null && (requestId === null || requestId === latest.requestId)) {
+      if (
+        latest.state === "running" &&
+        latest.turnId === null &&
+        (requestId === null || requestId === latest.requestId)
+      ) {
         // The same run, now named.
         return proven(evidence, { ...latest, turnId }, evidence.ahead, null);
       }
@@ -268,25 +353,48 @@ export function applyLiveEvent(evidence: TrackerEvidence, event: TrackerLiveEven
       return proven(evidence, fresh(requestId, turnId, "running"), true, null);
     }
     case "terminal": {
-      const pending = event.turnId === null ? evidence.pending : evidence.pending.filter((p) => p.turnId !== event.turnId);
+      const pending =
+        event.turnId === null
+          ? evidence.pending
+          : evidence.pending.filter((p) => p.turnId !== event.turnId);
       const next = pending === evidence.pending ? evidence : { ...evidence, pending };
       if (!latest) {
         // A restored tracker's own turn ending is proof, before any read.
         const stored = evidence.stored;
         if (!stored || stored.turnId === null || stored.turnId !== event.turnId) return next;
-        return proven(next, { ...fresh(stored.requestId, stored.turnId, "running"), state: "terminal", outcome: event.outcome }, next.ahead);
+        return proven(
+          next,
+          {
+            ...fresh(stored.requestId, stored.turnId, "running"),
+            state: "terminal",
+            outcome: event.outcome,
+          },
+          next.ahead,
+        );
       }
       if (latest.state === "terminal" || latest.state === "queued") return next;
       if (latest.turnId !== event.turnId) return next;
-      return proven(next, { ...latest, state: "terminal", outcome: event.outcome, endedAt: null }, next.ahead);
+      return proven(
+        next,
+        { ...latest, state: "terminal", outcome: event.outcome, endedAt: null },
+        next.ahead,
+      );
     }
     case "pending": {
       if (evidence.pending.some((p) => p.requestId === event.entry.requestId)) return evidence;
-      return { ...evidence, pending: [...evidence.pending, event.entry], unavailable: null, settled: true };
+      return {
+        ...evidence,
+        pending: [...evidence.pending, event.entry],
+        unavailable: null,
+        settled: true,
+      };
     }
     case "settled": {
       if (!evidence.pending.some((p) => p.requestId === event.requestId)) return evidence;
-      return { ...evidence, pending: evidence.pending.filter((p) => p.requestId !== event.requestId) };
+      return {
+        ...evidence,
+        pending: evidence.pending.filter((p) => p.requestId !== event.requestId),
+      };
     }
   }
 }
@@ -298,10 +406,17 @@ function sameRequest(a: SessionRecoveryLatest, b: SessionRecoveryLatest): boolea
 }
 
 /** One request, two observations: keep whichever is further along. */
-function forward(current: SessionRecoveryLatest, snapshot: SessionRecoveryLatest): SessionRecoveryLatest {
+function forward(
+  current: SessionRecoveryLatest,
+  snapshot: SessionRecoveryLatest,
+): SessionRecoveryLatest {
   if (current.state === "terminal") return snapshot.state === "terminal" ? snapshot : current;
   if (snapshot.state === "queued" && current.state === "running") return current;
-  return { ...snapshot, turnId: snapshot.turnId ?? current.turnId, requestId: snapshot.requestId ?? current.requestId };
+  return {
+    ...snapshot,
+    turnId: snapshot.turnId ?? current.turnId,
+    requestId: snapshot.requestId ?? current.requestId,
+  };
 }
 
 /**
@@ -310,23 +425,49 @@ function forward(current: SessionRecoveryLatest, snapshot: SessionRecoveryLatest
  * the tracker `unknown` rather than showing the older state. `pending` is
  * replaced whole, since the host lists what is live now.
  */
-export function applySnapshot(evidence: TrackerEvidence, recovery: SessionRecovery): TrackerEvidence {
+export function applySnapshot(
+  evidence: TrackerEvidence,
+  recovery: SessionRecovery,
+): TrackerEvidence {
   const base = { ...evidence, pending: recovery.pending, unavailable: null, settled: true };
   const seen = evidence.revision;
   // A contradicted snapshot proves nothing, its pending list included, and
   // the host it came from no longer vouches for what was pending before:
   // until a live frame or a consistent read says otherwise, nothing is.
-  const rolledBack: TrackerEvidence = { ...evidence, pending: [], unavailable: null, settled: true, rolledBack: true };
+  const rolledBack: TrackerEvidence = {
+    ...evidence,
+    pending: [],
+    unavailable: null,
+    settled: true,
+    rolledBack: true,
+  };
   if (seen !== null && recovery.revision < seen) return rolledBack;
   const latest = evidence.latest;
-  if (!latest && seen !== null && recovery.revision === seen && evidence.stored && !sameRequest({ ...recovery.latest, ...evidence.stored }, recovery.latest)) {
+  if (
+    !latest &&
+    seen !== null &&
+    recovery.revision === seen &&
+    evidence.stored &&
+    !sameRequest({ ...recovery.latest, ...evidence.stored }, recovery.latest)
+  ) {
     return rolledBack;
   }
   if (seen === null || recovery.revision > seen || !latest) {
     // The first snapshot to count work the frames already showed: the
     // request still only moves forward.
-    const next = latest && sameRequest(latest, recovery.latest) ? forward(latest, recovery.latest) : recovery.latest;
-    return { ...base, revision: recovery.revision, latest: next, ahead: false, behind: null, past: latest ? superseded(evidence.past, latest, next) : evidence.past, rolledBack: false };
+    const next =
+      latest && sameRequest(latest, recovery.latest)
+        ? forward(latest, recovery.latest)
+        : recovery.latest;
+    return {
+      ...base,
+      revision: recovery.revision,
+      latest: next,
+      ahead: false,
+      behind: null,
+      past: latest ? superseded(evidence.past, latest, next) : evidence.past,
+      rolledBack: false,
+    };
   }
   // Equal revision.
   if (sameRequest(latest, recovery.latest)) {
@@ -340,8 +481,16 @@ export function applySnapshot(evidence: TrackerEvidence, recovery: SessionRecove
 }
 
 /** A read that gave no envelope (D52 §6). Unauthorized drops what was pending. */
-export function applyUnavailable(evidence: TrackerEvidence, reason: SessionRecoveryUnavailable): TrackerEvidence {
-  return { ...evidence, unavailable: reason, settled: true, ...(reason === "unauthorized" ? { pending: [] } : {}) };
+export function applyUnavailable(
+  evidence: TrackerEvidence,
+  reason: SessionRecoveryUnavailable,
+): TrackerEvidence {
+  return {
+    ...evidence,
+    unavailable: reason,
+    settled: true,
+    ...(reason === "unauthorized" ? { pending: [] } : {}),
+  };
 }
 
 /** States, in display order (D52 §4). */
@@ -393,7 +542,10 @@ interface TrackerContext {
 }
 
 /** The key a seen observation must match: the latest turn and its revision. */
-export function seenKey(record: TrackerRecord, evidence: TrackerEvidence): { turnId: string; revision: number } | null {
+export function seenKey(
+  record: TrackerRecord,
+  evidence: TrackerEvidence,
+): { turnId: string; revision: number } | null {
   // After a rollback the latest turn is not known: nothing can be seen,
   // and nothing seen before still clears it.
   if (evidence.rolledBack) return null;
@@ -410,11 +562,20 @@ export function seenKey(record: TrackerRecord, evidence: TrackerEvidence): { tur
  */
 export function isCleared(record: TrackerRecord, evidence: TrackerEvidence): boolean {
   const key = seenKey(record, evidence);
-  return !!record.seen && !!key && record.seen.turnId === key.turnId && record.seen.revision <= key.revision;
+  return (
+    !!record.seen &&
+    !!key &&
+    record.seen.turnId === key.turnId &&
+    record.seen.revision <= key.revision
+  );
 }
 
 /** One tracker's state, from evidence only (D52 §4's table). */
-export function deriveTrackerView(record: TrackerRecord, evidence: TrackerEvidence, context: TrackerContext): TrackerView {
+export function deriveTrackerView(
+  record: TrackerRecord,
+  evidence: TrackerEvidence,
+  context: TrackerContext,
+): TrackerView {
   const latest = evidence.latest;
   const view: TrackerView = {
     sessionId: record.sessionId,
@@ -432,13 +593,23 @@ export function deriveTrackerView(record: TrackerRecord, evidence: TrackerEviden
     settled: evidence.settled,
   };
   if (evidence.pending.length > 0) {
-    return { ...view, state: "needs_you", pendingKind: evidence.pending.some((p) => p.kind === "approval") ? "approval" : "question" };
+    return {
+      ...view,
+      state: "needs_you",
+      pendingKind: evidence.pending.some((p) => p.kind === "approval") ? "approval" : "question",
+    };
   }
-  if (latest?.state === "terminal" && isFailureOutcome(latest.outcome) && !evidence.rolledBack && !evidence.unavailable) {
+  if (
+    latest?.state === "terminal" &&
+    isFailureOutcome(latest.outcome) &&
+    !evidence.rolledBack &&
+    !evidence.unavailable
+  ) {
     return { ...view, state: "failed", outcome: latest.outcome };
   }
   if (context.unconfirmed) return { ...view, state: "unconfirmed" };
-  if (evidence.unavailable) return { ...view, state: "cant_check", cantCheck: evidence.unavailable };
+  if (evidence.unavailable)
+    return { ...view, state: "cant_check", cantCheck: evidence.unavailable };
   if (evidence.rolledBack) return { ...view, state: "unknown" };
   if (!latest) {
     return {
@@ -455,7 +626,8 @@ export function deriveTrackerView(record: TrackerRecord, evidence: TrackerEviden
     case "unknown":
       return { ...view, state: "unknown" };
     case "terminal":
-      if (latest.outcome === "cancelled" || latest.outcome === "denied") return { ...view, state: "cancelled", outcome: latest.outcome };
+      if (latest.outcome === "cancelled" || latest.outcome === "denied")
+        return { ...view, state: "cancelled", outcome: latest.outcome };
       return { ...view, state: "done", outcome: latest.outcome };
   }
 }
@@ -503,26 +675,44 @@ const CANT_CHECK_LINE: Record<TrackerCantCheck, string | null> = {
  * second line. Times come only from the host's `startedAt` / `endedAt`;
  * without them nothing is printed.
  */
-export function trackerWords(view: TrackerView, now: number): { word: string; detail: string | null } {
+export function trackerWords(
+  view: TrackerView,
+  now: number,
+): { word: string; detail: string | null } {
   switch (view.state) {
     case "needs_you":
       return { word: "needs you", detail: view.pendingKind };
     case "failed":
-      return { word: FAILED_WORD[view.outcome!] ?? "failed", detail: view.endedAt !== null ? `ended ${clockTime(view.endedAt)}` : null };
+      return {
+        word: FAILED_WORD[view.outcome!] ?? "failed",
+        detail: view.endedAt !== null ? `ended ${clockTime(view.endedAt)}` : null,
+      };
     case "unconfirmed":
       return { word: "unconfirmed", detail: "didn't hear back" };
     case "running":
-      return { word: view.startedAt !== null ? `running · ${age(now - view.startedAt)}` : "running", detail: null };
+      return {
+        word: view.startedAt !== null ? `running · ${age(now - view.startedAt)}` : "running",
+        detail: null,
+      };
     case "queued":
       return { word: view.queueNote ? "queued · busy" : "queued", detail: view.queueNote };
     case "unknown":
       return { word: "unknown", detail: "host can't confirm the latest turn" };
     case "cant_check":
-      return { word: "can't check", detail: view.cantCheck ? CANT_CHECK_LINE[view.cantCheck] : null };
+      return {
+        word: "can't check",
+        detail: view.cantCheck ? CANT_CHECK_LINE[view.cantCheck] : null,
+      };
     case "done":
-      return { word: view.endedAt !== null ? `done · ${age(now - view.endedAt)}` : "done", detail: view.endedAt !== null ? `finished ${clockTime(view.endedAt)}` : null };
+      return {
+        word: view.endedAt !== null ? `done · ${age(now - view.endedAt)}` : "done",
+        detail: view.endedAt !== null ? `finished ${clockTime(view.endedAt)}` : null,
+      };
     case "cancelled":
-      return { word: view.outcome === "denied" ? "denied" : "cancelled", detail: view.endedAt !== null ? `ended ${clockTime(view.endedAt)}` : null };
+      return {
+        word: view.outcome === "denied" ? "denied" : "cancelled",
+        detail: view.endedAt !== null ? `ended ${clockTime(view.endedAt)}` : null,
+      };
   }
 }
 
@@ -536,9 +726,11 @@ export interface TrackerSet {
   records: Record<string, TrackerRecord>;
 }
 
-const isId = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 512;
+const isId = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= 512;
 const isIdOrNull = (value: unknown): value is string | null => value === null || isId(value);
-const isRevision = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+const isRevision = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 function parseRecord(value: unknown): TrackerRecord | null {
   if (!value || typeof value !== "object") return null;
@@ -549,10 +741,24 @@ function parseRecord(value: unknown): TrackerRecord | null {
   let seen: TrackerSeen | null = null;
   if (r.seen !== null) {
     const s = r.seen as Record<string, unknown> | undefined;
-    if (!s || typeof s !== "object" || !isId(s.turnId) || !isRevision(s.revision) || (s.basis !== "proof" && s.basis !== "acknowledged")) return null;
+    if (
+      !s ||
+      typeof s !== "object" ||
+      !isId(s.turnId) ||
+      !isRevision(s.revision) ||
+      (s.basis !== "proof" && s.basis !== "acknowledged")
+    )
+      return null;
     seen = { turnId: s.turnId, revision: s.revision, basis: s.basis };
   }
-  return { sessionId: r.sessionId, requestId: r.requestId, turnId: r.turnId, revision: r.revision, leftAt: r.leftAt, seen };
+  return {
+    sessionId: r.sessionId,
+    requestId: r.requestId,
+    turnId: r.turnId,
+    revision: r.revision,
+    leftAt: r.leftAt,
+    seen,
+  };
 }
 
 /** Read a stored set. Anything malformed, or from another version, reads as empty or is skipped. */
@@ -560,7 +766,11 @@ export function parseTrackerSet(raw: string | null): TrackerSet {
   const empty: TrackerSet = { principalKey: null, records: {} };
   if (!raw) return empty;
   let value: unknown;
-  try { value = JSON.parse(raw); } catch { return empty; }
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return empty;
+  }
   if (!value || typeof value !== "object") return empty;
   const v = value as Record<string, unknown>;
   if (v.v !== 1 || !Array.isArray(v.trackers) || !isIdOrNull(v.principalKey ?? null)) return empty;
@@ -573,5 +783,9 @@ export function parseTrackerSet(raw: string | null): TrackerSet {
 }
 
 export function serializeTrackerSet(set: TrackerSet): string {
-  return JSON.stringify({ v: 1, principalKey: set.principalKey, trackers: Object.values(set.records) });
+  return JSON.stringify({
+    v: 1,
+    principalKey: set.principalKey,
+    trackers: Object.values(set.records),
+  });
 }

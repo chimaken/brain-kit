@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 export function registeredResponseDeadline() {
   const source=readFileSync(new URL("../../src/server/io.ts",import.meta.url),"utf8").split("\n");
   const registration="timer=setTimeout(()=>controller.abort(),this.config.timeoutMs)";
-  const sites=source.flatMap((line,index)=>line.includes(registration) ? [index+1] : []);
+  const sites=source.flatMap((line,index)=>line.replace(/\s/g,"").includes(registration) ? [index+1] : []);
   assert.equal(sites.length,1,"GEO_ONE_RESPONSE_DEADLINE_OWNER");
   const owner=`io.ts:${sites[0]}:`;
   const setDescriptor=Object.getOwnPropertyDescriptor(globalThis,"setTimeout")!;

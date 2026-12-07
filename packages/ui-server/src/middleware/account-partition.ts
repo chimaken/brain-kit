@@ -34,7 +34,9 @@ const SEED_KEY = "account.partitionSeed";
 const SEED_PATTERN = /^[0-9a-f]{64}$/;
 
 function readSeed(db: Database): string | null {
-  const row = db.query("SELECT value FROM settings WHERE key = ?").get(SEED_KEY) as { value: string } | null;
+  const row = db.query("SELECT value FROM settings WHERE key = ?").get(SEED_KEY) as {
+    value: string;
+  } | null;
   if (!row) return null;
   try {
     const value: unknown = JSON.parse(row.value);
@@ -48,16 +50,18 @@ function readSeed(db: Database): string | null {
 export function accountPartitionSeed(db: Database): string {
   const existing = readSeed(db);
   if (existing) return existing;
-  return db.transaction(() => {
-    const raced = readSeed(db);
-    if (raced) return raced;
-    const seed = randomBytes(32).toString("hex");
-    db.query(
-      `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`
-    ).run(SEED_KEY, JSON.stringify(seed), Date.now());
-    return seed;
-  }).immediate();
+  return db
+    .transaction(() => {
+      const raced = readSeed(db);
+      if (raced) return raced;
+      const seed = randomBytes(32).toString("hex");
+      db.query(
+        `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      ).run(SEED_KEY, JSON.stringify(seed), Date.now());
+      return seed;
+    })
+    .immediate();
 }
 
 /** Which account a principal is, for partitioning; null for one that must never hold a partition. */
@@ -69,7 +73,12 @@ export function accountScope(principal: Principal, authMode: AuthMode): string |
 }
 
 // A record keeps who made it, not the auth mode it was made under.
-const EVERY_AUTH_MODE: Record<AuthMode, true> = { password: true, tailscale: true, proxy: true, none: true };
+const EVERY_AUTH_MODE: Record<AuthMode, true> = {
+  password: true,
+  tailscale: true,
+  proxy: true,
+  none: true,
+};
 
 /**
  * The account a principal is in every auth mode, or null when it has none
@@ -79,7 +88,9 @@ const EVERY_AUTH_MODE: Record<AuthMode, true> = { password: true, tailscale: tru
  * has none, so each of those stays only itself.
  */
 export function durableAccount(principal: Principal): string | null {
-  const scopes = new Set((Object.keys(EVERY_AUTH_MODE) as AuthMode[]).map(mode => accountScope(principal, mode)));
+  const scopes = new Set(
+    (Object.keys(EVERY_AUTH_MODE) as AuthMode[]).map((mode) => accountScope(principal, mode)),
+  );
   const [only] = scopes;
   return scopes.size === 1 && only !== undefined ? only : null;
 }
@@ -92,19 +103,29 @@ const DURABLE_ACCOUNTS: ReadonlySet<string> = new Set(["owner"]);
  * server writes it (#3962): read from that principal's own row, never taken
  * from a request, a client or a model. Null for an unknown principal.
  */
-export function principalAccount(db: Database, principalId: string | null | undefined): string | null {
+export function principalAccount(
+  db: Database,
+  principalId: string | null | undefined,
+): string | null {
   const principal = principalId ? resolvePrincipal(db, principalId) : null;
   return principal ? durableAccount(principal) : null;
 }
 
 /** A stored record's principal, with the durable account written beside it. */
-export interface AccountRecord { principalId: string | null | undefined; account: string | null | undefined }
+export interface AccountRecord {
+  principalId: string | null | undefined;
+  account: string | null | undefined;
+}
 /** A bare id is a principal with no stored evidence: a caller, or a legacy record. */
 export type AccountParty = AccountRecord | string | null | undefined;
 
 /** What a party proves about its account; null when it is missing or its evidence is corrupt or contradictory. */
-function accountEvidence(db: Database, party: AccountParty): { id: string; account: string | null } | null {
-  const { principalId: id, account: stored } = typeof party === "object" && party !== null ? party : { principalId: party, account: null };
+function accountEvidence(
+  db: Database,
+  party: AccountParty,
+): { id: string; account: string | null } | null {
+  const { principalId: id, account: stored } =
+    typeof party === "object" && party !== null ? party : { principalId: party, account: null };
   if (!id) return null;
   if (stored !== null && stored !== undefined && !DURABLE_ACCOUNTS.has(stored)) return null;
   const principal = resolvePrincipal(db, id);
@@ -134,7 +155,8 @@ function accountEvidence(db: Database, party: AccountParty): { id: string; accou
  * and proves its account only by its own current row.
  */
 export function sameAccount(db: Database, bound: AccountParty, principal: AccountParty): boolean {
-  const a = accountEvidence(db, bound), b = accountEvidence(db, principal);
+  const a = accountEvidence(db, bound),
+    b = accountEvidence(db, principal);
   if (!a || !b) return false;
   if (a.id === b.id) return true;
   return a.account !== null && a.account === b.account;
@@ -153,7 +175,12 @@ export function deriveAccountPartitionKey(seed: string, root: string, scope: str
 }
 
 /** The key for each request's principal, on one host: the seed is read once. */
-export function createAccountPartitionKeys(db: Database, brainPath: string, authMode: AuthMode, hostSeed?: string) {
+export function createAccountPartitionKeys(
+  db: Database,
+  brainPath: string,
+  authMode: AuthMode,
+  hostSeed?: string,
+) {
   let root: string | null = null;
   let seed: string | null = hostSeed ?? null;
   return (principal: Principal | undefined): string | null => {
@@ -161,7 +188,11 @@ export function createAccountPartitionKeys(db: Database, brainPath: string, auth
     const scope = accountScope(principal, authMode);
     if (scope === null) return null;
     if (root === null) {
-      try { root = realpathSync(brainPath); } catch { root = resolve(brainPath); }
+      try {
+        root = realpathSync(brainPath);
+      } catch {
+        root = resolve(brainPath);
+      }
     }
     seed ??= accountPartitionSeed(db);
     return deriveAccountPartitionKey(seed, root, scope);

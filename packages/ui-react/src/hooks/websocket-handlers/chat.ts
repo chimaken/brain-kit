@@ -1,4 +1,8 @@
-import { FIRST_PARTY_FAILURE_CLASSES, HOST_TIMEOUT_OUTCOME_DETAIL, hostStopFromOutcomeDetail } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  FIRST_PARTY_FAILURE_CLASSES,
+  HOST_TIMEOUT_OUTCOME_DETAIL,
+  hostStopFromOutcomeDetail,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { hostStopToolOutput } from "../../lib/host-stop.js";
 import { unownedReplyIndex } from "../../stores/chat-slices/turn-reply.js";
 import { ASK_USER_FORM_INPUT_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
@@ -13,7 +17,12 @@ import type {
   SessionHistoryMessage,
   TurnFailure,
 } from "@schlessera/brain-ui-sdk/protocol";
-import { isAskUserFormTool, isAskUserListTool, isAskUserRankTool, isAskUserTool } from "../../lib/tool-names.js";
+import {
+  isAskUserFormTool,
+  isAskUserListTool,
+  isAskUserRankTool,
+  isAskUserTool,
+} from "../../lib/tool-names.js";
 import { replayedStatsSections } from "../../lib/stats/context-text.js";
 import type { ServerMessageHandlerMap } from "./types.js";
 
@@ -48,13 +57,11 @@ function historyId() {
 function convertHistoryMessage(msg: SessionHistoryMessage): ChatMessage {
   // Fallback for history without chronological parts: synthesize the legacy
   // grouped order (thinking, tools, text).
-  const parts =
-    msg.parts ??
-    [
-      ...(msg.thinking ? [{ kind: "thinking", text: msg.thinking } as const] : []),
-      ...msg.toolCalls.map((_, i) => ({ kind: "tool", toolIndex: i }) as const),
-      ...(msg.content ? [{ kind: "text", text: msg.content } as const] : []),
-    ];
+  const parts = msg.parts ?? [
+    ...(msg.thinking ? [{ kind: "thinking", text: msg.thinking } as const] : []),
+    ...msg.toolCalls.map((_, i) => ({ kind: "tool", toolIndex: i }) as const),
+    ...(msg.content ? [{ kind: "text", text: msg.content } as const] : []),
+  ];
   const askUserExchanges = reconstructAskUserExchanges(msg.toolCalls);
   return {
     id: historyId(),
@@ -82,16 +89,22 @@ function convertHistoryMessage(msg: SessionHistoryMessage): ChatMessage {
     // Absent means typed: an older host never sends it, and a newer one
     // leaves it off typed messages.
     ...(msg.role === "user" ? { source: msg.source ?? "typed" } : {}),
-    ...(msg.role === "user" && msg.thinkingLevel !== undefined ? { thinkingLevel: msg.thinkingLevel, effectiveThinkingLevel: msg.effectiveThinkingLevel } : {}),
+    ...(msg.role === "user" && msg.thinkingLevel !== undefined
+      ? { thinkingLevel: msg.thinkingLevel, effectiveThinkingLevel: msg.effectiveThinkingLevel }
+      : {}),
     ...localAnswerFields(msg),
     // The host-proven turn this answer ended (#964); never guessed.
     ...(msg.role === "assistant" && msg.turnId ? { turnId: msg.turnId } : {}),
     ...(msg.role === "assistant" && msg.journal ? { journal: msg.journal } : {}),
     // The failure that ended the turn (#575), drawn as it was live.
-    ...(msg.role === "assistant" && msg.failure ? { failure: msg.failure, retryOfTurnId: msg.retryOfTurnId } : {}),
+    ...(msg.role === "assistant" && msg.failure
+      ? { failure: msg.failure, retryOfTurnId: msg.retryOfTurnId }
+      : {}),
     // The runtime's own note that the turn stopped (#3356): a status, never
     // the agent's words, and never a fresh alert on replay.
-    ...(msg.role === "assistant" && msg.runtimeNotice && !msg.failure ? { runtimeNotice: { cause: msg.runtimeNotice.cause } } : {}),
+    ...(msg.role === "assistant" && msg.runtimeNotice && !msg.failure
+      ? { runtimeNotice: { cause: msg.runtimeNotice.cause } }
+      : {}),
   };
 }
 
@@ -152,11 +165,14 @@ function isBareAnswersMap(v: unknown): v is Record<string, string> {
 }
 
 function reconstructAskUserExchanges(
-  toolCalls: SessionHistoryMessage["toolCalls"]
+  toolCalls: SessionHistoryMessage["toolCalls"],
 ): AskUserExchange[] | undefined {
   const exchanges: AskUserExchange[] = [];
   for (const tc of toolCalls) {
-    if (isAskUserFormTool(tc.name)) { exchanges.push(reconstructFormExchange(tc)); continue; }
+    if (isAskUserFormTool(tc.name)) {
+      exchanges.push(reconstructFormExchange(tc));
+      continue;
+    }
     if (isAskUserRankTool(tc.name)) {
       exchanges.push(reconstructRankExchange(tc));
       continue;
@@ -212,7 +228,9 @@ function listSpecFromInput(input: Record<string, unknown> | undefined): AskUserL
     const label = str(i.label);
     const detail = str(i.detail);
     const link = str(i.link);
-    return id && label ? [{ id, label, ...(detail ? { detail } : {}), ...(link ? { link } : {}) }] : [];
+    return id && label
+      ? [{ id, label, ...(detail ? { detail } : {}), ...(link ? { link } : {}) }]
+      : [];
   });
   return {
     prompt: str(input?.prompt) ?? "",
@@ -254,10 +272,27 @@ function formSpecFromInput(input: Record<string, unknown> | undefined): AskUserF
   const parsed = ASK_USER_FORM_INPUT_SCHEMA.parse(input);
   // A historical request already passed its host configuration. Check structure
   // without imposing this client's defaults on a host's larger valid form.
-  return askUserFormSpec(parsed, { maxDepth: parsed.nodes.length, maxNodes: parsed.nodes.length, maxOptions: Math.max(2, ...parsed.nodes.map((node) => node.kind === "single" || node.kind === "multi" ? node.options.length : node.kind === "scale" ? node.scale.length : 0)) });
+  return askUserFormSpec(parsed, {
+    maxDepth: parsed.nodes.length,
+    maxNodes: parsed.nodes.length,
+    maxOptions: Math.max(
+      2,
+      ...parsed.nodes.map((node) =>
+        node.kind === "single" || node.kind === "multi"
+          ? node.options.length
+          : node.kind === "scale"
+            ? node.scale.length
+            : 0,
+      ),
+    ),
+  });
 }
 function reconstructFormExchange(tc: SessionHistoryMessage["toolCalls"][number]): AskUserExchange {
-  const exchange: AskUserExchange = { requestId: tc.id, questions: [], form: { prompt: "Conditional questions", nodes: [] } };
+  const exchange: AskUserExchange = {
+    requestId: tc.id,
+    questions: [],
+    form: { prompt: "Conditional questions", nodes: [] },
+  };
   try {
     exchange.form = formSpecFromInput(tc.input);
     if (tc.output && !tc.isError) {
@@ -267,7 +302,9 @@ function reconstructFormExchange(tc: SessionHistoryMessage["toolCalls"][number])
     } else if (tc.isError) exchange.cancelled = true;
     // No output yet: the question is still open, as for the other three
     // kinds, so the host's re-delivery can bind to this card (#910).
-  } catch { exchange.cancelled = true; }
+  } catch {
+    exchange.cancelled = true;
+  }
   return exchange;
 }
 
@@ -283,10 +320,19 @@ function reconstructRankExchange(tc: SessionHistoryMessage["toolCalls"][number])
     try {
       const payload = JSON.parse(tc.output);
       const ids = rank.items.map((item) => item.id);
-      if (!Array.isArray(payload.order) || payload.order.length !== ids.length || new Set(payload.order).size !== ids.length || payload.order.some((item: unknown) => typeof item !== "string" || !ids.includes(item)) || typeof payload.unchanged !== "boolean") throw new Error("Invalid rank result");
+      if (
+        !Array.isArray(payload.order) ||
+        payload.order.length !== ids.length ||
+        new Set(payload.order).size !== ids.length ||
+        payload.order.some((item: unknown) => typeof item !== "string" || !ids.includes(item)) ||
+        typeof payload.unchanged !== "boolean"
+      )
+        throw new Error("Invalid rank result");
       exchange.order = payload.order;
       exchange.unchanged = ids.every((item, index) => item === payload.order[index]);
-    } catch { exchange.cancelled = true; }
+    } catch {
+      exchange.cancelled = true;
+    }
   } else if (tc.isError) exchange.cancelled = true;
   return exchange;
 }
@@ -325,7 +371,8 @@ export const chatFrameHandlers = {
     if (msg.parentToolUseId) return;
     context.state.startToolCall(context.key, msg.toolUseId, msg.toolName);
     // As a delta does: a tool-only reply still belongs to its turn (#4565).
-    if (context.frameTurnId) context.state.stampToolTurn(context.key, msg.toolUseId, context.frameTurnId);
+    if (context.frameTurnId)
+      context.state.stampToolTurn(context.key, msg.toolUseId, context.frameTurnId);
   },
   tool_input_delta: (msg, context) => {
     context.state.appendToolInput(context.key, msg.partialJson);
@@ -342,10 +389,14 @@ export const chatFrameHandlers = {
     // status cannot replace it with history that has no tool entry yet.
     const buf = context.buffer();
     const closed = Boolean(
-      buf?.messages.some((message) => message.toolCalls.some((tool) =>
-        tool.id === msg.toolUseId && tool.readOnly && tool.readOnly !== "unlisted"))
-      || buf?.networkApprovals?.some((item) =>
-        item.toolUseId === msg.toolUseId && item.readOnly && item.readOnly !== "unlisted")
+      buf?.messages.some((message) =>
+        message.toolCalls.some(
+          (tool) => tool.id === msg.toolUseId && tool.readOnly && tool.readOnly !== "unlisted",
+        ),
+      ) ||
+      buf?.networkApprovals?.some(
+        (item) => item.toolUseId === msg.toolUseId && item.readOnly && item.readOnly !== "unlisted",
+      ),
     );
     // Keep the store's rejection of answered/ended/revoked cards intact.
     if (!closed) context.state.finishHistoryReplay(context.key, true);
@@ -363,18 +414,29 @@ export const chatFrameHandlers = {
         ...(msg.revision ? { revision: msg.revision } : {}),
         ...(msg.origin ? { origin: msg.origin } : {}),
         ...(msg.network ? { network: msg.network } : {}),
-      }
+      },
     );
   },
   tool_result: (msg, context) => {
     // A tool the host cut short shows the host's stop, not the runtime's
     // refusal text (#4565); the model already received that text as written.
-    context.state.setToolResult(context.key, msg.toolUseId, msg.hostStop ? hostStopToolOutput(msg.hostStop) : msg.output,
-      msg.isError, msg.policyChange, msg.hostStop);
+    context.state.setToolResult(
+      context.key,
+      msg.toolUseId,
+      msg.hostStop ? hostStopToolOutput(msg.hostStop) : msg.output,
+      msg.isError,
+      msg.policyChange,
+      msg.hostStop,
+    );
     // Once the agent receives the ask_user tool result, the exchange is
     // complete — drop any leftover ask_user UI state.
     const chat = context.buffer();
-    if (chat?.askUser?.answers || chat?.askUser?.order || chat?.askUser?.formAnswers || chat?.askUser?.cancelled) {
+    if (
+      chat?.askUser?.answers ||
+      chat?.askUser?.order ||
+      chat?.askUser?.formAnswers ||
+      chat?.askUser?.cancelled
+    ) {
       context.state.clearAskUser(context.key);
     }
   },
@@ -384,34 +446,71 @@ export const chatFrameHandlers = {
   },
   ask_user_list_request: (msg, context) => {
     const { prompt, scale, items, allowSkip, notes } = msg;
-    context.state.setAskUserListRequest(context.key, msg.requestId, {
-      prompt,
-      scale,
-      items,
-      allowSkip,
-      notes,
-    }, context.frameTurnId);
+    context.state.setAskUserListRequest(
+      context.key,
+      msg.requestId,
+      {
+        prompt,
+        scale,
+        items,
+        allowSkip,
+        notes,
+      },
+      context.frameTurnId,
+    );
   },
   ask_user_rank_request: (msg, context) => {
     const { prompt, items, cutoff } = msg;
-    context.state.setAskUserRankRequest(context.key, msg.requestId, { prompt, items, ...(cutoff !== undefined ? { cutoff } : {}) }, context.frameTurnId);
+    context.state.setAskUserRankRequest(
+      context.key,
+      msg.requestId,
+      { prompt, items, ...(cutoff !== undefined ? { cutoff } : {}) },
+      context.frameTurnId,
+    );
   },
   ask_user_form_request: (msg, context) => {
-    context.state.setAskUserFormRequest(context.key, msg.requestId, formSpecFromInput({ prompt: msg.prompt, nodes: msg.nodes }), context.frameTurnId);
+    context.state.setAskUserFormRequest(
+      context.key,
+      msg.requestId,
+      formSpecFromInput({ prompt: msg.prompt, nodes: msg.nodes }),
+      context.frameTurnId,
+    );
   },
   result: (msg, context) => {
-    if (context.key !== null && msg.stateRoom
-      && !["worker_state_busy", "session_too_large", "worker_state_exceeded"].includes(msg.failure?.errorClass ?? "")) context.state.setStateRoom(context.key, msg.stateRoom);
+    if (
+      context.key !== null &&
+      msg.stateRoom &&
+      !["worker_state_busy", "session_too_large", "worker_state_exceeded"].includes(
+        msg.failure?.errorClass ?? "",
+      )
+    )
+      context.state.setStateRoom(context.key, msg.stateRoom);
     // The host's hard turn limit ended it (#3356): the conversation says so,
     // and its open questions say why they closed.
-    const timedOut = msg.outcome === "cancelled" && msg.outcomeDetail === HOST_TIMEOUT_OUTCOME_DETAIL;
+    const timedOut =
+      msg.outcome === "cancelled" && msg.outcomeDetail === HOST_TIMEOUT_OUTCOME_DETAIL;
     // The host itself stopped it (#4565): the conversation, and the
     // questions it closed, name that instead of an unexplained end.
-    const hostStop = msg.outcome === "cancelled" ? hostStopFromOutcomeDetail(msg.outcomeDetail) : undefined;
+    const hostStop =
+      msg.outcome === "cancelled" ? hostStopFromOutcomeDetail(msg.outcomeDetail) : undefined;
     // Only a result that names its turn can say why that turn's questions closed.
-    context.state.endTurnQuestions(context.key, context.frameTurnId, timedOut ? "timeout" : hostStop !== undefined && context.frameTurnId ? "host_stop" : undefined);
-    if (timedOut) context.state.setTurnNotice(context.key, { cause: "timeout" }, context.frameTurnId);
-    if (hostStop !== undefined) context.state.setTurnNotice(context.key, { cause: "host_stop", hostStop }, context.frameTurnId);
+    context.state.endTurnQuestions(
+      context.key,
+      context.frameTurnId,
+      timedOut
+        ? "timeout"
+        : hostStop !== undefined && context.frameTurnId
+          ? "host_stop"
+          : undefined,
+    );
+    if (timedOut)
+      context.state.setTurnNotice(context.key, { cause: "timeout" }, context.frameTurnId);
+    if (hostStop !== undefined)
+      context.state.setTurnNotice(
+        context.key,
+        { cause: "host_stop", hostStop },
+        context.frameTurnId,
+      );
     // A tool the runtime never answered before it stopped shows the host's
     // account, not an empty finished card.
     if (hostStop) {
@@ -419,11 +518,26 @@ export const chatFrameHandlers = {
       // it), or the reply no turn owns yet. Without a turn id on the frame
       // nothing establishes which reply it ends.
       const messages = context.buffer()?.messages ?? [];
-      const owned = context.frameTurnId ? messages.filter((m) => m.role === "assistant" && (m.turnId ?? m.streamTurnId) === context.frameTurnId) : [];
-      const fallback = owned.length || !context.frameTurnId ? -1 : unownedReplyIndex(messages, context.frameTurnId);
+      const owned = context.frameTurnId
+        ? messages.filter(
+            (m) => m.role === "assistant" && (m.turnId ?? m.streamTurnId) === context.frameTurnId,
+          )
+        : [];
+      const fallback =
+        owned.length || !context.frameTurnId
+          ? -1
+          : unownedReplyIndex(messages, context.frameTurnId);
       const replies = owned.length ? owned : fallback === -1 ? [] : [messages[fallback]!];
       for (const tool of replies.flatMap((m) => m.toolCalls)) {
-        if (tool.output === undefined && tool.status !== "denied") context.state.setToolResult(context.key, tool.id, hostStopToolOutput(hostStop), true, undefined, hostStop);
+        if (tool.output === undefined && tool.status !== "denied")
+          context.state.setToolResult(
+            context.key,
+            tool.id,
+            hostStopToolOutput(hostStop),
+            true,
+            undefined,
+            hostStop,
+          );
       }
     }
     context.state.finishAssistantMessage(context.key);
@@ -437,7 +551,7 @@ export const chatFrameHandlers = {
         context.key,
         msg.failure ?? unreportedFailure(msg.outcomeDetail),
         context.frameTurnId,
-        msg.failure !== undefined
+        msg.failure !== undefined,
       );
     }
     if (failed) context.state.setRetryHandle(context.key, msg.retryOfTurnId);
@@ -459,31 +573,85 @@ export const chatFrameHandlers = {
     // streamed text still links turn temp. Any time around the result.
     context.state.rewriteMessageLinks(context.key, msg.links, context.frameTurnId);
   },
-  usage: (msg,context) => {
+  usage: (msg, context) => {
     if (!msg.budget) return;
-    const buffer=context.key === null ? context.state.draft : context.state.buffers[context.key];
-    const current=buffer?.journals?.[msg.turnId] ?? buffer?.messages.findLast(message=>(message.turnId ?? message.streamTurnId) === msg.turnId)?.journal;
+    const buffer = context.key === null ? context.state.draft : context.state.buffers[context.key];
+    const current =
+      buffer?.journals?.[msg.turnId] ??
+      buffer?.messages.findLast(
+        (message) => (message.turnId ?? message.streamTurnId) === msg.turnId,
+      )?.journal;
     if (current?.budget && current.budget.observedAt > msg.observedAt) return;
-    context.state.setTurnJournal(context.key,msg.turnId,{...(current ?? {state:"unrecorded",changedFiles:null,steeringFiles:null,
-      costUsd:null,costIsEstimate:null,profile:null,actor:null,model:null,policyHash:null,sharedAttribution:false,observedAt:null}),budget:msg.budget});
+    context.state.setTurnJournal(context.key, msg.turnId, {
+      ...(current ?? {
+        state: "unrecorded",
+        changedFiles: null,
+        steeringFiles: null,
+        costUsd: null,
+        costIsEstimate: null,
+        profile: null,
+        actor: null,
+        model: null,
+        policyHash: null,
+        sharedAttribution: false,
+        observedAt: null,
+      }),
+      budget: msg.budget,
+    });
   },
-  turn_journal: (msg,context) => {
-    const buffer=context.key === null ? context.state.draft : context.state.buffers[context.key];
-    const current=buffer?.journals?.[msg.turnId] ?? buffer?.messages.findLast(message=>(message.turnId ?? message.streamTurnId) === msg.turnId)?.journal;
-    const budget=current?.budget && (!msg.journal.budget || current.budget.observedAt > msg.journal.budget.observedAt) ? current.budget : msg.journal.budget;
-    context.state.setTurnJournal(context.key,msg.turnId,{...msg.journal,...(budget ? {budget} : {})});
+  turn_journal: (msg, context) => {
+    const buffer = context.key === null ? context.state.draft : context.state.buffers[context.key];
+    const current =
+      buffer?.journals?.[msg.turnId] ??
+      buffer?.messages.findLast(
+        (message) => (message.turnId ?? message.streamTurnId) === msg.turnId,
+      )?.journal;
+    const budget =
+      current?.budget &&
+      (!msg.journal.budget || current.budget.observedAt > msg.journal.budget.observedAt)
+        ? current.budget
+        : msg.journal.budget;
+    context.state.setTurnJournal(context.key, msg.turnId, {
+      ...msg.journal,
+      ...(budget ? { budget } : {}),
+    });
   },
   local_exchange_result: (msg, context) => {
     context.state.markLocalExchange(msg.exchangeId, msg.saved ? "saved" : "unsaved", msg.reason);
   },
   session_history: (msg, context) => {
-    const buffer=context.key === null ? context.state.draft : context.state.buffers[context.key];
-    const converted = msg.messages.map(convertHistoryMessage).map(message=>{
+    const buffer = context.key === null ? context.state.draft : context.state.buffers[context.key];
+    const converted = msg.messages.map(convertHistoryMessage).map((message) => {
       if (!message.turnId) return message;
-      const old=buffer?.journals?.[message.turnId] ?? buffer?.messages.findLast(prior=>(prior.turnId ?? prior.streamTurnId) === message.turnId)?.journal;
-      if (!old?.budget || message.journal?.budget && message.journal.budget.observedAt >= old.budget.observedAt) return message;
-      return {...message,journal:{...(message.journal ?? {state:"unrecorded" as const,changedFiles:null,steeringFiles:null,costUsd:null,
-        costIsEstimate:null,profile:null,actor:null,model:null,policyHash:null,sharedAttribution:false,observedAt:null}),budget:old.budget}};
+      const old =
+        buffer?.journals?.[message.turnId] ??
+        buffer?.messages.findLast(
+          (prior) => (prior.turnId ?? prior.streamTurnId) === message.turnId,
+        )?.journal;
+      if (
+        !old?.budget ||
+        (message.journal?.budget && message.journal.budget.observedAt >= old.budget.observedAt)
+      )
+        return message;
+      return {
+        ...message,
+        journal: {
+          ...(message.journal ?? {
+            state: "unrecorded" as const,
+            changedFiles: null,
+            steeringFiles: null,
+            costUsd: null,
+            costIsEstimate: null,
+            profile: null,
+            actor: null,
+            model: null,
+            policyHash: null,
+            sharedAttribution: false,
+            observedAt: null,
+          }),
+          budget: old.budget,
+        },
+      };
     });
     if (msg.append) {
       context.state.appendMessages(context.key, converted);
@@ -501,7 +669,10 @@ export const chatFrameHandlers = {
     // Both a resume and the host's connect snapshot send their scoped status
     // after all history chunks. A queued request is not that answer.
     if (context.frameSessionId && msg.status !== "queued") {
-      context.state.finishHistoryReplay(context.key, msg.status !== "idle" && msg.status !== "cancelled");
+      context.state.finishHistoryReplay(
+        context.key,
+        msg.status !== "idle" && msg.status !== "cancelled",
+      );
     }
     // A model call the runtime is retrying: the turn is alive, and says why
     // it is waiting (#575). Any other progress means the retry is behind it.
@@ -509,10 +680,7 @@ export const chatFrameHandlers = {
       context.state.setRetry(context.key, msg.retry ?? null);
     }
     // Only finish streaming if this buffer actually started it
-    if (
-      (msg.status === "idle" || msg.status === "cancelled") &&
-      context.buffer()?.isStreaming
-    ) {
+    if ((msg.status === "idle" || msg.status === "cancelled") && context.buffer()?.isStreaming) {
       context.state.finishAssistantMessage(context.key);
     }
     // A session that finished while we were offline never delivers its

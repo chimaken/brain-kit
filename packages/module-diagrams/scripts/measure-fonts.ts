@@ -39,8 +39,13 @@ const skin = join(import.meta.dir, "../src/skin.ts"), current = await Bun.file(s
 const begin = current.indexOf("// BEGIN font metrics"), end = current.indexOf("// END font metrics");
 if (begin < 0 || end < begin) throw Error("skin.ts has no font-metrics markers");
 const header = current.slice(begin, current.indexOf("export const DIAGRAM_ADVANCES", begin));
-await Bun.write(skin, `${current.slice(0, begin)}${header}export const DIAGRAM_ADVANCES: Record<"title" | "name" | "sub" | "label" | "note", readonly number[]> = {
+const updated = `${current.slice(0, begin)}${header}export const DIAGRAM_ADVANCES: Record<"title" | "name" | "sub" | "label" | "note", readonly number[]> = {
 ${body}
 };
-${current.slice(end)}`);
+${current.slice(end)}`;
+const formatter = Bun.file(join(root, "scripts/check-oxfmt.ts"));
+const source = await formatter.exists()
+  ? (await import("../../../scripts/check-oxfmt")).formatGeneratedTypeScript(root, "skin.ts", updated)
+  : updated;
+await Bun.write(skin, source);
 console.log("rewrote the font-metrics block in src/skin.ts");

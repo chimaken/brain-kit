@@ -53,7 +53,11 @@ export function PushSwitch({ state, busy, onToggle }: PushSwitchProps) {
   return (
     <label
       className="flex items-center gap-2 text-[11px] text-muted-foreground"
-      title={on ? "Push notifications are on for this device" : "Get a push notification when background work fails"}
+      title={
+        on
+          ? "Push notifications are on for this device"
+          : "Get a push notification when background work fails"
+      }
     >
       <span>{on ? "Push on" : "Push"}</span>
       <Toggle on={on} tone="amber" label="Push notifications" disabled={busy} onClick={onToggle} />

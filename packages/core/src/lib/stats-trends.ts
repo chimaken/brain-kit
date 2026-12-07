@@ -2,7 +2,12 @@ import { historySeries, isIsoDate, readHistory, type StatsHistory } from "./stat
 import type { StatsThresholds } from "./stats.js";
 
 export type TrendMetric = "embeddingCoverage" | "brokenLinks" | "orphans";
-export type TrendState = "warning" | "measured-no-warning" | "insufficient" | "stale" | "incomparable";
+export type TrendState =
+  | "warning"
+  | "measured-no-warning"
+  | "insufficient"
+  | "stale"
+  | "incomparable";
 export interface TrendWindow {
   start: string;
   end: string;
@@ -21,7 +26,14 @@ export interface StatsTrend {
   change: number | null;
   countChange: number | null;
   relativeChange: number | null;
-  rule: { minimumSamples: number; maximumAgeHours: number; minimumChange: number; minimumCountChange: number | null; minimumRelativeChange: number | null; currentThreshold: number | null };
+  rule: {
+    minimumSamples: number;
+    maximumAgeHours: number;
+    minimumChange: number;
+    minimumCountChange: number | null;
+    minimumRelativeChange: number | null;
+    currentThreshold: number | null;
+  };
   /** Core-owned explanation, reused verbatim by downstream surfaces. */
   message: string;
 }
@@ -35,8 +47,10 @@ const METRICS: TrendMetric[] = ["embeddingCoverage", "brokenLinks", "orphans"];
 
 /** Explicitly reviewed definitions, not an open-ended semver promise. */
 function semantics(metric: TrendMetric, version: string | null): string | null {
-  if (version === "0.40.0") return metric === "embeddingCoverage" ? "eligible-coverage" : "health-v1";
-  if (version === "0.37.0" || version === "0.38.0") return metric === "embeddingCoverage" ? "total-coverage" : "health-v1";
+  if (version === "0.40.0")
+    return metric === "embeddingCoverage" ? "eligible-coverage" : "health-v1";
+  if (version === "0.37.0" || version === "0.38.0")
+    return metric === "embeddingCoverage" ? "total-coverage" : "health-v1";
   // Development snapshots on both sides of #429 record the same 0.39.0.
   // Its coverage definition cannot be recovered from the version alone.
   if (version === "0.39.0" && metric !== "embeddingCoverage") return "health-v1";
@@ -57,7 +71,14 @@ function count(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-interface Observation { date: string; at: string; time: number; version: string | null; value: number; count: number | null }
+interface Observation {
+  date: string;
+  at: string;
+  time: number;
+  version: string | null;
+  value: number;
+  count: number | null;
+}
 
 /** Dates/recordings and metric fields are validated independently of provenance. */
 function observations(h: StatsHistory, metric: TrendMetric, clock: number): Observation[] {
@@ -83,7 +104,8 @@ function observations(h: StatsHistory, metric: TrendMetric, clock: number): Obse
       const v = h.health.brokenLinkRate[i];
       const n = h.brokenLinks[i];
       const links = h.links[i];
-      if (!ratio(v) || !count(n) || !count(links) || links === 0 || n > links || v !== n / links) continue;
+      if (!ratio(v) || !count(n) || !count(links) || links === 0 || n > links || v !== n / links)
+        continue;
       value = v;
       paired = n;
     }
@@ -94,31 +116,61 @@ function observations(h: StatsHistory, metric: TrendMetric, clock: number): Obse
 
 function window(rows: Observation[], start: string, end: string): TrendWindow {
   return {
-    start, end, dates: rows.map(r => r.date), samples: rows.length,
-    median: median(rows.map(r => r.value)),
-    countMedian: median(rows.flatMap(r => r.count === null ? [] : [r.count])),
-    versions: [...new Set(rows.flatMap(r => r.version === null ? [] : [r.version]))].sort(),
+    start,
+    end,
+    dates: rows.map((r) => r.date),
+    samples: rows.length,
+    median: median(rows.map((r) => r.value)),
+    countMedian: median(rows.flatMap((r) => (r.count === null ? [] : [r.count]))),
+    versions: [...new Set(rows.flatMap((r) => (r.version === null ? [] : [r.version])))].sort(),
   };
 }
 
-const NAMES: Record<TrendMetric, string> = { embeddingCoverage: "Embedding coverage (ratio)", brokenLinks: "Broken-link rate (ratio)", orphans: "Orphan count" };
+const NAMES: Record<TrendMetric, string> = {
+  embeddingCoverage: "Embedding coverage (ratio)",
+  brokenLinks: "Broken-link rate (ratio)",
+  orphans: "Orphan count",
+};
 
-export function evaluateStatsTrends(history: StatsHistory, thresholds: StatsThresholds, now = new Date()): StatsTrends {
+export function evaluateStatsTrends(
+  history: StatsHistory,
+  thresholds: StatsThresholds,
+  now = new Date(),
+): StatsTrends {
   const clock = now.getTime();
   const midnight = Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
   const day = (offset: number) => new Date(midnight + offset * DAY).toISOString().slice(0, 10);
   const verdicts = METRICS.map((metric): StatsTrend => {
     const valid = observations(history, metric, clock);
-    const baselineRows = valid.filter(r => r.date >= day(-13) && r.date <= day(-7));
-    const recentRows = valid.filter(r => r.date >= day(-6) && r.date <= day(0));
+    const baselineRows = valid.filter((r) => r.date >= day(-13) && r.date <= day(-7));
+    const recentRows = valid.filter((r) => r.date >= day(-6) && r.date <= day(0));
     const used = [...baselineRows, ...recentRows];
-    const latest = used.reduce<Observation | null>((a, r) => a === null || r.time > a.time ? r : a, null);
+    const latest = used.reduce<Observation | null>(
+      (a, r) => (a === null || r.time > a.time ? r : a),
+      null,
+    );
     const v: StatsTrend = {
-      metric, state: "insufficient", baseline: window(baselineRows, day(-13), day(-7)), recent: window(recentRows, day(-6), day(0)),
-      latestAt: latest?.at ?? null, change: null, countChange: null, relativeChange: null,
-      rule: { minimumSamples: 3, maximumAgeHours: 48, minimumChange: metric === "embeddingCoverage" ? 0.05 : metric === "brokenLinks" ? 0.01 : 5,
-        minimumCountChange: metric === "brokenLinks" ? 3 : null, minimumRelativeChange: metric === "orphans" ? 0.2 : null,
-        currentThreshold: metric === "embeddingCoverage" ? thresholds.coverageFloor : metric === "brokenLinks" ? thresholds.brokenLinkCeiling : null },
+      metric,
+      state: "insufficient",
+      baseline: window(baselineRows, day(-13), day(-7)),
+      recent: window(recentRows, day(-6), day(0)),
+      latestAt: latest?.at ?? null,
+      change: null,
+      countChange: null,
+      relativeChange: null,
+      rule: {
+        minimumSamples: 3,
+        maximumAgeHours: 48,
+        minimumChange: metric === "embeddingCoverage" ? 0.05 : metric === "brokenLinks" ? 0.01 : 5,
+        minimumCountChange: metric === "brokenLinks" ? 3 : null,
+        minimumRelativeChange: metric === "orphans" ? 0.2 : null,
+        currentThreshold:
+          metric === "embeddingCoverage"
+            ? thresholds.coverageFloor
+            : metric === "brokenLinks"
+              ? thresholds.brokenLinkCeiling
+              : null,
+      },
       message: "",
     };
     const span = `${v.baseline.start}–${v.baseline.end} (${v.baseline.samples} days) versus ${v.recent.start}–${v.recent.end} (${v.recent.samples} days)`;
@@ -127,8 +179,8 @@ export function evaluateStatsTrends(history: StatsHistory, thresholds: StatsThre
       v.message = `${prefix}; insufficient observations (need 3 valid days per window).`;
       return v;
     }
-    const definitions = used.map(r => semantics(metric, r.version));
-    if (definitions.some(d => d === null) || new Set(definitions).size !== 1) {
+    const definitions = used.map((r) => semantics(metric, r.version));
+    if (definitions.some((d) => d === null) || new Set(definitions).size !== 1) {
       v.state = "incomparable";
       v.message = `${prefix}; incomparable metric definitions or unknown version provenance.`;
       return v;
@@ -163,6 +215,10 @@ export function evaluateStatsTrends(history: StatsHistory, thresholds: StatsThre
 }
 
 /** Shared read-only entry point; recording and retention remain independent. */
-export function readStatsTrends(root: string, thresholds: StatsThresholds, now = new Date()): StatsTrends {
+export function readStatsTrends(
+  root: string,
+  thresholds: StatsThresholds,
+  now = new Date(),
+): StatsTrends {
   return evaluateStatsTrends(historySeries(readHistory(root)), thresholds, now);
 }

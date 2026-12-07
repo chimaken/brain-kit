@@ -33,7 +33,8 @@ offset/column to continue), duplicate or error; see brain_read_many.
 function capFlag(flags: Flags, name: string): number | undefined {
   const raw = flags[name];
   if (raw === undefined) return undefined;
-  if (typeof raw !== "string" || !/^-?\d+$/.test(raw)) throw new UsageError(`--${name} must be a whole number`);
+  if (typeof raw !== "string" || !/^-?\d+$/.test(raw))
+    throw new UsageError(`--${name} must be a whole number`);
   return Number(raw);
 }
 
@@ -53,15 +54,20 @@ function human(items: ReadManyItem[]): void {
         console.log(`=== [${item.index}] ${label} (full, sha256 ${item.sha256})\n${item.content}`);
         break;
       case "outline":
-        console.log(`=== [${item.index}] ${label} (outline: ~${item.est_tokens} tokens, sha256 ${item.sha256})`);
+        console.log(
+          `=== [${item.index}] ${label} (outline: ~${item.est_tokens} tokens, sha256 ${item.sha256})`,
+        );
         if (item.frontmatter !== undefined) console.log(item.frontmatter.replace(/\r?\n$/, ""));
-        for (const h of item.headings) console.log(`${"  ".repeat(h.level - 1)}- ${"#".repeat(h.level)} ${h.text} (~${h.est_tokens} tokens)`);
+        for (const h of item.headings)
+          console.log(
+            `${"  ".repeat(h.level - 1)}- ${"#".repeat(h.level)} ${h.text} (~${h.est_tokens} tokens)`,
+          );
         if (item.omitted_headings) console.log(`… ${item.omitted_headings} more heading(s)`);
         break;
       case "partial":
         console.log(
           `=== [${item.index}] ${label} (page from line ${item.offset}${item.column ? `:${item.column}` : ""}, ` +
-            `${item.next ? `continue at offset ${item.next.offset}${item.next.column !== undefined ? ` column ${item.next.column}` : ""}` : "last page"}, sha256 ${item.sha256})\n${item.text}`
+            `${item.next ? `continue at offset ${item.next.offset}${item.next.column !== undefined ? ` column ${item.next.column}` : ""}` : "last page"}, sha256 ${item.sha256})\n${item.text}`,
         );
         break;
       case "duplicate":
@@ -84,7 +90,8 @@ export const readManyCommand: CoreCommand = {
     if (flags.input === true) throw new UsageError("--input needs a file");
     const fromStdin = flags.stdin === true;
     const sources = [pos.length > 0, fromFile !== undefined, fromStdin].filter(Boolean).length;
-    if (sources !== 1) throw new UsageError("Usage: brain read-many <path>... | --input <file.json> | --stdin");
+    if (sources !== 1)
+      throw new UsageError("Usage: brain read-many <path>... | --input <file.json> | --stdin");
 
     let input: unknown;
     if (pos.length > 0) {
@@ -97,7 +104,9 @@ export const readManyCommand: CoreCommand = {
       };
     } else {
       if (flags["max-total-chars"] !== undefined || flags["max-item-chars"] !== undefined)
-        throw new UsageError("--max-total-chars and --max-item-chars go in the JSON input with --input or --stdin");
+        throw new UsageError(
+          "--max-total-chars and --max-item-chars go in the JSON input with --input or --stdin",
+        );
       let text: string;
       if (fromFile !== undefined) {
         try {

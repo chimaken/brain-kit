@@ -55,30 +55,58 @@ export const computeHealthInput = z.strictObject({
 
 /** `brain compute plan|run` / `brain_compute_plan|run`. Strict: no caller, no provider identity, no credential. */
 export const computeRequestInput = z.strictObject({
-  provider: instanceId.describe("The configured compute instance id (a `compute.providers` key). Required: no instance is a default"),
-  argv: z.array(z.string().max(8192)).min(1).max(256).describe("The command and its arguments, run without a shell"),
-  cwd: z.string().max(1024).optional().describe("Working directory relative to the staged source root"),
+  provider: instanceId.describe(
+    "The configured compute instance id (a `compute.providers` key). Required: no instance is a default",
+  ),
+  argv: z
+    .array(z.string().max(8192))
+    .min(1)
+    .max(256)
+    .describe("The command and its arguments, run without a shell"),
+  cwd: z
+    .string()
+    .max(1024)
+    .optional()
+    .describe("Working directory relative to the staged source root"),
   env: z
     .record(z.string().max(128), z.string().max(8192))
     .refine((env) => Object.keys(env).length <= 64, "at most 64 variables")
     .optional()
-    .describe("Non-secret sandbox variables. Credential-shaped names are refused; values are recorded and may be kept by the provider"),
-  source: z.array(z.string().max(1024)).max(1000).optional().describe("Repository-relative files to upload. Nothing else is uploaded"),
+    .describe(
+      "Non-secret sandbox variables. Credential-shaped names are refused; values are recorded and may be kept by the provider",
+    ),
+  source: z
+    .array(z.string().max(1024))
+    .max(1000)
+    .optional()
+    .describe("Repository-relative files to upload. Nothing else is uploaded"),
   artifacts: z
     .array(
       z.strictObject({
         path: z.string().max(1024).describe("Path relative to the staged source root"),
-        max_bytes: z.number().int().positive().optional().describe(`Byte cap; default ${DEFAULT_ARTIFACT_MAX_BYTES}`),
-      })
+        max_bytes: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe(`Byte cap; default ${DEFAULT_ARTIFACT_MAX_BYTES}`),
+      }),
     )
     .max(64)
     .optional()
     .describe("Files to fetch back after the command exits"),
-  lease_seconds: z.number().int().positive().optional().describe("Lease length; default and maximum is the instance's lease.maxSeconds"),
+  lease_seconds: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe("Lease length; default and maximum is the instance's lease.maxSeconds"),
   retain: z
     .boolean()
     .optional()
-    .describe("Keep the sandbox's data on release; default is the instance's retainOnRelease. false is always allowed; true only where the instance sets retainOnRelease"),
+    .describe(
+      "Keep the sandbox's data on release; default is the instance's retainOnRelease. false is always allowed; true only where the instance sets retainOnRelease",
+    ),
 });
 
 /** `brain compute status|cancel|collect|abandon JOB` / `brain_compute_status|cancel|collect`. */
@@ -109,11 +137,19 @@ export interface ComputeJobOutput {
   source: { hash: string; files: number };
   exit: ComputeJobView["exit"];
   artifacts: ComputeJobView["artifacts"];
-  cleanup: { state: ComputeJobView["cleanup"]["state"]; retainedUntil: string | null; lastError: string | null };
+  cleanup: {
+    state: ComputeJobView["cleanup"]["state"];
+    retainedUntil: string | null;
+    lastError: string | null;
+  };
   cost: JobCost;
   cancelRequested: boolean;
   uncertain: ComputeJobView["uncertain"];
-  terminal: { state: NonNullable<ComputeJobView["terminal"]>["state"]; at: string; reason: string } | null;
+  terminal: {
+    state: NonNullable<ComputeJobView["terminal"]>["state"];
+    at: string;
+    reason: string;
+  } | null;
   blocked: string | null;
   /** Terminal, cleanup final and cost settled: no visit will change the job (#3108). */
   settled: boolean;
@@ -123,16 +159,31 @@ export type ComputeHealthEnvelope =
   | {
       ok: true;
       enabled: boolean;
-      instances: { id: string; provider: string | null; status: ComputeHealthReport["instances"][number]["status"]; reason: string | null; capabilities: ComputeCapabilities | null }[];
+      instances: {
+        id: string;
+        provider: string | null;
+        status: ComputeHealthReport["instances"][number]["status"];
+        reason: string | null;
+        capabilities: ComputeCapabilities | null;
+      }[];
     }
   | ComputeErrorEnvelope;
 export type ComputePlanEnvelope = { ok: true; plan: ComputePlan } | ComputeErrorEnvelope;
 export type ComputeJobEnvelope = { ok: true; job: ComputeJobOutput } | ComputeErrorEnvelope;
 export type ComputeCollectEnvelope =
-  | { ok: true; job: ComputeJobOutput; output: ComputeCollection["output"]; artifacts: ComputeCollection["artifacts"] }
+  | {
+      ok: true;
+      job: ComputeJobOutput;
+      output: ComputeCollection["output"];
+      artifacts: ComputeCollection["artifacts"];
+    }
   | ComputeErrorEnvelope;
 export type ComputeReconcileEnvelope =
-  | { ok: true; visited: ComputeReconcileReport["visited"]; skipped: ComputeReconcileReport["skipped"] }
+  | {
+      ok: true;
+      visited: ComputeReconcileReport["visited"];
+      skipped: ComputeReconcileReport["skipped"];
+    }
   | ComputeErrorEnvelope;
 
 export type ComputeEnvelope =
@@ -195,7 +246,10 @@ export function localPrincipal(): string {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-const refusal = (r: ComputeRefusal): ComputeErrorEnvelope => ({ ok: false, error: { code: r.code, message: r.reason } });
+const refusal = (r: ComputeRefusal): ComputeErrorEnvelope => ({
+  ok: false,
+  error: { code: r.code, message: r.reason },
+});
 
 export function jobOutput(view: ComputeJobView): ComputeJobOutput {
   return {
@@ -217,7 +271,10 @@ export function jobOutput(view: ComputeJobView): ComputeJobOutput {
     cost: view.cost,
     cancelRequested: view.cancelRequested,
     uncertain: view.uncertain,
-    terminal: view.terminal === null ? null : { state: view.terminal.state, at: iso(view.terminal.at), reason: view.terminal.reason },
+    terminal:
+      view.terminal === null
+        ? null
+        : { state: view.terminal.state, at: iso(view.terminal.at), reason: view.terminal.reason },
     blocked: view.blocked,
     settled: view.settled,
   };
@@ -231,7 +288,12 @@ export function toRunRequest(input: ComputeRequestInput): ComputeRunRequest {
     ...(input.env !== undefined ? { env: input.env } : {}),
     ...(input.source !== undefined ? { source: input.source } : {}),
     ...(input.artifacts !== undefined
-      ? { artifacts: input.artifacts.map((a) => ({ path: a.path, maxBytes: a.max_bytes ?? DEFAULT_ARTIFACT_MAX_BYTES })) }
+      ? {
+          artifacts: input.artifacts.map((a) => ({
+            path: a.path,
+            maxBytes: a.max_bytes ?? DEFAULT_ARTIFACT_MAX_BYTES,
+          })),
+        }
       : {}),
     ...(input.lease_seconds !== undefined ? { leaseSeconds: input.lease_seconds } : {}),
     ...(input.retain !== undefined ? { retain: input.retain } : {}),
@@ -253,10 +315,21 @@ export function createComputeOps(options: ComputeOpsOptions): ComputeOps {
   // A hosted ledger settles whichever operation advances a job, so every
   // service of a hosted operation set carries it.
   const hostedOptions: Partial<ComputeServiceOptions> = hosted
-    ? { budget: hosted.budget, approve: hosted.approve, ...(hosted.recheck ? { recheck: hosted.recheck } : {}) }
+    ? {
+        budget: hosted.budget,
+        approve: hosted.approve,
+        ...(hosted.recheck ? { recheck: hosted.recheck } : {}),
+      }
     : {};
   const service = (sourcePolicy?: ComputeServiceOptions["sourcePolicy"]) =>
-    createComputeService({ ...options.serviceOptions, ...hostedOptions, root, config, env, ...(sourcePolicy ? { sourcePolicy } : {}) });
+    createComputeService({
+      ...options.serviceOptions,
+      ...hostedOptions,
+      root,
+      config,
+      env,
+      ...(sourcePolicy ? { sourcePolicy } : {}),
+    });
 
   /** The admission service, or the refusal an unreadable policy earns. */
   function admission(): ReturnType<typeof service> | ComputeErrorEnvelope {
@@ -271,11 +344,24 @@ export function createComputeOps(options: ComputeOpsOptions): ComputeOps {
     // worker also lacks provider credentials and a writable state home.
     const workerRoot = env ? env.BRAIN_WORKER_DATA_ROOT : maintenanceConfigRoots().data;
     if (workerRoot) {
-      return { ok: false, error: { code: "policy_denied", message: "external compute does not run from inside a hosted or maintenance worker; a host must admit it" } };
+      return {
+        ok: false,
+        error: {
+          code: "policy_denied",
+          message:
+            "external compute does not run from inside a hosted or maintenance worker; a host must admit it",
+        },
+      };
     }
     const policy = checkGovernancePolicy(root);
     if (policy.status === "invalid") {
-      return { ok: false, error: { code: "policy_denied", message: `the governance policy is invalid, so no data may go to a provider: ${policy.errors[0] ?? "unreadable"}` } };
+      return {
+        ok: false,
+        error: {
+          code: "policy_denied",
+          message: `the governance policy is invalid, so no data may go to a provider: ${policy.errors[0] ?? "unreadable"}`,
+        },
+      };
     }
     return service({ providers: policy.effective.providers });
   }
@@ -289,7 +375,13 @@ export function createComputeOps(options: ComputeOpsOptions): ComputeOps {
       return {
         ok: true,
         enabled: report.enabled,
-        instances: report.instances.map((i) => ({ id: i.id, provider: i.provider, status: i.status, reason: i.reason, capabilities: i.capabilities })),
+        instances: report.instances.map((i) => ({
+          id: i.id,
+          provider: i.provider,
+          status: i.status,
+          reason: i.reason,
+          capabilities: i.capabilities,
+        })),
       };
     },
 
@@ -320,7 +412,12 @@ export function createComputeOps(options: ComputeOpsOptions): ComputeOps {
     async collect(input) {
       const result = await service().collect(caller, input.job);
       if (!result.ok) return refusal(result);
-      return { ok: true, job: jobOutput(result.job), output: result.output, artifacts: result.artifacts };
+      return {
+        ok: true,
+        job: jobOutput(result.job),
+        output: result.output,
+        artifacts: result.artifacts,
+      };
     },
 
     async abandon(input) {
@@ -330,14 +427,20 @@ export function createComputeOps(options: ComputeOpsOptions): ComputeOps {
 
     async reconcile() {
       const report = await service().reconcile();
-      return report.ok ? { ok: true, visited: report.visited, skipped: report.skipped } : refusal(report);
+      return report.ok
+        ? { ok: true, visited: report.visited, skipped: report.skipped }
+        : refusal(report);
     },
   };
 }
 
 /** True once a job needs no further visit from a driver. */
 export function jobSettled(job: ComputeJobOutput): boolean {
-  return job.terminal !== null && job.cleanup.state !== "pending" && job.cleanup.state !== "release_failed";
+  return (
+    job.terminal !== null &&
+    job.cleanup.state !== "pending" &&
+    job.cleanup.state !== "release_failed"
+  );
 }
 
 export interface ComputeDriverOptions {
@@ -377,7 +480,10 @@ export interface ComputeDriver {
  * (reconcile is the backstop). Its timer never keeps the process alive, and
  * stopping it cancels nothing.
  */
-export function createComputeDriver(ops: ComputeOps, options: ComputeDriverOptions = {}): ComputeDriver {
+export function createComputeDriver(
+  ops: ComputeOps,
+  options: ComputeDriverOptions = {},
+): ComputeDriver {
   const initial = options.initialDelayMs ?? 2_000;
   const max = options.maxDelayMs ?? 15_000;
   const maxJobs = options.maxJobs ?? 256;
@@ -412,7 +518,9 @@ export function createComputeDriver(ops: ComputeOps, options: ComputeDriverOptio
           if (result.ok && !jobSettled(result.job)) jobs.set(id, { failures: 0 });
         } catch (error) {
           if (entry.failures + 1 >= maxFailures) {
-            log(`brain compute: stopped advancing ${id} after ${maxFailures} failed visits (${(error as Error)?.message ?? String(error)}); \`brain compute reconcile\` or the next status call settles it`);
+            log(
+              `brain compute: stopped advancing ${id} after ${maxFailures} failed visits (${(error as Error)?.message ?? String(error)}); \`brain compute reconcile\` or the next status call settles it`,
+            );
           } else {
             jobs.set(id, { failures: entry.failures + 1 });
           }

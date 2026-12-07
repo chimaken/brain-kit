@@ -18,7 +18,9 @@ export const DOCUMENT_PAGE_MAX_BYTES = 30_000;
  * characters. The entry rules (`scopeEntryError`) run in the assembler, so
  * every surface refuses the same entries with the same message.
  */
-export const contextScopeListSchema = z.array(z.string().min(1).max(MAX_SCOPE_ENTRY_LENGTH)).max(MAX_SCOPE_ENTRIES);
+export const contextScopeListSchema = z
+  .array(z.string().min(1).max(MAX_SCOPE_ENTRY_LENGTH))
+  .max(MAX_SCOPE_ENTRIES);
 
 /** A scoped briefing's coverage, as `brain_context` declares it in its output schema. */
 export const contextCoverageSchema = z.object({
@@ -31,9 +33,14 @@ export const contextCoverageSchema = z.object({
       lane: z.enum(["identity", "focus", "search", "related"]),
       form: z.enum(["whole", "cut", "section", "snippet", "summary"]),
       lines: z.tuple([z.number().int().min(1), z.number().int().min(1)]).optional(),
-    })
+    }),
   ),
-  omitted: z.array(z.object({ path: z.string(), reason: z.enum(["budget", "unavailable", "not_ranked", "excluded"]) })),
+  omitted: z.array(
+    z.object({
+      path: z.string(),
+      reason: z.enum(["budget", "unavailable", "not_ranked", "excluded"]),
+    }),
+  ),
   omittedMore: z.number().int().min(0),
   budgetExhausted: z.boolean(),
 }) satisfies z.ZodType<ContextCoverage>;

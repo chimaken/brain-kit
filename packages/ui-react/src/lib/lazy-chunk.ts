@@ -15,15 +15,20 @@ export class StaleChunkError extends Error {
 
 /** `lazy()`, with every load failure marked as a stale chunk. */
 export function lazyChunk<T extends ComponentType<any>>(
-  load: () => Promise<{ default: T }>
+  load: () => Promise<{ default: T }>,
 ): LazyExoticComponent<T> {
-  return lazy(() => load().catch((error: unknown) => { throw new StaleChunkError(error); }));
+  return lazy(() =>
+    load().catch((error: unknown) => {
+      throw new StaleChunkError(error);
+    }),
+  );
 }
 
 // What browsers and bundlers say when a dynamic import fails, for failures
 // that did not go through `lazyChunk` (Chrome, Firefox, Safari, Vite's CSS
 // preload and webpack-style chunk names).
-const CHUNK_MESSAGE = /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|Loading (CSS )?chunk [\w-]+ failed/i;
+const CHUNK_MESSAGE =
+  /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Unable to preload CSS|Loading (CSS )?chunk [\w-]+ failed/i;
 
 export function isStaleChunk(error: unknown): boolean {
   if (error instanceof StaleChunkError) return true;
@@ -39,7 +44,9 @@ export const RELOAD_LOOP_MS = 120_000;
  * The marker's timestamp, `null` when there is none, or `"unreadable"` when
  * storage throws. Unreadable storage counts as a fresh marker: fail safe.
  */
-export function readReloadMarker(storage: Pick<Storage, "getItem"> | null | undefined): number | null | "unreadable" {
+export function readReloadMarker(
+  storage: Pick<Storage, "getItem"> | null | undefined,
+): number | null | "unreadable" {
   try {
     if (!storage) return "unreadable";
     const value = storage.getItem(RELOAD_MARKER_KEY);
@@ -52,8 +59,15 @@ export function readReloadMarker(storage: Pick<Storage, "getItem"> | null | unde
 }
 
 /** Record that a reload is about to start. Never throws. */
-export function markReload(storage: Pick<Storage, "setItem"> | null | undefined, now = Date.now()): void {
-  try { storage?.setItem(RELOAD_MARKER_KEY, String(now)); } catch { /* the marker is best effort */ }
+export function markReload(
+  storage: Pick<Storage, "setItem"> | null | undefined,
+  now = Date.now(),
+): void {
+  try {
+    storage?.setItem(RELOAD_MARKER_KEY, String(now));
+  } catch {
+    /* the marker is best effort */
+  }
 }
 
 export type StaleChunkDecision = "auto" | "manual" | "held" | "looped" | "offline";
@@ -64,7 +78,12 @@ export type StaleChunkDecision = "auto" | "manual" | "held" | "looped" | "offlin
  * unsaved work (a reload would lose it), then unreadable storage (a loop
  * could not be detected, so a tap decides); otherwise it reloads by itself.
  */
-export function staleChunkReloadDecision({ online, held, marker, now }: {
+export function staleChunkReloadDecision({
+  online,
+  held,
+  marker,
+  now,
+}: {
   online: boolean;
   held: boolean;
   marker: number | null | "unreadable";

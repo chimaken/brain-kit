@@ -122,12 +122,17 @@ function toRate(
   input: unknown,
   output: unknown,
   cacheRead: unknown,
-  cacheWrite: unknown
+  cacheWrite: unknown,
 ): RawRate | null {
   const inp = asPrice(input);
   const out = asPrice(output);
   if (inp === null || out === null) return null;
-  return { input: inp, output: out, cacheRead: asPrice(cacheRead), cacheWrite: asPrice(cacheWrite) };
+  return {
+    input: inp,
+    output: out,
+    cacheRead: asPrice(cacheRead),
+    cacheWrite: asPrice(cacheWrite),
+  };
 }
 
 /** LiteLLM: one big object keyed by model id, per-single-token floats. */
@@ -147,7 +152,7 @@ function parseLitellm(body: unknown): Record<string, RawRate> {
       e.input_cost_per_token,
       e.output_cost_per_token,
       e.cache_read_input_token_cost,
-      e.cache_creation_input_token_cost
+      e.cache_creation_input_token_cost,
     );
     // Entries without usable input/output costs (context-window-only rows,
     // malformed values) are dropped — a bad community entry must not be fatal.
@@ -179,7 +184,7 @@ function parseOpenRouter(body: unknown): Record<string, RawRate> {
 async function fetchSource(
   url: string,
   parse: (body: unknown) => Record<string, RawRate>,
-  fetchImpl: typeof fetch
+  fetchImpl: typeof fetch,
 ): Promise<Record<string, RawRate>> {
   let lastError: unknown;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -299,11 +304,7 @@ function readSnapshot(): Record<string, RawRate> {
     if (parsed?.version !== CACHE_VERSION) return {};
     const litellm = sanitizeTable(parsed.litellm);
     const openrouter = sanitizeTable(parsed.openrouter);
-    return Object.assign(
-      Object.create(null),
-      litellm?.rates ?? {},
-      openrouter?.rates ?? {}
-    );
+    return Object.assign(Object.create(null), litellm?.rates ?? {}, openrouter?.rates ?? {});
   } catch {
     // A missing snapshot only narrows the fallback to "nothing resolves",
     // which every caller already handles as unknown.
@@ -388,10 +389,7 @@ export function createModelPricing(options: ModelPricingOptions): ModelPricing {
   // staleness indicator exactly while one source is dark.
   const isStale = () => {
     if (remote === null) return true;
-    const oldest = Math.min(
-      remote.litellm.fetchedAt ?? 0,
-      remote.openrouter.fetchedAt ?? 0
-    );
+    const oldest = Math.min(remote.litellm.fetchedAt ?? 0, remote.openrouter.fetchedAt ?? 0);
     return now() - oldest > ttlMs;
   };
 
@@ -429,8 +427,7 @@ export function createModelPricing(options: ModelPricingOptions): ModelPricing {
           : (remote?.openrouter ?? { fetchedAt: null, rates: {} }),
     };
     lastError = failures.length > 0 ? failures.join("; ") : undefined;
-    lastWriteError =
-      writeCache(cachePath, { version: CACHE_VERSION, ...remote }) ?? undefined;
+    lastWriteError = writeCache(cachePath, { version: CACHE_VERSION, ...remote }) ?? undefined;
   }
 
   function refresh(): Promise<void> {

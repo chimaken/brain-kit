@@ -11,7 +11,13 @@ import { statSync } from "node:fs";
 
 import type { SqliteWriter } from "../db/write-worker.js";
 import { createModelPricing, pricingCachePath } from "../pricing/model-pricing.js";
-import { createActivityStore, MAX_EVENT_PAYLOAD_BYTES, type ActivityStore, type AwaitableActivityStore, type RollupPricing } from "./store.js";
+import {
+  createActivityStore,
+  MAX_EVENT_PAYLOAD_BYTES,
+  type ActivityStore,
+  type AwaitableActivityStore,
+  type RollupPricing,
+} from "./store.js";
 import { ACTIVITY_WRITE_METHODS } from "./ordered-writes.js";
 
 export const url = import.meta.url;
@@ -19,8 +25,15 @@ export const url = import.meta.url;
 export { ACTIVITY_WRITE_METHODS };
 
 /** The app's pricing configuration; the worker prices rollups from the same cache and snapshot. */
-export interface ActivityPricingConfig { brainPath: string; enabled?: boolean; ttlMs?: number }
-export interface ActivityWriteOptions { writer: string; pricing?: ActivityPricingConfig }
+export interface ActivityPricingConfig {
+  brainPath: string;
+  enabled?: boolean;
+  ttlMs?: number;
+}
+export interface ActivityWriteOptions {
+  writer: string;
+  pricing?: ActivityPricingConfig;
+}
 
 /**
  * Worker side. Without a pricing configuration the store keeps its own
@@ -34,9 +47,15 @@ type WorkerProcedures = Pick<ActivityStore, (typeof ACTIVITY_WRITE_METHODS)[numb
 
 export function setup(db: Database, options: ActivityWriteOptions): WorkerProcedures {
   const records: LogRecord[] = [];
-  const log = { emit: (record: LogRecord) => { records.push(record); } } as unknown as Logger;
+  const log = {
+    emit: (record: LogRecord) => {
+      records.push(record);
+    },
+  } as unknown as Logger;
   const { store, pricing } = workerActivity(db, options, log);
-  const procedures: Partial<Record<(typeof ACTIVITY_WRITE_METHODS)[number], (...args: unknown[]) => unknown>> = {};
+  const procedures: Partial<
+    Record<(typeof ACTIVITY_WRITE_METHODS)[number], (...args: unknown[]) => unknown>
+  > = {};
   for (const name of ACTIVITY_WRITE_METHODS) {
     procedures[name] = (...args: unknown[]) => {
       pricing?.();
@@ -64,17 +83,40 @@ export function setup(db: Database, options: ActivityWriteOptions): WorkerProced
  * `pricing`, present with a pricing configuration, reloads the shared table
  * if the app has replaced it; call it before a write that prices.
  */
-export function workerActivity(db: Database, options: ActivityWriteOptions, log?: Logger): { store: ActivityStore; pricing?: () => RollupPricing } {
+export function workerActivity(
+  db: Database,
+  options: ActivityWriteOptions,
+  log?: Logger,
+): { store: ActivityStore; pricing?: () => RollupPricing } {
   const config = options.pricing;
-  let pricing: RollupPricing | undefined, identity = "";
+  let pricing: RollupPricing | undefined,
+    identity = "";
   const current = (): RollupPricing => {
     const cache = pricingCachePath(config!.brainPath);
     let next = "absent";
-    try { const info = statSync(cache); next = `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}`; } catch { /* The snapshot serves. */ }
-    if (!pricing || next !== identity) { pricing = createModelPricing({ ...config!, fetchImpl: (() => Promise.reject(new Error("The write worker never fetches pricing."))) as unknown as typeof fetch }); identity = next; }
+    try {
+      const info = statSync(cache);
+      next = `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}`;
+    } catch {
+      /* The snapshot serves. */
+    }
+    if (!pricing || next !== identity) {
+      pricing = createModelPricing({
+        ...config!,
+        fetchImpl: (() =>
+          Promise.reject(
+            new Error("The write worker never fetches pricing."),
+          )) as unknown as typeof fetch,
+      });
+      identity = next;
+    }
     return pricing;
   };
-  const store = createActivityStore(db, { writer: options.writer, ...(config ? { pricing: { resolve: (model, route) => current().resolve(model, route) } } : {}), ...(log ? { log } : {}) });
+  const store = createActivityStore(db, {
+    writer: options.writer,
+    ...(config ? { pricing: { resolve: (model, route) => current().resolve(model, route) } } : {}),
+    ...(log ? { log } : {}),
+  });
   return { store, ...(config ? { pricing: current } : {}) };
 }
 
@@ -87,7 +129,9 @@ export function workerActivity(db: Database, options: ActivityWriteOptions, log?
 function transferablePayload(payload: unknown, cap?: number): unknown {
   if (typeof payload === "string") return payload;
   const json = JSON.stringify(payload ?? null);
-  return json.length > Math.min(cap ?? MAX_EVENT_PAYLOAD_BYTES, MAX_EVENT_PAYLOAD_BYTES) ? json : JSON.parse(json);
+  return json.length > Math.min(cap ?? MAX_EVENT_PAYLOAD_BYTES, MAX_EVENT_PAYLOAD_BYTES)
+    ? json
+    : JSON.parse(json);
 }
 
 /**
@@ -96,38 +140,73 @@ function transferablePayload(payload: unknown, cap?: number): unknown {
  * caller makes inside its own transaction on `db` runs there, synchronously,
  * so it stays atomic with the caller's other rows.
  */
-export function createOffloopActivityStore(db: Database, writer: SqliteWriter, options: {
-  writer?: string; pricing?: RollupPricing; pricingConfig?: ActivityPricingConfig; log?: Logger;
-} = {}): AwaitableActivityStore {
+export function createOffloopActivityStore(
+  db: Database,
+  writer: SqliteWriter,
+  options: {
+    writer?: string;
+    pricing?: RollupPricing;
+    pricingConfig?: ActivityPricingConfig;
+    log?: Logger;
+  } = {},
+): AwaitableActivityStore {
   const identity = options.writer ?? `pid:${process.pid}:${Date.now()}`;
-  const local: ActivityStore = createActivityStore(db, { writer: identity, ...(options.pricing ? { pricing: options.pricing } : {}), ...(options.log ? { log: options.log } : {}) });
-  const channel = writer.channel({ url, setup }, { writer: identity, ...(options.pricingConfig ? { pricing: options.pricingConfig } : {}) });
+  const local: ActivityStore = createActivityStore(db, {
+    writer: identity,
+    ...(options.pricing ? { pricing: options.pricing } : {}),
+    ...(options.log ? { log: options.log } : {}),
+  });
+  const channel = writer.channel(
+    { url, setup },
+    { writer: identity, ...(options.pricingConfig ? { pricing: options.pricingConfig } : {}) },
+  );
   // Clock defaults are taken when the write is submitted, not when the
   // worker reaches it, as a synchronous write took them.
-  const submitted: Partial<Record<(typeof ACTIVITY_WRITE_METHODS)[number], (args: unknown[]) => unknown[]>> = {
-    startSpan: ([input]) => [{ ...(input as object), startedAt: (input as { startedAt?: number }).startedAt ?? Date.now() }],
-    endSpan: ([spanId, input]) => [spanId, { ...(input as object), endedAt: (input as { endedAt?: number }).endedAt ?? Date.now() }],
-    appendEvent: ([spanId, eventType, payload, ts, cap]) => [spanId, eventType, transferablePayload(payload, cap as number | undefined), ts ?? Date.now(), cap],
+  const submitted: Partial<
+    Record<(typeof ACTIVITY_WRITE_METHODS)[number], (args: unknown[]) => unknown[]>
+  > = {
+    startSpan: ([input]) => [
+      {
+        ...(input as object),
+        startedAt: (input as { startedAt?: number }).startedAt ?? Date.now(),
+      },
+    ],
+    endSpan: ([spanId, input]) => [
+      spanId,
+      { ...(input as object), endedAt: (input as { endedAt?: number }).endedAt ?? Date.now() },
+    ],
+    appendEvent: ([spanId, eventType, payload, ts, cap]) => [
+      spanId,
+      eventType,
+      transferablePayload(payload, cap as number | undefined),
+      ts ?? Date.now(),
+      cap,
+    ],
     heartbeat: ([spanId, at]) => [spanId, at ?? Date.now()],
     sweepStale: ([staleAfterMs, now]) => [staleAfterMs, now ?? Date.now()],
-    prune: ([prune]) => [{ ...(prune as object), now: (prune as { now?: number }).now ?? Date.now() }],
+    prune: ([prune]) => [
+      { ...(prune as object), now: (prune as { now?: number }).now ?? Date.now() },
+    ],
   };
   const store = Object.create(local) as AwaitableActivityStore;
   for (const name of ACTIVITY_WRITE_METHODS) {
     Object.defineProperty(store, name, {
       enumerable: true,
       value: (...args: unknown[]) => {
-        if (db.inTransaction) return Reflect.apply(local[name] as (...values: unknown[]) => unknown, local, args);
+        if (db.inTransaction)
+          return Reflect.apply(local[name] as (...values: unknown[]) => unknown, local, args);
         if (name === "sweepOwnOrphans") {
           return channel.call("sweepOwnOrphansWithLogs").then(({ closed, records }) => {
             for (const record of records) options.log?.emit(record);
             return closed;
           });
         }
-        return (channel.call as (method: (typeof ACTIVITY_WRITE_METHODS)[number], ...values: unknown[]) => Promise<unknown>)(
-          name,
-          ...(submitted[name]?.(args) ?? args),
-        );
+        return (
+          channel.call as (
+            method: (typeof ACTIVITY_WRITE_METHODS)[number],
+            ...values: unknown[]
+          ) => Promise<unknown>
+        )(name, ...(submitted[name]?.(args) ?? args));
       },
     });
   }
@@ -140,7 +219,11 @@ export function observeWrite(result: unknown, failed: (error: unknown) => void):
 }
 
 /** Runs `then` once the write has committed: at once for a synchronous store, after the commit otherwise. */
-export function afterWrite<T>(result: T | Promise<T>, then: (value: T) => void, failed: (error: unknown) => void): void {
+export function afterWrite<T>(
+  result: T | Promise<T>,
+  then: (value: T) => void,
+  failed: (error: unknown) => void,
+): void {
   if (result instanceof Promise) result.then(then, failed);
   else then(result);
 }

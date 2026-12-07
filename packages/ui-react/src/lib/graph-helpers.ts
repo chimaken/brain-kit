@@ -3,10 +3,7 @@
  * here is deterministic and unit-tested. The canvas and store consume these;
  * keeping them pure is what makes the renderer swappable.
  */
-import type {
-  GraphNodePayload,
-  GraphSubgraphResponse,
-} from "@schlessera/brain-ui-sdk/protocol";
+import type { GraphNodePayload, GraphSubgraphResponse } from "@schlessera/brain-ui-sdk/protocol";
 
 import { discoveryLayout } from "./discovery-layout.js";
 
@@ -17,7 +14,7 @@ import { discoveryLayout } from "./discovery-layout.js";
  * are dropped; everything else is encoded. Returns "" when nothing survives.
  */
 export function buildQuery(
-  params: Record<string, string | number | boolean | null | undefined>
+  params: Record<string, string | number | boolean | null | undefined>,
 ): string {
   const parts: string[] = [];
   for (const [key, value] of Object.entries(params)) {
@@ -37,7 +34,7 @@ export function buildQuery(
  */
 export function mergeSubgraphs(
   base: GraphSubgraphResponse,
-  addition: GraphSubgraphResponse
+  addition: GraphSubgraphResponse,
 ): GraphSubgraphResponse {
   const nodesById = new Map<number, GraphNodePayload>();
   for (const node of base.nodes) nodesById.set(node.id, node);
@@ -71,10 +68,14 @@ interface RadialPoint {
 export function radialLayout(
   nodes: Pick<GraphNodePayload, "id" | "distance" | "community" | "virtual">[],
   ringSpacing = 1,
-  edges: GraphSubgraphResponse["edges"] = []
+  edges: GraphSubgraphResponse["edges"] = [],
 ): Map<number, RadialPoint> {
-  return new Map([...discoveryLayout(nodes, edges).positions].map(([id, p]) =>
-    [id, { x: p.x * ringSpacing, y: p.y * ringSpacing }]));
+  return new Map(
+    [...discoveryLayout(nodes, edges).positions].map(([id, p]) => [
+      id,
+      { x: p.x * ringSpacing, y: p.y * ringSpacing },
+    ]),
+  );
 }
 
 // --- Node sizing -------------------------------------------------------------
@@ -89,7 +90,7 @@ export function nodeSize(
   node: Pick<GraphNodePayload, "inDegree" | "outDegree" | "pagerank" | "virtual">,
   sizeBy: SizeBy = "degree",
   min = 3,
-  max = 14
+  max = 14,
 ): number {
   if (node.virtual) return max;
   let value: number;
@@ -179,9 +180,7 @@ export function assignFolderColors(paths: string[], palette: CanvasPalette): Map
     const dir = topLevelDir(path);
     counts.set(dir, (counts.get(dir) ?? 0) + 1);
   }
-  const ranked = [...counts.entries()].sort(
-    (a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
-  );
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const colors = new Map<string, string>();
   ranked.forEach(([dir], i) => {
     colors.set(dir, i < palette.slots.length ? palette.slots[i]! : palette.other);
@@ -200,7 +199,7 @@ interface LegendGroups<T extends { community: number; size: number }> {
 
 /** Split a community list into legend-worthy entries and the singleton tail. */
 export function groupCommunities<T extends { community: number; size: number }>(
-  communities: T[]
+  communities: T[],
 ): LegendGroups<T> {
   const major = communities
     .filter((c) => c.size > 1)
@@ -228,7 +227,10 @@ export function graphLabelSize(width: number, height: number): number {
 }
 
 /** Screen-space density stays steady through camera zoom and pan. */
-export function graphLabelBudget(viewport: { width: number; height: number }, labelSize: number): number {
+export function graphLabelBudget(
+  viewport: { width: number; height: number },
+  labelSize: number,
+): number {
   const area = Math.max(0, viewport.width) * Math.max(0, viewport.height);
   const footprint = Math.max(1, labelSize) ** 2 * 240;
   return Math.min(60, Math.max(8, Math.round(area / footprint)));
@@ -262,12 +264,8 @@ export function labelSet(input: LabelPolicyInput): Set<number> {
   return forced;
 }
 
-function rank(
-  node: Pick<GraphNodePayload, "inDegree" | "outDegree" | "pagerank">
-): number {
-  return node.pagerank !== undefined
-    ? node.pagerank
-    : (node.inDegree + node.outDegree) / 1e6;
+function rank(node: Pick<GraphNodePayload, "inDegree" | "outDegree" | "pagerank">): number {
+  return node.pagerank !== undefined ? node.pagerank : (node.inDegree + node.outDegree) / 1e6;
 }
 
 // --- Scene search ------------------------------------------------------------
@@ -275,7 +273,7 @@ function rank(
 /** Ids of nodes whose title or path matches the in-scene query. */
 export function matchScene(
   nodes: Pick<GraphNodePayload, "id" | "title" | "path">[],
-  query: string
+  query: string,
 ): Set<number> {
   const q = query.trim().toLowerCase();
   const matches = new Set<number>();
@@ -305,7 +303,9 @@ export function entityKind(type: string): EntityKind | null {
 
 /** The scene's document types, entity kinds first in the kit's order, then
  * the rest by count. Each carries how many nodes wear it. */
-export function entityLegend(nodes: { type: string; virtual?: boolean }[]): { type: string; kind: EntityKind | null; count: number }[] {
+export function entityLegend(
+  nodes: { type: string; virtual?: boolean }[],
+): { type: string; kind: EntityKind | null; count: number }[] {
   const counts = new Map<string, number>();
   for (const node of nodes) {
     if (node.virtual) continue;
@@ -317,7 +317,8 @@ export function entityLegend(nodes: { type: string; virtual?: boolean }[]): { ty
     .sort((a, b) => {
       const ia = order.indexOf(a.type);
       const ib = order.indexOf(b.type);
-      if (ia !== -1 || ib !== -1) return (ia === -1 ? order.length : ia) - (ib === -1 ? order.length : ib);
+      if (ia !== -1 || ib !== -1)
+        return (ia === -1 ? order.length : ia) - (ib === -1 ? order.length : ib);
       return b.count - a.count || a.type.localeCompare(b.type);
     });
 }

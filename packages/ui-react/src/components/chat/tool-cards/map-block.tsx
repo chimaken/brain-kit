@@ -70,7 +70,11 @@ export function MapBlockCard({ block, isStatic = false }: { block: MapBlock; isS
   );
   const [listOpen] = useState(() => (isStatic ? true : listOpenByDefault()));
   const frames = useMemo(
-    () => plan.frames.map(({ bbox: _bbox, ...frame }, i) => ({ ...frame, geometry: geometry[i] ?? "pending" })),
+    () =>
+      plan.frames.map(({ bbox: _bbox, ...frame }, i) => ({
+        ...frame,
+        geometry: geometry[i] ?? "pending",
+      })),
     [plan, geometry],
   );
 

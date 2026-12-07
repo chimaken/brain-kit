@@ -53,7 +53,7 @@ export interface ClusterLayoutResult {
  */
 export function computeClusterLayout(
   graph: Graph,
-  options: ClusterLayoutOptions = {}
+  options: ClusterLayoutOptions = {},
 ): ClusterLayoutResult {
   const positions = new Map<number, Position>();
   if (graph.order === 0) return { positions, skipped: false, iterations: 0 };

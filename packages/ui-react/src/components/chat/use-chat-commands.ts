@@ -2,7 +2,11 @@ import { CLIENT_RELEASE, softwareDetails, type SoftwareInput } from "../../lib/s
 import type { BrainUiRoot } from "../../root.js";
 import { useBrainUiRoot } from "../../root-context.js";
 import { useCallback } from "react";
-import { composeStatsAnswer, type Fetched, type StatsSection } from "../../lib/stats/compose-stats.js";
+import {
+  composeStatsAnswer,
+  type Fetched,
+  type StatsSection,
+} from "../../lib/stats/compose-stats.js";
 import { statsContextText } from "../../lib/stats/context-text.js";
 
 /**
@@ -17,41 +21,43 @@ import { statsContextText } from "../../lib/stats/context-text.js";
  */
 export function useChatCommands(): (command: string) => void {
   const root = useBrainUiRoot();
-  return useCallback((command: string) => {
-    const ui = root.stores.ui.getState();
+  return useCallback(
+    (command: string) => {
+      const ui = root.stores.ui.getState();
 
-    // Search and add talk to the brain CLI over REST, not to the agent — they
-    // stay available while a turn streams or the socket is down.
-    switch (command) {
-      case "search":
-        ui.setSearchPanelOpen(true);
+      // Search and add talk to the brain CLI over REST, not to the agent — they
+      // stay available while a turn streams or the socket is down.
+      switch (command) {
+        case "search":
+          ui.setSearchPanelOpen(true);
+          return;
+        case "add":
+          ui.setAddPanelOpen(true);
+          return;
+      }
+
+      const chat = root.stores.chat.getState();
+      const sessionId = chat.activeSessionId;
+      const buffer = sessionId ? chat.buffers[sessionId] : chat.draft;
+      if (command === "stats" && !buffer?.isStreaming) {
+        void runStats(root, sessionId);
         return;
-      case "add":
-        ui.setAddPanelOpen(true);
-        return;
-    }
+      }
+      const disabled =
+        root.stores.connection.getState().wsStatus !== "connected" || Boolean(buffer?.isStreaming);
+      if (disabled) return;
 
-    const chat = root.stores.chat.getState();
-    const sessionId = chat.activeSessionId;
-    const buffer = sessionId ? chat.buffers[sessionId] : chat.draft;
-    if (command === "stats" && !buffer?.isStreaming) {
-      void runStats(root, sessionId);
-      return;
-    }
-    const disabled =
-      root.stores.connection.getState().wsStatus !== "connected" ||
-      Boolean(buffer?.isStreaming);
-    if (disabled) return;
-
-    switch (command) {
-      case "sync":
-        ui.setSyncPanelOpen(true);
-        break;
-      case "whatsup":
-        ui.setWhatsupPanelOpen(true);
-        break;
-    }
-  }, [root]);
+      switch (command) {
+        case "sync":
+          ui.setSyncPanelOpen(true);
+          break;
+        case "whatsup":
+          ui.setWhatsupPanelOpen(true);
+          break;
+      }
+    },
+    [root],
+  );
 }
 
 /**
@@ -69,16 +75,27 @@ export function useChatCommands(): (command: string) => void {
  */
 export async function runStats(root: BrainUiRoot, sessionId: string | null): Promise<void> {
   const epoch = root.authLock.epoch();
-  const current = () => root.authLock.epoch() === epoch && root.authLock.state.getState().phase === "active";
+  const current = () =>
+    root.authLock.epoch() === epoch && root.authLock.state.getState().phase === "active";
   if (!current()) return;
   const chat = root.stores.chat.getState();
   chat.addUserMessage(sessionId, "Stats");
   chat.startAssistantMessage(sessionId);
   const client = { release: CLIENT_RELEASE, sourceCommit: root.config.sourceCommit };
   // Local identity is useful even while every network request is still pending.
-  chat.setStatsAnswer(sessionId, [{ kind: "software", details: { ...softwareDetails({
-    client, server: { ok: false, error: "checking server" },
-  }), state: "Checking server", detail: "The client identity below belongs to this loaded bundle." } }]);
+  chat.setStatsAnswer(sessionId, [
+    {
+      kind: "software",
+      details: {
+        ...softwareDetails({
+          client,
+          server: { ok: false, error: "checking server" },
+        }),
+        state: "Checking server",
+        detail: "The client identity below belongs to this loaded bundle.",
+      },
+    },
+  ]);
   try {
     const [corpus, runtime, status, history] = await Promise.all([
       settle(root.api.brainStats(), (v) => typeof v.health === "object" && v.health !== null),
@@ -87,12 +104,15 @@ export async function runStats(root: BrainUiRoot, sessionId: string | null): Pro
       settle(root.api.brainStatsHistory(), (v) => Array.isArray(v.dates)),
     ]);
     if (!current()) return;
-    const server: SoftwareInput["server"] = status.ok ? {
-      ok: true, value: {
-        release: status.value.software?.release ?? null,
-        sourceCommit: status.value.software?.sourceCommit ?? status.value.version ?? null,
-      },
-    } : status;
+    const server: SoftwareInput["server"] = status.ok
+      ? {
+          ok: true,
+          value: {
+            release: status.value.software?.release ?? null,
+            sourceCommit: status.value.software?.sourceCommit ?? status.value.version ?? null,
+          },
+        }
+      : status;
     const sections = composeStatsAnswer({ corpus, runtime, history, software: { client, server } });
     root.stores.chat.getState().setStatsAnswer(sessionId, sections);
     keepStatsExchange(root, sessionId, sections);
@@ -100,17 +120,23 @@ export async function runStats(root: BrainUiRoot, sessionId: string | null): Pro
     if (!current()) return;
     // A figure the composer could not read: say so rather than leave a
     // finished message with nothing in it.
-    root.stores.chat.getState().appendText(
-      sessionId,
-      `**Error:** ${err instanceof Error ? err.message : "Could not draw the statistics"}`
-    );
+    root.stores.chat
+      .getState()
+      .appendText(
+        sessionId,
+        `**Error:** ${err instanceof Error ? err.message : "Could not draw the statistics"}`,
+      );
   } finally {
     if (current()) root.stores.chat.getState().finishAssistantMessage(sessionId);
   }
 }
 
 /** Hand a finished /stats answer to the host, or keep it with the draft (#582). */
-function keepStatsExchange(root: BrainUiRoot, sessionId: string | null, sections: StatsSection[]): void {
+function keepStatsExchange(
+  root: BrainUiRoot,
+  sessionId: string | null,
+  sections: StatsSection[],
+): void {
   const chat = root.stores.chat.getState();
   const exchange = {
     id: newExchangeId(),

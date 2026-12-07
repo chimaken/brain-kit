@@ -45,7 +45,9 @@ function canonicalRoot(root: string): string {
 }
 
 function insideWorkTree(root: string): boolean {
-  const out = Bun.spawnSync(["git", "-C", root, "rev-parse", "--is-inside-work-tree"], { stderr: "pipe" });
+  const out = Bun.spawnSync(["git", "-C", root, "rev-parse", "--is-inside-work-tree"], {
+    stderr: "pipe",
+  });
   return out.exitCode === 0 && new TextDecoder().decode(out.stdout).trim() === "true";
 }
 
@@ -59,7 +61,7 @@ function unionMerged(argv: string[], cwd: string): string[] {
       .decode(out.stdout)
       .split("\n")
       .map((line) => line.match(/^(.*): merge: union$/)?.[1])
-      .filter((file): file is string => file !== undefined)
+      .filter((file): file is string => file !== undefined),
   );
   return UNION_MERGED_FILES.filter((file) => !unioned.has(file));
 }
@@ -77,10 +79,17 @@ export function cachesWithoutPortableUnionMerge(root: string): string[] {
   // XDG default; the empty repository has no `info/attributes`.
   return unionMerged(
     [
-      "git", "-c", "core.attributesFile=/dev/null", `--git-dir=${emptyRepository()}`, `--work-tree=${rootReal}`,
-      "check-attr", "merge", "--", ...UNION_MERGED_FILES,
+      "git",
+      "-c",
+      "core.attributesFile=/dev/null",
+      `--git-dir=${emptyRepository()}`,
+      `--work-tree=${rootReal}`,
+      "check-attr",
+      "merge",
+      "--",
+      ...UNION_MERGED_FILES,
     ],
-    rootReal
+    rootReal,
   );
 }
 
@@ -109,7 +118,9 @@ export function unionMergeCaches(root: string): boolean {
   // At the canonical root, never through a link, as the scratch fix does.
   const path = join(canonicalRoot(root), ".gitattributes");
   if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    throw new WriteRefusedError(".gitattributes is a symlink; add the merge=union lines to the file it names by hand");
+    throw new WriteRefusedError(
+      ".gitattributes is a symlink; add the merge=union lines to the file it names by hand",
+    );
   }
   const current = existsSync(path) ? readFileSync(path, "utf8") : "";
   // The file's own line ending, so a CRLF file stays CRLF.
@@ -122,6 +133,9 @@ export function unionMergeCaches(root: string): boolean {
     ...missing.map((file) => `${file} merge=union`),
   ];
   const block = lines.join(eol) + eol;
-  writeFileSafely(path, (current && !current.endsWith("\n") ? `${current}${eol}` : current) + block);
+  writeFileSafely(
+    path,
+    (current && !current.endsWith("\n") ? `${current}${eol}` : current) + block,
+  );
   return true;
 }

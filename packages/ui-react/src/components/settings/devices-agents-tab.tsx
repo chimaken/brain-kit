@@ -33,9 +33,7 @@ export function DevicesAgentsTab({ active }: { active: boolean }) {
   const [ttlDays, setTtlDays] = useState(7);
   const busy = usePrincipalStore((state) => state.mintPending);
   const mintError = usePrincipalStore((state) => state.mintError);
-  const oneTimeCredential = usePrincipalStore(
-    (state) => state.oneTimeCredential
-  );
+  const oneTimeCredential = usePrincipalStore((state) => state.oneTimeCredential);
   const mintAgent = usePrincipalStore((state) => state.mintAgent);
 
   const refresh = useCallback(async () => {
@@ -75,7 +73,9 @@ export function DevicesAgentsTab({ active }: { active: boolean }) {
     setLabel("");
     setTtlDays(7);
     if (active) void refresh();
-    const invalidate = () => { lifetime.current++; };
+    const invalidate = () => {
+      lifetime.current++;
+    };
     return invalidate;
   }, [active, refresh]);
 
@@ -141,6 +141,8 @@ export function DevicesAgentsTab({ active }: { active: boolean }) {
         const principal = principals.find((row) => row.id === id);
         if (principal) void onRevoke(principal);
       }}
-    ><AgentPolicyGroup active={active} /></PrincipalList>
+    >
+      <AgentPolicyGroup active={active} />
+    </PrincipalList>
   );
 }

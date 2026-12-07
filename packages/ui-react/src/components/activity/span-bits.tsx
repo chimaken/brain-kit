@@ -9,10 +9,7 @@ import type {
   BillingMode,
 } from "@schlessera/brain-ui-sdk/protocol";
 
-import {
-  useActivityStore,
-  payloadEventsFor,
-} from "../../stores/activity-store.js";
+import { useActivityStore, payloadEventsFor } from "../../stores/activity-store.js";
 import { cn } from "../../lib/utils.js";
 import { getToolLabel, formatTokenCount } from "../chat/tool-views.js";
 import { CopyButton } from "../chat/copy-button.js";
@@ -49,7 +46,7 @@ export function SpanStatusDot({
             : isFailureOutcome(resolved) || resolved === "denied"
               ? "bg-destructive-mark"
               : "bg-muted-foreground",
-        className
+        className,
       )}
     />
   );
@@ -68,7 +65,7 @@ export function spanToolLabel(span: ActivitySpan): string {
   return getToolLabel(
     span.name.startsWith(SPAN_TOOL_NAME_PREFIX)
       ? span.name.slice(SPAN_TOOL_NAME_PREFIX.length)
-      : span.name
+      : span.name,
   );
 }
 
@@ -113,7 +110,8 @@ export function SpanPayload({ spanId }: { spanId: string }) {
 export function eventTypeLabel(eventType: string): string {
   if (eventType === "tool_input") return "Input";
   if (eventType === "tool_output") return "Output";
-  if (eventType.startsWith("transcript_")) return `Transcript · ${eventType.slice("transcript_".length)}`;
+  if (eventType.startsWith("transcript_"))
+    return `Transcript · ${eventType.slice("transcript_".length)}`;
   if (eventType === "job_output") return "Job output";
   return eventType.replace(/_/g, " ");
 }
@@ -138,7 +136,7 @@ const CHANNEL_TEXT = new Map([
  * this does not recognise returns null and falls back to the raw block.
  */
 export function readApprovalDecision(
-  payload: unknown
+  payload: unknown,
 ): { text: string; facts: string | null } | null {
   if (!payload || typeof payload !== "object") return null;
   const p = payload as Record<string, unknown>;
@@ -162,7 +160,8 @@ export function readApprovalDecision(
  * lands somewhere visible instead of only the two the expander knows.
  */
 export function SpanEventBlock({ event }: { event: ActivitySpanEvent }) {
-  const approval = event.eventType === "approval_decision" ? readApprovalDecision(event.payload) : null;
+  const approval =
+    event.eventType === "approval_decision" ? readApprovalDecision(event.payload) : null;
   if (approval) {
     return (
       <div>
@@ -170,9 +169,7 @@ export function SpanEventBlock({ event }: { event: ActivitySpanEvent }) {
         <p data-testid="approval-decision" className="text-[11px] text-foreground">
           {approval.text}
         </p>
-        {approval.facts && (
-          <p className="text-[10px] text-muted-foreground/60">{approval.facts}</p>
-        )}
+        {approval.facts && <p className="text-[10px] text-muted-foreground/60">{approval.facts}</p>}
       </div>
     );
   }
@@ -230,7 +227,7 @@ export function formatSpanUsage(span: ActivitySpan): string | null {
 export function formatEffectiveCost(
   costUsd: number | null | undefined,
   estimate?: boolean,
-  billingMode?: BillingMode | null
+  billingMode?: BillingMode | null,
 ): string {
   if (costUsd === null || costUsd === undefined) return "—";
   if (costUsd === 0) return billingMode === "subscription" ? "subbed" : "free";
@@ -291,4 +288,3 @@ export function digestCostClause(digest: {
   if (unpriced > 0) return `${unpriced} unpriced`;
   return "free";
 }
-

@@ -62,7 +62,7 @@ export function createAgentHook(options: RewriteHookOptions = {}): HookCallback 
           hookEventName: "PreToolUse",
           permissionDecision: "deny",
           permissionDecisionReason:
-            "Remote agents are not collectable in this host: their results outlive the turn but nothing reads them back. Re-run this Agent call without isolation: \"remote\".",
+            'Remote agents are not collectable in this host: their results outlive the turn but nothing reads them back. Re-run this Agent call without isolation: "remote".',
         },
       };
     }
@@ -86,7 +86,7 @@ export function createAgentHook(options: RewriteHookOptions = {}): HookCallback 
 
 export function createRtkHook(
   _childEnv: NodeJS.ProcessEnv,
-  options: RewriteHookOptions & { rewriteCommand?: (command: string) => Promise<string> } = {}
+  options: RewriteHookOptions & { rewriteCommand?: (command: string) => Promise<string> } = {},
 ): HookCallback {
   // rtk (token-optimizing CLI proxy) rewrite. Runs AFTER the mutating-tools
   // hook, so confirm patterns and lock classification see the command as the
@@ -100,7 +100,7 @@ export function createRtkHook(
     const command = bashCommand(hookInput.tool_input);
     if (!command || options.leaveAlone?.(hookInput.tool_input)) return { continue: true };
     // No live execution-view evidence means no opportunistic rewrite.
-    const rewritten = await options.rewriteCommand?.(command) ?? command;
+    const rewritten = (await options.rewriteCommand?.(command)) ?? command;
     if (rewritten === command) return { continue: true };
     if (!mayGrant) options.onGrantWithheld?.("Bash");
     return {

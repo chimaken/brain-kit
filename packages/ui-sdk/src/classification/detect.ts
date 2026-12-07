@@ -239,11 +239,18 @@ function flattenBareAddresses(root: Node, source: string, out: Flattened[]): voi
           (before as Text).value = prose.slice(0, -scheme);
           // Its source now ends where the scheme starts, so no two text
           // nodes claim the same characters.
-          before.position = { start: { offset: before.position.start.offset }, end: { offset: start - scheme } };
+          before.position = {
+            start: { offset: before.position.start.offset },
+            end: { offset: start - scheme },
+          };
           from = start - scheme;
         }
       }
-      children[i] = { type: "text", value: text, position: { start: { offset: from }, end: { offset: end } } } as Text;
+      children[i] = {
+        type: "text",
+        value: text,
+        position: { start: { offset: from }, end: { offset: end } },
+      } as Text;
       out.push({ start: from, end, text });
       last = lastCodePoint(text);
     }
@@ -274,7 +281,10 @@ function counted<T>(items: T[]): T[] {
  * they are one run of it, found by bisection: a list reads each item's
  * stretches without passing every address in the answer.
  */
-function flattenedWithin(flattened: readonly Flattened[], span: CandidateSpan): readonly Flattened[] {
+function flattenedWithin(
+  flattened: readonly Flattened[],
+  span: CandidateSpan,
+): readonly Flattened[] {
   let first = 0;
   let last = flattened.length;
   while (first < last) {
@@ -308,7 +318,14 @@ function flatSource(source: string, span: CandidateSpan, flattened: readonly Fla
  * flatten to their text with nothing lost but a face, so they pass — the
  * model writes `**Key**: \`value\`` far more often than it writes links.
  */
-const REFERS_ELSEWHERE = new Set(["link", "image", "html", "linkReference", "imageReference", "footnoteReference"]);
+const REFERS_ELSEWHERE = new Set([
+  "link",
+  "image",
+  "html",
+  "linkReference",
+  "imageReference",
+  "footnoteReference",
+]);
 
 function hasRichInline(node: Node): boolean {
   const type = node.type;
@@ -363,7 +380,9 @@ function tableCandidate(node: Table, id: string, span: CandidateSpan): TableCand
  * heading, a definition — is not one the kit can draw without losing it (#240).
  */
 function itemParts(item: ListItem): { title: string; detail?: string } | null {
-  const paragraphs = item.children.filter((child): child is Paragraph => child.type === "paragraph");
+  const paragraphs = item.children.filter(
+    (child): child is Paragraph => child.type === "paragraph",
+  );
   if (paragraphs.length === 0 || paragraphs.length !== item.children.length) return null;
   if (paragraphs.some((paragraph) => hasRichInline(paragraph))) return null;
   const title = cellText(paragraphs[0]!);
@@ -374,7 +393,7 @@ function itemParts(item: ListItem): { title: string; detail?: string } | null {
 function orderedListCandidate(
   node: List,
   id: string,
-  span: CandidateSpan
+  span: CandidateSpan,
 ): OrderedListCandidate | null {
   if (node.children.length < 2) return null;
   // A list continuing from 5 is numbered 5, 6 in markdown; `StepList` counts
@@ -384,9 +403,7 @@ function orderedListCandidate(
   for (const item of node.children) {
     const parts = itemParts(item);
     if (!parts) return null;
-    items.push(
-      typeof item.checked === "boolean" ? { ...parts, checked: item.checked } : parts
-    );
+    items.push(typeof item.checked === "boolean" ? { ...parts, checked: item.checked } : parts);
   }
   return { kind: "ordered_list", id, items, ...span };
 }
@@ -400,7 +417,11 @@ function orderedListCandidate(
 const TIME_HEAD =
   /^((?:[01]?\d|2[0-3]):[0-5]\d(?:\s?[ap]m)?|\d{4}|(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)[a-z]*(?:\s\d{1,2})?|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s\d{1,2}(?:,?\s\d{4})?|Day\s\d+)\s*(?:[—–\-:·]\s*)?(.+)$/i;
 
-function timedListCandidate(node: List, id: string, span: CandidateSpan): TimedListCandidate | null {
+function timedListCandidate(
+  node: List,
+  id: string,
+  span: CandidateSpan,
+): TimedListCandidate | null {
   if (node.children.length < 2) return null;
   const items: TimedListCandidate["items"] = [];
   for (const item of node.children) {
@@ -475,7 +496,11 @@ function textBetween(line: KvLine, source: string, from: number, to: number): st
   // Rows are read in order, so the leaves before this row are passed once;
   // a leaf running on into the next row stays for it.
   const { leaves, cursor } = line;
-  while (cursor.next < leaves.length && leaves[cursor.next]!.at + leaves[cursor.next]!.length <= from) cursor.next++;
+  while (
+    cursor.next < leaves.length &&
+    leaves[cursor.next]!.at + leaves[cursor.next]!.length <= from
+  )
+    cursor.next++;
   let out = "";
   for (let i = cursor.next; i < leaves.length && leaves[i]!.at < to; i++) {
     const leaf = leaves[i]!;
@@ -485,11 +510,15 @@ function textBetween(line: KvLine, source: string, from: number, to: number): st
     const whole = lo === 0 && hi === leaf.length;
     if (leaf.flat !== undefined) out += leaf.flat.slice(lo, hi);
     else if (whole) out += plainText(leaf.node);
-    else if (leaf.node.type === "text") out += decodeString(source.slice(leaf.start + lo, leaf.start + hi));
+    else if (leaf.node.type === "text")
+      out += decodeString(source.slice(leaf.start + lo, leaf.start + hi));
     else if (leaf.node.type === "inlineCode") {
       // A code span's content is literal; only its fences are not text.
       const fence = /^`+/.exec(source.slice(leaf.start, leaf.end))?.[0].length ?? 0;
-      out += source.slice(leaf.start + Math.max(lo, fence), leaf.start + Math.min(hi, leaf.length - fence));
+      out += source.slice(
+        leaf.start + Math.max(lo, fence),
+        leaf.start + Math.min(hi, leaf.length - fence),
+      );
     }
   }
   return out.replace(/\s+/g, " ").trim();
@@ -514,7 +543,10 @@ function kvRows(lines: readonly KvLine[], source: string): Array<{ k: string; v:
     // signal; the value from the tree, as every other candidate kind is.
     const lead = line.at + line.text.indexOf(text);
     const [from, to] = match.indices![3]!;
-    rows.push({ k: (match[1] ?? match[2] ?? "").trim(), v: textBetween(line, source, lead + from, lead + to) });
+    rows.push({
+      k: (match[1] ?? match[2] ?? "").trim(),
+      v: textBetween(line, source, lead + from, lead + to),
+    });
   }
   return rows.length >= 2 ? rows : null;
 }
@@ -525,7 +557,7 @@ function kvRunCandidate(
   id: string,
   span: CandidateSpan,
   source: string,
-  flattened: readonly Flattened[]
+  flattened: readonly Flattened[],
 ): KeyValueRunCandidate | null {
   if (node.type === "paragraph") {
     if (hasRichInline(node)) return null;
@@ -546,11 +578,19 @@ function kvRunCandidate(
   if (node.ordered || node.children.length < 2) return null;
   const lines: KvLine[] = [];
   for (const item of node.children) {
-    const paragraphs = item.children.filter((child): child is Paragraph => child.type === "paragraph");
-    if (paragraphs.length !== 1 || item.children.length !== 1 || hasRichInline(paragraphs[0]!)) return null;
+    const paragraphs = item.children.filter(
+      (child): child is Paragraph => child.type === "paragraph",
+    );
+    if (paragraphs.length !== 1 || item.children.length !== 1 || hasRichInline(paragraphs[0]!))
+      return null;
     const itemSpan = spanOf(paragraphs[0]!);
     if (!itemSpan) return null;
-    lines.push({ text: flatSource(source, itemSpan, flattened), at: 0, leaves: leavesOf(paragraphs[0]!, itemSpan, flattened), cursor: { next: 0 } });
+    lines.push({
+      text: flatSource(source, itemSpan, flattened),
+      at: 0,
+      leaves: leavesOf(paragraphs[0]!, itemSpan, flattened),
+      cursor: { next: 0 },
+    });
   }
   const rows = kvRows(lines, source);
   return rows ? { kind: "kv_run", id, rows, ...span } : null;
@@ -562,10 +602,11 @@ function blockquoteCandidate(
   node: Blockquote,
   next: RootContent | undefined,
   id: string,
-  span: CandidateSpan
+  span: CandidateSpan,
 ): BlockquoteCandidate | null {
   if (node.children.length === 0) return null;
-  if (node.children.some((child) => child.type !== "paragraph" || hasRichInline(child))) return null;
+  if (node.children.some((child) => child.type !== "paragraph" || hasRichInline(child)))
+    return null;
   const text = node.children.map((child) => cellText(child)).join("\n\n");
   if (!text) return null;
   const candidate: BlockquoteCandidate = { kind: "blockquote", id, text, ...span };

@@ -1,7 +1,12 @@
 import type { AttachmentFile } from "@schlessera/brain-ui-sdk/protocol";
 import type { BrainUiServices } from "../root.js";
 import { apiBaseFor } from "./backend.js";
-import { createAttachmentQueue, queuedPending, type AttachmentQueue, type QueuedFile } from "./attachment-queue.js";
+import {
+  createAttachmentQueue,
+  queuedPending,
+  type AttachmentQueue,
+  type QueuedFile,
+} from "./attachment-queue.js";
 import { disposeFrames, ensureFrame } from "./image-frames.js";
 
 /**
@@ -19,13 +24,20 @@ import { disposeFrames, ensureFrame } from "./image-frames.js";
  * its draft's first id.
  */
 type Entry = { queue: AttachmentQueue; listeners: Set<() => void>; sessionId?: string | null };
-type Registry = { entries: Map<string, Entry>; leaving: ((event: BeforeUnloadEvent) => void) | null; watchers: Set<() => void> };
+type Registry = {
+  entries: Map<string, Entry>;
+  leaving: ((event: BeforeUnloadEvent) => void) | null;
+  watchers: Set<() => void>;
+};
 
 const registries = new WeakMap<object, Registry>();
 
 function registry(root: BrainUiServices): Registry {
   let reg = registries.get(root.stores);
-  if (!reg) { reg = { entries: new Map(), leaving: null, watchers: new Set() }; registries.set(root.stores, reg); }
+  if (!reg) {
+    reg = { entries: new Map(), leaving: null, watchers: new Set() };
+    registries.set(root.stores, reg);
+  }
   return reg;
 }
 
@@ -33,7 +45,10 @@ function guardLeaving(reg: Registry) {
   if (typeof window === "undefined") return;
   const queued = [...reg.entries.values()].some((entry) => entry.queue.files.length > 0);
   if (queued && !reg.leaving) {
-    reg.leaving = (event) => { event.preventDefault(); event.returnValue = ""; };
+    reg.leaving = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
     window.addEventListener("beforeunload", reg.leaving);
   } else if (!queued && reg.leaving) {
     window.removeEventListener("beforeunload", reg.leaving);
@@ -46,7 +61,12 @@ function guardLeaving(reg: Registry) {
  * the next save binds it. An image's frame is then made from the very bytes
  * that were uploaded.
  */
-function storedInto(root: BrainUiServices, sessionId: string | null, item: QueuedFile, file: AttachmentFile) {
+function storedInto(
+  root: BrainUiServices,
+  sessionId: string | null,
+  item: QueuedFile,
+  file: AttachmentFile,
+) {
   const draftId = item.draftId;
   const drafts = root.stores.drafts.getState();
   if (item.snapshotId) {
@@ -54,7 +74,8 @@ function storedInto(root: BrainUiServices, sessionId: string | null, item: Queue
   } else {
     const { draftId: target } = drafts.resolveTarget(draftId, sessionId);
     const current = drafts.drafts[target]?.files ?? [];
-    if (!current.some((f) => f.file.fileId === file.fileId)) drafts.edit(draftId, sessionId, { files: [...current, { file, lineage: draftId }] });
+    if (!current.some((f) => f.file.fileId === file.fileId))
+      drafts.edit(draftId, sessionId, { files: [...current, { file, lineage: draftId }] });
   }
   ensureFrame(root, file, item.file);
 }
@@ -74,11 +95,18 @@ export function filesFor(root: BrainUiServices, key: string, sessionId: string |
         settled: (item) => {
           if (!item.snapshotId) return false;
           const drafts = root.stores.drafts.getState();
-          drafts.snapshotUploadFailed(drafts.resolveId(item.draftId), item.snapshotId, item.id,
-            { kind: item.state === "refused" ? "refused" : "failed", file: item.name, reason: item.detail ?? item.status ?? "upload failed" });
+          drafts.snapshotUploadFailed(drafts.resolveId(item.draftId), item.snapshotId, item.id, {
+            kind: item.state === "refused" ? "refused" : "failed",
+            file: item.name,
+            reason: item.detail ?? item.status ?? "upload failed",
+          });
           return true;
         },
-        changed: () => { for (const l of listeners) l(); guardLeaving(reg); for (const w of reg.watchers) w(); },
+        changed: () => {
+          for (const l of listeners) l();
+          guardLeaving(reg);
+          for (const w of reg.watchers) w();
+        },
       }),
       listeners,
       sessionId,
@@ -93,7 +121,9 @@ export function filesFor(root: BrainUiServices, key: string, sessionId: string |
 export function subscribeAllFiles(root: BrainUiServices, fn: () => void): () => void {
   const reg = registry(root);
   reg.watchers.add(fn);
-  return () => { reg.watchers.delete(fn); };
+  return () => {
+    reg.watchers.delete(fn);
+  };
 }
 
 /**
@@ -101,7 +131,9 @@ export function subscribeAllFiles(root: BrainUiServices, fn: () => void): () => 
  * names only. A held snapshot's uploads are that message's, and a failed
  * or refused file is not uploading.
  */
-export function uploadingNames(root: BrainUiServices): Array<{ draftId: string; sessionId: string | null; names: string[] }> {
+export function uploadingNames(
+  root: BrainUiServices,
+): Array<{ draftId: string; sessionId: string | null; names: string[] }> {
   const reg = registries.get(root.stores);
   if (!reg) return [];
   const drafts = root.stores.drafts.getState();
@@ -110,7 +142,10 @@ export function uploadingNames(root: BrainUiServices): Array<{ draftId: string; 
     for (const item of entry.queue.files) {
       if (item.snapshotId || !queuedPending(item)) continue;
       const id = drafts.resolveId(item.draftId);
-      const view = byDraft.get(id) ?? { sessionId: drafts.drafts[id]?.sessionId ?? entry.sessionId ?? null, names: [] };
+      const view = byDraft.get(id) ?? {
+        sessionId: drafts.drafts[id]?.sessionId ?? entry.sessionId ?? null,
+        names: [],
+      };
       view.names.push(item.name);
       byDraft.set(id, view);
     }

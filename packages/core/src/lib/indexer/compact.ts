@@ -36,7 +36,9 @@ const CHUNK_SHADOW_TABLE = "vec_chunks_chunks";
  */
 function chunkShadowReadable(db: Database): boolean {
   try {
-    const columns = db.prepare(`PRAGMA table_info(${CHUNK_SHADOW_TABLE})`).all() as { name: string }[];
+    const columns = db.prepare(`PRAGMA table_info(${CHUNK_SHADOW_TABLE})`).all() as {
+      name: string;
+    }[];
     const names = new Set(columns.map((c) => c.name));
     return names.has("chunk_id") && names.has("size") && names.has("validity");
   } catch {
@@ -62,7 +64,9 @@ export function readVectorSlots(db: Database): VectorSlots {
   if (chunkShadowReadable(db)) {
     try {
       allocated = (
-        db.prepare(`SELECT COALESCE(SUM(size), 0) AS n FROM ${CHUNK_SHADOW_TABLE}`).get() as { n: number }
+        db.prepare(`SELECT COALESCE(SUM(size), 0) AS n FROM ${CHUNK_SHADOW_TABLE}`).get() as {
+          n: number;
+        }
       ).n;
     } catch {
       // unreadable after all: unknown, never 0
@@ -74,7 +78,9 @@ export function readVectorSlots(db: Database): VectorSlots {
 /** Slots per internal chunk, read from the chunks the table already has. */
 function chunkSize(db: Database): number | null {
   if (!chunkShadowReadable(db)) return null;
-  const row = db.prepare(`SELECT MAX(size) AS n FROM ${CHUNK_SHADOW_TABLE}`).get() as { n: number | null };
+  const row = db.prepare(`SELECT MAX(size) AS n FROM ${CHUNK_SHADOW_TABLE}`).get() as {
+    n: number | null;
+  };
   return row.n && row.n > 0 ? row.n : null;
 }
 
@@ -103,7 +109,8 @@ export function needsCompaction(db: Database, slots: VectorSlots = readVectorSlo
  */
 export function compactVectors(db: Database): boolean {
   if (!vecTableExists(db)) return false;
-  if (!hasVecSupport(db)) throw new Error("sqlite-vec is not loaded: the vector table cannot be rebuilt");
+  if (!hasVecSupport(db))
+    throw new Error("sqlite-vec is not loaded: the vector table cannot be rebuilt");
   const release = acquireEmbeddingLock(db);
   try {
     const { sql } = db
@@ -124,7 +131,7 @@ export function compactVectors(db: Database): boolean {
       db.run(sql);
       db.run(
         `INSERT INTO vec_chunks(${columns})
-         SELECT ${columns} FROM temp.vec_chunks_compact ORDER BY chunk_id`
+         SELECT ${columns} FROM temp.vec_chunks_compact ORDER BY chunk_id`,
       );
       db.run("DROP TABLE temp.vec_chunks_compact");
     }).immediate();

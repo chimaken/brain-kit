@@ -142,18 +142,31 @@ export function haloPx(size: MarkupSize): number {
 }
 
 /** An arrow head's two barbs, sized from the stroke width. */
-export function arrowHead(mark: Pick<ArrowMark, "from" | "to">, stroke: number): [MarkupPoint, MarkupPoint] {
+export function arrowHead(
+  mark: Pick<ArrowMark, "from" | "to">,
+  stroke: number,
+): [MarkupPoint, MarkupPoint] {
   const angle = Math.atan2(mark.to.y - mark.from.y, mark.to.x - mark.from.x);
   const length = Math.max(stroke * 4.5, 6);
   const spread = Math.PI / 7;
   return [
-    { x: mark.to.x - length * Math.cos(angle - spread), y: mark.to.y - length * Math.sin(angle - spread) },
-    { x: mark.to.x - length * Math.cos(angle + spread), y: mark.to.y - length * Math.sin(angle + spread) },
+    {
+      x: mark.to.x - length * Math.cos(angle - spread),
+      y: mark.to.y - length * Math.sin(angle - spread),
+    },
+    {
+      x: mark.to.x - length * Math.cos(angle + spread),
+      y: mark.to.y - length * Math.sin(angle + spread),
+    },
   ];
 }
 
 /** An ellipse from a drag, with Shift (desktop) constraining it to a circle. */
-export function ellipseFrom(a: MarkupPoint, b: MarkupPoint, circle = false): Pick<EllipseMark, "x" | "y" | "w" | "h"> {
+export function ellipseFrom(
+  a: MarkupPoint,
+  b: MarkupPoint,
+  circle = false,
+): Pick<EllipseMark, "x" | "y" | "w" | "h"> {
   let dx = b.x - a.x;
   let dy = b.y - a.y;
   if (circle) {
@@ -161,7 +174,12 @@ export function ellipseFrom(a: MarkupPoint, b: MarkupPoint, circle = false): Pic
     dx = Math.sign(dx || 1) * side;
     dy = Math.sign(dy || 1) * side;
   }
-  return { x: Math.min(a.x, a.x + dx), y: Math.min(a.y, a.y + dy), w: Math.abs(dx), h: Math.abs(dy) };
+  return {
+    x: Math.min(a.x, a.x + dx),
+    y: Math.min(a.y, a.y + dy),
+    w: Math.abs(dx),
+    h: Math.abs(dy),
+  };
 }
 
 export function countMarks(marks: readonly Mark[]): MarkupCounts {
@@ -172,7 +190,7 @@ export function countMarks(marks: readonly Mark[]): MarkupCounts {
 
 /** Note texts in placement order. */
 export function markupNotes(marks: readonly Mark[]): string[] {
-  return marks.filter((m): m is TextMark => m.kind === "text").map(m => m.text);
+  return marks.filter((m): m is TextMark => m.kind === "text").map((m) => m.text);
 }
 
 const NOUNS: Record<keyof MarkupCounts, [string, string]> = {
@@ -185,7 +203,9 @@ const ORDER: (keyof MarkupCounts)[] = ["arrow", "ellipse", "pen", "text"];
 
 /** "2 arrows · 1 ellipse · 1 note"; the empty layer reads "no marks". */
 export function describeCounts(counts: MarkupCounts, separator: string = " · "): string {
-  const parts = ORDER.filter(k => counts[k] > 0).map(k => `${counts[k]} ${NOUNS[k][counts[k] === 1 ? 0 : 1]}`);
+  const parts = ORDER.filter((k) => counts[k] > 0).map(
+    (k) => `${counts[k]} ${NOUNS[k][counts[k] === 1 ? 0 : 1]}`,
+  );
   return parts.length ? parts.join(separator) : "no marks";
 }
 
@@ -213,7 +233,8 @@ export function markupBytesLabel(bytes: number): string {
 
 /** The editor's refusal when an encoded layer is over the cap. */
 export function overCapMessage(bytes: number, maxBytes: number = MARKUP_MAX_BYTES): string {
-  const size = markupBytesLabel(bytes), limit = markupBytesLabel(maxBytes);
+  const size = markupBytesLabel(bytes),
+    limit = markupBytesLabel(maxBytes);
   // Just over the cap, the rounded sizes read the same ("50.0 MB" against
   // "50 MB"): the exact bytes are the only unambiguous statement then.
   if (parseFloat(size) === parseFloat(limit) && size.split(" ")[1] === limit.split(" ")[1]) {
@@ -231,16 +252,32 @@ function noteBox(mark: TextMark, size: MarkupSize, measure: MeasureText) {
   const px = notePx(size);
   const pad = px * 0.35;
   const width = measure(mark.text, noteFont(size));
-  return { x: mark.at.x - pad, y: mark.at.y - px * 0.6 - pad, w: width + pad * 2, h: px * 1.2 + pad * 2 };
+  return {
+    x: mark.at.x - pad,
+    y: mark.at.y - px * 0.6 - pad,
+    w: width + pad * 2,
+    h: px * 1.2 + pad * 2,
+  };
 }
 
 /** The topmost note under an image point. */
-export function noteAt(marks: readonly Mark[], point: MarkupPoint, size: MarkupSize, measure: MeasureText): TextMark | null {
+export function noteAt(
+  marks: readonly Mark[],
+  point: MarkupPoint,
+  size: MarkupSize,
+  measure: MeasureText,
+): TextMark | null {
   for (let i = marks.length - 1; i >= 0; i--) {
     const mark = marks[i];
     if (mark.kind !== "text") continue;
     const box = noteBox(mark, size, measure);
-    if (point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h) return mark;
+    if (
+      point.x >= box.x &&
+      point.x <= box.x + box.w &&
+      point.y >= box.y &&
+      point.y <= box.y + box.h
+    )
+      return mark;
   }
   return null;
 }
@@ -268,7 +305,15 @@ function traceMark(ctx: Context2D, mark: Exclude<Mark, TextMark>, size: MarkupSi
     return;
   }
   ctx.beginPath();
-  ctx.ellipse(mark.x + mark.w / 2, mark.y + mark.h / 2, Math.max(mark.w / 2, 0.5), Math.max(mark.h / 2, 0.5), 0, 0, Math.PI * 2);
+  ctx.ellipse(
+    mark.x + mark.w / 2,
+    mark.y + mark.h / 2,
+    Math.max(mark.w / 2, 0.5),
+    Math.max(mark.h / 2, 0.5),
+    0,
+    0,
+    Math.PI * 2,
+  );
 }
 
 /**
@@ -323,7 +368,7 @@ export interface MarkupExport {
  */
 async function loadNoteFont(doc: Document | undefined, size: MarkupSize, marks: readonly Mark[]) {
   const fonts = doc?.fonts;
-  if (!fonts || !marks.some(m => m.kind === "text")) return;
+  if (!fonts || !marks.some((m) => m.kind === "text")) return;
   try {
     await fonts.load(noteFont(size), markupNotes(marks).join(" "));
   } catch {
@@ -353,7 +398,11 @@ export async function exportMarkupPng(
     if (!ctx) throw new Error("This browser could not draw the markup.");
     rasterizeMarks(ctx, marks, size);
     png = await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob(blob => (blob ? resolve(blob) : reject(new Error("This browser could not encode the markup."))), "image/png"),
+      canvas.toBlob(
+        (blob) =>
+          blob ? resolve(blob) : reject(new Error("This browser could not encode the markup.")),
+        "image/png",
+      ),
     );
   } else if (typeof OffscreenCanvas !== "undefined") {
     const canvas = new OffscreenCanvas(width, height);
@@ -364,5 +413,12 @@ export async function exportMarkupPng(
   } else {
     throw new Error("This environment cannot draw the markup.");
   }
-  return { png, bytes: png.size, width, height, counts: countMarks(marks), notes: markupNotes(marks) };
+  return {
+    png,
+    bytes: png.size,
+    width,
+    height,
+    counts: countMarks(marks),
+    notes: markupNotes(marks),
+  };
 }

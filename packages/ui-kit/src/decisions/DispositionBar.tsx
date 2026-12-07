@@ -49,7 +49,12 @@ export interface DispositionBarProps {
 // The commit's grow dwarfs the pair's, so on one line it takes the slack; on
 // a line of its own the pair takes all of it. `min()` keeps the 160px floor
 // from overflowing a container narrower than the floor itself.
-const COMMIT_MOUNT: CSSProperties = { flex: "999 1 auto", minWidth: "min(160px, 100%)", minHeight: 44, width: "auto" };
+const COMMIT_MOUNT: CSSProperties = {
+  flex: "999 1 auto",
+  minWidth: "min(160px, 100%)",
+  minHeight: 44,
+  width: "auto",
+};
 const SIDES: CSSProperties = { display: "flex", flex: "1 1 auto", gap: 8, minWidth: 0 };
 const SIDE_MOUNT: CSSProperties = { flex: "1 0 96px", minWidth: 96, minHeight: 44, width: "auto" };
 
@@ -58,10 +63,15 @@ type Slot = "commit" | "later" | "dismiss";
 export function DispositionBar(p: DispositionBarProps) {
   const busy = p.busy !== undefined;
   const row: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 8, alignItems: "stretch" };
-  const reason: CSSProperties = { marginTop: 6, font: `500 10px/1.4 ${font.mono}`, color: color.inkMute };
+  const reason: CSSProperties = {
+    marginTop: 6,
+    font: `500 10px/1.4 ${font.mono}`,
+    color: color.inkMute,
+  };
   const label = (slot: Slot, control: DispositionControl) =>
     p.busy === slot ? (p.busyLabel ?? "Recording…") : control.label;
-  const name = (slot: Slot, control: DispositionControl) => (p.busy === slot ? undefined : control.name);
+  const name = (slot: Slot, control: DispositionControl) =>
+    p.busy === slot ? undefined : control.name;
 
   return (
     <div data-disposition-bar="" aria-busy={busy ? true : undefined} style={{ width: "100%" }}>

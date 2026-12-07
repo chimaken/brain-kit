@@ -28,7 +28,14 @@ import {
   type SearchOptions,
 } from "@schlessera/brain/internal";
 
-import { clip, MAX_OUTPUT_BYTES, MAX_READ_BYTES, PI_BRAIN_UPDATE_TOOL_NAME, textResult, type BrainToolKit } from "./tool-kit.js";
+import {
+  clip,
+  MAX_OUTPUT_BYTES,
+  MAX_READ_BYTES,
+  PI_BRAIN_UPDATE_TOOL_NAME,
+  textResult,
+  type BrainToolKit,
+} from "./tool-kit.js";
 
 /** The input `brain_search` accepts, in the names the model sends. */
 interface BrainSearchParams {
@@ -51,7 +58,9 @@ const SEARCH_SUMMARY_CHARS = 300;
 /** A summary as one bounded line: whitespace runs collapsed, at most SEARCH_SUMMARY_CHARS code points. */
 function summaryLine(summary: string): string {
   const points = Array.from(summary.replace(/\s+/g, " ").trim());
-  return points.length > SEARCH_SUMMARY_CHARS ? `${points.slice(0, SEARCH_SUMMARY_CHARS - 1).join("")}…` : points.join("");
+  return points.length > SEARCH_SUMMARY_CHARS
+    ? `${points.slice(0, SEARCH_SUMMARY_CHARS - 1).join("")}…`
+    : points.join("");
 }
 
 /**
@@ -116,22 +125,29 @@ function fitListing<T>(documents: T[]): { documents: T[]; truncated?: true; omit
  * were left out. Every returned edge keeps its endpoint nodes; nodes stay in
  * path order.
  */
-function fitGraph<E extends { source: string; target: string; resolved: boolean }, N extends { path: string }>(
-  edges: E[],
-  nodes: N[]
-): { edges: E[]; nodes: N[]; truncated?: true; omitted_edges?: number } {
+function fitGraph<
+  E extends { source: string; target: string; resolved: boolean },
+  N extends { path: string },
+>(edges: E[], nodes: N[]): { edges: E[]; nodes: N[]; truncated?: true; omitted_edges?: number } {
   const whole = { edges, nodes };
   if (JSON.stringify(whole).length <= MAX_JSON_CHARS) return whole;
   const byPath = new Map(nodes.map((n) => [n.path, n]));
-  let size = JSON.stringify({ edges: [], nodes: [], truncated: true, omitted_edges: COUNT_PLACEHOLDER }).length;
+  let size = JSON.stringify({
+    edges: [],
+    nodes: [],
+    truncated: true,
+    omitted_edges: COUNT_PLACEHOLDER,
+  }).length;
   const kept: E[] = [];
   const keptNodes = new Set<string>();
   for (const edge of edges) {
     const fresh = [edge.source, ...(edge.resolved ? [edge.target] : [])].filter(
-      (p, i, all) => !keptNodes.has(p) && byPath.has(p) && all.indexOf(p) === i
+      (p, i, all) => !keptNodes.has(p) && byPath.has(p) && all.indexOf(p) === i,
     );
     let cost = JSON.stringify(edge).length + (kept.length > 0 ? 1 : 0);
-    for (const path of fresh) cost += JSON.stringify(byPath.get(path)).length + (keptNodes.size > 0 || path !== fresh[0] ? 1 : 0);
+    for (const path of fresh)
+      cost +=
+        JSON.stringify(byPath.get(path)).length + (keptNodes.size > 0 || path !== fresh[0] ? 1 : 0);
     if (size + cost > MAX_JSON_CHARS) break;
     kept.push(edge);
     for (const path of fresh) keptNodes.add(path);
@@ -154,7 +170,7 @@ export function brainSearchTool(kit: BrainToolKit): ToolDefinition {
     description:
       "Hybrid (full-text + vector) search across the knowledge base. Prefer this " +
       "over grep for finding notes by meaning. Returns ranked results with snippets. " +
-      "For questions about time (\"what is due next\", \"what changed this week\"), turn the " +
+      'For questions about time ("what is due next", "what changed this week"), turn the ' +
       "dates into the date filters yourself (YYYY-MM-DD, inclusive) and pick a sort; " +
       "upcoming is a shortcut for deadline_from today, sort deadline. " +
       "Pass overview to also see each result's status, updated date (from frontmatter, not file or project activity), " +
@@ -164,26 +180,52 @@ export function brainSearchTool(kit: BrainToolKit): ToolDefinition {
       type: Type.Optional(Type.String({ description: "Filter by document type." })),
       tag: Type.Optional(Type.String({ description: "Filter by tag." })),
       limit: Type.Optional(Type.Number({ description: "Max results (default 10)." })),
-      updated_since: Type.Optional(Type.String({ description: "Only documents updated on or after this date (YYYY-MM-DD)." })),
-      updated_before: Type.Optional(Type.String({ description: "Only documents updated on or before this date (YYYY-MM-DD)." })),
-      deadline_from: Type.Optional(Type.String({ description: "Only documents with a deadline on or after this date (YYYY-MM-DD)." })),
-      deadline_to: Type.Optional(Type.String({ description: "Only documents with a deadline on or before this date (YYYY-MM-DD)." })),
+      updated_since: Type.Optional(
+        Type.String({ description: "Only documents updated on or after this date (YYYY-MM-DD)." }),
+      ),
+      updated_before: Type.Optional(
+        Type.String({ description: "Only documents updated on or before this date (YYYY-MM-DD)." }),
+      ),
+      deadline_from: Type.Optional(
+        Type.String({
+          description: "Only documents with a deadline on or after this date (YYYY-MM-DD).",
+        }),
+      ),
+      deadline_to: Type.Optional(
+        Type.String({
+          description: "Only documents with a deadline on or before this date (YYYY-MM-DD).",
+        }),
+      ),
       sort: Type.Optional(
-        Type.Union(SEARCH_SORTS.map((s) => Type.Literal(s)), {
-          description: "Result order: score (default), updated (newest first) or deadline (earliest first, undated last).",
-        })
+        Type.Union(
+          SEARCH_SORTS.map((s) => Type.Literal(s)),
+          {
+            description:
+              "Result order: score (default), updated (newest first) or deadline (earliest first, undated last).",
+          },
+        ),
       ),
       upcoming: Type.Optional(
-        Type.Boolean({ description: "Same as deadline_from today and sort deadline; an explicit deadline_from or sort wins." })
+        Type.Boolean({
+          description:
+            "Same as deadline_from today and sort deadline; an explicit deadline_from or sort wins.",
+        }),
       ),
       overview: Type.Optional(
-        Type.Boolean({ description: "Also show status, updated, deadline and summary for every result." })
+        Type.Boolean({
+          description: "Also show status, updated, deadline and summary for every result.",
+        }),
       ),
     }),
     async execute(_id: string, params: BrainSearchParams) {
       // Core also refuses a bad date or sort; checking the dates here names the
       // input the model sent (deadline_from, not deadlineFrom).
-      for (const key of ["updated_since", "updated_before", "deadline_from", "deadline_to"] as const) {
+      for (const key of [
+        "updated_since",
+        "updated_before",
+        "deadline_from",
+        "deadline_to",
+      ] as const) {
         const value = params[key];
         if (value !== undefined && (typeof value !== "string" || !isIsoDate(value))) {
           throw new Error(`${key} must be a date written YYYY-MM-DD, got ${JSON.stringify(value)}`);
@@ -196,7 +238,9 @@ export function brainSearchTool(kit: BrainToolKit): ToolDefinition {
         limit: params.limit ?? 10,
         updatedSince: params.updated_since,
         updatedBefore: params.updated_before,
-        deadlineFrom: params.deadline_from ?? (params.upcoming ? new Date().toISOString().slice(0, 10) : undefined),
+        deadlineFrom:
+          params.deadline_from ??
+          (params.upcoming ? new Date().toISOString().slice(0, 10) : undefined),
         deadlineTo: params.deadline_to,
         sort: params.sort ?? (params.upcoming ? "deadline" : undefined),
       });
@@ -221,8 +265,7 @@ export function brainSearchTool(kit: BrainToolKit): ToolDefinition {
       if (results.length === 0) lines.push("No results found.");
       for (const r of results) {
         lines.push(
-          `- ${r.path} — ${r.title} [${r.type}]` +
-            (r.snippet ? `\n    ${r.snippet}` : "")
+          `- ${r.path} — ${r.title} [${r.type}]` + (r.snippet ? `\n    ${r.snippet}` : ""),
         );
       }
       return textResult(clip(lines.join("\n")), { count: results.length });
@@ -232,7 +275,10 @@ export function brainSearchTool(kit: BrainToolKit): ToolDefinition {
 
 /** One of `brain_context`'s path scope lists, bounded as core bounds it. */
 const scopeList = (description: string) =>
-  Type.Array(Type.String({ minLength: 1, maxLength: MAX_SCOPE_ENTRY_LENGTH }), { maxItems: MAX_SCOPE_ENTRIES, description });
+  Type.Array(Type.String({ minLength: 1, maxLength: MAX_SCOPE_ENTRY_LENGTH }), {
+    maxItems: MAX_SCOPE_ENTRIES,
+    description,
+  });
 
 /** `brain_context`: a token-limited context block for a query. */
 export function brainContextTool(kit: BrainToolKit): ToolDefinition {
@@ -246,12 +292,21 @@ export function brainContextTool(kit: BrainToolKit): ToolDefinition {
     parameters: Type.Object({
       query: Type.String({ description: "What to gather context about." }),
       maxTokens: Type.Optional(Type.Number({ description: "Token budget (default 4000)." })),
-      include: Type.Optional(scopeList(
-        'Only draw on these repository-relative paths: an exact file path, or a folder ending in "/" for everything under it.'
-      )),
-      exclude: Type.Optional(scopeList('Never draw on these paths (exact, or a folder ending in "/"); an exclusion wins over include.')),
+      include: Type.Optional(
+        scopeList(
+          'Only draw on these repository-relative paths: an exact file path, or a folder ending in "/" for everything under it.',
+        ),
+      ),
+      exclude: Type.Optional(
+        scopeList(
+          'Never draw on these paths (exact, or a folder ending in "/"); an exclusion wins over include.',
+        ),
+      ),
     }),
-    async execute(_id: string, params: { query: string; maxTokens?: number; include?: string[]; exclude?: string[] }) {
+    async execute(
+      _id: string,
+      params: { query: string; maxTokens?: number; include?: string[]; exclude?: string[] },
+    ) {
       const scoped = (params.include?.length ?? 0) > 0 || (params.exclude?.length ?? 0) > 0;
       if (!scoped) {
         const block = await brain.context(params.query, params.maxTokens ?? 4000);
@@ -259,8 +314,15 @@ export function brainContextTool(kit: BrainToolKit): ToolDefinition {
       }
       // A scoped block says what it covers, after the block and outside its budget.
       const coverage = emptyContextCoverage();
-      const block = await brain.context(params.query, params.maxTokens ?? 4000, { include: params.include, exclude: params.exclude, coverage });
-      return textResult(`${block || "No relevant context found in the scope."}\n\n${coverageNote(coverage)}`, { query: params.query, coverage });
+      const block = await brain.context(params.query, params.maxTokens ?? 4000, {
+        include: params.include,
+        exclude: params.exclude,
+        coverage,
+      });
+      return textResult(
+        `${block || "No relevant context found in the scope."}\n\n${coverageNote(coverage)}`,
+        { query: params.query, coverage },
+      );
     },
   } satisfies ToolDefinition;
 }
@@ -284,14 +346,14 @@ export function brainReadTool(kit: BrainToolKit): ToolDefinition {
         Type.String({
           description:
             "Heading text of one section to return, from its heading to the next heading of the same or higher level.",
-        })
+        }),
       ),
       max_tokens: Type.Optional(
         Type.Integer({
           minimum: 1,
           description:
             "Threshold, not a cap: when the result would be larger than this, return the frontmatter and an outline instead.",
-        })
+        }),
       ),
     }),
     async execute(_id: string, params: { path: string; section?: string; max_tokens?: number }) {
@@ -325,15 +387,31 @@ export function brainReadManyTool(kit: BrainToolKit): ToolDefinition {
   const { brain, turn } = kit;
   const request = Type.Object(
     {
-      path: Type.String({ minLength: 1, maxLength: READ_MANY_MAX_PATH_CHARS, description: "Repo-relative document path." }),
-      section: Type.Optional(Type.String({ maxLength: READ_MANY_MAX_SECTION_CHARS, description: "Heading text of one section." })),
-      offset: Type.Optional(Type.Integer({ minimum: 1, description: "Line to page from (next.offset)." })),
-      column: Type.Optional(Type.Integer({ minimum: 0, description: "Column in the offset line (next.column)." })),
+      path: Type.String({
+        minLength: 1,
+        maxLength: READ_MANY_MAX_PATH_CHARS,
+        description: "Repo-relative document path.",
+      }),
+      section: Type.Optional(
+        Type.String({
+          maxLength: READ_MANY_MAX_SECTION_CHARS,
+          description: "Heading text of one section.",
+        }),
+      ),
+      offset: Type.Optional(
+        Type.Integer({ minimum: 1, description: "Line to page from (next.offset)." }),
+      ),
+      column: Type.Optional(
+        Type.Integer({ minimum: 0, description: "Column in the offset line (next.column)." }),
+      ),
       expected_sha256: Type.Optional(
-        Type.String({ pattern: "^[0-9a-f]{64}$", description: "sha256 of an earlier item of this file." })
+        Type.String({
+          pattern: "^[0-9a-f]{64}$",
+          description: "sha256 of an earlier item of this file.",
+        }),
       ),
     },
-    { additionalProperties: false }
+    { additionalProperties: false },
   );
   return {
     name: "brain_read_many",
@@ -341,20 +419,33 @@ export function brainReadManyTool(kit: BrainToolKit): ToolDefinition {
     description: READ_MANY_DESCRIPTION,
     parameters: Type.Object(
       {
-        requests: Type.Array(request, { minItems: 1, maxItems: READ_MANY_MAX_REQUESTS, description: "In priority order." }),
+        requests: Type.Array(request, {
+          minItems: 1,
+          maxItems: READ_MANY_MAX_REQUESTS,
+          description: "In priority order.",
+        }),
         max_total_chars: Type.Optional(
-          Type.Integer({ minimum: READ_MANY_MIN_TOTAL_CHARS, maximum: READ_MANY_MAX_TOTAL_CHARS })
+          Type.Integer({ minimum: READ_MANY_MIN_TOTAL_CHARS, maximum: READ_MANY_MAX_TOTAL_CHARS }),
         ),
         max_item_chars: Type.Optional(
-          Type.Integer({ minimum: READ_MANY_MIN_ITEM_CHARS, maximum: READ_MANY_MAX_TOTAL_CHARS })
+          Type.Integer({ minimum: READ_MANY_MIN_ITEM_CHARS, maximum: READ_MANY_MAX_TOTAL_CHARS }),
         ),
       },
-      { additionalProperties: false }
+      { additionalProperties: false },
     ),
     async execute(_id: string, params: unknown, signal?: AbortSignal) {
-      const aborted = signal && turn.signal ? AbortSignal.any([signal, turn.signal]) : signal ?? turn.signal ?? undefined;
-      const result = await readMany(brain.root, params, { signal: aborted, resolve: (path) => brain.resolveInRepo(path) });
-      return textResult(JSON.stringify(result), { count: result.items.length, truncated: result.truncated });
+      const aborted =
+        signal && turn.signal
+          ? AbortSignal.any([signal, turn.signal])
+          : (signal ?? turn.signal ?? undefined);
+      const result = await readMany(brain.root, params, {
+        signal: aborted,
+        resolve: (path) => brain.resolveInRepo(path),
+      });
+      return textResult(JSON.stringify(result), {
+        count: result.items.length,
+        truncated: result.truncated,
+      });
     },
   } satisfies ToolDefinition;
 }
@@ -377,19 +468,26 @@ export function brainListTool(kit: BrainToolKit): ToolDefinition {
       type: Type.Optional(Type.String({ description: "Filter by document type." })),
       tag: Type.Optional(Type.String({ description: "Filter by tag." })),
       status: Type.Optional(
-        Type.String({ description: "Filter by status (active, archived, draft)." })
+        Type.String({ description: "Filter by status (active, archived, draft)." }),
       ),
       relevance: Type.Optional(
-        Type.String({ description: "Filter by relevance (primary, secondary, historical)." })
+        Type.String({ description: "Filter by relevance (primary, secondary, historical)." }),
       ),
       limit: Type.Optional(Type.Number({ description: "Max results (default 20)." })),
       path_prefix: Type.Optional(
-        Type.String({ description: 'Only documents at or below this folder or file, e.g. "projects/active".' })
+        Type.String({
+          description: 'Only documents at or below this folder or file, e.g. "projects/active".',
+        }),
       ),
       overview: Type.Optional(
-        Type.Boolean({ description: "Add summary, updated, deadline, indexed_at and indexed_body_bytes to every row." })
+        Type.Boolean({
+          description:
+            "Add summary, updated, deadline, indexed_at and indexed_body_bytes to every row.",
+        }),
       ),
-      cursor: Type.Optional(Type.String({ description: "next_cursor from the previous page of the same listing." })),
+      cursor: Type.Optional(
+        Type.String({ description: "next_cursor from the previous page of the same listing." }),
+      ),
     }),
     async execute(
       _id: string,
@@ -402,9 +500,13 @@ export function brainListTool(kit: BrainToolKit): ToolDefinition {
         path_prefix?: string;
         overview?: boolean;
         cursor?: string;
-      }
+      },
     ) {
-      if (params.path_prefix !== undefined || params.overview !== undefined || params.cursor !== undefined) {
+      if (
+        params.path_prefix !== undefined ||
+        params.overview !== undefined ||
+        params.cursor !== undefined
+      ) {
         // Core's bounded page (#3643), the same one `brain_list` returns over MCP.
         const page = await brain.page({
           type: params.type,
@@ -446,18 +548,19 @@ export function brainGraphTool(kit: BrainToolKit): ToolDefinition {
       direction: Type.Optional(
         Type.String({
           description: 'Link direction: "outgoing", "incoming", or "both" (default).',
-        })
+        }),
       ),
     }),
-    async execute(
-      _id: string,
-      params: { path: string; depth?: number; direction?: string }
-    ) {
+    async execute(_id: string, params: { path: string; depth?: number; direction?: string }) {
       const direction =
         params.direction === "outgoing" || params.direction === "incoming"
           ? params.direction
           : "both";
-      const { edges, nodes } = await brain.graph({ path: params.path, depth: params.depth, direction });
+      const { edges, nodes } = await brain.graph({
+        path: params.path,
+        depth: params.depth,
+        direction,
+      });
       // Compact, and cut by whole edges to MAX_JSON_CHARS: a byte-clipped
       // JSON document would not parse, and every returned edge keeps its
       // endpoint nodes.
@@ -483,7 +586,7 @@ export function brainAddTool(kit: BrainToolKit): ToolDefinition {
     }),
     async execute(
       _id: string,
-      params: { content: string; type?: string; title?: string; tags?: string[] }
+      params: { content: string; type?: string; title?: string; tags?: string[] },
     ) {
       // brain.add writes a markdown file and reindexes — brain-docs key.
       return lock.withKey(BRAIN_LOCK_KEY, async () => {
@@ -517,22 +620,22 @@ export function brainUpdateTool(kit: BrainToolKit): ToolDefinition {
       path: Type.String({ description: "Repo-relative document path." }),
       summary: Type.Optional(Type.String({ description: "New one-line summary." })),
       status: Type.Optional(
-        Type.String({ description: "New status: active, archived, or draft." })
+        Type.String({ description: "New status: active, archived, or draft." }),
       ),
       relevance: Type.Optional(
-        Type.String({ description: "New relevance: primary, secondary, or historical." })
+        Type.String({ description: "New relevance: primary, secondary, or historical." }),
       ),
       tags: Type.Optional(
-        Type.Array(Type.String(), { description: "Tags (replaces existing tags)." })
+        Type.Array(Type.String(), { description: "Tags (replaces existing tags)." }),
       ),
       deadline: Type.Optional(
-        Type.String({ description: "Deadline date (ISO 8601), or empty string to remove." })
+        Type.String({ description: "Deadline date (ISO 8601), or empty string to remove." }),
       ),
       next_review: Type.Optional(
-        Type.String({ description: "Next review date (ISO 8601), or empty string to remove." })
+        Type.String({ description: "Next review date (ISO 8601), or empty string to remove." }),
       ),
       append_content: Type.Optional(
-        Type.String({ description: "Markdown appended to the end of the document body." })
+        Type.String({ description: "Markdown appended to the end of the document body." }),
       ),
     }),
     async execute(
@@ -546,7 +649,7 @@ export function brainUpdateTool(kit: BrainToolKit): ToolDefinition {
         deadline?: string;
         next_review?: string;
         append_content?: string;
-      }
+      },
     ) {
       const status =
         params.status === "active" || params.status === "archived" || params.status === "draft"
@@ -563,7 +666,7 @@ export function brainUpdateTool(kit: BrainToolKit): ToolDefinition {
           : undefined;
       if (params.relevance !== undefined && relevance === undefined) {
         throw new Error(
-          `Invalid relevance "${params.relevance}" — use primary, secondary, or historical.`
+          `Invalid relevance "${params.relevance}" — use primary, secondary, or historical.`,
         );
       }
       // Write + reindex — brain-docs key, like the other document writers.

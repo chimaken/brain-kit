@@ -38,7 +38,8 @@ export const auditCommand: CoreCommand = {
             console.log(`  ${fix.path}${fix.canAutoFix ? " [auto-fixable]" : " [manual]"}`);
             console.log(`    Issue: ${fix.issue}`);
             console.log(`    Suggestion: ${fix.suggestion}`);
-            if (fix.repair) console.log(`    Repair capability: ${fix.repair.capability} (${fix.repair.path})`);
+            if (fix.repair)
+              console.log(`    Repair capability: ${fix.repair.capability} (${fix.repair.path})`);
             console.log();
           }
         });
@@ -66,7 +67,9 @@ export const auditCommand: CoreCommand = {
         byLevel("warning", "WARNINGS");
         byLevel("info", "INFO");
         console.log(`Summary: ${errors} error(s), ${warnings} warning(s), ${infos} info(s)`);
-        console.log(`         ${mustFix} must-fix (errors and warnings), ${informational} informational (infos)`);
+        console.log(
+          `         ${mustFix} must-fix (errors and warnings), ${informational} informational (infos)`,
+        );
       });
     } finally {
       db.close();

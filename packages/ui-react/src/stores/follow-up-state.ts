@@ -103,7 +103,10 @@ export interface FollowUpState {
   reset(): void;
 }
 
-function merge(reported: QueuedFollowUpView[] = [], local: LocalFollowUp[] = []): PendingFollowUp[] {
+function merge(
+  reported: QueuedFollowUpView[] = [],
+  local: LocalFollowUp[] = [],
+): PendingFollowUp[] {
   const known = new Set(reported.map((entry) => entry.requestId).filter(Boolean));
   // The host may report only the head of a long text; this client still has
   // the whole of what it sent.
@@ -144,7 +147,11 @@ function releasePreviews(entries: readonly LocalFollowUp[]): void {
   }
 }
 
-function withSession<T>(map: Record<string, T[]>, sessionId: string, value: T[]): Record<string, T[]> {
+function withSession<T>(
+  map: Record<string, T[]>,
+  sessionId: string,
+  value: T[],
+): Record<string, T[]> {
   const next = { ...map };
   if (value.length) next[sessionId] = value;
   else delete next[sessionId];
@@ -157,14 +164,18 @@ export function createFollowUpStore() {
     let principal: string | undefined;
     let principalSeen = false;
     let refreshing = new Set<string>();
-    const announce = (sessionId: string, text: string): FollowUpAnnouncement => ({ sessionId, text, seq: ++seq });
+    const announce = (sessionId: string, text: string): FollowUpAnnouncement => ({
+      sessionId,
+      text,
+      seq: ++seq,
+    });
 
     /** Write one session's lists and recompute its merged view. */
     const write = (
       sessionId: string,
       reported: QueuedFollowUpView[],
       local: LocalFollowUp[],
-      announcement?: FollowUpAnnouncement
+      announcement?: FollowUpAnnouncement,
     ) => {
       const state = get();
       set({
@@ -183,15 +194,27 @@ export function createFollowUpStore() {
 
       addLocal(sessionId, entry) {
         const state = get();
-        const local = [...(state.local[sessionId] ?? []).filter((e) => e.requestId !== entry.requestId), entry];
-        write(sessionId, state.reported[sessionId] ?? [], local, announce(sessionId, "Follow-up queued"));
+        const local = [
+          ...(state.local[sessionId] ?? []).filter((e) => e.requestId !== entry.requestId),
+          entry,
+        ];
+        write(
+          sessionId,
+          state.reported[sessionId] ?? [],
+          local,
+          announce(sessionId, "Follow-up queued"),
+        );
       },
 
       markAccepted(requestId) {
         const state = get();
         for (const [sessionId, entries] of Object.entries(state.local)) {
           if (!entries.some((e) => e.requestId === requestId)) continue;
-          write(sessionId, state.reported[sessionId] ?? [], entries.map((e) => e.requestId === requestId ? { ...e, accepted: true } : e));
+          write(
+            sessionId,
+            state.reported[sessionId] ?? [],
+            entries.map((e) => (e.requestId === requestId ? { ...e, accepted: true } : e)),
+          );
         }
       },
 
@@ -200,7 +223,10 @@ export function createFollowUpStore() {
         const sessionId = frame.sessionId;
         const before = state.local[sessionId] ?? [];
         const leftIds = new Set(
-          [frame.started?.requestId, ...(frame.dropped ?? []).map((entry) => entry.requestId)].filter(Boolean)
+          [
+            frame.started?.requestId,
+            ...(frame.dropped ?? []).map((entry) => entry.requestId),
+          ].filter(Boolean),
         );
         // A local entry is kept until the host starts or drops it: once the
         // host reports it the merge hides it, but its previews are still what
@@ -208,20 +234,35 @@ export function createFollowUpStore() {
         const fresh = refreshing.delete(sessionId);
         const reportedBefore = new Set((state.reported[sessionId] ?? []).map((e) => e.requestId));
         const reportedNow = new Set(frame.followUps.map((e) => e.requestId));
-        const disappeared = before.filter((e) => fresh && (e.accepted || reportedBefore.has(e.requestId)) && !reportedNow.has(e.requestId) && e.requestId !== frame.started?.requestId);
+        const disappeared = before.filter(
+          (e) =>
+            fresh &&
+            (e.accepted || reportedBefore.has(e.requestId)) &&
+            !reportedNow.has(e.requestId) &&
+            e.requestId !== frame.started?.requestId,
+        );
         releasePreviews(disappeared.filter((e) => !leftIds.has(e.requestId)));
-        const local = before.filter((entry) => !leftIds.has(entry.requestId) && !disappeared.includes(entry));
-        const droppedIds = new Set((frame.dropped ?? []).map((entry) => entry.requestId).filter(Boolean));
+        const local = before.filter(
+          (entry) => !leftIds.has(entry.requestId) && !disappeared.includes(entry),
+        );
+        const droppedIds = new Set(
+          (frame.dropped ?? []).map((entry) => entry.requestId).filter(Boolean),
+        );
         releasePreviews(before.filter((entry) => droppedIds.has(entry.requestId)));
-        const mine = frame.started?.requestId ? before.find((entry) => entry.requestId === frame.started!.requestId) : undefined;
+        const mine = frame.started?.requestId
+          ? before.find((entry) => entry.requestId === frame.started!.requestId)
+          : undefined;
         const wasShown = (requestId?: string, id?: string) =>
-          (state.pending[sessionId] ?? []).some((entry) => (requestId && entry.requestId === requestId) || entry.id === id);
+          (state.pending[sessionId] ?? []).some(
+            (entry) => (requestId && entry.requestId === requestId) || entry.id === id,
+          );
         const firstDrop = frame.dropped?.find((entry) => wasShown(entry.requestId, entry.id));
-        const announcement = frame.started && wasShown(frame.started.requestId, frame.started.id)
-          ? announce(sessionId, "Follow-up sent to the agent")
-          : firstDrop
-            ? announce(sessionId, `Follow-up dropped: ${firstDrop.reason}`)
-            : undefined;
+        const announcement =
+          frame.started && wasShown(frame.started.requestId, frame.started.id)
+            ? announce(sessionId, "Follow-up sent to the agent")
+            : firstDrop
+              ? announce(sessionId, `Follow-up dropped: ${firstDrop.reason}`)
+              : undefined;
         write(sessionId, frame.followUps, local, announcement);
         if (!frame.started) return null;
         const started = frame.started;
@@ -249,7 +290,7 @@ export function createFollowUpStore() {
             sessionId,
             state.reported[sessionId] ?? [],
             entries.filter((entry) => entry !== mine),
-            announce(sessionId, "Follow-up sent to the agent")
+            announce(sessionId, "Follow-up sent to the agent"),
           );
           return {
             sessionId,
@@ -268,7 +309,11 @@ export function createFollowUpStore() {
         const state = get();
         for (const [sessionId, entries] of Object.entries(state.local)) {
           if (!entries.some((entry) => entry.requestId === requestId)) continue;
-          write(sessionId, state.reported[sessionId] ?? [], entries.filter((entry) => entry.requestId !== requestId));
+          write(
+            sessionId,
+            state.reported[sessionId] ?? [],
+            entries.filter((entry) => entry.requestId !== requestId),
+          );
         }
       },
 
@@ -285,8 +330,12 @@ export function createFollowUpStore() {
         // entry's alone. One it never reported is still the composer's draft.
         const state = get();
         for (const [sessionId, entries] of Object.entries(state.local)) {
-          const accepted = new Set((state.reported[sessionId] ?? []).map((entry) => entry.requestId));
-          releasePreviews(entries.filter((entry) => entry.accepted || accepted.has(entry.requestId)));
+          const accepted = new Set(
+            (state.reported[sessionId] ?? []).map((entry) => entry.requestId),
+          );
+          releasePreviews(
+            entries.filter((entry) => entry.accepted || accepted.has(entry.requestId)),
+          );
         }
         set({ reported: {}, local: {}, pending: {}, announcement: null });
       },

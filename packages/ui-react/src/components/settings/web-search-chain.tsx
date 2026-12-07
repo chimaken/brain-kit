@@ -51,24 +51,26 @@ export function WebSearchChain(p: WebSearchChainProps) {
         Web search
       </h3>
       <p className="mt-1 text-xs text-muted-foreground">
-        Enable the providers this deployment may use. Searches run them
-        cheapest-first and only fall through to the next when one fails, so a
-        paid provider costs nothing until it is actually needed. The agent is
-        told which are enabled and can pick one deliberately. Changes apply to
+        Enable the providers this deployment may use. Searches run them cheapest-first and only fall
+        through to the next when one fails, so a paid provider costs nothing until it is actually
+        needed. The agent is told which are enabled and can pick one deliberately. Changes apply to
         new conversations.
       </p>
       <AppliesTo models={config.appliesTo} />
 
       <div className="mt-4 rounded-lg border border-border-subtle bg-surface p-3">
         {config.overriddenBy && (
-          <OverrideWarning provider={config.overriddenBy} busy={p.busy} onClear={p.onClearOverride} />
+          <OverrideWarning
+            provider={config.overriddenBy}
+            busy={p.busy}
+            onClear={p.onClearOverride}
+          />
         )}
 
         <p className="text-[11px] text-muted-foreground">
           {orderLabels.length > 0 ? (
             <>
-              <span className="text-foreground">Order:</span>{" "}
-              {orderLabels.join(" → ")}
+              <span className="text-foreground">Order:</span> {orderLabels.join(" → ")}
             </>
           ) : (
             "Nothing enabled — the extension picks for itself, starting with a free rate-limited tier."
@@ -97,7 +99,8 @@ export function WebSearchChain(p: WebSearchChainProps) {
       </div>
       {config.unavailable && config.unavailable.length > 0 && (
         <p className="mt-2 text-xs text-muted-foreground">
-          Not available on this host: {config.unavailable.map((feature) => feature.label).join("; ")}.
+          Not available on this host:{" "}
+          {config.unavailable.map((feature) => feature.label).join("; ")}.
         </p>
       )}
     </div>
@@ -119,8 +122,7 @@ function AppliesTo({ models }: { models: string[] }) {
       <span className="text-foreground">
         {models.length > 0 ? models.join(", ") : "the pi models"}
       </span>
-      . Claude models search through Anthropic instead, which has no provider
-      setting.
+      . Claude models search through Anthropic instead, which has no provider setting.
     </p>
   );
 }
@@ -131,18 +133,32 @@ function AppliesTo({ models }: { models: string[] }) {
  * so a chain can be configured here and quietly not be what runs. Say so
  * instead of showing toggles that lie.
  */
-function OverrideWarning({ provider, busy, onClear }: { provider: string; busy: boolean; onClear: () => void }) {
+function OverrideWarning({
+  provider,
+  busy,
+  onClear,
+}: {
+  provider: string;
+  busy: boolean;
+  onClear: () => void;
+}) {
   return (
     <div className="mb-3 flex items-start gap-2 rounded-md border border-primary/40 bg-primary-fill/10 p-2">
       <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
       <div className="min-w-0 flex-1">
         <p className="text-[11px] text-foreground">
-          Searches are pinned to <span className="font-medium">{provider}</span>,
-          which overrides the chain below. pi's own <code>/curator</code> command
-          sets this.
+          Searches are pinned to <span className="font-medium">{provider}</span>, which overrides
+          the chain below. pi's own <code>/curator</code> command sets this.
         </p>
         <div className="mt-1.5">
-          <Button label="Use the chain instead" tone="ghost" size="sm" block={false} disabled={busy} onClick={onClear} />
+          <Button
+            label="Use the chain instead"
+            tone="ghost"
+            size="sm"
+            block={false}
+            disabled={busy}
+            onClick={onClear}
+          />
         </div>
       </div>
     </div>
@@ -173,7 +189,8 @@ function ProviderRow({
   onClearKey: () => void;
 }) {
   // A credential command is stored but never run on this host (#3686).
-  const hasCredential = provider.keyless || (provider.keyConfigured && !provider.keyIsCommand) || provider.keyFromEnv;
+  const hasCredential =
+    provider.keyless || (provider.keyConfigured && !provider.keyIsCommand) || provider.keyFromEnv;
   const switchable = provider.enabled || hasCredential;
   return (
     <li className="rounded-lg border border-border-subtle bg-background p-2.5">
@@ -198,7 +215,21 @@ function ProviderRow({
           <div className="flex items-start justify-between gap-2">
             <p className="text-sm text-foreground">{provider.label}</p>
             {provider.hasKeyField && (
-              <TextButton tone="meta" expanded={keyOpen} onClick={onToggleKey} label={provider.keyIsCommand ? "Key command not run" : provider.keyConfigured ? "Key stored" : provider.keyFromEnv ? "Key from env" : "Needs key"} style={{ flexShrink: 0 }} />
+              <TextButton
+                tone="meta"
+                expanded={keyOpen}
+                onClick={onToggleKey}
+                label={
+                  provider.keyIsCommand
+                    ? "Key command not run"
+                    : provider.keyConfigured
+                      ? "Key stored"
+                      : provider.keyFromEnv
+                        ? "Key from env"
+                        : "Needs key"
+                }
+                style={{ flexShrink: 0 }}
+              />
             )}
           </div>
           {/* Not truncated: in a narrow settings panel a clipped "Paid —
@@ -213,14 +244,12 @@ function ProviderRow({
         <div className="mt-2">
           {provider.keyFromEnv && !provider.keyConfigured && (
             <p className="mb-1 text-[11px] text-muted-foreground">
-              A key is already coming from the environment. One saved here
-              takes its place.
+              A key is already coming from the environment. One saved here takes its place.
             </p>
           )}
           {provider.keyless && !provider.keyConfigured && (
             <p className="mb-1 text-[11px] text-muted-foreground">
-              Optional — the free tier works without one, a key lifts its rate
-              limit.
+              Optional — the free tier works without one, a key lifts its rate limit.
             </p>
           )}
           <KeyEditor
@@ -279,10 +308,25 @@ function KeyEditor({
       ) : savedFlash ? (
         <Check className="h-3 w-3 text-primary" aria-hidden />
       ) : null}
-      <Button label="Save" tone="ghost" size="sm" block={false} disabled={!canSave} onClick={onSave} />
+      <Button
+        label="Save"
+        tone="ghost"
+        size="sm"
+        block={false}
+        disabled={!canSave}
+        onClick={onSave}
+      />
       {keyConfigured && (
         <span title="Remove the stored key" className="flex">
-          <Button label="Clear" icon="dismiss" tone="danger" size="sm" block={false} disabled={busy} onClick={onClear} />
+          <Button
+            label="Clear"
+            icon="dismiss"
+            tone="danger"
+            size="sm"
+            block={false}
+            disabled={busy}
+            onClick={onClear}
+          />
         </span>
       )}
     </div>

@@ -2,7 +2,12 @@
 import type { Database } from "bun:sqlite";
 import { readSnapshot } from "../db/write-worker.js";
 import type { BackendBridge } from "@schlessera/brain-ui-sdk/server";
-import { INBOX_ADD_INPUT_SCHEMA, INBOX_GET_INPUT_SCHEMA, INBOX_LIST_INPUT_SCHEMA, RESOLVE_ACTION_INPUT_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  INBOX_ADD_INPUT_SCHEMA,
+  INBOX_GET_INPUT_SCHEMA,
+  INBOX_LIST_INPUT_SCHEMA,
+  RESOLVE_ACTION_INPUT_SCHEMA,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { V1ResolutionEffect } from "@schlessera/brain-ui-sdk/protocol";
 import { isUsablePrincipal, resolvePrincipal } from "../db/principals.js";
 import type { InboxIntake, IntakeHolds } from "./intake.js";
@@ -43,14 +48,27 @@ export interface InboxBridgeContext {
    */
   requalify?: () => void;
   /** Server-held exact approval only. V1 never creates a discuss binding. */
-  approvedAction?: { sessionId: string; itemId: string; optionId: string; expectedVersion: number; effect: V1ResolutionEffect };
+  approvedAction?: {
+    sessionId: string;
+    itemId: string;
+    optionId: string;
+    expectedVersion: number;
+    effect: V1ResolutionEffect;
+  };
 }
-export function createInboxBridgeTools(db: Database, intake: InboxIntake, resolver: ReturnType<typeof createInboxResolver>, brainRoot?: string) {
+export function createInboxBridgeTools(
+  db: Database,
+  intake: InboxIntake,
+  resolver: ReturnType<typeof createInboxResolver>,
+  brainRoot?: string,
+) {
   const store = createInboxStore(db);
   const shares = brainRoot ? createInteractiveShares(db, brainRoot) : undefined;
   return {
     shares,
-    forTurn(context: InboxBridgeContext): Pick<BackendBridge, "inboxList" | "inboxGet" | "inboxAdd" | "resolveAction"> {
+    forTurn(
+      context: InboxBridgeContext,
+    ): Pick<BackendBridge, "inboxList" | "inboxGet" | "inboxAdd" | "resolveAction"> {
       const { principalId, turnId, isCurrent, sessionId, membership } = context;
       const threadId = context.origin === "interactive" ? undefined : context.origin.threadId;
       // A caller cannot mutate an approved effect after this bridge is constructed.
@@ -59,35 +77,53 @@ export function createInboxBridgeTools(db: Database, intake: InboxIntake, resolv
       function authorize(write = false) {
         const principal = resolvePrincipal(db, principalId);
         if (!isCurrent() || !principal || !isUsablePrincipal(principal, Date.now())) {
-          if (write && principal && isUsablePrincipal(principal, Date.now()) && context.holds?.hold.active()) throw new AuthorityHeld();
+          if (
+            write &&
+            principal &&
+            isUsablePrincipal(principal, Date.now()) &&
+            context.holds?.hold.active()
+          )
+            throw new AuthorityHeld();
           throw new Error("Inbox principal or turn is no longer authorized");
         }
-        if (threadId && store.getThread(threadId)?.status !== "open") throw new Error("Inbox origin thread is unavailable");
+        if (threadId && store.getThread(threadId)?.status !== "open")
+          throw new Error("Inbox origin thread is unavailable");
         if (write) context.requalify?.();
         return principal;
       }
       const reads = [...(context.allowedReads ?? [])];
       function authorizeRead(name: "inbox_list" | "inbox_get") {
         authorize();
-        if (membership === "restricted" && !reads.includes(name)) throw new Error("Inbox read is outside the exact restricted roster");
+        if (membership === "restricted" && !reads.includes(name))
+          throw new Error("Inbox read is outside the exact restricted roster");
         context.qualifyOrigin?.();
       }
       function scope(requested?: string): string | undefined {
-        if (threadId && requested && requested !== threadId) throw new Error("Inbox read is outside this turn's scope");
+        if (threadId && requested && requested !== threadId)
+          throw new Error("Inbox read is outside this turn's scope");
         return threadId ?? requested;
       }
       return {
-        inboxList: async input => {
+        inboxList: async (input) => {
           const parsed = INBOX_LIST_INPUT_SCHEMA.parse(input);
           return readSnapshot(db, () => {
             authorizeRead("inbox_list");
-            const scoped = scope(parsed.threadId), snapshot = store.snapshot();
-            const items = store.orderedItems().map(row => row.item)
-              .filter(item => item.queue === parsed.view && (!scoped || item.threadId === scoped)).slice(0, parsed.limit);
-            return { items, threads: snapshot.threads.filter(thread => items.some(item => item.threadId === thread.id)) };
+            const scoped = scope(parsed.threadId),
+              snapshot = store.snapshot();
+            const items = store
+              .orderedItems()
+              .map((row) => row.item)
+              .filter((item) => item.queue === parsed.view && (!scoped || item.threadId === scoped))
+              .slice(0, parsed.limit);
+            return {
+              items,
+              threads: snapshot.threads.filter((thread) =>
+                items.some((item) => item.threadId === thread.id),
+              ),
+            };
           });
         },
-        inboxGet: async input => {
+        inboxGet: async (input) => {
           const parsed = INBOX_GET_INPUT_SCHEMA.parse(input);
           return readSnapshot(db, () => {
             authorizeRead("inbox_get");
@@ -99,27 +135,57 @@ export function createInboxBridgeTools(db: Database, intake: InboxIntake, resolv
             return { item, thread };
           });
         },
-        inboxAdd: async input => {
-          const parsed = INBOX_ADD_INPUT_SCHEMA.parse(input), principal = authorize();
-          if (threadId && store.getThread(threadId)?.trustClass !== "trusted") throw new Error("inbox_add requires a trusted origin");
-          if (membership !== "interactive") throw new Error("inbox_add is outside this turn's membership");
+        inboxAdd: async (input) => {
+          const parsed = INBOX_ADD_INPUT_SCHEMA.parse(input),
+            principal = authorize();
+          if (threadId && store.getThread(threadId)?.trustClass !== "trusted")
+            throw new Error("inbox_add requires a trusted origin");
+          if (membership !== "interactive")
+            throw new Error("inbox_add is outside this turn's membership");
           // Reuse compensated, principal-checked intake; never accept a model
           // source/trust field. The turn is this bridge's own: its host lineage
           // alone decides what the item can qualify for (#2816).
-          const result = await intake.conversation({ text: parsed.text, files: [] }, `bridge:${principalId}:${turnId}:${parsed.idempotencyKey}`, principal, turnId, () => { authorize(true); return true; }, context.protectedPaths, context.holds, context.workspaceReadOnly);
+          const result = await intake.conversation(
+            { text: parsed.text, files: [] },
+            `bridge:${principalId}:${turnId}:${parsed.idempotencyKey}`,
+            principal,
+            turnId,
+            () => {
+              authorize(true);
+              return true;
+            },
+            context.protectedPaths,
+            context.holds,
+            context.workspaceReadOnly,
+          );
           return { created: result.created, threadId: result.threadId, itemId: result.itemId };
         },
-        resolveAction: async input => {
-          const parsed = RESOLVE_ACTION_INPUT_SCHEMA.parse(input); authorize();
-          if (membership !== "interactive") throw new Error("resolve_action is outside this turn's membership");
-          if (!approved || sessionId() !== approved.sessionId || parsed.sessionId !== approved.sessionId ||
-            parsed.itemId !== approved.itemId || parsed.optionId !== approved.optionId || parsed.expectedVersion !== approved.expectedVersion)
-            throw new Error("No matching approved session/Action binding; discuss is unavailable in v1");
-          const request = { type: "inbox_resolve" as const, itemId: parsed.itemId, optionId: parsed.optionId };
+        resolveAction: async (input) => {
+          const parsed = RESOLVE_ACTION_INPUT_SCHEMA.parse(input);
+          authorize();
+          if (membership !== "interactive")
+            throw new Error("resolve_action is outside this turn's membership");
+          if (
+            !approved ||
+            sessionId() !== approved.sessionId ||
+            parsed.sessionId !== approved.sessionId ||
+            parsed.itemId !== approved.itemId ||
+            parsed.optionId !== approved.optionId ||
+            parsed.expectedVersion !== approved.expectedVersion
+          )
+            throw new Error(
+              "No matching approved session/Action binding; discuss is unavailable in v1",
+            );
+          const request = {
+            type: "inbox_resolve" as const,
+            itemId: parsed.itemId,
+            optionId: parsed.optionId,
+          };
           {
             const { effect, action } = resolver.inspect(principalId, request);
             scope(action.threadId);
-            if (JSON.stringify(effect) !== JSON.stringify(approved.effect)) throw new Error("Action effect no longer matches the exact approved binding");
+            if (JSON.stringify(effect) !== JSON.stringify(approved.effect))
+              throw new Error("Action effect no longer matches the exact approved binding");
             return resolver.resolveAsync(principalId, request, parsed.expectedVersion);
           }
         },

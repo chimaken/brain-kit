@@ -1,6 +1,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { CSSProperties, FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactElement } from "react";
+import type {
+  CSSProperties,
+  FocusEvent,
+  KeyboardEvent,
+  MouseEvent,
+  PointerEvent,
+  ReactElement,
+} from "react";
 
 import { edgeFor, focusEdge, focusSibling, useRoving } from "../internal/roving.js";
 import { useStripFocus, useStripSheet } from "../internal/strip-sheet.js";
@@ -50,7 +57,6 @@ const ITEM = '[data-pill][role="button"], [data-pending-summary]';
 
 type Reveal = { id: string; via: "hover" | "focus" | "tap" } | null;
 
-
 /**
  * Pending follow-ups: the right half of the shared row above the composer
  * (D52 §3, #1002). A message sent while its session is busy waits here, not in
@@ -88,14 +94,21 @@ type Reveal = { id: string; via: "hover" | "focus" | "tap" } | null;
 export function PendingFollowUps(p: PendingFollowUpsProps) {
   const total = p.followUps.length;
   const group = useRef<HTMLDivElement>(null);
-  const { sheet, setSheet, openFromKeyboardSummary, dismiss } = useStripSheet({ group, item: ITEM });
+  const { sheet, setSheet, openFromKeyboardSummary, dismiss } = useStripSheet({
+    group,
+    item: ITEM,
+  });
   const [reveal, setReveal] = useState<Reveal>(null);
   const pointer = useRef<string | null>(null);
   const base = useId();
 
-  const mode = total === 0 ? "none" : p.keyboardOpen ? "keyboard" : total <= 2 ? "pills" : "overflow";
+  const mode =
+    total === 0 ? "none" : p.keyboardOpen ? "keyboard" : total <= 2 ? "pills" : "overflow";
   const itemCount = mode === "none" ? 0 : mode === "keyboard" ? 1 : mode === "pills" ? total : 2;
-  const roving = useRoving(Array.from({ length: itemCount }, () => true), 0);
+  const roving = useRoving(
+    Array.from({ length: itemCount }, () => true),
+    0,
+  );
 
   // The last follow-up left while the sheet was open: close as a dismissal.
   const empty = total === 0;
@@ -135,12 +148,16 @@ export function PendingFollowUps(p: PendingFollowUpsProps) {
   // portal into while rendering on a server.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
-  const live = mounted ? createPortal(
-    <div className="bk-sr-only" aria-live="polite" data-pending-live="">
-      {p.announcement ? <span key={String(p.announcementKey ?? p.announcement)}>{p.announcement}</span> : null}
-    </div>,
-    document.body,
-  ) : null;
+  const live = mounted
+    ? createPortal(
+        <div className="bk-sr-only" aria-live="polite" data-pending-live="">
+          {p.announcement ? (
+            <span key={String(p.announcementKey ?? p.announcement)}>{p.announcement}</span>
+          ) : null}
+        </div>,
+        document.body,
+      )
+    : null;
 
   if (mode === "none") return live;
 
@@ -154,7 +171,12 @@ export function PendingFollowUps(p: PendingFollowUpsProps) {
     const from = e.target as HTMLElement;
     if (!from.matches(ITEM)) return;
     const edge = edgeFor(e.key);
-    const delta = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    const delta =
+      e.key === "ArrowRight" || e.key === "ArrowDown"
+        ? 1
+        : e.key === "ArrowLeft" || e.key === "ArrowUp"
+          ? -1
+          : 0;
     if (!edge && !delta) return;
     e.preventDefault();
     if (edge) focusEdge(from, edge, ITEM, "[data-pending-follow-ups]");
@@ -215,12 +237,14 @@ export function PendingFollowUps(p: PendingFollowUpsProps) {
             if (e.pointerType === "mouse") setReveal({ id: f.id, via: "hover" });
           }}
           onPointerLeave={(e: PointerEvent<HTMLDivElement>) => {
-            if (e.pointerType === "mouse") setReveal((r) => (r?.id === f.id && r.via === "hover" ? null : r));
+            if (e.pointerType === "mouse")
+              setReveal((r) => (r?.id === f.id && r.via === "hover" ? null : r));
           }}
           onFocus={(e: FocusEvent<HTMLDivElement>) => {
             // Keyboard focus reveals; the focus a tap brings does not, or the
             // tap's own toggle would close what the focus opened.
-            if ((e.target as HTMLElement).matches?.(":focus-visible")) setReveal({ id: f.id, via: "focus" });
+            if ((e.target as HTMLElement).matches?.(":focus-visible"))
+              setReveal({ id: f.id, via: "focus" });
           }}
           onBlur={(e: FocusEvent<HTMLDivElement>) => {
             if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
@@ -298,7 +322,9 @@ export function PendingFollowUps(p: PendingFollowUpsProps) {
           <ol className="bk-pending-list" aria-label="Pending follow-ups, in send order">
             {p.followUps.map((f, i) => (
               <li key={f.id} className="bk-pending-row" data-pending-row="" tabIndex={0}>
-                <span className="bk-pending-count">{i + 1} of {total}</span>
+                <span className="bk-pending-count">
+                  {i + 1} of {total}
+                </span>
                 <span className="bk-pending-full">{f.text}</span>
               </li>
             ))}

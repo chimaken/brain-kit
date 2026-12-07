@@ -23,7 +23,9 @@ export function providerFor(id: ProviderId): Provider {
 export function availableModels(cfg: ImagesConfig, env?: NodeJS.ProcessEnv): ModelCapabilities[] {
   const disabled = new Set(cfg.disabledModels ?? []);
   // A key the host withheld but relays counts as present (#1673).
-  return PROVIDERS.filter((p) => !!providerCredential(p.apiKeyEnv, env)?.trim() || relayedKey(p.apiKeyEnv, env))
+  return PROVIDERS.filter(
+    (p) => !!providerCredential(p.apiKeyEnv, env)?.trim() || relayedKey(p.apiKeyEnv, env),
+  )
     .flatMap((p) => p.models)
     .filter((m) => !disabled.has(m.id));
 }

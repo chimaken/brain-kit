@@ -1,6 +1,10 @@
 import type { z } from "zod";
 import type { createSdkMcpServer } from "@anthropic-ai/claude-agent-sdk";
-import { READ_ATTACHMENT_CONTRACT, handleReadAttachment, type BackendBridge } from "@schlessera/brain-ui-sdk/server";
+import {
+  READ_ATTACHMENT_CONTRACT,
+  handleReadAttachment,
+  type BackendBridge,
+} from "@schlessera/brain-ui-sdk/server";
 
 /**
  * `read_attachment` (#3154), forwarded to the host, which binds the calling
@@ -10,17 +14,35 @@ import { READ_ATTACHMENT_CONTRACT, handleReadAttachment, type BackendBridge } fr
  * executable refusal, never a schema removal, so an upload never changes the
  * roster.
  */
-export function registerReadAttachmentTool(server: ReturnType<typeof createSdkMcpServer>["instance"], bridge: Pick<BackendBridge, "readAttachment">,
-  observe?: (name: string, description: string, schema: z.ZodObject) => void) {
+export function registerReadAttachmentTool(
+  server: ReturnType<typeof createSdkMcpServer>["instance"],
+  bridge: Pick<BackendBridge, "readAttachment">,
+  observe?: (name: string, description: string, schema: z.ZodObject) => void,
+) {
   const contract = READ_ATTACHMENT_CONTRACT;
-  const definition = { description: contract.description, inputSchema: contract.input, _meta: { "anthropic/alwaysLoad": true } };
+  const definition = {
+    description: contract.description,
+    inputSchema: contract.input,
+    _meta: { "anthropic/alwaysLoad": true },
+  };
   observe?.(contract.name, definition.description, definition.inputSchema);
   server.registerTool(contract.name, definition, async (input: unknown) => {
     try {
       const result = await handleReadAttachment(input, bridge);
-      return { ...(result.isError ? { isError: true } : {}), content: [{ type: "text" as const, text: result.text }] };
+      return {
+        ...(result.isError ? { isError: true } : {}),
+        content: [{ type: "text" as const, text: result.text }],
+      };
     } catch (error) {
-      return { isError: true, content: [{ type: "text" as const, text: error instanceof Error ? error.message : "The attachment read failed." }] };
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text" as const,
+            text: error instanceof Error ? error.message : "The attachment read failed.",
+          },
+        ],
+      };
     }
   });
 }

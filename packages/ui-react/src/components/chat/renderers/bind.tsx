@@ -59,7 +59,7 @@ interface BindOptions<Contract extends ToolComponentContract> {
 export function bind<Contract extends ToolComponentContract>(
   contract: Contract,
   Component: ComponentType<ToolPayload<Contract>>,
-  options: BindOptions<Contract> = {}
+  options: BindOptions<Contract> = {},
 ): ToolRenderer[] {
   const { Fallback } = options;
 
@@ -75,7 +75,7 @@ export function bind<Contract extends ToolComponentContract>(
   }
 
   function fromPayload(
-    read: ((payload: ToolPayload<Contract>, tool: ToolCallView) => string | null) | undefined
+    read: ((payload: ToolPayload<Contract>, tool: ToolCallView) => string | null) | undefined,
   ): ((tool: ToolCallView) => string | null) | undefined {
     if (!read) return undefined;
     return (tool: ToolCallView) => {

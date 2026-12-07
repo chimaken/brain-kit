@@ -137,7 +137,9 @@ function detailUrl(job: RawJob, hosts: readonly string[]): string | undefined {
   const candidate = job.source_url;
   if (!candidate || !/^https?:\/\//i.test(candidate)) return undefined;
   const host = hostOf(candidate).toLowerCase();
-  return hosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`)) ? candidate : undefined;
+  return hosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`))
+    ? candidate
+    : undefined;
 }
 
 /**
@@ -163,10 +165,13 @@ function postingDescription(html: string): string | undefined {
  */
 export function createEnricher(
   http: Pick<ScrapeClient, "getPage">,
-  config: Partial<EnrichmentConfig> = {}
+  config: Partial<EnrichmentConfig> = {},
 ): Enricher {
   const concurrency = Math.max(1, Math.floor(config.concurrency ?? DEFAULT_ENRICHMENT.concurrency));
-  const maxDetailPages = Math.max(0, Math.floor(config.maxDetailPages ?? DEFAULT_ENRICHMENT.maxDetailPages));
+  const maxDetailPages = Math.max(
+    0,
+    Math.floor(config.maxDetailPages ?? DEFAULT_ENRICHMENT.maxDetailPages),
+  );
   const slots = new Semaphore(concurrency);
   let remaining = maxDetailPages;
 
@@ -240,21 +245,22 @@ export function createEnricher(
         } finally {
           release();
         }
-      })
+      }),
     );
 
     if (stats.failed > 0) {
       const quoted = failures.slice(0, QUOTED_FAILURES).join("; ");
-      const more = failures.length > QUOTED_FAILURES ? `; and ${failures.length - QUOTED_FAILURES} more` : "";
+      const more =
+        failures.length > QUOTED_FAILURES ? `; and ${failures.length - QUOTED_FAILURES} more` : "";
       stats.errors.push(
         `${board.name}: ${stats.failed} of ${granted.length} detail pages gave no description ` +
-          `(stored without one): ${quoted}${more}`
+          `(stored without one): ${quoted}${more}`,
       );
     }
     if (stats.truncated > 0) {
       stats.errors.push(
         `${board.name}: ${stats.truncated} jobs left without a description — ` +
-          `the run's cap of ${maxDetailPages} detail pages was reached`
+          `the run's cap of ${maxDetailPages} detail pages was reached`,
       );
     }
     return stats;

@@ -337,7 +337,7 @@ Preserve the existing bounded-wait ownership distinction during that drain.
 writers; rejection retains the original cleanup continuation, writer and reader
 until genuine settlement, rather than authorizing their replacement
 (`guardSqliteCleanup`, `packages/ui-server/src/db/write-worker.ts`;
-`close: () => closing ??= guardSqliteCleanup`, `packages/ui-server/src/app.ts`).
+`closing ??= guardSqliteCleanup(`, `packages/ui-server/src/app.ts`).
 The native lease manager retains its own pending operations and durable unknown
 root outcomes through close (`recoverDeadOwners,`,
 `packages/ui-server/src/brain/native-brain-leases.ts`). A caller deadline

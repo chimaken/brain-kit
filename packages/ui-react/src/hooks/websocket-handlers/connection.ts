@@ -1,25 +1,51 @@
 import { FIRST_PARTY_FAILURE_CLASSES } from "@schlessera/brain-ui-sdk/protocol";
 import type { ServerMessageHandlerMap } from "./types.js";
 
-type ConnectionFrame = "safety_history" | "safety_update" | "safety_unavailable"
-  | "dialogue_history" | "scope_decision_receipt" | "network_grants"
-  | "server_hello" | "location_request" | "error" | "inbox_snapshot" | "inbox_delta"
-  | "tool_resolution" | "session_queue" | "conversation_opened" | "live_persona" | "conversation_closed"
-  | "conversation_event" | "conversation_work" | "conversation_output" | "conversation_permission" | "chat_retired"
-  | "attachment_read" | "live_settings";
+type ConnectionFrame =
+  | "safety_history"
+  | "safety_update"
+  | "safety_unavailable"
+  | "dialogue_history"
+  | "scope_decision_receipt"
+  | "network_grants"
+  | "server_hello"
+  | "location_request"
+  | "error"
+  | "inbox_snapshot"
+  | "inbox_delta"
+  | "tool_resolution"
+  | "session_queue"
+  | "conversation_opened"
+  | "live_persona"
+  | "conversation_closed"
+  | "conversation_event"
+  | "conversation_work"
+  | "conversation_output"
+  | "conversation_permission"
+  | "chat_retired"
+  | "attachment_read"
+  | "live_settings";
 
 export const connectionFrameHandlers = {
-  safety_history: () => {}, safety_update: () => {}, safety_unavailable: () => {},
+  safety_history: () => {},
+  safety_update: () => {},
+  safety_unavailable: () => {},
   scope_decision_receipt: (msg, context) => context.state.setScopeDecisionReceipt(msg),
   network_grants: (msg, context) => context.state.setNetworkGrants(msg.sessionId, msg.grants),
   server_hello: (msg, context) => {
-    context.stores.connection.getState().setSessionProfiles(msg.capabilities?.sessionProfiles === true);
-    context.stores.connection.getState().setChatRequestAck(msg.capabilities?.chatRequestAck === true);
+    context.stores.connection
+      .getState()
+      .setSessionProfiles(msg.capabilities?.sessionProfiles === true);
+    context.stores.connection
+      .getState()
+      .setChatRequestAck(msg.capabilities?.chatRequestAck === true);
     // A reconnect is no evidence that a pending follow-up disappeared.
     // Keep its pill until this host reports the queue; a new principal or a
     // host without queue support cannot retain the old principal's entries.
     context.stores.connection.getState().setFollowUpQueue(msg.capabilities?.followUpQueue === true);
-    context.stores.followUp.getState().reconnect(msg.capabilities?.followUpQueue === true, msg.principalKey);
+    context.stores.followUp
+      .getState()
+      .reconnect(msg.capabilities?.followUpQueue === true, msg.principalKey);
     context.stores.activity.getState().setSupported(msg.capabilities?.activity === true);
     // A new hello means a new connection: server-side subscriptions are gone.
     context.stores.activity.getState().resetSubscriptions();
@@ -81,7 +107,8 @@ export const connectionFrameHandlers = {
     // It is never a chat failure: a turn streaming meanwhile is unaffected.
     if (msg.code === "INBOX_DECISION_REFUSED" || msg.code === "INBOX_UNAVAILABLE") {
       const unavailable = msg.code === "INBOX_UNAVAILABLE";
-      if (context.stores.inbox.getState().decisionRefused(unavailable)) context.subscribeInbox("actions");
+      if (context.stores.inbox.getState().decisionRefused(unavailable))
+        context.subscribeInbox("actions");
       return;
     }
     if (msg.code.startsWith("INBOX_")) return;
@@ -94,17 +121,25 @@ export const connectionFrameHandlers = {
     // These socket-boundary refusals reject a frame, not the running turn.
     // Keep the connection/recovery signal without inventing a failed reply.
     if (
-      !context.frameTurnId && !msg.failure &&
+      !context.frameTurnId &&
+      !msg.failure &&
       (msg.code === "RATE_LIMITED" || msg.code === "PARSE_ERROR")
-    ) return;
+    )
+      return;
     // The turn's failure, drawn on its message (#575). A bare `error` that
     // ends a turn before its session exists carries the provider failure;
     // any other is shown as its message says.
     // A refused next-message request must not fail the reply already running.
     if (msg.requestId && !context.frameTurnId) {
-      const pending = context.buffer()?.messages.find((message) =>
-        message.role === "assistant" && message.requestId === msg.requestId && !message.turnId && message.isStreaming
-      );
+      const pending = context
+        .buffer()
+        ?.messages.find(
+          (message) =>
+            message.role === "assistant" &&
+            message.requestId === msg.requestId &&
+            !message.turnId &&
+            message.isStreaming,
+        );
       if (!pending) return;
     }
     if (context.buffer()?.isStreaming || msg.failure) {
@@ -112,7 +147,7 @@ export const connectionFrameHandlers = {
         context.key,
         msg.failure ?? { errorClass: FIRST_PARTY_FAILURE_CLASSES.unknown, message: msg.message },
         context.frameTurnId,
-        msg.failure !== undefined
+        msg.failure !== undefined,
       );
     }
   },

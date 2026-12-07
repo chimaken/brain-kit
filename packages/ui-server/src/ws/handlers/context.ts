@@ -47,7 +47,7 @@ export type ClientMessageOf<K extends ClientMessageType> = Extract<ClientMessage
 /** Handles one or more client message kinds; a shared handler takes their union. */
 export type ClientMessageHandler<K extends ClientMessageType> = (
   ctx: HandlerContext,
-  msg: ClientMessageOf<K>
+  msg: ClientMessageOf<K>,
 ) => void | Promise<void>;
 
 /**
@@ -58,7 +58,10 @@ export type ClientMessageHandler<K extends ClientMessageType> = (
  * handler shared by several kinds.
  */
 export type ClientMessageHandlers = {
-  readonly [K in ClientMessageType]: (ctx: HandlerContext, msg: ClientMessageOf<K>) => void | Promise<void>;
+  readonly [K in ClientMessageType]: (
+    ctx: HandlerContext,
+    msg: ClientMessageOf<K>,
+  ) => void | Promise<void>;
 };
 
 /**
@@ -77,7 +80,7 @@ export type ClientMessageHandlers = {
 export function turnIdMatches(
   pending: { turnId: string },
   echoed: string | undefined,
-  requireEcho: boolean
+  requireEcho: boolean,
 ): boolean {
   if (echoed === undefined) return !requireEcho;
   return echoed === pending.turnId;

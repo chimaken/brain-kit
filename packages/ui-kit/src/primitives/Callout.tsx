@@ -30,13 +30,37 @@ interface ToneSkin {
 
 /** Callout tints sit at 6-8%, between Chip's and Surface's. */
 const TONES: Record<Tone, ToneSkin> = {
-  amber: { fg: accent.amber.ink, border: token("callout-border-amber"), tint: token("callout-tint-amber") },
-  gold: { fg: accent.gold.ink, border: token("callout-border-gold"), tint: token("callout-tint-gold") },
-  teal: { fg: accent.teal.ink, border: token("callout-border-teal"), tint: token("callout-tint-teal") },
-  purple: { fg: accent.purple.ink, border: token("callout-border-purple"), tint: token("callout-tint-purple") },
-  blue: { fg: accent.blue.ink, border: token("callout-border-blue"), tint: token("callout-tint-blue") },
+  amber: {
+    fg: accent.amber.ink,
+    border: token("callout-border-amber"),
+    tint: token("callout-tint-amber"),
+  },
+  gold: {
+    fg: accent.gold.ink,
+    border: token("callout-border-gold"),
+    tint: token("callout-tint-gold"),
+  },
+  teal: {
+    fg: accent.teal.ink,
+    border: token("callout-border-teal"),
+    tint: token("callout-tint-teal"),
+  },
+  purple: {
+    fg: accent.purple.ink,
+    border: token("callout-border-purple"),
+    tint: token("callout-tint-purple"),
+  },
+  blue: {
+    fg: accent.blue.ink,
+    border: token("callout-border-blue"),
+    tint: token("callout-tint-blue"),
+  },
   red: { fg: accent.red.ink, border: token("callout-border-red"), tint: token("callout-tint-red") },
-  neutral: { fg: accent.neutral.ink, border: token("callout-border-neutral"), tint: token("callout-tint-neutral") },
+  neutral: {
+    fg: accent.neutral.ink,
+    border: token("callout-border-neutral"),
+    tint: token("callout-tint-neutral"),
+  },
 };
 
 export function Callout(p: CalloutProps) {
@@ -50,8 +74,18 @@ export function Callout(p: CalloutProps) {
       borderRadius: "0 8px 8px 0",
       padding: "9px 12px",
     },
-    boxed: { border: `1px solid ${t.border}`, background: t.tint, borderRadius: 12, padding: "10px 12px" },
-    banner: { border: `1px solid ${t.border}`, background: t.tint, borderRadius: 11, padding: "9px 11px" },
+    boxed: {
+      border: `1px solid ${t.border}`,
+      background: t.tint,
+      borderRadius: 12,
+      padding: "10px 12px",
+    },
+    banner: {
+      border: `1px solid ${t.border}`,
+      background: t.tint,
+      borderRadius: 11,
+      padding: "9px 11px",
+    },
     plain: { padding: "2px 0" },
   };
 

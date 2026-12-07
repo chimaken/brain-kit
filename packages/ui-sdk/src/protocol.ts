@@ -1,7 +1,34 @@
 export type { SafetyFuturePrepare, SafetyFutureCommit, SafetyFuturePrepared } from "./safety.js";
 export { SESSION_SAFETY_CAPABILITY, SAFETY_READ_CAPABILITIES } from "./safety-capabilities.js";
-export type { SafetyReviewBody, SafetyReviewReceipt, SafetyReviewResponse, SafetySessionKey, SafetyTarget, SafetyIdentity, SafetyHistoryProjection, SafetyRecord, SafetyPage, SafetyUpdate, SafetyUnavailable, SafetyCapabilities, ClientSafetyRead, ClientSafetySubscribe, ClientSafetyUnsubscribe, ServerSafetyHistory, ServerSafetyUpdate, ServerSafetyUnavailable } from "./safety.js";
-import type { ClientSafetyRead, ClientSafetySubscribe, ClientSafetyUnsubscribe, ServerSafetyHistory, ServerSafetyUpdate, ServerSafetyUnavailable, SafetyCapabilities } from "./safety.js";
+export type {
+  SafetyReviewBody,
+  SafetyReviewReceipt,
+  SafetyReviewResponse,
+  SafetySessionKey,
+  SafetyTarget,
+  SafetyIdentity,
+  SafetyHistoryProjection,
+  SafetyRecord,
+  SafetyPage,
+  SafetyUpdate,
+  SafetyUnavailable,
+  SafetyCapabilities,
+  ClientSafetyRead,
+  ClientSafetySubscribe,
+  ClientSafetyUnsubscribe,
+  ServerSafetyHistory,
+  ServerSafetyUpdate,
+  ServerSafetyUnavailable,
+} from "./safety.js";
+import type {
+  ClientSafetyRead,
+  ClientSafetySubscribe,
+  ClientSafetyUnsubscribe,
+  ServerSafetyHistory,
+  ServerSafetyUpdate,
+  ServerSafetyUnavailable,
+  SafetyCapabilities,
+} from "./safety.js";
 // ============================================================
 // brain-kit chat-UI wire protocol
 //
@@ -197,7 +224,9 @@ export interface SessionRef {
 // --- Client -> Server ---
 
 export type ClientMessage =
-  | ClientSafetyRead | ClientSafetySubscribe | ClientSafetyUnsubscribe
+  | ClientSafetyRead
+  | ClientSafetySubscribe
+  | ClientSafetyUnsubscribe
   | ClientScopeDecision
   | ClientHello
   | ClientTurnReceipt
@@ -376,7 +405,6 @@ export interface ClientChatMessage {
   draftRef?: DraftRef;
   /** Existing unbound composer draft whose confirmed preference starts this chat. */
   profileDraftId?: string;
-
 }
 
 /** Most characters a reviewed handoff summary may carry (#61). */
@@ -417,7 +445,8 @@ export function parseHandoffText(text: string): { summary: string; references: s
   const at = text.lastIndexOf(marker);
   if (at < 0) return { summary: text, references: [] };
   const lines = text.slice(at + marker.length).split("\n");
-  if (!lines.every((line) => line.startsWith("- ") && line.length > 2)) return { summary: text, references: [] };
+  if (!lines.every((line) => line.startsWith("- ") && line.length > 2))
+    return { summary: text, references: [] };
   return { summary: text.slice(0, at), references: lines.map((line) => line.slice(2)) };
 }
 
@@ -800,7 +829,12 @@ export type DraftErrorResponse =
   /** 410: deleted or sent; save the local content as a new draft. */
   | { error: "DRAFT_DELETED"; message: string; tombstoneRevision: number }
   /** 413: over `limit` (`bound` names which). Nothing was stored. */
-  | { error: "DRAFT_TOO_LARGE"; message: string; limit: number; bound: "text" | "draft" | "image" | "images" | "imageCount" | "draftFiles" | "draftCount" }
+  | {
+      error: "DRAFT_TOO_LARGE";
+      message: string;
+      limit: number;
+      bound: "text" | "draft" | "image" | "images" | "imageCount" | "draftFiles" | "draftCount";
+    }
   /** 507: the host holds `limit` drafts or bytes already. Nothing was stored. */
   | { error: "DRAFT_CAPACITY"; message: string; limit: number; bound: "drafts" | "total" }
   | { error: "DRAFT_NOT_FOUND"; message: string }
@@ -1028,7 +1062,9 @@ export interface ServerRetryReceipt extends SessionScoped {
 // --- Server -> Client ---
 
 export type ServerMessage =
-  | ServerSafetyHistory | ServerSafetyUpdate | ServerSafetyUnavailable
+  | ServerSafetyHistory
+  | ServerSafetyUpdate
+  | ServerSafetyUnavailable
   | ServerScopeDecisionReceipt
   | ServerHello
   | ServerRetryReceipt
@@ -1518,7 +1554,13 @@ export const HOST_TIMEOUT_OUTCOME_DETAIL = "host_timeout";
  * A new cause is additive; a client that does not know one shows a generic
  * host stop.
  */
-export const HOST_STOP_CAUSES = ["safety_recording", "change_journal", "approval_record", "inbox_share", "egress_record"] as const;
+export const HOST_STOP_CAUSES = [
+  "safety_recording",
+  "change_journal",
+  "approval_record",
+  "inbox_share",
+  "egress_record",
+] as const;
 export type HostStopCause = (typeof HOST_STOP_CAUSES)[number];
 
 /** The prefix of every host-stop `result.outcomeDetail`. */
@@ -1536,10 +1578,12 @@ export function hostStopOutcomeDetail(cause: HostStopCause): string {
  * Read a host stop from `result.outcomeDetail`. `null` is a host stop whose
  * cause this client does not know; `undefined` is no host stop.
  */
-export function hostStopFromOutcomeDetail(detail: string | undefined): HostStopCause | null | undefined {
+export function hostStopFromOutcomeDetail(
+  detail: string | undefined,
+): HostStopCause | null | undefined {
   if (!detail?.startsWith(HOST_STOP_OUTCOME_DETAIL_PREFIX)) return undefined;
   const cause = detail.slice(HOST_STOP_OUTCOME_DETAIL_PREFIX.length);
-  return (HOST_STOP_CAUSES as readonly string[]).includes(cause) ? cause as HostStopCause : null;
+  return (HOST_STOP_CAUSES as readonly string[]).includes(cause) ? (cause as HostStopCause) : null;
 }
 
 /**
@@ -1614,19 +1658,24 @@ export const SUBSCRIPTION_RELOGIN_PROCEDURE =
   '(docs/hosting/README.md, "Claude subscription login").';
 
 /** @experimental The instruction an operator is given for each action. */
-export const SUBSCRIPTION_AUTH_INSTRUCTIONS: Readonly<Record<SubscriptionAuthAction, string>> = Object.freeze({
-  relogin: `The Claude subscription token was rejected. ${SUBSCRIPTION_RELOGIN_PROCEDURE}`,
-  check_account:
-    "The Claude account itself was refused (organisation not allowed, account on hold, or billing). " +
-    "A new token will not help: check the account at claude.ai, then send a turn to confirm.",
-  check_config:
-    "Claude Code was not set to run on the subscription, so the turn was refused before anything was sent. " +
-    "Check that CLAUDE_CODE_OAUTH_TOKEN is set, and that no Claude settings on the host select another " +
-    "credential or provider (apiKeyHelper, policyHelper, a stored API key, a third-party provider). The " +
-    "refusal names which.",
-});
+export const SUBSCRIPTION_AUTH_INSTRUCTIONS: Readonly<Record<SubscriptionAuthAction, string>> =
+  Object.freeze({
+    relogin: `The Claude subscription token was rejected. ${SUBSCRIPTION_RELOGIN_PROCEDURE}`,
+    check_account:
+      "The Claude account itself was refused (organisation not allowed, account on hold, or billing). " +
+      "A new token will not help: check the account at claude.ai, then send a turn to confirm.",
+    check_config:
+      "Claude Code was not set to run on the subscription, so the turn was refused before anything was sent. " +
+      "Check that CLAUDE_CODE_OAUTH_TOKEN is set, and that no Claude settings on the host select another " +
+      "credential or provider (apiKeyHelper, policyHelper, a stored API key, a third-party provider). The " +
+      "refusal names which.",
+  });
 
-const ACCOUNT_CLASSES: ReadonlySet<string> = new Set(["oauth_org_not_allowed", "account_on_hold", "billing_error"]);
+const ACCOUNT_CLASSES: ReadonlySet<string> = new Set([
+  "oauth_org_not_allowed",
+  "account_on_hold",
+  "billing_error",
+]);
 
 /**
  * The action for an auth failure class: the account classes need the account
@@ -1742,7 +1791,6 @@ export interface ServerSessionInfo {
   thinkingLevel?: ThinkingLevel;
   effectiveThinkingLevel?: ThinkingLevel;
   workerProfile?: SessionWorkerProfile;
-
 }
 
 /** Safe profile metadata exposed to the client (never keys/env). */
@@ -1804,11 +1852,16 @@ export interface ProviderInfo {
  * `unsupported-configuration` (#3658): the backend's configuration, such as an
  * extension set managed input-safety collection cannot run, fails every turn.
  */
-export const PROFILE_UNAVAILABLE_REASONS = ["needs-credentials", "unsupported-configuration"] as const;
+export const PROFILE_UNAVAILABLE_REASONS = [
+  "needs-credentials",
+  "unsupported-configuration",
+] as const;
 export type ProfileUnavailableReason = (typeof PROFILE_UNAVAILABLE_REASONS)[number];
 
 export function isProfileUnavailableReason(value: unknown): value is ProfileUnavailableReason {
-  return typeof value === "string" && (PROFILE_UNAVAILABLE_REASONS as readonly string[]).includes(value);
+  return (
+    typeof value === "string" && (PROFILE_UNAVAILABLE_REASONS as readonly string[]).includes(value)
+  );
 }
 
 /**
@@ -1895,14 +1948,7 @@ export function isOutputSpeed(v: unknown): v is OutputSpeed {
 }
 
 /** Reasoning-effort levels (mirror of the pi SDK's ThinkingLevel union). */
-export type ThinkingLevel =
-  | "off"
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh"
-  | "max";
+export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
 export const THINKING_LEVELS: readonly ThinkingLevel[] = [
   "off",
@@ -1959,7 +2005,12 @@ export interface ChatSession {
    * messages (turns) the source had when it was handed off, absent when
    * unknown.
    */
-  handoffFrom?: { sessionId: string; title: string | null; backendId?: string; afterTurns?: number };
+  handoffFrom?: {
+    sessionId: string;
+    title: string | null;
+    backendId?: string;
+    afterTurns?: number;
+  };
   /**
    * A few words saying what the session's latest request is about (additive,
    * #1004), written by the host's label model when a turn starts and kept
@@ -2012,7 +2063,10 @@ export type WorkerHostCheck = {
   /** ISO time the probe finished. */
   checkedAt: string;
   trigger: "boot" | "turn" | "check";
-} & ({ available: true; identity?: "separate_uid"; workerUid?: number } | { available: false; requirement: string });
+} & (
+  | { available: true; identity?: "separate_uid"; workerUid?: number }
+  | { available: false; requirement: string }
+);
 
 /**
  * Whether this host can run agent workers (#1632). `ordinary` is the
@@ -2054,7 +2108,14 @@ export interface WorkerHostStatus {
  * (`memory`, `pids`, `cpu`) apply to the whole worker. Byte values for
  * `data`, `file_size` and `memory`; CPUs for `cpu`.
  */
-export type WorkerLimitName = "processes" | "data" | "file_size" | "open_files" | "memory" | "pids" | "cpu";
+export type WorkerLimitName =
+  | "processes"
+  | "data"
+  | "file_size"
+  | "open_files"
+  | "memory"
+  | "pids"
+  | "cpu";
 export type WorkerLimitSource = "rlimit" | "cgroup";
 
 /** Which worker limits this host enforces, and why each other one is absent (#1660). */
@@ -2064,13 +2125,23 @@ export interface WorkerLimitsStatus {
 }
 
 /** Why `governed` cannot run on a server (#1648). */
-export type GovernedUnavailableReason = "server_cwd_in_brain" | "database_in_brain" | "private_state_in_brain" | "private_state_unverified" | "private_state_exposed" | "worker_host_unavailable";
+export type GovernedUnavailableReason =
+  | "server_cwd_in_brain"
+  | "database_in_brain"
+  | "private_state_in_brain"
+  | "private_state_unverified"
+  | "private_state_exposed"
+  | "worker_host_unavailable";
 
 export type GovernedStatus = {
   hostExecution: "worker" | "host";
   /** Current ordinary-turn default; a turn resolves its own protection again. */
   profile?: "governed" | "strict";
-  protectedPaths?: Array<{ path: string; mode: "read_only" | "mask_file" | "mask_directory" | "absent"; reason: string }>;
+  protectedPaths?: Array<{
+    path: string;
+    mode: "read_only" | "mask_file" | "mask_directory" | "absent";
+    reason: string;
+  }>;
   profileFallback?: string;
   /** Separate identity is reported only after a real helper qualification. */
   identity?: "shared_uid" | "separate_uid";
@@ -2091,23 +2162,39 @@ export type GovernedStatus = {
    * were reported but released because the sandbox's UIDs cannot open them.
    * Diagnostics only: no admission or launch reads them.
    */
-  stateBoundary?: { mode: "boundary" | "walk"; reason?: string; checkedAt: number | null;
-    lastRefusal?: { at: number; reason: string; path?: string }; ownershipOnly?: string[] };
-}
-  & ({ available: true } | { available: false; reason: GovernedUnavailableReason; detail: string });
+  stateBoundary?: {
+    mode: "boundary" | "walk";
+    reason?: string;
+    checkedAt: number | null;
+    lastRefusal?: { at: number; reason: string; path?: string };
+    ownershipOnly?: string[];
+  };
+} & ({ available: true } | { available: false; reason: GovernedUnavailableReason; detail: string });
 
 /** Unresolved journal reservations after startup or the latest idle recovery; charges remain reserved. */
 export interface JournalRecoveryStatus {
   unresolvedRecords: number;
   /** Temporary reservations have no content identity and carry hash: "". */
-  firstCause: { reservationId: string; hash: string; at: number; errorClass: string; message: string; site: string } | null;
+  firstCause: {
+    reservationId: string;
+    hash: string;
+    at: number;
+    errorClass: string;
+    message: string;
+    site: string;
+  } | null;
 }
 
 export interface SystemStatus {
   /** Journal I/O recovery refreshed at startup and by idle maintenance; only on authenticated status. */
   journalRecovery?: JournalRecoveryStatus;
   /** Native quarantine reported at server boot; only on authenticated status. */
-  nativeRecovery?: { quarantinedIntents: number; stagingChargedBytes: number | null; stagingRefusal?: string; diagnosticsPath: string };
+  nativeRecovery?: {
+    quarantinedIntents: number;
+    stagingChargedBytes: number | null;
+    stagingRefusal?: string;
+    diagnosticsPath: string;
+  };
   healthy: boolean;
   uptime: number;
   /** The configured source commit (`"dev"` by default), never a release. */
@@ -2146,7 +2233,12 @@ export interface PasskeySummary {
 // Voice (ASR / TTS)
 // ============================================================
 
-export type MessageSource = "typed" | "voice-dictate" | "voice-conversation" | "voice-context" | "handoff";
+export type MessageSource =
+  | "typed"
+  | "voice-dictate"
+  | "voice-conversation"
+  | "voice-context"
+  | "handoff";
 
 export type VoiceMode = "idle" | "dictate" | "conversation";
 
@@ -2183,7 +2275,15 @@ export interface VoiceCapabilitiesResponse {
   capabilities: SpeechCapabilities;
 }
 
-export type TranscriptionFailureReason = "provider_error" | "rate_limit" | "provider_timeout" | "media" | "parameters" | "validation" | "authentication" | "outcome_unknown";
+export type TranscriptionFailureReason =
+  | "provider_error"
+  | "rate_limit"
+  | "provider_timeout"
+  | "media"
+  | "parameters"
+  | "validation"
+  | "authentication"
+  | "outcome_unknown";
 export interface TranscriptionFailure {
   reason: TranscriptionFailureReason;
   retryable: boolean;
@@ -2220,7 +2320,12 @@ export interface DictationSettings {
 }
 
 export interface VoiceProvidersResponse {
-  providers: Array<{ id: string; label: string; destination?: string; capabilities: SpeechCapabilities }>;
+  providers: Array<{
+    id: string;
+    label: string;
+    destination?: string;
+    capabilities: SpeechCapabilities;
+  }>;
   dictation: {
     saved: string | null;
     savedUsable: boolean;
@@ -2383,7 +2488,13 @@ export const LIVE_PERSONA_LIMITS = {
 
 /** Why a persona file cannot be used. Fixed codes; Settings words them. */
 export type LivePersonaInvalidReason =
-  | "front_matter" | "schema" | "name" | "voices" | "too_long" | "encoding" | "over_count";
+  | "front_matter"
+  | "schema"
+  | "name"
+  | "voices"
+  | "too_long"
+  | "encoding"
+  | "over_count";
 
 /** One persona as the list shows it. Instructions are returned only by the single-persona read. */
 export interface LivePersonaSummary {
@@ -2528,8 +2639,9 @@ export const CONVERSATION_LIMITS = {
 
 /** The limits a host applies, as published on `conversation_opened`. */
 type PendingDialogueLimit = "maxPendingDialogueObservations" | "maxPendingDialogueBytes";
-export type ConversationLimits = { -readonly [K in Exclude<keyof typeof CONVERSATION_LIMITS, PendingDialogueLimit>]: number }
-  & { [K in PendingDialogueLimit]?: number };
+export type ConversationLimits = {
+  -readonly [K in Exclude<keyof typeof CONVERSATION_LIMITS, PendingDialogueLimit>]: number;
+} & { [K in PendingDialogueLimit]?: number };
 
 /** Milliseconds from the start of an utterance or output stream. */
 export interface ConversationInterval {
@@ -2811,7 +2923,11 @@ export interface ServerConversationOpened {
    * startup context actually carried; completed results and gap markers are
    * not counted. Absent from older hosts.
    */
-  historyCoverage?: { state: "complete" | "bounded" | "partial" | "unavailable"; tailOmitted: boolean; includedMessages?: number };
+  historyCoverage?: {
+    state: "complete" | "bounded" | "partial" | "unavailable";
+    tailOmitted: boolean;
+    includedMessages?: number;
+  };
   historyGeneration?: number;
   historyOwnerId?: string;
   type: "conversation_opened";
@@ -2986,7 +3102,12 @@ export type ChatDeletionStore = "native" | "dialogue" | "tasks" | "projections" 
  */
 export type ChatDeletionOutcome = "pending" | "partial" | "unknown" | "removed";
 /** What local deletion never removes. Every receipt lists all of them. */
-export type ChatDeletionRetained = "independent_content" | "effects_and_audit" | "provider_copies" | "backups" | "offline_devices";
+export type ChatDeletionRetained =
+  | "independent_content"
+  | "effects_and_audit"
+  | "provider_copies"
+  | "backups"
+  | "offline_devices";
 /** Why a deletion was refused before anything was retired. */
 export type ChatDeletionRefusal = "unauthorized" | "unavailable" | "stale" | "unsupported" | "busy";
 
@@ -3162,11 +3283,19 @@ export const SHARE_STAGING_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const SHARE_STASH_TTL_MS = SHARE_STAGING_TTL_MS;
 
 /** Unit-bearing shared measurements, without the potentially large display geometry. */
-export type TrackFileSummary = Omit<TrackSummary, "geometry"> & { waypointCount: number; waypointOmitted: number };
+export type TrackFileSummary = Omit<TrackSummary, "geometry"> & {
+  waypointCount: number;
+  waypointOmitted: number;
+};
 
-export interface TrackFileView extends ImportedTrack { file: SharedFileMeta }
+export interface TrackFileView extends ImportedTrack {
+  file: SharedFileMeta;
+}
 
-export interface ChatFileAttachment { kind: "file"; path: string }
+export interface ChatFileAttachment {
+  kind: "file";
+  path: string;
+}
 
 // ============================================================
 // Composer file attachments (additive; #3153, docs/plans/chat-attachments.md)
@@ -3195,7 +3324,10 @@ export const ATTACHMENT_UNBOUND_TTL_MS = 60 * 60 * 1000;
 export const ATTACHMENT_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** A chat message's reference to a stored composer original. */
-export interface ChatAttachmentReference { kind: "attachment"; fileId: string }
+export interface ChatAttachmentReference {
+  kind: "attachment";
+  fileId: string;
+}
 
 /** What detection found in the stored bytes; names and MIME types are hints only. */
 export type AttachmentKind = "pdf" | "text" | "track" | "image" | "archive" | "binary";
@@ -3293,7 +3425,12 @@ export type AttachmentErrorCode =
 
 /** A composer-file route's failure body. Nothing was stored. */
 export type AttachmentErrorResponse =
-  | { error: "ATTACHMENT_TOO_LARGE"; message: string; limit: number; bound: "file" | "draftFiles" | "draftCount" }
+  | {
+      error: "ATTACHMENT_TOO_LARGE";
+      message: string;
+      limit: number;
+      bound: "file" | "draftFiles" | "draftCount";
+    }
   | { error: "ATTACHMENT_CAPACITY"; message: string; limit: number; bound: "pool" | "drafts" }
   | { error: "ATTACHMENT_INVALID"; message: string }
   | { error: "ATTACHMENT_KEY_REUSED"; message: string }
@@ -3900,7 +4037,9 @@ export type ActivitySpanOutcome =
  * answers). `cancelled` and `denied` are user decisions, not failures;
  * `interrupted` is a failure — the work did not finish and nobody chose that.
  */
-export function isFailureOutcome(outcome: ActivitySpanOutcome | string | null | undefined): boolean {
+export function isFailureOutcome(
+  outcome: ActivitySpanOutcome | string | null | undefined,
+): boolean {
   return outcome === "error" || outcome === "timeout" || outcome === "interrupted";
 }
 
@@ -4039,7 +4178,10 @@ export function isPricingRoute(v: unknown): v is PricingRoute {
  */
 export interface ActivityTurnSubPhase {
   phase: "governed" | "journal";
-  queueAhead?: { count: number; kinds: Array<ActivityTurnHold["cause"] | "refresh" | "worktree" | "memory"> };
+  queueAhead?: {
+    count: number;
+    kinds: Array<ActivityTurnHold["cause"] | "refresh" | "worktree" | "memory">;
+  };
   aliasScan?: { scans: number; entries: number };
   name: string;
   startedAt: number;
@@ -4052,8 +4194,13 @@ export interface ActivityTurnSubPhase {
 export interface ActivityTurnOpenSubPhase extends Omit<ActivityTurnSubPhase, "phase"> {
   phase: string;
   pending?: boolean;
-  indexSettle?: { queuedPaths: number; updates: number; firstAlreadyRunning: boolean; updateMs: number;
-    lastOutcome: "complete" | "failed" | "index_capacity" | "cancelled" | null };
+  indexSettle?: {
+    queuedPaths: number;
+    updates: number;
+    firstAlreadyRunning: boolean;
+    updateMs: number;
+    lastOutcome: "complete" | "failed" | "index_capacity" | "cancelled" | null;
+  };
   /** Worker durations use an independent clock; timestamps are host receipt, not worker start/end. */
   timeBase?: "worker";
   workerElapsedMs?: number;
@@ -4077,8 +4224,15 @@ export interface ActivityTurnHold {
 export interface ActivityTurnLifecycle {
   /** Running server identity; absent on historical records. */
   holds?: ActivityTurnHold[];
-  stoppedTime?: { totalMs: number; intervals: number; sharedHolds: number; openHolds: number;
-    inferenceMs: number; noInferenceMs: number; unknownMs: number };
+  stoppedTime?: {
+    totalMs: number;
+    intervals: number;
+    sharedHolds: number;
+    openHolds: number;
+    inferenceMs: number;
+    noInferenceMs: number;
+    unknownMs: number;
+  };
   admissionLoad?: {
     atDequeue?: { load1?: number; cpuCount?: number };
     atBackendStart?: { load1?: number; cpuCount?: number };
@@ -4094,7 +4248,11 @@ export interface ActivityTurnLifecycle {
   clientTiming?: ClientTurnTiming;
   /** The separate receipt is retained but invalid; host lifecycle remains usable. */
   clientTimingUnavailable?: "invalid_receipt";
-  hostEvents: Array<{ principalId: string; kind: "turn_cancelled" | "ask_user_cancelled" | "principal_revoked" | "follow_up"; observedAt: number }>;
+  hostEvents: Array<{
+    principalId: string;
+    kind: "turn_cancelled" | "ask_user_cancelled" | "principal_revoked" | "follow_up";
+    observedAt: number;
+  }>;
   skippedPhases: Array<"governed" | "budget" | "journal">;
   lifecycleId: string;
   turnId: string;
@@ -4118,7 +4276,18 @@ export interface ActivityTurnLifecycle {
   backendMcpInit?: Array<{
     name: string;
     status: "connected" | "failed" | "needs-auth" | "pending" | "disabled" | "other";
-    source: "sdk" | "plugin" | "user" | "project" | "local" | "dynamic" | "managed" | "enterprise" | "claudeai" | "agent" | "other";
+    source:
+      | "sdk"
+      | "plugin"
+      | "user"
+      | "project"
+      | "local"
+      | "dynamic"
+      | "managed"
+      | "enterprise"
+      | "claudeai"
+      | "agent"
+      | "other";
   }>;
   /** Backend step/diagnostic observations omitted by count or encoded-byte limits. */
   backendEvidenceOmitted?: number;
@@ -4225,7 +4394,10 @@ export interface ActivityCacheDiagnostics {
   resumed: boolean | null;
   suspectedBreak: boolean | null;
   /** unknown includes absent/pruned prior fingerprints. Multiple components may change. */
-  changed: Array<"tools" | "system" | "model" | "thinking" | "gitStatusIncluded"> | "unchanged" | "unknown";
+  changed:
+    | Array<"tools" | "system" | "model" | "thinking" | "gitStatusIncluded">
+    | "unchanged"
+    | "unknown";
 }
 
 export interface ActivityRunDetail {
@@ -4471,7 +4643,12 @@ export interface ActionDigestSummary {
  */
 export type ActionDigestState =
   | { status: "zone_required" }
-  | { status: "ready"; timeZone: string; latest: ActionDigestSummary | null; dismissedAt: number | null };
+  | {
+      status: "ready";
+      timeZone: string;
+      latest: ActionDigestSummary | null;
+      dismissedAt: number | null;
+    };
 
 /** One notification intent, as the inbox lists it. */
 export interface ActivityIntent {
@@ -4492,9 +4669,28 @@ export interface ActivityIntent {
 // ============================================================
 
 export type InboxView = "queue" | "actions";
-export type InboxQueueStatus = "scheduled" | "ready" | "claimed" | "done" | "blocked" | "failed" | "superseded" | "expired" | "dropped";
-export type InboxActionStatus = "pending" | "snoozed" | "resolved" | "dismissed" | "expired" | "dropped";
-export type InboxDismissReason = "dont_ask_again" | "wrong_call" | "need_more_info" | "no_longer_relevant";
+export type InboxQueueStatus =
+  | "scheduled"
+  | "ready"
+  | "claimed"
+  | "done"
+  | "blocked"
+  | "failed"
+  | "superseded"
+  | "expired"
+  | "dropped";
+export type InboxActionStatus =
+  | "pending"
+  | "snoozed"
+  | "resolved"
+  | "dismissed"
+  | "expired"
+  | "dropped";
+export type InboxDismissReason =
+  | "dont_ask_again"
+  | "wrong_call"
+  | "need_more_info"
+  | "no_longer_relevant";
 
 /** Server-owned provenance and immutable trust; never accepted from a model. */
 export interface InboxThread {
@@ -4534,7 +4730,9 @@ export interface InboxWorkPayload {
  */
 export type HygieneInput = string | string[] | null;
 export interface HygieneDiff {
-  path: string; before: string; after: string;
+  path: string;
+  before: string;
+  after: string;
   changes: Array<{ before: string; after: string; line: number }>;
 }
 export interface HygieneEffect {
@@ -4544,7 +4742,17 @@ export interface HygieneEffect {
    * review pass. The `media-*` operations (#2781) are a media finding's
    * governed effects, applied only with a current previewed plan.
    */
-  operation: "resolve" | "check" | "undo" | "dismiss" | "snooze" | "defer" | "media-delete" | "media-move" | "media-persist" | "media-keep-copy";
+  operation:
+    | "resolve"
+    | "check"
+    | "undo"
+    | "dismiss"
+    | "snooze"
+    | "defer"
+    | "media-delete"
+    | "media-move"
+    | "media-persist"
+    | "media-keep-copy";
   findingId: string;
   fingerprint: string;
   handler?: string;
@@ -4564,21 +4772,38 @@ export interface HygieneEffect {
 /** A media finding's four effects (#2781). */
 export type HygieneMediaAction = "delete" | "move" | "persist" | "keep-copy";
 /** A named refusal: a result the domain expects, never an error (rev 5 §11). */
-export interface HygieneMediaRefusal { code: string; path?: string; line?: number; limit?: string; effective?: number; observed?: number }
+export interface HygieneMediaRefusal {
+  code: string;
+  path?: string;
+  line?: number;
+  limit?: string;
+  effective?: number;
+  observed?: number;
+}
 /** What a media effect will do, from `brain hygiene media … --dry-run` (#2781, rev 4 §9). */
 export interface HygieneMediaPlan {
   action: HygieneMediaAction;
   premiseDigest: string;
   destination: string | null;
   /** Every file or directory the effect writes, in apply order; `before`/`after` are SHA-256, `directory`, or null for absent. */
-  files: Array<{ path: string; role: "source" | "destination" | "note" | "config" | "directory"; before: string | null; after: string | null; bytes: number }>;
+  files: Array<{
+    path: string;
+    role: "source" | "destination" | "note" | "config" | "directory";
+    before: string | null;
+    after: string | null;
+    bytes: number;
+  }>;
   /** Bytes the journal retains before any write. */
   captureBytes: number;
   links: { state: "linked" | "unlinked" | "unknown"; conversations: number };
   references: { complete: boolean; count: number };
   rewrites: Array<{ note: string; line: number; kind: string; before: string; after: string }>;
   blockers: Array<{ note: string; line: number; kind: string; target: string }>;
-  configDiff: { path: string; track: { before: string[]; after: string[] }; ignore: { before: string[]; after: string[] } } | null;
+  configDiff: {
+    path: string;
+    track: { before: string[]; after: string[] };
+    ignore: { before: string[]; after: string[] };
+  } | null;
   /** The config change's scope (#2781, rev 4 §7): one exact path, or a broader rule; absent or null without a config change. */
   scope?: "exact" | "pattern" | null;
   /** The `media.track` entry the change adds. */
@@ -4600,7 +4825,11 @@ export interface HygieneMediaPlan {
   refusals: HygieneMediaRefusal[];
 }
 /** A media file's pixel size and duration in whole milliseconds, each null when unknown. */
-export interface HygieneMediaProbe { width: number | null; height: number | null; durationMs: number | null }
+export interface HygieneMediaProbe {
+  width: number | null;
+  height: number | null;
+  durationMs: number | null;
+}
 /**
  * The files sync sees now that a media list pattern matches (#2781, rev 3
  * §5.2), with the class the lists give each before and after the change.
@@ -4615,10 +4844,22 @@ export interface HygieneMediaMatches {
   changed: number;
   ignoredStill: number;
   sensitive: number;
-  largest: Array<{ path: string; bytes: number | null; before: "TRACK" | "ARTIFACT" | "SENSITIVE" | null; after: "TRACK" | "ARTIFACT" | "SENSITIVE" | null }>;
+  largest: Array<{
+    path: string;
+    bytes: number | null;
+    before: "TRACK" | "ARTIFACT" | "SENSITIVE" | null;
+    after: "TRACK" | "ARTIFACT" | "SENSITIVE" | null;
+  }>;
   digest: string;
 }
-export type HygieneMediaFileState = "created" | "changed" | "removed" | "restored" | "unchanged" | "left-changed" | "conflict";
+export type HygieneMediaFileState =
+  | "created"
+  | "changed"
+  | "removed"
+  | "restored"
+  | "unchanged"
+  | "left-changed"
+  | "conflict";
 /**
  * A media effect's receipt (#2781, rev 4 §9). `compensated`: nothing remains
  * of it. `partial`: some file could not be put back and is listed as
@@ -4628,7 +4869,15 @@ export type HygieneMediaFileState = "created" | "changed" | "removed" | "restore
 export interface HygieneMediaReceipt {
   journalId: string;
   action: HygieneMediaAction;
-  outcome: "pending" | "applied" | "kept" | "compensated" | "partial" | "refused" | "stale" | "undone";
+  outcome:
+    | "pending"
+    | "applied"
+    | "kept"
+    | "compensated"
+    | "partial"
+    | "refused"
+    | "stale"
+    | "undone";
   reason?: string;
   refusals?: HygieneMediaRefusal[];
   files: Array<{ path: string; state: HygieneMediaFileState }>;
@@ -4641,18 +4890,50 @@ export interface HygieneAction {
   /** Supported CLI projection, retained as display data. */
   finding: Record<string, unknown>;
   /** `kept` (#2781) is a confirmed Keep a permanent copy; `media` is a media effect's receipt. */
-  outcome?: { version: 1; status: "applying" | "fixed" | "stale" | "refused" | "check_failed" | "still_detected" | "not_detected" | "undone" | "dismissed" | "snoozed" | "superseded" | "deferred" | "kept"; supersededBy?: string; reason?: string; code?: string; undoToken?: string; fieldError?: { field: string; message: string }; media?: HygieneMediaReceipt };
+  outcome?: {
+    version: 1;
+    status:
+      | "applying"
+      | "fixed"
+      | "stale"
+      | "refused"
+      | "check_failed"
+      | "still_detected"
+      | "not_detected"
+      | "undone"
+      | "dismissed"
+      | "snoozed"
+      | "superseded"
+      | "deferred"
+      | "kept";
+    supersededBy?: string;
+    reason?: string;
+    code?: string;
+    undoToken?: string;
+    fieldError?: { field: string; message: string };
+    media?: HygieneMediaReceipt;
+  };
 }
 export interface HygieneReviewState {
   version: 1;
   status: "idle" | "active" | "paused" | "complete" | "blocked";
   position: number;
-  fixed: number; dismissed: number; snoozed: number;
+  fixed: number;
+  dismissed: number;
+  snoozed: number;
   pendingActionId?: string;
   /** Shared cap retirement pauses review without disposing its finding. */
   pauseReason?: { kind: "actions-limit"; retiredActionId: string; retirementReceiptId: string };
   /** `kept` (#2780) counts entries kept as a permanent copy; read as 0 from a row stored before it. */
-  counts?: { eligibleRemaining: number; fixed: number; dismissed: number; snoozed: number; nextSnoozeDueAt: string | null; informationalNotShown: number; kept?: number };
+  counts?: {
+    eligibleRemaining: number;
+    fixed: number;
+    dismissed: number;
+    snoozed: number;
+    nextSnoozeDueAt: string | null;
+    informationalNotShown: number;
+    kept?: number;
+  };
   blocker?: Record<string, unknown>;
   /** Media originals kept as a permanent copy during review; 0 for a row stored before it. */
   kept?: number;
@@ -4667,17 +4948,25 @@ export interface HygieneReviewState {
   /** The media counts `brain sync` reports, from the last selection. */
   media?: { awaitingReview: number; setAside: number; kept: number };
 }
-export interface HygieneReviewCommand { operation: "start" | "pause" | "resume" | "refresh" }
+export interface HygieneReviewCommand {
+  operation: "start" | "pause" | "resume" | "refresh";
+}
 /**
  * Undo from review (#2781): undoes a confirmed media effect from its
  * resolved card, by the receipt's `journalId`, under the same preflights as
  * the CLI Undo. Undoing Keep a permanent copy also removes its kept entry.
  */
-export interface HygieneReviewMediaUndoCommand { operation: "undo-media"; journalId: string }
+export interface HygieneReviewMediaUndoCommand {
+  operation: "undo-media";
+  journalId: string;
+}
 /** Every body `POST /hygiene/review` accepts. */
 export type HygieneReviewRequest = HygieneReviewCommand | HygieneReviewMediaUndoCommand;
 export interface HygienePreviewRequest {
-  itemId: string; optionId: string; expectedVersion: number; input: HygieneInput;
+  itemId: string;
+  optionId: string;
+  expectedVersion: number;
+  input: HygieneInput;
   /** Additive (#2781, rev 5 §9): the client's own identity for this preview, echoed back so only the latest renders. */
   requestId?: string;
 }
@@ -4745,14 +5034,21 @@ export type ResolutionEffect =
   | { kind: "write_policy"; policy: { slug: string; content: string } }
   | { kind: "open_session"; seed: { prompt: string } };
 
-export type V1ResolutionEffect = Exclude<ResolutionEffect, { kind: "write_policy" | "open_session" }>;
+export type V1ResolutionEffect = Exclude<
+  ResolutionEffect,
+  { kind: "write_policy" | "open_session" }
+>;
 
 export interface InboxOption {
   id: string;
   label: string;
   effect: ResolutionEffect;
   /** CLI-owned input descriptor; no client-selected effect. */
-  input?: { type: "none" | "string" | "enum" | "date" | "strings" | "path"; values?: string[]; example?: string };
+  input?: {
+    type: "none" | "string" | "enum" | "date" | "strings" | "path";
+    values?: string[];
+    example?: string;
+  };
   preview?: HygieneDiff;
   /** A media effect's previewed plan (#2781); the option applies only with it. */
   media?: HygieneMediaPlan;
@@ -4780,11 +5076,11 @@ export type InboxQueueItem = InboxItemBase & {
   leaseUntil?: number;
   blockedByItemId?: string;
 } & (
-  | { type: "triage"; payload: { stagingId: string } }
-  | { type: "execute"; payload: InboxWorkPayload }
-  /** Server-owned compensation; never a model-submitted effect. */
-  | { type: "cleanup_pending"; payload: { stagingId: string } }
-);
+    | { type: "triage"; payload: { stagingId: string } }
+    | { type: "execute"; payload: InboxWorkPayload }
+    /** Server-owned compensation; never a model-submitted effect. */
+    | { type: "cleanup_pending"; payload: { stagingId: string } }
+  );
 
 export type InboxActionItem = InboxItemBase & {
   queue: "actions";
@@ -4867,7 +5163,19 @@ export interface InboxDelta {
 }
 
 // Conditional form: flat request nodes, typed visible answers (#585).
-export type { AskUserFormLimits, AskUserFormNode, AskUserFormInput, AskUserFormSpec, AskUserFormAnswer, AskUserFormAnswers, AskUserFormPayload, AskUserFormSingleAnswer, AskUserFormMultiAnswer, AskUserFormScaleAnswer, AskUserFormRankAnswer } from "./tool-contracts/form.js";
+export type {
+  AskUserFormLimits,
+  AskUserFormNode,
+  AskUserFormInput,
+  AskUserFormSpec,
+  AskUserFormAnswer,
+  AskUserFormAnswers,
+  AskUserFormPayload,
+  AskUserFormSingleAnswer,
+  AskUserFormMultiAnswer,
+  AskUserFormScaleAnswer,
+  AskUserFormRankAnswer,
+} from "./tool-contracts/form.js";
 export interface ServerAskUserFormRequest extends SessionScoped, AskUserFormSpec {
   type: "ask_user_form_request";
   requestId: string;
@@ -4899,7 +5207,22 @@ export interface QueueStagingManifest extends ShareIntakeResult {
   source: "cli";
 }
 
-export type { JournalObservationReference, TurnHistoryAction, ConflictVersionSelection, TurnRevertRequest, JournalVersion, TurnJournalSummary, TurnJournalChange, TurnJournalDetails, CodeChangeReceipt, TurnRevertPath, TurnRevertPlan, TurnRevertReceipt, JournalOutwardAction, ConfigurationCoverageRead } from "./turn-journal.js";
+export type {
+  JournalObservationReference,
+  TurnHistoryAction,
+  ConflictVersionSelection,
+  TurnRevertRequest,
+  JournalVersion,
+  TurnJournalSummary,
+  TurnJournalChange,
+  TurnJournalDetails,
+  CodeChangeReceipt,
+  TurnRevertPath,
+  TurnRevertPlan,
+  TurnRevertReceipt,
+  JournalOutwardAction,
+  ConfigurationCoverageRead,
+} from "./turn-journal.js";
 
 /** Durable journal progress can arrive after the terminal result without reopening the turn. */
 export interface ServerTurnJournal extends SessionScoped {
@@ -4921,8 +5244,27 @@ export interface AgentPolicyRead {
   workerLimits: WorkerLimitsStatus | null;
 }
 
-export type { BudgetScope, BudgetObservation, TurnBudgetCoverage, TurnBudgetReceipt } from "./turn-budgets.js";
-export type { ApifyProviderState, ApifyProviderReason, ApifyAccountRead, ApifyPolicyMode, ApifyGrantRead, ApifyLimitsRead, ApifyPolicyRead, ApifySpendScopeRead, ApifyUnresolvedRunRead, ApifySpendRead, ApifySettingsRead, ApifyPolicyChange, ApifyPolicyProposalRead } from "./apify-settings.js";
+export type {
+  BudgetScope,
+  BudgetObservation,
+  TurnBudgetCoverage,
+  TurnBudgetReceipt,
+} from "./turn-budgets.js";
+export type {
+  ApifyProviderState,
+  ApifyProviderReason,
+  ApifyAccountRead,
+  ApifyPolicyMode,
+  ApifyGrantRead,
+  ApifyLimitsRead,
+  ApifyPolicyRead,
+  ApifySpendScopeRead,
+  ApifyUnresolvedRunRead,
+  ApifySpendRead,
+  ApifySettingsRead,
+  ApifyPolicyChange,
+  ApifyPolicyProposalRead,
+} from "./apify-settings.js";
 
 /** Host-stamped cumulative completed inference. Never starts or reopens a turn. */
 export interface ServerUsage extends SessionScoped {
@@ -4947,33 +5289,125 @@ export interface ServerScopeDecisionReceipt {
   turnId: string;
   eventId: string;
   submissionId: string;
-  state: "accepted" | "pending" | "answered_elsewhere" | "ended_before_answer" | "refused" | "failed";
+  state:
+    | "accepted"
+    | "pending"
+    | "answered_elsewhere"
+    | "ended_before_answer"
+    | "refused"
+    | "failed";
   reason?: string;
 }
 export type { ScopeCapReceipt, ScopeDimension, TurnScopeSummary } from "./turn-journal.js";
 
-export type { StorageEventKind, StoragePressureEvent, StorageRefusalEvent, StorageScopeEvent, StorageMaintenanceEvent, StorageEvent, StorageEventsResponse } from "./storage-events.js";
-export type { StorageCoverage, StorageOwner, StorageBytes, StorageRoot, StorageCapacityView, StorageFileEntry, StorageSnapshot, StorageStatus, StoragePage, StorageFilter, StorageReferenceEvidence, StorageMaintenanceKind, StorageMaintenanceRequest, StorageMaintenanceItem, StorageMaintenanceObservation, StorageMaintenanceReceipt, StorageMaintenanceRow, StorageTreeNode, StorageTreeFilter, StorageTreePage } from "./storage.js";
-export type { StorageRemovalInspection, StorageRemovalReviewRequest, StorageRemovalStartRequest, StorageRemovalUndoRequest, StorageRemovalFile, StorageRemovalReview, StorageRemovalItem, StorageRemovalReceipt, StorageRemovalCapability } from "./storage-removal.js";
-export type { StorageHistoryTier, StorageSeverity, StorageEvidenceReason, StorageObservedRate, StorageScenario, StorageCapacityEvidence, StorageHistoryCapacity, StorageHistoryObservation, StorageHistoryResponse, StoragePressureView, StorageGuidanceResponse } from "./storage-guidance.js";
-export { STORAGE_PRESSURE_LOW_PERCENT, STORAGE_PRESSURE_CRITICAL_PERCENT, STORAGE_PRESSURE_LOW_RECOVERY_PERCENT, STORAGE_PRESSURE_CRITICAL_RECOVERY_PERCENT, STORAGE_PRESSURE_LOW_FORECAST_DAYS, STORAGE_PRESSURE_CRITICAL_FORECAST_DAYS, STORAGE_PRESSURE_LOW_FORECAST_RECOVERY_DAYS, STORAGE_PRESSURE_CRITICAL_FORECAST_RECOVERY_DAYS, STORAGE_PRESSURE_RECOVERY_OBSERVATIONS, STORAGE_PRESSURE_RECOVERY_SPACING_MS, STORAGE_PRESSURE_EVIDENCE_WINDOW_MS } from "./storage-guidance.js";
+export type {
+  StorageEventKind,
+  StoragePressureEvent,
+  StorageRefusalEvent,
+  StorageScopeEvent,
+  StorageMaintenanceEvent,
+  StorageEvent,
+  StorageEventsResponse,
+} from "./storage-events.js";
+export type {
+  StorageCoverage,
+  StorageOwner,
+  StorageBytes,
+  StorageRoot,
+  StorageCapacityView,
+  StorageFileEntry,
+  StorageSnapshot,
+  StorageStatus,
+  StoragePage,
+  StorageFilter,
+  StorageReferenceEvidence,
+  StorageMaintenanceKind,
+  StorageMaintenanceRequest,
+  StorageMaintenanceItem,
+  StorageMaintenanceObservation,
+  StorageMaintenanceReceipt,
+  StorageMaintenanceRow,
+  StorageTreeNode,
+  StorageTreeFilter,
+  StorageTreePage,
+} from "./storage.js";
+export type {
+  StorageRemovalInspection,
+  StorageRemovalReviewRequest,
+  StorageRemovalStartRequest,
+  StorageRemovalUndoRequest,
+  StorageRemovalFile,
+  StorageRemovalReview,
+  StorageRemovalItem,
+  StorageRemovalReceipt,
+  StorageRemovalCapability,
+} from "./storage-removal.js";
+export type {
+  StorageHistoryTier,
+  StorageSeverity,
+  StorageEvidenceReason,
+  StorageObservedRate,
+  StorageScenario,
+  StorageCapacityEvidence,
+  StorageHistoryCapacity,
+  StorageHistoryObservation,
+  StorageHistoryResponse,
+  StoragePressureView,
+  StorageGuidanceResponse,
+} from "./storage-guidance.js";
+export {
+  STORAGE_PRESSURE_LOW_PERCENT,
+  STORAGE_PRESSURE_CRITICAL_PERCENT,
+  STORAGE_PRESSURE_LOW_RECOVERY_PERCENT,
+  STORAGE_PRESSURE_CRITICAL_RECOVERY_PERCENT,
+  STORAGE_PRESSURE_LOW_FORECAST_DAYS,
+  STORAGE_PRESSURE_CRITICAL_FORECAST_DAYS,
+  STORAGE_PRESSURE_LOW_FORECAST_RECOVERY_DAYS,
+  STORAGE_PRESSURE_CRITICAL_FORECAST_RECOVERY_DAYS,
+  STORAGE_PRESSURE_RECOVERY_OBSERVATIONS,
+  STORAGE_PRESSURE_RECOVERY_SPACING_MS,
+  STORAGE_PRESSURE_EVIDENCE_WINDOW_MS,
+} from "./storage-guidance.js";
 
 /** Retained text evidence, never a provider-native transcript or replay instruction. */
 export type DialogueEvidence =
-  | { kind: "voice"; conversationId: string; epoch: number; providerId: string; model?:string; api?:string;
-      event: Extract<ConversationWireEvent, { kind: "input_fragment" | "unassigned_input_fragment" | "output_transcript" }> }
+  | {
+      kind: "voice";
+      conversationId: string;
+      epoch: number;
+      providerId: string;
+      model?: string;
+      api?: string;
+      event: Extract<
+        ConversationWireEvent,
+        { kind: "input_fragment" | "unassigned_input_fragment" | "output_transcript" }
+      >;
+    }
   /**
    * The voice service reported that it stopped this output (barge-in).
    * Retained only when observed; its absence is never evidence of a
    * completed reply. `outputId` is present when the provider named one.
    */
-  | { kind: "voice_interruption"; conversationId: string; epoch: number; providerId: string; outputId?: string }
+  | {
+      kind: "voice_interruption";
+      conversationId: string;
+      epoch: number;
+      providerId: string;
+      outputId?: string;
+    }
   /**
    * The operator ended the live conversation. Host clock milliseconds since
    * the Unix epoch: `startedAt` is when this host first opened the
    * conversation's current run, `endedAt` when it was ended.
    */
-  | { kind: "voice_end"; conversationId: string; epoch: number; providerId: string; startedAt: number; endedAt: number }
+  | {
+      kind: "voice_end";
+      conversationId: string;
+      epoch: number;
+      providerId: string;
+      startedAt: number;
+      endedAt: number;
+    }
   | { kind: "request"; turnId: string; requestId?: string }
   | { kind: "backend"; turnId: string; start: number; end: number; digest: string; text: string };
 export interface DialogueRecord {

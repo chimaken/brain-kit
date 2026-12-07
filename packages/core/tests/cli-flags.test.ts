@@ -19,9 +19,9 @@
  * the flags or the raw arguments and a literal name (`stringFlag(flags, "x")`,
  * `repeatedFlag(args, "x")`), a literal `"--name"` compared or searched for,
  * and the bin's reads before dispatch: the command's `WRITE_INTENT` row in
- * `write-intent.ts` and a read-only.ts line that names one command. It cannot
+ * `write-intent.ts` and a read-only.ts branch that names one command. It cannot
  * see a read in another module that receives the whole flags object or the
- * argument list, a name built at run time, a read-only.ts line that names two
+ * argument list, a name built at run time, a read-only.ts condition that names two
  * commands, any other bin read outside those two shapes, or a read through a
  * per-verb table (`geo`, `schedule`, `queue` and `compute`, whose tables are
  * compared with their declarations instead).
@@ -29,6 +29,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "fs";
 import { join } from "path";
+import ts from "typescript";
 
 import { GLOBAL_FLAGS } from "../src/cli/command-flags";
 import { WRITE_INTENT } from "../src/cli/write-intent";
@@ -102,20 +103,41 @@ const INTENT_ROWS: Record<string, string> = Object.fromEntries(
 /** The commands the bin treats as writing in at least one form. */
 const WRITING_COMMANDS = new Set(Object.keys(WRITE_INTENT));
 
-/**
- * Reads the bin entry makes for one command before dispatch: its
- * `WRITE_INTENT` row, and each read-only.ts line that names that command
- * alone (`command === "<word>"`). A read-only.ts line that names two commands
- * is not attributed.
- */
-function binReads(word: string): Set<string> {
-  const reads = new Set<string>();
-  if (INTENT_ROWS[word] !== undefined) for (const r of readsIn(INTENT_ROWS[word]!)) reads.add(r);
-  for (const line of readFileSync(join(CLI, "read-only.ts"), "utf8").split("\n")) {
-    const named = [...line.matchAll(/command === "([a-z-]+)"/g)].map((m) => m[1]);
-    if (named.length === 1 && named[0] === word) for (const r of readsIn(line)) reads.add(r);
+function readOnlyReads(source: string): Map<string, Set<string>> {
+  const file = ts.createSourceFile("read-only.ts", source, ts.ScriptTarget.Latest);
+  const writeTarget = file.statements
+    .filter(ts.isFunctionDeclaration)
+    .find((declaration) => declaration.name?.text === "writeTarget");
+  if (!writeTarget?.body) throw new Error("Cannot locate the CLI write-target precheck");
+
+  // Keep the original line scan and add syntax spans for conditions and
+  // returns that the formatter wraps across lines.
+  const checks = source.split("\n");
+  function collectBranches(node: ts.Node): void {
+    if (ts.isIfStatement(node)) {
+      checks.push(`${node.expression.getText(file)}\n${node.thenStatement.getText(file)}`);
+    }
+    ts.forEachChild(node, collectBranches);
   }
-  return reads;
+  collectBranches(writeTarget.body);
+
+  const byCommand = new Map<string, Set<string>>();
+  for (const branch of checks) {
+    const names = [...branch.matchAll(/\bcommand\s*===\s*["']([a-z-]+)["']/g)];
+    if (names.length !== 1) continue;
+    const command = names[0]![1]!;
+    const flags = byCommand.get(command) ?? new Set<string>();
+    for (const flag of readsIn(branch)) flags.add(flag);
+    byCommand.set(command, flags);
+  }
+  return byCommand;
+}
+
+const READ_ONLY_READS = readOnlyReads(readFileSync(join(CLI, "read-only.ts"), "utf8"));
+
+/** Collect the writes prechecked by the CLI before it dispatches the command. */
+function binReads(word: string): Set<string> {
+  return new Set([...readsIn(INTENT_ROWS[word] ?? ""), ...(READ_ONLY_READS.get(word) ?? [])]);
 }
 
 describe("vocabulary", () => {
@@ -157,6 +179,21 @@ describe("vocabulary", () => {
 });
 
 describe("read check", () => {
+  test("a wrapped read-only branch attributes flags in its return to the named command", () => {
+    const reads = readOnlyReads(`
+      function writeTarget(command, args) {
+        if (command === "add" && args.includes("--note"))
+          return args.includes("--peek") ? "scratch" : "root";
+        else if (command === "render" && args.includes("--troy")) return "root";
+        if (command === "scratch" || command === "image")
+          return args.includes("--share") ? "scratch" : "root";
+      }
+    `);
+    expect(reads.get("add"), "READ_ONLY_BRANCH_FLAGS").toEqual(new Set(["note", "peek"]));
+    expect(reads.get("render"), "READ_ONLY_CHAIN_FLAGS").toEqual(new Set(["troy"]));
+    expect([...reads.keys()].sort()).toEqual(["add", "render"]);
+  });
+
   test("every flag a command's source reads is declared or global", () => {
     const undeclaredReads: Record<string, string[]> = {};
     for (const [word, file] of Object.entries(COMMAND_FILES)) {

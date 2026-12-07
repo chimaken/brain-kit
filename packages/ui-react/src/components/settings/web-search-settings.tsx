@@ -19,7 +19,13 @@ import { WebSearchChain } from "./web-search-chain.js";
  * screen to `WebSearchChain`. Renders nothing when the server reports pi as
  * not configured, so Accounts can show its combined empty state.
  */
-export function WebSearchSection({ active, onPresence }: { active: boolean; onPresence?: (present: boolean | null) => void }) {
+export function WebSearchSection({
+  active,
+  onPresence,
+}: {
+  active: boolean;
+  onPresence?: (present: boolean | null) => void;
+}) {
   const root = useBrainUiRoot();
   const api = root.api;
   const lifetime = useRef(0);
@@ -40,7 +46,10 @@ export function WebSearchSection({ active, onPresence }: { active: boolean; onPr
       onPresence?.(next.configured);
       setError(null);
     } catch (err) {
-      if (generation === lifetime.current) { setError(err instanceof Error ? err.message : "Could not load web-search settings"); onPresence?.(true); }
+      if (generation === lifetime.current) {
+        setError(err instanceof Error ? err.message : "Could not load web-search settings");
+        onPresence?.(true);
+      }
     }
   }, [api, onPresence]);
 
@@ -82,13 +91,19 @@ export function WebSearchSection({ active, onPresence }: { active: boolean; onPr
         }, 2000);
       }
     } catch (err) {
-      if (generation === lifetime.current) setError(err instanceof Error ? err.message : "Could not save web-search settings");
+      if (generation === lifetime.current)
+        setError(err instanceof Error ? err.message : "Could not save web-search settings");
     } finally {
       if (generation === lifetime.current) setBusy(false);
     }
   }
 
-  if (!config || !config.configured) return error ? <div role="alert"><Callout tone="red" variant="banner" icon="failed" text={error} /></div> : null;
+  if (!config || !config.configured)
+    return error ? (
+      <div role="alert">
+        <Callout tone="red" variant="banner" icon="failed" text={error} />
+      </div>
+    ) : null;
 
   return (
     <WebSearchChain

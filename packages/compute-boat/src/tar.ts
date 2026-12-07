@@ -34,7 +34,9 @@ export interface TarEntry {
 }
 
 /** The archive bytes, or the first path that does not fit a ustar header. */
-export function writeTar(entries: TarEntry[]): { ok: true; bytes: Uint8Array } | { ok: false; path: string } {
+export function writeTar(
+  entries: TarEntry[],
+): { ok: true; bytes: Uint8Array } | { ok: false; path: string } {
   const chunks: Uint8Array[] = [];
   let total = 0;
   for (const entry of entries) {

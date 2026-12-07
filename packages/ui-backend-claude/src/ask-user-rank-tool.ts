@@ -13,7 +13,7 @@ import { askRequestId } from "./tool-use-id.js";
 /** Bridges the tool to the host's ranking provider (`BackendBridge.askUserRank`). */
 export type AskUserRankHandler = (
   requestId: string,
-  request: AskUserRankSpec
+  request: AskUserRankSpec,
 ) => Promise<AskUserRankResult>;
 
 /**
@@ -34,7 +34,7 @@ export function createAskUserRankTool(handler: AskUserRankHandler) {
         const payload = await handleAskUserRank(
           parsed,
           { askUserRank: handler } as BackendBridge,
-          requestId
+          requestId,
         );
         return {
           content: [{ type: "text" as const, text: JSON.stringify(payload) }],
@@ -50,14 +50,11 @@ export function createAskUserRankTool(handler: AskUserRankHandler) {
           isError: true,
         };
       }
-    }
+    },
   );
 }
 
 export { ASK_USER_RANK_DESCRIPTION, ASK_USER_RANK_INPUT_SCHEMA };
 
 /** The exact MCP-prefixed tool name Claude sees in the stream. */
-export const ASK_USER_RANK_TOOL_NAME = BRIDGE_TOOL_POSTURE.visibleName(
-  SHARED_TOOL_NAME,
-  "claude"
-);
+export const ASK_USER_RANK_TOOL_NAME = BRIDGE_TOOL_POSTURE.visibleName(SHARED_TOOL_NAME, "claude");

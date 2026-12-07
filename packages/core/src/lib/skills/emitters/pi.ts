@@ -22,7 +22,7 @@ export const piEmitter: SkillEmitter = {
   emit(skills, repoRoot) {
     const { linked, pruned } = linkSkillsInto(
       join(repoRoot, ".pi", "skills"),
-      skills.map((skill) => ({ name: skill.name, target: `../../.agents/skills/${skill.name}` }))
+      skills.map((skill) => ({ name: skill.name, target: `../../.agents/skills/${skill.name}` })),
     );
     return {
       written: linked.map((name) => `.pi/skills/${name}`),

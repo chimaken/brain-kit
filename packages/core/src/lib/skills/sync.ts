@@ -57,9 +57,13 @@ export function syncSkills(ctx: SkillSources, opts: SyncOptions = {}): SyncResul
     agentsSkillsDir,
     skills
       .filter((skill) => skill.source !== "local")
-      .map((skill) => ({ name: skill.name, target: linkTargetFor(agentsSkillsDir, skill.dir, root) }))
+      .map((skill) => ({
+        name: skill.name,
+        target: linkTargetFor(agentsSkillsDir, skill.dir, root),
+      })),
   );
-  for (const name of linking.skipped) warnings.push(`.agents/skills/${name} exists and is not a symlink; leaving it as-is`);
+  for (const name of linking.skipped)
+    warnings.push(`.agents/skills/${name} exists and is not a symlink; leaving it as-is`);
   for (const name of linking.failed) warnings.push(`could not link skill "${name}"`);
   const materialized = linking.linked;
   const pruned = linking.pruned;

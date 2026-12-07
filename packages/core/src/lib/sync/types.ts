@@ -38,7 +38,12 @@ export interface JudgmentPair {
  * - `ours-supersedes` / `theirs-supersedes`: one replaces the other; keep it alone.
  * - `distinct`: both carry information; keep both.
  */
-export const PAIR_DECISIONS = ["same-fact", "ours-supersedes", "theirs-supersedes", "distinct"] as const;
+export const PAIR_DECISIONS = [
+  "same-fact",
+  "ours-supersedes",
+  "theirs-supersedes",
+  "distinct",
+] as const;
 export type PairDecision = (typeof PAIR_DECISIONS)[number];
 
 /** A changed file `assess` could not classify from its name, size or extension. */

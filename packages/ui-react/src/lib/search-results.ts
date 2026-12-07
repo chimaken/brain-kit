@@ -6,11 +6,17 @@ export interface SearchHit {
   snippet?: string | null;
   score?: number | null;
 }
-interface SearchResults { results: SearchHit[]; warnings: string[] }
+interface SearchResults {
+  results: SearchHit[];
+  warnings: string[];
+}
 
 export function openableSearchPath(path: string): boolean {
-  return Boolean(path) && !/^[\/\\]|^[a-z][a-z\d+.-]*:|[\u0000-\u001f\u007f\\?#]/i.test(path)
-    && path.split("/").every(part => part !== ".." && part !== "." && part !== "");
+  return (
+    Boolean(path) &&
+    !/^[\/\\]|^[a-z][a-z\d+.-]*:|[\u0000-\u001f\u007f\\?#]/i.test(path) &&
+    path.split("/").every((part) => part !== ".." && part !== "." && part !== "")
+  );
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -20,12 +26,26 @@ function record(value: unknown): value is Record<string, unknown> {
 export function parseSearchResults(output: string): SearchResults | null {
   try {
     const value: unknown = JSON.parse(output);
-    if (!record(value) || !Array.isArray(value.results) || !Array.isArray(value.warnings)
-      || !value.warnings.every(w => typeof w === "string")) return null;
-    if (!value.results.every(hit => record(hit) && typeof hit.path === "string" && hit.path.length > 0
-      && typeof hit.title === "string" && (hit.type === undefined || typeof hit.type === "string")
-      && (hit.snippet == null || typeof hit.snippet === "string")
-      && (hit.score == null || (typeof hit.score === "number" && Number.isFinite(hit.score))))) return null;
+    if (
+      !record(value) ||
+      !Array.isArray(value.results) ||
+      !Array.isArray(value.warnings) ||
+      !value.warnings.every((w) => typeof w === "string")
+    )
+      return null;
+    if (
+      !value.results.every(
+        (hit) =>
+          record(hit) &&
+          typeof hit.path === "string" &&
+          hit.path.length > 0 &&
+          typeof hit.title === "string" &&
+          (hit.type === undefined || typeof hit.type === "string") &&
+          (hit.snippet == null || typeof hit.snippet === "string") &&
+          (hit.score == null || (typeof hit.score === "number" && Number.isFinite(hit.score))),
+      )
+    )
+      return null;
     return { results: value.results as SearchHit[], warnings: value.warnings };
   } catch {
     // pi returns a clipped, formatted list and omits scores entirely.
@@ -41,7 +61,8 @@ export function parseSearchResults(output: string): SearchResults | null {
       if (match) results.push({ path: match[1], title: match[2], type: match[3], snippet: "" });
       else if (results.length && (line.startsWith("    ") || line === "")) {
         const last = results[results.length - 1];
-        last.snippet += (last.snippet ? "\n" : "") + (line.startsWith("    ") ? line.slice(4) : line);
+        last.snippet +=
+          (last.snippet ? "\n" : "") + (line.startsWith("    ") ? line.slice(4) : line);
       } else return null;
     }
     return results.length ? { results, warnings } : null;

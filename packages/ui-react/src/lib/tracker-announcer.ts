@@ -4,7 +4,11 @@ import type { TrackerState, TrackerView } from "./trackers.js";
 /** The three states a tracker announces when it changes into one (D52 §3). */
 type AnnouncedState = Extract<TrackerState, "needs_you" | "failed" | "done">;
 
-const ANNOUNCED: ReadonlySet<TrackerState> = new Set<AnnouncedState>(["needs_you", "failed", "done"]);
+const ANNOUNCED: ReadonlySet<TrackerState> = new Set<AnnouncedState>([
+  "needs_you",
+  "failed",
+  "done",
+]);
 
 export interface TrackerAnnouncement {
   sessionId: string;
@@ -47,14 +51,24 @@ export function createTrackerAnnouncer() {
       const present = new Set<string>();
       for (const view of views) {
         present.add(view.sessionId);
-        if (!view.settled || (last.has(view.sessionId) && (view.state === "cant_check" || view.state === "unknown"))) continue;
+        if (
+          !view.settled ||
+          (last.has(view.sessionId) && (view.state === "cant_check" || view.state === "unknown"))
+        )
+          continue;
         const before = last.get(view.sessionId);
         last.set(view.sessionId, { state: view.state, turnId: view.turnId });
         const first = before === undefined;
         const wasFresh = fresh.delete(view.sessionId);
-        const changed = first ? wasFresh : before.state !== view.state || before.turnId !== view.turnId;
+        const changed = first
+          ? wasFresh
+          : before.state !== view.state || before.turnId !== view.turnId;
         if (!changed || view.cleared || !ANNOUNCED.has(view.state)) continue;
-        out.push({ sessionId: view.sessionId, state: view.state as AnnouncedState, outcome: view.outcome });
+        out.push({
+          sessionId: view.sessionId,
+          state: view.state as AnnouncedState,
+          outcome: view.outcome,
+        });
       }
       // A tracker that went (seen, acknowledged, or the set deleted) starts
       // over: if the session is tracked again, its first view is a baseline.

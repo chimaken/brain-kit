@@ -123,7 +123,7 @@ export interface Classified {
 function choiceAt(
   answers: ClassificationAnswers,
   questions: ClassificationQuestions,
-  id: string
+  id: string,
 ): { choice: string; confidence: number } | null {
   const answer = answers[id];
   const question = questions[id];
@@ -132,7 +132,11 @@ function choiceAt(
   return { choice: answer.choice, confidence: answer.confidence };
 }
 
-function noulAt(answers: ClassificationAnswers, questions: ClassificationQuestions, id: string): boolean {
+function noulAt(
+  answers: ClassificationAnswers,
+  questions: ClassificationQuestions,
+  id: string,
+): boolean {
   const answer = answers[id];
   const question = questions[id];
   return !!question && !!answer && answer.type === "noul" && answer.noul >= question.threshold;
@@ -156,7 +160,7 @@ const isNumeric = (value: string): boolean => value.trim() !== "" && NUMERIC.tes
 function namedOptions(
   sentinel: [string, string],
   names: Iterable<string>,
-  describe: (name: string) => string
+  describe: (name: string) => string,
 ): Record<string, string> {
   const options = new Map([sentinel]);
   for (const name of names) {
@@ -180,7 +184,11 @@ interface CatalogueRow<C extends Candidate> {
   /** The questions for one candidate; keys are suffixes under the candidate id. */
   questions(candidate: C): Record<string, ClassificationQuestion>;
   /** `questions` is this row's own questions, keyed by their full ids. */
-  transform(candidate: C, answers: ClassificationAnswers, questions: ClassificationQuestions): Classified | null;
+  transform(
+    candidate: C,
+    answers: ClassificationAnswers,
+    questions: ClassificationQuestions,
+  ): Classified | null;
 }
 
 /**
@@ -204,7 +212,7 @@ const table: CatalogueRow<TableCandidate> = {
         criteria: namedOptions(
           ["none", "No column is presented as the recommended one."],
           candidate.headers.slice(1),
-          (header) => `The column "${header}" is the option the text recommends.`
+          (header) => `The column "${header}" is the option the text recommends.`,
         ),
       };
     }
@@ -233,7 +241,12 @@ const table: CatalogueRow<TableCandidate> = {
     if (!shape) return null;
     if (shape.choice === "comparison") {
       const options = candidate.headers.slice(1);
-      if (options.length < 2 || options.length > COMPARISON_OPTIONS_MAX || candidate.rows.length === 0) return null;
+      if (
+        options.length < 2 ||
+        options.length > COMPARISON_OPTIONS_MAX ||
+        candidate.rows.length === 0
+      )
+        return null;
       if (!noulAt(answers, questions, `${candidate.id}.criteria_first`)) return null;
       const recommended = choiceAt(answers, questions, `${candidate.id}.recommended`);
       const columns = options.map((label) => ({
@@ -246,13 +259,13 @@ const table: CatalogueRow<TableCandidate> = {
       const corner = candidate.headers[0];
       return validated(
         { kind: "comparison", columns, rows, ...(corner ? { corner } : {}) },
-        shape.confidence
+        shape.confidence,
       );
     }
     if (shape.choice === "data") {
       if (candidate.headers.length > 6 || candidate.rows.length === 0) return null;
       const numericColumn = candidate.headers.map((_, i) =>
-        candidate.rows.every((row) => isNumeric(row[i] ?? "") || (row[i] ?? "") === "")
+        candidate.rows.every((row) => isNumeric(row[i] ?? "") || (row[i] ?? "") === ""),
       );
       const columns = candidate.headers.map((label, i) => ({
         label,
@@ -276,8 +289,10 @@ const orderedList: CatalogueRow<OrderedListCandidate> = {
         type: "choice",
         instructions: `Consider the numbered list in \`${candidate.id}\`. What is it?`,
         criteria: {
-          steps: "A procedure: things to do in order, a recipe, a checklist, or work being carried out stage by stage.",
-          plain: "Not a procedure: a ranking, a list of reasons or examples, or an enumeration with no action in it.",
+          steps:
+            "A procedure: things to do in order, a recipe, a checklist, or work being carried out stage by stage.",
+          plain:
+            "Not a procedure: a ranking, a list of reasons or examples, or an enumeration with no action in it.",
         },
       },
       variant: {
@@ -287,7 +302,8 @@ const orderedList: CatalogueRow<OrderedListCandidate> = {
         criteria: {
           numbered: "Instructions the reader follows in order.",
           checklist: "Independent things to tick off; order does not matter.",
-          progress: "Stages of work being done for the reader, some done, one in progress, the rest to come.",
+          progress:
+            "Stages of work being done for the reader, some done, one in progress, the rest to come.",
         },
       },
     };
@@ -343,7 +359,10 @@ const timedList: CatalogueRow<TimedListCandidate> = {
         title: item.title,
         ...(item.detail ? { detail: item.detail } : {}),
       }));
-      return validated({ kind: "schedule", groups: [{ day: "Coming up", items }] }, shape.confidence);
+      return validated(
+        { kind: "schedule", groups: [{ day: "Coming up", items }] },
+        shape.confidence,
+      );
     }
     return null;
   },
@@ -358,7 +377,8 @@ const blockquote: CatalogueRow<BlockquoteCandidate> = {
         type: "choice",
         instructions: `Consider the quoted passage in \`${candidate.id}\`. Why is it quoted?`,
         criteria: {
-          quote: "It reproduces someone's actual words, a passage from a document, or a cited line — the words themselves are the evidence.",
+          quote:
+            "It reproduces someone's actual words, a passage from a document, or a cited line — the words themselves are the evidence.",
           plain: "It is an aside, a callout, a note, or emphasis by the writer, not a citation.",
         },
       },
@@ -381,7 +401,9 @@ const blockquote: CatalogueRow<BlockquoteCandidate> = {
     if (!shape || shape.choice !== "quote") return null;
     const tone = choiceAt(answers, questions, `${candidate.id}.tone`);
     const quoteTone =
-      tone && (BLOCK_QUOTE_TONES as readonly string[]).includes(tone.choice) ? tone.choice : undefined;
+      tone && (BLOCK_QUOTE_TONES as readonly string[]).includes(tone.choice)
+        ? tone.choice
+        : undefined;
     return validated(
       {
         kind: "quote",
@@ -389,7 +411,7 @@ const blockquote: CatalogueRow<BlockquoteCandidate> = {
         ...(candidate.source ? { source: candidate.source } : {}),
         ...(quoteTone ? { tone: quoteTone } : {}),
       },
-      shape.confidence
+      shape.confidence,
     );
   },
 };
@@ -429,7 +451,7 @@ function valueToneAt(
   candidate: KeyValueRunCandidate,
   answers: ClassificationAnswers,
   questions: ClassificationQuestions,
-  index: number
+  index: number,
 ): string | undefined {
   const answer = choiceAt(answers, questions, `${candidate.id}.value_tone_${index}`);
   // Honour only an option the question offered, then only one the kit draws —
@@ -437,7 +459,9 @@ function valueToneAt(
   if (!answer || !Object.prototype.hasOwnProperty.call(VALUE_TONE_CRITERIA, answer.choice)) {
     return undefined;
   }
-  return (BLOCK_VALUE_TONES as readonly string[]).includes(answer.choice) ? answer.choice : undefined;
+  return (BLOCK_VALUE_TONES as readonly string[]).includes(answer.choice)
+    ? answer.choice
+    : undefined;
 }
 
 const kvRun: CatalogueRow<KeyValueRunCandidate> = {
@@ -458,9 +482,12 @@ const kvRun: CatalogueRow<KeyValueRunCandidate> = {
         type: "choice",
         instructions: `If \`${candidate.id}\` describes one person, company or project, which line holds its name?`,
         criteria: namedOptions(
-          [NO_SUBJECT, "No line names it: the lines are facts about something the run does not name."],
+          [
+            NO_SUBJECT,
+            "No line names it: the lines are facts about something the run does not name.",
+          ],
           candidate.rows.map((row) => row.k),
-          (key) => `The line "${key}" holds the name.`
+          (key) => `The line "${key}" holds the name.`,
         ),
       };
       perCard.contact_kind = {
@@ -488,9 +515,12 @@ const kvRun: CatalogueRow<KeyValueRunCandidate> = {
         type: "choice",
         instructions: `Consider the key-and-value lines in \`${candidate.id}\`. What are they?`,
         criteria: {
-          receipt: "A record of what was done or what something is: settings, outcomes, facts about one thing, each key naming a field.",
-          stats: "Headline figures: every value is a number or a measurement the reader would scan as a dashboard.",
-          contact: "Facts about one person, company or project — who they are, how to reach them, what they are to the reader.",
+          receipt:
+            "A record of what was done or what something is: settings, outcomes, facts about one thing, each key naming a field.",
+          stats:
+            "Headline figures: every value is a number or a measurement the reader would scan as a dashboard.",
+          contact:
+            "Facts about one person, company or project — who they are, how to reach them, what they are to the reader.",
           plain: "None of those: definitions, a glossary, or prose that happens to use colons.",
         },
       },
@@ -500,14 +530,19 @@ const kvRun: CatalogueRow<KeyValueRunCandidate> = {
   transform(candidate, answers, questions) {
     const shape = choiceAt(answers, questions, `${candidate.id}.shape`);
     if (!shape) return null;
-    const tones = candidate.rows.map((_, index) => valueToneAt(candidate, answers, questions, index));
+    const tones = candidate.rows.map((_, index) =>
+      valueToneAt(candidate, answers, questions, index),
+    );
     const toned = (index: number) => (tones[index] ? { tone: tones[index] } : {});
     if (shape.choice === "receipt") {
       const rows = candidate.rows.map((row, index) => ({ ...row, ...toned(index) }));
       return validated({ kind: "receipt", rows }, shape.confidence);
     }
     if (shape.choice === "stats") {
-      if (candidate.rows.length > CARD_ROWS_MAX || !candidate.rows.every((row) => isNumeric(row.v))) {
+      if (
+        candidate.rows.length > CARD_ROWS_MAX ||
+        !candidate.rows.every((row) => isNumeric(row.v))
+      ) {
         return null;
       }
       const tiles = candidate.rows.map((row, index) => ({
@@ -531,7 +566,7 @@ const kvRun: CatalogueRow<KeyValueRunCandidate> = {
       const label = candidate.rows[named]!.v.trim();
       if (!label) return null;
       const facts = candidate.rows.flatMap((row, index) =>
-        index === named ? [] : [{ k: row.k, v: row.v, ...toned(index) }]
+        index === named ? [] : [{ k: row.k, v: row.v, ...toned(index) }],
       );
       const contactKind = choiceAt(answers, questions, `${candidate.id}.contact_kind`);
       return validated(
@@ -543,7 +578,7 @@ const kvRun: CatalogueRow<KeyValueRunCandidate> = {
             : {}),
           ...(facts.length ? { facts } : {}),
         },
-        shape.confidence
+        shape.confidence,
       );
     }
     return null;
@@ -596,7 +631,7 @@ export function thresholdOf(questions: ClassificationQuestions, id: string): num
  */
 export function transformCandidate(
   candidate: Candidate,
-  answers: ClassificationAnswers
+  answers: ClassificationAnswers,
 ): Classified | null {
   const row = CATALOGUE[candidate.kind] as CatalogueRow<Candidate>;
   return row.transform(candidate, answers, questionsFor(candidate));

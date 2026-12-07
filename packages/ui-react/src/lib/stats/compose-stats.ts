@@ -1,7 +1,12 @@
 import { softwareDetails, type SoftwareInput } from "./software.js";
 import type { BarListRow, ReceiptRow, StatTile, Tone } from "@schlessera/brain-ui-kit";
 import type { ActivityRuntimeStats } from "@schlessera/brain-ui-sdk/protocol";
-import type { CorpusStats, CorpusStatsHistory, CorpusStatsTrend, CorpusStatsTrends } from "../api-client.js";
+import type {
+  CorpusStats,
+  CorpusStatsHistory,
+  CorpusStatsTrend,
+  CorpusStatsTrends,
+} from "../api-client.js";
 
 /**
  * The /stats answer as data (#97): the two channels in, the kit blocks out,
@@ -59,7 +64,12 @@ export interface StatsInput {
   history?: Fetched<CorpusStatsHistory>;
 }
 
-export function composeStatsAnswer({ corpus, runtime, software, history }: StatsInput): StatsSection[] {
+export function composeStatsAnswer({
+  corpus,
+  runtime,
+  software,
+  history,
+}: StatsInput): StatsSection[] {
   const c = corpus.ok ? corpus.value : null;
   const r = runtime.ok ? runtime.value : null;
   const out: StatsSection[] = [];
@@ -71,12 +81,20 @@ export function composeStatsAnswer({ corpus, runtime, software, history }: Stats
     // the copy, not in a trailing chip: at 320px a chip beside the text
     // squeezes it into a column a word wide.
     const [top, ...rest] = rungs;
-    const more = rest.length ? ` ${rest.length === 1 ? "One more figure is" : `${rest.length} more figures are`} flagged below.` : "";
+    const more = rest.length
+      ? ` ${rest.length === 1 ? "One more figure is" : `${rest.length} more figures are`} flagged below.`
+      : "";
     out.push({ ...top, body: top.body + more });
   }
 
   if (!corpus.ok) {
-    out.push(unavailable("Corpus", `\`brain stats\` failed: ${corpus.error}.`, "run /stats again for notes and links."));
+    out.push(
+      unavailable(
+        "Corpus",
+        `\`brain stats\` failed: ${corpus.error}.`,
+        "run /stats again for notes and links.",
+      ),
+    );
   } else if (c && c.documents === 0) {
     out.push({
       kind: "callout",
@@ -90,7 +108,13 @@ export function composeStatsAnswer({ corpus, runtime, software, history }: Stats
   }
 
   if (!runtime.ok) {
-    out.push(unavailable("Runtime", `The server did not answer: ${runtime.error}.`, "run /stats again for runs and cost."));
+    out.push(
+      unavailable(
+        "Runtime",
+        `The server did not answer: ${runtime.error}.`,
+        "run /stats again for runs and cost.",
+      ),
+    );
   } else if (r && neverRan(r)) {
     out.push({
       kind: "callout",
@@ -105,7 +129,8 @@ export function composeStatsAnswer({ corpus, runtime, software, history }: Stats
 
   if (c && c.documents > 0) {
     out.push(breakdown("Documents by type", c.byType, c.documents, ["type", "types"]));
-    if (Object.keys(c.byStatus).length) out.push(breakdown("By status", c.byStatus, c.documents, ["status", "statuses"]));
+    if (Object.keys(c.byStatus).length)
+      out.push(breakdown("By status", c.byStatus, c.documents, ["status", "statuses"]));
     if (Object.keys(c.byRelevance).length) {
       out.push(breakdown("By relevance", c.byRelevance, c.documents, ["level", "levels"]));
     }
@@ -142,7 +167,7 @@ function corpusRungs(c: CorpusStats): Rung[] {
   const out: Rung[] = [];
   const current = new Set<string>();
   const evidence = (metric: string) => {
-    const v = c.trends?.verdicts.find(v => v.metric === metric);
+    const v = c.trends?.verdicts.find((v) => v.metric === metric);
     return v && (v.state === "warning" || v.state === "measured-no-warning") ? ` ${v.message}` : "";
   };
   const { embeddingCoverage: coverage, brokenLinkRate: rate, thresholds } = c.health;
@@ -153,7 +178,9 @@ function corpusRungs(c: CorpusStats): Rung[] {
       tone: "red",
       variant: "boxed",
       title: `Only ${shown.ratio} of eligible chunks have a vector, under the ${shown.threshold} floor.`,
-      body: "Meaning-based search cannot reach the text in the rest. Run `brain index --embeddings`." + evidence("embeddingCoverage"),
+      body:
+        "Meaning-based search cannot reach the text in the rest. Run `brain index --embeddings`." +
+        evidence("embeddingCoverage"),
     });
     current.add("embeddingCoverage");
   }
@@ -164,35 +191,51 @@ function corpusRungs(c: CorpusStats): Rung[] {
       tone: "gold",
       variant: "boxed",
       title: `${plural(c.brokenLinks, "link points", "links point")} at notes that don't exist.`,
-      body: `That is ${shown.ratio} of all links, over the ${shown.threshold} ceiling. \`brain validate\` lists each one with the file it is in.` + evidence("brokenLinks"),
+      body:
+        `That is ${shown.ratio} of all links, over the ${shown.threshold} ceiling. \`brain validate\` lists each one with the file it is in.` +
+        evidence("brokenLinks"),
     });
     current.add("brokenLinks");
   }
   for (const v of c.trends?.verdicts ?? []) {
     if (v.state !== "warning" || current.has(v.metric)) continue;
-    out.push({ kind: "callout", tone: "gold", variant: "boxed", title: `Recorded ${trendName(v)} changed enough to check.`, body: v.message });
+    out.push({
+      kind: "callout",
+      tone: "gold",
+      variant: "boxed",
+      title: `Recorded ${trendName(v)} changed enough to check.`,
+      body: v.message,
+    });
   }
   return out;
 }
 
 function trendName(v: CorpusStatsTrend): string {
-  return v.metric === "embeddingCoverage" ? "embedding coverage" : v.metric === "brokenLinks" ? "broken links" : "orphans";
+  return v.metric === "embeddingCoverage"
+    ? "embedding coverage"
+    : v.metric === "brokenLinks"
+      ? "broken links"
+      : "orphans";
 }
 
 /** Complete comparisons stay visible even below the one-notice callout ladder. */
 function comparisonReceipts(trends: CorpusStatsTrends | undefined): StatsSection[] {
-  return (trends?.verdicts ?? []).filter(v => v.state === "warning" || v.state === "measured-no-warning").map(v => ({
-    kind: "receipt", title: `Recorded ${trendName(v)}`,
-    rows: [
-      { k: "baseline", v: `${v.baseline.start}–${v.baseline.end}` },
-      { k: "days", v: String(v.baseline.samples) },
-      { k: "median", v: String(v.baseline.median) },
-      { k: "recent", v: `${v.recent.start}–${v.recent.end}` },
-      { k: "days", v: String(v.recent.samples) },
-      { k: "median", v: String(v.recent.median) },
-    ],
-    footnote: v.message, footTone: v.state === "warning" ? "gold" : "neutral",
-  }));
+  return (trends?.verdicts ?? [])
+    .filter((v) => v.state === "warning" || v.state === "measured-no-warning")
+    .map((v) => ({
+      kind: "receipt",
+      title: `Recorded ${trendName(v)}`,
+      rows: [
+        { k: "baseline", v: `${v.baseline.start}–${v.baseline.end}` },
+        { k: "days", v: String(v.baseline.samples) },
+        { k: "median", v: String(v.baseline.median) },
+        { k: "recent", v: `${v.recent.start}–${v.recent.end}` },
+        { k: "days", v: String(v.recent.samples) },
+        { k: "median", v: String(v.recent.median) },
+      ],
+      footnote: v.message,
+      footTone: v.state === "warning" ? "gold" : "neutral",
+    }));
 }
 
 function runtimeRungs(r: ActivityRuntimeStats): Rung[] {
@@ -234,7 +277,9 @@ function corpusTiles(c: CorpusStats): StatTile[] {
     {
       label: "broken links",
       value: count(c.brokenLinks),
-      meta: shown ? `${shown.ratio} of ${count(c.links)} · ceiling ${shown.threshold}` : "no links to judge",
+      meta: shown
+        ? `${shown.ratio} of ${count(c.links)} · ceiling ${shown.threshold}`
+        : "no links to judge",
       ...(over ? { tone: "gold" as const } : {}),
     },
   ];
@@ -245,7 +290,11 @@ function runtimeTiles(r: ActivityRuntimeStats): StatTile[] {
   const span = `· ${windowDays(r)}d`;
   if (w.runs === 0) {
     return [
-      { label: `runs ${span}`, value: "0", meta: w.recordedSince === null ? "none on record" : "none in this window" },
+      {
+        label: `runs ${span}`,
+        value: "0",
+        meta: w.recordedSince === null ? "none on record" : "none in this window",
+      },
       { label: `spent ${span}`, value: "—", meta: "no runs in this window", tone: "dim" },
     ];
   }
@@ -260,7 +309,9 @@ function runtimeTiles(r: ActivityRuntimeStats): StatTile[] {
     {
       label: `spent ${span}`,
       value: paid,
-      meta: w.unpricedRuns ? `${count(w.unpricedRuns)} of ${count(w.runs)} unpriced` : `list price ${list}`,
+      meta: w.unpricedRuns
+        ? `${count(w.unpricedRuns)} of ${count(w.runs)} unpriced`
+        : `list price ${list}`,
       ...(w.unpricedRuns === w.runs ? { tone: "dim" as const } : {}),
     },
   ];
@@ -279,13 +330,20 @@ function breakdown(
   title: string,
   counts: Record<string, number>,
   documents: number,
-  [one, many]: [string, string]
+  [one, many]: [string, string],
 ): StatsSection {
-  const ranked = Object.entries(counts).sort(([a, x], [b, y]) => y - x || (a < b ? -1 : a > b ? 1 : 0));
+  const ranked = Object.entries(counts).sort(
+    ([a, x], [b, y]) => y - x || (a < b ? -1 : a > b ? 1 : 0),
+  );
   const shown = ranked.length > BAR_CAP ? ranked.slice(0, BAR_CAP - 1) : ranked;
   const rest = ranked.slice(shown.length);
   const share = (n: number) => (documents > 0 ? (n / documents) * 100 : 0);
-  const rows: BarListRow[] = shown.map(([label, n]) => ({ label, pct: share(n), value: count(n), tone: "teal" }));
+  const rows: BarListRow[] = shown.map(([label, n]) => ({
+    label,
+    pct: share(n),
+    value: count(n),
+    tone: "teal",
+  }));
   if (rest.length) {
     const n = rest.reduce((sum, [, v]) => sum + v, 0);
     rows.push({
@@ -319,15 +377,31 @@ function trends(h: CorpusStatsHistory, current?: CorpusStatsTrends): StatsSectio
   const out: StatsSection[] = [];
   for (const [label, series, format] of figures) {
     if (!Array.isArray(series) || !Array.isArray(h.dates)) continue;
-    const metric = label === "embedding coverage" ? "embeddingCoverage" : label === "broken-link rate" ? "brokenLinks" : label === "orphans" ? "orphans" : null;
-    const verdict = (h.trends ?? current)?.verdicts.find(v => v.metric === metric);
+    const metric =
+      label === "embedding coverage"
+        ? "embeddingCoverage"
+        : label === "broken-link rate"
+          ? "brokenLinks"
+          : label === "orphans"
+            ? "orphans"
+            : null;
+    const verdict = (h.trends ?? current)?.verdicts.find((v) => v.metric === metric);
     if (verdict?.state === "incomparable" && h.dates.length >= 2) {
-      out.push({ kind: "receipt", title: `Recorded ${label}`, rows: [{ k: "comparison", v: "incomparable" }], footnote: verdict.message, footTone: "neutral" });
+      out.push({
+        kind: "receipt",
+        title: `Recorded ${label}`,
+        rows: [{ k: "comparison", v: "incomparable" }],
+        footnote: verdict.message,
+        footTone: "neutral",
+      });
       continue;
     }
     const points = h.dates
       .map((date, i) => ({ date, value: series[i] }))
-      .filter((p): p is { date: string; value: number } => typeof p.value === "number" && Number.isFinite(p.value))
+      .filter(
+        (p): p is { date: string; value: number } =>
+          typeof p.value === "number" && Number.isFinite(p.value),
+      )
       .slice(-TREND_CAP);
     if (points.length < 2) continue;
     const last = points.length - 1;
@@ -337,7 +411,9 @@ function trends(h: CorpusStatsHistory, current?: CorpusStatsTrends): StatsSectio
       value: format(points[last].value),
       values: points.map((p) => p.value),
       // The first and last day named, every slot between held empty.
-      ticks: points.map((p, i) => (i === 0 || i === last ? day(Date.parse(`${p.date}T00:00:00Z`)) : "")),
+      ticks: points.map((p, i) =>
+        i === 0 || i === last ? day(Date.parse(`${p.date}T00:00:00Z`)) : "",
+      ),
       tone: "teal",
     });
   }
@@ -355,7 +431,10 @@ function corpusReceipt(c: CorpusStats): StatsSection {
     { k: "links", v: count(c.links) },
     {
       k: "broken",
-      v: rate === null ? count(c.brokenLinks) : `${count(c.brokenLinks)} · ${judgedPair(rate, thresholds.brokenLinkCeiling).ratio}`,
+      v:
+        rate === null
+          ? count(c.brokenLinks)
+          : `${count(c.brokenLinks)} · ${judgedPair(rate, thresholds.brokenLinkCeiling).ratio}`,
       ...(brokenOver ? { tone: "gold" as const } : {}),
     },
     { k: "chunks", v: count(c.chunks) },
@@ -365,7 +444,11 @@ function corpusReceipt(c: CorpusStats): StatsSection {
       // Null is not "not configured": it is also no eligible chunks, or
       // a vector count that failed. It is only ever "not measured".
       v: coverage === null ? "not measured" : judgedPair(coverage, thresholds.coverageFloor).ratio,
-      ...(coverageUnder ? { tone: "red" as const } : coverage === null ? { tone: "dim" as const } : {}),
+      ...(coverageUnder
+        ? { tone: "red" as const }
+        : coverage === null
+          ? { tone: "dim" as const }
+          : {}),
     },
     { k: "stale", v: count(c.health.stale) },
     { k: "orphans", v: count(c.health.orphans) },
@@ -384,18 +467,32 @@ function windowReceipt(r: ActivityRuntimeStats): StatsSection {
   rows.push(
     { k: "runs", v: count(w.runs) },
     { k: "failed", v: count(w.failures), ...(w.failures ? { tone: "gold" as const } : {}) },
-    { k: "paid", v: cost(w.effectiveCostUsd, w.unpricedRuns, w.runs), ...unknownTone(w.unpricedRuns, w.runs) },
-    { k: "list price", v: cost(w.costUsd, w.unpricedListCostRuns, w.runs), ...unknownTone(w.unpricedListCostRuns, w.runs) },
+    {
+      k: "paid",
+      v: cost(w.effectiveCostUsd, w.unpricedRuns, w.runs),
+      ...unknownTone(w.unpricedRuns, w.runs),
+    },
+    {
+      k: "list price",
+      v: cost(w.costUsd, w.unpricedListCostRuns, w.runs),
+      ...unknownTone(w.unpricedListCostRuns, w.runs),
+    },
   );
   // Two counters, because the two columns are independently unknown: a
   // subscription run's paid cost is a known $0 while its list price is not.
   if (w.unpricedRuns || w.unpricedListCostRuns) {
-    rows.push({ k: "unpriced", v: `${count(w.unpricedRuns)} paid · ${count(w.unpricedListCostRuns)} list` });
+    rows.push({
+      k: "unpriced",
+      v: `${count(w.unpricedRuns)} paid · ${count(w.unpricedListCostRuns)} list`,
+    });
   }
   rows.push(
     {
       k: "per month",
-      v: w.averages.effectiveCostUsdPerMonth === null ? "not computed" : usd(w.averages.effectiveCostUsdPerMonth),
+      v:
+        w.averages.effectiveCostUsdPerMonth === null
+          ? "not computed"
+          : usd(w.averages.effectiveCostUsdPerMonth),
       ...(w.averages.effectiveCostUsdPerMonth === null ? { tone: "dim" as const } : {}),
     },
     { k: "tokens in", v: tokens(w.inputTokens) },
@@ -431,36 +528,64 @@ function lifetimeReceipt(r: ActivityRuntimeStats): StatsSection {
     { k: "cost", v: atLeast(l.costUsd) },
     { k: "per session", v: floor(avg.costUsdPerSession) },
     { k: "per month", v: floor(avg.costUsdPerMonth) },
-    { k: "avg turns", v: avg.turnsPerSession === null ? "not computed" : avg.turnsPerSession.toFixed(1) },
+    {
+      k: "avg turns",
+      v: avg.turnsPerSession === null ? "not computed" : avg.turnsPerSession.toFixed(1),
+    },
   ];
   if (l.lastActivityAt !== null) rows.push({ k: "last active", v: day(l.lastActivityAt, true) });
   return {
     kind: "receipt",
-    title: l.firstActivityAt === null ? "Since the first session" : `Since ${day(l.firstActivityAt, true)}`,
+    title:
+      l.firstActivityAt === null
+        ? "Since the first session"
+        : `Since ${day(l.firstActivityAt, true)}`,
     rows,
-    footnote: "session catalog · an unreported cost was stored as $0, so every cost here is a floor",
+    footnote:
+      "session catalog · an unreported cost was stored as $0, so every cost here is a floor",
     footTone: "neutral",
   };
 }
 
-function diskReceipt(c: CorpusStats | null, r: ActivityRuntimeStats | null, runtimeOk: boolean): StatsSection {
+function diskReceipt(
+  c: CorpusStats | null,
+  r: ActivityRuntimeStats | null,
+  runtimeOk: boolean,
+): StatsSection {
   const rows: ReceiptRow[] = [];
   if (c) {
     const corpus = c.size.corpus;
     rows.push(
-      { k: "notes", v: corpus ? `${plural(corpus.files, "file", "files")} · ${bytes(corpus.bytes)}` : "not readable" },
+      {
+        k: "notes",
+        v: corpus
+          ? `${plural(corpus.files, "file", "files")} · ${bytes(corpus.bytes)}`
+          : "not readable",
+      },
       { k: "index", v: c.size.db.bytes === null ? "not measured" : bytes(c.size.db.bytes) },
     );
   }
-  rows.push({ k: "server db", v: r ? bytes(r.database.sizeBytes) : runtimeOk ? "not measured" : "unavailable" });
-  if (c) rows.push({ k: "free", v: c.size.freeBytes === null ? "not measured" : bytes(c.size.freeBytes) });
+  rows.push({
+    k: "server db",
+    v: r ? bytes(r.database.sizeBytes) : runtimeOk ? "not measured" : "unavailable",
+  });
+  if (c)
+    rows.push({
+      k: "free",
+      v: c.size.freeBytes === null ? "not measured" : bytes(c.size.freeBytes),
+    });
   return {
     kind: "receipt",
     title: "On disk",
     rows,
     // Only the index rebuilds from the notes. The server db holds sessions
     // and runs, which exist nowhere else.
-    ...(c ? { footnote: "markdown is the source · the search index is rebuildable", footTone: "teal" as const } : {}),
+    ...(c
+      ? {
+          footnote: "markdown is the source · the search index is rebuildable",
+          footTone: "teal" as const,
+        }
+      : {}),
   };
 }
 
@@ -555,7 +680,10 @@ function day(ms: number, year = false): string {
  * same; display only, the verdict is decided on the raw values.
  */
 export function judgedPair(ratio: number, threshold: number): { ratio: string; threshold: string } {
-  const at = (d: number) => ({ ratio: `${(ratio * 100).toFixed(d)}%`, threshold: `${(threshold * 100).toFixed(d)}%` });
+  const at = (d: number) => ({
+    ratio: `${(ratio * 100).toFixed(d)}%`,
+    threshold: `${(threshold * 100).toFixed(d)}%`,
+  });
   if (ratio === threshold) return at(1);
   for (let d = 1; d <= 6; d++) {
     const shown = at(d);
@@ -564,5 +692,8 @@ export function judgedPair(ratio: number, threshold: number): { ratio: string; t
   // Closer than six places: say which side it is on rather than print two
   // equal numbers under a verdict that tells them apart.
   const shown = at(1);
-  return { ratio: `${ratio > threshold ? "just over" : "just under"} ${shown.threshold}`, threshold: shown.threshold };
+  return {
+    ratio: `${ratio > threshold ? "just over" : "just under"} ${shown.threshold}`,
+    threshold: shown.threshold,
+  };
 }

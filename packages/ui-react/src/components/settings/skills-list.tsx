@@ -55,11 +55,10 @@ export function SkillsList(p: SkillsListProps) {
           Your skills
         </h3>
         <Prose className="mt-1 text-xs text-muted-foreground">
-          Custom skills live in your brain repo (<code>.agents/skills/</code>) — they
-          survive redeployments, ride the repo's backups, and apply to every
-          backend. For guided authoring, ask the agent in chat to{" "}
-          <span className="font-medium text-foreground">add a skill</span> — the
-          built-in <code>add-skill</code> skill walks through design and setup.
+          Custom skills live in your brain repo (<code>.agents/skills/</code>) — they survive
+          redeployments, ride the repo's backups, and apply to every backend. For guided authoring,
+          ask the agent in chat to <span className="font-medium text-foreground">add a skill</span>{" "}
+          — the built-in <code>add-skill</code> skill walks through design and setup.
         </Prose>
 
         {/* Create and Install are two field groups: two-up from 840px of pane.
@@ -75,7 +74,15 @@ export function SkillsList(p: SkillsListProps) {
               placeholder="new-skill-name (kebab-case)"
               className="min-w-0 max-w-[480px] flex-1 rounded-md border border-border-subtle bg-background px-2 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
             />
-            <Button label="Create" icon="add" tone="primary" size="sm" block={false} disabled={!p.newName.trim()} onClick={p.onCreate} />
+            <Button
+              label="Create"
+              icon="add"
+              tone="primary"
+              size="sm"
+              block={false}
+              disabled={!p.newName.trim()}
+              onClick={p.onCreate}
+            />
           </div>
 
           <div className="mt-3 rounded-lg border border-border-subtle bg-surface p-3 @[840px]/settings-pane:mt-4">
@@ -103,7 +110,11 @@ export function SkillsList(p: SkillsListProps) {
                 />
               </label>
               <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <input type="checkbox" checked={p.overwrite} onChange={(e) => p.onOverwrite(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={p.overwrite}
+                  onChange={(e) => p.onOverwrite(e.target.checked)}
+                />
                 overwrite existing
               </label>
             </div>
@@ -117,12 +128,22 @@ export function SkillsList(p: SkillsListProps) {
                 placeholder="GitHub: owner/repo or https://github.com/…/tree/main/skills"
                 className="min-w-0 max-w-[480px] flex-1 rounded-md border border-border-subtle bg-background px-2 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
               />
-              {p.installing ? <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" aria-hidden /> : null}
-              <Button label="Install" icon="install" tone="ghost" size="sm" block={false} disabled={!canInstall} onClick={p.onInstallGitHub} />
+              {p.installing ? (
+                <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" aria-hidden />
+              ) : null}
+              <Button
+                label="Install"
+                icon="install"
+                tone="ghost"
+                size="sm"
+                block={false}
+                disabled={!canInstall}
+                onClick={p.onInstallGitHub}
+              />
             </div>
             <Prose className="mt-1.5 text-[11px] text-muted-foreground">
-              A skill is any folder with a SKILL.md; one source may carry several.
-              Private repos use the server's GITHUB_TOKEN.
+              A skill is any folder with a SKILL.md; one source may carry several. Private repos use
+              the server's GITHUB_TOKEN.
             </Prose>
             {p.outcomes && (
               <ul className="mt-2 flex flex-col gap-1">
@@ -135,7 +156,9 @@ export function SkillsList(p: SkillsListProps) {
                     ) : (
                       <span className="text-primary">
                         ✓ {o.name} {o.status === "replaced" ? "replaced" : "installed"}
-                        {typeof o.files === "number" ? ` (${o.files} file${o.files === 1 ? "" : "s"})` : ""}
+                        {typeof o.files === "number"
+                          ? ` (${o.files} file${o.files === 1 ? "" : "s"})`
+                          : ""}
                       </span>
                     )}
                   </li>
@@ -170,12 +193,35 @@ export function SkillsList(p: SkillsListProps) {
                     {skill.warning ? `⚠ ${skill.warning}` : skill.description}
                   </p>
                 </div>
-                <IconButton size="sm" name={`Edit ${skill.name} SKILL.md`} glyph={<Pencil />} disabled={locked} onClick={() => p.onOpen(skill)} />
+                <IconButton
+                  size="sm"
+                  name={`Edit ${skill.name} SKILL.md`}
+                  glyph={<Pencil />}
+                  disabled={locked}
+                  onClick={() => p.onOpen(skill)}
+                />
                 <span className="relative flex shrink-0 items-center px-1 py-3">
-                  <Toggle on={skill.enabled} label={`Enable ${skill.name} on all backends`} disabled={locked || p.busy === skill.name} onClick={() => p.onToggle(skill)} />
-                  {p.busy === skill.name && <Loader2 aria-hidden className="absolute -top-1 left-1/2 h-3.5 w-3.5 -translate-x-1/2 animate-spin text-muted-foreground" />}
+                  <Toggle
+                    on={skill.enabled}
+                    label={`Enable ${skill.name} on all backends`}
+                    disabled={locked || p.busy === skill.name}
+                    onClick={() => p.onToggle(skill)}
+                  />
+                  {p.busy === skill.name && (
+                    <Loader2
+                      aria-hidden
+                      className="absolute -top-1 left-1/2 h-3.5 w-3.5 -translate-x-1/2 animate-spin text-muted-foreground"
+                    />
+                  )}
                 </span>
-                <IconButton size="sm" tone="danger" name={`Delete ${skill.name} permanently`} glyph={<Trash2 />} disabled={locked} onClick={() => p.onRemove(skill)} />
+                <IconButton
+                  size="sm"
+                  tone="danger"
+                  name={`Delete ${skill.name} permanently`}
+                  glyph={<Trash2 />}
+                  disabled={locked}
+                  onClick={() => p.onRemove(skill)}
+                />
               </div>
             </li>
           ))}
@@ -185,8 +231,8 @@ export function SkillsList(p: SkillsListProps) {
           Built-in skills
         </h3>
         <Prose className="mt-1 text-xs text-muted-foreground">
-          Shipped by brain-kit and its modules; managed by <code>brain skills sync</code>.
-          A custom skill with the same name overrides a built-in.
+          Shipped by brain-kit and its modules; managed by <code>brain skills sync</code>. A custom
+          skill with the same name overrides a built-in.
         </Prose>
         <ul data-settings-grid="" className={cn("mt-3 gap-1.5", PANE_GRID)}>
           {builtin.map((skill) => (
@@ -199,7 +245,14 @@ export function SkillsList(p: SkillsListProps) {
                 <p className="truncate text-[11px] text-muted-foreground">{skill.description}</p>
               </div>
               <span title="View SKILL.md" className="flex shrink-0">
-                <Button label="View" tone="quiet" size="sm" block={false} disabled={locked} onClick={() => p.onOpen(skill)} />
+                <Button
+                  label="View"
+                  tone="quiet"
+                  size="sm"
+                  block={false}
+                  disabled={locked}
+                  onClick={() => p.onOpen(skill)}
+                />
               </span>
             </li>
           ))}
@@ -234,9 +287,24 @@ export function SkillEditor(p: SkillEditorProps) {
         </h3>
         <div className="flex gap-2">
           {!p.readOnly && (
-            <Button label={p.saving ? "Saving…" : "Save"} icon="confirm" tone="primary" size="sm" block={false} disabled={p.saving} onClick={p.onSave} />
+            <Button
+              label={p.saving ? "Saving…" : "Save"}
+              icon="confirm"
+              tone="primary"
+              size="sm"
+              block={false}
+              disabled={p.saving}
+              onClick={p.onSave}
+            />
           )}
-          <Button label="Close" icon="dismiss" tone="quiet" size="sm" block={false} onClick={p.onClose} />
+          <Button
+            label="Close"
+            icon="dismiss"
+            tone="quiet"
+            size="sm"
+            block={false}
+            onClick={p.onClose}
+          />
         </div>
       </div>
       {p.error && <Prose className="mt-2 text-xs text-destructive">{p.error}</Prose>}
@@ -246,7 +314,10 @@ export function SkillEditor(p: SkillEditorProps) {
         aria-label="SKILL.md"
         onChange={(e) => p.onChange(e.target.value)}
         spellCheck={false}
-        className={cn("mt-3 min-h-0 flex-1 resize-none rounded-lg border border-border-subtle bg-background p-3 font-mono text-xs text-foreground focus:border-primary focus:outline-none", WIDE_CONTENT)}
+        className={cn(
+          "mt-3 min-h-0 flex-1 resize-none rounded-lg border border-border-subtle bg-background p-3 font-mono text-xs text-foreground focus:border-primary focus:outline-none",
+          WIDE_CONTENT,
+        )}
       />
     </div>
   );

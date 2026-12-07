@@ -1,8 +1,17 @@
-import { PROTOCOL_REV, isFailureOutcome, type ActivitySpan, type SystemStatus } from "@schlessera/brain-ui-sdk/protocol";
+import {
+  PROTOCOL_REV,
+  isFailureOutcome,
+  type ActivitySpan,
+  type SystemStatus,
+} from "@schlessera/brain-ui-sdk/protocol";
 
 import type { ActivityRunRollup, ActivityRunSummary } from "./api-client.js";
 import { formatDuration } from "./duration.js";
-import { INCLUDED_TEXT_CAP, providerMessageInclusion, redactProviderMessage } from "./turn-failure.js";
+import {
+  INCLUDED_TEXT_CAP,
+  providerMessageInclusion,
+  redactProviderMessage,
+} from "./turn-failure.js";
 
 /**
  * The Activity bug report's generated text (#598). Every line is an
@@ -17,13 +26,27 @@ import { INCLUDED_TEXT_CAP, providerMessageInclusion, redactProviderMessage } fr
  * built-ins, and the file and shell tools the pi backend registers.
  */
 const BUILT_IN_TOOLS: ReadonlySet<string> = new Set([
-  "Read", "Write", "Edit", "Bash", "Grep", "Glob", "WebFetch", "WebSearch", "Agent",
-  "read_file", "write_file", "edit_file", "grep", "bash",
+  "Read",
+  "Write",
+  "Edit",
+  "Bash",
+  "Grep",
+  "Glob",
+  "WebFetch",
+  "WebSearch",
+  "Agent",
+  "read_file",
+  "write_file",
+  "edit_file",
+  "grep",
+  "bash",
 ]);
 
 /** The run fields a report reads: the history row's summary or the detail's rollup. */
-export type ReportRun = Pick<ActivityRunSummary,
-  "origin" | "outcome" | "durationMs" | "billingMode" | "failureReason" | "jobName" | "lifecycle"> & {
+export type ReportRun = Pick<
+  ActivityRunSummary,
+  "origin" | "outcome" | "durationMs" | "billingMode" | "failureReason" | "jobName" | "lifecycle"
+> & {
   detailPruned?: boolean;
 };
 
@@ -46,22 +69,42 @@ interface ReportContext {
 
 /** Missing and development markers are not identities worth printing. */
 function known(value: unknown): string | null {
-  return typeof value === "string" && value.trim() && !/^(dev|development|unknown)$/i.test(value.trim())
-    ? value.trim() : null;
+  return typeof value === "string" &&
+    value.trim() &&
+    !/^(dev|development|unknown)$/i.test(value.trim())
+    ? value.trim()
+    : null;
 }
 
 function originLine(origin: string): string {
-  return origin === "cron" || origin === "session" || origin === "autonomous" || origin === "compute" ? origin : "other";
+  return origin === "cron" ||
+    origin === "session" ||
+    origin === "autonomous" ||
+    origin === "compute"
+    ? origin
+    : "other";
 }
 
 function failedSteps(spans: ActivitySpan[]): string | null {
-  const failed = spans.filter(s => s.parentSpanId && isFailureOutcome(s.outcome));
+  const failed = spans.filter((s) => s.parentSpanId && isFailureOutcome(s.outcome));
   if (failed.length === 0) return null;
-  return failed.map(s => (s.toolName && BUILT_IN_TOOLS.has(s.toolName) ? s.toolName : s.kind === "tool" ? "other tool" : s.kind)).join(", ");
+  return failed
+    .map((s) =>
+      s.toolName && BUILT_IN_TOOLS.has(s.toolName)
+        ? s.toolName
+        : s.kind === "tool"
+          ? "other tool"
+          : s.kind,
+    )
+    .join(", ");
 }
 
 /** The default report body: empty sections for the reader, then the facts. */
-export function activityReportBody(run: ReportRun, record: ReportRecord, ctx: ReportContext): string {
+export function activityReportBody(
+  run: ReportRun,
+  record: ReportRecord,
+  ctx: ReportContext,
+): string {
   const facts = ["brain-kit activity failure", `protocol: ${PROTOCOL_REV}`];
   const client = known(ctx.client);
   if (client) facts.push(`client: ${client}`);
@@ -71,12 +114,22 @@ export function activityReportBody(run: ReportRun, record: ReportRecord, ctx: Re
   if (commit) facts.push(`server commit: ${commit}`);
   facts.push(`origin: ${originLine(run.origin)}`);
   if (isFailureOutcome(run.outcome)) facts.push(`outcome: ${run.outcome}`);
-  if (run.durationMs !== null && run.durationMs !== undefined) facts.push(`backend duration: ${formatDuration(run.durationMs)}`);
-  facts.push(`total turn: ${run.lifecycle?.totalElapsedMs == null ? "unknown" : formatDuration(run.lifecycle.totalElapsedMs)}`);
-  facts.push(`time to first frame: ${run.lifecycle?.timeToFirstFrameMs == null ? "unknown" : formatDuration(run.lifecycle.timeToFirstFrameMs)}`);
-  const pruned = record.state === "pruned" || ((record.state === "unloaded" || record.state === "loading") && Boolean(run.detailPruned));
+  if (run.durationMs !== null && run.durationMs !== undefined)
+    facts.push(`backend duration: ${formatDuration(run.durationMs)}`);
+  facts.push(
+    `total turn: ${run.lifecycle?.totalElapsedMs == null ? "unknown" : formatDuration(run.lifecycle.totalElapsedMs)}`,
+  );
+  facts.push(
+    `time to first frame: ${run.lifecycle?.timeToFirstFrameMs == null ? "unknown" : formatDuration(run.lifecycle.timeToFirstFrameMs)}`,
+  );
+  const pruned =
+    record.state === "pruned" ||
+    ((record.state === "unloaded" || record.state === "loading") && Boolean(run.detailPruned));
   if (pruned) facts.push("record: rollup only (detail pruned)");
-  else if (record.state === "retained") facts.push(`record: retained · ${record.spans.length} ${record.spans.length === 1 ? "step" : "steps"}`);
+  else if (record.state === "retained")
+    facts.push(
+      `record: retained · ${record.spans.length} ${record.spans.length === 1 ? "step" : "steps"}`,
+    );
   else if (record.state === "not-found") facts.push("record: not found");
   if (record.state === "retained") {
     const steps = failedSteps(record.spans);
@@ -84,12 +137,18 @@ export function activityReportBody(run: ReportRun, record: ReportRecord, ctx: Re
   } else if (record.state === "unloaded" && !pruned) {
     facts.push(record.offline ? "failed steps: not loaded (offline)" : "failed steps: not loaded");
   }
-  if (run.billingMode === "subscription" || run.billingMode === "api") facts.push(`billing: ${run.billingMode}`);
+  if (run.billingMode === "subscription" || run.billingMode === "api")
+    facts.push(`billing: ${run.billingMode}`);
   return [
-    "## What were you doing?", "",
-    "## Steps to reproduce", "1.", "",
-    "## Expected", "",
-    "## Actual", "",
+    "## What were you doing?",
+    "",
+    "## Steps to reproduce",
+    "1.",
+    "",
+    "## Expected",
+    "",
+    "## Actual",
+    "",
     "---",
     ...facts,
   ].join("\n");
@@ -101,9 +160,15 @@ export function activityReportTitle(run: Pick<ReportRun, "origin" | "outcome">):
 }
 
 /** The opt-in failure reason: the run's own, else the failed root span's. */
-export function failureReasonInclusion(run: ReportRun, spans: ActivitySpan[] | null): string | null {
-  const root = spans?.find(s => !s.parentSpanId);
-  return providerMessageInclusion("Failure reason", run.failureReason ?? root?.outcomeReason ?? null);
+export function failureReasonInclusion(
+  run: ReportRun,
+  spans: ActivitySpan[] | null,
+): string | null {
+  const root = spans?.find((s) => !s.parentSpanId);
+  return providerMessageInclusion(
+    "Failure reason",
+    run.failureReason ?? root?.outcomeReason ?? null,
+  );
 }
 
 /**

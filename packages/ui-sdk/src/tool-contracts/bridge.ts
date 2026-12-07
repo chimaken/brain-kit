@@ -39,14 +39,12 @@ const optionSchema = z.object({
   label: z.string().describe("Display text for this option (1-5 words)."),
   description: z
     .string()
-    .describe(
-      "Explanation of what this option means or the implication of choosing it."
-    ),
+    .describe("Explanation of what this option means or the implication of choosing it."),
   preview: z
     .string()
     .optional()
     .describe(
-      "Optional preview content rendered when this option is focused. Markdown — code blocks, ASCII mockups, comparison tables."
+      "Optional preview content rendered when this option is focused. Markdown — code blocks, ASCII mockups, comparison tables.",
     ),
 });
 
@@ -54,24 +52,19 @@ const questionSchema = z.object({
   question: z
     .string()
     .describe(
-      "The complete question to ask. Specific, ends with a question mark. Phrase it for multi-select when applicable."
+      "The complete question to ask. Specific, ends with a question mark. Phrase it for multi-select when applicable.",
     ),
-  header: z
-    .string()
-    .max(12)
-    .describe('Short chip label, max 12 chars (e.g. "Library").'),
+  header: z.string().max(12).describe('Short chip label, max 12 chars (e.g. "Library").'),
   options: z
     .array(optionSchema)
     .min(2)
     .max(4)
     .describe(
-      'Choices for this question — 2 to 4 items. The user can always pick "Other" and provide free-text; do not include an Other option yourself.'
+      'Choices for this question — 2 to 4 items. The user can always pick "Other" and provide free-text; do not include an Other option yourself.',
     ),
   multiSelect: z
     .boolean()
-    .describe(
-      "True if the user can pick several options. False for mutually exclusive choices."
-    ),
+    .describe("True if the user can pick several options. False for mutually exclusive choices."),
 });
 
 export const ASK_USER_INPUT_SCHEMA = z.object({
@@ -96,7 +89,7 @@ const askUserQuestionSchema = z.looseObject({
       label: z.string(),
       description: z.string(),
       preview: z.string().optional(),
-    })
+    }),
   ),
 });
 
@@ -109,7 +102,7 @@ export const ASK_USER_PAYLOAD_SCHEMA = z.looseObject({
       z.looseObject({
         preview: z.string().optional(),
         notes: z.string().optional(),
-      })
+      }),
     )
     .optional(),
 }) satisfies z.ZodType<AskUserPayload>;
@@ -144,13 +137,13 @@ export const ASK_USER_LIST_LIMITS = Object.freeze({
 
 export const ASK_USER_LIST_DESCRIPTION = [
   "Ask the user to place each of 1-30 items on ONE shared scale of 2-8 options, answered in a single card: rating films, triaging notes (keep / archive / delete), sorting candidates into buckets.",
-  "Use this instead of several ask_user calls, or a prose \"reply with a rating for each\", whenever the same judgment applies to many items. Items that need different options are different questions: use ask_user.",
+  'Use this instead of several ask_user calls, or a prose "reply with a rating for each", whenever the same judgment applies to many items. Items that need different options are different questions: use ask_user.',
   "Give every item a stable id; the result is keyed by it. allowSkip (default true) lets the user submit with items unanswered, and the result lists those ids as skipped. notes=true lets the user add a short note per item.",
   "The result is JSON: answers maps item id to the chosen option label, skipped lists the unanswered ids, and notes (when any) maps item id to the user's note. Act on exactly those answers.",
 ].join("\n");
 
 const listOptionSchema = z.object({
-  label: z.string().min(1).max(40).describe("Option text (1-3 words), e.g. \"loved\"."),
+  label: z.string().min(1).max(40).describe('Option text (1-3 words), e.g. "loved".'),
   description: z
     .string()
     .max(120)
@@ -170,15 +163,11 @@ const listItemSchema = z.object({
     .max(200)
     .optional()
     .describe("Optional one-line context: a year, a size, why it is listed."),
-  link: z
-    .string()
-    .max(2000)
-    .optional()
-    .describe("Optional http(s) URL for the item."),
+  link: z.string().max(2000).optional().describe("Optional http(s) URL for the item."),
 });
 
 export const ASK_USER_LIST_INPUT_SCHEMA = z.object({
-  prompt: z.string().min(1).max(300).describe("What is being asked, e.g. \"How did these land?\""),
+  prompt: z.string().min(1).max(300).describe('What is being asked, e.g. "How did these land?"'),
   scale: z
     .array(listOptionSchema)
     .min(ASK_USER_LIST_LIMITS.minScale)
@@ -189,14 +178,8 @@ export const ASK_USER_LIST_INPUT_SCHEMA = z.object({
     .min(ASK_USER_LIST_LIMITS.minItems)
     .max(ASK_USER_LIST_LIMITS.maxItems)
     .describe("1-30 items to place on the scale."),
-  allowSkip: z
-    .boolean()
-    .optional()
-    .describe("Submit may leave items unanswered. Default true."),
-  notes: z
-    .boolean()
-    .optional()
-    .describe("Allow a short free-text note per item. Default false."),
+  allowSkip: z.boolean().optional().describe("Submit may leave items unanswered. Default true."),
+  notes: z.boolean().optional().describe("Allow a short free-text note per item. Default false."),
 });
 
 export type AskUserListInput = z.infer<typeof ASK_USER_LIST_INPUT_SCHEMA>;
@@ -244,11 +227,24 @@ export const ASK_USER_RANK_DESCRIPTION = [
 
 export const ASK_USER_RANK_INPUT_SCHEMA = z.object({
   prompt: z.string().min(1).max(300).describe("What order is being asked for."),
-  items: z.array(listItemSchema).min(2).max(15).describe("Items in your suggested order, with unique ids."),
-  cutoff: z.number().int().min(1).max(15).optional().describe("Only the top N matter; cannot exceed the item count."),
+  items: z
+    .array(listItemSchema)
+    .min(2)
+    .max(15)
+    .describe("Items in your suggested order, with unique ids."),
+  cutoff: z
+    .number()
+    .int()
+    .min(1)
+    .max(15)
+    .optional()
+    .describe("Only the top N matter; cannot exceed the item count."),
 });
 export type AskUserRankInput = z.infer<typeof ASK_USER_RANK_INPUT_SCHEMA>;
-export interface AskUserRankPayload { order: string[]; unchanged: boolean }
+export interface AskUserRankPayload {
+  order: string[];
+  unchanged: boolean;
+}
 export const ASK_USER_RANK_PAYLOAD_SCHEMA = z.looseObject({
   order: z.array(z.string()).min(2).max(15),
   unchanged: z.boolean(),
@@ -258,7 +254,8 @@ export const ASK_USER_RANK_CONTRACT = defineToolComponentContract({
   description: ASK_USER_RANK_DESCRIPTION,
   input: ASK_USER_RANK_INPUT_SCHEMA,
   payload: ASK_USER_RANK_PAYLOAD_SCHEMA,
-  brief: (name) => `- **An order of preference is a ranking.** Call \`${name}\` with the list; use its returned id order rather than parsing prose.`,
+  brief: (name) =>
+    `- **An order of preference is a ranking.** Call \`${name}\` with the list; use its returned id order rather than parsing prose.`,
 });
 
 // ---------------------------------------------------------------------------
@@ -279,13 +276,11 @@ export const GET_CURRENT_LOCATION_INPUT_SCHEMA = z.object({
     .boolean()
     .optional()
     .describe(
-      "Request the most precise fix available (GPS). Slower and more power-hungry; leave unset for a fast, coarse fix."
+      "Request the most precise fix available (GPS). Slower and more power-hungry; leave unset for a fast, coarse fix.",
     ),
 });
 
-export type GetCurrentLocationInput = z.infer<
-  typeof GET_CURRENT_LOCATION_INPUT_SCHEMA
->;
+export type GetCurrentLocationInput = z.infer<typeof GET_CURRENT_LOCATION_INPUT_SCHEMA>;
 
 export interface LocationPayload {
   latitude: number;
@@ -337,20 +332,16 @@ export const REQUEST_IMAGE_MASK_DESCRIPTION = [
 export const REQUEST_IMAGE_MASK_INPUT_SCHEMA = z.object({
   imagePath: z
     .string()
-    .describe(
-      "Repo-relative path of the image to mark up, e.g. assets/images/house.png"
-    ),
+    .describe("Repo-relative path of the image to mark up, e.g. assets/images/house.png"),
   instruction: z
     .string()
     .optional()
     .describe(
-      "What you intend to change, shown to the user as guidance while they paint, e.g. 'mark the sky'"
+      "What you intend to change, shown to the user as guidance while they paint, e.g. 'mark the sky'",
     ),
 });
 
-export type RequestImageMaskInput = z.infer<
-  typeof REQUEST_IMAGE_MASK_INPUT_SCHEMA
->;
+export type RequestImageMaskInput = z.infer<typeof REQUEST_IMAGE_MASK_INPUT_SCHEMA>;
 
 export interface ImageMaskPayload {
   maskPath: string;
@@ -390,7 +381,7 @@ export const REQUEST_IMAGE_MARKUP_INSTRUCTION_MAX = 200;
 
 export const REQUEST_IMAGE_MARKUP_DESCRIPTION = [
   "Ask the user to mark up an image in their browser: arrows, circles, freehand strokes and short text notes that say what to change, as opposed to `request_image_mask`, which marks where pixels may change.",
-  "Use before an edit the user would rather point at than describe, e.g. \"move the raft to where the arrow points and make the circled sail red\". The host saves a transparent PNG layer the size of the image under `.brain/scratch/markup/` and returns its path, the mark counts and the note texts.",
+  'Use before an edit the user would rather point at than describe, e.g. "move the raft to where the arrow points and make the circled sail red". The host saves a transparent PNG layer the size of the image under `.brain/scratch/markup/` and returns its path, the mark counts and the note texts.',
   "Pass the layer to `brain image --ref <imagePath> --markup <markupPath>`, with the same image as the first `--ref`. Never pass it to `--mask`.",
   "The user may close the editor, in which case this returns an error: fall back to describing the change in words instead of retrying.",
 ].join("\n");
@@ -399,20 +390,18 @@ export const REQUEST_IMAGE_MARKUP_INPUT_SCHEMA = z.object({
   imagePath: z
     .string()
     .describe(
-      "Repo-relative path of the PNG, JPEG or WebP image to mark up, e.g. photos/raft-at-ithaca.jpg"
+      "Repo-relative path of the PNG, JPEG or WebP image to mark up, e.g. photos/raft-at-ithaca.jpg",
     ),
   instruction: z
     .string()
     .max(REQUEST_IMAGE_MARKUP_INSTRUCTION_MAX)
     .optional()
     .describe(
-      "What the user should mark, shown to them while they draw, e.g. 'mark what should move and where'"
+      "What the user should mark, shown to them while they draw, e.g. 'mark what should move and where'",
     ),
 });
 
-export type RequestImageMarkupInput = z.infer<
-  typeof REQUEST_IMAGE_MARKUP_INPUT_SCHEMA
->;
+export type RequestImageMarkupInput = z.infer<typeof REQUEST_IMAGE_MARKUP_INPUT_SCHEMA>;
 
 /** How many marks of each kind the layer holds. */
 export interface ImageMarkupCounts {
@@ -446,7 +435,12 @@ export const IMAGE_MARKUP_PAYLOAD_SCHEMA = z.looseObject({
   width: z.number(),
   height: z.number(),
   bytes: z.number(),
-  marks: z.looseObject({ pen: MARK_COUNT, arrow: MARK_COUNT, ellipse: MARK_COUNT, text: MARK_COUNT }),
+  marks: z.looseObject({
+    pen: MARK_COUNT,
+    arrow: MARK_COUNT,
+    ellipse: MARK_COUNT,
+    text: MARK_COUNT,
+  }),
   notes: z.array(z.string()),
   note: z.string(),
 }) satisfies z.ZodType<ImageMarkupPayload>;
@@ -480,15 +474,16 @@ export const QUERY_ACTIVITY_DESCRIPTION = [
 ].join("\n");
 
 export const QUERY_ACTIVITY_INPUT_SCHEMA = z.object({
-  remedy: z.enum(["actionable", "all", "guidance", "capability", "abandoned"]).optional()
-    .describe("Roadblocks only: actionable (default) excludes abandoned before aggregation; all includes every class; otherwise select one remedy."),
+  remedy: z
+    .enum(["actionable", "all", "guidance", "capability", "abandoned"])
+    .optional()
+    .describe(
+      "Roadblocks only: actionable (default) excludes abandoned before aggregation; all includes every class; otherwise select one remedy.",
+    ),
   scope: z
     .enum(["running", "recent", "run", "rollups", "inbox", "roadblocks"])
     .describe("What to read from the activity record."),
-  runId: z
-    .string()
-    .optional()
-    .describe("Required with scope=run: the run to detail."),
+  runId: z.string().optional().describe("Required with scope=run: the run to detail."),
   hoursBack: z
     .number()
     .optional()
@@ -496,7 +491,9 @@ export const QUERY_ACTIVITY_INPUT_SCHEMA = z.object({
   limit: z
     .number()
     .optional()
-    .describe("Max runs for scope=recent or groups per ranking for scope=roadblocks (default 20; roadblocks accepts integers 1–100, hoursBack 1–2160)."),
+    .describe(
+      "Max runs for scope=recent or groups per ranking for scope=roadblocks (default 20; roadblocks accepts integers 1–100, hoursBack 1–2160).",
+    ),
 });
 
 export type QueryActivityInput = z.infer<typeof QUERY_ACTIVITY_INPUT_SCHEMA>;
@@ -538,16 +535,22 @@ export const TURN_TEMP_DESCRIPTION = [
 ].join("\n");
 
 export const TURN_TEMP_INPUT_SCHEMA = z.object({
-  action: z.enum(["usage", "purge"]).describe("usage: what uses turn temp. purge: remove paths, or everything."),
+  action: z
+    .enum(["usage", "purge"])
+    .describe("usage: what uses turn temp. purge: remove paths, or everything."),
   paths: z
     .array(z.string().min(1).max(1000))
     .max(TURN_TEMP_MAX_PATHS)
     .optional()
-    .describe("With action=purge: the files or directories to remove, relative to /tmp, e.g. brain-worker-scratch/frames"),
+    .describe(
+      "With action=purge: the files or directories to remove, relative to /tmp, e.g. brain-worker-scratch/frames",
+    ),
   all: z
     .boolean()
     .optional()
-    .describe("With action=purge: remove everything in turn temp except the files the answer links."),
+    .describe(
+      "With action=purge: remove everything in turn temp except the files the answer links.",
+    ),
   force: z
     .boolean()
     .optional()
@@ -606,7 +609,7 @@ export type BridgeToolAdapter = ToolAdapter;
 export type BridgeToolName = (typeof BRIDGE_TOOL_CONTRACTS)[number]["name"];
 
 const names = [
-  ...INBOX_TOOL_CONTRACTS.map(contract => contract.name),
+  ...INBOX_TOOL_CONTRACTS.map((contract) => contract.name),
   ASK_USER_CONTRACT.name,
   ASK_USER_LIST_CONTRACT.name,
   ASK_USER_RANK_CONTRACT.name,
@@ -617,8 +620,8 @@ const names = [
   QUERY_ACTIVITY_CONTRACT.name,
   SHOW_BLOCK_CONTRACT.name,
   TURN_TEMP_CONTRACT.name,
-  ...REFERENCE_TOOL_CONTRACTS.map(contract => contract.name),
-  ...COMPUTE_TOOL_CONTRACTS.map(contract => contract.name),
+  ...REFERENCE_TOOL_CONTRACTS.map((contract) => contract.name),
+  ...COMPUTE_TOOL_CONTRACTS.map((contract) => contract.name),
 ] as const;
 
 /**
@@ -639,12 +642,9 @@ export const BRIDGE_TOOL_POSTURE = Object.freeze({
 
 /** Look a contract up by the name the model sees, on either adapter. */
 export function bridgeContractForToolName(
-  name: string
+  name: string,
 ): (typeof BRIDGE_TOOL_CONTRACTS)[number] | undefined {
   return BRIDGE_TOOL_CONTRACTS.find(
-    (contract) =>
-      contract.name === name ||
-      visibleToolName(contract.name, "claude") === name
+    (contract) => contract.name === name || visibleToolName(contract.name, "claude") === name,
   );
 }
-

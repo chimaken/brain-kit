@@ -24,7 +24,9 @@ function grantLabel(grant: NetworkGrantView): string {
 export function NetworkGrantsBar() {
   const root = useBrainUiRoot();
   const sessionId = useChatStore((s) => s.activeSessionId);
-  const grants = useChatStore((s) => (s.activeSessionId ? s.networkGrants[s.activeSessionId] : undefined));
+  const grants = useChatStore((s) =>
+    s.activeSessionId ? s.networkGrants[s.activeSessionId] : undefined,
+  );
   const setNetworkGrants = useChatStore((s) => s.setNetworkGrants);
   const safetyRevision = useStore(root.stores.safety, (s) => s.projection?.evidenceRevision);
   const safetyTick = useStore(root.stores.safety, (s) => s.refreshTick);
@@ -34,10 +36,16 @@ export function NetworkGrantsBar() {
     if (!sessionId) return;
     let cancelled = false;
     void root.api.listNetworkGrants(sessionId).then(
-      (res) => { if (!cancelled) setNetworkGrants(sessionId, res.grants); },
-      () => { /* Older host without network-grants endpoint: stay quiet. */ }
+      (res) => {
+        if (!cancelled) setNetworkGrants(sessionId, res.grants);
+      },
+      () => {
+        /* Older host without network-grants endpoint: stay quiet. */
+      },
     );
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [root, sessionId, setNetworkGrants, safetyRevision, safetyTick]);
 
   if (!sessionId || !grants || grants.length === 0) return null;
@@ -49,7 +57,10 @@ export function NetworkGrantsBar() {
     try {
       await root.api.revokeNetworkGrant(activeSid, grantId);
       const latest = root.stores.chat.getState().networkGrants[activeSid] ?? [];
-      setNetworkGrants(activeSid, latest.filter((g) => g.grantId !== grantId));
+      setNetworkGrants(
+        activeSid,
+        latest.filter((g) => g.grantId !== grantId),
+      );
     } catch {
       // Leave the store untouched on network/host failure so the bar stays truthful.
     } finally {
@@ -70,7 +81,11 @@ export function NetworkGrantsBar() {
       {grants.map((grant) => {
         const label = grantLabel(grant);
         return (
-          <span key={grant.grantId} className="inline-flex items-center gap-1" data-network-grant={grant.grantId}>
+          <span
+            key={grant.grantId}
+            className="inline-flex items-center gap-1"
+            data-network-grant={grant.grantId}
+          >
             {grant.suspended ? (
               <span className="font-mono text-[10px] text-warning">paused</span>
             ) : null}
@@ -82,7 +97,9 @@ export function NetworkGrantsBar() {
               block={false}
               disabled={revoking === grant.grantId}
               style={{ minHeight: 32 }}
-              onClick={() => { void revoke(grant.grantId); }}
+              onClick={() => {
+                void revoke(grant.grantId);
+              }}
             />
           </span>
         );

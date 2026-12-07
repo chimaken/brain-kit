@@ -10,14 +10,8 @@ export { backendModule } from "./module.js";
 export { defineProfiles, DEFAULT_PROFILES } from "./profiles.js";
 export { MEASURED_RUNTIME } from "./measured-runtime.js";
 export type { InferenceProfile, InferenceProfileInput } from "./profiles.js";
-export {
-  createModelSource,
-} from "./model-discovery.js";
-export type {
-  ModelSource,
-  ModelSourceOptions,
-  ModelSourceState,
-} from "./model-discovery.js";
+export { createModelSource } from "./model-discovery.js";
+export type { ModelSource, ModelSourceOptions, ModelSourceState } from "./model-discovery.js";
 
 // Environment contract (chokepoint: src/config/env.ts). envSnapshot stays
 // internal — the whole-environment passthrough is not for consumers.

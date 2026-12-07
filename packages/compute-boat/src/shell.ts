@@ -31,7 +31,11 @@ export function safeRelative(path: string): string | undefined {
  * exactly the allowlisted variables added. Returns undefined when an input
  * cannot be expressed safely.
  */
-export function commandLine(argv: string[], env: Record<string, string>, cwd?: string): string | undefined {
+export function commandLine(
+  argv: string[],
+  env: Record<string, string>,
+  cwd?: string,
+): string | undefined {
   if (argv.length === 0 || argv[0]!.includes("=")) return undefined;
   const dir = cwd === undefined ? "" : safeRelative(cwd);
   if (dir === undefined) return undefined;
@@ -43,5 +47,9 @@ export function commandLine(argv: string[], env: Record<string, string>, cwd?: s
     pairs.push(quote(`${name}=${value}`));
   }
   const target = dir === "" ? WORK_DIR : `${WORK_DIR}/${dir}`;
-  return [`mkdir -p ${WORK_DIR} && cd ${quote(target)} && exec env --`, ...pairs, ...argv.map(quote)].join(" ");
+  return [
+    `mkdir -p ${WORK_DIR} && cd ${quote(target)} && exec env --`,
+    ...pairs,
+    ...argv.map(quote),
+  ].join(" ");
 }

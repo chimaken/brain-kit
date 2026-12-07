@@ -68,7 +68,11 @@ export function createDeepgramSpeechProvider(apiKey: string | null): SpeechProvi
     },
     async transcribeRecording({ audio, contentType, keyterms, signal }) {
       if (!apiKey) throw new SpeechTranscriptionError("authentication", 401);
-      const params = new URLSearchParams({ model: "nova-3", smart_format: "true", mip_opt_out: "true" });
+      const params = new URLSearchParams({
+        model: "nova-3",
+        smart_format: "true",
+        mip_opt_out: "true",
+      });
       // Conservative byte budget: at most one token per UTF-8 byte, including
       // separators. This stays under Deepgram's 500-token aggregate ceiling
       // without introducing a tokenizer dependency or changing streaming terms.
@@ -76,25 +80,43 @@ export function createDeepgramSpeechProvider(apiKey: string | null): SpeechProvi
       for (const term of keyterms) {
         const cost = new TextEncoder().encode(term).length + 1;
         if (!term.trim() || cost > budget) continue;
-        params.append("keyterm", term); budget -= cost;
+        params.append("keyterm", term);
+        budget -= cost;
       }
       const response = await fetch(`https://api.deepgram.com/v1/listen?${params}`, {
-        method: "POST", headers: { authorization: `Token ${apiKey}`, "content-type": contentType },
-        body: audio as BodyInit, signal, redirect: "error",
+        method: "POST",
+        headers: { authorization: `Token ${apiKey}`, "content-type": contentType },
+        body: audio as BodyInit,
+        signal,
+        redirect: "error",
       });
       if (!response.ok) {
         const status = response.status;
         // Every HTTP error is a definitive response under #1021's ruling;
         // fetch/parse/timeout failures without one remain outcome_unknown.
-        const reason = status === 401 || status === 403 ? "authentication"
-          : status === 429 ? "rate_limit" : status === 504 || status === 408 ? "provider_timeout"
-          : status >= 500 ? "provider_error" : status === 415 || status === 422 ? "media" : status === 400 ? "parameters" : "validation";
+        const reason =
+          status === 401 || status === 403
+            ? "authentication"
+            : status === 429
+              ? "rate_limit"
+              : status === 504 || status === 408
+                ? "provider_timeout"
+                : status >= 500
+                  ? "provider_error"
+                  : status === 415 || status === 422
+                    ? "media"
+                    : status === 400
+                      ? "parameters"
+                      : "validation";
         await response.body?.cancel().catch(() => {});
         throw new SpeechTranscriptionError(reason, status);
       }
-      const body = await response.json() as { results?: { channels?: Array<{ alternatives?: Array<{ transcript?: unknown }> }> } };
+      const body = (await response.json()) as {
+        results?: { channels?: Array<{ alternatives?: Array<{ transcript?: unknown }> }> };
+      };
       const text = body.results?.channels?.[0]?.alternatives?.[0]?.transcript;
-      if (typeof text !== "string" || !text.trim()) throw new SpeechTranscriptionError("outcome_unknown");
+      if (typeof text !== "string" || !text.trim())
+        throw new SpeechTranscriptionError("outcome_unknown");
       return { text };
     },
     async createSession({ keyterms }) {
@@ -124,35 +146,60 @@ export const webspeechSpeechProvider: SpeechProvider = defineSpeechProvider({
   },
 });
 
-const NO_SPEECH_PROVIDER = 'No speech provider configured. Set DEEPGRAM_API_KEY or GEMINI_API_KEY, or set ' +
-  'VOICE_PROVIDER=webspeech to explicitly opt into the browser speech API ' +
-  '(which streams audio to Google on Chromium).';
+const NO_SPEECH_PROVIDER =
+  "No speech provider configured. Set DEEPGRAM_API_KEY or GEMINI_API_KEY, or set " +
+  "VOICE_PROVIDER=webspeech to explicitly opt into the browser speech API " +
+  "(which streams audio to Google on Chromium).";
 
 /** Validate a by-value implementation before invoking it or building keyterms. */
 function assertSpeechProvider(provider: SpeechProvider): void {
-  if (!provider || typeof provider !== "object" || typeof provider.id !== "string" ||
-      !provider.id || provider.id !== provider.id.trim().toLowerCase()) {
+  if (
+    !provider ||
+    typeof provider !== "object" ||
+    typeof provider.id !== "string" ||
+    !provider.id ||
+    provider.id !== provider.id.trim().toLowerCase()
+  ) {
     throw new Error("Invalid SpeechProvider: id must be a nonempty, trimmed, lowercase string.");
   }
   for (const capability of ["streaming", "interimResults", "keyterms", "endpointing"] as const) {
     if (typeof provider.capabilities?.[capability] !== "boolean") {
-      throw new Error(`Invalid SpeechProvider "${provider.id}": capabilities.${capability} must be boolean.`);
+      throw new Error(
+        `Invalid SpeechProvider "${provider.id}": capabilities.${capability} must be boolean.`,
+      );
     }
   }
   for (const field of ["label", "destination"] as const) {
     const value = provider[field];
     if (value !== undefined && (typeof value !== "string" || !value.trim())) {
-      throw new Error(`Invalid SpeechProvider "${provider.id}": ${field} must be a nonempty string when supplied.`);
+      throw new Error(
+        `Invalid SpeechProvider "${provider.id}": ${field} must be a nonempty string when supplied.`,
+      );
     }
   }
-  if (provider.capabilities.smartTranscription !== undefined && typeof provider.capabilities.smartTranscription !== "boolean") {
-    throw new Error(`Invalid SpeechProvider "${provider.id}": capabilities.smartTranscription must be boolean when supplied.`);
+  if (
+    provider.capabilities.smartTranscription !== undefined &&
+    typeof provider.capabilities.smartTranscription !== "boolean"
+  ) {
+    throw new Error(
+      `Invalid SpeechProvider "${provider.id}": capabilities.smartTranscription must be boolean when supplied.`,
+    );
   }
-  if (provider.transcribeRecording !== undefined && typeof provider.transcribeRecording !== "function") {
-    throw new Error(`Invalid SpeechProvider "${provider.id}": transcribeRecording must be a function when supplied.`);
+  if (
+    provider.transcribeRecording !== undefined &&
+    typeof provider.transcribeRecording !== "function"
+  ) {
+    throw new Error(
+      `Invalid SpeechProvider "${provider.id}": transcribeRecording must be a function when supplied.`,
+    );
   }
-  if (provider.capabilities.savedAudio !== undefined && provider.capabilities.savedAudio !== (typeof provider.transcribeRecording === "function")) {
-    throw new Error(`Invalid SpeechProvider "${provider.id}": savedAudio contradicts transcribeRecording.`);
+  if (
+    provider.capabilities.savedAudio !== undefined &&
+    provider.capabilities.savedAudio !== (typeof provider.transcribeRecording === "function")
+  ) {
+    throw new Error(
+      `Invalid SpeechProvider "${provider.id}": savedAudio contradicts transcribeRecording.`,
+    );
   }
   if (typeof provider.createSession !== "function") {
     throw new Error(`Invalid SpeechProvider "${provider.id}": createSession must be a function.`);
@@ -161,7 +208,10 @@ function assertSpeechProvider(provider: SpeechProvider): void {
 
 /** Every route uses method-derived saved-audio support. */
 export function speechCapabilities(provider: SpeechProvider) {
-  return { ...provider.capabilities, savedAudio: typeof provider.transcribeRecording === "function" };
+  return {
+    ...provider.capabilities,
+    savedAudio: typeof provider.transcribeRecording === "function",
+  };
 }
 
 /** Built-ins registered from configuration. A key adds a choice; it never
@@ -182,11 +232,14 @@ function configuredSpeechProviders(voice: VoiceConfig): SpeechProvider[] {
  * `speechProvider`, a `VOICE_PROVIDER` that names an unregistered or
  * mismatching provider) keeps its documented meaning: the server starts and
  * the voice routes answer with the existing 500 `{ error }` envelope. */
-export function createSpeechProviderRegistry(voice: VoiceConfig, options: {
-  speechProvider?: SpeechProvider;
-  speechProviders?: SpeechProvider[];
-  defaultSpeechProviderId?: string;
-} = {}) {
+export function createSpeechProviderRegistry(
+  voice: VoiceConfig,
+  options: {
+    speechProvider?: SpeechProvider;
+    speechProviders?: SpeechProvider[];
+    defaultSpeechProviderId?: string;
+  } = {},
+) {
   if (options.speechProvider !== undefined && options.speechProviders !== undefined) {
     throw new Error("Supply either speechProvider or speechProviders, not both.");
   }
@@ -194,61 +247,118 @@ export function createSpeechProviderRegistry(voice: VoiceConfig, options: {
   const register = (value: SpeechProvider) => {
     assertSpeechProvider(value);
     if (providers.has(value.id)) throw new Error(`Duplicate SpeechProvider id "${value.id}".`);
-    providers.set(value.id, Object.freeze({
-      id: value.id,
-      ...(value.label !== undefined ? { label: value.label } : {}),
-      ...(value.destination !== undefined ? { destination: value.destination } : {}),
-      capabilities: Object.freeze(speechCapabilities(value)),
-      createSession: value.createSession.bind(value),
-      ...(value.transcribeRecording ? { transcribeRecording: value.transcribeRecording.bind(value) } : {}),
-    }));
+    providers.set(
+      value.id,
+      Object.freeze({
+        id: value.id,
+        ...(value.label !== undefined ? { label: value.label } : {}),
+        ...(value.destination !== undefined ? { destination: value.destination } : {}),
+        capabilities: Object.freeze(speechCapabilities(value)),
+        createSession: value.createSession.bind(value),
+        ...(value.transcribeRecording
+          ? { transcribeRecording: value.transcribeRecording.bind(value) }
+          : {}),
+      }),
+    );
   };
   const supplied = options.speechProvider;
   let legacyError: Error | null = null;
-  const defer = (fn: () => void) => { try { fn(); } catch (error) { legacyError ??= error instanceof Error ? error : new Error(String(error)); } };
+  const defer = (fn: () => void) => {
+    try {
+      fn();
+    } catch (error) {
+      legacyError ??= error instanceof Error ? error : new Error(String(error));
+    }
+  };
   if (supplied !== undefined) {
     defer(() => register(supplied));
     defer(() => {
       if (voice.provider && voice.provider !== supplied.id) {
-        throw new Error(`VOICE_PROVIDER="${voice.provider}" does not match supplied SpeechProvider "${supplied.id}".`);
+        throw new Error(
+          `VOICE_PROVIDER="${voice.provider}" does not match supplied SpeechProvider "${supplied.id}".`,
+        );
       }
     });
   } else {
     for (const value of configuredSpeechProviders(voice)) register(value);
     for (const value of options.speechProviders ?? []) register(value);
   }
-  if (options.defaultSpeechProviderId !== undefined && !providers.has(options.defaultSpeechProviderId)) {
-    throw new Error(`defaultSpeechProviderId "${options.defaultSpeechProviderId}" is not a registered speech provider.`);
+  if (
+    options.defaultSpeechProviderId !== undefined &&
+    !providers.has(options.defaultSpeechProviderId)
+  ) {
+    throw new Error(
+      `defaultSpeechProviderId "${options.defaultSpeechProviderId}" is not a registered speech provider.`,
+    );
   }
-  const host = options.defaultSpeechProviderId ?? supplied?.id ?? voice.provider ?? (providers.has("deepgram") ? "deepgram" : null);
+  const host =
+    options.defaultSpeechProviderId ??
+    supplied?.id ??
+    voice.provider ??
+    (providers.has("deepgram") ? "deepgram" : null);
   if (legacyError === null && host !== null && !providers.has(host)) {
-    legacyError = host === "deepgram" ? new Error("VOICE_PROVIDER=deepgram but DEEPGRAM_API_KEY is not set.")
-      : host === "gemini" ? new Error("VOICE_PROVIDER=gemini but GEMINI_API_KEY is not set.")
-      : new Error(`Unknown VOICE_PROVIDER="${host}" (expected a registered speech provider: ${[...providers.keys()].join(", ") || "none"}).`);
+    legacyError =
+      host === "deepgram"
+        ? new Error("VOICE_PROVIDER=deepgram but DEEPGRAM_API_KEY is not set.")
+        : host === "gemini"
+          ? new Error("VOICE_PROVIDER=gemini but GEMINI_API_KEY is not set.")
+          : new Error(
+              `Unknown VOICE_PROVIDER="${host}" (expected a registered speech provider: ${[...providers.keys()].join(", ") || "none"}).`,
+            );
   }
-  const failed = (): never => { throw legacyError!; };
+  const failed = (): never => {
+    throw legacyError!;
+  };
   const discovery = (settings: DictationSettings): VoiceProvidersResponse => {
     if (legacyError) failed();
     const saved = settings.defaultProvider;
     const savedUsable = saved !== null && providers.has(saved);
-    const effective = saved !== null ? savedUsable ? saved : null : host ?? (providers.size === 1 ? providers.keys().next().value! : null);
-    const source = saved !== null ? savedUsable ? "saved" : "unavailable" : host !== null ? "host" : effective !== null ? "only" : "none";
+    const effective =
+      saved !== null
+        ? savedUsable
+          ? saved
+          : null
+        : (host ?? (providers.size === 1 ? providers.keys().next().value! : null));
+    const source =
+      saved !== null
+        ? savedUsable
+          ? "saved"
+          : "unavailable"
+        : host !== null
+          ? "host"
+          : effective !== null
+            ? "only"
+            : "none";
     return {
-      providers: [...providers.values()].map(provider => ({ id: provider.id, label: provider.label ?? provider.id,
-        ...(provider.destination !== undefined ? { destination: provider.destination } : {}), capabilities: { ...provider.capabilities } })),
-      dictation: { saved, savedUsable, host, effective, source, smart: settings.smart, revision: settings.revision },
+      providers: [...providers.values()].map((provider) => ({
+        id: provider.id,
+        label: provider.label ?? provider.id,
+        ...(provider.destination !== undefined ? { destination: provider.destination } : {}),
+        capabilities: { ...provider.capabilities },
+      })),
+      dictation: {
+        saved,
+        savedUsable,
+        host,
+        effective,
+        source,
+        smart: settings.smart,
+        revision: settings.revision,
+      },
     };
   };
   return {
     has: (id: string) => legacyError === null && providers.has(id),
-    get: (id: string): SpeechProvider | undefined => legacyError ? failed() : providers.get(id),
+    get: (id: string): SpeechProvider | undefined => (legacyError ? failed() : providers.get(id)),
     discovery,
     effective(settings: DictationSettings): SpeechProvider {
       const id = discovery(settings).dictation.effective;
       if (id !== null) return providers.get(id)!;
       // Preserve the original unconfigured-client error text.
       if (!providers.size && settings.defaultProvider === null) throw new Error(NO_SPEECH_PROVIDER);
-      throw new Error("No effective speech provider. Choose an available dictation service in Settings.");
+      throw new Error(
+        "No effective speech provider. Choose an available dictation service in Settings.",
+      );
     },
   };
 }

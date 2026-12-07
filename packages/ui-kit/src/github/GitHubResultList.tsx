@@ -62,7 +62,8 @@ function Row({ result }: { result: GitHubResult }) {
   const panel = useId();
   const look = STATES[result.state];
   const icon = result.state === "open" && result.kind === "pr" ? "pr-open" : look.icon!;
-  const ink = look.tone === "neutral" ? (look.quiet ? color.inkMute : color.inkDim) : accent[look.tone].ink;
+  const ink =
+    look.tone === "neutral" ? (look.quiet ? color.inkMute : color.inkDim) : accent[look.tone].ink;
   const ref = `${result.kind === "pr" ? "PR" : "Issue"} #${result.number}`;
   return (
     <li style={{ borderTop: `1px solid ${color.line}` }} data-github-result="">
@@ -72,13 +73,34 @@ function Row({ result }: { result: GitHubResult }) {
         aria-expanded={open}
         aria-controls={panel}
         onClick={() => setOpen(!open)}
-        style={{ display: "flex", alignItems: "flex-start", gap: 10, width: "100%", minHeight: 44, padding: "10px 14px", background: "transparent", border: "none", textAlign: "start", cursor: "pointer" }}
+        style={{
+          display: "flex",
+          alignItems: "flex-start",
+          gap: 10,
+          width: "100%",
+          minHeight: 44,
+          padding: "10px 14px",
+          background: "transparent",
+          border: "none",
+          textAlign: "start",
+          cursor: "pointer",
+        }}
       >
         <span aria-hidden="true" style={{ display: "inline-flex", paddingTop: 3, color: ink }}>
           <Icon icon={icon} size={12} />
         </span>
         <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
-          <span style={{ font: `500 12.5px/1.4 ${font.body}`, color: color.ink, display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden", overflowWrap: "anywhere" }}>
+          <span
+            style={{
+              font: `500 12.5px/1.4 ${font.body}`,
+              color: color.ink,
+              display: "-webkit-box",
+              WebkitBoxOrient: "vertical",
+              WebkitLineClamp: 2,
+              overflow: "hidden",
+              overflowWrap: "anywhere",
+            }}
+          >
             <Field>{result.title}</Field>
           </span>
           <span style={META}>
@@ -91,16 +113,31 @@ function Row({ result }: { result: GitHubResult }) {
             ))}
           </span>
         </span>
-        <span aria-hidden="true" style={{ display: "inline-flex", paddingTop: 2, color: color.inkMute }}>
+        <span
+          aria-hidden="true"
+          style={{ display: "inline-flex", paddingTop: 2, color: color.inkMute }}
+        >
           <Icon icon={open ? "collapse" : "next"} size={14} />
         </span>
       </button>
       {open ? (
-        <div id={panel} style={{ display: "flex", flexDirection: "column", gap: 6, padding: "0 14px 12px 36px" }}>
+        <div
+          id={panel}
+          style={{ display: "flex", flexDirection: "column", gap: 6, padding: "0 14px 12px 36px" }}
+        >
           {result.summary ? (
-            <UntrustedText text={result.summary} source="GitHub" frame="rule" caption={false} lines={3} expandLabel="Show the whole summary" />
+            <UntrustedText
+              text={result.summary}
+              source="GitHub"
+              frame="rule"
+              caption={false}
+              lines={3}
+              expandLabel="Show the whole summary"
+            />
           ) : (
-            <span style={{ font: `400 12px/1.5 ${font.body}`, color: color.inkMute }}>— The search returned no summary.</span>
+            <span style={{ font: `400 12px/1.5 ${font.body}`, color: color.inkMute }}>
+              — The search returned no summary.
+            </span>
           )}
           <GitHubLink href={result.htmlUrl} name={ref} style={{ alignSelf: "flex-start" }} />
         </div>
@@ -129,53 +166,93 @@ export function GitHubResultList(p: GitHubResultListProps) {
     // The card fills its column: in a start-aligned flex parent a Surface
     // alone would shrink to its content.
     <div style={{ width: "100%", minWidth: 0 }}>
-    <Surface pad={0}>
-      <section aria-label={`GitHub search results in ${p.repo}`} data-github-results="" style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-        <header style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 2 }}>
-          <h3 style={{ margin: 0, font: `650 13.5px/1.35 ${font.body}`, color: color.ink }}>
-            {count(p.results.length)} {p.results.length === 1 ? "result" : "results"} in <Field>{p.repo}</Field>
-          </h3>
-          <span style={META}>
-            “<Field>{p.query}</Field>” · {count(p.total)} match on GitHub · newest first
-          </span>
-        </header>
-        {p.incomplete ? (
-          <div style={{ ...META, padding: "0 14px 10px", color: accent.gold.ink }} data-github-incomplete="">
-            GitHub says these results may be incomplete.
-          </div>
-        ) : null}
-        {p.results.length === 0 ? (
-          <p style={{ margin: 0, padding: "10px 14px 14px", borderTop: `1px solid ${color.line}`, font: `400 12px/1.5 ${font.body}`, color: color.inkMute }}>— GitHub found nothing for this search.</p>
-        ) : (
-          <ul ref={list} style={{ listStyle: "none", margin: 0, padding: 0 }}>
-            {shown.map((result) => (
-              <Row key={`${result.kind}-${result.number}`} result={result} />
-            ))}
-          </ul>
-        )}
-        {hidden > 0 || beyond > 0 ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "10px 14px 12px", borderTop: `1px solid ${color.line}` }}>
-            {hidden > 0 ? (
-              <Button
-                label={`Show ${hidden} more · ${shown.length} of ${p.results.length} shown`}
-                tone="ghost"
-                size="md"
-                onClick={() => {
-                  focusFrom.current = shown.length;
-                  setAll(true);
-                }}
-              />
-            ) : null}
-            {beyond > 0 ? (
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 0 }} data-github-footnote="">
-                <span style={META}>GitHub has {count(beyond)} more. Ask Brain to narrow the search.</span>
-                {githubHref(p.searchUrl) ? <GitHubLink href={p.searchUrl} label="Search on GitHub" name="This search" /> : null}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </section>
-    </Surface>
+      <Surface pad={0}>
+        <section
+          aria-label={`GitHub search results in ${p.repo}`}
+          data-github-results=""
+          style={{ display: "flex", flexDirection: "column", minWidth: 0 }}
+        >
+          <header
+            style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: 2 }}
+          >
+            <h3 style={{ margin: 0, font: `650 13.5px/1.35 ${font.body}`, color: color.ink }}>
+              {count(p.results.length)} {p.results.length === 1 ? "result" : "results"} in{" "}
+              <Field>{p.repo}</Field>
+            </h3>
+            <span style={META}>
+              “<Field>{p.query}</Field>” · {count(p.total)} match on GitHub · newest first
+            </span>
+          </header>
+          {p.incomplete ? (
+            <div
+              style={{ ...META, padding: "0 14px 10px", color: accent.gold.ink }}
+              data-github-incomplete=""
+            >
+              GitHub says these results may be incomplete.
+            </div>
+          ) : null}
+          {p.results.length === 0 ? (
+            <p
+              style={{
+                margin: 0,
+                padding: "10px 14px 14px",
+                borderTop: `1px solid ${color.line}`,
+                font: `400 12px/1.5 ${font.body}`,
+                color: color.inkMute,
+              }}
+            >
+              — GitHub found nothing for this search.
+            </p>
+          ) : (
+            <ul ref={list} style={{ listStyle: "none", margin: 0, padding: 0 }}>
+              {shown.map((result) => (
+                <Row key={`${result.kind}-${result.number}`} result={result} />
+              ))}
+            </ul>
+          )}
+          {hidden > 0 || beyond > 0 ? (
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 6,
+                padding: "10px 14px 12px",
+                borderTop: `1px solid ${color.line}`,
+              }}
+            >
+              {hidden > 0 ? (
+                <Button
+                  label={`Show ${hidden} more · ${shown.length} of ${p.results.length} shown`}
+                  tone="ghost"
+                  size="md"
+                  onClick={() => {
+                    focusFrom.current = shown.length;
+                    setAll(true);
+                  }}
+                />
+              ) : null}
+              {beyond > 0 ? (
+                <div
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "flex-start",
+                    gap: 0,
+                  }}
+                  data-github-footnote=""
+                >
+                  <span style={META}>
+                    GitHub has {count(beyond)} more. Ask Brain to narrow the search.
+                  </span>
+                  {githubHref(p.searchUrl) ? (
+                    <GitHubLink href={p.searchUrl} label="Search on GitHub" name="This search" />
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      </Surface>
     </div>
   );
 }

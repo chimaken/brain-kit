@@ -1,5 +1,9 @@
 import { rerankSetup } from "../../lib/registry.js";
-import { assembleContext, coverageNote, emptyContextCoverage } from "../../lib/context-assembler.js";
+import {
+  assembleContext,
+  coverageNote,
+  emptyContextCoverage,
+} from "../../lib/context-assembler.js";
 import { parseContextScope } from "../../lib/context-scope.js";
 import { loadVecSupport } from "../../lib/db.js";
 import type { CoreCommand } from "../types.js";
@@ -24,12 +28,17 @@ export const contextCommand: CoreCommand = {
     const { args: pos, flags } = parseArgs(args);
     const query = pos.join(" ");
     if (!query) {
-      throw new UsageError("Usage: brain context <query> [--max-tokens N] [--include PATH]... [--exclude PATH]...");
+      throw new UsageError(
+        "Usage: brain context <query> [--max-tokens N] [--include PATH]... [--exclude PATH]...",
+      );
     }
 
     // Read before the database is opened: a malformed budget or scope runs no query.
     const maxTokens = positiveIntegerFlag(flags, "max-tokens");
-    const scope = { include: repeatedFlag(args, "include"), exclude: repeatedFlag(args, "exclude") };
+    const scope = {
+      include: repeatedFlag(args, "include"),
+      exclude: repeatedFlag(args, "exclude"),
+    };
     let scoped: boolean;
     try {
       scoped = parseContextScope(scope) !== null;
@@ -49,7 +58,9 @@ export const contextCommand: CoreCommand = {
         ...(scoped ? { scope, coverage } : {}),
       });
       // Context is always plain-text output (contract: markdown, not an envelope).
-      console.log(coverage ? `${context}${context ? "\n\n" : ""}${coverageNote(coverage)}` : context);
+      console.log(
+        coverage ? `${context}${context ? "\n\n" : ""}${coverageNote(coverage)}` : context,
+      );
     } finally {
       db.close();
     }
