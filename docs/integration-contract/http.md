@@ -561,17 +561,24 @@ it cleared. Affected chats keep their gaps.
 
 ### Google availability
 
-Since 0.46.0 (#5124), for the current Google owner, authenticated
-`GET /api/status` gains optional `google`: `{ state, reason, revocation }`.
-`state` is `available` or `unavailable`, `reason` why it is unavailable (for
-example `token_missing` or `revoked`), and `revocation` the `{ cause, at, kept }`
-of a definite revocation, or `null`, as `brain google status` reports it
+Since 0.46.0 (#5124, #5571), for the current Google owner, authenticated
+`GET /api/status` gains optional `google`: `{ state, reason, revocation,
+disconnect }`. `state` is `available` or `unavailable`, `reason` why it is
+unavailable (for example `token_missing`, `revoked` or `disconnected`),
+`revocation` the `{ cause, at, kept }` of a definite revocation, or `null`, and
+`disconnect` the owner's disconnect kept in the Google home, `{ phase, cause,
+at }`, or `null`, as `brain google status` reports them
 ([CLI](cli.md#google-commands-additive-0460-4208)). After Google refuses the
 connected grant's refresh as revoked, no Google call runs with that grant, its
 data stays until the owner confirms the purge through the
 [disconnect action](#google-disconnect), and reconnecting clears the
-restriction. Other principals never receive the field; it carries no token,
-secret or mail.
+restriction. While a disconnect is kept, `reason` is `disconnected` whatever
+the home still holds: `phase` is `started` (it did not reach its end) or
+`ended`, `cause` the step that did not finish (`revocation_failed`,
+`token_not_removed`) or `null`, and a record that cannot be read is `{ phase:
+null, cause: "record_unreadable", at: null }`, which restricts too. Only a
+completed connect clears it. Other principals never receive the field; it
+carries no token, secret or mail.
 
 <a id="account-bound-safety-history-additive-3952"></a>
 
@@ -1932,7 +1939,7 @@ cannot place is a scoped 503 that asks for a new preview.
 | Method and path | Request | Response |
 | --- | --- | --- |
 | `GET /api/google/disconnect` | none | `{ credential, chats, unfinished, purges, unreachable }` |
-| `POST /api/google/disconnect` | strict JSON `{ reviewed: string[], keep: string[] }` | `{ status, account, revocation, token, home, stores, chats, unreachable }` |
+| `POST /api/google/disconnect` | strict JSON `{ reviewed: string[], keep: string[] }` | `{ status, account, revocation, token, intent, home, stores, chats, unreachable }` |
 
 The preview's `credential` is `{ state, reason, account, revocation }`, as
 [`/api/status`](#google-status) reports it. `chats` lists every live chat
@@ -1961,31 +1968,45 @@ Otherwise confirm, in order:
    `disconnected`, sends Google nothing and records nothing, its audit line
    included. Every call already running is cancelled, a read or training card
    it waits on is withdrawn, and its result is withheld: from then on it
-   records no mark, taint, named item, cursor or audit line, and a mark it was
-   already writing is reported in step 5. Confirm waits for those calls to end
-   (at most 30 seconds). Admission reopens by itself once the home holds a new
-   grant, as a reconnect writes;
+   records no mark, taint, named item, cursor or audit line, and returns no
+   result, however long one of its writes was held (each write and each answer
+   checks the fence first, #5571), and a mark it was already writing is
+   reported in step 5. Confirm waits for those calls to end (at most 30
+   seconds). In the same step it keeps the disconnect in the Google home
+   (`disconnect.json`, content-free, #5571): from then on, a restart included,
+   every call refuses `disconnected` and no Google request is sent, until a
+   connect completes and removes it. Admission reopens by itself only once a
+   connect completed after the disconnect, which publishes a new connection
+   marker; a grant put back by hand, or one that becomes readable again, never
+   reopens it;
 2. revokes the token file's grant at Google's OAuth revocation endpoint,
    unless Google already refused this grant's refresh (a readable kept
    record, or this process saw the refusal), which sends nothing. A kept
    record that cannot be read still restricts reads but proves nothing about
-   the grant, so the grant is revoked. Without the token key the token cannot
-   be opened, and the revocation is `failed` with the key's reason;
+   the grant, even after a call already loaded it, so the grant is revoked.
+   Without the token key the token cannot be opened, and the revocation is
+   `failed` with the key's reason;
 3. removes the token file and the home's other Google files whenever the home
    passes its placement check, even when the revocation failed or the key is
-   missing, and forgets what the host holds in memory from the account
-   (transports, label lists, the tool catalog, search cursors, unsaved gap
-   markers, access tokens, refresh tokens Google issued in place of the
-   stored one and the token reader's decrypted record; a refresh still
-   running stores nothing when it ends);
+   missing, but never the kept disconnect, which then records how this step
+   ended. It forgets what the host holds in memory from the account
+   (transports, label lists, the tool catalog, search cursors, access tokens,
+   refresh tokens Google issued in place of the stored one and the token
+   reader's decrypted record; a refresh still running is aborted and stores
+   nothing). A gap marker held in memory because it could not be saved stays:
+   it belongs to a marked chat, which step 5 deletes, refusing its later
+   writes, or the owner keeps, whose record it still describes;
 4. empties each store in `purges`. Read grants and the `google_call` audit
    events go whatever is kept; a kept chat's own answered reads, named items
    and gap marker stay with it. The `google_result` taint stays: it holds no
    value from the account, and a kept chat's later writes still ask;
 5. deletes every marked chat the owner reviewed and did not keep through the
    [chat-deletion lifecycle](../http-api.md#explicit-chat-deletion-additive-3230), as the
-   calling owner, each under an operation key that starts `google-disconnect:`,
-   and continues each `unfinished` deletion under its own. A kept chat's
+   calling owner, each recorded as the disconnect's own before it starts
+   (#5571), and continues each `unfinished` deletion under its own. Its
+   operation key starts `google-disconnect:`, but that is a name only: any
+   caller chooses its own key on `POST /api/chat-deletions`, and a deletion
+   the disconnect did not record is never listed or continued. A kept chat's
    content is never rewritten and it keeps its mark; only its read grants and
    `google_call` audit lines go, as every chat's do. A chat marked by a call
    step 1 cancelled, after the owner's review, is not deleted: its result was
@@ -2001,7 +2022,11 @@ did not finish, or a listed chat's deletion did not; preview and confirm
 again). `complete` needs every listed chat's cleanup finished. `revocation` is `{ state, reason,
 manualStep }`, with `state` `revoked`, `already_invalid`, `already_revoked`,
 `no_token` or `failed`; a failure names Google's account connections page in
-`manualStep`. `token` is `removed`, `absent` or `failed`; `home` is `{
+`manualStep`. `token` is `removed`, `absent` or `failed`. `intent` is `kept`
+when the disconnect is kept in the Google home, so Google stays closed after a
+restart until a connect completes, or `failed` when it could not be written:
+then only the running host keeps Google closed, and after a restart only the
+token file's removal does. `home` is `{
 removed, failed }` with file names and error codes only. `stores` is `[{
 store, outcome: "purged" | "failed" }]`. `chats` is `{ deleted, kept, failed
 }`: `kept` entries are `{ sessionId, holdsGoogleData: true }`, because a kept

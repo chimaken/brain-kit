@@ -1,10 +1,11 @@
 /**
- * Disconnect and definite revocation in common (#5124; plan
+ * Disconnect and definite revocation in common (#5124, #5571; plan
  * docs/plans/google-workspace.md §10, "Disconnect, revocation and where
  * Google data lives"): revoking a grant at Google's revocation endpoint, the
- * revocation kept beside the token file, emptying a Google home, and the
- * token session's durable restriction. Offline: the endpoints are fake
- * `fetch` functions; Odysseus fixtures only.
+ * revocation kept beside the token file, the disconnect kept in the home,
+ * emptying a Google home, and the token session's durable restriction and
+ * memory. Offline: the endpoints are fake `fetch` functions; Odysseus
+ * fixtures only.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { until } from "../../../tests/helpers/until";
@@ -12,9 +13,10 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  createGoogleTokenReader, createGoogleTokenSession, GOOGLE_GENERATION_FILE, GOOGLE_HOME_FILES, GOOGLE_PENDING_FILE, GOOGLE_REVOCATION_FILE, GOOGLE_REVOKE_ENDPOINT, GOOGLE_TOKEN_ENDPOINT,
-  GOOGLE_TOKEN_FILE, googleGrantDigest, googleHomePurgeNames, GoogleTokenError, purgeGoogleHome, readGoogleRevocation, removeGoogleRevocation, revokeGoogleGrant,
-  writeGoogleRevocation, writeGoogleTokenFile, type GoogleTokenEvent, type GoogleTokenFetch, type GoogleTokenRecord,
+  createGoogleTokenReader, createGoogleTokenSession, GOOGLE_DISCONNECT_FILE, GOOGLE_GENERATION_FILE, GOOGLE_HOME_FILES, GOOGLE_PENDING_FILE, GOOGLE_REVOCATION_FILE,
+  GOOGLE_REVOKE_ENDPOINT, GOOGLE_TOKEN_ENDPOINT, GOOGLE_TOKEN_FILE, googleGrantDigest, googleHomePurgeNames, GoogleTokenError, purgeGoogleHome, readGoogleDisconnectIntent,
+  readGoogleRevocation, removeGoogleDisconnectIntent, removeGoogleRevocation, revokeGoogleGrant, writeGoogleDisconnectIntent, writeGoogleRevocation, writeGoogleTokenFile,
+  type GoogleTokenEvent, type GoogleTokenFetch, type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
 
 const REFRESH = "1//odysseus-refresh-marker-ithaca-loom-0412";
@@ -113,6 +115,57 @@ describe("the revocation kept beside the token file", () => {
     rmSync(path, { recursive: true, force: true });
     writeFileSync(path, JSON.stringify(valid));
     expect(readGoogleRevocation(dir, record()), "GOOGLE_RECORD_UNKNOWN_CONTROL").toMatchObject({ state: "revoked" });
+  });
+});
+
+describe("the disconnect kept in the home (#5571)", () => {
+  const MARKER = "0123456789abcdef0123456789abcdef";
+
+  test("google disconnect record: written 0600 and content-free, read back, removed only on request, and never one of the purge's names", () => {
+    const dir = home();
+    expect(readGoogleDisconnectIntent(dir), "GOOGLE_NO_DISCONNECT_RECORD").toEqual({ state: "none" });
+    writeGoogleDisconnectIntent(dir, { connection: MARKER, phase: "started", cause: null }, AT);
+    expect(readGoogleDisconnectIntent(dir), "GOOGLE_DISCONNECT_RECORD_READ").toEqual({ state: "kept", intent: { connection: MARKER, phase: "started", cause: null, at: AT.toISOString() } });
+    expect(statSync(join(dir, GOOGLE_DISCONNECT_FILE)).mode & 0o777, "GOOGLE_DISCONNECT_RECORD_MODE").toBe(0o600);
+    // Content-free: its kind, the connection marker, the phase, the cause and the time, nothing a token or Google gave.
+    expect(Object.keys(JSON.parse(readFileSync(join(dir, GOOGLE_DISCONNECT_FILE), "utf8"))).sort(), "GOOGLE_DISCONNECT_RECORD_CONTENT_FREE")
+      .toEqual(["at", "cause", "connection", "kind", "phase"]);
+    writeGoogleDisconnectIntent(dir, { connection: null, phase: "ended", cause: "token_not_removed" }, AT);
+    expect(readGoogleDisconnectIntent(dir), "GOOGLE_DISCONNECT_RECORD_ENDED").toMatchObject({ state: "kept", intent: { connection: null, phase: "ended", cause: "token_not_removed" } });
+    expect(() => writeGoogleDisconnectIntent(dir, { connection: REFRESH, phase: "started", cause: null }, AT), "GOOGLE_DISCONNECT_RECORD_HOLDS_ONLY_A_MARKER").toThrow();
+    // The purge leaves it, with everything else that is not connect's or the session's: a restart keeps Google closed.
+    for (const name of [...GOOGLE_HOME_FILES, ".disconnect-0123456789abcdef01234567.tmp"]) writeFileSync(join(dir, name), "sealed");
+    expect(googleHomePurgeNames(dir).includes(GOOGLE_DISCONNECT_FILE), "GOOGLE_DISCONNECT_RECORD_NOT_PLANNED").toBe(false);
+    purgeGoogleHome(dir);
+    expect(readdirSync(dir), "GOOGLE_DISCONNECT_RECORD_SURVIVES_THE_PURGE").toEqual([GOOGLE_DISCONNECT_FILE]);
+    removeGoogleDisconnectIntent(dir);
+    removeGoogleDisconnectIntent(dir);
+    expect(readGoogleDisconnectIntent(dir), "GOOGLE_DISCONNECT_RECORD_REMOVED").toEqual({ state: "none" });
+  });
+
+  test("google disconnect record: one that cannot be read, is malformed, is a link or a directory is unknown, which is never clean", () => {
+    const dir = home(), path = join(dir, GOOGLE_DISCONNECT_FILE);
+    mkdirSync(join(dir, "elsewhere"), { mode: 0o700 });
+    const valid = { kind: "google-disconnect-v1", connection: MARKER, phase: "ended", cause: null, at: AT.toISOString() };
+    const rows: [string, () => void][] = [
+      ["not json", () => writeFileSync(path, "Odysseus was here")],
+      ["another shape", () => writeFileSync(path, JSON.stringify({ ...valid, extra: 1 }))],
+      ["another phase", () => writeFileSync(path, JSON.stringify({ ...valid, phase: "woven" }))],
+      ["a token for a marker", () => writeFileSync(path, JSON.stringify({ ...valid, connection: REFRESH }))],
+      ["oversized", () => writeFileSync(path, "x".repeat(8192))],
+      ["unreadable", () => { writeFileSync(path, JSON.stringify(valid)); chmodSync(path, 0o000); }],
+      ["a link", () => { writeGoogleDisconnectIntent(join(dir, "elsewhere"), { connection: MARKER, phase: "ended", cause: null }, AT); symlinkSync(join(dir, "elsewhere", GOOGLE_DISCONNECT_FILE), path); }],
+      ["a directory", () => mkdirSync(path)],
+    ];
+    for (const [name, prepare] of rows) {
+      rmSync(path, { recursive: true, force: true });
+      prepare();
+      expect(readGoogleDisconnectIntent(dir), `GOOGLE_DISCONNECT_RECORD_UNKNOWN: ${name}`).toEqual({ state: "unknown" });
+    }
+    // The control: the same file, well formed, reads as kept.
+    rmSync(path, { recursive: true, force: true });
+    writeFileSync(path, JSON.stringify(valid));
+    expect(readGoogleDisconnectIntent(dir), "GOOGLE_DISCONNECT_RECORD_UNKNOWN_CONTROL").toMatchObject({ state: "kept" });
   });
 });
 
@@ -239,6 +292,57 @@ describe("the token session's durable restriction", () => {
     // Google rejects the token: the forced refresh sends the stored refresh token, never the one Google returned after forget.
     expect(await session.onInvalidToken(signal()), "GOOGLE_REFRESHED_ON_REJECTION").toBe(false);
     expect(forms.map(form => form.get("refresh_token")), "GOOGLE_FORGOTTEN_ROTATION_NOT_KEPT").toEqual([REFRESH, REFRESH, REFRESH]);
+  });
+
+  test("google session: evidence of a refusal that cannot be read refuses the call without asking Google, and is never counted as Google's refusal", async () => {
+    let restricted = true;
+    const google = endpoint(granted);
+    const session = createGoogleTokenSession({ load: async () => ({ ok: true, record: record(), restricted }), fetch: google.fetch });
+    expect(await failure(session.accessToken(signal())), "GOOGLE_UNREADABLE_REFUSES_WITHOUT_GOOGLE").toBe("revoked");
+    expect(await session.onInvalidToken(signal()), "GOOGLE_UNREADABLE_INVALID_TOKEN_REFUSES").toBe(true);
+    expect(google.calls, "GOOGLE_UNREADABLE_SENDS_NOTHING").toEqual([]);
+    // Unknown is not revoked: disconnect reads `revoked()` as Google's own refusal, and must still revoke this grant.
+    expect([session.revoked(record()), session.revoked()], "GOOGLE_UNREADABLE_IS_NOT_REFUSED").toEqual([false, false]);
+    // The evidence becomes readable and says nothing against the grant: nothing was recorded, so the grant works.
+    restricted = false;
+    expect(await session.accessToken(signal()), "GOOGLE_UNREADABLE_LEAVES_NOTHING_BEHIND").toBe("ya29.odysseus");
+  });
+
+  test("google session: a forget while the access operation's first load is still running hands out no token and starts no refresh", async () => {
+    let release!: () => void, loading = false;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const google = endpoint(granted, granted);
+    const session = createGoogleTokenSession({ fetch: google.fetch, load: async () => {
+      if (!loading) { loading = true; await held; }
+      return { ok: true, record: record() };
+    } });
+    const pending = failure(session.accessToken(signal()));
+    await until(() => loading, "the held first load");
+    session.forget();
+    release();
+    expect(await pending, "GOOGLE_FORGET_DURING_LOAD_HANDS_OUT_NOTHING").toBe("token_changed");
+    expect(google.calls, "GOOGLE_FORGET_DURING_LOAD_REFRESHES_NOTHING").toEqual([]);
+    // The next operation runs in the new epoch: it loads, refreshes and answers.
+    expect(await session.accessToken(signal()), "GOOGLE_AFTER_FORGET_DURING_LOAD").toBe("ya29.odysseus");
+    expect(google.calls, "GOOGLE_AFTER_FORGET_DURING_LOAD_REFRESHED_ONCE").toHaveLength(1);
+  });
+
+  test("google session: forget aborts the refresh in flight, so its request and record do not outlive it", async () => {
+    const signals: AbortSignal[] = [];
+    const google: GoogleTokenFetch = async (url, init) => {
+      if (url !== GOOGLE_TOKEN_ENDPOINT) throw new Error("unexpected endpoint");
+      signals.push(init.signal!);
+      // Answers only when aborted; a watchdog, not a product timing, ends it otherwise.
+      await Promise.race([new Promise(resolve => init.signal!.addEventListener("abort", resolve, { once: true })), Bun.sleep(2_000)]);
+      throw new Error("aborted");
+    };
+    const session = createGoogleTokenSession({ load: async () => ({ ok: true, record: record() }), fetch: google, timeoutMs: 60_000 });
+    const pending = failure(session.accessToken(signal()));
+    await until(() => signals.length === 1, "the refresh in flight");
+    expect(signals[0]!.aborted, "GOOGLE_REFRESH_RUNNING_CONTROL").toBe(false);
+    session.forget();
+    expect(signals[0]!.aborted, "GOOGLE_FORGET_ABORTS_THE_REFRESH").toBe(true);
+    expect(await pending, "GOOGLE_ABORTED_REFRESH_HANDS_OUT_NOTHING").toBe("token_changed");
   });
 
   test("google session: forget drops the cached access token", async () => {

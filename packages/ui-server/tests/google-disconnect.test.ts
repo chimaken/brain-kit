@@ -7,7 +7,10 @@
  * marked chats deleted through the chat-deletion lifecycle unless kept, and
  * an unfinished deletion continued by the next confirm, a failed or
  * impossible revocation that still purges, the credential's memory dropped,
- * and the restriction a refused refresh leaves, kept across a restart.
+ * and the restriction a refused refresh leaves, kept across a restart. Since
+ * #5571: the disconnect kept in the home across a restart, a fence that lifts
+ * only on a completed connect, no write or answer after the fence, and only a
+ * disconnect's own recorded deletions continued.
  *
  * On a file-backed SQLite write worker with the real credential, Gmail tools,
  * read approvals, governance writes and Activity recorder, the loopback MCP
@@ -15,12 +18,14 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
+import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Hono } from "hono";
 import {
-  createGoogleTokenReader, GOOGLE_GENERATION_FILE, GOOGLE_REVOCATION_FILE, GOOGLE_REVOKE_ENDPOINT, GOOGLE_TOKEN_ENDPOINT, GOOGLE_TOKEN_FILE, GoogleTokenError,
-  writeGoogleRevocation, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord,
+  createGoogleTokenReader, GOOGLE_DISCONNECT_FILE, GOOGLE_GENERATION_FILE, GOOGLE_REVOCATION_FILE, GOOGLE_REVOKE_ENDPOINT, GOOGLE_TOKEN_ENDPOINT, GOOGLE_TOKEN_FILE,
+  GoogleTokenError, readGoogleDisconnectIntent, removeGoogleDisconnectIntent, removeGoogleRevocation, writeGoogleRevocation, writeGoogleTokenFile,
+  type GoogleTokenFetch, type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
 import { createGoogleMcpClient, type McpFetch } from "@schlessera/brain-common/internal/google-mcp";
 import { resolveGooglePolicy, type GooglePolicy } from "@schlessera/brain-common/internal/google-operations";
@@ -113,6 +118,8 @@ interface FixtureOptions {
   untrusted?: (turn: GoogleToolsTurn) => Promise<void>;
   /** The real training gate (#5127), with no confirmation yet, in place of one that admits every call. */
   training?: "unconfirmed";
+  /** Runs before each audit line is recorded. */
+  audit?: () => Promise<void>;
 }
 
 /**
@@ -143,7 +150,8 @@ async function fixture(options: FixtureOptions = {}) {
   const reader = createGoogleTokenReader(), forgotten: string[] = [];
   const tokenReader = { read: reader.read, forget: () => { forgotten.push("forget"); reader.forget(); } };
   const env = googleHostEnv(dbPath, { BRAIN_UI_GOOGLE_HOME: home, ...(options.key === null ? {} : { BRAIN_UI_GOOGLE_TOKEN_KEY: options.key ?? KEY }) });
-  const credential = createGoogleCredential({ env, layout, masks, fetch: google.fetch, tokenReader });
+  const logged: string[] = [];
+  const credential = createGoogleCredential({ env, layout, masks, fetch: google.fetch, tokenReader, report: message => { logged.push(message); } });
   const store = createGoogleDisconnectStore(db, writer);
   const grants = createGoogleReadGrants(db, writer);
   const governance = createGovernanceWrites(db, writer);
@@ -161,7 +169,10 @@ async function fixture(options: FixtureOptions = {}) {
     ...(options.fenceDrainMs !== undefined ? { fenceDrainMs: options.fenceDrainMs } : {}),
     readApprovals: { store: grants, brainId: "/ithaca/brain", hostEpoch: "ithaca-host", policyHash: () => POLICY_HASH, answered: () => {} },
     // As app.ts records it: one google_call governance event per call.
-    audit: async (scope, event) => { await governance.record({ kind: "google_call", payload: event, sessionId: scope.sessionId, turnId: scope.turnId, actor: scope.actor, model: null, profile: null }); },
+    audit: async (scope, event) => {
+      await options.audit?.();
+      await governance.record({ kind: "google_call", payload: event, sessionId: scope.sessionId, turnId: scope.turnId, actor: scope.actor, model: null, profile: null });
+    },
     withdrawCard: toolUseId => { withdrawn.push(toolUseId); return true; },
     ...(marked === false ? {} : { marked: (turn: GoogleToolsTurn) => marked ? marked(turn, () => mark(turn)) : mark(turn) }) });
   const removals: SessionHistoryRemovalRequest[] = [];
@@ -188,8 +199,29 @@ async function fixture(options: FixtureOptions = {}) {
     recorder.finish(answer.ok ? "success" : "error");
     await recorder.settled();
   }
-  return { root, home, layout, dbPath, db, writer, catalog, owner, google, credential, store, grants, mcp, tools, deletion, disconnect, removals, reports, withdrawn, cards,
-    taints, forgotten, chat, turn, call, recorded, decide: (next: typeof decide) => { decide = next; } };
+  /**
+   * A completed connect, as `brain google connect` leaves the home (#5571): the kept revocation and disconnect removed, the token stored,
+   * then a new connection marker published last.
+   */
+  async function reconnect(over: Partial<GoogleTokenRecord> = { refreshToken: "1//odysseus-reconnected-grant", connectedAt: "2026-07-12T11:00:00.000Z" }) {
+    removeGoogleRevocation(home);
+    removeGoogleDisconnectIntent(home);
+    await writeGoogleTokenFile(home, record(over), KEY);
+    writeFileSync(join(home, GOOGLE_GENERATION_FILE), `${randomBytes(16).toString("hex")}\n`, { mode: 0o600 });
+  }
+  /** A restart: a new credential and tools host over the same home and database, with an OAuth endpoint and a transport that count what they are sent. */
+  function restart() {
+    const restarted = oauth();
+    const masks = googleWorkerMasks(home, layout, { hold: true });
+    cleanups.push(() => masks.close());
+    const again = createGoogleCredential({ env: googleHostEnv(dbPath, { BRAIN_UI_GOOGLE_HOME: home, BRAIN_UI_GOOGLE_TOKEN_KEY: KEY }), layout, masks, fetch: restarted.fetch });
+    const requests: string[] = [];
+    const host = createGoogleToolsHost({ training: TRAINING_CONFIRMED, credential: again, principal: () => "owner", untrusted: async () => {},
+      fetch: async (url, init) => { requests.push(String(url)); return mcp.fetch(url, init); }, marked: mark });
+    return { credential: again, tools: host, oauth: restarted, requests, call: (sessionId: string, tool: string, input: unknown) => host.call(turn(sessionId), { tool, input } as GoogleToolCall) };
+  }
+  return { root, home, layout, dbPath, db, writer, catalog, owner, google, credential, logged, store, grants, mcp, tools, deletion, disconnect, removals, reports, withdrawn, cards,
+    taints, forgotten, chat, turn, call, recorded, reconnect, restart, decide: (next: typeof decide) => { decide = next; } };
 }
 
 /** Every table and column that still holds `needle`. */
@@ -309,7 +341,7 @@ describe("the chat marker", () => {
     before.prepare("INSERT INTO chat_lifecycles (id,kind,principal_id,backend_id,generation,operation_id,retired_at) VALUES('hades','session',?,'claude',2,'delete-hades',4000)").run(owner);
     before.prepare("INSERT INTO chat_retired_identities (kind,id,lifecycle_id) VALUES('session','hades','hades')").run();
     // The database as it stood before migration 108.
-    before.exec("DROP TABLE google_chat_markers; DELETE FROM _migrations WHERE filename='109_google_chat_markers.sql'");
+    before.exec("DROP TABLE google_chat_markers; DROP TABLE google_disconnect_deletions; DELETE FROM _migrations WHERE filename='109_google_chat_markers.sql'");
     before.close();
     const after = createUiDb(path);
     cleanups.push(() => after.close());
@@ -372,7 +404,7 @@ describe("disconnect", () => {
       unfinished: [], purges: ["google_home", ...GOOGLE_HOST_STORES], unreachable: [...GOOGLE_DISCONNECT_UNREACHABLE] });
     const outcome = await f.disconnect.confirm(f.owner, { reviewed: reviewed(f), keep: [] });
     expect(outcome, "GOOGLE_DISCONNECTED").toEqual({ ok: true, result: {
-      status: "complete", account: "odysseus@example.com", revocation: { state: "revoked", reason: null, manualStep: null }, token: "removed",
+      status: "complete", account: "odysseus@example.com", revocation: { state: "revoked", reason: null, manualStep: null }, token: "removed", intent: "kept",
       home: { removed: [GOOGLE_TOKEN_FILE, GOOGLE_GENERATION_FILE], failed: [] },
       stores: GOOGLE_HOST_STORES.map(store => ({ store, outcome: "purged" })),
       chats: { deleted: ["ogygia", "voyage"], kept: [], failed: [] }, unreachable: [...GOOGLE_DISCONNECT_UNREACHABLE],
@@ -389,11 +421,13 @@ describe("disconnect", () => {
     expect(f.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind='taint'").get(), "GOOGLE_TAINT_KEPT").toEqual({ n: 1 });
     // Activity keeps its spans (chat deletion leaves them), and they hold only withheld records (#5125).
     expect(count("SELECT COUNT(*) AS n FROM activity_events WHERE span_id='toolu_hall'"), "ACTIVITY_SPAN_KEPT_WITHHELD").toBe(2);
-    expect(readdirSync(f.home), "GOOGLE_HOME_EMPTY").toEqual([]);
+    // The home holds only the kept disconnect, content-free, which keeps Google closed until a connect completes (#5571).
+    expect(readdirSync(f.home), "GOOGLE_HOME_EMPTY").toEqual([GOOGLE_DISCONNECT_FILE]);
+    expect(readGoogleDisconnectIntent(f.home), "GOOGLE_DISCONNECT_KEPT_ENDED").toEqual({ state: "kept",
+      intent: { connection: "11111111111111111111111111111111", phase: "ended", cause: null, at: expect.any(String) } });
     expect(f.google.calls.filter(url => url === GOOGLE_REVOKE_ENDPOINT), "GOOGLE_REVOKED_ONCE").toHaveLength(1);
     // The host's memory: voyage's search cursor is gone, asked for in voyage's own scope once the account is connected again.
-    await writeGoogleTokenFile(f.home, record({ refreshToken: "1//odysseus-reconnected-grant", connectedAt: "2026-07-12T11:00:00.000Z" }), KEY);
-    writeFileSync(join(f.home, GOOGLE_GENERATION_FILE), "33333333333333333333333333333333\n", { mode: 0o600 });
+    await f.reconnect();
     expect(await f.call("voyage", "brain_google_gmail_search", { query: "from:penelope", cursor, view: "structured" }), "GOOGLE_CURSOR_FORGOTTEN")
       .toMatchObject({ ok: false, error: { code: "invalid_input", reason: "cursor" } });
   });
@@ -517,7 +551,7 @@ describe("unfinished deletions, revocation and the credential's memory", () => {
       const outcome = await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] });
       expect(outcome, `GOOGLE_UNREADABLE_RECORD_STILL_REVOKES: ${name}`).toMatchObject({ ok: true, result: { ...expected, token: "removed" } });
       expect(f.google.calls.filter(url => url === GOOGLE_REVOKE_ENDPOINT), `GOOGLE_UNREADABLE_RECORD_REVOKE_SENT: ${name}`).toHaveLength(1);
-      expect(readdirSync(f.home), `GOOGLE_UNREADABLE_RECORD_PURGED: ${name}`).toEqual([]);
+      expect(readdirSync(f.home), `GOOGLE_UNREADABLE_RECORD_PURGED: ${name}`).toEqual([GOOGLE_DISCONNECT_FILE]);
     }
   });
 
@@ -526,10 +560,10 @@ describe("unfinished deletions, revocation and the credential's memory", () => {
     writeFileSync(join(f.home, GOOGLE_REVOCATION_FILE), "unravelled by night");
     const outcome = await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] });
     expect(outcome, "GOOGLE_NO_KEY_STILL_PURGES_THE_HOME").toEqual({ ok: true, result: { status: "revocation_failed", account: null,
-      revocation: { state: "failed", reason: "token_key_unset", manualStep: expect.stringContaining("https://myaccount.google.com/connections") }, token: "removed",
+      revocation: { state: "failed", reason: "token_key_unset", manualStep: expect.stringContaining("https://myaccount.google.com/connections") }, token: "removed", intent: "kept",
       home: { removed: [GOOGLE_TOKEN_FILE, GOOGLE_GENERATION_FILE, GOOGLE_REVOCATION_FILE], failed: [] },
       stores: GOOGLE_HOST_STORES.map(store => ({ store, outcome: "purged" })), chats: { deleted: [], kept: [], failed: [] }, unreachable: [...GOOGLE_DISCONNECT_UNREACHABLE] } });
-    expect(readdirSync(f.home), "GOOGLE_NO_KEY_HOME_EMPTY").toEqual([]);
+    expect(readdirSync(f.home), "GOOGLE_NO_KEY_HOME_EMPTY").toEqual([GOOGLE_DISCONNECT_FILE]);
     expect(f.google.calls, "GOOGLE_NO_KEY_NOTHING_SENT").toEqual([]);
   });
 
@@ -543,8 +577,8 @@ describe("unfinished deletions, revocation and the credential's memory", () => {
     expect(outcome, "GOOGLE_DISCONNECTED").toMatchObject({ ok: true, result: { status: "complete" } });
     release();
     expect(await pending, "GOOGLE_HELD_REFRESH_HANDS_OUT_NOTHING").not.toBe("ya29.held-through-disconnect");
-    // The same grant stored again: had the held refresh kept its token, it would be handed out without asking Google.
-    await writeGoogleTokenFile(f.home, record(), KEY);
+    // The same grant connected again: had the held refresh kept its token, it would be handed out without asking Google.
+    await f.reconnect({});
     const refreshes = f.google.calls.filter(url => url === GOOGLE_TOKEN_ENDPOINT).length;
     expect(await f.credential.accessToken(new AbortController().signal), "GOOGLE_HELD_REFRESH_KEPT_NOTHING").toBe("ya29.loom");
     expect(f.google.calls.filter(url => url === GOOGLE_TOKEN_ENDPOINT).length, "GOOGLE_REFRESHED_AGAIN").toBe(refreshes + 1);
@@ -686,12 +720,14 @@ describe("the admission fence", () => {
     expect(f.mcp.callsOf("search_threads"), "GOOGLE_TRAINING_CARD_NOTHING_SENT").toEqual([]);
   });
 
-  test("google fence: after a disconnect every call and display read refuses and records nothing, until the home holds a new grant", async () => {
+  test("google fence: after a disconnect every call and display read refuses and records nothing, until a connect completes", async () => {
     const f = await fixture();
     await f.chat("ithaca", "The hall at Ithaca");
     await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] });
-    // The same grant put back by hand is not a reconnect: the fence holds.
+    // The same grant put back by hand, the kept disconnect removed by hand too, is not a reconnect: the fence holds.
+    removeGoogleDisconnectIntent(f.home);
     await writeGoogleTokenFile(f.home, record(), KEY);
+    expect(await f.credential.status(), "GOOGLE_HAND_RESTORED_GRANT_AVAILABLE_CONTROL").toMatchObject({ state: "available" });
     expect(await f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_FENCED_CALL_REFUSED")
       .toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
     expect(await f.tools.messageBody(f.owner, POLICY, HALL_REPLY, "ithaca", { policyHash: POLICY_HASH, isCurrent: () => true }), "GOOGLE_FENCED_BODY_REFUSED")
@@ -699,10 +735,246 @@ describe("the admission fence", () => {
     expect(f.mcp.callsOf("search_threads").length + f.mcp.callsOf("get_message").length, "GOOGLE_FENCED_NOTHING_SENT").toBe(0);
     expect(f.db.query("SELECT COUNT(*) AS n FROM governance_events WHERE kind='google_call'").get(), "GOOGLE_FENCED_CALL_RECORDS_NOTHING").toEqual({ n: 0 });
     expect(f.db.query("SELECT COUNT(*) AS n FROM google_chat_markers").get(), "GOOGLE_FENCED_CALL_MARKS_NOTHING").toEqual({ n: 0 });
-    // A reconnect writes another grant: the fence lifts by itself.
-    await writeGoogleTokenFile(f.home, record({ refreshToken: "1//odysseus-reconnected-grant", connectedAt: "2026-07-12T11:00:00.000Z" }), KEY);
+    // Another grant written by hand, with no connect's marker, is no completed connect either.
+    await writeGoogleTokenFile(f.home, record({ refreshToken: "1//odysseus-hand-written-grant", connectedAt: "2026-07-12T10:30:00.000Z" }), KEY);
+    expect(await f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_HAND_WRITTEN_GRANT_STAYS_FENCED")
+      .toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+    // A completed connect: the fence lifts by itself.
+    await f.reconnect();
     expect(await f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_FENCE_LIFTS_ON_RECONNECT").toMatchObject({ ok: true });
     expect(f.store.marked().map(chat => chat.sessionId), "GOOGLE_MARKED_AGAIN_AFTER_RECONNECT").toEqual(["ithaca"]);
+  });
+});
+
+describe("no write or answer after the fence (#5571)", () => {
+  test("google fence: a held item-gap retry that outlives the drain bound writes no named item after the purge, even in a kept chat", async () => {
+    let release!: () => void, entered = false, failNames = true, failGap = true, holdGap = false;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const f = await fixture({ fenceDrainMs: 50 });
+    await f.chat("ithaca", "The hall at Ithaca");
+    const recordItems = f.grants.recordItems, markItemGap = f.grants.markItemGap;
+    f.grants.recordItems = (...args) => {
+      if (!failNames) return recordItems(...args);
+      failNames = false;
+      return Promise.reject(Object.assign(new Error("disk full"), { name: "SQLiteError", code: "SQLITE_FULL" }));
+    };
+    f.grants.markItemGap = async (...args) => {
+      if (failGap) { failGap = false; throw Object.assign(new Error("disk full"), { name: "SQLiteError", code: "SQLITE_FULL" }); }
+      if (holdGap) { entered = true; await held; }
+      return markItemGap(...args);
+    };
+    const items = () => (f.db.query("SELECT COUNT(*) AS n FROM google_read_items WHERE session_id='ithaca'").get() as { n: number }).n;
+    // The first read answers, but neither its names nor its gap were saved: the gap is held in memory, retried by the chat's next call.
+    expect(await f.call("ithaca", "brain_google_gmail_read", { target: "thread", id: HALL, view: "content" }), "GOOGLE_GAP_HELD_READ").toMatchObject({ ok: true });
+    expect(items(), "GOOGLE_GAP_HELD_NO_NAMES_YET").toBe(0);
+    holdGap = true;
+    const answer = f.call("ithaca", "brain_google_gmail_read", { target: "thread", id: HALL, view: "content" });
+    await until(() => entered, "the held gap retry");
+    const outcome = await f.disconnect.confirm(f.owner, { reviewed: ["ithaca"], keep: ["ithaca"] });
+    expect(outcome, "GOOGLE_HELD_GAP_CONFIRM_COMPLETE").toMatchObject({ ok: true, result: { status: "complete", chats: { kept: [{ sessionId: "ithaca" }] } } });
+    release();
+    expect(await answer, "GOOGLE_HELD_GAP_CALL_WITHHELD").toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+    expect(items(), "GOOGLE_HELD_GAP_RETRY_NAMES_NOTHING").toBe(0);
+  });
+
+  test("google fence: names whose write fails after the fence leave no gap marker behind the purge", async () => {
+    let release!: () => void, entered = false;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const f = await fixture({ fenceDrainMs: 50 });
+    await f.chat("ithaca", "The hall at Ithaca");
+    // The names are held past the drain bound, then fail: before the fence, that failure marks the chat's record incomplete.
+    f.grants.recordItems = async () => { entered = true; await held; throw Object.assign(new Error("disk full"), { name: "SQLiteError", code: "SQLITE_FULL" }); };
+    const answer = f.call("ithaca", "brain_google_gmail_read", { target: "thread", id: HALL, view: "content" });
+    await until(() => entered, "the held names");
+    const outcome = await f.disconnect.confirm(f.owner, { reviewed: ["ithaca"], keep: ["ithaca"] });
+    expect(outcome, "GOOGLE_FENCED_FAILED_NAMES_CONFIRM_COMPLETE").toMatchObject({ ok: true, result: { status: "complete" } });
+    release();
+    expect(await answer, "GOOGLE_FENCED_FAILED_NAMES_WITHHELD").toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+    expect(f.db.query("SELECT COUNT(*) AS n FROM google_read_item_gaps").get(), "GOOGLE_FENCED_FAILED_NAMES_MARK_NO_GAP").toEqual({ n: 0 });
+  });
+
+  test("google fence: a call whose audit line is held past the drain bound returns no result after disconnect reported complete", async () => {
+    let release!: () => void, entered = false, holding = false;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const f = await fixture({ fenceDrainMs: 50, audit: async () => { if (holding) { entered = true; await held; } } });
+    await f.chat("ithaca", "The hall at Ithaca");
+    expect(await f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_AUDITED_CALL_CONTROL").toMatchObject({ ok: true });
+    holding = true;
+    const answer = f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" });
+    await until(() => entered, "the held audit line");
+    const outcome = await f.disconnect.confirm(f.owner, { reviewed: ["ithaca"], keep: ["ithaca"] });
+    expect(outcome, "GOOGLE_HELD_AUDIT_CONFIRM_COMPLETE").toMatchObject({ ok: true, result: { status: "complete" } });
+    release();
+    const result = await answer;
+    expect(result, "GOOGLE_HELD_AUDIT_CALL_WITHHELD").toEqual({ ok: false, tool: "brain_google_gmail_search", error: { code: "unavailable", reason: "disconnected", message: expect.any(String) } });
+    expect(JSON.stringify(result).includes(HALL), "GOOGLE_HELD_AUDIT_CALL_CARRIES_NOTHING").toBe(false);
+  });
+
+  test("google fence: a message body whose audit line is held past the drain bound is not returned after disconnect reported complete", async () => {
+    let release!: () => void, entered = false, holding = false;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const f = await fixture({ fenceDrainMs: 50, audit: async () => { if (holding) { entered = true; await held; } } });
+    await f.chat("ithaca", "The hall at Ithaca");
+    const body = () => f.tools.messageBody(f.owner, POLICY, HALL_REPLY, "ithaca", { policyHash: POLICY_HASH, isCurrent: () => true });
+    expect(await body(), "GOOGLE_AUDITED_BODY_CONTROL").toMatchObject({ ok: true });
+    holding = true;
+    const answer = body();
+    await until(() => entered, "the held audit line");
+    const outcome = await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] });
+    expect(outcome, "GOOGLE_HELD_BODY_CONFIRM_COMPLETE").toMatchObject({ ok: true, result: { status: "complete" } });
+    release();
+    expect(await answer, "GOOGLE_HELD_AUDIT_BODY_WITHHELD").toEqual({ ok: false, error: { code: "unavailable", reason: "disconnected", message: expect.any(String) } });
+  });
+});
+
+describe("the disconnect kept in the home (#5571)", () => {
+  const signal = () => new AbortController().signal;
+  const failure = (pending: Promise<unknown>) => pending.then(() => "resolved", (error: unknown) => error instanceof GoogleTokenError ? error.reason : `threw ${String(error)}`);
+
+  test("google disconnect: a revocation record the session already loaded as unreadable is not Google's refusal, so disconnect still revokes", async () => {
+    const f = await fixture();
+    writeFileSync(join(f.home, GOOGLE_REVOCATION_FILE), "unravelled by night");
+    // The access path loads the record into the session: the call is refused, and Google is sent nothing.
+    expect(await failure(f.credential.accessToken(signal())), "GOOGLE_UNREADABLE_LOADED_REFUSES").toBe("revoked");
+    expect(f.google.calls, "GOOGLE_UNREADABLE_LOADED_SENDS_NOTHING").toEqual([]);
+    const outcome = await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] });
+    expect(outcome, "GOOGLE_UNREADABLE_LOADED_STILL_REVOKES").toMatchObject({ ok: true, result: { status: "complete", revocation: { state: "revoked", reason: null } } });
+    expect(f.google.calls.filter(url => url === GOOGLE_REVOKE_ENDPOINT), "GOOGLE_UNREADABLE_LOADED_REVOKE_SENT").toHaveLength(1);
+  });
+
+  test("google disconnect: the credential keeps the disconnect in the home before it sends Google the revocation", async () => {
+    let home = "", seen: ReturnType<typeof readGoogleDisconnectIntent> | null = null;
+    const f = await fixture({ revoke: [() => { seen = readGoogleDisconnectIntent(home); return new Response(null, { status: 200 }); }] });
+    home = f.home;
+    expect(await f.credential.disconnect(), "GOOGLE_CREDENTIAL_DISCONNECTED").toMatchObject({ revocation: { state: "revoked" }, token: "removed", intent: "kept" });
+    expect(seen as unknown, "GOOGLE_KEPT_BEFORE_THE_REVOCATION").toEqual({ state: "kept",
+      intent: { connection: "11111111111111111111111111111111", phase: "started", cause: null, at: expect.any(String) } });
+  });
+
+  test("google disconnect: kept in the home before the cancelled calls drain, so a restart meanwhile keeps Google closed", async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const f = await fixture({ mail: { search_threads: { ...ithacaMail().search_threads!, wait: held } }, transport: fetch => (url, init) => fetch(url, { ...init, signal: null }) });
+    await f.chat("scheria", "The Phaeacians' hall");
+    const answer = f.call("scheria", "brain_google_gmail_search", { query: "from:penelope", view: "structured" });
+    await until(() => f.mcp.callsOf("search_threads").length > 0, "the held search");
+    // Confirm waits for the cancelled search; the host restarts before it ends.
+    const confirmed = f.disconnect.confirm(f.owner, { reviewed: [], keep: [] });
+    const restarted = f.restart();
+    expect(await restarted.credential.status(), "GOOGLE_KEPT_BEFORE_THE_DRAIN").toMatchObject({ state: "unavailable", reason: "disconnected",
+      disconnect: { phase: "started", cause: null, at: expect.any(String) }, token: { present: true, opens: true } });
+    expect(await restarted.call("scheria", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_RESTART_DURING_THE_DRAIN_REFUSED")
+      .toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+    expect([restarted.requests, restarted.oauth.calls], "GOOGLE_RESTART_DURING_THE_DRAIN_SENDS_NOTHING").toEqual([[], []]);
+    release();
+    expect(await confirmed, "GOOGLE_DRAINED_CONFIRM_COMPLETE").toMatchObject({ ok: true, result: { status: "complete", intent: "kept" } });
+    await answer;
+  });
+
+  test("google disconnect: when the token file cannot be removed, a restart sends Google nothing, from the host's calls or its display reads, until a connect completes", async () => {
+    let home = "";
+    // The home stops being writable while Google revokes the grant: the token file stays.
+    const f = await fixture({ revoke: [async () => { chmodSync(home, 0o500); return new Response(null, { status: 200 }); }] });
+    home = f.home;
+    cleanups.push(() => chmodSync(home, 0o700));
+    await f.chat("ithaca", "The hall at Ithaca");
+    const outcome = await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] });
+    expect(outcome, "GOOGLE_TOKEN_NOT_REMOVED").toMatchObject({ ok: true, result: { status: "partial", token: "failed", intent: "kept", revocation: { state: "revoked" } } });
+    chmodSync(home, 0o700);
+    expect(existsSync(join(home, GOOGLE_TOKEN_FILE)), "GOOGLE_TOKEN_STILL_THERE").toBe(true);
+    const restarted = f.restart();
+    expect(await restarted.credential.status(), "GOOGLE_RESTART_STAYS_DISCONNECTED").toMatchObject({ state: "unavailable", reason: "disconnected",
+      disconnect: { phase: "started", cause: null }, account: { email: "odysseus@example.com" } });
+    expect(await restarted.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_RESTART_CALL_REFUSED")
+      .toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+    expect(await restarted.tools.messageBody(f.owner, POLICY, HALL_REPLY, "ithaca", { policyHash: POLICY_HASH, isCurrent: () => true }), "GOOGLE_RESTART_BODY_REFUSED")
+      .toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+    expect(await failure(restarted.credential.accessToken(signal())), "GOOGLE_RESTART_NO_TOKEN").toBe("disconnected");
+    expect([restarted.requests, restarted.oauth.calls], "GOOGLE_RESTART_SENDS_GOOGLE_NOTHING").toEqual([[], []]);
+    // A completed connect ends it: calls reach Google again.
+    await f.reconnect();
+    expect(await restarted.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_RESTART_RECONNECT_RESUMES").toMatchObject({ ok: true });
+    expect(restarted.requests.length, "GOOGLE_RESTART_RECONNECT_REACHES_GOOGLE").toBeGreaterThan(0);
+  });
+
+  test("google disconnect: a kept disconnect that cannot be read restricts as one that can, and nothing is sent", async () => {
+    const f = await fixture();
+    await f.chat("ithaca", "The hall at Ithaca");
+    writeFileSync(join(f.home, GOOGLE_DISCONNECT_FILE), "unravelled by night");
+    const restarted = f.restart();
+    expect(await restarted.credential.status(), "GOOGLE_UNREADABLE_DISCONNECT_RESTRICTS").toMatchObject({ state: "unavailable", reason: "disconnected",
+      disconnect: { phase: null, cause: "record_unreadable", at: null } });
+    expect(await restarted.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_UNREADABLE_DISCONNECT_CALL_REFUSED")
+      .toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+    expect([restarted.requests, restarted.oauth.calls], "GOOGLE_UNREADABLE_DISCONNECT_SENDS_NOTHING").toEqual([[], []]);
+  });
+
+  test("google disconnect: a token file it cannot remove is kept as the cause, and /api/status shows it to the owner", async () => {
+    const f = await fixture();
+    // A directory where the token file belongs: it does not open, and unlink refuses it.
+    rmSync(join(f.home, GOOGLE_TOKEN_FILE));
+    mkdirSync(join(f.home, GOOGLE_TOKEN_FILE));
+    writeFileSync(join(f.home, GOOGLE_TOKEN_FILE, "loom"), "woven");
+    const outcome = await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] });
+    expect(outcome, "GOOGLE_TOKEN_DIRECTORY_NOT_REMOVED").toMatchObject({ ok: true, result: { status: "partial", token: "failed", intent: "kept" } });
+    expect(readGoogleDisconnectIntent(f.home), "GOOGLE_KEPT_CAUSE_TOKEN_NOT_REMOVED").toMatchObject({ state: "kept", intent: { phase: "ended", cause: "token_not_removed" } });
+    const hono = new Hono<AppEnv>();
+    hono.use(async (c, next) => { c.set("principal", { id: f.owner, kind: "owner" } as never); await next(); });
+    hono.route("/api", createStatusRoutes({ sourceCommit: "dev", getCronStatus: () => [], isTurnActive: () => false, getGoogle: async () => {
+      const status = await f.credential.status();
+      return { state: status.state, reason: status.reason, revocation: status.revocation ?? null, disconnect: status.disconnect ?? null };
+    } }));
+    expect((await (await hono.request("/api/status")).json()).google, "GOOGLE_STATUS_SHOWS_THE_DISCONNECT").toEqual({ state: "unavailable", reason: "disconnected",
+      revocation: null, disconnect: { phase: "ended", cause: "token_not_removed", at: expect.any(String) } });
+  });
+
+  test("google disconnect: one that cannot be kept in the home says so, and never claims to outlive a restart", async () => {
+    const f = await fixture();
+    // A directory where the record belongs: it cannot be written.
+    mkdirSync(join(f.home, GOOGLE_DISCONNECT_FILE));
+    writeFileSync(join(f.home, GOOGLE_DISCONNECT_FILE, "loom"), "woven");
+    const outcome = await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] });
+    expect(outcome, "GOOGLE_INTENT_FAILURE_REPORTED").toMatchObject({ ok: true, result: { intent: "failed", token: "removed" } });
+    expect(f.logged.some(line => line.includes("could not be kept in the home")), "GOOGLE_INTENT_FAILURE_LOGGED").toBe(true);
+  });
+});
+
+describe("the fence lifts only on a completed connect (#5571)", () => {
+  test("google fence: a grant that was unreadable when the fence went up and becomes readable again does not lift it", async () => {
+    const f = await fixture();
+    await f.chat("ithaca", "The hall at Ithaca");
+    chmodSync(join(f.home, GOOGLE_TOKEN_FILE), 0o000);
+    expect(await f.credential.status(), "GOOGLE_FENCED_WHILE_UNREADABLE_CONTROL").toMatchObject({ reason: "token_unreadable" });
+    await f.tools.fence();
+    chmodSync(join(f.home, GOOGLE_TOKEN_FILE), 0o600);
+    expect(await f.credential.status(), "GOOGLE_READABLE_AGAIN_CONTROL").toMatchObject({ state: "available" });
+    expect(await f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_READABLE_AGAIN_STAYS_FENCED")
+      .toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
+    expect(f.mcp.callsOf("search_threads"), "GOOGLE_READABLE_AGAIN_SENDS_NOTHING").toEqual([]);
+    await f.reconnect();
+    expect(await f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_COMPLETED_CONNECT_LIFTS").toMatchObject({ ok: true });
+  });
+
+  test("google fence: a fence that could not read the connection marker it closed takes the purged home's, and the next completed connect lifts it", async () => {
+    const f = await fixture();
+    await f.chat("ithaca", "The hall at Ithaca");
+    chmodSync(join(f.home, GOOGLE_GENERATION_FILE), 0o000);
+    expect(await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] }), "GOOGLE_UNKNOWN_MARKER_DISCONNECTED").toMatchObject({ ok: true, result: { status: "complete" } });
+    await f.reconnect();
+    expect(await f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_UNKNOWN_MARKER_LIFTS_ON_RECONNECT").toMatchObject({ ok: true });
+  });
+});
+
+describe("a disconnect's own deletions (#5571)", () => {
+  test("google disconnect: a deletion whose operation id only looks like a disconnect's is neither listed nor continued", async () => {
+    const f = await fixture({ removals: ["partial"] });
+    await f.chat("pylos", "Nestor's sandy Pylos");
+    expect(await f.deletion.delete({ operationId: "google-disconnect:chosen-by-the-caller", principalId: f.owner, target: { sessionId: "pylos" },
+      expected: { backendId: "claude", generation: 1 } }), "GOOGLE_FORGED_DELETION_UNFINISHED").toMatchObject({ status: "retired", receipt: { status: "partial" } });
+    expect((await f.disconnect.preview()).unfinished, "GOOGLE_FORGED_OPERATION_NOT_LISTED").toEqual([]);
+    expect(await f.disconnect.confirm(f.owner, { reviewed: [], keep: [] }), "GOOGLE_FORGED_OPERATION_NOT_CONTINUED").toMatchObject({ ok: true,
+      result: { status: "complete", chats: { deleted: [], failed: [] } } });
+    expect(f.removals.map(removal => removal.operationId), "GOOGLE_FORGED_OPERATION_RUN_ONCE").toEqual(["google-disconnect:chosen-by-the-caller"]);
   });
 });
 
@@ -736,7 +1008,7 @@ describe("definite revocation", () => {
     expect(await disconnect.confirm(f.owner, { reviewed: ["voyage"], keep: [] }), "GOOGLE_PURGE_AFTER_REVOCATION").toMatchObject({ ok: true, result: { status: "complete",
       revocation: { state: "already_revoked", reason: null, manualStep: null }, chats: { deleted: ["voyage"] } } });
     expect(restarted.calls, "GOOGLE_PURGE_SENDS_NOTHING_TO_GOOGLE").toEqual([]);
-    expect(readdirSync(f.home), "GOOGLE_REVOCATION_PURGED_WITH_THE_HOME").toEqual([]);
+    expect(readdirSync(f.home), "GOOGLE_REVOCATION_PURGED_WITH_THE_HOME").toEqual([GOOGLE_DISCONNECT_FILE]);
   });
 
   test("google revocation: only the refused grant is restricted, a reconnect recovers, and a kept record that cannot be read restricts", async () => {
@@ -767,12 +1039,12 @@ describe("the host's status", () => {
         getGoogle: async id => {
           if (id !== owner) return undefined;
           const status = await f.credential.status();
-          return { state: status.state, reason: status.reason, revocation: status.revocation ?? null };
+          return { state: status.state, reason: status.reason, revocation: status.revocation ?? null, disconnect: status.disconnect ?? null };
         } }));
       return hono;
     };
     expect((await (await app(owner).request("/api/status")).json()).google, "GOOGLE_STATUS_SHOWS_THE_CAUSE").toEqual({ state: "unavailable", reason: "revoked",
-      revocation: { cause: "refresh_refused", at: "2026-07-12T09:30:00.000Z", kept: true } });
+      revocation: { cause: "refresh_refused", at: "2026-07-12T09:30:00.000Z", kept: true }, disconnect: null });
     expect("google" in await (await app("penelope").request("/api/status")).json(), "GOOGLE_STATUS_OWNER_ONLY").toBe(false);
     const failing = new Hono<AppEnv>().route("/api", createStatusRoutes({ sourceCommit: "dev", getCronStatus: () => [], isTurnActive: () => false,
       getGoogle: async () => { throw new Error("the loom ledger is unreadable"); } }));

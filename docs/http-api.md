@@ -442,10 +442,12 @@ For the owner only, `safetyRecording` reports the brain-wide safety recorder
 is normally cleared by the host itself (#3812); **POST
 /api/status/safety-recording/recover** is the owner's fallback
 ([contract](integration-contract/http.md#safety-recording-status-additive-3810)).
-For the Google owner only, `google` reports `{ state, reason, revocation }`
-(#5124): whether Google is available on the host, and after Google refused the
-connected grant as revoked, the restriction's cause, kept across restarts until
-the owner disconnects or reconnects
+For the Google owner only, `google` reports `{ state, reason, revocation,
+disconnect }` (#5124, #5571): whether Google is available on the host, after
+Google refused the connected grant as revoked the restriction's cause, kept
+across restarts until the owner disconnects or reconnects, and after the
+owner's disconnect the record kept in the Google home, which keeps Google
+closed across restarts until a connect completes
 ([contract](integration-contract/http.md#google-status)).
 While the server runs as uid 0, `workerHost` also carries
 `rootServer: { warning }` (#1638): the boot log's warning that its workers can

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { googleAccountsMatch, isGoogleAccountAddress } from "@schlessera/brain-common/internal/google-operations";
 import {
-  GOOGLE_GENERATION_FILE, GOOGLE_PENDING_FILE, GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, removeGoogleRevocation, sealGoogleEnvelope, writeGoogleTokenFile,
+  GOOGLE_GENERATION_FILE, GOOGLE_PENDING_FILE, GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, removeGoogleDisconnectIntent, removeGoogleRevocation, sealGoogleEnvelope, writeGoogleTokenFile,
   type GoogleTokenFetch, type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
 import type { GoogleConnectInput } from "./standalone.js";
@@ -268,6 +268,9 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
     // cannot be read would restrict whatever grant follows it.
     try { removeGoogleRevocation(home); }
     catch { return refuse("revocation_record", "The recorded revocation in the Google home cannot be removed. Remove revocation.json from the home and connect again. No token was stored, and the connection marker now reads as unknown until a connect completes."); }
+    // The owner's kept disconnect (#5571) ends only here, with a connect: removed before the new token is stored, or nothing is stored.
+    try { removeGoogleDisconnectIntent(home); }
+    catch { return refuse("disconnect_record", "The recorded disconnect in the Google home cannot be removed. Remove disconnect.json from the home and connect again. No token was stored, and the connection marker now reads as unknown until a connect completes."); }
     await writeGoogleTokenFile(home, { version: 1, clientId: pending.client.client_id,
       ...(pending.client.client_secret ? { clientSecret: pending.client.client_secret } : {}), refreshToken: body.refresh_token,
       account, scopes: granted, connectedAt }, key);

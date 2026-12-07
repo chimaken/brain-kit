@@ -12,7 +12,10 @@
  *   Otherwise it first closes Google admission on the host (the tools host's
  *   fence): new calls refuse, running ones are cancelled with their cards
  *   withdrawn and their results withheld, and it waits for them to end, so
- *   nothing the purge empties can be written again behind it. Then it revokes
+ *   nothing the purge empties can be written again behind it. In the same
+ *   step it keeps the disconnect in the Google home (#5571), so a restart
+ *   from here on keeps Google closed too, until a connect completes; the
+ *   answer's `intent` says whether that record could be written. Then it revokes
  *   the grant at Google (unless Google already refused it), removes the token
  *   file and the rest of the home's Google files even when that revocation
  *   failed, forgets what the host holds in memory, empties each store in
@@ -21,10 +24,13 @@
  *   rewritten: its own Google display data stays with it, and the answer says
  *   it still holds Google data; only its read grants and `google_call` audit
  *   lines go, as every chat's do.
- * - **Unfinished deletions.** Each chat deletion a disconnect starts carries
- *   a `google-disconnect:` operation key. One whose cleanup has not finished
- *   stays in the next preview (`unfinished`), and the next confirm continues
- *   it under the same operation; `complete` only once every one finished.
+ * - **Unfinished deletions.** Each chat deletion a disconnect starts is
+ *   recorded as the disconnect's own before it starts
+ *   (`google_disconnect_deletions`, #5571): an operation id is the caller's
+ *   choice on the public route, so it is never the proof. One whose cleanup
+ *   has not finished stays in the next preview (`unfinished`), and the next
+ *   confirm continues it under the same operation; `complete` only once every
+ *   one finished.
  *
  * The marks (`google_chat_markers`, migration 109) are content-free: a chat
  * id and when its first Google result of either view arrived. The host tools
@@ -83,6 +89,13 @@ interface GoogleDisconnectResult {
   account: string | null;
   revocation: GoogleHomeDisconnect["revocation"] & { manualStep: string | null };
   token: GoogleHomeDisconnect["token"];
+  /**
+   * Whether the disconnect is kept in the Google home (#5571): `kept`, so
+   * Google stays closed after a restart until a connect completes; `failed`,
+   * so only this process keeps it closed, and the token file's removal once
+   * it restarts.
+   */
+  intent: GoogleHomeDisconnect["intent"];
   home: { removed: string[]; failed: { name: string; code: string }[] };
   stores: { store: string; outcome: "purged" | "failed" }[];
   chats: {
@@ -106,8 +119,8 @@ export type GoogleDisconnectRefusal = "invalid" | "stale" | "busy";
 
 interface GoogleDisconnectDeps {
   db: Database;
-  store: Pick<GoogleDisconnectStore, "purge" | "marked" | "unfinished">;
-  credential: Pick<GoogleCredential, "status" | "disconnect">;
+  store: Pick<GoogleDisconnectStore, "purge" | "marked" | "unfinished" | "started">;
+  credential: Pick<GoogleCredential, "status" | "disconnect" | "keepDisconnect">;
   tools: Pick<GoogleToolsHost, "fence" | "purge">;
   /** The chat-deletion lifecycle; without one, no chat can be deleted and each is reported. */
   deletion?: Pick<ChatDeletion, "delete" | "resume">;
@@ -146,7 +159,10 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
       try {
         // Admission closes first (#5124), in the same step as the check above: no call starts from here, and every running
         // one is cancelled and waited for, so nothing can mark a chat or refill a store behind the purge.
-        await deps.tools.fence();
+        const fenced = deps.tools.fence();
+        // Kept in the home in the same step (#5571): a restart while the cancelled calls end, or at any later step, keeps Google closed.
+        try { deps.credential.keepDisconnect(); } catch { /* The credential's own disconnect tries again, and its answer says. */ }
+        await fenced;
         // The earlier disconnects' unfinished deletions, read before this one starts its own.
         const unfinished = deps.store.unfinished();
         const home = await deps.credential.disconnect();
@@ -168,7 +184,10 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
           try {
             const resolved = resolveChat(deps.db, { sessionId: chat.sessionId });
             if ("refused" in resolved) { failed.push({ sessionId: chat.sessionId, reason: resolved.refused }); continue; }
-            const answer = await deps.deletion.delete({ operationId: `${GOOGLE_DISCONNECT_OPERATION_PREFIX}${randomUUID()}`, principalId, target: { sessionId: chat.sessionId },
+            const operationId = `${GOOGLE_DISCONNECT_OPERATION_PREFIX}${randomUUID()}`;
+            // Recorded as this disconnect's own before it starts (#5571), or not started: a later disconnect continues only what it recorded.
+            await deps.store.started(operationId, chat.sessionId);
+            const answer = await deps.deletion.delete({ operationId, principalId, target: { sessionId: chat.sessionId },
               expected: { backendId: resolved.backendId, generation: resolved.generation } });
             if (answer.status === "refused") failed.push({ sessionId: chat.sessionId, reason: answer.reason });
             else if (answer.receipt.status === "removed") deleted.push(chat.sessionId);
@@ -196,7 +215,7 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
         return { ok: true, result: {
           status, account: home.account,
           revocation: { ...home.revocation, manualStep: home.revocation.state === "failed" ? manualStep : null },
-          token: home.token, home: { removed: home.removed, failed: home.failed }, stores,
+          token: home.token, intent: home.intent, home: { removed: home.removed, failed: home.failed }, stores,
           chats: { deleted, kept, failed }, unreachable: [...GOOGLE_DISCONNECT_UNREACHABLE],
         } };
       } finally {

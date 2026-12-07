@@ -54,8 +54,8 @@ const checks: Record<string, Check> = {
   "GET /api/hygiene/review/details/:itemId": { path: "/api/hygiene/review/details/missing", body: { status: "gone" }, verify: async (r) => { expect(r.headers.get("cache-control")).toBe("no-store"); } },
   "POST /api/hygiene/review/preview": { init: json("POST", { itemId: "missing", optionId: "link-note", expectedVersion: 1, input: "notes/arrival.md" }), status: 409, body: { error: "preview_refused" } },
   "GET /api/status": { body: { healthy: true, version: "dev", software: { sourceCommit: "dev" } },
-    // The Google owner's availability (#5124): no home is configured here.
-    verify: async r => { expect((await r.json()).google).toEqual({ state: "unavailable", reason: "home_unset", revocation: null }); } },
+    // The Google owner's availability (#5124) and a kept disconnect (#5571): no home is configured here.
+    verify: async r => { expect((await r.json()).google).toEqual({ state: "unavailable", reason: "home_unset", revocation: null, disconnect: null }); } },
   "POST /api/status/safety-recording/recover": { init: json("POST", {}), verify: async (r) => { const b = await r.json(); expect(b.recovery).toMatchObject({ recovered: false, trigger: "owner" }); expect(b.safetyRecording.latched).toBe(false); } },
   "POST /api/status/worker-host": { init: { method: "POST" }, verify: async (r) => { const b = await r.json(); expect(b.ordinary).toMatchObject({ trigger: "check" }); expect(typeof b.ordinary.available).toBe("boolean"); } },
   "POST /api/auth/login": { init: json("POST", { password: "wrong-fixture-password" }), status: 401, body: { error: "Invalid credentials" } },

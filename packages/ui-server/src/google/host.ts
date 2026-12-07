@@ -58,9 +58,14 @@
  * running is cancelled: its transport is aborted, a card it waits on is
  * withdrawn, and its result is withheld, checked after every step that could
  * keep something, so it records no mark, taint, named item, cursor or audit
- * line. The fence lifts by itself on the first call that finds the home
- * holding another grant, as a reconnect writes. It is held in memory: after a
- * restart the purge itself, with no token file left, refuses every call.
+ * line, and returns nothing: every await on its path is followed by that
+ * check before the next write and before it returns (#5571). The fence lifts
+ * by itself only once a connect completed after it: the first call that
+ * finds the home available with a connection marker that only a completed
+ * connect writes, other than the one the fence closed. A grant put back by
+ * hand, or one that becomes readable again, never lifts it. It is held in
+ * memory; across a restart the disconnect kept in the home (#5571,
+ * `./credential.ts`) keeps Google closed until a connect completes.
  *
  * Search cursors are host-minted (`gc_` and 18 random bytes) and kept here,
  * in memory, bound to the conversation and the query that produced them:
@@ -240,18 +245,19 @@ export interface GoogleToolsHost {
   messageBody(principalId: string, policy: GooglePolicy | null | undefined, messageId: string, sessionId?: string | null,
     request?: GoogleMessageBodyRequest): Promise<GoogleMessageBodyResult>;
   /**
-   * Closes Google admission for the grant the home holds (disconnect, #5124):
-   * every new call and display read refuses `unavailable` / `disconnected`
-   * and records nothing. Every call already running is cancelled, a card it
-   * waits on withdrawn, and its result withheld, recording nothing more.
-   * Resolves once each of those calls has ended, or once the drain bound
-   * passed. The fence lifts by itself once the home holds another grant.
+   * Closes Google admission on this host (disconnect, #5124): every new call
+   * and display read refuses `unavailable` / `disconnected` and records
+   * nothing. Every call already running is cancelled, a card it waits on
+   * withdrawn, and its result withheld, recording nothing more. Resolves once
+   * each of those calls has ended, or once the drain bound passed. The fence
+   * lifts by itself only once a connect completed after it (#5571).
    */
   fence(): Promise<void>;
   /**
    * Forgets everything this host holds in memory from the account (disconnect,
    * #5124): the account's transports with their label lists and tool catalog,
-   * and every search cursor with Google's page token.
+   * and every search cursor with Google's page token. A fence that could not
+   * read the connection marker it closed takes the purged home's as its own.
    */
   purge(): void;
 }
@@ -334,11 +340,17 @@ interface GoogleConnection { identity: string; generation: string | symbol }
  */
 interface GoogleFlight { readonly epoch: number; readonly controller: AbortController; readonly done: Promise<void>;
   readonly end: () => void; withheld: boolean }
-/** The grant a fence closed admission for, as the credential names it; `undefined` until the fence has read it. */
-interface GoogleFence { grant: string | null | undefined }
-/** The grant the home holds, as the credential's status names it: the account and when it was connected. A reconnect changes it. */
-const grantOf = (status: { account: { email: string; subject: string | null } | null; connectedAt: string | null }): string | null =>
-  status.account ? JSON.stringify([status.account.email.toLowerCase(), status.account.subject, status.connectedAt]) : null;
+/**
+ * What a fence closed admission for (#5571): the home, and the connection
+ * marker it held then (`readGoogleGeneration`), or null when it could not be
+ * read; `ready` once the fence has read it. Only a completed connect writes a
+ * new marker, so only a marker other than this one, of the form a completed
+ * connect writes, lifts the fence. Never the token's identity: a grant put
+ * back by hand, or one that becomes readable again, keeps it.
+ */
+interface GoogleFence { ready: boolean; home: string | null; closed: string | null }
+/** The marker a completed connect publishes; `legacy`, `connecting` and an unreadable marker are none. */
+const completedConnection = (generation: string | null): generation is string => generation !== null && /^[a-f0-9]{32}$/.test(generation);
 const sameConnection = (a: GoogleConnection | null, b: GoogleConnection): boolean =>
   a?.identity === b.identity && a.generation === b.generation;
 type GoogleCallContext = { turn?: GoogleReadApprovalTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen };
@@ -396,17 +408,19 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   async function admitted(flight: GoogleFlight): Promise<boolean> {
     const raised = fence;
     if (!raised) return flight.epoch === fenceEpoch;
-    if (raised.grant === undefined) return false;
-    let grant: string | null = null, available = false;
+    if (!raised.ready || raised.closed === null) return false;
+    let generation: string | null = null, available = false;
     try {
       const status = await options.credential.status();
-      grant = grantOf(status); available = status.state === "available";
+      available = status.state === "available";
+      // Read after the status, with nothing awaited between: a connect publishes its marker last.
+      generation = status.home.path === raised.home && raised.home !== null ? readGoogleGeneration(raised.home) : null;
     } catch { return false; }
     // Another call lifted this fence meanwhile, or another disconnect raised a new one.
     if (fence !== raised) return fence === null && flight.epoch === fenceEpoch;
-    if (!available || grant === null || grant === raised.grant) return false;
+    if (!available || !completedConnection(generation) || generation === raised.closed) return false;
     fence = null;
-    report(() => "Google admission reopened on this host: the home holds a new grant.");
+    report(() => "Google admission reopened on this host: a connect completed after the disconnect.");
     return flight.epoch === fenceEpoch;
   }
 
@@ -492,8 +506,13 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     };
   }
 
-  /** Records what a successful result named, with the chat's state. Never part of the answer. */
-  async function remember(turn: GoogleToolsTurn, result: GmailSearchPayload | GmailReadPayload): Promise<void> {
+  /**
+   * Records what a successful result named, with the chat's state. Never part
+   * of the answer. Each write waits on the one before it, so the fence is read
+   * before every write (#5571): a call the fence took writes nothing more,
+   * however long a held write kept it past the drain bound and the purge.
+   */
+  async function remember(turn: GoogleToolsTurn, result: GmailSearchPayload | GmailReadPayload, flight: GoogleFlight): Promise<void> {
     const store = options.readApprovals?.store, seen = approvalScope.getStore()?.seen;
     if (!store || !seen || !itemGaps) return;
     let sessionId: string | null = null;
@@ -501,10 +520,13 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     if (!sessionId) return;
     // A gap still held in memory is saved first: the chat's next call is the reconciler.
     await itemGaps.retry(sessionId);
+    if (!live(flight)) return;
     try {
       const { records, cut } = itemsOf(result, seen);
       if (records.length > 0) await store.recordItems(sessionId, records, now(), cut);
     } catch (error) {
+      // Fenced while the names were written: nothing more is kept, not even the gap.
+      if (!live(flight)) return;
       // The read still answers; the chat's record is marked incomplete, durably where it can be (review F1).
       await itemGaps.mark(sessionId, "record_failed", error);
     }
@@ -637,8 +659,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           if (!live(flight)) return withheld();
         }
         // Only now is it this session's successful result: what it named is kept for a later read's card.
-        // A fence raised while it was kept withholds the result in `call`, which reads the fence last.
-        await remember(turn, result);
+        // A fence raised while it was kept stops its next write, and `call` withholds the result.
+        await remember(turn, result, flight);
         return tool === GMAIL_TOOL_NAMES.search
           ? { ok: true, tool, result: result as GmailSearchPayload }
           : { ok: true, tool, result: result as GmailReadPayload };
@@ -690,6 +712,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason,
           ...(approvalAudit.length ? { approvals: approvalAudit } : {}),
           ...(callScope.omitted ? { omitted: callScope.omitted } : {}) }));
+        // Fenced while the audit line was written (#5571): the answer is withheld all the same.
+        if (!live(flight)) return refusal(isGmailToolName(tool) ? tool : GMAIL_TOOL_NAMES.search, DISCONNECTED);
         return answer;
       } finally {
         flight.end();
@@ -716,6 +740,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         await audited(() => ({ turnId: null, sessionId, actor: "user" }), () => ({ tool: GOOGLE_MESSAGE_BODY_ROUTE, operation: "gmail.message.get",
           view: result.ok ? "content" : null, outcome: result.ok ? "returned" : "refused", code: result.ok ? null : result.error.code,
           reason: result.ok ? null : result.error.reason, ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
+        // Fenced while the audit line was written (#5571): the body is withheld all the same.
+        if (!live(flight)) return { ok: false, error: DISCONNECTED };
         return result;
       } finally {
         flight.end();
@@ -723,15 +749,18 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     },
 
     async fence() {
-      const raised: GoogleFence = { grant: undefined };
+      const raised: GoogleFence = { ready: false, home: null, closed: null };
       fence = raised;
       fenceEpoch++;
       const running = [...flights];
       for (const flight of running) flight.controller.abort();
-      // The grant admission was closed for: only another one lifts the fence.
-      let grant: string | null = null;
-      try { grant = grantOf(await options.credential.status()); } catch { /* Unknown: any grant the home holds later lifts it. */ }
-      if (fence === raised) raised.grant = grant;
+      // The connection admission was closed for: only a connect completed after it lifts the fence.
+      try {
+        const home = (await options.credential.status()).home.path;
+        raised.home = home;
+        raised.closed = home ? readGoogleGeneration(home) : null;
+      } catch { /* Unknown: the purged home's marker stands in for it, if it can be read. */ }
+      raised.ready = true;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const bound = new Promise<"bound">(resolve => { timer = setTimeout(() => resolve("bound"), options.fenceDrainMs ?? GOOGLE_FENCE_DRAIN_MS); });
       try {
@@ -746,6 +775,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       cursors.clear();
       cursorBindings.clear();
       reportedGeneration = undefined;
+      // A fence that could not read the marker it closed takes the purged home's: any later completed connect's differs from it.
+      if (fence?.ready && fence.closed === null && fence.home) fence.closed = readGoogleGeneration(fence.home);
     },
   };
 

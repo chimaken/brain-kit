@@ -5,7 +5,8 @@ import { renameSync, symlinkSync, chmodSync, existsSync, readFileSync, statSync,
 import { join } from "node:path";
 import { Server } from "node:http";
 import { connect as rawConnect, type AddressInfo } from "node:net";
-import { GOOGLE_GENERATION_FILE, GOOGLE_REVOCATION_FILE, openGoogleEnvelope, readGoogleGeneration, readGoogleTokenFile, sealGoogleEnvelope } from "@schlessera/brain-common/internal/google-token";
+import { GOOGLE_DISCONNECT_FILE, GOOGLE_GENERATION_FILE, GOOGLE_REVOCATION_FILE, openGoogleEnvelope, readGoogleGeneration, readGoogleTokenFile, sealGoogleEnvelope,
+  writeGoogleDisconnectIntent } from "@schlessera/brain-common/internal/google-token";
 import { GOOGLE_PENDING_FILE, googleReadScopes } from "../src/lib/google/oauth.ts";
 import { createStandaloneGoogle } from "../src/lib/google/standalone.ts";
 import { googleFixture, GOOGLE_TEST_KEY, GOOGLE_TEST_NOW, GOOGLE_TEST_SCOPES } from "./support/google.ts";
@@ -403,4 +404,19 @@ test("connect clears a kept revocation, so the new grant is not restricted, and 
   fs.mkdirSync(join(h.home, GOOGLE_REVOCATION_FILE));
   expect(await h.run(), "GOOGLE_CONNECT_REFUSES_A_STUCK_RECORD").toMatchObject({ ok: false, error: { reason: "revocation_record", message: expect.stringContaining("revocation.json") } });
   expect(readFileSync(join(h.home, "token.enc"), "utf8"), "GOOGLE_NOTHING_STORED").toBe(before);
+});
+
+test("connect ends a kept disconnect, so Google opens again, and refuses before storing when it cannot (#5571)", async () => {
+  const h = harness();
+  expect(await h.run()).toMatchObject({ ok: true });
+  writeGoogleDisconnectIntent(h.home, { connection: null, phase: "ended", cause: null }, new Date("2026-07-12T09:30:00Z"));
+  expect(await h.service.status(), "GOOGLE_DISCONNECT_RESTRICTS_BEFORE").toMatchObject({ ok: true, data: { reason: "disconnected", disconnect: { phase: "ended" } } });
+  expect(await h.run(), "GOOGLE_RECONNECTED_AFTER_DISCONNECT").toMatchObject({ ok: true });
+  expect(existsSync(join(h.home, GOOGLE_DISCONNECT_FILE)), "GOOGLE_CONNECT_CLEARS_THE_DISCONNECT").toBe(false);
+  expect(await h.service.status(), "GOOGLE_CONNECT_OPENS_GOOGLE_AGAIN").toMatchObject({ ok: true, data: { state: "available", disconnect: null } });
+  // A record connect cannot remove: nothing is stored, and the owner is told how to repair it.
+  const before = readFileSync(join(h.home, "token.enc"), "utf8");
+  fs.mkdirSync(join(h.home, GOOGLE_DISCONNECT_FILE));
+  expect(await h.run(), "GOOGLE_CONNECT_REFUSES_A_STUCK_DISCONNECT").toMatchObject({ ok: false, error: { reason: "disconnect_record", message: expect.stringContaining("disconnect.json") } });
+  expect(readFileSync(join(h.home, "token.enc"), "utf8"), "GOOGLE_NOTHING_STORED_OVER_A_STUCK_DISCONNECT").toBe(before);
 });
