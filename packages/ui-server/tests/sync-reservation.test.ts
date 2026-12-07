@@ -29,18 +29,28 @@ describe("sync reservation", () => {
     const release = join(control, "release");
     writeFileSync(events, "");
     const script = join(root, "sync.ts");
-    writeFileSync(script, `import { appendFileSync, existsSync } from 'node:fs';
+    writeFileSync(
+      script,
+      `import { appendFileSync, existsSync } from 'node:fs';
       appendFileSync(${JSON.stringify(events)}, 'start\\n'); console.log('working');
       while (!existsSync(${JSON.stringify(release)})) await Bun.sleep(10);
-      appendFileSync(${JSON.stringify(events)}, 'end\\n'); process.exit(1);`);
+      appendFileSync(${JSON.stringify(events)}, 'end\\n'); process.exit(1);`,
+    );
     symlinkSync(root, link);
     const boundary = createHostBoundary({ brainPath: root, exec: {} });
     const syncingRoots = new Map<string, number>();
-    const route = (brainPath: string) => createBrainRoutes({
-      syncingRoots, brainPath, brain: { cliCommand: () => [process.execPath, script] } as BrainClient,
-      keyterms: { brainPath } as KeytermSettings, exec: {},
-      boundary: { ...boundary, launch: execution => boundary.launch({ ...execution, writeFiles: [events] }) },
-    });
+    const route = (brainPath: string) =>
+      createBrainRoutes({
+        syncingRoots,
+        brainPath,
+        brain: { cliCommand: () => [process.execPath, script] } as BrainClient,
+        keyterms: { brainPath } as KeytermSettings,
+        exec: {},
+        boundary: {
+          ...boundary,
+          launch: (execution) => boundary.launch({ ...execution, writeFiles: [events] }),
+        },
+      });
     const first = route(root);
     const second = route(link);
     try {
@@ -75,7 +85,17 @@ describe("sync reservation", () => {
   test("startup failure releases the reservation for a retry", async () => {
     const root = mkdtempSync(join(tmpdir(), "sync-startup-"));
     let calls = 0;
-    const app = createBrainRoutes({ brainPath: root, brain: { cliCommand() { calls++; throw new Error("fixture startup failure"); } } as unknown as BrainClient, keyterms: { brainPath: root } as KeytermSettings, exec: {} });
+    const app = createBrainRoutes({
+      brainPath: root,
+      brain: {
+        cliCommand() {
+          calls++;
+          throw new Error("fixture startup failure");
+        },
+      } as unknown as BrainClient,
+      keyterms: { brainPath: root } as KeytermSettings,
+      exec: {},
+    });
     try {
       for (let i = 0; i < 2; i++) {
         const response = await app.request("/brain/sync", { method: "POST" });
@@ -83,30 +103,45 @@ describe("sync reservation", () => {
         expect(await response.text()).toContain("fixture startup failure");
       }
       expect(calls).toBe(2);
-    } finally { rmSync(root, { recursive: true, force: true }); }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
-
 
 test("independent apps do not share sync admission (#1364)", async () => {
   const root = mkdtempSync(join(tmpdir(), "odysseus-sync-apps-"));
   let entered!: () => void;
-  const launched = new Promise<void>(resolve => { entered = resolve; });
+  const launched = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
   let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const boundary = createHostBoundary({ brainPath: root, exec: {} });
   let calls = 0;
-  const route = () => createBrainRoutes({
-    syncingRoots: new Map(), brainPath: root,
-    brain: { cliCommand: () => [process.execPath, "sync.ts"] } as BrainClient,
-    keyterms: { brainPath: root } as KeytermSettings, exec: {},
-    boundary: { ...boundary, async launch() {
-      calls++;
-      if (calls === 1) { entered(); await gate; }
-      throw new Error("fixture host boundary refusal");
-    } },
-  });
-  const first = route(), second = route();
+  const route = () =>
+    createBrainRoutes({
+      syncingRoots: new Map(),
+      brainPath: root,
+      brain: { cliCommand: () => [process.execPath, "sync.ts"] } as BrainClient,
+      keyterms: { brainPath: root } as KeytermSettings,
+      exec: {},
+      boundary: {
+        ...boundary,
+        async launch() {
+          calls++;
+          if (calls === 1) {
+            entered();
+            await gate;
+          }
+          throw new Error("fixture host boundary refusal");
+        },
+      },
+    });
+  const first = route(),
+    second = route();
   let response: Response | undefined;
   try {
     response = await first.request("/brain/sync", { method: "POST" });

@@ -1,10 +1,4 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  test,
-} from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { resolveTurnTarget } from "../src/ws/routing";
 import type { WSContext } from "../src/ws/clients";
@@ -39,16 +33,12 @@ afterEach(() => {
   removeDbFile(TEST_DB);
 });
 
-function insertSession(
-  id: string,
-  providerId: string | null,
-  backendId: string | null
-) {
+function insertSession(id: string, providerId: string | null, backendId: string | null) {
   getDb()
     .prepare(
       `INSERT INTO sessions
        (id, title, created_at, last_active_at, provider_id, backend_id)
-       VALUES (?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?)`,
     )
     .run(id, id, 1, 2, providerId, backendId);
 }
@@ -137,15 +127,11 @@ describe("websocket backend routing", () => {
     await waitFor(() => starts.length === 1);
     await waitFor(
       () =>
-        getDb()
-          .query("SELECT backend_id FROM sessions WHERE id = ?")
-          .get("new-gemini") !== null
+        getDb().query("SELECT backend_id FROM sessions WHERE id = ?").get("new-gemini") !== null,
     );
 
     const row = getDb()
-      .query(
-        "SELECT provider_id AS providerId, backend_id AS backendId FROM sessions WHERE id = ?"
-      )
+      .query("SELECT provider_id AS providerId, backend_id AS backendId FROM sessions WHERE id = ?")
       .get("new-gemini") as { providerId: string; backendId: string };
     expect(starts).toEqual([{ profileId: "gemini" }]);
     expect(row).toEqual({ providerId: "gemini", backendId: "gemini" });
@@ -161,9 +147,7 @@ describe("websocket backend routing", () => {
     const gemini = makeFakeBackend({
       id: "gemini",
       histories: {
-        "resume-history": [
-          { role: "assistant", content: "Gemini history", toolCalls: [] },
-        ],
+        "resume-history": [{ role: "assistant", content: "Gemini history", toolCalls: [] }],
       },
       historyCalls: geminiCalls,
     });
@@ -184,8 +168,9 @@ describe("websocket backend routing", () => {
     expect(geminiCalls).toEqual(["resume-history"]);
     expect(claudeCalls).toEqual([]);
     const history = sent.find((message) => message.type === "session_history");
-    expect(history?.type === "session_history" && history.messages[0].content)
-      .toBe("Gemini history");
+    expect(history?.type === "session_history" && history.messages[0].content).toBe(
+      "Gemini history",
+    );
   });
 
   test("follow-up capabilities and calls come from the running turn backend", async () => {

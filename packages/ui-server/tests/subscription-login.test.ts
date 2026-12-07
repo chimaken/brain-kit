@@ -39,11 +39,17 @@ beforeAll(() => {
     port: 0,
     fetch(req) {
       if (new URL(req.url).pathname.startsWith("/v1/")) {
-        seen.push({ xApiKey: req.headers.get("x-api-key"), authorization: req.headers.get("authorization") });
+        seen.push({
+          xApiKey: req.headers.get("x-api-key"),
+          authorization: req.headers.get("authorization"),
+        });
       }
       return Response.json(
-        { type: "error", error: { type: "authentication_error", message: "OAuth access token is invalid." } },
-        { status: 401 }
+        {
+          type: "error",
+          error: { type: "authentication_error", message: "OAuth access token is invalid." },
+        },
+        { status: 401 },
       );
     },
   });
@@ -74,7 +80,13 @@ function headlessHost(): { brainPath: string; dbPath: string } {
   const brainPath = join(dir, "brain");
   mkdirSync(brainPath);
   mkdirSync(join(dir, "home", ".claude"), { recursive: true });
-  for (const name of ["DISPLAY", "WAYLAND_DISPLAY", "BROWSER", "CLAUDE_CODE_PATH", "CLAUDE_CODE_OAUTH_TOKEN"]) {
+  for (const name of [
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "BROWSER",
+    "CLAUDE_CODE_PATH",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+  ]) {
     delete process.env[name];
   }
   Object.assign(process.env, {
@@ -113,11 +125,20 @@ async function sendTurn(app: BrainUiApp): Promise<Array<Record<string, unknown>>
   // A real turn needs the scope free-space floor; say so instead of failing on it (#2551).
   requireTurnFreeSpace(app.config.brainPath);
   const sent: string[] = [];
-  const ws = { send: (data: string) => sent.push(data), close: () => {}, readyState: 1 } as unknown as WSContext;
-  const principal = seedServingDb(app.db, seeding => resolveAmbientPrincipal(seeding, "none", "No authentication", "No authentication"));
+  const ws = {
+    send: (data: string) => sent.push(data),
+    close: () => {},
+    readyState: 1,
+  } as unknown as WSContext;
+  const principal = seedServingDb(app.db, (seeding) =>
+    resolveAmbientPrincipal(seeding, "none", "No authentication", "No authentication"),
+  );
   const handlers = createWsHandlers(app.wsHost, principal);
   handlers.onOpen(undefined as never, ws);
-  handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Reply with ok." }) } as MessageEvent, ws);
+  handlers.onMessage(
+    { data: JSON.stringify({ type: "chat_message", text: "Reply with ok." }) } as MessageEvent,
+    ws,
+  );
   const deadline = Date.now() + 60_000;
   const frames = () => sent.map((frame) => JSON.parse(frame) as Record<string, unknown>);
   while (!frames().some((frame) => frame.type === "result" || frame.type === "error")) {
@@ -145,12 +166,17 @@ describe("the re-login procedure, headless and keyless", () => {
       expect(status.mintedAt).toBe("2025-10-01T00:00:00.000Z");
       expect(status.expiresAt).toBe("2026-10-01T00:00:00.000Z");
       // The stub refused the token: the operator is told to log in again.
-      expect(status.lastAuthFailure).toMatchObject({ errorClass: "authentication_failed", action: "relogin" });
+      expect(status.lastAuthFailure).toMatchObject({
+        errorClass: "authentication_failed",
+        action: "relogin",
+      });
     } finally {
       await first.close();
     }
     expect(seen.length).toBeGreaterThan(0);
-    expect(new Set(seen.map((request) => request.authorization))).toEqual(new Set([`Bearer ${FIRST_TOKEN}`]));
+    expect(new Set(seen.map((request) => request.authorization))).toEqual(
+      new Set([`Bearer ${FIRST_TOKEN}`]),
+    );
 
     seen.length = 0;
     const rotated = await deploy(ROTATED_TOKEN, "2026-09-23");
@@ -161,7 +187,9 @@ describe("the re-login procedure, headless and keyless", () => {
       await rotated.close();
     }
     expect(seen.length).toBeGreaterThan(0);
-    expect(new Set(seen.map((request) => request.authorization))).toEqual(new Set([`Bearer ${ROTATED_TOKEN}`]));
+    expect(new Set(seen.map((request) => request.authorization))).toEqual(
+      new Set([`Bearer ${ROTATED_TOKEN}`]),
+    );
   }, 120_000);
 });
 
@@ -172,7 +200,11 @@ describe("a rejected subscription token", () => {
     try {
       await sendTurn(app);
       const failure = (await subscriptionStatus(app)).lastAuthFailure;
-      expect(failure).toMatchObject({ errorClass: "authentication_failed", source: "turn", action: "relogin" });
+      expect(failure).toMatchObject({
+        errorClass: "authentication_failed",
+        source: "turn",
+        action: "relogin",
+      });
       // The run itself is recorded as failed with that class. (The client's
       // terminal frame for it is #191's.)
       const root = app.wsHost.activity!.store.getSpan(`${failure!.runId}:turn`)!;
@@ -183,6 +215,8 @@ describe("a rejected subscription token", () => {
     }
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.filter((request) => request.xApiKey !== null)).toEqual([]);
-    expect(new Set(seen.map((request) => request.authorization))).toEqual(new Set([`Bearer ${FIRST_TOKEN}`]));
+    expect(new Set(seen.map((request) => request.authorization))).toEqual(
+      new Set([`Bearer ${FIRST_TOKEN}`]),
+    );
   }, 120_000);
 });

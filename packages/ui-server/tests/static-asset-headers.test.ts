@@ -47,26 +47,40 @@ describe("static cache policy", () => {
     expect(await policy(plain, "/"), "ROOT_NO_CACHE").toEqual([200, "no-cache"]);
     expect(await policy(plain, "/voyage/ithaca"), "DEEP_LINK_NO_CACHE").toEqual([200, "no-cache"]);
     expect(await policy(plain, "/sw.js"), "ROOT_FILE_NO_CACHE").toEqual([200, "no-cache"]);
-    expect(await policy(plain, "/assets/x.js"), "ASSET_NO_CACHE_WITHOUT_PREFIX").toEqual([200, "no-cache"]);
+    expect(await policy(plain, "/assets/x.js"), "ASSET_NO_CACHE_WITHOUT_PREFIX").toEqual([
+      200,
+      "no-cache",
+    ]);
   });
 
   test("only an existing file under the named prefix is immutable", async () => {
-    expect(await policy(hashed, "/assets/x.js"), "HASHED_ASSET_IMMUTABLE").toEqual([200, IMMUTABLE]);
+    expect(await policy(hashed, "/assets/x.js"), "HASHED_ASSET_IMMUTABLE").toEqual([
+      200,
+      IMMUTABLE,
+    ]);
     expect(await policy(hashed, "/"), "ROOT_STILL_NO_CACHE").toEqual([200, "no-cache"]);
     expect(await policy(hashed, "/index.html"), "INDEX_STILL_NO_CACHE").toEqual([200, "no-cache"]);
     expect(await policy(hashed, "/sw.js"), "OUTSIDE_PREFIX_NO_CACHE").toEqual([200, "no-cache"]);
     // A missing hashed file is answered by the index fallback, which must be revalidated.
-    expect(await policy(hashed, "/assets/missing.js"), "MISSING_UNDER_PREFIX_IS_FALLBACK_NO_CACHE").toEqual([200, "no-cache"]);
+    expect(
+      await policy(hashed, "/assets/missing.js"),
+      "MISSING_UNDER_PREFIX_IS_FALLBACK_NO_CACHE",
+    ).toEqual([200, "no-cache"]);
   });
 
   test("a precompressed sibling is served to a client that accepts it, under its path's policy", async () => {
-    for (const [app, cache] of [[plain, "no-cache"], [hashed, IMMUTABLE]] as const) {
+    for (const [app, cache] of [
+      [plain, "no-cache"],
+      [hashed, IMMUTABLE],
+    ] as const) {
       const compressed = await app.fetch("/assets/x.js", { headers: { "Accept-Encoding": "br" } });
       expect(compressed.headers.get("content-encoding"), "BROTLI_SERVED").toBe("br");
       expect(compressed.headers.get("vary"), "VARY_ACCEPT_ENCODING").toBe("Accept-Encoding");
       expect(compressed.headers.get("cache-control"), "COMPRESSED_KEEPS_POLICY").toBe(cache);
       await compressed.arrayBuffer();
-      const identity = await app.fetch("/assets/x.js", { headers: { "Accept-Encoding": "identity" } });
+      const identity = await app.fetch("/assets/x.js", {
+        headers: { "Accept-Encoding": "identity" },
+      });
       expect(identity.headers.get("content-encoding"), "IDENTITY_UNCOMPRESSED").toBeNull();
       expect(await identity.text(), "IDENTITY_BODY").toBe(BUNDLE);
       expect(identity.headers.get("cache-control"), "IDENTITY_KEEPS_POLICY").toBe(cache);
@@ -78,7 +92,10 @@ describe("staticImmutablePrefix validation", () => {
   test.each(["/", "assets/", "/assets"])("refuses %p before creating anything", async (prefix) => {
     // No config is passed: a check that ran later would fail on the missing
     // managed storage instead of naming the prefix.
-    await expect(createApp({ staticImmutablePrefix: prefix }), `PREFIX_REFUSED ${prefix}`).rejects.toThrow("staticImmutablePrefix must start and end with \"/\"");
+    await expect(
+      createApp({ staticImmutablePrefix: prefix }),
+      `PREFIX_REFUSED ${prefix}`,
+    ).rejects.toThrow('staticImmutablePrefix must start and end with "/"');
   });
 
   test("is accepted without staticRoot and has no effect", async () => {
@@ -88,6 +105,8 @@ describe("staticImmutablePrefix validation", () => {
       await response.arrayBuffer();
       expect(response.status, "NO_STATIC_ROUTE").toBe(404);
       expect(response.headers.get("cache-control"), "NO_STATIC_POLICY").toBeNull();
-    } finally { await app.teardown(); }
+    } finally {
+      await app.teardown();
+    }
   });
 });

@@ -1,9 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import type { ServerMessage } from "@schlessera/brain-ui-sdk/protocol";
-import type {
-  AgentBackend,
-  FollowUpRequest,
-} from "@schlessera/brain-ui-sdk/server";
+import type { AgentBackend, FollowUpRequest } from "@schlessera/brain-ui-sdk/server";
 import { resultFrame } from "./helpers/fake-backend";
 import { fakeClient } from "./helpers/fake-socket";
 import {
@@ -51,7 +48,12 @@ function makeFakeBackend(caps: { concurrentSessions: boolean; followUp: boolean 
     async startTurn(req) {
       const sessionId = req.sessionId ?? `s${++counter}`;
       startCalls.push({ sessionId, isNew: !req.sessionId });
-      req.bridge.emit({ type: "session_info", sessionId, isNew: !req.sessionId, providerId: "default" });
+      req.bridge.emit({
+        type: "session_info",
+        sessionId,
+        isNew: !req.sessionId,
+        providerId: "default",
+      });
       let resolveDone!: () => void;
       const done = new Promise<void>((r) => {
         resolveDone = r;
@@ -70,7 +72,7 @@ function makeFakeBackend(caps: { concurrentSessions: boolean; followUp: boolean 
           req.bridge.emit({ type: "status", status: "cancelled", sessionId });
           resolveDone();
         },
-        { once: true }
+        { once: true },
       );
       await done;
     },
@@ -92,9 +94,7 @@ function makeFakeBackend(caps: { concurrentSessions: boolean; followUp: boolean 
   return { backend, controls, startCalls, followUpCalls };
 }
 
-
-const sid = (f: ServerMessage): string | undefined =>
-  (f as { sessionId?: string }).sessionId;
+const sid = (f: ServerMessage): string | undefined => (f as { sessionId?: string }).sessionId;
 
 describe("parallel sessions (ws handler)", () => {
   beforeEach(() => {
@@ -125,8 +125,12 @@ describe("parallel sessions (ws handler)", () => {
     controls.get(sidB)!.finish();
     await waitFor(() => !isTurnActive());
 
-    const aTexts = sent.filter((f) => f.type === "text_delta" && sid(f) === sidA).map((f) => (f as { text: string }).text);
-    const bTexts = sent.filter((f) => f.type === "text_delta" && sid(f) === sidB).map((f) => (f as { text: string }).text);
+    const aTexts = sent
+      .filter((f) => f.type === "text_delta" && sid(f) === sidA)
+      .map((f) => (f as { text: string }).text);
+    const bTexts = sent
+      .filter((f) => f.type === "text_delta" && sid(f) === sidB)
+      .map((f) => (f as { text: string }).text);
     expect(aTexts).toEqual(["a1", "a2"]);
     expect(bTexts).toEqual(["b1"]);
     expect(sent.filter((f) => f.type === "result").length).toBe(2);
@@ -146,7 +150,9 @@ describe("parallel sessions (ws handler)", () => {
     await waitFor(() => controls.size === 2);
 
     await handleClientMessage(ws, { type: "chat_message", text: "C" });
-    const limit = sent.find((f) => f.type === "error" && (f as { code: string }).code === "SESSION_LIMIT");
+    const limit = sent.find(
+      (f) => f.type === "error" && (f as { code: string }).code === "SESSION_LIMIT",
+    );
     expect(limit).toBeDefined();
     expect((limit as { message: string }).message).toContain("max 2");
     expect(controls.size).toBe(2); // C never started
@@ -167,7 +173,12 @@ describe("parallel sessions (ws handler)", () => {
 
     // A message to the running session is queued (not a new session).
     await handleClientMessage(ws, { type: "chat_message", text: "follow", sessionId: sidA });
-    expect(sent.some((f) => f.type === "status" && (f as { status: string }).status === "queued" && sid(f) === sidA)).toBe(true);
+    expect(
+      sent.some(
+        (f) =>
+          f.type === "status" && (f as { status: string }).status === "queued" && sid(f) === sidA,
+      ),
+    ).toBe(true);
     expect(followUpCalls).toHaveLength(0); // no followUp method on this backend
 
     // Finishing the first turn auto-starts the queued follow-up as the next turn.
@@ -196,7 +207,9 @@ describe("parallel sessions (ws handler)", () => {
     await waitFor(() => followUpCalls.length === 1);
     expect(followUpCalls[0]).toMatchObject({ sessionId: sidA, prompt: "live follow" });
     // No queued status when the backend follows up live.
-    expect(sent.some((f) => f.type === "status" && (f as { status: string }).status === "queued")).toBe(false);
+    expect(
+      sent.some((f) => f.type === "status" && (f as { status: string }).status === "queued"),
+    ).toBe(false);
   });
 
   test("follow-up (followUp:true): after the turn's result it queues instead, then auto-starts", async () => {
@@ -217,7 +230,12 @@ describe("parallel sessions (ws handler)", () => {
     controls.get(sidA)!.emit(resultFrame(sidA, { outcome: undefined }));
     await handleClientMessage(ws, { type: "chat_message", text: "just after", sessionId: sidA });
     expect(followUpCalls).toHaveLength(0);
-    expect(sent.some((f) => f.type === "status" && (f as { status: string }).status === "queued" && sid(f) === sidA)).toBe(true);
+    expect(
+      sent.some(
+        (f) =>
+          f.type === "status" && (f as { status: string }).status === "queued" && sid(f) === sidA,
+      ),
+    ).toBe(true);
 
     controls.get(sidA)!.end();
     await waitFor(() => startCalls.filter((c) => c.sessionId === sidA).length === 2);
@@ -238,7 +256,12 @@ describe("parallel sessions (ws handler)", () => {
     await handleClientMessage(ws, { type: "cancel", sessionId: sidA });
     await waitFor(() => !isTurnActive());
     expect(
-      sent.some((f) => f.type === "status" && (f as { status: string }).status === "cancelled" && sid(f) === sidA)
+      sent.some(
+        (f) =>
+          f.type === "status" &&
+          (f as { status: string }).status === "cancelled" &&
+          sid(f) === sidA,
+      ),
     ).toBe(true);
   });
 
@@ -253,7 +276,9 @@ describe("parallel sessions (ws handler)", () => {
     await waitFor(() => controls.size === 2);
 
     await handleClientMessage(ws, { type: "cancel" });
-    expect(sent.some((f) => f.type === "error" && (f as { code: string }).code === "CANCEL_AMBIGUOUS")).toBe(true);
+    expect(
+      sent.some((f) => f.type === "error" && (f as { code: string }).code === "CANCEL_AMBIGUOUS"),
+    ).toBe(true);
     expect(isTurnActive()).toBe(true); // both still running
   });
 });

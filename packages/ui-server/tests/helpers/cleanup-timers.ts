@@ -2,12 +2,23 @@
 export function cleanupTimers(delay = 30_000) {
   const timeoutDescriptor = Object.getOwnPropertyDescriptor(globalThis, "setTimeout")!;
   const clearDescriptor = Object.getOwnPropertyDescriptor(globalThis, "clearTimeout")!;
-  const set = globalThis.setTimeout, clear = globalThis.clearTimeout;
+  const set = globalThis.setTimeout,
+    clear = globalThis.clearTimeout;
   const pending = new Map<object, () => void>();
   const handles: { unrefed: boolean }[] = [];
-  globalThis.setTimeout = ((callback: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) => {
+  globalThis.setTimeout = ((
+    callback: (...args: unknown[]) => void,
+    ms?: number,
+    ...args: unknown[]
+  ) => {
     if (ms !== delay) return set(callback, ms, ...args);
-    const handle = { unrefed: false, unref() { this.unrefed = true; return this; } };
+    const handle = {
+      unrefed: false,
+      unref() {
+        this.unrefed = true;
+        return this;
+      },
+    };
     handles.push(handle);
     pending.set(handle, () => callback(...args));
     return handle;
@@ -17,7 +28,8 @@ export function cleanupTimers(delay = 30_000) {
     else clear(handle);
   }) as typeof clearTimeout;
   return {
-    pending, handles,
+    pending,
+    handles,
     fire() {
       for (const [handle, callback] of [...pending]) {
         if (!pending.delete(handle)) continue;

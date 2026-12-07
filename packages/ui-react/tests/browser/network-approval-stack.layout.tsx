@@ -7,8 +7,13 @@ import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import { ChatApprovalStack } from "../../src/components/chat/approval-stack.js";
 
-let renderer: Root | undefined, root: BrainUiRoot | undefined, host: HTMLDivElement | undefined, styles: HTMLStyleElement;
-let viewport: { width: number; height: number }, outer: { width: number; height: number }, themeBefore: string | undefined;
+let renderer: Root | undefined,
+  root: BrainUiRoot | undefined,
+  host: HTMLDivElement | undefined,
+  styles: HTMLStyleElement;
+let viewport: { width: number; height: number },
+  outer: { width: number; height: number },
+  themeBefore: string | undefined;
 
 beforeEach(() => {
   viewport = { width: innerWidth, height: innerHeight };
@@ -33,7 +38,10 @@ afterEach(async () => {
   if (outer) await commands.formViewport(outer.width - 100, outer.height - 120);
 });
 
-function offer(hostName: string, overrides: Partial<NetworkApprovalOffer> = {}): NetworkApprovalOffer {
+function offer(
+  hostName: string,
+  overrides: Partial<NetworkApprovalOffer> = {},
+): NetworkApprovalOffer {
   return {
     transport: "http",
     scheme: "https",
@@ -69,7 +77,7 @@ for (const width of [320, 1280]) {
           origin: "https://harbor-dispatch.odysseus.example:443",
           revision: "rev-1",
           network: offer("harbor-dispatch.odysseus.example"),
-        }
+        },
       );
       chat.requestToolApproval(
         "ithaca",
@@ -85,11 +93,14 @@ for (const width of [320, 1280]) {
           origin: "https://pylos.example:443",
           revision: "rev-2",
           network: offer("pylos.example"),
-        }
+        },
       );
 
       const sent: ClientMessage[] = [];
-      const send = (msg: ClientMessage) => { sent.push(msg); return true; };
+      const send = (msg: ClientMessage) => {
+        sent.push(msg);
+        return true;
+      };
 
       host = document.createElement("div");
       host.style.cssText = `width:${width}px;height:900px;display:flex;flex-direction:column;justify-content:flex-end;background:var(--bk-color-canvas);color:var(--bk-color-ink);overflow:hidden;box-sizing:border-box;`;
@@ -99,10 +110,13 @@ for (const width of [320, 1280]) {
         renderer!.render(
           <BrainUiProvider root={root!}>
             <ChatApprovalStack send={send} armingMs={120} />
-            <div data-test-composer="" style={{ padding: "8px 16px", borderTop: "1px solid var(--bk-color-edge)" }}>
+            <div
+              data-test-composer=""
+              style={{ padding: "8px 16px", borderTop: "1px solid var(--bk-color-edge)" }}
+            >
               <textarea aria-label="Message composer" style={{ width: "100%", height: "44px" }} />
             </div>
-          </BrainUiProvider>
+          </BrainUiProvider>,
         );
       });
 
@@ -120,11 +134,15 @@ for (const width of [320, 1280]) {
       const cards = [...host.querySelectorAll<HTMLElement>("[data-kit-network-approval-card]")];
       expect(cards).toHaveLength(2);
       for (const card of cards) {
-        expect(card.scrollWidth, "NO_HORIZONTAL_OVERFLOW").toBeLessThanOrEqual(card.clientWidth + 1);
+        expect(card.scrollWidth, "NO_HORIZONTAL_OVERFLOW").toBeLessThanOrEqual(
+          card.clientWidth + 1,
+        );
         const buttons = [...card.querySelectorAll<HTMLElement>('[role="button"]')];
         expect(buttons.length).toBeGreaterThanOrEqual(2);
         for (const btn of buttons) {
-          expect(btn.getBoundingClientRect().height, "TOUCH_TARGET_44PX").toBeGreaterThanOrEqual(44);
+          expect(btn.getBoundingClientRect().height, "TOUCH_TARGET_44PX").toBeGreaterThanOrEqual(
+            44,
+          );
         }
       }
 
@@ -135,7 +153,12 @@ for (const width of [320, 1280]) {
           "ithaca",
           "net-1",
           "Network",
-          { host: "harbor-dispatch.odysseus.example", port: 443, method: "GET", protocol: "https:" },
+          {
+            host: "harbor-dispatch.odysseus.example",
+            port: 443,
+            method: "GET",
+            protocol: "https:",
+          },
           "Allow GET to harbor-dispatch.odysseus.example after web_fetch and inbox_content?",
           "command",
           false,
@@ -145,32 +168,49 @@ for (const width of [320, 1280]) {
             origin: "https://harbor-dispatch.odysseus.example:443",
             revision: "rev-1b",
             network: offer("harbor-dispatch.odysseus.example"),
-          }
+          },
         );
       });
 
-      const firstCard = host.querySelector<HTMLElement>('[data-network-approval-group="https://harbor-dispatch.odysseus.example:443"] [data-kit-network-approval-card]')!;
+      const firstCard = host.querySelector<HTMLElement>(
+        '[data-network-approval-group="https://harbor-dispatch.odysseus.example:443"] [data-kit-network-approval-card]',
+      )!;
       expect(firstCard.dataset.networkState, "UPDATED_CARD_STARTS_ARMED").toBe("armed");
-      expect(firstCard.querySelector("[data-kit-update-notice]"), "UPDATE_NOTICE_PRESENT_WHILE_ARMED").not.toBeNull();
-      const armedBoxes = [...firstCard.querySelectorAll<HTMLElement>('[role="button"]')].map((el) => {
-        const r = el.getBoundingClientRect();
-        return { top: r.top, height: r.height };
-      });
+      expect(
+        firstCard.querySelector("[data-kit-update-notice]"),
+        "UPDATE_NOTICE_PRESENT_WHILE_ARMED",
+      ).not.toBeNull();
+      const armedBoxes = [...firstCard.querySelectorAll<HTMLElement>('[role="button"]')].map(
+        (el) => {
+          const r = el.getBoundingClientRect();
+          return { top: r.top, height: r.height };
+        },
+      );
 
       // Wait for the 120ms arming window to finish (`armed` -> `updated`).
       await expect.poll(() => firstCard.dataset.networkState, { timeout: 2000 }).toBe("updated");
-      const updatedBoxes = [...firstCard.querySelectorAll<HTMLElement>('[role="button"]')].map((el) => {
-        const r = el.getBoundingClientRect();
-        return { top: r.top, height: r.height };
-      });
+      const updatedBoxes = [...firstCard.querySelectorAll<HTMLElement>('[role="button"]')].map(
+        (el) => {
+          const r = el.getBoundingClientRect();
+          return { top: r.top, height: r.height };
+        },
+      );
       expect(updatedBoxes).toHaveLength(armedBoxes.length);
       for (let i = 0; i < armedBoxes.length; i++) {
-        expect(Math.abs(updatedBoxes[i]!.top - armedBoxes[i]!.top), "ZERO_VERTICAL_LAYOUT_SHIFT_ON_ARM_END").toBeLessThanOrEqual(0.5);
-        expect(Math.abs(updatedBoxes[i]!.height - armedBoxes[i]!.height), "ZERO_HEIGHT_SHIFT_ON_ARM_END").toBeLessThanOrEqual(0.5);
+        expect(
+          Math.abs(updatedBoxes[i]!.top - armedBoxes[i]!.top),
+          "ZERO_VERTICAL_LAYOUT_SHIFT_ON_ARM_END",
+        ).toBeLessThanOrEqual(0.5);
+        expect(
+          Math.abs(updatedBoxes[i]!.height - armedBoxes[i]!.height),
+          "ZERO_HEIGHT_SHIFT_ON_ARM_END",
+        ).toBeLessThanOrEqual(0.5);
       }
 
       // Keyboard shortcut `a` on the focused group sends narrowest choice (`once`).
-      const groupEl = host.querySelector<HTMLElement>('[data-network-approval-group="https://harbor-dispatch.odysseus.example:443"]')!;
+      const groupEl = host.querySelector<HTMLElement>(
+        '[data-network-approval-group="https://harbor-dispatch.odysseus.example:443"]',
+      )!;
       groupEl.focus();
       await userEvent.keyboard("a");
       await expect.poll(() => sent.length).toBe(1);
@@ -204,7 +244,7 @@ test("320px phone soft-keyboard shrink collapses stack and keeps Composer uncove
     false,
     "turn-1",
     undefined,
-    { origin: "https://ithaca.example:443", revision: "rev-kb", network: offer("ithaca.example") }
+    { origin: "https://ithaca.example:443", revision: "rev-kb", network: offer("ithaca.example") },
   );
 
   const realVV = Object.getOwnPropertyDescriptor(window, "visualViewport");
@@ -213,25 +253,35 @@ test("320px phone soft-keyboard shrink collapses stack and keeps Composer uncove
   Object.defineProperty(window, "visualViewport", {
     configurable: true,
     value: {
-      get height() { return vvHeight; },
-      addEventListener: (_e: string, cb: () => void) => { listeners.add(cb); },
-      removeEventListener: (_e: string, cb: () => void) => { listeners.delete(cb); },
+      get height() {
+        return vvHeight;
+      },
+      addEventListener: (_e: string, cb: () => void) => {
+        listeners.add(cb);
+      },
+      removeEventListener: (_e: string, cb: () => void) => {
+        listeners.delete(cb);
+      },
     },
   });
 
   try {
     host = document.createElement("div");
-    host.style.cssText = "width:320px;height:360px;display:flex;flex-direction:column;justify-content:flex-end;background:var(--bk-color-canvas);color:var(--bk-color-ink);";
+    host.style.cssText =
+      "width:320px;height:360px;display:flex;flex-direction:column;justify-content:flex-end;background:var(--bk-color-canvas);color:var(--bk-color-ink);";
     document.body.append(host);
     renderer = createRoot(host);
     flushSync(() => {
       renderer!.render(
         <BrainUiProvider root={root!}>
           <ChatApprovalStack send={() => true} armingMs={0} />
-          <div data-test-composer="" style={{ padding: "8px 16px", borderTop: "1px solid var(--bk-color-edge)" }}>
+          <div
+            data-test-composer=""
+            style={{ padding: "8px 16px", borderTop: "1px solid var(--bk-color-edge)" }}
+          >
             <textarea aria-label="Message composer" style={{ width: "100%", height: "44px" }} />
           </div>
-        </BrainUiProvider>
+        </BrainUiProvider>,
       );
     });
 
@@ -244,8 +294,12 @@ test("320px phone soft-keyboard shrink collapses stack and keeps Composer uncove
     const stack = host.querySelector<HTMLElement>("[data-kit-approval-stack]")!;
     expect(stack.dataset.collapsed, "STACK_COLLAPSED_ON_MOBILE_KEYBOARD").toBe("true");
     const stackRect = stack.getBoundingClientRect();
-    const composerRect = host.querySelector<HTMLElement>("[data-test-composer]")!.getBoundingClientRect();
-    expect(stackRect.bottom, "COLLAPSED_BAR_DOES_NOT_COVER_COMPOSER").toBeLessThanOrEqual(composerRect.top + 1);
+    const composerRect = host
+      .querySelector<HTMLElement>("[data-test-composer]")!
+      .getBoundingClientRect();
+    expect(stackRect.bottom, "COLLAPSED_BAR_DOES_NOT_COVER_COMPOSER").toBeLessThanOrEqual(
+      composerRect.top + 1,
+    );
     expect(composerRect.bottom, "COMPOSER_VISIBLE_ABOVE_KEYBOARD").toBeLessThanOrEqual(360 + 1);
   } finally {
     if (realVV) Object.defineProperty(window, "visualViewport", realVV);

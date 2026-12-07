@@ -33,8 +33,7 @@ const patch = (value: Record<string, unknown> = {}) =>
     id: fixture!.id,
     patch: value,
   }) as Promise<Witness>;
-const button = (name: string) =>
-  page.getByRole("button", { name, exact: true });
+const button = (name: string) => page.getByRole("button", { name, exact: true });
 async function scene(width: number) {
   await page.viewport(width, 900);
   fixture = (await commands.storageServer({ op: "start" })) as typeof fixture;
@@ -55,17 +54,22 @@ async function scene(width: number) {
     renderer!.render(
       <BrainUiProvider root={ui!}>
         <StorageTab active />
-      </BrainUiProvider>
-    )
+      </BrainUiProvider>,
+    ),
   );
-  await expect.poll(() => page.getByRole("table", { name: /^Contents of / }).elements().length).toBe(1);
-  await expect.poll(() => host!.querySelector("[data-storage-banner]")?.textContent).toContain(" is Very low");
-  expect(host!.querySelector("[data-storage-scenario-range]"), "STORAGE_HTTP_INSUFFICIENT_HISTORY_NO_RANGE").toBeNull();
+  await expect
+    .poll(() => page.getByRole("table", { name: /^Contents of / }).elements().length)
+    .toBe(1);
+  await expect
+    .poll(() => host!.querySelector("[data-storage-banner]")?.textContent)
+    .toContain(" is Very low");
+  expect(
+    host!.querySelector("[data-storage-scenario-range]"),
+    "STORAGE_HTTP_INSUFFICIENT_HISTORY_NO_RANGE",
+  ).toBeNull();
   await button("Find large files").click();
   const inspect = page.getByRole("button", { name: /^chart\.pdf, .*inspect$/ });
-  await expect
-    .poll(() => inspect.elements().length)
-    .toBe(1);
+  await expect.poll(() => inspect.elements().length).toBe(1);
   await inspect.click();
   await expect
     .poll(() => button("Select file").element().getAttribute("aria-disabled"))
@@ -100,9 +104,7 @@ for (const width of [320, 1280])
       .toContain("1 restored");
     const restored = await patch();
     expect(restored.exists).toBe(true);
-    expect(restored.hash, "STORAGE_BROWSER_EXACT_RESTORED_BYTES").toBe(
-      initial.originalHash
-    );
+    expect(restored.hash, "STORAGE_BROWSER_EXACT_RESTORED_BYTES").toBe(initial.originalHash);
     expect(restored.confirms).toBe(2);
   }, 30000);
 test("Storage HTTP rechecks a file changed after the visible review", async () => {

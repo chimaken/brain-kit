@@ -95,17 +95,20 @@ describe("on the socket", () => {
     const ws = fakeSocket();
 
     for (let i = 0; i < 6; i++) {
-      handlers.onMessage({ data: JSON.stringify({ type: "cancel", sessionId: "s1" }) } as MessageEvent, ws);
+      handlers.onMessage(
+        { data: JSON.stringify({ type: "cancel", sessionId: "s1" }) } as MessageEvent,
+        ws,
+      );
     }
 
-    const refusals = ws.sent
-      .map((s) => JSON.parse(s))
-      .filter((m) => m.code === "RATE_LIMITED");
+    const refusals = ws.sent.map((s) => JSON.parse(s)).filter((m) => m.code === "RATE_LIMITED");
     expect(refusals.length).toBe(4);
-    expect(observability.metrics.value("ws.frames.dropped", {
-      reason: "rate_limited",
-      direction: "inbound",
-    })).toBe(4);
+    expect(
+      observability.metrics.value("ws.frames.dropped", {
+        reason: "rate_limited",
+        direction: "inbound",
+      }),
+    ).toBe(4);
     db.close();
   });
 
@@ -116,7 +119,10 @@ describe("on the socket", () => {
     const { db, handlers } = setup({ ratePerSecond: 1, burst: 1 });
     const ws = fakeSocket();
 
-    handlers.onMessage({ data: JSON.stringify({ type: "cancel", sessionId: "s" }) } as MessageEvent, ws);
+    handlers.onMessage(
+      { data: JSON.stringify({ type: "cancel", sessionId: "s" }) } as MessageEvent,
+      ws,
+    );
     handlers.onMessage({ data: "{not json" } as MessageEvent, ws);
 
     expect(JSON.parse(ws.sent[ws.sent.length - 1]).code).toBe("RATE_LIMITED");
@@ -146,7 +152,10 @@ describe("on the socket", () => {
     const { db, handlers } = setup();
     const ws = fakeSocket();
     for (let i = 0; i < 200; i++) {
-      handlers.onMessage({ data: JSON.stringify({ type: "cancel", sessionId: "s" }) } as MessageEvent, ws);
+      handlers.onMessage(
+        { data: JSON.stringify({ type: "cancel", sessionId: "s" }) } as MessageEvent,
+        ws,
+      );
     }
     expect(ws.sent.some((s) => JSON.parse(s).code === "RATE_LIMITED")).toBe(false);
     db.close();
@@ -161,7 +170,7 @@ describe("on the socket", () => {
     for (let i = 0; i < 40; i++) {
       handlers.onMessage(
         { data: JSON.stringify({ type: "cancel", sessionId: `s${i}` }) } as MessageEvent,
-        ws
+        ws,
       );
     }
     expect(ws.sent.some((s) => JSON.parse(s).code === "RATE_LIMITED")).toBe(false);

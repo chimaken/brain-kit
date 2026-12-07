@@ -9,7 +9,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { AgentBackend, BackendBridge } from "@schlessera/brain-ui-sdk/server";
 
 import { createStaticBackendRegistry } from "../src/agent/backend";
-import { createActivityStore, type ActivityStore, type AwaitableActivityStore } from "../src/activity/store";
+import {
+  createActivityStore,
+  type ActivityStore,
+  type AwaitableActivityStore,
+} from "../src/activity/store";
 import { ACTIVITY_WRITE_METHODS } from "../src/activity/store-writes";
 import { createActivityStream, type ActivityStream } from "../src/activity/stream";
 import { createUiDb } from "../src/db/client";
@@ -57,7 +61,10 @@ function setup(
     capabilities?: Partial<AgentBackend["capabilities"]>;
     followUp?: AgentBackend["followUp"];
   } = {},
-  hostOptions: { toolPermissions?: ToolPermissions; writes?: (store: ActivityStore) => AwaitableActivityStore } = {}
+  hostOptions: {
+    toolPermissions?: ToolPermissions;
+    writes?: (store: ActivityStore) => AwaitableActivityStore;
+  } = {},
 ): Setup {
   const db = createUiDb(":memory:");
   const observability = createRecordingObservability();
@@ -73,9 +80,7 @@ function setup(
     catalog: createSessionCatalog(() => db),
     observability,
     activity: { store: hostOptions.writes?.(store) ?? store, stream },
-    ...(hostOptions.toolPermissions
-      ? { toolPermissions: hostOptions.toolPermissions }
-      : {}),
+    ...(hostOptions.toolPermissions ? { toolPermissions: hostOptions.toolPermissions } : {}),
   });
   return { db, store, stream, host, handlers: createWsHandlers(host, testPrincipal()) };
 }
@@ -114,15 +119,30 @@ function heldWrites(store: ActivityStore) {
   const queued: (() => void)[] = [];
   const view = Object.create(store) as AwaitableActivityStore;
   for (const name of ACTIVITY_WRITE_METHODS) {
-    Object.defineProperty(view, name, { value: (...args: unknown[]) => new Promise((resolve, reject) => {
-      const commit = () => { try { resolve(Reflect.apply(store[name] as (...values: unknown[]) => unknown, store, args)); } catch (error) { reject(error); } };
-      if (holding || queued.length) queued.push(commit); else commit();
-    }) });
+    Object.defineProperty(view, name, {
+      value: (...args: unknown[]) =>
+        new Promise((resolve, reject) => {
+          const commit = () => {
+            try {
+              resolve(Reflect.apply(store[name] as (...values: unknown[]) => unknown, store, args));
+            } catch (error) {
+              reject(error);
+            }
+          };
+          if (holding || queued.length) queued.push(commit);
+          else commit();
+        }),
+    });
   }
   return {
     view,
-    hold() { holding = true; },
-    release() { holding = false; for (const commit of queued.splice(0)) commit(); },
+    hold() {
+      holding = true;
+    },
+    release() {
+      holding = false;
+      for (const commit of queued.splice(0)) commit();
+    },
     pending: () => queued.length,
   };
 }
@@ -150,16 +170,21 @@ describe("activity stream over the ws path", () => {
     // arrives as deltas.
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
-      ws
+      ws,
     );
     await until(() => ws.frames().some((f) => f.type === "result"));
     await until(() =>
-      ws.frames().some((f) => f.type === "activity_delta" && f.span?.outcome === "success" && f.span?.kind === "turn")
+      ws
+        .frames()
+        .some(
+          (f) =>
+            f.type === "activity_delta" && f.span?.outcome === "success" && f.span?.kind === "turn",
+        ),
     );
 
     const deltas = ws.frames().filter((f) => f.type === "activity_delta");
     // Ordered, gapless seq per run.
-    const seqs = deltas.filter(d => !d.lifecycle).map((d) => d.seq);
+    const seqs = deltas.filter((d) => !d.lifecycle).map((d) => d.seq);
     expect(seqs).toEqual(Array.from({ length: seqs.length }, (_, index) => index + 1));
     const kinds = deltas.filter((d) => d.span).map((d) => d.span.kind);
     expect(kinds).toContain("turn");
@@ -185,7 +210,7 @@ describe("activity stream over the ws path", () => {
     s.handlers.onOpen(undefined as never, ws);
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
-      ws
+      ws,
     );
     await until(() => ws.frames().some((f) => f.type === "result"));
     expect(ws.frames().filter((f) => f.type.startsWith("activity_"))).toHaveLength(0);
@@ -228,7 +253,7 @@ describe("activity stream over the ws path", () => {
 
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "first" }) } as MessageEvent,
-      initiator
+      initiator,
     );
     await until(() => s.host.coordinator.bySession.has("sess-follow"));
     followerHandlers.onMessage(
@@ -239,11 +264,9 @@ describe("activity stream over the ws path", () => {
           sessionId: "sess-follow",
         }),
       } as MessageEvent,
-      follower
+      follower,
     );
-    await until(() =>
-      follower.frames().some((f) => f.type === "status" && f.status === "queued")
-    );
+    await until(() => follower.frames().some((f) => f.type === "status" && f.status === "queued"));
     releaseFirst();
     await until(() => initiator.frames().filter((f) => f.type === "result").length === 2);
 
@@ -278,7 +301,7 @@ describe("activity stream over the ws path", () => {
         followUp: async ({ prompt }) => {
           followUps.push(prompt);
         },
-      }
+      },
     );
     cleanup = () => {
       s.stream.close();
@@ -292,7 +315,7 @@ describe("activity stream over the ws path", () => {
 
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "first" }) } as MessageEvent,
-      initiator
+      initiator,
     );
     await until(() => s.host.coordinator.bySession.has("sess-live-follow"));
     followerHandlers.onMessage(
@@ -303,7 +326,7 @@ describe("activity stream over the ws path", () => {
           sessionId: "sess-live-follow",
         }),
       } as MessageEvent,
-      follower
+      follower,
     );
     await until(() => followUps.length === 1);
 
@@ -313,7 +336,7 @@ describe("activity stream over the ws path", () => {
       expect.objectContaining({
         eventType: "follow_up",
         payload: { principalId: "principal-b" },
-      })
+      }),
     );
 
     releaseTurn();
@@ -339,12 +362,12 @@ describe("activity stream over the ws path", () => {
 
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
-      initiator
+      initiator,
     );
     await until(() => s.host.coordinator.bySession.has("sess-cancel"));
     responderHandlers.onMessage(
       { data: JSON.stringify({ type: "cancel", sessionId: "sess-cancel" }) } as MessageEvent,
-      responder
+      responder,
     );
     await until(() => s.host.coordinator.running.size === 0);
 
@@ -355,7 +378,7 @@ describe("activity stream over the ws path", () => {
       expect.objectContaining({
         eventType: "turn_cancelled",
         payload: { principalId: "principal-b" },
-      })
+      }),
     );
   });
 
@@ -386,24 +409,28 @@ describe("activity stream over the ws path", () => {
           sessionId: "sess-startup-cancel",
         }),
       } as MessageEvent,
-      initiator
+      initiator,
     );
     await until(() => billingCalls === 1);
     responderHandlers.onMessage(
       {
         data: JSON.stringify({ type: "cancel", sessionId: "sess-startup-cancel" }),
       } as MessageEvent,
-      responder
+      responder,
     );
-    await until(
-      () => s.host.coordinator.bySession.get("sess-startup-cancel")?.cancelled === true
-    );
+    await until(() => s.host.coordinator.bySession.get("sess-startup-cancel")?.cancelled === true);
     billing.resolve();
     await until(() => s.host.coordinator.running.size === 0);
 
     const lifecycle = s.store.lifecycles()[0]!;
-    expect(lifecycle).toMatchObject({outcome:"cancelled",backendRunId:null,firstFrameAt:null});
-    expect(lifecycle.hostEvents).toContainEqual(expect.objectContaining({principalId:"principal-b",kind:"turn_cancelled"}));
+    expect(lifecycle).toMatchObject({
+      outcome: "cancelled",
+      backendRunId: null,
+      firstFrameAt: null,
+    });
+    expect(lifecycle.hostEvents).toContainEqual(
+      expect.objectContaining({ principalId: "principal-b", kind: "turn_cancelled" }),
+    );
     expect(s.store.snapshotRun(lifecycle.turnId)).toBeNull();
   });
 
@@ -434,21 +461,23 @@ describe("activity stream over the ws path", () => {
           sessionId: "sess-sessionless-cancel",
         }),
       } as MessageEvent,
-      initiator
+      initiator,
     );
     await until(() => billingCalls === 1);
     responderHandlers.onMessage(
       { data: JSON.stringify({ type: "cancel" }) } as MessageEvent,
-      responder
+      responder,
     );
     await until(
-      () => s.host.coordinator.bySession.get("sess-sessionless-cancel")?.cancelled === true
+      () => s.host.coordinator.bySession.get("sess-sessionless-cancel")?.cancelled === true,
     );
     billing.resolve();
     await until(() => s.host.coordinator.running.size === 0);
 
     const lifecycle = s.store.lifecycles()[0]!;
-    expect(lifecycle.hostEvents).toContainEqual(expect.objectContaining({principalId:"principal-b",kind:"turn_cancelled"}));
+    expect(lifecycle.hostEvents).toContainEqual(
+      expect.objectContaining({ principalId: "principal-b", kind: "turn_cancelled" }),
+    );
     expect(lifecycle.backendRunId).toBeNull();
     expect(s.store.snapshotRun(lifecycle.turnId)).toBeNull();
   });
@@ -463,7 +492,7 @@ describe("activity stream over the ws path", () => {
     s.handlers.onOpen(undefined as never, ws);
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
-      ws
+      ws,
     );
     await until(() => ws.frames().some((f) => f.type === "result"));
     await until(() => s.store.openRootSpans().length === 0);
@@ -475,11 +504,16 @@ describe("activity stream over the ws path", () => {
     expect(snapshot.highWaterSeq[runId]).toBeGreaterThan(0);
     expect(snapshot.spans.length).toBeGreaterThanOrEqual(2);
     expect(snapshot.spans.find((span: any) => span.kind === "turn")!.principalId).toBe(
-      "test-principal"
+      "test-principal",
     );
     // Everything the store holds for the run is at or below the high-water:
     // nothing can arrive later that the snapshot did not already cover.
-    const maxSeq = Math.max(...s.store.changesSince(0).filter((c) => c.runId === runId).map((c) => c.seq));
+    const maxSeq = Math.max(
+      ...s.store
+        .changesSince(0)
+        .filter((c) => c.runId === runId)
+        .map((c) => c.seq),
+    );
     expect(snapshot.highWaterSeq[runId]).toBe(maxSeq);
     s.stream.pump();
     expect(late.frames().filter((f) => f.type === "activity_delta")).toHaveLength(0);
@@ -519,7 +553,7 @@ describe("activity stream over the ws path", () => {
     await responderHandlers.onOpen(undefined as never, responder);
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
-      ws
+      ws,
     );
     await until(() => ws.frames().some((f) => f.type === "tool_approval_request"));
     const req = ws.frames().find((f) => f.type === "tool_approval_request");
@@ -532,7 +566,7 @@ describe("activity stream over the ws path", () => {
           turnId: req.turnId,
         }),
       } as MessageEvent,
-      responder
+      responder,
     );
     await until(() => ws.frames().some((f) => f.type === "result"));
     expect(denied).toBe("deny");
@@ -549,7 +583,7 @@ describe("activity stream over the ws path", () => {
           decision: "deny",
           requestKind: "tool",
         },
-      })
+      }),
     );
   });
 
@@ -594,10 +628,11 @@ describe("activity stream over the ws path", () => {
 
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
-      initiator
+      initiator,
     );
     await until(
-      () => initiator.frames().filter((frame) => frame.type === "tool_approval_request").length === 1
+      () =>
+        initiator.frames().filter((frame) => frame.type === "tool_approval_request").length === 1,
     );
     const first = initiator.frames().find((frame) => frame.type === "tool_approval_request");
     handlersB.onMessage(
@@ -608,10 +643,11 @@ describe("activity stream over the ws path", () => {
           turnId: first.turnId,
         }),
       } as MessageEvent,
-      responderB
+      responderB,
     );
     await until(
-      () => initiator.frames().filter((frame) => frame.type === "tool_approval_request").length === 2
+      () =>
+        initiator.frames().filter((frame) => frame.type === "tool_approval_request").length === 2,
     );
     const second = initiator
       .frames()
@@ -625,7 +661,7 @@ describe("activity stream over the ws path", () => {
           turnId: second.turnId,
         }),
       } as MessageEvent,
-      responderC
+      responderC,
     );
     await until(() => initiator.frames().some((frame) => frame.type === "result"));
 
@@ -646,33 +682,35 @@ describe("activity stream over the ws path", () => {
     const granted = new Set<string>();
     const s = setup(
       async ({ bridge }) => {
-      bridge.emit({ type: "session_info", sessionId: "sess-affirmative", isNew: true });
-      for (const toolUseId of ["t-ordinary", "t-always"]) {
-        bridge.emit({ type: "tool_use_start", toolUseId, toolName: "Write" });
-        await bridge.requestPermission({
-          toolUseId,
-          toolName: "Write",
-          input: { path: "/tmp/example" },
-          kind: "tool",
+        bridge.emit({ type: "session_info", sessionId: "sess-affirmative", isNew: true });
+        for (const toolUseId of ["t-ordinary", "t-always"]) {
+          bridge.emit({ type: "tool_use_start", toolUseId, toolName: "Write" });
+          await bridge.requestPermission({
+            toolUseId,
+            toolName: "Write",
+            input: { path: "/tmp/example" },
+            kind: "tool",
+          });
+          bridge.emit({ type: "tool_result", toolUseId, output: "ok", isError: false });
+        }
+        bridge.emit({
+          type: "result",
+          sessionId: "sess-affirmative",
+          outcome: "success",
+          durationMs: 1,
+          numTurns: 1,
+          isError: false,
         });
-        bridge.emit({ type: "tool_result", toolUseId, output: "ok", isError: false });
-      }
-      bridge.emit({
-        type: "result",
-        sessionId: "sess-affirmative",
-        outcome: "success",
-        durationMs: 1,
-        numTurns: 1,
-        isError: false,
-      });
       },
       {},
       {
         toolPermissions: {
           isAutoAllowed: (name) => granted.has(name),
-          add: (name) => { granted.add(name); },
+          add: (name) => {
+            granted.add(name);
+          },
         },
-      }
+      },
     );
     cleanup = () => {
       s.stream.close();
@@ -686,10 +724,11 @@ describe("activity stream over the ws path", () => {
 
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
-      initiator
+      initiator,
     );
     await until(
-      () => initiator.frames().filter((frame) => frame.type === "tool_approval_request").length === 1
+      () =>
+        initiator.frames().filter((frame) => frame.type === "tool_approval_request").length === 1,
     );
     const ordinary = initiator.frames().find((frame) => frame.type === "tool_approval_request");
     responderHandlers.onMessage(
@@ -700,10 +739,11 @@ describe("activity stream over the ws path", () => {
           turnId: ordinary.turnId,
         }),
       } as MessageEvent,
-      responder
+      responder,
     );
     await until(
-      () => initiator.frames().filter((frame) => frame.type === "tool_approval_request").length === 2
+      () =>
+        initiator.frames().filter((frame) => frame.type === "tool_approval_request").length === 2,
     );
     const always = initiator
       .frames()
@@ -718,7 +758,7 @@ describe("activity stream over the ws path", () => {
           turnId: always.turnId,
         }),
       } as MessageEvent,
-      responder
+      responder,
     );
     await until(() => initiator.frames().some((frame) => frame.type === "result"));
 
@@ -774,7 +814,7 @@ describe("activity stream over the ws path", () => {
 
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
-      initiator
+      initiator,
     );
     await until(() => initiator.frames().some((frame) => frame.type === "ask_user_request"));
     const request = initiator.frames().find((frame) => frame.type === "ask_user_request");
@@ -788,15 +828,13 @@ describe("activity stream over the ws path", () => {
           turnId: request.turnId,
         }),
       } as MessageEvent,
-      responder
+      responder,
     );
     await until(() => initiator.frames().some((frame) => frame.type === "result"));
 
     expect(answers as Record<string, string> | null).toEqual({ "Continue?": "Yes" });
     const row = s.db
-      .query(
-        "SELECT payload FROM activity_events WHERE event_type = 'ask_user_response'"
-      )
+      .query("SELECT payload FROM activity_events WHERE event_type = 'ask_user_response'")
       .get() as { payload: string };
     expect(JSON.parse(row.payload).v).toEqual({ principalId: "principal-b" });
   });
@@ -830,7 +868,7 @@ describe("activity stream over the ws path", () => {
     // path is async — wait for the subscription to actually drop.
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "activity_unsubscribe", view: "index" }) } as MessageEvent,
-      ws
+      ws,
     );
     await until(() => s.stream.subscriptionCount() === 0);
     const before = ws.frames().length;
@@ -855,7 +893,7 @@ describe("activity stream over the ws path", () => {
     s.handlers.onOpen(undefined as never, opened);
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "activity_subscribe", view: "index" }) } as MessageEvent,
-      messaged
+      messaged,
     );
     await until(() => messaged.frames().some((f) => f.type === "activity_snapshot"));
     expect(s.stream.subscriptionCount()).toBe(1);
@@ -891,11 +929,11 @@ describe("activity stream over the ws path", () => {
     await survivorHandlers.onOpen(undefined as never, survivor);
     revokedHandlers.onMessage(
       { data: JSON.stringify({ type: "activity_subscribe", view: "index" }) } as MessageEvent,
-      revoked
+      revoked,
     );
     survivorHandlers.onMessage(
       { data: JSON.stringify({ type: "activity_subscribe", view: "index" }) } as MessageEvent,
-      survivor
+      survivor,
     );
     await until(() => s.stream.subscriptionCount() === 2);
 
@@ -918,7 +956,7 @@ describe("activity stream over the ws path", () => {
     expect(revoked.frames()).toHaveLength(revokedFrameCount);
     expect(survivor.frames()).toHaveLength(survivorFrameCount + 1);
     expect(survivor.frames().at(-1)).toEqual(
-      expect.objectContaining({ type: "activity_delta", runId: "survivor-run" })
+      expect.objectContaining({ type: "activity_delta", runId: "survivor-run" }),
     );
   });
 
@@ -962,7 +1000,7 @@ describe("activity stream over the ws path", () => {
     });
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "chat_message", text: "go" }) } as MessageEvent,
-      ws
+      ws,
     );
     await until(() => s.store.getSpan("sub-t1") !== null);
     // The subagent's tool span nests under the Agent call, which is a
@@ -972,17 +1010,22 @@ describe("activity stream over the ws path", () => {
 
     s.handlers.onMessage(
       { data: JSON.stringify({ type: "cancel", sessionId: "sess-1" }) } as MessageEvent,
-      ws
+      ws,
     );
     await until(() => s.store.openRootSpans().length === 0);
     expect(s.store.getSpan("agent-1")!.outcome).toBe("cancelled");
     expect(s.store.getSpan("sub-t1")!.outcome).toBe("cancelled");
-    const root = s.store
-      .changesSince(0)
-      .find((c) => c.kind === "span" && c.span.kind === "turn");
+    const root = s.store.changesSince(0).find((c) => c.kind === "span" && c.span.kind === "turn");
     expect(root && s.store.getSpan((root as any).span.spanId)!.outcome).toBe("cancelled");
     await until(() =>
-      ws.frames().some((f) => f.type === "activity_delta" && f.span?.spanId === "sub-t1" && f.span?.outcome === "cancelled")
+      ws
+        .frames()
+        .some(
+          (f) =>
+            f.type === "activity_delta" &&
+            f.span?.spanId === "sub-t1" &&
+            f.span?.outcome === "cancelled",
+        ),
     );
   });
 
@@ -991,28 +1034,56 @@ describe("activity stream over the ws path", () => {
       const finish = deferred();
       let writes!: ReturnType<typeof heldWrites>;
       const sessionId = "odysseus-ithaca";
-      const s = setup(async ({ bridge }) => {
-        bridge.emit({ type: "session_info", sessionId, isNew: true });
-        await finish.promise;
-        writes.hold();
-        bridge.emit({ type: "result", sessionId, outcome, durationMs: 1, numTurns: 1, isError: outcome === "error" });
-      }, {}, { writes: (store) => (writes = heldWrites(store)).view });
-      cleanup = () => { s.stream.close(); s.db.close(); };
+      const s = setup(
+        async ({ bridge }) => {
+          bridge.emit({ type: "session_info", sessionId, isNew: true });
+          await finish.promise;
+          writes.hold();
+          bridge.emit({
+            type: "result",
+            sessionId,
+            outcome,
+            durationMs: 1,
+            numTurns: 1,
+            isError: outcome === "error",
+          });
+        },
+        {},
+        { writes: (store) => (writes = heldWrites(store)).view },
+      );
+      cleanup = () => {
+        s.stream.close();
+        s.db.close();
+      };
       const ws = fakeSocket();
       const atIdle: ReturnType<typeof readSessionRecovery>[] = [];
       const send = ws.send;
-      ws.send = data => {
+      ws.send = (data) => {
         send(data);
         const frame = JSON.parse(data);
-        if (frame.type === "status" && frame.status === "idle" && frame.sessionId === sessionId) atIdle.push(readSessionRecovery(s.host, sessionId, testPrincipal()));
+        if (frame.type === "status" && frame.status === "idle" && frame.sessionId === sessionId)
+          atIdle.push(readSessionRecovery(s.host, sessionId, testPrincipal()));
       };
       await s.handlers.onOpen(undefined as never, ws);
-      s.handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "Plot the route home", requestId: "odysseus-return" }) } as MessageEvent, ws);
+      s.handlers.onMessage(
+        {
+          data: JSON.stringify({
+            type: "chat_message",
+            text: "Plot the route home",
+            requestId: "odysseus-return",
+          }),
+        } as MessageEvent,
+        ws,
+      );
       try {
-        await until(() => ws.frames().some(frame => frame.type === "session_info"));
+        await until(() => ws.frames().some((frame) => frame.type === "session_info"));
         finish.resolve();
-        await until(() => writes.pending() > 0 && s.host.coordinator.bySession.get(sessionId)?.startedAt === undefined);
-        const result = ws.frames().find(frame => frame.type === "result");
+        await until(
+          () =>
+            writes.pending() > 0 &&
+            s.host.coordinator.bySession.get(sessionId)?.startedAt === undefined,
+        );
+        const result = ws.frames().find((frame) => frame.type === "result");
         expect(result).toMatchObject({ sessionId, outcome });
         expect(s.store.runRollup?.(result.turnId)?.outcome ?? null).toBeNull();
         expect(atIdle, "ACTIVITY_RECOVERY_IDLE_AFTER_COMMITTED_TERMINAL").toHaveLength(0);
@@ -1025,7 +1096,11 @@ describe("activity stream over the ws path", () => {
       const read = await atIdle[0]!;
       expect(read.kind).toBe("ok");
       if (read.kind !== "ok") throw new Error("Expected committed recovery");
-      expect(read.recovery.latest).toMatchObject({ requestId: "odysseus-return", state: "terminal", outcome });
+      expect(read.recovery.latest).toMatchObject({
+        requestId: "odysseus-return",
+        state: "terminal",
+        outcome,
+      });
       expect(read.recovery.latest.startedAt).toBeNumber();
       expect(read.recovery.latest.endedAt).toBeNumber();
     });
@@ -1033,26 +1108,54 @@ describe("activity stream over the ws path", () => {
 
   test("a session's next turn waits until the previous turn's Activity writes commit (#2814)", async () => {
     let releaseFirst!: () => void;
-    const firstHeld = new Promise<void>((resolve) => { releaseFirst = resolve; });
+    const firstHeld = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
     const prompts: string[] = [];
     let pendingAtSecond = -1;
     let writes!: ReturnType<typeof heldWrites>;
-    const s = setup(async (request) => {
-      prompts.push(request.prompt);
-      if (request.prompt === "second") pendingAtSecond = writes.pending();
-      request.bridge.emit({ type: "session_info", sessionId: "sess-settle", isNew: prompts.length === 1 });
-      if (request.prompt === "first") { await firstHeld; writes.hold(); }
-      request.bridge.emit({ type: "result", sessionId: "sess-settle", outcome: "success", durationMs: 1, numTurns: 1, isError: false });
-    }, {}, { writes: (store) => (writes = heldWrites(store)).view });
+    const s = setup(
+      async (request) => {
+        prompts.push(request.prompt);
+        if (request.prompt === "second") pendingAtSecond = writes.pending();
+        request.bridge.emit({
+          type: "session_info",
+          sessionId: "sess-settle",
+          isNew: prompts.length === 1,
+        });
+        if (request.prompt === "first") {
+          await firstHeld;
+          writes.hold();
+        }
+        request.bridge.emit({
+          type: "result",
+          sessionId: "sess-settle",
+          outcome: "success",
+          durationMs: 1,
+          numTurns: 1,
+          isError: false,
+        });
+      },
+      {},
+      { writes: (store) => (writes = heldWrites(store)).view },
+    );
     cleanup = () => {
       s.stream.close();
       s.db.close();
     };
     const ws = fakeSocket();
     await s.handlers.onOpen(undefined as never, ws);
-    s.handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "first" }) } as MessageEvent, ws);
+    s.handlers.onMessage(
+      { data: JSON.stringify({ type: "chat_message", text: "first" }) } as MessageEvent,
+      ws,
+    );
     await until(() => s.host.coordinator.bySession.has("sess-settle"));
-    s.handlers.onMessage({ data: JSON.stringify({ type: "chat_message", text: "second", sessionId: "sess-settle" }) } as MessageEvent, ws);
+    s.handlers.onMessage(
+      {
+        data: JSON.stringify({ type: "chat_message", text: "second", sessionId: "sess-settle" }),
+      } as MessageEvent,
+      ws,
+    );
     await until(() => ws.frames().some((f) => f.type === "status" && f.status === "queued"));
     releaseFirst();
     await until(() => ws.frames().some((f) => f.type === "result"));

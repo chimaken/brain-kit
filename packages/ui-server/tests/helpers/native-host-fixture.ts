@@ -13,7 +13,11 @@ export function installNativeHostFixtures() {
   async function close() {
     const errors: unknown[] = [];
     for (const dispose of cleanup.splice(0).reverse()) {
-      try { await dispose(); } catch (error) { errors.push(error); }
+      try {
+        await dispose();
+      } catch (error) {
+        errors.push(error);
+      }
     }
     if (errors.length) throw new AggregateError(errors, "Native fixture cleanup failed");
   }
@@ -21,19 +25,30 @@ export function installNativeHostFixtures() {
   afterAll(close);
 
   function manager(brainPath: string) {
-    const fixture = createNativeAppFixture(brainPath); cleanup.push(fixture.close);
+    const fixture = createNativeAppFixture(brainPath);
+    cleanup.push(fixture.close);
     return createNativeBrainManagerClient(fixture.nativeBrain);
   }
   function statePath() {
     const state = mkdtempSync(join(tmpdir(), "odysseus-host-state-"));
-    cleanup.push(async () => { rmSync(state, { recursive: true, force: true }); });
+    cleanup.push(async () => {
+      rmSync(state, { recursive: true, force: true });
+    });
     return join(state, "ui.db");
   }
   function createFixtureHostBoundary(options: Parameters<typeof createHostBoundary>[0]) {
-    return createHostBoundary({ ...options, dbPath: options.dbPath ?? statePath(), nativeManager: options.nativeManager ?? manager(options.brainPath) });
+    return createHostBoundary({
+      ...options,
+      dbPath: options.dbPath ?? statePath(),
+      nativeManager: options.nativeManager ?? manager(options.brainPath),
+    });
   }
   function createFixtureHostExecution(options: Parameters<typeof createHostExecution>[0]) {
-    return createHostExecution({ ...options, dbPath: options.dbPath ?? statePath(), nativeManager: options.nativeManager ?? manager(options.brainPath) });
+    return createHostExecution({
+      ...options,
+      dbPath: options.dbPath ?? statePath(),
+      nativeManager: options.nativeManager ?? manager(options.brainPath),
+    });
   }
   return { createFixtureHostBoundary, createFixtureHostExecution, close };
 }

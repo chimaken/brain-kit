@@ -21,7 +21,9 @@ describe("testServerConfig", () => {
   });
 
   test("a caller's override wins over the helper's value", () => {
-    expect(testServerConfig(PATHS, { BRAIN_UI_MODEL_DISCOVERY: "1" }).agent.modelDiscovery).toBe(true);
+    expect(testServerConfig(PATHS, { BRAIN_UI_MODEL_DISCOVERY: "1" }).agent.modelDiscovery).toBe(
+      true,
+    );
     expect(testServerConfig(PATHS, { HOST: "::1" }).host).toBe("::1");
   });
 });

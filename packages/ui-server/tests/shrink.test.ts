@@ -1,7 +1,5 @@
 import { describe, test, expect } from "bun:test";
-import {
-  shrinkForReplication,
-} from "../src/ws/shrink";
+import { shrinkForReplication } from "../src/ws/shrink";
 
 // Pin the default frame budget independently of the implementation.
 const FRAME_BUDGET_BYTES = 512_000;

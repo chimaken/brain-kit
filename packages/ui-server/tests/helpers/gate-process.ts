@@ -12,15 +12,25 @@ import { createWriterGate } from "../../src/brain/writer-gate.js";
 import { createGovernancePolicyReader } from "../../src/brain/governance-policy.js";
 
 const [dbPath, brain, action, folders] = process.argv.slice(2);
-if (!dbPath || !brain || !(action === "acquire" || (action === "record" && folders))) throw Error("unknown gate process case");
-const db = createUiDb(dbPath), gate = createWriterGate(db, brain, { pollMs: 10 });
+if (!dbPath || !brain || !(action === "acquire" || (action === "record" && folders)))
+  throw Error("unknown gate process case");
+const db = createUiDb(dbPath),
+  gate = createWriterGate(db, brain, { pollMs: 10 });
 try {
-  if (action === "record") gate.rememberTypeFolders(createGovernancePolicyReader(brain).load().hash, JSON.parse(folders!) as string[]);
+  if (action === "record")
+    gate.rememberTypeFolders(
+      createGovernancePolicyReader(brain).load().hash,
+      JSON.parse(folders!) as string[],
+    );
   else {
     const hold = await gate.acquire("shared", "cron:odysseus-ledger");
     try {
       console.log(JSON.stringify(hold.folderPaths));
       await new Response(Bun.stdin.stream()).text();
-    } finally { hold.release(); }
+    } finally {
+      hold.release();
+    }
   }
-} finally { db.close(); }
+} finally {
+  db.close();
+}

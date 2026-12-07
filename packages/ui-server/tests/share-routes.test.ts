@@ -1,10 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, utimes, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  SHARE_STAGING_DIR,
-} from "@schlessera/brain-ui-sdk/protocol";
+import { SHARE_STAGING_DIR } from "@schlessera/brain-ui-sdk/protocol";
 import { createShareRoutes } from "../src/routes/share";
 import {
   ShareTooLargeError,
@@ -43,9 +50,10 @@ function textFile(name: string, body: string, type = "text/plain"): File {
 }
 
 async function readManifest(dir: string) {
-  return JSON.parse(
-    await readFile(join(BRAIN_ROOT, dir, "meta.json"), "utf-8")
-  ) as Record<string, unknown>;
+  return JSON.parse(await readFile(join(BRAIN_ROOT, dir, "meta.json"), "utf-8")) as Record<
+    string,
+    unknown
+  >;
 }
 
 describe("POST /api/share", () => {
@@ -87,9 +95,7 @@ describe("POST /api/share", () => {
       bytes: 7,
       path: `${body.dir}/notes.md`,
     });
-    expect(await readFile(join(BRAIN_ROOT, body.files[0].path), "utf-8")).toBe(
-      "# hello"
-    );
+    expect(await readFile(join(BRAIN_ROOT, body.files[0].path), "utf-8")).toBe("# hello");
   });
 
   test("a traversing file name cannot leave the staging dir", async () => {
@@ -139,13 +145,8 @@ describe("POST /api/share", () => {
 
     const body = await (await post(form)).json();
 
-    expect(body.files.map((f: { name: string }) => f.name)).toEqual([
-      "photo.jpg",
-      "photo-2.jpg",
-    ]);
-    expect(await readFile(join(BRAIN_ROOT, body.files[1].path), "utf-8")).toBe(
-      "two"
-    );
+    expect(body.files.map((f: { name: string }) => f.name)).toEqual(["photo.jpg", "photo-2.jpg"]);
+    expect(await readFile(join(BRAIN_ROOT, body.files[1].path), "utf-8")).toBe("two");
   });
 
   test("empty parts are ignored, and a share with nothing in it is refused", async () => {
@@ -265,7 +266,7 @@ describe("POST /api/share", () => {
       `--${boundary}\r\n` +
         'Content-Disposition: form-data; name="text"\r\n\r\n' +
         "overlapping upload\r\n" +
-        `--${boundary}--\r\n`
+        `--${boundary}--\r\n`,
     );
 
     function stalledUpload() {
@@ -319,11 +320,7 @@ describe("POST /api/share", () => {
       first.release();
       second.release();
       third.release();
-      const responses = await Promise.all([
-        first.response,
-        second.response,
-        third.response,
-      ]);
+      const responses = await Promise.all([first.response, second.response, third.response]);
       expect(responses.map((response) => response.status)).toEqual([201, 201, 201]);
     }
   });
@@ -345,13 +342,13 @@ describe("share staging", () => {
       await symlink(nestedParent, nestedParentLink, "dir");
 
       for (const brainRoot of [directLink, join(nestedParentLink, "brain")]) {
-        const result = await stageShare(
-          brainRoot,
-          { text: "root symlinks are trusted", files: [] }
-        );
-        await expect(readFile(join(brainRoot, result.dir, "meta.json"), "utf-8")).resolves.toContain(
-          "root symlinks are trusted"
-        );
+        const result = await stageShare(brainRoot, {
+          text: "root symlinks are trusted",
+          files: [],
+        });
+        await expect(
+          readFile(join(brainRoot, result.dir, "meta.json"), "utf-8"),
+        ).resolves.toContain("root symlinks are trusted");
       }
     } finally {
       await rm(sandbox, { recursive: true, force: true });
@@ -367,7 +364,7 @@ describe("share staging", () => {
       await symlink(outsideRoot, stagingRoot(brainRoot), "dir");
 
       await expect(
-        stageShare(brainRoot, { text: "must stay inside", files: [] })
+        stageShare(brainRoot, { text: "must stay inside", files: [] }),
       ).rejects.toBeInstanceOf(PathEscapeError);
       expect(await readdir(outsideRoot)).toEqual([]);
     } finally {
@@ -386,7 +383,7 @@ describe("share staging", () => {
       await symlink(missingTarget, stagingRoot(brainRoot), "dir");
 
       await expect(
-        stageShare(brainRoot, { text: "must fail closed", files: [] })
+        stageShare(brainRoot, { text: "must fail closed", files: [] }),
       ).rejects.toBeInstanceOf(PathEscapeError);
       expect(await readdir(outsideRoot)).toEqual([]);
     } finally {
@@ -477,7 +474,7 @@ describe("share staging", () => {
     } as unknown as File;
 
     await expect(stageShare(BRAIN_ROOT, { files: [liar] })).rejects.toBeInstanceOf(
-      ShareTooLargeError
+      ShareTooLargeError,
     );
     // The half-written directory is removed, not left for the agent to read.
     await expect(readdir(stagingRoot(BRAIN_ROOT))).resolves.toEqual([]);
@@ -487,11 +484,21 @@ describe("share staging", () => {
     // Staged into `.<id>.partial` and renamed into place after meta.json, so a
     // crash mid-write cannot leave the agent a share with missing files.
     let release!: () => void, started!: () => void;
-    const held = new Promise<void>((resolve) => { release = resolve; });
-    const reading = new Promise<void>((resolve) => { started = resolve; });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const reading = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     const file = {
-      name: "harbor.txt", type: "text/plain", size: 1,
-      arrayBuffer: async () => { started(); await held; return new Uint8Array([120]).buffer; },
+      name: "harbor.txt",
+      type: "text/plain",
+      size: 1,
+      arrayBuffer: async () => {
+        started();
+        await held;
+        return new Uint8Array([120]).buffer;
+      },
     } as unknown as File;
     const staging = stageShare(BRAIN_ROOT, { text: "atomic", files: [file] });
     try {
@@ -499,7 +506,10 @@ describe("share staging", () => {
       const incomplete = await readdir(stagingRoot(BRAIN_ROOT));
       expect(incomplete).toHaveLength(1);
       expect(incomplete[0]).toMatch(/^\.[a-f0-9-]{36}\.partial$/);
-    } finally { release(); await staging; }
+    } finally {
+      release();
+      await staging;
+    }
     const result = await staging;
     const entries = await readdir(stagingRoot(BRAIN_ROOT));
     expect(await readFile(join(BRAIN_ROOT, result.files[0]!.path), "utf8")).toBe("x");
@@ -538,9 +548,11 @@ describe("share staging", () => {
       await mkdir(join(stagingRoot(BRAIN_ROOT), `share-${n}`), { recursive: true });
     }
 
-    await expect(stageShare(BRAIN_ROOT, { text: "one too many", files: [] })).rejects.toMatchObject({
-      reason: "inbox_full",
-    });
+    await expect(stageShare(BRAIN_ROOT, { text: "one too many", files: [] })).rejects.toMatchObject(
+      {
+        reason: "inbox_full",
+      },
+    );
   });
 
   test("the total-size cap is enforced across files, not just per file", async () => {
@@ -555,7 +567,7 @@ describe("share staging", () => {
       }) as unknown as File;
 
     await expect(
-      stageShare(BRAIN_ROOT, { files: [liar("a.bin"), liar("b.bin"), liar("c.bin")] })
+      stageShare(BRAIN_ROOT, { files: [liar("a.bin"), liar("b.bin"), liar("c.bin")] }),
     ).rejects.toMatchObject({ reason: "share_too_large" });
   });
 
@@ -571,7 +583,9 @@ describe("share staging", () => {
         expect(await readFile(join(target, "valuable/keep.txt"), "utf8")).toBe("preserve");
         await rm(stagingRoot(BRAIN_ROOT));
       }
-    } finally { await rm(outside, { recursive: true, force: true }); }
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 
   test("pruning accepts a symlinked brain root and preserves symlinked children", async () => {
@@ -585,7 +599,9 @@ describe("share staging", () => {
       await symlink(join(holder, "valuable"), join(stagingRoot(BRAIN_ROOT), "linked"));
       expect(await pruneShareStaging(link, Date.now() + 365 * 86400000)).toBe(1);
       expect(await readFile(join(holder, "valuable/keep.txt"), "utf8")).toBe("preserve");
-    } finally { await rm(holder, { recursive: true, force: true }); }
+    } finally {
+      await rm(holder, { recursive: true, force: true });
+    }
   });
 
   test("pruneShareStaging sweeps orphaned partial directories sooner", async () => {

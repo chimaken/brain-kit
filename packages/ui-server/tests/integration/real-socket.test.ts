@@ -35,7 +35,8 @@ const running: Running[] = [];
 const brainRoots: string[] = [];
 function fixtureBrain() {
   const root = mkdtempSync(join(tmpdir(), "odysseus-socket-brain-"));
-  brainRoots.push(root); return root;
+  brainRoots.push(root);
+  return root;
 }
 afterEach(async () => {
   while (running.length) {
@@ -158,7 +159,7 @@ describe("a real client on a real socket", () => {
       observability.metrics.value("ws.frames.dropped", {
         reason: "parse_error",
         direction: "inbound",
-      })
+      }),
     ).toBe(1);
     client.close();
   });
@@ -180,9 +181,7 @@ describe("auth refuses to boot through a real socket", () => {
 
     // And when bypassed, it says so loudly enough that a log threshold cannot
     // hide it — ERROR, not WARN.
-    expect(
-      observability.logs.count({ scope: "auth", severity: "ERROR" })
-    ).toBe(1);
+    expect(observability.logs.count({ scope: "auth", severity: "ERROR" })).toBe(1);
   });
 });
 
@@ -203,7 +202,12 @@ describe("the SPA fallback", () => {
       observability: createRecordingObservability(),
       registry: createStaticBackendRegistry([backend], backend.id),
     });
-    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: app.fetch, websocket: app.websocket });
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: app.fetch,
+      websocket: app.websocket,
+    });
     running.push({ server, app, url: "" });
 
     const res = await fetch(`http://127.0.0.1:${server.port}/some/deep/link`);
@@ -227,12 +231,18 @@ describe("rev-3 negotiation end to end", () => {
       while (Date.now() < deadline && !client.isConnected) await Bun.sleep(20);
       while (Date.now() < deadline && acceptedHello.mock.calls.length === 0) await Bun.sleep(5);
       expect(acceptedHello).toHaveBeenCalledTimes(1);
-      expect(acceptedHello.mock.calls[0][1]).toMatchObject({ askReceipts: true, followUpQueue: true });
+      expect(acceptedHello.mock.calls[0][1]).toMatchObject({
+        askReceipts: true,
+        followUpQueue: true,
+      });
 
       // Accepted silently — a hello is not answered, and must not be counted as
       // a dropped frame.
       expect(observability.metrics.total("ws.frames.dropped")).toBe(0);
       expect(client.protocolRev).toBe(PROTOCOL_REV);
-    } finally { acceptedHello.mockRestore(); client.close(); }
+    } finally {
+      acceptedHello.mockRestore();
+      client.close();
+    }
   });
 });

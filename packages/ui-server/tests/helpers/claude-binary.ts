@@ -10,7 +10,10 @@ import { join } from "node:path";
 type Query = typeof import("@anthropic-ai/claude-agent-sdk").query;
 
 export function bundledClaudeBinary(): string {
-  const sdk = Bun.resolveSync("@anthropic-ai/claude-agent-sdk", join(import.meta.dir, "../../../ui-backend-claude"));
+  const sdk = Bun.resolveSync(
+    "@anthropic-ai/claude-agent-sdk",
+    join(import.meta.dir, "../../../ui-backend-claude"),
+  );
   const { query } = require(sdk) as { query: Query };
   let command: string | undefined;
   try {

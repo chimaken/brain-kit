@@ -21,12 +21,25 @@ class FixtureSocket {
   onclose: ((event: CloseEvent) => void) | null = null;
   onerror = null;
   sent: string[] = [];
-  constructor() { FixtureSocket.last = this; }
-  send(raw: string) { this.sent.push(raw); }
-  close() { this.readyState = 3; }
-  open() { this.readyState = 1; this.onopen?.(); }
-  deliver(frame: unknown) { flushSync(() => this.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent)); }
-  frames(type: string) { return this.sent.map((raw) => JSON.parse(raw)).filter((f) => f.type === type); }
+  constructor() {
+    FixtureSocket.last = this;
+  }
+  send(raw: string) {
+    this.sent.push(raw);
+  }
+  close() {
+    this.readyState = 3;
+  }
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  deliver(frame: unknown) {
+    flushSync(() => this.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent));
+  }
+  frames(type: string) {
+    return this.sent.map((raw) => JSON.parse(raw)).filter((f) => f.type === type);
+  }
 }
 
 let renderer: Root | undefined;
@@ -38,9 +51,20 @@ let frameBefore: { width: number; height: number } | undefined;
 
 beforeEach(() => {
   vi.stubGlobal("WebSocket", FixtureSocket);
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-    entries: [], providers: [], backends: {}, slugs: {}, models: [], sessions: [], drafts: [],
-  })));
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        entries: [],
+        providers: [],
+        backends: {},
+        slugs: {},
+        models: [],
+        sessions: [],
+        drafts: [],
+      }),
+    ),
+  );
 });
 
 afterEach(async () => {
@@ -83,22 +107,43 @@ async function open(width: number, height: number, theme: string) {
   ui = createBrainUiRoot({ storage: null });
   ui.stores.chat.getState().setActiveSession(S);
   renderer = createRoot(host);
-  flushSync(() => renderer!.render(<BrainUiProvider root={ui}><ChatPage /></BrainUiProvider>));
+  flushSync(() =>
+    renderer!.render(
+      <BrainUiProvider root={ui}>
+        <ChatPage />
+      </BrainUiProvider>,
+    ),
+  );
   ui.connection.connect();
   const socket = FixtureSocket.last!;
   flushSync(() => socket.open());
-  socket.deliver({ type: "server_hello", protocolRev: 5, capabilities: { chatRequestAck: true, followUpQueue: true } });
+  socket.deliver({
+    type: "server_hello",
+    protocolRev: 5,
+    capabilities: { chatRequestAck: true, followUpQueue: true },
+  });
   socket.deliver({ type: "session_info", sessionId: S, isNew: false });
-  socket.deliver({ type: "session_history", sessionId: S, messages: [{ role: "user", content: "Chart the way home to Ithaca", toolCalls: [] }] });
+  socket.deliver({
+    type: "session_history",
+    sessionId: S,
+    messages: [{ role: "user", content: "Chart the way home to Ithaca", toolCalls: [] }],
+  });
   socket.deliver({ type: "status", sessionId: S, status: "thinking", turnId: "turn-1" });
-  socket.deliver({ type: "text_delta", sessionId: S, turnId: "turn-1", text: "Plotting the course past the Sirens" });
+  socket.deliver({
+    type: "text_delta",
+    sessionId: S,
+    turnId: "turn-1",
+    text: "Plotting the course past the Sirens",
+  });
   await nextFrame();
   return socket;
 }
 
 const right = () => host!.querySelector<HTMLElement>('[data-row-half="right"]')!;
 const left = () => host!.querySelector<HTMLElement>('[data-row-half="left"]')!;
-const pills = () => [...host!.querySelectorAll<HTMLElement>('[data-pending-follow-ups] [data-pill][role="button"]')];
+const pills = () => [
+  ...host!.querySelectorAll<HTMLElement>('[data-pending-follow-ups] [data-pill][role="button"]'),
+];
 const transcript = () => host!.querySelector<HTMLElement>("[data-reading-column]") ?? host!;
 const composer = () => host!.querySelector<HTMLTextAreaElement>("textarea[data-composer]")!;
 
@@ -110,18 +155,31 @@ async function send(socket: FixtureSocket, text: string) {
   return socket.frames("chat_message").at(-1)!;
 }
 
-for (const [width, height] of [[320, 640], [1280, 800]] as const) {
+for (const [width, height] of [
+  [320, 640],
+  [1280, 800],
+] as const) {
   for (const theme of ["dark", "light"]) {
     test(`${width}, ${theme}: two follow-ups wait as pills, survive a reload, and each enters the chat once`, async () => {
       let socket = await open(width, height, theme);
       const first = await send(socket, "Ask Aeolus about the west wind");
       expect(first.requestId, "the composer correlates its send").toBeTruthy();
       expect(pills(), "shown at once, before the host answers").toHaveLength(1);
-      socket.deliver({ type: "status", sessionId: S, status: "queued", requestId: first.requestId });
+      socket.deliver({
+        type: "status",
+        sessionId: S,
+        status: "queued",
+        requestId: first.requestId,
+      });
       const winds = { id: "fu-winds", requestId: first.requestId, text: first.text, queuedAt: 1 };
       socket.deliver({ type: "session_queue", sessionId: S, followUps: [winds] });
       const second = await send(socket, "Keep the bag of winds shut until we sight Ithaca");
-      socket.deliver({ type: "status", sessionId: S, status: "queued", requestId: second.requestId });
+      socket.deliver({
+        type: "status",
+        sessionId: S,
+        status: "queued",
+        requestId: second.requestId,
+      });
       const bag = { id: "fu-bag", requestId: second.requestId, text: second.text, queuedAt: 2 };
       socket.deliver({ type: "session_queue", sessionId: S, followUps: [winds, bag] });
       await nextFrame();
@@ -139,7 +197,10 @@ for (const [width, height] of [[320, 640], [1280, 800]] as const) {
         expect(r.right).toBeLessThanOrEqual(half.right + 0.5);
       }
       expect(half.left - left().getBoundingClientRect().right, "gutter").toBeGreaterThanOrEqual(8);
-      expect(pills()[0]!.getBoundingClientRect().bottom, "the row sits on the composer").toBeLessThanOrEqual(composer().getBoundingClientRect().top);
+      expect(
+        pills()[0]!.getBoundingClientRect().bottom,
+        "the row sits on the composer",
+      ).toBeLessThanOrEqual(composer().getBoundingClientRect().top);
       expect(transcript().textContent).not.toContain("Ask Aeolus");
       expect(composer().value, "the accepted draft is cleared").toBe("");
 
@@ -154,7 +215,11 @@ for (const [width, height] of [[320, 640], [1280, 800]] as const) {
 
       // The host's few-word label (#1004) arrives as a change to the queue
       // and replaces the start of the text in that pill alone.
-      socket.deliver({ type: "session_queue", sessionId: S, followUps: [{ ...winds, label: "West wind" }, bag] });
+      socket.deliver({
+        type: "session_queue",
+        sessionId: S,
+        followUps: [{ ...winds, label: "West wind" }, bag],
+      });
       await nextFrame();
       expect(pills().map((p) => p.getAttribute("aria-label"))).toEqual([
         "Pending follow-up 1 of 2: West wind. Not yet received by the agent.",
@@ -173,24 +238,70 @@ for (const [width, height] of [[320, 640], [1280, 800]] as const) {
       await userEvent.unhover(pills()[1]!);
 
       // The agent takes the first: its pill goes and it enters the chat once.
-      socket.deliver({ type: "result", sessionId: S, turnId: "turn-1", outcome: "success", isError: false, durationMs: 1, numTurns: 1 });
-      socket.deliver({ type: "session_queue", sessionId: S, followUps: [bag], started: { ...winds, turnId: "turn-2" } });
-      socket.deliver({ type: "session_info", sessionId: S, isNew: false, turnId: "turn-2", requestId: first.requestId });
-      socket.deliver({ type: "text_delta", sessionId: S, turnId: "turn-2", text: "The west wind holds" });
+      socket.deliver({
+        type: "result",
+        sessionId: S,
+        turnId: "turn-1",
+        outcome: "success",
+        isError: false,
+        durationMs: 1,
+        numTurns: 1,
+      });
+      socket.deliver({
+        type: "session_queue",
+        sessionId: S,
+        followUps: [bag],
+        started: { ...winds, turnId: "turn-2" },
+      });
+      socket.deliver({
+        type: "session_info",
+        sessionId: S,
+        isNew: false,
+        turnId: "turn-2",
+        requestId: first.requestId,
+      });
+      socket.deliver({
+        type: "text_delta",
+        sessionId: S,
+        turnId: "turn-2",
+        text: "The west wind holds",
+      });
       await nextFrame();
       expect(pills()).toHaveLength(1);
       const text = transcript().textContent!;
       expect(text.split("Ask Aeolus about the west wind").length - 1, "exactly once").toBe(1);
-      expect(text, "the preceding answer is still rendered").toContain("Plotting the course past the Sirens");
-      expect(text.indexOf("Plotting the course"), "after the turn it waited for").toBeLessThan(text.indexOf("Ask Aeolus"));
-      expect(document.querySelector("[data-pending-live]")!.textContent).toBe("Follow-up sent to the agent");
+      expect(text, "the preceding answer is still rendered").toContain(
+        "Plotting the course past the Sirens",
+      );
+      expect(text.indexOf("Plotting the course"), "after the turn it waited for").toBeLessThan(
+        text.indexOf("Ask Aeolus"),
+      );
+      expect(document.querySelector("[data-pending-live]")!.textContent).toBe(
+        "Follow-up sent to the agent",
+      );
 
       // Then the second.
-      socket.deliver({ type: "result", sessionId: S, turnId: "turn-2", outcome: "success", isError: false, durationMs: 1, numTurns: 1 });
-      socket.deliver({ type: "session_queue", sessionId: S, followUps: [], started: { ...bag, turnId: "turn-3" } });
+      socket.deliver({
+        type: "result",
+        sessionId: S,
+        turnId: "turn-2",
+        outcome: "success",
+        isError: false,
+        durationMs: 1,
+        numTurns: 1,
+      });
+      socket.deliver({
+        type: "session_queue",
+        sessionId: S,
+        followUps: [],
+        started: { ...bag, turnId: "turn-3" },
+      });
       await nextFrame();
       expect(pills()).toHaveLength(0);
-      expect(host!.querySelector<HTMLElement>("[data-composer-row]")!.getBoundingClientRect().height, "the empty row is absent").toBe(0);
+      expect(
+        host!.querySelector<HTMLElement>("[data-composer-row]")!.getBoundingClientRect().height,
+        "the empty row is absent",
+      ).toBe(0);
       expect(transcript().textContent!.split("Keep the bag of winds shut").length - 1).toBe(1);
     });
   }

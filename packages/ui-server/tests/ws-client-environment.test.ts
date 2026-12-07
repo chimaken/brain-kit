@@ -51,7 +51,9 @@ const desktop: ClientEnvironment = { formFactor: "desktop", viewportWidth: 750 }
 
 function backendCapturing(
   seen: Array<ClientEnvironment | undefined>,
-  opts: { sessionId: string; hold?: { until: Promise<void> }; requests?: StartTurnRequest[] } = { sessionId: "s1" }
+  opts: { sessionId: string; hold?: { until: Promise<void> }; requests?: StartTurnRequest[] } = {
+    sessionId: "s1",
+  },
 ) {
   return makeFakeBackend({
     id: "claude",
@@ -80,7 +82,10 @@ function backendCapturing(
 describe("client environment over the websocket", () => {
   test("the host declares stable application ownership on backend requests", async () => {
     const requests: StartTurnRequest[] = [];
-    setBackendsForTests([backendCapturing([], { sessionId: "odysseus-roster", requests })], "claude");
+    setBackendsForTests(
+      [backendCapturing([], { sessionId: "odysseus-roster", requests })],
+      "claude",
+    );
     await handleClientMessage({ send() {} }, { type: "chat_message", text: "Check the voyage" });
     await waitFor(() => requests.length === 1);
     expect(requests[0]!.applicationAuthority, "HOST_OWNS_APPLICATION_ROSTER").toBe("server");
@@ -118,7 +123,7 @@ describe("client environment over the websocket", () => {
     const seen: Array<ClientEnvironment | undefined> = [];
     setBackendsForTests(
       [backendCapturing(seen, { sessionId: "s1", hold: { until: held } })],
-      "claude"
+      "claude",
     );
     const ws: WSContext = { send() {} };
 
@@ -144,9 +149,7 @@ describe("client environment over the websocket", () => {
     const ws: WSContext = { send() {} };
 
     await handleClientMessage(ws, { type: "chat_message", text: "hi", client: phone });
-    await waitFor(
-      () => getDb().query("SELECT id FROM sessions WHERE id = ?").get("s-db") !== null
-    );
+    await waitFor(() => getDb().query("SELECT id FROM sessions WHERE id = ?").get("s-db") !== null);
 
     expect(seen).toHaveLength(1);
   });

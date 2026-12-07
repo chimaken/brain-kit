@@ -100,9 +100,17 @@ for (const width of [320, 1280] as const) {
       const rows = [...group!.querySelectorAll<HTMLElement>("[data-group-option] > .bk-row")];
       expect(rows.length, "ALL_GROUP_OPTIONS_RENDERED").toBe(6);
       for (const row of rows) {
-        expect(getComputedStyle(row).minHeight, `OPTION_MIN_HEIGHT (${row.textContent})`).toBe("44px");
-        expect(getComputedStyle(row).overflowWrap, `OPTION_OVERFLOW_WRAP (${row.textContent})`).toBe("anywhere");
-        expect(row.getBoundingClientRect().height, `OPTION_HEIGHT (${row.textContent})`).toBeGreaterThanOrEqual(44);
+        expect(getComputedStyle(row).minHeight, `OPTION_MIN_HEIGHT (${row.textContent})`).toBe(
+          "44px",
+        );
+        expect(
+          getComputedStyle(row).overflowWrap,
+          `OPTION_OVERFLOW_WRAP (${row.textContent})`,
+        ).toBe("anywhere");
+        expect(
+          row.getBoundingClientRect().height,
+          `OPTION_HEIGHT (${row.textContent})`,
+        ).toBeGreaterThanOrEqual(44);
       }
 
       // Open the inline Other field on the first section to verify `.bk-ask-group .bk-field`.
@@ -111,7 +119,9 @@ for (const width of [320, 1280] as const) {
       const field = group!.querySelector<HTMLElement>(".bk-field");
       expect(field, "OTHER_FIELD_RENDERED").not.toBeNull();
       expect(getComputedStyle(field!).minHeight, "OTHER_FIELD_MIN_HEIGHT").toBe("44px");
-      expect(field!.getBoundingClientRect().height, "OTHER_FIELD_HEIGHT").toBeGreaterThanOrEqual(44);
+      expect(field!.getBoundingClientRect().height, "OTHER_FIELD_HEIGHT").toBeGreaterThanOrEqual(
+        44,
+      );
     });
   }
 }

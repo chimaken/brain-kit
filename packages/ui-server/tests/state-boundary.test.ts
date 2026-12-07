@@ -5,7 +5,17 @@
  * mode, and the 2026-11-28 rule that boundary admissions mint no walk receipt.
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -45,7 +55,9 @@ function makeFixture() {
   return { root, brain, stateDir, journalDir, dbPath };
 }
 
-function mountRow(overrides: Partial<MountRow> & Pick<MountRow, "id" | "parent" | "sb" | "point" | "fstype">): MountRow {
+function mountRow(
+  overrides: Partial<MountRow> & Pick<MountRow, "id" | "parent" | "sb" | "point" | "fstype">,
+): MountRow {
   return {
     root: "/",
     options: ["rw", "relatime"],
@@ -103,7 +115,8 @@ function syntheticHost(
       path === f.journalDir ||
       path === f.dbPath ||
       path === `${f.dbPath}-wal`;
-    const isDirectory = path === f.brain || path === f.stateDir || path === f.journalDir || !existed;
+    const isDirectory =
+      path === f.brain || path === f.stateDir || path === f.journalDir || !existed;
     const ino =
       path === f.brain
         ? 256n
@@ -177,7 +190,14 @@ describe("evaluateStateBoundary host conditions (#4301)", () => {
     expect(
       evaluateStateBoundary(
         layout,
-        syntheticHost(f, { brainFstype: "ext4", stateFstype: "ext4", brainSb: "8:5", stateSb: "8:5", brainDev: 10n, stateDev: 11n }),
+        syntheticHost(f, {
+          brainFstype: "ext4",
+          stateFstype: "ext4",
+          brainSb: "8:5",
+          stateSb: "8:5",
+          brainDev: 10n,
+          stateDev: 11n,
+        }),
       ),
       "SHARED_NON_BTRFS_SUPERBLOCK_WALKS",
     ).toMatchObject({ kind: "walk", reason: "shared_volume" });
@@ -196,7 +216,10 @@ describe("evaluateStateBoundary host conditions (#4301)", () => {
       "BTRFS_BRAIN_ANCESTOR_ROOT_WALKS",
     ).toMatchObject({ kind: "walk", reason: "mount_alias" });
     expect(
-      evaluateStateBoundary(layout, syntheticHost(f, { brainRoot: "/brain", stateRoot: "/brain/sub" })),
+      evaluateStateBoundary(
+        layout,
+        syntheticHost(f, { brainRoot: "/brain", stateRoot: "/brain/sub" }),
+      ),
       "BTRFS_NESTED_STATE_SUBVOLUME_WALKS",
     ).toMatchObject({ kind: "walk", reason: "mount_alias" });
     expect(
@@ -212,7 +235,15 @@ describe("evaluateStateBoundary host conditions (#4301)", () => {
           stateFstype: "ext4",
           stateSb: "8:9",
           stateDev: 99n,
-          extraMounts: [mountRow({ id: 30, parent: 20, sb: "8:9", point: join(f.brain, "alias"), fstype: "ext4" })],
+          extraMounts: [
+            mountRow({
+              id: 30,
+              parent: 20,
+              sb: "8:9",
+              point: join(f.brain, "alias"),
+              fstype: "ext4",
+            }),
+          ],
         }),
       ),
       "BRAIN_DESCENDANT_MOUNT_ALIAS_WALKS",
@@ -226,7 +257,15 @@ describe("evaluateStateBoundary host conditions (#4301)", () => {
           stateFstype: "ext4",
           stateSb: "8:9",
           stateDev: 99n,
-          extraMounts: [mountRow({ id: 31, parent: 21, sb: "0:42", point: join(f.journalDir, "alias"), fstype: "btrfs" })],
+          extraMounts: [
+            mountRow({
+              id: 31,
+              parent: 21,
+              sb: "0:42",
+              point: join(f.journalDir, "alias"),
+              fstype: "btrfs",
+            }),
+          ],
         }),
       ),
       "STATE_DESCENDANT_MOUNT_ALIAS_WALKS",
@@ -331,7 +370,9 @@ describe("evaluateStateBoundary host conditions (#4301)", () => {
     const unrelated = evaluateStateBoundary(
       layout,
       syntheticHost(f, {
-        extraMounts: [mountRow({ id: 40, parent: 1, sb: "8:88", point: "/mnt/unrelated", fstype: "ext4" })],
+        extraMounts: [
+          mountRow({ id: 40, parent: 1, sb: "8:88", point: "/mnt/unrelated", fstype: "ext4" }),
+        ],
       }),
     );
     expect(unrelated).toEqual(base);
@@ -347,7 +388,9 @@ describe("evaluateStateBoundary host conditions (#4301)", () => {
         stateFstype: "ext4",
         stateSb: "8:2",
         stateDev: 2050n,
-        extraMounts: [mountRow({ id: 41, parent: 20, sb: "8:77", point: join(f.brain, "sub"), fstype: "ext4" })],
+        extraMounts: [
+          mountRow({ id: 41, parent: 20, sb: "8:77", point: join(f.brain, "sub"), fstype: "ext4" }),
+        ],
       }),
     );
     const baseExt4 = evaluateStateBoundary(
@@ -370,15 +413,22 @@ describe("evaluateStateBoundary host conditions (#4301)", () => {
         stateSb: "8:2",
         stateDev: 2050n,
         extraMounts: [
-          mountRow({ id: 42, parent: 21, sb: "8:78", point: join(f.journalDir, "sub"), fstype: "ext4" }),
+          mountRow({
+            id: 42,
+            parent: 21,
+            sb: "8:78",
+            point: join(f.journalDir, "sub"),
+            fstype: "ext4",
+          }),
         ],
       }),
     );
     expect(benignStateMount.kind).toBe("qualified");
     if (benignStateMount.kind === "qualified" && baseExt4.kind === "qualified") {
-      expect(benignStateMount.fingerprint, "BENIGN_STATE_DESCENDANT_MOUNT_CHANGES_FINGERPRINT").not.toBe(
-        baseExt4.fingerprint,
-      );
+      expect(
+        benignStateMount.fingerprint,
+        "BENIGN_STATE_DESCENDANT_MOUNT_CHANGES_FINGERPRINT",
+      ).not.toBe(baseExt4.fingerprint);
     }
 
     // Changing store configuration changes fingerprint.
@@ -394,70 +444,82 @@ describe("evaluateStateBoundary host conditions (#4301)", () => {
     );
     expect(addedStore.kind).toBe("qualified");
     if (addedStore.kind === "qualified") {
-      expect(addedStore.fingerprint, "STORE_CONFIG_CHANGE_CHANGES_FINGERPRINT").not.toBe(base.fingerprint);
+      expect(addedStore.fingerprint, "STORE_CONFIG_CHANGE_CHANGES_FINGERPRINT").not.toBe(
+        base.fingerprint,
+      );
     }
 
     // Swapping a state directory inode changes fingerprint.
     const swappedDir = evaluateStateBoundary(layout, syntheticHost(f, { stateDirIno: 9999n }));
     expect(swappedDir.kind).toBe("qualified");
     if (swappedDir.kind === "qualified") {
-      expect(swappedDir.fingerprint, "DIRECTORY_INODE_SWAP_CHANGES_FINGERPRINT").not.toBe(base.fingerprint);
+      expect(swappedDir.fingerprint, "DIRECTORY_INODE_SWAP_CHANGES_FINGERPRINT").not.toBe(
+        base.fingerprint,
+      );
     }
   });
 });
 
 describe("observePathIdentity on real Linux /proc (#4301)", () => {
-  test.skipIf(process.platform !== "linux")("reads descriptor-anchored dev, ino, mnt_id and falls back to existing ancestor", () => {
-    const f = makeFixture();
-    const rows = parseMountinfo(readFileSync("/proc/self/mountinfo", "utf8"))!;
-    expect(rows.length).toBeGreaterThan(0);
+  test.skipIf(process.platform !== "linux")(
+    "reads descriptor-anchored dev, ino, mnt_id and falls back to existing ancestor",
+    () => {
+      const f = makeFixture();
+      const rows = parseMountinfo(readFileSync("/proc/self/mountinfo", "utf8"))!;
+      expect(rows.length).toBeGreaterThan(0);
 
-    const existing = observePathIdentity(f.dbPath, rows);
-    expect(existing.existed).toBe(true);
-    expect(existing.isDirectory).toBe(false);
-    expect(existing.target).toBe(f.dbPath);
-    expect(existing.row.id).toBe(existing.mntId);
+      const existing = observePathIdentity(f.dbPath, rows);
+      expect(existing.existed).toBe(true);
+      expect(existing.isDirectory).toBe(false);
+      expect(existing.target).toBe(f.dbPath);
+      expect(existing.row.id).toBe(existing.mntId);
 
-    const absent = observePathIdentity(join(f.stateDir, "not-created-yet", "child.db"), rows);
-    expect(absent.existed).toBe(false);
-    expect(absent.isDirectory).toBe(true);
-    expect(absent.target).toBe(f.stateDir);
+      const absent = observePathIdentity(join(f.stateDir, "not-created-yet", "child.db"), rows);
+      expect(absent.existed).toBe(false);
+      expect(absent.isDirectory).toBe(true);
+      expect(absent.target).toBe(f.stateDir);
 
-    // Recycled/moved mnt_id whose row.point no longer contains target is refused.
-    const movedRows = rows.map((row) =>
-      row.id === existing.mntId ? { ...row, point: "/unrelated/moved-mount" } : row,
-    );
-    expect(() => observePathIdentity(f.dbPath, movedRows), "OBSERVE_IDENTITY_REFUSES_NON_PREFIX_MOUNT").toThrow(
-      "does not contain",
-    );
+      // Recycled/moved mnt_id whose row.point no longer contains target is refused.
+      const movedRows = rows.map((row) =>
+        row.id === existing.mntId ? { ...row, point: "/unrelated/moved-mount" } : row,
+      );
+      expect(
+        () => observePathIdentity(f.dbPath, movedRows),
+        "OBSERVE_IDENTITY_REFUSES_NON_PREFIX_MOUNT",
+      ).toThrow("does not contain");
 
-    const link = join(f.stateDir, "db-link");
-    symlinkSync(f.dbPath, link);
-    // observePathIdentity refuses a symlink via O_PATH|O_NOFOLLOW + fstatSync().isSymbolicLink().
-    expect(() => observePathIdentity(link, rows), "OBSERVE_IDENTITY_REFUSES_SYMLINK").toThrow(
-      "symbolic link",
-    );
-    // Canonical resolution happens before observePathIdentity in evaluateStateBoundary; verify recordPinnedStatePaths tracks canonical targets monotonically.
-    const pinned = new Map<string, string>();
-    expect(recordPinnedStatePaths({ brainPath: f.brain, dbPath: link }, pinned)).toEqual([]);
-    expect(pinned.has(f.dbPath)).toBe(true);
-    expect(pinned.has(`${f.dbPath}-wal`)).toBe(true);
-    expect(pinned.has(`${f.dbPath}-shm`)).toBe(true);
-    expect(pinned.has(`${f.dbPath}-journal`)).toBe(true);
-  });
+      const link = join(f.stateDir, "db-link");
+      symlinkSync(f.dbPath, link);
+      // observePathIdentity refuses a symlink via O_PATH|O_NOFOLLOW + fstatSync().isSymbolicLink().
+      expect(() => observePathIdentity(link, rows), "OBSERVE_IDENTITY_REFUSES_SYMLINK").toThrow(
+        "symbolic link",
+      );
+      // Canonical resolution happens before observePathIdentity in evaluateStateBoundary; verify recordPinnedStatePaths tracks canonical targets monotonically.
+      const pinned = new Map<string, string>();
+      expect(recordPinnedStatePaths({ brainPath: f.brain, dbPath: link }, pinned)).toEqual([]);
+      expect(pinned.has(f.dbPath)).toBe(true);
+      expect(pinned.has(`${f.dbPath}-wal`)).toBe(true);
+      expect(pinned.has(`${f.dbPath}-shm`)).toBe(true);
+      expect(pinned.has(`${f.dbPath}-journal`)).toBe(true);
+    },
+  );
 });
 
 describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
   test("walks once on initial qualification, skips warm walks in boundary mode, requalifies on change, and mints no walk receipt when boundary skipped the walk", async () => {
     const f = makeFixture();
     const probe = spyOn(hostExecution, "probe").mockReturnValue({ ok: true });
-    const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({ ok: true }));
+    const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({
+      ok: true,
+    }));
     let evalResult: ReturnType<typeof evaluateStateBoundary> = {
       kind: "qualified",
       fingerprint: "fp-initial",
       resolvedPaths: [],
     };
-    const evalSpy = spyOn(operationalState, "evaluateStateBoundary").mockImplementation(() => evalResult);
+    const evalSpy = spyOn(operationalState, "evaluateStateBoundary").mockImplementation(
+      () => evalResult,
+    );
     const walkSpy = spyOn(operationalState, "operationalStateRefusal");
     const boundary = createHostBoundary({
       brainPath: f.brain,
@@ -512,20 +574,14 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
       expect(scanCounts, "WARM_BOUNDARY_ADMISSION_ZERO_SCANS").toEqual([
         { name: "boundary_private_state", scans: 0, entries: 0 },
       ]);
-      expect(
-        takeAdmissionWalk(view2),
-        "BOUNDARY_MODE_NEVER_MINTS_WALK_RECEIPT",
-      ).toBeUndefined();
+      expect(takeAdmissionWalk(view2), "BOUNDARY_MODE_NEVER_MINTS_WALK_RECEIPT").toBeUndefined();
 
       // 3. Relevant mount or config change (new fingerprint): requalifies with ONE walk, then warm again.
       evalResult = { kind: "qualified", fingerprint: "fp-after-benign-mount", resolvedPaths: [] };
       const requal = await boundary.prepare(undefined, view3, timer);
       expect(requal).toEqual({ available: true });
       expect(walkSpy, "CHANGED_FINGERPRINT_REQUALIFIES_ONCE").toHaveBeenCalledTimes(2);
-      expect(
-        takeAdmissionWalk(view3),
-        "REQUALIFYING_WALK_MINTS_RECEIPT",
-      ).toBeDefined();
+      expect(takeAdmissionWalk(view3), "REQUALIFYING_WALK_MINTS_RECEIPT").toBeDefined();
 
       // Next warm admission after requalification skips walk again.
       const warmAgain = await boundary.prepare(undefined, view2, timer);
@@ -563,41 +619,52 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
     symlinkSync(dbA, dbLink);
 
     const probe = spyOn(hostExecution, "probe").mockReturnValue({ ok: true });
-    const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({ ok: true }));
+    const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({
+      ok: true,
+    }));
     // Real evaluateStateBoundary logic with synthetic distinct mount identities so
     // fingerprint tracks the actual pinned + current canonical paths.
     const realEval = operationalState.evaluateStateBoundary;
-    const evalSpy = spyOn(operationalState, "evaluateStateBoundary").mockImplementation((layout, opts) =>
-      realEval(layout, {
-        ...opts,
-        platform: "linux",
-        hasBrainBoundary: () => true,
-        readMountinfo: () => [
-          mountRow({ id: 1, parent: 0, sb: "8:1", point: "/", fstype: "ext4" }),
-          mountRow({ id: 20, parent: 1, sb: "0:42", point: f.brain, fstype: "btrfs", root: "/brain" }),
-          mountRow({ id: 21, parent: 1, sb: "8:2", point: dirA, fstype: "ext4" }),
-          mountRow({ id: 22, parent: 1, sb: "8:3", point: dirB, fstype: "ext4" }),
-        ],
-        observeIdentity: (path, rows) => {
-          const id = path === f.brain || path.startsWith(`${f.brain}/`)
-            ? 20
-            : path === dirA || path.startsWith(`${dirA}/`)
-              ? 21
-              : path === dirB || path.startsWith(`${dirB}/`)
-                ? 22
-                : 1;
-          const row = rows.find((r) => r.id === id)!;
-          return {
-            target: path,
-            existed: true,
-            dev: BigInt(id),
-            ino: BigInt(id * 10),
-            isDirectory: path === f.brain || path === dirA || path === dirB,
-            mntId: id,
-            row,
-          };
-        },
-      }),
+    const evalSpy = spyOn(operationalState, "evaluateStateBoundary").mockImplementation(
+      (layout, opts) =>
+        realEval(layout, {
+          ...opts,
+          platform: "linux",
+          hasBrainBoundary: () => true,
+          readMountinfo: () => [
+            mountRow({ id: 1, parent: 0, sb: "8:1", point: "/", fstype: "ext4" }),
+            mountRow({
+              id: 20,
+              parent: 1,
+              sb: "0:42",
+              point: f.brain,
+              fstype: "btrfs",
+              root: "/brain",
+            }),
+            mountRow({ id: 21, parent: 1, sb: "8:2", point: dirA, fstype: "ext4" }),
+            mountRow({ id: 22, parent: 1, sb: "8:3", point: dirB, fstype: "ext4" }),
+          ],
+          observeIdentity: (path, rows) => {
+            const id =
+              path === f.brain || path.startsWith(`${f.brain}/`)
+                ? 20
+                : path === dirA || path.startsWith(`${dirA}/`)
+                  ? 21
+                  : path === dirB || path.startsWith(`${dirB}/`)
+                    ? 22
+                    : 1;
+            const row = rows.find((r) => r.id === id)!;
+            return {
+              target: path,
+              existed: true,
+              dev: BigInt(id),
+              ino: BigInt(id * 10),
+              isDirectory: path === f.brain || path === dirA || path === dirB,
+              mntId: id,
+              row,
+            };
+          },
+        }),
     );
     const boundary = createHostBoundary({ brainPath: f.brain, dbPath: dbLink, exec: {} });
     cleanups.push(() => boundary.disposePrivateState?.());
@@ -632,7 +699,9 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
   test("fingerprint shift during the qualifying walk re-walks the post-shift layout, refuses an introduced alias, and never mints a receipt", async () => {
     const f = makeFixture();
     const probe = spyOn(hostExecution, "probe").mockReturnValue({ ok: true });
-    const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({ ok: true }));
+    const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({
+      ok: true,
+    }));
     let call = 0;
     const evalSpy = spyOn(operationalState, "evaluateStateBoundary").mockImplementation(() => ({
       kind: "qualified",
@@ -641,13 +710,15 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
     }));
     const realWalk = operationalState.operationalStateRefusal;
     let walkCount = 0;
-    const walkSpy = spyOn(operationalState, "operationalStateRefusal").mockImplementation((layout, counts) => {
-      walkCount++;
-      const res = realWalk(layout, counts);
-      // Simulate an alias appearing during the first qualifying walk right before post-walk check.
-      if (walkCount === 1) linkSync(f.dbPath, join(f.brain, "notes", "shifted-alias.md"));
-      return res;
-    });
+    const walkSpy = spyOn(operationalState, "operationalStateRefusal").mockImplementation(
+      (layout, counts) => {
+        walkCount++;
+        const res = realWalk(layout, counts);
+        // Simulate an alias appearing during the first qualifying walk right before post-walk check.
+        if (walkCount === 1) linkSync(f.dbPath, join(f.brain, "notes", "shifted-alias.md"));
+        return res;
+      },
+    );
     const boundary = createHostBoundary({ brainPath: f.brain, dbPath: f.dbPath, exec: {} });
     cleanups.push(() => boundary.disposePrivateState?.());
     const view = createFixtureWorkerStartupView(f.brain);
@@ -676,7 +747,10 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
         mode: "walk",
         reason: "state_paths_changed",
       });
-      expect(takeAdmissionWalk(view), "CLEAN_SHIFTED_WALK_STILL_NEVER_MINTS_RECEIPT").toBeUndefined();
+      expect(
+        takeAdmissionWalk(view),
+        "CLEAN_SHIFTED_WALK_STILL_NEVER_MINTS_RECEIPT",
+      ).toBeUndefined();
     } finally {
       walkSpy.mockRestore();
       evalSpy.mockRestore();
@@ -689,36 +763,40 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
     const f = makeFixture();
     const absentCompute = join(f.stateDir, "compute");
     const probe = spyOn(hostExecution, "probe").mockReturnValue({ ok: true });
-    const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({ ok: true }));
+    const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({
+      ok: true,
+    }));
     let extraMounts: MountRow[] = [];
     const realEval = operationalState.evaluateStateBoundary;
-    const evalSpy = spyOn(operationalState, "evaluateStateBoundary").mockImplementation((layout, opts) => {
-      const host = syntheticHost(f, {
-        stateFstype: "ext4",
-        stateSb: "8:2",
-        stateDev: 2050n,
-        extraMounts,
-      });
-      const baseObserve = host.observeIdentity!;
-      return realEval(layout, {
-        ...opts,
-        ...host,
-        observeIdentity: (path, rows) => {
-          const observed = baseObserve(path, rows);
-          if (path === absentCompute) {
-            const present = existsSync(path);
-            return {
-              ...observed,
-              target: present ? path : f.stateDir,
-              existed: present,
-              isDirectory: true,
-              ino: present ? 777n : observed.ino,
-            };
-          }
-          return observed;
-        },
-      });
-    });
+    const evalSpy = spyOn(operationalState, "evaluateStateBoundary").mockImplementation(
+      (layout, opts) => {
+        const host = syntheticHost(f, {
+          stateFstype: "ext4",
+          stateSb: "8:2",
+          stateDev: 2050n,
+          extraMounts,
+        });
+        const baseObserve = host.observeIdentity!;
+        return realEval(layout, {
+          ...opts,
+          ...host,
+          observeIdentity: (path, rows) => {
+            const observed = baseObserve(path, rows);
+            if (path === absentCompute) {
+              const present = existsSync(path);
+              return {
+                ...observed,
+                target: present ? path : f.stateDir,
+                existed: present,
+                isDirectory: true,
+                ino: present ? 777n : observed.ino,
+              };
+            }
+            return observed;
+          },
+        });
+      },
+    );
     const walkSpy = spyOn(operationalState, "operationalStateRefusal");
     const boundary = createHostBoundary({
       brainPath: f.brain,
@@ -746,7 +824,13 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
 
       // 2. Benign descendant mount under journalDir forces ONE requalification walk.
       extraMounts = [
-        mountRow({ id: 45, parent: 21, sb: "8:79", point: join(f.journalDir, "sub"), fstype: "ext4" }),
+        mountRow({
+          id: 45,
+          parent: 21,
+          sb: "8:79",
+          point: join(f.journalDir, "sub"),
+          fstype: "ext4",
+        }),
       ];
       expect(await boundary.prepare(undefined, view)).toEqual({ available: true });
       expect(walkSpy, "BENIGN_STATE_DESCENDANT_MOUNT_REQUALIFIES").toHaveBeenCalledTimes(2);
@@ -781,13 +865,16 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
     symlinkSync(inBrainTarget, dbLink);
 
     const probe = spyOn(hostExecution, "probe").mockReturnValue({ ok: true });
-    const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({ ok: true }));
+    const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({
+      ok: true,
+    }));
     const realEval = operationalState.evaluateStateBoundary;
-    const evalSpy = spyOn(operationalState, "evaluateStateBoundary").mockImplementation((layout, opts) =>
-      realEval(layout, {
-        ...opts,
-        ...syntheticHost(f, { stateFstype: "ext4", stateSb: "8:2", stateDev: 2050n }),
-      }),
+    const evalSpy = spyOn(operationalState, "evaluateStateBoundary").mockImplementation(
+      (layout, opts) =>
+        realEval(layout, {
+          ...opts,
+          ...syntheticHost(f, { stateFstype: "ext4", stateSb: "8:2", stateDev: 2050n }),
+        }),
     );
     const boundary = createHostBoundary({ brainPath: f.brain, dbPath: dbLink, exec: {} });
     cleanups.push(() => boundary.disposePrivateState?.());
@@ -797,7 +884,10 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
     });
     try {
       // Refused while symlink points inside brain, without pinning the in-brain target.
-      expect(await boundary.prepare(undefined, view), "TRANSIENT_IN_BRAIN_SYMLINK_REFUSED").toMatchObject({
+      expect(
+        await boundary.prepare(undefined, view),
+        "TRANSIENT_IN_BRAIN_SYMLINK_REFUSED",
+      ).toMatchObject({
         available: false,
         reason: "database_in_brain",
       });
@@ -805,7 +895,10 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
       // Fix symlink back to valid outside DB -> next admission recovers cleanly without restart.
       unlinkSync(dbLink);
       symlinkSync(f.dbPath, dbLink);
-      expect(await boundary.prepare(undefined, view), "FIXED_SYMLINK_RECOVERS_WITHOUT_RESTART").toEqual({
+      expect(
+        await boundary.prepare(undefined, view),
+        "FIXED_SYMLINK_RECOVERS_WITHOUT_RESTART",
+      ).toEqual({
         available: true,
       });
       expect(boundary.privateStateStatus?.().stateBoundary.mode).toBe("boundary");
