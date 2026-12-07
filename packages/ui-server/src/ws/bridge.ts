@@ -204,7 +204,15 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
     bridge.google = (call, sourceToolUseId) => google.call({ turnId, principalId, sessionId, signal, sourceToolUseId, posture: work?.posture === "voice" ? "voice" : "interactive",
       policy: () => governance?.policy.policy.google ?? null, policyHash: () => governance?.policy.hash ?? null,
       requestPermission: request => bridge.requestPermission(request), toolName,
-      isCurrent: () => !signal.aborted && isAuthorized(), routing, tainted, trainingRecipient: () => trainingRecipient ?? null }, call);
+      isCurrent: () => !signal.aborted && isAuthorized(), routing, tainted,
+      trainingRecipient: () => trainingRecipient?.read() ?? null, trainingGeneration: () => trainingRecipient?.generation() ?? 0,
+      // Who could be shown a card now (#5550): the training warning is raised only while the owner is connected,
+      // and withdrawn when the last such client leaves or the recipient changes.
+      connectedPrincipals: () => host.clients.principalIds(),
+      watch: listener => {
+        const stops = [host.clients.watch(listener), trainingRecipient?.watch(listener)];
+        return () => { for (const stop of stops) stop?.(); };
+      } }, call);
   }
 }
 

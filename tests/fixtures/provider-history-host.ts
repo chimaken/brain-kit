@@ -1,5 +1,6 @@
 /** Exercise the production prompt/budget path; only native storage uses copied fixtures. */
 import type { AgentBackend, ClientEnvironment, ServerMessage } from "@schlessera/brain-ui-sdk/server";
+import type { BillingMode, ProviderInfo } from "@schlessera/brain-ui-sdk";
 import { createFixtureTurnHost } from "./turn-host-fixture.js";
 import { createUiDb } from "../../packages/ui-server/src/db/client.js";
 import { createPrincipal, isUsablePrincipal, resolvePrincipal, type Principal } from "../../packages/ui-server/src/db/principals.js";
@@ -54,13 +55,15 @@ function gmailTools(db: ReturnType<typeof createUiDb>, brainPath: string, record
     confirmations: () => confirmations.list(brainPath) };
 }
 
-export function historyHost(brainPath: string, backend: AgentBackend, options: { gmail?: { record: boolean } } = {}) {
+export function historyHost(brainPath: string, backend: AgentBackend, options: { gmail?: { record: boolean };
+  /** The backend module's own profile classification, as the registry reads it for pricing (#5550). */
+  classifyBilling?: (profile: ProviderInfo) => BillingMode } = {}) {
   const db = createUiDb(":memory:");
   const principal = createPrincipal(db, { authMethod: "password", label: "Odysseus", ttlSeconds: 3600 });
   const native = createFixtureTurnHost(brainPath, db);
   const budgets = createTurnBudgets(db, { resolve: () => null }, () => Date.parse("2026-07-12T00:00:00Z"));
   const gmail = options.gmail ? gmailTools(db, brainPath, options.gmail.record) : undefined;
-  const host = new WsHost({ ...native, brainPath, registry: createStaticBackendRegistry([backend], backend.id),
+  const host = new WsHost({ ...native, brainPath, registry: createStaticBackendRegistry([options.classifyBilling ? { backend, classifyBilling: options.classifyBilling } : backend], backend.id),
     catalog: createSessionCatalog(() => db), budgets, turnTimeoutMs: 30_000,
     ...(gmail ? { googleTools: gmail.tools, googleOwner: gmail.owner } : {}),
     // Match application auth: every continuation reads the durable principal.

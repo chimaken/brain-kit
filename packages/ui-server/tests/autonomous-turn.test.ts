@@ -599,7 +599,7 @@ describe("an autonomous run the launcher refused for a Google home", () => {
     const home = join(f.brainPath, "..", "google-home"); mkdirSync(home, { mode: 0o700 });
     const dispose = registerWorkerPrivateHomes(f.brainPath, { homes: [{ path: home, name: CONFIGURED }],
       settings: [{ setting: "BRAIN_UI_EXEC_WRAPPER", path: join(home, "token.enc") }] });
-    refusal = new WorkerPrivateHomeError("BRAIN_UI_EXEC_WRAPPER", CONFIGURED, false, true);
+    refusal = new WorkerPrivateHomeError("BRAIN_UI_EXEC_WRAPPER", CONFIGURED, true);
     const logs: { severityText?: string; body?: unknown; attributes?: Record<string, unknown> }[] = [];
     return { f, home, dispose, refusal, logs, log: { emit: (record: (typeof logs)[number]) => { logs.push(record); } } };
   }

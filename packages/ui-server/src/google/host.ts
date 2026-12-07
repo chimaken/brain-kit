@@ -24,7 +24,10 @@
  *    (#5127, `./training.ts`): the result may reach the turn's model provider
  *    only under the owner's confirmation that it does not train on their
  *    data, for this account, asked for on a warning card the first time. A
- *    refusal sends Google nothing.
+ *    refusal sends Google nothing. The admission is for one recipient
+ *    generation (#5550): it is checked again immediately before the read and
+ *    before the result returns, and a recipient that changed in between
+ *    refuses (`training_recipient_unknown`), sending or returning nothing.
  * 4. The read, through the account's transport. A thread read, a message
  *    read and a draft read under a non-empty `hidden_labels` also read the
  *    target's thread, so the decision sees the labels of every message in it.
@@ -142,11 +145,36 @@ export interface GoogleToolsTurn {
   readonly isCurrent?: () => boolean;
   readonly toolName?: (name: string) => string;
   /**
-   * The model provider this turn's backend sends to (#5127), named by the
-   * host before the turn started; null or absent when it could not be named,
-   * and then no Google result may reach it.
+   * The model provider this turn's backend sends to (#5127): the origin its
+   * host inference relay reported forwarding to and the billing class of the
+   * credential the relay holds there (#5550). Null or absent when the host
+   * cannot name it, and then no Google result may reach it.
    */
   readonly trainingRecipient?: () => GoogleTrainingModelRecipient | null;
+  /**
+   * Changes whenever the turn's recipient does, including when it is lost
+   * (#5550). A training admission is bound to the generation it was decided
+   * under and stands only while it is unchanged: before the Google request,
+   * after a warning is answered and before a result returns. Absent, it
+   * reads as one generation for the turn, and the recipient itself is still
+   * compared.
+   */
+  readonly trainingGeneration?: () => number;
+  /**
+   * The principals with a client connected now, where a card could be shown
+   * (#5550). The training warning is raised only while one of them is the
+   * owner, and is delivered only while one still is; absent, empty or
+   * throwing, a call that would need it is refused instead of parking a card
+   * for a reconnect.
+   */
+  readonly connectedPrincipals?: () => readonly string[];
+  /**
+   * Calls `listener` whenever the turn's recipient or its connected clients
+   * change (#5550), so an open training warning is withdrawn when the
+   * recipient changes or the last owner's client leaves. Returns the
+   * unsubscribe.
+   */
+  readonly watch?: (listener: () => void) => () => void;
 }
 
 interface GoogleToolsHostOptions {
@@ -628,16 +656,19 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         const opened = await transportFor(decided.account!);
         if (!opened.ok) return refusal(tool, opened.error);
         // The training gate (#5127): the owner's confirmation for this provider and account, or nothing reaches Google.
-        const untrained = await options.training.admit(turn, decided.account!, tool);
-        if (untrained) return refusal(tool, untrained);
+        const training = await options.training.admit(turn, decided.account!, tool);
+        if (!training.ok) return refusal(tool, training.error);
         // Label names come from reading the label list, so only where the policy admits that read itself.
         const names = decideGoogleCall(decided, { operation: "gmail.labels.list", input: { target: "labels" } }, facts).outcome === "admitted";
+        // Immediately before the Google request: the recipient this call was admitted for still stands (#5550).
+        const changed = training.recheck("dispatch");
+        if (changed) return refusal(tool, changed);
         const result = tool === GMAIL_TOOL_NAMES.search
           ? await search(turn, opened.transport, decided, input as GmailSearchInput, names, opened.connection)
           : await read(opened.transport, decided, input as GmailReadInput, facts, operation, names, turn.signal);
         // Fenced while it ran: Google's answer is withheld and nothing of it is kept.
         if (!live(flight)) return withheld();
-        if (!("kind" in result)) return refusal(tool, result);
+        if (!("kind" in result)) return refusal(tool, training.recheck("release") ?? result);
         // The chat holds Google data from here on (#5124): marked before anything returns, or nothing returns.
         if (options.marked) {
           try { await options.marked(turn); }
@@ -661,6 +692,9 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         // Only now is it this session's successful result: what it named is kept for a later read's card.
         // A fence raised while it was kept stops its next write, and `call` withholds the result.
         await remember(turn, result, flight);
+        // Last, before the result reaches the model: a recipient that changed while Google answered withholds it (#5550).
+        const late = training.recheck("release");
+        if (late) return refusal(tool, late);
         return tool === GMAIL_TOOL_NAMES.search
           ? { ok: true, tool, result: result as GmailSearchPayload }
           : { ok: true, tool, result: result as GmailReadPayload };

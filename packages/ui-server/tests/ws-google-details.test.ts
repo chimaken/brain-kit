@@ -46,7 +46,7 @@ const ROOT = resolve(import.meta.dir, "../../..");
 const SECRET = "odysseus-gmail-details-cookie-secret-0123";
 const LETTER = longLetter(40_000);
 // The turns' model recipient, which the owner has already confirmed for the account (#5127's training gate).
-const RECIPIENT: GoogleTrainingModelRecipient = { kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "unknown", vendor: "anthropic" };
+const RECIPIENT = { kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "subscription", vendor: "anthropic" } satisfies GoogleTrainingModelRecipient;
 function confirmTraining(app: Awaited<ReturnType<typeof createApp>>, brain: string, owner: Principal) {
   app.db.query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
     VALUES (?,?,?,?,?,?,?)`).run("training-ithaca", realpathSync(brain), googleTrainingRecipientKey(RECIPIENT), JSON.stringify(RECIPIENT),
@@ -75,6 +75,8 @@ test("the owner reads a returned message's full body; detail reads leave the ses
     requests.push(request);
     const { bridge } = request;
     await bridge.inputSafety!.ready("claude", 1);
+    // As the Claude backend's relay does once it has started: the training gate's recipient origin and billing (#5550).
+    request.inferenceRelayOrigin?.(RECIPIENT.origin, RECIPIENT.billing);
     const sessionId = request.sessionId ?? `sess-ithaca-${requests.length}`;
     bridge.emit({ type: "session_info", sessionId, isNew: !request.sessionId });
     try {
@@ -184,6 +186,7 @@ test("a body read Google asks about is answered by the chat's session grant for 
   const backend = makeFakeBackend({ id: "claude", histories, startTurn: async request => {
     const { bridge } = request;
     await bridge.inputSafety!.ready("claude", 1);
+    request.inferenceRelayOrigin?.(RECIPIENT.origin, RECIPIENT.billing);
     bridge.emit({ type: "session_info", sessionId: session, isNew: true });
     try {
       const input = { target: "message" as const, id: HALL_REPLY, view: "content" as const };

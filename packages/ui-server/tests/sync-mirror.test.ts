@@ -609,6 +609,7 @@ describe("hosted sync and the Google homes", () => {
       git(f.root, "clone", "--bare", f.remote, remote); git(f.brain, "remote", "set-url", "origin", `file://${remote}`);
       return home;
     }],
+    // #5565 review F8: a mask inside the remote could change what the push does, so the transport refuses, as #5540 did.
     ["holds the configured home", "holds", f => placeHome(join(f.remote, "google-home"))],
   ];
   for (const [name, verb, place] of remotes) test(`a hosted sync whose local remote ${name} is refused before its transport binds the remote, naming the remote and the home`, async () => {
@@ -622,6 +623,31 @@ describe("hosted sync and the Google homes", () => {
     expect(git(remote, "rev-parse", "main"), `SYNC_LOCAL_REMOTE_GOOGLE_HOME_NEVER_BOUND: ${name}`).toBe(before);
     expect(outcome, `SYNC_LOCAL_REMOTE_REFUSED_WITH_ITS_CAUSE: ${name}`).toContain(`The brain's local Git remote ${verb} ${CONFIGURED}`);
     expect(outcome, `SYNC_LOCAL_REMOTE_REFUSAL_NEVER_NAMES_A_PATH: ${name}`).not.toContain(f.root);
+  }, 120_000);
+
+  test("a hosted sync whose local remote's hooks directory is a home is refused, so the remote's rejecting hook is never bypassed (#5565)", async () => {
+    const f = fixture(join(ROOT, "tmp"));
+    const hooks = join(f.remote, "hooks");
+    // The remote's hook runs in the transport's worker, in the remote, and records each push it declines there.
+    const declinedLog = join(f.remote, "penelope-declined.log");
+    writeFileSync(join(hooks, "pre-receive"), "#!/bin/sh\necho declined >> penelope-declined.log\necho 'Penelope declines the suitors' push.' >&2\nexit 1\n", { mode: 0o755 });
+    // A commit of the brain's own, so the sync pushes.
+    writeFileSync(join(f.brain, "notes", "loom.md"), "---\ntitle: Loom\ntype: note\ncreated: 2026-07-12\nupdated: 2026-07-12\n---\n\nPenelope weaves by day.\n");
+    git(f.brain, "add", "."); git(f.brain, "commit", "-m", "Weave the shroud");
+    const before = git(f.remote, "rev-parse", "main");
+    // The control: with the only home apart from the remote, the remote's own hook declines the push.
+    const declined = await sync(f, bootMasks(f, placeHome(join(f.root, "vault"))));
+    expect(declined, "SYNC_REJECTING_HOOK_DECLINES_THE_PUSH_CONTROL").not.toBe("run complete");
+    expect(git(f.remote, "rev-parse", "main"), "SYNC_REJECTING_HOOK_KEEPS_THE_REMOTE_CONTROL").toBe(before);
+    expect(readFileSync(declinedLog, "utf8"), "SYNC_REJECTING_HOOK_RAN_CONTROL").toBe("declined\n");
+    // The hooks directory is a home: masking it would hide the hook and let the push land.
+    const masks = bootMasks(f, placeHome(hooks));
+    expect(masks.homes, "REMOTE_HOOKS_HOME_NAMED_AT_BOOT_CONTROL").toEqual([{ path: hooks, name: CONFIGURED }]);
+    const outcome = await sync(f, masks);
+    expect(git(f.remote, "rev-parse", "main"), "SYNC_HOOKS_HOME_PUSH_NEVER_ACCEPTED").toBe(before);
+    expect(readFileSync(declinedLog, "utf8"), "SYNC_HOOKS_HOME_TRANSPORT_NEVER_STARTED").toBe("declined\n");
+    expect(outcome, "SYNC_HOOKS_HOME_REFUSED_WITH_ITS_CAUSE").toContain(`The brain's local Git remote holds ${CONFIGURED}`);
+    expect(outcome, "SYNC_HOOKS_HOME_REFUSAL_NEVER_NAMES_A_PATH").not.toContain(f.root);
   }, 120_000);
 
   test("a hosted sync whose local remote lies apart from every home runs as before", async () => {

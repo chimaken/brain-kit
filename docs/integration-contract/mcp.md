@@ -1909,20 +1909,43 @@ reaches Google:
 4. Training (#5127, ruling 7, Nov 30 Q7): once the account's credential is
    available, a result may reach the turn's model provider only under the
    owner's confirmation that it does not train on their data, for this Google
-   account ([the warning](wire.md#google-training-warning-additive-5127)). A
-   turn that cannot name its provider is refused `training_recipient_unknown`.
-   With no confirmation, an interactive turn with a screen asks on a warning
-   card: Proceed records it and the call runs, Don't send refuses
+   account ([the warning](wire.md#google-training-warning-additive-5127)). The
+   provider is what the turn's host inference relay reported sending to
+   (#5550): the backend, the one origin the relay forwards to, and the
+   billing class of the credential it holds there (`subscription` for a
+   login, `api` for a key). A resumed session that runs its saved model is
+   named by that model, whatever profile its turn names. A turn whose relay
+   reported nothing, including every turn not on the relay, is refused
+   `training_recipient_unknown`, one call at a time; the rest of the turn is
+   unchanged. With no confirmation, an interactive turn whose principal is the
+   current owner asks on a warning card while one of the owner's clients is
+   connected: Proceed records it and the call runs, Don't send refuses
    `training_declined`, a card that closes unanswered refuses
-   `training_unconfirmed`. Voice, a turn without a screen and a turn whose
-   authority lapsed never ask and refuse `training_unconfirmed`, whose message
-   says to ask in a typed conversation. A confirmation store that cannot be
-   read, or a Proceed that cannot be recorded, refuses
+   `training_unconfirmed`. Only an on-screen Proceed grants; a voice-attributed
+   answer never does. A task from a live conversation runs as typed work, so
+   its warning shows on screen in the same way. A voice-posture turn, a turn
+   whose authority lapsed, and a turn with no owner's client connected, whose
+   card could only wait for a reconnect, never ask: they refuse
+   `training_unconfirmed`, whose message says to ask in a typed conversation,
+   and a later call asks again. The same holds where the card is delivered:
+   it is delivered only while an owner's client is still connected, and when
+   the last one leaves while it is open the card is withdrawn and the call
+   refuses `training_unconfirmed`. Any connected client of the owner counts;
+   no client capability says whether a connection shows cards. A confirmation
+   store that cannot be read, or a Proceed that cannot be recorded, refuses
    `training_record_unavailable`.
+
+   An admission holds for the recipient as it stood when it was decided. A
+   relay that reports a second, different origin or billing class leaves the
+   turn with no recipient for good: a warning still open is withdrawn, a
+   Proceed on it records nothing, and a call waiting or admitted refuses
+   `training_recipient_unknown`. The host checks the recipient again
+   immediately before the Google request, which then sends nothing, and before
+   the result returns to the model, which withholds it.
 5. A call refused at one of these steps sends Google nothing, returns no
    text and taints nothing. A refusal after the read (a hidden target, an
-   answer the transport does not read, an unrecorded taint) returns no text
-   either.
+   answer the transport does not read, an unrecorded taint, a recipient that
+   changed while Google answered) returns no text either.
 
 Beyond the training warning, a read needs no brain-kit card, so a voice turn
 whose provider is confirmed decides as a typed one does.
