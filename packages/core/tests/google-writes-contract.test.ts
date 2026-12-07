@@ -21,7 +21,7 @@ import { googleCommandDeps } from "../src/cli/commands/google.ts";
 import { createStandaloneGoogle } from "../src/lib/google/standalone.ts";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.ts";
 import { HALL, LOOM, SWINE, ithacaMailbox } from "../../common/tests/support/google-mcp-mailbox.ts";
-import { googlePolicy, fakeTokenFetch, GOOGLE_TEST_KEY, GOOGLE_TEST_RECORD } from "./support/google.ts";
+import { googlePolicy, fakeTokenFetch, GOOGLE_TEST_KEY, GOOGLE_TEST_RECORD, GOOGLE_TEST_SCOPES, GOOGLE_TEST_WRITE_RECORD, GOOGLE_TEST_WRITE_SCOPES } from "./support/google.ts";
 import { GOOGLE_TOKEN_FILE } from "@schlessera/brain-common/internal/google-token";
 
 const disposals: (() => unknown)[] = [];
@@ -37,15 +37,19 @@ test("google standalone draft delete is no command: it left the v1 catalog (#421
   expect(existsSync(ledger), "CLI_DRAFT_DELETE_NO_STORAGE").toBe(false);
 });
 
-/** A connected standalone home, the ledger outside the brain, and the CLI's service on the fake MCP server. */
-async function standalone(policy = ALLOW, onCall?: (name: string) => void) {
+/**
+ * A connected standalone home, the ledger outside the brain, and the CLI's
+ * service on the fake MCP server. Connected with `--write`'s grant unless a
+ * test supplies another record.
+ */
+async function standalone(policy = ALLOW, onCall?: (name: string) => void, record = GOOGLE_TEST_WRITE_RECORD) {
   const brain = makeTempBrain(); disposals.push(() => cleanup(brain));
   const base = mkdtempSync(join(tmpdir(), "brain-google-write-")); chmodSync(base, 0o700);
   disposals.push(() => rmSync(base, { recursive: true, force: true }));
   const home = join(base, "google"), ledger = join(base, "ledger", "google.sqlite");
   await Bun.write(join(home, ".keep"), ""); chmodSync(home, 0o700);
   googlePolicy(brain, policy);
-  await writeGoogleTokenFile(home, GOOGLE_TEST_RECORD, GOOGLE_TEST_KEY);
+  await writeGoogleTokenFile(home, record, GOOGLE_TEST_KEY);
   const mailbox = ithacaMailbox(), fake = fakeMcp({ respond: mailbox.respond, ...(onCall ? { onCall } : {}) });
   disposals.push(() => fake.stop());
   const saved = googleCommandDeps.create;
@@ -206,4 +210,41 @@ test("google standalone modify whose messages already hold the change makes no r
   disposals.push(() => uuid.mockRestore());
   expect(await late.run("modify", HALL, "--add", "INBOX"), "CLI_NOOP_FINAL_CHECK").toMatchObject({ code: 1, json: { ok: false, error: { reason: "policy_changed" } } });
   expect([fired > 0, late.writes().length, late.inverses()], "CLI_NOOP_FINAL_CHECK_WITHDRAWS").toEqual([true, 0, []]);
+});
+
+test("google standalone write on a read-only connection refuses write_scope_missing before the ledger or any request (#5518)", async () => {
+  const s = await standalone(ALLOW, undefined, GOOGLE_TEST_RECORD);
+  for (const [args, operation] of [
+    [["modify", HALL, "--remove", "INBOX"], "gmail.modify"],
+    [["draft", "create", "--to", "penelope@example.com", "--subject", "Ithaca", "--body", "The ship is ready."], "gmail.draft.save"],
+  ] as const) {
+    expect(await s.run(...args), `CLI_READ_ONLY_WRITE_REFUSED ${operation}`).toEqual({ code: 1, json: { ok: false, operation,
+      error: { code: "unavailable", reason: "write_scope_missing", message: expect.stringContaining("brain google connect --write") } } });
+  }
+  expect([s.fake.requests.length, existsSync(s.ledger)], "CLI_READ_ONLY_NOTHING_OPENED").toEqual([0, false]);
+  // Only writes are restricted: the same read-only connection still reads.
+  const labels = await runCliInProcess(s.brain, ["google", "gmail", "labels", "--json"]);
+  expect([labels.code, (JSON.parse(labels.stdout) as { ok: boolean }).ok], "CLI_READ_ONLY_STILL_READS").toEqual([0, true]);
+  // Control: the same home with the grant connect --write stores writes.
+  await writeGoogleTokenFile(s.home, GOOGLE_TEST_WRITE_RECORD, GOOGLE_TEST_KEY);
+  expect(await s.run("modify", HALL, "--remove", "INBOX"), "CLI_WRITE_GRANT_WRITES").toMatchObject({ code: 0, json: { ok: true, operation: "gmail.modify" } });
+});
+
+test("google status --json reports whether the stored connection holds the Gmail write scope (#5518)", async () => {
+  const s = await standalone(ALLOW, undefined, GOOGLE_TEST_RECORD);
+  const scopes = async () => {
+    const result = await runCliInProcess(s.brain, ["google", "status", "--json"]);
+    expect(result.code).toBe(0);
+    return (JSON.parse(result.stdout) as { data: { scopes: unknown } }).data.scopes;
+  };
+  expect(await scopes(), "CLI_STATUS_READ_ONLY_GRANT").toEqual({ granted: GOOGLE_TEST_SCOPES, required: GOOGLE_TEST_SCOPES, missing: [], broader: [], write: false, warning: null });
+  // connect --write's grant is not broader than what connect asks for.
+  await writeGoogleTokenFile(s.home, GOOGLE_TEST_WRITE_RECORD, GOOGLE_TEST_KEY);
+  expect(await scopes(), "CLI_STATUS_WRITE_GRANT").toEqual({ granted: GOOGLE_TEST_WRITE_SCOPES, required: GOOGLE_TEST_SCOPES, missing: [], broader: [], write: true, warning: null });
+  const compose = "https://www.googleapis.com/auth/gmail.compose";
+  await writeGoogleTokenFile(s.home, { ...GOOGLE_TEST_WRITE_RECORD, scopes: [...GOOGLE_TEST_WRITE_SCOPES, compose] }, GOOGLE_TEST_KEY);
+  expect(await scopes(), "CLI_STATUS_OTHER_SCOPE_BROADER").toEqual({ granted: [...GOOGLE_TEST_WRITE_SCOPES, compose], required: GOOGLE_TEST_SCOPES, missing: [],
+    broader: [compose], write: true, warning: expect.stringContaining("brain google connect") });
+  rmSync(join(s.home, GOOGLE_TOKEN_FILE));
+  expect(await scopes(), "CLI_STATUS_NO_RECORD").toEqual({ granted: null, required: GOOGLE_TEST_SCOPES, missing: GOOGLE_TEST_SCOPES, broader: [], write: null, warning: null });
 });

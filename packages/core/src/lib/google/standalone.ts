@@ -12,11 +12,11 @@ import {
 } from "@schlessera/brain-common/internal/google-mcp";
 import { googleBrainId, googleLedgerPath, openGoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
 import { acquireLock } from "../compute/lock.js";
-import { createGoogleTokenReader, createGoogleTokenSession, GOOGLE_TOKEN_FILE, googleTokenKeyProblem, type GoogleTokenFetch } from "@schlessera/brain-common/internal/google-token";
+import { createGoogleTokenReader, createGoogleTokenSession, GOOGLE_GMAIL_WRITE_SCOPE, GOOGLE_TOKEN_FILE, googleTokenKeyProblem, type GoogleTokenFetch } from "@schlessera/brain-common/internal/google-token";
 import { resolveEnv } from "../../config/env.js";
 import { checkGovernancePolicy, type GovernancePolicyCheck } from "../governance-policy.js";
 import { checkGoogleHome, selectGoogleHome, type GoogleHomeSelection } from "./home.js";
-import { connectGoogleOAuth, GoogleConnectError, googleReadScopes, googleScopeDifference, type GoogleOAuthDeps } from "./oauth.js";
+import { connectGoogleOAuth, GoogleConnectError, googleConnectScopes, googleReadScopes, googleScopeDifference, type GoogleOAuthDeps } from "./oauth.js";
 import { googleApproval, googleTerminal, type GoogleTerminal } from "./approval.js";
 
 export type GoogleReadCommand = "gmail.search" | "gmail.thread.get" | "gmail.message.get" | "gmail.draft.get" | "gmail.labels.list";
@@ -36,7 +36,12 @@ export interface GoogleStatus {
   home: { path: string; source: GoogleHomeSelection["source"]; exists: boolean; ok: boolean; reason: string | null; hostCheck: "not_checked" | null };
   token: { path: string; present: boolean; opens: boolean; reason: string | null };
   account: { email: string; subject?: string } | null;
-  scopes: { granted: string[] | null; required: string[]; missing: string[]; broader: string[]; warning: string | null };
+  /**
+   * `missing` is against the reads' `required` set; `broader` against what
+   * either connect asks for. `write`: whether the grant holds Gmail's write
+   * scope (`connect --write`, #5518); null when the record did not open.
+   */
+  scopes: { granted: string[] | null; required: string[]; missing: string[]; broader: string[]; write: boolean | null; warning: string | null };
   connectedAt: string | null;
   policy: {
     status: GovernancePolicyCheck["status"]; enabled: boolean; account: string | null; services: string[];
@@ -117,20 +122,21 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
     const home = homeCheck(), problem = googleTokenKeyProblem(key);
     const loaded = home.ok && !problem ? await reader.read(home.path, key!) : null;
     const record = loaded?.ok ? loaded.record : null;
-    const required = googleReadScopes(policy.services), diff = googleScopeDifference(record?.scopes ?? [], required);
+    const required = googleReadScopes(policy.services), granted = record?.scopes ?? [];
+    const { missing } = googleScopeDifference(granted, required), { broader } = googleScopeDifference(granted, googleConnectScopes(policy.services, true));
     const reason = !check.ok ? "policy_invalid" : !policy.enabled ? "not_enabled" : policy.account === null ? "no_account"
       : !policy.services.includes("gmail") ? "service_not_enabled" : !home.ok ? home.reason : problem
         ?? (loaded && !loaded.ok ? loaded.reason : null)
         ?? (record && !googleAccountsMatch(policy.account, record.account.email) ? "account_mismatch" : null)
-        ?? (diff.missing.length ? "scopes_missing" : null);
+        ?? (missing.length ? "scopes_missing" : null);
     const data: GoogleStatus = {
       state: reason ? "unavailable" : "available", reason, boundary: selection.kind,
       statement: selection.kind === "standalone" ? GOOGLE_STANDALONE_STATEMENT : "This CLI checks home placement and permissions only. It does not check the host's worker masks, mounts or boot-time home identity: the server fixes those at boot and checks the home's placement on every use.",
       home: { path: selection.path, source: selection.source, exists: existsSync(selection.path), ok: home.ok, reason: home.ok ? null : home.reason, hostCheck: selection.kind === "host" ? "not_checked" : null },
       token: { path: join(selection.path, GOOGLE_TOKEN_FILE), present: home.ok && existsSync(join(selection.path, GOOGLE_TOKEN_FILE)), opens: record !== null,
         reason: !home.ok ? home.reason : problem ?? (loaded && !loaded.ok ? loaded.reason : null) },
-      account: record?.account ?? null, scopes: { granted: record?.scopes ?? null, required, ...diff,
-        warning: diff.broader.length ? "The token grants scopes beyond the policy's read-only needs. Reconnect with the read-only scopes." : null },
+      account: record?.account ?? null, scopes: { granted: record?.scopes ?? null, required, missing, broader, write: record ? granted.includes(GOOGLE_GMAIL_WRITE_SCOPE) : null,
+        warning: broader.length ? "The token grants scopes beyond the ones brain google connect asks for. Connect the account again." : null },
       connectedAt: record?.connectedAt ?? null,
       policy: { status: check.status, enabled: policy.enabled, account: policy.account, services: [...policy.services], read: policy.modes.read, standalone_reversible: policy.standalone.reversible },
     };
@@ -170,6 +176,8 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
       if (!env.googleLedger) return refusal(operation, "ledger_unset", "Set BRAIN_GOOGLE_LEDGER outside the brain to record the inverse before a write.");
       const { data } = await inspect();
       if (data.state !== "available" || !data.account) return refusal(operation, data.reason ?? "token_missing", "The Google credential is unavailable. Run brain google status for the reason.");
+      // A read-only connection: refused before the ledger, its lock or any request (#5518).
+      if (data.scopes.write !== true) return refusal(operation, "write_scope_missing", "This Google account was connected without Gmail write access; nothing was sent. Run brain google connect --write to grant it.");
       const account = data.account.email.toLowerCase();
       const client = createGoogleMcpClient({ account: policy.account!, server: "gmail", fetch: options.fetch,
         accessToken: signal => session.accessToken(signal), onInvalidToken: signal => session.onInvalidToken(signal),
@@ -247,7 +255,6 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
     },
     async status() { return { ok: true, operation: "status", data: (await inspect()).data }; },
     async connect(input) {
-      if (input.write) return refusal("connect", "write_scopes_undecided", "Write scopes are not decided yet (#4213, #4214). Connect read-only without --write.");
       try {
         const check = checkGovernancePolicy(options.root), policy = check.effective.google;
         if (!check.ok) return refusal("connect", "policy_invalid", "The governance policy could not be read.");
@@ -258,7 +265,7 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         if (!home.exists) { mkdirSync(home.path, { recursive: true, mode: 0o700 }); chmodSync(home.path, 0o700); }
         usableHome();
         const existing = await reader.read(home.path, key!);
-        const data = await connectGoogleOAuth(input, { home: home.path, key: key!, address, scopes: googleReadScopes(policy.services),
+        const data = await connectGoogleOAuth(input, { home: home.path, key: key!, address, scopes: googleConnectScopes(policy.services, input.write),
           ...(existing.ok ? { existing: existing.record } : {}), deps: { ...options.oauth, stderr }, checkHome: () => { usableHome(); } });
         return { ok: true, operation: "connect", data };
       } catch (error) {

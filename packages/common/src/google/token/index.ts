@@ -12,7 +12,7 @@
  * compatibility promise.
  */
 export {
-  GOOGLE_TOKEN_FILE, GOOGLE_TOKEN_KDF, GOOGLE_TOKEN_KEY_MIN_LENGTH, googleTokenKeyProblem, googleTokenRecordSchema, openGoogleToken, sealGoogleToken, openGoogleEnvelope, sealGoogleEnvelope,
+  GOOGLE_GMAIL_WRITE_SCOPE, GOOGLE_TOKEN_FILE, GOOGLE_TOKEN_KDF, GOOGLE_TOKEN_KEY_MIN_LENGTH, googleTokenKeyProblem, googleTokenRecordSchema, openGoogleToken, sealGoogleToken, openGoogleEnvelope, sealGoogleEnvelope,
   type GoogleTokenKeyProblem, type GoogleTokenOpened, type GoogleTokenOpenFailure, type GoogleTokenRecord,
 } from "./envelope.js";
 export {

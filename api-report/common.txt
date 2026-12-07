@@ -272,6 +272,7 @@ export "./internal/google-operations" (./src/google/index.ts)
 
 export "./internal/google-token" (./src/google/token/index.ts)
   GOOGLE_GENERATION_FILE
+  GOOGLE_GMAIL_WRITE_SCOPE
   GOOGLE_OAUTH_ERRORS
   GOOGLE_REFRESH_FAILURES
   GOOGLE_REFRESH_MARGIN_MS

@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { z } from "zod";
 import { googleAccountsMatch, isGoogleAccountAddress } from "@schlessera/brain-common/internal/google-operations";
-import { GOOGLE_GENERATION_FILE, GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, sealGoogleEnvelope, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
+import { GOOGLE_GENERATION_FILE, GOOGLE_GMAIL_WRITE_SCOPE, GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, sealGoogleEnvelope, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
 import type { GoogleConnectInput } from "./standalone.js";
 
 const AUTHORIZE = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -40,6 +40,10 @@ export function googleReadScopes(services: readonly string[]): string[] {
     "https://www.googleapis.com/auth/calendar.events.freebusy",
     "https://www.googleapis.com/auth/calendar.events.readonly",
   ] : []), "openid", "email"];
+}
+/** What connect asks for: the read and identity scopes, and with `--write` Gmail's write scope (#5518). */
+export function googleConnectScopes(services: readonly string[], write: boolean): string[] {
+  return [...googleReadScopes(services), ...(write ? [GOOGLE_GMAIL_WRITE_SCOPE] : [])];
 }
 const scopeName = (scope: string) => scope === "https://www.googleapis.com/auth/userinfo.email" ? "email" : scope;
 export function googleScopeDifference(granted: readonly string[], requested: readonly string[]) {
@@ -155,7 +159,7 @@ function returnedCode(raw: string, pending: Pending): string {
   catch { return refuse("redirect_invalid", "The redirected URL is invalid."); }
   if (url.origin !== pending.redirect || url.pathname !== "/" || url.hash || url.username || url.password) return refuse("redirect_invalid", "The redirected URL does not belong to this connect attempt.");
   if (url.searchParams.getAll("state").length !== 1 || url.searchParams.get("state") !== pending.state) return refuse("state_mismatch", "The Google redirect state does not match this connect attempt.");
-  if (url.searchParams.has("error")) return refuse("oauth_denied", "Google authorization was refused. Start again to grant the requested read scopes.");
+  if (url.searchParams.has("error")) return refuse("oauth_denied", "Google authorization was refused. Start again to grant the requested scopes.");
   const code = url.searchParams.get("code");
   if (!code || url.searchParams.getAll("code").length !== 1) return refuse("code_missing", "The Google redirect supplied no single authorization code.");
   return code;
@@ -248,8 +252,9 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
     if (typeof body.refresh_token !== "string" || !body.refresh_token) return refuse("refresh_token_missing", "Google supplied no refresh token. Reconnect with consent.");
     const granted = typeof body.scope === "string" ? body.scope.split(/\s+/).filter(Boolean) : [];
     const diff = googleScopeDifference(granted, pending.scopes);
-    if (diff.missing.length) return refuse("scopes_missing", "Google did not grant every requested read and identity scope. Nothing was stored.");
-    if (diff.broader.length) return refuse("scopes_broader", "Google granted scopes beyond the requested read and identity scopes. Nothing was stored.");
+    // The missing names are the requested set's own; a granted name Google chose is never echoed.
+    if (diff.missing.length) return refuse("scopes_missing", `Google did not grant every requested scope (missing: ${diff.missing.join(", ")}). Nothing was stored.`);
+    if (diff.broader.length) return refuse("scopes_broader", "Google granted scopes beyond the requested scopes. Nothing was stored.");
     const account = identity(body.id_token, pending.client.client_id, address, now());
     const connectedAt = new Date(now()).toISOString();
     context.checkHome();

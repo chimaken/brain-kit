@@ -186,9 +186,10 @@ describe("Google status and read credential guards", () => {
 
   test("status opens the token locally, warns on broader scopes, and diagnoses key and missing scopes", async () => {
     const f = googleFixture(); dirs.push(f.base);
-    await f.token({ scopes: [...GOOGLE_TEST_SCOPES, "https://www.googleapis.com/auth/gmail.modify"] });
+    // gmail.modify is connect --write's grant (#5518), so only a scope neither connect asks for is broader.
+    await f.token({ scopes: [...GOOGLE_TEST_SCOPES, "https://www.googleapis.com/auth/gmail.modify", "https://www.googleapis.com/auth/gmail.compose"] });
     expect(await f.service().status()).toMatchObject({ ok: true, data: { state: "available", reason: null, token: { present: true, opens: true },
-      scopes: { broader: ["https://www.googleapis.com/auth/gmail.modify"], missing: [], warning: expect.stringContaining("beyond") } } });
+      scopes: { broader: ["https://www.googleapis.com/auth/gmail.compose"], missing: [], write: true, warning: expect.stringContaining("beyond") } } });
     expect(await f.service({ env: { ...f.env, BRAIN_GOOGLE_TOKEN_KEY: "another-key-with-thirty-two-characters" } }).status())
       .toMatchObject({ ok: true, data: { reason: "token_key_mismatch", token: { present: true, opens: false } } });
     await f.token({ scopes: ["openid", "email"] });

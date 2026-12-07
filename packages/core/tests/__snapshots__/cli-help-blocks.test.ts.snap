@@ -325,12 +325,13 @@ Exit 0: valid result/fallback; 1: usage/input; 2: service/storage/renderer failu
   revoke <approval-id>                             Revoke a remembered approval
   status                                           Report policy, home, identity and scopes
   connect [address] [--write] [--remote [--auth-url URL]] [--credentials FILE]
-                                                   Connect a Desktop OAuth client read-only
+                                                   Connect a Desktop OAuth client
   gmail search <query…> [--view V] [--limit N]
   gmail read thread|message|draft <id> [--view V]
   gmail labels
   gmail modify <message-id…> [--add LABELS] [--remove LABELS]
-  gmail draft create|update|reply [id] --body TEXT
+  gmail draft create|update|reply [id] [--to ADDR,…] [--cc ADDR,…]
+      [--bcc ADDR,…] [--subject TEXT] --body TEXT
   gmail send <draft-id> | trash <message-id…>
 
 gmail modify and gmail draft create run card-less only under the policy's
@@ -340,12 +341,14 @@ trash always need the owner's card in a hosted conversation, so they refuse
 here before any credential, ledger or request.
 
 Connect prints an authorization URL on stderr; open it in your browser.
---remote saves a ten-minute attempt; finish with --remote --auth-url URL.
---credentials reads a Desktop client JSON; reconnect can reuse its saved client.
---write refuses until the write scopes are decided. Reads use the governance
-policy and structured or content views (default content). Google approvals
-use the controlling terminal and decline without one. Search returns one page;
---cursor refuses because host cursors require a server conversation.
+--remote saves a ten-minute attempt; finish it with the same command plus
+--auth-url URL. --credentials reads a Desktop client JSON; reconnect can reuse
+its saved client. Connect asks for read access; --write also asks for Gmail's
+modify scope, which every Gmail write needs, and a write on a connection
+without it refuses. Reads use the governance policy and structured or content
+views (default content). Google approvals use the controlling terminal and
+decline without one. Search returns one page; --cursor refuses because host
+cursors require a server conversation.
 
 The home is BRAIN_UI_GOOGLE_HOME when set, else BRAIN_GOOGLE_HOME,
 else $XDG_DATA_HOME/brain/google, else ~/.local/share/brain/google.

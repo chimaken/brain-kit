@@ -25,7 +25,7 @@ import { createGoogleToolsHost } from "../src/google/host.js";
 import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
 import { createGoogleMcpClient } from "@schlessera/brain-common/internal/google-mcp";
 import * as envelope from "../../common/src/google/token/envelope.ts";
-import { GOOGLE_TOKEN_FILE, GoogleTokenError, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
+import { GOOGLE_GMAIL_WRITE_SCOPE, GOOGLE_TOKEN_FILE, GoogleTokenError, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
 import { workerSystemPaths } from "@schlessera/brain-host-runtime/internal";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { fakeMcp } from "../../common/tests/support/google-mcp.ts";
@@ -565,7 +565,7 @@ describe("google availability probe", () => {
       const { google, token: google_, reports } = credential(f.home, f.homeLayout, options);
       const status = await google.status().then(value => value, (error: unknown) => ({ threw: String(error) }));
       expect(status, `TOKEN_ROW: ${name}`).toEqual({ state: "unavailable", reason, detail: expect.any(String), home: { path: f.home, check: "ok" }, token,
-        account: null, scopes: null, connectedAt: null, revoked: false });
+        account: null, scopes: null, writeScope: null, connectedAt: null, revoked: false });
       expect(await failureOf(google.accessToken(signal())), `NO_ACCESS_TOKEN: ${name}`).toBe(reason);
       expect(google_.calls, `NO_REFRESH: ${name}`).toEqual([]);
       expect(reports.map(line => line.report), `REASON_LOGGED: ${name}`).toEqual([{ severity: "WARN", state: "unavailable", reason }]);
@@ -579,7 +579,7 @@ describe("google availability probe", () => {
     const { google, reports } = credential(f.home, f.homeLayout);
     const status = await google.status();
     expect(status, "GOOGLE_AVAILABLE").toEqual({ state: "available", reason: null, detail: null, home: { path: f.home, check: "ok" }, token: { present: true, opens: true },
-      account: { email: "odysseus@example.com", subject: "110248495921238986420" }, scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
+      account: { email: "odysseus@example.com", subject: "110248495921238986420" }, scopes: ["https://www.googleapis.com/auth/gmail.readonly"], writeScope: false,
       connectedAt: "2026-07-12T09:00:00.000Z", revoked: false });
     expect(secretsIn(JSON.stringify(status) + JSON.stringify(reports)), "STATUS_AND_LOG_HOLD_NO_SECRET").toEqual([]);
     expect(reports, "AVAILABILITY_LOGGED_ONCE").toEqual([{ message: "Google is available on this host.", report: { severity: "INFO", state: "available", reason: null } }]);
@@ -587,6 +587,20 @@ describe("google availability probe", () => {
     expect(reports, "UNCHANGED_AVAILABILITY_NOT_LOGGED_AGAIN").toHaveLength(1);
     // The control: the scan finds what it looks for.
     expect(secretsIn(JSON.stringify(record())).length, "SECRET_SCAN_CONTROL").toBeGreaterThan(0);
+  });
+
+  test("google: the probe reports whether the grant holds the Gmail write scope, and a write's identity read refuses a read-only grant (#5518)", async () => {
+    const f = layout();
+    await connect(f.home);
+    const { google, token } = credential(f.home, f.homeLayout);
+    expect(await google.status("odysseus@example.com"), "HOST_STATUS_READ_ONLY_GRANT").toMatchObject({ state: "available", writeScope: false });
+    expect(await google.resolveAccount("odysseus@example.com"), "HOST_WRITE_IDENTITY_REFUSES_READ_ONLY").toEqual({ ok: false,
+      error: { code: "unavailable", reason: "write_scope_missing", message: expect.stringContaining("brain google connect --write") } });
+    // A reconnect with --write is seen on the next call, as any reconnect is.
+    await connect(f.home, { scopes: ["https://www.googleapis.com/auth/gmail.readonly", GOOGLE_GMAIL_WRITE_SCOPE, "openid", "email"] });
+    expect(await google.status("odysseus@example.com"), "HOST_STATUS_WRITE_GRANT").toMatchObject({ state: "available", writeScope: true });
+    expect(await google.resolveAccount("odysseus@example.com"), "HOST_WRITE_IDENTITY_WITH_WRITE_SCOPE").toEqual({ ok: true, value: "odysseus@example.com" });
+    expect(token.calls, "WRITE_SCOPE_CHECK_CONTACTS_NOTHING").toEqual([]);
   });
 
   test("google: the transport gets an access token on each request, refreshed only when needed, and a 401 with invalid_token refreshes and retries once", async () => {
@@ -617,7 +631,7 @@ describe("google availability probe", () => {
     expect(await client.execute("gmail.labels.list", {}), "REVOKED_AFTER_A_REFUSED_REFRESH").toEqual({ ok: false, error: expect.objectContaining({ code: "unavailable", reason: "revoked" }) });
     expect(await google.status(), "PROBE_REPORTS_REVOKED").toEqual({ state: "unavailable", reason: "revoked", detail: expect.stringContaining("revoked"),
       home: { path: f.home, check: "ok" }, token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: "110248495921238986420" },
-      scopes: ["https://www.googleapis.com/auth/gmail.readonly"], connectedAt: "2026-07-12T09:00:00.000Z", revoked: true });
+      scopes: ["https://www.googleapis.com/auth/gmail.readonly"], writeScope: false, connectedAt: "2026-07-12T09:00:00.000Z", revoked: true });
     const requests = fake.requests.length;
     expect(await failureOf(google.accessToken(signal())), "LATER_TOKEN_REFUSED").toBe("revoked");
     expect(await google.onInvalidToken(signal()), "LATER_INVALID_TOKEN_IS_REVOKED").toBe(true);

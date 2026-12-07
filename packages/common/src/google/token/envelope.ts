@@ -51,6 +51,13 @@ export const googleTokenRecordSchema = z.strictObject({
 });
 export type GoogleTokenRecord = z.infer<typeof googleTokenRecordSchema>;
 
+/**
+ * The one scope every v1 Gmail write tool accepts (#5518): `brain google
+ * connect --write` asks for it, and the host and `brain google` refuse a
+ * write (`write_scope_missing`) on a connection whose `scopes` lack it.
+ */
+export const GOOGLE_GMAIL_WRITE_SCOPE = "https://www.googleapis.com/auth/gmail.modify";
+
 /** Why a key secret cannot be used. */
 export type GoogleTokenKeyProblem = "token_key_unset" | "token_key_short";
 
