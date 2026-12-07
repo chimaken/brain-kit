@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  decideGoogleCall, GOOGLE_NOT_FOUND_MESSAGE, resolveGooglePolicy,
+  decideGoogleCall, decideGoogleCallBeforePreReads, GOOGLE_NOT_FOUND_MESSAGE, resolveGooglePolicy,
   type GoogleDecision, type GoogleDecisionCall, type GoogleDecisionFacts, type GoogleDecisionStep, type GooglePolicy, type GooglePolicyInput,
   type GoogleRefusalCause,
 } from "@schlessera/brain-common/internal/google-operations";
@@ -614,6 +614,20 @@ describe("routing", () => {
     expect(verdict(decideGoogleCall(policy(), archive(), facts({ routing: "recipient_restricted" }))).outcome).toBe("needs_card");
     expect(verdict(decideGoogleCall(policy(), trash, facts({ routing: undefined }))).outcome).toBe("needs_card");
   });
+
+  test("a write that reads its target first never says Google was sent nothing; a read and a plain create still do (#5519)", () => {
+    for (const routing of ["recipient_restricted", "recipient_unproven"] as const) {
+      // Its pre-reads may already have gone when routing refuses it: the message holds either way.
+      const archived = refusal(decideGoogleCall(allow, archive(), facts({ routing, items: 2, target_label_ids: [] }))) as { message: string };
+      expect(archived.message, `ROUTING_READ_FIRST_NOT_NOTHING_SENT ${routing}`).not.toContain("sent nothing");
+      expect(archived.message, `ROUTING_READ_FIRST_STOPPED ${routing}`).toContain("this change stopped before its next request to Google");
+      // Decided before anything is sent: nothing was.
+      for (const call of [threadRead, draftCreate]) {
+        expect((refusal(decideGoogleCall(allow, call, facts({ routing }))) as { message: string }).message, `ROUTING_NOTHING_SENT ${routing} ${call.operation}`)
+          .toContain("Google was sent nothing");
+      }
+    }
+  });
 });
 
 // ------------------------------------------------------------------ cards
@@ -711,5 +725,147 @@ describe("input", () => {
   test("a failure to decide refuses instead of throwing", () => {
     const hostile = { ...facts(), get tainted(): never { throw new Error("session store unreadable"); } };
     expect(refusal(decideGoogleCall(policy(), threadRead, hostile))).toMatchObject({ cause: "decision_error", code: "unavailable" });
+  });
+});
+
+// ------------------------------------------------------------------ before the pre-reads (plan §6 step 3, #5519)
+
+describe("what refuses a call before its pre-reads, whatever they find", () => {
+  /** The draft update with no facts yet: the host has not read the draft. */
+  const unreadUpdate: GoogleDecisionCall = { operation: draftUpdate.operation, input: draftUpdate.input };
+  const reply: GoogleDecisionCall = { operation: "gmail.draft.save", input: { action: "reply", message_id: M1, body: "I am coming home." } };
+  const forward: GoogleDecisionCall = { operation: "gmail.draft.save", input: { action: "create", to: [TELEMACHUS], subject: "The bow", body: "See below.", quote_message_id: M1 } };
+  const threadArchive: GoogleDecisionCall = { operation: "gmail.modify", input: { thread_ids: [THREAD], remove_label_ids: ["INBOX"] } };
+  const before = (block: GooglePolicyInput, call: GoogleDecisionCall, overrides: Partial<GoogleDecisionFacts> = {}) =>
+    decideGoogleCallBeforePreReads(policy(block), call, facts(overrides));
+  const cause = (decision: ReturnType<typeof decideGoogleCallBeforePreReads>) => decision === null ? null : (refusal(decision) as { cause: string }).cause;
+  /** The full decision's refusal; a decision that is not one fails here. */
+  const refusedNow = (decision: GoogleDecision) => {
+    if (decision.outcome !== "refused") throw new Error(`expected a refusal, got ${decision.outcome}`);
+    return decision;
+  };
+
+  test("a deny refuses only when it applies whatever the computed class", () => {
+    const cases: Array<[string, GooglePolicyInput, GoogleDecisionCall, string | null]> = [
+      ["operation deny", { operations: { "gmail.modify": "deny" } }, archive(), "operation_denied"],
+      ["class deny", { modes: { reversible: "deny" } }, archive(), "class_denied"],
+      ["class deny, reply", { modes: { reversible: "deny" } }, reply, "class_denied"],
+      ["draft operation deny, update", { operations: { "gmail.draft.save": "deny" } }, unreadUpdate, "operation_denied"],
+      ["both classes deny, update", { modes: { reversible: "deny", irreversible: "deny" } }, unreadUpdate, "class_denied"],
+      // The draft's facts decide its class: reversible if brain-kit wrote it, irreversible otherwise.
+      ["reversible deny, update", { modes: { reversible: "deny" } }, unreadUpdate, null],
+      ["irreversible deny, update", { modes: { irreversible: "deny" } }, unreadUpdate, null],
+      ["irreversible deny, trash", { modes: { irreversible: "deny" } }, trash, "class_denied"],
+    ];
+    for (const [label, block, call, expected] of cases) expect(cause(before(block, call)), `BEFORE_DENY ${label}`).toBe(expected);
+  });
+
+  test("posture refuses when no facts could admit the call", () => {
+    expect(cause(before({}, archive(), { posture: "autonomous" })), "BEFORE_AUTONOMOUS").toBe("autonomous_turn");
+    expect(cause(before({}, archive(), { posture: "voice" })), "BEFORE_VOICE_NEEDS_CARD").toBe("voice_posture");
+    expect(cause(before({}, reply, { card_available: false })), "BEFORE_NO_SURFACE").toBe("no_approval_surface");
+    expect(cause(before({}, archive(), { posture: "lyre" as never })), "BEFORE_POSTURE_UNKNOWN").toBe("posture_unknown");
+    // Facts the pre-reads may give could admit these: a draft brain-kit wrote, a thread of few messages.
+    const allow = { modes: { reversible: "allow" as const } };
+    expect(cause(before(allow, unreadUpdate, { posture: "voice" })), "BEFORE_VOICE_UPDATE_WAITS").toBeNull();
+    expect(cause(before(allow, threadArchive, { posture: "voice", turn_reversible_items: PER_TURN - 1 })), "BEFORE_VOICE_THREAD_WAITS").toBeNull();
+    // With the turn's card-less items used, no facts admit it.
+    expect(cause(before(allow, threadArchive, { posture: "voice", turn_reversible_items: PER_TURN })), "BEFORE_VOICE_TURN_USED").toBe("voice_posture");
+  });
+
+  test("routing refuses a call that reads its target first, card or not; a plain create keeps its card", () => {
+    for (const routing of ["recipient_restricted", "recipient_unproven"] as const) {
+      for (const [label, call] of [["archive", archive()], ["update", unreadUpdate], ["reply", reply], ["forward", forward], ["send", send], ["trash", trash], ["thread", threadArchive]] as const) {
+        const refused = before({ gmail: { send_to: [PENELOPE] } }, call, { routing });
+        expect(cause(refused), `BEFORE_ROUTING ${routing} ${label}`).toBe(routing);
+        expect(refused!.error.message, `BEFORE_ROUTING_SAYS_WHY ${routing} ${label}`).toContain("reads its target from Google before it can be shown for approval");
+        // The host asks again before each pre-read, so this may come after some of them: it never says Google was sent nothing.
+        expect(refused!.error.message, `BEFORE_ROUTING_TRUE_EITHER_WAY ${routing} ${label}`).not.toContain("sent nothing");
+        // The full decision lets the card gate it: only the host's order keeps the pre-read from going first.
+        expect(decideGoogleCall(policy({ gmail: { send_to: [PENELOPE] } }), { ...call, facts: draftUpdate.facts },
+          facts({ routing, items: 1, recipients: [PENELOPE], target_label_ids: [] })).outcome,
+          `BEFORE_ROUTING_CARD_GATED_AFTER ${routing} ${label}`).toBe("needs_card");
+      }
+      expect(cause(before({}, draftCreate, { routing })), `BEFORE_ROUTING_CREATE_CARD ${routing}`).toBeNull();
+      // Admitted without a card, a create is routed as any card-less write is.
+      const admitted = before({ modes: { reversible: "allow" } }, draftCreate, { routing });
+      expect(cause(admitted), `BEFORE_ROUTING_CARDLESS_CREATE ${routing}`).toBe(routing);
+      expect(admitted!.error.message).toBe(refusedNow(decideGoogleCall(policy({ modes: { reversible: "allow" } }), draftCreate, facts({ routing }))).error.message);
+    }
+  });
+
+  test("only what the pre-reads' facts decide waits for them: the rest of steps 6 and 7 refuses first (#5519)", () => {
+    // No recipient can pass an empty allow-list or a limit of none; ids already above items_per_call stay above it.
+    expect(cause(before({ gmail: { send_to: [] } }, send)), "BEFORE_SEND_TO_EMPTY").toBe("send_to_empty");
+    expect(cause(before({ gmail: { send_to: [PENELOPE], max_recipients: 0 } }, send)), "BEFORE_NO_RECIPIENT_ALLOWED").toBe("too_many_recipients");
+    expect(cause(before({ limits: { items_per_call: 1 } }, archive([M1, M2, M3]))), "BEFORE_IDS_OVER_LIMIT modify").toBe("items_per_call");
+    expect(cause(before({ limits: { items_per_call: 1 } }, { operation: "gmail.trash", input: { message_ids: [M1, M2] } })), "BEFORE_IDS_OVER_LIMIT trash").toBe("items_per_call");
+    // A thread is at least its own ids: one thread already exceeds a limit of none.
+    expect(cause(before({ limits: { items_per_call: 0 } }, threadArchive)), "BEFORE_THREAD_IDS_OVER_LIMIT").toBe("items_per_call");
+    // The full decision refuses the same calls whatever the pre-reads find.
+    expect(refusedNow(decideGoogleCall(policy({ gmail: { send_to: [] } }), send, facts({ recipients: [PENELOPE], target_label_ids: [] }))).cause).toBe("send_to_empty");
+    expect(refusedNow(decideGoogleCall(policy({ limits: { items_per_call: 1 } }), archive([M1, M2, M3]), facts({ items: 1, target_label_ids: [] }))).cause).toBe("items_per_call");
+    // What the pre-reads decide waits: a target's labels, a send's recipients, a thread's message count.
+    const hidden = { gmail: { hidden_labels: ["Label_7"] } };
+    expect(cause(before(hidden, archive())), "BEFORE_TARGET_LABELS_WAIT").toBeNull();
+    expect(cause(before({ gmail: { send_to: [PENELOPE] } }, send)), "BEFORE_RECIPIENTS_WAIT").toBeNull();
+    expect(cause(before({ limits: { items_per_call: 1 } }, threadArchive)), "BEFORE_ITEM_COUNT_WAITS").toBeNull();
+    expect(cause(before({ limits: { items_per_call: 3 } }, archive([M1, M2, M3]))), "BEFORE_IDS_WITHIN_LIMIT").toBeNull();
+    expect(refusedNow(decideGoogleCall(policy(hidden), archive(), facts())).cause).toBe("target_labels_unknown");
+    expect(refusedNow(decideGoogleCall(policy(), threadArchive, facts())).cause).toBe("item_count_unknown");
+  });
+
+  test("an escalation the input alone decides applies before the pre-reads, so both decisions agree on it (#5519)", () => {
+    // Adding SPAM makes a modify irreversible whatever its pre-reads find.
+    const irreversibleDeny = { modes: { irreversible: "deny" as const } };
+    expect(cause(before(irreversibleDeny, escalated)), "BEFORE_INPUT_ESCALATION_DENY").toBe("class_denied");
+    expect(refusedNow(decideGoogleCall(policy(irreversibleDeny), escalated, facts({ items: 1, target_label_ids: [] }))).cause).toBe("class_denied");
+    // Reversible writes run card-less here, but an irreversible one asks, and voice cannot show the card.
+    const allow = { modes: { reversible: "allow" as const } };
+    expect(cause(before(allow, escalated, { posture: "voice" })), "BEFORE_INPUT_ESCALATION_VOICE").toBe("voice_posture");
+    expect(refusedNow(decideGoogleCall(policy(allow), escalated, facts({ posture: "voice", items: 1, target_label_ids: [] }))).cause).toBe("voice_posture");
+    // A draft update's escalation waits on its facts, which may prove it reversible.
+    expect(cause(before(allow, unreadUpdate, { posture: "voice" })), "BEFORE_FACT_ESCALATION_WAITS").toBeNull();
+  });
+
+  test("what it refuses, every set of pre-read facts refuses too; what it leaves, some set lets through (#5519)", () => {
+    const calls: GoogleDecisionCall[] = [archive(), archive([M1, M2, M3]), threadArchive, escalated, trash, unreadUpdate, reply, forward, draftCreate, send];
+    // Most blocks allow one recipient, so a send can pass; one allows none.
+    const blocks: GooglePolicyInput[] = ([
+      {}, { modes: { reversible: "allow" } }, { modes: { reversible: "deny" } }, { modes: { irreversible: "deny" } },
+      { modes: { reversible: "deny", irreversible: "deny" } }, { operations: { "gmail.modify": "deny", "gmail.draft.save": "deny" } },
+      { limits: { items_per_call: 2 } }, { limits: { items_per_call: 0 } }, { modes: { reversible: "allow" }, limits: { reversible_per_turn: 1 } },
+      { gmail: { max_recipients: 0 } }, { gmail: { hidden_labels: ["Label_7"] } }, { modes: { reversible: "allow", irreversible: "deny" } },
+    ] as GooglePolicyInput[]).map(block => ({ ...block, gmail: { send_to: [PENELOPE], ...block.gmail } }));
+    blocks.push({ gmail: { send_to: [] } });
+    const postures: Array<Partial<GoogleDecisionFacts>> = [{}, { card_available: false }, { posture: "voice" }, { posture: "autonomous" }];
+    const routings: Routing[] = ["allowed", "recipient_restricted", "recipient_unproven"];
+    // What the pre-reads could find. The first is the most a call can hope for: one message, a draft brain-kit
+    // wrote, an allowed recipient, nothing hidden. The second differs where that helps a denied reversible class.
+    const found: Array<Partial<GoogleDecisionFacts> & { draft: boolean }> = [
+      { items: 1, draft: true, recipients: [PENELOPE], target_label_ids: [] },
+      { items: 2, draft: false, recipients: [EUMAEUS], target_label_ids: [] },
+      { items: 25, draft: true, recipients: [PENELOPE, TELEMACHUS], target_label_ids: ["Label_7"] },
+    ];
+    let refusals = 0, left = 0;
+    for (const call of calls) for (const block of blocks) for (const posture of postures) for (const routing of routings) for (const tainted of [false, true]) {
+      const host = { ...posture, routing, tainted };
+      const early = decideGoogleCallBeforePreReads(policy(block), call, facts(host));
+      const fulls = found.map(({ draft, ...more }) => [more, draft, decideGoogleCall(policy(block), { ...call, ...(draft && call === unreadUpdate ? { facts: draftUpdate.facts } : {}) },
+        facts({ ...host, ...more }))] as const);
+      if (!early) {
+        // A refusal it misses is a pre-read sent for nothing: some facts must let the call through.
+        left++;
+        expect(fulls.some(([, , full]) => full.outcome !== "refused"), `BEFORE_COMPLETE ${JSON.stringify([call.input, block, host])}`).toBe(true);
+        continue;
+      }
+      refusals++;
+      for (const [more, draft, full] of fulls) {
+        const label = `BEFORE_SOUND ${JSON.stringify([call.input, block, host, more, draft])}`;
+        if (full.outcome === "needs_card") expect(routing, label).not.toBe("allowed");
+        else expect(full.outcome, label).toBe("refused");
+      }
+    }
+    expect([refusals > 1000, left > 200], "BEFORE_SOUND_EXERCISED").toEqual([true, true]);
   });
 });

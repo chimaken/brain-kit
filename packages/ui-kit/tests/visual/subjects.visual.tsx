@@ -745,6 +745,8 @@ const GOOGLE_READ_ANSWERED: [story: unknown, name: string, width: 320 | 760 | 12
   [gReadAnswered.SingleAnsweredOpenNarrow, "google-read-answered-line-open-phone", 320, 440],
   [gReadAnswered.SearchGrouped, "google-read-answered-search-grouped", 760, 840],
   [gReadAnswered.SearchGroupedNarrow, "google-read-answered-search-grouped-phone", 320, 980],
+  [gReadAnswered.ChangeReads, "google-read-answered-change-reads", 760, 640],
+  [gReadAnswered.ChangeReadsNarrow, "google-read-answered-change-reads-phone", 320, 760],
   [gReadAnswered.LongDialog, "google-read-answered-long", 760, 520],
   [gReadAnswered.LongDialogNarrow, "google-read-answered-long-phone", 320, 660],
   [gReadAnswered.HostileDialog, "google-read-answered-hostile", 760, 420],

@@ -10,7 +10,7 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
 
-import { answeredHostile, answeredThread, messageGrantEnded, searchGrantNearLimit, searchHits, threadGrant } from "../fixtures/google-read-answered.js";
+import { answeredHostile, answeredThread, changeReads, draftReadBack, messageGrantEnded, searchGrantNearLimit, searchHits, threadGrant } from "../fixtures/google-read-answered.js";
 import { GoogleReadAnsweredLine, type GoogleReadAnsweredEntry, type GoogleReadGrantState } from "../src/google/GoogleReadAnsweredLine.js";
 import { GoogleReadGrantList } from "../src/google/GoogleReadGrantList.js";
 import { drawnText } from "./_drawn-text.js";
@@ -50,6 +50,16 @@ describe("the answered line", () => {
     const doc = draw(<GoogleReadAnsweredLine entries={searchHits} answeredBy={{ kind: "search" }} onEndGrant={() => {}} />);
     expect(endControls(doc), "SEARCH_NO_END_CONTROL").toHaveLength(0);
     expect(doc.querySelector("[data-google-grant-ended]")).toBeNull();
+  });
+
+  test("a change's own reads (#5517) are one line that names the change, with no control, whatever the consumer passes", () => {
+    const run = draw(<GoogleReadAnsweredLine entries={changeReads} answeredBy={{ kind: "write" }} onEndGrant={() => {}} />);
+    expect(summary(run), "WRITE_LINE_NAMES_CHANGE").toBe("Google asked to read 2 emails: allowed with the change");
+    expect(run.querySelector("[data-google-read-answered]")!.getAttribute("data-answered-by")).toBe("write");
+    expect(endControls(run), "WRITE_NO_END_CONTROL").toHaveLength(0);
+    expect(run.querySelector("[data-google-grant-ended]")).toBeNull();
+    const readBack = draw(<GoogleReadAnsweredLine entries={[draftReadBack]} answeredBy={{ kind: "write" }} />);
+    expect(summary(readBack)).toBe("Google asked to read a draft: allowed with the change · Read the draft Leaving for Sparta");
   });
 
   test("the control is offered only for a grant that can still be ended", () => {

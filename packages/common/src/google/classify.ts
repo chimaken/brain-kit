@@ -85,6 +85,38 @@ const ESCALATIONS: Partial<Record<GoogleOperation, Escalation>> = {
 };
 
 /**
+ * The part of each escalation the input alone decides, which no host fact
+ * can undo. Every escalation that reads no facts belongs here: a modify's
+ * labels are its input. A draft update's escalation waits on the host's
+ * facts, which may prove it reversible, so it has none.
+ */
+const INPUT_ESCALATIONS: Partial<Record<GoogleOperation, (input: never) => GoogleEffectClass>> = {
+  "gmail.modify": modifyEscalation as (input: never) => GoogleEffectClass,
+};
+
+/**
+ * The lowest class a call can still have once the host supplies its facts
+ * (#5519): its base class raised by every escalation its input alone
+ * decides, as if every fact proved the call. `classifyGoogleCall` never
+ * answers lower for the same input, whatever the facts. An input that
+ * `classifyGoogleCall` would refuse is `irreversible` here too.
+ */
+export function lowestGoogleEffect(operation: string, input: unknown): GoogleEffectClass {
+  if (!isGoogleOperation(operation)) return "irreversible";
+  const spec = GOOGLE_OPERATION_SPECS[operation];
+  const parsed = GOOGLE_INPUT_SCHEMAS[spec.tool as GoogleToolName].safeParse(input);
+  if (!parsed.success) return "irreversible";
+  if (googleOperationOf(spec.tool, parsed.data as never) !== operation) return "irreversible";
+  const escalation = INPUT_ESCALATIONS[operation];
+  if (!escalation) return spec.base;
+  try {
+    return escalateGoogleEffect(spec.base, escalation(parsed.data as never));
+  } catch {
+    return "irreversible";
+  }
+}
+
+/**
  * The effect class of one call. `input` is the tool input as the model sent
  * it; it is validated again here, so an unvalidated or mismatched input can
  * only be irreversible.

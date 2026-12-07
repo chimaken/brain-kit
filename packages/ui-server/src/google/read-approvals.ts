@@ -1,16 +1,105 @@
 /** Google's read dialog is UI data only. It never becomes a model tool request. */
 import { createHash, randomUUID } from "node:crypto";
 import type { McpApproval } from "@schlessera/brain-common/internal/google-mcp";
-import { googleAccountsMatch, type GooglePrincipalKind } from "@schlessera/brain-common/internal/google-operations";
+import { googleAccountsMatch, type GoogleError, type GooglePrincipalKind } from "@schlessera/brain-common/internal/google-operations";
 import { GOOGLE_READ_APPROVAL_LIMITS as LIMITS, GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_READ_ANSWER_SCHEMA,
   type GoogleReadApproval, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
-import type { GoogleCredential } from "./credential.js";
+import type { GoogleAvailabilityStatus, GoogleCredential } from "./credential.js";
 import type { GoogleToolsTurn } from "./host.js";
 import type { GoogleReadGrantContext, GoogleReadGrants } from "./read-grants.js";
 import { errorClass, type GoogleItemGaps } from "./read-items.js";
 
 export interface GoogleReadApprovalAudit {
-  tool: string; answeredBy: "card" | "grant" | "search" | "none"; choice: string | null; reason: string | null;
+  tool: string; answeredBy: "card" | "grant" | "search" | "write" | "none"; choice: string | null; reason: string | null;
+}
+
+/**
+ * One Gmail write call's own reads (#5517): the host keeps it with the call,
+ * and the write engine moves it through the call's phases. Google may ask
+ * approval for each read a write makes. The first preparation's reads are
+ * answered as any read is, on the owner's card or under a session grant. The
+ * host then answers Allow once for the write, without a card:
+ *
+ * - in the re-preparation after the card, a read that repeats one the first
+ *   preparation had answered Allow once: the same operation, tool and
+ *   arguments, under the same credential;
+ * - after dispatch, the read-back of a draft this call's own write created or
+ *   updated under the same credential, whose content the call's card or
+ *   admission covered.
+ *
+ * Nothing else: a read of anything the first preparation did not read, a read
+ * from another call, a read under another credential, and a read once the
+ * call settled go to the owner.
+ *
+ * Every read the call's preparations send, and every approval answer that
+ * completes one, first passes the engine's fact-free check (`beforeRead`,
+ * #5519): {@link admitGoogleWriteRead}.
+ */
+export interface GoogleWriteReads {
+  phase: "prepare" | "reprepare" | "execute" | "settled";
+  /** The credential the call's first read approval was asked under. */
+  credential: string | null;
+  /** The reads the first preparation had answered Allow once ({@link writeReadKey}). */
+  readonly answered: Set<string>;
+  /** The drafts this call's own write created or updated, by id, each with the credential ({@link googleCredentialKey}) that wrote it. */
+  readonly written: Map<string, string>;
+  /**
+   * The write engine's check before each read its preparations send: live
+   * authority, then what refuses the call whatever its pre-reads find, on the
+   * turn's policy, posture and routing as they read now. Null lets the read go.
+   */
+  beforeRead?: () => Promise<GoogleError | null>;
+  /** The check's first refusal: every later read of the call's preparations refuses with it. */
+  stopped: GoogleError | null;
+}
+export const googleWriteReads = (): GoogleWriteReads => ({ phase: "prepare", credential: null, answered: new Set(), written: new Map(), stopped: null });
+
+/** A read the write engine could not check: refused, never sent. */
+const READ_UNCHECKED: GoogleError = { code: "unavailable", reason: "state_unavailable",
+  message: "The host could not check this change before its next request to Google, so it stopped there." };
+
+/**
+ * Whether a write call's preparation may send its next read, or answer
+ * Google's approval of one (#5519): null lets it go. Outside a preparation
+ * (no write call, or its execution and after) nothing is checked here: the
+ * engine's final admission gates a dispatch. A preparation whose engine set
+ * no check refuses, as does one whose check failed; the first refusal stops
+ * every later read of the call.
+ */
+export async function admitGoogleWriteRead(write: GoogleWriteReads | undefined): Promise<GoogleError | null> {
+  if (!write || (write.phase !== "prepare" && write.phase !== "reprepare")) return null;
+  if (!write.stopped) {
+    let refusal: GoogleError | null;
+    try { refusal = write.beforeRead ? await write.beforeRead() : READ_UNCHECKED; }
+    catch { refusal = READ_UNCHECKED; }
+    if (refusal) write.stopped ??= refusal;
+  }
+  return write.stopped;
+}
+
+/** A credential grant's identity: a reconnection, even to the same email, is another one. Null when none is available. */
+export function googleCredentialKey(status: Pick<GoogleAvailabilityStatus, "state" | "account" | "connectedAt">): string | null {
+  if (status.state !== "available" || !status.account) return null;
+  return JSON.stringify([status.account.subject, status.account.email.toLowerCase(), status.connectedAt]);
+}
+
+/** A read's identity for repeating it: its operation, tool and every argument, key order aside. */
+function writeReadKey(request: McpApproval): string {
+  const args = Object.fromEntries(Object.entries(request.arguments).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
+  return JSON.stringify([request.operation, request.tool, args]);
+}
+
+/**
+ * Whether this call's own write answers the read (#5517), under the credential
+ * the read is asked under: a repeat under the credential the call's first
+ * approval was asked under, a draft's read-back under the one that wrote it.
+ */
+function answeredByWrite(write: GoogleWriteReads | undefined, request: McpApproval, credential: string): boolean {
+  if (!write) return false;
+  if (write.phase === "reprepare") return write.credential === credential && write.answered.has(writeReadKey(request));
+  if (write.phase !== "execute") return false;
+  const draftId = request.arguments.draftId;
+  return request.operation === "gmail.draft.get" && request.tool === "get_draft" && typeof draftId === "string" && write.written.get(draftId) === credential;
 }
 export interface GoogleReadApprovalStorage {
   store: GoogleReadGrants;
@@ -127,7 +216,9 @@ export function createGoogleReadApprovals(options: {
     }
   }
 
-  async function approve(request: McpApproval, turn: GoogleToolsTurn | undefined, audit: GoogleReadApprovalAudit[], signal: AbortSignal): Promise<string | null> {
+  /** `write`: the call's own reads when the call is a write (#5517). */
+  async function approve(request: McpApproval, turn: GoogleToolsTurn | undefined, audit: GoogleReadApprovalAudit[], signal: AbortSignal,
+    write?: GoogleWriteReads): Promise<string | null> {
     const entry: GoogleReadApprovalAudit = { tool: request.tool, answeredBy: "none", choice: null, reason: null };
     audit.push(entry);
     const decline = (reason: string) => { entry.reason = reason; return null; };
@@ -137,6 +228,9 @@ export function createGoogleReadApprovals(options: {
     try {
       const before = await options.credential.status(turn.policy()?.account ?? undefined);
       if (before.state !== "available" || !googleAccountsMatch(turn.policy()?.account, before.account?.email)) return decline("credential_unavailable");
+      // A reconnection, even to the same email, is another credential.
+      const credential = googleCredentialKey(before)!;
+      if (write) write.credential ??= credential;
       // Only a grant and an answered record need this context; without it the owner's card
       // is still raised, without the session choice.
       let c: GoogleReadGrantContext | null = null;
@@ -147,9 +241,9 @@ export function createGoogleReadApprovals(options: {
       // for a turn whose policy was already edited still refuses a further edit while it waits.
       const hostHash = () => storage?.policyHash() ?? null;
       const baseline = { policyHash: turn.policyHash?.() ?? null, hostHash: hostHash(), sessionId: turn.sessionId() };
-      let grantExpiresAt: number | undefined;
-      // Re-checked after every wait: the turn's authority, policy and chat, and a grant's own policy and lifetime.
-      const stable = () => (grantExpiresAt === undefined || options.now() < grantExpiresAt) && current(turn, signal)
+      let grantExpiresAt: number | undefined, byWrite = false;
+      // Re-checked after every wait: the turn's authority, policy and chat, a grant's own policy and lifetime, and a write's phase.
+      const stable = () => (grantExpiresAt === undefined || options.now() < grantExpiresAt) && (!byWrite || answeredByWrite(write, request, credential)) && current(turn, signal)
         && (turn.policyHash?.() ?? null) === baseline.policyHash && hostHash() === baseline.hostHash && turn.sessionId() === baseline.sessionId
         && (!c || (!!storage && storage.policyHash() === c.policyHash && turn.policyHash?.() === c.policyHash && turn.sessionId() === c.sessionId));
       const credentialsCurrent = async () => {
@@ -162,14 +256,20 @@ export function createGoogleReadApprovals(options: {
       let answeredBy: GoogleReadAnswered["answeredBy"] | undefined;
       if (approval.choices.includes("ALLOW_ONCE")) {
         if (request.operation === "gmail.search" && request.tool === "get_thread") answeredBy = { kind: "search" };
+        // Only where the answer can be recorded: otherwise the read goes to the owner's card, as before #5517.
+        else if (storage && c && answeredByWrite(write, request, credential)) { answeredBy = { kind: "write" }; byWrite = true; }
         else if (storage && c) {
           // The store skips a grant this host withdrew.
           const grant = await storage.store.reserve(c, request.operation);
           if (grant) { answeredBy = { kind: "grant", id: grant.id }; grantExpiresAt = grant.expires_at; }
         }
       }
+      // A write's preparation read is completed by its answer: the engine's fact-free check passes first (#5519).
+      const writeStopped = async () => { const stop = await admitGoogleWriteRead(write); return stop && (stop.reason ?? stop.code); };
       if (answeredBy) {
         if (!stable()) return decline("stale_authority");
+        const stop = await writeStopped();
+        if (stop) return decline(stop);
         // Without session storage there can be no honest answered chat item.
         if (!storage || !c) return decline("answer_recording_unavailable");
         const answer: GoogleReadAnswered = { id: randomUUID(), sessionId: c.sessionId, turnId: turn.turnId, at: options.now(),
@@ -199,6 +299,7 @@ export function createGoogleReadApprovals(options: {
         // A disconnected client replays it from storage; delivery failure cannot change the choice.
         try { storage.answered(answer); } catch { /* Replay uses the committed record. */ }
         entry.answeredBy = answeredBy.kind; entry.choice = "ALLOW_ONCE";
+        if (write?.phase === "prepare") write.answered.add(writeReadKey(request));
         return "ALLOW_ONCE";
       }
       if (turn.posture !== "interactive" || !turn.requestPermission || !stable()) return decline("no_card");
@@ -212,6 +313,10 @@ export function createGoogleReadApprovals(options: {
         input: approval, description: "Allow Google to complete this mail read?" });
       if (!stable()) return decline("stale_authority");
       if (!await credentialsCurrent()) return decline("credential_changed");
+      if (decision.behavior !== "deny") {
+        const stop = await writeStopped();
+        if (stop) return decline(stop);
+      }
       let choice: string;
       if (decision.behavior === "deny") {
         if (!decision.userDenied || !approval.choices.includes("DENY_ONCE")) return decline("unanswered");
@@ -241,6 +346,7 @@ export function createGoogleReadApprovals(options: {
         }
       }
       entry.answeredBy = "card"; entry.choice = choice;
+      if (choice === "ALLOW_ONCE" && write?.phase === "prepare") write.answered.add(writeReadKey(request));
       return choice;
     } catch { return decline("approval_storage_unavailable"); }
   }
