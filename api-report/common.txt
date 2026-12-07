@@ -57,6 +57,8 @@ export "./internal/google-ledger" (./src/google/ledger.ts)
   googleBrainId
   googleLedgerPath
   openGoogleLedger
+  recordGmailModifyChange
+  unknownGmailModifyInverse
 
 export "./internal/google-mcp" (./src/google/mcp/index.ts)
   GMAIL_CONFIRMATION_NOT_SHOWN

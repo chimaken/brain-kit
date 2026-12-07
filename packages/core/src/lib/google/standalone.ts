@@ -79,6 +79,9 @@ const refused = (operation: GoogleCliOperation, error: GoogleError): GoogleEnvel
 const failure = (code: GoogleError["code"], reason: string, message: string): GoogleError => ({ code, reason, message });
 /** How long a standalone inverse is kept: seven days (plan §7). */
 const INVERSE_LIFETIME_MS = 604_800_000;
+/** A dispatched write the ledger could not settle: Google made the change, and its undo record is missing. */
+const UNRECORDED_CHANGE = "Gmail made this change, but its undo record could not be kept in the ledger. Do not repeat it.";
+const UNRECORDED_PART = "Gmail made part of this change, but its undo record could not be kept in the ledger. The partial result lists what changed.";
 
 /**
  * The standalone write mutex beside the ledger. Its inode must not be
@@ -152,7 +155,8 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
     /**
      * The reversible writes (#4213): `gmail.modify` and a draft create, card-less
      * under `google.standalone.reversible: allow`, with the inverse committed in
-     * the private ledger before Google is called. A terminal shows no card, so a
+     * the private ledger before Google is called, and each message a modify
+     * changed recorded before its next call (#5520). A terminal shows no card, so a
      * draft update, which escalates without the host's snapshot store, refuses
      * (plan §10), and Google's confirmation of a write is always declined. A
      * send and a trash are irreversible, so the decision refuses them
@@ -190,6 +194,8 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         if (!lock) return refusal(operation, "write_busy", "Another standalone Google write is running; try again when it finishes.");
         release = () => lock.release();
         ledger = openGoogleLedger(path);
+        // Under the lock no other standalone write runs, and this one has no row yet: every prepared modify died before it settled (#5520).
+        ledger.settleInterruptedStandalone();
         const ctx = { client, account, hiddenLabels: gmailHiddenLabels(policy), signal: new AbortController().signal };
         const prepared = call.call.tool === GMAIL_TOOL_NAMES.modify ? await prepareGmailModify(ctx, call.call.input)
           : await prepareGmailDraft(ctx, call.call.input as Parameters<typeof prepareGmailDraft>[1], { createdByBrainKit: false, fingerprint: null });
@@ -224,6 +230,11 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
             checked = true;
             return null;
           },
+          // Each changed message is recorded before the next call (#5520).
+          changed: async messageId => {
+            if (settled || !dispatched || !id) throw new Error("No prepared modify inverse records this change");
+            ledger!.recordStandaloneChange(id, messageId);
+          },
           // A terminal shows no card, so Google's confirmation is declined (#4211 scope 6).
           confirm: () => GMAIL_CONFIRMATION_NOT_SHOWN,
           answer: () => GMAIL_CONFIRMATION_NOT_SHOWN,
@@ -235,8 +246,10 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         /** A dispatched call's ambiguous failure may have changed Gmail: unknown, as the host answers it. */
         const outcome = (error: GoogleError) => dispatched && (error.code === "upstream_error" || error.code === "outcome_unknown")
           ? failure("outcome_unknown", error.reason ?? "write_unconfirmed", "The write may have happened; check before trying again.") : error;
+        // A settle that fails after Google made a change never answers as if its undo were recorded.
         if (!result.ok && result.partial) {
-          ledger.settleStandalone(id, "confirmed", undefined, result.partial.inverse);
+          try { ledger.settleStandalone(id, "confirmed", undefined, result.partial.inverse); }
+          catch { return { ...refusal(operation, "recording_unavailable", UNRECORDED_PART), partial: result.partial.result } as GoogleEnvelope; }
           return { ...refused(operation, outcome(result.error)), partial: result.partial.result } as GoogleEnvelope;
         }
         if (!result.ok) {
@@ -245,7 +258,8 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
           ledger.settleStandalone(id, dispatched ? "unknown" : "withdrawn", known ? { id: known.id, verified: false } : undefined);
           return known ? { ...refused(operation, outcome(result.error)), draft_id: known.id } : refused(operation, outcome(result.error));
         }
-        ledger.settleStandalone(id, "confirmed", result.inverseResult);
+        try { ledger.settleStandalone(id, "confirmed", result.inverseResult); }
+        catch { return refusal(operation, "recording_unavailable", UNRECORDED_CHANGE); }
         return { ok: true, operation, data: result.result };
       } catch (cause) {
         if (id && ledger) { try { ledger.settleStandalone(id, dispatched ? "unknown" : "withdrawn"); } catch { /* A retained prepared inverse is never executable. */ } }

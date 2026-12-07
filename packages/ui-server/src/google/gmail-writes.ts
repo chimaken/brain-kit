@@ -37,6 +37,8 @@ const replay = (state: "pending" | "sent"): GoogleError => state === "sent"
 function clientHooks(finalAdmission: () => GoogleError | null, hooks: Parameters<PreparedGoogleWrite["execute"]>[1]): GmailWriteHooks {
   return { admit: finalAdmission,
     check: () => hooks ? hooks.check() : NOT_ADMITTED,
+    // Without the engine there is no inverse to record a change in, so a modify stops before its next call.
+    changed: messageId => hooks ? hooks.changed(messageId) : Promise.reject(new Error("No inverse records this change")),
     confirm: request => hooks ? hooks.confirm(request) : GMAIL_CONFIRMATION_NOT_SHOWN,
     answer: () => hooks ? hooks.answer() : GMAIL_CONFIRMATION_NOT_SHOWN,
     unanswered: request => hooks?.unanswered(request),

@@ -18,6 +18,7 @@ import { GOOGLE_CARD, GOOGLE_MODIFY, GOOGLE_SEND, GOOGLE_SAFETY, googleModifyPre
 import { GMAIL_LIMITS, GOOGLE_APPROVAL_CARD_BYTES, type GoogleMailApproval } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { MAX_WS_MESSAGE_BYTES, jsonBytes, shrinkForReplication } from "../src/ws/shrink.js";
 import { initializeGoogleWrites } from "../src/google/startup.js";
+import { expectRejection } from "./helpers/expect-rejection.js";
 import { createEffectiveSafety } from "../src/governance/effective-safety.js";
 import { acknowledgeSafety, beginSafetyCollection, bindSafetyCollection, endSafetyCollection, latchSafety, recoverSafetyRecording,
   releaseSafetyWrite, reserveSafetyWrite, safetyCatalogCreated, safetyProjection } from "../src/governance/safety-store.js";
@@ -383,7 +384,7 @@ test("google withdrawal and unknown marking that fail are retried until they lan
 test("google startup cleanup failure restricts writes until a retry restores readiness", async () => {
   let failing = true;
   const startup = await initializeGoogleWrites({ clearSendLocksAtHostStart: async () => { if (failing) throw new Error("locked"); },
-    pruneExpiredInverses: async () => 0 } as unknown as Parameters<typeof initializeGoogleWrites>[0], () => {});
+    pruneExpiredInverses: async () => 0, settleInterruptedInversesAtHostStart: async () => 0 } as unknown as Parameters<typeof initializeGoogleWrites>[0], () => {});
   try {
     expect(startup.ready(), "GOOGLE_STARTUP_FAILURE_RESTRICTS").toBe(false);
     failing = false;
@@ -394,6 +395,40 @@ test("google startup cleanup failure restricts writes until a retry restores rea
     }
   } finally { startup.close(); }
 }, 30_000);
+
+test("google write records a changed message only into its own prepared modify inverse, after a dispatch and while the call runs (#5520)", async () => {
+  const f = fixture("allow");
+  const message = GOOGLE_CARD.payload.message_ids[0]!;
+  /** Each row's account and state, and the messages it recorded as changed. */
+  const rows = () => (f.db.query("SELECT account_identity,state,inverse_json FROM google_inverses ORDER BY decision_event_id").all() as
+    { account_identity: string; state: string; inverse_json: string }[]).map(row => [row.account_identity, row.state, JSON.parse(row.inverse_json).changed_message_ids ?? null]);
+  let retained: ((id: string) => Promise<void>) | undefined, calls = 0, other: unknown, own: unknown;
+  const early: unknown[] = [], paused = deferred<void>(), resume = deferred<void>();
+  f.prepare(async call => ({ ...googleModifyPrepared(call), execute: async (final, hooks) => {
+    const first = calls++ === 0;
+    // Before any dispatch nothing changed, so nothing records.
+    if (first) early.push(await hooks!.changed(message).then(() => null, (error: Error) => error.message));
+    const refusal = final();
+    if (refusal) return { ok: false, error: refusal };
+    // The first call holds between its dispatch and its record while a second call runs.
+    if (first) { paused.resolve(); await resume.promise; }
+    await hooks!.changed(message);
+    if (first) { own = rows(); retained = id => hooks!.changed(id); } else other = rows();
+    return { ok: true, result: structuredClone(GOOGLE_CARD.payload) };
+  } }));
+  const held = f.call();
+  await paused.promise;
+  expect(early, "GOOGLE_CHANGE_BEFORE_DISPATCH_REFUSED").toEqual(["No prepared modify inverse records this change"]);
+  // The second call runs as another account, so the account lock does not wait for the first; both plan the same next message.
+  f.identity("penelope@example.com");
+  expect(await f.call()).toMatchObject({ ok: true });
+  expect(other, "GOOGLE_CHANGE_OTHER_CALL_UNTOUCHED").toEqual([["odysseus@example.com", "prepared", null], ["penelope@example.com", "prepared", [message]]]);
+  resume.resolve();
+  expect(await held).toMatchObject({ ok: true });
+  expect(own, "GOOGLE_CHANGE_RECORDED_OWN_ROW").toEqual([["odysseus@example.com", "prepared", [message]], ["penelope@example.com", "confirmed", null]]);
+  expect(rows(), "GOOGLE_CHANGE_BOTH_CONFIRMED").toEqual([["odysseus@example.com", "confirmed", null], ["penelope@example.com", "confirmed", null]]);
+  await expectRejection(retained!(message), "No prepared modify inverse records this change", "GOOGLE_CHANGE_AFTER_SETTLE_REFUSED");
+});
 
 test("google final admission closes when execute settles, so a retained callback never dispatches late", async () => {
   const f = fixture("allow");

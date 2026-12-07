@@ -31,10 +31,11 @@ function setup(scenario: Scenario = {}, options: Partial<GoogleMcpOptions> = {})
 }
 /** Hooks that admit every call and confirm nothing unless told to. */
 function hooks(over: Partial<GmailWriteHooks> = {}) {
-  const seen = { admits: 0, checks: 0, confirms: [] as unknown[], answers: 0, unanswered: [] as unknown[], unsent: [] as unknown[] };
+  const seen = { admits: 0, checks: 0, confirms: [] as unknown[], answers: 0, unanswered: [] as unknown[], unsent: [] as unknown[], changed: [] as string[] };
   const value: GmailWriteHooks = {
     admit: () => { seen.admits++; return over.admit ? over.admit() : null; },
     check: () => { seen.checks++; return over.check ? over.check() : null; },
+    changed: async id => { seen.changed.push(id); if (over.changed) await over.changed(id); },
     confirm: request => { seen.confirms.push(request); return over.confirm ? over.confirm(request) : DENIED; },
     answer: () => { seen.answers++; return over.answer ? over.answer() : null; },
     unanswered: request => { seen.unanswered.push(request); },
@@ -290,6 +291,29 @@ test("a three-message modify whose second call fails changes the first, keeps on
   expect(h.seen.admits, "MODIFY_ONE_ADMISSION_PER_CALL").toBe(2);
 });
 
+test("a modify records each message Google confirmed before its next call, and a failed record stops it there (#5520)", async () => {
+  let s = setup();
+  // Each record, with how many writes Google had received when it was made.
+  const order: [string, number][] = [];
+  const outcome = await (await prepareGmailModify(s.ctx, { message_ids: [HALL, LOOM, SWINE], remove_label_ids: ["INBOX"] }))
+    .execute(hooks({ changed: async id => { order.push([id, s.writes().length]); } }).value);
+  expect(outcome).toMatchObject({ ok: true, result: { message_ids: [HALL, LOOM, SWINE] } });
+  expect(order, "MODIFY_RECORDS_BEFORE_NEXT_CALL").toEqual([[HALL, 1], [LOOM, 2], [SWINE, 3]]);
+  // The record of the second changed message fails: the third call never goes, and the inverse keeps the two that changed.
+  s = setup();
+  const stopped = await (await prepareGmailModify(s.ctx, { message_ids: [HALL, LOOM, SWINE], remove_label_ids: ["INBOX"] }))
+    .execute(hooks({ changed: async id => { if (id === LOOM) throw new Error("record failed"); } }).value);
+  expect(stopped, "MODIFY_UNRECORDED_STOPS").toEqual({ ok: false, error: { code: "unavailable", reason: "state_unavailable", message: expect.any(String) }, partial: {
+    result: { changed_message_ids: [HALL, LOOM], unchanged_message_ids: [SWINE], unknown_message_ids: [] },
+    inverse: { kind: "gmail.modify", changes: [HALL, LOOM].map(id => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] })), unknown_message_ids: [] } } });
+  expect(s.writes().map(request => request.params.arguments?.messageId), "MODIFY_UNRECORDED_NO_NEXT_CALL").toEqual([HALL, LOOM]);
+  // After the last call there is no next one: the caller's confirmation records the whole inverse.
+  s = setup();
+  expect(await (await prepareGmailModify(s.ctx, { message_ids: [HALL, LOOM], remove_label_ids: ["INBOX"] }))
+    .execute(hooks({ changed: async id => { if (id === LOOM) throw new Error("record failed"); } }).value), "MODIFY_LAST_RECORD_LEFT_TO_CONFIRMATION")
+    .toMatchObject({ ok: true, result: { message_ids: [HALL, LOOM] } });
+});
+
 test("a modify call that may have run reports its message unknown, and one never sent leaves nothing dispatched", async () => {
   let s = setup();
   s.mailbox.script(`update_message_labels ${LOOM}`, { status: 503 });
@@ -360,6 +384,19 @@ test("a reply's card shows the host-composed fields exactly and, apart, the orig
     to: ["penelope@example.com", "telemachus@example.com"], cc: ["eurycleia@example.com"], bcc: [], subject: "Re: The loom", body: stored, html: null }));
   expect(outcome, "REPLY_FINGERPRINT_COVERS_STORED_BODY").toEqual({ ok: true, result: { draft_id: "r-000000000000000001", fingerprint },
     inverseResult: { id: "r-000000000000000001", fingerprint } });
+});
+
+test("a draft create and a reply are reversible, and the inverse each records is deleting that draft (#5525)", async () => {
+  // Pinned: no tool runs this inverse yet (Google's server has no draft-delete tool), and the create stays reversible by
+  // decision. Changing either the class or the inverse kind is a reviewed decision, not a refactor.
+  const s = setup();
+  const inputs: GmailDraftInput[] = [{ action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." },
+    { action: "reply", message_id: HALL, body: "I am coming home." }];
+  for (const input of inputs) {
+    const prepared = await prepareGmailDraft(s.ctx, input, { createdByBrainKit: false, fingerprint: null });
+    expect([classifyGoogleCall("gmail.draft.save", input, prepared.classificationFacts), prepared.inverse.inverse.kind],
+      `DRAFT_CREATE_REVERSIBLE_DELETE_INVERSE ${input.action}`).toEqual(["reversible", "gmail.draft.delete"]);
+  }
 });
 
 test("a draft Google created but whose read-back fails or differs is unconfirmed, and keeps the draft id Google returned", async () => {

@@ -13,10 +13,12 @@ export const googlePolicy = (mode: "ask" | "allow" = "ask") => resolveGovernance
   google: { enabled: true, account: "odysseus@example.com", services: ["gmail"], modes: { reversible: mode, irreversible: "ask" }, gmail: { send_to: ["*@example.com"] } } }).google!;
 export function googleModifyPrepared(call: GoogleToolCall = GOOGLE_MODIFY, dispatch: () => void = () => {}): PreparedGoogleWrite {
   if (call.tool !== "brain_google_gmail_modify") throw new Error("Expected modify input");
+  const targets = call.input.message_ids ?? call.input.thread_ids ?? [];
   return { operation: "gmail.modify", input: call.input, facts: { items: 1, target_label_ids: ["INBOX"] },
     classificationFacts: {}, card: structuredClone(GOOGLE_CARD),
-    inverse: { inverse: { message_ids: ["19a0c3d2e4f50601"], add_label_ids: ["INBOX"] },
-      precondition: { removed: ["INBOX"] }, snapshot: null, createdAt: Date.now(), expiresAt: Date.now() + 60_000 },
+    // The production shape (`prepareGmailModify`), so recording and unknown narrowing see a real modify inverse.
+    inverse: { inverse: { kind: "gmail.modify", changes: targets.map(id => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] })) },
+      precondition: { before: targets.map(id => ({ message_id: id, label_ids: ["INBOX"] })) }, snapshot: null, createdAt: Date.now(), expiresAt: Date.now() + 60_000 },
     execute: async finalAdmission => { const error = finalAdmission(); if (error) return { ok: false, error }; dispatch(); return { ok: true, result: structuredClone(GOOGLE_CARD.payload) }; } };
 }
 export const GOOGLE_SEND: GoogleToolCall = { tool: "brain_google_gmail_send", input: { draft_id: "r123" } };

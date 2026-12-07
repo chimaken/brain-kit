@@ -23,6 +23,44 @@ export interface GoogleStandaloneInverse {
   id: string; brain_id: string; account_identity: string; operation: "gmail.modify" | "gmail.draft.save";
   inverse: Record<string, unknown>; precondition: Record<string, unknown>; created_at: number; expires_at: number;
 }
+
+/**
+ * A prepared modify inverse's record of the messages its calls changed, in
+ * call order (#5520): each is added once Google confirms its call and before
+ * the next call goes, so a process that dies between calls leaves that prefix
+ * durable. Only a prepared inverse carries it.
+ */
+const RECORDED_CHANGES = "changed_message_ids";
+const modifyChange = z.looseObject({ message_id: z.string().min(1).max(2048) });
+const preparedModify = z.looseObject({ kind: z.literal("gmail.modify"), changes: z.array(modifyChange).max(25),
+  [RECORDED_CHANGES]: z.array(z.string()).max(25).optional() });
+
+/**
+ * The prepared modify inverse with one more message recorded as changed
+ * (#5520). The calls run in the inverse's order, so only the next planned
+ * message can be recorded; anything else throws and records nothing.
+ */
+export function recordGmailModifyChange(inverse: unknown, messageId: string): Record<string, unknown> {
+  const parsed = preparedModify.parse(inverse);
+  const recorded = parsed[RECORDED_CHANGES] ?? [];
+  if (parsed.changes[recorded.length]?.message_id !== messageId) throw new Error("A modify records only its next planned message as changed");
+  return { ...parsed, [RECORDED_CHANGES]: [...recorded, messageId] };
+}
+
+/**
+ * The inverse of a modify whose outcome became unknown before it settled
+ * (#5520): the opposite delta on exactly the messages its calls recorded as
+ * changed, and every other planned message reported unknown. Null when the
+ * inverse is not a prepared modify's, which then stays as it is.
+ */
+export function unknownGmailModifyInverse(inverse: unknown): { kind: "gmail.modify"; changes: unknown[]; unknown_message_ids: string[] } | null {
+  const parsed = preparedModify.safeParse(inverse);
+  if (!parsed.success) return null;
+  const recorded = new Set(parsed.data[RECORDED_CHANGES] ?? []);
+  return { kind: "gmail.modify", changes: parsed.data.changes.filter(change => recorded.has(change.message_id)),
+    unknown_message_ids: parsed.data.changes.map(change => change.message_id).filter(id => !recorded.has(id)) };
+}
+
 export interface GoogleLedger {
   /** Account-wide replay protection. Pending means the send may have happened. */
   sentDigest(account: string, digest: string): "pending" | "sent" | null;
@@ -32,12 +70,27 @@ export interface GoogleLedger {
   failSentDigest(account: string, digest: string, cause: string): void;
   prepareStandalone(inverse: GoogleStandaloneInverse): void;
   /**
-   * A modify that stopped at a failed call confirms only the inverse it earned (`inverse` replaces the prepared one).
+   * A modify that stopped at a failed call confirms only the inverse it earned (`inverse` replaces the prepared one);
+   * one whose outcome is unknown keeps only the inverse of the calls it recorded (#5520).
    * A confirmed draft write keeps the id and fingerprint Google stored; an unknown one may keep the id Google
    * answered with, unverified (`verified: false`), as a known target that never executes (#4213).
+   * Settling a dispatched write (`confirmed`, `unknown`) throws when the ledger or its row is missing, so its
+   * caller never answers as if the undo were recorded; withdrawing one that never dispatched needs neither.
    */
   settleStandalone(id: string, state: "confirmed" | "unknown" | "withdrawn", result?: { id: string; fingerprint: string } | { id: string; verified: false },
     inverse?: Record<string, unknown>): void;
+  /** A prepared modify's call Google confirmed: recorded before the next call goes (#5520). */
+  recordStandaloneChange(id: string, messageId: string): void;
+  /**
+   * Under the write lock and before the write that holds it prepares its own
+   * row, every prepared modify belongs to a write that died before it settled
+   * (#5520): it becomes unknown, its inverse limited to the recorded messages
+   * and every other planned message reported unknown, one with no recorded
+   * call included, whose first call may have run. Nothing is run again. An
+   * expired one is settled too, before `prepareStandalone` removes it.
+   * Returns how many settled.
+   */
+  settleInterruptedStandalone(): number;
   list(brainId: string, principalId?: string): GoogleApproval[];
   approvals(scope: GoogleApprovalScope): GoogleApproval[];
   remember(scope: GoogleApprovalScope, operation: GoogleOperation, entities: readonly string[], at: number): void;
@@ -166,25 +219,60 @@ export function openGoogleLedger(path: string): GoogleLedger {
       db.query("INSERT INTO standalone_inverses VALUES(?,?,?,?,'prepared',?,?,?,?)").run(inverse.id, inverse.brain_id, inverse.account_identity,
         inverse.operation, JSON.stringify(inverse.inverse), JSON.stringify(inverse.precondition), inverse.created_at, inverse.expires_at);
     }).immediate()),
-    settleStandalone: (id, state, result, inverse) => use(false, undefined, db => db.transaction(() => {
-      key.parse(id);
-      if (state === "withdrawn") { db.query("DELETE FROM standalone_inverses WHERE id=? AND state='prepared'").run(id); return; }
-      if (result) {
-        key.parse(result.id);
-        if ("fingerprint" in result) z.string().regex(/^[a-f0-9]{64}$/).parse(result.fingerprint);
-        if ((state === "confirmed") !== ("fingerprint" in result) || ("verified" in result && result.verified !== false))
-          throw new Error("A confirmed draft keeps its fingerprint; an unknown one only its unverified id");
+    settleStandalone: (id, state, result, inverse) => {
+      const settled = use(false, false, db => db.transaction(() => {
+        key.parse(id);
+        if (state === "withdrawn") { db.query("DELETE FROM standalone_inverses WHERE id=? AND state='prepared'").run(id); return true; }
+        if (result) {
+          key.parse(result.id);
+          if ("fingerprint" in result) z.string().regex(/^[a-f0-9]{64}$/).parse(result.fingerprint);
+          if ((state === "confirmed") !== ("fingerprint" in result) || ("verified" in result && result.verified !== false))
+            throw new Error("A confirmed draft keeps its fingerprint; an unknown one only its unverified id");
+        }
+        if (inverse !== undefined) {
+          z.record(z.string(), z.unknown()).parse(inverse);
+          if (state !== "confirmed" || result) throw new Error("Only a confirmed modify narrows its inverse");
+          const row = db.query<{ operation: string }, [string]>("SELECT operation FROM standalone_inverses WHERE id=? AND state='prepared'").get(id);
+          if (row?.operation !== "gmail.modify") throw new Error("Only a modify narrows its inverse");
+        }
+        // A modify whose outcome is unknown keeps the inverse of only the calls it recorded (#5520).
+        const prepared = state === "unknown" && !result ? db.query<{ operation: string; inverse_json: string }, [string]>(
+          "SELECT operation,inverse_json FROM standalone_inverses WHERE id=? AND state='prepared'").get(id) : null;
+        const unknown = prepared?.operation === "gmail.modify" ? unknownGmailModifyInverse(JSON.parse(prepared.inverse_json)) : null;
+        const replacement = inverse ?? unknown ?? undefined;
+        // A confirmed modify drops its record of the calls; a whole or narrowed inverse is what it keeps.
+        const changed = db.query(`UPDATE standalone_inverses SET state=?, inverse_json=CASE WHEN ? IS NOT NULL THEN ? WHEN ? IS NULL THEN json_remove(inverse_json,'$.${RECORDED_CHANGES}')
+          ELSE json_set(inverse_json,'$.result',json(?)) END WHERE id=? AND state='prepared'`).run(state, replacement === undefined ? null : 1,
+            replacement === undefined ? null : JSON.stringify(replacement), result ? JSON.stringify(result) : null, JSON.stringify(result ?? null), id);
+        if (changed.changes !== 1) throw new Error("Standalone inverse is not prepared");
+        return true;
+      }).immediate());
+      // A dispatched write whose store is gone has no undo record: never a silent success.
+      if (!settled && state !== "withdrawn") throw new Error("Standalone inverse store is missing");
+    },
+    recordStandaloneChange: (id, messageId) => {
+      const recorded = use(false, false, db => db.transaction(() => {
+        key.parse(id); key.parse(messageId);
+        const row = db.query<{ inverse_json: string }, [string, number]>(
+          "SELECT inverse_json FROM standalone_inverses WHERE id=? AND state='prepared' AND operation='gmail.modify' AND expires_at>?").get(id, Date.now());
+        if (!row) throw new Error("Only a prepared, live modify inverse records a change");
+        db.query("UPDATE standalone_inverses SET inverse_json=? WHERE id=? AND state='prepared'")
+          .run(JSON.stringify(recordGmailModifyChange(JSON.parse(row.inverse_json), messageId)), id);
+        return true;
+      }).immediate());
+      if (!recorded) throw new Error("Standalone inverse store is missing");
+    },
+    settleInterruptedStandalone: () => use(false, 0, db => db.transaction(() => {
+      // A ledger that never held a standalone write has nothing to settle.
+      if (!db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='standalone_inverses'").get()) return 0;
+      const rows = db.query<{ id: string; inverse_json: string }, []>("SELECT id,inverse_json FROM standalone_inverses WHERE state='prepared' AND operation='gmail.modify'").all();
+      for (const row of rows) {
+        const unknown = unknownGmailModifyInverse(JSON.parse(row.inverse_json));
+        // An unreadable one still becomes unknown: it never executes as prepared.
+        db.query("UPDATE standalone_inverses SET state='unknown', inverse_json=coalesce(?,inverse_json) WHERE id=? AND state='prepared'")
+          .run(unknown ? JSON.stringify(unknown) : null, row.id);
       }
-      if (inverse !== undefined) {
-        z.record(z.string(), z.unknown()).parse(inverse);
-        if (state !== "confirmed" || result) throw new Error("Only a confirmed modify narrows its inverse");
-        const row = db.query<{ operation: string }, [string]>("SELECT operation FROM standalone_inverses WHERE id=? AND state='prepared'").get(id);
-        if (row?.operation !== "gmail.modify") throw new Error("Only a modify narrows its inverse");
-      }
-      const changed = db.query(`UPDATE standalone_inverses SET state=?, inverse_json=CASE WHEN ? IS NOT NULL THEN ? WHEN ? IS NULL THEN inverse_json
-        ELSE json_set(inverse_json,'$.result',json(?)) END WHERE id=? AND state='prepared'`).run(state, inverse === undefined ? null : 1,
-          inverse === undefined ? null : JSON.stringify(inverse), result ? JSON.stringify(result) : null, JSON.stringify(result ?? null), id);
-      if (changed.changes !== 1) throw new Error("Standalone inverse is not prepared");
+      return rows.length;
     }).immediate()),
     list: (brainId, principalId) => {
       key.parse(brainId); if (principalId !== undefined) key.parse(principalId);
