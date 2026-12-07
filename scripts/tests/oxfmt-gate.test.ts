@@ -15,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { extname, join, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { stripVTControlCharacters } from "node:util";
 import { batches, OXFMT_EXCLUSIONS, oxfmtFiles, runOxfmt } from "../check-oxfmt";
@@ -190,24 +190,27 @@ test("the formatter leaves files inside a substituted source directory untouched
   );
 });
 
-test("an excluded fixture sharing a source inode stays intact", () => {
+test.each([
+  ["unformatted", "export const   port='Ithaca';\n", 1],
+  ["formatted", 'export const port = "Ithaca";\n', 0],
+] as const)("%s hard-linked fixture stays intact", (_kind, input, expectedStatus) => {
   const dir = fixtureRepo();
   const base = "packages/core/src";
   const fixture = join(dir, base, "fixtures", "odysseus.ts");
   const source = join(dir, base, "odysseus.ts");
-  const input = "export const   port='Ithaca';\n";
+  const independent = join(dir, base, "troy.ts");
   mkdirSync(join(dir, base, "fixtures"));
   writeFileSync(fixture, input);
+  writeFileSync(independent, "export const   port='Troy';\n");
   linkSync(fixture, source);
-  git(dir, ["add", "--force", "--", source, fixture]);
+  git(dir, ["add", "--force", "--", source, fixture, independent]);
+
   const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
   expect(
     { status, contents: readFileSync(fixture, "utf8") },
     "HARD_LINKED_FIXTURE_STAYS_INTACT",
-  ).toEqual({
-    status: 1,
-    contents: input,
-  });
+  ).toEqual({ status: expectedStatus, contents: input });
+  expect(readFileSync(independent, "utf8")).toBe('export const port = "Troy";\n');
 });
 
 test.each(["directory", "alias"] as const)(
@@ -420,21 +423,26 @@ test.each(["docs", "packages/core/src"])(
   },
 );
 
-test.each(["tracked", "ignored"] as const)(
-  "a %s fixture file alias protects its enrolled target",
-  (kind) => {
+test.each([
+  ["tracked", "src"],
+  ["ignored", "src"],
+  ["ignored", "dist"],
+] as const)(
+  "%s fixture file alias under %s protects its enrolled target",
+  (kind, directory) => {
     const dir = fixtureRepo();
     const base = "packages/core/src";
     const target = `${base}/ithaca.ts`;
-    const alias = `${base}/fixtures/odysseus.tsx`;
+    const fixtures = `packages/core/${directory}/fixtures`;
+    const alias = `${fixtures}/odysseus.tsx`;
     const independent = `${base}/troy.ts`;
     const generic = "export const identity = <T,>(arg: T) => arg;\n";
-    mkdirSync(join(dir, base, "fixtures"));
+    mkdirSync(join(dir, fixtures), { recursive: true });
     writeFileSync(join(dir, target), generic);
     writeFileSync(join(dir, independent), "export const   port='Troy';\n");
-    symlinkSync("../ithaca.ts", join(dir, alias), "file");
+    symlinkSync(relative(fixtures, target), join(dir, alias), "file");
     if (kind === "ignored") {
-      writeFileSync(join(dir, ".gitignore"), `/${base}/fixtures/\n`);
+      writeFileSync(join(dir, ".gitignore"), `/${fixtures}/\n`);
       git(dir, ["add", "--", target, independent]);
       expect(git(dir, ["check-ignore", "--", alias], { trim: true })).toBe(alias);
     } else {
@@ -450,21 +458,27 @@ test.each(["tracked", "ignored"] as const)(
   },
 );
 
-test.each(["tracked", "ignored", "exported"] as const)(
-  "%s fixture directory alias protects its enrolled descendants",
-  (kind) => {
+test.each([
+  ["tracked", "src"],
+  ["ignored", "src"],
+  ["ignored", "node_modules"],
+  ["exported", "src"],
+] as const)(
+  "%s fixture directory alias under %s protects its enrolled descendants",
+  (kind, location) => {
     const gitTree = kind !== "exported";
     const dir = fixtureRepo({ gitTree });
     const base = "packages/core/src";
     const directory = `${base}/voyage`;
     const target = `${directory}/ithaca.ts`;
-    const alias = `${base}/fixtures`;
+    const alias = `packages/core/${location}/fixtures`;
     const independent = `${base}/troy.ts`;
     const input = "export const   port='Ithaca';\n";
     mkdirSync(join(dir, directory));
+    mkdirSync(join(dir, dirname(alias)), { recursive: true });
     writeFileSync(join(dir, target), input);
     writeFileSync(join(dir, independent), "export const   port='Troy';\n");
-    symlinkSync("./voyage", join(dir, alias), "dir");
+    symlinkSync(relative(dirname(alias), directory), join(dir, alias), "dir");
     if (kind === "ignored") {
       writeFileSync(join(dir, ".gitignore"), `/${alias}\n`);
       git(dir, ["add", "--", target, independent]);
@@ -481,6 +495,33 @@ test.each(["tracked", "ignored", "exported"] as const)(
     expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
   },
 );
+
+test("an unsearchable fixture directory protects its linked source", () => {
+  const dir = fixtureRepo();
+  const target = "packages/core/src/ithaca.ts";
+  const fixtures = "packages/core/src/fixtures";
+  const alias = `${fixtures}/odysseus.ts`;
+  const input = "export const   port='Ithaca';\n";
+  mkdirSync(join(dir, fixtures));
+  writeFileSync(join(dir, target), input);
+  symlinkSync("../ithaca.ts", join(dir, alias), "file");
+  git(dir, ["add", "--", target, alias]);
+
+  chmodSync(join(dir, fixtures), 0o400);
+  try {
+    const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+    expect(
+      { status, contents: readFileSync(join(dir, target), "utf8") },
+      "UNSEARCHABLE_FIXTURE_TARGET_INTACT",
+    ).toEqual({ status: 1, contents: input });
+  } finally {
+    chmodSync(join(dir, fixtures), 0o755);
+  }
+  expect(readFileSync(join(dir, alias), "utf8")).toBe(input);
+  rmSync(join(dir, alias));
+  expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] })).toBe(0);
+  expect(readFileSync(join(dir, target), "utf8")).toBe('export const port = "Ithaca";\n');
+});
 
 test("a target stays intact when its enrolled alias cannot be staged", () => {
   const dir = fixtureRepo();

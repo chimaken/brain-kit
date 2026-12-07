@@ -23,7 +23,6 @@ import {
 } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "path";
-import { git, gitResult } from "./lib/git";
 import { listTree } from "./lib/source";
 
 /** The extensions oxfmt formats under the staged TypeScript/JavaScript rollout. */
@@ -133,12 +132,11 @@ function requireUnchangedSource(path: string, before: BigIntStats): void {
   }
 }
 
-function readSource(path: string, writing: boolean): { before: BigIntStats; contents: Buffer } {
+function readSource(path: string): { before: BigIntStats; contents: Buffer } {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const before = fstatSync(fd, { bigint: true });
     if (!before.isFile()) throw new Error("expected a regular source file");
-    if (writing && before.nlink !== 1n) throw new Error("source shares an inode with another path");
     requireUnchangedSource(path, before);
     const contents = readFileSync(fd);
     requireUnchangedSource(path, before);
@@ -159,6 +157,7 @@ function writeContents(fd: number, contents: Buffer): void {
 }
 
 function writeSource(path: string, before: BigIntStats, original: Buffer, formatted: Buffer): void {
+  if (before.nlink !== 1n) throw new Error("source shares an inode with another path");
   // Write through the checked descriptor. This preserves file metadata and
   // cannot overwrite a later save that replaced the path with another inode.
   const writable = openSync(path, constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -194,26 +193,15 @@ function writeSource(path: string, before: BigIntStats, original: Buffer, format
   }
 }
 
-function reverseAliasCandidates(root: string): Set<string> {
-  const paths = new Set(listTree(root, { includeLinks: () => true }));
-  if (gitResult(root, ["rev-parse", "--is-inside-work-tree"]).code !== 0) return paths;
-
-  // Ignored fixtures can share bytes with enrolled sources too. Include both
-  // links named fixtures and entries beneath fixture directories in write mode.
-  const ignoredFixtures = git(root, [
-    "ls-files",
-    "-z",
-    "--others",
-    "--ignored",
-    "--exclude-standard",
-    "--",
-    ":(glob)**/fixtures",
-    ":(glob)**/fixtures/**",
-    ":(exclude,glob)**/node_modules/**",
-    ":(exclude,glob)**/dist/**",
+function reverseAliasCandidates(root: string): string[] {
+  const listed = listTree(root, { includeLinks: () => true });
+  // Fixture paths can share bytes with enrolled sources even in an ignored
+  // directory or an embedded Git checkout. Inspect them without following links.
+  const options = { cwd: root, dot: true, onlyFiles: false, followSymlinks: false };
+  const fixtures = ["**/fixtures", "**/fixtures/**"].flatMap((pattern) => [
+    ...new Bun.Glob(pattern).scanSync(options),
   ]);
-  for (const file of ignoredFixtures.split("\0").filter(Boolean)) paths.add(file);
-  return paths;
+  return [...new Set([...listed, ...fixtures])].sort();
 }
 
 export function runOxfmt(
@@ -284,7 +272,7 @@ export function runOxfmt(
           aliases.push({ file, path, target });
           continue;
         }
-        const source = readSource(path, mode === "write");
+        const source = readSource(path);
         const staged = join(scratch, file);
         mkdirSync(dirname(staged), { recursive: true });
         writeFileSync(staged, source.contents);
@@ -404,14 +392,24 @@ export function runOxfmt(
       }
       if (changedUnder.size > 0) {
         const checkedAliases = new Map(aliases.map(({ path, target }) => [path, target]));
-        for (const file of reverseAliasCandidates(canonicalRoot)) {
+        let candidates: string[];
+        try {
+          candidates = reverseAliasCandidates(canonicalRoot);
+        } catch (error) {
+          report("write alias scan", error);
+          return code || 1;
+        }
+        for (const file of candidates) {
           const path = join(canonicalRoot, file);
           let target: string;
           try {
             target = realpathSync(path);
-          } catch {
-            // An unresolvable entry has no observable target to protect.
-            continue;
+          } catch (error) {
+            const reason = (error as NodeJS.ErrnoException).code;
+            if (reason === "ENOENT" || reason === "ENOTDIR" || reason === "ELOOP") continue;
+            // An unreadable alias could share any of the proposed writes.
+            report(file, error);
+            return code || 1;
           }
           if (target === path) continue;
           const changed = changedUnder.get(target);
