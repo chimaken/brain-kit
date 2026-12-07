@@ -666,5 +666,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
       return await withdraw(ctx.signal.aborted ? cancelled : cause instanceof GooglePreparationError ? cause.error : error("state_unavailable", "Google write preparation or state failed; nothing was changed.", "unavailable"));
     } finally { phase("settled"); releaseAlias?.(); held?.(); }
   };
-  return Object.assign(write, { close: () => { closed = true; for (const timer of retries) clearTimeout(timer); retries.clear(); } });
+  return Object.assign(write, { close: () => { closed = true; for (const timer of retries) clearTimeout(timer); retries.clear(); },
+    /** The account lock every write holds while it pre-reads, records and dispatches: an undo (#4217) holds it too. */
+    accountLock: (account: string, opts: { signal?: AbortSignal; timeoutMs?: number }) => lock.acquire(account, opts) });
 }

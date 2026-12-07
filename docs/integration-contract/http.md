@@ -1907,3 +1907,65 @@ array of `GoogleReadAnswered` records (see [wire](wire.md#google-read-approvals-
 Only the current Google owner who owns the chat receives the records;
 other callers receive an empty array. They never join `messages` or provider
 history. WebSocket session resume replays the corresponding frames by stable id.
+
+<a id="gmail-undo-additive-4217"></a>
+
+## Gmail undo (additive, #4217)
+
+Both routes are internal UI transport for the turn journal's Undo: the
+[HTTP inventory](../http-api.md#gmail-undo-internal-4217) classes them `I`, so
+their raw paths and payloads carry no compatibility guarantee, while the
+authority rules below are security properties. Both require the current Google
+owner and ownership of a live chat; they return `Cache-Control: private,
+no-store`; missing authentication is 401, a non-owner 403, an unavailable or
+unowned chat 404, and a host without Gmail write state or a storage failure a
+scoped 503.
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `GET /api/sessions/:id/google/inverses` | none | `{ inverses: [{ inverseId, callId, turnId, operation, createdAt, expiresAt, undo: { available, reason } }], truncated, unknown: { count, changes: [{ inverseId, callId, turnId, operation, cause, expired, messageIds, draftIds, unnamedDraft, count }] } }` |
+| `POST /api/sessions/:id/google/inverses/undo` | strict JSON `{ inverseId: string }` | `{ ok: true, inverseId, operation, restored }` or `{ ok: false, inverseId, error: { code, reason, message }, partial?: { restored, unchanged }, mayHaveChanged?: <an unknown change> }`, HTTP 200 either way; malformed input is 400 |
+
+`callId` joins an inverse to its journal row (`googleActions[].callId`, or the
+`google.callId` of a `google_write` outward row: an update of a draft brain-kit
+did not create is irreversible on its card, and keeps its snapshot). Times are
+epoch milliseconds. `undo.reason` is null exactly when `available` is true,
+and otherwise one of `undo_running`, `undone`, `undone_partly`,
+`outcome_unknown` (the write's own outcome is unknown), `undo_outcome_unknown`
+(an undo of it may have run), `expired`, `write_in_progress`,
+`draft_cannot_be_deleted`, `undo_would_clear`, `snapshot_not_restorable`,
+`nothing_to_undo` and `record_unreadable`. `inverses` lists the newest 1,000,
+oldest first, and `truncated` says more remain. `unknown` lists every change
+of the chat whose outcome is unknown, expired ones included, until the chat's
+deletion or disconnect removes it: `cause` is `write` or `undo`, `messageIds`
+and `draftIds` what it may have touched, `unnamedDraft` a new draft Google may
+hold whose id never came back, and `count` their total; `unknown.count` is the
+sum.
+
+An undo runs, in order, past the owner check, the inverse's state (only
+`confirmed`, unexpired and unused runs; one call claims it, so of two
+concurrent requests exactly one runs), the credential the model's writes use
+(it refuses a connection without Gmail's write scope), the inverse's own
+account, and the current policy's write scope for the inverse's operation,
+decided as the write it is: a policy `deny` refuses, while an `ask` mode or a
+class a card would show is met by the owner's own request. It then reads the
+precondition through the host's Gmail transport and refuses, with nothing
+written, when it fails: a modify's messages must still carry every label the
+modify added and none it removed, and be in neither Trash nor Spam; an updated
+draft's fingerprint must equal the one the update left. It runs the inverse
+once: the opposite label delta on exactly the messages that changed, or
+`update_draft` with the snapshot's fields, read back. A refusal's `reason`
+names the guard or the precondition (`not_owner`, `no_such_undo`, an
+availability reason, the credential's own reason, `account_changed`, the
+policy's refusal cause, `precondition_failed`, `already_restored`,
+`undo_target_missing`, `undo_target_unreadable`, `undo_read_not_approved`),
+and its `message` says what changed and that nothing was changed.
+
+An undo is an owner action: no approval card, no training gate, and Google's
+own confirmation of its write is declined (`undo_confirmation_declined`). An
+undo that sent nothing that can have run leaves the inverse offered as it
+was. One Google confirmed is recorded used (`undone`; a partial one keeps
+which targets were restored), without its snapshot. One whose request may have
+run but whose answer was lost is recorded `unknown`, never done, and listed
+with what may have changed. Each request records a `google_call` audit event
+(`tool` `gmail_undo`).

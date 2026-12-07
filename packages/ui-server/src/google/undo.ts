@@ -1,0 +1,453 @@
+/**
+ * Undo of a reversible Gmail write from the turn journal (#4217, plan §7).
+ *
+ * The owner asks, on screen, to run one recorded inverse. Undo is an owner
+ * action, not a model's: nothing it reads or writes returns to a model, so it
+ * raises no approval card and passes no training gate, and Google's own
+ * confirmation of an undo's write is declined (Brain answers those only from
+ * an approval card). It passes, in order:
+ *
+ * 1. Owner authority: the same owner check as every Google owner route.
+ * 2. The inverse: in this chat and brain, `confirmed`, unexpired and unused.
+ *    An `unknown` one, expired or not, refuses and lists what may have
+ *    changed; a used, running or expired one refuses; a draft create's
+ *    refuses because Google's Gmail MCP server cannot delete a draft.
+ *    One call then claims it (`claimInverseUndo`): of two concurrent
+ *    requests exactly one runs.
+ * 3. Google admitted through the credential and transport the model's writes
+ *    use: the host's `resolveAccount` (which refuses a connection without the
+ *    Gmail write scope, #5518) and its MCP client (`transportFor`,
+ *    `./host.ts`), under the write engine's account lock.
+ * 4. The account still the inverse's account.
+ * 5. The current policy's write scope for the inverse's operation: the undo
+ *    is decided as the write it is (a modify of exactly those messages, or a
+ *    draft update sending the snapshot back), before its reads and again
+ *    with what they found (hidden labels included). An `ask` mode, or a class
+ *    a card would show, is met by the owner's own request; a `deny` refuses.
+ *
+ * Then it reads the precondition through the same transport
+ * (`prepareGmailUndo`), refusing and saying what changed when it fails, marks
+ * itself as dispatching, durably, and runs the inverse once, each request
+ * passing the live checks synchronously at its final admission. It settles
+ * the inverse as used: `undone`, or `unknown` when a request that may have run
+ * lost its answer (never done, #5577 discipline). One that sent nothing that
+ * can have run gives the inverse back as it was.
+ *
+ * The used row is kept, without its snapshot, until it expires, so the
+ * journal can say the change was undone rather than show nothing: the record
+ * holds ids only. The host records every request as a `google_call` audit
+ * line (`tool` `gmail_undo`, `actor` `user`).
+ */
+import type { Database } from "bun:sqlite";
+import { createHash, randomUUID } from "node:crypto";
+import { z } from "zod";
+import { GMAIL_UNDO_CONFIRMATION_DECLINED, gmailHiddenLabels, gmailUndoCall, prepareGmailUndo, type GmailPreparedUndo, type GmailUndoTarget,
+  type GoogleMcpClient, type McpWriteHooks } from "@schlessera/brain-common/internal/google-mcp";
+import { decideGoogleCall, decideGoogleCallBeforePreReads, GooglePreparationError, type GoogleDecisionFacts, type GoogleError, type GooglePolicy,
+  type GooglePrincipalKind } from "@schlessera/brain-common/internal/google-operations";
+import type { GoogleCallAudit } from "./host.js";
+import type { createGoogleStateWrites, GoogleUndoSettlement } from "./state-writes.js";
+
+/** Why an inverse offers no Undo now. */
+const GOOGLE_UNDO_REASONS = ["undo_running", "undone", "undone_partly", "outcome_unknown", "undo_outcome_unknown", "expired",
+  "write_in_progress", "draft_cannot_be_deleted", "undo_would_clear", "snapshot_not_restorable", "nothing_to_undo", "record_unreadable"] as const;
+type GoogleUndoReason = typeof GOOGLE_UNDO_REASONS[number];
+
+/** One recorded inverse of this chat, for the owner's journal. */
+interface GoogleUndoEntry {
+  inverseId: string;
+  /** The write it reverses: the journal row's `callId`. */
+  callId: string;
+  turnId: string;
+  operation: string;
+  createdAt: number;
+  expiresAt: number;
+  /** Whether Undo runs now, and why not when it does not. */
+  undo: { available: boolean; reason: GoogleUndoReason | null };
+}
+
+/** A write, or an undo, whose outcome is unknown: what may have changed. */
+interface GoogleUnknownChange {
+  inverseId: string;
+  callId: string;
+  turnId: string;
+  operation: string;
+  /** `write`: the change's own outcome is unknown; `undo`: an undo of it may have run. */
+  cause: "write" | "undo";
+  /** Past its seven days: kept as the record, never executable (#5577). */
+  expired: boolean;
+  messageIds: string[];
+  draftIds: string[];
+  /** A draft create Google may have run without its id coming back: a draft may exist that cannot be named. */
+  unnamedDraft: boolean;
+  /** Messages and drafts, the unnamed one included. */
+  count: number;
+}
+
+export interface GoogleUndoListing {
+  inverses: GoogleUndoEntry[];
+  /** The newest 1,000 are listed; more remain. */
+  truncated: boolean;
+  /** Every unknown change of the chat, expired ones included, until its chat is deleted or disconnect purges it. */
+  unknown: { count: number; changes: GoogleUnknownChange[] };
+}
+
+export type GoogleUndoResult =
+  | { ok: true; inverseId: string; operation: string; restored: string[] }
+  | { ok: false; inverseId: string; error: GoogleError;
+    /** Reached Google, then stopped: what it restored and what it left. The inverse is used. */
+    partial?: { restored: string[]; unchanged: string[] };
+    /** The outcome is unknown, the change's or this undo's: what may have changed. */
+    mayHaveChanged?: GoogleUnknownChange };
+
+interface InverseRow {
+  inverse_id: string; call_id: string; turn_id: string; account_identity: string; operation: string; state: string;
+  inverse_json: string; snapshot: Uint8Array | null; created_at: number; expires_at: number;
+}
+
+const COLUMNS = "inverse_id,call_id,turn_id,account_identity,operation,state,inverse_json,snapshot,created_at,expires_at";
+
+/** Reads this chat's inverses; never a write. */
+export function createGoogleInverseReader(db: Database) {
+  return {
+    row: (sessionId: string, brainId: string, inverseId: string) => db.query(`SELECT ${COLUMNS} FROM google_inverses WHERE session_id=? AND brain_id=? AND inverse_id=?`)
+      .get(sessionId, brainId, inverseId) as InverseRow | null,
+    /** The newest `limit` + 1, and every unknown one. */
+    rows: (sessionId: string, brainId: string, limit: number) => ({
+      recent: db.query(`SELECT ${COLUMNS} FROM google_inverses WHERE session_id=? AND brain_id=? ORDER BY decision_event_id DESC LIMIT ?`)
+        .all(sessionId, brainId, limit + 1) as InverseRow[],
+      unknown: db.query(`SELECT ${COLUMNS} FROM google_inverses WHERE session_id=? AND brain_id=? AND state='unknown' ORDER BY decision_event_id`)
+        .all(sessionId, brainId) as InverseRow[],
+    }),
+  };
+}
+export type GoogleInverseReader = ReturnType<typeof createGoogleInverseReader>;
+
+const ids = z.array(z.string().min(1).max(2048)).max(25);
+const modifyInverse = z.looseObject({ kind: z.literal("gmail.modify"),
+  changes: z.array(z.looseObject({ message_id: z.string().min(1).max(2048), add_label_ids: ids, remove_label_ids: ids })).max(25),
+  unknown_message_ids: ids.optional() });
+const draftInverse = z.looseObject({ kind: z.enum(["gmail.draft.delete", "gmail.draft.restore"]), draft_id: z.string().max(2048).optional(),
+  created_by_brain_kit: z.boolean().optional(), undo_unavailable: z.looseObject({ reason: z.enum(["undo_would_clear", "snapshot_not_restorable"]) }).optional(),
+  result: z.looseObject({ id: z.string().max(2048).optional(), fingerprint: z.string().optional() }).optional() });
+const snapshotSchema = z.strictObject({ to: z.array(z.string()).max(50), cc: z.array(z.string()).max(50), bcc: z.array(z.string()).max(50),
+  subject: z.string(), body: z.string() });
+const undoRecord = z.looseObject({ outcome: z.enum(["done", "unknown"]).optional(), partial: z.boolean().optional() });
+
+const parse = (text: string): unknown => { try { return JSON.parse(text); } catch { return null; } };
+const sorted = (values: readonly string[]) => [...new Set(values)].sort();
+
+/** What a confirmed inverse would run, or why it cannot. */
+function targetOf(row: InverseRow): { target: GmailUndoTarget } | { reason: GoogleUndoReason } {
+  const inverse = parse(row.inverse_json);
+  if (row.operation === "gmail.modify") {
+    const parsed = modifyInverse.safeParse(inverse);
+    if (!parsed.success) return { reason: "record_unreadable" };
+    if (parsed.data.changes.length === 0) return { reason: "nothing_to_undo" };
+    return { target: { kind: "gmail.modify", changes: parsed.data.changes.map(change =>
+      ({ message_id: change.message_id, add_label_ids: [...change.add_label_ids], remove_label_ids: [...change.remove_label_ids] })) } };
+  }
+  if (row.operation === "gmail.draft.save") {
+    const parsed = draftInverse.safeParse(inverse);
+    if (!parsed.success) return { reason: "record_unreadable" };
+    if (parsed.data.kind === "gmail.draft.delete") return { reason: "draft_cannot_be_deleted" };
+    if (parsed.data.undo_unavailable) return { reason: parsed.data.undo_unavailable.reason };
+    if (row.snapshot === null) return { reason: "snapshot_not_restorable" };
+    const snapshot = snapshotSchema.safeParse(parse(new TextDecoder().decode(row.snapshot)));
+    const { draft_id: draftId, result } = parsed.data;
+    if (!snapshot.success || !draftId || result?.id !== draftId || typeof result.fingerprint !== "string") return { reason: "record_unreadable" };
+    return { target: { kind: "gmail.draft.restore", draft_id: draftId, created_by_brain_kit: parsed.data.created_by_brain_kit === true,
+      fingerprint: result.fingerprint, snapshot: snapshot.data } };
+  }
+  return { reason: "record_unreadable" };
+}
+
+/** Whether the inverse's undo runs now, and why not. */
+function availability(row: InverseRow, now: number): { target: GmailUndoTarget } | { reason: GoogleUndoReason } {
+  const undo = undoRecord.safeParse((parse(row.inverse_json) as { undo?: unknown } | null)?.undo);
+  switch (row.state) {
+    case "unknown": return { reason: undo.success && undo.data.outcome === "unknown" ? "undo_outcome_unknown" : "outcome_unknown" };
+    case "undoing": return { reason: "undo_running" };
+    case "undone": return { reason: undo.success && undo.data.partial ? "undone_partly" : "undone" };
+    case "prepared": return { reason: "write_in_progress" };
+    case "confirmed": {
+      const target = targetOf(row);
+      // A permanent reason says more than expiry does.
+      if ("reason" in target) return target;
+      return row.expires_at <= now ? { reason: "expired" } : target;
+    }
+    default: return { reason: "record_unreadable" };
+  }
+}
+
+/** What an unknown change may have touched: every message its record names, and its draft. */
+function unknownChange(row: InverseRow, now: number): GoogleUnknownChange {
+  const inverse = parse(row.inverse_json) as { undo?: unknown } | null;
+  const undo = undoRecord.safeParse(inverse?.undo);
+  let messageIds: string[] = [], draftIds: string[] = [], unnamedDraft = false;
+  if (row.operation === "gmail.modify") {
+    const parsed = modifyInverse.safeParse(inverse);
+    if (parsed.success) messageIds = sorted([...parsed.data.changes.map(change => change.message_id), ...(parsed.data.unknown_message_ids ?? [])]);
+  } else if (row.operation === "gmail.draft.save") {
+    const parsed = draftInverse.safeParse(inverse);
+    if (parsed.success) {
+      draftIds = sorted([parsed.data.draft_id, parsed.data.result?.id].filter((value): value is string => typeof value === "string" && value.length > 0));
+      unnamedDraft = parsed.data.kind === "gmail.draft.delete" && draftIds.length === 0;
+    }
+  }
+  return { inverseId: row.inverse_id, callId: row.call_id, turnId: row.turn_id, operation: row.operation,
+    cause: undo.success && undo.data.outcome === "unknown" ? "undo" : "write", expired: row.expires_at <= now,
+    messageIds, draftIds, unnamedDraft, count: messageIds.length + draftIds.length + (unnamedDraft ? 1 : 0) };
+}
+
+const refusal = (reason: string, message: string, code: GoogleError["code"] = "policy_denied"): GoogleError => ({ code, reason, message });
+/** What a refusal of an undo that has none says. */
+const REASON_ERRORS: Record<GoogleUndoReason, GoogleError> = {
+  undo_running: refusal("undo_running", "An undo of this change is already running. Nothing else was changed."),
+  undone: refusal("undone", "This change was already undone. Nothing was changed."),
+  undone_partly: refusal("undone_partly", "This change was already undone as far as Gmail allowed, and an undo runs only once. Nothing was changed."),
+  outcome_unknown: refusal("outcome_unknown", "Whether this change happened is unknown, so it has no undo. Check the messages and drafts it names in Gmail. Nothing was changed."),
+  undo_outcome_unknown: refusal("undo_outcome_unknown", "An earlier undo of this change may have run, and an undo runs only once. Check the messages and drafts it names in Gmail. Nothing was changed."),
+  expired: refusal("expired", "This change's undo expired: an undo lasts seven days. Nothing was changed."),
+  write_in_progress: refusal("write_in_progress", "This change has not settled yet; its undo is available once it has. Nothing was changed."),
+  draft_cannot_be_deleted: refusal("draft_cannot_be_deleted", "A new draft cannot be undone: Gmail gives Brain no way to delete a draft. Delete it in Gmail if you do not want it. Nothing was changed."),
+  undo_would_clear: refusal("undo_would_clear", "This update filled a draft field that was empty, and Gmail cannot empty it again, so it cannot be undone. Nothing was changed."),
+  snapshot_not_restorable: refusal("snapshot_not_restorable", "Gmail would not take this draft's earlier text back, so this update cannot be undone. Nothing was changed."),
+  nothing_to_undo: refusal("nothing_to_undo", "This change changed nothing in Gmail, so there is nothing to undo. Nothing was changed."),
+  record_unreadable: refusal("record_unreadable", "This change's undo record cannot be read, so it cannot run. Nothing was changed.", "unavailable"),
+};
+const NOT_OWNER = refusal("not_owner", "Undo is the brain's owner's only. Nothing was changed.");
+const NO_SUCH_UNDO = refusal("no_such_undo", "This chat has no such undo. Nothing was changed.", "not_found");
+const STATE_UNAVAILABLE = refusal("state_unavailable", "Google write state is unavailable, so the undo did not run. Nothing was changed.", "unavailable");
+const ACCOUNT_CHANGED = refusal("account_changed", "The connected Google account is not the one this change was made in, so its undo cannot run. Nothing was changed.", "unavailable");
+const ACCOUNT_BUSY = refusal("account_busy", "Another Gmail change on this account is still running. Try the undo again in a moment. Nothing was changed.", "unavailable");
+const POLICY_CHANGED = refusal("policy_changed", "The Google policy changed while the undo was being checked. Nothing was changed; try again.");
+const ADMISSION_CLOSED = refusal("admission_closed", "This undo's admission closed when it ended. Nothing was changed.");
+const ALREADY_DISPATCHED = refusal("already_dispatched", "This undo already used its admission.");
+const UNDO_UNKNOWN: GoogleError = { code: "outcome_unknown", reason: "undo_outcome_unknown",
+  message: "The undo may or may not have run in Gmail. Check the messages and drafts it names before doing anything else; it will not run again." };
+const UNDO_UNRECORDED: GoogleError = { code: "recording_unavailable", reason: "recording_unavailable",
+  message: "Gmail made this undo, but its record could not be kept. It will not run again." };
+
+/** Sorted-key JSON: an equal policy compares equal whatever its key order. */
+const canonical = (value: unknown): string => JSON.stringify(value ?? null, (_key, item) =>
+  item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
+const hash = (value: unknown) => createHash("sha256").update(canonical(value)).digest("hex");
+
+/** One confirmation Google asked for an undo's write, as the audit keeps it. */
+type ConfirmationAudit = NonNullable<GoogleCallAudit["confirmations"]>[number];
+
+interface GoogleUndoOptions {
+  brainId: string;
+  inverses: GoogleInverseReader;
+  state: ReturnType<typeof createGoogleStateWrites>;
+  /** Whether host start made Google writes ready. */
+  ready(): boolean;
+  /** The identity Gmail writes run as (`GoogleCredential.resolveAccount`): it refuses a connection without the write scope. */
+  resolveAccount(alias: string): Promise<{ ok: true; value: string } | { ok: false; error: GoogleError }>;
+  /** The host's current `google` policy block. */
+  currentPolicy(): GooglePolicy | null | undefined;
+  principal(principalId: string): GooglePrincipalKind;
+  /** The account's MCP client, as the host's writes open it (`transportFor`, `./host.ts`). */
+  transport(alias: string): Promise<{ ok: true; client: GoogleMcpClient } | { ok: false; error: GoogleError }>;
+  /** The write engine's account lock. */
+  accountLock(account: string, opts: { signal?: AbortSignal; timeoutMs?: number }): Promise<() => void>;
+  report(message: string): void;
+  now(): number;
+  /** How long an undo waits for the account's lock. Default 30 s. */
+  lockTimeoutMs?: number;
+}
+
+export function createGoogleUndo(options: GoogleUndoOptions) {
+  const { state, now } = options;
+  const controllers = new Set<AbortController>();
+  const retries = new Set<ReturnType<typeof setTimeout>>();
+  let closed = false;
+  const report = (message: string) => { try { options.report(message); } catch { /* A failing log changes nothing. */ } };
+  /** Idempotent state cleanup only, never a Google request: retried with capped backoff until it lands or the host closes. */
+  const cleanup = async (label: string, work: () => Promise<unknown>, delay = 1_000): Promise<void> => {
+    try { await work(); }
+    catch (cause) {
+      report(`${label} failed: ${String(cause)}`);
+      if (closed) return;
+      const timer = setTimeout(() => { retries.delete(timer); void cleanup(label, work, Math.min(30_000, delay * 2)); }, delay);
+      timer.unref?.(); retries.add(timer);
+    }
+  };
+
+  function list(sessionId: string): GoogleUndoListing {
+    const at = now();
+    const { recent, unknown } = options.inverses.rows(sessionId, options.brainId, 1000);
+    const inverses = recent.slice(0, 1000).reverse().map((row): GoogleUndoEntry => {
+      const verdict = availability(row, at);
+      return { inverseId: row.inverse_id, callId: row.call_id, turnId: row.turn_id, operation: row.operation, createdAt: row.created_at, expiresAt: row.expires_at,
+        undo: "reason" in verdict ? { available: false, reason: verdict.reason } : { available: true, reason: null } };
+    });
+    const changes = unknown.map(row => unknownChange(row, at));
+    return { inverses, truncated: recent.length > 1000, unknown: { count: changes.reduce((sum, change) => sum + change.count, 0), changes } };
+  }
+
+  /**
+   * Runs one inverse for its owner. `audit` collects the audit line's
+   * fields; the host records it whatever the answer.
+   */
+  async function undo(principalId: string, sessionId: string, inverseId: string, audit: Partial<GoogleCallAudit>): Promise<GoogleUndoResult> {
+    const callId = randomUUID();
+    Object.assign(audit, { callId, effect: "reversible", target: null });
+    const refuse = (error: GoogleError, extra: Pick<Extract<GoogleUndoResult, { ok: false }>, "partial" | "mayHaveChanged"> = {}): GoogleUndoResult =>
+      ({ ok: false, inverseId, error, ...extra });
+    let principal: GooglePrincipalKind = "none";
+    try { principal = options.principal(principalId); } catch { /* Unknown is nobody. */ }
+    // 1. Owner authority, before anything is read.
+    if (principal !== "owner") return refuse(NOT_OWNER);
+    if (!options.ready()) return refuse(STATE_UNAVAILABLE);
+    let row: InverseRow | null;
+    try { row = options.inverses.row(sessionId, options.brainId, inverseId); } catch { return refuse(STATE_UNAVAILABLE); }
+    if (!row) return refuse(NO_SUCH_UNDO);
+    Object.assign(audit, { operation: row.operation, target: row.call_id });
+    // 2. Only a confirmed, live, unused inverse runs.
+    const verdict = availability(row, now());
+    if ("reason" in verdict) return refuse(REASON_ERRORS[verdict.reason], row.state === "unknown" ? { mayHaveChanged: unknownChange(row, now()) } : {});
+    const target = verdict.target, expiresAt = row.expires_at, inverseAccount = row.account_identity;
+    let claimed: boolean;
+    try { claimed = await state.claimInverseUndo(sessionId, inverseId, callId); }
+    catch (cause) { report(`Google undo claim failed: ${String(cause)}`); return refuse(STATE_UNAVAILABLE); }
+    if (!claimed) {
+      // Another undo claimed it, or it changed since it was read: say what it is now.
+      let current: InverseRow | null = null;
+      try { current = options.inverses.row(sessionId, options.brainId, inverseId); } catch { /* Unreadable: running is the safe answer. */ }
+      const again = current ? availability(current, now()) : null;
+      return refuse(again && "reason" in again ? REASON_ERRORS[again.reason] : REASON_ERRORS.undo_running);
+    }
+    const controller = new AbortController();
+    controllers.add(controller);
+    let release: (() => void) | undefined, dispatching = false, settled = false;
+    const free = () => cleanup("Google undo release", () => state.releaseInverseUndo(sessionId, inverseId, callId));
+    const settle = (outcome: GoogleUndoSettlement) => state.settleInverseUndo(sessionId, inverseId, callId, outcome);
+    const unknownAfter = (restored: string[], unchanged: string[], unknown: string[]) =>
+      cleanup("Google undo unknown marking", () => settle({ outcome: "unknown", restored, unchanged, unknown, partial: false }));
+    /** What an unknown undo may have changed, read back once it is recorded. */
+    const mayHaveChanged = (): GoogleUnknownChange | undefined => {
+      try { const stored = options.inverses.row(sessionId, options.brainId, inverseId); return stored ? unknownChange(stored, now()) : undefined; }
+      catch { return undefined; }
+    };
+    try {
+      const policy = options.currentPolicy();
+      const alias = policy?.account ?? "";
+      const facts: GoogleDecisionFacts = { principal, posture: "interactive", tainted: false, card_available: true, routing: "allowed",
+        turn_reversible_items: 0, remembered_approvals: [], session_allowances: [] };
+      const call = gmailUndoCall(target);
+      // A policy that names no account, or no Google at all, cannot name the credential either: its own refusal says why.
+      const unnamed = !alias ? decideGoogleCallBeforePreReads(policy, call, facts) : null;
+      if (unnamed) { await free(); return refuse(unnamed.error); }
+      // 3. Google admitted through the credential the writes use, with its write scope.
+      const identity = await options.resolveAccount(alias);
+      if (!identity.ok) { await free(); return refuse(identity.error); }
+      // 4. The account the inverse was recorded in.
+      if (identity.value !== inverseAccount) { await free(); return refuse(ACCOUNT_CHANGED); }
+      // 5. The policy's write scope, with every fact but what the reads give.
+      const early = decideGoogleCallBeforePreReads(policy, call, facts);
+      if (early) { await free(); return refuse(early.error); }
+      const policyHash = hash(policy);
+      /** The live checks every request passes, synchronously, immediately before it leaves. */
+      const live = (): GoogleError | null => {
+        if (controller.signal.aborted) return STATE_UNAVAILABLE;
+        try { if (options.principal(principalId) !== "owner") return NOT_OWNER; } catch { return NOT_OWNER; }
+        if (!options.ready()) return STATE_UNAVAILABLE;
+        if (now() >= expiresAt) return REASON_ERRORS.expired;
+        try { if (hash(options.currentPolicy()) !== policyHash) return POLICY_CHANGED; } catch { return POLICY_CHANGED; }
+        return null;
+      };
+      try { release = await options.accountLock(identity.value, { signal: controller.signal, timeoutMs: options.lockTimeoutMs ?? 30_000 }); }
+      catch { await free(); return refuse(ACCOUNT_BUSY); }
+      let failure = live();
+      if (failure) { await free(); return refuse(failure); }
+      const opened = await options.transport(alias);
+      if (!opened.ok) { await free(); return refuse(opened.error); }
+      let prepared: GmailPreparedUndo;
+      try { prepared = await prepareGmailUndo({ client: opened.client, account: identity.value, hiddenLabels: gmailHiddenLabels(policy!), signal: controller.signal }, target); }
+      catch (cause) {
+        if (!(cause instanceof GooglePreparationError)) throw cause;
+        await free();
+        return refuse(cause.error);
+      }
+      // The final decision, with the labels the reads found.
+      const decision = decideGoogleCall(policy, { operation: call.operation, input: call.input, facts: prepared.classificationFacts },
+        { ...facts, items: prepared.facts.items, target_label_ids: prepared.facts.target_label_ids });
+      if (decision.outcome === "refused") { await free(); return refuse(decision.error); }
+      failure = live();
+      if (failure) { await free(); return refuse(failure); }
+      // Durable before the first request: from here a process that stops leaves this undo unknown, never done.
+      try { await state.markUndoDispatching(sessionId, inverseId, callId); }
+      catch (cause) { report(`Google undo dispatch marking failed: ${String(cause)}`); await free(); return refuse(STATE_UNAVAILABLE); }
+      dispatching = true;
+      let dispatches = 0;
+      const confirmations: ConfirmationAudit[] = [];
+      const declined = (tool: string, choices: readonly string[], reason: string) => {
+        if (confirmations.length < 26) confirmations.push({ tool, choices: choices.slice(0, 16).map(choice => choice.slice(0, 128)), answeredBy: "none", choice: null, reason });
+      };
+      const hooks: McpWriteHooks = {
+        admit: () => {
+          if (settled) return ADMISSION_CLOSED;
+          if (dispatches >= prepared.dispatches) return ALREADY_DISPATCHED;
+          const refused = live();
+          if (refused) return refused;
+          dispatches++;
+          return null;
+        },
+        // No card stands behind an undo, so Google's confirmation of its write is declined: the write does not run.
+        confirm: request => { declined(request.tool, request.choices, "undo_no_card"); return GMAIL_UNDO_CONFIRMATION_DECLINED; },
+        answer: () => GMAIL_UNDO_CONFIRMATION_DECLINED,
+        unanswered: request => declined(request.tool, [], request.reason),
+        unsent: () => {},
+      };
+      let outcome: Awaited<ReturnType<GmailPreparedUndo["execute"]>>;
+      try { outcome = await prepared.execute(hooks); }
+      finally { settled = true; if (confirmations.length) audit.confirmations = confirmations; }
+      if (!outcome.ok && outcome.state === "unchanged") {
+        // Nothing that can have run: the inverse is offered again exactly as it was.
+        dispatching = false;
+        await free();
+        return refuse(outcome.error);
+      }
+      if (!outcome.ok && outcome.state === "unknown") {
+        await unknownAfter(outcome.restored, outcome.unchanged, outcome.unknown);
+        return refuse(UNDO_UNKNOWN, { mayHaveChanged: mayHaveChanged() });
+      }
+      const partial = !outcome.ok;
+      try {
+        await settle({ outcome: "done", restored: outcome.restored, unchanged: outcome.ok ? [] : outcome.unchanged, unknown: [], partial });
+      } catch (cause) {
+        // Gmail confirmed it; only its record failed. It is kept unknown, never executable, never done.
+        report(`Google undo not recorded: ${String(cause)}`);
+        await unknownAfter(outcome.restored, outcome.ok ? [] : outcome.unchanged, []);
+        return refuse(UNDO_UNRECORDED);
+      }
+      if (!outcome.ok) return refuse(outcome.error, { partial: { restored: outcome.restored, unchanged: outcome.unchanged } });
+      return { ok: true, inverseId, operation: row.operation, restored: outcome.restored };
+    } catch (cause) {
+      report(`Google undo failed: ${String(cause)}`);
+      if (dispatching) {
+        await unknownAfter([], [], []);
+        return refuse(UNDO_UNKNOWN, { mayHaveChanged: mayHaveChanged() });
+      }
+      await free();
+      return refuse(STATE_UNAVAILABLE);
+    } finally {
+      settled = true;
+      release?.();
+      controllers.delete(controller);
+    }
+  }
+
+  return {
+    list,
+    undo,
+    close: () => {
+      closed = true;
+      for (const controller of controllers) controller.abort();
+      for (const timer of retries) clearTimeout(timer);
+      retries.clear();
+    },
+  };
+}

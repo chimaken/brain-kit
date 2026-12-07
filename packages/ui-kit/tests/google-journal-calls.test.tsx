@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { GoogleJournalCalls, googleOperationWords, type GoogleJournalCall, type GoogleJournalCallsProps } from "../src/google/GoogleJournalCalls.js";
+import { GOOGLE_UNDO_WORDS, GoogleJournalCalls, googleOperationWords, type GoogleJournalCall, type GoogleJournalCallsProps,
+  type GoogleUndoReason } from "../src/google/GoogleJournalCalls.js";
+import { GoogleUnknownChanges, googleUnknownCount, type GoogleUnknownChange } from "../src/google/GoogleUnknownChanges.js";
 
 const call = (overrides: Partial<GoogleJournalCall> = {}): GoogleJournalCall => ({
   id: 1, operation: "gmail.modify", target: null, tainted: false, decision: "allowed", admission: null, ...overrides,
@@ -95,5 +97,74 @@ describe("GoogleJournalCalls", () => {
     const id = doc.querySelector<HTMLElement>("[data-google-operation-id]")!;
     expect(id.textContent).toBe("calendar.event.create");
     expect(id.className).toBe("bk-google-mono-id");
+  });
+});
+
+describe("GoogleJournalCalls with undo (#4217)", () => {
+  const onUndo = async () => {};
+  const live = (inverseId = "inv-1") => ({ inverseId, available: true, reason: null });
+
+  test("without onUndo nothing about undo is drawn, whatever the rows carry", () => {
+    const doc = draw({ calls: [call({ undo: live() })] });
+    expect(doc.querySelector("[data-google-undo]"), "JOURNAL_UNDO_NEEDS_HOST").toBeNull();
+    expect(doc.querySelector("section > p")!.textContent).toContain("Undo is not available here yet.");
+  });
+
+  test("Undo is offered only on a live row; a row without an undo draws no undo line", () => {
+    const doc = draw({ onUndo, calls: [call({ id: 1, undo: live() }), call({ id: 2, undo: { inverseId: "inv-2", available: false, reason: "expired" } }),
+      call({ id: 3, decision: "declined" })] });
+    const rows = [...doc.querySelectorAll("section > div li, section li")].filter((li) => li.querySelector("[data-google-journal-row]"));
+    expect(rows.map((li) => li.querySelector("[data-google-undo]")?.getAttribute("data-google-undo") ?? null), "JOURNAL_UNDO_ONLY_LIVE").toEqual(["available", "expired", null]);
+    const buttons = [...doc.querySelectorAll("[role='button']")];
+    expect(buttons.map((el) => [el.textContent, el.getAttribute("aria-label")]), "JOURNAL_UNDO_BUTTON").toEqual([["Undo", "Undo this Gmail label change"]]);
+    expect(buttons[0]!.className, "JOURNAL_UNDO_REACH").toContain("bk-hit");
+    expect(doc.querySelector("section > p")!.textContent).toContain("Undo reverses one in Gmail, once, within seven days.");
+    expect(doc.querySelector("[data-google-request-status]")!.textContent, "JOURNAL_UNDO_STATUS_REGION").toBe("");
+  });
+
+  test.each(Object.keys(GOOGLE_UNDO_WORDS) as GoogleUndoReason[])("reason %s draws its words and no Undo", (reason) => {
+    const doc = draw({ onUndo, calls: [call({ undo: { inverseId: "inv-1", available: false, reason } })] });
+    expect(doc.querySelector("[data-google-undo-state]")!.textContent, "JOURNAL_UNDO_REASON_WORDS").toBe(GOOGLE_UNDO_WORDS[reason]);
+    expect(doc.querySelectorAll("[role='button']")).toHaveLength(0);
+  });
+
+  test("a refusal the host passes is drawn under its row, as worded, with Undo still offered", () => {
+    const doc = draw({ onUndo, calls: [call({ undo: { ...live(), refusal: "The draft was edited after this change. Nothing was changed." } })] });
+    expect(doc.querySelector("[data-google-undo-refusal]")!.textContent, "JOURNAL_UNDO_REFUSAL").toBe("The draft was edited after this change. Nothing was changed.");
+    expect(doc.querySelectorAll("[role='button']")).toHaveLength(1);
+  });
+});
+
+describe("GoogleUnknownChanges (#4217)", () => {
+  const change = (overrides: Partial<GoogleUnknownChange> = {}): GoogleUnknownChange => ({
+    id: "inv-1", operation: "gmail.modify", cause: "write", expired: false, messageIds: ["19a0c3d2e4f50602"], draftIds: [], unnamedDraft: false, ...overrides,
+  });
+  const drawUnknown = (changes: GoogleUnknownChange[]) => {
+    const { document } = new Window();
+    document.body.innerHTML = renderToStaticMarkup(<GoogleUnknownChanges changes={changes} />);
+    return document as unknown as Document;
+  };
+
+  test("renders nothing when there are none", () => {
+    expect(renderToStaticMarkup(<GoogleUnknownChanges changes={[]} />), "UNKNOWN_EMPTY_NOTHING").toBe("");
+  });
+
+  test("counts every message and draft that may have changed, the unnamed draft included", () => {
+    const changes = [change({ messageIds: ["19a0c3d2e4f50602", "19a0c3d2e4f50603"] }), change({ id: "inv-2", operation: "gmail.draft.save", messageIds: [], draftIds: ["r-8f2c41d9e0b7a6c5"] }),
+      change({ id: "inv-3", operation: "gmail.draft.save", messageIds: [], unnamedDraft: true })];
+    expect(changes.map(googleUnknownCount)).toEqual([2, 1, 1]);
+    const doc = drawUnknown(changes);
+    expect(doc.querySelector("[data-google-unknown-count]")!.getAttribute("data-google-unknown-count"), "UNKNOWN_COUNT").toBe("4");
+    expect(doc.querySelector("p")!.textContent).toBe("4 messages or drafts may have changed. Brain could not confirm these changes, so they have no undo: check them in Gmail.");
+    expect([...doc.querySelectorAll("[data-google-unknown-draft]")].map((el) => el.textContent), "UNKNOWN_DRAFT_IDS").toEqual(["r-8f2c41d9e0b7a6c5"]);
+    expect(doc.querySelectorAll("[data-google-unknown-unnamed]"), "UNKNOWN_UNNAMED").toHaveLength(1);
+  });
+
+  test("an undo whose outcome is unknown and an expired record say so; nothing is pressable", () => {
+    const doc = drawUnknown([change({ cause: "undo", expired: true })]);
+    expect(doc.querySelector("[data-google-unknown-row]")!.textContent, "UNKNOWN_UNDO_ROW").toBe("Undo of a Gmail label change · may have run · 1 item");
+    expect(doc.querySelector("[data-google-unknown-expired]")!.textContent).toBe("Kept past its seven days as the record of what may have changed.");
+    expect(doc.querySelector("p")!.textContent).toMatch(/^1 message or draft may have changed\./);
+    expect(doc.querySelectorAll("[role='button'], button, a")).toHaveLength(0);
   });
 });
