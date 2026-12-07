@@ -177,6 +177,8 @@ async function fixture(options: FixtureOptions = {}) {
   const turn = (sessionId: string): GoogleToolsTurn => ({ turnId: `turn-${sessionId}`, principalId: owner, sessionId: () => sessionId, posture: "interactive",
     policy: () => POLICY, policyHash: () => POLICY_HASH, routing: async () => null, tainted: () => false, isCurrent: () => true,
     trainingRecipient: () => ({ kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "subscription", vendor: "anthropic" }),
+    // The owner is connected to see a training card, under one recipient generation (#5550).
+    trainingGeneration: () => 1, connectedPrincipals: () => [owner],
     requestPermission: request => { cards.push(request); return decide(request); } });
   const call = (sessionId: string, tool: string, input: unknown) => tools.call(turn(sessionId), { tool, input } as GoogleToolCall);
   /** A tool call as a backend reports it to the turn's Activity recorder (#5125): start, input, result. */
