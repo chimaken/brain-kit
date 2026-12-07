@@ -525,6 +525,26 @@ test("a fixture directory alias protects a source linked through its ignored tar
   expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
 });
 
+test("Git metadata inside a fixture tree protects its linked source", () => {
+  const dir = fixtureRepo();
+  const source = "packages/core/src/ithaca.ts";
+  const independent = "packages/core/src/troy.ts";
+  const fixture = "packages/core/fixtures/odyssey/.git/hooks/ithaca.ts";
+  const input = "export const   port='Ithaca';\n";
+  mkdirSync(join(dir, dirname(fixture)), { recursive: true });
+  writeFileSync(join(dir, source), input);
+  writeFileSync(join(dir, independent), "export const   port='Troy';\n");
+  symlinkSync(relative(dirname(fixture), source), join(dir, fixture), "file");
+  git(dir, ["add", "--", source, independent]);
+
+  const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+  expect(
+    { status, contents: readFileSync(join(dir, fixture), "utf8") },
+    "FIXTURE_GIT_METADATA_LINK_INTACT",
+  ).toEqual({ status: 1, contents: input });
+  expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
+});
+
 test.each(["Git", "exported"] as const)(
   "%s checkouts format sources with installed workspace links",
   (kind) => {

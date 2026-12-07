@@ -246,7 +246,7 @@ function reverseAliasCandidates(root: string): string[] {
     if (seen.has(resolved)) continue;
     seen.add(resolved);
     for (const entry of entriesForAliasScan(resolved, inFixture)) {
-      if (entry.name === ".git") continue;
+      if (entry.name === ".git" && !inFixture) continue;
       const file = join(directory, entry.name);
       const fixture = inFixture || entry.name === "fixtures";
       if (fixture) paths.add(file);
