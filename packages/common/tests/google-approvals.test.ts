@@ -179,7 +179,7 @@ for (const reason of ["spawn_failed", "usage", "config"]) test(`Google unknown s
   expect(ledger.reserveSentDigest("odysseus@example.com", digest, 2)).toBe(false);
 });
 
-test("Google ledger records a standalone modify's changes in call order and settles every interrupted one to exactly those (#5520)", () => {
+test("Google ledger records a standalone modify's changes in call order and settles every interrupted one to exactly those, a draft create too (#5520, #5577)", () => {
   const path = resolve(scratch(), "ledger.sqlite"), ledger = openGoogleLedger(path);
   cleanups.push(() => ledger.close());
   // A ledger that never held a standalone write has nothing to settle, and settling creates nothing.
@@ -202,21 +202,48 @@ test("Google ledger records a standalone modify's changes in call order and sett
   ledger.settleStandalone("thrown", "unknown");
   for (const id of ["hall", "loom", "swine"]) ledger.recordStandaloneChange("whole", id);
   ledger.settleStandalone("whole", "confirmed");
-  // "thrown" already settled unknown in its own run; "interrupted" and "untouched", whose first call may have run, are left prepared.
-  expect(ledger.settleInterruptedStandalone(), "STANDALONE_SETTLED_COUNT").toBe(2);
+  // "thrown" already settled unknown in its own run; "interrupted" and "untouched", whose first call may have run, are left prepared,
+  // and so is "draft", a create whose id Google may have answered with (#5577).
+  expect(ledger.settleInterruptedStandalone(), "STANDALONE_SETTLED_COUNT").toBe(3);
   expect(ledger.settleInterruptedStandalone(), "STANDALONE_SETTLE_IDEMPOTENT").toBe(0);
   const db = new Database(path, { readonly: true });
   try {
     const rows = (db.query("SELECT id,state,inverse_json FROM standalone_inverses ORDER BY id").all() as { id: string; state: string; inverse_json: string }[])
       .map(row => [row.id, row.state, JSON.parse(row.inverse_json)]);
     expect(rows, "STANDALONE_SETTLED_TO_RECORDED").toEqual([
-      ["draft", "prepared", { kind: "gmail.draft.delete", created_by_brain_kit: true }],
+      ["draft", "unknown", { kind: "gmail.draft.delete", created_by_brain_kit: true }],
       ["interrupted", "unknown", { kind: "gmail.modify", changes: [undo("hall"), undo("loom")], unknown_message_ids: ["swine"] }],
       ["thrown", "unknown", { kind: "gmail.modify", changes: [undo("hall")], unknown_message_ids: ["loom", "swine"] }],
       ["untouched", "unknown", { kind: "gmail.modify", changes: [], unknown_message_ids: ["hall", "loom", "swine"] }],
       ["whole", "confirmed", { kind: "gmail.modify", changes: ["hall", "loom", "swine"].map(undo) }]]);
   } finally { db.close(); }
   expect(() => ledger.recordStandaloneChange("interrupted", "swine"), "STANDALONE_SETTLED_RECORDS_NOTHING").toThrow("Only a prepared, live modify inverse records a change");
+});
+
+test("Google ledger keeps an unknown standalone inverse past its expiry, with its recorded changes, and removes the settled ones (#5577)", () => {
+  const path = resolve(scratch(), "ledger.sqlite"), ledger = openGoogleLedger(path);
+  cleanups.push(() => ledger.close());
+  const undo = (id: string) => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] });
+  const prepare = (id: string, at = Date.now()) => ledger.prepareStandalone({ id, brain_id: "ithaca", account_identity: "odysseus@example.com", operation: "gmail.modify",
+    inverse: { kind: "gmail.modify", changes: ["hall", "loom"].map(undo) }, precondition: {}, created_at: at, expires_at: at + 60_000 });
+  // A write that died after its first call, and one that confirmed.
+  prepare("orphan"); prepare("settled");
+  ledger.recordStandaloneChange("orphan", "hall");
+  ledger.settleStandalone("settled", "confirmed");
+  // Both outlive their seven days before the next write.
+  const day = 86_400_000, now = Date.now();
+  const aged = new Database(path);
+  try { aged.query("UPDATE standalone_inverses SET created_at=?, expires_at=?").run(now - 8 * day, now - day); } finally { aged.close(); }
+  expect(ledger.settleInterruptedStandalone(), "STANDALONE_EXPIRED_ORPHAN_SETTLED").toBe(1);
+  // The next write's preparation removes expired inverses: only the record that a change may have happened stays.
+  prepare("next", now);
+  const db = new Database(path, { readonly: true });
+  try {
+    expect((db.query("SELECT id,state,inverse_json FROM standalone_inverses ORDER BY created_at").all() as { id: string; state: string; inverse_json: string }[])
+      .map(row => [row.id, row.state, JSON.parse(row.inverse_json)]), "STANDALONE_EXPIRY_KEEPS_UNKNOWN").toEqual([
+      ["orphan", "unknown", { kind: "gmail.modify", changes: [undo("hall")], unknown_message_ids: ["loom"] }],
+      ["next", "prepared", { kind: "gmail.modify", changes: ["hall", "loom"].map(undo) }]]);
+  } finally { db.close(); }
 });
 
 test("Google ledger refuses to settle a standalone write as confirmed or unknown once its store is gone, and withdraws without one", () => {

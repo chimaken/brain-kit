@@ -68,7 +68,7 @@ for (const failing of ["governance_events", "google_inverses"]) test(`google dec
   expect(db.query("SELECT COUNT(*) AS n FROM google_inverses").get(), "NO_ORPHAN_INVERSE").toEqual({ n: 0 });
   expect(db.query("SELECT COUNT(*) AS n FROM governance_events").get(), "NO_ORPHAN_DECISION").toEqual({ n: 0 });
 });
-test("google prepared inverse commits with its receipt then confirms, becomes unknown and expires", async () => {
+test("google prepared inverse commits with its receipt then confirms and becomes unknown; at expiry the prune removes a settled one and keeps the unknown one (#5577)", async () => {
   const { db, state, event, inverse } = fixture();
   const receipt = await state.commitGoogleDecision(event, inverse);
   expect(receipt.inverseId).toBe("inverse");
@@ -77,9 +77,16 @@ test("google prepared inverse commits with its receipt then confirms, becomes un
   expect(db.query("SELECT state,json_extract(inverse_json,'$.result.id') AS id FROM google_inverses").get()).toEqual({ state: "confirmed", id: "r123" });
   await state.markInverseUnknown("ithaca", "inverse");
   await expectRejection(state.confirmInverse("ithaca", "inverse", { id: "r123", fingerprint: "a".repeat(64) }), "Google inverse is not prepared and live");
+  // A confirmed one beside it, with the same expiry.
+  await state.commitGoogleDecision({ ...event, payload: { ...event.payload, callId: "settled", inverseId: "settled" } }, { ...inverse, callId: "settled", inverseId: "settled" });
+  await state.confirmInverse("ithaca", "settled", { id: "r456", fingerprint: "b".repeat(64) });
   expect(await state.pruneExpiredInverses(inverse.expiresAt - 1)).toBe(0);
-  expect(await state.pruneExpiredInverses(inverse.expiresAt)).toBe(1);
-  expect(db.query("SELECT COUNT(*) AS n FROM governance_events").get()).toEqual({ n: 1 });
+  // Expiry ends an undo, never the record that a change may have happened: the unknown row stays until its chat or its account's Google data goes.
+  const pruned = await state.pruneExpiredInverses(inverse.expiresAt);
+  expect(db.query("SELECT inverse_id,state FROM google_inverses").all(), "HOST_PRUNE_KEEPS_UNKNOWN").toEqual([{ inverse_id: "inverse", state: "unknown" }]);
+  expect(pruned, "HOST_PRUNE_REMOVES_EXPIRED_SETTLED").toBe(1);
+  expect(await state.pruneExpiredInverses(inverse.expiresAt + 604_800_000), "HOST_PRUNE_KEEPS_UNKNOWN_LATER").toBe(0);
+  expect(db.query("SELECT COUNT(*) AS n FROM governance_events").get()).toEqual({ n: 2 });
 });
 test("google decision rejects mismatched inverse attribution without any receipt", async () => {
   const { db, state, event, inverse } = fixture();
@@ -117,7 +124,7 @@ for (const kind of ["other_operation", "declined", "refused"] as const) test(`go
   expect(f.db.query("SELECT * FROM governance_events").all()).toEqual([]);
 });
 
-test("google modify inverse records each changed message in call order, settles every prepared one unknown to exactly those at host start, and confirms whole (#5520)", async () => {
+test("google modify inverse records each changed message in call order, settles every prepared one unknown to exactly those at host start, a draft save too, and confirms whole (#5520, #5577)", async () => {
   const { db, state, event, inverse } = fixture();
   const undo = (id: string) => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] });
   const commit = (inverseId: string, operation: "gmail.modify" | "gmail.draft.save" = "gmail.modify") => state.commitGoogleDecision(
@@ -134,10 +141,11 @@ test("google modify inverse records each changed message in call order, settles 
   await commit("untouched");
   await commit("draft", "gmail.draft.save");
   await expectRejection(state.recordInverseChange("ithaca", "draft", "hall"), "Only a prepared, live modify inverse records a change", "MODIFY_RECORD_MODIFY_ONLY");
-  // Every prepared modify settles, one with no recorded call included: its first call may have run.
-  expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLED_COUNT").toBe(2);
+  // Every prepared write settles, one with no recorded call included: its first call may have run. A draft save keeps
+  // what it recorded and gains no id Google never answered with (#5577).
+  expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLED_COUNT").toBe(3);
   expect(rows(), "MODIFY_SETTLED_AT_HOST_START").toEqual([
-    ["draft", "prepared", inverse.inverse],
+    ["draft", "unknown", inverse.inverse],
     ["interrupted", "unknown", { kind: "gmail.modify", changes: [undo("hall"), undo("loom")], unknown_message_ids: ["swine"] }],
     ["untouched", "unknown", { kind: "gmail.modify", changes: [], unknown_message_ids: ["hall", "loom", "swine"] }]]);
   // Settling again changes nothing, and a settled row records no further change.
