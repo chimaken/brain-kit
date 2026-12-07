@@ -53,7 +53,8 @@ for (const { adapter, voice, overshoot } of cases) test(`${adapter}: ${overshoot
   spawn = spyOn(workers, "launchAgentWorkerAsync").mockImplementation(async input => launch(input));
   const backend = adapter === "pi" ? createPiBackend({ brainPath: brain, sessionDir: join(root, "sessions"), model: "anthropic/claude-sonnet-4-6", loadExtensions: false })
     : createClaudeBackend({ brainPath: brain, queryFn: ((params: any) => {
-      const child = params.options.spawnClaudeCodeProcess({ command: "/bin/sh", args: ["-c", 'while :; do printf x >> "$BRAIN_WORKER_SCRATCH/adapter-heartbeat"; sleep 0.02; done'],
+      // Single-process writer: avoid per-iteration /bin/sh -> sleep vforks (#4509).
+      const child = params.options.spawnClaudeCodeProcess({ command: "/usr/bin/python3", args: ["-I", "-S", "-c", 'import os,time\nfd=os.open(os.path.join(os.environ["BRAIN_WORKER_SCRATCH"],"adapter-heartbeat"),os.O_WRONLY|os.O_CREAT|os.O_APPEND,0o666)\nwhile True:\n os.write(fd,b"x")\n time.sleep(0.02)'],
         env: { PATH: "/usr/bin:/bin", HOME: home, CLAUDE_CONFIG_DIR: config }, signal: params.options.abortController.signal });
       child.stdin.end();
       const stream = (async function* () {
