@@ -1,5 +1,9 @@
 # The client-side integration lease retires
 
+> **2026-12-07:** draft heavy feedback now ignores read-only dry-run `merge.yml`
+> runs and yields only to real or unrecognized unfinished merge runs:
+> [merge-queue.md](merge-queue.md).
+
 **2026-12-04, maintainer Re-ruling 10 ([#5259](https://github.com/schlessera/brain-kit/issues/5259)) and the
 [2026-12-04 rulings on #5259](https://github.com/schlessera/brain-kit/issues/5259#issuecomment-7409497612).**
 It supersedes [ci-utility.md, "Exact-candidate integration reservation"](ci-utility.md#exact-candidate-integration-reservation)

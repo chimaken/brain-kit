@@ -7,6 +7,7 @@ import {
   FEEDBACK_AGGREGATE,
   feedbackProblems,
   feedbackRequest,
+  isMergeDryRun,
   requireLiveDraftHead,
   yieldReason,
 } from "../heavy-feedback";
@@ -42,7 +43,7 @@ function fake(replies: Record<string, unknown>, paths: string[] = []): API {
     },
   };
 }
-const MERGES = "actions/workflows/merge.yml/runs?per_page=20";
+const MERGES = "actions/workflows/merge.yml/runs?per_page=100";
 const runs = (ids: number[]) => ({ workflow_runs: ids.map((id) => ({ id })) });
 const idle = (pull: unknown = draft, others: number[] = []) => ({
   "pulls/7": pull,
@@ -87,13 +88,13 @@ test("workflow inputs must be a positive PR number and an exact SHA", () => {
   );
 });
 
-test("admission yields to a queued or running merge workflow run and to the repository-wide feedback slot (#5259)", async () => {
+test("admission yields to a queued or running real merge, ignores dry runs and fails closed on unrecognized titles (#5259, #5620)", async () => {
   for (const status of ["queued", "in_progress", "waiting"]) {
     const merging = {
       ...idle(),
       [MERGES]: {
         workflow_runs: [
-          { id: 33, status },
+          { id: 33, status, display_title: "Merge of PR 7" },
           { id: 30, status: "completed" },
         ],
       },
@@ -101,6 +102,46 @@ test("admission yields to a queued or running merge workflow run and to the repo
     expect(await yieldReason(fake(merging), 41), `YIELDS_TO_A_${status.toUpperCase()}_MERGE`).toBe(
       "the merge workflow is merging (run 33)",
     );
+  }
+  // Unfinished dry-run merge dispatches write nothing and must not block draft heavy feedback.
+  const dryOnly = {
+    ...idle(),
+    [MERGES]: {
+      workflow_runs: [
+        { id: 34, status: "in_progress", display_title: "Dry-run merge of PR 7" },
+        { id: 35, status: "queued", display_title: "Dry-run merge of PR 12" },
+        { id: 30, status: "completed", display_title: "Merge of PR 4" },
+      ],
+    },
+  };
+  expect(await yieldReason(fake(dryOnly), 41), "DRY_RUN_DOES_NOT_BLOCK_FEEDBACK").toBeUndefined();
+  // When both a dry run and a real merge are unfinished, only the real merge blocks admission.
+  const mixed = {
+    ...idle(),
+    [MERGES]: {
+      workflow_runs: [
+        { id: 34, status: "in_progress", display_title: "Dry-run merge of PR 7" },
+        { id: 36, status: "in_progress", display_title: "Merge of PR 9" },
+      ],
+    },
+  };
+  expect(await yieldReason(fake(mixed), 41), "MIXED_NAMES_ONLY_REAL_MERGE").toBe(
+    "the merge workflow is merging (run 36)",
+  );
+  // Fail closed when a run title is absent or malformed.
+  for (const [label, run] of [
+    ["MISSING_TITLE", { id: 37, status: "in_progress" }],
+    [
+      "MALFORMED_DRY_RUN",
+      { id: 38, status: "in_progress", display_title: "Dry-run merge of PR 7; extra" },
+    ],
+    ["ZERO_PR", { id: 39, status: "in_progress", display_title: "Dry-run merge of PR 0" }],
+  ] as const) {
+    expect(isMergeDryRun(run), label).toBe(false);
+    expect(
+      await yieldReason(fake({ ...idle(), [MERGES]: { workflow_runs: [run] } }), 41),
+      `FAIL_CLOSED:${label}`,
+    ).toBe(`the merge workflow is merging (run ${run.id})`);
   }
   expect(await yieldReason(fake(idle()), 41), "FINISHED_MERGES_ADMIT").toBeUndefined();
   expect(await yieldReason(fake(idle(draft, [52])), 41), "ONE_OTHER_RUN_FILLS_THE_SLOTS").toContain(

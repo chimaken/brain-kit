@@ -74,14 +74,30 @@ export async function requireLiveDraftHead(api: API, request: FeedbackRequest): 
   return { base: live.base.sha, head: live.head.sha };
 }
 
+/** Matches `merge.yml`'s dry-run `run-name`; anything else is treated as a real merge (fail closed, #5620). */
+export function isMergeDryRun(
+  run: { display_title?: unknown; name?: unknown; [key: string]: unknown } | null | undefined,
+): boolean {
+  const title =
+    typeof run?.display_title === "string"
+      ? run.display_title
+      : typeof run?.name === "string"
+        ? run.name
+        : "";
+  return /^Dry-run merge of PR [1-9]\d*$/.test(title);
+}
+
 /** Why this run must wait for a merge or another feedback run, or undefined when admitted. */
 export async function yieldReason(api: API, ownRun: number): Promise<string | undefined> {
-  // One list call: the merge queue is short, and its unfinished runs are its newest.
-  const merges = await api.json(`actions/workflows/${MERGE_WORKFLOW}/runs?per_page=20`);
+  // One list call: up to 100 runs covers real merges queued under `queue: max` plus concurrent dry runs (#5620).
+  const merges = await api.json(`actions/workflows/${MERGE_WORKFLOW}/runs?per_page=100`);
   if (!Array.isArray(merges?.workflow_runs))
     throw new Error("Missing merge workflow run inventory");
   const merging = merges.workflow_runs
-    .filter((run: any) => UNFINISHED.includes(run?.status) && Number.isSafeInteger(run?.id))
+    .filter(
+      (run: any) =>
+        UNFINISHED.includes(run?.status) && Number.isSafeInteger(run?.id) && !isMergeDryRun(run),
+    )
     .map((run: any) => run.id as number);
   if (merging.length)
     return `the merge workflow is merging (run${merging.length > 1 ? "s" : ""} ${merging.join(", ")})`;

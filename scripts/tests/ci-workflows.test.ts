@@ -2161,10 +2161,26 @@ test("one workspace build per run feeds every built-package category, which neve
   }
 });
 
-describe("the server-side merge workflow (#5259)", () => {
+describe("the server-side merge workflow (#5259, #5620)", () => {
   const text = read("merge.yml");
   test("the workflow in the tree passes", () => {
     expect(mergeWorkflowProblems(text)).toEqual([]);
+  });
+  test("concurrency places real merges in FIFO merge-main with queue: max and isolates each dry run", () => {
+    const workflow = Bun.YAML.parse(text) as Workflow & { concurrency: Obj };
+    expect(workflow.concurrency.queue).toBe("max");
+    expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
+    const group = String(workflow.concurrency.group);
+    expect(group).toBe(
+      "${{ inputs.dry_run && format('merge-dry-{0}', github.run_id) || 'merge-main' }}",
+    );
+    // Evaluate the branch condition for real vs dry runs.
+    const resolveGroup = (dryRun: boolean, runId: number) =>
+      dryRun ? `merge-dry-${runId}` : "merge-main";
+    expect(resolveGroup(false, 101)).toBe("merge-main");
+    expect(resolveGroup(false, 102)).toBe("merge-main");
+    expect(resolveGroup(true, 101)).not.toBe("merge-main");
+    expect(resolveGroup(true, 101)).not.toBe(resolveGroup(true, 102));
   });
   for (const [label, from, to, problem] of [
     [
@@ -2191,11 +2207,25 @@ describe("the server-side merge workflow (#5259)", () => {
       "  cancel-in-progress: true\n",
       "never cancel each other",
     ],
+    ["MISSING_QUEUE_MAX", "  queue: max\n", "", "queue: max"],
+    ["SINGLE_QUEUE", "  queue: max\n", "  queue: single\n", "queue: max"],
+    [
+      "SHARED_DRY_RUN_GROUP",
+      "  group: ${{ inputs.dry_run && format('merge-dry-{0}', github.run_id) || 'merge-main' }}\n",
+      "  group: merge-main\n",
+      "dry runs use a per-run group",
+    ],
     [
       "PER_PR_GROUP",
-      "  group: merge-main\n",
+      "  group: ${{ inputs.dry_run && format('merge-dry-{0}', github.run_id) || 'merge-main' }}\n",
       "  group: merge-${{ inputs.pr }}\n",
-      "the one merge-main group",
+      "queue FIFO in merge-main",
+    ],
+    [
+      "AMBIGUOUS_RUN_NAME",
+      "run-name: ${{ inputs.dry_run && 'Dry-run merge' || 'Merge' }} of PR ${{ inputs.pr }}\n",
+      "run-name: Merge of PR ${{ inputs.pr }}\n",
+      "distinguish dry runs from real merges",
     ],
     [
       "PR_HEAD_CODE",
