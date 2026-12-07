@@ -17,7 +17,7 @@
  *   lifecycle. A kept chat is never rewritten: its own Google display data
  *   stays with it, and the answer says it still holds Google data.
  *
- * The marks (`google_chat_markers`, migration 108) are content-free: a chat
+ * The marks (`google_chat_markers`, migration 109) are content-free: a chat
  * id and when its first Google result of either view arrived. The host tools
  * write one before any result returns (`marked`, `./host.ts`); chat deletion
  * removes it with the chat (`chat-store-cleanup.ts`).

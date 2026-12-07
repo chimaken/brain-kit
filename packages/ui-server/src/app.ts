@@ -63,6 +63,9 @@ import { createGoogleReadGrantRoutes } from "./routes/google-read-grants.js";
 import { createGoogleDisconnectRoutes } from "./routes/google-disconnect.js";
 import { createGoogleDisconnect } from "./google/disconnect.js";
 import { createGoogleDisconnectStore } from "./google/disconnect-store.js";
+import { createGoogleTrainingConfirmations } from "./google/training-confirmations.js";
+import { createGoogleTrainingGate, googleVoiceConfirmed } from "./google/training.js";
+import { createGoogleTrainingConfirmationRoutes } from "./routes/google-training-confirmations.js";
 import { createGoogleDetailRoutes } from "./routes/google-details.js";
 import { googleHostLayout, googleWorkerMasks } from "./google/home.js";
 import { ambientExecConfig, apifyLedgerPath, apifyTokenSource, computeConfigForDbPath, githubToolsTokenSource, googleHostEnv, referenceCredentialValues, resolveComputeConfig, resolveServerConfig, resolveWebSearchEnv, subprocessEnv, type ServerConfig } from "./config/env.js";
@@ -571,7 +574,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // Events before Activity exists are kept and recorded once it does (F9).
   const bootPrivateStateEvents: { event: WorkerPrivateStateEvent; at: number }[] = [];
   let onPrivateStateEvent: ((event: WorkerPrivateStateEvent, at?: number) => void) = event => { bootPrivateStateEvents.push({ event, at: Date.now() }); };
-  const hostExecution = createHostExecution({ nativeManager, nativeMaskPaths, serverMaskPaths: googleMasks.serverPaths, ...(providerRelay ? { providerRelay } : {}), profile: options.workerProfile, brainPath: config.brainPath, dbPath: config.dbPath, exec: config.exec, maintenanceTemp: config.maintenanceTemp, privateStatePaths,
+  const hostExecution = createHostExecution({ nativeManager, nativeMaskPaths, serverMaskPaths: googleMasks.serverPaths, googleHomes: googleMasks.homes, ...(providerRelay ? { providerRelay } : {}), profile: options.workerProfile, brainPath: config.brainPath, dbPath: config.dbPath, exec: config.exec, maintenanceTemp: config.maintenanceTemp, privateStatePaths,
     ...(subprocessEnv("brainCli").HOME ? { home: subprocessEnv("brainCli").HOME! } : {}), log: brainLog, workerHost: latestOrdinary,
     privateStateEvents: event => onPrivateStateEvent(event) });
   disposal.own("host-execution", () => hostExecution.release());
@@ -944,7 +947,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   // record that is not made withholds it; a structured view records nothing.
   const googleReadGrants = createGoogleReadGrants(db, writer, body => brainLog.emit({ severityText: "WARN", body })), googleEpoch = crypto.randomUUID();
   const googleBrain = realpathSync(config.brainPath);
-  const googlePolicyHash = () => governancePolicyReaderFor(config.brainPath).load().hash ?? "missing";
+  // The admitted policy's `google` block and hash from one read, so a grant is checked against the policy a read decides with.
+  const googlePolicy = () => {
+    const loaded = governancePolicyReaderFor(config.brainPath).load();
+    return { google: loaded.policy.google, hash: loaded.hash ?? "missing" };
+  };
+  const googlePolicyHash = () => googlePolicy().hash;
   const googleOwner = (principal: Principal) => googlePrincipalKind(resolvePrincipal(db, principal.id), authMode, Date.now()) === "owner";
   // Old epochs are unusable even if cleanup fails; the next read reconciles again.
   await googleReadGrants.clearOldEpochs(googleEpoch).catch(() => brainLog.emit({ severityText: "WARN", body: "Old Google read grants could not be removed; old epochs remain unusable." }));
@@ -957,9 +965,14 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const googleReadContext = createGoogleReadApprovals({ credential: google,
     principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()), storage: googleReadStorage, now: Date.now,
     report: body => brainLog.emit({ severityText: "WARN", body }) });
+  // The owner's "does not train on my data" confirmations (#5127): a Google result reaches a turn's model
+  // provider, or a voice provider, only under one for that recipient and the policy's account.
+  const googleTraining = createGoogleTrainingConfirmations(db, writer, body => brainLog.emit({ severityText: "WARN", body }));
+  const googleTrainingGate = createGoogleTrainingGate({ store: googleTraining, brainId: googleBrain, now: Date.now,
+    principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()), report: body => brainLog.emit({ severityText: "WARN", body }) });
   // Each chat a Google result reaches is marked first (#5124), so disconnect finds it; a chat that cannot be marked gets no result.
   const googleDisconnectStore = createGoogleDisconnectStore(db, writer);
-  const googleTools = createGoogleToolsHost({ readApprovals: googleReadStorage, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
+  const googleTools = createGoogleToolsHost({ readApprovals: googleReadStorage, training: googleTrainingGate, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
     marked: async turn => {
       const sessionId = turn.sessionId();
       if (!sessionId) throw new Error("The chat has no session to mark yet.");
@@ -1026,6 +1039,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     githubTools,
     google,
     googleTools, googleOwner, googleReadGrants,
+    googleVoiceConfirmed: providerId => {
+      let account: string | null | undefined;
+      try { account = governancePolicyReaderFor(config.brainPath).load().policy.google?.account; } catch { account = null; }
+      return googleVoiceConfirmed(googleTraining, googleBrain, providerId, account);
+    },
     sessionProfiles,
     maintenance: boundary.maintenance,
     budgets,
@@ -1395,7 +1413,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     settled: () => host.historySettled() }));
   // The Gmail display route (#4207): a returned message's full body for the
   // owner, decided again under the brain's current policy, never provider context.
-  app.route("/api", createGoogleDetailRoutes({ tools: googleTools, policy: () => governancePolicyReaderFor(config.brainPath).load().policy.google,
+  app.route("/api", createGoogleDetailRoutes({ tools: googleTools, policy: googlePolicy,
     principalValid: principal => host.isPrincipalValid(principal),
     owns: (principal, sessionId) => { const chat = resolveChat(db, { sessionId }); return !("refused" in chat) && chatOwnedBy(db, chat, principal.id); },
     retired: sessionId => host.catalog.chatRetired?.({ sessionId }) === true,
@@ -1404,6 +1422,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       return (await registry.getBackendForSession(stored?.backendId ?? null)).getHistory(sessionId);
     },
     settled: () => host.historySettled() }));
+  app.route("/api", createGoogleTrainingConfirmationRoutes({ brainId: googleBrain, store: googleTraining,
+    authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner" }));
   app.route("/api", createGoogleReadGrantRoutes({ brainId: googleBrain, store: googleReadGrants,
     authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
     owns: (id, sessionId) => { const chat = resolveChat(db, { sessionId }); return !("refused" in chat) && chatOwnedBy(db, chat, id) && !host.catalog.chatRetired?.({ sessionId }); },

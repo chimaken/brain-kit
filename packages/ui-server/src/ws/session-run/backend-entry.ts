@@ -4,6 +4,7 @@ import { sameAuthority } from "@schlessera/brain-ui-sdk/internal";
 import { type AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/server";
 import { PROVIDER_RELAY_KEYS_NAME, PROVIDER_RELAY_SOCKET_NAME, heldCustomProviderKeys, startProviderRelay, type ProviderRelayReceipt } from "@schlessera/brain-host-runtime/internal";
 import { protectedPaths } from "@schlessera/brain-common/internal/protected-paths";
+import { FIRST_PARTY_RECIPIENT_ORIGINS } from "../../brain/provider-recipients.js";
 import type { BackendBridge, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
 import { ReferenceRecordingError } from "../../brain/reference-acquisition.js";
 import { prepareTurnEgress } from "../../brain/turn-egress.js";
@@ -117,6 +118,10 @@ export async function openTurnBridge(
       ...(governedHold.sandbox.inferenceRecipient ? { recipient: governedHold.sandbox.inferenceRecipient.name } : {}) } : undefined,
     turnData: governedHold?.dataTree ? { tree: governedHold.dataTree, ...(governedHold.startupView ? { view: governedHold.startupView.root } : {}) } : undefined,
     governance: governedHold ? { policy: governedHold.policy, ...(governedHold.typeFolders ? { typeFolders: governedHold.typeFolders } : {}) } : undefined,
+    // The model provider a Google result would reach (#5127): the backend, the exact origin it named for this
+    // turn and the profile's billing. The vendor name is display only.
+    trainingRecipient: held.inferenceOrigin ? { kind: "model", backend: backend.id, origin: held.inferenceOrigin,
+      billing: run.accountBilling ?? "unknown", vendor: Object.hasOwn(FIRST_PARTY_RECIPIENT_ORIGINS, held.inferenceOrigin) ? FIRST_PARTY_RECIPIENT_ORIGINS[held.inferenceOrigin]! : null } : undefined,
   });
   const safetyWrites=host.activity?.governanceWrites, safetyDb=host.activity?.governanceDb;
   if(safetyWrites&&safetyDb){

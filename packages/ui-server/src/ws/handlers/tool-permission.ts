@@ -1,4 +1,4 @@
-import { GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_READ_ANSWER_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_READ_ANSWER_SCHEMA, GOOGLE_TRAINING_ANSWER_SCHEMA, GOOGLE_TRAINING_WARNING_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { PendingApproval } from "../turns.js";
 import { approvalRequestFrame, withTurnScope } from "../frames.js";
 import { turnIdMatches, type ClientMessageHandler, type HandlerContext } from "./context.js";
@@ -87,10 +87,15 @@ export const handleToolApproval: ClientMessageHandler<"tool_approval"> = async (
     return;
   }
   if (pending.request.kind === "google") {
+    // The training warning (#5127) accepts only Proceed, never for a session or always; Don't send is a denial.
+    const training = GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(pending.request.input).success;
     const card = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(pending.request.input);
     const answer = GOOGLE_READ_ANSWER_SCHEMA.safeParse(msg.updatedInput);
-    if (!card.success || !answer.success || !card.data.choices.includes(answer.data.choice)
-      || (msg.forSession && (answer.data.choice !== "ALLOW_ONCE" || !card.data.sessionGrant))) {
+    const invalid = training
+      ? !GOOGLE_TRAINING_ANSWER_SCHEMA.safeParse(msg.updatedInput).success || msg.forSession === true || msg.always === true
+      : !card.success || !answer.success || !card.data.choices.includes(answer.data.choice)
+        || (msg.forSession && (answer.data.choice !== "ALLOW_ONCE" || !card.data.sessionGrant));
+    if (invalid) {
       replyResolution(ctx, msg.toolUseId, msg.turnId);
       redeliverCard(ctx, pending);
       return;

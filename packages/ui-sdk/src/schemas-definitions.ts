@@ -1,6 +1,6 @@
 import { clientSafetyReadSchema, clientSafetySubscribeSchema, clientSafetyUnsubscribeSchema, serverSafetyHistorySchema, serverSafetyUpdateSchema, serverSafetyUnavailableSchema, safetyCapabilitiesSchema } from "./safety.js";
 import { POLICY_CHANGE_REVIEW_SCHEMA } from "./tool-contracts/policy.js";
-import { GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_READ_ANSWERED_SCHEMA } from "./tool-contracts/google.js";
+import { GOOGLE_PERMISSION_INPUT_SCHEMA, GOOGLE_READ_ANSWERED_SCHEMA } from "./tool-contracts/google.js";
 import type { HygieneAction, HygieneDiff, HygieneEffect, HygieneMediaMatches, HygieneMediaPlan, HygieneMediaProbe, HygieneMediaReceipt, HygieneMediaRefusal, HygieneReviewCommand, HygieneReviewMediaUndoCommand, HygieneReviewRequest, HygienePreviewRequest, HygieneReviewState, HygieneReviewRead, HygieneWorktreeDetailsRead } from "./protocol.js";
 import { attachmentFileSchema, sharedFileMetaSchema } from "./track-schemas.js";
 // ============================================================
@@ -1474,7 +1474,7 @@ export const serverToolApprovalRequestSchema = z.looseObject({
   origin: z.string().max(512).optional().catch(undefined),
   network: networkApprovalOfferSchema.optional().catch(undefined),
   ...sessionScoped,
-}).refine(value => value.kind !== "google" || GOOGLE_READ_APPROVAL_SCHEMA.safeParse(value.input).success,
+}).refine(value => value.kind !== "google" || GOOGLE_PERMISSION_INPUT_SCHEMA.safeParse(value.input).success,
   "Invalid Google approval payload") satisfies z.ZodType<ServerToolApprovalRequest>;
 
 export const serverGoogleReadAnsweredSchema = z.looseObject({

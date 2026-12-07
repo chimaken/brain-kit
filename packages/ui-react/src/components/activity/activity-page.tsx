@@ -32,7 +32,7 @@ import { useChatStore, pendingApprovals } from "../../stores/chat-store.js";
 import { EmptyState, FilterRow, InlineToast, Label } from "@schlessera/brain-ui-kit";
 import { cn } from "../../lib/utils.js";
 import { ApprovalCard, approvalOutcome } from "./approval-card.js";
-import type { GoogleReadChoice } from "../../lib/tool-approval.js";
+import { googleChoiceAllows, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import { useActiveChatTainted } from "../chat/chat-policy.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { formatRelativeTime } from "../chat/tool-views.js";
@@ -472,7 +472,7 @@ export function ActivityPage() {
     googleReceipt.current = tool?.approvalKind === "google" && google ? { toolUseId, target: receipt.target } : null;
     setReceipt(receipt);
     setDrained(inbox.length + approvals.length <= 1);
-    resolveToolApproval(key, toolUseId, google ? google.choice !== "DENY_ONCE" : approved, google);
+    resolveToolApproval(key, toolUseId, google ? googleChoiceAllows(google.choice) : approved, google);
     return true;
   }
   /**

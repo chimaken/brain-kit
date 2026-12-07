@@ -626,9 +626,16 @@ or (under the separate identity) `EACCES` behind an unsearchable ancestor; the
 host directory and `token.enc` stay out of reach (`googleWorkerMasks`,
 `packages/ui-server/src/google/home.ts`; `maintenanceMounts` and
 `runtimeMaskOverlays`, called from `workerCommand`,
-`packages/host-runtime/src/server/worker-launcher.ts`). The Git transport uses
-an explicit mount list without the host root or complete `HOME`; its read
-paths remain excluded from valid Google-home locations.
+`packages/host-runtime/src/server/worker-launcher.ts`). A read path that is
+one of those homes, or lies inside one, would show the home itself. So a
+maintenance launch refuses when an operator-configured read path, the exec
+wrapper (`BRAIN_UI_EXEC_WRAPPER`) or a module repository's host mirror
+(`BRAIN_UI_MODULE_REPOSITORIES`), resolves there; its cause names the setting
+and the home, never the path. The check runs at every launch, as the path
+resolves then; only that launch refuses, and correcting the setting clears it
+(`googleHomeRead`, `packages/ui-server/src/brain/host-boundary.ts`). The Git
+transport uses an explicit mount list without the host root or complete
+`HOME`; its read paths remain excluded from valid Google-home locations.
 
 An owned installed runtime may also live beneath `/tmp` (#1844/#1901).
 Private temp is mounted first; only its resolved executable/package/dependency

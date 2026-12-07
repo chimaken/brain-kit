@@ -1875,8 +1875,11 @@ backend runtime that validates the registered schema first answers in its own
 format), `cursor` (a cursor this
 conversation's search for this query did not return, or one that expired),
 `connection_changed` with code `unavailable` (an earlier account identity or
-connection generation, or an unreadable generation; search again without the cursor) and
-`recording_unavailable` (below). A hidden thread answers exactly as a missing one does: `not_found`,
+connection generation, or an unreadable generation; search again without the cursor),
+`recording_unavailable` (below) and the training gate's (#5127, step 4 below):
+`training_unconfirmed` with `policy_denied`, `training_declined` with
+`approval_declined`, `training_recipient_unknown` with `policy_denied` and
+`training_record_unavailable` with `unavailable` (`GOOGLE_TRAINING_REFUSAL_REASONS`). A hidden thread answers exactly as a missing one does: `not_found`,
 `reason: null`, `message: "No such Gmail thread, message or draft was found."`.
 
 **Deciding a call.** The host decides every read with the pure decision
@@ -1897,12 +1900,26 @@ reaches Google:
    checked as the provider-policy recipient `google` under the turn's policy
    and the conversation's recorded exposures, by the rules the GitHub reads
    use: `policy_denied` with `recipient_restricted` or `recipient_unproven`.
-4. A call refused at one of these steps sends Google nothing, returns no
+4. Training (#5127, ruling 7, Nov 30 Q7): once the account's credential is
+   available, a result may reach the turn's model provider only under the
+   owner's confirmation that it does not train on their data, for this Google
+   account ([the warning](wire.md#google-training-warning-additive-5127)). A
+   turn that cannot name its provider is refused `training_recipient_unknown`.
+   With no confirmation, an interactive turn with a screen asks on a warning
+   card: Proceed records it and the call runs, Don't send refuses
+   `training_declined`, a card that closes unanswered refuses
+   `training_unconfirmed`. Voice, a turn without a screen and a turn whose
+   authority lapsed never ask and refuse `training_unconfirmed`, whose message
+   says to ask in a typed conversation. A confirmation store that cannot be
+   read, or a Proceed that cannot be recorded, refuses
+   `training_record_unavailable`.
+5. A call refused at one of these steps sends Google nothing, returns no
    text and taints nothing. A refusal after the read (a hidden target, an
    answer the transport does not read, an unrecorded taint) returns no text
    either.
 
-A read needs no brain-kit card, so a voice turn decides as a typed one does.
+Beyond the training warning, a read needs no brain-kit card, so a voice turn
+whose provider is confirmed decides as a typed one does.
 Google's own approval requests are described under **Google approval** below.
 
 **Views.** `structured` carries only host-validated typed values: Gmail-minted
@@ -2049,8 +2066,15 @@ the principal's authority void it. It survives taint and answers voice reads.
 A search's own `get_thread` requests are answered `ALLOW_ONCE` without a card,
 because the search already ran; a model's `gmail.thread.get` still needs its
 own card or grant. Each request answered without a card records and emits one
-session-only `google_read_answered` item. The display-only message-body route
-still sends Google no answer. A thread or message read's card names its mail
+session-only `google_read_answered` item, which names the call that caused
+the read (`sourceToolUseId`, #5343) when the runtime named one. The
+display-only message-body route raises no card: only the chat's session grant
+for reading emails answers Google for it (#5278), and while any label is
+hidden the read of its thread for labels needs the chat's grant for reading
+threads too. Without a grant that can answer it sends Google no answer and
+refuses `approval_denied` (`no_session_grant`), or `not_found` while any label
+is hidden, as a missing message does. A grant ended after it is reserved
+applies to the next read ([the route](../http-api.md)). A thread or message read's card names its mail
 from the subject, sender display name and date that the session's own
 successful search and read results returned, which the host records with the
 chat's state as it returns them, whichever view the model got; nothing is
@@ -2073,6 +2097,23 @@ mail content, is never safety evidence, and a
 failure to record it changes no answer. A call the backend runtime or the
 toolkit handler refuses for its input never reaches the host and records
 none.
+
+**Activity** (#5125). Activity keeps no Google tool's input or output. The call's `tool_input`
+event holds `{ withheld: "google", operation, bytes }`: the catalog operation
+its input names, as the `google_call` audit line records it (null when the
+input names none), and the serialized input's size in UTF-8 bytes. Its
+`tool_output` event, a failed call's included, holds `{ withheld: "google",
+bytes }`, the output's size. A failed call's span keeps the fixed reason "The
+Google tool returned an error. Activity keeps no Google output." (or the
+host's stop, when the host stopped the turn), and a run's rollup, which
+outlives span detail, never takes its failure reason from a Google tool span.
+The hourly Activity prune deletes a Google tool span and its events once the
+span started more than 30 days ago, whatever the detail retention and the
+digest floor, up to 1,000 spans a pass (a larger backlog drains over the next
+passes); the rest of its run keeps the usual retention. A call counts as a
+Google tool call when the name either of its frames carries, in either
+backend's form, is in the catalog's `GOOGLE_TOOL_NAMES`
+(`isGoogleActivityTool`, `packages/ui-server/src/activity/google-spans.ts`).
 
 Both backends' fixed system brief, the append each interactive session retains
 once, gains one line: Gmail goes through these tools, under the backend's

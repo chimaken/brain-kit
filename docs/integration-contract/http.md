@@ -1900,7 +1900,13 @@ session, principal, brain, account identity and operation. It expires after
 disconnect, reconnection or authority loss. Taint does not end a read grant.
 A grant is created only by an on-screen read card, before its `ALLOW_ONCE`
 answer is dispatched; the initial card answer does not consume an automatic
-answer. Concurrent requests reserve from the 100-answer limit atomically.
+answer. A grant for reading emails (`gmail.message.get`) also answers Google
+for the chat's display-only message-body route (#5278,
+[the route](../http-api.md#gmail-message-body-internal-0460-4207)), one
+automatic answer each, under the same checks as a turn's read; that route
+raises no card, so without such a grant it refuses `approval_denied`
+(`no_session_grant`) and Google gets no answer.
+Concurrent requests reserve from the 100-answer limit atomically.
 A failed/uncertain dispatch is not refunded. Deletion scrubs grants, and
 handoff, fork and import carry none.
 
@@ -1971,3 +1977,35 @@ reason }`, where `reason` is a lifecycle refusal (`unauthorized`,
 `unavailable`, `busy`, `unsupported`, `stale`), an unfinished cleanup
 (`partial`, `unknown`, `pending`), or `deletion_failed` when the lifecycle
 could not run.
+
+## Google training confirmations (additive, #5127)
+
+The owner's "does not train on my data" confirmations (ruling 7, Nov 30 Q7:
+warn and confirm per combination; [wire](wire.md#google-training-warning-additive-5127)).
+Both routes are internal UI transport for the Settings panel (#4218): the
+[HTTP inventory](../http-api.md) classes them `I`, so their raw paths and
+payloads carry no compatibility guarantee, while the authority rules below are
+security properties. Both require the brain's current Google owner. They
+return `Cache-Control: private, no-store`; missing authentication is 401, any
+other principal is 403, and a storage failure is a scoped 503. HTTP never
+creates a confirmation: only the owner's Proceed on a warning card does.
+
+| Method and path | Request | Response |
+| --- | --- | --- |
+| `GET /api/google/training-confirmations` | none | `{ confirmations: [{ id, recipient, account, confirmedAt }] }` |
+| `POST /api/google/training-confirmations/withdraw` | strict JSON `{ id: string }` | `{ withdrawn: boolean }`; malformed input is 400 |
+
+`recipient` is `GoogleTrainingRecipient` (`@schlessera/brain-ui-sdk/tool-contracts`):
+`{ kind: "model", backend, origin, billing, vendor }` or
+`{ kind: "voice", provider: "gpt-live" | "gemini-live" }`. A model recipient
+is identified by the backend, the exact origin it named for the turn's
+inference (`AgentBackend.inferenceOrigin`, which turn admission also uses to
+name provider-policy recipients) and how the profile's account is billed
+(`subscription`, `api` or `unknown`); `vendor` is the provider-policy name of a
+built-in first-party origin, for display only, and never part of the identity.
+`account` is the Google account address as the mailbox parser normalizes it.
+`confirmedAt` is epoch milliseconds. Confirmations are scoped to the brain and
+listed oldest first; a stored row that no longer parses, or whose recipient no
+longer matches its key, is skipped, reported in the host log and covers
+nothing. A withdrawal deletes the row; the next Google call reads the table
+again, so it applies to that call. An unknown id answers `{ withdrawn: false }`.

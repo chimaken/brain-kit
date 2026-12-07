@@ -435,6 +435,9 @@ For a remote shell, `connect --remote` prints the URL and saves an encrypted,
 mode-0600 attempt for ten minutes. Finish with
 `connect --remote --auth-url 'http://127.0.0.1:PORT/?state=…&code=…'`, pasting
 the redirected URL even if the browser could not reach that loopback address.
+A URL pasted with shell escapes, such as the backslash zsh's paste helpers put
+before `?`, `=` and `&`, is accepted. Reading the URL with `read -r url` and
+passing `--auth-url "$url"` avoids the escaping altogether.
 An attempt is single-use, including refusals. `--write` refuses before OAuth:
 its scopes await the write-tool decisions (#4213, #4214).
 

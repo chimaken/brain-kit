@@ -267,6 +267,17 @@ function redirected(h: ReturnType<typeof harness>) {
   url.search = new URLSearchParams({ state: auth.searchParams.get("state")!, code: "loom-auth-code" }).toString();
   return url;
 }
+/** The redirected URL as zsh's url-quote-magic pastes it: a backslash before each `?`, `=` and `&`. */
+const shellEscaped = (url: URL) => url.href.replace(/[?=&]/g, "\\$&");
+
+test("remote completion finishes from a redirect pasted with a shell escape before each ?, = and &", async () => {
+  const h = harness({ remote: true }); await h.run();
+  const escaped = shellEscaped(redirected(h));
+  expect(escaped, "GOOGLE_ESCAPED_PASTE_FIXTURE").toMatch(/^http:\/\/127\.0\.0\.1:\d+\/\\\?state\\=[\w-]+\\&code\\=loom-auth-code$/);
+  expect(await h.service.connect({ write: false, remote: true, authUrl: escaped }), "GOOGLE_ESCAPED_AUTH_URL_CONNECTS").toMatchObject({ ok: true, data: { account: "odysseus@example.com" } });
+  expect(h.forms.map(form => form.get("code")), "GOOGLE_ESCAPED_AUTH_URL_EXCHANGES_CODE").toEqual(["loom-auth-code"]);
+  expect(existsSync(join(h.home, GOOGLE_PENDING_FILE))).toBe(false);
+});
 for (const [label, change, reason] of [
   ["duplicate state", (url: URL) => url.searchParams.append("state", url.searchParams.get("state")!), "state_mismatch"],
   ["duplicate code", (url: URL) => url.searchParams.append("code", "loom-second-code"), "code_missing"],
@@ -274,10 +285,12 @@ for (const [label, change, reason] of [
   ["hash", (url: URL) => { url.hash = "loom"; }, "redirect_invalid"],
   ["userinfo", (url: URL) => { url.username = "odysseus"; }, "redirect_invalid"],
   ["password", (url: URL) => { url.password = "loom"; }, "redirect_invalid"],
-] as const) test(`remote completion refuses ${label} before exchange`, async () => {
+] as const) for (const escaped of [false, true]) test(`remote completion refuses ${label}${escaped ? " pasted with shell escapes" : ""} before exchange`, async () => {
   const h = harness({ remote: true }); await h.run();
   const url = redirected(h); change(url);
-  expect(await h.service.connect({ write: false, remote: true, authUrl: url.href })).toMatchObject({ ok: false, error: { reason } });
+  const authUrl = escaped ? shellEscaped(url) : url.href;
+  if (escaped) expect(authUrl, "GOOGLE_ESCAPED_REFUSAL_FIXTURE").toContain("\\?");
+  expect(await h.service.connect({ write: false, remote: true, authUrl }), escaped ? "GOOGLE_ESCAPED_PASTE_STILL_REFUSES" : "GOOGLE_REMOTE_REDIRECT_REFUSES").toMatchObject({ ok: false, error: { reason } });
   expect(h.forms).toEqual([]);
   expect(existsSync(join(h.home, GOOGLE_PENDING_FILE))).toBe(false);
 });

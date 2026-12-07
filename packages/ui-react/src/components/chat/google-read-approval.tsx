@@ -1,9 +1,10 @@
 import { useRef } from "react";
-import { Button, GoogleReadApprovalCard, type GoogleReadItem } from "@schlessera/brain-ui-kit";
-import { GOOGLE_READ_APPROVAL_SCHEMA, type GoogleReadApproval as GoogleReadApprovalPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
+import { Button, GoogleReadApprovalCard, GoogleTrainingWarningCard, type GoogleReadItem } from "@schlessera/brain-ui-kit";
+import { GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_PROCEED, GOOGLE_TRAINING_WARNING_SCHEMA,
+  type GoogleReadApproval as GoogleReadApprovalPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { awaitsDecision, type ToolCall } from "../../stores/chat-store.js";
 import { focusAfterDecision } from "../../lib/single-key.js";
-import type { GoogleReadChoice } from "../../lib/tool-approval.js";
+import { GOOGLE_TRAINING_DONT_SEND, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import { useActiveChatTainted } from "./chat-policy.js";
 import { gmailDate } from "./renderers/gmail-mapping.js";
 
@@ -36,6 +37,7 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
   }
   const pending = awaitsDecision(toolCall);
   const request = GOOGLE_READ_APPROVAL_SCHEMA.safeParse(toolCall.input);
+  const training = GOOGLE_TRAINING_WARNING_SCHEMA.safeParse(toolCall.input);
 
   function send(approved: boolean, google?: GoogleReadChoice) {
     if (!onApproval || decision.current.sent) return;
@@ -46,6 +48,29 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
       decision.current.sent = false;
       if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
     }
+  }
+
+  // How a card closed without an answer from here: a restored card's host fact
+  // (D52 §4 R3) when it says more than "unlisted", else the host's resolution,
+  // else nothing claimed (a voice-held card, or no record of why).
+  const recovered = toolCall.readOnly && toolCall.readOnly !== "unlisted" ? toolCall.readOnly : undefined;
+  const closed = toolCall.googleAnswer || pending ? undefined : recovered ?? toolCall.googleClosed ?? "unlisted";
+
+  // Brain's training warning (#5127): Proceed or Don't send, then one line.
+  if (training.success) {
+    const choice = toolCall.googleAnswer?.choice;
+    const answer = choice === GOOGLE_TRAINING_PROCEED ? "proceed" as const : choice === GOOGLE_TRAINING_DONT_SEND ? "decline" as const : undefined;
+    return (
+      <div ref={card} data-approval-card={pending ? "" : undefined} data-google-training-row="" data-tool-use-id={toolCall.id} tabIndex={-1} className="rounded-[14px] outline-none">
+        <GoogleTrainingWarningCard
+          recipient={training.data.recipient}
+          account={training.data.account}
+          answer={answer}
+          closed={answer ? undefined : closed}
+          onAnswer={pending && onApproval ? (chosen) => send(chosen === "proceed", { choice: chosen === "proceed" ? GOOGLE_TRAINING_PROCEED : GOOGLE_TRAINING_DONT_SEND }) : undefined}
+        />
+      </div>
+    );
   }
 
   if (!request.success) {
@@ -61,11 +86,6 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
     );
   }
 
-  // How a card closed without an answer from here: a restored card's host fact
-  // (D52 §4 R3) when it says more than "unlisted", else the host's resolution,
-  // else nothing claimed (a voice-held card, or no record of why).
-  const recovered = toolCall.readOnly && toolCall.readOnly !== "unlisted" ? toolCall.readOnly : undefined;
-  const closed = toolCall.googleAnswer || pending ? undefined : recovered ?? toolCall.googleClosed ?? "unlisted";
   return (
     <div ref={card} data-approval-card={pending ? "" : undefined} data-google-read-row="" data-tool-use-id={toolCall.id} tabIndex={-1} className="rounded-[14px] outline-none">
       <GoogleReadApprovalCard

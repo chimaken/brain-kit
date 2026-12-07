@@ -15,6 +15,7 @@
 import { installFixtureNativeStartupViews } from "./helpers/fixture-native-startup.js";
 installFixtureNativeStartupViews();
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
+import { TRAINING_CONFIRMED } from "./fixtures/google-host-fixture.js";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { spawn as spawnChild } from "node:child_process";
@@ -26,11 +27,14 @@ import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-op
 import { createGoogleMcpClient } from "@schlessera/brain-common/internal/google-mcp";
 import * as envelope from "../../common/src/google/token/envelope.ts";
 import { GOOGLE_REVOCATION_FILE, GOOGLE_TOKEN_FILE, GoogleTokenError, writeGoogleTokenFile, type GoogleTokenFetch, type GoogleTokenRecord } from "@schlessera/brain-common/internal/google-token";
+import * as hostRuntime from "@schlessera/brain-host-runtime/internal";
 import { workerSystemPaths } from "@schlessera/brain-host-runtime/internal";
+import { createFixtureWorkerStartupView } from "../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 import { fakeMcp } from "../../common/tests/support/google-mcp.ts";
 import * as turnJournal from "../src/brain/turn-journal.js";
 import * as codeChangeHistory from "../src/brain/code-change-history.js";
+import * as hostExecution from "../src/brain/host-execution.js";
 import { createApp } from "../src/app.js";
 import { createStaticBackendRegistry } from "../src/agent/backend.js";
 import { createHostBoundary } from "../src/brain/host-boundary.js";
@@ -45,7 +49,7 @@ import {
   type GoogleAvailabilityStatus, type GoogleCredentialOptions, type GoogleCredentialReport, type GoogleUnavailableReason,
 } from "../src/google/credential.js";
 import {
-  BRAIN_GOOGLE_DEFAULT_DIR, checkGoogleHome, cronWorkerMaskPaths, GOOGLE_DEFAULT_DIRS, googleHomeAreas, googleHomeMask, googleHostLayout, googleTempAreas, googleWorkerMasks, googleWorkerMounts,
+  BRAIN_GOOGLE_DEFAULT_DIR, checkGoogleHome, cronGoogleHomes, cronWorkerMaskPaths, GOOGLE_DEFAULT_DIRS, googleHomeAreas, googleHomeMask, googleHostLayout, googleTempAreas, googleWorkerMasks, googleWorkerMounts,
   type GoogleHomeArea, type GoogleHomeCheck, type GoogleHomeCheckOptions, type GoogleHomeLayout, type GoogleHomeMask, type GoogleHomeReason, type GoogleWorkerMasks,
 } from "../src/google/home.js";
 import { serverInstallation } from "../src/brain/host-boundary.js";
@@ -1020,7 +1024,8 @@ describe("google and the host", () => {
 
   test("google: a host with a good home masks it, serves a chat, refreshes and revokes through its credential, and no secret reaches a file of the home or the host's log", async () => {
     const journal = spyOn(turnJournal, "createTurnJournal"), history = spyOn(codeChangeHistory, "createCodeChangeHistory");
-    cleanups.push(() => { journal.mockRestore(); history.mockRestore(); });
+    const execution = spyOn(hostExecution, "createHostExecution");
+    cleanups.push(() => { journal.mockRestore(); history.mockRestore(); execution.mockRestore(); });
     let status: GoogleAvailabilityStatus | undefined, revokedStatus: GoogleAvailabilityStatus | undefined;
     let whileServing: string[] = [];
     let access = "", second = "", invalid: boolean | undefined;
@@ -1044,6 +1049,8 @@ describe("google and the host", () => {
     expect(outcome.serverMaskPaths, "APP_BOUNDARY_RECEIVES_SERVER_MASKS").toContain(f.home);
     expect(journal.mock.calls[0]?.[1]?.codeChanges?.maintenance?.serverMaskPaths ?? [], "APP_JOURNAL_RECEIVES_SERVER_MASKS").toContain(f.home);
     expect(history.mock.calls[0]?.[1]?.maintenance?.serverMaskPaths ?? [], "APP_CODE_HISTORY_RECEIVES_SERVER_MASKS").toContain(f.home);
+    // Each named, so a launch whose operator-configured read path is one refuses (#5350).
+    expect(execution.mock.calls[0]?.[0]?.googleHomes ?? [], "APP_BOUNDARY_RECEIVES_NAMED_GOOGLE_HOMES").toContainEqual({ path: f.home, name: "the Google home BRAIN_UI_GOOGLE_HOME names" });
     expect(status, "GOOD_HOME_AVAILABLE").toMatchObject({ state: "available", account: { email: "odysseus@example.com" } });
     expect([access, second, invalid], "TOKENS_THEN_REVOKED").toEqual([ACCESS, `${ACCESS}-2`, true]);
     expect(revokedStatus, "HOST_PROBE_REPORTS_REVOKED").toMatchObject({ state: "unavailable", reason: "revoked", revoked: true });
@@ -1072,6 +1079,125 @@ describe("google and the host", () => {
     expect(leaked(observed), "HOST_BOUNDARY_CHILD_HOLDS_NO_GOOGLE_NAME").toEqual([]);
     expect(observed.CUSTOM_TOKEN, "HOST_BOUNDARY_CHILD_KEEPS_ITS_OTHER_ENV").toBe("ithaca");
   });
+});
+
+describe("google homes and operator-configured read paths", () => {
+  const CONFIGURED = "the Google home BRAIN_UI_GOOGLE_HOME names";
+  const STANDALONE = "the standalone `brain google` home under the server's HOME";
+  const URL = "https://example.com/ithaca/loom";
+  type View = Record<"home" | "token" | "standalone" | "standaloneToken" | "chart", unknown>;
+
+  /**
+   * #5350: a brain, a database directory, the server's HOME with the
+   * standalone default home in it, and the configured home in a vault beside
+   * a sea chart: each home holds a token file, and both are masked as boot
+   * masks them. The layout lies under the repository's own tmp directory,
+   * below the `/home` host mask, so a read path is bound back over it.
+   */
+  function readPathLayout() {
+    const f = layout();
+    const vault = join(f.root, "vault"), home = join(vault, "google-home"), chart = join(vault, "chart.md");
+    const standalone = join(f.serverHome, BRAIN_GOOGLE_DEFAULT_DIR), dbPath = join(f.state, "ui.db");
+    for (const path of [home, standalone]) { mkdirSync(path, { recursive: true, mode: 0o700 }); chmodSync(path, 0o700); }
+    writeFileSync(join(home, GOOGLE_TOKEN_FILE), "Odysseus's fixture credential", { mode: 0o600 });
+    writeFileSync(join(standalone, GOOGLE_TOKEN_FILE), "Penelope's fixture credential", { mode: 0o600 });
+    writeFileSync(chart, "The way home to Ithaca.\n");
+    const masks = heldMasks(home, googleHostLayout({ brainPath: f.brain, dbPath, serverHome: f.serverHome }));
+    return { ...f, vault, home, chart, standalone, dbPath, masks };
+  }
+
+  /**
+   * One synchronous maintenance launch through a real host boundary, with the
+   * operator's exec wrapper and the job's module repository mirrors as given.
+   * Its command is a probe of what the worker view shows, standing in for
+   * whatever program the launch runs: a wrapper that is a directory could not
+   * itself be run. The answer is the refusal's message, or "ran", and every
+   * view a worker started with.
+   */
+  async function launch(f: ReturnType<typeof readPathLayout>, read: { wrapper?: string; mirrors?: string[] }) {
+    const views: View[] = [];
+    const original = hostRuntime.runMaintenanceWorkerSync;
+    const probe = `const fs = require("node:fs");
+      const attempt = read => { try { return read(); } catch (error) { return error.code ?? String(error); } };
+      console.log(JSON.stringify({ home: attempt(() => fs.readdirSync(${JSON.stringify(f.home)})),
+        token: attempt(() => fs.readFileSync(${JSON.stringify(join(f.home, GOOGLE_TOKEN_FILE))}, "utf8")),
+        standalone: attempt(() => fs.readdirSync(${JSON.stringify(f.standalone)})),
+        standaloneToken: attempt(() => fs.readFileSync(${JSON.stringify(join(f.standalone, GOOGLE_TOKEN_FILE))}, "utf8")),
+        chart: attempt(() => fs.readFileSync(${JSON.stringify(f.chart)}, "utf8")) }));`;
+    const worker = spyOn(hostRuntime, "runMaintenanceWorkerSync").mockImplementation(input => {
+      const result = original({ ...input, command: [process.execPath, "--config=/dev/null", "--no-env-file", "-e", probe] });
+      expect(result.exitCode, `READ_PATH_PROBE_RAN: ${result.stderr}`).toBe(0);
+      views.push(JSON.parse(result.stdout.trim().split("\n").at(-1)!) as View);
+      return result;
+    });
+    const boundary = createHostBoundary({ brainPath: f.brain, dbPath: f.dbPath, exec: read.wrapper ? { wrapper: read.wrapper } : {},
+      nativeMaskPaths: f.masks.paths, serverMaskPaths: f.masks.serverPaths, googleHomes: f.masks.homes, history: () => true });
+    const startupView = createFixtureWorkerStartupView(f.brain);
+    try {
+      const outcome = await boundary.runSync({ argv: [process.execPath, "--version"], env: { PATH: "/usr/bin:/bin" }, credentials: false,
+        purpose: "Odysseus reads a chart", startupView, timeoutMs: watchdogMs(20_000),
+        ...(read.mirrors ? { repositories: read.mirrors.map(mirror => ({ url: URL, mirror })) } : {}) })
+        .then(() => "ran", (error: unknown) => error instanceof Error ? error.message : String(error));
+      return { outcome, views };
+    } finally { worker.mockRestore(); startupView.cleanup(); boundary.disposePrivateState?.(); }
+  }
+
+  test("google: boot names every home it masks, the configured one by its setting, and the cron runner names the same", () => {
+    const f = readPathLayout();
+    expect(f.masks.homes, "MASKED_GOOGLE_HOMES_NAMED").toEqual([{ path: f.home, name: CONFIGURED }, { path: f.standalone, name: STANDALONE }]);
+    expect(f.masks.homes.map(home => home.path), "NAMED_HOMES_ARE_THE_SERVER_MASKS").toEqual([...f.masks.serverPaths]);
+    const config = resolveCronConfig({ PATH: "/usr/bin:/bin", HOME: f.serverHome, BRAIN_PATH: f.brain, DB_PATH: f.dbPath, BRAIN_UI_GOOGLE_HOME: f.home });
+    expect(cronGoogleHomes(config), "CRON_RUNNER_NAMES_THE_SERVER_HOMES").toEqual(f.masks.homes);
+  });
+
+  const refusals: [name: string, read: (f: ReturnType<typeof readPathLayout>) => { wrapper?: string; mirrors?: string[] }, setting: string, home: string][] = [
+    ["an exec wrapper that is the configured home", f => ({ wrapper: f.home }), "BRAIN_UI_EXEC_WRAPPER is", CONFIGURED],
+    ["an exec wrapper that is the standalone default home", f => ({ wrapper: f.standalone }), "BRAIN_UI_EXEC_WRAPPER is", STANDALONE],
+    ["a module repository mirror that is the configured home", f => ({ mirrors: [f.home] }), `module repository ${URL} (BRAIN_UI_MODULE_REPOSITORIES) is`, CONFIGURED],
+    ["a module repository mirror that is the standalone default home", f => ({ mirrors: [f.standalone] }), `module repository ${URL} (BRAIN_UI_MODULE_REPOSITORIES) is`, STANDALONE],
+    ["an exec wrapper inside the configured home: its token file", f => ({ wrapper: join(f.home, GOOGLE_TOKEN_FILE) }), "BRAIN_UI_EXEC_WRAPPER is", CONFIGURED],
+    ["an exec wrapper that links to the configured home", f => { const link = join(f.root, "wrapper-link"); symlinkSync(f.home, link); return { wrapper: link }; }, "BRAIN_UI_EXEC_WRAPPER is", CONFIGURED],
+    // The launcher binds Bun's resolution, which collapses `link/..` lexically
+    // to the home; the kernel's lands on the layout's other, unmasked directory.
+    ["an exec wrapper whose `link/..` spelling the launcher resolves to the configured home", f => {
+      mkdirSync(join(f.root, "elsewhere")); symlinkSync(join(f.root, "elsewhere"), join(f.vault, "detour"));
+      return { wrapper: `${f.vault}/detour/../google-home` };
+    }, "BRAIN_UI_EXEC_WRAPPER is", CONFIGURED],
+  ];
+  for (const [name, read, setting, home] of refusals) test(`google: ${name} refuses the launch, naming the setting and the home, and no worker sees the home`, async () => {
+    const f = readPathLayout();
+    const { outcome, views } = await launch(f, read(f));
+    // Before the guard (#5350), the worker's view showed the home and its token file.
+    expect(views, `READ_PATH_GOOGLE_HOME_NEVER_IN_A_WORKER_VIEW: ${name}`).toEqual([]);
+    expect(outcome, `READ_PATH_GOOGLE_HOME_REFUSED_WITH_ITS_CAUSE: ${name}`).toContain(`${setting} ${home}, or a path inside it`);
+    for (const path of [f.home, f.standalone, f.root]) expect(outcome, `READ_PATH_REFUSAL_NEVER_NAMES_A_PATH: ${name}`).not.toContain(path);
+  }, 60_000);
+
+  // A home inside the read path is laid again as an empty tmpfs (`[]`); one
+  // outside it stays under the `/home` host mask and is absent (ENOENT).
+  const ancestors: [name: string, read: (f: ReturnType<typeof readPathLayout>) => { wrapper?: string; mirrors?: string[] }, expected: View][] = [
+    // The control: the vault's chart is in view, so the vault was bound.
+    ["a module repository mirror holding the configured home", f => ({ mirrors: [f.vault] }),
+      { home: [], token: "ENOENT", standalone: "ENOENT", standaloneToken: "ENOENT", chart: "The way home to Ithaca.\n" }],
+    ["an exec wrapper holding the standalone default home", f => ({ wrapper: dirname(f.standalone) }),
+      { home: "ENOENT", token: "ENOENT", standalone: [], standaloneToken: "ENOENT", chart: "ENOENT" }],
+  ];
+  for (const [name, read, expected] of ancestors) test(`google: ${name} is bound, and the home inside it stays masked`, async () => {
+    const f = readPathLayout();
+    const { outcome, views } = await launch(f, read(f));
+    expect(outcome, `ANCESTOR_READ_PATH_RUNS: ${name}`).toBe("ran");
+    expect(views, `ANCESTOR_READ_PATH_KEEPS_THE_HOME_MASKED: ${name}`).toEqual([expected]);
+  }, 60_000);
+
+  test("google: a refused read path refuses only its own launch: the next one with another mirror runs, and sees neither home", async () => {
+    const f = readPathLayout();
+    const refused = await launch(f, { mirrors: [f.home] });
+    expect(refused.outcome, "REFUSED_LAUNCH_NAMES_ITS_CAUSE").toContain(`module repository ${URL} (BRAIN_UI_MODULE_REPOSITORIES) is ${CONFIGURED}`);
+    const mirror = join(f.root, "loom.git"); mkdirSync(mirror);
+    const next = await launch(f, { mirrors: [mirror] });
+    expect(next.outcome, "NEXT_LAUNCH_RUNS").toBe("ran");
+    expect(next.views, "NEXT_LAUNCH_SEES_NEITHER_HOME").toEqual([{ home: "ENOENT", token: "ENOENT", standalone: "ENOENT", standaloneToken: "ENOENT", chart: "ENOENT" }]);
+  }, 60_000);
 });
 
 describe("google homes in a qualified credentialed maintenance launch", () => {
@@ -1229,7 +1355,7 @@ test("host call refuses a sealed token for another policy account before request
   const token = endpoint(granted(ACCESS));
   const { google } = credential(place.home, place.homeLayout, { fetch: token.fetch });
   const fake = fakeMcp(); cleanups.push(fake.stop);
-  const host = createGoogleToolsHost({ credential: google, fetch: fake.fetch, principal: () => "owner", untrusted: async () => {} });
+  const host = createGoogleToolsHost({ credential: google, fetch: fake.fetch, principal: () => "owner", untrusted: async () => {}, training: TRAINING_CONFIRMED });
   const policy = resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"] });
   const turn = { turnId: "ithaca", principalId: "odysseus", sessionId: () => "ithaca", posture: "interactive" as const, policy: () => policy, routing: async () => null, tainted: () => false };
   expect(await google.status()).toMatchObject({ state: "available", account: { email: "penelope@example.com" } });
@@ -1248,7 +1374,7 @@ test("host session checks the token record after transportFor passed and preserv
   const fake = fakeMcp(); cleanups.push(fake.stop);
   const status = google.status.bind(google);
   let probes = 0;
-  const host = createGoogleToolsHost({ credential: { ...google, async status(account) {
+  const host = createGoogleToolsHost({ training: TRAINING_CONFIRMED, credential: { ...google, async status(account) {
     const passed = await status(account);
     expect(passed.state).toBe("available");
     probes++;
@@ -1274,7 +1400,7 @@ test("host 401 refresh is bound to the policy account: a token file swapped befo
     await connect(place.home, { account: { email: "penelope@example.com" } });
     return new Response(null, { status: 401, headers: { "www-authenticate": 'Bearer error="invalid_token"' } });
   };
-  const host = createGoogleToolsHost({ credential: google, fetch: rejecting, principal: () => "owner", untrusted: async () => {} });
+  const host = createGoogleToolsHost({ credential: google, fetch: rejecting, principal: () => "owner", untrusted: async () => {}, training: TRAINING_CONFIRMED });
   const policy = resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"] });
   const turn = { turnId: "ithaca", principalId: "odysseus", sessionId: () => "ithaca", posture: "interactive" as const, policy: () => policy, routing: async () => null, tainted: () => false };
   expect(await host.call(turn, { tool: "brain_google_gmail_read", input: { target: "labels", view: "structured" } }))

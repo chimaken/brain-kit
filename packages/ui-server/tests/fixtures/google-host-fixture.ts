@@ -71,3 +71,9 @@ export const seedGoogleToken = (home: string) => writeGoogleTokenFile(home, {
   account: { email: "odysseus@example.com" }, scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
   connectedAt: "2026-07-12T09:00:00Z",
 }, GOOGLE_TEST_KEY);
+
+/**
+ * A training gate (#5127) that lets every call run: for tests of what follows
+ * it. The gate itself is proven in `google-training.test.ts`.
+ */
+export const TRAINING_CONFIRMED: import("../../src/google/training.js").GoogleTrainingGate = { admit: async () => null };

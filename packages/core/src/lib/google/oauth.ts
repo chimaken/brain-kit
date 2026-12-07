@@ -155,7 +155,11 @@ async function loopback(timeoutMs: number) {
 
 function returnedCode(raw: string, pending: Pending): string {
   let url: URL;
-  try { url = new URL(raw, pending.redirect); }
+  // A shell's paste helpers (zsh's url-quote-magic) put a backslash before `?`,
+  // `=` and `&`; URL parsing reads the one after `/` as a path separator and
+  // keeps the others in parameter names. A real redirect holds no backslash, so
+  // removing them all leaves every check below binding.
+  try { url = new URL(raw.replaceAll("\\", ""), pending.redirect); }
   catch { return refuse("redirect_invalid", "The redirected URL is invalid."); }
   if (url.origin !== pending.redirect || url.pathname !== "/" || url.hash || url.username || url.password) return refuse("redirect_invalid", "The redirected URL does not belong to this connect attempt.");
   if (url.searchParams.getAll("state").length !== 1 || url.searchParams.get("state") !== pending.state) return refuse("state_mismatch", "The Google redirect state does not match this connect attempt.");

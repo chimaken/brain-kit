@@ -1,7 +1,7 @@
 /**
  * The host's Google disconnect records in `ui.db` (#5124), run on the write
  * worker: the content-free mark each chat gets at its first Google result of
- * either view (`google_chat_markers`, migration 108), and the purge of each
+ * either view (`google_chat_markers`, migration 109), and the purge of each
  * G1b host store that holds data from the account. Kept apart from
  * `./disconnect.ts` so the write worker loads no Google transport or token
  * code.
