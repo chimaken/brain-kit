@@ -633,7 +633,36 @@ wrapper (`BRAIN_UI_EXEC_WRAPPER`) or a module repository's host mirror
 (`BRAIN_UI_MODULE_REPOSITORIES`), resolves there; its cause names the setting
 and the home, never the path. The check runs at every launch, as the path
 resolves then; only that launch refuses, and correcting the setting clears it
-(`googleHomeRead`, `packages/ui-server/src/brain/host-boundary.ts`). The Git
+(`googleHomeRead`, `packages/ui-server/src/brain/host-boundary.ts`).
+
+Every other launch is checked in the launcher itself, so whatever a backend,
+an injected backend registry or a later envelope binds is covered. The host
+registers the homes it masked, by name, for its brain, with the operator
+settings whose paths a worker may bind: the exec wrapper and killer,
+`CLAUDE_CODE_PATH` and `PI_CODING_AGENT_DIR`. The launcher then refuses any
+launch whose finished mount plan binds one of those homes, or a path inside
+one; in a view that masks nothing (a restricted worker or the Git
+transport), a bind that holds one is refused too. The refusal names the
+setting, or the bind's role when no setting explains it, and the home, never
+the path, and only that launch refuses
+(`assertNoPrivateHomeBind`, `packages/host-runtime/src/server/worker-private-homes.ts`).
+A helper is therefore refused only for the backend that binds it: an agent
+worker binds the exec wrapper, a pi worker the exec killer
+(`BRAIN_UI_EXEC_KILLER`) as well, and Claude's restricted envelope neither.
+Claude also binds its runtime and the scripts it runs, and pi its prepared
+npm resources from its agent directory. A Git transport binds a local remote
+(an absolute or `file:` URL) writable, so a sync whose remote is a home, lies
+inside one or holds one is refused before the transport starts. An
+autonomous inbox run refused this way records the cause on its run and in
+one structured log line, as an interactive turn does.
+
+A hosted sync binds its mirror, which the host keeps in the UI database's
+directory, so a sync run whose mirror is one of those homes, lies inside one
+or holds one is refused before it creates or binds anything. The mirror is
+judged by its place against the homes boot masked, not only by what is there
+now: after a home moved away, its place stays masked until the server
+restarts, so the sync stays refused rather than recreating the mirror there
+(`syncMirror`, `packages/ui-server/src/brain/host-boundary.ts`). The Git
 transport uses an explicit mount list without the host root or complete
 `HOME`; its read paths remain excluded from valid Google-home locations.
 

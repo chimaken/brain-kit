@@ -112,6 +112,7 @@ import {
   workerFilesystemFilterRefusal,
 } from "./worker-filesystem-filter.js";
 import { workerEnvironmentArgs } from "./worker-environment.js";
+import { assertNoPrivateHomeBind, WORKER_BIND_ROLES } from "./worker-private-homes.js";
 import {
   PROVIDER_RELAY_KEYS_NAME,
   PROVIDER_RELAY_SOCKET_NAME,
@@ -520,6 +521,20 @@ function restrictedMounts(envelope: RestrictedEnvelope, brain: string): string[]
     );
   argv.push("--ro-bind", inference, WORKER_INFERENCE_DIR);
   return argv;
+}
+
+/** What each of a Git transport's own binds is, by every name it resolves to (#5540). */
+function transportBindRoles(envelope: NonNullable<WorkerLaunch["transport"]>): Map<string, string> {
+  const roles = new Map<string, string>();
+  const name = (paths: readonly string[], role: string) => {
+    for (const path of paths)
+      for (const resolved of [normalize(path), ...(existsSync(path) ? [realpathSync(path)] : [])])
+        if (!roles.has(resolved)) roles.set(resolved, role);
+  };
+  name([envelope.mirror], WORKER_BIND_ROLES.transportMirror);
+  name(envelope.writePaths ?? [], WORKER_BIND_ROLES.transportRemote);
+  name(envelope.readPaths, WORKER_BIND_ROLES.transportRead);
+  return roles;
 }
 
 /** No bind, including a system bind, may expose the brain or an ancestor of it. */
@@ -1331,6 +1346,12 @@ export function workerCommand(
   // The last mount option: once it is read-only in the sandbox's table,
   // bubblewrap has built every bind, mask and HOME of this launch (#4301).
   if (seal) argv.push("--tmpfs", WORKER_NAMESPACE_SEAL, "--remount-ro", WORKER_NAMESPACE_SEAL);
+  // No bind of the finished plan may show a private home its host named
+  // (#5540), whatever envelope, backend or registry asked for it.
+  assertNoPrivateHomeBind(brain, argv, {
+    unmasked: Boolean(input.restricted || transport),
+    ...(transport ? { roles: transportBindRoles(transport) } : {}),
+  });
   // A governed or strict turn worker holds no provider credential its own
   // inference does not need (#1666); the CLI's providers name what is missing.
   const setenv = [
