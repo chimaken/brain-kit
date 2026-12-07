@@ -10,7 +10,7 @@ import {
   createGmailReads, createGoogleMcpClient, gmailHiddenLabels, GMAIL_CONFIRMATION_NOT_SHOWN, prepareGmailDraft, prepareGmailModify,
   type GmailModifyPartial, type McpFetch,
 } from "@schlessera/brain-common/internal/google-mcp";
-import { googleBrainId, googleLedgerPath, openGoogleLedger } from "@schlessera/brain-common/internal/google-ledger";
+import { googleBrainId, googleLedgerPath, openGoogleLedger, unknownGmailModifyInverse } from "@schlessera/brain-common/internal/google-ledger";
 import { acquireLock } from "../compute/lock.js";
 import { createGoogleTokenReader, createGoogleTokenSession, GOOGLE_GMAIL_WRITE_SCOPE, GOOGLE_TOKEN_FILE, googleTokenKeyProblem, type GoogleTokenFetch } from "@schlessera/brain-common/internal/google-token";
 import { resolveEnv } from "../../config/env.js";
@@ -214,8 +214,13 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         ledger = openGoogleLedger(path);
         // Under the lock no other standalone write runs, and this one has no row yet: every prepared row died before it settled (#5520, #5577).
         const interrupted = ledger.settleInterruptedStandalone();
-        if (interrupted > 0) {
-          try { stderr(`Google writes: settled ${interrupted} interrupted Gmail ${interrupted === 1 ? "write" : "writes"} as unknown.`); }
+        if (interrupted.settled > 0) {
+          try { stderr(`Google writes: settled ${interrupted.settled} interrupted Gmail ${interrupted.settled === 1 ? "write" : "writes"} as unknown.`); }
+          catch { /* An owner diagnostic cannot change the write. */ }
+        }
+        // One unreadable record stops nothing: it is kept as stored and named once (#5592).
+        for (const unreadable of interrupted.unreadable) {
+          try { stderr(`Google writes: interrupted Gmail write ${unreadable} has an unreadable record; it was settled unknown with its record kept as stored.`); }
           catch { /* An owner diagnostic cannot change the write. */ }
         }
         const ctx = { client, account, hiddenLabels: gmailHiddenLabels(policy), signal: new AbortController().signal };
@@ -294,9 +299,11 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
           // A modify whose messages already held the change sent nothing: there is no change to claim.
           if (!dispatched) return refusal(operation, "recording_unavailable", UNRECORDED_NOOP);
           // Google confirmed the change: its record stays unknown where it still can, never executable, with what Google
-          // confirmed, and the answer keeps the draft's id (#5577).
+          // confirmed, and the answer keeps the draft's id (#5577). A modify keeps every message Google confirmed changed,
+          // the last one's included when its own record failed too (#5592).
           const draftId = result.inverseResult?.id;
-          try { ledger.settleStandalone(id, "unknown", draftId ? { id: draftId, verified: false } : undefined); }
+          const earned = "message_ids" in result.result ? unknownGmailModifyInverse(prepared.inverse.inverse, result.result.message_ids) ?? undefined : undefined;
+          try { ledger.settleStandalone(id, "unknown", draftId ? { id: draftId, verified: false } : undefined, earned); }
           catch { /* No row is left to keep it: the answer still says the undo record is missing. */ }
           const unrecorded = failure("unavailable", "recording_unavailable", UNRECORDED_CHANGE);
           return draftId ? { ok: false, operation, error: unrecorded, draft_id: draftId } : refused(operation, unrecorded);

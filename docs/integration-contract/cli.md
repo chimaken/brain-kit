@@ -1695,8 +1695,11 @@ own inverse and before expired inverses are removed. Its inverse becomes
 `unknown`, and nothing runs again: a modify's is limited to the recorded
 messages, with every other message it was to change in `unknown_message_ids`;
 a draft create's keeps what it recorded, with no draft id, since Google's
-answer never reached the ledger (#5577). The write prints one line to stderr
-with the number it settled. An inverse expires seven days after its
+answer never reached the ledger (#5577). A write whose record is unreadable
+is settled `unknown` with its record kept exactly as stored, and stops no
+other write's settlement and not the write that settles it (#5592). The write
+prints one line to stderr with the number it settled, and one naming the id of
+each unreadable one. An inverse expires seven days after its
 write, and the next write removes expired ones, except an `unknown` one: it
 is kept as the record of what may have changed, until disconnect purges the
 account's Google data (#5128). Past its expiry no inverse executes, whatever
@@ -1707,8 +1710,9 @@ refuses `unavailable/recording_unavailable`, saying Gmail made the change (or
 part of it) and its undo record is missing, with `partial` for a modify that
 stopped and `draft_id` for a draft Google confirmed. When only the
 confirmation of a whole change fails and its row is still in the ledger, the
-row is kept `unknown`, never executable, with every message the modify
-changed, or the draft's id as `result: { id, verified: false }`. Any other
+row is kept `unknown`, never executable, with every message Google confirmed
+the modify changed, the last one included when its own record failed too
+(#5592), or the draft's id as `result: { id, verified: false }`. Any other
 write keeps its own refusal, `outcome_unknown` and its
 reason included, with its `partial` or unverified `draft_id`; its message
 adds that its record could not be kept and says Gmail made part of the change

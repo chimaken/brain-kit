@@ -58,6 +58,7 @@ export "./internal/google-ledger" (./src/google/ledger.ts)
   googleLedgerPath
   openGoogleLedger
   recordGmailModifyChange
+  settledGmailInverse
   unknownGmailModifyInverse
 
 export "./internal/google-mcp" (./src/google/mcp/index.ts)

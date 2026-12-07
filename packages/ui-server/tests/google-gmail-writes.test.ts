@@ -60,6 +60,8 @@ interface FixtureOptions {
   factories?: (base: GoogleWriteFactories) => GoogleWriteFactories;
   /** Whether host start has made Google writes ready; always, unless a test runs it. */
   ready?: () => boolean;
+  /** Wraps the host's Google state procedures. */
+  state?: (base: ReturnType<typeof createGoogleStateWrites>) => ReturnType<typeof createGoogleStateWrites>;
 }
 /** The reads Google asks approval for in the `approvals` fixture. */
 const APPROVED_READS = new Set(["get_message", "get_thread", "get_draft"]);
@@ -91,7 +93,8 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
   cleanup.push(() => { void fake.stop(); });
   const base = googlePolicy(mode);
   const limited: GooglePolicy = { ...base, limits: { ...base.limits, ...options.limits } };
-  const state = createGoogleStateWrites(db), policy: GooglePolicy = options.policy ? options.policy(limited) : limited;
+  const procedures = createGoogleStateWrites(db), state = options.state ? options.state(procedures) : procedures;
+  const policy: GooglePolicy = options.policy ? options.policy(limited) : limited;
   const cards: PermissionRequest[] = [];
   // A read card takes Google's choice; a write card takes the plain allow.
   let answer: (card: PermissionRequest) => Promise<PermissionDecision> = async card =>
@@ -242,7 +245,7 @@ test("host start settles an expired orphaned modify unknown and keeps it past it
   const settled: number[] = [], log: string[] = [];
   const startup = await initializeGoogleWrites({ ...state, settleInterruptedInversesAtHostStart: async () => {
     const count = await state.settleInterruptedInversesAtHostStart();
-    settled.push(count);
+    settled.push(count.settled);
     return count;
   } }, message => { log.push(message); });
   cleanup.unshift(() => startup.close());
@@ -285,6 +288,37 @@ test("host start settles a draft save a stopped host left unknown, keeping the i
     expect([rows[0]!.snapshot === null, rows[0]!.snapshot], `HOST_DRAFT_ORPHAN_SNAPSHOT_KEPT ${name}`).toEqual([name === "create", recorded]);
     expect(log, `HOST_DRAFT_SETTLEMENT_LOGGED ${name}`).toEqual(["Google writes: host start settled 1 interrupted Gmail write as unknown."]);
   }
+});
+
+test("host start settles an orphan with an unreadable record unknown as stored and names it, settles the others, and Google writes become ready (#5592)", async () => {
+  let startup: Awaited<ReturnType<typeof initializeGoogleWrites>> | undefined;
+  const f = fixture("allow", { ready: () => startup?.ready() ?? false });
+  const now = Date.now();
+  const orphan = (inverseId: string, json: string) => f.db.query(`INSERT INTO google_inverses (session_id,inverse_id,call_id,turn_id,principal_id,brain_id,
+    account_identity,operation,decision_event_id,state,inverse_json,precondition_json,snapshot,created_at,expires_at)
+    VALUES ('ithaca',?,?,'turn-ithaca','odysseus','brain',?,'gmail.modify',1,'prepared',?,'{}',NULL,?,?)`).run(inverseId, `call-${inverseId}`, ACCOUNT, json, now, now + 60_000);
+  // A modify a stopped host left after its first call, one whose record is not JSON (only a bypassed check stores that), and one not a modify's shape.
+  const corrupt = '{"kind":"gmail.modify","changes":[', misshapen = JSON.stringify({ kind: "gmail.modify", changes: HALL });
+  orphan("interrupted", JSON.stringify({ kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], changed_message_ids: [HALL] }));
+  f.db.exec("PRAGMA ignore_check_constraints=ON");
+  orphan("corrupt", corrupt);
+  f.db.exec("PRAGMA ignore_check_constraints=OFF");
+  orphan("misshapen", misshapen);
+  const log: string[] = [];
+  startup = await initializeGoogleWrites(createGoogleStateWrites(f.db), message => { log.push(message); });
+  cleanup.unshift(() => startup!.close());
+  expect(startup.ready(), "HOST_UNREADABLE_ORPHAN_READY").toBe(true);
+  // The unreadable ones are unknown with their records byte for byte; the other is settled as any interrupted modify.
+  expect(f.db.query("SELECT inverse_id,state,inverse_json FROM google_inverses ORDER BY inverse_id").all(), "HOST_UNREADABLE_ORPHAN_KEPT_AS_STORED").toEqual([
+    { inverse_id: "corrupt", state: "unknown", inverse_json: corrupt },
+    { inverse_id: "interrupted", state: "unknown", inverse_json: JSON.stringify({ kind: "gmail.modify", changes: [undoArchive(HALL)], unknown_message_ids: [LOOM] }) },
+    { inverse_id: "misshapen", state: "unknown", inverse_json: misshapen }]);
+  // The count keeps every write it settled; each unreadable one is named once.
+  const named = (id: string) => `Google writes: interrupted Gmail write ${id} has an unreadable record; it was settled unknown with its record kept as stored.`;
+  expect([log[0], log.slice(1).sort()], "HOST_UNREADABLE_ORPHAN_LOGGED")
+    .toEqual(["Google writes: host start settled 3 interrupted Gmail writes as unknown.", [named("corrupt"), named("misshapen")]]);
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [BOW], remove_label_ids: ["INBOX"] } }), "HOST_UNREADABLE_ORPHAN_WRITES")
+    .toMatchObject({ ok: true });
 });
 
 test("host start's settlement never touches a write of this process: a write while a retried settlement runs refuses before any state (#5520)", async () => {
@@ -332,6 +366,20 @@ test("host modify whose record of a changed message fails stops before its next 
   expect(f.writes().map(request => request.params.arguments?.messageId), "HOST_UNRECORDED_CHANGE_NO_NEXT_CALL").toEqual([HALL, LOOM]);
   expect(inverses(f.db).map(row => [row.state, row.inverse]), "HOST_UNRECORDED_CHANGE_KEEPS_EARNED")
     .toEqual([["confirmed", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [] }]]);
+});
+
+test("host modify whose last message's record and then its confirmation fail keeps every message Google changed in its unknown record (#5592)", async () => {
+  const f = fixture("allow");
+  // The record of the last changed message fails, so its call still counts as the write's success; then its confirmation fails.
+  f.db.exec(`CREATE TRIGGER google_last_record_failure BEFORE UPDATE ON google_inverses
+    WHEN NEW.state='prepared' AND json_array_length(NEW.inverse_json,'$.changed_message_ids')=2 BEGIN SELECT RAISE(ABORT,'record failed'); END`);
+  f.db.exec(`CREATE TRIGGER google_confirm_failure BEFORE UPDATE ON google_inverses WHEN NEW.state='confirmed' BEGIN SELECT RAISE(ABORT,'confirm failed'); END`);
+  const result = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM], remove_label_ids: ["INBOX"] } });
+  expect([result, f.writes().map(request => request.params.arguments?.messageId)], "HOST_LAST_UNRECORDED_ANSWER").toEqual([{ ok: false, tool: "brain_google_gmail_modify",
+    error: { code: "unavailable", reason: "recording_unavailable", message: "Gmail made this change, but its undo record could not be kept. Do not repeat it." } }, [HALL, LOOM]]);
+  // Google confirmed both: the record keeps the undo of both, and no message is unknown.
+  expect(inverses(f.db).map(row => [row.state, row.inverse]), "HOST_LAST_UNRECORDED_KEEPS_EVERY_CHANGE")
+    .toEqual([["unknown", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [] }]]);
 });
 
 test("host draft update escalates unless brain-kit created the draft and it is unchanged since brain-kit last wrote it", async () => {
@@ -486,6 +534,33 @@ test("host write Google confirmed whose undo record fails answers recording_unav
   expect([await noop.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], add_label_ids: ["INBOX"] } }), noop.writes().length, inverses(noop.db)],
     "HOST_NOOP_UNRECORDED_CLAIMS_NOTHING").toEqual([{ ok: false, tool: "brain_google_gmail_modify",
     error: { code: "unavailable", reason: "state_unavailable", message: "Google write preparation or state failed; nothing was changed." } }, 0, []]);
+});
+
+test("host write whose confirmation committed before its reply was lost answers its success with its record kept; a row it cannot read back takes the fallback (#5592)", async () => {
+  for (const name of ["modify", "draft create"] as const) {
+    for (const readBack of ["read", "unreadable"] as const) {
+      // The confirmation commits, and its reply is lost.
+      const f = fixture("allow", { state: base => ({ ...base,
+        confirmInverse: async (...args: Parameters<typeof base.confirmInverse>) => { await base.confirmInverse(...args); throw new Error("confirmation reply lost"); },
+        ...(readBack === "unreadable" ? { inverseState: async () => { throw new Error("read-back failed"); } } : {}) }) });
+      const result = await f.call(name === "modify" ? { tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } }
+        : { tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } });
+      const id = [...f.mailbox.drafts.keys()][0];
+      const draft = id ? await gmailDraftFingerprint(f.mailbox.drafts.get(id)!) : undefined;
+      if (readBack === "read") {
+        const answered: unknown = "result" in result ? result.result : null;
+        expect([result.ok, valid(result), answered], `HOST_LOST_REPLY_SUCCESS ${name}`).toEqual([true, true, name === "modify"
+          ? { message_ids: [HALL], add_label_ids: [], remove_label_ids: ["INBOX"] } : { draft_id: id, fingerprint: draft }]);
+        // The record is the confirmed one the commit made: a draft's keeps its fingerprint, so its provenance stands.
+        expect(inverses(f.db).map(row => [row.state, row.inverse]), `HOST_LOST_REPLY_RECORD_CONFIRMED ${name}`).toEqual([["confirmed", name === "modify"
+          ? { kind: "gmail.modify", changes: [undoArchive(HALL)] } : { kind: "gmail.draft.delete", created_by_brain_kit: true, result: { id, fingerprint: draft } }]]);
+      } else {
+        expect(result, `HOST_LOST_REPLY_UNREAD_FALLBACK ${name}`).toEqual({ ok: false, tool: name === "modify" ? "brain_google_gmail_modify" : "brain_google_gmail_draft",
+          error: { code: "unavailable", reason: "recording_unavailable", message: "Gmail made this change, but its undo record could not be kept. Do not repeat it." },
+          ...(name === "modify" ? {} : { draft_id: id }) });
+      }
+    }
+  }
 });
 
 // ------------------------------------------------------------------ Google's confirmation: the audit names what was sent
