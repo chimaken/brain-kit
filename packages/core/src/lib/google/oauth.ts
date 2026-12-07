@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { googleAccountsMatch, isGoogleAccountAddress } from "@schlessera/brain-common/internal/google-operations";
 import {
-  GOOGLE_GENERATION_FILE, GOOGLE_PENDING_FILE, GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, removeGoogleRevocation, sealGoogleEnvelope, writeGoogleTokenFile,
+  GOOGLE_GENERATION_FILE, GOOGLE_PENDING_FILE, GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, removeGoogleDisconnectIntent, removeGoogleRevocation, sealGoogleEnvelope, writeGoogleTokenFile,
   type GoogleTokenFetch, type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
 import type { GoogleConnectInput } from "./standalone.js";
@@ -264,15 +264,22 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
     // Unknown during publication: even a failed token/marker write must never
     // leave the previous generation authorizing cached labels or cursors.
     publishGeneration(home, "connecting");
-    // A new grant is never restricted by the old one's revocation (#5124). Removed first: a record that
-    // cannot be read would restrict whatever grant follows it.
-    try { removeGoogleRevocation(home); }
-    catch { return refuse("revocation_record", "The recorded revocation in the Google home cannot be removed. Remove revocation.json from the home and connect again. No token was stored, and the connection marker now reads as unknown until a connect completes."); }
+    // The kept revocation and the owner's kept disconnect (#5124, #5571) stay in force until the new
+    // connection is fully published: the token stored, the home's placement rechecked, the new marker
+    // written. A failure or a crash at any of those steps leaves the home refusing, and the next connect
+    // completes it. Only then are they removed, the disconnect last.
     await writeGoogleTokenFile(home, { version: 1, clientId: pending.client.client_id,
       ...(pending.client.client_secret ? { clientSecret: pending.client.client_secret } : {}), refreshToken: body.refresh_token,
       account, scopes: granted, connectedAt }, key);
     context.checkHome();
     publishGeneration(home, randomBytes(16).toString("hex"));
+    // A new grant is never restricted by the old one's revocation (#5124); one that cannot be read
+    // restricts whatever grant the file holds, so a record that stays keeps Google closed.
+    try { removeGoogleRevocation(home); }
+    catch { return refuse("revocation_record", "The new token was stored, but the recorded revocation in the Google home cannot be removed, and while it is there Google can stay closed. Remove revocation.json from the home and connect again."); }
+    // The owner's kept disconnect ends only here, with a completed connect.
+    try { removeGoogleDisconnectIntent(home); }
+    catch { return refuse("disconnect_record", "The new token was stored, but the recorded disconnect in the Google home cannot be removed, so Google stays closed. Remove disconnect.json from the home and connect again."); }
     return { account: account.email, scopes: granted, home, connectedAt };
   } finally { listener?.close(); }
 }

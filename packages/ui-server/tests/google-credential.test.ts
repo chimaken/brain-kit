@@ -578,7 +578,7 @@ describe("google availability probe", () => {
       const { google, token: google_, reports } = credential(f.home, f.homeLayout, options);
       const status = await google.status().then(value => value, (error: unknown) => ({ threw: String(error) }));
       expect(status, `TOKEN_ROW: ${name}`).toEqual({ state: "unavailable", reason, detail: expect.any(String), home: { path: f.home, check: "ok" }, token,
-        account: null, scopes: null, connectedAt: null, revoked: false, revocation: null });
+        account: null, scopes: null, connectedAt: null, revoked: false, revocation: null, disconnect: null });
       expect(await failureOf(google.accessToken(signal())), `NO_ACCESS_TOKEN: ${name}`).toBe(reason);
       expect(google_.calls, `NO_REFRESH: ${name}`).toEqual([]);
       expect(reports.map(line => line.report), `REASON_LOGGED: ${name}`).toEqual([{ severity: "WARN", state: "unavailable", reason }]);
@@ -593,7 +593,7 @@ describe("google availability probe", () => {
     const status = await google.status();
     expect(status, "GOOGLE_AVAILABLE").toEqual({ state: "available", reason: null, detail: null, home: { path: f.home, check: "ok" }, token: { present: true, opens: true },
       account: { email: "odysseus@example.com", subject: "110248495921238986420" }, scopes: ["https://www.googleapis.com/auth/gmail.readonly"],
-      connectedAt: "2026-07-12T09:00:00.000Z", revoked: false, revocation: null });
+      connectedAt: "2026-07-12T09:00:00.000Z", revoked: false, revocation: null, disconnect: null });
     expect(secretsIn(JSON.stringify(status) + JSON.stringify(reports)), "STATUS_AND_LOG_HOLD_NO_SECRET").toEqual([]);
     expect(reports, "AVAILABILITY_LOGGED_ONCE").toEqual([{ message: "Google is available on this host.", report: { severity: "INFO", state: "available", reason: null } }]);
     await google.status();
@@ -631,7 +631,7 @@ describe("google availability probe", () => {
     expect(await google.status(), "PROBE_REPORTS_REVOKED").toEqual({ state: "unavailable", reason: "revoked", detail: expect.stringContaining("revoked"),
       home: { path: f.home, check: "ok" }, token: { present: true, opens: true }, account: { email: "odysseus@example.com", subject: "110248495921238986420" },
       scopes: ["https://www.googleapis.com/auth/gmail.readonly"], connectedAt: "2026-07-12T09:00:00.000Z", revoked: true,
-      revocation: { cause: "refresh_refused", at: expect.any(String), kept: true } });
+      revocation: { cause: "refresh_refused", at: expect.any(String), kept: true }, disconnect: null });
     const requests = fake.requests.length;
     expect(await failureOf(google.accessToken(signal())), "LATER_TOKEN_REFUSED").toBe("revoked");
     expect(await google.onInvalidToken(signal()), "LATER_INVALID_TOKEN_IS_REVOKED").toBe(true);

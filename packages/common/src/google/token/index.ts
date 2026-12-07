@@ -36,4 +36,8 @@ export {
   GOOGLE_REVOCATION_FILE, googleGrantDigest, readGoogleRevocation, removeGoogleRevocation, writeGoogleRevocation,
   type GoogleRevocation, type GoogleRevocationRead,
 } from "./revocation.js";
+export {
+  GOOGLE_DISCONNECT_FILE, readGoogleDisconnectIntent, removeGoogleDisconnectIntent, writeGoogleDisconnectIntent,
+  type GoogleDisconnectIntent, type GoogleDisconnectIntentRead,
+} from "./disconnect-intent.js";
 export { GOOGLE_HOME_FILES, GOOGLE_PENDING_FILE, googleHomePurgeNames, purgeGoogleHome, type GoogleHomePurge } from "./purge.js";
