@@ -57,6 +57,7 @@ export function createSessionPool(runtime: SessionRuntime, retainSessions = true
       ...(req.workerStartupView ? { workerStartupView: req.workerStartupView } : {}),
       ...(req.workerStarted ? { workerStarted: req.workerStarted } : {}),
       ...(req.toolExecution ? { toolExecution: req.toolExecution } : {}),
+      ...(req.inferenceRelayOrigin && !req.autonomous ? { inferenceRelayOrigin: req.inferenceRelayOrigin } : {}),
       ...(req.workerSandbox ? { workerSandbox: req.workerSandbox } : {}),
       ...(req.workerProviderMasks ? { workerProviderMasks: req.workerProviderMasks } : {}),
       ...(req.workerDataTree ? { workerDataTree: req.workerDataTree } : {}),

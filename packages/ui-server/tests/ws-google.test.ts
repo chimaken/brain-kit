@@ -53,10 +53,10 @@ type Call = (tool: string, input: unknown) => Promise<Result>;
  * The model provider each fake backend names for its turns (#5127): the exact origin its relay would forward
  * to. Its billing is unknown, as a backend with no billing classification reads.
  */
-const RECIPIENTS: Record<"pi" | "claude", GoogleTrainingModelRecipient> = {
-  claude: { kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "unknown", vendor: "anthropic" },
-  pi: { kind: "model", backend: "pi", origin: "https://api.openai.com", billing: "unknown", vendor: "openai" },
-};
+const RECIPIENTS = {
+  claude: { kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "subscription", vendor: "anthropic" },
+  pi: { kind: "model", backend: "pi", origin: "https://api.openai.com", billing: "api", vendor: "openai" },
+} satisfies Record<"pi" | "claude", GoogleTrainingModelRecipient>;
 // The toolkit handler both backends call, read from the namespace so its absence fails an assertion, not the module load.
 const handleGoogleTool = (sdk as Record<string, unknown>).handleGoogleTool as ((name: string, input: unknown, bridge: Pick<BackendBridge, "google">, sourceToolUseId?: string) => Promise<{ text: string; isError: boolean }>) | undefined;
 
@@ -92,8 +92,10 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
   Object.assign(process.env, { BRAIN_UI_GOOGLE_HOME: googleHome(), BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY });
   await seedGoogleToken(process.env.BRAIN_UI_GOOGLE_HOME!);
   let finished = false, scriptError: unknown, sequence = 0;
-  const backend = makeFakeBackend({ id: backendId, startTurn: async ({ bridge }) => {
+  const backend = makeFakeBackend({ id: backendId, startTurn: async ({ bridge, inferenceRelayOrigin }) => {
     await bridge.inputSafety!.ready(backendId, 1);
+    // As a first-party backend's relay does once it has started: the training gate's recipient origin and billing (#5550).
+    inferenceRelayOrigin?.(RECIPIENTS[backendId].origin, RECIPIENTS[backendId].billing);
     bridge.emit({ type: "session_info", sessionId: SESSION, isNew: true });
     try {
       // As a backend runs a tool: admitted and owed before it runs, its result recorded after.

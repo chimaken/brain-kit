@@ -365,6 +365,11 @@ test("Claude's first Gmail read waits for the owner's training confirmation, rec
     expect(capture.gmail!.order, "TRAINING_WARNING_BEFORE_ANY_READ").toEqual(["training", "read", "read", "read"]);
     expect(capture.gmail!.warnings, "TRAINING_WARNING_NAMES_RECIPIENT")
       .toEqual([{ recipient: expect.objectContaining({ kind: "model", backend: "claude" }), account: "odysseus@example.com" }]);
+    // The recipient is what the turn's relay reported (#5550): exactly the capture server it forwards to, and the
+    // class of the profile's own API key the relay holds.
+    expect(capture.receiver, "the capture server listens on loopback").toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(capture.gmail!.warnings[0]!.recipient, "TRAINING_RECIPIENT_IS_RELAY_ORIGIN")
+      .toEqual({ kind: "model", backend: "claude", origin: capture.receiver, billing: "api", vendor: null });
     expect(capture.gmail!.confirmations.map(c => [c.recipient, c.account]), "TRAINING_CONFIRMATION_RECORDED")
       .toEqual([[capture.gmail!.warnings[0]!.recipient, "odysseus@example.com"]]);
   }

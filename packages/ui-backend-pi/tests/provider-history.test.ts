@@ -5,14 +5,16 @@ import { GMAIL_NAMED_CARDS, GMAIL_SCENARIOS, GOOGLE_HISTORY_RESULTS, TOOL_SCENAR
 
 /** This backend's own plain-history scenarios; the host-tool ones are shared with the other backend. */
 const PLAIN_SCENARIOS = ["control", "repository", "facts", "promotion", "datatree", "safety", "budget", "retained", "retained_read"];
+/** #5550: a resumed session whose pinned profile left the roster before its next turn. */
+const RESUME_SCENARIOS = ["gmail_resume"];
 
 let captures: Captures;
 beforeAll(async () => { captures = await captureOffline(join(import.meta.dir, "fixtures/provider-history-probe.ts")); }, 180_000);
 
 test("Pi captures three real resumed interactive turns and a tool result through Responses", () => {
-  expect(Object.keys(captures).sort(), "EVERY_SHARED_SCENARIO_CAPTURED").toEqual([...TOOL_SCENARIOS, ...PLAIN_SCENARIOS, ...GMAIL_SCENARIOS].sort());
+  expect(Object.keys(captures).sort(), "EVERY_SHARED_SCENARIO_CAPTURED").toEqual([...TOOL_SCENARIOS, ...PLAIN_SCENARIOS, ...GMAIL_SCENARIOS, ...RESUME_SCENARIOS].sort());
   for (const [name, capture] of Object.entries(captures)) {
-    if (TOOL_SCENARIOS.includes(name) || GMAIL_SCENARIOS.includes(name)) continue;
+    if (TOOL_SCENARIOS.includes(name) || GMAIL_SCENARIOS.includes(name) || RESUME_SCENARIOS.includes(name)) continue;
     expect(capture.sessions).toHaveLength(3);
     expect(new Set(capture.sessions).size).toBe(1);
     expect(main(capture).map(e => e.turn)).toEqual([0, 0, 1, 2]);
@@ -279,9 +281,29 @@ test("Pi's first Gmail read waits for the owner's training confirmation, recorde
     expect(capture.gmail!.order, "TRAINING_WARNING_BEFORE_ANY_READ").toEqual(["training", "read", "read", "read"]);
     expect(capture.gmail!.warnings, "TRAINING_WARNING_NAMES_RECIPIENT")
       .toEqual([{ recipient: expect.objectContaining({ kind: "model", backend: "pi" }), account: "odysseus@example.com" }]);
+    // The recipient is what the turn's relay reported (#5550): exactly the capture server it forwards to, and the
+    // class of the API key it holds there.
+    expect(capture.receiver, "the capture server listens on loopback").toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(capture.gmail!.warnings[0]!.recipient, "TRAINING_RECIPIENT_IS_RELAY_ORIGIN")
+      .toEqual({ kind: "model", backend: "pi", origin: capture.receiver, billing: "api", vendor: null });
     expect(capture.gmail!.confirmations.map(c => [c.recipient, c.account]), "TRAINING_CONFIRMATION_RECORDED")
       .toEqual([[capture.gmail!.warnings[0]!.recipient, "odysseus@example.com"]]);
   }
+});
+
+// #5550: a resumed pi session runs its saved model, whatever profile its turn names. Its pin dropped, the turn
+// names the backend's first profile, a Codex login that pi classifies as a subscription; the training recipient
+// names what the turn's relay sends to instead, the saved openai model on its API key.
+test("a resumed Pi session's training recipient names the saved model it runs, not the profile its turn names (#5550)", () => {
+  const capture = captures.gmail_resume!;
+  expect(capture.sessions, "the second turn resumed the first one's session").toHaveLength(2);
+  expect(new Set(capture.sessions).size).toBe(1);
+  expect(main(capture).map(exchange => [exchange.turn, body(exchange).model]), "PI_RESUME_RUNS_SAVED_MODEL")
+    .toEqual([[0, "gpt-4o-mini"], [0, "gpt-4o-mini"], [1, "gpt-4o-mini"], [1, "gpt-4o-mini"]]);
+  expect(capture.gmail!.warnings, "TRAINING_RESUME_NAMES_WHAT_RUNS").toEqual([{ recipient: { kind: "model", backend: "pi", origin: capture.receiver,
+    billing: "api", vendor: null }, account: "odysseus@example.com" }]);
+  expect(capture.gmail!.order, "the resumed turn's read needs no second warning").toEqual(["training", "read", "read"]);
+  expect(capture.gmail!.confirmations.map(c => c.recipient), "TRAINING_RESUME_ONE_CONFIRMATION").toEqual([capture.gmail!.warnings[0]!.recipient]);
 });
 
 // #5288: real runtime calls carry changing host-only source ids. A denial
