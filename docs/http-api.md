@@ -1595,7 +1595,8 @@ grant that can answer, Google gets no answer, and the route refuses 403
 make one; while any label is hidden it answers 404 `not_found` instead, as a
 missing message does. When the chat's grants cannot be read, the host cannot
 tell whether one would answer, so Google gets no answer and the route refuses
-403 `approval_denied` with reason `approval`, never `no_session_grant` (#5542). When Google asks nothing, the read runs as before.
+403 `approval_denied` with reason `approval`, never `no_session_grant` (or 404
+`not_found` while any label is hidden, #5542). When Google asks nothing, the read runs as before.
 
 `200` returns `GMAIL_MESSAGE_BODY_SCHEMA` `{ message_id, body_text,
 body_length, body_truncated }` with `Cache-Control: no-store`: the text body

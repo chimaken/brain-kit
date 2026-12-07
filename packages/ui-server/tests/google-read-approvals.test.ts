@@ -895,8 +895,10 @@ test("the display route's body read whose grants cannot be read keeps Google's r
   expect(body, "GOOGLE_ROUTE_GRANTS_UNREADABLE_NOT_NO_GRANT").toMatchObject({ ok: false, error: { code: "approval_denied", reason: "approval" } });
   expect(h.answers().length, "GOOGLE_ROUTE_GRANTS_UNREADABLE_NO_ALLOW_ONCE").toBe(sent);
   expect(h.audits.at(-1)?.approvals, "GOOGLE_ROUTE_GRANTS_UNREADABLE_AUDIT").toEqual([{ tool: "get_message", answeredBy: "none", choice: null, reason: "grant_storage_failed" }]);
-  // Once the store reads again, the chat's grant answers the same request.
+  // Once the store reads again, the chat's grant answers Google's next question for the same body.
+  h.resetPrompts(); h.audits.length = 0;
   expect(await routeBody(h), "GOOGLE_ROUTE_GRANTS_READABLE_AGAIN").toMatchObject({ ok: true });
+  expect(h.audits.at(-1)?.approvals, "GOOGLE_ROUTE_GRANTS_READABLE_AGAIN_BY_GRANT").toEqual([{ tool: "get_message", answeredBy: "grant", choice: "ALLOW_ONCE", reason: null }]);
 });
 
 test("while a label is hidden, the display route's body read with no grant is a miss, and with grants for both reads it returns (#5278)", async () => {
