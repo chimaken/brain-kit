@@ -332,6 +332,7 @@ export function runOxfmt(
         writeFileSync(staged, contents);
         stagedAliases.push({ argument: `./${file}`, target });
       } catch (error) {
+        plannedSources.delete(target);
         report(file, error);
       }
     }
@@ -354,37 +355,54 @@ export function runOxfmt(
         const currentTarget = realpathSync(path);
         if (currentTarget !== target) {
           plannedSources.delete(currentTarget);
-          throw new Error("alias changed during formatting");
+          report(file, "alias changed during formatting");
         }
       } catch (error) {
+        plannedSources.delete(target);
         report(file, error);
       }
     }
     if (mode === "write") {
-      const changedTargets = new Set<string>();
+      const changedUnder = new Map<string, string[]>();
       for (const { path, contents } of sources) {
         const planned = plannedSources.get(path);
-        if (planned && !contents.equals(planned)) changedTargets.add(path);
+        if (!planned || contents.equals(planned)) continue;
+        // A directory alias exposes every descendant, including outputs
+        // whose own path is enrolled and has no symlink.
+        let location = path;
+        while (true) {
+          const changed = changedUnder.get(location);
+          if (changed) changed.push(path);
+          else changedUnder.set(location, [path]);
+          const parent = dirname(location);
+          if (parent === location) break;
+          location = parent;
+        }
       }
-      if (changedTargets.size > 0) {
-        // An excluded entry can still expose a selected file's bytes through
-        // a symbolic link. Leave that shared target intact.
-        const outsideScope = (file: string): boolean =>
-          !selectedPaths.has(join(canonicalRoot, file));
-        for (const file of listTree(canonicalRoot, { includeLinks: outsideScope })) {
+      if (changedUnder.size > 0) {
+        const checkedAliases = new Map(aliases.map(({ path, target }) => [path, target]));
+        for (const file of listTree(canonicalRoot, { includeLinks: () => true })) {
           const path = join(canonicalRoot, file);
-          if (!outsideScope(file)) continue;
           let target: string;
           try {
             target = realpathSync(path);
           } catch {
-            // An unresolvable excluded entry has no observable target to protect.
+            // An unresolvable entry has no observable target to protect.
             continue;
           }
-          if (changedTargets.has(target)) {
-            plannedSources.delete(target);
-            report(file, "out-of-scope alias shares a selected source's bytes");
+          if (target === path) continue;
+          const changed = changedUnder.get(target);
+          if (!changed) continue;
+          // A checked file alias has already accepted the target bytes.
+          if (
+            changed.length === 1 &&
+            changed[0] === target &&
+            checkedAliases.get(path) === target
+          ) {
+            continue;
           }
+          for (const source of changed) plannedSources.delete(source);
+          report(file, "unchecked alias shares a selected source's bytes");
         }
       }
     }

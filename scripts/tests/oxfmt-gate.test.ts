@@ -441,6 +441,67 @@ test("an excluded fixture alias protects its enrolled target", () => {
   expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
 });
 
+test.each(["Git", "exported"] as const)(
+  "%s fixture directory alias protects its enrolled descendants",
+  (kind) => {
+    const gitTree = kind === "Git";
+    const dir = fixtureRepo({ gitTree });
+    const base = "packages/core/src";
+    const directory = `${base}/voyage`;
+    const target = `${directory}/ithaca.ts`;
+    const alias = `${base}/fixtures`;
+    const independent = `${base}/troy.ts`;
+    const input = "export const   port='Ithaca';\n";
+    mkdirSync(join(dir, directory));
+    writeFileSync(join(dir, target), input);
+    writeFileSync(join(dir, independent), "export const   port='Troy';\n");
+    symlinkSync("./voyage", join(dir, alias), "dir");
+    if (gitTree) git(dir, ["add", "--force", "--", target, alias, independent]);
+
+    const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+    expect(
+      { status, contents: readFileSync(join(dir, alias, "ithaca.ts"), "utf8") },
+      "EXCLUDED_DIRECTORY_ALIAS_INTACT",
+    ).toEqual({ status: 1, contents: input });
+    expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
+  },
+);
+
+test("a target stays intact when its enrolled alias cannot be staged", () => {
+  const dir = fixtureRepo();
+  const base = "packages/core/src";
+  const aliasParent = `${base}/aliases`;
+  const target = `${base}/ithaca.ts`;
+  const alias = `${aliasParent}/odysseus.tsx`;
+  const independent = `${base}/troy.ts`;
+  const generic = "export const identity = <T,>(arg: T) => arg;\n";
+  mkdirSync(join(dir, aliasParent));
+  writeFileSync(join(dir, target), generic);
+  writeFileSync(join(dir, independent), "export const   port='Troy';\n");
+  symlinkSync("../ithaca.ts", join(dir, alias), "file");
+  git(dir, ["add", "--", target, alias, independent]);
+
+  mkdirSync(join(dir, "fixtures"));
+  const wrapper = join(dir, "fixtures/formatter.ts");
+  writeFileSync(
+    wrapper,
+    `
+      import { writeFileSync } from "node:fs";
+      const args = process.argv.slice(2);
+      if (args[0] === "--write") writeFileSync(${JSON.stringify(aliasParent)}, "Ithaca");
+      const result = Bun.spawnSync([${JSON.stringify(OXFMT_BIN)}, ...args]);
+      process.exit(result.exitCode ?? 1);
+    `,
+  );
+
+  const status = runOxfmt(dir, "write", { binary: [process.execPath, wrapper] });
+  expect(
+    { status, contents: readFileSync(join(dir, alias), "utf8") },
+    "UNSTAGED_ALIAS_TARGET_INTACT",
+  ).toEqual({ status: 1, contents: generic });
+  expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
+});
+
 test("tracked children of a dangling directory alias are reported", () => {
   const dir = fixtureRepo();
   const source = "packages/core/src/ithaca.ts";
