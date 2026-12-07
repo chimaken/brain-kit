@@ -39,7 +39,7 @@ describe("brain_search wrapper (keyless FTS)", () => {
       { query: "agentic retrieval" },
       undefined,
       undefined,
-      CTX
+      CTX,
     );
     const text = resultText(res);
     expect(text).toContain("agentic-retrieval.md");
@@ -52,7 +52,7 @@ describe("brain_search wrapper (keyless FTS)", () => {
       { query: "zzzznonexistentterm" },
       undefined,
       undefined,
-      CTX
+      CTX,
     );
     expect(resultText(res)).toContain("No results found.");
   });
@@ -64,7 +64,7 @@ describe("brain_search wrapper (keyless FTS)", () => {
       { query: "sqlite-vec" },
       undefined,
       undefined,
-      CTX
+      CTX,
     );
     expect(resultText(res)).toContain("sqlite-vec.md");
   });
@@ -77,7 +77,7 @@ describe("brain_context wrapper", () => {
       { query: "hybrid search fusion" },
       undefined,
       undefined,
-      CTX
+      CTX,
     );
     const text = resultText(res);
     expect(text).toContain("agentic-retrieval.md");
@@ -100,12 +100,14 @@ describe("brain_add wrapper", () => {
       { content: "A captured pi-backend test note about retrieval" },
       undefined,
       undefined,
-      CTX
+      CTX,
     );
     const { path } = res.details as { path: string };
     expect(resultText(res)).toContain(path);
     expect(path).toEndWith(".md");
     expect(existsSync(join(brain.root, path))).toBe(true);
-    expect(readFileSync(join(brain.root, path), "utf8")).toContain("A captured pi-backend test note about retrieval");
+    expect(readFileSync(join(brain.root, path), "utf8")).toContain(
+      "A captured pi-backend test note about retrieval",
+    );
   });
 });

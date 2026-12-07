@@ -16,7 +16,18 @@ import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter"
 import { BRAIN_BIN, cleanup, keylessEnv, makeTempBrain, runCli } from "./cli-harness";
 
 const doc = (relevance: string | null) =>
-  ["---", "title: Demo", "type: note", "status: active", ...(relevance ? [`relevance: ${relevance}`] : []), "updated: 2026-01-05", "---", "", "Body.", ""].join("\n");
+  [
+    "---",
+    "title: Demo",
+    "type: note",
+    "status: active",
+    ...(relevance ? [`relevance: ${relevance}`] : []),
+    "updated: 2026-01-05",
+    "---",
+    "",
+    "Body.",
+    "",
+  ].join("\n");
 
 let root: string;
 let client: Client;
@@ -28,7 +39,9 @@ beforeAll(async () => {
   writeFileSync(join(root, "notes/demo.md"), doc("primary"));
   expect((await runCli(root, ["index", "--json"])).code).toBe(0);
   client = new Client({ name: "update-archive-relevance-test", version: "1.0.0" });
-  await client.connect(new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }));
+  await client.connect(
+    new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }),
+  );
 });
 
 afterAll(async () => {
@@ -38,11 +51,18 @@ afterAll(async () => {
 
 async function update(relevance: string | null, args: Record<string, unknown>) {
   writeFileSync(join(root, "notes/demo.md"), doc(relevance));
-  const res = await client.callTool({ name: "brain_update", arguments: { path: "notes/demo.md", ...args } });
+  const res = await client.callTool({
+    name: "brain_update",
+    arguments: { path: "notes/demo.md", ...args },
+  });
   expect(res.isError).toBeFalsy();
   const text = (res.content as Array<{ text: string }>)[0].text;
   const data = parseFrontmatter(readFileSync(join(root, "notes/demo.md"), "utf8")).data;
-  return { changes: JSON.parse(text).changes as string[], relevance: data.relevance, status: data.status };
+  return {
+    changes: JSON.parse(text).changes as string[],
+    relevance: data.relevance,
+    status: data.status,
+  };
 }
 
 test("archiving a primary document demotes it to historical and reports the change", async () => {
@@ -69,7 +89,9 @@ test("a primary passed in the same call is demoted too, reported once", async ()
 });
 
 test("a secondary passed in the same call is kept", async () => {
-  expect((await update("primary", { status: "archived", relevance: "secondary" })).relevance).toBe("secondary");
+  expect((await update("primary", { status: "archived", relevance: "secondary" })).relevance).toBe(
+    "secondary",
+  );
 });
 
 test("a status other than archived leaves relevance alone", async () => {

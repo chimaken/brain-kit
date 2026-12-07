@@ -18,18 +18,29 @@ afterAll(() => {
 });
 
 /** Write `<baseDir>/<dirName>/SKILL.md`. Pass `fields: null` for no frontmatter. */
-function writeSkill(baseDir: string, dirName: string, fields: Record<string, string> | null): string {
+function writeSkill(
+  baseDir: string,
+  dirName: string,
+  fields: Record<string, string> | null,
+): string {
   const dir = join(baseDir, dirName);
   mkdirSync(dir, { recursive: true });
   const content = fields
-    ? `---\n${Object.entries(fields).map(([k, v]) => `${k}: ${v}`).join("\n")}\n---\n\n# ${dirName}\n\nBody.\n`
+    ? `---\n${Object.entries(fields)
+        .map(([k, v]) => `${k}: ${v}`)
+        .join("\n")}\n---\n\n# ${dirName}\n\nBody.\n`
     : `# ${dirName}\n\nNo frontmatter here.\n`;
   writeFileSync(join(dir, "SKILL.md"), content);
   return dir;
 }
 
 function fakeModule(dir: string, name: string): LoadedModule {
-  return { key: `@schlessera/brain-module-${name}`, dir, config: {}, manifest: { name, skills: "skills" } };
+  return {
+    key: `@schlessera/brain-module-${name}`,
+    dir,
+    config: {},
+    manifest: { name, skills: "skills" },
+  };
 }
 
 function byName(skills: SkillManifest[]): Record<string, SkillManifest> {
@@ -58,7 +69,7 @@ describe("discoverSkills precedence", () => {
 
   const { skills, warnings } = discoverSkills(
     { root, modules: [fakeModule(modDir, "sample")] },
-    { coreSkillsDir: coreDir }
+    { coreSkillsDir: coreDir },
   );
   const map = byName(skills);
 
@@ -102,7 +113,7 @@ describe("discoverSkills edge cases", () => {
 
     const { skills, warnings } = discoverSkills(
       { root, modules: [fakeModule(modA, "a"), fakeModule(modB, "b")] },
-      { coreSkillsDir: mkTmp("bf-emptycore-") }
+      { coreSkillsDir: mkTmp("bf-emptycore-") },
     );
     expect(byName(skills).dup.description).toBe("from A");
     expect(warnings).toContainEqual(expect.stringContaining("more than one module"));
@@ -130,7 +141,7 @@ describe("discoverSkills edge cases", () => {
   test("missing dirs yield no skills and no throw", () => {
     const { skills, warnings } = discoverSkills(
       { root: mkTmp("bf-empty-"), modules: [] },
-      { coreSkillsDir: join(tmpdir(), "definitely-not-here-xyz") }
+      { coreSkillsDir: join(tmpdir(), "definitely-not-here-xyz") },
     );
     expect(skills).toEqual([]);
     expect(warnings).toEqual([]);

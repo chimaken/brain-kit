@@ -8,53 +8,75 @@ import type { JobRow, RawJob } from "../src/types";
 
 const roots: string[] = [];
 const packageRoot = resolve(import.meta.dir, "..");
-afterAll(() => { for (const root of roots) cleanup(root); });
+afterAll(() => {
+  for (const root of roots) cleanup(root);
+});
 
 function fixture(seed = false, dbPath = "jobs.db"): string {
   const root = makeTempBrain({ empty: true });
   roots.push(root);
   const moduleDir = join(root, "modules/jobs");
   mkdirSync(moduleDir, { recursive: true });
-  writeFileSync(join(moduleDir, "module.ts"),
-    `export { default } from ${JSON.stringify(join(packageRoot, "src/module.ts"))};\n`);
+  writeFileSync(
+    join(moduleDir, "module.ts"),
+    `export { default } from ${JSON.stringify(join(packageRoot, "src/module.ts"))};\n`,
+  );
   cpSync(join(packageRoot, "skills"), join(moduleDir, "skills"), { recursive: true });
   cpSync(join(packageRoot, "README.md"), join(moduleDir, "README.md"));
-  writeFileSync(join(root, "brain.config.json"), JSON.stringify({
-    modules: { "./modules/jobs": { criteria: "career/criteria.md", dbPath } },
-  }));
+  writeFileSync(
+    join(root, "brain.config.json"),
+    JSON.stringify({
+      modules: { "./modules/jobs": { criteria: "career/criteria.md", dbPath } },
+    }),
+  );
   if (seed) {
     const path = join(root, dbPath);
     mkdirSync(dirname(path), { recursive: true });
     const db = openDatabase(path);
     try {
       const jobs: RawJob[] = Array.from({ length: 66 }, (_, i) => ({
-        source: "remoteok", source_id: `ithaca-${i}`,
+        source: "remoteok",
+        source_id: `ithaca-${i}`,
         title: `Ithaca navigation role ${String(i).padStart(2, "0")}`,
-        company: "Ithaca Fleet", description: i === 0
-          ? "Odysseus seeks a fictional navigation crew."
-          : "Odysseus seeks a fictional sailing crew.",
+        company: "Ithaca Fleet",
+        description:
+          i === 0
+            ? "Odysseus seeks a fictional navigation crew."
+            : "Odysseus seeks a fictional sailing crew.",
         url: `https://example.com/jobs/ithaca-${i}`,
       }));
       expect(ingestJobs(db, jobs).new).toBe(66);
       db.exec("UPDATE jobs SET is_duplicate = 1 WHERE id = 66");
       // An ordering assertion over tied ranks would not detect reversing rank.
-      const ranks = db.query("SELECT rank FROM jobs_fts WHERE jobs_fts MATCH 'navigation' ORDER BY rank LIMIT 2")
+      const ranks = db
+        .query("SELECT rank FROM jobs_fts WHERE jobs_fts MATCH 'navigation' ORDER BY rank LIMIT 2")
         .all() as { rank: number }[];
       expect(ranks).toHaveLength(2);
       expect(ranks[0]!.rank).toBeLessThan(ranks[1]!.rank);
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   }
   return root;
 }
 
 let populated: string;
-beforeAll(() => { populated = fixture(true); });
+beforeAll(() => {
+  populated = fixture(true);
+});
 
 const invalidValues = [
-  ["nonnumeric", "abc"], ["zero", "0"], ["negative", "-1"], ["fraction", "1.5"],
-  ["infinity", "Infinity"], ["negative infinity", "-Infinity"], ["NaN", "NaN"],
-  ["overflow", "1e309"], ["unsafe integer", "9007199254740992"],
-  ["empty", ""], ["whitespace", " "],
+  ["nonnumeric", "abc"],
+  ["zero", "0"],
+  ["negative", "-1"],
+  ["fraction", "1.5"],
+  ["infinity", "Infinity"],
+  ["negative infinity", "-Infinity"],
+  ["NaN", "NaN"],
+  ["overflow", "1e309"],
+  ["unsafe integer", "9007199254740992"],
+  ["empty", ""],
+  ["whitespace", " "],
 ] as const;
 
 const invalidCases: readonly (readonly [string, readonly string[]])[] = [
@@ -83,8 +105,10 @@ for (const [name, flags] of invalidCases) {
 }
 
 for (const [name, flags, count] of [
-  ["default", [], 20], ["one", ["--limit", "1"], 1],
-  ["two", ["--limit", "2"], 2], ["above default", ["--limit", "25"], 25],
+  ["default", [], 20],
+  ["one", ["--limit", "1"], 1],
+  ["two", ["--limit", "2"], 2],
+  ["above default", ["--limit", "25"], 25],
   ["above review tool cap", ["--limit", "60"], 60],
   ["largest safe integer", ["--limit", String(Number.MAX_SAFE_INTEGER)], 65],
   ["existing numeric notation", ["--limit", "1e1"], 10],
@@ -98,23 +122,45 @@ for (const [name, flags, count] of [
     expect(body.query).toBe("navigation");
     expect(body.results.length).toBeGreaterThan(0);
     expect(body.results).toHaveLength(count);
-    expect(body.results.map((job) => job.id)).toEqual(Array.from({ length: count }, (_, i) => i + 1));
-    expect(body.results[0]).toMatchObject({ title: "Ithaca navigation role 00", company: "Ithaca Fleet" });
+    expect(body.results.map((job) => job.id)).toEqual(
+      Array.from({ length: count }, (_, i) => i + 1),
+    );
+    expect(body.results[0]).toMatchObject({
+      title: "Ithaca navigation role 00",
+      company: "Ithaca Fleet",
+    });
   });
 }
 
 test("jobs search preserves multiword queries and human output", async () => {
-  const json = await runCli(populated, ["jobs", "search", "Ithaca", "navigation", "--limit", "2", "--json"]);
+  const json = await runCli(populated, [
+    "jobs",
+    "search",
+    "Ithaca",
+    "navigation",
+    "--limit",
+    "2",
+    "--json",
+  ]);
   expect(json.code).toBe(0);
   const body = JSON.parse(json.stdout) as { query: string; results: JobRow[] };
   expect(body.query).toBe("Ithaca navigation");
   expect(body.results.length).toBeGreaterThan(0);
   expect(body.results.map((job) => job.id)).toEqual([1, 2]);
-  const human = await runCli(populated, ["jobs", "search", "navigation", "--limit", "2", "--human"]);
+  const human = await runCli(populated, [
+    "jobs",
+    "search",
+    "navigation",
+    "--limit",
+    "2",
+    "--human",
+  ]);
   expect(human.code).toBe(0);
   expect(human.stdout).toContain('Search results for "navigation": 2 jobs');
   expect(human.stdout.indexOf("Ithaca navigation role 00")).toBeGreaterThanOrEqual(0);
-  expect(human.stdout.indexOf("Ithaca navigation role 01")).toBeGreaterThan(human.stdout.indexOf("Ithaca navigation role 00"));
+  expect(human.stdout.indexOf("Ithaca navigation role 01")).toBeGreaterThan(
+    human.stdout.indexOf("Ithaca navigation role 00"),
+  );
 });
 
 test("invalid limits are refused before opening an existing corrupt database", async () => {

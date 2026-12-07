@@ -128,15 +128,21 @@ describe("shipped skills", () => {
   function skills() {
     const { skills, warnings } = discoverSkills(
       { root, modules: [forSkills] },
-      { coreSkillsDir: resolve(import.meta.dir, "no-such-core-skills") }
+      { coreSkillsDir: resolve(import.meta.dir, "no-such-core-skills") },
     );
     expect(warnings).toEqual([]);
-    expect(skills.length, "speaking skills reach the lint and description checks").toBeGreaterThan(0);
+    expect(skills.length, "speaking skills reach the lint and description checks").toBeGreaterThan(
+      0,
+    );
     return skills;
   }
 
   it("ships the seven speaking skills", () => {
-    expect(skills().map((s) => s.name).sort()).toEqual([
+    expect(
+      skills()
+        .map((s) => s.name)
+        .sort(),
+    ).toEqual([
       "brainstorm-talks",
       "conference-aftermath",
       "conference-research",

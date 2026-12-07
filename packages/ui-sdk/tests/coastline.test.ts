@@ -46,21 +46,44 @@ const CHARYBDIS: Coord = [15.6508, 38.2647];
 const STRAIT: BBox = [15.6, 38.2, 15.8, 38.32];
 
 const roots: string[] = [];
-afterEach(async () => {for (const root of roots.splice(0)) await rm(root, {recursive: true, force: true});});
+afterEach(async () => {
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
+});
 const CONFIG = (fetchImpl: FetchLike): CoastlineConfig => {
-  const root = mkdtempSync(join(tmpdir(), "brain-sdk-geo-")); roots.push(root);
-  return {enabled: true, url: "https://overpass.invalid/api/interpreter", userAgent: "brain-kit-test/1.0", timeoutMs: 1_000, fetchImpl,
-    admissionDir: join(root, "admission"), geo: {userAgent: "brain-kit-test/1.0", timeoutMs: 1_000, cacheDir: root, minimumIntervalMs: 0,
-      overpass: {enabled: true, endpoints: ["https://overpass.invalid/api/interpreter"]}}};
+  const root = mkdtempSync(join(tmpdir(), "brain-sdk-geo-"));
+  roots.push(root);
+  return {
+    enabled: true,
+    url: "https://overpass.invalid/api/interpreter",
+    userAgent: "brain-kit-test/1.0",
+    timeoutMs: 1_000,
+    fetchImpl,
+    admissionDir: join(root, "admission"),
+    geo: {
+      userAgent: "brain-kit-test/1.0",
+      timeoutMs: 1_000,
+      cacheDir: root,
+      minimumIntervalMs: 0,
+      overpass: { enabled: true, endpoints: ["https://overpass.invalid/api/interpreter"] },
+    },
+  };
 };
 
 function jsonResponse(body: unknown): Response {
-  return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "Content-Type": "application/json" },
+  });
 }
 
 /** An Overpass `out geom;` payload: ways whose geometry is `{lat, lon}`. */
 function overpassWays(lines: Coord[][]) {
-  return { elements: lines.map((line) => ({ type: "way", geometry: line.map(([lon, lat]) => ({ lat, lon })) })) };
+  return {
+    elements: lines.map((line) => ({
+      type: "way",
+      geometry: line.map(([lon, lat]) => ({ lat, lon })),
+    })),
+  };
 }
 
 /**
@@ -75,7 +98,8 @@ function fills(rings: Coord[][], [x, y]: Coord): boolean {
     for (let i = 0; i < ring.length - 1; i += 1) {
       const [ax, ay] = ring[i]!;
       const [bx, by] = ring[i + 1]!;
-      if (ay! > y !== by! > y && x < ((bx! - ax!) * (y - ay!)) / (by! - ay!) + ax!) inside = !inside;
+      if (ay! > y !== by! > y && x < ((bx! - ax!) * (y - ay!)) / (by! - ay!) + ax!)
+        inside = !inside;
     }
   }
   return inside;
@@ -150,7 +174,10 @@ describe("simplify", () => {
   });
 
   test("collapses a straight line to its two ends", () => {
-    const straight: Coord[] = Array.from({ length: 50 }, (_, i) => [15.6 + i * 0.002, 38.2] as Coord);
+    const straight: Coord[] = Array.from(
+      { length: 50 },
+      (_, i) => [15.6 + i * 0.002, 38.2] as Coord,
+    );
     expect(simplify(straight, 100, 38.2)).toHaveLength(2);
   });
 
@@ -448,7 +475,15 @@ describe("closedRings", () => {
   });
 
   test("keeps an island and drops the mainland beside it", () => {
-    expect(closedRings([...ISLAND, [[15.9, 38.2], [15.95, 38.3]]])).toHaveLength(1);
+    expect(
+      closedRings([
+        ...ISLAND,
+        [
+          [15.9, 38.2],
+          [15.95, 38.3],
+        ],
+      ]),
+    ).toHaveLength(1);
   });
 
   test("joins only on an exact shared node", () => {
@@ -590,7 +625,16 @@ describe("prepareLand", () => {
     // would turn it into a hole under the even-odd rule, which is a different
     // bug with the same symptom.
     const alone = prepareLand(island, { bbox: STRAIT, widthPx: 330 });
-    const beside = prepareLand([...island, [[15.9, 38.21], [15.5, 38.215]]], { bbox: STRAIT, widthPx: 330 });
+    const beside = prepareLand(
+      [
+        ...island,
+        [
+          [15.9, 38.21],
+          [15.5, 38.215],
+        ],
+      ],
+      { bbox: STRAIT, widthPx: 330 },
+    );
     expect(alone).toHaveLength(1);
     expect(beside.slice(0, 1)).toEqual(alone);
     expect(beside).toHaveLength(2);
@@ -851,7 +895,14 @@ describe("closeAgainstViewport", () => {
   });
 
   test("a shore running along the boundary encloses nothing", () => {
-    expect(close([[[15.6, 38.2], [15.6, 38.32]]])).toEqual([]);
+    expect(
+      close([
+        [
+          [15.6, 38.2],
+          [15.6, 38.32],
+        ],
+      ]),
+    ).toEqual([]);
   });
 
   test("a closed ring never reaches here, so an island is never cut against the box", () => {
@@ -875,16 +926,30 @@ describe("closeAgainstViewport", () => {
 describe("the winding convention is checked, not trusted", () => {
   /** A shore wound the wrong way round: OSM puts land on the left, this puts
    * it on the right. Everything below is the same geometry twice. */
-  const RIGHT_WAY: Coord[][] = [[[15.4, 38.26], [16.0, 38.26]]];
-  const WRONG_WAY: Coord[][] = [[[16.0, 38.26], [15.4, 38.26]]];
+  const RIGHT_WAY: Coord[][] = [
+    [
+      [15.4, 38.26],
+      [16.0, 38.26],
+    ],
+  ];
+  const WRONG_WAY: Coord[][] = [
+    [
+      [16.0, 38.26],
+      [15.4, 38.26],
+    ],
+  ];
 
   /** A road grid on the northern half — on land by definition. */
-  const ROADS: Coord[][] = Array.from({ length: 6 }, (_, i) => [
-    [15.62 + i * 0.03, 38.28],
-    [15.62 + i * 0.03, 38.30],
-    [15.63 + i * 0.03, 38.31],
-    [15.64 + i * 0.03, 38.29],
-  ] as Coord[]);
+  const ROADS: Coord[][] = Array.from(
+    { length: 6 },
+    (_, i) =>
+      [
+        [15.62 + i * 0.03, 38.28],
+        [15.62 + i * 0.03, 38.3],
+        [15.63 + i * 0.03, 38.31],
+        [15.64 + i * 0.03, 38.29],
+      ] as Coord[],
+  );
 
   const request = { bbox: STRAIT, widthPx: 330 };
 
@@ -935,12 +1000,16 @@ describe("the winding convention is checked, not trusted", () => {
     const flipped = strait.map((shore) => [...shore].reverse());
     const request = { bbox: STRAIT, widthPx: 330 };
     /** A road on each coast, which is where roads are. */
-    const coastal: Coord[][] = Array.from({ length: 6 }, (_, i) => [
-      [15.62, 38.24 + i * 0.01],
-      [15.63, 38.245 + i * 0.01],
-      [15.78, 38.24 + i * 0.01],
-      [15.77, 38.245 + i * 0.01],
-    ] as Coord[]);
+    const coastal: Coord[][] = Array.from(
+      { length: 6 },
+      (_, i) =>
+        [
+          [15.62, 38.24 + i * 0.01],
+          [15.63, 38.245 + i * 0.01],
+          [15.78, 38.24 + i * 0.01],
+          [15.77, 38.245 + i * 0.01],
+        ] as Coord[],
+    );
 
     const right = prepareLand(strait, request, { onLand: coastal });
     expect(fills(right, [15.62, 38.26])).toBe(true);
@@ -956,7 +1025,12 @@ describe("the winding convention is checked, not trusted", () => {
     // A coast-tier request fetches no roads at all. Refusing every mainland
     // fill for want of a witness would throw away the whole feature to guard
     // against a convention that 486 of 486 measured rings hold to.
-    const one: Coord[][] = [[[15.7, 38.29], [15.71, 38.3]]];
+    const one: Coord[][] = [
+      [
+        [15.7, 38.29],
+        [15.71, 38.3],
+      ],
+    ];
     expect(prepareLand(WRONG_WAY, request, { onLand: one })).toHaveLength(1);
     expect(prepareLand(WRONG_WAY, request)).toHaveLength(1);
   });

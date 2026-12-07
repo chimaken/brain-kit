@@ -39,7 +39,7 @@ function makeFixture(): string {
         firstPrompt: "fixture question",
       },
     ]),
-    "utf-8"
+    "utf-8",
   );
   writeFileSync(
     join(root, "fixture-session.json"),
@@ -66,7 +66,7 @@ function makeFixture(): string {
         message: { content: [{ type: "text", text: "fixture answer" }] },
       },
     ]),
-    "utf-8"
+    "utf-8",
   );
   writeFileSync(join(root, "empty-session.json"), "[]", "utf-8");
   writeFileSync(join(root, "broken-session.json"), "not-json", "utf-8");
@@ -79,18 +79,11 @@ function fixtureReaders(root: string): {
 } {
   const listSessionsFn = (async (options?: { dir?: string }) => {
     expect(options?.dir).toBe(root);
-    return JSON.parse(
-      await Bun.file(join(root, "sessions.json")).text()
-    ) as SDKSessionInfo[];
+    return JSON.parse(await Bun.file(join(root, "sessions.json")).text()) as SDKSessionInfo[];
   }) as typeof listSessions;
-  const getSessionMessagesFn = (async (
-    sessionId: string,
-    options?: { dir?: string }
-  ) => {
+  const getSessionMessagesFn = (async (sessionId: string, options?: { dir?: string }) => {
     expect(options?.dir).toBe(root);
-    return JSON.parse(
-      await Bun.file(join(root, `${sessionId}.json`)).text()
-    ) as SessionMessage[];
+    return JSON.parse(await Bun.file(join(root, `${sessionId}.json`)).text()) as SessionMessage[];
   }) as typeof getSessionMessages;
   return { listSessionsFn, getSessionMessagesFn };
 }
@@ -142,8 +135,6 @@ describe("createClaudeBackend history characterization", () => {
       ...fixtureReaders(root),
     });
 
-    await expect(backend.getHistory("broken-session")).rejects.toBeInstanceOf(
-      SyntaxError
-    );
+    await expect(backend.getHistory("broken-session")).rejects.toBeInstanceOf(SyntaxError);
   });
 });

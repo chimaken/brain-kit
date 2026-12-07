@@ -18,13 +18,19 @@ import {
 
 function refused(url: string): Extract<LinkVerdict, { ok: false }> {
   const verdict = classifyLink(url);
-  if (verdict.ok) throw new Error(`expected ${JSON.stringify(url)} to be refused, got ${JSON.stringify(verdict)}`);
+  if (verdict.ok)
+    throw new Error(
+      `expected ${JSON.stringify(url)} to be refused, got ${JSON.stringify(verdict)}`,
+    );
   return verdict;
 }
 
 function accepted(url: string): Extract<LinkVerdict, { ok: true }> {
   const verdict = classifyLink(url);
-  if (!verdict.ok) throw new Error(`expected ${JSON.stringify(url)} to be accepted, got ${JSON.stringify(verdict)}`);
+  if (!verdict.ok)
+    throw new Error(
+      `expected ${JSON.stringify(url)} to be accepted, got ${JSON.stringify(verdict)}`,
+    );
   return verdict;
 }
 
@@ -59,12 +65,16 @@ describe("classifyLink", () => {
       expect(refused(url).reason).toBe("scheme");
     }
     expect(refusalSentence(refused("javascript:alert(1)"))).toBe(
-      "only web addresses open from here · this one is javascript:"
+      "only web addresses open from here · this one is javascript:",
     );
   });
 
   test("4. credentials are refused, and what is shown redacts them", () => {
-    for (const url of ["https://odysseus:nobody@x.example/", "https://odysseus@x.example/", "https://@x.example/"]) {
+    for (const url of [
+      "https://odysseus:nobody@x.example/",
+      "https://odysseus@x.example/",
+      "https://@x.example/",
+    ]) {
       const v = refused(url);
       expect(v.reason).toBe("credentials");
       expect(v.shown).toContain("•••@x.example");
@@ -78,7 +88,9 @@ describe("classifyLink", () => {
       const v = refused(`https://ithaca-harbour.example/ti${ch}des`);
       expect(v.reason).toBe("hidden-characters");
       // Spelled out, so the reader sees the character that was there.
-      expect(v.shown).toContain(`⟨U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`);
+      expect(v.shown).toContain(
+        `⟨U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`,
+      );
     }
     expect(refused(" https://ithaca-harbour.example/").reason).toBe("hidden-characters");
   });
@@ -115,7 +127,9 @@ describe("classifyLink", () => {
     const v4 = accepted("http://10.0.0.1:8080/");
     expect(v4).toMatchObject({ host: "10.0.0.1:8080", ip: true, insecure: true, path: "" });
     expect(accepted("https://[::1]/").ip).toBe(true);
-    expect(accepted("https://ithaca-harbour.example:8443/").host).toBe("ithaca-harbour.example:8443");
+    expect(accepted("https://ithaca-harbour.example:8443/").host).toBe(
+      "ithaca-harbour.example:8443",
+    );
   });
 
   test("10. 2,048 characters are accepted, 2,049 refused", () => {
@@ -147,12 +161,18 @@ describe("decodePunycode", () => {
 describe("classifyMailto", () => {
   function mail(raw: string): Extract<MailVerdict, { ok: true }> {
     const verdict = classifyMailto(raw);
-    if (!verdict.ok) throw new Error(`expected ${JSON.stringify(raw)} to be accepted, got ${JSON.stringify(verdict)}`);
+    if (!verdict.ok)
+      throw new Error(
+        `expected ${JSON.stringify(raw)} to be accepted, got ${JSON.stringify(verdict)}`,
+      );
     return verdict;
   }
   function refusedMail(raw: string): Extract<MailVerdict, { ok: false }> {
     const verdict = classifyMailto(raw);
-    if (verdict.ok) throw new Error(`expected ${JSON.stringify(raw)} to be refused, got ${JSON.stringify(verdict)}`);
+    if (verdict.ok)
+      throw new Error(
+        `expected ${JSON.stringify(raw)} to be refused, got ${JSON.stringify(verdict)}`,
+      );
     return verdict;
   }
 
@@ -167,7 +187,9 @@ describe("classifyMailto", () => {
   });
 
   test("every query parameter is dropped from the href, recipients included", () => {
-    const v = mail("mailto:penelope@ithaca.example?subject=Supplies&bcc=x@y.example&cc=z@y.example&body=Send%20it");
+    const v = mail(
+      "mailto:penelope@ithaca.example?subject=Supplies&bcc=x@y.example&cc=z@y.example&body=Send%20it",
+    );
     expect(v.href).toBe("mailto:penelope@ithaca.example");
     expect(v.display).toBe("penelope@ithaca.example");
   });
@@ -221,7 +243,13 @@ describe("classifyMailto", () => {
   });
 
   test("it classifies mailto: only; the link block still refuses mailto:", () => {
-    expect(refusedMail("https://ithaca.example/")).toMatchObject({ reason: "scheme", scheme: "https:" });
-    expect(classifyLink("mailto:penelope@ithaca.example")).toMatchObject({ ok: false, reason: "scheme" });
+    expect(refusedMail("https://ithaca.example/")).toMatchObject({
+      reason: "scheme",
+      scheme: "https:",
+    });
+    expect(classifyLink("mailto:penelope@ithaca.example")).toMatchObject({
+      ok: false,
+      reason: "scheme",
+    });
   });
 });

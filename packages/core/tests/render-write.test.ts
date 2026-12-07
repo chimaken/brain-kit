@@ -5,7 +5,15 @@
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "fs";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -55,15 +63,18 @@ describe("the write classifies its destination again after the renderer ran", ()
       rmSync(join(root, "assets"), { recursive: true, force: true });
       symlinkSync(join(".brain", "scratch"), join(root, "assets"));
     });
-    await expect(renderCommand.run(["notes/trip.md", "--format", "pdf", "--out", "assets/result.pdf"], cli())).rejects.toThrow(
-      UsageError,
-    );
+    await expect(
+      renderCommand.run(["notes/trip.md", "--format", "pdf", "--out", "assets/result.pdf"], cli()),
+    ).rejects.toThrow(UsageError);
     expect(readdirSync(join(root, SCRATCH_DIR))).toEqual([]);
   });
 
   test("otherwise the render lands where it was asked to", async () => {
     fakeRenderer(() => {});
-    await renderCommand.run(["notes/trip.md", "--format", "pdf", "--out", "assets/result.pdf"], cli());
+    await renderCommand.run(
+      ["notes/trip.md", "--format", "pdf", "--out", "assets/result.pdf"],
+      cli(),
+    );
     expect(existsSync(join(root, "assets", "result.pdf"))).toBe(true);
   });
 });
@@ -72,9 +83,9 @@ describe("what kind of error a failed write is", () => {
   test("a refusal by design is a usage error: a --out that is a symlink", async () => {
     writeFileSync(join(root, "assets", "other.html"), "keep me");
     symlinkSync("other.html", join(root, "assets", "out.html"));
-    await expect(renderCommand.run(["notes/trip.md", "--format", "html", "--out", "assets/out.html"], cli())).rejects.toThrow(
-      UsageError,
-    );
+    await expect(
+      renderCommand.run(["notes/trip.md", "--format", "html", "--out", "assets/out.html"], cli()),
+    ).rejects.toThrow(UsageError);
   });
 
   test("a filesystem failure is not: ENOSPC propagates as the internal error it is", async () => {
@@ -84,7 +95,10 @@ describe("what kind of error a failed write is", () => {
       throw e;
     });
     spies.push(spy);
-    const run = renderCommand.run(["notes/trip.md", "--format", "html", "--out", "assets/out.html"], cli());
+    const run = renderCommand.run(
+      ["notes/trip.md", "--format", "html", "--out", "assets/out.html"],
+      cli(),
+    );
     await expect(run).rejects.toMatchObject({ code: "ENOSPC" });
     await expect(run).rejects.not.toBeInstanceOf(UsageError);
     expect(existsSync(join(root, "assets", "out.html"))).toBe(false);

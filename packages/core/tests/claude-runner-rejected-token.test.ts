@@ -25,11 +25,17 @@ beforeAll(() => {
     port: 0,
     fetch(req) {
       if (new URL(req.url).pathname.startsWith("/v1/")) {
-        seen.push({ xApiKey: req.headers.get("x-api-key"), authorization: req.headers.get("authorization") });
+        seen.push({
+          xApiKey: req.headers.get("x-api-key"),
+          authorization: req.headers.get("authorization"),
+        });
       }
       return Response.json(
-        { type: "error", error: { type: "authentication_error", message: "OAuth access token is invalid." } },
-        { status: 401 }
+        {
+          type: "error",
+          error: { type: "authentication_error", message: "OAuth access token is invalid." },
+        },
+        { status: 401 },
       );
     },
   });
@@ -72,7 +78,7 @@ describe("the Claude runner on a rejected token", () => {
       .run("Reply with the single word ok.", { cwd: tempDir("rejected-repo-") })
       .then(
         (text) => ({ ok: true as const, text }),
-        (error: unknown) => ({ ok: false as const, error: String(error) })
+        (error: unknown) => ({ ok: false as const, error: String(error) }),
       );
 
     expect(outcome.ok).toBe(false);

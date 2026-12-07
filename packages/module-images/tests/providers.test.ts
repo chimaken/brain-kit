@@ -10,7 +10,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { PROVIDER_RESPONSE_LIMITS } from "../src/providers/bounded";
 import { geminiProvider } from "../src/providers/gemini";
-import { estimateOpenAiOutputCost, openAiCostFromUsage, openaiProvider } from "../src/providers/openai";
+import {
+  estimateOpenAiOutputCost,
+  openAiCostFromUsage,
+  openaiProvider,
+} from "../src/providers/openai";
 import { ImageProviderError, type ImageInput } from "../src/types";
 import { png } from "./image-bytes";
 
@@ -35,7 +39,11 @@ function stub(response: unknown, init: { status?: number } = {}) {
 const SUNBURST = "gpt-image-2.6-sunburst";
 const FLARE = "gpt-image-2.6-flare";
 const PNG_B64 = Buffer.from("fake-png-bytes").toString("base64");
-const ref = (): ImageInput => ({ data: new Uint8Array([1, 2, 3]), mime: "image/png", label: "a.png" });
+const ref = (): ImageInput => ({
+  data: new Uint8Array([1, 2, 3]),
+  mime: "image/png",
+  label: "a.png",
+});
 
 /**
  * The capability tables are also copy: `brain image models` prints `summary`
@@ -82,7 +90,7 @@ describe("openai provider", () => {
     const result = await openaiProvider.generate(
       SUNBURST,
       { prompt: "a cat", size: "1024x1024", quality: "high", format: "png" },
-      "sk-test"
+      "sk-test",
     );
 
     expect(calls[0].url).toBe("https://api.openai.com/v1/images/generations");
@@ -90,7 +98,12 @@ describe("openai provider", () => {
     expect(headers.Authorization).toBe("Bearer sk-test");
     expect(headers["Content-Type"]).toBe("application/json");
     const body = JSON.parse(calls[0].init.body as string);
-    expect(body).toMatchObject({ model: SUNBURST, prompt: "a cat", size: "1024x1024", quality: "high" });
+    expect(body).toMatchObject({
+      model: SUNBURST,
+      prompt: "a cat",
+      size: "1024x1024",
+      quality: "high",
+    });
 
     expect(result.images).toHaveLength(1);
     expect(Buffer.from(result.images[0].data).toString()).toBe("fake-png-bytes");
@@ -102,16 +115,23 @@ describe("openai provider", () => {
   test("the cost comes from the reported token usage at the published rates", async () => {
     stub({
       data: [{ b64_json: PNG_B64 }],
-      usage: { input_tokens: 100, output_tokens: 1000, input_tokens_details: { text_tokens: 60, image_tokens: 40 } },
+      usage: {
+        input_tokens: 100,
+        output_tokens: 1000,
+        input_tokens_details: { text_tokens: 60, image_tokens: 40 },
+      },
     });
     const result = await openaiProvider.generate(FLARE, { prompt: "x" }, "k");
     // 60 text in at $5/M + 40 image in at $8/M + 1000 image out at $30/M.
     expect(result.costUsd).toBeCloseTo((60 * 5 + 40 * 8 + 1000 * 30) / 1_000_000, 10);
     expect(result.costIsEstimate).toBe(true);
     expect(openAiCostFromUsage(SUNBURST, { output_tokens: 1000 })).toBeUndefined();
-    expect(openAiCostFromUsage("gpt-image-2", {
-      output_tokens: 1, input_tokens_details: { text_tokens: 1, image_tokens: 0 },
-    })).toBeUndefined();
+    expect(
+      openAiCostFromUsage("gpt-image-2", {
+        output_tokens: 1,
+        input_tokens_details: { text_tokens: 1, image_tokens: 0 },
+      }),
+    ).toBeUndefined();
   });
 
   for (const model of [SUNBURST, FLARE]) {
@@ -122,7 +142,7 @@ describe("openai provider", () => {
           const result = await openaiProvider.generate(
             model,
             { prompt: "a logo", quality, transparent: true, format },
-            "k"
+            "k",
           );
           const body = JSON.parse(calls[0].init.body as string);
           expect(body.model).toBe(model);
@@ -137,7 +157,7 @@ describe("openai provider", () => {
           await openaiProvider.generate(
             model,
             { prompt: "sky", quality, transparent: true, format, references: [ref()], mask: ref() },
-            "k"
+            "k",
           );
           expect(calls[0].url).toBe("https://api.openai.com/v1/images/edits");
           const form = calls[0].init.body as FormData;
@@ -153,7 +173,11 @@ describe("openai provider", () => {
 
   test("a transparent edit with no format asks for png explicitly", async () => {
     const calls = stub({ data: [{ b64_json: PNG_B64 }] });
-    await openaiProvider.generate(FLARE, { prompt: "x", transparent: true, references: [ref()] }, "k");
+    await openaiProvider.generate(
+      FLARE,
+      { prompt: "x", transparent: true, references: [ref()] },
+      "k",
+    );
     const form = calls[0].init.body as FormData;
     expect(form.get("output_format")).toBe("png");
     expect(form.get("background")).toBe("transparent");
@@ -162,13 +186,18 @@ describe("openai provider", () => {
   test("a custom size is sent as exact pixels", async () => {
     const calls = stub({ data: [{ b64_json: PNG_B64 }] });
     await openaiProvider.generate(FLARE, { prompt: "x", size: "1360x768", transparent: true }, "k");
-    expect(JSON.parse(calls[0].init.body as string)).toMatchObject({ size: "1360x768", background: "transparent" });
+    expect(JSON.parse(calls[0].init.body as string)).toMatchObject({
+      size: "1360x768",
+      background: "transparent",
+    });
   });
 
   for (const retired of ["gpt-image-2", "gpt-image-1.5"]) {
     test(`retired ${retired} is refused before any request`, async () => {
       const calls = stub({ data: [{ b64_json: PNG_B64 }] });
-      await expect(openaiProvider.generate(retired, { prompt: "x" }, "k")).rejects.toThrow(/retired/);
+      await expect(openaiProvider.generate(retired, { prompt: "x" }, "k")).rejects.toThrow(
+        /retired/,
+      );
       expect(calls).toHaveLength(0);
     });
   }
@@ -176,7 +205,7 @@ describe("openai provider", () => {
   test("a transparent JPEG is refused before any request", async () => {
     const calls = stub({ data: [{ b64_json: PNG_B64 }] });
     await expect(
-      openaiProvider.generate(SUNBURST, { prompt: "x", transparent: true, format: "jpeg" }, "k")
+      openaiProvider.generate(SUNBURST, { prompt: "x", transparent: true, format: "jpeg" }, "k"),
     ).rejects.toThrow(/alpha/);
     expect(calls).toHaveLength(0);
   });
@@ -206,7 +235,7 @@ describe("openai provider", () => {
     await openaiProvider.generate(
       SUNBURST,
       { prompt: "sky", references: [ref()], mask: ref() },
-      "k"
+      "k",
     );
     const body = calls[0].init.body as FormData;
     expect(body.get("mask")).toBeInstanceOf(Blob);
@@ -233,18 +262,24 @@ describe("openai provider", () => {
 
   test("a moderation refusal names itself", async () => {
     stub(
-      { error: { message: "blocked", code: "moderation_blocked", moderation_details: { stage: "prompt" } } },
-      { status: 400 }
+      {
+        error: {
+          message: "blocked",
+          code: "moderation_blocked",
+          moderation_details: { stage: "prompt" },
+        },
+      },
+      { status: 400 },
     );
     await expect(openaiProvider.generate(SUNBURST, { prompt: "x" }, "k")).rejects.toThrow(
-      /refused by moderation/
+      /refused by moderation/,
     );
   });
 
   test("an empty data array is an error, not an empty file", async () => {
     stub({ data: [] });
     await expect(openaiProvider.generate(SUNBURST, { prompt: "x" }, "k")).rejects.toThrow(
-      /no image data/
+      /no image data/,
     );
   });
 });
@@ -253,13 +288,16 @@ describe("openai provider — 2.6 quality and complexity defaults (#3782)", () =
   test("a direct generation without quality or complexity sends max and high to 2.6", async () => {
     const calls = stub({ data: [{ b64_json: PNG_B64 }] });
     await openaiProvider.generate("gpt-image-2.6-flare", { prompt: "x" }, "k");
-    expect(JSON.parse(calls[0].init.body as string)).toMatchObject({ quality: "max", complexity: "high" });
+    expect(JSON.parse(calls[0].init.body as string)).toMatchObject({
+      quality: "max",
+      complexity: "high",
+    });
   });
 
   test("a direct call with complexity on a 2.5 model refuses before fetch", async () => {
     const calls = stub({ data: [{ b64_json: PNG_B64 }] });
     await expect(
-      openaiProvider.generate("gpt-image-2.5-sunburst", { prompt: "x", complexity: "low" }, "k")
+      openaiProvider.generate("gpt-image-2.5-sunburst", { prompt: "x", complexity: "low" }, "k"),
     ).rejects.toThrow(/complexity/);
     expect(calls).toHaveLength(0);
   });
@@ -267,20 +305,36 @@ describe("openai provider — 2.6 quality and complexity defaults (#3782)", () =
 
 describe("openai provider — animated GIF (#3783)", () => {
   test("only the 2.6 pair lists gif among its formats", () => {
-    const gif = openaiProvider.models.filter((m) => m.outputFormats.includes("gif")).map((m) => m.id);
+    const gif = openaiProvider.models
+      .filter((m) => m.outputFormats.includes("gif"))
+      .map((m) => m.id);
     expect(gif).toEqual([SUNBURST, FLARE]);
   });
 
   test("a GIF response is decoded as image/gif", async () => {
     stub({ data: [{ b64_json: PNG_B64 }] });
-    const result = await openaiProvider.generate(SUNBURST, { prompt: "x", format: "gif", frames: 4 }, "k");
+    const result = await openaiProvider.generate(
+      SUNBURST,
+      { prompt: "x", format: "gif", frames: 4 },
+      "k",
+    );
     expect(result.images[0].mime).toBe("image/gif");
   });
 
   const refusals: [string, Parameters<typeof openaiProvider.generate>[1], string, RegExp][] = [
     ["GIF on a 2.5 model", { prompt: "x", format: "gif" }, "gpt-image-2.5-flare", /GIF/],
-    ["GIF with a mask", { prompt: "x", format: "gif", references: [ref()], mask: ref() }, SUNBURST, /mask/],
-    ["GIF with transparency", { prompt: "x", format: "gif", transparent: true }, SUNBURST, /transparent/],
+    [
+      "GIF with a mask",
+      { prompt: "x", format: "gif", references: [ref()], mask: ref() },
+      SUNBURST,
+      /mask/,
+    ],
+    [
+      "GIF with transparency",
+      { prompt: "x", format: "gif", transparent: true },
+      SUNBURST,
+      /transparent/,
+    ],
     ["frames without GIF", { prompt: "x", format: "png", frames: 4 }, SUNBURST, /GIF output only/],
   ];
   for (const [label, req, model, message] of refusals) {
@@ -296,11 +350,16 @@ describe("openai provider — static SVG (#3784)", () => {
   const svg = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>';
 
   test("only the 2.6 pair lists svg among its formats", () => {
-    expect(openaiProvider.models.filter((m) => m.outputFormats.includes("svg")).map((m) => m.id)).toEqual([SUNBURST, FLARE]);
+    expect(
+      openaiProvider.models.filter((m) => m.outputFormats.includes("svg")).map((m) => m.id),
+    ).toEqual([SUNBURST, FLARE]);
   });
 
   test("an SVG response is decoded as image/svg+xml with its cost unknown", async () => {
-    stub({ data: [{ b64_json: Buffer.from(svg).toString("base64") }], usage: { output_tokens: 1, input_tokens_details: { text_tokens: 1, image_tokens: 0 } } });
+    stub({
+      data: [{ b64_json: Buffer.from(svg).toString("base64") }],
+      usage: { output_tokens: 1, input_tokens_details: { text_tokens: 1, image_tokens: 0 } },
+    });
     const result = await openaiProvider.generate(SUNBURST, { prompt: "x", format: "svg" }, "k");
     expect(result.images[0].mime).toBe("image/svg+xml");
     expect(new TextDecoder().decode(result.images[0].data)).toBe(svg);
@@ -322,18 +381,34 @@ describe("openai provider — static SVG (#3784)", () => {
   }
 
   test("a direct call that gets active SVG back throws instead of returning it", async () => {
-    stub({ data: [{ b64_json: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>').toString("base64") }] });
-    await expect(openaiProvider.generate(SUNBURST, { prompt: "x", format: "svg" }, "k")).rejects.toThrow(/script/);
+    stub({
+      data: [
+        {
+          b64_json: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>').toString(
+            "base64",
+          ),
+        },
+      ],
+    });
+    await expect(
+      openaiProvider.generate(SUNBURST, { prompt: "x", format: "svg" }, "k"),
+    ).rejects.toThrow(/script/);
   });
 });
 
 describe("GPT Image 2.5 and 2.6 output-token estimate", () => {
   // The guide's one calculator covers both generations (checked 2026-11-09).
   const SUNBURST = "gpt-image-2.6-sunburst";
-  const EVERY = ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare"];
+  const EVERY = [
+    "gpt-image-2.6-sunburst",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.5-flare",
+  ];
 
   test("reproduces the guide's calculator example for every model: low at 1024x1024 is $0.00588", () => {
-    for (const model of EVERY) expect(estimateOpenAiOutputCost(model, "low", "1024x1024")).toBeCloseTo(0.00588, 10);
+    for (const model of EVERY)
+      expect(estimateOpenAiOutputCost(model, "low", "1024x1024")).toBeCloseTo(0.00588, 10);
   });
 
   test("follows quality and shape by the published formula", () => {
@@ -348,7 +423,10 @@ describe("GPT Image 2.5 and 2.6 output-token estimate", () => {
   test("rounds a half-way short edge to even, as the calculator does", () => {
     // low 1024x672: 16 / (1024/672) = 10.5 exactly. Half to even gives a 16x10
     // grid → 108 tokens; plain rounding would give 16x11 → 119.
-    expect(estimateOpenAiOutputCost(SUNBURST, "low", "1024x672")).toBeCloseTo((108 * 30) / 1_000_000, 10);
+    expect(estimateOpenAiOutputCost(SUNBURST, "low", "1024x672")).toBeCloseTo(
+      (108 * 30) / 1_000_000,
+      10,
+    );
   });
 
   test("an unknown cost stays unknown", () => {
@@ -371,7 +449,7 @@ describe("gemini provider", () => {
     const result = await geminiProvider.generate(
       "gemini-3.1-flash-image",
       { prompt: "a cat", aspect: "16:9", resolution: "2K", format: "png" },
-      "goog-key"
+      "goog-key",
     );
 
     expect(calls[0].url).toBe("https://generativelanguage.googleapis.com/v1beta/interactions");
@@ -393,7 +471,11 @@ describe("gemini provider", () => {
 
   test("references become base64 image parts in the same input array", async () => {
     const calls = stub({ output_image: { data: PNG_B64 } });
-    await geminiProvider.generate("gemini-3.1-flash-image", { prompt: "x", references: [ref()] }, "k");
+    await geminiProvider.generate(
+      "gemini-3.1-flash-image",
+      { prompt: "x", references: [ref()] },
+      "k",
+    );
     const body = JSON.parse(calls[0].init.body as string);
     expect(body.input).toHaveLength(2);
     expect(body.input[1]).toMatchObject({ type: "image", mime_type: "image/png" });
@@ -403,7 +485,7 @@ describe("gemini provider", () => {
   test("a refusal arrives as HTTP 200 with no image and must not pass silently", async () => {
     stub({ status: "failed", errors: [{ code: "SAFETY", message: "blocked by policy" }] });
     await expect(
-      geminiProvider.generate("gemini-3.1-flash-image", { prompt: "x" }, "k")
+      geminiProvider.generate("gemini-3.1-flash-image", { prompt: "x" }, "k"),
     ).rejects.toThrow(/no image.*blocked by policy/s);
   });
 
@@ -416,18 +498,26 @@ describe("gemini provider", () => {
   test("429 is retryable", async () => {
     stub({ error: { message: "RESOURCE_EXHAUSTED" } }, { status: 429 });
     await expect(
-      geminiProvider.generate("gemini-3.1-flash-image", { prompt: "x" }, "k")
+      geminiProvider.generate("gemini-3.1-flash-image", { prompt: "x" }, "k"),
     ).rejects.toMatchObject({ opts: { retryable: true } });
   });
 });
 
 describe("providers — markup layer guards for a direct caller (#3785)", () => {
-  const layer = (data = png(64, 64)): ImageInput => ({ data, mime: "image/png", label: "notes.png" });
+  const layer = (data = png(64, 64)): ImageInput => ({
+    data,
+    mime: "image/png",
+    label: "notes.png",
+  });
   const base = (): ImageInput => ({ data: png(64, 64), mime: "image/png", label: "ithaca.png" });
 
   test("OpenAI sends the markup part beside the first image", async () => {
     const calls = stub({ data: [{ b64_json: PNG_B64 }] });
-    await openaiProvider.generate(SUNBURST, { prompt: "x", references: [base()], markup: layer() }, "k");
+    await openaiProvider.generate(
+      SUNBURST,
+      { prompt: "x", references: [base()], markup: layer() },
+      "k",
+    );
     const form = calls[0].init.body as FormData;
     expect(form.get("markup"), "IMAGE_MARKUP_PROVIDER_PART").toBeInstanceOf(Blob);
     expect(form.get("mask")).toBeNull();
@@ -435,7 +525,11 @@ describe("providers — markup layer guards for a direct caller (#3785)", () => 
 
   const refused: [string, Parameters<typeof openaiProvider.generate>[1], RegExp][] = [
     ["a mask", { prompt: "x", references: [base()], markup: layer(), mask: layer() }, /exclusive/],
-    ["mismatched dimensions", { prompt: "x", references: [base()], markup: layer(png(64, 32)) }, /must match/],
+    [
+      "mismatched dimensions",
+      { prompt: "x", references: [base()], markup: layer(png(64, 32)) },
+      /must match/,
+    ],
     [
       "a layer over 50 MB",
       (() => {
@@ -480,12 +574,26 @@ describe("provider answers are read within a deadline and a byte cap (#5252)", (
 
   /** A valid image answer, of which only `first` bytes arrive before RELEASE_MS. */
   function answer(first: number): ReadableStream<Uint8Array> {
-    const bytes = new TextEncoder().encode(JSON.stringify({ data: [{ b64_json: PNG_B64 }], output_image: { data: PNG_B64 }, pad: "o".repeat(2 * MAX_BYTES) }));
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({
+        data: [{ b64_json: PNG_B64 }],
+        output_image: { data: PNG_B64 },
+        pad: "o".repeat(2 * MAX_BYTES),
+      }),
+    );
     let settle!: () => void;
-    const record: Served = { cancelled: false, finished: false, settled: new Promise<void>((resolve) => { settle = resolve; }) };
+    const record: Served = {
+      cancelled: false,
+      finished: false,
+      settled: new Promise<void>((resolve) => {
+        settle = resolve;
+      }),
+    };
     served.push(record);
     let release!: () => void;
-    const cancelled = new Promise<void>((resolve) => { release = resolve; });
+    const cancelled = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     let sentFirst = false;
     return new ReadableStream<Uint8Array>({
       async pull(controller) {
@@ -516,7 +624,10 @@ describe("provider answers are read within a deadline and a byte cap (#5252)", (
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch: () => new Response(answer(mode === "stall" ? 16 : MAX_BYTES + 1), { headers: { "Content-Type": "application/json" } }),
+      fetch: () =>
+        new Response(answer(mode === "stall" ? 16 : MAX_BYTES + 1), {
+          headers: { "Content-Type": "application/json" },
+        }),
     });
     process.env.OPENAI_BASE_URL = `http://127.0.0.1:${server.port}/v1`;
     process.env.GEMINI_BASE_URL = `http://127.0.0.1:${server.port}/v1beta`;
@@ -524,7 +635,10 @@ describe("provider answers are read within a deadline and a byte cap (#5252)", (
   afterEach(() => {
     server.stop(true);
     Object.assign(PROVIDER_RESPONSE_LIMITS, saved);
-    for (const [name, value] of [["OPENAI_BASE_URL", env.openai], ["GEMINI_BASE_URL", env.gemini]] as const) {
+    for (const [name, value] of [
+      ["OPENAI_BASE_URL", env.openai],
+      ["GEMINI_BASE_URL", env.gemini],
+    ] as const) {
       if (value === undefined) delete process.env[name];
       else process.env[name] = value;
     }
@@ -532,31 +646,48 @@ describe("provider answers are read within a deadline and a byte cap (#5252)", (
 
   const calls = {
     "openai generation": () => openaiProvider.generate(SUNBURST, { prompt: "a cat" }, "sk"),
-    "openai edit": () => openaiProvider.generate(SUNBURST, { prompt: "a cat", references: [ref()] }, "sk"),
-    "gemini generation": () => geminiProvider.generate("gemini-3.1-flash-image", { prompt: "a cat" }, "goog"),
+    "openai edit": () =>
+      openaiProvider.generate(SUNBURST, { prompt: "a cat", references: [ref()] }, "sk"),
+    "gemini generation": () =>
+      geminiProvider.generate("gemini-3.1-flash-image", { prompt: "a cat" }, "goog"),
   };
   const prefix = (name: string) => (name.startsWith("openai") ? "OpenAI" : "Gemini");
   const failure = (promise: Promise<unknown>) =>
     promise.then(
       () => "resolved",
-      (error: unknown) => (error instanceof ImageProviderError ? `${error.message} retryable=${error.opts.retryable}` : `unexpected ${String(error)}`)
+      (error: unknown) =>
+        error instanceof ImageProviderError
+          ? `${error.message} retryable=${error.opts.retryable}`
+          : `unexpected ${String(error)}`,
     );
 
-  test.each(Object.keys(calls) as Array<keyof typeof calls>)("%s: an answer that stalls mid-body fails at the deadline and is cancelled", async (name) => {
-    mode = "stall";
-    expect(await failure(calls[name]()), `${name}_STALLED_ANSWER_TIMES_OUT`).toBe(
-      `${prefix(name)}: response not complete within ${TIMEOUT_MS} ms retryable=true`
-    );
-    await served[0]!.settled;
-    expect({ cancelled: served[0]!.cancelled, finished: served[0]!.finished }, `${name}_STALLED_ANSWER_CANCELLED`).toEqual({ cancelled: true, finished: false });
-  });
+  test.each(Object.keys(calls) as Array<keyof typeof calls>)(
+    "%s: an answer that stalls mid-body fails at the deadline and is cancelled",
+    async (name) => {
+      mode = "stall";
+      expect(await failure(calls[name]()), `${name}_STALLED_ANSWER_TIMES_OUT`).toBe(
+        `${prefix(name)}: response not complete within ${TIMEOUT_MS} ms retryable=true`,
+      );
+      await served[0]!.settled;
+      expect(
+        { cancelled: served[0]!.cancelled, finished: served[0]!.finished },
+        `${name}_STALLED_ANSWER_CANCELLED`,
+      ).toEqual({ cancelled: true, finished: false });
+    },
+  );
 
-  test.each(Object.keys(calls) as Array<keyof typeof calls>)("%s: an answer past the byte cap is refused as it arrives and cancelled", async (name) => {
-    mode = "large";
-    expect(await failure(calls[name]()), `${name}_OVERSIZED_ANSWER_REFUSED`).toBe(
-      `${prefix(name)}: response body exceeds ${MAX_BYTES} bytes retryable=false`
-    );
-    await served[0]!.settled;
-    expect({ cancelled: served[0]!.cancelled, finished: served[0]!.finished }, `${name}_OVERSIZED_ANSWER_CANCELLED`).toEqual({ cancelled: true, finished: false });
-  });
+  test.each(Object.keys(calls) as Array<keyof typeof calls>)(
+    "%s: an answer past the byte cap is refused as it arrives and cancelled",
+    async (name) => {
+      mode = "large";
+      expect(await failure(calls[name]()), `${name}_OVERSIZED_ANSWER_REFUSED`).toBe(
+        `${prefix(name)}: response body exceeds ${MAX_BYTES} bytes retryable=false`,
+      );
+      await served[0]!.settled;
+      expect(
+        { cancelled: served[0]!.cancelled, finished: served[0]!.finished },
+        `${name}_OVERSIZED_ANSWER_CANCELLED`,
+      ).toEqual({ cancelled: true, finished: false });
+    },
+  );
 });

@@ -14,12 +14,16 @@ const status = <span data-odysseus-status="">⏳</span>;
 
 describe("Composer status slot", () => {
   test("omitted: the row is unchanged", () => {
-    const html = renderToStaticMarkup(<Composer onAttach={noop} onSend={noop} value="Ask Aeolus." />);
+    const html = renderToStaticMarkup(
+      <Composer onAttach={noop} onSend={noop} value="Ask Aeolus." />,
+    );
     expect(html).not.toContain("data-composer-status");
   });
 
   test("present: attach, then the status, then the field", () => {
-    const html = renderToStaticMarkup(<Composer onAttach={noop} onSend={noop} value="Ask Aeolus." status={status} />);
+    const html = renderToStaticMarkup(
+      <Composer onAttach={noop} onSend={noop} value="Ask Aeolus." status={status} />,
+    );
     const attach = html.indexOf('aria-label="Attach');
     const slot = html.indexOf("data-composer-status");
     const field = html.indexOf("<textarea");

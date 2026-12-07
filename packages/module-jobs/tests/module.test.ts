@@ -30,7 +30,7 @@ describe("module manifest", () => {
 
   test("setup shapes the opportunity dir from config", () => {
     const custom = manifest.setup(
-      configSchema.parse({ criteria: "c.md", opportunitiesDir: "work/pipeline" })
+      configSchema.parse({ criteria: "c.md", opportunitiesDir: "work/pipeline" }),
     );
     expect(custom.taxonomy?.types?.opportunity?.dir).toBe("work/pipeline");
   });
@@ -59,7 +59,7 @@ describe("bundled skills", () => {
 
     const { skills, warnings } = discoverSkills(
       { root: resolve(import.meta.dir, "fixtures"), modules: [loaded] },
-      { coreSkillsDir: resolve(import.meta.dir, "no-such-core-skills") }
+      { coreSkillsDir: resolve(import.meta.dir, "no-such-core-skills") },
     );
     expect(warnings).toEqual([]);
     expect(skills.map((s) => s.name).sort()).toEqual([
@@ -73,7 +73,7 @@ describe("bundled skills", () => {
   test("the skills pass the lint rules", () => {
     const { skills } = discoverSkills(
       { root: resolve(import.meta.dir, "fixtures"), modules: [loaded] },
-      { coreSkillsDir: resolve(import.meta.dir, "no-such-core-skills") }
+      { coreSkillsDir: resolve(import.meta.dir, "no-such-core-skills") },
     );
     // Warnings too, not just errors: an undeclared shell command or an absolute
     // path in a skill we ship is a portability defect, not a style preference.
@@ -87,12 +87,10 @@ describe("bundled skills", () => {
     // body. Leading with "Use ..." keeps that discipline visible.
     const { skills } = discoverSkills(
       { root: resolve(import.meta.dir, "fixtures"), modules: [loaded] },
-      { coreSkillsDir: resolve(import.meta.dir, "no-such-core-skills") }
+      { coreSkillsDir: resolve(import.meta.dir, "no-such-core-skills") },
     );
     expect(skills.length, "jobs skills reach the description assertions").toBeGreaterThan(0);
-    const offenders = skills
-      .filter((s) => !s.description.startsWith("Use "))
-      .map((s) => s.name);
+    const offenders = skills.filter((s) => !s.description.startsWith("Use ")).map((s) => s.name);
     expect(offenders).toEqual([]);
   });
 

@@ -12,7 +12,11 @@ import { handleReferenceTool } from "@schlessera/brain-ui-sdk/server";
 describe("bridge tool server primitives", () => {
   test("the posture names all bridge tools and derives backend-visible names", () => {
     expect(BRIDGE_TOOL_POSTURE.names).toEqual([
-      "inbox_list", "inbox_get", "inbox_add", "resolve_action", "complete_share",
+      "inbox_list",
+      "inbox_get",
+      "inbox_add",
+      "resolve_action",
+      "complete_share",
       "ask_user",
       "ask_user_list",
       "ask_user_rank",
@@ -26,13 +30,20 @@ describe("bridge tool server primitives", () => {
       "reference_source",
       "reference_worktree",
       "reference_read",
-      "brain_compute_health", "brain_compute_plan", "brain_compute_run", "brain_compute_status", "brain_compute_cancel", "brain_compute_collect",
+      "brain_compute_health",
+      "brain_compute_plan",
+      "brain_compute_run",
+      "brain_compute_status",
+      "brain_compute_cancel",
+      "brain_compute_collect",
     ]);
-    expect(BRIDGE_TOOL_POSTURE.allowedTools("pi")).toEqual(
-      BRIDGE_TOOL_POSTURE.names
-    );
+    expect(BRIDGE_TOOL_POSTURE.allowedTools("pi")).toEqual(BRIDGE_TOOL_POSTURE.names);
     expect(BRIDGE_TOOL_POSTURE.allowedTools("claude")).toEqual([
-      "mcp__brain-ui__inbox_list", "mcp__brain-ui__inbox_get", "mcp__brain-ui__inbox_add", "mcp__brain-ui__resolve_action", "mcp__brain-ui__complete_share",
+      "mcp__brain-ui__inbox_list",
+      "mcp__brain-ui__inbox_get",
+      "mcp__brain-ui__inbox_add",
+      "mcp__brain-ui__resolve_action",
+      "mcp__brain-ui__complete_share",
       "mcp__brain-ui__ask_user",
       "mcp__brain-ui__ask_user_list",
       "mcp__brain-ui__ask_user_rank",
@@ -46,8 +57,12 @@ describe("bridge tool server primitives", () => {
       "mcp__brain-ui__reference_source",
       "mcp__brain-ui__reference_worktree",
       "mcp__brain-ui__reference_read",
-      "mcp__brain-ui__brain_compute_health", "mcp__brain-ui__brain_compute_plan", "mcp__brain-ui__brain_compute_run",
-      "mcp__brain-ui__brain_compute_status", "mcp__brain-ui__brain_compute_cancel", "mcp__brain-ui__brain_compute_collect",
+      "mcp__brain-ui__brain_compute_health",
+      "mcp__brain-ui__brain_compute_plan",
+      "mcp__brain-ui__brain_compute_run",
+      "mcp__brain-ui__brain_compute_status",
+      "mcp__brain-ui__brain_compute_cancel",
+      "mcp__brain-ui__brain_compute_collect",
     ]);
   });
 
@@ -58,7 +73,7 @@ describe("bridge tool server primitives", () => {
         "<<<activity-data-fixed-nonce",
         '{\n  "running": []\n}',
         "activity-data-fixed-nonce>>>",
-      ].join("\n")
+      ].join("\n"),
     );
   });
 });
@@ -68,7 +83,7 @@ describe("resolveInRepo", () => {
     const root = mkdtempSync(join(tmpdir(), "bridge-path-root-"));
     try {
       expect(resolveInRepo(root, "assets/new/mask.png")).toBe(
-        join(realpathSync(root), "assets/new/mask.png")
+        join(realpathSync(root), "assets/new/mask.png"),
       );
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -146,10 +161,30 @@ describe("pi mask destinations", () => {
 describe("reference tool refusals (#2432)", () => {
   test("an invalid input's refusal stays within 500 bytes and never reaches the host", async () => {
     let called = false;
-    const result = await handleReferenceTool("reference_source", { repository: "https://git.example/ithaca/charts.git", revision: "main", ["k".repeat(2000)]: 1 },
-      { referenceAccess: async () => { called = true; return { ok: false, code: "unavailable", message: "unused" }; } });
+    const result = await handleReferenceTool(
+      "reference_source",
+      {
+        repository: "https://git.example/ithaca/charts.git",
+        revision: "main",
+        ["k".repeat(2000)]: 1,
+      },
+      {
+        referenceAccess: async () => {
+          called = true;
+          return { ok: false, code: "unavailable", message: "unused" };
+        },
+      },
+    );
     const refusal = JSON.parse(result.text) as { ok: boolean; code: string; message: string };
-    expect({ isError: result.isError, ok: refusal.ok, code: refusal.code, called }).toEqual({ isError: true, ok: false, code: "invalid", called: false });
-    expect(Buffer.byteLength(refusal.message), "REFERENCE_TOOLS_ADAPTER_REFUSAL_BOUNDED").toBeLessThanOrEqual(500);
+    expect({ isError: result.isError, ok: refusal.ok, code: refusal.code, called }).toEqual({
+      isError: true,
+      ok: false,
+      code: "invalid",
+      called: false,
+    });
+    expect(
+      Buffer.byteLength(refusal.message),
+      "REFERENCE_TOOLS_ADAPTER_REFUSAL_BOUNDED",
+    ).toBeLessThanOrEqual(500);
   });
 });

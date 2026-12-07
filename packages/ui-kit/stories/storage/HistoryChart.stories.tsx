@@ -32,7 +32,21 @@ import {
   weeklyThree,
 } from "../../fixtures/storage-history.js";
 import { HistoryChart, type HistoryChartProps } from "../../src/storage/HistoryChart.js";
-import { DESKTOP, HistoryCard, PHONE, chartHolds, desktop, everyMarkInside, frame, noTextOverlaps, laidOut, openAt, phone, svgOf, tableMatchesPoints } from "./_history.js";
+import {
+  DESKTOP,
+  HistoryCard,
+  PHONE,
+  chartHolds,
+  desktop,
+  everyMarkInside,
+  frame,
+  noTextOverlaps,
+  laidOut,
+  openAt,
+  phone,
+  svgOf,
+  tableMatchesPoints,
+} from "./_history.js";
 
 const DAY = 86_400_000;
 
@@ -58,7 +72,11 @@ const meta = preview.meta({
   ),
 });
 
-type Ctx = { canvasElement: HTMLElement; globals: { viewport?: unknown }; parameters: { viewportWidth?: number } };
+type Ctx = {
+  canvasElement: HTMLElement;
+  globals: { viewport?: unknown };
+  parameters: { viewportWidth?: number };
+};
 
 /** Open at the story's width, wait for the layout that width calls for, and run the shared checks. */
 async function open({ canvasElement, globals, parameters }: Ctx) {
@@ -69,8 +87,11 @@ async function open({ canvasElement, globals, parameters }: Ctx) {
   return { svg, wide: width === DESKTOP };
 }
 
-const parts = (svg: SVGSVGElement, part: string) => [...svg.querySelectorAll(`[data-part="${part}"]`)];
-const caption = (root: HTMLElement) => [...root.querySelectorAll("p")].map((p) => p.textContent ?? "");
+const parts = (svg: SVGSVGElement, part: string) => [
+  ...svg.querySelectorAll(`[data-part="${part}"]`),
+];
+const caption = (root: HTMLElement) =>
+  [...root.querySelectorAll("p")].map((p) => p.textContent ?? "");
 
 /* ── The full six-hour tier ─────────────────────────────────────────────────── */
 
@@ -100,7 +121,9 @@ export const Full = meta.story({
       );
     } else {
       await expect(parts(svg, "scenario-label")).toHaveLength(0);
-      await expect(caption(ctx.canvasElement)).toEqual(expect.arrayContaining(["╌ 7-day rate · empty ~20 Jul", "┄ 30-day rate · empty ~28 Jul"]));
+      await expect(caption(ctx.canvasElement)).toEqual(
+        expect.arrayContaining(["╌ 7-day rate · empty ~20 Jul", "┄ 30-day rate · empty ~28 Jul"]),
+      );
     }
     // The two windows are told apart by dash, which greyscale keeps.
     const dashes = parts(svg, "scenario").map((l) => l.getAttribute("stroke-dasharray"));
@@ -131,13 +154,20 @@ export const Gap = meta.story({
     const hatch = parts(svg, "gap")[0]!.getBoundingClientRect();
     for (const path of [...parts(svg, "line"), ...parts(svg, "area")]) {
       const r = path.getBoundingClientRect();
-      await expect(r.right <= hatch.left + 1 || r.left >= hatch.right - 1, "no line or area crosses the hatch").toBe(true);
+      await expect(
+        r.right <= hatch.left + 1 || r.left >= hatch.right - 1,
+        "no line or area crosses the hatch",
+      ).toBe(true);
     }
     if (wide) {
-      await expect(svg.querySelector('[data-part="gap-label"]')!.textContent).toBe("? no observation · not zero");
+      await expect(svg.querySelector('[data-part="gap-label"]')!.textContent).toBe(
+        "? no observation · not zero",
+      );
     } else {
       await expect(svg.querySelector('[data-part="gap-label"]')!.textContent).toBe("?");
-      await expect(caption(ctx.canvasElement)).toContain("▨ ? 2 Jul 06:00–12:00 · no observation · not zero");
+      await expect(caption(ctx.canvasElement)).toContain(
+        "▨ ? 2 Jul 06:00–12:00 · no observation · not zero",
+      );
     }
     await expect(svg.getAttribute("aria-label")).toContain("1 gap.");
     await tableMatchesPoints(ctx.canvasElement, ctx.userEvent);
@@ -155,8 +185,12 @@ export const NoProjection = meta.story({
     const { svg } = await open(ctx);
     await expect(parts(svg, "scenario")).toHaveLength(0);
     await expect(parts(svg, "scenario-label")).toHaveLength(0);
-    await expect(caption(ctx.canvasElement)).toContain("No projection · gap inside the 7-day window");
-    await expect(svg.getAttribute("aria-label")).toContain("No projection, gap inside the 7-day window.");
+    await expect(caption(ctx.canvasElement)).toContain(
+      "No projection · gap inside the 7-day window",
+    );
+    await expect(svg.getAttribute("aria-label")).toContain(
+      "No projection, gap inside the 7-day window.",
+    );
   },
 });
 export const NoProjectionDesktop = NoProjection.extend({ ...desktop });
@@ -170,7 +204,9 @@ export const OneWindow = meta.story({
     await expect(parts(svg, "scenario")).toHaveLength(1);
     await expect(parts(svg, "scenario")[0]!.getAttribute("data-window")).toBe("short");
     await expect(parts(svg, "scenario-label")).toHaveLength(wide ? 1 : 0);
-    await expect(caption(ctx.canvasElement)).toContain("30-day: no projection · under 30 days of history");
+    await expect(caption(ctx.canvasElement)).toContain(
+      "30-day: no projection · under 30 days of history",
+    );
     if (!wide) await expect(caption(ctx.canvasElement)).toContain("╌ 7-day rate · empty ~20 Jul");
   },
 });
@@ -188,11 +224,17 @@ export const TwoWindows = meta.story({
     for (const l of lines) {
       await expect(Number(l.getAttribute("x1"))).toBeCloseTo(Number(latest.getAttribute("cx")), 3);
       await expect(Number(l.getAttribute("y1"))).toBeCloseTo(Number(latest.getAttribute("cy")), 3);
-      await expect(getComputedStyle(l).fill === "none" || l.getAttribute("fill") === "none").toBe(true);
+      await expect(getComputedStyle(l).fill === "none" || l.getAttribute("fill") === "none").toBe(
+        true,
+      );
     }
     if (wide) {
-      const ys = parts(svg, "scenario-label").map((g) => (g.querySelector("text")!.getBoundingClientRect().top));
-      await expect(Math.abs(ys[0]! - ys[1]!), "gutter labels 28px apart").toBeGreaterThanOrEqual(27.5);
+      const ys = parts(svg, "scenario-label").map(
+        (g) => g.querySelector("text")!.getBoundingClientRect().top,
+      );
+      await expect(Math.abs(ys[0]! - ys[1]!), "gutter labels 28px apart").toBeGreaterThanOrEqual(
+        27.5,
+      );
     }
   },
 });
@@ -205,7 +247,9 @@ export const NonDepleting = meta.story({
   play: async (ctx) => {
     const { svg, wide } = await open(ctx);
     const flat = parts(svg, "scenario").find((l) => l.getAttribute("data-window") === "short")!;
-    await expect(Number(flat.getAttribute("y2"))).toBeLessThanOrEqual(Number(flat.getAttribute("y1")));
+    await expect(Number(flat.getAttribute("y2"))).toBeLessThanOrEqual(
+      Number(flat.getAttribute("y1")),
+    );
     if (wide) await expect(svg.textContent).toContain("not running out");
     else await expect(caption(ctx.canvasElement)).toContain("╌ 7-day rate · not running out");
   },
@@ -230,9 +274,17 @@ export const WeeklyThreePoints = meta.story({
   play: async (ctx) => {
     const { svg } = await open(ctx);
     await expect(parts(svg, "dot"), "two filled dots and a hollow latest").toHaveLength(2);
-    await expect(svg.querySelector('[data-part="latest"]')!.getAttribute("data-provisional")).toBe("true");
-    await expect(parts(svg, "x-tick").map((t) => t.textContent)).toEqual(["28 Jun", "5 Jul", "now"]);
-    await expect(caption(ctx.canvasElement)).toContain("Weekly history starts 28 Jun · 3 points so far");
+    await expect(svg.querySelector('[data-part="latest"]')!.getAttribute("data-provisional")).toBe(
+      "true",
+    );
+    await expect(parts(svg, "x-tick").map((t) => t.textContent)).toEqual([
+      "28 Jun",
+      "5 Jul",
+      "now",
+    ]);
+    await expect(caption(ctx.canvasElement)).toContain(
+      "Weekly history starts 28 Jun · 3 points so far",
+    );
     // The first dot clears the y axis: the range starts half a week early.
     const first = parts(svg, "dot")[0]!.getBoundingClientRect();
     const axis = svg.querySelector('[data-part="y-tick"] line')!.getBoundingClientRect();
@@ -245,15 +297,25 @@ export const WeeklyThreePointsDesktop = WeeklyThreePoints.extend({ ...desktop })
 /** One measurement: a hollow point at now, no line, no area, no ticks but now. */
 export const SinglePoint = meta.story({
   ...phone,
-  args: { label: "Available space, Data volume, since 12 Jul", points: singlePoint, markers: [], scenarios: [SHORT_NONE, LONG_NONE] },
+  args: {
+    label: "Available space, Data volume, since 12 Jul",
+    points: singlePoint,
+    markers: [],
+    scenarios: [SHORT_NONE, LONG_NONE],
+  },
   play: async (ctx) => {
     const { svg } = await open(ctx);
     await expect(parts(svg, "line")).toHaveLength(0);
     await expect(parts(svg, "area")).toHaveLength(0);
     await expect(parts(svg, "x-tick").map((t) => t.textContent)).toEqual(["now"]);
-    await expect(svg.querySelector('[data-part="latest"]')!.getAttribute("data-provisional")).toBe("true");
+    await expect(svg.querySelector('[data-part="latest"]')!.getAttribute("data-provisional")).toBe(
+      "true",
+    );
     await expect(caption(ctx.canvasElement)).toEqual(
-      expect.arrayContaining(["No projection · one measurement so far", "The line starts with the next measurement (~6 h)"]),
+      expect.arrayContaining([
+        "No projection · one measurement so far",
+        "The line starts with the next measurement (~6 h)",
+      ]),
     );
     // Four days of empty plot before the point: it does not sit on the y axis.
     const latest = svg.querySelector('[data-part="latest"]')!.getBoundingClientRect();
@@ -279,16 +341,24 @@ export const ScopeChange = meta.story({
     await expect(segments.map((s) => s.getAttribute("data-kind"))).toEqual(["other", "current"]);
     await expect(parts(svg, "scope-break")).toHaveLength(1);
     const rule = parts(svg, "scope-break")[0]!.getBoundingClientRect();
-    const [other, current] = segments.map((s) => s.querySelector('[data-part="line"]')!.getBoundingClientRect());
+    const [other, current] = segments.map((s) =>
+      s.querySelector('[data-part="line"]')!.getBoundingClientRect(),
+    );
     await expect(other!.right).toBeLessThanOrEqual(rule.left + 1);
     await expect(current!.left).toBeGreaterThanOrEqual(rule.right - 1);
     await expect(svg.textContent).toContain("↺ scope changed");
-    await expect(caption(ctx.canvasElement)).toContain("30-day: no projection · volume changed in the window");
+    await expect(caption(ctx.canvasElement)).toContain(
+      "30-day: no projection · volume changed in the window",
+    );
     await expect(svg.getAttribute("aria-label")).toContain("Scope changed.");
     await tableMatchesPoints(ctx.canvasElement, ctx.userEvent);
-    const toggle = [...ctx.canvasElement.querySelectorAll("button")].find((b) => b.textContent?.includes("View as table"))!;
+    const toggle = [...ctx.canvasElement.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("View as table"),
+    )!;
     await ctx.userEvent.click(toggle);
-    const states = [...ctx.canvasElement.querySelectorAll<HTMLTableRowElement>("tbody tr[data-at]")].map((r) => r.dataset.state);
+    const states = [
+      ...ctx.canvasElement.querySelectorAll<HTMLTableRowElement>("tbody tr[data-at]"),
+    ].map((r) => r.dataset.state);
     await expect(states).toContain("↺ other volume");
     await ctx.userEvent.click(toggle);
     toggle.blur();
@@ -310,7 +380,9 @@ export const ScopeChangeAtNow = meta.story({
     await expect(parts(svg, "scope-break")).toHaveLength(1);
     const said = (svg.textContent ?? "") + caption(ctx.canvasElement).join(" ");
     await expect(said).toContain("\u21ba scope changed");
-    await expect(caption(ctx.canvasElement)).toContain("No projection \u00b7 volume changed in the window");
+    await expect(caption(ctx.canvasElement)).toContain(
+      "No projection \u00b7 volume changed in the window",
+    );
   },
 });
 export const ScopeChangeAtNowDesktop = ScopeChangeAtNow.extend({ ...desktop });
@@ -327,7 +399,9 @@ export const NotANumberIsAGap = meta.story({
     const { svg } = await open(ctx);
     await expect(parts(svg, "line")).toHaveLength(2);
     await tableMatchesPoints(ctx.canvasElement, ctx.userEvent);
-    const toggle = [...ctx.canvasElement.querySelectorAll("button")].find((b) => b.textContent?.includes("View as table"))!;
+    const toggle = [...ctx.canvasElement.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("View as table"),
+    )!;
     await ctx.userEvent.click(toggle);
     await expect(ctx.canvasElement.querySelector("table")!.textContent).not.toContain("NaN");
     await ctx.userEvent.click(toggle);
@@ -351,7 +425,9 @@ export const NowNotMeasured = meta.story({
     await expect(name).toContain(" at 12 Jul 00:00");
     await expect(name).not.toMatch(/Now \d/);
     await expect(svg.querySelector('[data-part="now-value"]')!.textContent).toBe("?");
-    await expect(svg.querySelector('[data-part="latest"]')!.getAttribute("data-provisional")).toBe("false");
+    await expect(svg.querySelector('[data-part="latest"]')!.getAttribute("data-provisional")).toBe(
+      "false",
+    );
     await tableMatchesPoints(ctx.canvasElement, ctx.userEvent);
   },
 });
@@ -368,7 +444,8 @@ export const BothWindowsReachZero = meta.story({
   play: async (ctx) => {
     const { svg, wide } = await open(ctx);
     const baseline = Number(svg.querySelector('[data-part="y-tick"] line')!.getAttribute("y1"));
-    for (const l of parts(svg, "scenario")) await expect(Number(l.getAttribute("y2"))).toBeCloseTo(baseline, 3);
+    for (const l of parts(svg, "scenario"))
+      await expect(Number(l.getAttribute("y2"))).toBeCloseTo(baseline, 3);
     await expect(parts(svg, "scenario-label")).toHaveLength(wide ? 2 : 0);
   },
 });
@@ -379,7 +456,13 @@ export const BothWindowsReachZeroDesktop = BothWindowsReachZero.extend({ ...desk
 /** Nothing measured in the range: bands only, no series, no point, and `?` everywhere a number would be. */
 export const AllUnknown = meta.story({
   ...phone,
-  args: { points: allUnknown, markers: [], scenarios: [SHORT_NONE, LONG_NONE], unmeasuredReason: "no measurements yet", nowState: undefined },
+  args: {
+    points: allUnknown,
+    markers: [],
+    scenarios: [SHORT_NONE, LONG_NONE],
+    unmeasuredReason: "no measurements yet",
+    nowState: undefined,
+  },
   play: async (ctx) => {
     const { svg } = await open(ctx);
     await expect(parts(svg, "segment")).toHaveLength(0);
@@ -411,7 +494,11 @@ export const EventClusterDesktop = EventCluster.extend({ ...desktop });
 /** Very low now: the series is under the Very low level, and the 7-day line meets zero inside the plot. */
 export const VeryLowNow = meta.story({
   ...phone,
-  args: { points: veryLowNow, nowState: "Very low", scenarios: [SHORT_VERY_LOW, LONG_SHORT_HISTORY] },
+  args: {
+    points: veryLowNow,
+    nowState: "Very low",
+    scenarios: [SHORT_VERY_LOW, LONG_SHORT_HISTORY],
+  },
   play: async (ctx) => {
     const { svg } = await open(ctx);
     const latest = svg.querySelector('[data-part="latest"]')!.getBoundingClientRect();
@@ -435,27 +522,47 @@ export const CrowdedEvents = meta.story({
   args: { markers: CROWDED_EVENTS },
   play: async (ctx) => {
     const { svg } = await open(ctx);
-    const numbers = parts(svg, "event-box").flatMap((b) => (b.getAttribute("data-events") ?? "").split(",").map(Number));
+    const numbers = parts(svg, "event-box").flatMap((b) =>
+      (b.getAttribute("data-events") ?? "").split(",").map(Number),
+    );
     await expect(numbers.sort((a, b) => a - b)).toEqual(CROWDED_EVENTS.map((m) => m.n));
-    await expect(ctx.canvasElement.querySelectorAll('[data-part="event-list"] li')).toHaveLength(18);
+    await expect(ctx.canvasElement.querySelectorAll('[data-part="event-list"] li')).toHaveLength(
+      18,
+    );
   },
 });
 export const CrowdedEventsDesktop = CrowdedEvents.extend({ ...desktop });
 
 const WIDTHS = [136, 200, 240, 296, 360, 480, 599, 600, 720, 880, 1100, 1240];
-const WIDTH_CASES: Record<string, Partial<HistoryChartProps>> = Object.fromEntries<Partial<HistoryChartProps>>([
+const WIDTH_CASES: Record<string, Partial<HistoryChartProps>> = Object.fromEntries<
+  Partial<HistoryChartProps>
+>([
   ["full", {}],
   ["crowded events", { markers: CROWDED_EVENTS }],
   ["gap", { points: sixHourGap }],
-  ["scope change at now", { points: scopeChangedAtNow, markers: [], scenarios: [SHORT_SCOPE, LONG_SCOPE] }],
+  [
+    "scope change at now",
+    { points: scopeChangedAtNow, markers: [], scenarios: [SHORT_SCOPE, LONG_SCOPE] },
+  ],
   ["now not measured", { points: sixHourTrailingGap }],
   ["both windows reach zero", { markers: [], scenarios: [SHORT_SOON, LONG_SOON] }],
   ["very low now", { points: veryLowNow, scenarios: [SHORT_VERY_LOW, LONG_SHORT_HISTORY] }],
   ["weekly", { points: weeklyThree, intervalMs: 7 * DAY, markers: [] }],
   ["single point", { points: singlePoint, markers: [], scenarios: [SHORT_NONE, LONG_NONE] }],
   ["all unknown", { points: allUnknown, markers: [], scenarios: [SHORT_NONE, LONG_NONE] }],
-  ["nearly empty, thin bands", { points: nearlyEmpty, nowState: undefined, scenarios: [LONG_SHORT_HISTORY] }],
-  ["2 TB volume", { points: twoTerabytes, thresholds: TB_THRESHOLDS, nowState: undefined, scenarios: [LONG_SHORT_HISTORY] }],
+  [
+    "nearly empty, thin bands",
+    { points: nearlyEmpty, nowState: undefined, scenarios: [LONG_SHORT_HISTORY] },
+  ],
+  [
+    "2 TB volume",
+    {
+      points: twoTerabytes,
+      thresholds: TB_THRESHOLDS,
+      nowState: undefined,
+      scenarios: [LONG_SHORT_HISTORY],
+    },
+  ],
 ]);
 
 /**
@@ -497,17 +604,33 @@ export const EveryWidth = meta.story({
     }
   },
 });
-export const EveryWidthCrowdedEvents = EveryWidth.extend({ parameters: { widthCase: "crowded events" } });
+export const EveryWidthCrowdedEvents = EveryWidth.extend({
+  parameters: { widthCase: "crowded events" },
+});
 export const EveryWidthGap = EveryWidth.extend({ parameters: { widthCase: "gap" } });
-export const EveryWidthScopeChangeAtNow = EveryWidth.extend({ parameters: { widthCase: "scope change at now" } });
-export const EveryWidthNowNotMeasured = EveryWidth.extend({ parameters: { widthCase: "now not measured" } });
-export const EveryWidthBothWindowsReachZero = EveryWidth.extend({ parameters: { widthCase: "both windows reach zero" } });
-export const EveryWidthVeryLowNow = EveryWidth.extend({ parameters: { widthCase: "very low now" } });
+export const EveryWidthScopeChangeAtNow = EveryWidth.extend({
+  parameters: { widthCase: "scope change at now" },
+});
+export const EveryWidthNowNotMeasured = EveryWidth.extend({
+  parameters: { widthCase: "now not measured" },
+});
+export const EveryWidthBothWindowsReachZero = EveryWidth.extend({
+  parameters: { widthCase: "both windows reach zero" },
+});
+export const EveryWidthVeryLowNow = EveryWidth.extend({
+  parameters: { widthCase: "very low now" },
+});
 export const EveryWidthWeekly = EveryWidth.extend({ parameters: { widthCase: "weekly" } });
-export const EveryWidthSinglePoint = EveryWidth.extend({ parameters: { widthCase: "single point" } });
+export const EveryWidthSinglePoint = EveryWidth.extend({
+  parameters: { widthCase: "single point" },
+});
 export const EveryWidthAllUnknown = EveryWidth.extend({ parameters: { widthCase: "all unknown" } });
-export const EveryWidthNearlyEmpty = EveryWidth.extend({ parameters: { widthCase: "nearly empty, thin bands" } });
-export const EveryWidthTwoTerabytes = EveryWidth.extend({ parameters: { widthCase: "2 TB volume" } });
+export const EveryWidthNearlyEmpty = EveryWidth.extend({
+  parameters: { widthCase: "nearly empty, thin bands" },
+});
+export const EveryWidthTwoTerabytes = EveryWidth.extend({
+  parameters: { widthCase: "2 TB volume" },
+});
 
 /**
  * A nearly empty volume (#4559 review): 150 GB available on 161 GB, so the
@@ -534,12 +657,33 @@ const ALL_CASES: Array<[string, Partial<HistoryChartProps>, number?]> = [
   ["No projection", { points: sixHourGap, scenarios: [SHORT_GAP, LONG_GAP] }],
   ["One window", { points: sixHourGap, scenarios: [SHORT_FINITE, LONG_SHORT_HISTORY] }],
   ["Non-depleting", { scenarios: [SHORT_FLAT, LONG_FINITE] }],
-  ["Weekly, 3 points", { points: weeklyThree, intervalMs: 7 * DAY, markers: [], scenarios: [SHORT_FINITE, LONG_SHORT_HISTORY], notes: ["Weekly history starts 28 Jun · 3 points so far"] }, 2],
+  [
+    "Weekly, 3 points",
+    {
+      points: weeklyThree,
+      intervalMs: 7 * DAY,
+      markers: [],
+      scenarios: [SHORT_FINITE, LONG_SHORT_HISTORY],
+      notes: ["Weekly history starts 28 Jun · 3 points so far"],
+    },
+    2,
+  ],
   ["Single point", { points: singlePoint, markers: [], scenarios: [SHORT_NONE, LONG_NONE] }],
   ["Scope change", { points: scopeChanged, markers: [], scenarios: [SHORT_FINITE, LONG_SCOPE] }],
-  ["All unknown", { points: allUnknown, markers: [], scenarios: [SHORT_NONE, LONG_NONE], unmeasuredReason: "no measurements yet" }],
+  [
+    "All unknown",
+    {
+      points: allUnknown,
+      markers: [],
+      scenarios: [SHORT_NONE, LONG_NONE],
+      unmeasuredReason: "no measurements yet",
+    },
+  ],
   ["Event cluster", { markers: CLUSTERED_EVENTS }],
-  ["Very low now", { points: veryLowNow, nowState: "Very low", scenarios: [SHORT_VERY_LOW, LONG_SHORT_HISTORY] }],
+  [
+    "Very low now",
+    { points: veryLowNow, nowState: "Very low", scenarios: [SHORT_VERY_LOW, LONG_SHORT_HISTORY] },
+  ],
 ];
 
 /**
@@ -563,7 +707,13 @@ export const Greyscale = meta.story({
   play: async ({ canvasElement, globals, parameters }) => {
     const width = (parameters.viewportWidth as number | undefined) ?? PHONE;
     await openAt(width, globals);
-    await waitFor(() => expect(canvasElement.querySelectorAll(`svg[data-layout="${width === DESKTOP ? "gutter" : "caption"}"]`)).toHaveLength(ALL_CASES.length));
+    await waitFor(() =>
+      expect(
+        canvasElement.querySelectorAll(
+          `svg[data-layout="${width === DESKTOP ? "gutter" : "caption"}"]`,
+        ),
+      ).toHaveLength(ALL_CASES.length),
+    );
     const charts = [...canvasElement.querySelectorAll<HTMLElement>('[data-part="history-chart"]')];
     const text = (i: number) => charts[i]!.textContent ?? "";
     for (let i = 0; i < charts.length; i += 1) {
@@ -574,14 +724,21 @@ export const Greyscale = meta.story({
     await expect(text(2)).toContain("No projection");
     await expect(text(7)).toContain("↺ scope changed");
     await expect(text(8)).toContain("? not measured");
-    await expect([...charts[9]!.querySelectorAll('[data-part="event-box"]')].map((b) => b.textContent)).toEqual(["1", "2–4"]);
+    await expect(
+      [...charts[9]!.querySelectorAll('[data-part="event-box"]')].map((b) => b.textContent),
+    ).toEqual(["1", "2–4"]);
     // Hollow vs filled: the provisional point is painted in the surface, not the series ink.
     const latest = charts[0]!.querySelector('[data-part="latest"]')!;
     await expect(latest.getAttribute("fill")).not.toBe(latest.getAttribute("stroke"));
     // The windows differ by dash pattern, not by hue.
-    const dashes = [...charts[0]!.querySelectorAll('[data-part="scenario"]')].map((l) => l.getAttribute("stroke-dasharray"));
+    const dashes = [...charts[0]!.querySelectorAll('[data-part="scenario"]')].map((l) =>
+      l.getAttribute("stroke-dasharray"),
+    );
     await expect(new Set(dashes).size).toBe(2);
-    for (const line of charts[0]!.querySelectorAll('[data-part="scenario"]')) await expect(line.getAttribute("stroke")).toBe(charts[0]!.querySelector('[data-part="scenario"]')!.getAttribute("stroke"));
+    for (const line of charts[0]!.querySelectorAll('[data-part="scenario"]'))
+      await expect(line.getAttribute("stroke")).toBe(
+        charts[0]!.querySelector('[data-part="scenario"]')!.getAttribute("stroke"),
+      );
   },
 });
 export const GreyscaleDesktop = Greyscale.extend({ ...desktop });
@@ -599,13 +756,20 @@ export const Zoom200 = meta.story({
     document.documentElement.style.zoom = "2";
     try {
       // 320px at 200% lays out 160 CSS px: the chart gets what is left inside the gutters.
-      await waitFor(() => expect(Number(svgOf(canvasElement)!.getAttribute("width"))).toBeLessThanOrEqual(136));
+      await waitFor(() =>
+        expect(Number(svgOf(canvasElement)!.getAttribute("width"))).toBeLessThanOrEqual(136),
+      );
       await expect(svgOf(canvasElement)!.dataset.layout).toBe("caption");
       await chartHolds(canvasElement);
       await tableMatchesPoints(canvasElement, userEvent);
-      const button = [...canvasElement.querySelectorAll("button")].find((b) => b.textContent?.includes("View as table"))!;
+      const button = [...canvasElement.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("View as table"),
+      )!;
       await userEvent.click(button);
-      await expect(document.documentElement.scrollWidth, "the open table wraps at 200%").toBeLessThanOrEqual(document.documentElement.clientWidth);
+      await expect(
+        document.documentElement.scrollWidth,
+        "the open table wraps at 200%",
+      ).toBeLessThanOrEqual(document.documentElement.clientWidth);
     } finally {
       document.documentElement.style.zoom = zoom;
     }
@@ -620,7 +784,10 @@ export const NoMotion = meta.story({
     for (const el of [svg, ...svg.querySelectorAll("*")]) {
       const s = getComputedStyle(el);
       await expect(s.animationName, "no animation").toBe("none");
-      await expect(s.transitionDuration.split(",").every((d) => parseFloat(d) === 0), "no transition").toBe(true);
+      await expect(
+        s.transitionDuration.split(",").every((d) => parseFloat(d) === 0),
+        "no transition",
+      ).toBe(true);
     }
   },
 });

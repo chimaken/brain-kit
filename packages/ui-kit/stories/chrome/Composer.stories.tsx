@@ -11,7 +11,8 @@ const LINE = 13.5 * 1.45;
 const rowsShown = (field: HTMLElement) => Math.round(field.getBoundingClientRect().height / LINE);
 
 /** Wraps to three lines in the 390px stage and has no newline in it. */
-const THREE_LINES = "Which of the herdsmen still keep faith with the house, and which of them took the suitors’ silver?";
+const THREE_LINES =
+  "Which of the herdsmen still keep faith with the house, and which of them took the suitors’ silver?";
 /** Wraps well past five lines. */
 const MANY_LINES =
   "Tell Penelope nothing of the raft until it floats. Tell Telemachus that the bow is still strung and that the axes are where Laertes buried them, twelve in a row below the threshing floor, and that a stranger who can string it is not always a stranger. Tell Eumaeus to count the swine tonight and again at dawn. Tell nobody that I asked.";
@@ -56,7 +57,10 @@ const meta = preview.meta({
   args: { variant: "send" },
   argTypes: {
     variant: { control: "select", options: ["send", "voice", "plain"] },
-    state: { control: "select", options: ["ready", "streaming", "reconnecting", "offline", "dictating"] },
+    state: {
+      control: "select",
+      options: ["ready", "streaming", "reconnecting", "offline", "dictating"],
+    },
   },
 });
 
@@ -270,7 +274,13 @@ export const Static = meta.story({
  * question), and `esc` inside it is the same stop.
  */
 export const Streaming = meta.story({
-  args: { state: "streaming", value: "and the harbour?", onChange: fn(), onSend: fn(), onStop: fn() },
+  args: {
+    state: "streaming",
+    value: "and the harbour?",
+    onChange: fn(),
+    onSend: fn(),
+    onStop: fn(),
+  },
   play: async ({ canvas, userEvent, args }) => {
     const stop = await canvas.findByRole("button", { name: "Stop generating" });
     await expect(canvas.queryByRole("button", { name: /^Send/ })).toBeNull();
@@ -301,7 +311,9 @@ export const StopOnlyWhileStreaming = meta.story({
 export const Reconnecting = meta.story({
   args: { state: "reconnecting", value: "hello", onChange: fn(), onSend: fn() },
   play: async ({ canvas, userEvent, args }) => {
-    await expect(await canvas.findByText("queued locally · sends when the host answers")).toBeTruthy();
+    await expect(
+      await canvas.findByText("queued locally · sends when the host answers"),
+    ).toBeTruthy();
     await userEvent.click(await canvas.findByRole("button", { name: "Send" }));
     await expect(args.onSend).toHaveBeenCalledWith("hello");
   },
@@ -335,7 +347,9 @@ export const Offline = meta.story({
 export const OfflineWithReason = Offline.extend({
   args: { blockedWhy: "the host is asleep · try again in a minute", hint: "draft kept" },
   play: async ({ canvas }) => {
-    await expect(await canvas.findByText("the host is asleep · try again in a minute")).toBeTruthy();
+    await expect(
+      await canvas.findByText("the host is asleep · try again in a minute"),
+    ).toBeTruthy();
     await expect(await canvas.findByText("draft kept")).toBeTruthy();
     await expect(canvas.queryByText("needs the host · your draft is kept")).toBeNull();
   },
@@ -387,7 +401,9 @@ export const Recall = meta.story({
 /** Without `onRecallRemove` the × is the glyph the design draws: no role, no
  * tab stop. The chips are still there, because the context still is. */
 export const RecallStatic = meta.story({
-  args: { recall: [{ label: "Ithaca harbour thread" }, { label: "circe.md", icon: "file", tone: "teal" }] },
+  args: {
+    recall: [{ label: "Ithaca harbour thread" }, { label: "circe.md", icon: "file", tone: "teal" }],
+  },
   play: async ({ canvas, canvasElement }) => {
     await expect(await canvas.findByText("Ithaca harbour thread")).toBeTruthy();
     await expect(canvas.queryByRole("button")).toBeNull();
@@ -432,7 +448,13 @@ export const LoadedWide = Loaded.extend({ parameters: wide });
 
 /** Capture is reviewed before sending: the draft stays intact and the mic stops. */
 export const Dictating = meta.story({
-  args: { state: "dictating", value: "Keep the existing draft", onChange: fn(), onSend: fn(), onMic: fn() },
+  args: {
+    state: "dictating",
+    value: "Keep the existing draft",
+    onChange: fn(),
+    onSend: fn(),
+    onMic: fn(),
+  },
   play: async ({ canvas, userEvent, args }) => {
     const field = await canvas.findByRole("textbox");
     await expect(field).toHaveAttribute("readonly");

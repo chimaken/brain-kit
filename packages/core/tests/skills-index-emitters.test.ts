@@ -58,7 +58,7 @@ function skill(root: string, name: string, description: string): SkillManifest {
       "",
       "Run the workflow.",
       "",
-    ].join("\n")
+    ].join("\n"),
   );
   return { name, description, dir, source: "core", frontmatter: {} };
 }
@@ -157,7 +157,7 @@ describe("contract block preserves surrounding content", () => {
     writeFileSync(agentsFile, readFileSync(agentsFile, "utf8") + postamble);
     const staleBlock = readFileSync(agentsFile, "utf8").replace(
       /<!-- brain-kit:contract:start -->[\s\S]*<!-- brain-kit:contract:end -->/,
-      `${CONTRACT_START}\nan older contract\n${CONTRACT_END}`
+      `${CONTRACT_START}\nan older contract\n${CONTRACT_END}`,
     );
     writeFileSync(agentsFile, staleBlock);
     const before = readFileSync(agentsFile, "utf8");
@@ -202,7 +202,10 @@ describe("codexEmitter refuses ambiguous markers and changes nothing", () => {
       `${CONTRACT_START}\nold\n${CONTRACT_END}\n\nKeep this rule.\n\n${CONTRACT_START}\nolder\n${CONTRACT_END}\n`,
     ],
     ["an end marker before its start", `${CONTRACT_END}\nKeep this rule.\n${CONTRACT_START}\n`],
-    ["an index start marker with no end", `${INDEX_START}\n- **add** — Capture.\nKeep this rule.\n`],
+    [
+      "an index start marker with no end",
+      `${INDEX_START}\n- **add** — Capture.\nKeep this rule.\n`,
+    ],
     [
       "overlapping contract and index blocks",
       `${CONTRACT_START}\n${INDEX_START}\n${CONTRACT_END}\nKeep this rule.\n${INDEX_END}\n`,
@@ -237,13 +240,18 @@ describe("codexEmitter refuses ambiguous markers and changes nothing", () => {
 });
 
 /** A prompt exactly as the old codex emitter rendered it. */
-function legacyPrompt(root: string, name: string, description: string, body = "# Body\n\nRun it."): string {
+function legacyPrompt(
+  root: string,
+  name: string,
+  description: string,
+  body = "# Body\n\nRun it.",
+): string {
   const dir = join(root, ".codex", "prompts");
   mkdirSync(dir, { recursive: true });
   const file = join(dir, `${name}.md`);
   writeFileSync(
     file,
-    `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(description)}\n---\n\n${body}\n`
+    `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(description)}\n---\n\n${body}\n`,
   );
   return file;
 }
@@ -272,7 +280,7 @@ describe("codexEmitter migrates a repo off the prompts and the index block", () 
     expect(res.warnings).toEqual([]);
     expect(res.written).toEqual(["AGENTS.md"]);
     expect(res.removed.sort()).toEqual(
-      [".codex", ".codex/prompts", ".codex/prompts/add.md", ".codex/prompts/audit.md"].sort()
+      [".codex", ".codex/prompts", ".codex/prompts/add.md", ".codex/prompts/audit.md"].sort(),
     );
     expect(existsSync(join(root, ".codex"))).toBe(false);
 
@@ -301,16 +309,15 @@ describe("codexEmitter migrates a repo off the prompts and the index block", () 
     const edited = join(promptsDir, "audit.md");
     writeFileSync(edited, readFileSync(edited, "utf8").replace("---\n\n", "---\n\nMy own edit.\n"));
     const withKey = join(promptsDir, "add.md");
-    writeFileSync(
-      withKey,
-      readFileSync(withKey, "utf8").replace("---\n", "---\nauthor: me\n")
-    );
+    writeFileSync(withKey, readFileSync(withKey, "utf8").replace("---\n", "---\nauthor: me\n"));
     const res = codexEmitter.emit([add, audit], root);
     // audit.md: only the frontmatter is checked. The old emitter rewrote the
     // body from SKILL.md on every sync, so an edit there never survived anyway.
     expect(res.removed).toEqual([".codex/prompts/audit.md"]);
     expect(existsSync(withKey)).toBe(true);
-    expect(res.warnings).toEqual([".codex/prompts/add.md is not the prompt brain-kit generated for \"add\"; left in place"]);
+    expect(res.warnings).toEqual([
+      '.codex/prompts/add.md is not the prompt brain-kit generated for "add"; left in place',
+    ]);
   });
 
   test("a row naming a path outside .codex/prompts deletes nothing there", () => {
@@ -321,7 +328,12 @@ describe("codexEmitter migrates a repo off the prompts and the index block", () 
     writeFileSync(note, noteText);
     mkdirSync(join(root, ".codex", "prompts"), { recursive: true });
     const agentsFile = join(root, "AGENTS.md");
-    writeFileSync(agentsFile, renderIndexBlock([{ name: "../../notes/keep", description: "x", dir: root, source: "local", frontmatter: {} }]) + "\n");
+    writeFileSync(
+      agentsFile,
+      renderIndexBlock([
+        { name: "../../notes/keep", description: "x", dir: root, source: "local", frontmatter: {} },
+      ]) + "\n",
+    );
 
     const res = codexEmitter.emit([], root);
     expect(existsSync(note)).toBe(true);
@@ -334,7 +346,18 @@ describe("codexEmitter migrates a repo off the prompts and the index block", () 
     const root = mkRepo();
     const agentsFile = join(root, "AGENTS.md");
     // The old renderer wrote this row for a skill named `review** — notes`.
-    writeFileSync(agentsFile, renderIndexBlock([{ name: "review** — notes", description: "desc", dir: root, source: "local", frontmatter: {} }]) + "\n");
+    writeFileSync(
+      agentsFile,
+      renderIndexBlock([
+        {
+          name: "review** — notes",
+          description: "desc",
+          dir: root,
+          source: "local",
+          frontmatter: {},
+        },
+      ]) + "\n",
+    );
     mkdirSync(join(root, ".codex", "prompts"), { recursive: true });
     const handwritten = join(root, ".codex", "prompts", "review.md");
     writeFileSync(handwritten, "My own review prompt.\n");
@@ -345,7 +368,9 @@ describe("codexEmitter migrates a repo off the prompts and the index block", () 
     expect(readFileSync(handwritten, "utf8")).toBe("My own review prompt.\n");
     expect(existsSync(generated)).toBe(true);
     expect(res.removed).toEqual([]);
-    expect(res.warnings).toEqual([".codex/prompts/review.md is not the prompt brain-kit generated for \"review\"; left in place"]);
+    expect(res.warnings).toEqual([
+      '.codex/prompts/review.md is not the prompt brain-kit generated for "review"; left in place',
+    ]);
   });
 
   test("a symlinked prompt, or a symlinked prompts directory, is not followed", () => {
@@ -367,7 +392,9 @@ describe("codexEmitter migrates a repo off the prompts and the index block", () 
     const res2 = codexEmitter.emit([second.add, second.audit], second.root);
     expect(readdirSync(elsewhere).sort()).toEqual(["add.md", "audit.md"]);
     expect(res2.removed).toEqual([]);
-    expect(res2.warnings).toEqual(["`.codex/prompts` is not a plain directory; left its prompts in place"]);
+    expect(res2.warnings).toEqual([
+      "`.codex/prompts` is not a plain directory; left its prompts in place",
+    ]);
   });
 
   test("a failed deletion keeps the index block, and the next sync finishes the job", () => {
@@ -407,9 +434,12 @@ describe("codexEmitter migrates a repo off the prompts and the index block", () 
     expect(readFileSync(agentsFile, "utf8")).toBe(before);
 
     const retry = codexEmitter.emit([add, audit], root);
-    expect(retry.removed).toEqual(
-      [".codex/prompts/add.md", ".codex/prompts/audit.md", ".codex/prompts", ".codex"]
-    );
+    expect(retry.removed).toEqual([
+      ".codex/prompts/add.md",
+      ".codex/prompts/audit.md",
+      ".codex/prompts",
+      ".codex",
+    ]);
     expect(readFileSync(agentsFile, "utf8")).not.toContain(INDEX_START);
   });
 
@@ -464,7 +494,9 @@ describe("codexEmitter migrates a repo off the prompts and the index block", () 
 
     const res = codexEmitter.emit([add], root);
     expect(res.written).toEqual(["AGENTS.md"]);
-    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(`# Top\n\n${block}\n\nMiddle.\n\n\n\nBottom.\n`);
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toBe(
+      `# Top\n\n${block}\n\nMiddle.\n\n\n\nBottom.\n`,
+    );
   });
 });
 
@@ -472,7 +504,10 @@ describe("syncSkills surfaces an emitter's warnings", () => {
   test("a malformed AGENTS.md reaches SyncResult.warnings, prefixed with the agent", () => {
     const root = mkRepo();
     writeFileSync(join(root, "AGENTS.md"), `${CONTRACT_START}\nno end\n`);
-    const res = syncSkills({ root, modules: [] }, { emitters: [codexEmitter], coreSkillsDir: join(root, "none") });
+    const res = syncSkills(
+      { root, modules: [] },
+      { emitters: [codexEmitter], coreSkillsDir: join(root, "none") },
+    );
     const prefix = "codex emitter: AGENTS.md has 1 start and 0 end marker(s)";
     expect(res.warnings.map((w) => w.slice(0, prefix.length))).toContain(prefix);
     expect(res.emitters).toEqual([{ agent: "codex", written: [], removed: [] }]);
@@ -488,8 +523,12 @@ describe("geminiEmitter GEMINI.md contract", () => {
       const res = geminiEmitter.emit([], root);
       const text = readFileSync(file, "utf8");
       expect(text).toContain(contractBody);
-      expect(contractBody).toContain("Markdown files are the source of truth. brain.db is a disposable index.");
-      expect(text).toBe((initial ?? "") + (initial ? (initial.endsWith("\n") ? "\n" : "\n\n") : "") + block + "\n");
+      expect(contractBody).toContain(
+        "Markdown files are the source of truth. brain.db is a disposable index.",
+      );
+      expect(text).toBe(
+        (initial ?? "") + (initial ? (initial.endsWith("\n") ? "\n" : "\n\n") : "") + block + "\n",
+      );
       expect(res.written).toEqual(["GEMINI.md"]);
       expect(text.split(CONTRACT_START)).toHaveLength(2);
       expect(text).not.toContain(INDEX_START);
@@ -522,7 +561,12 @@ describe("geminiEmitter GEMINI.md contract", () => {
       const promptBytes = readFileSync(prompt);
       const res = geminiEmitter.emit([add], root);
       const text = readFileSync(file, "utf8");
-      const expectedRegion = arrangement === "old-new" ? middle + block : arrangement === "new-old" ? block + middle : block;
+      const expectedRegion =
+        arrangement === "old-new"
+          ? middle + block
+          : arrangement === "new-old"
+            ? block + middle
+            : block;
       expect(text.startsWith(prefix)).toBe(true);
       expect(text.endsWith(suffix)).toBe(true);
       expect(text).toBe(prefix + expectedRegion + suffix);
@@ -570,9 +614,13 @@ describe("geminiEmitter GEMINI.md contract", () => {
     const root = mkRepo();
     const text = prefix + CONTRACT_START + suffix;
     writeFileSync(join(root, "GEMINI.md"), text);
-    const res = syncSkills({ root, modules: [] }, { emitters: [geminiEmitter], coreSkillsDir: join(root, "none") });
+    const res = syncSkills(
+      { root, modules: [] },
+      { emitters: [geminiEmitter], coreSkillsDir: join(root, "none") },
+    );
     expect(readFileSync(join(root, "GEMINI.md"), "utf8")).toBe(text);
-    const warning = "gemini emitter: GEMINI.md has 1 start and 0 end marker(s), expected one of each for the contract block;";
+    const warning =
+      "gemini emitter: GEMINI.md has 1 start and 0 end marker(s), expected one of each for the contract block;";
     expect(res.warnings.map((w) => w.slice(0, warning.length))).toContain(warning);
   });
 });
@@ -586,7 +634,9 @@ function installedEmitter(agent: "gemini" | "codex", target: string) {
   const root = mkRepo();
   const pkg = join(root, "package");
   const emitters = join(pkg, "src", "lib", "skills", "emitters");
-  cpSync(join(dirname(CONTRACT_FILE), "src", "lib", "skills", "emitters"), emitters, { recursive: true });
+  cpSync(join(dirname(CONTRACT_FILE), "src", "lib", "skills", "emitters"), emitters, {
+    recursive: true,
+  });
   // The codex emitter imports a workspace package; resolve it from the repository.
   symlinkSync(join(dirname(CONTRACT_FILE), "..", "..", "node_modules"), join(pkg, "node_modules"));
   const contract = join(pkg, "CONTRACT.md");
@@ -596,9 +646,17 @@ function installedEmitter(agent: "gemini" | "codex", target: string) {
   const file = join(repo, target);
   const emit = () => {
     const code = `import { ${agent}Emitter } from ${JSON.stringify(join(emitters, `${agent}.ts`))}; console.log(JSON.stringify(${agent}Emitter.emit([], ${JSON.stringify(repo)})));`;
-    const child = Bun.spawnSync(["bun", "-e", code], { stdout: "pipe", stderr: "pipe", timeout: 5000 });
+    const child = Bun.spawnSync(["bun", "-e", code], {
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 5000,
+    });
     if (child.exitCode !== 0) throw new Error(new TextDecoder().decode(child.stderr));
-    return JSON.parse(new TextDecoder().decode(child.stdout)) as { written: string[]; removed: string[]; warnings?: string[] };
+    return JSON.parse(new TextDecoder().decode(child.stdout)) as {
+      written: string[];
+      removed: string[];
+      warnings?: string[];
+    };
   };
   return { contract, file, emit };
 }
@@ -618,7 +676,11 @@ describe("Gemini installed contract refresh and read failure", () => {
     expect(emit().written).toEqual([]);
   });
 
-  for (const initial of [undefined, "# Rules\r\nKeep this text.  ", `${INDEX_START}\nold\n${INDEX_END}`]) {
+  for (const initial of [
+    undefined,
+    "# Rules\r\nKeep this text.  ",
+    `${INDEX_START}\nold\n${INDEX_END}`,
+  ]) {
     test(`missing installed contract preserves ${JSON.stringify(initial)} and reports the failed read`, () => {
       const { contract, file, emit } = installedGemini();
       if (initial !== undefined) writeFileSync(file, initial);
@@ -634,7 +696,11 @@ describe("Gemini installed contract refresh and read failure", () => {
 });
 
 describe("Codex installed contract read failure", () => {
-  for (const initial of [undefined, "# Rules\r\nKeep this text.  ", `${INDEX_START}\nold\n${INDEX_END}`]) {
+  for (const initial of [
+    undefined,
+    "# Rules\r\nKeep this text.  ",
+    `${INDEX_START}\nold\n${INDEX_END}`,
+  ]) {
     test(`missing installed contract preserves ${JSON.stringify(initial)} and reports the failed read`, () => {
       const { contract, file, emit } = installedEmitter("codex", "AGENTS.md");
       if (initial !== undefined) writeFileSync(file, initial);

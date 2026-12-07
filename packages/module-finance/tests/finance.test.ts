@@ -40,7 +40,11 @@ function reportFor(slug: string) {
 describe("ledger computation", () => {
   test("loads all fixture ledgers", () => {
     const ledgers = loadLedgers(OPTS);
-    expect(ledgers.map((l) => l.slug).sort()).toEqual(["ithaca-fleet", "ithaca-shipwrights", "phaeacian-fleet"]);
+    expect(ledgers.map((l) => l.slug).sort()).toEqual([
+      "ithaca-fleet",
+      "ithaca-shipwrights",
+      "phaeacian-fleet",
+    ]);
   });
 
   test("partial payment leaves the invoice partial with the right open balance", () => {
@@ -132,7 +136,10 @@ describe("the generated region (#403)", () => {
     try {
       const path = join(root, "clients/ithaca-fleet/ledger.md");
       const prose = "Hand-written notes that must survive.";
-      writeFileSync(path, `${readFileSync(path, "utf8").trimEnd()}\n\n${prose}\n\n${LEGACY_BEGIN}\n\nold table\n\n${LEGACY_END}\n\nClosing words.\n`);
+      writeFileSync(
+        path,
+        `${readFileSync(path, "utf8").trimEnd()}\n\n${prose}\n\n${LEGACY_BEGIN}\n\nold table\n\n${LEGACY_END}\n\nClosing words.\n`,
+      );
       const opts = { ...OPTS, root };
 
       const { files } = syncFiles(opts, AS_OF);
@@ -144,7 +151,10 @@ describe("the generated region (#403)", () => {
       expect(body).toContain("<!-- /brain:generated:finance -->\n\nClosing words.\n");
 
       const ledger = loadLedgers(opts, "ithaca-fleet")[0];
-      const expected = renderLedgerTables(computeClient(ledger, opts.feeTolerance, AS_OF), ledger.payments);
+      const expected = renderLedgerTables(
+        computeClient(ledger, opts.feeTolerance, AS_OF),
+        ledger.payments,
+      );
       expect(expected.length).toBeGreaterThan(0);
       expect(readGeneratedRegion(body, "finance")).toBe(expected);
 
@@ -153,7 +163,10 @@ describe("the generated region (#403)", () => {
       const before = statSync(path);
       expect(syncFiles(opts, AS_OF).files).toEqual([]);
       const after = statSync(path);
-      expect({ ino: after.ino, mtimeMs: after.mtimeMs }).toEqual({ ino: before.ino, mtimeMs: before.mtimeMs });
+      expect({ ino: after.ino, mtimeMs: after.mtimeMs }).toEqual({
+        ino: before.ino,
+        mtimeMs: before.mtimeMs,
+      });
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -171,28 +184,49 @@ describe("the generated region (#403)", () => {
           .replace("client: ithaca-fleet", `client: "ithaca-fleet\\n${CLOSE}\\n(x)"`)
           .replace("number: 2026-ithaca-fleet-01", 'number: "2026-ithaca|01"')
           .replace("invoice: 2026-ithaca-fleet-01", 'invoice: "2026-ithaca|01"')
-          .replace("method: wire", `method: "wire\\n${CLOSE}\\nrest"`)
+          .replace("method: wire", `method: "wire\\n${CLOSE}\\nrest"`),
       );
       const dashboard = join(root, "clients/_index.md");
-      writeFileSync(dashboard, "---\ntype: index\ntitle: Clients\nupdated: 2026-01-01\n---\n\n# Clients\n");
+      writeFileSync(
+        dashboard,
+        "---\ntype: index\ntitle: Clients\nupdated: 2026-01-01\n---\n\n# Clients\n",
+      );
       const opts = { ...OPTS, root };
 
       expect(syncFiles(opts, AS_OF).files.sort()).toContain("clients/ithaca-fleet/ledger.md");
       for (const path of [ledger, dashboard]) {
         const text = readFileSync(path, "utf8");
-        const markerLines = text.split("\n").filter((line) => line.trim().startsWith("<!--") && line.includes("brain:generated:finance"));
-        expect({ path, markerLines }).toEqual({ path, markerLines: ["<!-- brain:generated:finance -->", CLOSE] });
+        const markerLines = text
+          .split("\n")
+          .filter(
+            (line) => line.trim().startsWith("<!--") && line.includes("brain:generated:finance"),
+          );
+        expect({ path, markerLines }).toEqual({
+          path,
+          markerLines: ["<!-- brain:generated:finance -->", CLOSE],
+        });
         const region = readGeneratedRegion(text, "finance")!;
         // Every table row is still one line with its own cells.
         const rows = region.split("\n").filter((line) => line.startsWith("|"));
         expect(rows.length).toBeGreaterThan(0);
-        expect({ path, unclosedRows: rows.filter((row) => !row.endsWith("|")) }).toEqual({ path, unclosedRows: [] });
+        expect({ path, unclosedRows: rows.filter((row) => !row.endsWith("|")) }).toEqual({
+          path,
+          unclosedRows: [],
+        });
       }
-      expect(readGeneratedRegion(readFileSync(ledger, "utf8"), "finance")).toContain("wire &lt;!-- /brain:generated:finance --> rest");
-      expect(readGeneratedRegion(readFileSync(ledger, "utf8"), "finance")).toContain("| 2026-ithaca\\|01 |");
-      expect(readGeneratedRegion(readFileSync(dashboard, "utf8"), "finance")).toContain("Ithaca \\| Fleet &lt;!--");
+      expect(readGeneratedRegion(readFileSync(ledger, "utf8"), "finance")).toContain(
+        "wire &lt;!-- /brain:generated:finance --> rest",
+      );
+      expect(readGeneratedRegion(readFileSync(ledger, "utf8"), "finance")).toContain(
+        "| 2026-ithaca\\|01 |",
+      );
+      expect(readGeneratedRegion(readFileSync(dashboard, "utf8"), "finance")).toContain(
+        "Ithaca \\| Fleet &lt;!--",
+      );
       // The client directory is a link destination: percent-encoded, not escaped.
-      expect(readGeneratedRegion(readFileSync(dashboard, "utf8"), "finance")).toContain("](ithaca-fleet%0A%3C!--%20%2Fbrain%3Agenerated%3Afinance%20--%3E%0A(x)/)");
+      expect(readGeneratedRegion(readFileSync(dashboard, "utf8"), "finance")).toContain(
+        "](ithaca-fleet%0A%3C!--%20%2Fbrain%3Agenerated%3Afinance%20--%3E%0A(x)/)",
+      );
       // A second sync reads its own output back and writes nothing.
       expect(syncFiles(opts, AS_OF).files).toEqual([]);
     } finally {
@@ -206,12 +240,18 @@ describe("sync and its hygiene check share one plan (#4718)", () => {
   function staleCopy(): string {
     const root = mkdtempSync(join(tmpdir(), "finance-plan-"));
     cpSync(resolve(import.meta.dir, "fixtures"), root, { recursive: true });
-    writeFileSync(join(root, "clients/_index.md"), "---\ntitle: Clients\ntype: index\n---\n\n# Clients\n");
+    writeFileSync(
+      join(root, "clients/_index.md"),
+      "---\ntitle: Clients\ntype: index\n---\n\n# Clients\n",
+    );
     syncFiles({ ...OPTS, root }, AS_OF);
     for (const path of ["clients/ithaca-shipwrights/ledger.md", "clients/_index.md"]) {
       const file = join(root, path);
       const source = readFileSync(file, "utf8");
-      const stale = source.replace(/(<!-- brain:generated:[a-z-]+ -->)[\s\S]*?(<!-- \/brain:generated:)/, "$1\nstale\n$2");
+      const stale = source.replace(
+        /(<!-- brain:generated:[a-z-]+ -->)[\s\S]*?(<!-- \/brain:generated:)/,
+        "$1\nstale\n$2",
+      );
       expect(stale).not.toBe(source);
       writeFileSync(file, stale);
     }
@@ -220,7 +260,8 @@ describe("sync and its hygiene check share one plan (#4718)", () => {
 
   test("checkSync lists exactly what syncFiles writes, and nothing after it", () => {
     const expected = ["clients/ithaca-shipwrights/ledger.md", "clients/_index.md"];
-    const checked = staleCopy(), synced = staleCopy();
+    const checked = staleCopy(),
+      synced = staleCopy();
     try {
       expect(checkSync({ ...OPTS, root: checked }, AS_OF)).toEqual(expected);
       expect(syncFiles({ ...OPTS, root: synced }, AS_OF).files).toEqual(expected);

@@ -184,9 +184,10 @@ function insertDoc(db: Database, d: DocRow): number {
       "hash-" + d.path,
       "markdown",
       "2026-01-01",
-    ]
+    ],
   );
-  const id = (db.prepare("SELECT id FROM documents WHERE path = ?").get(d.path) as { id: number }).id;
+  const id = (db.prepare("SELECT id FROM documents WHERE path = ?").get(d.path) as { id: number })
+    .id;
   for (const tag of d.tags ?? []) {
     db.run("INSERT OR IGNORE INTO tags (name) VALUES (?)", [tag]);
     const tagId = (db.prepare("SELECT id FROM tags WHERE name = ?").get(tag) as { id: number }).id;
@@ -199,7 +200,7 @@ function insertChunk(db: Database, documentId: number, index: number): void {
   db.run(
     `INSERT INTO chunks (document_id, chunk_index, heading, content, token_estimate)
      VALUES (?, ?, ?, ?, ?)`,
-    [documentId, index, "Heading", "body", 10]
+    [documentId, index, "Heading", "body", 10],
   );
 }
 
@@ -288,10 +289,20 @@ describe("untagged count", () => {
   test("counts non-archived markdown documents with no tags", async () => {
     const root = tempDir();
     const db = openDatabase(":memory:");
-    insertDoc(db, { path: "health/tagged.md", type: "health", updated: "2026-06-20", tags: ["knee"] });
+    insertDoc(db, {
+      path: "health/tagged.md",
+      type: "health",
+      updated: "2026-06-20",
+      tags: ["knee"],
+    });
     insertDoc(db, { path: "health/bare.md", type: "health", updated: "2026-06-20" });
     // Archived documents are out of the health read, as they are for staleness.
-    insertDoc(db, { path: "health/old.md", type: "health", updated: "2026-06-20", status: "archived" });
+    insertDoc(db, {
+      path: "health/old.md",
+      type: "health",
+      updated: "2026-06-20",
+      status: "archived",
+    });
 
     const stats = await collectStats(db, {
       root,
@@ -384,7 +395,7 @@ class NoExtensionDatabase extends Database {
 /** Collect with console.warn captured, so a test can say what reached stderr. */
 async function collectCapturingWarnings(
   db: Database,
-  opts: Parameters<typeof collectStats>[1]
+  opts: Parameters<typeof collectStats>[1],
 ): Promise<{ stats: Awaited<ReturnType<typeof collectStats>>; warnings: string[] }> {
   const warnings: string[] = [];
   const original = console.warn;
@@ -408,7 +419,9 @@ describe("vectors are read through the shared loadVecSupport", () => {
     insertChunk(writer, id, 0);
     const { load } = await import("sqlite-vec");
     load(writer);
-    writer.run("CREATE VIRTUAL TABLE vec_chunks USING vec0(chunk_id INTEGER PRIMARY KEY, embedding float[4])");
+    writer.run(
+      "CREATE VIRTUAL TABLE vec_chunks USING vec0(chunk_id INTEGER PRIMARY KEY, embedding float[4])",
+    );
     const chunkId = (writer.prepare("SELECT id FROM chunks LIMIT 1").get() as { id: number }).id;
     writer.run("INSERT INTO vec_chunks(chunk_id, embedding) VALUES (?, ?)", [
       chunkId,
@@ -430,9 +443,7 @@ describe("vectors are read through the shared loadVecSupport", () => {
     // A vector sits in that table. 0 here would read exactly like a brain
     // holding none, so the count that could not be taken is null (#169).
     expect(stats.embeddings).toBeNull();
-    expect(warnings).toEqual([
-      "sqlite-vec not available: extension loading refused by the test",
-    ]);
+    expect(warnings).toEqual(["sqlite-vec not available: extension loading refused by the test"]);
     expect(db.loadAttempts).toBe(1);
     db.close();
   });
@@ -449,7 +460,9 @@ describe("vectors are read through the shared loadVecSupport", () => {
     insertChunk(writer, id, 0);
     const { load } = await import("sqlite-vec");
     load(writer);
-    writer.run("CREATE VIRTUAL TABLE vec_chunks USING vec0(chunk_id INTEGER PRIMARY KEY, embedding float[4])");
+    writer.run(
+      "CREATE VIRTUAL TABLE vec_chunks USING vec0(chunk_id INTEGER PRIMARY KEY, embedding float[4])",
+    );
     const chunkId = (writer.prepare("SELECT id FROM chunks LIMIT 1").get() as { id: number }).id;
     writer.run("INSERT INTO vec_chunks(chunk_id, embedding) VALUES (?, ?)", [
       chunkId,
@@ -464,7 +477,9 @@ describe("vectors are read through the shared loadVecSupport", () => {
     try {
       load(db);
       // Staged as claimed: the extension is loaded and the count really throws.
-      expect(() => db.prepare("SELECT COUNT(*) AS c FROM vec_chunks").get()).toThrow(/vec_chunks_rowids/);
+      expect(() => db.prepare("SELECT COUNT(*) AS c FROM vec_chunks").get()).toThrow(
+        /vec_chunks_rowids/,
+      );
 
       const { stats, warnings } = await collectCapturingWarnings(db, {
         root,
@@ -531,7 +546,9 @@ describe("counting vectors never migrates the index", () => {
     // the current schema carries, and no vec_distance_metric in meta.
     const { load } = await import("sqlite-vec");
     load(db);
-    db.run("CREATE VIRTUAL TABLE vec_chunks USING vec0(chunk_id INTEGER PRIMARY KEY, embedding float[4])");
+    db.run(
+      "CREATE VIRTUAL TABLE vec_chunks USING vec0(chunk_id INTEGER PRIMARY KEY, embedding float[4])",
+    );
     const chunkId = (db.prepare("SELECT id FROM chunks LIMIT 1").get() as { id: number }).id;
     db.run("INSERT INTO vec_chunks(chunk_id, embedding) VALUES (?, ?)", [
       chunkId,
@@ -555,8 +572,11 @@ describe("counting vectors never migrates the index", () => {
     // The vector survived, and so did the table it was in.
     expect((db.prepare("SELECT COUNT(*) as c FROM vec_chunks").get() as { c: number }).c).toBe(1);
     expect(
-      (db.prepare("SELECT sql FROM sqlite_master WHERE name = 'vec_chunks'").get() as { sql: string })
-        .sql
+      (
+        db.prepare("SELECT sql FROM sqlite_master WHERE name = 'vec_chunks'").get() as {
+          sql: string;
+        }
+      ).sql,
     ).toBe(schemaBefore);
     db.close();
   });
@@ -608,9 +628,12 @@ describe("size figures", () => {
         "skipme/a.md": 4,
         "skipme/sub/b.md": 8,
       };
-      for (const [file, size] of Object.entries(files)) writeFileSync(join(root, file), "x".repeat(size));
+      for (const [file, size] of Object.entries(files))
+        writeFileSync(join(root, file), "x".repeat(size));
 
-      const taxonomy = buildTaxonomy({ user: brainConfigSchema.parse({ exclude: { dirs: [entry] } }) });
+      const taxonomy = buildTaxonomy({
+        user: brainConfigSchema.parse({ exclude: { dirs: [entry] } }),
+      });
       const perFile = Object.entries(files).filter(([file]) => !taxonomy.isExcludedPath(file));
       const expected = {
         files: perFile.length,
@@ -680,11 +703,11 @@ describe("size figures", () => {
     const root = tempDir();
     for (const dir of [
       "notes/deep/a",
-      "logs/x",         // core default exclude
+      "logs/x", // core default exclude
       "node_modules/p", // core default exclude
-      "attic/y",        // user dir exclude
-      "docs/private",   // user SEGMENT exclude, below a kept directory
-      ".git/objects",   // dot directory
+      "attic/y", // user dir exclude
+      "docs/private", // user SEGMENT exclude, below a kept directory
+      ".git/objects", // dot directory
     ]) {
       mkdirSync(join(root, dir), { recursive: true });
     }
@@ -698,10 +721,10 @@ describe("size figures", () => {
       "docs/keep.md",
       "docs/private/drop.md",
       ".git/objects/drop",
-      ".hidden.md",     // dot file
-      "README.md",      // core default `files` exclude
-      "CLAUDE.md",      // likewise
-      "AGENTS.md",      // likewise
+      ".hidden.md", // dot file
+      "README.md", // core default `files` exclude
+      "CLAUDE.md", // likewise
+      "AGENTS.md", // likewise
     ]) {
       writeFileSync(join(root, file), body);
     }
@@ -757,31 +780,34 @@ describe("size figures", () => {
     }
   });
 
-  testUnlessRoot("an unreadable WANTED directory makes the corpus figure absent, not short", async () => {
-    const root = tempDir();
-    mkdirSync(join(root, "notes/locked"), { recursive: true });
-    writeFileSync(join(root, "notes/keep.md"), "x".repeat(70));
-    writeFileSync(join(root, "notes/locked/more.md"), "y".repeat(500));
-    chmodSync(join(root, "notes/locked"), 0o000);
+  testUnlessRoot(
+    "an unreadable WANTED directory makes the corpus figure absent, not short",
+    async () => {
+      const root = tempDir();
+      mkdirSync(join(root, "notes/locked"), { recursive: true });
+      writeFileSync(join(root, "notes/keep.md"), "x".repeat(70));
+      writeFileSync(join(root, "notes/locked/more.md"), "y".repeat(500));
+      chmodSync(join(root, "notes/locked"), 0o000);
 
-    const db = openDatabase(":memory:");
-    try {
-      const stats = await collectStats(db, {
-        root,
-        dbPath: join(root, ".brain-index", "brain.db"),
-        taxonomy: taxonomyWith(),
-        config: null,
-        now: NOW,
-      });
-      // 70 bytes would be a wrong answer stated confidently.
-      expect(stats.size.corpus).toBeNull();
-      // And the command still produced everything else.
-      expect(stats.size.db.tables.documents).toBe(0);
-    } finally {
-      chmodSync(join(root, "notes/locked"), 0o755);
-      db.close();
-    }
-  });
+      const db = openDatabase(":memory:");
+      try {
+        const stats = await collectStats(db, {
+          root,
+          dbPath: join(root, ".brain-index", "brain.db"),
+          taxonomy: taxonomyWith(),
+          config: null,
+          now: NOW,
+        });
+        // 70 bytes would be a wrong answer stated confidently.
+        expect(stats.size.corpus).toBeNull();
+        // And the command still produced everything else.
+        expect(stats.size.db.tables.documents).toBe(0);
+      } finally {
+        chmodSync(join(root, "notes/locked"), 0o755);
+        db.close();
+      }
+    },
+  );
 
   test("free space is absent, not 0, when the platform call fails", async () => {
     const root = tempDir();
@@ -818,7 +844,8 @@ describe("the stats config block", () => {
   test("validates, and an unknown key inside it is rejected", () => {
     expect(brainConfigSchema.safeParse({ stats: { coverageFloor: 0.5 } }).success).toBe(true);
     expect(
-      brainConfigSchema.safeParse({ stats: { coverageFloor: 0.5, brokenLinkCeiling: 0.2 } }).success
+      brainConfigSchema.safeParse({ stats: { coverageFloor: 0.5, brokenLinkCeiling: 0.2 } })
+        .success,
     ).toBe(true);
     // .strict() — a typo must not be silently ignored.
     expect(brainConfigSchema.safeParse({ stats: { coverageFlor: 0.5 } }).success).toBe(false);
@@ -829,9 +856,11 @@ describe("the stats config block", () => {
 
   test("the documented defaults apply when the block is missing", () => {
     expect(resolveStatsThresholds(null)).toEqual(DOCUMENTED_STATS_THRESHOLDS);
-    expect(resolveStatsThresholds(brainConfigSchema.parse({}))).toEqual(DOCUMENTED_STATS_THRESHOLDS);
+    expect(resolveStatsThresholds(brainConfigSchema.parse({}))).toEqual(
+      DOCUMENTED_STATS_THRESHOLDS,
+    );
     expect(resolveStatsThresholds(brainConfigSchema.parse({ stats: {} }))).toEqual(
-      DOCUMENTED_STATS_THRESHOLDS
+      DOCUMENTED_STATS_THRESHOLDS,
     );
   });
 
@@ -867,7 +896,7 @@ describe("the stats config block", () => {
     });
     expect(stats.health.thresholds.coverageFloor).toBe(0.5);
     expect(stats.health.thresholds.brokenLinkCeiling).toBe(
-      DOCUMENTED_STATS_THRESHOLDS.brokenLinkCeiling
+      DOCUMENTED_STATS_THRESHOLDS.brokenLinkCeiling,
     );
     db.close();
   });

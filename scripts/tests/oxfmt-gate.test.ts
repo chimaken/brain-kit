@@ -1,7 +1,7 @@
 /**
- * The Stage 2 gate checks listed workspace sources and repository tooling
- * outside its named exclusions (#5233). Use the pinned formatter to test
- * selection, diagnostics and writes.
+ * The staged gate checks listed files in enrolled workspace packages and
+ * repository tooling outside its named exclusions (#5233). Use the pinned
+ * formatter to test selection, diagnostics and writes.
  */
 import { afterAll, expect, test } from "bun:test";
 import {
@@ -44,14 +44,20 @@ function fixtureRepo({ gitTree = true } = {}): string {
   return dir;
 }
 
-test("oxfmtFiles enrolls listed JS/TS workspace sources and tooling except named exclusions", () => {
+test("oxfmtFiles enrolls listed JS/TS from the enabled workspace packages and tooling", () => {
   const excluded = OXFMT_EXCLUSIONS.map((entry) => new Bun.Glob(entry.pattern));
-  const inScope = (file: string): boolean =>
-    /^(?:packages\/[^/]+\/src|scripts|tests|experiments|website|evals|template)\//.test(file) &&
-    EXTENSIONS.includes(extname(file)) &&
-    !excluded.some((glob) => glob.match(file));
+  const inScope = (file: string): boolean => {
+    const workspace = /^packages\/([^/]+)\//.exec(file)?.[1];
+    const enrolled = workspace
+      ? /^packages\/[^/]+\/src\//.test(file) ||
+        (workspace !== "ui-react" && workspace !== "ui-server")
+      : /^(?:scripts|tests|experiments|website|evals|template)\//.test(file);
+    return (
+      enrolled && EXTENSIONS.includes(extname(file)) && !excluded.some((glob) => glob.match(file))
+    );
+  };
   const expected = listTree(ROOT, { includeLinks: inScope }).filter(inScope);
-  expect(oxfmtFiles(ROOT), "ALL_LISTED_SOURCES_AND_TOOLS_ENROLLED").toEqual(expected);
+  expect(oxfmtFiles(ROOT), "ALL_ENABLED_WORKSPACE_JS_TS_FILES_ENROLLED").toEqual(expected);
 });
 
 test("each named exclusion explains why the gate leaves it alone", () => {

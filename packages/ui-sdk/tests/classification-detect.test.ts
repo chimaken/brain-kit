@@ -42,13 +42,14 @@ describe("detectCandidates", () => {
     const [table] = detectCandidates("| a | b |\n|---|---|\n| 1 |\n| 2 | 3 | 4 |");
     expect(table?.kind).toBe("table");
     if (table?.kind !== "table") return;
-    expect(table.rows).toEqual([["1", ""], ["2", "3"]]);
+    expect(table.rows).toEqual([
+      ["1", ""],
+      ["2", "3"],
+    ]);
   });
 
   test("a table with a link in a cell stays markdown: the kit's cells hold strings", () => {
-    expect(
-      detectCandidates("| a | b |\n|---|---|\n| [x](https://example.test) | 1 |")
-    ).toEqual([]);
+    expect(detectCandidates("| a | b |\n|---|---|\n| [x](https://example.test) | 1 |")).toEqual([]);
     expect(detectCandidates("| a | b |\n|---|---|\n| ![x](a.png) | 1 |")).toEqual([]);
   });
 
@@ -64,7 +65,8 @@ describe("detectCandidates", () => {
   });
 
   test("an ordered list keeps the first paragraph as title and the rest as detail", () => {
-    const text = "1. String the bow\n\n   Only Odysseus can.\n\n2. Shoot through the axes\n3. Reveal yourself";
+    const text =
+      "1. String the bow\n\n   Only Odysseus can.\n\n2. Shoot through the axes\n3. Reveal yourself";
     const [list] = detectCandidates(text);
     expect(list?.kind).toBe("ordered_list");
     if (list?.kind !== "ordered_list") return;
@@ -91,7 +93,7 @@ describe("detectCandidates", () => {
 
   test("a bullet list whose items open with times is a timed list", () => {
     const [list] = detectCandidates(
-      "- 09:40 — Sail from Aeolia\n- 18:15 Open the bag\n- Tue 12 · Wash up on Aeaea"
+      "- 09:40 — Sail from Aeolia\n- 18:15 Open the bag\n- Tue 12 · Wash up on Aeaea",
     );
     expect(list?.kind).toBe("timed_list");
     if (list?.kind !== "timed_list") return;
@@ -135,7 +137,8 @@ describe("detectCandidates", () => {
   });
 
   test("a blockquote is a quote candidate, and a trailing attribution joins its span", () => {
-    const text = "> Sing to me of the man, Muse.\n\n— Homer, Odyssey, Book 1\n\nThat is the opening.";
+    const text =
+      "> Sing to me of the man, Muse.\n\n— Homer, Odyssey, Book 1\n\nThat is the opening.";
     const [quote] = detectCandidates(text);
     expect(quote?.kind).toBe("blockquote");
     if (quote?.kind !== "blockquote") return;
@@ -196,7 +199,9 @@ describe("detectCandidates", () => {
   });
 
   test("a value that opens like a block still reads as the text after its key", () => {
-    const [run] = detectCandidates("**Rank:** #1\n**Step:** 1. Row\n**Rule:** ---\n**Ref:** [a]: b\n**Aside:** > far");
+    const [run] = detectCandidates(
+      "**Rank:** #1\n**Step:** 1. Row\n**Rule:** ---\n**Ref:** [a]: b\n**Aside:** > far",
+    );
     if (run?.kind !== "kv_run") throw new Error("expected kv_run");
     expect(run.rows.map((row) => row.v)).toEqual(["#1", "1. Row", "---", "[a]: b", "> far"]);
   });
@@ -217,9 +222,18 @@ describe("detectCandidates", () => {
     // The trailing space is inside the address, so trimming the line ends the
     // value inside it.
     const site = "[https://ithaca.example/ ](<https://ithaca.example/ >)";
-    expect(rows(`**Name:** Odysseus\n**Site:** ${site}`)[1]).toEqual({ k: "Site", v: "https://ithaca.example/" });
-    expect(rows(`- **Name:** Odysseus\n- **Site:** ${site}`)[1]).toEqual({ k: "Site", v: "https://ithaca.example/" });
-    expect(rows(`**Name:** Odysseus\n**Site:** go ${site}`)[1]).toEqual({ k: "Site", v: "go https://ithaca.example/" });
+    expect(rows(`**Name:** Odysseus\n**Site:** ${site}`)[1]).toEqual({
+      k: "Site",
+      v: "https://ithaca.example/",
+    });
+    expect(rows(`- **Name:** Odysseus\n- **Site:** ${site}`)[1]).toEqual({
+      k: "Site",
+      v: "https://ithaca.example/",
+    });
+    expect(rows(`**Name:** Odysseus\n**Site:** go ${site}`)[1]).toEqual({
+      k: "Site",
+      v: "go https://ithaca.example/",
+    });
     // The key is inside the address, so the value starts inside it.
     expect(rows("[Key: value](<Key: value>)\nShips: 12")).toEqual([
       { k: "Key", v: "value" },
@@ -243,7 +257,7 @@ describe("detectCandidates", () => {
     const steps = (rows: number, bullet: string) => {
       const text = Array.from(
         { length: rows },
-        (_, i) => `${bullet}**Key:** https://ithaca.example/${i} **600** &amp; more`
+        (_, i) => `${bullet}**Key:** https://ithaca.example/${i} **600** &amp; more`,
       ).join("\n");
       kvReadSteps.count = 0;
       kvReadSteps.counting = true;
@@ -272,7 +286,9 @@ describe("detectCandidates", () => {
   });
 
   test("a run of facts about one person is a key-value candidate, and a bare address on it reads as the address", () => {
-    const [run] = detectCandidates("**Name:** Odysseus\n**Role:** King of Ithaca\n**Last seen:** Ogygia");
+    const [run] = detectCandidates(
+      "**Name:** Odysseus\n**Role:** King of Ithaca\n**Last seen:** Ogygia",
+    );
     expect(run?.kind).toBe("kv_run");
     if (run?.kind !== "kv_run") return;
     expect(run.rows[0]).toEqual({ k: "Name", v: "Odysseus" });
@@ -296,23 +312,39 @@ describe("detectCandidates", () => {
     };
     expect(valueOf("**Herald:** eurybates@ithaca.example")).toBe("eurybates@ithaca.example");
     expect(valueOf("**Herald:** <eurybates@ithaca.example>")).toBe("eurybates@ithaca.example");
-    expect(valueOf("**Herald:** <mailto:eurybates@ithaca.example>")).toBe("eurybates@ithaca.example");
+    expect(valueOf("**Herald:** <mailto:eurybates@ithaca.example>")).toBe(
+      "eurybates@ithaca.example",
+    );
     expect(valueOf("**Herald:** mailto:eurybates@ithaca.example")).toBe("eurybates@ithaca.example");
     expect(valueOf("**Herald:** [eurybates@ithaca.example](mailto:eurybates@ithaca.example)")).toBe(
-      "eurybates@ithaca.example"
+      "eurybates@ithaca.example",
     );
     // The scheme is matched in the source: an escaped or entity-encoded one is
     // the author's text, not a scheme, so it stays, and reads decoded as any
     // other text in a value does (#236).
-    expect(valueOf("**Herald:** mailto&#58;eurybates@ithaca.example")).toBe("mailto:eurybates@ithaca.example");
-    expect(valueOf("**Herald:** mailto\\:eurybates@ithaca.example")).toBe("mailto:eurybates@ithaca.example");
-    expect(valueOf("**Site:** https://ithaca.example/palace")).toBe("https://ithaca.example/palace");
-    expect(valueOf("**Site:** <https://ithaca.example/palace>")).toBe("https://ithaca.example/palace");
-    expect(valueOf("**Site:** see https://ithaca.example/palace first")).toBe("see https://ithaca.example/palace first");
+    expect(valueOf("**Herald:** mailto&#58;eurybates@ithaca.example")).toBe(
+      "mailto:eurybates@ithaca.example",
+    );
+    expect(valueOf("**Herald:** mailto\\:eurybates@ithaca.example")).toBe(
+      "mailto:eurybates@ithaca.example",
+    );
+    expect(valueOf("**Site:** https://ithaca.example/palace")).toBe(
+      "https://ithaca.example/palace",
+    );
+    expect(valueOf("**Site:** <https://ithaca.example/palace>")).toBe(
+      "https://ithaca.example/palace",
+    );
+    expect(valueOf("**Site:** see https://ithaca.example/palace first")).toBe(
+      "see https://ithaca.example/palace first",
+    );
     // `mailto:` is a scheme only as a word of its own: the tail of another
     // word is the author's text and stays.
-    expect(valueOf("**Herald:** notmailto:eurybates@ithaca.example")).toBe("notmailto:eurybates@ithaca.example");
-    expect(valueOf("**Herald:** (mailto:eurybates@ithaca.example)")).toBe("(eurybates@ithaca.example)");
+    expect(valueOf("**Herald:** notmailto:eurybates@ithaca.example")).toBe(
+      "notmailto:eurybates@ithaca.example",
+    );
+    expect(valueOf("**Herald:** (mailto:eurybates@ithaca.example)")).toBe(
+      "(eurybates@ithaca.example)",
+    );
     const [quote] = detectCandidates("> **not**mailto:eurybates@ithaca.example");
     expect(quote?.kind === "blockquote" && quote.text).toBe("notmailto:eurybates@ithaca.example");
     const [first] = detectCandidates("> mailto:eurybates@ithaca.example");
@@ -325,31 +357,51 @@ describe("detectCandidates", () => {
       const [q] = detectCandidates(text);
       return q?.kind === "blockquote" ? q.text : null;
     };
-    expect(quoted("> mailto: notmailto:eurybates@ithaca.example")).toBe("mailto: notmailto:eurybates@ithaca.example");
-    expect(quoted("> mailto:\n> notmailto:eurybates@ithaca.example")).toBe("mailto: notmailto:eurybates@ithaca.example");
-    expect(quoted("> not**mailto:eurybates@ithaca.example**")).toBe("notmailto:eurybates@ithaca.example");
+    expect(quoted("> mailto: notmailto:eurybates@ithaca.example")).toBe(
+      "mailto: notmailto:eurybates@ithaca.example",
+    );
+    expect(quoted("> mailto:\n> notmailto:eurybates@ithaca.example")).toBe(
+      "mailto: notmailto:eurybates@ithaca.example",
+    );
+    expect(quoted("> not**mailto:eurybates@ithaca.example**")).toBe(
+      "notmailto:eurybates@ithaca.example",
+    );
     expect(quoted("> `(`mailto:eurybates@ithaca.example")).toBe("(eurybates@ithaca.example");
-    expect(quoted("> `not`mailto:eurybates@ithaca.example")).toBe("notmailto:eurybates@ithaca.example");
+    expect(quoted("> `not`mailto:eurybates@ithaca.example")).toBe(
+      "notmailto:eurybates@ithaca.example",
+    );
     // A letter outside the Basic Multilingual Plane is still one letter.
-    expect(quoted("> \u{1D49C}mailto:eurybates@ithaca.example")).toBe("\u{1D49C}mailto:eurybates@ithaca.example");
+    expect(quoted("> \u{1D49C}mailto:eurybates@ithaca.example")).toBe(
+      "\u{1D49C}mailto:eurybates@ithaca.example",
+    );
     // So it is when it arrives from another node: emphasis, a code span, or
     // a flattened address.
-    expect(quoted("> **\u{1D49C}**mailto:eurybates@ithaca.example")).toBe("\u{1D49C}mailto:eurybates@ithaca.example");
-    expect(quoted("> `\u{1D49C}`mailto:eurybates@ithaca.example")).toBe("\u{1D49C}mailto:eurybates@ithaca.example");
+    expect(quoted("> **\u{1D49C}**mailto:eurybates@ithaca.example")).toBe(
+      "\u{1D49C}mailto:eurybates@ithaca.example",
+    );
+    expect(quoted("> `\u{1D49C}`mailto:eurybates@ithaca.example")).toBe(
+      "\u{1D49C}mailto:eurybates@ithaca.example",
+    );
     expect(
-      quoted("> [https://ithaca.example/\u{1D49C}](https://ithaca.example/\u{1D49C})**mailto:eurybates@ithaca.example**")
+      quoted(
+        "> [https://ithaca.example/\u{1D49C}](https://ithaca.example/\u{1D49C})**mailto:eurybates@ithaca.example**",
+      ),
     ).toBe("https://ithaca.example/\u{1D49C}mailto:eurybates@ithaca.example");
     // A flattened address before it counts by its own last character.
-    expect(quoted("> [a@ithaca.example](mailto:a@ithaca.example)**mailto:eurybates@ithaca.example**")).toBe(
-      "a@ithaca.examplemailto:eurybates@ithaca.example"
-    );
-    expect(quoted("> [https://ithaca.example/](https://ithaca.example/)**mailto:eurybates@ithaca.example**")).toBe(
-      "https://ithaca.example/eurybates@ithaca.example"
-    );
+    expect(
+      quoted("> [a@ithaca.example](mailto:a@ithaca.example)**mailto:eurybates@ithaca.example**"),
+    ).toBe("a@ithaca.examplemailto:eurybates@ithaca.example");
+    expect(
+      quoted(
+        "> [https://ithaca.example/](https://ithaca.example/)**mailto:eurybates@ithaca.example**",
+      ),
+    ).toBe("https://ithaca.example/eurybates@ithaca.example");
     // (A hard break reads as a space, so the address keeps its own word.)
     expect(quoted("> Write to\\\n> mailto:eurybates@ithaca.example")).not.toContain("mailto:");
     // A bullet list of key lines reads its values the same way.
-    const [list] = detectCandidates("- **Name:** Odysseus\n- **Herald:** <eurybates@ithaca.example>");
+    const [list] = detectCandidates(
+      "- **Name:** Odysseus\n- **Herald:** <eurybates@ithaca.example>",
+    );
     if (list?.kind !== "kv_run") throw new Error("expected kv_run");
     expect(list.rows[1]).toEqual({ k: "Herald", v: "eurybates@ithaca.example" });
   });
@@ -360,16 +412,32 @@ describe("detectCandidates", () => {
     expect(run("**Herald:** [Eurybates](mailto:eurybates@ithaca.example)")).toEqual([]);
     expect(run("**Site:** [the palace](https://ithaca.example/palace)")).toEqual([]);
     // A title would be dropped, and so would an image inside the link.
-    expect(run('**Site:** [https://ithaca.example](https://ithaca.example "The palace")')).toEqual([]);
-    expect(run("**Site:** [![https://ithaca.example](https://ithaca.example/a.png)](https://ithaca.example)")).toEqual([]);
+    expect(run('**Site:** [https://ithaca.example](https://ithaca.example "The palace")')).toEqual(
+      [],
+    );
     expect(
-      run("**Site:** [![https://ithaca.example][pic]](https://ithaca.example)\n\n[pic]: https://ithaca.example/a.png")
+      run(
+        "**Site:** [![https://ithaca.example](https://ithaca.example/a.png)](https://ithaca.example)",
+      ),
+    ).toEqual([]);
+    expect(
+      run(
+        "**Site:** [![https://ithaca.example][pic]](https://ithaca.example)\n\n[pic]: https://ithaca.example/a.png",
+      ),
     ).toEqual([]);
     // A reference-style link, image or footnote loses its target just as an
     // inline one does, and an address beside it must not let it through
     // (#220): before #167 the address kept the run out, now nothing else did.
-    expect(run("**Site:** [the palace][p] or eurybates@ithaca.example\n\n[p]: https://ithaca.example/palace")).toEqual([]);
-    expect(run("**Crest:** ![the owl][owl] eurybates@ithaca.example\n\n[owl]: https://ithaca.example/owl.png")).toEqual([]);
+    expect(
+      run(
+        "**Site:** [the palace][p] or eurybates@ithaca.example\n\n[p]: https://ithaca.example/palace",
+      ),
+    ).toEqual([]);
+    expect(
+      run(
+        "**Crest:** ![the owl][owl] eurybates@ithaca.example\n\n[owl]: https://ithaca.example/owl.png",
+      ),
+    ).toEqual([]);
     expect(run("**Herald:** eurybates@ithaca.example[^n]\n\n[^n]: Only by day.")).toEqual([]);
     // GFM links `www.` to `http://www.`: the text is not the destination, so
     // by the rule it is not a bare address (#167's ruling is text = target).
@@ -377,11 +445,15 @@ describe("detectCandidates", () => {
   });
 
   test("a bare address flattens in every candidate kind, not only a key-value run", () => {
-    const [table] = detectCandidates("| Who | Reach |\n|---|---|\n| Eurybates | <eurybates@ithaca.example> |");
+    const [table] = detectCandidates(
+      "| Who | Reach |\n|---|---|\n| Eurybates | <eurybates@ithaca.example> |",
+    );
     if (table?.kind !== "table") throw new Error("expected table");
     expect(table.rows).toEqual([["Eurybates", "eurybates@ithaca.example"]]);
 
-    const [steps] = detectCandidates("1. Write to eurybates@ithaca.example\n2. Read https://ithaca.example/palace");
+    const [steps] = detectCandidates(
+      "1. Write to eurybates@ithaca.example\n2. Read https://ithaca.example/palace",
+    );
     if (steps?.kind !== "ordered_list") throw new Error("expected ordered_list");
     expect(steps.items).toEqual([
       { title: "Write to eurybates@ithaca.example" },
@@ -393,10 +465,16 @@ describe("detectCandidates", () => {
     expect(quote.text).toBe("Send word to eurybates@ithaca.example.");
 
     expect(
-      detectCandidates("> Write [the docs][ref] and eurybates@ithaca.example\n\n[ref]: https://ithaca.example")
+      detectCandidates(
+        "> Write [the docs][ref] and eurybates@ithaca.example\n\n[ref]: https://ithaca.example",
+      ),
     ).toEqual([]);
     // And a labelled link still rejects there too.
-    expect(detectCandidates("| Who | Reach |\n|---|---|\n| Eurybates | [write](mailto:eurybates@ithaca.example) |")).toEqual([]);
+    expect(
+      detectCandidates(
+        "| Who | Reach |\n|---|---|\n| Eurybates | [write](mailto:eurybates@ithaca.example) |",
+      ),
+    ).toEqual([]);
   });
 
   test("an address with a backtick in it flattens to the same address in every candidate kind", () => {
@@ -406,8 +484,14 @@ describe("detectCandidates", () => {
     const spellings: Array<[string, string]> = [
       ["<eury`bates@ithaca.example>", "eury`bates@ithaca.example"],
       ["<mailto:eury`bates@ithaca.example>", "eury`bates@ithaca.example"],
-      ["[eury\\`bates@ithaca.example](mailto:eury\\`bates@ithaca.example)", "eury`bates@ithaca.example"],
-      ["[eury&#96;bates@ithaca.example](mailto:eury&#96;bates@ithaca.example)", "eury`bates@ithaca.example"],
+      [
+        "[eury\\`bates@ithaca.example](mailto:eury\\`bates@ithaca.example)",
+        "eury`bates@ithaca.example",
+      ],
+      [
+        "[eury&#96;bates@ithaca.example](mailto:eury&#96;bates@ithaca.example)",
+        "eury`bates@ithaca.example",
+      ],
       ["<https://ithaca.example/a`b>", "https://ithaca.example/a`b"],
       ["https://ithaca.example/a`b", "https://ithaca.example/a`b"],
       // Beside a code span, a backtick pairs only as the parser paired it.

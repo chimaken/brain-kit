@@ -18,8 +18,14 @@ export const dictationThemeStyles: BrowserCommand<[], string> = async () => {
     try {
       const output = resolve(temporary, "consumer.css");
       const manifest = require.resolve("@tailwindcss/cli/package.json");
-      await exec(process.execPath, [resolve(dirname(manifest), "dist/index.mjs"),
-        "-i", resolve("tests/visual/dictation-theme.css"), "-o", output, "--minify"]);
+      await exec(process.execPath, [
+        resolve(dirname(manifest), "dist/index.mjs"),
+        "-i",
+        resolve("tests/visual/dictation-theme.css"),
+        "-o",
+        output,
+        "--minify",
+      ]);
       return await readFile(output, "utf8");
     } finally {
       await rm(temporary, { recursive: true, force: true });
@@ -29,7 +35,10 @@ export const dictationThemeStyles: BrowserCommand<[], string> = async () => {
 };
 
 /** Chromium evaluates the real media query; no matchMedia stub. */
-export const dictationMotion: BrowserCommand<["reduce" | "no-preference"]> = async (ctx, reducedMotion) => {
+export const dictationMotion: BrowserCommand<["reduce" | "no-preference"]> = async (
+  ctx,
+  reducedMotion,
+) => {
   await ctx.page.emulateMedia({ reducedMotion });
 };
 

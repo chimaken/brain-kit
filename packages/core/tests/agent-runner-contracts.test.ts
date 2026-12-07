@@ -103,7 +103,7 @@ test("every built-in agent runner passes the AgentRunner contract suite", async 
       stderr: "pipe",
       // Killed if it outlives this test; the stand-ins exit on their own.
       timeout: 55_000,
-    }
+    },
   );
   const [stdout, stderr, code] = await Promise.all([
     new Response(child.stdout).text(),

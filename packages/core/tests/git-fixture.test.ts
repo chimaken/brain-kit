@@ -20,16 +20,26 @@ beforeEach(() => {
   const home = tempDir("odysseus-hostile-git-");
   const hooks = join(home, "hooks");
   mkdirSync(hooks);
-  writeFileSync(join(hooks, "pre-commit"), "#!/bin/sh\necho 'the suitors refuse this commit' >&2\nexit 1\n");
+  writeFileSync(
+    join(hooks, "pre-commit"),
+    "#!/bin/sh\necho 'the suitors refuse this commit' >&2\nexit 1\n",
+  );
   chmodSync(join(hooks, "pre-commit"), 0o755);
   const config = join(home, "gitconfig");
-  writeFileSync(config, [
-    "[commit]", "\tgpgsign = true",
-    "[tag]", "\tgpgsign = true",
-    "[gpg]", `\tprogram = ${join(home, "no-such-signer")}`,
-    "[core]", `\thooksPath = ${hooks}`,
-    "",
-  ].join("\n"));
+  writeFileSync(
+    config,
+    [
+      "[commit]",
+      "\tgpgsign = true",
+      "[tag]",
+      "\tgpgsign = true",
+      "[gpg]",
+      `\tprogram = ${join(home, "no-such-signer")}`,
+      "[core]",
+      `\thooksPath = ${hooks}`,
+      "",
+    ].join("\n"),
+  );
   process.env.GIT_CONFIG_GLOBAL = config;
 });
 

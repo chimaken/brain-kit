@@ -52,7 +52,10 @@ async function indexWithVector(): Promise<{ path: string; db: Database }> {
   const path = join(tempDir(), "brain.db");
   const db = openDatabase(path, { embeddingDimensions: 4 });
   expect(await migrateVecSchema(db, 4), "VEC_AVAILABLE").toBe(true);
-  db.run("INSERT INTO vec_chunks(chunk_id, embedding, is_archived, doc_type) VALUES (1, ?, 0, 'note')", [VECTOR]);
+  db.run(
+    "INSERT INTO vec_chunks(chunk_id, embedding, is_archived, doc_type) VALUES (1, ?, 0, 'note')",
+    [VECTOR],
+  );
   return { path, db };
 }
 
@@ -74,7 +77,9 @@ test("getMeta is null only for a missing index_metadata table", () => {
     db.run("CREATE TABLE index_metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
     setMeta(db, "vec_schema", "v2-metadata");
     failPrepare(db, /FROM index_metadata/, CORRUPT);
-    expect(() => getMeta(db, "vec_schema"), "GET_META_CORRUPT_PROPAGATES").toThrow("database disk image is malformed");
+    expect(() => getMeta(db, "vec_schema"), "GET_META_CORRUPT_PROPAGATES").toThrow(
+      "database disk image is malformed",
+    );
   } finally {
     db.close();
   }
@@ -120,10 +125,16 @@ test("a corrupt schema_version read fails the open instead of replaying every mi
   const path = join(tempDir(), "brain.db");
   openDatabase(path).close();
   const real = Database.prototype.prepare;
-  const spy = spyOn(Database.prototype, "prepare").mockImplementation(function (this: Database, sql: string, ...rest: unknown[]) {
+  const spy = spyOn(Database.prototype, "prepare").mockImplementation(function (
+    this: Database,
+    sql: string,
+    ...rest: unknown[]
+  ) {
     if (/key = 'schema_version'/.test(sql)) throw CORRUPT();
     return (real as (...args: unknown[]) => unknown).call(this, sql, ...rest);
   } as typeof Database.prototype.prepare);
   restores.push(() => spy.mockRestore());
-  expect(() => openDatabase(path), "SCHEMA_VERSION_CORRUPT_PROPAGATES").toThrow("database disk image is malformed");
+  expect(() => openDatabase(path), "SCHEMA_VERSION_CORRUPT_PROPAGATES").toThrow(
+    "database disk image is malformed",
+  );
 });

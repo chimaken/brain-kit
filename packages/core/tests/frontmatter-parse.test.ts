@@ -18,11 +18,11 @@ import { parseMarkdownFiles } from "../src/lib/indexer/parse";
 import type { IndexRun } from "../src/lib/indexer/types";
 import { cleanup, makeTempBrain } from "./cli-harness";
 
-
 // Every test writes its own bytes: a document another test (or file) already
 // parsed would otherwise decide the outcome through the very cache under test.
 let serial = 0;
-const unique = (label: string) => `${label}-${process.pid}-${++serial}-${Math.random().toString(36).slice(2)}`;
+const unique = (label: string) =>
+  `${label}-${process.pid}-${++serial}-${Math.random().toString(36).slice(2)}`;
 
 function twinDocument(label: string): string {
   return [
@@ -76,9 +76,18 @@ describe("through the real readers and writers, in one process", () => {
     first.data.tags.push("gamma");
     first.data.meta.review.every = 1;
 
-    const [a, b] = parseMarkdownFiles(readerRun([]), ["notes/twin-a.md", "notes/twin-b.md"], new Map()).files;
+    const [a, b] = parseMarkdownFiles(
+      readerRun([]),
+      ["notes/twin-a.md", "notes/twin-b.md"],
+      new Map(),
+    ).files;
     for (const doc of [a, b]) {
-      expect({ path: doc.path, status: doc.data.status, tags: doc.data.tags, review: doc.data.meta.review }).toEqual({
+      expect({
+        path: doc.path,
+        status: doc.data.status,
+        tags: doc.data.tags,
+        review: doc.data.meta.review,
+      }).toEqual({
         path: doc.path,
         status: "active",
         tags: ["alpha", "beta"],
@@ -115,7 +124,11 @@ describe("through the real readers and writers, in one process", () => {
     await archiveDocument(root, "notes/twin-a.md", { db, reindex });
 
     const status = (path: string) =>
-      (db.query("SELECT status FROM documents WHERE path = ?").get(path) as { status: string } | null)?.status;
+      (
+        db.query("SELECT status FROM documents WHERE path = ?").get(path) as {
+          status: string;
+        } | null
+      )?.status;
     expect(status("notes/twin-a.md")).toBe("archived");
     expect(status("notes/twin-b.md")).toBe("active");
     expect(readFileSync(join(root, "notes/twin-b.md"), "utf8")).toBe(raw);

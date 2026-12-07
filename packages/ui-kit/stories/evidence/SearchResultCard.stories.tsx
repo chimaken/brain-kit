@@ -109,7 +109,11 @@ export const Static = meta.story({
 export const LoadingToReady = meta.story({
   parameters: wide,
   render: () => (
-    <Handoff render={(loading) => <SearchResultCard view={loading ? "loading" : "ready"} {...searchHits[0]!} />} />
+    <Handoff
+      render={(loading) => (
+        <SearchResultCard view={loading ? "loading" : "ready"} {...searchHits[0]!} />
+      )}
+    />
   ),
   play: playHandoff,
 });

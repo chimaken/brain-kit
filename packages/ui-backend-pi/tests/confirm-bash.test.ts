@@ -12,7 +12,9 @@ async function constructAndRun(confirmBashPatterns?: readonly ConfirmPatternSour
   const session = (): PiSessionLike => ({
     sessionId: `confirm-${++sessions}`,
     subscribe: () => () => {},
-    prompt: async () => { prompts++; },
+    prompt: async () => {
+      prompts++;
+    },
     abort: async () => {},
     getSessionStats: () => ({ cost: 0 }),
     dispose() {},
@@ -33,7 +35,8 @@ async function constructAndRun(confirmBashPatterns?: readonly ConfirmPatternSour
     // Removing the compiler guard makes this exercise the real turn runner.
     if (backend) {
       await backend.startTurn({
-        prompt: "test", signal: new AbortController().signal,
+        prompt: "test",
+        signal: new AbortController().signal,
         bridge: {
           emit: (frame) => frames.push(frame),
           requestPermission: async () => ({ behavior: "deny", message: "No." }),
@@ -50,7 +53,9 @@ describe("pi confirmation-pattern initialization", () => {
   test("an all-invalid list rejects construction before a session or prompt runs", async () => {
     const result = await constructAndRun(["("]);
     expect(result.constructionError).toBeInstanceOf(Error);
-    expect((result.constructionError as Error).message).toMatch(/confirmBashPatterns.*BRAIN_UI_CONFIRM_BASH/);
+    expect((result.constructionError as Error).message).toMatch(
+      /confirmBashPatterns.*BRAIN_UI_CONFIRM_BASH/,
+    );
     expect(result.sessions).toBe(0);
     expect(result.prompts).toBe(0);
     expect(result.frames).toEqual([]);
@@ -61,14 +66,19 @@ describe("pi confirmation-pattern initialization", () => {
   for (const [name, patterns] of [
     ["missing patterns use defaults", undefined],
     ["explicit [] disables confirmation", []],
-    ["mixed patterns retain their valid entries", ["(", { pattern: "deploy", effect: "ship a build" }]],
+    [
+      "mixed patterns retain their valid entries",
+      ["(", { pattern: "deploy", effect: "ship a build" }],
+    ],
   ] as const) {
     test(`${name} and the scripted runtime runs`, async () => {
       const result = await constructAndRun(patterns);
       expect(result.constructionError).toBeUndefined();
       expect(result.sessions).toBe(1);
       expect(result.prompts).toBe(1);
-      expect(result.frames.find((frame) => frame.type === "result")).toMatchObject({ outcome: "success" });
+      expect(result.frames.find((frame) => frame.type === "result")).toMatchObject({
+        outcome: "success",
+      });
       if (patterns?.length) {
         expect(result.diagnostics.filter((entry) => entry.pattern === "(")).toHaveLength(1);
       }

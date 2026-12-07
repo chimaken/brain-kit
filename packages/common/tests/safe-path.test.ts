@@ -1,5 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 
@@ -16,17 +24,29 @@ describe("isWithin(root, path, rule)", () => {
   // Columns: equality, child, sibling prefix, parent, root `/` (absolute,
   // itself, relative), trailing separator on the root, unnormalised paths.
   const CASES: [string, string][] = [
-    ["/a/b", "/a/b"], ["/a/b", "/a/b/c"], ["/a/b", "/a/bc"], ["/a/b", "/a"],
-    ["/", "/x"], ["/", "/"], ["/", "x"],
-    ["/a/b/", "/a/b/c"], ["/a/b/", "/a/b"],
-    ["/a/b", "/a/b/"], ["/a/b", "/a/b/../c"], ["/a/b", "/a/b/..c"], ["/a/b", "/a/b//c"],
+    ["/a/b", "/a/b"],
+    ["/a/b", "/a/b/c"],
+    ["/a/b", "/a/bc"],
+    ["/a/b", "/a"],
+    ["/", "/x"],
+    ["/", "/"],
+    ["/", "x"],
+    ["/a/b/", "/a/b/c"],
+    ["/a/b/", "/a/b"],
+    ["/a/b", "/a/b/"],
+    ["/a/b", "/a/b/../c"],
+    ["/a/b", "/a/b/..c"],
+    ["/a/b", "/a/b//c"],
   ];
-  const row = (rule?: WithinRule) => CASES.map(([root, path]) => (isWithin(root, path, rule) ? "T" : "-")).join(" ");
+  const row = (rule?: WithinRule) =>
+    CASES.map(([root, path]) => (isWithin(root, path, rule) ? "T" : "-")).join(" ");
 
   // Every combination a caller uses (#2506), each written out.
   test("the default: root included, `/` appended to any root, strings as given", () => {
     expect(row()).toBe("T T - - - T - - - T T T T");
-    expect(row({ includeRoot: true, separator: "/", trailingSeparator: "append", resolvePaths: false })).toBe(row());
+    expect(
+      row({ includeRoot: true, separator: "/", trailingSeparator: "append", resolvePaths: false }),
+    ).toBe(row());
   });
 
   test("a trailing separator on the root is its boundary, so `/` holds every absolute path", () => {
@@ -34,12 +54,20 @@ describe("isWithin(root, path, rule)", () => {
   });
 
   test("resolved first, root included (relative()-based callers)", () => {
-    expect(row({ resolvePaths: true, separator: sep, trailingSeparator: "boundary" })).toBe("T T - - T T T T T T - T T");
+    expect(row({ resolvePaths: true, separator: sep, trailingSeparator: "boundary" })).toBe(
+      "T T - - T T T T T T - T T",
+    );
   });
 
   test("resolved first, root excluded", () => {
-    expect(row({ includeRoot: false, resolvePaths: true, separator: sep, trailingSeparator: "boundary" }))
-      .toBe("- T - - T - T T - - - T T");
+    expect(
+      row({
+        includeRoot: false,
+        resolvePaths: true,
+        separator: sep,
+        trailingSeparator: "boundary",
+      }),
+    ).toBe("- T - - T - T T - - - T T");
   });
 
   test("the separator is a parameter", () => {
@@ -50,7 +78,12 @@ describe("isWithin(root, path, rule)", () => {
   });
 
   test("the sibling prefix is never within, under any rule", () => {
-    for (const rule of [{}, { trailingSeparator: "boundary" }, { resolvePaths: true }, { includeRoot: false }] as WithinRule[]) {
+    for (const rule of [
+      {},
+      { trailingSeparator: "boundary" },
+      { resolvePaths: true },
+      { includeRoot: false },
+    ] as WithinRule[]) {
       expect(isWithin("/srv/brain", "/srv/brain-other/x", rule)).toBe(false);
       expect(isWithin("/srv/brain", "/srv/brainx", rule)).toBe(false);
     }
@@ -85,12 +118,21 @@ symlinkSync(root, join(base, "root-link"));
 symlinkSync(join(root, "notes/missing"), join(outside, "dangling-back"));
 symlinkSync(join(outside, "dangling-back"), join(root, "dangling-bounce"));
 
-const FINAL_FOLLOW: ContainmentPolicy = { missingRoot: "refuse", danglingLinks: "follow", components: "final" };
-const EVERY_REFUSE: ContainmentPolicy = { missingRoot: "lexical", danglingLinks: "refuse", components: "every" };
+const FINAL_FOLLOW: ContainmentPolicy = {
+  missingRoot: "refuse",
+  danglingLinks: "follow",
+  components: "final",
+};
+const EVERY_REFUSE: ContainmentPolicy = {
+  missingRoot: "lexical",
+  danglingLinks: "refuse",
+  components: "every",
+};
 
 /** `canonical` (and `lexical` when it differs) relative to the fixture base, or the refusal. */
 function show(result: ContainedPath): string {
-  if (!result.ok) return result.reason === "error" ? `error ${result.error.code}` : `refused ${result.reason}`;
+  if (!result.ok)
+    return result.reason === "error" ? `error ${result.error.code}` : `refused ${result.reason}`;
   const canonical = relative(base, result.canonical);
   const lexical = relative(base, result.lexical);
   return canonical === lexical ? canonical : `${canonical} (as ${lexical})`;
@@ -113,10 +155,18 @@ describe("resolveContained: one algorithm, sync and async", () => {
     ["../brain-other/secret.md", "refused escape", "refused escape"],
     ["notes/../../brain-other", "refused escape", "refused escape"],
     ["a\0b", "refused nul", "refused nul"],
-    ["link-in/a.md", "brain/notes/a.md (as brain/link-in/a.md)", "brain/notes/a.md (as brain/link-in/a.md)"],
+    [
+      "link-in/a.md",
+      "brain/notes/a.md (as brain/link-in/a.md)",
+      "brain/notes/a.md (as brain/link-in/a.md)",
+    ],
     // A symlinked parent of a file that does not exist yet.
     ["link-out/new.md", "refused escape", "refused escape"],
-    ["link-in/new.md", "brain/notes/new.md (as brain/link-in/new.md)", "brain/notes/new.md (as brain/link-in/new.md)"],
+    [
+      "link-in/new.md",
+      "brain/notes/new.md (as brain/link-in/new.md)",
+      "brain/notes/new.md (as brain/link-in/new.md)",
+    ],
     ["dangling-in", "brain/notes/missing (as brain/dangling-in)", "refused dangling"],
     ["dangling-in/x", "brain/notes/missing/x (as brain/dangling-in/x)", "refused dangling"],
     ["dangling-out", "refused escape", "refused dangling"],
@@ -142,7 +192,9 @@ describe("resolveContained: one algorithm, sync and async", () => {
   });
 
   test("a root that is itself a symlink resolves against its target", async () => {
-    expect(await both(join(base, "root-link"), "notes/a.md", FINAL_FOLLOW)).toBe("brain/notes/a.md");
+    expect(await both(join(base, "root-link"), "notes/a.md", FINAL_FOLLOW)).toBe(
+      "brain/notes/a.md",
+    );
     expect(await both(join(base, "root-link"), "link-out/x", EVERY_REFUSE)).toBe("refused escape");
   });
 
@@ -156,12 +208,21 @@ describe("resolveContained: one algorithm, sync and async", () => {
   });
 
   test("refuseLinkAt refuses a link at a chosen component before following it", async () => {
-    const policy: ContainmentPolicy = { ...EVERY_REFUSE, refuseLinkAt: (path, absRoot) => isWithin(join(absRoot, ".brain"), path) };
+    const policy: ContainmentPolicy = {
+      ...EVERY_REFUSE,
+      refuseLinkAt: (path, absRoot) => isWithin(join(absRoot, ".brain"), path),
+    };
     expect(await both(root, ".brain/scratch/link/a.md", policy)).toBe("refused refused-link");
-    expect(await both(root, ".brain/scratch/link/a.md", EVERY_REFUSE)).toBe("brain/notes/a.md (as brain/.brain/scratch/link/a.md)");
-    expect(await both(root, "link-in/a.md", policy)).toBe("brain/notes/a.md (as brain/link-in/a.md)");
+    expect(await both(root, ".brain/scratch/link/a.md", EVERY_REFUSE)).toBe(
+      "brain/notes/a.md (as brain/.brain/scratch/link/a.md)",
+    );
+    expect(await both(root, "link-in/a.md", policy)).toBe(
+      "brain/notes/a.md (as brain/link-in/a.md)",
+    );
     // Only the component walk consults it.
-    expect(await both(root, ".brain/scratch/link/a.md", { ...FINAL_FOLLOW, refuseLinkAt: () => true })).toBe("brain/notes/a.md (as brain/.brain/scratch/link/a.md)");
+    expect(
+      await both(root, ".brain/scratch/link/a.md", { ...FINAL_FOLLOW, refuseLinkAt: () => true }),
+    ).toBe("brain/notes/a.md (as brain/.brain/scratch/link/a.md)");
   });
 
   test("each call reads the filesystem again: a directory swapped for an escaping link is refused", async () => {

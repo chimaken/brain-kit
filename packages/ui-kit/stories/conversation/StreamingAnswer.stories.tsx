@@ -28,7 +28,9 @@ const meta = preview.meta({
  */
 export const Default = meta.story({});
 
-export const Thinking = Default.extend({ args: { phase: "thinking", text: "", target: "no tools yet" } });
+export const Thinking = Default.extend({
+  args: { phase: "thinking", text: "", target: "no tools yet" },
+});
 export const Fetching = Default.extend({
   args: { phase: "fetching", target: "wind forecast · outside the envelope", text: "" },
 });

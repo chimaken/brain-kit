@@ -43,7 +43,12 @@ export const Affirm = Default.extend({
 });
 
 export const Danger = Default.extend({
-  args: { label: "Sail the Charybdis side", tone: "danger", icon: "policy", effect: "commit_route" },
+  args: {
+    label: "Sail the Charybdis side",
+    tone: "danger",
+    icon: "policy",
+    effect: "commit_route",
+  },
 });
 
 /** A subtitle carries the consequence the label cannot fit. */
@@ -60,7 +65,14 @@ export const WithSubtitle = Default.extend({
 /** Not `block`, so it sizes to its content and centres — the inline form used
  * in a row of two. */
 export const Inline = Default.extend({
-  args: { label: "Later", tone: "quiet", size: "sm", block: false, icon: "later", effect: undefined },
+  args: {
+    label: "Later",
+    tone: "quiet",
+    size: "sm",
+    block: false,
+    icon: "later",
+    effect: undefined,
+  },
 });
 
 /**
@@ -104,7 +116,9 @@ export const Focused = Default.extend({
     await expect(button.matches(":focus-visible")).toBe(true);
     // Hover values are present to be read by the stylesheet, and they are the
     // tone's own step up — never another tone.
-    await expect(button.style.getPropertyValue("--hv-bg")).toContain("--bk-button-hover-bg-primary");
+    await expect(button.style.getPropertyValue("--hv-bg")).toContain(
+      "--bk-button-hover-bg-primary",
+    );
     // The design's table: Enter and Space both activate a role="button".
     await userEvent.keyboard("{Enter}");
     await userEvent.keyboard(" ");
@@ -168,9 +182,33 @@ export const Tapped = meta.story({
  */
 export const ReachPastPaint = meta.story({
   render: (args) => (
-    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 16, padding: 24 }}>
-      <Button {...args} size="sm" block={false} reach label="Hoist the sail" effect={undefined} icon={undefined} />
-      <Button {...args} size="sm" block={false} reach label="Lower the sail" effect={undefined} icon={undefined} />
+    <div
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "flex-start",
+        gap: 16,
+        padding: 24,
+      }}
+    >
+      <Button
+        {...args}
+        size="sm"
+        block={false}
+        reach
+        label="Hoist the sail"
+        effect={undefined}
+        icon={undefined}
+      />
+      <Button
+        {...args}
+        size="sm"
+        block={false}
+        reach
+        label="Lower the sail"
+        effect={undefined}
+        icon={undefined}
+      />
     </div>
   ),
   play: async ({ canvas }) => {
@@ -181,7 +219,8 @@ export const ReachPastPaint = meta.story({
       await expect(Math.round(box.height)).toBe(28);
       const half = coarse ? 21 : box.height / 2 - 1;
       const mid = box.top + box.height / 2;
-      const owner = (y: number) => document.elementFromPoint(box.left + box.width / 2, y)?.closest('[role="button"]');
+      const owner = (y: number) =>
+        document.elementFromPoint(box.left + box.width / 2, y)?.closest('[role="button"]');
       await expect([owner(mid - half) === el, owner(mid + half) === el]).toEqual([true, true]);
       await expect(owner(mid - (coarse ? 24 : box.height / 2 + 2)) ?? null).not.toBe(el);
     }

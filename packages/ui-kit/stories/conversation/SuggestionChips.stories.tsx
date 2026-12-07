@@ -133,7 +133,15 @@ export const Disabled = meta.story({
   args: {
     label: "Start with",
     items: [
-      { label: "What's new?", icon: "digest", tone: "amber", cost: "spends", disabled: true, why: "needs the host", onClick: fn() },
+      {
+        label: "What's new?",
+        icon: "digest",
+        tone: "amber",
+        cost: "spends",
+        disabled: true,
+        why: "needs the host",
+        onClick: fn(),
+      },
       { label: "Search…", icon: "search", onClick: fn() },
     ],
   },
@@ -159,12 +167,22 @@ export const DisabledNarrow = Disabled.extend({
   parameters: { stageWidth: 200 },
   args: {
     items: [
-      { label: "What's new?", icon: "digest", tone: "amber", cost: "spends", disabled: true, why: "a turn is running", onClick: fn() },
+      {
+        label: "What's new?",
+        icon: "digest",
+        tone: "amber",
+        cost: "spends",
+        disabled: true,
+        why: "a turn is running",
+        onClick: fn(),
+      },
     ],
   },
   play: async ({ canvas }) => {
     const chip = canvas.getByRole("button", { name: /What's new\?/ });
-    await expect(chip.scrollWidth, "the reason is not clipped").toBeLessThanOrEqual(chip.clientWidth);
+    await expect(chip.scrollWidth, "the reason is not clipped").toBeLessThanOrEqual(
+      chip.clientWidth,
+    );
   },
 });
 
@@ -176,7 +194,13 @@ export const CostNarrow = meta.story({
   parameters: { stageWidth: 200 },
   args: {
     items: [
-      { label: "What happened on the voyage since Troy?", icon: "digest", tone: "amber", cost: "spends", onClick: fn() },
+      {
+        label: "What happened on the voyage since Troy?",
+        icon: "digest",
+        tone: "amber",
+        cost: "spends",
+        onClick: fn(),
+      },
     ],
   },
   play: async ({ canvas }) => {
@@ -184,7 +208,10 @@ export const CostNarrow = meta.story({
     const cost = [...chip.querySelectorAll("span")].find((el) => el.textContent === "spends")!;
     const outer = chip.getBoundingClientRect();
     const inner = cost.getBoundingClientRect();
-    await expect(inner.right <= outer.right && inner.left >= outer.left, "the cost is inside the chip").toBe(true);
+    await expect(
+      inner.right <= outer.right && inner.left >= outer.left,
+      "the cost is inside the chip",
+    ).toBe(true);
     await expect(chip.scrollWidth, "nothing clipped").toBeLessThanOrEqual(chip.clientWidth);
   },
 });

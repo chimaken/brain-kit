@@ -152,7 +152,7 @@ describe("module author typing (G7)", () => {
     },
   },
   setup: () => ({}),
-};`
+};`,
     );
 
     const parsed = brainConfigSchema.parse({
@@ -180,10 +180,15 @@ describe("module author typing (G7)", () => {
 
     const imported = await contribution.tools!.echo!();
     const tool = "default" in imported ? imported.default : imported;
-    const result = await tool.run({ message: "fixture", count: 2 }, {
-      root: "/tmp/brain", config, taxonomy: buildTaxonomy({}),
-      signal: new AbortController().signal,
-    });
+    const result = await tool.run(
+      { message: "fixture", count: 2 },
+      {
+        root: "/tmp/brain",
+        config,
+        taxonomy: buildTaxonomy({}),
+        signal: new AbortController().signal,
+      },
+    );
     expect(result).toEqual({ message: "fixture", count: 2 });
     expect(seen.tool).toEqual({ dir: "notes", limit: 5 });
 

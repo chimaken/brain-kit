@@ -15,7 +15,9 @@ interface ComposedStory {
 }
 
 /** The subjects file's tolerance, for the same reasons (subjects.visual.tsx). */
-const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
+const TOLERANCE = {
+  comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 },
+} as const;
 
 let viewport: { width: number; height: number };
 let outer: { width: number; height: number };
@@ -36,20 +38,31 @@ async function capture(story: unknown, name: string, theme: string) {
   expect(document.documentElement.dataset.theme).toBe(theme);
   expect(getComputedStyle(document.documentElement).colorScheme).toBe(theme);
   // The running stripe is the one moving paint; park it so the capture is stable.
-  for (const stripe of document.querySelectorAll<HTMLElement>(".bk-tool-stripe")) stripe.style.animation = "none";
+  for (const stripe of document.querySelectorAll<HTMLElement>(".bk-tool-stripe"))
+    stripe.style.animation = "none";
   const frame = document.querySelector<HTMLElement>("[data-tool-frame]");
   expect(frame).toBeTruthy();
-  expect(frame!.getBoundingClientRect().bottom, "the whole list is inside the page, so nothing is cut").toBeLessThanOrEqual(innerHeight);
+  expect(
+    frame!.getBoundingClientRect().bottom,
+    "the whole list is inside the page, so nothing is cut",
+  ).toBeLessThanOrEqual(innerHeight);
   // A preceding test can leave the pointer over a button; capture rest paint.
   await userEvent.unhover(frame!);
   await expect(frame!).toMatchScreenshot(`${name}-${theme}`, TOLERANCE);
 }
 
-const colour = { "tool-row-320": stories.EveryState, "tool-row-desktop": stories.EveryStateDesktop, "tool-row-zoom-200": stories.Zoom200 };
+const colour = {
+  "tool-row-320": stories.EveryState,
+  "tool-row-desktop": stories.EveryStateDesktop,
+  "tool-row-zoom-200": stories.Zoom200,
+};
 for (const theme of ["dark", "light"]) {
-  for (const [name, story] of Object.entries(colour)) test(`${name} ${theme}`, () => capture(story, name, theme));
+  for (const [name, story] of Object.entries(colour))
+    test(`${name} ${theme}`, () => capture(story, name, theme));
 }
 // Greyscale removes the only channel that differs between themes' hues, so
 // one theme is the proof; dark is the default ground.
-test("tool-row-greyscale-320 dark", () => capture(stories.Greyscale, "tool-row-greyscale-320", "dark"));
-test("tool-row-greyscale-desktop dark", () => capture(stories.GreyscaleDesktop, "tool-row-greyscale-desktop", "dark"));
+test("tool-row-greyscale-320 dark", () =>
+  capture(stories.Greyscale, "tool-row-greyscale-320", "dark"));
+test("tool-row-greyscale-desktop dark", () =>
+  capture(stories.GreyscaleDesktop, "tool-row-greyscale-desktop", "dark"));

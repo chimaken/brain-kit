@@ -52,29 +52,41 @@ function tempDbPath(): string {
 
 function seed(db: Database, docs: number): void {
   const insert = db.prepare(
-    "INSERT INTO documents (path, title, type, status, created, updated, content, indexed_at, asset_type) VALUES (?, ?, 'note', ?, '2026-01-01', '2026-01-01', ?, ?, 'markdown')"
+    "INSERT INTO documents (path, title, type, status, created, updated, content, indexed_at, asset_type) VALUES (?, ?, 'note', ?, '2026-01-01', '2026-01-01', ?, ?, 'markdown')",
   );
   db.transaction(() => {
     for (let i = 0; i < docs; i++) {
-      insert.run(`n${i}.md`, `N${i}`, i % 5 === 0 ? "archived" : "active", "x".repeat(4096), `2026-07-${String(1 + (i % 28)).padStart(2, "0")}T00:00:00Z`);
+      insert.run(
+        `n${i}.md`,
+        `N${i}`,
+        i % 5 === 0 ? "archived" : "active",
+        "x".repeat(4096),
+        `2026-07-${String(1 + (i % 28)).padStart(2, "0")}T00:00:00Z`,
+      );
     }
   })();
 }
 
 function plan(db: Database, sql: string, ...params: (string | number)[]): string[] {
-  return (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[]).map((row) => row.detail);
+  return (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[]).map(
+    (row) => row.detail,
+  );
 }
 
 function documentIndexes(db: Database): string[] {
   return (
     db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'documents' AND sql IS NOT NULL")
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'documents' AND sql IS NOT NULL",
+      )
       .all() as { name: string }[]
   ).map((row) => row.name);
 }
 
 function storedVersion(db: Database): number {
-  const row = db.prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'").get() as { value: string };
+  const row = db.prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'").get() as {
+    value: string;
+  };
   return Number.parseInt(row.value, 10);
 }
 
@@ -82,7 +94,9 @@ function storedVersion(db: Database): number {
 function downgradeToPreIndex(dbPath: string): void {
   const raw = new Database(dbPath);
   raw.run("DROP INDEX IF EXISTS idx_documents_indexed_at");
-  raw.run("UPDATE index_metadata SET value = ? WHERE key = 'schema_version'", [String(PRE_INDEX_VERSION)]);
+  raw.run("UPDATE index_metadata SET value = ? WHERE key = 'schema_version'", [
+    String(PRE_INDEX_VERSION),
+  ]);
   raw.close();
 }
 
@@ -102,12 +116,19 @@ describe("documents.indexed_at index", () => {
     try {
       seed(db, 200);
       const newest = plan(db, NEWEST);
-      expect(newest, newest.join("\n")).toEqual(["SEARCH documents USING COVERING INDEX idx_documents_indexed_at"]);
+      expect(newest, newest.join("\n")).toEqual([
+        "SEARCH documents USING COVERING INDEX idx_documents_indexed_at",
+      ]);
       // With a status filter SQLite still walks the index from its newest end;
       // it visits a row only to test `status`, and stops at the first match.
       const unarchived = plan(db, NEWEST_UNARCHIVED);
-      expect(unarchived.filter((d) => /^SCAN\b/.test(d)), unarchived.join("\n")).toEqual([]);
-      expect(unarchived, unarchived.join("\n")).toEqual(["SEARCH d USING INDEX idx_documents_indexed_at"]);
+      expect(
+        unarchived.filter((d) => /^SCAN\b/.test(d)),
+        unarchived.join("\n"),
+      ).toEqual([]);
+      expect(unarchived, unarchived.join("\n")).toEqual([
+        "SEARCH d USING INDEX idx_documents_indexed_at",
+      ]);
       expect(db.prepare(NEWEST).get()).toEqual({ newest: "2026-07-28T00:00:00Z" });
     } finally {
       db.close();
@@ -120,8 +141,13 @@ describe("documents.indexed_at index", () => {
       expect(await migrateVecSchema(db, 8)).toBe(true);
       seed(db, 50);
       const detail = plan(db, PAGER, 0, 100, "excluded", 10);
-      expect(detail[0], detail.join("\n")).toBe("SEARCH c USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)");
-      expect(detail.filter((d) => /TEMP B-TREE/.test(d)), detail.join("\n")).toEqual([]);
+      expect(detail[0], detail.join("\n")).toBe(
+        "SEARCH c USING INTEGER PRIMARY KEY (rowid>? AND rowid<?)",
+      );
+      expect(
+        detail.filter((d) => /TEMP B-TREE/.test(d)),
+        detail.join("\n"),
+      ).toEqual([]);
     } finally {
       db.close();
     }
@@ -147,7 +173,9 @@ describe("documents.indexed_at index", () => {
       expect(documentIndexes(after)).toContain("idx_documents_indexed_at");
       expect(storedVersion(after)).toBe(SCHEMA_VERSION);
       expect(after.prepare("SELECT * FROM documents ORDER BY id").all()).toEqual(rowsBefore);
-      expect(plan(after, NEWEST)).toEqual(["SEARCH documents USING COVERING INDEX idx_documents_indexed_at"]);
+      expect(plan(after, NEWEST)).toEqual([
+        "SEARCH documents USING COVERING INDEX idx_documents_indexed_at",
+      ]);
     } finally {
       after.close();
     }
@@ -171,7 +199,10 @@ describe("documents.indexed_at index", () => {
 
     const oldList = listIndexDocuments({ ...opts, limit: 100 });
     const oldMeta = readGraphMeta(opts);
-    expect(oldList).toEqual({ ...list, snapshot: { ...list.snapshot, schemaVersion: PRE_INDEX_VERSION } });
+    expect(oldList).toEqual({
+      ...list,
+      snapshot: { ...list.snapshot, schemaVersion: PRE_INDEX_VERSION },
+    });
     // Graph meta reports the version it read; everything else is unchanged.
     expect(oldMeta).toEqual({
       ...meta,
@@ -196,7 +227,9 @@ describe("documents.indexed_at index", () => {
     // probing a host `claude` CLI (up to 15s per run, and machine-dependent).
     writeFileSync(
       join(root, ".mcp.json"),
-      JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } })
+      JSON.stringify({
+        mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+      }),
     );
     const indexed = await runCli(root, ["index", "--json"]);
     expect(indexed.code, indexed.stderr).toBe(0);
@@ -207,7 +240,11 @@ describe("documents.indexed_at index", () => {
       const result = await runCli(root, ["doctor", "--json"]);
       // A warning is not a failure: doctor exits 0 in both states here.
       expect(result.code, result.stderr).toBe(0);
-      const checks = JSON.parse(result.stdout).checks as { id: string; status: string; detail: string }[];
+      const checks = JSON.parse(result.stdout).checks as {
+        id: string;
+        status: string;
+        detail: string;
+      }[];
       return checks.find((c) => c.id === "db")!;
     };
 

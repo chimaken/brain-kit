@@ -1,7 +1,10 @@
 import preview from "#.storybook/preview";
 import { expect, fn } from "storybook/test";
 
-import { StorageMapLegend, type StorageMapLegendOwner } from "../../src/storage/StorageMapLegend.js";
+import {
+  StorageMapLegend,
+  type StorageMapLegendOwner,
+} from "../../src/storage/StorageMapLegend.js";
 import { viewportAt } from "../_viewports.js";
 import { Frame, storageViewport } from "./_storage.js";
 
@@ -16,7 +19,13 @@ const meta = preview.meta({
   component: StorageMapLegend,
   parameters: { layout: "fullscreen" },
   beforeEach: storageViewport,
-  decorators: [(Story) => <Frame><Story /></Frame>],
+  decorators: [
+    (Story) => (
+      <Frame>
+        <Story />
+      </Frame>
+    ),
+  ],
   args: { owners },
   globals: viewportAt(320),
 });
@@ -28,9 +37,11 @@ export const Measured = meta.story({
     await expect(canvasElement.querySelector("[data-legend-unknown]")).toBeNull();
     await expect(canvasElement.querySelector("button"), "chips are not filters").toBeNull();
     for (const owner of ["brain", "app", "operator"])
-      await expect(canvasElement.querySelector(`[data-legend-owner="${owner}"] svg[data-edge]`)?.getAttribute("data-edge")).toBe(
-        { brain: "solid", app: "dotted", operator: "dashed" }[owner],
-      );
+      await expect(
+        canvasElement
+          .querySelector(`[data-legend-owner="${owner}"] svg[data-edge]`)
+          ?.getAttribute("data-edge"),
+      ).toBe({ brain: "solid", app: "dotted", operator: "dashed" }[owner]);
   },
 });
 export const MeasuredDesktop = Measured.extend({ globals: viewportAt(1280) });
@@ -39,7 +50,9 @@ export const MeasuredDesktop = Measured.extend({ globals: viewportAt(1280) });
 export const WithUnknown = meta.story({
   args: { unknownCount: 2 },
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.querySelector("[data-legend-unknown]")?.textContent).toBe("?2 stores · size unknown · not drawn");
+    await expect(canvasElement.querySelector("[data-legend-unknown]")?.textContent).toBe(
+      "?2 stores · size unknown · not drawn",
+    );
   },
 });
 export const WithUnknownDesktop = WithUnknown.extend({ globals: viewportAt(1280) });
@@ -48,7 +61,9 @@ export const WithUnknownDesktop = WithUnknown.extend({ globals: viewportAt(1280)
 export const JumpToUnknown = meta.story({
   args: { unknownCount: 1, onShowUnknown: fn() },
   play: async ({ canvas, args, userEvent }) => {
-    const jump = await canvas.findByRole("button", { name: "1 store · size unknown · not drawn. Show in list" });
+    const jump = await canvas.findByRole("button", {
+      name: "1 store · size unknown · not drawn. Show in list",
+    });
     await expect(jump.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
     await userEvent.click(jump);
     await expect(args.onShowUnknown).toHaveBeenCalledTimes(1);

@@ -51,7 +51,7 @@ describe("shipped skills", () => {
     roots.push(root);
     const { skills, warnings } = discoverSkills(
       { root, modules: [loaded] },
-      { coreSkillsDir: resolve(import.meta.dir, "no-such-core-skills") }
+      { coreSkillsDir: resolve(import.meta.dir, "no-such-core-skills") },
     );
     expect(warnings).toEqual([]);
     expect(skills.length).toBeGreaterThan(0);

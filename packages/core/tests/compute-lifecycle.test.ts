@@ -10,21 +10,53 @@ import { readFileSync } from "node:fs";
 
 import type { ComputeCaller } from "../src/lib/compute/types";
 import type { ComputeProvider } from "../src/lib/seams";
-import { PENELOPE, fakeClock, filesContaining, sandbox, service, type Sandbox } from "./helpers/compute/fixture";
+import {
+  PENELOPE,
+  fakeClock,
+  filesContaining,
+  sandbox,
+  service,
+  type Sandbox,
+} from "./helpers/compute/fixture";
 import { memoryCompute, type MemoryComputeOptions } from "./helpers/compute/memory-provider";
 
 let box: Sandbox | undefined;
 afterEach(() => box?.dispose());
 
-function setup(instance: Record<string, unknown> = {}, opts: { rate?: number; caps?: MemoryComputeOptions["capabilities"]; extra?: Parameters<typeof service>[2] } = {}) {
+function setup(
+  instance: Record<string, unknown> = {},
+  opts: {
+    rate?: number;
+    caps?: MemoryComputeOptions["capabilities"];
+    extra?: Parameters<typeof service>[2];
+  } = {},
+) {
   box = sandbox();
   const clock = fakeClock();
   const memory = memoryCompute({ clock, ratePerHourUsd: opts.rate, capabilities: opts.caps });
-  const svc = service(box, { providers: { ithaca: { provider: memory.provider, lease: { maxSeconds: 600 }, maxConcurrent: 2, ...instance } } }, { clock, ...opts.extra });
+  const svc = service(
+    box,
+    {
+      providers: {
+        ithaca: {
+          provider: memory.provider,
+          lease: { maxSeconds: 600 },
+          maxConcurrent: 2,
+          ...instance,
+        },
+      },
+    },
+    { clock, ...opts.extra },
+  );
   return { clock, memory, svc, box };
 }
 
-async function started(svc: ReturnType<typeof service>, argv: string[], extra: Record<string, unknown> = {}, caller: ComputeCaller = PENELOPE) {
+async function started(
+  svc: ReturnType<typeof service>,
+  argv: string[],
+  extra: Record<string, unknown> = {},
+  caller: ComputeCaller = PENELOPE,
+) {
   const run = await svc.run(caller, { instance: "ithaca", argv, ...extra });
   if (!run.ok) throw new Error(`${run.code}: ${run.reason}`);
   return run.job;
@@ -51,12 +83,16 @@ describe("terminal outcomes", () => {
     expect(done.state).toBe("succeeded");
     expect(done.exit).toEqual({ code: 0, signal: null, reason: "exited" });
     expect(done.source.files).toBe(2);
-    expect(done.artifacts).toEqual([{ path: "log.txt", status: "collected", bytes: 19, sha256: sha("twenty trees felled") }]);
+    expect(done.artifacts).toEqual([
+      { path: "log.txt", status: "collected", bytes: 19, sha256: sha("twenty trees felled") },
+    ]);
     expect(done.cleanup.state).toBe("released");
     expect(done.cost.actual).toEqual({ usd: 0.01, coverage: "complete", source: "provider" });
     expect(memory.live()).toBe(0);
     const staged = [...memory.sandboxes.values()][0].files;
-    expect(new TextDecoder().decode(staged.get("notes/route.md"))).toBe(readFileSync(`${box.root}/notes/route.md`, "utf8"));
+    expect(new TextDecoder().decode(staged.get("notes/route.md"))).toBe(
+      readFileSync(`${box.root}/notes/route.md`, "utf8"),
+    );
     const collected = await svc.collect(PENELOPE, job.id);
     if (!collected.ok) throw new Error(collected.code);
     expect(readFileSync(collected.artifacts[0].file!, "utf8")).toBe("twenty trees felled");
@@ -67,37 +103,67 @@ describe("terminal outcomes", () => {
     const job = await started(svc, ["exit", "7"]);
     const done = await status(svc, job.id);
     expect([done.state, done.exit, done.terminal?.reason, done.cleanup.state]).toEqual([
-      "failed", { code: 7, signal: null, reason: "exited" }, "exited 7", "released",
+      "failed",
+      { code: 7, signal: null, reason: "exited" },
+      "exited 7",
+      "released",
     ]);
   });
 
   test("an out-of-memory end is a failure with its reason", async () => {
     const { svc } = setup();
     const done = await status(svc, (await started(svc, ["oom"])).id);
-    expect([done.state, done.exit?.reason, done.exit?.signal]).toEqual(["failed", "oom", "SIGKILL"]);
+    expect([done.state, done.exit?.reason, done.exit?.signal]).toEqual([
+      "failed",
+      "oom",
+      "SIGKILL",
+    ]);
   });
 
   test("exit 0 with a missing artifact fails as artifacts_missing and keeps what was collected", async () => {
     const { svc } = setup();
     const job = await started(svc, ["write", "log.txt", "kept"], {
-      artifacts: [{ path: "log.txt", maxBytes: 1024 }, { path: "chart.png", maxBytes: 1024 }, { path: "notes.txt", maxBytes: 1 }],
+      artifacts: [
+        { path: "log.txt", maxBytes: 1024 },
+        { path: "chart.png", maxBytes: 1024 },
+        { path: "notes.txt", maxBytes: 1 },
+      ],
     });
     const done = await status(svc, job.id);
-    expect([done.state, done.exit?.code, done.terminal?.reason]).toEqual(["failed", 0, "artifacts_missing"]);
-    expect(done.artifacts.map((a) => [a.path, a.status])).toEqual([["log.txt", "collected"], ["chart.png", "missing"], ["notes.txt", "missing"]]);
+    expect([done.state, done.exit?.code, done.terminal?.reason]).toEqual([
+      "failed",
+      0,
+      "artifacts_missing",
+    ]);
+    expect(done.artifacts.map((a) => [a.path, a.status])).toEqual([
+      ["log.txt", "collected"],
+      ["chart.png", "missing"],
+      ["notes.txt", "missing"],
+    ]);
   });
 
   test("an artifact over its cap is too_large and never stored", async () => {
     const { svc } = setup();
-    const job = await started(svc, ["write", "log.txt", "longer than four bytes"], { artifacts: [{ path: "log.txt", maxBytes: 4 }] });
+    const job = await started(svc, ["write", "log.txt", "longer than four bytes"], {
+      artifacts: [{ path: "log.txt", maxBytes: 4 }],
+    });
     const done = await status(svc, job.id);
-    expect(done.artifacts[0]).toEqual({ path: "log.txt", status: "too_large", bytes: 22, sha256: null });
+    expect(done.artifacts[0]).toEqual({
+      path: "log.txt",
+      status: "too_large",
+      bytes: 22,
+      sha256: null,
+    });
   });
 
   test("retainOnRelease keeps the data until the provider's retention deadline", async () => {
     const { clock, svc } = setup({ retainOnRelease: true });
     const done = await status(svc, (await started(svc, ["exit", "0"])).id);
-    expect([done.state, done.cleanup.state, done.cleanup.retainedUntil]).toEqual(["succeeded", "retained", clock.now() + 3_600_000]);
+    expect([done.state, done.cleanup.state, done.cleanup.retainedUntil]).toEqual([
+      "succeeded",
+      "retained",
+      clock.now() + 3_600_000,
+    ]);
   });
 
   test("a remote-expiry provider is given the lease plus the release allowance", async () => {
@@ -113,19 +179,30 @@ describe("bounded by the host", () => {
     const job = await started(svc, ["sleep", "3600"]);
     const result = await svc.cancel(PENELOPE, job.id);
     if (!result.ok) throw new Error(result.code);
-    expect([result.job.state, result.job.exit?.reason, result.job.cleanup.state]).toEqual(["cancelled", "killed", "released"]);
+    expect([result.job.state, result.job.exit?.reason, result.job.cleanup.state]).toEqual([
+      "cancelled",
+      "killed",
+      "released",
+    ]);
     expect(memory.live()).toBe(0);
     expect((await svc.cancel(PENELOPE, job.id)).ok).toBe(true);
   });
 
   test("the lease expires: the command is killed, nothing more is collected, and the sandbox is released", async () => {
     const { clock, memory, svc } = setup();
-    const job = await started(svc, ["sleep", "99999"], { artifacts: [{ path: "log.txt", maxBytes: 64 }] });
+    const job = await started(svc, ["sleep", "99999"], {
+      artifacts: [{ path: "log.txt", maxBytes: 64 }],
+    });
     clock.advance(599_000);
     expect((await status(svc, job.id)).state).toBe("running");
     clock.advance(1_000);
     const done = await status(svc, job.id);
-    expect([done.state, done.exit?.reason, done.cleanup.state, done.artifacts[0].status]).toEqual(["expired", "killed", "released", "not_collected"]);
+    expect([done.state, done.exit?.reason, done.cleanup.state, done.artifacts[0].status]).toEqual([
+      "expired",
+      "killed",
+      "released",
+      "not_collected",
+    ]);
     expect(memory.calls.filter((c) => c.method === "collect").length).toBe(0);
     expect(memory.live()).toBe(0);
   });
@@ -138,7 +215,11 @@ describe("bounded by the host", () => {
     expect((await status(svc, job.id)).state).toBe("uncertain");
     clock.advance(600_000);
     const done = await status(svc, job.id);
-    expect([done.state, done.exit?.reason, done.cleanup.state]).toEqual(["expired", "unknown", "released"]);
+    expect([done.state, done.exit?.reason, done.cleanup.state]).toEqual([
+      "expired",
+      "unknown",
+      "released",
+    ]);
     expect(memory.calls.filter((c) => c.method === "exec").length).toBe(1);
   });
 });
@@ -157,7 +238,9 @@ describe("cleanup and cost", () => {
     expect((await status(svc, job.id)).cleanup.state).toBe("release_failed");
     clock.advance(30_000);
     const report = await svc.reconcile();
-    expect(report.ok && report.visited).toEqual([{ id: job.id, state: "succeeded", cleanup: "released" }]);
+    expect(report.ok && report.visited).toEqual([
+      { id: job.id, state: "succeeded", cleanup: "released" },
+    ]);
     expect(memory.live()).toBe(0);
     expect((await svc.run(PENELOPE, { instance: "ithaca", argv: ["exit", "0"] })).ok).toBe(true);
   });
@@ -165,10 +248,16 @@ describe("cleanup and cost", () => {
   test("unknown cost stays null with an unknown coverage, never zero, and is settled as unknown", async () => {
     const settled: [string, number | null][] = [];
     const reserved: [string, number | null][] = [];
-    const budget = { reserve: (id: string, usd: number | null) => (reserved.push([id, usd]), "ok" as const), settle: (id: string, usd: number | null) => void settled.push([id, usd]) };
+    const budget = {
+      reserve: (id: string, usd: number | null) => (reserved.push([id, usd]), "ok" as const),
+      settle: (id: string, usd: number | null) => void settled.push([id, usd]),
+    };
     const { svc } = setup({}, { extra: { budget } });
     const done = await status(svc, (await started(svc, ["exit", "0"])).id);
-    expect(done.cost).toEqual({ estimate: { usd: null, basis: "none" }, actual: { usd: null, coverage: "unknown", source: "provider" } });
+    expect(done.cost).toEqual({
+      estimate: { usd: null, basis: "none" },
+      actual: { usd: null, coverage: "unknown", source: "provider" },
+    });
     expect(reserved).toEqual([[done.id, null]]);
     expect(settled).toEqual([[done.id, null]]);
   });
@@ -182,7 +271,10 @@ describe("cleanup and cost", () => {
   test("an hourly ceiling reserves ceiling × lease and settles the provider's actual cost", async () => {
     const settled: [string, number | null][] = [];
     const reserved: [string, number | null][] = [];
-    const budget = { reserve: (id: string, usd: number | null) => (reserved.push([id, usd]), "ok" as const), settle: (id: string, usd: number | null) => void settled.push([id, usd]) };
+    const budget = {
+      reserve: (id: string, usd: number | null) => (reserved.push([id, usd]), "ok" as const),
+      settle: (id: string, usd: number | null) => void settled.push([id, usd]),
+    };
     const { clock, svc } = setup({ hourlyCeilingUsd: 1.2 }, { rate: 0.36, extra: { budget } });
     const job = await started(svc, ["sleep", "100"], { leaseSeconds: 300 });
     clock.advance(100_000);
@@ -201,13 +293,23 @@ describe("cleanup and cost", () => {
       ...memory.provider,
       poll: async (handle, ctx) => {
         const status = await memory.provider.poll(handle, ctx);
-        return status.kind === "exited" ? { ...status, stdout: `${status.stdout} token=${ctx.secret}` } : status;
+        return status.kind === "exited"
+          ? { ...status, stdout: `${status.stdout} token=${ctx.secret}` }
+          : status;
       },
     };
-    const svc = service(box, { providers: { ithaca: { provider: echoing, apiKeyEnv: "ITHACA_KEY", lease: { maxSeconds: 600 } } } }, {
-      clock,
-      env: { ITHACA_KEY: "sk-ithaca-penelope-weaves" },
-    });
+    const svc = service(
+      box,
+      {
+        providers: {
+          ithaca: { provider: echoing, apiKeyEnv: "ITHACA_KEY", lease: { maxSeconds: 600 } },
+        },
+      },
+      {
+        clock,
+        env: { ITHACA_KEY: "sk-ithaca-penelope-weaves" },
+      },
+    );
     const job = await started(svc, ["printenv"], { env: { VOYAGE: "home" } });
     const collected = await svc.collect(PENELOPE, job.id);
     if (!collected.ok) throw new Error(collected.code);
@@ -219,23 +321,40 @@ describe("cleanup and cost", () => {
 describe("a command that ended before the first visit after its lease", () => {
   test("within the release allowance: the real exit is kept, artifacts are collected, and nothing is killed", async () => {
     const { clock, memory, svc } = setup();
-    const job = await started(svc, ["write", "log.txt", "the raft held"], { artifacts: [{ path: "log.txt", maxBytes: 64 }] });
+    const job = await started(svc, ["write", "log.txt", "the raft held"], {
+      artifacts: [{ path: "log.txt", maxBytes: 64 }],
+    });
     clock.advance(650_000);
     const done = await status(svc, job.id);
     expect(memory.calls.filter((c) => c.method === "kill").length).toBe(0);
     expect([done.state, done.exit, done.artifacts[0].status, done.cleanup.state]).toEqual([
-      "succeeded", { code: 0, signal: null, reason: "exited" }, "collected", "released",
+      "succeeded",
+      { code: 0, signal: null, reason: "exited" },
+      "collected",
+      "released",
     ]);
   });
 
   test("after the release allowance: the real exit is kept and artifacts are recorded as not collected", async () => {
     const { clock, memory, svc } = setup();
-    const job = await started(svc, ["write", "log.txt", "the raft held"], { artifacts: [{ path: "log.txt", maxBytes: 64 }] });
+    const job = await started(svc, ["write", "log.txt", "the raft held"], {
+      artifacts: [{ path: "log.txt", maxBytes: 64 }],
+    });
     clock.advance(1_000_000);
     const done = await status(svc, job.id);
     expect(memory.calls.filter((c) => c.method === "kill").length).toBe(0);
-    expect([done.state, done.exit, done.artifacts[0].status, done.terminal?.reason, done.cleanup.state]).toEqual([
-      "failed", { code: 0, signal: null, reason: "exited" }, "not_collected", "artifacts_missing", "released",
+    expect([
+      done.state,
+      done.exit,
+      done.artifacts[0].status,
+      done.terminal?.reason,
+      done.cleanup.state,
+    ]).toEqual([
+      "failed",
+      { code: 0, signal: null, reason: "exited" },
+      "not_collected",
+      "artifacts_missing",
+      "released",
     ]);
     expect(memory.calls.filter((c) => c.method === "collect").length).toBe(0);
   });
@@ -246,21 +365,40 @@ describe("a command that ended before the first visit after its lease", () => {
     const result = await svc.cancel(PENELOPE, job.id);
     if (!result.ok) throw new Error(result.code);
     expect(memory.calls.filter((c) => c.method === "kill").length).toBe(0);
-    expect([result.job.state, result.job.exit, result.job.cleanup.state]).toEqual(["cancelled", { code: 7, signal: null, reason: "exited" }, "released"]);
+    expect([result.job.state, result.job.exit, result.job.cleanup.state]).toEqual([
+      "cancelled",
+      { code: 7, signal: null, reason: "exited" },
+      "released",
+    ]);
   });
 });
 
 describe("provider cost coverage", () => {
-  type Report = { usd: number | null; seconds: number | null; coverage: "complete" | "partial" | "unknown" };
+  type Report = {
+    usd: number | null;
+    seconds: number | null;
+    coverage: "complete" | "partial" | "unknown";
+  };
   function withUsage(usage: () => Report, instance: Record<string, unknown> = {}) {
     box = sandbox();
     const clock = fakeClock();
     const memory = memoryCompute({ clock });
     const settled: [string, number | null][] = [];
     let reads = 0;
-    const budget = { reserve: () => "ok" as const, settle: (id: string, usd: number | null) => void settled.push([id, usd]) };
+    const budget = {
+      reserve: () => "ok" as const,
+      settle: (id: string, usd: number | null) => void settled.push([id, usd]),
+    };
     const provider: ComputeProvider = { ...memory.provider, usage: async () => (reads++, usage()) };
-    const svc = service(box, { providers: { ithaca: { provider, lease: { maxSeconds: 600 }, hourlyCeilingUsd: 6, ...instance } } }, { clock, budget });
+    const svc = service(
+      box,
+      {
+        providers: {
+          ithaca: { provider, lease: { maxSeconds: 600 }, hourlyCeilingUsd: 6, ...instance },
+        },
+      },
+      { clock, budget },
+    );
     return { svc, settled, reads: () => reads };
   }
 
@@ -287,9 +425,16 @@ describe("provider cost coverage", () => {
   });
 
   test("a released sandbox's partial report is final: recorded as partial and settled once as unknown", async () => {
-    const { svc, settled, reads } = withUsage(() => ({ usd: 0.5, seconds: 300, coverage: "partial" }));
+    const { svc, settled, reads } = withUsage(() => ({
+      usd: 0.5,
+      seconds: 300,
+      coverage: "partial",
+    }));
     const done = await status(svc, (await started(svc, ["exit", "0"])).id);
-    expect([done.cleanup.state, done.cost.actual]).toEqual(["released", { usd: 0.5, coverage: "partial", source: "provider" }]);
+    expect([done.cleanup.state, done.cost.actual]).toEqual([
+      "released",
+      { usd: 0.5, coverage: "partial", source: "provider" },
+    ]);
     expect(settled).toEqual([[done.id, null]]);
     await status(svc, done.id);
     await status(svc, done.id);
@@ -297,7 +442,10 @@ describe("provider cost coverage", () => {
   });
 
   test("a report that stays partial settles as unknown once the reads are spent, never held forever", async () => {
-    const { svc, settled, reads } = withUsage(() => ({ usd: 0.5, seconds: 300, coverage: "partial" }), { retainOnRelease: true });
+    const { svc, settled, reads } = withUsage(
+      () => ({ usd: 0.5, seconds: 300, coverage: "partial" }),
+      { retainOnRelease: true },
+    );
     const id = (await started(svc, ["exit", "0"])).id;
     for (let i = 0; i < 10; i++) await status(svc, id);
     const done = await status(svc, id);
@@ -323,17 +471,32 @@ describe("the instance secret in provider reasons and logs", () => {
   test("a health check that throws or reports the secret is redacted", async () => {
     box = sandbox();
     const memory = memoryCompute();
-    const throwing: ComputeProvider = { ...memory.provider, health: async (ctx) => { throw new Error(`401 for key ${ctx.secret}`); } };
-    const reporting: ComputeProvider = { ...memory.provider, health: async (ctx) => ({ kind: "unavailable", reason: `key ${ctx.secret} expired` }) };
-    const svc = service(box, {
-      providers: {
-        ithaca: { provider: throwing, apiKeyEnv: "ITHACA_KEY", lease: { maxSeconds: 600 } },
-        pylos: { provider: reporting, apiKeyEnv: "ITHACA_KEY", lease: { maxSeconds: 600 } },
+    const throwing: ComputeProvider = {
+      ...memory.provider,
+      health: async (ctx) => {
+        throw new Error(`401 for key ${ctx.secret}`);
       },
-    }, { env: { ITHACA_KEY: SECRET } });
+    };
+    const reporting: ComputeProvider = {
+      ...memory.provider,
+      health: async (ctx) => ({ kind: "unavailable", reason: `key ${ctx.secret} expired` }),
+    };
+    const svc = service(
+      box,
+      {
+        providers: {
+          ithaca: { provider: throwing, apiKeyEnv: "ITHACA_KEY", lease: { maxSeconds: 600 } },
+          pylos: { provider: reporting, apiKeyEnv: "ITHACA_KEY", lease: { maxSeconds: 600 } },
+        },
+      },
+      { env: { ITHACA_KEY: SECRET } },
+    );
     const report = await svc.health();
     if (!report.ok) throw new Error(report.code);
-    expect(report.instances.map((i) => i.reason)).toEqual(["the provider threw: 401 for key [redacted]", "key [redacted] expired"]);
+    expect(report.instances.map((i) => i.reason)).toEqual([
+      "the provider threw: 401 for key [redacted]",
+      "key [redacted] expired",
+    ]);
   });
 
   test("a provider log carrying the secret inside structured data is redacted at every string, whatever it contains", async () => {
@@ -343,13 +506,32 @@ describe("the instance secret in provider reasons and logs", () => {
     const chatty: ComputeProvider = {
       ...memory.provider,
       health: async (ctx) => {
-        ctx.log.warn(`probing with ${ctx.secret}`, { header: `Bearer ${ctx.secret}`, nested: [{ key: ctx.secret, attempts: 2 }] });
+        ctx.log.warn(`probing with ${ctx.secret}`, {
+          header: `Bearer ${ctx.secret}`,
+          nested: [{ key: ctx.secret, attempts: 2 }],
+        });
         return { kind: "ok" };
       },
     };
-    const log = { debug: () => {}, warn: (message: string, data?: Record<string, unknown>) => void logs.push({ message, data }) };
-    const svc = service(box, { providers: { ithaca: { provider: chatty, apiKeyEnv: "ITHACA_KEY", lease: { maxSeconds: 600 } } } }, { env: { ITHACA_KEY: SECRET }, log });
+    const log = {
+      debug: () => {},
+      warn: (message: string, data?: Record<string, unknown>) => void logs.push({ message, data }),
+    };
+    const svc = service(
+      box,
+      {
+        providers: {
+          ithaca: { provider: chatty, apiKeyEnv: "ITHACA_KEY", lease: { maxSeconds: 600 } },
+        },
+      },
+      { env: { ITHACA_KEY: SECRET }, log },
+    );
     await svc.health();
-    expect(logs).toEqual([{ message: "probing with [redacted]", data: { header: "Bearer [redacted]", nested: [{ key: "[redacted]", attempts: 2 }] } }]);
+    expect(logs).toEqual([
+      {
+        message: "probing with [redacted]",
+        data: { header: "Bearer [redacted]", nested: [{ key: "[redacted]", attempts: 2 }] },
+      },
+    ]);
   });
 });

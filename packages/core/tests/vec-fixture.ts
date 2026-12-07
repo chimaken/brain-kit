@@ -75,7 +75,7 @@ export async function loadVec(db: Database): Promise<void> {
  */
 export function fakeEmbeddingProvider(
   dimensions: number = VEC_DIMENSIONS,
-  opts: { id?: string; fill?: number } = {}
+  opts: { id?: string; fill?: number } = {},
 ): EmbeddingProvider {
   const fill = opts.fill ?? 0.1;
   return {
@@ -106,7 +106,7 @@ export function fakeEmbeddingProvider(
  */
 export async function embedTempBrain(
   root: string,
-  opts: { dimensions?: number } = {}
+  opts: { dimensions?: number } = {},
 ): Promise<number> {
   const dimensions = opts.dimensions ?? VEC_DIMENSIONS;
   const provider = fakeEmbeddingProvider(dimensions);

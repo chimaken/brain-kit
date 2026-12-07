@@ -3,7 +3,21 @@
  */
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "fs";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, utimesSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  utimesSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { basename, dirname, join } from "path";
 
@@ -85,7 +99,9 @@ describe("pruneScratch", () => {
     expect(existsSync(a)).toBe(false);
     expect(existsSync(b)).toBe(true);
     expect(existsSync(c)).toBe(true);
-    expect(report.removed.map((r) => [r.path, r.reason])).toEqual([[`${SCRATCH_DIR}/a.png`, "size"]]);
+    expect(report.removed.map((r) => [r.path, r.reason])).toEqual([
+      [`${SCRATCH_DIR}/a.png`, "size"],
+    ]);
     expect(report.bytes).toBe(80);
   });
 
@@ -95,7 +111,14 @@ describe("pruneScratch", () => {
     expect(existsSync(join(root, SCRATCH_DIR, "nested"))).toBe(false);
     expect(existsSync(join(root, SCRATCH_DIR))).toBe(true);
     const empty = mkdtempSync(join(tmpdir(), "brain-noscratch-"));
-    expect(pruneScratch(empty, NOW)).toEqual({ removed: [], failed: [], bytes: 0, files: 0, pinned: { files: 0, bytes: 0 }, overageBytes: 0 });
+    expect(pruneScratch(empty, NOW)).toEqual({
+      removed: [],
+      failed: [],
+      bytes: 0,
+      files: 0,
+      pinned: { files: 0, bytes: 0 },
+      overageBytes: 0,
+    });
     cleanup(empty);
   });
 });
@@ -105,7 +128,10 @@ describe("cleanScratch", () => {
     file("a.png", 3, 0);
     file("b/c.pdf", 4, 0);
     const report = cleanScratch(root);
-    expect(report.removed.map((r) => r.path).sort()).toEqual([`${SCRATCH_DIR}/a.png`, `${SCRATCH_DIR}/b/c.pdf`]);
+    expect(report.removed.map((r) => r.path).sort()).toEqual([
+      `${SCRATCH_DIR}/a.png`,
+      `${SCRATCH_DIR}/b/c.pdf`,
+    ]);
     expect(report).toMatchObject({ files: 0, bytes: 0 });
   });
 });
@@ -121,28 +147,50 @@ describe("raw scratch filename bytes (#1682)", () => {
     utimesSync(path, (rawNow - ageMs) / 1000, (rawNow - ageMs) / 1000);
     return path;
   }
-  const name = (byte: number) => Buffer.concat([Buffer.from("shroud-"), Buffer.from([byte]), Buffer.from(".png")]);
+  const name = (byte: number) =>
+    Buffer.concat([Buffer.from("shroud-"), Buffer.from([byte]), Buffer.from(".png")]);
 
   test("age prune removes nonempty invalid-byte names and empties nested raw directories", () => {
-    const directory = Buffer.concat([Buffer.from("raft-"), Buffer.from([0xff]), Buffer.from("/sails-"), Buffer.from([0xfe])]);
+    const directory = Buffer.concat([
+      Buffer.from("raft-"),
+      Buffer.from([0xff]),
+      Buffer.from("/sails-"),
+      Buffer.from([0xfe]),
+    ]);
     const path = rawFile(name(0xff), 26, SCRATCH_TTL_MS + 1, directory);
     const report = pruneScratch(root, rawNow);
     expect(existsSync(path), "RAW_EXPIRED_FILE_REMOVED").toBe(false);
-    expect(report.removed).toEqual([{ path: `${SCRATCH_DIR}/${directory.toString()}/${name(0xff).toString()}`, bytes: 26, reason: "age" }]);
+    expect(report.removed).toEqual([
+      {
+        path: `${SCRATCH_DIR}/${directory.toString()}/${name(0xff).toString()}`,
+        bytes: 26,
+        reason: "age",
+      },
+    ]);
     expect(report).toMatchObject({ bytes: 0, files: 0, failed: [] });
-    expect(readdirSync(join(root, SCRATCH_DIR), { encoding: "buffer" }), "RAW_EMPTY_DIRECTORIES_REMOVED").toEqual([]);
+    expect(
+      readdirSync(join(root, SCRATCH_DIR), { encoding: "buffer" }),
+      "RAW_EMPTY_DIRECTORIES_REMOVED",
+    ).toEqual([]);
   });
 
   test("young raw names contribute bytes and size prune distinguishes lossy display collisions", () => {
     const oldest = rawFile(name(0xff), 26, 3000);
     const newer = rawFile(name(0xfe), 27, 2000);
     expect(name(0xff).toString()).toBe(name(0xfe).toString());
-    expect(pruneScratch(root, rawNow)).toMatchObject({ bytes: 53, files: 2, removed: [], failed: [] });
+    expect(pruneScratch(root, rawNow)).toMatchObject({
+      bytes: 53,
+      files: 2,
+      removed: [],
+      failed: [],
+    });
     const report = pruneScratch(root, rawNow, { maxBytes: 27 });
     expect(existsSync(oldest), "RAW_SIZE_FILE_REMOVED").toBe(false);
     expect(existsSync(newer), "DISTINCT_RAW_NAME_RETAINED").toBe(true);
     expect(report).toMatchObject({ bytes: 27, files: 1, failed: [] });
-    expect(report.removed).toEqual([{ path: `${SCRATCH_DIR}/${name(0xff).toString()}`, bytes: 26, reason: "size" }]);
+    expect(report.removed).toEqual([
+      { path: `${SCRATCH_DIR}/${name(0xff).toString()}`, bytes: 26, reason: "size" },
+    ]);
   });
 
   test("clean removes both colliding raw names and nested directories", () => {
@@ -152,8 +200,8 @@ describe("raw scratch filename bytes (#1682)", () => {
     const report = cleanScratch(root);
     expect(existsSync(a), "RAW_CLEAN_FILE_REMOVED").toBe(false);
     expect(existsSync(b), "RAW_CLEAN_SECOND_FILE_REMOVED").toBe(false);
-    expect(report.removed.map(entry => entry.bytes).sort()).toEqual([26, 27]);
-    expect(report.removed.every(entry => entry.reason === "clean")).toBe(true);
+    expect(report.removed.map((entry) => entry.bytes).sort()).toEqual([26, 27]);
+    expect(report.removed.every((entry) => entry.reason === "clean")).toBe(true);
     expect(report).toMatchObject({ bytes: 0, files: 0, failed: [] });
     expect(readdirSync(join(root, SCRATCH_DIR), { encoding: "buffer" })).toEqual([]);
   });
@@ -162,23 +210,44 @@ describe("raw scratch filename bytes (#1682)", () => {
     const invalid = rawFile(name(0xff), 26, SCRATCH_TTL_MS + 1);
     const validName = Buffer.from(name(0xff).toString());
     const pinned = rawFile(validName, 27, SCRATCH_TTL_MS + 1);
-    const report = pruneScratch(root, rawNow, { maxBytes: 0, pinnedPaths: new Set([pinned.toString()]) });
+    const report = pruneScratch(root, rawNow, {
+      maxBytes: 0,
+      pinnedPaths: new Set([pinned.toString()]),
+    });
     expect(existsSync(invalid), "RAW_PIN_IDENTITY_NOT_DISPLAY").toBe(false);
     expect(existsSync(pinned), "VALID_PIN_RETAINED").toBe(true);
-    expect(report).toMatchObject({ bytes: 27, files: 1, pinned: { bytes: 27, files: 1 }, overageBytes: 27 });
+    expect(report).toMatchObject({
+      bytes: 27,
+      files: 1,
+      pinned: { bytes: 27, files: 1 },
+      overageBytes: 27,
+    });
   });
 
-  test.skipIf(process.platform === "win32")("an explicit pin preserves a literal backslash filename on POSIX", () => {
-    const path = rawFile(Buffer.from("shroud\\mask.png"), 26, SCRATCH_TTL_MS + 1);
-    const report = pruneScratch(root, rawNow, { maxBytes: 0, pinnedPaths: new Set([path.toString()]) });
-    expect(existsSync(path), "LITERAL_BACKSLASH_PRODUCER_PIN_RETAINED").toBe(true);
-    expect(report).toMatchObject({ removed: [], failed: [], bytes: 26, files: 1, pinned: { bytes: 26, files: 1 }, overageBytes: 26 });
-  });
+  test.skipIf(process.platform === "win32")(
+    "an explicit pin preserves a literal backslash filename on POSIX",
+    () => {
+      const path = rawFile(Buffer.from("shroud\\mask.png"), 26, SCRATCH_TTL_MS + 1);
+      const report = pruneScratch(root, rawNow, {
+        maxBytes: 0,
+        pinnedPaths: new Set([path.toString()]),
+      });
+      expect(existsSync(path), "LITERAL_BACKSLASH_PRODUCER_PIN_RETAINED").toBe(true);
+      expect(report).toMatchObject({
+        removed: [],
+        failed: [],
+        bytes: 26,
+        files: 1,
+        pinned: { bytes: 26, files: 1 },
+        overageBytes: 26,
+      });
+    },
+  );
 
   test("an OS refusal for a raw name keeps its bytes and file count in prune and clean", () => {
     const path = rawFile(name(0xff), 26, SCRATCH_TTL_MS + 1);
     const original = fs.unlinkSync;
-    const spy = spyOn(fs, "unlinkSync").mockImplementation(input => {
+    const spy = spyOn(fs, "unlinkSync").mockImplementation((input) => {
       const bytes = Buffer.isBuffer(input) ? input : Buffer.from(String(input));
       if (bytes.subarray(bytes.lastIndexOf("/") + 1).equals(name(0xff))) {
         throw Object.assign(new Error("EPERM: fixture keeps the shroud"), { code: "EPERM" });
@@ -188,33 +257,54 @@ describe("raw scratch filename bytes (#1682)", () => {
     try {
       for (const report of [pruneScratch(root, rawNow), cleanScratch(root)]) {
         expect(report).toMatchObject({ bytes: 26, files: 1, removed: [] });
-        expect(report.failed).toEqual([{ path: `${SCRATCH_DIR}/${name(0xff).toString()}`, reason: "EPERM: fixture keeps the shroud" }]);
+        expect(report.failed).toEqual([
+          {
+            path: `${SCRATCH_DIR}/${name(0xff).toString()}`,
+            reason: "EPERM: fixture keeps the shroud",
+          },
+        ]);
       }
       expect(existsSync(path)).toBe(true);
-    } finally { spy.mockRestore(); }
+    } finally {
+      spy.mockRestore();
+    }
   });
 
-  test.skipIf(process.platform !== "linux")("raw nested deletion uses descriptor paths without following a raw symlink", () => {
-    const directory = Buffer.concat([Buffer.from("raft-"), Buffer.from([0xff])]);
-    const path = rawFile(name(0xfe), 26, SCRATCH_TTL_MS + 1, directory);
-    const outside = outsideDir();
-    const link = Buffer.concat([Buffer.from(join(root, SCRATCH_DIR) + "/link-"), Buffer.from([0xff])]);
-    symlinkSync(outside.dir, link);
-    const calls: Buffer[] = [];
-    const original = fs.unlinkSync;
-    const spy = spyOn(fs, "unlinkSync").mockImplementation(input => {
-      calls.push(Buffer.isBuffer(input) ? input : Buffer.from(String(input)));
-      original(input);
-    });
-    try {
-      const report = cleanScratch(root);
-      expect(existsSync(path)).toBe(false);
-      expect(readFileSync(outside.file, "utf8"), "RAW_SYMLINK_TARGET_UNTOUCHED").toBe("keep me");
-      expect(report.removed).toHaveLength(2);
-      expect(calls.every(input => input.subarray(0, 14).equals(Buffer.from("/proc/self/fd/"))), "RAW_UNLINK_DESCRIPTOR_ANCHORED").toBe(true);
-      expect(calls.some(input => input.subarray(input.lastIndexOf("/") + 1).equals(name(0xfe)))).toBe(true);
-    } finally { spy.mockRestore(); cleanup(outside.dir); }
-  });
+  test.skipIf(process.platform !== "linux")(
+    "raw nested deletion uses descriptor paths without following a raw symlink",
+    () => {
+      const directory = Buffer.concat([Buffer.from("raft-"), Buffer.from([0xff])]);
+      const path = rawFile(name(0xfe), 26, SCRATCH_TTL_MS + 1, directory);
+      const outside = outsideDir();
+      const link = Buffer.concat([
+        Buffer.from(join(root, SCRATCH_DIR) + "/link-"),
+        Buffer.from([0xff]),
+      ]);
+      symlinkSync(outside.dir, link);
+      const calls: Buffer[] = [];
+      const original = fs.unlinkSync;
+      const spy = spyOn(fs, "unlinkSync").mockImplementation((input) => {
+        calls.push(Buffer.isBuffer(input) ? input : Buffer.from(String(input)));
+        original(input);
+      });
+      try {
+        const report = cleanScratch(root);
+        expect(existsSync(path)).toBe(false);
+        expect(readFileSync(outside.file, "utf8"), "RAW_SYMLINK_TARGET_UNTOUCHED").toBe("keep me");
+        expect(report.removed).toHaveLength(2);
+        expect(
+          calls.every((input) => input.subarray(0, 14).equals(Buffer.from("/proc/self/fd/"))),
+          "RAW_UNLINK_DESCRIPTOR_ANCHORED",
+        ).toBe(true);
+        expect(
+          calls.some((input) => input.subarray(input.lastIndexOf("/") + 1).equals(name(0xfe))),
+        ).toBe(true);
+      } finally {
+        spy.mockRestore();
+        cleanup(outside.dir);
+      }
+    },
+  );
 });
 
 describe("a symlinked scratch", () => {
@@ -230,9 +320,9 @@ describe("a symlinked scratch", () => {
     symlinkSync(outside.dir, join(root, SCRATCH_DIR));
     expect(() => pruneScratch(root, NOW)).toThrow(ScratchRedirectedError);
     expect(() => cleanScratch(root)).toThrow(ScratchRedirectedError);
-    expect(() => assertScratchWritable(root, join(realpathSync(root), SCRATCH_DIR, "x.pdf"))).toThrow(
-      ScratchRedirectedError,
-    );
+    expect(() =>
+      assertScratchWritable(root, join(realpathSync(root), SCRATCH_DIR, "x.pdf")),
+    ).toThrow(ScratchRedirectedError);
     expect(() => scratchDir(root)).toThrow(/symlink/);
     expect(readFileSync(outside.file, "utf8")).toBe("keep me");
   });
@@ -247,7 +337,9 @@ describe("a symlinked scratch", () => {
     symlinkSync(outside.dir, join(root, ".brain"));
     expect(() => pruneScratch(root, NOW)).toThrow(ScratchRedirectedError);
     expect(() => cleanScratch(root)).toThrow(ScratchRedirectedError);
-    expect(() => assertScratchWritable(root, join(realpathSync(root), SCRATCH_DIR, "x.pdf"))).toThrow(ScratchRedirectedError);
+    expect(() =>
+      assertScratchWritable(root, join(realpathSync(root), SCRATCH_DIR, "x.pdf")),
+    ).toThrow(ScratchRedirectedError);
     expect(existsSync(join(outside.dir, "scratch", "old.pdf"))).toBe(true);
   });
 
@@ -260,7 +352,10 @@ describe("a symlinked scratch", () => {
     file("mine.pdf", 4, 0);
     // A cap of zero removes every entry; the link goes, what it pointed at stays.
     const report = pruneScratch(root, NOW, { maxBytes: 0 });
-    expect(report.removed.map((r) => r.path).sort()).toEqual([`${SCRATCH_DIR}/elsewhere`, `${SCRATCH_DIR}/mine.pdf`]);
+    expect(report.removed.map((r) => r.path).sort()).toEqual([
+      `${SCRATCH_DIR}/elsewhere`,
+      `${SCRATCH_DIR}/mine.pdf`,
+    ]);
     expect(fs.lstatSync(link, { throwIfNoEntry: false })).toBeUndefined();
     expect(readFileSync(outside.file, "utf8")).toBe("keep me");
   });
@@ -311,7 +406,10 @@ describe("a prune beside another process", () => {
     const nested = join(root, SCRATCH_DIR, "nested");
     let swapped = false;
     const real = fs.readdirSync;
-    const spy = spyOn(fs, "readdirSync").mockImplementation(((path: fs.PathLike, options?: unknown) => {
+    const spy = spyOn(fs, "readdirSync").mockImplementation(((
+      path: fs.PathLike,
+      options?: unknown,
+    ) => {
       const result = real(path, options as never);
       if (String(path) === nested && !isSymlinkNow(nested)) {
         rmSync(nested, { recursive: true, force: true });
@@ -323,7 +421,8 @@ describe("a prune beside another process", () => {
     spies.push(spy);
     return { file: outside.file, swapped: () => swapped };
   }
-  const isSymlinkNow = (p: string) => fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === true;
+  const isSymlinkNow = (p: string) =>
+    fs.lstatSync(p, { throwIfNoEntry: false })?.isSymbolicLink() === true;
   const spies: { mockRestore(): void }[] = [];
   afterEach(() => {
     for (const spy of spies.splice(0)) spy.mockRestore();
@@ -352,29 +451,35 @@ describe("a prune beside another process", () => {
    * agent owns scratch while the host prunes it, so it can keep trying until
    * it lands here. Only a removal anchored on descriptors survives it.
    */
-  test.skipIf(process.platform !== "linux")("prune: an ancestor swapped for a link right after its last check is never followed (#1626)", () => {
-    file("nested/victim.pdf", 7, SCRATCH_TTL_MS + 1000);
-    const outside = outsideDir();
-    outsides.push(outside.dir);
-    const nested = join(root, SCRATCH_DIR, "nested");
-    let checks = 0;
-    const real = fs.lstatSync;
-    const spy = spyOn(fs, "lstatSync").mockImplementation(((path: fs.PathLike, options?: unknown) => {
-      const result = real(path, options as never);
-      // The listing lstats `nested` twice (as an entry, then before descending); the third is the removal's last check.
-      if (String(path) === nested && ++checks === 3) {
-        fs.renameSync(nested, `${nested}-parked`);
-        symlinkSync(outside.dir, nested);
-      }
-      return result;
-    }) as typeof fs.lstatSync);
-    spies.push(spy);
-    const report = pruneScratch(root, NOW);
-    spy.mockRestore();
-    expect(checks, "SWAP_HAPPENED").toBeGreaterThanOrEqual(3);
-    expect(readFileSync(outside.file, "utf8"), "PRUNE_FOLLOWED_SWAP").toBe("keep me");
-    expect(report.removed).toEqual([]);
-  });
+  test.skipIf(process.platform !== "linux")(
+    "prune: an ancestor swapped for a link right after its last check is never followed (#1626)",
+    () => {
+      file("nested/victim.pdf", 7, SCRATCH_TTL_MS + 1000);
+      const outside = outsideDir();
+      outsides.push(outside.dir);
+      const nested = join(root, SCRATCH_DIR, "nested");
+      let checks = 0;
+      const real = fs.lstatSync;
+      const spy = spyOn(fs, "lstatSync").mockImplementation(((
+        path: fs.PathLike,
+        options?: unknown,
+      ) => {
+        const result = real(path, options as never);
+        // The listing lstats `nested` twice (as an entry, then before descending); the third is the removal's last check.
+        if (String(path) === nested && ++checks === 3) {
+          fs.renameSync(nested, `${nested}-parked`);
+          symlinkSync(outside.dir, nested);
+        }
+        return result;
+      }) as typeof fs.lstatSync);
+      spies.push(spy);
+      const report = pruneScratch(root, NOW);
+      spy.mockRestore();
+      expect(checks, "SWAP_HAPPENED").toBeGreaterThanOrEqual(3);
+      expect(readFileSync(outside.file, "utf8"), "PRUNE_FOLLOWED_SWAP").toBe("keep me");
+      expect(report.removed).toEqual([]);
+    },
+  );
 
   /**
    * The files are gone and the cleanup has just listed `nested`; before it
@@ -390,7 +495,10 @@ describe("a prune beside another process", () => {
     const nested = join(root, SCRATCH_DIR, "nested");
     let reads = 0;
     const real = fs.readdirSync;
-    const spy = spyOn(fs, "readdirSync").mockImplementation(((path: fs.PathLike, options?: unknown) => {
+    const spy = spyOn(fs, "readdirSync").mockImplementation(((
+      path: fs.PathLike,
+      options?: unknown,
+    ) => {
       const result = real(path, options as never);
       // The first read of `nested` is the listing; the second is the cleanup's.
       if (String(path) === nested && ++reads === 2) {
@@ -455,12 +563,16 @@ describe("a prune beside another process", () => {
     spies.push(spy);
     const pruned = pruneScratch(root, NOW);
     expect(pruned.removed).toEqual([]);
-    expect(pruned.failed).toEqual([{ path: `${SCRATCH_DIR}/stuck.pdf`, reason: "EPERM: operation not permitted" }]);
+    expect(pruned.failed).toEqual([
+      { path: `${SCRATCH_DIR}/stuck.pdf`, reason: "EPERM: operation not permitted" },
+    ]);
     expect(pruned).toMatchObject({ bytes: 8, files: 2 });
     expect(existsSync(stuck)).toBe(true);
     const cleaned = cleanScratch(root);
     expect(cleaned.removed.map((r) => r.path)).toEqual([`${SCRATCH_DIR}/fine.pdf`]);
-    expect(cleaned.failed).toEqual([{ path: `${SCRATCH_DIR}/stuck.pdf`, reason: "EPERM: operation not permitted" }]);
+    expect(cleaned.failed).toEqual([
+      { path: `${SCRATCH_DIR}/stuck.pdf`, reason: "EPERM: operation not permitted" },
+    ]);
     expect(cleaned).toMatchObject({ bytes: 5, files: 1 });
   });
 
@@ -487,7 +599,10 @@ describe("a prune beside another process", () => {
     file("gone.pdf", 10, SCRATCH_TTL_MS + 1000);
     const keep = file("keep.pdf", 10, 0);
     const real = fs.lstatSync;
-    const spy = spyOn(fs, "lstatSync").mockImplementation(((path: fs.PathLike, options?: unknown) => {
+    const spy = spyOn(fs, "lstatSync").mockImplementation(((
+      path: fs.PathLike,
+      options?: unknown,
+    ) => {
       if (String(path).endsWith("gone.pdf")) {
         fs.rmSync(path);
         return real(path, options as never);
@@ -524,7 +639,8 @@ describe("a prune beside another process", () => {
 
 describe("gitignore guard", () => {
   const fileIgnored = (rel: string) =>
-    Bun.spawnSync(["git", "-C", root, "check-ignore", "-q", "--no-index", "--", rel]).exitCode === 0;
+    Bun.spawnSync(["git", "-C", root, "check-ignore", "-q", "--no-index", "--", rel]).exitCode ===
+    0;
 
   test("the fix never writes through a linked .gitignore", () => {
     const outside = mkdtempSync(join(tmpdir(), "scratch-outside-"));
@@ -549,10 +665,14 @@ describe("gitignore guard", () => {
   test("outside a git repository the ignore line is required all the same, and git reads it", () => {
     // A later `git init` would put an unignored scratch into the first commit.
     expect(scratchIgnored(root)).toBe(false);
-    expect(() => assertScratchWritable(root, join(realpathSync(root), SCRATCH_DIR, "x.pdf"))).toThrow(ScratchNotIgnoredError);
+    expect(() =>
+      assertScratchWritable(root, join(realpathSync(root), SCRATCH_DIR, "x.pdf")),
+    ).toThrow(ScratchNotIgnoredError);
     expect(ignoreScratch(root)).toBe(true);
     expect(scratchIgnored(root)).toBe(true);
-    expect(() => assertScratchWritable(root, join(realpathSync(root), SCRATCH_DIR, "x.pdf"))).not.toThrow();
+    expect(() =>
+      assertScratchWritable(root, join(realpathSync(root), SCRATCH_DIR, "x.pdf")),
+    ).not.toThrow();
     expect(ignoreScratch(root)).toBe(false);
     // The same rules git would apply: a later negation cancels the line.
     writeFileSync(join(root, ".gitignore"), ".brain/scratch/\n!.brain/scratch/\n");
@@ -563,11 +683,15 @@ describe("gitignore guard", () => {
     git(root, "init", "-q");
     writeFileSync(join(root, ".gitignore"), "node_modules");
     expect(scratchIgnored(root)).toBe(false);
-    expect(() => assertScratchWritable(root, join(realpathSync(root), SCRATCH_DIR, "x.pdf"))).toThrow(ScratchNotIgnoredError);
+    expect(() =>
+      assertScratchWritable(root, join(realpathSync(root), SCRATCH_DIR, "x.pdf")),
+    ).toThrow(ScratchNotIgnoredError);
     expect(ignoreScratch(root)).toBe(true);
     expect(scratchIgnored(root)).toBe(true);
     expect(ignoreScratch(root)).toBe(false);
-    expect(() => assertScratchWritable(root, join(realpathSync(root), SCRATCH_DIR, "x.pdf"))).not.toThrow();
+    expect(() =>
+      assertScratchWritable(root, join(realpathSync(root), SCRATCH_DIR, "x.pdf")),
+    ).not.toThrow();
   });
 
   test("only the directory's own exclusion counts: a `/*` rule with a negation is refused, and the fix repairs it", () => {
@@ -631,7 +755,11 @@ describe("writeScratchFile", () => {
     const nested = join(rootReal, SCRATCH_DIR, "nested");
     const target = join(nested, "x.html");
     const real = fs.openSync;
-    const spy = spyOn(fs, "openSync").mockImplementation(((path: fs.PathLike, flags: unknown, mode?: unknown) => {
+    const spy = spyOn(fs, "openSync").mockImplementation(((
+      path: fs.PathLike,
+      flags: unknown,
+      mode?: unknown,
+    ) => {
       const fd = real(path, flags as never, mode as never);
       if (String(path).startsWith(nested + "/.x.html.")) {
         // The temporary file exists in the real directory; the directory is
@@ -659,7 +787,9 @@ describe("writeScratchFile", () => {
     outsides.push(outside.dir);
     const target = join(rootReal, SCRATCH_DIR, "draft.png");
     symlinkSync(outside.file, target);
-    expect(() => writeScratchFile(root, target, "new bytes", { replace: true })).toThrow(ScratchRedirectedError);
+    expect(() => writeScratchFile(root, target, "new bytes", { replace: true })).toThrow(
+      ScratchRedirectedError,
+    );
     expect(readFileSync(outside.file, "utf8")).toBe("keep me");
     expect(fs.readlinkSync(target)).toBe(outside.file);
   });
@@ -700,7 +830,9 @@ describe("writeScratchFile", () => {
   test("a target outside scratch, or resolving out of it through a link, is refused", () => {
     const rootReal = ready();
     mkdirSync(join(root, "notes"), { recursive: true });
-    expect(() => writeScratchFile(root, join(rootReal, "notes", "x.html"), "x")).toThrow(ScratchRedirectedError);
+    expect(() => writeScratchFile(root, join(rootReal, "notes", "x.html"), "x")).toThrow(
+      ScratchRedirectedError,
+    );
     symlinkSync(join("..", "..", "notes"), join(root, SCRATCH_DIR, "sub"));
     expect(() => writeScratchFile(root, join(rootReal, SCRATCH_DIR, "sub", "x.html"), "x")).toThrow(
       ScratchRedirectedError,
@@ -717,7 +849,6 @@ describe("generated names", () => {
     expect(a).not.toBe(b);
     expect(a).toMatch(/^report-20260924T120000000Z-[0-9a-f]{6}\.html$/);
   });
-
 });
 
 describe("the one exclusion", () => {
@@ -756,7 +887,11 @@ describe("the OKF exporter, as a writer into scratch", () => {
     brain();
     ignoreScratch(root);
     const stale = file("stale.pdf", 3, SCRATCH_TTL_MS + 1000);
-    const report = await exportOkfBundle({ root, taxonomy: buildTaxonomy({}), outDir: `${SCRATCH_DIR}/export` });
+    const report = await exportOkfBundle({
+      root,
+      taxonomy: buildTaxonomy({}),
+      outDir: `${SCRATCH_DIR}/export`,
+    });
     expect(report.filesExported).toBe(1);
     expect(existsSync(join(root, SCRATCH_DIR, "export", "notes", "a.md"))).toBe(true);
     expect(existsSync(stale)).toBe(false);
@@ -766,16 +901,33 @@ describe("the OKF exporter, as a writer into scratch", () => {
     brain();
     ignoreScratch(root);
     const pinned = join(root, SCRATCH_DIR, "voyage-log.bin");
-    mkdirSync(join(root, SCRATCH_DIR), { recursive: true }); writeFileSync(pinned, "");
+    mkdirSync(join(root, SCRATCH_DIR), { recursive: true });
+    writeFileSync(pinned, "");
     truncateSync(pinned, SCRATCH_MAX_BYTES + 1); // sparse
     mkdirSync(join(root, ".brain/scratch-pins"), { recursive: true });
-    writeFileSync(join(root, ".brain/scratch-pins/pins.json"),
-      JSON.stringify({ version: 1, ready: true, sessions: { "claude:odysseus": [`${SCRATCH_DIR}/voyage-log.bin`] } }));
-    const report = await exportOkfBundle({ root, taxonomy: buildTaxonomy({}), outDir: `${SCRATCH_DIR}/export` });
+    writeFileSync(
+      join(root, ".brain/scratch-pins/pins.json"),
+      JSON.stringify({
+        version: 1,
+        ready: true,
+        sessions: { "claude:odysseus": [`${SCRATCH_DIR}/voyage-log.bin`] },
+      }),
+    );
+    const report = await exportOkfBundle({
+      root,
+      taxonomy: buildTaxonomy({}),
+      outDir: `${SCRATCH_DIR}/export`,
+    });
     expect(report.filesExported).toBe(1);
-    const bundle = readdirSync(join(root, SCRATCH_DIR, "export"), { recursive: true }).map(String).sort();
-    expect(bundle).toEqual(expect.arrayContaining(["index.md", "notes", "notes/a.md", "notes/index.md"]));
-    expect(readFileSync(join(root, SCRATCH_DIR, "export", "notes", "a.md"), "utf8")).toContain("Hello");
+    const bundle = readdirSync(join(root, SCRATCH_DIR, "export"), { recursive: true })
+      .map(String)
+      .sort();
+    expect(bundle).toEqual(
+      expect.arrayContaining(["index.md", "notes", "notes/a.md", "notes/index.md"]),
+    );
+    expect(readFileSync(join(root, SCRATCH_DIR, "export", "notes", "a.md"), "utf8")).toContain(
+      "Hello",
+    );
     expect(statSync(pinned).size).toBe(SCRATCH_MAX_BYTES + 1);
   });
 });
@@ -822,38 +974,50 @@ describe("the commands", () => {
   }
 
   // Root writes through the directory mode, so the removal failure cannot be staged there.
-  test.skipIf(process.getuid?.() === 0)("brain scratch prune exits 2 when a file could not be removed, prints the report, and names it", async () => {
-    const stuck = stuckFile();
-    try {
-      const res = await runCli(brain, ["scratch", "prune", "--json"]);
-      expect(res.code).toBe(2);
-      const report = JSON.parse(res.stdout) as { failed: { path: string; reason: string }[]; files: number; bytes: number };
-      expect(report.failed).toHaveLength(1);
-      expect(report.failed[0].path).toBe(`${SCRATCH_DIR}/stuck/old.pdf`);
-      expect(report.failed[0].reason).toMatch(/EACCES|EPERM/);
-      expect(report).toMatchObject({ files: 1, bytes: 5 });
-      const human = await runCli(brain, ["scratch", "prune", "--human"]);
-      expect(human.code).toBe(2);
-      expect(human.stdout).toContain(`could not remove ${SCRATCH_DIR}/stuck/old.pdf`);
-      expect(existsSync(stuck.abs)).toBe(true);
-    } finally {
-      fs.chmodSync(stuck.dir, 0o700);
-    }
-  });
+  test.skipIf(process.getuid?.() === 0)(
+    "brain scratch prune exits 2 when a file could not be removed, prints the report, and names it",
+    async () => {
+      const stuck = stuckFile();
+      try {
+        const res = await runCli(brain, ["scratch", "prune", "--json"]);
+        expect(res.code).toBe(2);
+        const report = JSON.parse(res.stdout) as {
+          failed: { path: string; reason: string }[];
+          files: number;
+          bytes: number;
+        };
+        expect(report.failed).toHaveLength(1);
+        expect(report.failed[0].path).toBe(`${SCRATCH_DIR}/stuck/old.pdf`);
+        expect(report.failed[0].reason).toMatch(/EACCES|EPERM/);
+        expect(report).toMatchObject({ files: 1, bytes: 5 });
+        const human = await runCli(brain, ["scratch", "prune", "--human"]);
+        expect(human.code).toBe(2);
+        expect(human.stdout).toContain(`could not remove ${SCRATCH_DIR}/stuck/old.pdf`);
+        expect(existsSync(stuck.abs)).toBe(true);
+      } finally {
+        fs.chmodSync(stuck.dir, 0o700);
+      }
+    },
+  );
 
   // Root writes through the directory mode, so the removal failure cannot be staged there.
-  test.skipIf(process.getuid?.() === 0)("brain maintain reports the scratch step as failed and exits 2 when a file could not be removed", async () => {
-    const stuck = stuckFile();
-    try {
-      const res = await runCli(brain, ["maintain", "--json"]);
-      expect(res.code).toBe(2);
-      const steps = JSON.parse(res.stdout) as { step: string; result: string }[];
-      const scratch = steps.find((s) => s.step === "scratch")!;
-      expect(scratch.result).toMatch(/^FAILED — 1 file\(s\) could not be removed: \.brain\/scratch\/stuck\/old\.pdf \(/);
-    } finally {
-      fs.chmodSync(stuck.dir, 0o700);
-    }
-  });
+  test.skipIf(process.getuid?.() === 0)(
+    "brain maintain reports the scratch step as failed and exits 2 when a file could not be removed",
+    async () => {
+      const stuck = stuckFile();
+      try {
+        const res = await runCli(brain, ["maintain", "--json"]);
+        expect(res.code).toBe(2);
+        const steps = JSON.parse(res.stdout) as { step: string; result: string }[];
+        const scratch = steps.find((s) => s.step === "scratch")!;
+        expect(scratch.result).toMatch(
+          /^FAILED — 1 file\(s\) could not be removed: \.brain\/scratch\/stuck\/old\.pdf \(/,
+        );
+      } finally {
+        fs.chmodSync(stuck.dir, 0o700);
+      }
+    },
+  );
 
   test("brain maintain prunes scratch as its last step", async () => {
     mkdirSync(join(brain, SCRATCH_DIR), { recursive: true });
@@ -863,7 +1027,16 @@ describe("the commands", () => {
     utimesSync(old, t, t);
     const res = await runCli(brain, ["maintain", "--json"]);
     const steps = JSON.parse(res.stdout) as { step: string; result: string }[];
-    expect(steps.map((s) => s.step)).toEqual(["registry", "index", "vectors", "audit", "stats", "tags", "git", "scratch"]);
+    expect(steps.map((s) => s.step)).toEqual([
+      "registry",
+      "index",
+      "vectors",
+      "audit",
+      "stats",
+      "tags",
+      "git",
+      "scratch",
+    ]);
     expect(steps.at(-1)!.result).toContain("removed 1 file(s)");
     expect(existsSync(old)).toBe(false);
   });

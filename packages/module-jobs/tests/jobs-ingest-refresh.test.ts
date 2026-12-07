@@ -45,14 +45,20 @@ interface StoredRow {
 }
 
 function row(db: Database, source: string, sourceId: string): StoredRow {
-  return db.query("SELECT * FROM jobs WHERE source = ? AND source_id = ?").get(source, sourceId) as StoredRow;
+  return db
+    .query("SELECT * FROM jobs WHERE source = ? AND source_id = ?")
+    .get(source, sourceId) as StoredRow;
 }
 
 /** Row ids whose INDEXED content matches an FTS query, not the content table. */
 function ftsMatches(db: Database, query: string): number[] {
-  return (db.query("SELECT rowid FROM jobs_fts WHERE jobs_fts MATCH ? ORDER BY rowid").all(query) as Array<{
-    rowid: number;
-  }>).map((r) => r.rowid);
+  return (
+    db
+      .query("SELECT rowid FROM jobs_fts WHERE jobs_fts MATCH ? ORDER BY rowid")
+      .all(query) as Array<{
+      rowid: number;
+    }>
+  ).map((r) => r.rowid);
 }
 
 /**
@@ -104,7 +110,9 @@ describe("source_url", () => {
       ingestJobs(db, [job()]);
       ingestJobs(db, [job({ source_url: "https://www.dice.example/job-detail/1" })]);
 
-      expect(row(db, "dice", "/job-detail/1").source_url).toBe("https://www.dice.example/job-detail/1");
+      expect(row(db, "dice", "/job-detail/1").source_url).toBe(
+        "https://www.dice.example/job-detail/1",
+      );
     });
   });
 
@@ -128,7 +136,10 @@ describe("company", () => {
       expect(stored.company).toBe("Ithaca Shipwrights GmbH");
       expect(stored.company_normalized).toBe(normalizeCompany("Ithaca Shipwrights GmbH"));
       expect(stored.fingerprint).toBe(
-        computeFingerprint(stored.company, stored.title, { source: stored.source, sourceId: stored.source_id })
+        computeFingerprint(stored.company, stored.title, {
+          source: stored.source,
+          sourceId: stored.source_id,
+        }),
       );
     });
   });
@@ -160,7 +171,10 @@ describe("company", () => {
       expect(after.company).toBe("Ithaca Shipwrights");
       expect(after.company_normalized).toBe(before.company_normalized);
       expect(after.fingerprint).toBe(
-        computeFingerprint("Ithaca Shipwrights", "Staff Platform Engineer", { source: "dice", sourceId: "/job-detail/1" })
+        computeFingerprint("Ithaca Shipwrights", "Staff Platform Engineer", {
+          source: "dice",
+          sourceId: "/job-detail/1",
+        }),
       );
       expect(ftsMatches(db, "company:shipwrights")).toEqual([after.id]);
       expectFtsInSync(db);
@@ -172,23 +186,43 @@ describe("derived columns follow the title too", () => {
   test("a changed title recomputes title_normalized and the fingerprint", () => {
     withDb((db) => {
       ingestJobs(db, [job({ company: "Ithaca Shipwrights" })]);
-      ingestJobs(db, [job({ company: "Ithaca Shipwrights", title: "Principal Platform Engineer" })]);
+      ingestJobs(db, [
+        job({ company: "Ithaca Shipwrights", title: "Principal Platform Engineer" }),
+      ]);
 
       const stored = row(db, "dice", "/job-detail/1");
       expect(stored.title_normalized).toBe(normalizeTitle("Principal Platform Engineer"));
       expect(stored.fingerprint).toBe(
-        computeFingerprint(stored.company, stored.title, { source: stored.source, sourceId: stored.source_id })
+        computeFingerprint(stored.company, stored.title, {
+          source: stored.source,
+          sourceId: stored.source_id,
+        }),
       );
     });
   });
 });
 
 describe("a row whose fingerprint changes moves dedup group", () => {
-  const listing = (source: RawJob["source"], sourceId: string, company = "Ithaca Shipwrights"): RawJob =>
-    job({ source, source_id: sourceId, company, title: "Platform Engineer", url: undefined, source_url: undefined });
+  const listing = (
+    source: RawJob["source"],
+    sourceId: string,
+    company = "Ithaca Shipwrights",
+  ): RawJob =>
+    job({
+      source,
+      source_id: sourceId,
+      company,
+      title: "Platform Engineer",
+      url: undefined,
+      source_url: undefined,
+    });
 
   function age(db: Database, source: string, sourceId: string, firstSeen: string): void {
-    db.query("UPDATE jobs SET first_seen_at = ? WHERE source = ? AND source_id = ?").run(firstSeen, source, sourceId);
+    db.query("UPDATE jobs SET first_seen_at = ? WHERE source = ? AND source_id = ?").run(
+      firstSeen,
+      source,
+      sourceId,
+    );
   }
 
   test("a duplicate whose company changes is released, and is not re-marked", () => {
@@ -197,7 +231,10 @@ describe("a row whose fingerprint changes moves dedup group", () => {
       age(db, "remoteok", "a", "2026-01-01T00:00:00.000Z");
       runDedup(db);
       const canonical = row(db, "remoteok", "a");
-      expect(row(db, "weworkremotely", "b")).toMatchObject({ is_duplicate: 1, duplicate_of: canonical.id });
+      expect(row(db, "weworkremotely", "b")).toMatchObject({
+        is_duplicate: 1,
+        duplicate_of: canonical.id,
+      });
 
       ingestJobs(db, [listing("weworkremotely", "b", "Phaeacian Fleet")]);
 
@@ -209,7 +246,11 @@ describe("a row whose fingerprint changes moves dedup group", () => {
 
   test("a canonical whose company changes releases the duplicates that pointed at it", () => {
     withDb((db) => {
-      ingestJobs(db, [listing("remoteok", "a"), listing("weworkremotely", "b"), listing("workingnomads", "c")]);
+      ingestJobs(db, [
+        listing("remoteok", "a"),
+        listing("weworkremotely", "b"),
+        listing("workingnomads", "c"),
+      ]);
       age(db, "remoteok", "a", "2026-01-01T00:00:00.000Z");
       age(db, "weworkremotely", "b", "2026-01-02T00:00:00.000Z");
       runDedup(db);
@@ -238,7 +279,10 @@ describe("a row whose fingerprint changes moves dedup group", () => {
 
       ingestJobs(db, [listing("dice", "d")]);
       expect(runDedup(db).duplicates_found).toBe(1);
-      expect(row(db, "dice", "d")).toMatchObject({ is_duplicate: 1, duplicate_of: row(db, "remoteok", "a").id });
+      expect(row(db, "dice", "d")).toMatchObject({
+        is_duplicate: 1,
+        duplicate_of: row(db, "remoteok", "a").id,
+      });
     });
   });
 
@@ -247,7 +291,11 @@ describe("a row whose fingerprint changes moves dedup group", () => {
     // Every existing duplicate must end up pointing at it — not at the old
     // canonical, which is now a duplicate itself.
     withDb((db) => {
-      ingestJobs(db, [listing("dice", "d", "Unknown"), listing("remoteok", "a"), listing("weworkremotely", "b")]);
+      ingestJobs(db, [
+        listing("dice", "d", "Unknown"),
+        listing("remoteok", "a"),
+        listing("weworkremotely", "b"),
+      ]);
       age(db, "dice", "d", "2025-12-01T00:00:00.000Z");
       age(db, "remoteok", "a", "2026-01-01T00:00:00.000Z");
       age(db, "weworkremotely", "b", "2026-01-02T00:00:00.000Z");
@@ -263,7 +311,7 @@ describe("a row whose fingerprint changes moves dedup group", () => {
       expect(row(db, "weworkremotely", "b")).toMatchObject({ is_duplicate: 1, duplicate_of: d.id });
       const chained = db
         .query(
-          "SELECT j.id FROM jobs j JOIN jobs target ON target.id = j.duplicate_of WHERE target.is_duplicate = 1"
+          "SELECT j.id FROM jobs j JOIN jobs target ON target.id = j.duplicate_of WHERE target.is_duplicate = 1",
         )
         .all();
       expect(chained).toEqual([]);
@@ -278,7 +326,11 @@ describe("a row whose fingerprint changes moves dedup group", () => {
     // that later joins their fingerprint must not bring them back into the
     // review queue.
     withDb((db) => {
-      ingestJobs(db, [listing("remoteok", "a"), listing("weworkremotely", "b"), listing("dice", "d", "Unknown")]);
+      ingestJobs(db, [
+        listing("remoteok", "a"),
+        listing("weworkremotely", "b"),
+        listing("dice", "d", "Unknown"),
+      ]);
       age(db, "remoteok", "a", "2026-01-01T00:00:00.000Z");
       age(db, "weworkremotely", "b", "2026-01-02T00:00:00.000Z");
       runDedup(db);

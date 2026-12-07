@@ -29,7 +29,6 @@ import {
   daysSince,
 } from "../fixtures/time.js";
 
-
 const FIXTURE_DIR = resolve(import.meta.dir, "..", "fixtures");
 
 /** Every fixture module's source, as [path, text]. Resolved from this file's
@@ -136,7 +135,7 @@ describe("the geography", () => {
   });
 
   test("every map pin corresponds to a place in the world", () => {
-    expect(places.mapScenes.flatMap(scene => scene.pins).length).toBeGreaterThan(0);
+    expect(places.mapScenes.flatMap((scene) => scene.pins).length).toBeGreaterThan(0);
     const known = places.places.map((p) => `${p.lat},${p.lon}`);
     for (const scene of places.mapScenes) {
       for (const pin of scene.pins) expect(known).toContain(`${pin.lat},${pin.lon}`);
@@ -173,7 +172,7 @@ describe("cross-references", () => {
     // have to agree -- a person page whose note is about somebody else is
     // exactly the kind of drift that renders fine and reads wrong.
     const byPath = new Map(notes.notes.map((n) => [n.path, n]));
-    expect(people.people.filter(person => byPath.has(person.path)).length).toBeGreaterThan(0);
+    expect(people.people.filter((person) => byPath.has(person.path)).length).toBeGreaterThan(0);
     for (const person of people.people) {
       const note = byPath.get(person.path);
       if (!note) continue;
@@ -184,7 +183,7 @@ describe("cross-references", () => {
   });
 
   test("every wiki-link in a note resolves to a document that exists", () => {
-    expect(notes.notes.flatMap(note => note.links).length).toBeGreaterThan(0);
+    expect(notes.notes.flatMap((note) => note.links).length).toBeGreaterThan(0);
     const known = new Set([
       ...notes.notes.map((n) => n.path),
       ...people.people.map((p) => p.path),
@@ -192,7 +191,7 @@ describe("cross-references", () => {
       projects.goal.path,
     ]);
     const unresolved = notes.notes.flatMap((n) =>
-      n.links.filter((l) => !known.has(l)).map((l) => `${n.path} -> ${l}`)
+      n.links.filter((l) => !known.has(l)).map((l) => `${n.path} -> ${l}`),
     );
     expect(unresolved).toEqual([]);
   });
@@ -208,8 +207,8 @@ describe("cross-references", () => {
   });
 
   test("every person and place a note names exists", () => {
-    expect(notes.notes.flatMap(note => note.people).length).toBeGreaterThan(0);
-    expect(notes.notes.flatMap(note => note.places).length).toBeGreaterThan(0);
+    expect(notes.notes.flatMap((note) => note.people).length).toBeGreaterThan(0);
+    expect(notes.notes.flatMap((note) => note.places).length).toBeGreaterThan(0);
     for (const n of notes.notes) {
       for (const id of n.people) expect(people.peopleById[id]).toBeDefined();
       for (const id of n.places) expect(places.placeById[id]).toBeDefined();
@@ -217,15 +216,15 @@ describe("cross-references", () => {
   });
 
   test("every person's location is a real place", () => {
-    expect(people.people.filter(person => person.at !== null).length).toBeGreaterThan(0);
+    expect(people.people.filter((person) => person.at !== null).length).toBeGreaterThan(0);
     for (const p of people.people) {
       if (p.at !== null) expect(places.placeById[p.at]).toBeDefined();
     }
   });
 
   test("every project and thread points at things that exist", () => {
-    expect(projects.projects.flatMap(project => project.places).length).toBeGreaterThan(0);
-    expect(projects.projects.flatMap(project => project.people).length).toBeGreaterThan(0);
+    expect(projects.projects.flatMap((project) => project.places).length).toBeGreaterThan(0);
+    expect(projects.projects.flatMap((project) => project.people).length).toBeGreaterThan(0);
     expect(projects.threads.length).toBeGreaterThan(0);
     for (const p of projects.projects) {
       for (const id of p.places) expect(places.placeById[id]).toBeDefined();
@@ -235,7 +234,7 @@ describe("cross-references", () => {
   });
 
   test("every run's thread exists", () => {
-    expect(runs.runs.filter(run => run.thread !== null).length).toBeGreaterThan(0);
+    expect(runs.runs.filter((run) => run.thread !== null).length).toBeGreaterThan(0);
     for (const r of runs.runs) {
       if (r.thread !== null) expect(projects.threadById[r.thread]).toBeDefined();
     }
@@ -283,7 +282,7 @@ describe("cross-references", () => {
   });
 
   test("every note tag is in the world's tag vocabulary", () => {
-    expect(notes.notes.flatMap(note => note.tags).length).toBeGreaterThan(0);
+    expect(notes.notes.flatMap((note) => note.tags).length).toBeGreaterThan(0);
     const vocabulary = new Set<string>(notes.tags);
     for (const n of notes.notes) for (const t of n.tags) expect([...vocabulary]).toContain(t);
   });
@@ -400,18 +399,23 @@ describe("coverage the design asks for", () => {
 });
 
 describe("reserved identifiers only", () => {
-  const fixtureText = async () =>
-    (await fixtureSources()).map(([, text]) => text).join("\n");
+  const fixtureText = async () => (await fixtureSources()).map(([, text]) => text).join("\n");
 
   test("every phone number is in the 555-01xx block", () => {
-    expect(people.people.filter((p) => p.phone !== null).length, "some person has a phone").toBeGreaterThan(0);
+    expect(
+      people.people.filter((p) => p.phone !== null).length,
+      "some person has a phone",
+    ).toBeGreaterThan(0);
     for (const p of people.people) {
       if (p.phone !== null) expect(p.phone).toMatch(/^555-01\d\d$/);
     }
   });
 
   test("every email is on example.com", () => {
-    expect(people.people.filter((p) => p.email !== null).length, "some person has an email").toBeGreaterThan(0);
+    expect(
+      people.people.filter((p) => p.email !== null).length,
+      "some person has an email",
+    ).toBeGreaterThan(0);
     for (const p of people.people) {
       if (p.email !== null) expect(p.email).toMatch(/@example\.com$/);
     }
@@ -431,7 +435,7 @@ describe("reserved identifiers only", () => {
         // decimal numbers -- a real TLD is what we are hunting.
         /\.(com|net|org|io|dev|co|app|ai|invalid|test|example|localhost)$/.test(h) &&
         !/(^|\.)(example\.com|example\.net|example\.org)$/.test(h) &&
-        !/\.(invalid|test|example|localhost)$/.test(h)
+        !/\.(invalid|test|example|localhost)$/.test(h),
     );
     expect(offenders).toEqual([]);
   });

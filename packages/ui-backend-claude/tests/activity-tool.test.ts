@@ -5,10 +5,7 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import {
-  createActivityQueryTool,
-  QUERY_ACTIVITY_TOOL_NAME,
-} from "../src/activity-tool";
+import { createActivityQueryTool, QUERY_ACTIVITY_TOOL_NAME } from "../src/activity-tool";
 
 async function invoke(toolDef: any, args: Record<string, unknown>) {
   return toolDef.handler(args, {});
@@ -77,8 +74,7 @@ describe("query_activity tool", () => {
   });
 
   test("the description documents the dual cost numbers and NULL semantics", () => {
-    const description = (createActivityQueryTool(async () => ({})) as any)
-      .description as string;
+    const description = (createActivityQueryTool(async () => ({})) as any).description as string;
     expect(description).toContain("costUsd");
     expect(description).toContain("effectiveCostUsd");
     expect(description).toContain("unpricedRuns");

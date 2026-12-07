@@ -21,7 +21,13 @@ try {
   const png = await renderer.renderPng({ html: "<html><body><h1>cold start</h1></body></html>" });
   const totalMs = performance.now() - start;
   if (png.subarray(1, 4).toString() !== "PNG") throw new Error("No PNG produced");
-  console.log(JSON.stringify({ launchMs: Math.round(launchMs), renderMs: Math.round(totalMs - launchMs), totalMs: Math.round(totalMs) }));
+  console.log(
+    JSON.stringify({
+      launchMs: Math.round(launchMs),
+      renderMs: Math.round(totalMs - launchMs),
+      totalMs: Math.round(totalMs),
+    }),
+  );
 } finally {
   await renderer.shutdown();
 }

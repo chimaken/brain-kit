@@ -45,8 +45,10 @@ export const Wide = Default.extend({ parameters: wide });
  * `overflowing()` sees the card; the document-level check sees what the card
  * does to the page, which is the symptom the transcript column shows.
  */
-const longUrl = "https://winds.example.invalid/omens/TheCattleOfHeliosAreNotToBeTouchedByAnyManOfThisCrewOnPainOfTheShipAndEveryManOnItTheCattleOfHeliosAreNotToBeTouchedByAnyManOfThisCrewOnPainOfTheShipAndEveryManOnIt";
-const longNote = "run_7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a";
+const longUrl =
+  "https://winds.example.invalid/omens/TheCattleOfHeliosAreNotToBeTouchedByAnyManOfThisCrewOnPainOfTheShipAndEveryManOnItTheCattleOfHeliosAreNotToBeTouchedByAnyManOfThisCrewOnPainOfTheShipAndEveryManOnIt";
+const longNote =
+  "run_7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a9c1e7f3a";
 
 export const LongUnbrokenRunWraps = meta.story({
   args: { quote: longUrl, note: longNote },

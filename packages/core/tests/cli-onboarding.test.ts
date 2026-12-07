@@ -48,7 +48,16 @@ test("JSON indexing preserves its stats envelope and reports skipped files on st
   expect(code).toBe(0);
   const stats = JSON.parse(stdout);
   expect(Object.keys(stats).sort()).toEqual([
-    "added", "assets", "chunks", "deleted", "embeddings", "graphMs", "graphNodes", "total", "unchanged", "updated",
+    "added",
+    "assets",
+    "chunks",
+    "deleted",
+    "embeddings",
+    "graphMs",
+    "graphNodes",
+    "total",
+    "unchanged",
+    "updated",
   ]);
   expect(stats.added).toBeGreaterThan(0);
   expect(stderr).toContain("notes/broken.md");
@@ -109,7 +118,12 @@ test("import --stamp adds frontmatter to bare markdown", async () => {
   writeFileSync(join(importDir, "note.md"), "# My Imported Note\n\nsome text\n");
   writeFileSync(join(importDir, "already.md"), "---\ntype: note\ntitle: Already\n---\nbody\n");
 
-  const { stdout, code } = await runCliInProcess(root, ["import", "--stamp", "import/vault", "--json"]);
+  const { stdout, code } = await runCliInProcess(root, [
+    "import",
+    "--stamp",
+    "import/vault",
+    "--json",
+  ]);
   expect(code).toBe(0);
   const out = JSON.parse(stdout);
   expect(out.stamped).toContain("note.md");
@@ -144,7 +158,7 @@ test("skills lint fails on a broken fixture skill", async () => {
   // Unquoted colon-space in a value → invalid YAML frontmatter.
   writeFileSync(
     join(skillDir, "SKILL.md"),
-    "---\nname: broken-skill\ndescription: Do a thing: with an unquoted colon\n---\nbody\n"
+    "---\nname: broken-skill\ndescription: Do a thing: with an unquoted colon\n---\nbody\n",
   );
 
   const { stdout, code } = await runCliInProcess(root, ["skills", "lint", "--json"]);
@@ -190,7 +204,10 @@ test("graph compute refuses without a brain.config; its readers behave like othe
   expect(compute.stderr).toContain("refusing to modify an uninitialized directory");
 
   // export/stats only read, so they fail the way `list`/`stats` do.
-  for (const cmd of [["graph", "stats"], ["graph", "export", "--mode", "clusters"]]) {
+  for (const cmd of [
+    ["graph", "stats"],
+    ["graph", "export", "--mode", "clusters"],
+  ]) {
     const { code, stderr } = await runCli(root, cmd);
     expect(code).toBe(1);
     expect(stderr).toContain("Database not found");
@@ -229,12 +246,10 @@ test("setup hook installation throws before setting hooksPath when packaged hook
 
   const missingHooks = join(root, "missing-packaged-hooks");
   expect(() => installGitHooks(root, missingHooks)).toThrow(
-    `Packaged hooks directory does not exist: ${missingHooks}`
+    `Packaged hooks directory does not exist: ${missingHooks}`,
   );
 
-  const configured = Bun.spawnSync(
-    ["git", "-C", root, "config", "--get", "core.hooksPath"]
-  );
+  const configured = Bun.spawnSync(["git", "-C", root, "config", "--get", "core.hooksPath"]);
   expect(configured.exitCode).not.toBe(0);
   expect(existsSync(join(root, ".githooks"))).toBe(false);
 });
@@ -246,14 +261,16 @@ test("doctor requires a real hook file under core.hooksPath", async () => {
   // probing a host `claude` CLI (slow or absent depending on the machine).
   writeFileSync(
     join(root, ".mcp.json"),
-    JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } })
+    JSON.stringify({
+      mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+    }),
   );
   const installed = installGitHooks(root);
   expect(installed.hooks.length).toBeGreaterThan(0);
 
   const healthy = await runCliInProcess(root, ["doctor", "--json"]);
   const healthyCheck = JSON.parse(healthy.stdout).checks.find(
-    (check: { id: string }) => check.id === "git-hooks"
+    (check: { id: string }) => check.id === "git-hooks",
   );
   expect(healthyCheck.status).toBe("pass");
 
@@ -262,7 +279,7 @@ test("doctor requires a real hook file under core.hooksPath", async () => {
   }
   const wiped = await runCliInProcess(root, ["doctor", "--json"]);
   const wipedCheck = JSON.parse(wiped.stdout).checks.find(
-    (check: { id: string }) => check.id === "git-hooks"
+    (check: { id: string }) => check.id === "git-hooks",
   );
   expect(wipedCheck.status).toBe("fail");
   expect(wipedCheck.detail).toContain("contains no hook files");
@@ -274,17 +291,26 @@ function hookedBrain(): string {
   expect(Bun.spawnSync(["git", "init", "--quiet"], { cwd: root }).exitCode).toBe(0);
   writeFileSync(
     join(root, ".mcp.json"),
-    JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } })
+    JSON.stringify({
+      mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+    }),
   );
   expect(installGitHooks(root).hooks.length).toBeGreaterThan(0);
   return root;
 }
 
 async function gitHooksCheck(root: string, args: string[] = []) {
-  const { stdout, code } = await runCliInProcess(root, ["doctor", "--json", ...args], isolatedHome());
+  const { stdout, code } = await runCliInProcess(
+    root,
+    ["doctor", "--json", ...args],
+    isolatedHome(),
+  );
   expect(code).toBe(0);
   const out = JSON.parse(stdout);
-  return { check: out.checks.find((c: { id: string }) => c.id === "git-hooks"), fixesApplied: out.fixesApplied };
+  return {
+    check: out.checks.find((c: { id: string }) => c.id === "git-hooks"),
+    fixesApplied: out.fixesApplied,
+  };
 }
 
 test("doctor warns when an installed hook is an older copy, and --fix replaces it", async () => {
@@ -326,13 +352,11 @@ test("doctor reports a dead MCP source-file registration", async () => {
       mcpServers: {
         brain: { command: "bun", args: [deadPath] },
       },
-    })
+    }),
   );
 
   const result = await runCliInProcess(root, ["doctor", "--json"]);
-  const mcp = JSON.parse(result.stdout).checks.find(
-    (check: { id: string }) => check.id === "mcp"
-  );
+  const mcp = JSON.parse(result.stdout).checks.find((check: { id: string }) => check.id === "mcp");
   expect(mcp.status).toBe("fail");
   expect(mcp.detail).toContain(deadPath);
 
@@ -342,11 +366,11 @@ test("doctor reports a dead MCP source-file registration", async () => {
       mcpServers: {
         brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] },
       },
-    })
+    }),
   );
   const current = await runCliInProcess(root, ["doctor", "--json"]);
   const currentMcp = JSON.parse(current.stdout).checks.find(
-    (check: { id: string }) => check.id === "mcp"
+    (check: { id: string }) => check.id === "mcp",
   );
   expect(currentMcp.status).toBe("pass");
 });
@@ -372,7 +396,9 @@ test("doctor's mcp check does not pass when nothing registers the server", async
   mkdirSync(home, { recursive: true });
   mkdirSync(shimDir, { recursive: true });
   const calls = join(root, "claude-calls");
-  writeFileSync(join(shimDir, "claude"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIXTURE_CALLS"\n', { mode: 0o755 });
+  writeFileSync(join(shimDir, "claude"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIXTURE_CALLS"\n', {
+    mode: 0o755,
+  });
   const env = { HOME: home, PATH: `${shimDir}:${keylessEnv(root).PATH}`, FIXTURE_CALLS: calls };
   const { stdout, stderr, code } = await runCli(root, ["doctor", "--json"], env);
   expect(code, stderr).toBe(0);
@@ -384,11 +410,18 @@ test("doctor's mcp check does not pass when nothing registers the server", async
 
   // A second answer proves that the deliberate shim still drives fallback,
   // rather than the harness unconditionally suppressing all discovery.
-  writeFileSync(join(shimDir, "claude"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIXTURE_CALLS"\nprintf "brain\\n"\n', { mode: 0o755 });
+  writeFileSync(
+    join(shimDir, "claude"),
+    '#!/bin/sh\nprintf "%s\\n" "$*" >> "$FIXTURE_CALLS"\nprintf "brain\\n"\n',
+    { mode: 0o755 },
+  );
   const registered = await runCli(root, ["doctor", "--json"], env);
   expect(registered.code, registered.stderr).toBe(0);
   expect(readFileSync(calls, "utf8")).toBe("mcp list\nmcp list\n");
-  expect(mcpCheck(registered.stdout)).toMatchObject({ status: "pass", detail: "registered (claude mcp list)" });
+  expect(mcpCheck(registered.stdout)).toMatchObject({
+    status: "pass",
+    detail: "registered (claude mcp list)",
+  });
 });
 
 /** Stage 5's MCP step of the brain-init skill, split into what an agent acts on. */
@@ -412,7 +445,10 @@ function brainInitMcpStep() {
 /** Commands inside fenced code blocks: what an agent runs, not what prose names. */
 function fencedCommands(text: string): string[] {
   return [...text.matchAll(/```\w*\n([\s\S]*?)```/g)].flatMap((m) =>
-    m[1].split("\n").map((l) => l.trim()).filter(Boolean)
+    m[1]
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean),
   );
 }
 
@@ -453,9 +489,11 @@ test("the brain-init skill re-registers at project scope when the tools do not s
   expect(verify).toBeGreaterThan(-1);
   expect(step).toMatch(/restart or an approval is\s+not success/);
   const fallback = fencedCommands(step.slice(verify)).filter((c) =>
-    /^claude mcp add --scope project brain\b/.test(c)
+    /^claude mcp add --scope project brain\b/.test(c),
   );
-  expect(fallback).toEqual(["claude mcp add --scope project brain -- bun node_modules/.bin/brain mcp"]);
+  expect(fallback).toEqual([
+    "claude mcp add --scope project brain -- bun node_modules/.bin/brain mcp",
+  ]);
 });
 
 /**
@@ -495,7 +533,10 @@ function commit(root: string, shimDir: string, message: string) {
   // Signing is off per command (#3485): an environment-scoped
   // GIT_CONFIG_COUNT outranks the repository-local setting above.
   const proc = Bun.spawnSync(["git", "-C", root, "commit", "-q", "-m", message], {
-    env: withoutSigning({ ...(process.env as Record<string, string>), PATH: `${shimDir}:${process.env.PATH}` }),
+    env: withoutSigning({
+      ...(process.env as Record<string, string>),
+      PATH: `${shimDir}:${process.env.PATH}`,
+    }),
   });
   return {
     code: proc.exitCode,
@@ -519,7 +560,7 @@ test("pre-commit still rejects that commit when the brain has a failing test", (
   writeFileSync(join(root, "brain.config.ts"), "export default {};\n");
   writeFileSync(
     join(root, "regression.test.ts"),
-    'import { expect, test } from "bun:test";\ntest("fails", () => {\n  expect(1).toBe(2);\n});\n'
+    'import { expect, test } from "bun:test";\ntest("fails", () => {\n  expect(1).toBe(2);\n});\n',
   );
   Bun.spawnSync(["git", "-C", root, "add", "-A"]);
 
@@ -534,7 +575,7 @@ test("pre-commit lets it through when the brain's tests pass", () => {
   writeFileSync(join(root, "brain.config.ts"), "export default {};\n");
   writeFileSync(
     join(root, "regression.test.ts"),
-    'import { expect, test } from "bun:test";\ntest("passes", () => {\n  expect(1).toBe(1);\n});\n'
+    'import { expect, test } from "bun:test";\ntest("passes", () => {\n  expect(1).toBe(1);\n});\n',
   );
   Bun.spawnSync(["git", "-C", root, "add", "-A"]);
 
@@ -567,7 +608,7 @@ test("init --check reports the template's empty starter config as not initialize
   // Byte-for-byte what template/brain.config.ts amounts to once parsed.
   writeFileSync(
     join(root, "brain.config.ts"),
-    'import { defineConfig } from "@schlessera/brain";\n\nexport default defineConfig({\n  // profile: { name: "Your Name" },\n});\n'
+    'import { defineConfig } from "@schlessera/brain";\n\nexport default defineConfig({\n  // profile: { name: "Your Name" },\n});\n',
   );
   const { stdout, code } = await runCliInProcess(root, ["init", "--check", "--json"]);
   expect(code).toBe(0);
@@ -615,10 +656,7 @@ test("init --check reports a broken config as existing, invalid and not initiali
 test("the brain-init skill branches on initialized, not on the config file existing", () => {
   // The skill is the only consumer of this field, and the bug was one word in
   // it. Prose drifts; this does not.
-  const skill = readFileSync(
-    join(import.meta.dir, "../skills/brain-init/SKILL.md"),
-    "utf8"
-  );
+  const skill = readFileSync(join(import.meta.dir, "../skills/brain-init/SKILL.md"), "utf8");
   expect(skill).toContain("config.initialized");
   expect(skill).toContain("never on `config.exists`");
 });
@@ -633,11 +671,16 @@ function bunOnlyPath(): string {
 
 test("doctor without git on PATH still prints every check, with git-hooks naming the missing binary", async () => {
   const root = tempBrain();
-  const { stdout, stderr, code } = await runCli(root, ["doctor", "--json"], { PATH: bunOnlyPath() });
+  const { stdout, stderr, code } = await runCli(root, ["doctor", "--json"], {
+    PATH: bunOnlyPath(),
+  });
   expect(code, stderr).toBe(0);
   const checks = JSON.parse(stdout).checks as { id: string; status: string; detail: string }[];
   const byId = Object.fromEntries(checks.map((c) => [c.id, c]));
-  expect(byId["git-hooks"]).toMatchObject({ status: "warn", detail: "git is not installed or not on PATH" });
+  expect(byId["git-hooks"]).toMatchObject({
+    status: "warn",
+    detail: "git is not installed or not on PATH",
+  });
   expect(byId["runtime"]?.status).toBe("pass");
   expect(byId["config"]?.status).toBe("pass");
   expect(byId["db"]).toBeDefined();
@@ -646,11 +689,29 @@ test("doctor without git on PATH still prints every check, with git-hooks naming
   // Every check answered for itself; none fell back to the crash guard.
   expect(checks.filter((c) => c.detail.startsWith("the check itself failed"))).toEqual([]);
   expect(checks.map((c) => c.id)).toEqual([
-    "runtime", "git-hooks", "symlinks", "shadowed-commands", "instructions-weight", "config", "db",
-    "legacy-index", "legacy-caches", "embeddings",
-    "reranker", "mcp", "deps", "version", "privacy",
-    "eval-baseline", "git-storage", "tracked-leftovers", "tracked-media", "scratch",
-    "search-language", "cache-merge", "sqlite-vec-macos",
+    "runtime",
+    "git-hooks",
+    "symlinks",
+    "shadowed-commands",
+    "instructions-weight",
+    "config",
+    "db",
+    "legacy-index",
+    "legacy-caches",
+    "embeddings",
+    "reranker",
+    "mcp",
+    "deps",
+    "version",
+    "privacy",
+    "eval-baseline",
+    "git-storage",
+    "tracked-leftovers",
+    "tracked-media",
+    "scratch",
+    "search-language",
+    "cache-merge",
+    "sqlite-vec-macos",
   ]);
 });
 
@@ -669,7 +730,9 @@ test("doctor --fix and brain setup without git on PATH finish and say why hooks 
   expect(JSON.parse(fix.stdout).fixesApplied).not.toContain("git-hooks");
   const setup = await runCli(root, ["setup", "--json"], env);
   expect(setup.code, setup.stderr).toBe(0);
-  expect(JSON.parse(setup.stdout).warnings).toContain("git is not installed or not on PATH — skipped git hooks");
+  expect(JSON.parse(setup.stdout).warnings).toContain(
+    "git is not installed or not on PATH — skipped git hooks",
+  );
   const human = await runCli(root, ["setup", "--human"], env);
   expect(human.code, human.stderr).toBe(0);
   expect(human.stdout).toContain("  git hooks:  skipped (git is not installed or not on PATH)");
@@ -687,7 +750,12 @@ test("brain init --check without git on PATH reports no repository and no hooks 
 // Review round 1: containment is proven through the command, not the helper.
 test("a check that throws becomes a warn, and every later check still reports", async () => {
   const root = tempBrain();
-  writeFileSync(join(root, ".mcp.json"), JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } }));
+  writeFileSync(
+    join(root, ".mcp.json"),
+    JSON.stringify({
+      mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+    }),
+  );
   // A file where the scratch directory's parent should be: mkdir throws ENOTDIR inside the check.
   writeFileSync(join(root, ".brain"), "not a directory\n");
   const env = isolatedHome();

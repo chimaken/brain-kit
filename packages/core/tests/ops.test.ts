@@ -7,7 +7,16 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import * as fs from "fs";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "fs";
 import { dirname, isAbsolute, join, relative } from "path";
 
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
@@ -18,7 +27,12 @@ import { chunkContextKey, getMarkdownFiles, indexAll } from "../src/lib/indexer"
 import { CONTEXT_CACHE_PATH } from "@schlessera/brain-common/internal/cache-location";
 import { cachedStaleness, indexStaleness, STALENESS_MIN_TTL_MS } from "../src/lib/ops/staleness";
 import { contextBriefing, listDocuments, readDocument, searchDocuments } from "../src/lib/ops/read";
-import { addDocument, archiveWithReindex, splitTags, updateDocumentFields } from "../src/lib/ops/write";
+import {
+  addDocument,
+  archiveWithReindex,
+  splitTags,
+  updateDocumentFields,
+} from "../src/lib/ops/write";
 import { cleanup, makeTempBrain, runCli } from "./cli-harness";
 
 /** A freshly indexed copy of the fixture corpus. */
@@ -30,9 +44,11 @@ async function indexedBrain(): Promise<{ root: string; brain: BrainContext; db: 
 }
 
 const row = (db: Database, path: string) =>
-  db.prepare("SELECT status, relevance, summary FROM documents WHERE path = ?").get(path) as
-    | { status: string; relevance: string | null; summary: string | null }
-    | null;
+  db.prepare("SELECT status, relevance, summary FROM documents WHERE path = ?").get(path) as {
+    status: string;
+    relevance: string | null;
+    summary: string | null;
+  } | null;
 
 describe("read operations", () => {
   let root: string;
@@ -56,7 +72,10 @@ describe("read operations", () => {
     const future = new Date(Date.now() + 60 * 60 * 1000);
     utimesSync(join(root, "notes/loose-idea.md"), future, future);
     expect(indexStaleness(db, root, brain.taxonomy).stale).toBe(1);
-    writeFileSync(join(root, "notes/unindexed.md"), "---\ntitle: Unindexed\ntype: note\n---\n\nLater.\n");
+    writeFileSync(
+      join(root, "notes/unindexed.md"),
+      "---\ntitle: Unindexed\ntype: note\n---\n\nLater.\n",
+    );
     expect(indexStaleness(db, root, brain.taxonomy).stale).toBe(2);
     const deleted = readFileSync(join(root, "health/sleep-tracking.md"));
     rmSync(join(root, "health/sleep-tracking.md"));
@@ -70,14 +89,31 @@ describe("read operations", () => {
   test("searchDocuments returns the mapped hits, capped at the limit it is given", async () => {
     const { results, warnings } = await searchDocuments(
       { db, brain },
-      { query: "raft", mode: "fts", includeArchived: false, assetsOnly: false, limit: 2, upcoming: false }
+      {
+        query: "raft",
+        mode: "fts",
+        includeArchived: false,
+        assetsOnly: false,
+        limit: 2,
+        upcoming: false,
+      },
     );
     expect(results).toHaveLength(2);
     expect(results.every((r) => r.path.startsWith("projects/active/raft/"))).toBe(true);
     for (const r of results) {
-      expect(Object.keys(r).sort()).toEqual(
-        ["deadline", "path", "relevance", "score", "snippet", "status", "summary", "tags", "title", "type", "updated"]
-      );
+      expect(Object.keys(r).sort()).toEqual([
+        "deadline",
+        "path",
+        "relevance",
+        "score",
+        "snippet",
+        "status",
+        "summary",
+        "tags",
+        "title",
+        "type",
+        "updated",
+      ]);
     }
     expect(warnings).toBeArray();
   });
@@ -86,7 +122,15 @@ describe("read operations", () => {
     // A pinned date, so the fixture's deadline is upcoming whatever today is.
     const { results } = await searchDocuments(
       { db, brain },
-      { query: "raft", mode: "fts", includeArchived: false, assetsOnly: false, limit: 10, upcoming: true, deadlineFrom: "2026-07-12" }
+      {
+        query: "raft",
+        mode: "fts",
+        includeArchived: false,
+        assetsOnly: false,
+        limit: 10,
+        upcoming: true,
+        deadlineFrom: "2026-07-12",
+      },
     );
     expect(results.map((r) => r.path)).toEqual(["projects/active/raft/status.md"]);
     expect(results[0]!.deadline).toBe("2026-07-29");
@@ -95,7 +139,7 @@ describe("read operations", () => {
   test("contextBriefing leads with the identity document", async () => {
     const { context, warnings } = await contextBriefing(
       { db, brain },
-      { query: "raft", maxTokens: 2000, includeIdentity: true, includeCurrentFocus: true }
+      { query: "raft", maxTokens: 2000, includeIdentity: true, includeCurrentFocus: true },
     );
     expect(context).toContain("King of Ithaca");
     expect(context).toContain("raft");
@@ -103,11 +147,18 @@ describe("read operations", () => {
   });
 
   test("readDocument returns the file, one section, or refuses a path outside the root", () => {
-    expect(readDocument(root, { path: "me/identity.md" })).toBe(readFileSync(join(root, "me/identity.md"), "utf-8"));
-    const section = readDocument(root, { path: "me/identity.md", section: "how to work with odysseus" });
+    expect(readDocument(root, { path: "me/identity.md" })).toBe(
+      readFileSync(join(root, "me/identity.md"), "utf-8"),
+    );
+    const section = readDocument(root, {
+      path: "me/identity.md",
+      section: "how to work with odysseus",
+    });
     expect(section.startsWith("## How to Work With Odysseus")).toBe(true);
     expect(section).not.toContain("## Reaching Odysseus");
-    expect(() => readDocument(root, { path: "../outside.md" })).toThrow("path escapes the brain root directory");
+    expect(() => readDocument(root, { path: "../outside.md" })).toThrow(
+      "path escapes the brain root directory",
+    );
   });
 
   test("listDocuments applies the limit as given and lists archived documents only on request", () => {
@@ -118,7 +169,14 @@ describe("read operations", () => {
     expect(all.map((d) => d.path)).not.toContain("projects/archive/one-old-build.md");
     const archived = listDocuments(db, { status: "archived", limit: 1000 }).documents;
     expect(archived.map((d) => d.path)).toContain("projects/archive/one-old-build.md");
-    expect(Object.keys(archived[0]!).sort()).toEqual(["path", "relevance", "status", "tags", "title", "type"]);
+    expect(Object.keys(archived[0]!).sort()).toEqual([
+      "path",
+      "relevance",
+      "status",
+      "tags",
+      "title",
+      "type",
+    ]);
   });
 });
 
@@ -149,8 +207,15 @@ describe("write operations", () => {
       title: "Bronze tools",
       tags: ["raft"],
     });
-    expect(outcome).toMatchObject({ action: "created", type: "note", title: "Bronze tools", indexed: true });
-    expect(readFileSync(join(root, outcome.path), "utf-8")).toContain("Calypso offers bronze tools");
+    expect(outcome).toMatchObject({
+      action: "created",
+      type: "note",
+      title: "Bronze tools",
+      indexed: true,
+    });
+    expect(readFileSync(join(root, outcome.path), "utf-8")).toContain(
+      "Calypso offers bronze tools",
+    );
     expect(row(db, outcome.path)).not.toBeNull();
   });
 
@@ -162,7 +227,11 @@ describe("write operations", () => {
       appendContent: "## Later\n\nCarve it from olive wood.",
     });
     const today = new Date().toISOString().split("T")[0];
-    expect(result).toEqual({ path: "notes/loose-idea.md", updated: today, changes: ["summary", "tags", "content"] });
+    expect(result).toEqual({
+      path: "notes/loose-idea.md",
+      updated: today,
+      changes: ["summary", "tags", "content"],
+    });
     const raw = readFileSync(join(root, "notes/loose-idea.md"), "utf-8");
     const { data, content } = parseFrontmatter(raw);
     expect(data.summary).toBe("A wheel of the stars for the crossing");
@@ -172,19 +241,27 @@ describe("write operations", () => {
   });
 
   test("updateDocumentFields archiving by status demotes a primary relevance", async () => {
-    const result = await updateDocumentFields(deps(), { path: "context/reading-list.md", status: "archived", relevance: "primary" });
+    const result = await updateDocumentFields(deps(), {
+      path: "context/reading-list.md",
+      status: "archived",
+      relevance: "primary",
+    });
     expect(result.changes).toEqual(["status", "relevance"]);
-    expect(parseFrontmatter(readFileSync(join(root, "context/reading-list.md"), "utf-8")).data.relevance).toBe("historical");
+    expect(
+      parseFrontmatter(readFileSync(join(root, "context/reading-list.md"), "utf-8")).data.relevance,
+    ).toBe("historical");
   });
 
   test("updateDocumentFields refuses no changes, missing documents and paths outside the root", async () => {
-    await expect(updateDocumentFields(deps(), { path: "me/identity.md" })).rejects.toThrow("no changes specified");
-    await expect(updateDocumentFields(deps(), { path: "notes/missing.md", summary: "x" })).rejects.toThrow(
-      "not an existing markdown document: notes/missing.md"
+    await expect(updateDocumentFields(deps(), { path: "me/identity.md" })).rejects.toThrow(
+      "no changes specified",
     );
-    await expect(updateDocumentFields(deps(), { path: "../outside.md", summary: "x" })).rejects.toThrow(
-      "path escapes the brain root directory"
-    );
+    await expect(
+      updateDocumentFields(deps(), { path: "notes/missing.md", summary: "x" }),
+    ).rejects.toThrow("not an existing markdown document: notes/missing.md");
+    await expect(
+      updateDocumentFields(deps(), { path: "../outside.md", summary: "x" }),
+    ).rejects.toThrow("path escapes the brain root directory");
   });
 
   test("archiveWithReindex previews on a dry run, then archives and reindexes", async () => {
@@ -216,7 +293,10 @@ describe("write operations index only the paths they change", () => {
     for (let n = 1; n <= 30; n++) {
       const name = String(n).padStart(2, "0");
       const day = n === 8 ? "The crew eat the lotus and forget home." : `Day ${name} at sea.`;
-      writeFileSync(join(root, `notes/log-${name}.md`), `---\ntitle: Ship's log ${name}\ntype: note\n---\n\n${day}\n`);
+      writeFileSync(
+        join(root, `notes/log-${name}.md`),
+        `---\ntitle: Ship's log ${name}\ntype: note\n---\n\n${day}\n`,
+      );
     }
     expect((await runCli(root, ["index", "--json"])).code).toBe(0);
     brain = await initContext({ root });
@@ -234,11 +314,17 @@ describe("write operations index only the paths they change", () => {
     const bases = [realpathSync(root), root];
     const reads = new Set<string>();
     const original = fs.readFileSync;
-    const spy = spyOn(fs, "readFileSync").mockImplementation(((path: unknown, ...rest: unknown[]) => {
+    const spy = spyOn(fs, "readFileSync").mockImplementation(((
+      path: unknown,
+      ...rest: unknown[]
+    ) => {
       if (typeof path === "string" && path.endsWith(".md")) {
         for (const base of bases) {
           const rel = relative(base, path);
-          if (!rel.startsWith("..") && !isAbsolute(rel)) { reads.add(rel); break; }
+          if (!rel.startsWith("..") && !isAbsolute(rel)) {
+            reads.add(rel);
+            break;
+          }
         }
       }
       return (original as (...a: unknown[]) => unknown)(path, ...rest);
@@ -251,20 +337,41 @@ describe("write operations index only the paths they change", () => {
   }
 
   /** The paths a keyword search finds for `query`. */
-  const found = async (query: string) => (await searchDocuments(
-    { db, brain },
-    { query, mode: "fts", includeArchived: true, assetsOnly: false, limit: 10, upcoming: false }
-  )).results.map((r) => r.path);
+  const found = async (query: string) =>
+    (
+      await searchDocuments(
+        { db, brain },
+        {
+          query,
+          mode: "fts",
+          includeArchived: true,
+          assetsOnly: false,
+          limit: 10,
+          upcoming: false,
+        },
+      )
+    ).results.map((r) => r.path);
 
   test("updateDocumentFields reads the updated note and no other", async () => {
     const path = "notes/log-07.md";
-    const { reads } = await markdownReads(() => updateDocumentFields(deps(), { path, appendContent: "Nausicaa finds the raft on the shore." }));
+    const { reads } = await markdownReads(() =>
+      updateDocumentFields(deps(), {
+        path,
+        appendContent: "Nausicaa finds the raft on the shore.",
+      }),
+    );
     expect(reads).toEqual([path]);
     expect(await found("Nausicaa")).toEqual([path]);
   });
 
   test("addDocument reads the file it created and no other", async () => {
-    const { result, reads } = await markdownReads(() => addDocument(deps(), { content: "Aeolus ties the winds in an oxhide bag.", type: "note", title: "The bag of winds" }));
+    const { result, reads } = await markdownReads(() =>
+      addDocument(deps(), {
+        content: "Aeolus ties the winds in an oxhide bag.",
+        type: "note",
+        title: "The bag of winds",
+      }),
+    );
     expect(result.indexed).toBe(true);
     expect(reads).toEqual([result.path]);
     expect(await found("oxhide")).toEqual([result.path]);
@@ -272,14 +379,18 @@ describe("write operations index only the paths they change", () => {
 
   test("archiveWithReindex reads the archived note, and moves its row when it moves the file", async () => {
     const inPlace = "notes/log-08.md";
-    const kept = await markdownReads(() => archiveWithReindex(deps(), { path: inPlace, dryRun: false }));
+    const kept = await markdownReads(() =>
+      archiveWithReindex(deps(), { path: inPlace, dryRun: false }),
+    );
     expect(kept.result.moved).toBe(false);
     expect(kept.reads).toEqual([inPlace]);
     expect(row(db, inPlace)?.status).toBe("archived");
     expect(await found("lotus")).toEqual([inPlace]);
 
     const from = "projects/active/sail-repairs/materials.md";
-    const moved = await markdownReads(() => archiveWithReindex(deps(), { path: from, dryRun: false }));
+    const moved = await markdownReads(() =>
+      archiveWithReindex(deps(), { path: from, dryRun: false }),
+    );
     expect(moved.result.moved).toBe(true);
     // The document is read once to rewrite it; the indexer reads the new path only.
     expect(moved.reads).toEqual([moved.result.path, from].sort());
@@ -294,14 +405,23 @@ describe("write operations index only the paths they change", () => {
     // moment.
     const target = "notes/log-13.md";
     const other = "notes/written-alongside.md";
-    writeFileSync(join(root, other), "---\ntitle: Written alongside\ntype: note\n---\n\nThe Sirens sing from the meadow.\n");
+    writeFileSync(
+      join(root, other),
+      "---\ntitle: Written alongside\ntype: note\n---\n\nThe Sirens sing from the meadow.\n",
+    );
     const original = fs.readFileSync;
     let reads = 0;
-    const spy = spyOn(fs, "readFileSync").mockImplementation(((path: unknown, ...rest: unknown[]) => {
+    const spy = spyOn(fs, "readFileSync").mockImplementation(((
+      path: unknown,
+      ...rest: unknown[]
+    ) => {
       if (typeof path === "string" && path.endsWith(target) && ++reads === 2) {
         const second = new Database(brain.dbPath);
         try {
-          second.prepare("INSERT INTO documents (path, title, type, created, updated, content, indexed_at, asset_type) VALUES (?, ?, 'note', '2026-07-12', '2026-07-12', '', ?, 'markdown')")
+          second
+            .prepare(
+              "INSERT INTO documents (path, title, type, created, updated, content, indexed_at, asset_type) VALUES (?, ?, 'note', '2026-07-12', '2026-07-12', '', ?, 'markdown')",
+            )
             .run(other, "Written alongside", new Date().toISOString());
         } finally {
           second.close();
@@ -322,7 +442,10 @@ describe("write operations index only the paths they change", () => {
 
   test("a write keeps the cached context of a note on disk that the index does not hold yet", async () => {
     const note = "notes/log-11.md";
-    const chunk = db.prepare("SELECT d.title, c.heading, c.content FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.path = ? LIMIT 1")
+    const chunk = db
+      .prepare(
+        "SELECT d.title, c.heading, c.content FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.path = ? LIMIT 1",
+      )
       .get(note) as { title: string; heading: string; content: string };
     const line = `${JSON.stringify({ k: chunkContextKey(chunk.title, chunk.heading, chunk.content), v: "the eleventh day at sea" })}\n`;
     const cache = join(root, CONTEXT_CACHE_PATH);
@@ -336,7 +459,10 @@ describe("write operations index only the paths they change", () => {
     mkdirSync(dirname(cache), { recursive: true });
     writeFileSync(cache, (existsSync(cache) ? readFileSync(cache, "utf8") : "") + line);
 
-    await updateDocumentFields(deps(), { path: "notes/log-12.md", summary: "Helios's cattle graze on Thrinacia" });
+    await updateDocumentFields(deps(), {
+      path: "notes/log-12.md",
+      summary: "Helios's cattle graze on Thrinacia",
+    });
     expect(readFileSync(cache, "utf8")).toContain(line);
 
     await indexAll(db, { root, taxonomy: brain.taxonomy, force: false, quiet: true });
@@ -346,10 +472,16 @@ describe("write operations index only the paths they change", () => {
 
   test("a note edited elsewhere stays counted stale after a write and is indexed by the next complete run", async () => {
     const elsewhere = "notes/log-09.md";
-    writeFileSync(join(root, elsewhere), "---\ntitle: Ship's log 09\ntype: note\n---\n\nScylla takes six of the crew.\n");
+    writeFileSync(
+      join(root, elsewhere),
+      "---\ntitle: Ship's log 09\ntype: note\n---\n\nScylla takes six of the crew.\n",
+    );
     const future = new Date(Date.now() + 60 * 60 * 1000);
     utimesSync(join(root, elsewhere), future, future);
-    await updateDocumentFields(deps(), { path: "notes/log-10.md", summary: "Charybdis swallows the sea" });
+    await updateDocumentFields(deps(), {
+      path: "notes/log-10.md",
+      summary: "Charybdis swallows the sea",
+    });
     expect(await found("Scylla")).toEqual([]);
     // Counted by the staleness probe: the count drops by one when only this
     // note's mtime goes back before the index run. (A write's own file can
@@ -371,10 +503,23 @@ test("addDocument on an index with no markdown rows builds the whole index", asy
     const brain = await initContext({ root });
     const db = openDatabase(brain.dbPath);
     try {
-      expect((db.prepare("SELECT COUNT(*) AS n FROM documents WHERE asset_type = 'markdown'").get() as { n: number }).n).toBe(0);
-      const outcome = await addDocument({ db, root, taxonomy: brain.taxonomy }, { content: "Hermes brings moly against the witch.", type: "note", title: "Moly" });
+      expect(
+        (
+          db.prepare("SELECT COUNT(*) AS n FROM documents WHERE asset_type = 'markdown'").get() as {
+            n: number;
+          }
+        ).n,
+      ).toBe(0);
+      const outcome = await addDocument(
+        { db, root, taxonomy: brain.taxonomy },
+        { content: "Hermes brings moly against the witch.", type: "note", title: "Moly" },
+      );
       expect(outcome.indexed).toBe(true);
-      const indexed = (db.prepare("SELECT COUNT(*) AS n FROM documents WHERE asset_type = 'markdown'").get() as { n: number }).n;
+      const indexed = (
+        db.prepare("SELECT COUNT(*) AS n FROM documents WHERE asset_type = 'markdown'").get() as {
+          n: number;
+        }
+      ).n;
       expect(indexed).toBe(getMarkdownFiles(root, brain.taxonomy).length);
     } finally {
       db.close();
@@ -392,11 +537,14 @@ describe("cachedStaleness", () => {
   /** A clock and a probe that advances it by `ms` per call, counting calls. */
   function probing(ms: number, answer: () => string | null = () => "stale") {
     const clock = { now: 0, probes: 0 };
-    const cache = cachedStaleness(() => {
-      clock.probes++;
-      clock.now += ms;
-      return answer();
-    }, () => clock.now);
+    const cache = cachedStaleness(
+      () => {
+        clock.probes++;
+        clock.now += ms;
+        return answer();
+      },
+      () => clock.now,
+    );
     return { clock, cache };
   }
 

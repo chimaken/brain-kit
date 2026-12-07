@@ -88,7 +88,11 @@ describe("rows", () => {
       { ...VATHY, accuracyM: 50, source: "notes/voyage.md", meta: "09:40" },
       { label: "far", lat: 38.37, lon: 20.72, accuracyM: 1500 },
     ]);
-    expect(rows[0]).toMatchObject({ accuracy: "±50 m, as stated", source: "notes/voyage.md", meta: "09:40" });
+    expect(rows[0]).toMatchObject({
+      accuracy: "±50 m, as stated",
+      source: "notes/voyage.md",
+      meta: "09:40",
+    });
     expect(rows[1]!.accuracy).toBe("±1.5 km, as stated");
   });
 });
@@ -135,7 +139,9 @@ describe("the density ladder", () => {
     const long = "Nineteen characters"; // 19
     expect(long).toHaveLength(19);
     expect(planPlaces([VATHY, { label: long, lat: 38.37, lon: 20.72 }]).onMapLabels).toBe(false);
-    expect(planPlaces([VATHY, { label: "x".repeat(18), lat: 38.37, lon: 20.72 }]).onMapLabels).toBe(true);
+    expect(planPlaces([VATHY, { label: "x".repeat(18), lat: 38.37, lon: 20.72 }]).onMapLabels).toBe(
+      true,
+    );
     expect(planPlaces(town(4)).onMapLabels).toBe(false);
     // An unpinned place's label is not on the map, so it does not count.
     expect(planPlaces([VATHY, { label: long }]).onMapLabels).toBe(true);
@@ -204,7 +210,12 @@ describe("extents", () => {
   });
 
   test("a frame covers what MapView draws at both ends of the width range, and never passes 5°", () => {
-    for (const places of [[VATHY], town(8), town(30), [VATHY, { label: "b", lat: 38.9, lon: 20.2 }]]) {
+    for (const places of [
+      [VATHY],
+      town(8),
+      town(30),
+      [VATHY, { label: "b", lat: 38.9, lon: 20.2 }],
+    ]) {
       const plan = planPlaces(places);
       expect(plan.mode).toBe("map");
       const [f] = plan.frames;
@@ -229,7 +240,12 @@ describe("extents", () => {
     expect(wide.frames[0]!.accuracyM).toBeUndefined();
     expect(wide.rows[0]!.accuracy).toBe("±100 km, as stated");
     // Beside another pin it is never drawn.
-    expect(planPlaces([{ ...VATHY, accuracyM: 50 }, { label: "b", lat: 38.37, lon: 20.72 }]).frames[0]!.accuracyM).toBeUndefined();
+    expect(
+      planPlaces([
+        { ...VATHY, accuracyM: 50 },
+        { label: "b", lat: 38.37, lon: 20.72 },
+      ]).frames[0]!.accuracyM,
+    ).toBeUndefined();
   });
 });
 

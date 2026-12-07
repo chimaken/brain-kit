@@ -1,7 +1,14 @@
 import preview from "#.storybook/preview";
 import { expect } from "storybook/test";
 
-import { antinous, eurycleia, issue, issueThread, philoetius, telemachus } from "../../fixtures/github.js";
+import {
+  antinous,
+  eurycleia,
+  issue,
+  issueThread,
+  philoetius,
+  telemachus,
+} from "../../fixtures/github.js";
 import { GitHubDetailSection } from "../../src/github/GitHubDetailSection.js";
 import { GitHubIssue, type GitHubIssueProps } from "../../src/github/GitHubIssue.js";
 import { GitHubThread } from "../../src/github/GitHubThread.js";
@@ -12,7 +19,14 @@ const thread = (
   <GitHubThread
     label="Comments · 17"
     items={issueThread}
-    before={<GitHubDetailSection state="idle" noun="comments" object="issue" idleLabel="Load 14 earlier comments" />}
+    before={
+      <GitHubDetailSection
+        state="idle"
+        noun="comments"
+        object="issue"
+        idleLabel="Load 14 earlier comments"
+      />
+    }
   />
 );
 
@@ -26,7 +40,15 @@ const meta = preview.meta({
   decorators: [stage],
   args: {
     ...issue,
-    participants: { people: [withAvatar(eurycleia, "penelope"), withAvatar(philoetius, "philoetius"), antinous, withAvatar(telemachus, "telemachus")], count: 4 },
+    participants: {
+      people: [
+        withAvatar(eurycleia, "penelope"),
+        withAvatar(philoetius, "philoetius"),
+        antinous,
+        withAvatar(telemachus, "telemachus"),
+      ],
+      count: 4,
+    },
     children: thread,
   } as GitHubIssueProps,
 });
@@ -74,7 +96,9 @@ export const Preview = meta.story({
   play: async ({ canvas, canvasElement, userEvent }) => {
     await expect(canvasElement.querySelector("a")).toBeNull();
     await userEvent.click(canvas.getByRole("tab", { name: "Exact text" }));
-    await expect(canvasElement.querySelector("[data-github-exact]")!.textContent).toContain("**two**");
+    await expect(canvasElement.querySelector("[data-github-exact]")!.textContent).toContain(
+      "**two**",
+    );
     await userEvent.click(canvas.getByRole("tab", { name: "As shown" }));
   },
 });
@@ -91,7 +115,11 @@ export const Posted = meta.story({
     author: undefined,
     children: undefined,
     brainRead: undefined,
-    posting: { status: "posted", time: "just now", note: "Approved in this chat at 14:02 · recorded as an outward action" },
+    posting: {
+      status: "posted",
+      time: "just now",
+      note: "Approved in this chat at 14:02 · recorded as an outward action",
+    },
   },
   ...desktop,
 });

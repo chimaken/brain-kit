@@ -70,7 +70,7 @@ describe("the bash tool", () => {
         { command: "echo brain-kit-ok" },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       // The command still ran: wrapping is transparent to the tool's contract.
       expect(resultText(res)).toContain("brain-kit-ok");
@@ -99,7 +99,7 @@ describe("the bash tool", () => {
         { command: "echo brain-kit-ok" },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       expect(resultText(res)).toContain("brain-kit-ok");
       // Nothing was recorded, because nothing was wrapped. This is the path
@@ -122,7 +122,7 @@ describe("the bash tool", () => {
         { command: "echo still-fine" },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       expect(resultText(res)).toContain("still-fine");
       expect(readFileSync(argvLog, "utf-8").split("\n").filter(Boolean)).toEqual([
@@ -152,7 +152,7 @@ describe("the grep tool", () => {
         { pattern: "needle" },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       expect(resultText(res)).toContain("needle");
       expect(readFileSync(argvLog, "utf-8").split("\n").filter(Boolean)).toEqual([
@@ -170,36 +170,78 @@ describe("the grep tool", () => {
 
 test("host A/C and explicit empty override ambient B for both Pi spawn tools (#1429)", async () => {
   const brain = await makeEmptyBrain();
-  const a = writeWrapper("host-a"), b = writeWrapper("ambient-b"), c = writeWrapper("host-c");
+  const a = writeWrapper("host-a"),
+    b = writeWrapper("ambient-b"),
+    c = writeWrapper("host-c");
   process.env.BRAIN_UI_EXEC_WRAPPER = b.path;
   writeFileSync(join(brain.root, "hit.md"), "needle");
   try {
     for (const tool of ["bash", "grep"] as const) {
       for (const wrapper of [a, c]) {
         const result = await toolsFor(brain.root, { wrapper: wrapper.path })[tool]!.execute(
-          "host", tool === "bash" ? { command: "echo needle" } : { pattern: "needle" },
-          undefined, undefined, CTX);
+          "host",
+          tool === "bash" ? { command: "echo needle" } : { pattern: "needle" },
+          undefined,
+          undefined,
+          CTX,
+        );
         expect(resultText(result)).toContain("needle");
         expect(existsSync(wrapper.argvLog), "HOST_WRAPPER_SELECTED").toBe(true);
       }
       await toolsFor(brain.root, {})[tool]!.execute(
-        "empty", tool === "bash" ? { command: "echo needle" } : { pattern: "needle" },
-        undefined, undefined, CTX);
+        "empty",
+        tool === "bash" ? { command: "echo needle" } : { pattern: "needle" },
+        undefined,
+        undefined,
+        CTX,
+      );
       expect(existsSync(b.argvLog), "EXPLICIT_EMPTY_NOT_AMBIENT").toBe(false);
     }
     expect(readFileSync(a.argvLog, "utf8").split("\n").filter(Boolean)).toEqual([
-      Bun.which("bash")!, "--noprofile", "--norc", "-c", "echo needle", Bun.which("grep")!, "-rHInZE", "--", "needle", ".",
+      Bun.which("bash")!,
+      "--noprofile",
+      "--norc",
+      "-c",
+      "echo needle",
+      Bun.which("grep")!,
+      "-rHInZE",
+      "--",
+      "needle",
+      ".",
     ]);
     expect(readFileSync(c.argvLog, "utf8")).toBe(readFileSync(a.argvLog, "utf8"));
-  } finally { brain.cleanup(); }
+  } finally {
+    brain.cleanup();
+  }
 });
 
-for(const name of ['bash','grep'] as const)for(const cancel of ['tool','turn'] as const)test(`${name}: an already cancelled ${cancel} signal never starts its wrapper`,async()=>{
- const brain=await makeEmptyBrain(),{path,argvLog}=writeWrapper('cancelled-tool-wrapper.sh'),controller=new AbortController();controller.abort();
- const turn=createTurnContext();if(cancel==='turn')turn.signal=controller.signal;
- const tool=createBrainTools({brain:createBrainAccess(brain.root),exec:{wrapper:path},turn,lock:toolLockFromKeyed(createKeyedLock())}).find(tool=>tool.name===name)!;
- try{
-  await expect(tool.execute('cancelled',name==='bash'?{command:'printf Ithaca'}:{pattern:'Ithaca'},cancel==='tool'?controller.signal:undefined,undefined,CTX)).rejects.toMatchObject({name:'AbortError'});
-  expect(existsSync(argvLog),'CANCELLED_SIGNAL_PRECEDES_WRAPPER_EXECUTION').toBe(false);
- }finally{await brain.cleanup();}
-});
+for (const name of ["bash", "grep"] as const)
+  for (const cancel of ["tool", "turn"] as const)
+    test(`${name}: an already cancelled ${cancel} signal never starts its wrapper`, async () => {
+      const brain = await makeEmptyBrain(),
+        { path, argvLog } = writeWrapper("cancelled-tool-wrapper.sh"),
+        controller = new AbortController();
+      controller.abort();
+      const turn = createTurnContext();
+      if (cancel === "turn") turn.signal = controller.signal;
+      const tool = createBrainTools({
+        brain: createBrainAccess(brain.root),
+        exec: { wrapper: path },
+        turn,
+        lock: toolLockFromKeyed(createKeyedLock()),
+      }).find((tool) => tool.name === name)!;
+      try {
+        await expect(
+          tool.execute(
+            "cancelled",
+            name === "bash" ? { command: "printf Ithaca" } : { pattern: "Ithaca" },
+            cancel === "tool" ? controller.signal : undefined,
+            undefined,
+            CTX,
+          ),
+        ).rejects.toMatchObject({ name: "AbortError" });
+        expect(existsSync(argvLog), "CANCELLED_SIGNAL_PRECEDES_WRAPPER_EXECUTION").toBe(false);
+      } finally {
+        await brain.cleanup();
+      }
+    });

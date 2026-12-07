@@ -14,7 +14,7 @@ describe("pi tool subprocess environments", () => {
         grep,
         "#!/bin/sh\n" +
           'printf "%s|%s|%s|%s" "${COOKIE_SECRET-unset}" "$CLAUDE_CODE_OAUTH_TOKEN" "$GITHUB_TOKEN" "$BRAIN_UI_SYNC_GITHUB_TOKEN"\n',
-        "utf-8"
+        "utf-8",
       );
       chmodSync(grep, 0o755);
 
@@ -31,7 +31,7 @@ describe("pi tool subprocess environments", () => {
           },
           stdout: "pipe",
           stderr: "pipe",
-        }
+        },
       );
       const [stdout, stderr, exitCode] = await Promise.all([
         new Response(proc.stdout).text(),
@@ -57,15 +57,11 @@ describe("pi tool subprocess environments", () => {
       writeFileSync(
         join(piDir, "web-search.json"),
         JSON.stringify({ searchRouting: { providers: ["brave"] } }),
-        "utf-8"
+        "utf-8",
       );
 
       const proc = Bun.spawn(
-        [
-          process.execPath,
-          join(import.meta.dir, "fixtures/subprocess-env-extra-probe.ts"),
-          root,
-        ],
+        [process.execPath, join(import.meta.dir, "fixtures/subprocess-env-extra-probe.ts"), root],
         {
           env: {
             ...process.env,
@@ -79,7 +75,7 @@ describe("pi tool subprocess environments", () => {
           },
           stdout: "pipe",
           stderr: "pipe",
-        }
+        },
       );
       const [stdout, stderr, exitCode] = await Promise.all([
         new Response(proc.stdout).text(),
@@ -88,9 +84,7 @@ describe("pi tool subprocess environments", () => {
       ]);
 
       expect(exitCode, stderr).toBe(0);
-      expect(stdout.trim()).toBe(
-        "operator-test-token|unset|unset|brave-test-token|unset"
-      );
+      expect(stdout.trim()).toBe("operator-test-token|unset|unset|brave-test-token|unset");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

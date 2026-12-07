@@ -31,7 +31,11 @@ function brain() {
   return { root, stateDir };
 }
 
-function service(fake: FakeBoat, where: { root: string; stateDir: string }, settle: (id: string, usd: number | null) => void) {
+function service(
+  fake: FakeBoat,
+  where: { root: string; stateDir: string },
+  settle: (id: string, usd: number | null) => void,
+) {
   return createComputeService({
     ...where,
     env: { BOAT_KEY: KEY },
@@ -39,7 +43,15 @@ function service(fake: FakeBoat, where: { root: string; stateDir: string }, sett
     budget: { reserve: () => "ok", settle },
     config: {
       compute: {
-        providers: { "boat-small": { provider: createBoatProvider(), apiKeyEnv: "BOAT_KEY", lease: { maxSeconds: 600 }, maxConcurrent: 2, hourlyCeilingUsd: 6 } },
+        providers: {
+          "boat-small": {
+            provider: createBoatProvider(),
+            apiKeyEnv: "BOAT_KEY",
+            lease: { maxSeconds: 600 },
+            maxConcurrent: 2,
+            hourlyCeilingUsd: 6,
+          },
+        },
       },
     },
   });

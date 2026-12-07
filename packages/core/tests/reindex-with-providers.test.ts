@@ -35,13 +35,23 @@ test("a failed index run closes the handle before the error reaches the caller",
   temps.push(root);
   const dbPath = indexDbPath(root);
   const cli: CliContext = {
-    brain: { root, dbPath, config: null, configPath: null, modules: [], taxonomy: buildTaxonomy({}) },
+    brain: {
+      root,
+      dbPath,
+      config: null,
+      configPath: null,
+      modules: [],
+      taxonomy: buildTaxonomy({}),
+    },
     json: true,
     embeddings: throwingProvider,
   };
   const closed: string[] = [];
   const original = Database.prototype.close;
-  const close = spyOn(Database.prototype, "close").mockImplementation(function (this: Database, ...args: Parameters<Database["close"]>) {
+  const close = spyOn(Database.prototype, "close").mockImplementation(function (
+    this: Database,
+    ...args: Parameters<Database["close"]>
+  ) {
     closed.push(this.filename);
     return original.apply(this, args);
   });

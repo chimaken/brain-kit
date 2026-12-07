@@ -20,40 +20,64 @@ afterEach(() => {
   for (const root of roots.splice(0)) cleanup(root);
 });
 
-interface FixtureDoc { path: string; body: string; metadata?: string }
+interface FixtureDoc {
+  path: string;
+  body: string;
+  metadata?: string;
+}
 
 async function fixture(canonical: string, found: string, extra: FixtureDoc[] = []) {
   const root = makeTempBrain({ empty: true });
   roots.push(root);
   const db = openDatabase(":memory:");
   databases.push(db);
-  const config = brainConfigSchema.parse({ taxonomy: { facts: {
-    count: { source: SOURCE, patterns: ["Count=([^\\n]*)"] },
-    length: { source: SOURCE, patterns: ["Length=([^\\n]*)"] },
-  } } });
+  const config = brainConfigSchema.parse({
+    taxonomy: {
+      facts: {
+        count: { source: SOURCE, patterns: ["Count=([^\\n]*)"] },
+        length: { source: SOURCE, patterns: ["Length=([^\\n]*)"] },
+      },
+    },
+  });
   writeFileSync(join(root, "brain.config.ts"), `export default ${JSON.stringify(config)};\n`);
   const taxonomy = buildTaxonomy({ user: config });
   const documents: FixtureDoc[] = [
-    { path: SOURCE, metadata: `facts: { count: ${JSON.stringify(canonical)}, length: "1" }\n`, body: "Count=999\nCanonical raft ledger.\n" },
-    { path: RESTATEMENT, body: `Count=${found}\nFictional raft measurement; exact-value regression fixture.\n` },
+    {
+      path: SOURCE,
+      metadata: `facts: { count: ${JSON.stringify(canonical)}, length: "1" }\n`,
+      body: "Count=999\nCanonical raft ledger.\n",
+    },
+    {
+      path: RESTATEMENT,
+      body: `Count=${found}\nFictional raft measurement; exact-value regression fixture.\n`,
+    },
     ...extra,
   ];
   for (const doc of documents) {
     const path = join(root, doc.path);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, `---\ntype: ${doc.path === SOURCE ? "identity" : "note"}\ntitle: ${doc.path}\ncreated: 2026-07-12\nupdated: 2026-07-12\n${doc.metadata ?? ""}---\n\n${doc.body}`);
+    writeFileSync(
+      path,
+      `---\ntype: ${doc.path === SOURCE ? "identity" : "note"}\ntitle: ${doc.path}\ncreated: 2026-07-12\nupdated: 2026-07-12\n${doc.metadata ?? ""}---\n\n${doc.body}`,
+    );
   }
-  const before = documents.map(doc => readFileSync(join(root, doc.path), "utf8"));
+  const before = documents.map((doc) => readFileSync(join(root, doc.path), "utf8"));
   const parsed = parseFrontmatter(before[0]!).data;
   expect(parsed.facts.count).toBe(canonical);
   expect(typeof parsed.facts.count).toBe("string");
   await indexAll(db, { root, taxonomy, quiet: true });
   const indexed = loadAuditDocs(db);
   expect(indexed).toHaveLength(documents.length);
-  expect(indexed.find(doc => doc.path === RESTATEMENT)?.content).toContain(`Count=${found}`);
-  return { root, db, taxonomy, indexed, unchanged: () => {
-    expect(documents.map(doc => readFileSync(join(root, doc.path), "utf8"))).toEqual(before);
-  } };
+  expect(indexed.find((doc) => doc.path === RESTATEMENT)?.content).toContain(`Count=${found}`);
+  return {
+    root,
+    db,
+    taxonomy,
+    indexed,
+    unchanged: () => {
+      expect(documents.map((doc) => readFileSync(join(root, doc.path), "utf8"))).toEqual(before);
+    },
+  };
 }
 
 const different: Array<[string, string, string]> = [
@@ -67,9 +91,17 @@ const different: Array<[string, string, string]> = [
   ["different signs", "-1", "+1"],
   ["underflow versus zero", "1e-999", "0"],
   ["different underflows", "1e-999", "2e-999"],
-  ["huge negative exponents", "1e-999999999999999999999999999999", "2e-999999999999999999999999999999"],
+  [
+    "huge negative exponents",
+    "1e-999999999999999999999999999999",
+    "2e-999999999999999999999999999999",
+  ],
   ["adjacent hexadecimal integers", "0x20000000000000", "0x20000000000001"],
-  ["adjacent binary integers", "0b100000000000000000000000000000000000000000000000000000", "0b100000000000000000000000000000000000000000000000000001"],
+  [
+    "adjacent binary integers",
+    "0b100000000000000000000000000000000000000000000000000000",
+    "0b100000000000000000000000000000000000000000000000000001",
+  ],
   ["adjacent octal integers", "0o400000000000000000", "0o400000000000000001"],
 ];
 
@@ -91,20 +123,37 @@ const equivalent: Array<[string, string, string]> = [
   ["signed zero", "-0", "+0.00"],
   ["zero with huge positive exponent", "0e999999999999999999999999999999", "0"],
   ["equivalent underflow", "1e-999", "10e-1000"],
-  ["equivalent huge negative exponent", "1e-999999999999999999999999999999", "10e-1000000000000000000000000000000"],
+  [
+    "equivalent huge negative exponent",
+    "1e-999999999999999999999999999999",
+    "10e-1000000000000000000000000000000",
+  ],
 ];
 
 describe("exact keyed fact values through indexed detection and audit", () => {
   for (const [label, canonical, found] of different) {
     test(`reports ${label} with original exact strings`, async () => {
       const f = await fixture(canonical, found);
-      expect(findFactDrift(f.indexed, f.taxonomy, f.root).map(({ doc, ...values }) => ({ path: doc.path, ...values })))
-        .toEqual([{ path: RESTATEMENT, key: "count", found, canonical, source: SOURCE }]);
-      expect(audit(f.db, f.taxonomy, { root: f.root, now: NOW }).filter(i => i.category === "fact-drift"))
-        .toEqual([{ path: RESTATEMENT, severity: "warning", category: "fact-drift",
+      expect(
+        findFactDrift(f.indexed, f.taxonomy, f.root).map(({ doc, ...values }) => ({
+          path: doc.path,
+          ...values,
+        })),
+      ).toEqual([{ path: RESTATEMENT, key: "count", found, canonical, source: SOURCE }]);
+      expect(
+        audit(f.db, f.taxonomy, { root: f.root, now: NOW }).filter(
+          (i) => i.category === "fact-drift",
+        ),
+      ).toEqual([
+        {
+          path: RESTATEMENT,
+          severity: "warning",
+          category: "fact-drift",
           message: `count: found ${found}, canonical ${canonical}`,
           suggestion: `Update it to match ${SOURCE}, or add count to facts_ignore if it is right as a record of the past`,
-          evidence: `count=${found}` }]);
+          evidence: `count=${found}`,
+        },
+      ]);
       f.unchanged();
     });
   }
@@ -112,7 +161,11 @@ describe("exact keyed fact values through indexed detection and audit", () => {
     test(`preserves ${label} equivalence`, async () => {
       const f = await fixture(canonical, found);
       expect(findFactDrift(f.indexed, f.taxonomy, f.root)).toEqual([]);
-      expect(audit(f.db, f.taxonomy, { root: f.root, now: NOW }).filter(i => i.category === "fact-drift")).toEqual([]);
+      expect(
+        audit(f.db, f.taxonomy, { root: f.root, now: NOW }).filter(
+          (i) => i.category === "fact-drift",
+        ),
+      ).toEqual([]);
       f.unchanged();
     });
   }
@@ -132,7 +185,9 @@ describe("exact keyed fact values through indexed detection and audit", () => {
     test(`keeps the existing nonnumeric boundary: ${label}`, async () => {
       const f = await fixture(canonical, found);
       const drift = findFactDrift(f.indexed, f.taxonomy, f.root);
-      expect(drift.map(d => [d.found, d.canonical])).toEqual(equal ? [] : [[found.trim(), canonical.trim()]]);
+      expect(drift.map((d) => [d.found, d.canonical])).toEqual(
+        equal ? [] : [[found.trim(), canonical.trim()]],
+      );
       f.unchanged();
     });
   }
@@ -144,13 +199,22 @@ describe("exact keyed fact values through indexed detection and audit", () => {
       { path: "notes/inline.md", body: `Example \`Count=${found}\`\n` },
       { path: "notes/fenced.md", body: `\`\`\`text\nCount=${found}\n\`\`\`\n` },
       { path: "notes/indented.md", body: `    Count=${found}\n` },
-      { path: "notes/retrospective.md", metadata: "facts_ignore: [count]\n", body: `Count=${found}\nLength=2\n` },
+      {
+        path: "notes/retrospective.md",
+        metadata: "facts_ignore: [count]\n",
+        body: `Count=${found}\nLength=2\n`,
+      },
     ]);
     const drift = findFactDrift(f.indexed, f.taxonomy, f.root);
-    expect(drift.map(d => [d.doc.path, d.key, d.found])).toEqual([
-      [RESTATEMENT, "count", found], ["notes/retrospective.md", "length", "2"],
+    expect(drift.map((d) => [d.doc.path, d.key, d.found])).toEqual([
+      [RESTATEMENT, "count", found],
+      ["notes/retrospective.md", "length", "2"],
     ]);
-    expect(audit(f.db, f.taxonomy, { root: f.root, now: NOW }).filter(i => i.category === "fact-drift")).toHaveLength(2);
+    expect(
+      audit(f.db, f.taxonomy, { root: f.root, now: NOW }).filter(
+        (i) => i.category === "fact-drift",
+      ),
+    ).toHaveLength(2);
     f.unchanged();
   });
 
@@ -159,23 +223,39 @@ describe("exact keyed fact values through indexed detection and audit", () => {
     ["precise decimals", "1.00000000000000001", "1.00000000000000002", false],
     ["equivalent large values", "9007199254740993", "+9007199254740993.00", true],
     ["noncollapsing positive control", "9007199254740992", "9007199254740994", false],
-  ] as const) test(`real CLI JSON audit preserves ${label} and its envelope`, async () => {
-    const f = await fixture(canonical, found);
-    const indexed = await runCli(f.root, ["index", "--json"]);
-    expect(indexed.code).toBe(0);
-    const result = await runCli(f.root, ["audit", "--json"]);
-    expect(result.code).toBe(0);
-    const out = JSON.parse(result.stdout);
-    expect(out.issues.filter((i: { category: string }) => i.category === "fact-drift")).toEqual(equal ? [] : [
-      { path: RESTATEMENT, severity: "warning", category: "fact-drift",
-        message: `count: found ${found}, canonical ${canonical}`,
-        suggestion: `Update it to match ${SOURCE}, or add count to facts_ignore if it is right as a record of the past`,
-        evidence: `count=${found}` },
-    ]);
-    expect(Object.keys(out).sort()).toEqual(["errors", "informational", "infos", "issues", "mustFix", "warnings"]);
-    if (!equal) expect(out.warnings).toBeGreaterThan(0);
-    expect(out.mustFix).toBe(out.errors + out.warnings);
-    expect(out.informational).toBe(out.infos);
-    f.unchanged();
-  });
+  ] as const)
+    test(`real CLI JSON audit preserves ${label} and its envelope`, async () => {
+      const f = await fixture(canonical, found);
+      const indexed = await runCli(f.root, ["index", "--json"]);
+      expect(indexed.code).toBe(0);
+      const result = await runCli(f.root, ["audit", "--json"]);
+      expect(result.code).toBe(0);
+      const out = JSON.parse(result.stdout);
+      expect(out.issues.filter((i: { category: string }) => i.category === "fact-drift")).toEqual(
+        equal
+          ? []
+          : [
+              {
+                path: RESTATEMENT,
+                severity: "warning",
+                category: "fact-drift",
+                message: `count: found ${found}, canonical ${canonical}`,
+                suggestion: `Update it to match ${SOURCE}, or add count to facts_ignore if it is right as a record of the past`,
+                evidence: `count=${found}`,
+              },
+            ],
+      );
+      expect(Object.keys(out).sort()).toEqual([
+        "errors",
+        "informational",
+        "infos",
+        "issues",
+        "mustFix",
+        "warnings",
+      ]);
+      if (!equal) expect(out.warnings).toBeGreaterThan(0);
+      expect(out.mustFix).toBe(out.errors + out.warnings);
+      expect(out.informational).toBe(out.infos);
+      f.unchanged();
+    });
 });

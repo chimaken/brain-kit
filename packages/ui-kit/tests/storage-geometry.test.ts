@@ -9,7 +9,8 @@ import {
   tileLabel,
 } from "../src/storage/storage-geometry.js";
 
-const area = (rects: { width: number; height: number }[]) => rects.reduce((sum, r) => sum + r.width * r.height, 0);
+const area = (rects: { width: number; height: number }[]) =>
+  rects.reduce((sum, r) => sum + r.width * r.height, 0);
 
 describe("storage map geometry (#4544)", () => {
   test("areas are proportional to bytes and fill the map exactly", () => {
@@ -22,7 +23,8 @@ describe("storage map geometry (#4544)", () => {
     const rects = storageRectangles(items, 480, 280);
     expect(rects.map((r) => r.item.id)).toEqual(["packs", "models", "logs", "notes"]);
     expect(area(rects)).toBeCloseTo(480 * 280, 6);
-    for (const rect of rects) expect(rect.width * rect.height).toBeCloseTo((rect.item.bytes / 20_000) * 480 * 280, 6);
+    for (const rect of rects)
+      expect(rect.width * rect.height).toBeCloseTo((rect.item.bytes / 20_000) * 480 * 280, 6);
     for (const rect of rects) {
       expect(rect.x).toBeGreaterThanOrEqual(0);
       expect(rect.y).toBeGreaterThanOrEqual(0);
@@ -90,7 +92,11 @@ describe("storage map geometry (#4544)", () => {
     expect(ownerEdge("app")).toEqual({ edge: "dotted", width: 2, dash: "2 2" });
     expect(ownerEdge("operator")).toEqual({ edge: "dashed", width: 2, dash: "6 3" });
     expect(ownerEdge(null)).toEqual({ edge: "outline", width: 1, dash: null });
-    const patterns = new Set((["brain", "app", "operator", null] as const).map((o) => `${ownerEdge(o).width}/${ownerEdge(o).dash}`));
+    const patterns = new Set(
+      (["brain", "app", "operator", null] as const).map(
+        (o) => `${ownerEdge(o).width}/${ownerEdge(o).dash}`,
+      ),
+    );
     expect(patterns.size).toBe(4);
   });
 

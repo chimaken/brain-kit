@@ -30,7 +30,9 @@ interface ComposedStory {
 }
 
 /** The subjects suite's tolerance and its reasoning (`subjects.visual.tsx`). */
-const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
+const TOLERANCE = {
+  comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 },
+} as const;
 
 const STATES: Array<[string, unknown, unknown]> = [
   ["full", chart.Full, chart.FullDesktop],
@@ -61,11 +63,18 @@ async function capture(story: unknown, name: string, width: 320 | 1280, theme: "
     // `globals` replaces the story's own, so the viewport goes back in beside the theme.
     await (story as ComposedStory).run({ globals: { theme, ...viewportAt(width) } });
     expect(document.documentElement.dataset.theme).toBe(theme);
-    const svg = document.querySelector<SVGSVGElement>('svg[data-part="history-svg"], [data-part="sparkline"] svg');
+    const svg = document.querySelector<SVGSVGElement>(
+      'svg[data-part="history-svg"], [data-part="sparkline"] svg',
+    );
     if (svg?.dataset.layout) expect(svg.dataset.layout).toBe(width === 1280 ? "gutter" : "caption");
-    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
+    expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
+      document.documentElement.clientWidth,
+    );
     await parkPointer();
-    await expect(document.body).toMatchScreenshot(`${name}${theme === "light" ? "-light" : ""}`, TOLERANCE);
+    await expect(document.body).toMatchScreenshot(
+      `${name}${theme === "light" ? "-light" : ""}`,
+      TOLERANCE,
+    );
   } finally {
     await page.viewport(before.width, before.height);
     await commands.formViewport(outer.width - 100, outer.height - 120);

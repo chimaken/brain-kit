@@ -27,12 +27,36 @@ function rendered(props: BrandMarkProps) {
 
 describe("BrandMark geometry is the committed master artwork", () => {
   const cases: { props: BrandMarkProps; masters: string[]; parts: string[] }[] = [
-    { props: { size: 32 }, masters: ["mark-on-dark.svg", "mark-on-paper.svg"], parts: ["ink", "accent"] },
-    { props: { size: 24 }, masters: ["mark-on-dark.svg", "mark-on-paper.svg"], parts: ["ink", "accent"] },
-    { props: { size: 23 }, masters: ["mark-small-on-dark.svg", "mark-small-on-paper.svg"], parts: ["ink", "accent"] },
-    { props: { size: 16 }, masters: ["mark-small-on-dark.svg", "mark-small-on-paper.svg"], parts: ["ink", "accent"] },
-    { props: { variant: "lockup", size: 20 }, masters: ["lockup-on-dark.svg", "lockup-on-paper.svg"], parts: ["ink", "accent", "wordmark"] },
-    { props: { variant: "lockup", size: 64 }, masters: ["lockup-on-dark.svg", "lockup-on-paper.svg"], parts: ["ink", "accent", "wordmark"] },
+    {
+      props: { size: 32 },
+      masters: ["mark-on-dark.svg", "mark-on-paper.svg"],
+      parts: ["ink", "accent"],
+    },
+    {
+      props: { size: 24 },
+      masters: ["mark-on-dark.svg", "mark-on-paper.svg"],
+      parts: ["ink", "accent"],
+    },
+    {
+      props: { size: 23 },
+      masters: ["mark-small-on-dark.svg", "mark-small-on-paper.svg"],
+      parts: ["ink", "accent"],
+    },
+    {
+      props: { size: 16 },
+      masters: ["mark-small-on-dark.svg", "mark-small-on-paper.svg"],
+      parts: ["ink", "accent"],
+    },
+    {
+      props: { variant: "lockup", size: 20 },
+      masters: ["lockup-on-dark.svg", "lockup-on-paper.svg"],
+      parts: ["ink", "accent", "wordmark"],
+    },
+    {
+      props: { variant: "lockup", size: 64 },
+      masters: ["lockup-on-dark.svg", "lockup-on-paper.svg"],
+      parts: ["ink", "accent", "wordmark"],
+    },
   ];
   for (const { props, masters, parts } of cases) {
     for (const file of masters) {

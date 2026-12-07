@@ -24,9 +24,11 @@ afterEach(() => {
 
 function run(cwd: string, ...args: string[]): { out: string; code: number } {
   const result = Bun.spawnSync(["git", ...UNSIGNED, "-C", cwd, ...args]);
-  return { out: (result.stdout.toString() + result.stderr.toString()).trim(), code: result.exitCode ?? 0 };
+  return {
+    out: (result.stdout.toString() + result.stderr.toString()).trim(),
+    code: result.exitCode ?? 0,
+  };
 }
-
 
 /** A repository with one commit, a local empty hooks directory, and Odysseus as its author. */
 function repo(files: Record<string, string>): string {
@@ -51,7 +53,8 @@ function write(root: string, path: string, text: string): void {
 }
 
 const read = (root: string, path: string) => readFileSync(join(root, path), "utf-8");
-const stashes = (root: string) => git(root, "stash", "list", "--format=%H %gs").split("\n").filter(Boolean);
+const stashes = (root: string) =>
+  git(root, "stash", "list", "--format=%H %gs").split("\n").filter(Boolean);
 
 /** Stash the working tree as an autostash, the way `git rebase --autostash` saves one it cannot re-apply. */
 function autostash(root: string): string {
@@ -100,7 +103,10 @@ describe("reconcileStashes: the F8 shape", () => {
   // new. Keeping an entry costs a stash entry; dropping a wrong one, a change.
   test("a pop resolved to both sides' lines keeps the entry: the stash's change is not in its context", () => {
     const root = conflictedPop();
-    const resolved = ROUTE.replace("Status: open", "Status: open, detour at mile 2\nStatus: closed for waves");
+    const resolved = ROUTE.replace(
+      "Status: open",
+      "Status: open, detour at mile 2\nStatus: closed for waves",
+    );
     write(root, "routes/ridge.md", resolved);
     git(root, "restore", "--staged", "routes/ridge.md");
 
@@ -120,7 +126,9 @@ describe("reconcileStashes: the F8 shape", () => {
 
     const report = reconcileStashes(root);
     expect(report.dropped).toEqual([]);
-    expect(report.kept.map((e) => e.reason)).toEqual(["not an autostash, and routes/ridge.md lacks the stash's change in its context"]);
+    expect(report.kept.map((e) => e.reason)).toEqual([
+      "not an autostash, and routes/ridge.md lacks the stash's change in its context",
+    ]);
     expect(stashes(root)).toHaveLength(1);
     expect(read(root, "routes/ridge.md")).toBe(resolved);
   });
@@ -135,14 +143,21 @@ describe("reconcileStashes: the F8 shape", () => {
   test("markers of another size (conflict-marker-size=10) prove nothing either", () => {
     const root = conflictedPop();
     const upstream = ROUTE.replace("Status: open", "Status: open, detour at mile 2");
-    const marked = mergeFileMarkers(ROUTE, upstream, ROUTE.replace("Status: open", "Status: closed for waves"), 10);
+    const marked = mergeFileMarkers(
+      ROUTE,
+      upstream,
+      ROUTE.replace("Status: open", "Status: closed for waves"),
+      10,
+    );
     expect(marked).toContain(`${"<".repeat(10)} HEAD\n`);
     write(root, "routes/ridge.md", marked);
     git(root, "restore", "--staged", "routes/ridge.md");
 
     const report = reconcileStashes(root);
     expect(report.dropped).toEqual([]);
-    expect(report.kept.map((e) => e.reason)).toEqual(["not an autostash, and routes/ridge.md holds conflict markers"]);
+    expect(report.kept.map((e) => e.reason)).toEqual([
+      "not an autostash, and routes/ridge.md holds conflict markers",
+    ]);
   });
 
   test("a resolution that still holds conflict markers proves nothing", () => {
@@ -165,7 +180,10 @@ describe("reconcileStashes", () => {
     const report = reconcileStashes(root);
     expect(report.popped).toEqual([]);
     expect(report.kept.map((e) => [e.message, e.reason])).toEqual([
-      ["On main: bridge notes", "not an autostash, and routes/ridge.md lacks the stash's change in its context"],
+      [
+        "On main: bridge notes",
+        "not an autostash, and routes/ridge.md lacks the stash's change in its context",
+      ],
     ]);
     expect(stashes(root)).toHaveLength(1);
     expect(read(root, "routes/ridge.md")).toBe(ROUTE);
@@ -195,7 +213,10 @@ describe("reconcileStashes", () => {
     const report = reconcileStashes(root);
     expect(report.popped).toEqual([]);
     expect(report.kept.map((e) => [e.sha, e.reason])).toEqual([
-      [sha, "routes/ridge.md lacks the stash's change in its context, and it stages a version of routes/ridge.md that a pop would lose"],
+      [
+        sha,
+        "routes/ridge.md lacks the stash's change in its context, and it stages a version of routes/ridge.md that a pop would lose",
+      ],
     ]);
     expect(stashes(root)).toHaveLength(1);
     expect(read(root, "routes/ridge.md")).toBe(ROUTE);
@@ -273,7 +294,9 @@ describe("reconcileStashes", () => {
     rmSync(join(again, "routes/old.md"));
     git(again, "stash", "-q");
     const report = reconcileStashes(again);
-    expect(report.kept.map((e) => e.reason)).toEqual(["not an autostash, and routes/old.md is deleted in the stash but present"]);
+    expect(report.kept.map((e) => e.reason)).toEqual([
+      "not an autostash, and routes/old.md is deleted in the stash but present",
+    ]);
     expect(existsSync(join(again, "routes/old.md"))).toBe(true);
   });
 
@@ -297,7 +320,9 @@ describe("reconcileStashes", () => {
     write(root, "routes/lake.md", "# Cave Path\n");
     git(root, "stash", "push", "-q", "--include-untracked");
     const report = reconcileStashes(root);
-    expect(report.kept.map((e) => e.reason)).toEqual(["not an autostash, and routes/lake.md is missing"]);
+    expect(report.kept.map((e) => e.reason)).toEqual([
+      "not an autostash, and routes/lake.md is missing",
+    ]);
   });
 
   test("a derived cache is held when the current one has every key", () => {
@@ -306,7 +331,11 @@ describe("reconcileStashes", () => {
     write(root, ".context-cache.jsonl", [line("a", "1"), line("b", "2")].join("\n") + "\n");
     git(root, "stash", "-q");
     // The same keys, other values and order: a regenerated cache.
-    write(root, ".context-cache.jsonl", [line("c", "3"), line("b", "2x"), line("a", "1x")].join("\n") + "\n");
+    write(
+      root,
+      ".context-cache.jsonl",
+      [line("c", "3"), line("b", "2x"), line("a", "1x")].join("\n") + "\n",
+    );
     expect(reconcileStashes(root).dropped).toHaveLength(1);
 
     const lacking = repo({ ".context-cache.jsonl": line("a", "1") + "\n" });
@@ -323,7 +352,9 @@ describe("reconcileStashes", () => {
     write(root, "routes/ridge.md", ROUTE.replace("Rockfall beside the cave.\n", ""));
     git(root, "stash", "-q");
     const report = reconcileStashes(root);
-    expect(report.kept.map((e) => e.reason)).toEqual(["not an autostash, and routes/ridge.md lacks the stash's change in its context"]);
+    expect(report.kept.map((e) => e.reason)).toEqual([
+      "not an autostash, and routes/ridge.md lacks the stash's change in its context",
+    ]);
   });
 
   // A line count calls both of these held: every line is there as often.
@@ -333,7 +364,9 @@ describe("reconcileStashes", () => {
     git(root, "stash", "-q");
     const report = reconcileStashes(root);
     expect(report.dropped).toEqual([]);
-    expect(report.kept.map((e) => e.reason)).toEqual(["not an autostash, and routes/order.md lacks the stash's change in its context"]);
+    expect(report.kept.map((e) => e.reason)).toEqual([
+      "not an autostash, and routes/order.md lacks the stash's change in its context",
+    ]);
     expect(stashes(root)).toHaveLength(1);
   });
 
@@ -344,7 +377,9 @@ describe("reconcileStashes", () => {
     git(root, "stash", "-q");
     const report = reconcileStashes(root);
     expect(report.dropped).toEqual([]);
-    expect(report.kept.map((e) => e.reason)).toEqual(["not an autostash, and routes/moved.md lacks the stash's change in its context"]);
+    expect(report.kept.map((e) => e.reason)).toEqual([
+      "not an autostash, and routes/moved.md lacks the stash's change in its context",
+    ]);
     expect(read(root, "routes/moved.md")).toBe(before);
   });
 
@@ -352,7 +387,11 @@ describe("reconcileStashes", () => {
     const root = repo({ "routes/long.md": LONG });
     write(root, "routes/long.md", LONG.replace("Line 3.", "Line 3, stashed."));
     git(root, "stash", "-q");
-    write(root, "routes/long.md", LONG.replace("Line 3.", "Line 3, stashed.").replace("Line 10.", "Line 10, later."));
+    write(
+      root,
+      "routes/long.md",
+      LONG.replace("Line 3.", "Line 3, stashed.").replace("Line 10.", "Line 10, later."),
+    );
     expect(reconcileStashes(root).dropped).toHaveLength(1);
   });
 
@@ -365,7 +404,11 @@ describe("reconcileStashes", () => {
     git(root, "stash", "push", "-q", "-m", "keep");
     write(root, "routes/long.md", LONG.replace("Line 11.", "Line 11, two."));
     git(root, "stash", "-q");
-    write(root, "routes/long.md", LONG.replace("Line 2.", "Line 2, one.").replace("Line 11.", "Line 11, two."));
+    write(
+      root,
+      "routes/long.md",
+      LONG.replace("Line 2.", "Line 2, one.").replace("Line 11.", "Line 11, two."),
+    );
     git(root, "commit", "-qam", "both");
     const kept = git(root, "rev-parse", "stash@{1}");
 

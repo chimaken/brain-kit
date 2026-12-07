@@ -28,16 +28,19 @@ for (const theme of ["dark", "light"])
         await story.run({ globals: { theme } });
         expect(document.documentElement.dataset.theme).toBe(theme);
         const content = document.querySelector<HTMLElement>(
-          "[data-hygiene-card], [data-hygiene-end], [data-hygiene-blocker]"
+          "[data-hygiene-card], [data-hygiene-end], [data-hygiene-blocker]",
         )!;
         expect(content).toBeTruthy();
-        const card = content.hasAttribute("data-hygiene-card") && content.getAttribute("role") !== "status"
-          ? content.parentElement!.parentElement!
-          : content;
+        const card =
+          content.hasAttribute("data-hygiene-card") && content.getAttribute("role") !== "status"
+            ? content.parentElement!.parentElement!
+            : content;
         if (width === 1280) card.parentElement!.style.maxWidth = "none";
         if (content.getAttribute("role") !== "status" && content.hasAttribute("data-hygiene-card"))
           expect(card.textContent).toContain(name === "compact" ? "Open finding" : "why this one");
-        expect(card.scrollWidth, "card content fits the approved widths").toBeLessThanOrEqual(card.clientWidth + 1);
+        expect(card.scrollWidth, "card content fits the approved widths").toBeLessThanOrEqual(
+          card.clientWidth + 1,
+        );
         // A preceding file can leave the pointer over the wide card's header.
         // These references capture the resting state, never inherited hover.
         await userEvent.unhover(card);

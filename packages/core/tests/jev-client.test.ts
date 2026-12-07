@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import { resolveEnv } from "../src/config/env";
-import { createJevClient, JEV_ENDPOINT, JEV_MODEL, type FetchLike, type JevRequest } from "../src/lib/jev";
+import {
+  createJevClient,
+  JEV_ENDPOINT,
+  JEV_MODEL,
+  type FetchLike,
+  type JevRequest,
+} from "../src/lib/jev";
 
 const REQUEST: JevRequest = {
   model: JEV_MODEL,
@@ -18,17 +24,28 @@ const REQUEST: JevRequest = {
 const GOOD_BODY = {
   model: "jev-1.13.0",
   answers: {
-    "f0.kind": { type: "choice", choice: "artifact", probabilities: { artifact: 0.9, track: 0.1 }, confidence: 0.82 },
+    "f0.kind": {
+      type: "choice",
+      choice: "artifact",
+      probabilities: { artifact: 0.9, track: 0.1 },
+      confidence: 0.82,
+    },
   },
   usage: { input_tokens: 120, output_tokens: 0 },
 };
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json", ...headers },
+  });
 }
 
 /** A fetch that replies from `replies` in turn and records every call. */
-function scripted(replies: (() => Promise<Response>)[]): { fetch: FetchLike; calls: { url: string; init: RequestInit }[] } {
+function scripted(replies: (() => Promise<Response>)[]): {
+  fetch: FetchLike;
+  calls: { url: string; init: RequestInit }[];
+} {
   const calls: { url: string; init: RequestInit }[] = [];
   return {
     calls,
@@ -69,7 +86,10 @@ describe("createJevClient", () => {
     // The field under test must not be empty by construction.
     expect(Object.keys(body.questions)).toEqual(["f0.kind"]);
     expect(body.questions["f0.kind"]!.type).toBe("choice");
-    expect(Object.keys((body.questions["f0.kind"] as { criteria: object }).criteria)).toEqual(["artifact", "track"]);
+    expect(Object.keys((body.questions["f0.kind"] as { criteria: object }).criteria)).toEqual([
+      "artifact",
+      "track",
+    ]);
     expect(body.state).toEqual(REQUEST.state);
   });
 
@@ -78,7 +98,12 @@ describe("createJevClient", () => {
     const result = await createJevClient({ apiKey: "k", fetch }).ask(REQUEST);
     expect(result.outcome).toBe("answered");
     expect(result.answers).toEqual({
-      "f0.kind": { type: "choice", choice: "artifact", probabilities: { artifact: 0.9, track: 0.1 }, confidence: 0.82 },
+      "f0.kind": {
+        type: "choice",
+        choice: "artifact",
+        probabilities: { artifact: 0.9, track: 0.1 },
+        confidence: 0.82,
+      },
     });
     expect(result.model).toBe("jev-1.13.0");
     expect(result.inputTokens).toBe(120);
@@ -135,17 +160,39 @@ describe("createJevClient", () => {
     ["no answers", { model: "jev-1.13.0" }],
     ["no model", { answers: GOOD_BODY.answers }],
     ["an asked question missing", { model: "m", answers: {} }],
-    ["a choice outside the options", { model: "m", answers: { "f0.kind": { ...GOOD_BODY.answers["f0.kind"], choice: "maybe" } } }],
-    ["confidence above 1", { model: "m", answers: { "f0.kind": { ...GOOD_BODY.answers["f0.kind"], confidence: 1.5 } } }],
-    ["a probability missing", { model: "m", answers: { "f0.kind": { ...GOOD_BODY.answers["f0.kind"], probabilities: { artifact: 1 } } } }],
-    ["probabilities not summing to 1", { model: "m", answers: { "f0.kind": { ...GOOD_BODY.answers["f0.kind"], probabilities: { artifact: 0.9, track: 0.9 } } } }],
+    [
+      "a choice outside the options",
+      { model: "m", answers: { "f0.kind": { ...GOOD_BODY.answers["f0.kind"], choice: "maybe" } } },
+    ],
+    [
+      "confidence above 1",
+      { model: "m", answers: { "f0.kind": { ...GOOD_BODY.answers["f0.kind"], confidence: 1.5 } } },
+    ],
+    [
+      "a probability missing",
+      {
+        model: "m",
+        answers: { "f0.kind": { ...GOOD_BODY.answers["f0.kind"], probabilities: { artifact: 1 } } },
+      },
+    ],
+    [
+      "probabilities not summing to 1",
+      {
+        model: "m",
+        answers: {
+          "f0.kind": {
+            ...GOOD_BODY.answers["f0.kind"],
+            probabilities: { artifact: 0.9, track: 0.9 },
+          },
+        },
+      },
+    ],
     ["the wrong type", { model: "m", answers: { "f0.kind": { type: "noul", noul: 0.9 } } }],
   ];
   for (const [name, body] of badBodies) {
     test(`bad body (${name}) is bad_response`, async () => {
       const { fetch } = scripted([
-        async () =>
-          typeof body === "string" ? new Response(body, { status: 200 }) : json(body),
+        async () => (typeof body === "string" ? new Response(body, { status: 200 }) : json(body)),
       ]);
       const result = await createJevClient({ apiKey: "k", fetch }).ask(REQUEST);
       expect(result.outcome).toBe("bad_response");
@@ -155,7 +202,11 @@ describe("createJevClient", () => {
 
   test("answers nobody asked for are dropped", async () => {
     const { fetch } = scripted([
-      async () => json({ ...GOOD_BODY, answers: { ...GOOD_BODY.answers, "x.injected": { type: "noul", noul: 1 } } }),
+      async () =>
+        json({
+          ...GOOD_BODY,
+          answers: { ...GOOD_BODY.answers, "x.injected": { type: "noul", noul: 1 } },
+        }),
     ]);
     const result = await createJevClient({ apiKey: "k", fetch }).ask(REQUEST);
     expect(result.outcome).toBe("answered");

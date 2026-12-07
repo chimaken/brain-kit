@@ -7,7 +7,15 @@
  * through another, and everything when the root's realpath fails.
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join, relative } from "path";
 
@@ -128,8 +136,12 @@ describe("core safeResolveHeld(root, abs): re-checking a path the caller holds (
   test("an absolute path under the root's realpath or the root as given gets safeResolve's answer", () => {
     expect(answer(safeResolveHeld(root, join(root, "notes/a.md")))).toBe("brain/notes/a.md");
     expect(answer(safeResolveHeld(root, root))).toBe("brain");
-    expect(answer(safeResolveHeld(join(base, "root-link"), join(base, "root-link/notes/a.md")))).toBe("brain/notes/a.md");
-    expect(answer(safeResolveHeld(join(base, "root-link"), join(root, "notes/a.md")))).toBe("brain/notes/a.md");
+    expect(
+      answer(safeResolveHeld(join(base, "root-link"), join(base, "root-link/notes/a.md"))),
+    ).toBe("brain/notes/a.md");
+    expect(answer(safeResolveHeld(join(base, "root-link"), join(root, "notes/a.md")))).toBe(
+      "brain/notes/a.md",
+    );
   });
 
   test("a relative path, a path outside the root and a path through a refused link are refused", () => {
@@ -153,7 +165,9 @@ describe("core brainRelativeArgument(root, arg): CLI path arguments (#3422 rulin
     expect(cli(root, join(root, "notes/a.md"))).toBe("brain/notes/a.md");
     expect(cli(root, join(root, "notes/new.md"))).toBe("brain/notes/new.md");
     // The root as given or its realpath: either spelling is inside the brain.
-    expect(cli(join(base, "root-link"), join(base, "root-link/notes/a.md"))).toBe("brain/notes/a.md");
+    expect(cli(join(base, "root-link"), join(base, "root-link/notes/a.md"))).toBe(
+      "brain/notes/a.md",
+    );
     expect(cli(join(base, "root-link"), join(root, "notes/a.md"))).toBe("brain/notes/a.md");
   });
 
@@ -163,7 +177,12 @@ describe("core brainRelativeArgument(root, arg): CLI path arguments (#3422 rulin
   });
 
   test("an absolute argument outside the brain stays absolute and is refused", () => {
-    for (const arg of [join(outside, "secret.md"), `${root}-other/secret.md`, "/", join(root, "notes/../../brain-other/secret.md")]) {
+    for (const arg of [
+      join(outside, "secret.md"),
+      `${root}-other/secret.md`,
+      "/",
+      join(root, "notes/../../brain-other/secret.md"),
+    ]) {
       expect(brainRelativeArgument(root, arg)).toBe(arg);
       expect(cli(root, arg)).toBe("refused");
     }
@@ -176,7 +195,9 @@ describe("core brainRelativeArgument(root, arg): CLI path arguments (#3422 rulin
   });
 
   test("an absolute argument through a link that leaves the brain is refused", () => {
-    expect(brainRelativeArgument(root, join(root, "link-out/secret.md"))).toBe("link-out/secret.md");
+    expect(brainRelativeArgument(root, join(root, "link-out/secret.md"))).toBe(
+      "link-out/secret.md",
+    );
     expect(cli(root, join(root, "link-out/secret.md"))).toBe("refused");
     expect(cli(root, join(root, "link-out/new.md"))).toBe("refused");
     expect(cli(root, join(root, "bounce/back/a.md"))).toBe("refused");

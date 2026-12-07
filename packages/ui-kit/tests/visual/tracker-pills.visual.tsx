@@ -18,7 +18,13 @@ import { afterEach, describe, expect, test } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "../../src/styles.css";
-import { trackerEveryAction, trackerLongHost, trackerLongest, trackerMixed, trackerTwenty } from "../../fixtures/tracker.js";
+import {
+  trackerEveryAction,
+  trackerLongHost,
+  trackerLongest,
+  trackerMixed,
+  trackerTwenty,
+} from "../../fixtures/tracker.js";
 import {
   TrackerPillList,
   trackerItem,
@@ -40,7 +46,12 @@ afterEach(() => {
   host = undefined;
 });
 
-function mount(events: readonly TrackerEvent[], width: number, theme: string, expanded?: boolean): HTMLDivElement {
+function mount(
+  events: readonly TrackerEvent[],
+  width: number,
+  theme: string,
+  expanded?: boolean,
+): HTMLDivElement {
   host = document.createElement("div");
   host.dataset.theme = theme;
   host.style.width = `${width}px`;
@@ -57,7 +68,8 @@ const STRESS: TrackerEvent[] = [
     url: "https://github.com/ithaca/pylos-voyage/pull/1234",
     action: "reopened",
     qualifier: "waiting harbour.",
-    title: "Telemachus asks Nestor and then Menelaus whether anyone has word of his father, while the suitors eat through the hall..",
+    title:
+      "Telemachus asks Nestor and then Menelaus whether anyone has word of his father, while the suitors eat through the hall..",
   },
   { ...trackerLongest },
   ...trackerMixed,
@@ -75,7 +87,9 @@ function lineCount(el: Element): number {
   return tops.size;
 }
 
-const pills = (el: HTMLElement) => [...el.querySelectorAll<HTMLAnchorElement>("a[data-tracker-pill]")];
+const pills = (el: HTMLElement) => [
+  ...el.querySelectorAll<HTMLAnchorElement>("a[data-tracker-pill]"),
+];
 
 for (const theme of THEMES) {
   for (const width of WIDTHS) {
@@ -84,12 +98,16 @@ for (const theme of THEMES) {
         expect(STRESS[0]!.title).toHaveLength(120);
         expect(STRESS[0]!.qualifier).toHaveLength(16);
         const el = mount(STRESS, width, theme, true);
-        const rows = [...el.querySelectorAll<HTMLElement>("[data-tracker-pill], [data-tracker-withheld] > div")];
+        const rows = [
+          ...el.querySelectorAll<HTMLElement>("[data-tracker-pill], [data-tracker-withheld] > div"),
+        ];
         expect(rows.length).toBe(STRESS.length);
         for (const pill of rows) {
           expect(pill.getBoundingClientRect().height).toBeLessThanOrEqual(36);
           expect(pill.parentElement!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
-          for (const part of pill.querySelectorAll("[data-tracker-action], [data-tracker-number], [data-tracker-title]")) {
+          for (const part of pill.querySelectorAll(
+            "[data-tracker-action], [data-tracker-number], [data-tracker-title]",
+          )) {
             expect(lineCount(part), part.textContent!).toBe(1);
           }
         }
@@ -103,7 +121,10 @@ for (const theme of THEMES) {
           const row = anchor.parentElement!.getBoundingClientRect();
           const x = row.left + row.width / 2;
           for (const y of [row.top + 1, row.bottom - 1]) {
-            expect(document.elementFromPoint(x, y)?.closest("a"), `${anchor.href} at ${Math.round(x)},${Math.round(y)}`).toBe(anchor);
+            expect(
+              document.elementFromPoint(x, y)?.closest("a"),
+              `${anchor.href} at ${Math.round(x)},${Math.round(y)}`,
+            ).toBe(anchor);
           }
         }
       });
@@ -111,17 +132,27 @@ for (const theme of THEMES) {
       test("2. action, type and number are never clipped; the title takes the ellipsis, and the qualifier only after it", () => {
         const el = mount(STRESS, width, theme, true);
         for (const pill of el.querySelectorAll<HTMLElement>("[data-tracker-pill]")) {
-          const action = pill.querySelector<HTMLElement>("[data-tracker-action] > span:first-child")!;
-          for (const part of [action, ...pill.querySelectorAll<HTMLElement>("[data-tracker-number]")]) {
+          const action = pill.querySelector<HTMLElement>(
+            "[data-tracker-action] > span:first-child",
+          )!;
+          for (const part of [
+            action,
+            ...pill.querySelectorAll<HTMLElement>("[data-tracker-number]"),
+          ]) {
             expect(part.scrollWidth, part.textContent!).toBeLessThanOrEqual(part.clientWidth);
           }
           const title = pill.querySelector<HTMLElement>("[data-tracker-title]")!;
           const qualifier = pill.querySelector<HTMLElement>("[data-tracker-qualifier]");
-          const ellipsed = [...pill.querySelectorAll<HTMLElement>("*")].filter((node) => getComputedStyle(node).textOverflow === "ellipsis");
+          const ellipsed = [...pill.querySelectorAll<HTMLElement>("*")].filter(
+            (node) => getComputedStyle(node).textOverflow === "ellipsis",
+          );
           expect(ellipsed).toEqual(qualifier ? [qualifier, title] : [title]);
-          if (qualifier && qualifier.scrollWidth > qualifier.clientWidth) expect(title.clientWidth).toBe(0);
+          if (qualifier && qualifier.scrollWidth > qualifier.clientWidth)
+            expect(title.clientWidth).toBe(0);
           // Nothing leaves the pill: the open glyph is the last thing in it.
-          const open = pill.querySelector<HTMLElement>("[data-tracker-open]")!.getBoundingClientRect();
+          const open = pill
+            .querySelector<HTMLElement>("[data-tracker-open]")!
+            .getBoundingClientRect();
           expect(open.right).toBeLessThanOrEqual(pill.getBoundingClientRect().right);
         }
         // The stress title really is cut at every width, so the check above
@@ -145,7 +176,9 @@ for (const theme of THEMES) {
         expect(item.getBoundingClientRect().width).toBe(width);
         const right = el.getBoundingClientRect().right;
         for (const pill of pills(el)) {
-          expect(pill.querySelector<HTMLElement>("[data-tracker-open]")!.getBoundingClientRect().right).toBeLessThanOrEqual(right);
+          expect(
+            pill.querySelector<HTMLElement>("[data-tracker-open]")!.getBoundingClientRect().right,
+          ).toBeLessThanOrEqual(right);
         }
       });
 
@@ -156,17 +189,23 @@ for (const theme of THEMES) {
         for (const anchor of anchors) {
           const list = anchor.closest("ul")!;
           const header = document.getElementById(list.getAttribute("aria-labelledby")!)!;
-          expect(header.getBoundingClientRect().bottom).toBeLessThanOrEqual(anchor.getBoundingClientRect().top);
+          expect(header.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+            anchor.getBoundingClientRect().top,
+          );
           const item = trackerItem(anchor.href);
           if (!item.ok) throw new Error(`${anchor.href} was refused`);
-          expect(header.textContent).toBe(item.github ? `${item.host} · ${item.github.repo}` : item.host);
+          expect(header.textContent).toBe(
+            item.github ? `${item.host} · ${item.github.repo}` : item.host,
+          );
         }
       });
 
       test("4. a host longer than the column wraps only after a dot and is never ellipsised", () => {
         const el = mount([trackerLongHost], width, theme);
         const hostEl = el.querySelector<HTMLElement>("[data-tracker-host]")!;
-        expect(hostEl.textContent).toBe("issues.records.harbour-master.palace-of-odysseus.ithaca.gov.example");
+        expect(hostEl.textContent).toBe(
+          "issues.records.harbour-master.palace-of-odysseus.ithaca.gov.example",
+        );
         const labels = [...hostEl.children] as HTMLElement[];
         for (const label of labels) expect(lineCount(label), label.textContent!).toBe(1);
         labels.slice(0, -1).forEach((label) => expect(label.textContent).toMatch(/\.$/));
@@ -183,7 +222,9 @@ for (const theme of THEMES) {
         for (const node of [hostEl, ...hostEl.querySelectorAll("*")]) {
           expect(getComputedStyle(node).textOverflow).not.toBe("ellipsis");
         }
-        expect(hostEl.getBoundingClientRect().right).toBeLessThanOrEqual(el.getBoundingClientRect().right + 1);
+        expect(hostEl.getBoundingClientRect().right).toBeLessThanOrEqual(
+          el.getBoundingClientRect().right + 1,
+        );
       });
 
       test("5. consecutive same-host events share a header, a change starts one, and DOM order is payload order", () => {
@@ -192,7 +233,9 @@ for (const theme of THEMES) {
           "github.com · ithaca/hall",
           "tracker.ogygia-shipyard.example",
         ]);
-        const order = [...el.querySelectorAll("li")].map((li) => li.querySelector("[data-tracker-title]")!.textContent);
+        const order = [...el.querySelectorAll("li")].map(
+          (li) => li.querySelector("[data-tracker-title]")!.textContent,
+        );
         expect(order).toEqual(trackerMixed.map((event) => event.title));
       });
 
@@ -201,7 +244,9 @@ for (const theme of THEMES) {
         const probe = document.createElement("span");
         el.append(probe);
         expect(trackerEveryAction.length, "the action fixture is nonempty").toBeGreaterThan(0);
-        expect(pills(el), "every action reaches the measured DOM").toHaveLength(trackerEveryAction.length);
+        expect(pills(el), "every action reaches the measured DOM").toHaveLength(
+          trackerEveryAction.length,
+        );
         pills(el).forEach((pill, i) => {
           const event = trackerEveryAction[i]!;
           const tone = trackerTone(event.action, event.qualifier);
@@ -223,7 +268,7 @@ for (const theme of THEMES) {
         await userEvent.tab();
         expect(el.contains(document.activeElement)).toBe(false);
         expect(el.querySelector("[data-tracker-refusal]")!.textContent).toBe(
-          "1 address withheld: the address carries a sign-in name or password."
+          "1 address withheld: the address carries a sign-in name or password.",
         );
       });
 
@@ -256,7 +301,9 @@ for (const theme of THEMES) {
         for (const pill of pills(el)) {
           const title = pill.querySelector("[data-tracker-title]")!.textContent!;
           expect(pill.getAttribute("aria-label")).not.toContain(title);
-          expect(document.getElementById(pill.getAttribute("aria-describedby")!)!.textContent).toBe(`Title by the brain: ${title}`);
+          expect(document.getElementById(pill.getAttribute("aria-describedby")!)!.textContent).toBe(
+            `Title by the brain: ${title}`,
+          );
         }
       });
 
@@ -266,7 +313,9 @@ for (const theme of THEMES) {
         const checked: string[] = [];
         for (const pill of pills(el)) {
           const ground = over(parse(getComputedStyle(pill).backgroundColor), surface);
-          for (const part of pill.querySelectorAll<HTMLElement>("[data-tracker-action], [data-tracker-number], [data-tracker-title]")) {
+          for (const part of pill.querySelectorAll<HTMLElement>(
+            "[data-tracker-action], [data-tracker-number], [data-tracker-title]",
+          )) {
             const ratio = contrast(parse(getComputedStyle(part).color).rgb, ground);
             checked.push(part.textContent!);
             expect(ratio, `${pill.dataset.tone} ${part.textContent}`).toBeGreaterThanOrEqual(4.5);
@@ -278,7 +327,9 @@ for (const theme of THEMES) {
       test("11. the honesty line is always present", () => {
         for (const events of [trackerMixed, trackerTwenty, [trackerLongHost]]) {
           const el = mount(events, width, theme);
-          expect(el.querySelector("[data-tracker-honesty]")!.textContent).toBe("Changes as reported by the brain · tracker not checked");
+          expect(el.querySelector("[data-tracker-honesty]")!.textContent).toBe(
+            "Changes as reported by the brain · tracker not checked",
+          );
           flushSync(() => root!.unmount());
           host!.remove();
         }
@@ -302,9 +353,13 @@ describe("tracker pills below the narrowest supported column", () => {
       expect(title.clientWidth).toBe(0);
       expect(qualifier.scrollWidth).toBeGreaterThan(qualifier.clientWidth);
       const box = pill.getBoundingClientRect();
-      for (const part of pill.querySelectorAll<HTMLElement>("[data-tracker-action] > span:first-child, [data-tracker-number], [data-tracker-open]")) {
+      for (const part of pill.querySelectorAll<HTMLElement>(
+        "[data-tracker-action] > span:first-child, [data-tracker-number], [data-tracker-open]",
+      )) {
         expect(part.scrollWidth, part.textContent!).toBeLessThanOrEqual(part.clientWidth);
-        expect(part.getBoundingClientRect().right, part.textContent!).toBeLessThanOrEqual(box.right);
+        expect(part.getBoundingClientRect().right, part.textContent!).toBeLessThanOrEqual(
+          box.right,
+        );
       }
       expect(box.height).toBeLessThanOrEqual(36);
     });

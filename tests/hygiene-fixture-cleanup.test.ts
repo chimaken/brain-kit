@@ -7,7 +7,7 @@ const ROOT = resolve(import.meta.dir, "..");
 const SOURCE = join(ROOT, "packages/core/tests/hygiene.test.ts");
 const CASE = "a module finding on an excluded path is dropped, and a failing check is reported";
 const FINAL_ASSERTION =
-  'expect(detection.candidates.filter((c) => c.category === "mood-drift").map((c) => c.path)).toEqual(["notes/a.md"]);';
+  /expect\(\s*detection\.candidates\.filter\(\(c\) => c\.category === "mood-drift"\)\.map\(\(c\) => c\.path\),?\s*\)\.toEqual\(\["notes\/a\.md"\]\);/;
 
 for (const fail of [false, true]) {
   test(`hygiene module fixture cleans its owned root after ${fail ? "assertion failure" : "success"}`, () => {
@@ -30,7 +30,7 @@ for (const fail of [false, true]) {
         const failing = source
           .replace(
             FINAL_ASSERTION,
-            `${FINAL_ASSERTION}\n    expect("controlled hygiene cleanup failure").toBe("deliberate refusal");`,
+            '$&\n    expect("controlled hygiene cleanup failure").toBe("deliberate refusal");',
           )
           .replace(
             /from "(\.{1,2}\/[^"\n]+)"/g,
