@@ -130,7 +130,7 @@ function piAdapter(brainPath: string, script: Script): AgentBackend {
   return createPiBackend({
     brainPath,
     sessionDir: join(brainPath, ".pi-sessions"),
-    model: "anthropic/claude-sonnet-4-5",
+    model: "anthropic/claude-sonnet-4-6",
     sessionFactory: {
       newSession: async () => {
         await script.hold;

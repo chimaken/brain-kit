@@ -61,7 +61,7 @@ describe("createPiBackend (no LLM)", () => {
       const backend = createPiBackend({
         brainPath: brain.root,
         profiles: [
-          { id: "sonnet", label: "Claude Sonnet", vendor: "anthropic", model: "claude-sonnet-4-5" },
+          { id: "sonnet", label: "Claude Sonnet", vendor: "anthropic", model: "claude-sonnet-4-6" },
           { id: "gpt", label: "GPT", vendor: "openai", model: "gpt-5" },
           // Unknown model: no effort knob (and fails loudly at session time).
           { id: "typo", label: "Typo", vendor: "openai", model: "not-a-model" },
@@ -75,9 +75,9 @@ describe("createPiBackend (no LLM)", () => {
           id: "sonnet",
           label: "Claude Sonnet",
           vendor: "anthropic",
-          model: "claude-sonnet-4-5",
+          model: "claude-sonnet-4-6",
           thinkingLevel: "medium",
-          supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+          supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "max"],
         },
         {
           id: "gpt",
@@ -116,16 +116,16 @@ describe("createPiBackend (no LLM)", () => {
     try {
       const backend = createPiBackend({
         brainPath: brain.root,
-        model: "anthropic/claude-sonnet-4-5",
+        model: "anthropic/claude-sonnet-4-6",
       });
       expect(backend.listProfiles()).toEqual([
         {
           id: "default",
-          label: "anthropic/claude-sonnet-4-5",
+          label: "anthropic/claude-sonnet-4-6",
           vendor: "anthropic",
-          model: "claude-sonnet-4-5",
+          model: "claude-sonnet-4-6",
           thinkingLevel: "medium",
-          supportedThinkingLevels: ["off", "minimal", "low", "medium", "high"],
+          supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "max"],
         },
       ]);
     } finally {
@@ -152,7 +152,7 @@ describe("createPiBackend (no LLM)", () => {
     try {
       const backend = createPiBackend({
         brainPath: brain.root,
-        profiles: [{ id: "sonnet", label: "S", vendor: "anthropic", model: "claude-sonnet-4-5" }],
+        profiles: [{ id: "sonnet", label: "S", vendor: "anthropic", model: "claude-sonnet-4-6" }],
       });
       const mock = makeMockBridge();
       await expect(

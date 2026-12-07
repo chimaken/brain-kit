@@ -58,7 +58,7 @@ for (const backendId of ["claude", "pi"] as const) test(`apps pass their host wr
       writeFileSync(join(brain, "node_modules/.bin/brain"), `#!/bin/sh\necho "${MIN_BRAIN_CLI_VERSION}"\n`, { mode: 0o755 });
       const config = resolveServerConfig({ NODE_ENV: "test", AUTH_MODE: "none", HOST: "127.0.0.1",
         DB_PATH: ":memory:", BRAIN_PATH: brain, AGENT_BACKEND: backendId, CLAUDE_CODE_PATH: binary,
-        PI_MODEL: "anthropic/claude-sonnet-4-5", BRAIN_UI_PRICING_DISCOVERY: "0" });
+        PI_MODEL: "anthropic/claude-sonnet-4-6", BRAIN_UI_PRICING_DISCOVERY: "0" });
       config.exec = exec;
       apps.push(await createFixtureApp({ config, observability: createRecordingObservability(),
         versionRequirements: backendId === "claude" ? { backends: { claude: { runtime: "2.1.283" } } } : {} }));
