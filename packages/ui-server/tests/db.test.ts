@@ -27,7 +27,7 @@ describe("database migrations", () => {
 
   test("sessions table exists and accepts inserts", () => {
     db.prepare(
-      "INSERT INTO sessions (id, title, created_at, last_active_at) VALUES (?, ?, ?, ?)"
+      "INSERT INTO sessions (id, title, created_at, last_active_at) VALUES (?, ?, ?, ?)",
     ).run("s1", "Test Session", Date.now(), Date.now());
 
     const row = db.query("SELECT * FROM sessions WHERE id = 's1'").get() as any;
@@ -39,32 +39,29 @@ describe("database migrations", () => {
 
   test("sessions table enforces primary key uniqueness", () => {
     db.prepare(
-      "INSERT INTO sessions (id, title, created_at, last_active_at) VALUES (?, ?, ?, ?)"
+      "INSERT INTO sessions (id, title, created_at, last_active_at) VALUES (?, ?, ?, ?)",
     ).run("s1", "First", Date.now(), Date.now());
 
     expect(() =>
       db
-        .prepare(
-          "INSERT INTO sessions (id, title, created_at, last_active_at) VALUES (?, ?, ?, ?)"
-        )
-        .run("s1", "Duplicate", Date.now(), Date.now())
+        .prepare("INSERT INTO sessions (id, title, created_at, last_active_at) VALUES (?, ?, ?, ?)")
+        .run("s1", "Duplicate", Date.now(), Date.now()),
     ).toThrow("UNIQUE constraint failed: sessions.id");
   });
 
   test("cron_runs table tracks job execution", () => {
     const now = Date.now();
-    db.prepare(
-      "INSERT INTO cron_runs (job_name, started_at, status) VALUES (?, ?, 'running')"
-    ).run("sync", now);
+    db.prepare("INSERT INTO cron_runs (job_name, started_at, status) VALUES (?, ?, 'running')").run(
+      "sync",
+      now,
+    );
 
     db.prepare(
-      "UPDATE cron_runs SET status = 'success', finished_at = ?, duration_ms = ? WHERE job_name = ? AND started_at = ?"
+      "UPDATE cron_runs SET status = 'success', finished_at = ?, duration_ms = ? WHERE job_name = ? AND started_at = ?",
     ).run(now + 5000, 5000, "sync", now);
 
     const row = db
-      .query(
-        "SELECT * FROM cron_runs WHERE job_name = 'sync' ORDER BY started_at DESC LIMIT 1"
-      )
+      .query("SELECT * FROM cron_runs WHERE job_name = 'sync' ORDER BY started_at DESC LIMIT 1")
       .get() as any;
     expect(row.status).toBe("success");
     expect(row.duration_ms).toBe(5000);
@@ -73,10 +70,8 @@ describe("database migrations", () => {
   test("cron_runs enforces valid status values", () => {
     expect(() =>
       db
-        .prepare(
-          "INSERT INTO cron_runs (job_name, started_at, status) VALUES (?, ?, 'invalid')"
-        )
-        .run("test", Date.now())
+        .prepare("INSERT INTO cron_runs (job_name, started_at, status) VALUES (?, ?, 'invalid')")
+        .run("test", Date.now()),
     ).toThrow("CHECK constraint failed");
   });
 
@@ -84,36 +79,40 @@ describe("database migrations", () => {
     const indexes = db.query("PRAGMA index_list('cron_runs')").all() as { name: string }[];
     expect(indexes.map((index) => index.name)).toContain("idx_cron_runs_job");
     const columns = db.query("PRAGMA index_xinfo('idx_cron_runs_job')").all() as {
-      name: string | null; desc: number; key: number;
+      name: string | null;
+      desc: number;
+      key: number;
     }[];
     // SQLite also reports an implicit rowid payload; only key entries define
     // the lookup order. index_info alone would miss the DESC requirement.
-    expect(columns.filter((column) => column.key === 1).map(({ name, desc }) => ({ name, desc })))
-      .toEqual([{ name: "job_name", desc: 0 }, { name: "started_at", desc: 1 }]);
+    expect(
+      columns.filter((column) => column.key === 1).map(({ name, desc }) => ({ name, desc })),
+    ).toEqual([
+      { name: "job_name", desc: 0 },
+      { name: "started_at", desc: 1 },
+    ]);
   });
 
   test("_migrations table tracks applied migrations", () => {
-    db.prepare(
-      "INSERT INTO _migrations (filename, applied_at) VALUES (?, ?)"
-    ).run("001_initial.sql", Date.now());
+    db.prepare("INSERT INTO _migrations (filename, applied_at) VALUES (?, ?)").run(
+      "001_initial.sql",
+      Date.now(),
+    );
 
-    const count = db
-      .query("SELECT COUNT(*) as n FROM _migrations")
-      .get() as any;
+    const count = db.query("SELECT COUNT(*) as n FROM _migrations").get() as any;
     expect(count.n).toBe(1);
   });
 
   test("_migrations enforces unique filenames", () => {
-    db.prepare(
-      "INSERT INTO _migrations (filename, applied_at) VALUES (?, ?)"
-    ).run("001_initial.sql", Date.now());
+    db.prepare("INSERT INTO _migrations (filename, applied_at) VALUES (?, ?)").run(
+      "001_initial.sql",
+      Date.now(),
+    );
 
     expect(() =>
       db
-        .prepare(
-          "INSERT INTO _migrations (filename, applied_at) VALUES (?, ?)"
-        )
-        .run("001_initial.sql", Date.now())
+        .prepare("INSERT INTO _migrations (filename, applied_at) VALUES (?, ?)")
+        .run("001_initial.sql", Date.now()),
     ).toThrow("UNIQUE constraint failed: _migrations.filename");
   });
 });

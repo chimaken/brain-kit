@@ -21,21 +21,43 @@ export function recordingCell(ctx: TestContext) {
    * only failure bound. The recorder above runs first, so `events` already
    * holds the event a later listener is told about.
    */
-  const committed = (count: number) => new Promise<void>((resolve) => {
-    if (committedCount() >= count) return resolve();
-    const unsubscribe = store.onEvent(() => {
-      if (committedCount() < count) return;
-      unsubscribe();
-      resolve();
+  const committed = (count: number) =>
+    new Promise<void>((resolve) => {
+      if (committedCount() >= count) return resolve();
+      const unsubscribe = store.onEvent(() => {
+        if (committedCount() < count) return;
+        unsubscribe();
+        resolve();
+      });
+      cleanup.push(unsubscribe);
     });
-    cleanup.push(unsubscribe);
-  });
   ctx.onTestFinished(async () => {
     const failures: unknown[] = [];
-    for (const finish of [...cleanup.reverse(), () => store.stop("interrupted"), () => store.dispose(), () => root.dispose()]) {
-      try { await finish(); } catch (error) { failures.push(error); }
+    for (const finish of [
+      ...cleanup.reverse(),
+      () => store.stop("interrupted"),
+      () => store.dispose(),
+      () => root.dispose(),
+    ]) {
+      try {
+        await finish();
+      } catch (error) {
+        failures.push(error);
+      }
     }
     if (failures.length) throw new AggregateError(failures, "Recording fixture cleanup failed");
   });
-  return { root, partitions, store, events, committed, committedCount, cleanup, account: (key: string | null) => { held = key; root.stores.connection.getState().setVpnStatus(key ? "connected" : "unauthorized", key); } };
+  return {
+    root,
+    partitions,
+    store,
+    events,
+    committed,
+    committedCount,
+    cleanup,
+    account: (key: string | null) => {
+      held = key;
+      root.stores.connection.getState().setVpnStatus(key ? "connected" : "unauthorized", key);
+    },
+  };
 }

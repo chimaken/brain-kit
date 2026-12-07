@@ -13,11 +13,22 @@ describe("resultFrame", () => {
     const parsed = parseServerMessage(JSON.stringify(frame));
     expect(parsed.ok).toBe(true);
     expect(parsed.ok && parsed.message).toEqual(frame);
-    expect(frame).toEqual({ type: "result", sessionId: "sess-ithaca", outcome: "success", costUsd: 0, durationMs: 1, numTurns: 1, isError: false });
+    expect(frame).toEqual({
+      type: "result",
+      sessionId: "sess-ithaca",
+      outcome: "success",
+      costUsd: 0,
+      durationMs: 1,
+      numTurns: 1,
+      isError: false,
+    });
   });
 
   test("an override wins, and the legacy option has no outcome key at all", () => {
-    expect(resultFrame("s", { outcome: "cancelled", numTurns: 0 })).toMatchObject({ outcome: "cancelled", numTurns: 0 });
+    expect(resultFrame("s", { outcome: "cancelled", numTurns: 0 })).toMatchObject({
+      outcome: "cancelled",
+      numTurns: 0,
+    });
     const legacy = resultFrame("s", { outcome: undefined });
     expect("outcome" in legacy).toBe(false);
     expect(parseServerMessage(JSON.stringify(legacy)).ok).toBe(true);
@@ -33,7 +44,10 @@ describe("fakeClient", () => {
     ws.send(JSON.stringify({ type: "text_delta", text: "Sing, Muse" }));
     ws.send(JSON.stringify(resultFrame("second", { outcome: undefined })));
     expect(sent.map((frame) => frame.type)).toEqual(["status", "result", "text_delta", "result"]);
-    expect(frames("result")).toEqual([resultFrame("first"), resultFrame("second", { outcome: undefined })]);
+    expect(frames("result")).toEqual([
+      resultFrame("first"),
+      resultFrame("second", { outcome: undefined }),
+    ]);
     expect(frames("status")).toEqual([status as never]);
     expect(frames("error")).toEqual([]);
   });

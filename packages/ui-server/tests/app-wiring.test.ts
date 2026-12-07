@@ -1,4 +1,13 @@
-import { describe, test, expect, beforeAll, afterAll, beforeEach, afterEach, spyOn } from "bun:test";
+import {
+  describe,
+  test,
+  expect,
+  beforeAll,
+  afterAll,
+  beforeEach,
+  afterEach,
+  spyOn,
+} from "bun:test";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import * as nativeStartup from "../../host-runtime/src/server/worker-startup-view.js";
 import * as nativeOutput from "../../host-runtime/src/server/worker-native-output.js";
@@ -17,10 +26,7 @@ import { createStaticBackendRegistry } from "../src/agent/backend";
 import { makeFakeBackend } from "./helpers/fake-backend";
 import { createUiDb } from "../src/db/client";
 import { createHealthRoutes } from "../src/routes/health";
-import {
-  resolveAmbientPrincipal,
-  resolvePrincipal,
-} from "../src/db/principals";
+import { resolveAmbientPrincipal, resolvePrincipal } from "../src/db/principals";
 
 // Hermetic wiring test: boots the real app in a deployed-like config and asserts
 // the wiring that the three prod lockouts (auth-guard ordering, CORS, WS origin)
@@ -61,19 +67,35 @@ async function closeOwnedApps() {
   const errors: unknown[] = [];
   while (ownedApps.length) {
     const instance = ownedApps.pop()!;
-    try { await instance.close(); } catch (error) { errors.push(error); }
+    try {
+      await instance.close();
+    } catch (error) {
+      errors.push(error);
+    }
     try {
       expect(() => instance.db.query("SELECT 1").get(), "APP_FIXTURE_DATABASE_CLOSED").toThrow();
-    } catch (error) { errors.push(error); }
+    } catch (error) {
+      errors.push(error);
+    }
   }
   // Exercise the actual canonical module exports, including the generated
   // fixture's final shared reference release, rather than a cleanup counter.
   try {
-    expect(nativeStartup.prepareNativeWorkerStartupView, "APP_FIXTURE_RELEASES_NATIVE_STARTUP_EXPORT").toBe(startupBeforeTest);
-  } catch (error) { errors.push(error); }
+    expect(
+      nativeStartup.prepareNativeWorkerStartupView,
+      "APP_FIXTURE_RELEASES_NATIVE_STARTUP_EXPORT",
+    ).toBe(startupBeforeTest);
+  } catch (error) {
+    errors.push(error);
+  }
   try {
-    expect(nativeOutput.prepareNativeWorkerOutput, "APP_FIXTURE_RELEASES_NATIVE_OUTPUT_EXPORT").toBe(outputBeforeTest);
-  } catch (error) { errors.push(error); }
+    expect(
+      nativeOutput.prepareNativeWorkerOutput,
+      "APP_FIXTURE_RELEASES_NATIVE_OUTPUT_EXPORT",
+    ).toBe(outputBeforeTest);
+  } catch (error) {
+    errors.push(error);
+  }
   if (errors.length) throw new AggregateError(errors, "App wiring fixture cleanup failed");
 }
 
@@ -117,8 +139,11 @@ afterAll(async () => {
 const app = async () => await createApp();
 const get = async (path: string, headers?: Record<string, string>) => {
   const instance = await app();
-  try { return await instance.fetch(new Request(`http://localhost${path}`, { headers })); }
-  finally { await instance.close(); }
+  try {
+    return await instance.fetch(new Request(`http://localhost${path}`, { headers }));
+  } finally {
+    await instance.close();
+  }
 };
 
 describe("app wiring — auth guard ordering", () => {
@@ -144,11 +169,7 @@ describe("app wiring — auth guard ordering", () => {
     const instance = await app();
     try {
       expect(
-        (
-          await instance.fetch(
-            new Request("http://localhost/api/auth/principals")
-          )
-        ).status
+        (await instance.fetch(new Request("http://localhost/api/auth/principals"))).status,
       ).toBe(401);
 
       const login = await instance.fetch(
@@ -156,7 +177,7 @@ describe("app wiring — auth guard ordering", () => {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ password: PASSWORD }),
-        })
+        }),
       );
       expect(login.status).toBe(200);
       const cookie = login.headers.get("set-cookie")!.split(";")[0];
@@ -164,14 +185,14 @@ describe("app wiring — auth guard ordering", () => {
       const list = await instance.fetch(
         new Request("http://localhost/api/auth/principals", {
           headers: { cookie },
-        })
+        }),
       );
       expect(list.status).toBe(200);
       const listed = (await list.json()) as {
         principals: Array<{ id: string; kind: string; is_own: boolean }>;
       };
       expect(listed.principals).toContainEqual(
-        expect.objectContaining({ kind: "owner", is_own: true })
+        expect.objectContaining({ kind: "owner", is_own: true }),
       );
 
       const mint = await instance.fetch(
@@ -179,7 +200,7 @@ describe("app wiring — auth guard ordering", () => {
           method: "POST",
           headers: { "content-type": "application/json", cookie },
           body: JSON.stringify({ label: "Wiring agent" }),
-        })
+        }),
       );
       expect(mint.status).toBe(200);
       const minted = (await mint.json()) as {
@@ -194,7 +215,7 @@ describe("app wiring — auth guard ordering", () => {
         new Request(`http://localhost/api/auth/principals/${minted.id}`, {
           method: "DELETE",
           headers: { cookie },
-        })
+        }),
       );
       expect(deleted.status).toBe(200);
       expect(await deleted.json()).toEqual({ ok: true });
@@ -208,7 +229,13 @@ describe("app wiring — auth guard ordering", () => {
     // activity, errors, spend) — same boundary, same reason.
     // One app answers every path: the guard keeps no per-request state.
     const instance = await app();
-    for (const path of ["/api/activity/runs", "/api/activity/runs/x", "/api/activity/rollups", "/api/activity/stats", "/api/activity/inbox"]) {
+    for (const path of [
+      "/api/activity/runs",
+      "/api/activity/runs/x",
+      "/api/activity/rollups",
+      "/api/activity/stats",
+      "/api/activity/inbox",
+    ]) {
       const res = await instance.fetch(new Request(`http://localhost${path}`));
       expect(res.status).toBe(401);
     }
@@ -225,14 +252,14 @@ describe("app wiring — auth guard ordering", () => {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ password: PASSWORD }),
-        })
+        }),
       );
       const cookie = login.headers.get("set-cookie")!.split(";")[0];
 
       const res = await instance.fetch(
         new Request("http://localhost/api/activity/stats?days=7", {
           headers: { cookie },
-        })
+        }),
       );
       expect(res.status).toBe(200);
       const body = (await res.json()) as {
@@ -272,20 +299,18 @@ describe("app wiring — auth guard ordering", () => {
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ hidden: [] }),
         })
-      ).status
+      ).status,
     ).toBe(401);
-    expect((await send("/api/models/refresh", { method: "POST" })).status).toBe(
-      401
-    );
+    expect((await send("/api/models/refresh", { method: "POST" })).status).toBe(401);
   });
 
   test("a share that reaches the server without a worker lands in the app", async () => {
     // No service worker intercepted it — the POST must not become a bare 404
     // inside the app window. Public by necessity: a share navigation is
     // cross-site, so the SameSite=Strict cookie is absent by construction.
-    const res = await (await app()).fetch(
-      new Request("http://localhost/share-target", { method: "POST" })
-    );
+    const res = await (
+      await app()
+    ).fetch(new Request("http://localhost/share-target", { method: "POST" }));
 
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("/?share_error=no_worker");
@@ -294,11 +319,13 @@ describe("app wiring — auth guard ordering", () => {
   test("the share intake route is behind the auth guard", async () => {
     // It writes files into the brain root, so mount position is the whole
     // defense: an unauthenticated POST must never reach the staging code.
-    const res = await (await app()).fetch(
+    const res = await (
+      await app()
+    ).fetch(
       new Request("http://localhost/api/share", {
         method: "POST",
         body: new FormData(),
-      })
+      }),
     );
     expect(res.status).toBe(401);
   });
@@ -327,7 +354,7 @@ describe("app wiring — password auth", () => {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ password: PASSWORD }),
-      })
+      }),
     );
     expect(login.status).toBe(200);
 
@@ -341,18 +368,20 @@ describe("app wiring — password auth", () => {
     const guarded = await a.fetch(
       new Request("http://localhost/api/vpn-check", {
         headers: { cookie: rawCookie },
-      })
+      }),
     );
     expect(guarded.status).toBe(200);
   });
 
   test("wrong password is rejected", async () => {
-    const res = await (await app()).fetch(
+    const res = await (
+      await app()
+    ).fetch(
       new Request("http://localhost/api/auth/login", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ password: "wrong" }),
-      })
+      }),
     );
     expect(res.status).toBe(401);
   });
@@ -362,12 +391,14 @@ describe("app wiring — passkey route gating", () => {
   const sameOrigin = { origin: "http://localhost", host: "localhost" };
 
   test("passkey assertion routes are public (not behind the guard)", async () => {
-    const res = await (await app()).fetch(
+    const res = await (
+      await app()
+    ).fetch(
       new Request("http://localhost/api/auth/passkey/login-options", {
         method: "POST",
         headers: { "content-type": "application/json", ...sameOrigin },
         body: "{}",
-      })
+      }),
     );
     expect(res.status).toBe(200);
   });
@@ -376,12 +407,14 @@ describe("app wiring — passkey route gating", () => {
     const list = await get("/api/auth/passkey/list", sameOrigin);
     expect(list.status).toBe(401);
 
-    const register = await (await app()).fetch(
+    const register = await (
+      await app()
+    ).fetch(
       new Request("http://localhost/api/auth/passkey/register-options", {
         method: "POST",
         headers: { "content-type": "application/json", ...sameOrigin },
         body: "{}",
-      })
+      }),
     );
     expect(register.status).toBe(401);
   });
@@ -393,7 +426,7 @@ describe("app wiring — passkey route gating", () => {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ password: PASSWORD }),
-      })
+      }),
     );
     const cookie = login.headers.get("set-cookie")!.split(";")[0];
     const register = await a.fetch(
@@ -401,7 +434,7 @@ describe("app wiring — passkey route gating", () => {
         method: "POST",
         headers: { "content-type": "application/json", cookie, ...sameOrigin },
         body: "{}",
-      })
+      }),
     );
     expect(register.status).toBe(200);
     expect((await register.json()).rp.id).toBe("localhost");
@@ -433,7 +466,7 @@ describe("app wiring — WebSocket origin check (CSWSH)", () => {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ password: PASSWORD }),
-      })
+      }),
     );
     const cookie = login.headers.get("set-cookie")!.split(";")[0];
     observability.reset();
@@ -457,7 +490,7 @@ describe("app wiring — WebSocket origin check (CSWSH)", () => {
             return true;
           },
         },
-      }
+      },
     );
 
     expect(response.status).toBe(200);
@@ -481,9 +514,7 @@ describe("app wiring — CORS (split topology)", () => {
     process.env.ALLOWED_ORIGINS = "https://app.example";
     try {
       const res = await get("/api/health", { origin: "https://app.example" });
-      expect(res.headers.get("access-control-allow-origin")).toBe(
-        "https://app.example"
-      );
+      expect(res.headers.get("access-control-allow-origin")).toBe("https://app.example");
       expect(res.headers.get("access-control-allow-credentials")).toBe("true");
     } finally {
       delete process.env.ALLOWED_ORIGINS;
@@ -493,7 +524,13 @@ describe("app wiring — CORS (split topology)", () => {
 
 describe("createApp refuses unsafe configuration", () => {
   const restore: Record<string, string | undefined> = {};
-  const keys = ["AUTH_MODE", "HOST", "NODE_ENV", "WEBAUTHN_USER_ID", "BRAIN_UI_DANGEROUSLY_DISABLE_AUTH"] as const;
+  const keys = [
+    "AUTH_MODE",
+    "HOST",
+    "NODE_ENV",
+    "WEBAUTHN_USER_ID",
+    "BRAIN_UI_DANGEROUSLY_DISABLE_AUTH",
+  ] as const;
 
   function snapshot() {
     for (const k of keys) restore[k] = process.env[k];
@@ -518,7 +555,11 @@ describe("createApp refuses unsafe configuration", () => {
       await (await createApp()).close();
       delete process.env.BRAIN_UI_DANGEROUSLY_DISABLE_AUTH;
     } finally {
-      try { await closeOwnedApps(); } finally { reset(); }
+      try {
+        await closeOwnedApps();
+      } finally {
+        reset();
+      }
     }
   });
 
@@ -531,7 +572,11 @@ describe("createApp refuses unsafe configuration", () => {
       process.env.WEBAUTHN_USER_ID = "x".repeat(64);
       await (await createApp()).close();
     } finally {
-      try { await closeOwnedApps(); } finally { reset(); }
+      try {
+        await closeOwnedApps();
+      } finally {
+        reset();
+      }
     }
   });
 });
@@ -545,12 +590,11 @@ describe("createApp principal retention", () => {
       seed,
       "proxy",
       "inactive@example.test",
-      "Inactive proxy user"
+      "Inactive proxy user",
     );
-    seed.prepare("UPDATE principals SET last_seen_at = ? WHERE id = ?").run(
-      Date.now() - 30 * 24 * 60 * 60 * 1000 - 1,
-      inactive.id
-    );
+    seed
+      .prepare("UPDATE principals SET last_seen_at = ? WHERE id = ?")
+      .run(Date.now() - 30 * 24 * 60 * 60 * 1000 - 1, inactive.id);
     await seed.close();
 
     let wired: Awaited<ReturnType<typeof createApp>> | undefined;
@@ -572,8 +616,7 @@ describe("app wiring — request logging", () => {
   test("requests are logged through the observability layer, /api/health excepted", async () => {
     const observability = createRecordingObservability();
     const wired = await createApp({ observability });
-    const send = (path: string) =>
-      wired.fetch(new Request(`http://localhost${path}`));
+    const send = (path: string) => wired.fetch(new Request(`http://localhost${path}`));
 
     await send("/api/health");
     await send("/api/status?secret=value");
@@ -602,13 +645,13 @@ describe("app wiring — request logging", () => {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ password: PASSWORD }),
-      })
+      }),
     );
     const cookie = login.headers.get("set-cookie")!.split(";")[0];
     observability.reset();
 
     const response = await wired.fetch(
-      new Request("http://localhost/api/vpn-check", { headers: { cookie } })
+      new Request("http://localhost/api/vpn-check", { headers: { cookie } }),
     );
     expect(response.status).toBe(200);
 
@@ -616,9 +659,9 @@ describe("app wiring — request logging", () => {
     const principalId = record.attributes["auth.principal.id"];
     expect(principalId).toBeString();
     expect(record.attributes["auth.principal.label"]).toBe("Unknown device");
-    expect(
-      wired.db.prepare("SELECT label FROM principals WHERE id = ?").get(principalId)
-    ).toEqual({ label: "Unknown device" });
+    expect(wired.db.prepare("SELECT label FROM principals WHERE id = ?").get(principalId)).toEqual({
+      label: "Unknown device",
+    });
     await wired.close();
   });
 
@@ -630,7 +673,7 @@ describe("app wiring — request logging", () => {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ password: PASSWORD }),
-      })
+      }),
     );
     const cookie = login.headers.get("set-cookie")!.split(";")[0];
     observability.reset();
@@ -639,7 +682,7 @@ describe("app wiring — request logging", () => {
       new Request("http://localhost/api/auth/logout", {
         method: "POST",
         headers: { cookie },
-      })
+      }),
     );
 
     expect(response.status).toBe(200);
@@ -673,7 +716,7 @@ describe("app wiring — request logging", () => {
     const response = await wired.fetch(
       new Request("http://localhost/api/vpn-check", {
         headers: { "x-forwarded-user": unsafeLabel },
-      })
+      }),
     );
     expect(response.status).toBe(200);
 
@@ -684,9 +727,7 @@ describe("app wiring — request logging", () => {
     expect(row.label).toHaveLength(64);
     const [record] = observability.logs.find({ scope: "http", body: "request" });
     expect(record.attributes["auth.principal.label"]).toBe(expectedLabel);
-    expect(record.attributes["auth.principal.label"]).not.toMatch(
-      /[\u0000-\u001f\u007f-\u009f]/u
-    );
+    expect(record.attributes["auth.principal.label"]).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/u);
     await wired.close();
   });
 
@@ -715,13 +756,13 @@ describe("app wiring — request logging", () => {
     const response = await wired.fetch(
       new Request("http://localhost/api/vpn-check", {
         headers: { "x-forwarded-user": label },
-      })
+      }),
     );
 
     expect(response.status).toBe(200);
     const requestLine = lines.find((line) => line.startsWith("[http] request "));
     expect(requestLine).toMatch(
-      /^\[http\] request method="GET" path="\/api\/vpn-check" status=200 duration\.ms=\d+ auth\.principal\.id="[A-Za-z0-9_-]{22}" auth\.principal\.label="Odysseus status=200 auth\.principal\.id=forged"$/
+      /^\[http\] request method="GET" path="\/api\/vpn-check" status=200 duration\.ms=\d+ auth\.principal\.id="[A-Za-z0-9_-]{22}" auth\.principal\.label="Odysseus status=200 auth\.principal\.id=forged"$/,
     );
     await wired.close();
   });
@@ -738,10 +779,16 @@ describe("app wiring — health and shutdown", () => {
       try {
         const res = await send();
         expect(res.status).toBe(503);
-        expect(await res.json(), "SHUTDOWN_REFUSES_BEFORE_HEALTH_DISPATCH").toEqual({ error: "Server shutting down" });
+        expect(await res.json(), "SHUTDOWN_REFUSES_BEFORE_HEALTH_DISPATCH").toEqual({
+          error: "Server shutting down",
+        });
         expect(query, "SHUTDOWN_NEVER_QUERIES_CLOSED_STATE").not.toHaveBeenCalled();
-      } finally { query.mockRestore(); }
-    } finally { await wired.close(); }
+      } finally {
+        query.mockRestore();
+      }
+    } finally {
+      await wired.close();
+    }
   });
 
   test("the public health route reports only unhealthy for a dead SQLite handle", async () => {
@@ -750,11 +797,16 @@ describe("app wiring — health and shutdown", () => {
     let closed = false;
     try {
       expect((await route.request("/health")).status).toBe(200);
-      db.close(); closed = true;
+      db.close();
+      closed = true;
       const res = await route.request("/health");
       expect(res.status, "HEALTH_PROBES_REAL_DATABASE").toBe(503);
-      expect(await res.json(), "PUBLIC_UNHEALTHY_RESPONSE_IS_MINIMAL").toEqual({ status: "unhealthy" });
-    } finally { if (!closed) db.close(); }
+      expect(await res.json(), "PUBLIC_UNHEALTHY_RESPONSE_IS_MINIMAL").toEqual({
+        status: "unhealthy",
+      });
+    } finally {
+      if (!closed) db.close();
+    }
   });
 });
 
@@ -769,18 +821,41 @@ describe("app wiring — fixture ownership", () => {
     const secondClose = second.close;
     const firstError = new Error("first app cleanup receipt");
     const secondError = new Error("second app cleanup receipt");
-    first.close = async () => { await firstClose(); throw firstError; };
-    second.close = async () => { await secondClose(); throw secondError; };
+    first.close = async () => {
+      await firstClose();
+      throw firstError;
+    };
+    second.close = async () => {
+      await secondClose();
+      throw secondError;
+    };
     try {
-      expect(nativeStartup.prepareNativeWorkerStartupView, "GENERATED_APPS_ACQUIRE_NATIVE_STARTUP_EXPORT").not.toBe(startupBeforeTest);
-      expect(nativeOutput.prepareNativeWorkerOutput, "GENERATED_APPS_ACQUIRE_NATIVE_OUTPUT_EXPORT").not.toBe(outputBeforeTest);
+      expect(
+        nativeStartup.prepareNativeWorkerStartupView,
+        "GENERATED_APPS_ACQUIRE_NATIVE_STARTUP_EXPORT",
+      ).not.toBe(startupBeforeTest);
+      expect(
+        nativeOutput.prepareNativeWorkerOutput,
+        "GENERATED_APPS_ACQUIRE_NATIVE_OUTPUT_EXPORT",
+      ).not.toBe(outputBeforeTest);
       await expect(closeOwnedApps()).rejects.toMatchObject({
         errors: [secondError, firstError],
       });
-      expect(() => first.db.query("SELECT 1").get(), "FIRST_APP_DATABASE_CLOSED_AFTER_REJECTION").toThrow();
-      expect(() => second.db.query("SELECT 1").get(), "SECOND_APP_DATABASE_CLOSED_AFTER_REJECTION").toThrow();
-      expect(nativeStartup.prepareNativeWorkerStartupView, "ALL_APP_NATIVE_STARTUP_OWNERS_RELEASED").toBe(startupBeforeTest);
-      expect(nativeOutput.prepareNativeWorkerOutput, "ALL_APP_NATIVE_OUTPUT_OWNERS_RELEASED").toBe(outputBeforeTest);
+      expect(
+        () => first.db.query("SELECT 1").get(),
+        "FIRST_APP_DATABASE_CLOSED_AFTER_REJECTION",
+      ).toThrow();
+      expect(
+        () => second.db.query("SELECT 1").get(),
+        "SECOND_APP_DATABASE_CLOSED_AFTER_REJECTION",
+      ).toThrow();
+      expect(
+        nativeStartup.prepareNativeWorkerStartupView,
+        "ALL_APP_NATIVE_STARTUP_OWNERS_RELEASED",
+      ).toBe(startupBeforeTest);
+      expect(nativeOutput.prepareNativeWorkerOutput, "ALL_APP_NATIVE_OUTPUT_OWNERS_RELEASED").toBe(
+        outputBeforeTest,
+      );
     } finally {
       // Preserve real resource cleanup even when the regression assertion fails.
       await Promise.allSettled([firstClose(), secondClose()]);

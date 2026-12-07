@@ -1,6 +1,19 @@
 import { describe, test, expect } from "bun:test";
 import type { ToolCall } from "../src/stores/chat-store";
-import { getToolSummary, getOutputMeta, getTouchedFile, toRepoRelative, fenceFor, countLines, safeSearchRegex, splitMatches, splitGrepRow, parseWebSearchResults, computeDiffRows, diffText } from "../src/components/chat/tool-views";
+import {
+  getToolSummary,
+  getOutputMeta,
+  getTouchedFile,
+  toRepoRelative,
+  fenceFor,
+  countLines,
+  safeSearchRegex,
+  splitMatches,
+  splitGrepRow,
+  parseWebSearchResults,
+  computeDiffRows,
+  diffText,
+} from "../src/components/chat/tool-views";
 import { formatDuration } from "../src/lib/duration.js";
 
 // Minimal ToolCall factory — only the fields the pure helpers read.
@@ -21,7 +34,9 @@ function tc(partial: Partial<ToolCall> & { name: string }): ToolCall {
 describe("getToolSummary", () => {
   test("Bash prefers description over command", () => {
     expect(
-      getToolSummary(tc({ name: "Bash", input: { description: "run tests", command: "bun test" } }))
+      getToolSummary(
+        tc({ name: "Bash", input: { description: "run tests", command: "bun test" } }),
+      ),
     ).toBe("run tests");
   });
 
@@ -34,31 +49,44 @@ describe("getToolSummary", () => {
 
   test("Read renders offset+limit range", () => {
     expect(
-      getToolSummary(tc({ name: "Read", input: { file_path: "/data/brain/notes/foo.md", offset: 10, limit: 20 } }))
+      getToolSummary(
+        tc({
+          name: "Read",
+          input: { file_path: "/data/brain/notes/foo.md", offset: 10, limit: 20 },
+        }),
+      ),
     ).toBe("foo.md · 10–30");
   });
 
   test("Read without range is just the basename", () => {
-    expect(getToolSummary(tc({ name: "Read", input: { file_path: "/data/brain/notes/foo.md" } }))).toBe("foo.md");
+    expect(
+      getToolSummary(tc({ name: "Read", input: { file_path: "/data/brain/notes/foo.md" } })),
+    ).toBe("foo.md");
   });
 
   test("WebFetch shortens to host + path", () => {
     expect(
-      getToolSummary(tc({ name: "WebFetch", input: { url: "https://example.com/docs/page?x=1" } }))
+      getToolSummary(tc({ name: "WebFetch", input: { url: "https://example.com/docs/page?x=1" } })),
     ).toBe("example.com/docs/page");
   });
 
   test("WebFetch drops a bare root path", () => {
-    expect(getToolSummary(tc({ name: "WebFetch", input: { url: "https://example.com/" } }))).toBe("example.com");
+    expect(getToolSummary(tc({ name: "WebFetch", input: { url: "https://example.com/" } }))).toBe(
+      "example.com",
+    );
   });
 
   test("Skill joins skill and args", () => {
-    expect(getToolSummary(tc({ name: "Skill", input: { skill: "verify", args: "--fast" } }))).toBe("verify --fast");
+    expect(getToolSummary(tc({ name: "Skill", input: { skill: "verify", args: "--fast" } }))).toBe(
+      "verify --fast",
+    );
   });
 
   test("LSP joins op and file basename", () => {
     expect(
-      getToolSummary(tc({ name: "LSP", input: { operation: "definition", file_path: "/data/brain/src/x.ts" } }))
+      getToolSummary(
+        tc({ name: "LSP", input: { operation: "definition", file_path: "/data/brain/src/x.ts" } }),
+      ),
     ).toBe("definition · x.ts");
   });
 
@@ -67,7 +95,9 @@ describe("getToolSummary", () => {
   });
 
   test("no input yields null", () => {
-    expect(getToolSummary(tc({ name: "Bash", input: undefined as unknown as Record<string, unknown> }))).toBeNull();
+    expect(
+      getToolSummary(tc({ name: "Bash", input: undefined as unknown as Record<string, unknown> })),
+    ).toBeNull();
   });
 });
 
@@ -95,7 +125,7 @@ describe("getOutputMeta", () => {
 
   test("appends a formatted duration", () => {
     expect(
-      getOutputMeta(tc({ name: "Grep", output: "a\nb", startedAt: 1000, endedAt: 3500 }))
+      getOutputMeta(tc({ name: "Grep", output: "a\nb", startedAt: 1000, endedAt: 3500 })),
     ).toBe("2 matches · 2.5s");
   });
 
@@ -110,13 +140,19 @@ describe("getOutputMeta", () => {
 
 describe("getTouchedFile", () => {
   test("Edit returns file_path", () => {
-    expect(getTouchedFile(tc({ name: "Edit", input: { file_path: "notes/foo.md" } }))).toBe("notes/foo.md");
+    expect(getTouchedFile(tc({ name: "Edit", input: { file_path: "notes/foo.md" } }))).toBe(
+      "notes/foo.md",
+    );
   });
   test("Write returns file_path", () => {
-    expect(getTouchedFile(tc({ name: "Write", input: { file_path: "notes/bar.md" } }))).toBe("notes/bar.md");
+    expect(getTouchedFile(tc({ name: "Write", input: { file_path: "notes/bar.md" } }))).toBe(
+      "notes/bar.md",
+    );
   });
   test("NotebookEdit returns notebook_path", () => {
-    expect(getTouchedFile(tc({ name: "NotebookEdit", input: { notebook_path: "n.ipynb" } }))).toBe("n.ipynb");
+    expect(getTouchedFile(tc({ name: "NotebookEdit", input: { notebook_path: "n.ipynb" } }))).toBe(
+      "n.ipynb",
+    );
   });
   test("non-writing tools return null", () => {
     expect(getTouchedFile(tc({ name: "Read", input: { file_path: "notes/foo.md" } }))).toBeNull();
@@ -200,7 +236,9 @@ describe("safeSearchRegex", () => {
     expect(() => safeSearchRegex("c++")).not.toThrow();
     const re = safeSearchRegex("c++");
     expect(re).not.toBeNull();
-    expect(splitMatches("code in c++ here", re!).some((s) => s.match && s.text === "c++")).toBe(true);
+    expect(splitMatches("code in c++ here", re!).some((s) => s.match && s.text === "c++")).toBe(
+      true,
+    );
   });
 
   test("unbalanced patterns fall back to literal without throwing", () => {
@@ -224,10 +262,11 @@ describe("safeSearchRegex", () => {
     // Alternation without unbounded repetition is ReDoS-safe, so it stays a
     // real regex and matches either branch.
     const re = safeSearchRegex("error|warn")!;
-    expect(splitMatches("an error and a warn", re).filter((s) => s.match).map((s) => s.text)).toEqual([
-      "error",
-      "warn",
-    ]);
+    expect(
+      splitMatches("an error and a warn", re)
+        .filter((s) => s.match)
+        .map((s) => s.text),
+    ).toEqual(["error", "warn"]);
   });
 
   test("a ReDoS-prone pattern is defused (matched literally, runs fast)", () => {
@@ -302,13 +341,19 @@ describe("parseWebSearchResults", () => {
   });
 
   test("parses markdown links", () => {
-    const out = "- [Alpha](https://a.test/1)\n- [Beta](https://b.test/2)\n- [Gamma](https://c.test/3)";
+    const out =
+      "- [Alpha](https://a.test/1)\n- [Beta](https://b.test/2)\n- [Gamma](https://c.test/3)";
     const results = parseWebSearchResults(out);
-    expect(results.map((r) => r.url)).toEqual(["https://a.test/1", "https://b.test/2", "https://c.test/3"]);
+    expect(results.map((r) => r.url)).toEqual([
+      "https://a.test/1",
+      "https://b.test/2",
+      "https://c.test/3",
+    ]);
   });
 
   test("parses a title-then-url line layout", () => {
-    const out = "1. How to Foo\n   https://foo.test/guide\n2. Bar Basics\n   https://bar.test/intro";
+    const out =
+      "1. How to Foo\n   https://foo.test/guide\n2. Bar Basics\n   https://bar.test/intro";
     const results = parseWebSearchResults(out);
     expect(results.length).toBe(2);
     expect(results[0]).toEqual({ title: "How to Foo", url: "https://foo.test/guide" });

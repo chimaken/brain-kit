@@ -82,7 +82,10 @@ export class FaultSocket extends EventTarget {
   /** Frames this socket sent, oldest first. */
   readonly sent: RecordedFrame[] = [];
 
-  constructor(readonly url: string, private readonly net: FaultNetworkInternals) {
+  constructor(
+    readonly url: string,
+    private readonly net: FaultNetworkInternals,
+  ) {
     super();
   }
 
@@ -110,7 +113,13 @@ export class FaultSocket extends EventTarget {
   frames(type: string): Array<Record<string, unknown>> {
     return this.sent
       .filter((f) => typeof f.data === "string")
-      .map((f) => { try { return JSON.parse(f.data as string); } catch { return null; } })
+      .map((f) => {
+        try {
+          return JSON.parse(f.data as string);
+        } catch {
+          return null;
+        }
+      })
       .filter((f) => f?.type === type);
   }
 
@@ -170,7 +179,8 @@ export function installFaultNetwork(options: FaultNetworkOptions = {}): FaultNet
   const internals: FaultNetworkInternals = { frames: [] };
 
   const failure = () => new TypeError("Failed to fetch");
-  const unauthorized = () => Response.json({ error: "UNAUTHORIZED", message: "Session expired" }, { status: 401 });
+  const unauthorized = () =>
+    Response.json({ error: "UNAUTHORIZED", message: "Session expired" }, { status: 401 });
 
   async function answer(url: string, init: RequestInit): Promise<Response> {
     const parsed = new URL(url, location.href);
@@ -192,15 +202,30 @@ export function installFaultNetwork(options: FaultNetworkOptions = {}): FaultNet
   globalThis.fetch = function spiedFetch(input: RequestInfo | URL, init?: RequestInit) {
     const url = input instanceof Request ? input.url : String(input);
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
-    requests.push({ via: "fetch", method: method.toUpperCase(), url: new URL(url, location.href).href });
+    requests.push({
+      via: "fetch",
+      method: method.toUpperCase(),
+      url: new URL(url, location.href).href,
+    });
     return original.fetch.call(globalThis, input, init);
   } as typeof fetch;
   const xhrTargets = new WeakMap<XMLHttpRequest, { method: string; url: string }>();
-  XMLHttpRequest.prototype.open = function spiedOpen(this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
-    xhrTargets.set(this, { method: method.toUpperCase(), url: new URL(String(url), location.href).href });
+  XMLHttpRequest.prototype.open = function spiedOpen(
+    this: XMLHttpRequest,
+    method: string,
+    url: string | URL,
+    ...rest: unknown[]
+  ) {
+    xhrTargets.set(this, {
+      method: method.toUpperCase(),
+      url: new URL(String(url), location.href).href,
+    });
     return (original.xhrOpen as (...a: unknown[]) => void).call(this, method, url, ...rest);
   } as typeof XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.send = function spiedSend(this: XMLHttpRequest, body?: Document | XMLHttpRequestBodyInit | null) {
+  XMLHttpRequest.prototype.send = function spiedSend(
+    this: XMLHttpRequest,
+    body?: Document | XMLHttpRequestBodyInit | null,
+  ) {
     const target = xhrTargets.get(this);
     if (target) requests.push({ via: "xhr", ...target });
     // Workbox adds the worker XHR overload to the shared test type graph.
@@ -232,18 +257,26 @@ export function installFaultNetwork(options: FaultNetworkOptions = {}): FaultNet
   globalThis.WebSocket = InstalledSocket as unknown as typeof WebSocket;
 
   function closeOpen(code: number, reason: string, wasClean: boolean) {
-    for (const s of sockets) if (s.readyState === 1 || s.readyState === 0) s.finish(code, reason, wasClean);
+    for (const s of sockets)
+      if (s.readyState === 1 || s.readyState === 0) s.finish(code, reason, wasClean);
   }
 
   return {
     async request(url: string, init: RequestInit = {}) {
-      requests.push({ via: "request", method: (init.method ?? "GET").toUpperCase(), url: new URL(url, location.href).href });
+      requests.push({
+        via: "request",
+        method: (init.method ?? "GET").toUpperCase(),
+        url: new URL(url, location.href).href,
+      });
       return answer(url, init);
     },
-    get state() { return state; },
+    get state() {
+      return state;
+    },
     sockets,
     socket(match?: string) {
-      for (let i = sockets.length - 1; i >= 0; i--) if (!match || sockets[i]!.url.includes(match)) return sockets[i];
+      for (let i = sockets.length - 1; i >= 0; i--)
+        if (!match || sockets[i]!.url.includes(match)) return sockets[i];
       return undefined;
     },
     requests,

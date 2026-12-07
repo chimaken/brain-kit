@@ -37,12 +37,26 @@ import {
 
 const format = storageFormat("UTC");
 const names = (...args: Parameters<typeof inventory>) =>
-  storageVolumes({ guidance: null, inventory: inventory(...args), format }).map((volume) => volume.name);
+  storageVolumes({ guidance: null, inventory: inventory(...args), format }).map(
+    (volume) => volume.name,
+  );
 
 describe("volume naming (#4537 D7)", () => {
   test("a single disk is Disk, whatever it holds", () => {
     const all = [...brainRoots, ...appRoots];
-    expect(names([capacity(ITHACA, all.map((root) => root.id), 161 * GB, 16 * GB)], all)).toEqual(["Disk"]);
+    expect(
+      names(
+        [
+          capacity(
+            ITHACA,
+            all.map((root) => root.id),
+            161 * GB,
+            16 * GB,
+          ),
+        ],
+        all,
+      ),
+    ).toEqual(["Disk"]);
   });
 
   test("a disk shared by the brain and the app is the Brain disk; an app-only disk is the App data disk", () => {
@@ -50,20 +64,29 @@ describe("volume naming (#4537 D7)", () => {
     expect(
       names(
         [
-          capacity(ITHACA, shared.map((root) => root.id), 161 * GB, 16 * GB),
-          capacity(SCHERIA, appRoots.slice(1).map((root) => root.id), 250 * GB, 48 * GB),
+          capacity(
+            ITHACA,
+            shared.map((root) => root.id),
+            161 * GB,
+            16 * GB,
+          ),
+          capacity(
+            SCHERIA,
+            appRoots.slice(1).map((root) => root.id),
+            250 * GB,
+            48 * GB,
+          ),
         ],
-        [...brainRoots, ...appRoots]
-      )
+        [...brainRoots, ...appRoots],
+      ),
     ).toEqual(["Brain disk", "App data disk"]);
   });
 
   test("separate disks are named by their contents", () => {
     const { inventory: snapshot } = twoVolumes();
-    expect(storageVolumes({ guidance: null, inventory: snapshot, format }).map((volume) => volume.name)).toEqual([
-      "Brain disk",
-      "App data disk",
-    ]);
+    expect(
+      storageVolumes({ guidance: null, inventory: snapshot, format }).map((volume) => volume.name),
+    ).toEqual(["Brain disk", "App data disk"]);
   });
 
   test("a disk holding transcripts and the brain is never named after transcripts", () => {
@@ -73,39 +96,67 @@ describe("volume naming (#4537 D7)", () => {
     expect(volume!.name).not.toMatch(/transcript/i);
     // Only a brain, Git or index root makes the Brain disk: the transcripts alone are App data.
     const transcripts = [brainRoots[3]!];
-    expect(volumeNames([{ identified: true, kind: "filesystem", roots: transcripts }, { identified: true, kind: "filesystem", roots: appRoots }])).toEqual([
-      "App data disk",
-      "App data disk 2",
-    ]);
+    expect(
+      volumeNames([
+        { identified: true, kind: "filesystem", roots: transcripts },
+        { identified: true, kind: "filesystem", roots: appRoots },
+      ]),
+    ).toEqual(["App data disk", "App data disk 2"]);
   });
 
   test("Git or index roots alone name the Brain disk", () => {
     const git = [{ owner: "app" as const, category: "git" as const }];
     const index = [{ owner: "operator" as const, category: "index" as const }];
-    expect(volumeNames([{ identified: true, kind: "filesystem", roots: git }, { identified: true, kind: "filesystem", roots: index }])).toEqual([
-      "Brain disk",
-      "Brain disk 2",
-    ]);
+    expect(
+      volumeNames([
+        { identified: true, kind: "filesystem", roots: git },
+        { identified: true, kind: "filesystem", roots: index },
+      ]),
+    ).toEqual(["Brain disk", "Brain disk 2"]);
   });
 
   test("tmpfs is Memory (tmpfs), even alone", () => {
     const all = [...brainRoots, ...memoryRoots];
     expect(
       names(
-        [capacity(ITHACA, brainRoots.map((root) => root.id), 161 * GB, 16 * GB), capacity(AEAEA, [memoryRoots[0]!.id], 2 * GB, 1 * GB, { kind: "tmpfs" })],
-        all
-      )
+        [
+          capacity(
+            ITHACA,
+            brainRoots.map((root) => root.id),
+            161 * GB,
+            16 * GB,
+          ),
+          capacity(AEAEA, [memoryRoots[0]!.id], 2 * GB, 1 * GB, { kind: "tmpfs" }),
+        ],
+        all,
+      ),
     ).toEqual(["Brain disk", "Memory (tmpfs)"]);
-    expect(names([capacity(AEAEA, [memoryRoots[0]!.id], 2 * GB, 1 * GB, { kind: "tmpfs" })], memoryRoots)).toEqual(["Memory (tmpfs)"]);
+    expect(
+      names(
+        [capacity(AEAEA, [memoryRoots[0]!.id], 2 * GB, 1 * GB, { kind: "tmpfs" })],
+        memoryRoots,
+      ),
+    ).toEqual(["Memory (tmpfs)"]);
   });
 
   test("an unknown identity is Unidentified volume, even alone, and never named after its stores", () => {
     expect(
-      names([capacity(OGYGIA, [unknownRoots[0]!.id], null, null, { identity: "unknown", kind: "unknown", reason: "overlay-capacity-unknown" })], unknownRoots)
+      names(
+        [
+          capacity(OGYGIA, [unknownRoots[0]!.id], null, null, {
+            identity: "unknown",
+            kind: "unknown",
+            reason: "overlay-capacity-unknown",
+          }),
+        ],
+        unknownRoots,
+      ),
     ).toEqual(["Unidentified volume"]);
     // A pressure record whose identity inventory does not hold: the server could not join it.
     const [volume] = storageVolumes({
-      guidance: guidance([pressure(OGYGIA, "critical", null, { stores: [{ label: "Brain files", owner: "brain" }] })]),
+      guidance: guidance([
+        pressure(OGYGIA, "critical", null, { stores: [{ label: "Brain files", owner: "brain" }] }),
+      ]),
       inventory: inventory([], []),
       format,
     });
@@ -114,17 +165,47 @@ describe("volume naming (#4537 D7)", () => {
   });
 
   test("a disk holding only Operator backups is Backups; alone it is Disk, and mixed it stays Disk", () => {
-    const backups = [root(11, "Backups", "backup", "operator", 40 * GB), root(12, "Backup staging", "staging", "operator", 1 * GB)];
-    const brainDisk = capacity(ITHACA, brainRoots.map((value) => value.id), 161 * GB, 16 * GB);
-    const backupDisk = capacity(SCHERIA, backups.map((value) => value.id), 250 * GB, 48 * GB);
-    expect(names([brainDisk, backupDisk], [...brainRoots, ...backups]), "STORAGE_BACKUPS_NAME").toEqual(["Brain disk", "Backups"]);
+    const backups = [
+      root(11, "Backups", "backup", "operator", 40 * GB),
+      root(12, "Backup staging", "staging", "operator", 1 * GB),
+    ];
+    const brainDisk = capacity(
+      ITHACA,
+      brainRoots.map((value) => value.id),
+      161 * GB,
+      16 * GB,
+    );
+    const backupDisk = capacity(
+      SCHERIA,
+      backups.map((value) => value.id),
+      250 * GB,
+      48 * GB,
+    );
     expect(
-      names([brainDisk, backupDisk, capacity(AEAEA, [backups[1]!.id], 120 * GB, 30 * GB)], [...brainRoots, ...backups])
+      names([brainDisk, backupDisk], [...brainRoots, ...backups]),
+      "STORAGE_BACKUPS_NAME",
+    ).toEqual(["Brain disk", "Backups"]);
+    expect(
+      names(
+        [brainDisk, backupDisk, capacity(AEAEA, [backups[1]!.id], 120 * GB, 30 * GB)],
+        [...brainRoots, ...backups],
+      ),
     ).toEqual(["Brain disk", "Backups", "Backups 2"]);
     expect(names([backupDisk], backups)).toEqual(["Disk"]);
     const mixed = [backups[0]!, appRoots[0]!];
     expect(
-      names([brainDisk, capacity(SCHERIA, mixed.map((value) => value.id), 250 * GB, 48 * GB)], [...brainRoots, ...mixed])
+      names(
+        [
+          brainDisk,
+          capacity(
+            SCHERIA,
+            mixed.map((value) => value.id),
+            250 * GB,
+            48 * GB,
+          ),
+        ],
+        [...brainRoots, ...mixed],
+      ),
     ).toEqual(["Brain disk", "Disk"]);
   });
 
@@ -132,10 +213,9 @@ describe("volume naming (#4537 D7)", () => {
     const a = capacity(SCHERIA, [appRoots[0]!.id], 250 * GB, 48 * GB),
       b = capacity(AEAEA, [appRoots[1]!.id], 120 * GB, 30 * GB);
     const snapshot = inventory([a, b], appRoots);
-    expect(storageVolumes({ guidance: null, inventory: snapshot, format }).map((volume) => volume.name)).toEqual([
-      "App data disk",
-      "App data disk 2",
-    ]);
+    expect(
+      storageVolumes({ guidance: null, inventory: snapshot, format }).map((volume) => volume.name),
+    ).toEqual(["App data disk", "App data disk 2"]);
     const worst = storageVolumes({
       guidance: guidance([pressure(SCHERIA, "observed", null), pressure(AEAEA, "critical", null)]),
       inventory: snapshot,
@@ -153,15 +233,27 @@ describe("volume order", () => {
     const roots = [...brainRoots, ...appRoots, ...memoryRoots];
     const snapshot = inventory(
       [
-        capacity(ITHACA, brainRoots.map((root) => root.id), 161 * GB, 16 * GB),
-        capacity(SCHERIA, appRoots.map((root) => root.id), 250 * GB, 48 * GB),
+        capacity(
+          ITHACA,
+          brainRoots.map((root) => root.id),
+          161 * GB,
+          16 * GB,
+        ),
+        capacity(
+          SCHERIA,
+          appRoots.map((root) => root.id),
+          250 * GB,
+          48 * GB,
+        ),
         capacity(AEAEA, [memoryRoots[0]!.id], 2 * GB, 1 * GB, { kind: "tmpfs" }),
       ],
-      roots
+      roots,
     );
     const order = (severities: Parameters<typeof pressure>[1][]) =>
       storageVolumes({
-        guidance: guidance([ITHACA, SCHERIA, AEAEA].map((id, index) => pressure(id, severities[index]!, null))),
+        guidance: guidance(
+          [ITHACA, SCHERIA, AEAEA].map((id, index) => pressure(id, severities[index]!, null)),
+        ),
         inventory: snapshot,
         format,
       }).map((volume) => volume.id);
@@ -197,15 +289,40 @@ describe("gauge figures and thresholds", () => {
     const { brain, app, inventory: snapshot, guidance: response } = twoVolumes();
     const [first, second] = storageVolumes({ guidance: response, inventory: snapshot, format });
     // Scheria is Very low, so it leads.
-    expect(first!.capacity).toEqual({ total: app.total!, used: app.used!, free: app.free!, available: app.available! });
-    expect(second!.capacity).toEqual({ total: brain.total!, used: brain.used!, free: brain.free!, available: brain.available! });
+    expect(first!.capacity).toEqual({
+      total: app.total!,
+      used: app.used!,
+      free: app.free!,
+      available: app.available!,
+    });
+    expect(second!.capacity).toEqual({
+      total: brain.total!,
+      used: brain.used!,
+      free: brain.free!,
+      available: brain.available!,
+    });
     expect([first!.status, second!.status]).toEqual(["very-low", "low"]);
     expect(first!.thresholdBytes).toEqual(thresholdBytes(app.total));
   });
 
   test("an unknown total leaves the figures and threshold bytes out, never 0", () => {
-    const snapshot = inventory([capacity(ITHACA, brainRoots.map((root) => root.id), null, null, { kind: "unknown", reason: "statfs-unavailable" })], brainRoots);
-    const [volume] = storageVolumes({ guidance: guidance([pressure(ITHACA, "observed", null)]), inventory: snapshot, format });
+    const snapshot = inventory(
+      [
+        capacity(
+          ITHACA,
+          brainRoots.map((root) => root.id),
+          null,
+          null,
+          { kind: "unknown", reason: "statfs-unavailable" },
+        ),
+      ],
+      brainRoots,
+    );
+    const [volume] = storageVolumes({
+      guidance: guidance([pressure(ITHACA, "observed", null)]),
+      inventory: snapshot,
+      format,
+    });
     expect(volume!.capacity).toBeUndefined();
     expect(volume!.thresholdBytes).toBeNull();
     expect(volume!.unknownReason).toBe("statfs unavailable");
@@ -215,8 +332,20 @@ describe("gauge figures and thresholds", () => {
   });
 
   test("figures that do not add up are not drawn", () => {
-    const broken = { ...capacity(ITHACA, brainRoots.map((root) => root.id), 161 * GB, 16 * GB), used: null };
-    const [volume] = storageVolumes({ guidance: null, inventory: inventory([broken], brainRoots), format });
+    const broken = {
+      ...capacity(
+        ITHACA,
+        brainRoots.map((root) => root.id),
+        161 * GB,
+        16 * GB,
+      ),
+      used: null,
+    };
+    const [volume] = storageVolumes({
+      guidance: null,
+      inventory: inventory([broken], brainRoots),
+      format,
+    });
     expect(volume!.capacity).toBeUndefined();
     expect(volume!.unknownReason).toBe("capacity not reported");
   });
@@ -238,12 +367,24 @@ describe("facts and qualifiers", () => {
       short: unavailable("stale"),
       long: unavailable("stale"),
     });
-    const [volume] = storageVolumes({ guidance: guidance([pressure(ITHACA, "low", old)]), inventory: snapshot, format });
+    const [volume] = storageVolumes({
+      guidance: guidance([pressure(ITHACA, "low", old)]),
+      inventory: snapshot,
+      format,
+    });
     expect(volume!.stale).toBe(true);
     expect(volume!.measured).toBe("Measured 12 Jul 02:41");
     expect(volume!.runway).toBe("not projected · latest measurement is out of date");
     // Not fresh for another reason is not stale.
-    expect(evidenceStale(pressure(ITHACA, "low", { ...old, short: unavailable("incomplete"), long: unavailable("gap") }))).toBe(false);
+    expect(
+      evidenceStale(
+        pressure(ITHACA, "low", {
+          ...old,
+          short: unavailable("incomplete"),
+          long: unavailable("gap"),
+        }),
+      ),
+    ).toBe(false);
     expect(evidenceStale(null)).toBe(false);
   });
 
@@ -251,11 +392,15 @@ describe("facts and qualifiers", () => {
     const { inventory: snapshot } = twoVolumes();
     const runway = (short: ReturnType<typeof flat>, long: ReturnType<typeof flat>) =>
       storageVolumes({
-        guidance: guidance([pressure(ITHACA, "low", evidence(ITHACA, 161 * GB, 16 * GB, { short, long }))]),
+        guidance: guidance([
+          pressure(ITHACA, "low", evidence(ITHACA, 161 * GB, 16 * GB, { short, long })),
+        ]),
         inventory: snapshot,
         format,
       }).find((volume) => volume.id === ITHACA)!.runway;
-    expect(runway(flat(7), finite(40, 30)), "STORAGE_RUNWAY_NAMES_WINDOW").toBe("~40 days · 30-day rate");
+    expect(runway(flat(7), finite(40, 30)), "STORAGE_RUNWAY_NAMES_WINDOW").toBe(
+      "~40 days · 30-day rate",
+    );
     expect(runway(flat(7), finite(40, 21))).toBe("~40 days · 21-day rate");
     expect(runway(finite(12, 5), finite(40, 30))).toBe("~12 days · 5-day rate");
     expect(runway(flat(7), flat(30))).toBe("not projected · not running out");
@@ -268,7 +413,9 @@ describe("facts and qualifiers", () => {
     expect(scheria!.runway).toBe("~6 days · 7-day rate");
     expect(ithaca!.runway).toBe("~20 days · 7-day rate");
     const [none] = storageVolumes({
-      guidance: guidance([pressure(ITHACA, "low", evidence(ITHACA, 161 * GB, 16 * GB, { availableChange: null }))]),
+      guidance: guidance([
+        pressure(ITHACA, "low", evidence(ITHACA, 161 * GB, 16 * GB, { availableChange: null })),
+      ]),
       inventory: snapshot,
       format,
     });
@@ -278,7 +425,12 @@ describe("facts and qualifiers", () => {
   test("a changed scope projects nothing and says when", () => {
     const { inventory: snapshot } = twoVolumes();
     const [volume] = storageVolumes({
-      guidance: guidance([pressure(ITHACA, "low", evidence(ITHACA, 161 * GB, 16 * GB), { scopeChanged: true, at: Date.UTC(2026, 6, 12, 9, 10) })]),
+      guidance: guidance([
+        pressure(ITHACA, "low", evidence(ITHACA, 161 * GB, 16 * GB), {
+          scopeChanged: true,
+          at: Date.UTC(2026, 6, 12, 9, 10),
+        }),
+      ]),
       inventory: snapshot,
       format,
     });
@@ -289,9 +441,24 @@ describe("facts and qualifiers", () => {
 
   test("an unidentified volume says which event exposed it, with no facts", () => {
     const refused = pressure(OGYGIA, "critical", null, {
-      causes: { capacity: false, forecast: false, refusals: [{ target: "c".repeat(32), resource: "bytes", at: Date.UTC(2026, 6, 12, 14, 2) - 86_400_000, successAt: null }] },
+      causes: {
+        capacity: false,
+        forecast: false,
+        refusals: [
+          {
+            target: "c".repeat(32),
+            resource: "bytes",
+            at: Date.UTC(2026, 6, 12, 14, 2) - 86_400_000,
+            successAt: null,
+          },
+        ],
+      },
     });
-    const [volume] = storageVolumes({ guidance: guidance([refused]), inventory: inventory([], []), format });
+    const [volume] = storageVolumes({
+      guidance: guidance([refused]),
+      inventory: inventory([], []),
+      format,
+    });
     expect(volume!.unidentified).toBe("Write refused 11 Jul 14:02");
     expect(volume!.trend).toBeUndefined();
     expect(volume!.runway).toBeUndefined();
@@ -299,9 +466,22 @@ describe("facts and qualifiers", () => {
   });
 
   test("store labels fold sidecars into their database", () => {
-    const [, ithaca] = storageVolumes({ guidance: twoVolumes().guidance, inventory: twoVolumes().inventory, format });
-    expect(ithaca!.stores).toEqual(["Brain files", "Git store", "Content index", "Voyage transcripts"]);
-    const scheria = storageVolumes({ guidance: null, inventory: twoVolumes().inventory, format })[1]!;
+    const [, ithaca] = storageVolumes({
+      guidance: twoVolumes().guidance,
+      inventory: twoVolumes().inventory,
+      format,
+    });
+    expect(ithaca!.stores).toEqual([
+      "Brain files",
+      "Git store",
+      "Content index",
+      "Voyage transcripts",
+    ]);
+    const scheria = storageVolumes({
+      guidance: null,
+      inventory: twoVolumes().inventory,
+      format,
+    })[1]!;
     expect(scheria.stores).toEqual(["App journal", "Operational database"]);
   });
 

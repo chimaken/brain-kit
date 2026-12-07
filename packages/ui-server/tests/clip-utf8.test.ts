@@ -16,11 +16,12 @@ describe("clipUtf8 (#4773)", () => {
     ["inside a two-byte sequence after a three-byte one", "Ἰθάκη", 4, "Ἰ"],
     ["inside a four-byte sequence", "sea 🌊 wine", 6, "sea "],
     ["three bytes into a four-byte sequence", "sea 🌊 wine", 7, "sea "],
-  ] as const) test(`a limit ${label} cuts before it`, () => {
-    const clipped = clipUtf8(text, limit);
-    expect(clipped).toBe(expected);
-    expect(bytes(clipped)).toBeLessThanOrEqual(limit);
-  });
+  ] as const)
+    test(`a limit ${label} cuts before it`, () => {
+      const clipped = clipUtf8(text, limit);
+      expect(clipped).toBe(expected);
+      expect(bytes(clipped)).toBeLessThanOrEqual(limit);
+    });
 
   test("a limit of zero is empty", () => {
     expect(clipUtf8("Odysseus", 0)).toBe("");

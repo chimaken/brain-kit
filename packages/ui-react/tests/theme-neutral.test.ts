@@ -49,7 +49,9 @@ describe("theme.css", () => {
     const declarations = [...inline![1]!.matchAll(/(--color-[a-z-]+):\s*([^;]+);/g)];
     expect(declarations.length).toBeGreaterThan(20);
     for (const [, name, value] of declarations) {
-      expect(`${name}: ${value}`).toMatch(/^--color-[a-z-]+: (var\(--bk-[a-z-]+\)|color-mix\(in srgb, var\(--bk-[a-z-]+\) \d+%, transparent\))$/);
+      expect(`${name}: ${value}`).toMatch(
+        /^--color-[a-z-]+: (var\(--bk-[a-z-]+\)|color-mix\(in srgb, var\(--bk-[a-z-]+\) \d+%, transparent\))$/,
+      );
     }
     // And no colour is declared in the plain block, where a var() value would
     // resolve on :root instead of where the utility is used.
@@ -71,7 +73,8 @@ const PALETTE =
 const SOLID_MONO = /\b(?:[a-z-]+:)*(?:bg|text|border)-(?:black|white)\b(?!\/)/g;
 const SOLID_MONO_ALLOWED: Record<string, string> = {
   "components/files/file-viewer-html.tsx": "an HTML document assumes a white page behind it",
-  "components/files/pdf-preview.tsx": "a PDF page is paper: pdf.js draws it on white, and an undrawn page keeps that shape",
+  "components/files/pdf-preview.tsx":
+    "a PDF page is paper: pdf.js draws it on white, and an undrawn page keeps that shape",
 };
 
 // Each of these draws outside the DOM — a canvas, an export — where a CSS
@@ -120,12 +123,17 @@ describe("hex literals in source", () => {
   test("the allowlist names only files that still exist and still need it", () => {
     for (const file of Object.keys(HEX_ALLOWED)) {
       const code = withoutComments(readFileSync(join(SRC, file), "utf8"));
-      expect(code, `${file} carries no hex any more — drop it from the allowlist`).toMatch(/#[0-9a-fA-F]{6}\b/);
+      expect(code, `${file} carries no hex any more — drop it from the allowlist`).toMatch(
+        /#[0-9a-fA-F]{6}\b/,
+      );
     }
     for (const file of Object.keys(SOLID_MONO_ALLOWED)) {
       const code = withoutComments(readFileSync(join(SRC, file), "utf8"));
       // A fresh, non-global copy: a `g` regex keeps `lastIndex` between calls.
-      expect(code, `${file} carries no solid black/white any more — drop it from the allowlist`).toMatch(new RegExp(SOLID_MONO.source));
+      expect(
+        code,
+        `${file} carries no solid black/white any more — drop it from the allowlist`,
+      ).toMatch(new RegExp(SOLID_MONO.source));
     }
   });
 });

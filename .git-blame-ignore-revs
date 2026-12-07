@@ -18,3 +18,6 @@ c4eae9859309d1c3f564e6255f140a874b4523df
 
 # Workspace package tests and stories batch (#5630)
 d2b0bc72c3f729f14b336e7fb2bf8aca138c3236
+
+# React Bun tests and render helpers batch (#5633)
+bd3d1f4dbc1d6292c1d3f60d2df96eece729c976

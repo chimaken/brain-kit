@@ -21,7 +21,8 @@ if (!process.env[CHILD_MARKER]) {
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
-    if (exitCode !== 0) throw new Error(`Isolated shell store tests failed (${exitCode})\n${stdout}${stderr}`);
+    if (exitCode !== 0)
+      throw new Error(`Isolated shell store tests failed (${exitCode})\n${stdout}${stderr}`);
     // A child that registered no tests also exits 0.
     expect(`${stdout}${stderr}`).toMatch(/\b3 pass\b/);
   });
@@ -34,7 +35,8 @@ if (!process.env[CHILD_MARKER]) {
   const { defaultRoot } = await import("../src/default-root.js");
   const { BrainUiProvider } = await import("../src/root-context.js");
   const { createBrainUiRoot } = await import("../src/root.js");
-  const { anyStreaming, hasPendingShare, useShareStore, useUIStore } = await import("../src/index.js");
+  const { anyStreaming, hasPendingShare, useShareStore, useUIStore } =
+    await import("../src/index.js");
 
   describe("shell store hooks", () => {
     test("the selector form reads the provider's root, not the default root", () => {

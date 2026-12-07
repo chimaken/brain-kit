@@ -52,23 +52,44 @@ describe("provider store — reloading the roster", () => {
   test("persists the fallback so the stale id is not re-read on boot", async () => {
     const values = new Map([["brain-ui:provider-id", "claude-haiku-4-5"]]);
     const storage: Storage = {
-      get length() { return values.size; },
+      get length() {
+        return values.size;
+      },
       getItem: (key) => values.get(key) ?? null,
-      setItem: (key, value) => { values.set(key, value); },
-      removeItem: (key) => { values.delete(key); },
-      clear: () => { values.clear(); },
+      setItem: (key, value) => {
+        values.set(key, value);
+      },
+      removeItem: (key) => {
+        values.delete(key);
+      },
+      clear: () => {
+        values.clear();
+      },
       key: (index) => [...values.keys()][index] ?? null,
     };
-    const options = { storage, storagePrefix: "", request: async () => Response.json({ providers: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }], backends: {} }) };
+    const options = {
+      storage,
+      storagePrefix: "",
+      request: async () =>
+        Response.json({
+          providers: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }],
+          backends: {},
+        }),
+    };
     const root = createBrainUiRoot(options);
     try {
       expect(root.stores.provider.getState().selectedId).toBe("claude-haiku-4-5");
       await root.stores.provider.getState().loadProviders();
       expect(storage.getItem("brain-ui:provider-id")).toBe("claude-opus-5-5");
       const rebooted = createBrainUiRoot(options);
-      try { expect(rebooted.stores.provider.getState().selectedId).toBe("claude-opus-5-5"); }
-      finally { rebooted.dispose(); }
-    } finally { root.dispose(); }
+      try {
+        expect(rebooted.stores.provider.getState().selectedId).toBe("claude-opus-5-5");
+      } finally {
+        rebooted.dispose();
+      }
+    } finally {
+      root.dispose();
+    }
   });
 
   test("picks up a model that has just appeared", async () => {
@@ -101,8 +122,6 @@ describe("provider store — reloading the roster", () => {
     };
     await useProviderStore.getState().loadProviders();
 
-    expect(useProviderStore.getState().available.map((p) => p.id)).toEqual([
-      "claude-opus-5-5",
-    ]);
+    expect(useProviderStore.getState().available.map((p) => p.id)).toEqual(["claude-opus-5-5"]);
   });
 });
