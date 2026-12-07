@@ -83,6 +83,8 @@ class PrimaryDeadline {
   private restores: (() => void)[] = [];
   private snapshots: [object, PropertyKey, PropertyDescriptor | undefined][] = [];
   private processes: Bun.Subprocess[] = [];
+  /** Cancellation helpers, identified by their spawn rather than by a marker they write (#1310). */
+  readonly helpers: Bun.Subprocess[] = [];
   private primary?: { callback: () => void; handle: ReturnType<typeof setTimeout>; cleared: boolean; fired: number };
   private timers: { owner: string; delay: number; fired: number; cleared: boolean; handle?: ReturnType<typeof setTimeout> }[] = [];
   private nativeReads: Promise<unknown>[] = [];
@@ -98,7 +100,7 @@ class PrimaryDeadline {
   private nativeSet = globalThis.setTimeout;
   private nativeClear = globalThis.clearTimeout;
 
-  constructor(private f: ReturnType<typeof fixture>, readonly controlled: boolean) {
+  constructor(private f: ReturnType<typeof fixture>, readonly controlled: boolean, killer?: string) {
     try {
       if (controlled) {
         // Explicit owner/callback binding; a new owner fails closed. Duration
@@ -142,6 +144,7 @@ class PrimaryDeadline {
         const proc = Reflect.apply(spawn, Bun, args) as Bun.Subprocess;
         this.processes.push(proc);
         const argv = args[0];
+        if (killer !== undefined && argv?.[0] === killer) this.helpers.push(proc);
         if (argv?.includes(f.path)) {
           expect(this.target, "one actual version subprocess").toBeUndefined();
           this.target = proc;
@@ -286,7 +289,7 @@ class PrimaryDeadline {
 let controller: PrimaryDeadline | undefined;
 
 async function probe(kind: "brain" | "claude", f: ReturnType<typeof fixture>, killer?: string, controlled = true) {
-  const clock = new PrimaryDeadline(f, controlled);
+  const clock = new PrimaryDeadline(f, controlled, killer);
   controller = clock;
   const observability = createRecordingObservability();
   let error: unknown;
@@ -303,7 +306,7 @@ async function probe(kind: "brain" | "claude", f: ReturnType<typeof fixture>, ki
   await work;
   // Controlled elapsed is explicit logical primary time plus native settlement.
   // Native controls measure the whole interval with a monotonic clock.
-  return { elapsed: (controlled ? 5_000 : 0) + performance.now() - settlementStarted, error, logs: observability.logs.find({ severity: "WARN" }) };
+  return { elapsed: (controlled ? 5_000 : 0) + performance.now() - settlementStarted, error, logs: observability.logs.find({ severity: "WARN" }), helpers: clock.helpers };
 }
 
 // 1.5 s permits loaded CI scheduling, not the fixture's eight-second lifetime.
@@ -336,7 +339,12 @@ describe("boot probe deadline", () => {
           expect(() => process.kill(pid, 0)).not.toThrow();
         }
         if (mode === "hung") {
-          const pid = Number(readFileSync(join(f.dir, "helper.pid"), "utf8"));
+          // The helper's identity comes from its spawn. A helper stalled in the
+          // filesystem can be killed inside its 200 ms budget before it creates
+          // its marker, so the marker cannot be what proves cleanup (#1310).
+          expect(result.helpers, "one cancellation helper was spawned").toHaveLength(1);
+          const helper = result.helpers[0]!;
+          const pid = helper.pid;
           expect(pid).toBeGreaterThan(0);
           const until = performance.now() + 500;
           let alive = true;
@@ -344,6 +352,13 @@ describe("boot probe deadline", () => {
             try { process.kill(pid, 0); await Bun.sleep(10); } catch { alive = false; }
           }
           expect(alive).toBe(false);
+          await helper.exited;
+          expect(helper.signalCode, "the bounded cleanup killed the helper").toBe("SIGKILL");
+          // Read only once the helper is gone, so the marker's state is final.
+          const marker = join(f.dir, "helper.pid");
+          const written = existsSync(marker) ? readFileSync(marker, "utf8").trim() : "";
+          if (written) expect(Number(written), "a written marker names the spawned helper").toBe(pid);
+          else console.warn(`${kind} hung helper ${pid} was killed before it wrote ${marker}; its exit was proven from its spawn (#1310)`);
         }
       });
     }
