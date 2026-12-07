@@ -42,9 +42,11 @@ function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefi
     onSelect: undefined as (() => void) | undefined,
     // Runs as each credential check starts (#5380, #5381): it may change the credential, or throw as a failed check does.
     onStatus: undefined as (() => void) | undefined,
+    // Delivering an answered event to the chat's clients throws (#5407 C2); nothing is delivered.
+    answeredFails: false,
     status: { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true },
       account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus };
-  const cards: PermissionRequest[] = [], events: GoogleReadAnswered[] = [], audits: GoogleCallAudit[] = [], reports: string[] = [];
+  const cards: PermissionRequest[] = [], events: GoogleReadAnswered[] = [], deliveries: GoogleReadAnswered[] = [], audits: GoogleCallAudit[] = [], reports: string[] = [];
   // A write the database refuses (#5268 review F1). Its message quotes mail, so a report must never repeat it.
   const refused = () => Promise.reject(Object.assign(new Error("Disk full while writing Penelope's letter"), { name: "SQLiteError", code: "SQLITE_FULL" }));
   // Wrapped on the store itself, so a test's spy on `h.store` still reaches the host.
@@ -71,7 +73,8 @@ function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefi
     fetch: fake.fetch, principal: () => state.owner ? "owner" : "none", now: () => state.now, audit: (_scope, event) => { audits.push(event); }, report: message => { reports.push(message); },
     untrusted: async () => { if (state.taintFails) throw new Error("The taint ledger is full."); },
     // Without the record (#5268): a host with no chat state to keep names in, so nothing can name a later read's mail.
-    readApprovals: options.record === false ? undefined : { store, brainId: "ithaca", hostEpoch: state.epoch, policyHash: () => state.hash, answered: answer => events.push(answer) } });
+    readApprovals: options.record === false ? undefined : { store, brainId: "ithaca", hostEpoch: state.epoch, policyHash: () => state.hash,
+      answered: answer => { deliveries.push(answer); if (state.answeredFails) throw new Error("The herald lost the way to the hall"); events.push(answer); } } });
   let tools = host();
   const turn = (overrides: Partial<GoogleToolsTurn> = {}): GoogleToolsTurn => {
     const hash = state.hash;
@@ -87,7 +90,7 @@ function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefi
   const resetPrompts = () => counts.clear();
   const rows = () => db.query("SELECT * FROM google_read_grants").all() as { id: string; answered_count: number }[];
   const answers = () => fake.requests.filter(r => r.params.inputResponses).map(r => r.params);
-  return { db, owner, store, state, cards, events, audits, reports, fake, tools, turn, read, search, thread, message, gaps, resetPrompts, rows, answers,
+  return { db, owner, store, state, cards, events, deliveries, audits, reports, fake, tools, turn, read, search, thread, message, gaps, resetPrompts, rows, answers,
     decide: (next: typeof decide) => { decide = next; }, restart: async () => { state.epoch = "ithaca-host-next"; tools = host(); await store.clearOldEpochs(state.epoch); } };
 }
 
@@ -776,6 +779,109 @@ for (const identity of ["policy hash", "chat"] as const) {
     } finally { reconciling.mockRestore(); }
   });
 }
+
+// ── #5407: checks in `approve` that every host test survived without. Every assertion this section adds names its row. ──
+
+/** A valid dialog Google may send for a read that offers no ALLOW_ONCE. */
+const NO_ALLOW_ONCE = ["ALLOW_TOOL_ALWAYS", "DENY_ONCE"];
+
+test("a live session grant never answers a dialog that offers no ALLOW_ONCE (#5407 C1)", async () => {
+  let offered: string[] | undefined;
+  const h = harness({ dialog: () => offered ? prompt(offered) : undefined });
+  const before = await grantSession(h);
+  const spent = h.rows().map(row => row.answered_count);
+  offered = NO_ALLOW_ONCE;
+  // A turn that can raise no card: only the grant could answer it.
+  const result = await h.read({ posture: "voice" });
+  expect(h.rows().map(row => row.answered_count), "GOOGLE_NO_ALLOW_ONCE_GRANT_NOT_RESERVED [#5407 C1 grant]").toEqual(spent);
+  expect(h.cards, "GOOGLE_NO_ALLOW_ONCE_GRANT_NO_CARD [#5407 C1 grant]").toHaveLength(1);
+  expectReadDeclined(h, result, "no_card", before, "#5407 C1 grant");
+});
+
+test("a search never answers its hit's dialog that offers no ALLOW_ONCE (#5407 C1)", async () => {
+  const h = harness({ incompleteSearch: true, dialog: tool => tool === "get_thread" ? prompt(NO_ALLOW_ONCE) : undefined });
+  // The owner allows the search. The hit's dialog then raises a card of its own, which ends unanswered.
+  h.decide(async card => card.input.tool === "get_thread" ? { behavior: "deny", message: "The ship sails on" } : { behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } });
+  const result = await h.search();
+  expectSearchHitDeclined(h, result, "unanswered");
+  expect(h.cards.map(card => [card.input.operation, card.input.tool, (card.input as GoogleReadApproval).choices, (card.input as GoogleReadApproval).sessionGrant]),
+    "GOOGLE_NO_ALLOW_ONCE_SEARCH_HIT_CARD [#5407 C1 search]").toEqual([["gmail.search", "search_threads", CHOICES, true], ["gmail.search", "get_thread", NO_ALLOW_ONCE, false]]);
+});
+
+for (const path of ["grant", "search hit"] as const)
+  test(`a ${path}'s answer whose delivery throws is still sent to Google and replayed from its record (#5407 C2)`, async () => {
+    const row = `#5407 C2 ${path}`;
+    const h = harness({ incompleteSearch: path === "search hit" });
+    const before = path === "grant" ? await grantSession(h) : null;
+    h.state.answeredFails = true;
+    const tried = h.deliveries.length;
+    const result = path === "grant" ? await h.read() : await h.search();
+    const answeredBy = path === "grant" ? { kind: "grant" as const, id: before!.grants[0] } : { kind: "search" as const };
+    expect(h.audits.at(-1)?.approvals?.at(-1), `GOOGLE_DELIVERY_FAILURE_AUDIT [${row}]`).toEqual({ tool: "get_thread", answeredBy: answeredBy.kind, choice: "ALLOW_ONCE", reason: null });
+    expect(h.answers().slice(before?.answers ?? 0).map(p => [p.name, p.inputResponses]), `GOOGLE_DELIVERY_FAILURE_ANSWER_SENT [${row}]`).toEqual([
+      ...(path === "search hit" ? [["search_threads", { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } }]] : []),
+      ["get_thread", { approval_choice: { action: "accept", content: { approval_choice: "ALLOW_ONCE" } } }],
+    ]);
+    expect(h.events, `GOOGLE_DELIVERY_FAILURE_NOTHING_DELIVERED [${row}]`).toEqual([]);
+    // The delivery was tried, with the answer, and threw.
+    expect(h.deliveries.slice(tried), `GOOGLE_DELIVERY_FAILURE_DELIVERY_TRIED [${row}]`).toEqual([expect.objectContaining({ tool: "get_thread", choice: "ALLOW_ONCE", answeredBy })]);
+    // A client that missed the event replays the committed record.
+    expect(h.store.answers("session-ithaca"), `GOOGLE_DELIVERY_FAILURE_RECORD_REPLAYED [${row}]`).toEqual([expect.objectContaining({
+      sessionId: "session-ithaca", operation: path === "grant" ? "gmail.thread.get" : "gmail.search", tool: "get_thread", choice: "ALLOW_ONCE", answeredBy })]);
+    expect(result, `GOOGLE_DELIVERY_FAILURE_READ_ANSWERED [${row}]`).toMatchObject(path === "grant" ? { ok: true } : { ok: true, result: { kind: "search" } });
+    if (result.ok && result.result.kind === "search")
+      expect(result.result.threads.map(hit => hit.thread_id), `GOOGLE_DELIVERY_FAILURE_HIT_RETURNED [${row}]`).toEqual([HALL]);
+  });
+
+test("an uncertain grant commit whose end fails too is audited as grant_storage_failed (#5407 C3)", async () => {
+  const h = harness(); h.decide(SESSION_CHOICE);
+  const grant = h.store.grant.bind(h.store);
+  let written: string[] = [];
+  const granting = spyOn(h.store, "grant").mockImplementation(async (...args) => {
+    await grant(...args);
+    written = grantIds(h);
+    throw new Error("The loom ledger reply was lost");
+  });
+  const ending = spyOn(h.store, "end").mockRejectedValue(new Error("The loom ledger is busy"));
+  let result: unknown, ends = 0;
+  try { result = await h.read(); ends = ending.mock.calls.length; } finally { granting.mockRestore(); ending.mockRestore(); }
+  expect(written, "GOOGLE_UNCERTAIN_GRANT_WRITTEN [#5407 C3]").toEqual([expect.any(String)]);
+  expect(ends, "GOOGLE_UNCERTAIN_GRANT_END_TRIED [#5407 C3]").toBe(1);
+  // The failed end leaves the row, withdrawn in this process's memory; the audit still names the grant's failure.
+  expectReadDeclined(h, result, "grant_storage_failed", { answers: 0, grants: written }, "#5407 C3");
+});
+
+test("a card for a dialog that offers no ALLOW_ONCE offers no session choice in a chat with a grant context (#5407 C4)", async () => {
+  const h = harness({ dialog: tool => tool === "get_thread" ? prompt(NO_ALLOW_ONCE) : undefined });
+  h.decide(async card => ({ behavior: "allow", updatedInput: { choice: card.input.tool === "get_thread" ? "ALLOW_TOOL_ALWAYS" : "ALLOW_ONCE" } }));
+  // The same chat's search card offers the session choice: the turn has a grant context.
+  expect(await h.search(), "GOOGLE_NO_ALLOW_ONCE_SEARCH_FIRST [#5407 C4]").toMatchObject({ ok: true });
+  const result = await h.read();
+  expect(h.cards.map(card => [card.input.tool, (card.input as GoogleReadApproval).choices]), "GOOGLE_NO_ALLOW_ONCE_CARDS [#5407 C4]").toEqual([["search_threads", CHOICES], ["get_thread", NO_ALLOW_ONCE]]);
+  expect(sessionChoicesOf(h), "GOOGLE_NO_ALLOW_ONCE_NO_SESSION_CHOICE [#5407 C4]").toEqual([true, false]);
+  const card = h.cards[1]!;
+  expect(GOOGLE_READ_APPROVAL_SCHEMA.safeParse(card.input).success, "GOOGLE_NO_ALLOW_ONCE_CARD_VALID [#5407 C4]").toBe(true);
+  expect(serverMessageSchema.safeParse(approvalRequestFrame(card, true)).success, "GOOGLE_NO_ALLOW_ONCE_FRAME_VALID [#5407 C4]").toBe(true);
+  // The owner's offered choice reaches Google unchanged.
+  expect(h.answers().at(-1)?.inputResponses, "GOOGLE_NO_ALLOW_ONCE_CHOICE_SENT [#5407 C4]").toEqual({ approval_choice: { action: "accept", content: { approval_choice: "ALLOW_TOOL_ALWAYS" } } });
+  expect(h.audits.at(-1)?.approvals, "GOOGLE_NO_ALLOW_ONCE_AUDIT [#5407 C4]").toEqual([{ tool: "get_thread", answeredBy: "card", choice: "ALLOW_TOOL_ALWAYS", reason: null }]);
+  expect(result, "GOOGLE_NO_ALLOW_ONCE_READ_ANSWERED [#5407 C4]").toMatchObject({ ok: true });
+});
+
+test("grant storage that fails as the approval forms its context is reported to the owner (#5407 C5)", async () => {
+  const h = harness();
+  const fault = spyOn(h.store, "reconcile").mockRejectedValue(new Error("The loom ledger is busy"));
+  try {
+    const result = await h.read();
+    expect(fault, "GOOGLE_CONTEXT_FAILURE_RECONCILE_TRIED [#5407 C5]").toHaveBeenCalled();
+    expect(sessionChoicesOf(h), "GOOGLE_CONTEXT_FAILURE_NO_SESSION_CHOICE [#5407 C5]").toEqual([false]);
+    expect(result, "GOOGLE_CONTEXT_FAILURE_READ_ANSWERED [#5407 C5]").toMatchObject({ ok: true });
+    // One approval, one report; the host's own reconcile before the call reports nothing.
+    expect(h.reports.filter(line => line.startsWith("Google read grant storage")), "GOOGLE_CONTEXT_FAILURE_REPORTED [#5407 C5]")
+      .toEqual(["Google read grant storage failed; this read offers no session grant."]);
+    expect(h.reports.join("\n"), "GOOGLE_CONTEXT_FAILURE_REPORT_HAS_NO_ERROR_TEXT [#5407 C5]").not.toContain("The loom ledger is busy");
+  } finally { fault.mockRestore(); }
+});
 
 test("google grant storage failure refuses only that read before any answer", async () => {
   const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
