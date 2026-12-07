@@ -794,7 +794,9 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
     }
     qualifiedFingerprint = null;
     setBoundaryMode("walk", second.kind === "walk" ? second.reason : "state_paths_changed");
-    return { refusal: undefined, walked: true };
+    // Layout shifted during or after the walk: never mint a walk receipt for
+    // synchronous maintenance launches against the stale walk.
+    return { refusal: undefined, walked: false };
   };
   const governed = (startupView?: WorkerStartupView, checkedState?: OperationalStateCheck) =>
     governedAvailability(

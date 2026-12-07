@@ -380,6 +380,8 @@ export function observePathIdentity(path: string, rows: readonly MountRow[]): Pa
     if (opened !== target)
       throw new Error(`Operational state identity target ${target} resolved to ${opened}`);
     const info = fstatSync(fd, { bigint: true });
+    if (info.isSymbolicLink())
+      throw new Error(`Operational state identity target ${target} is a symbolic link`);
     const match = /^mnt_id:\s*(\d+)$/m.exec(readFileSync(`/proc/self/fdinfo/${fd}`, "utf8"));
     if (!match) throw new Error(`Mount id unavailable for ${target}`);
     const mntId = Number(match[1]);
@@ -462,6 +464,11 @@ function mountSummary(row: MountRow) {
   };
 }
 
+function backingPath(path: string, row: MountRow): string {
+  const rest = path === row.point ? "" : row.point === "/" ? path : path.slice(row.point.length);
+  return row.root === "/" ? rest || "/" : `${row.root}${rest}`;
+}
+
 /**
  * Decide whether the host's filesystem/subvolume topology proves hard-link isolation
  * between the brain and every declared operational state root (#4301). Always checks
@@ -476,7 +483,13 @@ export function evaluateStateBoundary(
   try {
     brain = canonical(input.brainPath);
   } catch (error) {
-    return { kind: "refused", refusal: unverified(error) };
+    // Delegate canonical() errors to operationalStateRefusal so its retry and
+    // per-entry refusal precedence remain intact.
+    return {
+      kind: "walk",
+      reason: "identity_read_failed",
+      detail: error instanceof Error ? error.message : String(error),
+    };
   }
   const entries: {
     setting: string;
@@ -491,6 +504,7 @@ export function evaluateStateBoundary(
     ...statePaths(input),
     ...(options.pinnedPaths ?? []).map((entry) => ({ setting: entry.setting, path: entry.path })),
   ];
+  let canonicalError: string | undefined;
   for (const entry of allEntries) {
     let raw: string;
     let resolved: string;
@@ -500,7 +514,10 @@ export function evaluateStateBoundary(
       resolved = canonical(raw);
       parentResolved = canonical(dirname(raw));
     } catch (error) {
-      return { kind: "refused", refusal: unverified(error) };
+      // Keep scanning remaining entries so an unreadable earlier path never hides
+      // a confirmed containment refusal, then fall back to the walk's retry loop.
+      canonicalError ??= error instanceof Error ? error.message : String(error);
+      continue;
     }
     if (within(brain, resolved) || within(brain, parentResolved)) {
       return { kind: "refused", refusal: stateInBrainRefusal(entry.setting, "resolves inside") };
@@ -516,6 +533,9 @@ export function evaluateStateBoundary(
       seenResolved.add(resolved);
       resolvedPaths.push({ setting: entry.setting, path: resolved });
     }
+  }
+  if (canonicalError !== undefined) {
+    return { kind: "walk", reason: "identity_read_failed", detail: canonicalError };
   }
   if (!entries.length) {
     return {
@@ -646,15 +666,23 @@ export function evaluateStateBoundary(
           detail: `${entry.setting} shares device ${id.dev} with the brain`,
         };
       }
-      if (
-        id.row.sb === brainId.row.sb &&
-        (brainId.row.fstype !== "btrfs" || id.row.fstype !== "btrfs")
-      ) {
-        return {
-          kind: "walk",
-          reason: "shared_volume",
-          detail: `${entry.setting} shares superblock ${id.row.sb} with the brain`,
-        };
+      if (id.row.sb === brainId.row.sb) {
+        if (brainId.row.fstype !== "btrfs" || id.row.fstype !== "btrfs") {
+          return {
+            kind: "walk",
+            reason: "shared_volume",
+            detail: `${entry.setting} shares superblock ${id.row.sb} with the brain`,
+          };
+        }
+        const brainBacking = backingPath(brainId.target, brainId.row);
+        const targetBacking = backingPath(id.target, id.row);
+        if (within(brainBacking, targetBacking) || within(targetBacking, brainBacking)) {
+          return {
+            kind: "walk",
+            reason: "mount_alias",
+            detail: `${entry.setting} backing path ${targetBacking} overlaps brain backing path ${brainBacking} on superblock ${id.row.sb}`,
+          };
+        }
       }
       if (brainDescSbs.has(id.row.sb)) {
         return {

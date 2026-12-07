@@ -61,9 +61,11 @@ function syntheticHost(
     brainFstype?: string;
     brainSb?: string;
     brainDev?: bigint;
+    brainRoot?: string;
     stateFstype?: string;
     stateSb?: string;
     stateDev?: bigint;
+    stateRoot?: string;
     stateDirIno?: bigint;
     walIno?: bigint;
     extraMounts?: MountRow[];
@@ -78,7 +80,7 @@ function syntheticHost(
     sb: overrides.brainSb ?? "0:42",
     point: f.brain,
     fstype: overrides.brainFstype ?? "btrfs",
-    root: "/brain",
+    root: overrides.brainRoot ?? "/brain",
   });
   const stateRow = mountRow({
     id: 21,
@@ -86,7 +88,7 @@ function syntheticHost(
     sb: overrides.stateSb ?? "0:42",
     point: f.stateDir,
     fstype: overrides.stateFstype ?? "btrfs",
-    root: "/state",
+    root: overrides.stateRoot ?? "/state",
   });
   const rows: MountRow[] = [rootRow, brainRow, stateRow, ...(overrides.extraMounts ?? [])];
   const brainDev = overrides.brainDev ?? 42n;
@@ -188,6 +190,20 @@ describe("evaluateStateBoundary host conditions (#4301)", () => {
       ).toMatchObject({ kind: "walk", reason: "unsupported_filesystem" });
     }
 
+    // Nested Btrfs subvolume backing paths on the same superblock fail closed to walk even with distinct st_dev.
+    expect(
+      evaluateStateBoundary(layout, syntheticHost(f, { brainRoot: "/", stateRoot: "/state" })),
+      "BTRFS_BRAIN_ANCESTOR_ROOT_WALKS",
+    ).toMatchObject({ kind: "walk", reason: "mount_alias" });
+    expect(
+      evaluateStateBoundary(layout, syntheticHost(f, { brainRoot: "/brain", stateRoot: "/brain/sub" })),
+      "BTRFS_NESTED_STATE_SUBVOLUME_WALKS",
+    ).toMatchObject({ kind: "walk", reason: "mount_alias" });
+    expect(
+      evaluateStateBoundary(layout, syntheticHost(f, { brainRoot: "/brain", stateRoot: "/" })),
+      "BTRFS_STATE_ANCESTOR_ROOT_WALKS",
+    ).toMatchObject({ kind: "walk", reason: "mount_alias" });
+
     // Descendant mount inside brain aliasing state's superblock.
     expect(
       evaluateStateBoundary(
@@ -244,6 +260,44 @@ describe("evaluateStateBoundary host conditions (#4301)", () => {
     expect(verdict, "SYMLINK_CONTAINMENT_STILL_REFUSED").toMatchObject({
       kind: "refused",
       refusal: { available: false, reason: "private_state_in_brain" },
+    });
+  });
+
+  test("an unreadable earlier path never hides a later confirmed in-brain containment refusal, and otherwise delegates to walk retry", () => {
+    const f = makeFixture();
+    const loopA = join(f.stateDir, "loop-a");
+    const loopB = join(f.stateDir, "loop-b");
+    symlinkSync(loopB, loopA);
+    symlinkSync(loopA, loopB);
+    const inBrain = join(f.brain, "notes", "secret-state");
+
+    // Earlier symlink loop must NOT hide a later confirmed in-brain exposure.
+    const confirmed = evaluateStateBoundary(
+      {
+        brainPath: f.brain,
+        privateStatePaths: [
+          { setting: "unreadable loop", path: loopA },
+          { setting: "turn journal", path: inBrain },
+        ],
+      },
+      syntheticHost(f),
+    );
+    expect(confirmed, "UNREADABLE_EARLIER_PATH_DOES_NOT_HIDE_EXPOSURE").toMatchObject({
+      kind: "refused",
+      refusal: { available: false, reason: "private_state_in_brain" },
+    });
+
+    // Without a confirmed containment refusal, canonical() error delegates to walk (preserving operationalStateRefusal's 3-attempt retry).
+    const delegated = evaluateStateBoundary(
+      {
+        brainPath: f.brain,
+        privateStatePaths: [{ setting: "unreadable loop", path: loopA }],
+      },
+      syntheticHost(f),
+    );
+    expect(delegated, "CANONICAL_ERROR_DELEGATES_TO_WALK_RETRY").toMatchObject({
+      kind: "walk",
+      reason: "identity_read_failed",
     });
   });
 
@@ -337,8 +391,10 @@ describe("observePathIdentity on real Linux /proc (#4301)", () => {
 
     const link = join(f.stateDir, "db-link");
     symlinkSync(f.dbPath, link);
-    // observePathIdentity refuses a symlink via O_NOFOLLOW + fd readlink check.
-    expect(observePathIdentity(link, rows).existed).toBe(true); // symlink opens with O_PATH|O_NOFOLLOW; readlink matches `link`
+    // observePathIdentity refuses a symlink via O_PATH|O_NOFOLLOW + fstatSync().isSymbolicLink().
+    expect(() => observePathIdentity(link, rows), "OBSERVE_IDENTITY_REFUSES_SYMLINK").toThrow(
+      "symbolic link",
+    );
     // Canonical resolution happens before observePathIdentity in evaluateStateBoundary; verify recordPinnedStatePaths tracks canonical targets monotonically.
     const pinned = new Map<string, string>();
     expect(recordPinnedStatePaths({ brainPath: f.brain, dbPath: link }, pinned)).toEqual([]);
@@ -554,6 +610,7 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
         mode: "walk",
         reason: "state_paths_changed",
       });
+      expect(takeAdmissionWalk(view), "SHIFTED_WALK_NEVER_MINTS_RECEIPT").toBeUndefined();
     } finally {
       evalSpy.mockRestore();
       maintenance.mockRestore();
