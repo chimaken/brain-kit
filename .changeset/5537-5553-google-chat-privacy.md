@@ -1,0 +1,7 @@
+---
+"@schlessera/brain-ui-server": minor
+---
+
+**A chat that holds Google data keeps no model text in Activity (#5537), and disconnect deletes the marked chats on a host without logins (#5553).** In a chat marked as holding Google data, and from a turn's own first Google tool call on, a subagent's transcript events, its `subagent.description` and `subagent.summary` attributes, and a subagent call's (Claude's `Agent`, pi's `subagent`) `tool_input` and `tool_output` events hold `{ withheld: "google", bytes }`; a failed subagent call keeps the fixed reason "The subagent returned an error. Activity keeps no model text in a chat that holds Google data.", which is all a run's rollup can take from it. The chat's mark is read once per turn, and a mark that cannot be read counts as one. A chat with no Google data records exactly as before. A roadblock never takes text from a Google tool call's output: a failed Google call is a `tool_error` with the detail `error`.
+
+A confirmed Google disconnect now deletes every marked chat the owner does not keep on a host whose Google owner is the ambient principal (no auth, or Tailscale identity) and answers `complete`, where it answered `partial` with each chat `unauthorized`. Such a deletion takes its authority from the disconnect's owner check at the moment of the delete, and reaches only a chat marked as holding Google data, whichever device of the owner made it. Ordinary chat deletion keeps its rule.

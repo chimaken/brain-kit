@@ -2144,6 +2144,24 @@ Google tool call when the name either of its frames carries, in either
 backend's form, is in the catalog's `GOOGLE_TOOL_NAMES`
 (`isGoogleActivityTool`, `packages/ui-server/src/activity/google-spans.ts`).
 
+In a chat that holds Google data, Activity keeps no free model text either
+(#5537). A chat holds Google data once it is marked (#5124's mark, read once
+per turn, when the turn's chat is known; a mark that cannot be read counts as
+one), and from a turn's own first Google tool call on. Then a subagent's
+`transcript_assistant` and `transcript_user` events, its span's
+`subagent.description` and `subagent.summary` attributes, and a subagent
+call's (Claude's `Agent`, pi's `subagent`) `tool_input` and `tool_output`
+events hold `{ withheld: "google", bytes }`, the text's size in UTF-8 bytes;
+on the wire those two attributes stay in the span's `attrs` and are absent
+from its typed `subagent` field. A failed subagent call's span keeps the fixed
+reason "The subagent returned an error. Activity keeps no model text in a chat
+that holds Google data." (or the host's stop), so that is all a run's rollup
+can take from it. Text a turn recorded before its chat's first Google call,
+other tools' input and output, and every chat with no Google data are
+recorded as before. A roadblock (#1671) never takes text from a
+Google tool call's output: a failed Google call is a `tool_error` with the
+detail `error`, naming no area and no code its output held.
+
 Both backends' fixed system brief, the append each interactive session retains
 once, gains one line: Gmail goes through these tools, under the backend's
 visible names; `curl`, WebFetch and shell commands cannot act as the user on

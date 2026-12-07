@@ -12,6 +12,11 @@
  * Whether a tool is a Google tool is decided by membership in the catalog's
  * `GOOGLE_TOOL_NAMES`, in every name a backend gives it, so a tool added to
  * the catalog is covered here without a change.
+ *
+ * A chat that holds Google data (#5124's mark, or a turn's own Google call)
+ * keeps no free model text either (#5537): a subagent's transcript, summary
+ * and description, and a subagent call's input and output, are stored as
+ * `googleTextRecord`, and a failed subagent call keeps a fixed reason.
  */
 import { GOOGLE_TOOL_NAMES, parseGoogleToolCall, type GoogleOperation, type GoogleToolName } from "@schlessera/brain-common/internal/google-operations";
 import { SPAN_TOOL_NAME_PREFIX } from "@schlessera/brain-ui-sdk/protocol";
@@ -74,6 +79,22 @@ export function googleInputRecord(toolName: string, input: unknown, serialized: 
 /** The `tool_output` record of a Google tool call. */
 export function googleOutputRecord(output: string): GoogleOutputRecord {
   return { withheld: "google", bytes: Buffer.byteLength(output, "utf8") };
+}
+
+/** What Activity keeps of model text in a chat that holds Google data (#5537): the record a Google tool's output gets. */
+export function googleTextRecord(text: string): GoogleOutputRecord {
+  return googleOutputRecord(text);
+}
+
+/** The reason a failed subagent call records in a chat that holds Google data, in place of its output (#5537). */
+export const GOOGLE_CHAT_SUBAGENT_ERROR_REASON = "The subagent returned an error. Activity keeps no model text in a chat that holds Google data.";
+
+/** The tool each backend starts a subagent with: Claude's `Agent`, the pi-subagents extension's `subagent`. */
+const SUBAGENT_TOOL_NAMES: ReadonlySet<string> = new Set(["Agent", "subagent"]);
+
+/** Whether a tool name, as a backend's frame carries it, starts a subagent. */
+export function isSubagentActivityTool(toolName: string): boolean {
+  return SUBAGENT_TOOL_NAMES.has(toolName);
 }
 
 function operationOf(toolName: string, input: unknown): GoogleOperation | null {

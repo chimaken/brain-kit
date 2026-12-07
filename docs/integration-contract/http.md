@@ -1984,16 +1984,26 @@ Otherwise confirm, in order:
    value from the account, and a kept chat's later writes still ask;
 5. deletes every marked chat the owner reviewed and did not keep through the
    [chat-deletion lifecycle](../http-api.md#explicit-chat-deletion-additive-3230), as the
-   calling owner, each under an operation key that starts `google-disconnect:`,
+   calling Google owner, each under an operation key that starts `google-disconnect:`,
    and continues each `unfinished` deletion under its own. A kept chat's
    content is never rewritten and it keeps its mark; only its read grants and
    `google_call` audit lines go, as every chat's do. A chat marked by a call
    step 1 cancelled, after the owner's review, is not deleted: its result was
    withheld, and the next preview lists it.
+   Since #5553 such a deletion takes its authority from the disconnect's own
+   owner check, not from the caller's ordinary chat-deletion rights: at the
+   moment of each delete, the caller must still be the host's Google owner (an
+   owner login, or the ambient principal of a no-auth or Tailscale host), and
+   it reaches a chat marked as holding Google data, whichever device or login
+   of that owner made it. Ordinary chat deletion keeps its rule, so an ambient
+   caller still cannot delete a chat outside a disconnect.
 
-Activity keeps no Google tool input or output (#5125), so the purge has nothing
-to remove there; Activity, like chat deletion, keeps the text a model wrote,
-which can quote mail (#5537).
+Activity keeps no Google tool input or output (#5125), and in a chat that holds
+Google data no subagent transcript, description or summary and no subagent
+call's input, output or failure reason (#5537,
+[Host Gmail tools](mcp.md#host-gmail-tools-additive-0460-4207)), so the purge
+has nothing to remove there. Activity, like chat deletion, still keeps other
+tools' input and output, which a model can write from mail.
 
 The answer's `status` is `complete`, `revocation_failed` (every local step
 finished, but the grant may still stand at Google) or `partial` (a local step

@@ -95,23 +95,10 @@ import {
   type GoogleToolResult, type GoogleTrainingModelRecipient,
 } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { RecipientRoutingRefusal } from "../web-tools/routing.js";
-import type { AuthMode } from "../middleware/auth.js";
-import { isUsablePrincipal, type Principal } from "../db/principals.js";
-import { accountScope } from "../middleware/account-partition.js";
 import type { GoogleCredential } from "./credential.js";
 
-/**
- * Who a principal is to the Google tools (Q9: the owner only): the owner
- * account as the account partition knows it, an owner login or the ambient
- * principal where the auth mode makes it the owner (no auth, Tailscale). A
- * proxy's upstream users are each their own account, and a delegated agent
- * or a system principal is no owner. A missing, revoked or expired principal
- * is nobody.
- */
-export function googlePrincipalKind(principal: Principal | null | undefined, authMode: AuthMode, at: number): GooglePrincipalKind {
-  if (!principal || !isUsablePrincipal(principal, at)) return "none";
-  return accountScope(principal, authMode) === "owner" ? "owner" : "not_owner";
-}
+// Who a principal is to the Google tools lives apart, so the write worker's chat deletion can ask it too (#5553).
+export { googlePrincipalKind } from "./authority.js";
 
 /** Google's name as a provider-policy recipient (G2), as the Gemini provider's is. */
 const GOOGLE_RECIPIENT = "google";

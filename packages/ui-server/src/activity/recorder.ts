@@ -50,7 +50,9 @@ import { isMarkedUntrusted } from "../files/untrusted-marks.js";
 import { MAX_PROVIDER_UNAVAILABLE_PER_TURN, providerUnavailablePayloads } from "../governance/provider-unavailable.js";
 import type { AwaitableActivityStore, SpanOutcome, SpanUsage } from "./store.js";
 import { orderedWrites } from "./ordered-writes.js";
-import { GOOGLE_TOOL_ERROR_REASON, googleInputRecord, googleOutputRecord, isGoogleActivityTool } from "./google-spans.js";
+import { GOOGLE_CHAT_SUBAGENT_ERROR_REASON, GOOGLE_TOOL_ERROR_REASON, googleInputRecord, googleOutputRecord, googleTextRecord, isGoogleActivityTool,
+  isSubagentActivityTool } from "./google-spans.js";
+import { googleChatMarked } from "../google/authority.js";
 import { HOST_STOP_REASONS } from "../ws/host-stop.js";
 
 export interface TurnRecorderDeps {
@@ -225,6 +227,24 @@ export function createTurnRecorder(
   // id is kept from its start, which opens its span. Activity keeps none of
   // their input or output.
   const googleCalls = new Set<string>();
+  // A chat that holds Google data keeps no free model text in Activity
+  // (#5537): its mark (#5124) is read once, when the turn's chat is known, and
+  // a Google call of the turn's own withholds from that call on. A mark that
+  // cannot be read counts as one: withholding only narrows this turn's record.
+  let googleChat = false, googleChatRead = false;
+  const readGoogleChat = (session: string | undefined) => {
+    if (googleChatRead || !session || !deps.governanceDb) return;
+    googleChatRead = true;
+    try { if (googleChatMarked(deps.governanceDb, session)) googleChat = true; }
+    catch (error) {
+      googleChat = true;
+      log?.emit({ severityText: "WARN", body: `Google chat mark unreadable; Activity keeps no model text for this turn: ${error instanceof Error ? error.message : String(error)}` });
+    }
+  };
+  readGoogleChat(sessionId);
+  // Calls that start a subagent: in such a chat, their input, output and failure reason are model text.
+  const subagentCalls = new Set<string>();
+  const modelText = (text: string) => googleChat ? googleTextRecord(text) : text;
   const traceCall = (toolUseId: string, toolName?: string): TracedCall | undefined => {
     let call = calls.get(toolUseId);
     if (!call && toolName && calls.size < MAX_TRACED_CALLS) {
@@ -343,6 +363,7 @@ export function createTurnRecorder(
           case "session_info": {
             if (sessionId && sessionId !== msg.sessionId) return;
             sessionId = msg.sessionId;
+            readGoogleChat(sessionId);
             turn.lifecycle?.bindSession(msg.sessionId);
             ensureRoot();
             // The root may have been opened before the session had a name.
@@ -352,7 +373,8 @@ export function createTurnRecorder(
           }
           case "tool_use_start": {
             traceCall(msg.toolUseId, msg.toolName);
-            if (isGoogleActivityTool(msg.toolName)) googleCalls.add(msg.toolUseId);
+            if (isGoogleActivityTool(msg.toolName)) { googleCalls.add(msg.toolUseId); googleChat = true; }
+            if (isSubagentActivityTool(msg.toolName)) subagentCalls.add(msg.toolUseId);
             ensureRoot();
             const isSubagent = msg.toolName === "Agent";
             store.startSpan({
@@ -402,12 +424,17 @@ export function createTurnRecorder(
             // Either frame naming a Google tool makes the call one, so a
             // complete frame that disagrees with its start withholds both.
             const google = isGoogleActivityTool(msg.toolName) || googleCalls.has(msg.toolUseId);
-            if (google) googleCalls.add(msg.toolUseId);
+            if (google) { googleCalls.add(msg.toolUseId); googleChat = true; }
+            // The roadblock classifier reads no Google output (#5537), whichever frame named the tool.
+            if (google && traced) traced.google = true;
+            // A subagent call's input is the task the model wrote, which can quote Google data (#5537).
+            const subagent = isSubagentActivityTool(msg.toolName) || subagentCalls.has(msg.toolUseId);
+            if (subagent) subagentCalls.add(msg.toolUseId);
             const input = safeStringify(msg.input);
             store.appendEvent(
               msg.toolUseId,
               "tool_input",
-              google ? googleInputRecord(msg.toolName, msg.input, input) : input,
+              google ? googleInputRecord(msg.toolName, msg.input, input) : subagent ? modelText(input) : input,
               undefined,
               PAYLOAD_EVENT_CAP
             );
@@ -468,17 +495,20 @@ export function createTurnRecorder(
             const interrupted = msg.isError ? deps.hostStop?.() : undefined;
             // A Google tool's output, error output included, is Google content (#5125).
             const google = googleCalls.has(msg.toolUseId);
+            // In a chat that holds Google data, a subagent's answer is model text that can quote it (#5537).
+            const withheldSubagent = googleChat && subagentCalls.has(msg.toolUseId);
             store.endSpan(msg.toolUseId, {
               outcome,
               // A tool the host cut short records the host's stop, not the
               // runtime's text, which reads as the user refusing it (#4565).
-              reason: outcome === "error" ? interrupted ? HOST_STOP_REASONS[interrupted] : google ? GOOGLE_TOOL_ERROR_REASON : clip(msg.output, 500) : undefined,
+              reason: outcome === "error" ? interrupted ? HOST_STOP_REASONS[interrupted] : google ? GOOGLE_TOOL_ERROR_REASON
+                : withheldSubagent ? GOOGLE_CHAT_SUBAGENT_ERROR_REASON : clip(msg.output, 500) : undefined,
             });
             // Error output rides along too — a failed call's output is what
             // the drill-in needs most. appendEvent no-ops on unknown spans.
             // A tool the host cut short shows the host's account here too.
             store.appendEvent(msg.toolUseId, "tool_output", google ? googleOutputRecord(msg.output)
-              : interrupted ? HOST_STOP_REASONS[interrupted] : msg.output, undefined, PAYLOAD_EVENT_CAP);
+              : interrupted ? HOST_STOP_REASONS[interrupted] : withheldSubagent ? googleTextRecord(msg.output) : msg.output, undefined, PAYLOAD_EVENT_CAP);
             onWrite?.();
             break;
           }
@@ -574,11 +604,12 @@ export function createTurnRecorder(
             onWrite?.();
             break;
           }
+          // A subagent's description, summary and transcript are model text: a chat that holds Google data keeps their size only (#5537).
           case "subagent_started": {
             store.patchSpan(event.toolUseId, {
               attrs: {
                 "subagent.type": event.subagentType,
-                "subagent.description": event.description,
+                "subagent.description": event.description === undefined ? undefined : modelText(event.description),
               },
             });
             onWrite?.();
@@ -587,7 +618,7 @@ export function createTurnRecorder(
           case "subagent_status": {
             const attrs = {
               ...(event.usage ? { "subagent.total_tokens": event.usage.totalTokens } : {}),
-              ...(event.summary ? { "subagent.summary": event.summary } : {}),
+              ...(event.summary ? { "subagent.summary": modelText(event.summary) } : {}),
             };
             if (Object.keys(attrs).length > 0) {
               store.patchSpan(event.toolUseId, { attrs });
@@ -596,7 +627,7 @@ export function createTurnRecorder(
             break;
           }
           case "subagent_transcript": {
-            store.appendEvent(event.toolUseId, `transcript_${event.role}`, event.text);
+            store.appendEvent(event.toolUseId, `transcript_${event.role}`, modelText(event.text));
             onWrite?.();
             break;
           }

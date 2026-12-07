@@ -7,7 +7,9 @@
  */
 import type { Database } from "bun:sqlite";
 import { isUsablePrincipal, resolvePrincipal } from "../db/principals.js";
+import { googleChatMarked, googlePrincipalKind } from "../google/authority.js";
 import { sameAccount, type AccountRecord } from "../middleware/account-partition.js";
+import type { AuthMode } from "../middleware/auth.js";
 
 type RetiredKind = "session" | "dialogue_owner" | "conversation" | "task" | "request" | "native_task";
 export const CHAT_STORES = ["native", "dialogue", "tasks", "projections", "drafts"] as const;
@@ -33,6 +35,16 @@ export interface RetireChatInput {
   /** Backends whose native removal is supported. Anything else refuses before retirement. */
   removableBackends: readonly string[];
   at: number;
+  /**
+   * Set only by a confirmed Google disconnect (#5553), with the host's auth
+   * mode. The caller's authority is then the Google owner check at commit
+   * (`googlePrincipalKind`: the ambient principal of a no-auth or Tailscale
+   * host included) instead of an owner login's, and it reaches only a chat
+   * marked as holding Google data, whichever principal's chat it is: the
+   * disconnect listed every marked chat to that owner. Ordinary deletion never
+   * sets it.
+   */
+  googleDisconnect?: { authMode: AuthMode };
 }
 /**
  * `unavailable` covers absent, foreign, ambiguous and already-retired targets
@@ -169,6 +181,29 @@ export function authorizedOwner(db: Database, principalId: string, at: number): 
   return !!principal && principal.kind === "owner" && isUsablePrincipal(principal, at);
 }
 
+/**
+ * The caller alone, for one deletion (#5553): `authorizedOwner`, or for a
+ * deletion a confirmed Google disconnect started, the host's Google owner at
+ * `at`. Callers pass the current clock.
+ */
+export function authorizedToRetire(db: Database, input: Pick<RetireChatInput, "principalId" | "googleDisconnect">, at: number): boolean {
+  return input.googleDisconnect
+    ? googlePrincipalKind(resolvePrincipal(db, input.principalId), input.googleDisconnect.authMode, at) === "owner"
+    : authorizedOwner(db, input.principalId, at);
+}
+
+/**
+ * Whether the caller's deletion reaches this chat (#5553): `chatOwnedBy`, or
+ * for a Google disconnect's deletion, a backend session's chat marked as
+ * holding Google data. A provisional chat holds no Google result: a mark
+ * needs a session. A mark that cannot be read reaches nothing.
+ */
+export function retirableBy(db: Database, chat: Pick<Resolved, "owners" | "identities">, input: Pick<RetireChatInput, "principalId" | "googleDisconnect">): boolean {
+  if (!input.googleDisconnect) return chatOwnedBy(db, chat, input.principalId);
+  const sessions = chat.identities.sessions;
+  try { return sessions.length > 0 && sessions.every(sessionId => googleChatMarked(db, sessionId)); } catch { return false; }
+}
+
 function stored(db: Database, lifecycleId: string): Partial<Record<ChatStore, ChatStoreOutcome>> {
   return Object.fromEntries((db.query("SELECT store,outcome FROM chat_retirement_stores WHERE lifecycle_id=? ORDER BY store").all(lifecycleId) as { store: ChatStore; outcome: ChatStoreOutcome }[])
     .map(row => [row.store, row.outcome]));
@@ -205,7 +240,7 @@ export function retireChat(db: Database, input: RetireChatInput): RetireChatResu
   if (!input.operationId || input.operationId.length > MAX_ID) return { status: "refused", reason: "unavailable" };
   return db.transaction((): RetireChatResult => {
     // Authority is the caller's now, at commit: `input.at` was stamped before the queue waits.
-    if (!authorizedOwner(db, input.principalId, Date.now())) return { status: "refused", reason: "unauthorized" };
+    if (!authorizedToRetire(db, input, Date.now())) return { status: "refused", reason: "unauthorized" };
     const previous = db.query("SELECT id,principal_id,operation_id,generation,backend_id FROM chat_lifecycles WHERE operation_id=?")
       .get(input.operationId) as { id: string; principal_id: string; operation_id: string; generation: number; backend_id: string | null } | null;
     if (previous) {
@@ -218,7 +253,7 @@ export function retireChat(db: Database, input: RetireChatInput): RetireChatResu
       return { status: "refused", reason: "unavailable" };
     const chat = resolveChat(db, input.target);
     if ("refused" in chat) return { status: "refused", reason: chat.refused === "stale" && ownsAlias(db, input) ? "stale" : "unavailable" };
-    if (!chatOwnedBy(db, chat, input.principalId)) return { status: "refused", reason: "unavailable" };
+    if (!retirableBy(db, chat, input)) return { status: "refused", reason: "unavailable" };
     if (chat.backendId !== input.expected.backendId || chat.generation !== input.expected.generation) return { status: "refused", reason: "stale" };
     if (chat.backendId !== null && !input.removableBackends.includes(chat.backendId)) return { status: "refused", reason: "unsupported" };
     const generation = chat.generation + 1;

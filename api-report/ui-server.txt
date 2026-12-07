@@ -2231,6 +2231,9 @@ signatures (every public export and the types it is made of)
         };
         removableBackends: readonly string[];
         at: number;
+        googleDisconnect?: {
+            authMode: AuthMode;
+        };
     }
   RetireChatResult (packages/ui-server/src/ws/chat-lifecycle.ts)
     export type RetireChatResult = {

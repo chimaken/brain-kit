@@ -1448,7 +1448,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   }
   // The owner's Google disconnect (#5124): revoke, remove the token, purge the host stores, delete the marked chats not kept.
   app.route("/api", createGoogleDisconnectRoutes({ authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
-    disconnect: createGoogleDisconnect({ db, store: googleDisconnectStore, credential: google, tools: googleTools,
+    disconnect: createGoogleDisconnect({ db, store: googleDisconnectStore, credential: google, tools: googleTools, authMode,
       ...(host.chatDeletion ? { deletion: host.chatDeletion } : {}), report: body => brainLog.emit({ severityText: "WARN", body }) }) }));
   app.route("/api", createJournalRoutes({ journal, codeHistory }));
   const storageHistory = createStorageHistory(db, config.brainPath, { writer });
