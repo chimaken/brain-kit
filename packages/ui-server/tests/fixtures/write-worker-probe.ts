@@ -1,16 +1,25 @@
 /** A write-worker procedure module for tests (#2814): Odysseus's log, one row per call. */
 import {watchdogMs} from "../../../../scripts/test-deadlines";
-import type { Database } from "bun:sqlite";
+import type { Database, Statement } from "bun:sqlite";
 
 export const url = import.meta.url;
 
 /** Marks a held procedure as entered: the test awaits `Atomics.waitAsync` on it. */
 function enter(entered?: Int32Array) { if (entered) { Atomics.store(entered, 0, 1); Atomics.notify(entered, 0); } }
 
-export function setup(db: Database, options: { table: string }) {
+/** Statements this module never finalizes. */
+const unfinalized: Statement[] = [];
+
+/**
+ * With `outliveClose`, the writer's close leaves this connection open and
+ * holding the write lock: SQLite keeps a closed connection alive while a
+ * statement on it is unfinalized, here until the thread exits (#4369).
+ */
+export function setup(db: Database, options: { table: string; outliveClose?: boolean }) {
   db.exec(`CREATE TABLE IF NOT EXISTS ${options.table} (n INTEGER PRIMARY KEY AUTOINCREMENT, label TEXT NOT NULL)`);
   const insert = (label: string) => db.query(`INSERT INTO ${options.table} (label) VALUES (?)`).run(label).changes;
   return {
+    close() { if (options.outliveClose) { unfinalized.push(db.prepare("SELECT 1")); db.exec("BEGIN IMMEDIATE"); } },
     gate(entered:Int32Array,release:Int32Array){enter(entered);if(Atomics.wait(release,0,0,watchdogMs(10000))==='timed-out')throw new Error('Odysseus gate watchdog expired');},
     log(label: string) { return db.transaction(() => insert(label)).immediate(); },
     /** Holds the commit for `ms`, as a slow fsync would; `entered` is set once it holds the write transaction. */
