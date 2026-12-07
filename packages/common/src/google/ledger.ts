@@ -19,6 +19,12 @@ export interface GoogleApprovalScope { principal_id: string; brain_id: string; a
 export interface GoogleApproval extends GoogleApprovalScope {
   id: string; operation: GoogleOperation; entity: string; approved_at: number;
 }
+/**
+ * A standalone write's inverse. None executes once `expires_at` has passed,
+ * whatever its state; undo (#4217) refuses it. An `unknown` one is kept past
+ * its expiry as the record of what may have changed (#5577), until the
+ * account's Google data is purged.
+ */
 export interface GoogleStandaloneInverse {
   id: string; brain_id: string; account_identity: string; operation: "gmail.modify" | "gmail.draft.save";
   inverse: Record<string, unknown>; precondition: Record<string, unknown>; created_at: number; expires_at: number;
@@ -70,7 +76,8 @@ export interface GoogleLedger {
   failSentDigest(account: string, digest: string, cause: string): void;
   prepareStandalone(inverse: GoogleStandaloneInverse): void;
   /**
-   * A modify that stopped at a failed call confirms only the inverse it earned (`inverse` replaces the prepared one);
+   * A modify that stopped at a failed call keeps only the inverse it earned (`inverse` replaces the prepared one),
+   * confirmed, or unknown when that call may have run and its message is in `unknown_message_ids` (#5577);
    * one whose outcome is unknown keeps only the inverse of the calls it recorded (#5520).
    * A confirmed draft write keeps the id and fingerprint Google stored; an unknown one may keep the id Google
    * answered with, unverified (`verified: false`), as a known target that never executes (#4213).
@@ -83,11 +90,13 @@ export interface GoogleLedger {
   recordStandaloneChange(id: string, messageId: string): void;
   /**
    * Under the write lock and before the write that holds it prepares its own
-   * row, every prepared modify belongs to a write that died before it settled
-   * (#5520): it becomes unknown, its inverse limited to the recorded messages
-   * and every other planned message reported unknown, one with no recorded
-   * call included, whose first call may have run. Nothing is run again. An
-   * expired one is settled too, before `prepareStandalone` removes it.
+   * row, every prepared row belongs to a write that died before it settled
+   * (#5520), and becomes unknown. A modify's inverse is limited to the
+   * recorded messages, every other planned message reported unknown, one with
+   * no recorded call included, whose first call may have run. A draft create
+   * keeps what it recorded and gains no draft id Google may have answered
+   * with (#5577). Nothing is run again. An expired one is settled too, before
+   * `prepareStandalone` removes the expired inverses, which keeps it (#5577).
    * Returns how many settled.
    */
   settleInterruptedStandalone(): number;
@@ -215,7 +224,8 @@ export function openGoogleLedger(path: string): GoogleLedger {
       z.enum(["gmail.modify", "gmail.draft.save"]).parse(inverse.operation);
       if (!Number.isSafeInteger(inverse.created_at) || inverse.expires_at <= inverse.created_at || inverse.expires_at > inverse.created_at + 604_800_000)
         throw new Error("Invalid standalone inverse lifetime");
-      db.query("DELETE FROM standalone_inverses WHERE expires_at<=?").run(inverse.created_at);
+      // An unknown inverse is the record that a change may have happened: expiry ends only its undo (#5577).
+      db.query("DELETE FROM standalone_inverses WHERE expires_at<=? AND state<>'unknown'").run(inverse.created_at);
       db.query("INSERT INTO standalone_inverses VALUES(?,?,?,?,'prepared',?,?,?,?)").run(inverse.id, inverse.brain_id, inverse.account_identity,
         inverse.operation, JSON.stringify(inverse.inverse), JSON.stringify(inverse.precondition), inverse.created_at, inverse.expires_at);
     }).immediate()),
@@ -231,7 +241,7 @@ export function openGoogleLedger(path: string): GoogleLedger {
         }
         if (inverse !== undefined) {
           z.record(z.string(), z.unknown()).parse(inverse);
-          if (state !== "confirmed" || result) throw new Error("Only a confirmed modify narrows its inverse");
+          if (result) throw new Error("A narrowed modify inverse carries no draft result");
           const row = db.query<{ operation: string }, [string]>("SELECT operation FROM standalone_inverses WHERE id=? AND state='prepared'").get(id);
           if (row?.operation !== "gmail.modify") throw new Error("Only a modify narrows its inverse");
         }
@@ -265,9 +275,9 @@ export function openGoogleLedger(path: string): GoogleLedger {
     settleInterruptedStandalone: () => use(false, 0, db => db.transaction(() => {
       // A ledger that never held a standalone write has nothing to settle.
       if (!db.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='standalone_inverses'").get()) return 0;
-      const rows = db.query<{ id: string; inverse_json: string }, []>("SELECT id,inverse_json FROM standalone_inverses WHERE state='prepared' AND operation='gmail.modify'").all();
+      const rows = db.query<{ id: string; operation: string; inverse_json: string }, []>("SELECT id,operation,inverse_json FROM standalone_inverses WHERE state='prepared'").all();
       for (const row of rows) {
-        const unknown = unknownGmailModifyInverse(JSON.parse(row.inverse_json));
+        const unknown = row.operation === "gmail.modify" ? unknownGmailModifyInverse(JSON.parse(row.inverse_json)) : null;
         // An unreadable one still becomes unknown: it never executes as prepared.
         db.query("UPDATE standalone_inverses SET state='unknown', inverse_json=coalesce(?,inverse_json) WHERE id=? AND state='prepared'")
           .run(unknown ? JSON.stringify(unknown) : null, row.id);
