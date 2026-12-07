@@ -5,6 +5,7 @@
  */
 import { afterAll, expect, test } from "bun:test";
 import {
+  chmodSync,
   lstatSync,
   linkSync,
   mkdtempSync,
@@ -268,6 +269,71 @@ test("a directory substituted during formatting is untouched while another sourc
     runOxfmt(dir, "check", { binary: [OXFMT_BIN], scope: [safe] }),
     "UNAFFECTED_SOURCE_PASSES_CHECK",
   ).toBe(0);
+});
+
+test("a syntax error leaves the input intact and another source formatted", () => {
+  const dir = fixtureRepo();
+  const valid = "packages/core/src/ithaca.ts";
+  const malformed = "packages/core/src/troy.ts";
+  const invalidSource = "export const port = ;\n";
+  writeFileSync(join(dir, valid), "export const   port='Ithaca';\n");
+  writeFileSync(join(dir, malformed), invalidSource);
+  git(dir, ["add", "--", valid, malformed]);
+
+  expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] }), "FORMATTER_ERROR_PRESERVED").toBe(2);
+  expect(readFileSync(join(dir, malformed), "utf8"), "MALFORMED_SOURCE_INTACT").toBe(invalidSource);
+  expect(readFileSync(join(dir, valid), "utf8"), "SAFE_SOURCE_FORMATTED_NEXT_TO_PARSE_ERROR").toBe(
+    'export const port = "Ithaca";\n',
+  );
+});
+
+test("an excluded parent of TMPDIR does not hide enrolled sources", () => {
+  const dir = fixtureRepo();
+  const file = "packages/core/src/ithaca.ts";
+  const temporary = join(dir, "fixtures");
+  mkdirSync(temporary);
+  writeFileSync(join(dir, file), "export const   port='Ithaca';\n");
+  git(dir, ["add", "--", file]);
+  const module = pathToFileURL(join(ROOT, "scripts/check-oxfmt.ts")).href;
+  const source = `
+    const { runOxfmt } = await import(${JSON.stringify(module)});
+    const root = ${JSON.stringify(dir)};
+    const binary = [${JSON.stringify(OXFMT_BIN)}];
+    process.exit(runOxfmt(root, "write", { binary }) || runOxfmt(root, "check", { binary }));
+  `;
+  const child = Bun.spawnSync([process.execPath, "--no-env-file", "-e", source], {
+    cwd: ROOT,
+    env: { ...process.env, TMPDIR: temporary },
+  });
+
+  expect(child.exitCode, "CHECKOUT_TMPDIR_STILL_FORMATS").toBe(0);
+  expect(readFileSync(join(dir, file), "utf8")).toBe('export const port = "Ithaca";\n');
+});
+
+test("writing respects the original file's write permissions", () => {
+  const dir = fixtureRepo();
+  const file = "packages/core/src/ithaca.ts";
+  const path = join(dir, file);
+  const input = "export const   port='Ithaca';\n";
+  writeFileSync(path, input);
+  git(dir, ["add", "--", file]);
+  chmodSync(path, 0o444);
+  const direct = Bun.spawnSync(
+    [OXFMT_BIN, "--write", "--config", join(dir, ".oxfmtrc.json"), file],
+    { cwd: dir },
+  );
+  expect([0, 2]).toContain(direct.exitCode);
+  const expected = { success: direct.exitCode === 0, contents: readFileSync(path, "utf8") };
+
+  chmodSync(path, 0o644);
+  writeFileSync(path, input);
+  chmodSync(path, 0o444);
+  const success = runOxfmt(dir, "write", { binary: [OXFMT_BIN] }) === 0;
+  expect(
+    { success, contents: readFileSync(path, "utf8") },
+    "ORIGINAL_WRITE_PERMISSION_RESPECTED",
+  ).toEqual(expected);
+  expect(lstatSync(path).mode & 0o777).toBe(0o444);
 });
 
 test("generated TypeScript uses Bun when Node is absent from PATH", () => {

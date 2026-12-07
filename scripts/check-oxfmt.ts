@@ -12,6 +12,7 @@ import {
   chmodSync,
   closeSync,
   constants,
+  copyFileSync,
   fstatSync,
   lstatSync,
   mkdirSync,
@@ -149,6 +150,10 @@ function readSource(path: string, writing: boolean): { before: BigIntStats; cont
 }
 
 function replaceSource(path: string, before: BigIntStats, contents: Buffer): void {
+  // Renaming uses the directory's permissions. Check that the source itself
+  // can be opened for writing before replacing it.
+  const writable = openSync(path, constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  closeSync(writable);
   // Stage next to the file so the rename is atomic. The rename replaces a
   // directory entry without following a symlink or writing through a hard link.
   const staging = mkdtempSync(join(dirname(path), ".oxfmt-"));
@@ -183,7 +188,6 @@ export function runOxfmt(
   }
   const command = options.binary ?? ["bun", "x", "oxfmt"];
   const canonicalRoot = realpathSync(root);
-  const configArgs = formatterConfigArgs(canonicalRoot);
   const selectedPaths = new Set(files.map((file) => join(canonicalRoot, file)));
   const aliases: { file: string; path: string; target: string }[] = [];
   const sources: {
@@ -204,6 +208,10 @@ export function runOxfmt(
   // so validating the original paths alone cannot prevent a redirected write.
   const scratch = mkdtempSync(join(tmpdir(), "brain-oxfmt-"));
   try {
+    // Resolve config globs against the staged tree, including when TMPDIR
+    // itself sits under an excluded directory in the checkout.
+    copyFileSync(join(canonicalRoot, ".oxfmtrc.json"), join(scratch, ".oxfmtrc.json"));
+    const configArgs = formatterConfigArgs(scratch);
     for (const file of files) {
       const path = join(canonicalRoot, file);
       try {
@@ -223,10 +231,10 @@ export function runOxfmt(
       }
     }
     if (sources.length === 0) return 1;
-    const pathBatches = batches(sources.map(({ staged }) => staged));
-    const invoke = (flag: "--check" | "--write", quiet = false): number => {
+    const stagedPaths = sources.map(({ staged }) => staged);
+    const invoke = (flag: "--check" | "--write", paths = stagedPaths, quiet = false): number => {
       let code = 0;
-      for (const batch of pathBatches) {
+      for (const batch of batches(paths)) {
         const result = Bun.spawnSync([...command, flag, ...configArgs, ...batch], {
           cwd: canonicalRoot,
           stdout: quiet ? "pipe" : "inherit",
@@ -238,9 +246,25 @@ export function runOxfmt(
     };
 
     let code = invoke(mode === "write" ? "--write" : "--check");
-    // Oxfmt 0.81.0 needs a second pass for some densely packed files.
-    if (mode === "write" && code === 0 && invoke("--check", true) !== 0) {
-      code = invoke("--write") || invoke("--check");
+    let publish = false;
+    if (mode === "write") {
+      // A parse error leaves that copy unchanged, while oxfmt can still
+      // format its neighbors. Verify the changed copies before publishing.
+      const toVerify =
+        code === 0
+          ? stagedPaths
+          : sources
+              .filter(({ staged, contents }) => !contents.equals(readFileSync(staged)))
+              .map(({ staged }) => staged);
+      if (toVerify.length > 0) {
+        // Oxfmt 0.81.0 needs a second pass for some densely packed files.
+        const verification =
+          invoke("--check", toVerify, true) === 0
+            ? 0
+            : invoke("--write", toVerify) || invoke("--check", toVerify);
+        publish = verification === 0;
+        code ||= verification;
+      }
     }
 
     for (const { file, path, target } of aliases) {
@@ -253,7 +277,7 @@ export function runOxfmt(
     for (const { file, path, staged, before, contents } of sources) {
       try {
         requireUnchangedSource(path, before);
-        if (mode === "write" && code === 0) {
+        if (publish) {
           const formatted = readFileSync(staged);
           if (!contents.equals(formatted)) replaceSource(path, before, formatted);
         }
