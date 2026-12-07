@@ -596,12 +596,20 @@ callers, a read admitting and cleaning nothing, and revocation during the read;
 the owner, foreign, agent and unknown answers through `createApp` and cookies.
 
 GD: [Google disconnect on a real file-backed writer](../packages/ui-server/tests/google-disconnect.test.ts)
-drives the real credential, Gmail tools and chat-deletion lifecycle: the marker
-each result writes first, the purge of every G1b store against a whole-database
-scan, marked chats deleted unless kept, kept and unmarked chats compared row for
-row, a stale preview, a failed revocation that still purges, the restriction a
-refused refresh keeps across a restart, and the routes' owner, unauthenticated,
-media-type and invalid-body cases.
+drives the real credential, Gmail tools, read approvals, governance audit lines,
+Activity recorder and chat-deletion lifecycle, calling `createGoogleDisconnect`
+and the route handlers directly (not through `createApp`): the marker each result
+writes first; the purge of every G1b store, seeded through those paths and for
+one chat by direct rows, against a whole-database scan of `ui.db` that includes
+every Activity table for the thread id, its subject and Google's read dialog;
+marked chats deleted unless kept, kept and unmarked chats compared row for row; a
+stale preview; a held Google answer, a held mark and a pending read card during
+confirm; calls refused after it until a new grant; an unfinished deletion
+continued by the next confirm; a failed, keyless or unreadable-record revocation
+that still purges; a refresh in flight that keeps nothing; the restriction a
+refused refresh keeps across a restart; and the routes' owner, unauthenticated,
+media-type and invalid-body cases. It does not scan the turn journal's database,
+native history files or the coordinator's card list.
 
 The safety read additionally runs real password-authenticated loopback HTTP/WS
 fixtures in `packages/ui-server/tests/safety-history.test.ts`, including stale

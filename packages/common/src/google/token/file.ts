@@ -43,6 +43,8 @@ export interface GoogleTokenReader {
    * inode, size, modification and change time) or the key did.
    */
   read(home: string, key: string): Promise<GoogleTokenRead>;
+  /** Drops the last file's answer, decrypted record included (disconnect, #5124): the next read opens and decrypts again. */
+  forget(): void;
 }
 
 const errorCode = (error: unknown) => (error as { code?: unknown } | null)?.code;
@@ -102,9 +104,12 @@ function identityAt(path: string): Identity | null | "unknown" {
 /** A reader that keeps the last file it opened, and its answer, in memory. */
 export function createGoogleTokenReader(): GoogleTokenReader {
   let last: { identity: Identity; key: string; answer: GoogleTokenRead } | undefined;
+  /** Advanced by `forget`: a read that started before it keeps nothing. */
+  let generation = 0;
   return {
     async read(home, key) {
       const path = join(home, GOOGLE_TOKEN_FILE);
+      const started = generation;
       for (let attempt = 0; attempt < GOOGLE_TOKEN_READ_ATTEMPTS; attempt++) {
         const taken = take(path, key, last);
         if ("answer" in taken) return taken.answer;
@@ -113,12 +118,13 @@ export function createGoogleTokenReader(): GoogleTokenReader {
         const after = identityAt(path);
         if (after === null) return { ok: false, reason: "token_missing" };
         if (after === taken.identity) {
-          last = { identity: taken.identity, key, answer };
+          if (generation === started) last = { identity: taken.identity, key, answer };
           return answer;
         }
       }
       return { ok: false, reason: "token_unreadable" };
     },
+    forget() { last = undefined; generation++; },
   };
 }
 

@@ -142,6 +142,23 @@ describe("brain google disconnect", () => {
 });
 
 describe("standalone definite revocation", () => {
+  test("google standalone revocation: a record that cannot be read restricts reads but proves nothing, so disconnect revokes the grant, and a failed revocation says what to do by hand", async () => {
+    const f = await connected();
+    writeFileSync(join(f.home, GOOGLE_REVOCATION_FILE), "unravelled by night");
+    expect(await f.service().status(), "GOOGLE_UNREADABLE_RECORD_RESTRICTS").toMatchObject({ ok: true, data: { reason: "revoked", revocation: { cause: "record_unreadable" } } });
+    const result = await f.service().disconnect({ yes: false });
+    expect(f.asked.map(plan => plan.revoke), "GOOGLE_UNREADABLE_RECORD_PLAN_REVOKES").toEqual([{ will: true }]);
+    expect(result, "GOOGLE_UNREADABLE_RECORD_STILL_REVOKES").toMatchObject({ ok: true, data: { status: "complete", revocation: { state: "revoked", reason: null, manualStep: null } } });
+    expect(revocations(f.google), "GOOGLE_UNREADABLE_RECORD_REVOKE_SENT").toHaveLength(1);
+    expect(readdirSync(f.home), "GOOGLE_UNREADABLE_RECORD_PURGED").toEqual([]);
+    // Google cannot take it: the owner is told to remove the access by hand, never that it was already revoked.
+    const g = await connected();
+    writeFileSync(join(g.home, GOOGLE_REVOCATION_FILE), "unravelled by night");
+    const failing = oauth([() => new Response(null, { status: 503 })]);
+    expect(await g.service({ oauth: { fetch: failing.fetch } }).disconnect({ yes: true }), "GOOGLE_UNREADABLE_RECORD_NEVER_ALREADY_REVOKED").toMatchObject({ ok: true, data: {
+      status: "revocation_failed", revocation: { state: "failed", reason: "revoke_unavailable", manualStep: expect.stringContaining("https://myaccount.google.com/connections") } } });
+  });
+
   test("google standalone revocation: a refused refresh restricts the account for every later command, status shows the cause, and disconnect sends Google nothing", async () => {
     const f = await connected();
     const fake = fakeMcp({ steps: { list_labels: [{ status: 401 }] } });

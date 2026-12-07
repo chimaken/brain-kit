@@ -267,7 +267,7 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
     // A new grant is never restricted by the old one's revocation (#5124). Removed first: a record that
     // cannot be read would restrict whatever grant follows it.
     try { removeGoogleRevocation(home); }
-    catch { return refuse("revocation_record", "The recorded revocation in the Google home cannot be removed. Remove revocation.json from the home and connect again. Nothing was stored."); }
+    catch { return refuse("revocation_record", "The recorded revocation in the Google home cannot be removed. Remove revocation.json from the home and connect again. No token was stored, and the connection marker now reads as unknown until a connect completes."); }
     await writeGoogleTokenFile(home, { version: 1, clientId: pending.client.client_id,
       ...(pending.client.client_secret ? { clientSecret: pending.client.client_secret } : {}), refreshToken: body.refresh_token,
       account, scopes: granted, connectedAt }, key);

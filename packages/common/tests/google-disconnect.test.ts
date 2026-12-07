@@ -7,13 +7,14 @@
  * `fetch` functions; Odysseus fixtures only.
  */
 import { afterEach, describe, expect, test } from "bun:test";
+import { until } from "../../../tests/helpers/until";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  createGoogleTokenSession, GOOGLE_GENERATION_FILE, GOOGLE_HOME_FILES, GOOGLE_PENDING_FILE, GOOGLE_REVOCATION_FILE, GOOGLE_REVOKE_ENDPOINT, GOOGLE_TOKEN_ENDPOINT,
+  createGoogleTokenReader, createGoogleTokenSession, GOOGLE_GENERATION_FILE, GOOGLE_HOME_FILES, GOOGLE_PENDING_FILE, GOOGLE_REVOCATION_FILE, GOOGLE_REVOKE_ENDPOINT, GOOGLE_TOKEN_ENDPOINT,
   GOOGLE_TOKEN_FILE, googleGrantDigest, googleHomePurgeNames, GoogleTokenError, purgeGoogleHome, readGoogleRevocation, removeGoogleRevocation, revokeGoogleGrant,
-  writeGoogleRevocation, type GoogleTokenEvent, type GoogleTokenFetch, type GoogleTokenRecord,
+  writeGoogleRevocation, writeGoogleTokenFile, type GoogleTokenEvent, type GoogleTokenFetch, type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
 
 const REFRESH = "1//odysseus-refresh-marker-ithaca-loom-0412";
@@ -23,6 +24,7 @@ const record = (overrides: Partial<GoogleTokenRecord> = {}): GoogleTokenRecord =
   scopes: ["https://www.googleapis.com/auth/gmail.readonly"], connectedAt: "2026-07-12T09:00:00.000Z", ...overrides,
 });
 const AT = new Date("2026-07-12T09:30:00.000Z");
+const KEY = "penelope-weaves-by-day-unweaves-by-night-0123";
 
 const roots: string[] = [];
 afterEach(() => { for (const root of roots.splice(0)) { try { chmodSync(root, 0o700); } catch { /* gone */ } rmSync(root, { recursive: true, force: true }); } });
@@ -211,6 +213,34 @@ describe("the token session's durable restriction", () => {
     expect(kept, "GOOGLE_CURRENT_GRANT_KEPT_CONTROL").toEqual(["1//telemachus-new-grant"]);
   });
 
+  test("google session: a refresh still in flight when forget runs stores nothing and hands out no token", async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const forms: URLSearchParams[] = [];
+    const google: GoogleTokenFetch = async (url, init) => {
+      if (url !== GOOGLE_TOKEN_ENDPOINT) throw new Error("unexpected endpoint");
+      forms.push(new URLSearchParams(String(init.body)));
+      if (forms.length > 1) return granted();
+      await held;
+      // Google answers after the disconnect, with a new refresh token too.
+      return Response.json({ access_token: "ya29.after-forget", expires_in: 3599, token_type: "Bearer", refresh_token: "1//odysseus-rotated-after-forget" });
+    };
+    const session = createGoogleTokenSession({ load: async () => ({ ok: true, record: record() }), fetch: google });
+    const settle = (pending: Promise<string>) => pending.then(token => token, (error: unknown) => error instanceof GoogleTokenError ? error.reason : String(error));
+    const pending = settle(session.accessToken(signal()));
+    await until(() => forms.length === 1, "the held refresh");
+    session.forget();
+    // A call after forget starts its own refresh: it never joins the one forget left behind.
+    const next = settle(session.accessToken(signal()));
+    release();
+    expect(await pending, "GOOGLE_FORGOTTEN_REFRESH_HANDS_OUT_NOTHING").toBe("token_changed");
+    expect(await next, "GOOGLE_FORGOTTEN_REFRESH_NOT_JOINED").toBe("ya29.odysseus");
+    expect(await session.accessToken(signal()), "GOOGLE_FORGOTTEN_REFRESH_NOT_CACHED").toBe("ya29.odysseus");
+    // Google rejects the token: the forced refresh sends the stored refresh token, never the one Google returned after forget.
+    expect(await session.onInvalidToken(signal()), "GOOGLE_REFRESHED_ON_REJECTION").toBe(false);
+    expect(forms.map(form => form.get("refresh_token")), "GOOGLE_FORGOTTEN_ROTATION_NOT_KEPT").toEqual([REFRESH, REFRESH, REFRESH]);
+  });
+
   test("google session: forget drops the cached access token", async () => {
     const google = endpoint(granted, granted);
     const session = createGoogleTokenSession({ load: async () => ({ ok: true, record: record() }), fetch: google.fetch });
@@ -220,5 +250,26 @@ describe("the token session's durable restriction", () => {
     session.forget();
     expect(await session.accessToken(signal()), "GOOGLE_AFTER_FORGET").toBe("ya29.odysseus");
     expect(google.calls, "GOOGLE_FORGET_DROPS_THE_ACCESS_TOKEN").toHaveLength(2);
+  });
+});
+
+describe("the token file reader's memory", () => {
+  test("google token reader: forget drops the last decrypted record, and a read in flight when it runs keeps none", async () => {
+    const dir = home();
+    await writeGoogleTokenFile(dir, record(), KEY);
+    const reader = createGoogleTokenReader();
+    const first = await reader.read(dir, KEY);
+    expect(first, "GOOGLE_READER_OPENS").toMatchObject({ ok: true, record: { refreshToken: REFRESH } });
+    expect(await reader.read(dir, KEY), "GOOGLE_READER_CACHE_CONTROL").toBe(first);
+    reader.forget();
+    const second = await reader.read(dir, KEY);
+    expect(second, "GOOGLE_READER_FORGETS_THE_RECORD").not.toBe(first);
+    expect(second, "GOOGLE_READER_SAME_FILE_AFTER_FORGET").toEqual(first);
+    // Forgotten while a read decrypts: that read answers, but keeps nothing for the next.
+    reader.forget();
+    const inflight = reader.read(dir, KEY);
+    reader.forget();
+    const third = await inflight;
+    expect(await reader.read(dir, KEY), "GOOGLE_READER_INFLIGHT_KEEPS_NOTHING").not.toBe(third);
   });
 });

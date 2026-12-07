@@ -990,6 +990,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     audit: async (scope, event) => {
       await activity.governanceWrites.record({ kind: "google_call", payload: event, sessionId: scope.sessionId, turnId: scope.turnId, actor: scope.actor, model: null, profile: null });
     },
+    // A disconnect withdraws the Google cards its cancelled calls still wait on (#5124).
+    withdrawCard: (toolUseId, reason) => host.coordinator.expireApproval(toolUseId, reason, "operation_cancelled", pending => pending.request.kind === "google"),
     report: message => brainLog.emit({ severityText: "WARN", body: message }) });
   const safetyHistory = new SafetyHistory(db, principal => { const current=resolvePrincipal(db,principal.id); return !!current && isUsablePrincipal(current,Date.now()); }, () => writer.idle());
   const accountSeed = await accountWrites(db).partitionSeed();

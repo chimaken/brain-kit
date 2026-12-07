@@ -9,13 +9,22 @@
  *   cause), and what disconnect cannot reach.
  * - **Confirm** names the chats the owner reviewed and those the owner keeps.
  *   It refuses, changing nothing, when a chat was marked after the preview.
- *   Otherwise it revokes the grant at Google (unless a definite revocation
- *   already ended it), removes the token file and the rest of the home's
- *   Google files even when that revocation failed, forgets what the host holds
- *   in memory, empties each store in `GOOGLE_PURGE_STEPS` order, and deletes
- *   every marked chat the owner did not keep through the chat-deletion
- *   lifecycle. A kept chat is never rewritten: its own Google display data
- *   stays with it, and the answer says it still holds Google data.
+ *   Otherwise it first closes Google admission on the host (the tools host's
+ *   fence): new calls refuse, running ones are cancelled with their cards
+ *   withdrawn and their results withheld, and it waits for them to end, so
+ *   nothing the purge empties can be written again behind it. Then it revokes
+ *   the grant at Google (unless Google already refused it), removes the token
+ *   file and the rest of the home's Google files even when that revocation
+ *   failed, forgets what the host holds in memory, empties each store in
+ *   order, and deletes every reviewed marked chat the owner did not keep
+ *   through the chat-deletion lifecycle. A kept chat's content is never
+ *   rewritten: its own Google display data stays with it, and the answer says
+ *   it still holds Google data; only its read grants and `google_call` audit
+ *   lines go, as every chat's do.
+ * - **Unfinished deletions.** Each chat deletion a disconnect starts carries
+ *   a `google-disconnect:` operation key. One whose cleanup has not finished
+ *   stays in the next preview (`unfinished`), and the next confirm continues
+ *   it under the same operation; `complete` only once every one finished.
  *
  * The marks (`google_chat_markers`, migration 109) are content-free: a chat
  * id and when its first Google result of either view arrived. The host tools
@@ -32,7 +41,7 @@ import { z } from "zod";
 import { GOOGLE_MANUAL_REVOKE_URL } from "@schlessera/brain-common/internal/google-token";
 import { resolveChat } from "../ws/chat-lifecycle.js";
 import type { ChatDeletion } from "../ws/chat-deletion.js";
-import { GOOGLE_HOST_STORES, type GoogleDisconnectStore, type GoogleMarkedChat } from "./disconnect-store.js";
+import { GOOGLE_DISCONNECT_OPERATION_PREFIX, GOOGLE_HOST_STORES, type GoogleDisconnectStore, type GoogleMarkedChat, type GoogleUnfinishedChat } from "./disconnect-store.js";
 import type { GoogleCredential, GoogleHomeDisconnect, GoogleRevocationStatus, GoogleUnavailableReason } from "./credential.js";
 import type { GoogleToolsHost } from "./host.js";
 
@@ -56,6 +65,8 @@ function googleHostPurgeSteps(store: Pick<GoogleDisconnectStore, "purge">): Goog
 interface GoogleDisconnectPreview {
   credential: { state: "available" | "unavailable"; reason: GoogleUnavailableReason | null; account: string | null; revocation: GoogleRevocationStatus | null };
   chats: GoogleMarkedChat[];
+  /** Chats an earlier disconnect retired whose cleanup has not finished; confirm continues each. */
+  unfinished: GoogleUnfinishedChat[];
   /** What confirm empties, in order: the home's Google files, then each store. */
   purges: string[];
   unreachable: GoogleDisconnectUnreachable[];
@@ -78,7 +89,12 @@ interface GoogleDisconnectResult {
     deleted: string[];
     /** Kept by the owner. Each still holds its Google data. */
     kept: { sessionId: string; holdsGoogleData: true }[];
-    /** Not deleted: the lifecycle refused, or its cleanup has not finished (`partial`, `unknown`, `pending`). */
+    /**
+     * Not deleted: the lifecycle refused, its cleanup has not finished
+     * (`partial`, `unknown`, `pending`; the next confirm continues it), or the
+     * chat was marked by a call the disconnect cancelled after the owner's
+     * review (`unreviewed`; the next preview lists it).
+     */
     failed: { sessionId: string; reason: string }[];
   };
   unreachable: GoogleDisconnectUnreachable[];
@@ -90,11 +106,11 @@ export type GoogleDisconnectRefusal = "invalid" | "stale" | "busy";
 
 interface GoogleDisconnectDeps {
   db: Database;
-  store: Pick<GoogleDisconnectStore, "purge" | "marked">;
+  store: Pick<GoogleDisconnectStore, "purge" | "marked" | "unfinished">;
   credential: Pick<GoogleCredential, "status" | "disconnect">;
-  tools: Pick<GoogleToolsHost, "purge">;
+  tools: Pick<GoogleToolsHost, "fence" | "purge">;
   /** The chat-deletion lifecycle; without one, no chat can be deleted and each is reported. */
-  deletion?: Pick<ChatDeletion, "delete">;
+  deletion?: Pick<ChatDeletion, "delete" | "resume">;
   /** Steps after the G1b stores' own (#5128). */
   steps?: readonly GooglePurgeStep[];
   report?: (message: string) => void;
@@ -112,7 +128,8 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
       const status = await deps.credential.status();
       return {
         credential: { state: status.state, reason: status.reason, account: status.account?.email ?? null, revocation: status.revocation ?? null },
-        chats: deps.store.marked(), purges: ["google_home", ...steps.map(step => step.store)], unreachable: [...GOOGLE_DISCONNECT_UNREACHABLE],
+        chats: deps.store.marked(), unfinished: deps.store.unfinished(), purges: ["google_home", ...steps.map(step => step.store)],
+        unreachable: [...GOOGLE_DISCONNECT_UNREACHABLE],
       };
     },
 
@@ -127,7 +144,11 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
       if (running) return { ok: false, refused: "busy" };
       running = true;
       try {
-        // The credential first: once the token file is gone, no call can mark another chat.
+        // Admission closes first (#5124), in the same step as the check above: no call starts from here, and every running
+        // one is cancelled and waited for, so nothing can mark a chat or refill a store behind the purge.
+        await deps.tools.fence();
+        // The earlier disconnects' unfinished deletions, read before this one starts its own.
+        const unfinished = deps.store.unfinished();
         const home = await deps.credential.disconnect();
         try { deps.tools.purge(); } catch (error) { tell(`Google disconnect could not clear the host's memory: ${String(error)}`); }
         const stores: GoogleDisconnectResult["stores"] = [];
@@ -136,20 +157,33 @@ export function createGoogleDisconnect(deps: GoogleDisconnectDeps) {
           try { outcome = await step.run({ keep: [...keep] }); } catch { outcome = "failed"; }
           stores.push({ store: step.store, outcome });
         }
-        // Read again: a call in flight when the token went may have marked a chat. The default is delete.
+        // Read again: a call the fence cancelled may have marked a chat the owner never reviewed. Its result was withheld,
+        // so it is not deleted unreviewed; it is reported, and the next preview lists it.
         const marked = deps.store.marked();
         const deleted: string[] = [], failed: GoogleDisconnectResult["chats"]["failed"] = [], kept: GoogleDisconnectResult["chats"]["kept"] = [];
         for (const chat of marked) {
           if (keep.has(chat.sessionId)) { kept.push({ sessionId: chat.sessionId, holdsGoogleData: true }); continue; }
+          if (!reviewed.has(chat.sessionId)) { failed.push({ sessionId: chat.sessionId, reason: "unreviewed" }); continue; }
           if (!deps.deletion) { failed.push({ sessionId: chat.sessionId, reason: "unsupported" }); continue; }
           try {
             const resolved = resolveChat(deps.db, { sessionId: chat.sessionId });
             if ("refused" in resolved) { failed.push({ sessionId: chat.sessionId, reason: resolved.refused }); continue; }
-            const answer = await deps.deletion.delete({ operationId: `google-disconnect:${randomUUID()}`, principalId, target: { sessionId: chat.sessionId },
+            const answer = await deps.deletion.delete({ operationId: `${GOOGLE_DISCONNECT_OPERATION_PREFIX}${randomUUID()}`, principalId, target: { sessionId: chat.sessionId },
               expected: { backendId: resolved.backendId, generation: resolved.generation } });
             if (answer.status === "refused") failed.push({ sessionId: chat.sessionId, reason: answer.reason });
             else if (answer.receipt.status === "removed") deleted.push(chat.sessionId);
             else failed.push({ sessionId: chat.sessionId, reason: answer.receipt.status });
+          } catch {
+            failed.push({ sessionId: chat.sessionId, reason: "deletion_failed" });
+          }
+        }
+        // An earlier disconnect's deletion that did not finish continues under its own operation; it needs no new review.
+        for (const chat of unfinished) {
+          if (!deps.deletion) { failed.push({ sessionId: chat.sessionId, reason: chat.cleanup }); continue; }
+          try {
+            const receipt = await deps.deletion.resume(chat.operationId);
+            if (!receipt || receipt.status === "removed") deleted.push(chat.sessionId);
+            else failed.push({ sessionId: chat.sessionId, reason: receipt.status });
           } catch {
             failed.push({ sessionId: chat.sessionId, reason: "deletion_failed" });
           }

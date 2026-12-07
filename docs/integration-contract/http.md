@@ -1929,7 +1929,7 @@ cannot place is a scoped 503 that asks for a new preview.
 
 | Method and path | Request | Response |
 | --- | --- | --- |
-| `GET /api/google/disconnect` | none | `{ credential, chats, purges, unreachable }` |
+| `GET /api/google/disconnect` | none | `{ credential, chats, unfinished, purges, unreachable }` |
 | `POST /api/google/disconnect` | strict JSON `{ reviewed: string[], keep: string[] }` | `{ status, account, revocation, token, home, stores, chats, unreachable }` |
 
 The preview's `credential` is `{ state, reason, account, revocation }`, as
@@ -1938,7 +1938,11 @@ marked as holding Google data, oldest mark first: `{ sessionId, title,
 markedAt }`. A chat is marked, content-free, before its first Google tool
 result of either view reaches the turn; a result whose chat cannot be marked
 is withheld (`recording_unavailable` / `chat_not_marked`). Chat deletion
-removes the mark with the chat. `purges` lists what confirm empties, in order:
+removes the mark with the chat. `unfinished` lists every chat an earlier
+disconnect deleted whose cleanup has not finished, `{ sessionId, operationId,
+cleanup }` with `cleanup` `pending`, `partial` or `unknown`; confirm continues
+each under its own operation, which needs no new review. `purges` lists what
+confirm empties, in order:
 `google_home` (the token file and the rest of the home's Google files), then
 `google_read_grants`, `google_read_answers`, `google_read_items`,
 `google_read_item_gaps` and `google_call_events`. `unreachable` is
@@ -1950,22 +1954,49 @@ owner keeps (`keep`). A `keep` entry not in `reviewed` is 400 `reason:
 disconnect already running is 409 `reason: "busy"`. Each changes nothing.
 Otherwise confirm, in order:
 
-1. revokes the token file's grant at Google's OAuth revocation endpoint,
-   unless a definite revocation already restricts it, which sends nothing;
-2. removes the token file and the home's other Google files, even when the
-   revocation failed, and forgets what the host holds in memory from the
-   account (transports, label lists, the tool catalog and search cursors);
-3. empties each store in `purges`. Read grants and the `google_call` audit
+1. closes Google admission on the host, in the same step as the check above.
+   Every new Gmail call and message-body read refuses `unavailable` /
+   `disconnected`, sends Google nothing and records nothing, its audit line
+   included. Every call already running is cancelled, a read or training card
+   it waits on is withdrawn, and its result is withheld: from then on it
+   records no mark, taint, named item, cursor or audit line, and a mark it was
+   already writing is reported in step 5. Confirm waits for those calls to end
+   (at most 30 seconds). Admission reopens by itself once the home holds a new
+   grant, as a reconnect writes;
+2. revokes the token file's grant at Google's OAuth revocation endpoint,
+   unless Google already refused this grant's refresh (a readable kept
+   record, or this process saw the refusal), which sends nothing. A kept
+   record that cannot be read still restricts reads but proves nothing about
+   the grant, so the grant is revoked. Without the token key the token cannot
+   be opened, and the revocation is `failed` with the key's reason;
+3. removes the token file and the home's other Google files whenever the home
+   passes its placement check, even when the revocation failed or the key is
+   missing, and forgets what the host holds in memory from the account
+   (transports, label lists, the tool catalog, search cursors, unsaved gap
+   markers, access tokens, refresh tokens Google issued in place of the
+   stored one and the token reader's decrypted record; a refresh still
+   running stores nothing when it ends);
+4. empties each store in `purges`. Read grants and the `google_call` audit
    events go whatever is kept; a kept chat's own answered reads, named items
    and gap marker stay with it. The `google_result` taint stays: it holds no
    value from the account, and a kept chat's later writes still ask;
-4. deletes every marked chat not kept through the
+5. deletes every marked chat the owner reviewed and did not keep through the
    [chat-deletion lifecycle](../http-api.md#explicit-chat-deletion-additive-3230), as the
-   calling owner. A kept chat is never rewritten and keeps its mark.
+   calling owner, each under an operation key that starts `google-disconnect:`,
+   and continues each `unfinished` deletion under its own. A kept chat's
+   content is never rewritten and it keeps its mark; only its read grants and
+   `google_call` audit lines go, as every chat's do. A chat marked by a call
+   step 1 cancelled, after the owner's review, is not deleted: its result was
+   withheld, and the next preview lists it.
+
+Activity keeps no Google tool input or output (#5125), so the purge has nothing
+to remove there; Activity, like chat deletion, keeps the text a model wrote,
+which can quote mail (#5537).
 
 The answer's `status` is `complete`, `revocation_failed` (every local step
 finished, but the grant may still stand at Google) or `partial` (a local step
-did not finish; preview and confirm again). `revocation` is `{ state, reason,
+did not finish, or a listed chat's deletion did not; preview and confirm
+again). `complete` needs every listed chat's cleanup finished. `revocation` is `{ state, reason,
 manualStep }`, with `state` `revoked`, `already_invalid`, `already_revoked`,
 `no_token` or `failed`; a failure names Google's account connections page in
 `manualStep`. `token` is `removed`, `absent` or `failed`; `home` is `{
@@ -1975,8 +2006,10 @@ store, outcome: "purged" | "failed" }]`. `chats` is `{ deleted, kept, failed
 chat still holds its Google data, and `failed` entries are `{ sessionId,
 reason }`, where `reason` is a lifecycle refusal (`unauthorized`,
 `unavailable`, `busy`, `unsupported`, `stale`), an unfinished cleanup
-(`partial`, `unknown`, `pending`), or `deletion_failed` when the lifecycle
-could not run.
+(`partial`, `unknown`, `pending`; the next confirm continues it),
+`unreviewed` (marked by a call the disconnect cancelled, after the review;
+the next preview lists it), or `deletion_failed` when the lifecycle could not
+run.
 
 ## Google training confirmations (additive, #5127)
 

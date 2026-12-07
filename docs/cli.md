@@ -486,7 +486,9 @@ was revoked, including the refresh an expired or revoked token's HTTP 401 sets
 off, the account is restricted: no Google call runs with that grant, and the
 data stays until you disconnect. The refusal is recorded beside the token file,
 so it survives a restart, and `brain google status` and the host's status
-report it as `revoked` with its cause. Connecting again clears it.
+report it as `revoked` with its cause. Connecting again clears it. A kept
+record that cannot be read restricts too, but it proves nothing about the grant
+at Google, so `brain google disconnect` still revokes the grant then.
 
 **Reads.** The default view is `content`; `structured` withholds mail text.
 Google's approval requests and display choices appear on the controlling

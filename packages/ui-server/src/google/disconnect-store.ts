@@ -9,7 +9,7 @@
 import type { Database } from "bun:sqlite";
 import { z } from "zod";
 import { procedureCaller, type SqliteWriter } from "../db/write-worker.js";
-import { assertLive } from "../ws/chat-lifecycle.js";
+import { assertLive, unfinishedChatRetirements, type ChatRetirementStatus } from "../ws/chat-lifecycle.js";
 
 /** The host stores the purge empties at G1b, in order. A chat the owner keeps keeps its own rows in the chat-scoped ones. */
 export const GOOGLE_HOST_STORES = ["google_read_grants", "google_read_answers", "google_read_items", "google_read_item_gaps", "google_call_events"] as const;
@@ -61,6 +61,19 @@ export function setup(db: Database) {
 /** One marked chat as the owner reviews it. */
 export interface GoogleMarkedChat { sessionId: string; title: string | null; markedAt: string }
 
+/** The operation key every chat deletion a Google disconnect starts carries, so a later disconnect finds and continues it. */
+export const GOOGLE_DISCONNECT_OPERATION_PREFIX = "google-disconnect:";
+
+/** A chat an earlier disconnect retired whose cleanup has not finished: its next confirm continues it under the same operation. */
+export interface GoogleUnfinishedChat { sessionId: string; operationId: string; cleanup: Exclude<ChatRetirementStatus, "removed"> }
+
+/** Every chat a disconnect retired whose cleanup is not yet confirmed by each store, oldest first. Content-free. */
+export function googleUnfinishedChats(db: Database): GoogleUnfinishedChat[] {
+  // A disconnect retires a chat by its session, so the lifecycle is named by that session.
+  return unfinishedChatRetirements(db).flatMap(retirement => retirement.operationId.startsWith(GOOGLE_DISCONNECT_OPERATION_PREFIX) && retirement.cleanup !== "removed"
+    ? [{ sessionId: retirement.lifecycleId, operationId: retirement.operationId, cleanup: retirement.cleanup }] : []);
+}
+
 /** Every live chat marked as holding Google data, oldest mark first. A retired chat's deletion is already under way. */
 export function googleMarkedChats(db: Database): GoogleMarkedChat[] {
   return (db.query(`SELECT m.session_id AS id, m.marked_at AS at, COALESCE(s.title, s.label) AS title FROM google_chat_markers m
@@ -76,6 +89,7 @@ export function createGoogleDisconnectStore(db: Database, writer?: SqliteWriter)
     mark: (sessionId: string, at: number) => call("mark", sessionId, at),
     purge: (store: GoogleHostStore, keep: string[]) => call("purge", store, keep),
     marked: () => googleMarkedChats(db),
+    unfinished: () => googleUnfinishedChats(db),
   };
 }
 export type GoogleDisconnectStore = ReturnType<typeof createGoogleDisconnectStore>;

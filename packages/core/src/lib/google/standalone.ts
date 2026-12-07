@@ -178,8 +178,10 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
       const stored = check.exists && existsSync(join(check.path, GOOGLE_TOKEN_FILE));
       const read = stored && !problem ? await readGoogleTokenFile(check.path, key!) : null;
       const record = read?.ok ? read.record : null;
+      // Only a definite revocation of this grant sends nothing. A record that cannot be read still restricts reads, but it proves
+      // nothing about the grant at Google, so the grant is revoked as any other is.
       const kept = record ? readGoogleRevocation(check.path, record) : null;
-      const already = !!record && (kept?.state === "revoked" || kept?.state === "unknown" || session.revoked(record));
+      const already = !!record && (kept?.state === "revoked" || session.revoked(record));
       const files = check.exists ? googleHomePurgeNames(check.path) : [];
       const revoke: GoogleDisconnectPlan["revoke"] = record && !already ? { will: true }
         : { will: false, why: already ? "Google already refused this grant" : !stored || read?.ok === false && read.reason === "token_missing" ? "no token is stored"

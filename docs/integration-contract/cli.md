@@ -118,8 +118,10 @@ and stores are out of the CLI's reach, and the server's
   may still stand at Google) or `partial` (a file could not be removed).
 - `revocation`: `{ state, reason, manualStep }`. `state` is `revoked`,
   `already_invalid` (Google answered 400 `invalid_token`), `already_revoked`
-  (a kept revocation restricts the grant, so nothing is sent), `no_token` or
-  `failed`. A failure's `reason` is `revoke_unavailable` (network, timeout, 429
+  (Google refused this grant's refresh, as a readable kept record or this
+  process saw it, so nothing is sent), `no_token` or `failed`. A kept record
+  that cannot be read still restricts reads, but it proves nothing about the
+  grant at Google, so disconnect revokes the grant as any other. A failure's `reason` is `revoke_unavailable` (network, timeout, 429
   or 5xx), `revoke_refused` (any other answer) or the reason the token could
   not be opened; `manualStep` then names Google's account connections page,
   where the owner removes the access by hand. Otherwise both are `null`.
