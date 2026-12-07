@@ -422,6 +422,12 @@ export function recordPinnedStatePaths(
   input: OperationalStateLayout,
   pinned: Map<string, string>,
 ): readonly { setting: string; path: string }[] {
+  let brain: string | undefined;
+  try {
+    brain = canonical(input.brainPath);
+  } catch {
+    brain = undefined;
+  }
   const current = new Set<string>();
   const add = (setting: string, resolved: string, isCurrent: boolean) => {
     if (isCurrent) current.add(resolved);
@@ -441,7 +447,12 @@ export function recordPinnedStatePaths(
   };
   for (const entry of statePaths(input)) {
     try {
-      const resolved = canonical(statePath(entry));
+      const raw = statePath(entry);
+      const resolved = canonical(raw);
+      const parentResolved = canonical(dirname(raw));
+      // Never pin a refused in-brain target: fixing the symlink must recover
+      // automatically on the next admission without a server restart.
+      if (brain === undefined || within(brain, resolved) || within(brain, parentResolved)) continue;
       add(entry.setting, resolved, true);
     } catch {
       /* Refused by containment or unverified checks on evaluation. */

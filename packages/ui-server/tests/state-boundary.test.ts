@@ -772,4 +772,47 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
       probe.mockRestore();
     }
   });
+
+  test("fixing a state symlink that transiently pointed inside the brain recovers without restart (#4301)", async () => {
+    const f = makeFixture();
+    const dbLink = join(f.root, "transient-ui.db");
+    const inBrainTarget = join(f.brain, "notes", "transient.db");
+    writeFileSync(inBrainTarget, "transient\n");
+    symlinkSync(inBrainTarget, dbLink);
+
+    const probe = spyOn(hostExecution, "probe").mockReturnValue({ ok: true });
+    const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({ ok: true }));
+    const realEval = operationalState.evaluateStateBoundary;
+    const evalSpy = spyOn(operationalState, "evaluateStateBoundary").mockImplementation((layout, opts) =>
+      realEval(layout, {
+        ...opts,
+        ...syntheticHost(f, { stateFstype: "ext4", stateSb: "8:2", stateDev: 2050n }),
+      }),
+    );
+    const boundary = createHostBoundary({ brainPath: f.brain, dbPath: dbLink, exec: {} });
+    cleanups.push(() => boundary.disposePrivateState?.());
+    const view = createFixtureWorkerStartupView(f.brain);
+    cleanups.push(() => {
+      void view.cleanup();
+    });
+    try {
+      // Refused while symlink points inside brain, without pinning the in-brain target.
+      expect(await boundary.prepare(undefined, view), "TRANSIENT_IN_BRAIN_SYMLINK_REFUSED").toMatchObject({
+        available: false,
+        reason: "database_in_brain",
+      });
+
+      // Fix symlink back to valid outside DB -> next admission recovers cleanly without restart.
+      unlinkSync(dbLink);
+      symlinkSync(f.dbPath, dbLink);
+      expect(await boundary.prepare(undefined, view), "FIXED_SYMLINK_RECOVERS_WITHOUT_RESTART").toEqual({
+        available: true,
+      });
+      expect(boundary.privateStateStatus?.().stateBoundary.mode).toBe("boundary");
+    } finally {
+      evalSpy.mockRestore();
+      maintenance.mockRestore();
+      probe.mockRestore();
+    }
+  });
 });
