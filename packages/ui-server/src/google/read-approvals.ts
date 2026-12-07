@@ -83,9 +83,13 @@ const preparing = (phase: GoogleWriteReads["phase"] | undefined) => phase === "p
 export async function admitGoogleWriteRead(write: GoogleWriteReads | undefined): Promise<GoogleError | null> {
   if (!write || !preparing(write.phase)) return null;
   if (!write.stopped) {
+    const started = write.phase;
     let refusal: GoogleError | null;
     try { refusal = write.beforeRead ? await write.beforeRead() : READ_UNCHECKED; }
     catch { refusal = READ_UNCHECKED; }
+    // A check that answers after its preparation ended belongs to a read no one awaited:
+    // that read is refused alone, and its answer never stops the call (#5563).
+    if (write.phase !== started) return PREPARATION_CLOSED;
     if (refusal) write.stopped ??= refusal;
   }
   return write.stopped;
