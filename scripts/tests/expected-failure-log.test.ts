@@ -57,10 +57,11 @@ test("a negative control's every line is marked on both streams, and its exit co
 
 test("the hosted native proof runs its retained-namespace control through the marked relay", () => {
   const source = readFileSync(join(ROOT, "scripts/prove-native-host.ts"), "utf8");
-  expect(source).toContain(
-    'await runExpectedFailureControl([process.execPath, import.meta.filename, "--backend=pi", "--app-uid=0", "--retain-index-namespace"])',
+  const command =
+    /\[\s*process\.execPath\s*,\s*import\.meta\.filename\s*,\s*"--backend=pi"\s*,\s*"--app-uid=0"\s*,\s*"--retain-index-namespace"\s*,?\s*\]/
+      .source;
+  expect(source).toMatch(
+    new RegExp(String.raw`\bawait\s+runExpectedFailureControl\(\s*${command}\s*,?\s*\)`),
   );
-  expect(source).not.toMatch(
-    /Bun\.spawn\(\[process\.execPath, import\.meta\.filename, "--backend=pi", "--app-uid=0", "--retain-index-namespace"\]/,
-  );
+  expect(source).not.toMatch(new RegExp(String.raw`\bBun\.spawn\(\s*${command}`));
 });

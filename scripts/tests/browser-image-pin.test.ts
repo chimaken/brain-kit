@@ -32,8 +32,8 @@ for (const [name, source] of [
   [
     "renamed imported export",
     runner.replace(
-      "prepareDiagramNativeArtifacts, diagramProducerImageIdentity",
-      "prepareDiagramNativeArtifacts, other as diagramProducerImageIdentity",
+      /(\bprepareDiagramNativeArtifacts\s*,\s*)diagramProducerImageIdentity\b/,
+      "$1other as diagramProducerImageIdentity",
     ),
   ],
   ["shadowed imported binding", runner + "\nfunction other(diagramProducerImageIdentity) {}"],
@@ -48,6 +48,7 @@ for (const [name, source] of [
   ["nested IMAGE", runner + '\nfunction other(){const IMAGE="other";}'],
 ] as const)
   test(`static image ownership refuses ${name}`, () => {
+    expect(source).not.toBe(runner);
     expect(() => parseBrowserPin(source, producer)).toThrow();
   });
 for (const [name, source] of [
@@ -58,16 +59,14 @@ for (const [name, source] of [
   ],
   ["malformed digest", producer.replace("sha256:eff16", "sha256:invalid")],
   ["nonliteral digest", producer.replace(`"${image}"`, "process.env.IMAGE")],
-  [
-    "nonexported tag",
-    producer.replace("export const diagramProducerImage=", "const diagramProducerImage="),
-  ],
+  ["nonexported tag", producer.replace(/\bexport\s+(const\s+diagramProducerImage\s*=)/, "$1")],
   [
     "tag declaration in string",
     `const text='export const diagramProducerImage="mcr.microsoft.com/playwright:v1.63.0-noble";';`,
   ],
 ] as const)
   test(`static producer refuses ${name}`, () => {
+    expect(source).not.toBe(producer);
     expect(() => parseBrowserPin(runner, source)).toThrow();
   });
 test("declared or installed version disagreement remains refused", async () => {

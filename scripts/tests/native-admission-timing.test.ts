@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ActivityTurnLifecycle } from "@schlessera/brain-ui-sdk/protocol";
+import ts from "typescript";
 import { admissionTimingSample } from "../native-proof/admission-timing";
 
 test("default observation output keeps the integration base backend samples", () => {
@@ -78,11 +79,23 @@ test("the hosted default backend startup projection excludes closing steps as on
   const source = await Bun.file(
     new URL("../native-proof/hosted-app.test.ts", import.meta.url),
   ).text();
-  const declaration = source.slice(
-    source.indexOf("const startupSample ="),
-    source.indexOf("\n", source.indexOf("const startupSample =")),
+  const tree = ts.createSourceFile("hosted-app.test.ts", source, ts.ScriptTarget.Latest);
+  const declarations: ts.VariableDeclaration[] = [];
+  function visit(node: ts.Node): void {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === "startupSample"
+    ) {
+      declarations.push(node);
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  expect(declarations).toHaveLength(1);
+  const code = new Bun.Transpiler({ loader: "ts" }).transformSync(
+    `const ${declarations[0]!.getText(tree)};`,
   );
-  const code = new Bun.Transpiler({ loader: "ts" }).transformSync(declaration);
   const { lifecycleTimingSample } = await import("../native-proof/lifecycle-timing");
   const project = new Function(
     "admissionTimingSample",
