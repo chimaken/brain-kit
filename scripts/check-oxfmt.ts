@@ -9,7 +9,6 @@ import {
   type BigIntStats,
   closeSync,
   constants,
-  copyFileSync,
   fstatSync,
   ftruncateSync,
   lstatSync,
@@ -234,13 +233,21 @@ export function runOxfmt(
     console.error(`check-oxfmt: ${file}: ${message}`);
   };
 
+  let config: Buffer;
+  try {
+    config = readFileSync(join(canonicalRoot, ".oxfmtrc.json"));
+  } catch (error) {
+    report(".oxfmtrc.json", error);
+    return 1;
+  }
+
   // Give oxfmt regular copies. It opens its arguments after the process starts,
   // so validating the original paths alone cannot prevent a redirected write.
   const scratch = mkdtempSync(resolve(tmpdir(), "brain-oxfmt-"));
   try {
     // Resolve config globs against the staged tree, including when TMPDIR
     // itself sits under an excluded directory in the checkout.
-    copyFileSync(join(canonicalRoot, ".oxfmtrc.json"), join(scratch, ".oxfmtrc.json"));
+    writeFileSync(join(scratch, ".oxfmtrc.json"), config);
     const configArgs = formatterConfigArgs(scratch);
     for (const file of files) {
       const path = join(canonicalRoot, file);
