@@ -43,7 +43,9 @@
  * 6. Provenance: every result, of either view, marks its chat as holding
  *    Google data through the `marked` callback before it returns (#5124), so
  *    disconnect can find the chat; a failure to mark it withholds the
- *    result. A `content` result then records `google_result` through the
+ *    result. Every result then keeps the note rule's content-free record of
+ *    what it returned through the `noted` callback (#5126), and a failure to
+ *    keep it withholds the result. A `content` result then records `google_result` through the
  *    `untrusted` callback, and a failure to record it withholds the result. A `structured` result records nothing: the
  *    call's collector obligation is discharged by its result with nothing to
  *    record, as for any result without an input or output signal. The label
@@ -77,6 +79,7 @@ import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui
 import { createGoogleReadApprovals, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage, type GoogleReadApprovalTurn } from "./read-approvals.js";
 import type { GoogleTrainingGate } from "./training.js";
 import { createItemGaps, itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
+import { notePrintsOf, type GoogleNotePrints } from "./note-rule.js";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readGoogleGeneration } from "@schlessera/brain-common/internal/google-token";
 import {
@@ -196,6 +199,16 @@ interface GoogleToolsHostOptions {
    */
   marked?: (turn: GoogleToolsTurn) => Promise<void>;
   /**
+   * Keeps the note rule's content-free record of a result for the turn's
+   * chat (#5126, `./note-rule.ts`): the hashes of every Gmail id it
+   * returned, of either view, and of every run of words in each message body
+   * a content result carried. Awaited after the chat is marked and before
+   * the result is returned; when it throws, the result is withheld, so a
+   * write is never checked against a record that lacks it. Without it
+   * nothing is kept.
+   */
+  noted?: (turn: GoogleToolsTurn, prints: GoogleNotePrints) => Promise<void>;
+  /**
    * Records one audit line per Google call (plan §6 step 13): the governance
    * event `google_call`, which the safety projection never reads. Awaited, but
    * never load-bearing: a failure to record it is reported and changes no
@@ -305,6 +318,9 @@ const NOT_RECORDED: GoogleError = { code: "recording_unavailable", reason: "reco
   message: "The read could not be recorded as untrusted input, so its content was withheld." };
 const NOT_MARKED: GoogleError = { code: "recording_unavailable", reason: "chat_not_marked",
   message: "The read could not be recorded for this chat, so its result was withheld." };
+/** The note rule's record of the result (#5126) could not be kept, so a later write could not be checked against it. */
+const NOT_NOTED: GoogleError = { code: "recording_unavailable", reason: "note_record_unavailable",
+  message: "The read could not be recorded for this chat's note check, so its result was withheld." };
 const NOT_FOUND: GoogleError = { code: "not_found", reason: null, message: GOOGLE_NOT_FOUND_MESSAGE };
 /** The admission fence (#5124): a disconnect closed Google on this host until a reconnect. */
 const DISCONNECTED: GoogleError = { code: "unavailable", reason: "disconnected",
@@ -655,6 +671,15 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
             return refusal(tool, NOT_MARKED);
           }
           // A mark written while the fence went up names a chat the owner did not review: disconnect reports it, and this result is withheld.
+          if (!live(flight)) return withheld();
+        }
+        // The note rule's record of what this result returned (#5126): kept before it returns, or nothing returns.
+        if (options.noted) {
+          try { await options.noted(turn, notePrintsOf(result)); }
+          catch (error) {
+            report(() => `Gmail ${operation} result not recorded for the note rule, result withheld: ${shown(error)}`);
+            return refusal(tool, NOT_NOTED);
+          }
           if (!live(flight)) return withheld();
         }
         // Provenance before return: a content view taints first, and an unrecorded taint withholds it.

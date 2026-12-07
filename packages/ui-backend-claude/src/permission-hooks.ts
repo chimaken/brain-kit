@@ -576,6 +576,15 @@ export function mutatingHookFor(ctx: PermissionContext): HookCallback {
     }
 
     const finalInput = edited ?? hookInput.tool_input;
+    // The Google note rule (#5126), on the input that will run and before
+    // the lock: a write that would put a copied mail into the brain waits for
+    // the owner's card, and what never enters a note is refused. Every
+    // native writer and the shell pass here whatever admitted them.
+    const note = await req.bridge.googleNoteRule?.({ toolUseId: hookInput.tool_use_id, toolName: hookInput.tool_name, input: finalInput });
+    if (note) {
+      observe(outwardPlan, hookInput.tool_name, finalInput, hookInput.tool_use_id, "refused");
+      return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: note } };
+    }
     // Only a card this hook actually showed answers canUseTool's: a policy
     // allowance is re-evaluated there, against taint recorded meanwhile (G6).
 

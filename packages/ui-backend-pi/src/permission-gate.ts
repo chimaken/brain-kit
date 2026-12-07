@@ -235,6 +235,12 @@ async function decidePiToolPermissionUnchecked(options: PermissionGateOptions, t
       effective = decision.updatedInput;
     }
   }
+  // The Google note rule (#5126), on the input that will run: a write that
+  // would put a copied mail into the brain waits for the owner's card, and
+  // what never enters a note is refused. Routed brain writes meet it on the
+  // server's application route instead.
+  const note = await turn.bridge?.googleNoteRule?.({ toolUseId, toolName, input: effective });
+  if (note) { observe(effective, "refused"); return { behavior: "deny", message: note }; }
   // pi's readers query the index directly, in the worker or in process: an
   // admitted one runs only once the host indexed every application committed
   // before it. A failed update refuses it rather than serve stale results.

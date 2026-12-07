@@ -557,6 +557,21 @@ export interface BackendBridge {
     sourceToolUseId?: string,
   ): Promise<import("../tool-contracts/google.js").GoogleToolResult>;
   /**
+   * The Google note rule (#5126), asked before a write the backend runs
+   * itself would put text into the brain: a native file write or edit, a
+   * shell command, or a brain write tool. The host checks the text against
+   * the chat's Google content results and may first ask the owner on a card.
+   * Resolves null when the write may go on exactly as given, or the refusal
+   * the model is told; it never throws for a refusal. Absent where no Google
+   * host runs, and then every write goes on as before. The call carries the
+   * tool's name and its input only; the host binds the chat.
+   */
+  googleNoteRule?(write: {
+    toolUseId: string;
+    toolName: string;
+    input: unknown;
+  }): Promise<string | null>;
+  /**
    * Read one composer original the calling session was sent (#3154). The
    * host binds session, principal and turn, re-checks the reference and the
    * digest, and enforces every bound; the call carries the parsed input only.

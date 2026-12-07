@@ -477,9 +477,50 @@ export type GoogleTrainingWarning = z.infer<typeof GOOGLE_TRAINING_WARNING_SCHEM
 export const GOOGLE_TRAINING_PROCEED = "PROCEED";
 export const GOOGLE_TRAINING_ANSWER_SCHEMA = z.strictObject({ choice: z.literal(GOOGLE_TRAINING_PROCEED) });
 
-/** Every payload a `google` permission request carries: Google's read approval or the training warning. */
-export const GOOGLE_PERMISSION_INPUT_SCHEMA = z.union([GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_WARNING_SCHEMA]);
-export type GooglePermissionInput = GoogleReadApproval | GoogleTrainingWarning;
+// ----------------------------------------------------------- note rule
+
+/**
+ * The longest verbatim run of normalised words a brain write may share with
+ * one Google content result's body before the note rule asks the owner
+ * (#5126; ruling 7, Nov 30 Q12). Forty words is two or three sentences: a
+ * short quote stays under it and a copied paragraph does not.
+ */
+export const GOOGLE_NOTE_RUN_WORDS = 40;
+
+/**
+ * The source line (#5126; ruling 7, Nov 30 Q15): the one line a note may end
+ * with to name its mail, and the only place a note may carry Gmail ids. The
+ * thread is required; the display name, the date, the subject and the
+ * message are optional, in this order, and Gmail's web link may follow
+ * unless it holds an address. The fixed system brief states it.
+ */
+export const GOOGLE_NOTE_SOURCE_LINE = "Source: Gmail, <sender's display name>, <YYYY-MM-DD>, \"<subject>\", thread <threadId>, message <message id>";
+
+/** Bounds of the note card's own fields. */
+export const GOOGLE_NOTE_LIMITS = Object.freeze({ pathChars: 1024 });
+
+/**
+ * Brain's note card (#5126): a `google` permission request with
+ * `request: "note_body"`. A write would put text into the brain that repeats
+ * a mail from this chat word for word, at least {@link GOOGLE_NOTE_RUN_WORDS}
+ * words in a row. `path` is where it would go, when the write names one;
+ * `words` is how many of its words repeat that mail. Content-free: the card
+ * carries no mail text, and the write itself is the tool call it belongs to.
+ */
+export const GOOGLE_NOTE_BODY_SCHEMA = z.strictObject({
+  request: z.literal("note_body"),
+  path: z.string().min(1).max(GOOGLE_NOTE_LIMITS.pathChars).nullable(),
+  words: z.number().int().min(GOOGLE_NOTE_RUN_WORDS),
+});
+export type GoogleNoteBody = z.infer<typeof GOOGLE_NOTE_BODY_SCHEMA>;
+
+/** The one value that allows the write, sent as `tool_approval.updatedInput`; Don't write is a `tool_denial`. */
+export const GOOGLE_NOTE_BODY_ALLOW = "WRITE_ONCE";
+export const GOOGLE_NOTE_BODY_ANSWER_SCHEMA = z.strictObject({ choice: z.literal(GOOGLE_NOTE_BODY_ALLOW) });
+
+/** Every payload a `google` permission request carries: Google's read approval, the training warning or the note card. */
+export const GOOGLE_PERMISSION_INPUT_SCHEMA = z.union([GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_WARNING_SCHEMA, GOOGLE_NOTE_BODY_SCHEMA]);
+export type GooglePermissionInput = GoogleReadApproval | GoogleTrainingWarning | GoogleNoteBody;
 
 /** One recorded confirmation, as the owner's listing route returns it; `confirmedAt` is epoch milliseconds. */
 export const GOOGLE_TRAINING_CONFIRMATION_SCHEMA = z.strictObject({

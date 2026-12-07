@@ -1947,7 +1947,8 @@ each under its own operation, which needs no new review. `purges` lists what
 confirm empties, in order:
 `google_home` (the token file and the rest of the home's Google files), then
 `google_read_grants`, `google_read_answers`, `google_read_items`,
-`google_read_item_gaps` and `google_call_events`. `unreachable` is
+`google_read_item_gaps`, `google_note_prints` (the note rule's record, #5126)
+and `google_call_events`. `unreachable` is
 `provider_copies`, `backups`, `exports` and `note_history`.
 
 Confirm names the chats the preview listed (`reviewed`) and those of them the
@@ -1980,7 +1981,8 @@ Otherwise confirm, in order:
    running stores nothing when it ends);
 4. empties each store in `purges`. Read grants and the `google_call` audit
    events go whatever is kept; a kept chat's own answered reads, named items
-   and gap marker stay with it. The `google_result` taint stays: it holds no
+   and gap marker stay with it, and so does its note rule record, so a whole
+   mail it holds still asks before it enters a note. The `google_result` taint stays: it holds no
    value from the account, and a kept chat's later writes still ask;
 5. deletes every marked chat the owner reviewed and did not keep through the
    [chat-deletion lifecycle](../http-api.md#explicit-chat-deletion-additive-3230), as the

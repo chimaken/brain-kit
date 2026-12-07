@@ -1313,6 +1313,23 @@ signatures (every public export and the types it is made of)
     export type GmailOperation = typeof GMAIL_OPERATIONS[number];
   GoogleIrreversibleMode (packages/common/src/google/policy.ts)
     export type GoogleIrreversibleMode = "deny" | "ask";
+  GoogleNoteGuard (packages/ui-server/src/google/note-guard.ts)
+    export interface GoogleNoteGuard {
+        check(turn: GoogleNoteTurn, write: {
+            toolUseId: string;
+            toolName: string;
+            input: unknown;
+        }): Promise<string | null>;
+    }
+  GoogleNoteTurn (packages/ui-server/src/google/note-guard.ts)
+    export interface GoogleNoteTurn {
+        readonly principalId: string;
+        readonly sessionId: () => string | null;
+        readonly posture: "interactive" | "voice";
+        readonly requestPermission?: (request: PermissionRequest) => Promise<PermissionDecision>;
+        readonly isCurrent: () => boolean;
+        readonly connectedPrincipals: () => readonly string[];
+    }
   GoogleOperation (packages/common/src/google/catalog.ts)
     export type GoogleOperation = GmailOperation;
   GooglePolicy (packages/common/src/google/policy.ts)
@@ -2756,6 +2773,7 @@ signatures (every public export and the types it is made of)
         readonly governedTurns?: import("../brain/governed-turn.js").GovernedTurns;
         readonly googleOwner?: (principal: Principal) => boolean;
         readonly googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+        readonly googleNoteGuard?: import("../google/note-guard.js").GoogleNoteGuard;
         readonly maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
         readonly cliProviderOrigins?: ReadonlyMap<string, readonly string[]>;
         readonly askUserFormLimits: AskUserFormLimits;
@@ -2776,6 +2794,7 @@ signatures (every public export and the types it is made of)
         governedTurns?: import("../brain/governed-turn.js").GovernedTurns;
         googleOwner?: (principal: Principal) => boolean;
         googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
+        googleNoteGuard?: import("../google/note-guard.js").GoogleNoteGuard;
         maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;
         brainPath?: string;
         askUserFormLimits?: Partial<AskUserFormLimits>;

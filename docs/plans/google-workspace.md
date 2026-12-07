@@ -784,8 +784,10 @@ confirmation for that recipient and account, an interactive owner sees a
 warning naming the recipient, and can confirm and proceed on that first call.
 An unattended result, voice included, is withheld until a confirmation exists
 (#5127). A brain write that overlaps a Google content result beyond the
-threshold asks on a card that says the full text will be committed and pushed
-and that disconnect cannot remove it (#5126).
+threshold (40 normalised words in a row, §10) asks on a card that says the
+full text will be committed and pushed and that disconnect cannot remove it
+(#5126). Voice never grants it, and a turn no owner can see is refused rather
+than asked.
 
 **Journal.** Every Google call with its effect class. Irreversible calls sit with
 the outward receipts; reversible calls show Undo once undo ships and while the
@@ -929,7 +931,7 @@ the 2026-11-30 plan's defaults, open in §14.
 | Chats | Marked at the first Google tool result of either view. No clock expiry (*ruled*). On disconnect, deleted through the chat-deletion lifecycle unless the owner keeps it; a kept chat is never rewritten and still holds Google data (*ruled*). | #5124 |
 | Activity | Google tool inputs and outputs are not stored, only a byte count and a marker. Google tool spans are kept at most 30 days, whatever the retention setting says. | #5125 |
 | Governance events | Deleted with their chat, and on disconnect. | #5124 |
-| Notes | Owner content (*ruled*, L3): facts, a summary in the owner's words, short quotes, and an optional source line with the sender's display name, the date, the subject, `threadId`, the message `id` and `viewUrl` (*ruled*). A whole body only on the owner's explicit request and card approval, and it then stays in git history (*ruled*). Committed and pushed, so disconnect leaves them alone. | #5126 |
+| Notes | Owner content (*ruled*, L3): facts, a summary in the owner's words, short quotes, and an optional source line with the sender's display name, the date, the subject, `threadId`, the message `id` and `viewUrl` (*ruled*). A whole body only on the owner's explicit request and card approval, and it then stays in git history (*ruled*). Committed and pushed, so disconnect leaves them alone. The note rule's per-chat record of the results it checks against holds hashes only, and goes with the chat and on disconnect ("The note rule" below). | #5126 |
 | Inverses and snapshots | Expire after 7 days, pruned hourly. Deleted on disconnect. | #5128 |
 | Allowances, locks, handles, label and cursor caches | Deleted on disconnect. | #5124, #5128, #4568 |
 | Common ledger | No expiry. Deleted per account on disconnect. | #5128 |
@@ -939,6 +941,57 @@ the 2026-11-30 plan's defaults, open in §14.
 | Provider copies, backups, exports, note history | Out of brain-kit's reach. Disclosed, and listed by disconnect. | #5124, #4219 |
 | Test fixtures | Hand-written from the public reference with Odysseus data, never recorded from a live call. | #4205 |
 | Spike artefacts | Deleted before access is revoked, and within 30 days in any case (*ruled*). | #5122 |
+
+### The note rule
+
+The note rule (#5126; `createGoogleNoteGuard`,
+`packages/ui-server/src/google/note-guard.ts`) holds a note to owner content.
+Each Gmail result keeps, for its chat in `ui.db`, the hashes of the Gmail ids
+it returned and, for a `content` result, a content mark and the hash of every
+run of 40 consecutive normalised words of each message body. No text is kept.
+In a chat with a content mark, every write that would put text into the brain
+is checked on both backends: a native write, edit or notebook edit, a brain
+write tool, a server application and a shell command. A chat with no content
+result writes as before.
+
+- **The threshold is 40 normalised words in a row** shared with one result's
+  body (`GOOGLE_NOTE_RUN_WORDS`). An English sentence runs 15 to 20 words, so
+  a quote of a sentence or two stays under it, and a copied paragraph, let
+  alone a whole mail, does not. Bodies carry their quoted history (up to 195
+  quoted lines in one message the spike read), and quote markers and line
+  breaks normalise away, so a paragraph copied from the quoted history counts
+  as a copy of that mail too. A mail shorter than 40 words can be copied
+  whole: it is no longer than a short quote.
+- **Over it**, the owner's card asks on an interactive turn while one of the
+  owner's screens is connected; allowing writes that one call as it is, and a
+  later write asks again. Declined or unanswered, voice, a turn no owner can
+  see and a shell command (which a card cannot show) refuse with the
+  guidance: facts, a summary, quotes under 40 words, and the source line.
+- **Never in a note, even on request:** raw message headers, Gmail's metadata
+  fields by name (`labelIds`, `historyId`, `internalDate`, `attachmentIds`),
+  user label ids, and a Gmail id from the chat's results anywhere but the
+  source line. These refuse with no card.
+- **The source line**, at the end of the note:
+  `Source: Gmail, <sender's display name>, <YYYY-MM-DD>, "<subject>", thread <threadId>, message <message id>`,
+  each field but the thread optional, and Gmail's web link after it. A web
+  link that holds an address (a draft's does, §8) is left out, as is an
+  address in place of the display name. The host's Gmail payloads carry no
+  `viewUrl` today, so the model can fill that field only once a result
+  carries one.
+- **Normalisation** decodes JSON escapes, HTML character references and tags
+  and percent-encoding, folds compatibility forms, drops invisible
+  characters and case, and splits words on everything else, so the obvious
+  re-encodings of a copy still match.
+- **Residual risks.** The check sees one write at a time, its fields in
+  order (a capture's title and content, a multi-edit's edits, a staged
+  change's files), so a copy split across them still counts. It misses a copy
+  split over several writes or edits, each under 40 words in a row; a copy
+  with a word slipped in every 39 words or fewer; a paraphrase or a
+  translation; base64, hex, rot13, quoted-printable or look-alike letters; a
+  Gmail id shorter than eight hex digits or split apart; and a shell command
+  that assembles the text at run time (a script it wrote earlier, a file
+  outside the brain). Each needs the model to work around a rule it was told,
+  and each still leaves the note in the owner's brain, where they can see it.
 
 ## 11. Testing
 
@@ -1190,8 +1243,8 @@ reads under the search, skips the read for a hit that lists its whole thread
   disconnect, except the chats the owner keeps and a note body the owner
   approved; Google Technical Information kept at most 30 days.
 - **A `viewUrl` that holds an address on a note's source line.** A draft's
-  `viewUrl` contains an address (§8). Open in #5126. *Proposed default: omit an
-  address-bearing `viewUrl` until ruled; keep `threadId` and the message `id`.*
+  `viewUrl` contains an address (§8). *Default, applied by #5126: an
+  address-bearing `viewUrl` is left out; `threadId` and the message `id` stay.*
 - **Google's approval on a terminal.** *Default (#4208): the standalone CLI
   shows Google's choices on the controlling terminal and declines without one.*
 - **Account identity.** *Default (#4208): the `openid` and `email` scopes and a

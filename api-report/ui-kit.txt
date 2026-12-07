@@ -197,6 +197,9 @@ export "." (./src/index.ts)
   type GmailStructuredThread
   GmailThread
   type GmailThreadProps
+  type GoogleNoteBodyAnswer
+  GoogleNoteBodyCard
+  type GoogleNoteBodyCardProps
   type GoogleReadAnswer
   type GoogleReadAnsweredBy
   type GoogleReadAnsweredEntry
@@ -1926,6 +1929,18 @@ signatures (every public export and the types it is made of)
         view: "structured";
         messages: readonly GmailStructuredMessage[];
     };
+  GoogleNoteBodyAnswer (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export type GoogleNoteBodyAnswer = "write" | "decline";
+  GoogleNoteBodyCard (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export function GoogleNoteBodyCard(p: GoogleNoteBodyCardProps): import("react").JSX.Element;
+  GoogleNoteBodyCardProps (packages/ui-kit/src/google/GoogleNoteBodyCard.tsx)
+    export interface GoogleNoteBodyCardProps {
+        path: string | null;
+        words: number;
+        answer?: GoogleNoteBodyAnswer;
+        closed?: GoogleReadClosure;
+        onAnswer?: (answer: GoogleNoteBodyAnswer) => void;
+    }
   GoogleReadAnswer (packages/ui-kit/src/google/GoogleReadApprovalCard.tsx)
     export interface GoogleReadAnswer {
         choice: string;

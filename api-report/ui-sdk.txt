@@ -940,6 +940,12 @@ export "./client" (./src/client/index.ts)
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
   GOOGLE_ERROR_CODES
   GOOGLE_ERROR_SCHEMA
+  GOOGLE_NOTE_BODY_ALLOW
+  GOOGLE_NOTE_BODY_ANSWER_SCHEMA
+  GOOGLE_NOTE_BODY_SCHEMA
+  GOOGLE_NOTE_LIMITS
+  GOOGLE_NOTE_RUN_WORDS
+  GOOGLE_NOTE_SOURCE_LINE
   GOOGLE_PERMISSION_INPUT_SCHEMA
   GOOGLE_READ_ANSWERED_SCHEMA
   GOOGLE_READ_ANSWER_SCHEMA
@@ -1020,6 +1026,7 @@ export "./client" (./src/client/index.ts)
   type GmailTrashInput
   type GmailWriteToolName
   type GoogleErrorCode
+  type GoogleNoteBody
   type GooglePermissionInput
   type GoogleReadAnswered
   type GoogleReadApproval
@@ -2971,6 +2978,12 @@ export "./server" (./src/server/index.ts)
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
   GOOGLE_ERROR_CODES
   GOOGLE_ERROR_SCHEMA
+  GOOGLE_NOTE_BODY_ALLOW
+  GOOGLE_NOTE_BODY_ANSWER_SCHEMA
+  GOOGLE_NOTE_BODY_SCHEMA
+  GOOGLE_NOTE_LIMITS
+  GOOGLE_NOTE_RUN_WORDS
+  GOOGLE_NOTE_SOURCE_LINE
   GOOGLE_PERMISSION_INPUT_SCHEMA
   GOOGLE_READ_ANSWERED_SCHEMA
   GOOGLE_READ_ANSWER_SCHEMA
@@ -3053,6 +3066,7 @@ export "./server" (./src/server/index.ts)
   type GmailTrashInput
   type GmailWriteToolName
   type GoogleErrorCode
+  type GoogleNoteBody
   type GooglePermissionInput
   type GooglePermissionRequest
   type GoogleReadAnswered
@@ -3918,6 +3932,12 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA
   GOOGLE_ERROR_CODES
   GOOGLE_ERROR_SCHEMA
+  GOOGLE_NOTE_BODY_ALLOW
+  GOOGLE_NOTE_BODY_ANSWER_SCHEMA
+  GOOGLE_NOTE_BODY_SCHEMA
+  GOOGLE_NOTE_LIMITS
+  GOOGLE_NOTE_RUN_WORDS
+  GOOGLE_NOTE_SOURCE_LINE
   GOOGLE_PERMISSION_INPUT_SCHEMA
   GOOGLE_READ_ANSWERED_SCHEMA
   GOOGLE_READ_ANSWER_SCHEMA
@@ -3995,6 +4015,7 @@ export "./tool-contracts" (./src/tool-contracts/index.ts)
   type GmailTrashInput
   type GmailWriteToolName
   type GoogleErrorCode
+  type GoogleNoteBody
   type GooglePermissionInput
   type GoogleReadAnswered
   type GoogleReadApproval
@@ -7124,6 +7145,11 @@ signatures (every public export and the types it is made of)
         apify?(call: import("../tool-contracts/apify.js").ApifyToolCall): Promise<import("../tool-contracts/apify.js").ApifyToolResult>;
         github?(call: import("../tool-contracts/github.js").GithubToolCall): Promise<import("../tool-contracts/github.js").GithubToolResult>;
         google?(call: import("../tool-contracts/google.js").GoogleToolCall, sourceToolUseId?: string): Promise<import("../tool-contracts/google.js").GoogleToolResult>;
+        googleNoteRule?(write: {
+            toolUseId: string;
+            toolName: string;
+            input: unknown;
+        }): Promise<string | null>;
         readAttachment?(input: import("../tool-contracts/attachment.js").ReadAttachmentInput): Promise<import("../tool-contracts/attachment.js").AttachmentReadResult>;
         webAccess?(call: import("../tool-contracts/web.js").WebToolCall): Promise<import("../tool-contracts/web.js").WebToolEnvelope>;
     }
@@ -11488,6 +11514,26 @@ signatures (every public export and the types it is made of)
         message: z.ZodString;
         reason: z.ZodNullable<z.ZodString>;
     }, z.core.$strict>;
+  GOOGLE_NOTE_BODY_ALLOW (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_BODY_ALLOW: "WRITE_ONCE";
+  GOOGLE_NOTE_BODY_ANSWER_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_BODY_ANSWER_SCHEMA: z.ZodObject<{
+        choice: z.ZodLiteral<"WRITE_ONCE">;
+    }, z.core.$strict>;
+  GOOGLE_NOTE_BODY_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_BODY_SCHEMA: z.ZodObject<{
+        path: z.ZodNullable<z.ZodString>;
+        request: z.ZodLiteral<"note_body">;
+        words: z.ZodNumber;
+    }, z.core.$strict>;
+  GOOGLE_NOTE_LIMITS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_LIMITS: Readonly<{
+        pathChars: 1024;
+    }>;
+  GOOGLE_NOTE_RUN_WORDS (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_RUN_WORDS: 40;
+  GOOGLE_NOTE_SOURCE_LINE (packages/ui-sdk/src/tool-contracts/google.ts)
+    const GOOGLE_NOTE_SOURCE_LINE: "Source: Gmail, <sender's display name>, <YYYY-MM-DD>, \"<subject>\", thread <threadId>, message <message id>";
   GOOGLE_PERMISSION_INPUT_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_PERMISSION_INPUT_SCHEMA: z.ZodUnion<readonly [z.ZodObject<{
         arguments: z.ZodObject<{
@@ -11550,6 +11596,10 @@ signatures (every public export and the types it is made of)
             vendor: z.ZodNullable<z.ZodString>;
         }, z.core.$strict>;
         request: z.ZodLiteral<"training">;
+    }, z.core.$strict>, z.ZodObject<{
+        path: z.ZodNullable<z.ZodString>;
+        request: z.ZodLiteral<"note_body">;
+        words: z.ZodNumber;
     }, z.core.$strict>]>;
   GOOGLE_READ_ANSWERED_SCHEMA (packages/ui-sdk/src/tool-contracts/google.ts)
     const GOOGLE_READ_ANSWERED_SCHEMA: z.ZodObject<{
@@ -12768,8 +12818,10 @@ signatures (every public export and the types it is made of)
     export type GmailWriteToolName = Exclude<GmailToolName, GmailReadToolName>;
   GoogleErrorCode (packages/common/src/google/catalog.ts)
     export type GoogleErrorCode = typeof GOOGLE_ERROR_CODES[number];
+  GoogleNoteBody (packages/ui-sdk/src/tool-contracts/google.ts)
+    export type GoogleNoteBody = z.infer<typeof GOOGLE_NOTE_BODY_SCHEMA>;
   GooglePermissionInput (packages/ui-sdk/src/tool-contracts/google.ts)
-    export type GooglePermissionInput = GoogleReadApproval | GoogleTrainingWarning;
+    export type GooglePermissionInput = GoogleReadApproval | GoogleTrainingWarning | GoogleNoteBody;
   GooglePermissionRequest (packages/ui-sdk/src/server/backend.ts)
     export type GooglePermissionRequest = Omit<PermissionRequest, "kind" | "input"> & {
         kind: "google";

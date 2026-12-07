@@ -1,4 +1,4 @@
-import type { BackendBridge, BrainApplicationPolicy } from "@schlessera/brain-ui-sdk/server";
+import type { BackendBridge, BrainApplicationPolicy, BrainApplicationResult } from "@schlessera/brain-ui-sdk/server";
 import { createBrainApplication, readBrainApplicationBase, validatePlan } from "../../brain/application.js";
 import type { IndexBatch } from "../../brain/index-batch.js";
 import type { BridgeContext, BridgeSlice, MakeBridgeOptions } from "./context.js";
@@ -49,7 +49,16 @@ export function createApplication(ctx: BridgeContext, self: () => BackendBridge,
       return readBrainApplicationBase(root, path, maskGuard ? { guard: maskGuard, tool: toolName("brain_read_base") } : undefined);
     },
     // The application waits for holds itself, so its refusals are recorded.
-    applyBrain: input => afterHolds(() => {
+    applyBrain: input => afterHolds(async () => {
+      // The Google note rule (#5126), on the text this application would put into the brain, before anything else runs.
+      const operation = (input as { operation?: unknown }).operation;
+      const note = await self().googleNoteRule?.({ toolUseId: `application-${crypto.randomUUID()}`,
+        toolName: typeof operation === "string" && operation in operationTools ? operationTools[operation as keyof typeof operationTools] : "brain_application", input });
+      if (note) {
+        const refused: BrainApplicationResult = { ok: false, code: "google_note_rule", message: note, changes: [] };
+        recorder?.recordApplication?.(refused);
+        return refused;
+      }
       const execute = () => apply({ principalId, turnId, input });
       return host.inboxTools?.shares ? host.inboxTools.shares.apply(principalId, turnId, turn.sessionId ?? undefined, effectCurrent, input, execute) : execute();
     }, false),

@@ -1160,8 +1160,8 @@ confirmation routes are in [the HTTP component](http.md#google-training-confirma
 - The answer: `GOOGLE_TRAINING_PROCEED` (`"PROCEED"`) and
   `GOOGLE_TRAINING_ANSWER_SCHEMA`, strict `{ choice: "PROCEED" }`.
 - `GooglePermissionInput` (`GOOGLE_PERMISSION_INPUT_SCHEMA`): a
-  `GoogleReadApproval` or a `GoogleTrainingWarning`, every payload a `google`
-  card carries.
+  `GoogleReadApproval`, a `GoogleTrainingWarning` or, since #5126, a
+  `GoogleNoteBody`, every payload a `google` card carries.
 - `GoogleTrainingConfirmation` (`GOOGLE_TRAINING_CONFIRMATION_SCHEMA`): strict
   `{ id, recipient, account, confirmedAt }`, `confirmedAt` in epoch
   milliseconds.
@@ -1189,6 +1189,42 @@ gives the recipient.
 is a training warning draws `GoogleTrainingWarningCard`, and
 `ToolCall.googleAnswer.choice` (display only) is then `"PROCEED"` or
 `"DONT_SEND"`, which is never sent.
+
+## Google note rule (additive, #5126)
+
+`@schlessera/brain-ui-sdk/tool-contracts` adds, for
+[the note rule](mcp.md#the-note-rule-additive-5126) and its
+[card](wire.md#google-note-card-additive-5126):
+
+- `GOOGLE_NOTE_RUN_WORDS` (40): the longest verbatim run of normalised words a
+  write may share with one Google content result's body before the owner is
+  asked.
+- `GOOGLE_NOTE_SOURCE_LINE`: the source line's format, as the fixed system
+  brief states it.
+- `GOOGLE_NOTE_LIMITS` (`{ pathChars: 1024 }`).
+- `GoogleNoteBody` (`GOOGLE_NOTE_BODY_SCHEMA`): strict `{ request:
+  "note_body", path: string | null, words }`, `words` an integer of at least
+  `GOOGLE_NOTE_RUN_WORDS`.
+- The answer: `GOOGLE_NOTE_BODY_ALLOW` (`"WRITE_ONCE"`) and
+  `GOOGLE_NOTE_BODY_ANSWER_SCHEMA`, strict `{ choice: "WRITE_ONCE" }`.
+
+`GooglePermissionInput` now includes `GoogleNoteBody`.
+
+On the backend seam (`BackendBridge`, `packages/ui-sdk/src/server/backend.ts`),
+the optional `googleNoteRule(write: { toolUseId, toolName, input })` resolves
+null when the write may go on as given, or the refusal the model is told. A
+backend asks it before a native write, an edit or a shell command runs; a host
+without it leaves every write as before.
+
+`@schlessera/brain-ui-kit` exports `GoogleNoteBodyCard`
+(`GoogleNoteBodyCardProps`, `packages/ui-kit/src/google/GoogleNoteBodyCard.tsx`):
+a required `path` (string or null) and `words`, and optional `answer`
+(`GoogleNoteBodyAnswer`, `"write" | "decline"`), `closed`
+(`GoogleReadClosure`) and `onAnswer(answer)`.
+
+`@schlessera/brain-ui-react` adds no export name. A `google` card whose input
+is a note card draws `GoogleNoteBodyCard`, and `ToolCall.googleAnswer.choice`
+(display only) is then `"WRITE_ONCE"` or `"DONT_WRITE"`, which is never sent.
 
 ## Per-review line-comment counts (additive, 0.45.0, #4147)
 

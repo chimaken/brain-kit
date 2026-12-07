@@ -4268,3 +4268,33 @@ fixed notice `GOOGLE_RESULT_WITHHELD` (`packages/ui-server/src/ws/conversation.t
 instead; the result stays in the chat. Nothing here enters provider
 history; the warning and its answer are host cards like Google's read
 approvals.
+
+## Google note card (additive, #5126)
+
+Ruling 7 (Nov 30 Q12). A write that would put a mail from the chat into the
+brain word for word, 40 or more normalised words in a row
+([the note rule](mcp.md#the-note-rule-additive-5126)), raises a `google` card
+whose `input` is `GoogleNoteBody`:
+
+```ts
+{ request: "note_body", path: string | null, words: number }
+```
+
+`path` is where the write goes when it names a file (at most 1,024
+characters, else null), and `words` how many of its words repeat the mail
+(at least `GOOGLE_NOTE_RUN_WORDS`). The card carries no mail text; the write
+is the tool call named by its `sourceToolUseId`, and its `toolName` is that
+call's. The card's `toolUseId` starts `google-note-`; it is `rememberable:
+false` and never auto-allowed. It is raised only on an interactive turn of the
+owner's while one of the owner's clients is connected; voice, a lapsed turn
+and a turn with no owner's client get the refusal instead, and are never
+asked.
+
+Only a current Google owner answers it. Write it once is a `tool_approval`
+whose `updatedInput` is exactly `{ choice: "WRITE_ONCE" }`
+(`GOOGLE_NOTE_BODY_ANSWER_SCHEMA`), with no `forSession` and no `always`; Don't
+write is a `tool_denial`. Any other reply, and any voice-attributed grant,
+leaves the card pending, returns a resolution when supported and redelivers
+it. Write it once lets that one call run with the input it was asked about; a
+later write asks again. Nothing here enters provider history: the model sees
+only the call's result or its refusal.

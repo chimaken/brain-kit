@@ -752,6 +752,37 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     expect(approvalOutcome(tool, TRAINING_ID, true, undefined, undefined, { choice: "PROCEED", forSession: true }).frame).toBeNull();
   });
 
+  // #5126: Brain's note card arrives as a `google` card with `request: "note_body"`. It answers Write it once
+  // (`tool_approval` with exactly `{ choice: "WRITE_ONCE" }`) or Don't write (`tool_denial`), from the transcript
+  // and the step's drill-in alike, and the transcript's card settles to one line saying which.
+  test("Brain's note card answers Write it once or Don't write, and settles to one line (#5126)", () => {
+    const NOTE = { request: "note_body", path: "notes/voyage-to-pylos.md", words: 112 };
+    const NOTE_ID = "google-note-loom";
+    for (const [name, frame, line] of [
+      ["Write it once: this whole mail goes into the note", { type: "tool_approval", toolUseId: NOTE_ID, turnId: "turn-ithaca", updatedInput: { choice: "WRITE_ONCE" }, channel: "card" },
+        "Written · Whole mail · notes/voyage-to-pylos.md"],
+      ["Don't write, nothing enters your brain", { type: "tool_denial", toolUseId: NOTE_ID, turnId: "turn-ithaca", message: "Denied by user", channel: "card" },
+        "Not written · Whole mail · notes/voyage-to-pylos.md"],
+    ] as const) for (const location of ["main", "subagent"] as const) {
+      const card = subagentCard(location);
+      try {
+        card.raise(NOTE_ID, "step-loom", NOTE);
+        expect(card.view.container.querySelectorAll("[data-google-note-card]"), `NOTE_CARD_DRAWN ${location}`).toHaveLength(1);
+        expect(card.view.container.querySelectorAll("[data-google-read-approval], [data-google-training-warning]"), "it is not drawn as another Google card").toHaveLength(0);
+        fireEvent.click(card.view.getByRole("button", { name }));
+        expect(card.sent(), `NOTE_FRAME ${location} ${name}`).toEqual([frame]);
+        if (location === "main") expect(card.view.container.querySelector("[data-google-note-line]")?.textContent, `NOTE_ANSWERED_LINE ${name}`).toBe(line);
+      } finally { card.done(); }
+    }
+    // The Actions pane builds the same frame, and nothing for a value the note card does not offer.
+    const tool = { id: NOTE_ID, name: "Write", input: NOTE, inputJson: JSON.stringify(NOTE), status: "pending_approval",
+      approvalKind: "google", approvalTurnId: "turn-ithaca" } as unknown as ToolCall;
+    expect(approvalOutcome(tool, NOTE_ID, true, undefined, undefined, { choice: "WRITE_ONCE" }).frame, "NOTE_ACTIONS_FRAME")
+      .toEqual({ type: "tool_approval", toolUseId: NOTE_ID, updatedInput: { choice: "WRITE_ONCE" }, turnId: "turn-ithaca", channel: "card" });
+    expect(approvalOutcome(tool, NOTE_ID, true, undefined, undefined, { choice: "PROCEED" }).frame, "NOTE_ACTIONS_REFUSES_OTHER_VALUES").toBeNull();
+    expect(approvalOutcome(tool, NOTE_ID, true, undefined, undefined, { choice: "WRITE_ONCE", forSession: true }).frame).toBeNull();
+  });
+
   test("a Google read raised during a subagent step is answerable in its drill-in (#5288)", () => {
     const card = subagentCard("subagent");
     try {
