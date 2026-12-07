@@ -674,6 +674,35 @@ test("an unreadable ignored directory permits formatting independent sources", (
   }
 });
 
+test("a search-only ignored directory exposes its fixture link for protection", () => {
+  const dir = fixtureRepo();
+  const target = "packages/core/src/ithaca.ts";
+  const independent = "packages/core/src/troy.ts";
+  const parent = "tmp/voyage";
+  const fixtures = `${parent}/fixtures`;
+  const alias = `${fixtures}/odysseus.ts`;
+  const input = "export const   port='Ithaca';\n";
+  mkdirSync(join(dir, fixtures), { recursive: true });
+  writeFileSync(join(dir, ".gitignore"), "/tmp/\n");
+  writeFileSync(join(dir, target), input);
+  writeFileSync(join(dir, independent), "export const   port='Troy';\n");
+  symlinkSync(relative(fixtures, target), join(dir, alias), "file");
+  git(dir, ["add", "--", target, independent]);
+  expect(git(dir, ["check-ignore", "--", alias], { trim: true })).toBe(alias);
+
+  chmodSync(join(dir, parent), 0o100);
+  try {
+    const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+    expect(
+      { status, contents: readFileSync(join(dir, alias), "utf8") },
+      "SEARCH_ONLY_DIRECTORY_FIXTURE_INTACT",
+    ).toEqual({ status: 1, contents: input });
+    expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
+  } finally {
+    chmodSync(join(dir, parent), 0o755);
+  }
+});
+
 test("an unsearchable fixture directory protects its linked source", () => {
   const dir = fixtureRepo();
   const target = "packages/core/src/ithaca.ts";

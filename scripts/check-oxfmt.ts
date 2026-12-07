@@ -206,6 +206,31 @@ function realpathIfResolved(path: string): string | undefined {
   }
 }
 
+type AliasScanEntry = [name: string, entry: Pick<Dirent, "isDirectory" | "isSymbolicLink">];
+
+function permissionDenied(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === "EACCES" || code === "EPERM";
+}
+
+function entriesForAliasScan(directory: string, inFixture: boolean): AliasScanEntry[] {
+  try {
+    return readdirSync(directory, { withFileTypes: true }).map((entry) => [entry.name, entry]);
+  } catch (error) {
+    if (inFixture || !permissionDenied(error)) throw error;
+  }
+
+  // An ordinary directory may permit search even when it denies listing.
+  // Probe the known fixture name. Git-listed paths are checked separately.
+  try {
+    const fixture = lstatSync(join(directory, "fixtures"), { throwIfNoEntry: false });
+    return fixture ? [["fixtures", fixture]] : [];
+  } catch (error) {
+    if (permissionDenied(error)) return [];
+    throw error;
+  }
+}
+
 function reverseAliasCandidates(root: string): string[] {
   const paths = new Set(listTree(root, { includeLinks: () => true }));
   const pending = [{ directory: "", resolved: root, inFixture: false }];
@@ -218,22 +243,12 @@ function reverseAliasCandidates(root: string): string[] {
     const seen = inFixture ? seenFixtures : seenDirectories;
     if (seen.has(resolved)) continue;
     seen.add(resolved);
-    let entries: Dirent[];
-    try {
-      entries = readdirSync(resolved, { withFileTypes: true });
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      // The listed paths are inspected separately. An opaque ordinary
-      // directory adds no fixture paths to that listing.
-      if (!inFixture && (code === "EACCES" || code === "EPERM")) continue;
-      throw error;
-    }
-    for (const entry of entries) {
-      if (entry.name === ".git") continue;
-      const file = join(directory, entry.name);
-      const fixture = inFixture || entry.name === "fixtures";
+    for (const [name, entry] of entriesForAliasScan(resolved, inFixture)) {
+      if (name === ".git") continue;
+      const file = join(directory, name);
+      const fixture = inFixture || name === "fixtures";
       if (fixture) paths.add(file);
-      const path = join(resolved, entry.name);
+      const path = join(resolved, name);
       if (entry.isDirectory()) {
         pending.push({ directory: file, resolved: path, inFixture: fixture });
       } else if (entry.isSymbolicLink()) {
