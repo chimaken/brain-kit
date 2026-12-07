@@ -25,6 +25,7 @@ import { linkToolView } from "./renderers/payload-cache.js";
 import { useShallow } from "zustand/react/shallow";
 import { ToolPermissionCard } from "./tool-permission-card.js";
 import { ToolRendererBoundary } from "./tool-renderer-boundary.js";
+import { RefusedPressFocus } from "../../lib/refused-press-focus.js";
 import { useActivityStore, spanForTool, childSpans } from "../../stores/activity-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { useNow } from "../../hooks/use-now.js";
@@ -242,12 +243,16 @@ const ToolCallEntry = memo(function ToolCallEntry(props: EntryProps) {
     prevStatus.current = toolCall.status;
   }, [toolCall.status]);
 
+  // The row owns focus recovery for its approval card (#5579): when the host makes a read card a
+  // mail card or the reverse, the row draws another component, and only the row outlives the swap.
   return (
-    <ToolRendererBoundary toolCall={toolCall}>
-      {(failed) => (
-        <ToolCallEntryView {...props} fallback={failed} expanded={expanded} setExpanded={setExpanded} />
-      )}
-    </ToolRendererBoundary>
+    <RefusedPressFocus>
+      <ToolRendererBoundary toolCall={toolCall}>
+        {(failed) => (
+          <ToolCallEntryView {...props} fallback={failed} expanded={expanded} setExpanded={setExpanded} />
+        )}
+      </ToolRendererBoundary>
+    </RefusedPressFocus>
   );
 });
 

@@ -7,7 +7,7 @@ import { awaitsDecision, offersAlwaysAllow, useChatStore, type ToolCall } from "
 import { useUIStore } from "../../stores/ui-store.js";
 import { useFinePointer } from "../../hooks/use-fine-pointer.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
-import { useRefusedPressFocus } from "../../lib/refused-press-focus.js";
+import { RefusedPressFocus, useRefusedPressFocus } from "../../lib/refused-press-focus.js";
 import { GENERIC_RENDERER, registerBuiltinRenderers } from "./renderers/index.js";
 import type { ToolRenderer } from "@schlessera/brain-ui-sdk/client";
 import { effectOf, getToolLabel, PlainInputView } from "./tool-views.js";
@@ -16,13 +16,25 @@ import { APIFY_APPROVAL_TOOLS, apifyApprovalTarget } from "./renderers/apify-too
 import { githubApproval } from "./renderers/github-tools.js";
 import { GoogleReadApproval, isGoogleReadRequest, type ApprovalHandler } from "./google-read-approval.js";
 
-export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: forced }: {
+type ToolPermissionCardProps = {
   toolCall: ToolCall;
   onApproval?: ApprovalHandler;
   backendId?: string;
   /** Skip resolution: the timeline row's boundary caught this tool's renderer throwing. */
   renderer?: ToolRenderer;
-}) {
+};
+
+/**
+ * A pending tool's approval card. It owns focus recovery for whatever card it
+ * draws (#5579): a Google read is drawn by `GoogleReadApproval`, which takes
+ * this card's place when the host makes the request a read, and the reverse.
+ * Inside the timeline the row owns it instead (`RefusedPressFocus` defers).
+ */
+export function ToolPermissionCard(props: ToolPermissionCardProps) {
+  return <RefusedPressFocus><PermissionCard {...props} /></RefusedPressFocus>;
+}
+
+function PermissionCard({ toolCall, onApproval, backendId, renderer: forced }: ToolPermissionCardProps) {
   const root = useBrainUiRoot();
   const activeBackend = useChatStore(s => (s.activeSessionId ? s.backendIds[s.activeSessionId] : undefined) ?? "claude");
   const keys = useUIStore(s => s.singleKeyShortcuts);

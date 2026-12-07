@@ -825,3 +825,104 @@ describe("the chat's network cards answer only the request they drew (#5560)", (
     }
   });
 });
+
+describe("#5579: the network stack prints the allow `a` makes, and a grant's Revoke takes Enter and Space once per press", () => {
+  /** A fine pointer for one test, so the stack prints its keys; undone by the returned call. */
+  function finePointer(): () => void {
+    const descriptor = Object.getOwnPropertyDescriptor(window, "matchMedia");
+    Object.defineProperty(window, "matchMedia", { configurable: true, value: (query: string) => ({
+      matches: query === "(any-pointer: fine)", media: query, addEventListener() {}, removeEventListener() {},
+    }) });
+    return () => { if (descriptor) Object.defineProperty(window, "matchMedia", descriptor); else Reflect.deleteProperty(window, "matchMedia"); };
+  }
+
+  /** The open chat with one pending request per origin, each offering `scopes`, drawn in its stack with keys printed. */
+  function offered(scopes: readonly NetworkApprovalOffer["scopes"][number][], hosts: string[] = ["ithaca.example"]) {
+    const root = createBrainUiRoot({ storage: null });
+    const sent: ClientMessage[] = [];
+    const chat = root.stores.chat.getState();
+    chat.setActiveSession("ithaca");
+    chat.startAssistantMessage("ithaca", "turn-1");
+    root.stores.ui.getState().setSingleKeyShortcuts(true);
+    hosts.forEach((host, i) => root.stores.chat.getState().requestToolApproval("ithaca", `net-${i + 1}`, "Network", { host, port: 443, method: "GET", protocol: "https:" },
+      `Allow ${host}?`, "command", false, "turn-1", undefined, { origin: `https://${host}:443`, revision: "rev-1", network: offer(host, { scopes: [...scopes] }) }));
+    const view = render(
+      <BrainUiProvider root={root}>
+        <ChatApprovalStack send={(msg) => { sent.push(msg); return true; }} armingMs={0} />
+      </BrainUiProvider>
+    );
+    /** The buttons whose label ends in the printed `a`, by accessible name. */
+    const printedA = () => view.getAllByRole("button").filter((b) => (b.textContent ?? "").endsWith(" a")).map((b) => b.getAttribute("aria-label"));
+    const group = (host: string) => view.container.querySelector<HTMLElement>(`[data-network-approval-group="https://${host}:443"]`)!;
+    return { root, sent, view, printedA, group };
+  }
+
+  const approval = (networkScope?: "once" | "origin" | "session"): ClientMessage =>
+    ({ type: "tool_approval", toolUseId: "net-1", turnId: "turn-1", revision: "rev-1", ...(networkScope ? { networkScope } : {}), channel: "card" });
+
+  test.each([
+    [["once", "origin", "session"], "Allow once for ithaca.example", "once"],
+    [["origin", "session"], "Allow ithaca.example for this chat", "origin"],
+    [["origin"], "Allow ithaca.example for this chat", "origin"],
+    [["session"], "Allow all sites for this chat", "session"],
+    [[], "Allow ithaca.example", undefined],
+  ] as const)("offering %p, the stack prints `a` on %p, and `a` makes that choice", (scopes, printed, scope) => {
+    const restore = finePointer();
+    const { root, sent, printedA, group } = offered(scopes);
+    try {
+      expect(printedA(), "NETWORK_STACK_PRINTS_A_ON_ITS_CHOICE").toEqual([printed]);
+      fireEvent.keyDown(group("ithaca.example"), { key: "a" });
+      expect(sent, "NETWORK_STACK_A_MAKES_PRINTED_CHOICE").toEqual([approval(scope)]);
+    } finally {
+      root.dispose();
+      restore();
+    }
+  });
+
+  test("a card whose only allow the stack's Allow all bar holds prints no `a`, and `a` on it allows nothing", () => {
+    const restore = finePointer();
+    const { root, sent, view, printedA, group } = offered(["session"], ["ithaca.example", "pylos.example"]);
+    try {
+      expect(view.getByText("Allow all 2 sites for this chat"), "the aggregate bar holds the session choice").toBeTruthy();
+      expect(printedA(), "NETWORK_STACK_NO_A_WITHOUT_DRAWN_ALLOW").toEqual([]);
+      fireEvent.keyDown(group("ithaca.example"), { key: "a" });
+      expect(sent, "NETWORK_STACK_A_ONLY_WHEN_PRINTED").toEqual([]);
+      fireEvent.keyDown(group("ithaca.example"), { key: "d" });
+      expect(sent.map((frame) => frame.type), "the card's d still denies").toEqual(["tool_denial"]);
+    } finally {
+      root.dispose();
+      restore();
+    }
+  });
+
+  test.each([["Enter", "Enter"], ["Space", " "]] as const)("%s held down, or pressed inside a composition, on a grant's Revoke revokes nothing; a fresh one revokes once", async (_name, key) => {
+    const revokes: string[] = [];
+    const root = createBrainUiRoot({
+      storage: null,
+      request: async (url, init) => {
+        if (init?.method === "DELETE") {
+          revokes.push(url);
+          return Response.json({ revoked: true, grantId: "ng_1" });
+        }
+        return Response.json({ sessionId: "ithaca", grants: [{ grantId: "ng_1", scope: "origin", origin: "https://ithaca.example:443", host: "ithaca.example", port: 443,
+          scheme: "https", transport: "http", grantedClasses: ["web_fetch"], suspended: false, createdAt: 1 }] });
+      },
+    });
+    root.stores.chat.getState().setActiveSession("ithaca");
+    try {
+      const view = render(<BrainUiProvider root={root}><NetworkGrantsBar /></BrainUiProvider>);
+      await act(async () => { await Bun.sleep(20); });
+      const revoke = view.getByRole("button", { name: "Revoke network grant for ithaca.example" });
+      act(() => revoke.focus());
+      fireEvent.keyDown(revoke, { key, repeat: true });
+      fireEvent.keyDown(revoke, { key, isComposing: true });
+      await act(async () => { await Bun.sleep(20); });
+      expect(revokes, "GRANTS_BAR_HELD_OR_COMPOSING_REVOKES_NOTHING").toEqual([]);
+      fireEvent.keyDown(revoke, { key });
+      await act(async () => { await Bun.sleep(20); });
+      expect(revokes.map((url) => url.replace(/^.*\/sessions\//, "/sessions/")), "GRANTS_BAR_FRESH_KEY_REVOKES_ONCE").toEqual(["/sessions/ithaca/network-grants/ng_1"]);
+    } finally {
+      root.dispose();
+    }
+  });
+});
