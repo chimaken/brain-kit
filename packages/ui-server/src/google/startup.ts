@@ -5,7 +5,8 @@ import type { createGoogleStateWrites } from "./state-writes.js";
  * clears send locks, settles every modify a stopped process left (#5520), then
  * prunes expired inverses, all before writes are ready: no write of this
  * process can have a row the settlement touches, and an expired one is
- * settled before it is removed. */
+ * settled before the prune, which keeps it (#5577). The host log gets one line
+ * with the count settled, when there is one. */
 export async function initializeGoogleWrites(state: ReturnType<typeof createGoogleStateWrites>, report: (message: string) => void, clearOldAllowances: () => Promise<void> = async () => {}) {
   let ready = false, closed = false, delay = 1_000;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -13,7 +14,11 @@ export async function initializeGoogleWrites(state: ReturnType<typeof createGoog
     try {
       await clearOldAllowances();
       await state.clearSendLocksAtHostStart();
-      await state.settleInterruptedInversesAtHostStart();
+      const settled = await state.settleInterruptedInversesAtHostStart();
+      if (settled > 0) {
+        try { report(`Google writes: host start settled ${settled} interrupted Gmail ${settled === 1 ? "modify" : "modifies"} as unknown.`); }
+        catch { /* Logging cannot stop boot/recovery. */ }
+      }
       await state.pruneExpiredInverses(Date.now());
       ready = !closed;
     } catch (cause) {

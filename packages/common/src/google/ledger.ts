@@ -19,6 +19,12 @@ export interface GoogleApprovalScope { principal_id: string; brain_id: string; a
 export interface GoogleApproval extends GoogleApprovalScope {
   id: string; operation: GoogleOperation; entity: string; approved_at: number;
 }
+/**
+ * A standalone write's inverse. None executes once `expires_at` has passed,
+ * whatever its state; undo (#4217) refuses it. An `unknown` one is kept past
+ * its expiry as the record of what may have changed (#5577), until the
+ * account's Google data is purged.
+ */
 export interface GoogleStandaloneInverse {
   id: string; brain_id: string; account_identity: string; operation: "gmail.modify" | "gmail.draft.save";
   inverse: Record<string, unknown>; precondition: Record<string, unknown>; created_at: number; expires_at: number;
@@ -87,8 +93,8 @@ export interface GoogleLedger {
    * (#5520): it becomes unknown, its inverse limited to the recorded messages
    * and every other planned message reported unknown, one with no recorded
    * call included, whose first call may have run. Nothing is run again. An
-   * expired one is settled too, before `prepareStandalone` removes it.
-   * Returns how many settled.
+   * expired one is settled too, before `prepareStandalone` removes the
+   * expired inverses, which keeps it (#5577). Returns how many settled.
    */
   settleInterruptedStandalone(): number;
   list(brainId: string, principalId?: string): GoogleApproval[];
@@ -215,7 +221,8 @@ export function openGoogleLedger(path: string): GoogleLedger {
       z.enum(["gmail.modify", "gmail.draft.save"]).parse(inverse.operation);
       if (!Number.isSafeInteger(inverse.created_at) || inverse.expires_at <= inverse.created_at || inverse.expires_at > inverse.created_at + 604_800_000)
         throw new Error("Invalid standalone inverse lifetime");
-      db.query("DELETE FROM standalone_inverses WHERE expires_at<=?").run(inverse.created_at);
+      // An unknown inverse is the record that a change may have happened: expiry ends only its undo (#5577).
+      db.query("DELETE FROM standalone_inverses WHERE expires_at<=? AND state<>'unknown'").run(inverse.created_at);
       db.query("INSERT INTO standalone_inverses VALUES(?,?,?,?,'prepared',?,?,?,?)").run(inverse.id, inverse.brain_id, inverse.account_identity,
         inverse.operation, JSON.stringify(inverse.inverse), JSON.stringify(inverse.precondition), inverse.created_at, inverse.expires_at);
     }).immediate()),

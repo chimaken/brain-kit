@@ -1691,10 +1691,22 @@ died in, one with no recorded message included, is settled by the next write
 that takes the lock, before that write records its own inverse and before
 expired inverses are removed. Its inverse becomes `unknown`, limited to the
 recorded messages, with every other message it was to change in
-`unknown_message_ids`, and nothing runs again. A write that dispatched but
-whose ledger or inverse is gone when it settles never succeeds: it refuses
-`unavailable/recording_unavailable`, saying Gmail made the change and its
-undo record is missing (with `partial` for a modify that stopped). When the failed call may have
+`unknown_message_ids`, and nothing runs again; the write prints one line to
+stderr with the number it settled. An inverse expires seven days after its
+write, and the next write removes expired ones, except an `unknown` one: it
+is kept as the record of what may have changed, until disconnect purges the
+account's Google data (#5128). Past its expiry no inverse executes, whatever
+its state; undo refuses it (#4217). A write that dispatched but whose ledger
+or inverse is gone when it settles never succeeds (#5577). A change Google
+confirmed, or a modify that confirmed messages before a call Google refused,
+refuses `unavailable/recording_unavailable`, saying Gmail made the change (or
+part of it) and its undo record is missing, with `partial` for a modify that
+stopped. Any other write keeps its own refusal, `outcome_unknown` and its
+reason included, with its `partial` or unverified `draft_id`; its message
+adds that its record could not be kept and says Gmail made part of the change
+only when `changed_message_ids` is not empty. A modify whose messages already
+held the change sent nothing, and refuses `recording_unavailable` without
+claiming one. When the failed call may have
 run (a tool error, a timeout or a result it cannot read), the refusal is
 `outcome_unknown`, its reason kept, and that message is in
 `unknown_message_ids`, as on the host. A modify whose messages already hold

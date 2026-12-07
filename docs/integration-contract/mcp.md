@@ -2319,9 +2319,16 @@ reference.
   and before expired inverses are pruned, makes that inverse `unknown`,
   limited to the messages recorded as changed, with every other message it
   was to change in `unknown_message_ids`, even when none was recorded (its
-  first call may have run), and runs nothing again. If the record itself
+  first call may have run), and runs nothing again; the host log gets one
+  line with the number it settled. If the record itself
   fails, the modify stops before its next call with
   `unavailable/state_unavailable` and the same `partial`.
+- **Inverse lifetime (#5577).** An inverse expires seven days after its
+  write, and host start prunes expired ones, except an `unknown` one (a
+  modify whose outcome is unknown, an unverified draft): it is kept as the
+  record of what may have changed, until its chat is deleted or disconnect
+  purges the account's Google data (#5124, #5128). Past its expiry no inverse
+  executes, whatever its state; undo refuses it (#4217).
 - **Create and reply.** Both call `create_draft`, and the card's `message`
   is exactly what the host composes and sends. A reply sends
   `replyToMessageId`, with To, Cc and the `Re:` subject composed from the

@@ -194,26 +194,29 @@ test("host start settles every modify a stopped host left, one killed at its fir
     .toEqual([["unknown", { kind: "gmail.modify", changes: [], unknown_message_ids: [HALL, LOOM] }]]);
 });
 
-test("host start settles an expired orphaned modify before it prunes expired inverses (#5520)", async () => {
-  let atKill: Uint8Array | undefined;
-  const f: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "update_message_labels" && !atKill) atKill = f.db.serialize(); } });
-  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM], remove_label_ids: ["INBOX"] } })).toMatchObject({ ok: true });
+test("host start settles an expired orphaned modify unknown and keeps it past its expiry, with its recorded changes and unknown messages, and logs the count (#5520, #5577)", async () => {
+  // The kill: the database as committed when Google receives the third call, the first two recorded as changed.
+  let calls = 0, atKill: Uint8Array | undefined;
+  const f: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "update_message_labels" && ++calls === 3) atKill = f.db.serialize(); } });
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM, SWINE], remove_label_ids: ["INBOX"] } })).toMatchObject({ ok: true });
   // The host stays down past the inverse's seven days.
   const db = Database.deserialize(atKill!);
   cleanup.push(() => db.close());
   const day = 86_400_000, now = Date.now();
   db.query("UPDATE google_inverses SET created_at=?, expires_at=?").run(now - 8 * day, now - day);
   const state = createGoogleStateWrites(db);
-  const settled: number[] = [];
+  const settled: number[] = [], log: string[] = [];
   const startup = await initializeGoogleWrites({ ...state, settleInterruptedInversesAtHostStart: async () => {
     const count = await state.settleInterruptedInversesAtHostStart();
     settled.push(count);
     return count;
-  } }, () => {});
+  } }, message => { log.push(message); });
   cleanup.unshift(() => startup.close());
   expect(settled, "HOST_START_SETTLES_EXPIRED_ORPHAN").toEqual([1]);
-  // Its seven days are over, so the prune then removes the settled row.
-  expect([startup.ready(), inverses(db)], "HOST_START_PRUNES_AFTER_SETTLING").toEqual([true, []]);
+  // Its seven days are over, so it can no longer be undone, but the record of what may have changed outlives the prune.
+  expect([startup.ready(), inverses(db).map(row => [row.state, row.inverse])], "HOST_EXPIRED_UNKNOWN_KEPT")
+    .toEqual([true, [["unknown", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [SWINE] }]]]);
+  expect(log, "HOST_SETTLEMENT_LOGGED").toEqual(["Google writes: host start settled 1 interrupted Gmail modify as unknown."]);
 });
 
 test("host start's settlement never touches a write of this process: a write while a retried settlement runs refuses before any state (#5520)", async () => {

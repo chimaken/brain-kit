@@ -18,7 +18,10 @@ export type GoogleSendLock = z.infer<typeof sendLockSchema>;
 /** Storage envelope only. Operation implementations construct and validate concrete
  * inverse/precondition objects. A prepared record never executes, and no unknown one
  * executes what was prepared: an unknown modify keeps only the inverse of the calls
- * it recorded as changed, with the rest in `unknown_message_ids` (#5520). */
+ * it recorded as changed, with the rest in `unknown_message_ids` (#5520). No record
+ * executes once its `expires_at` has passed, whatever its state; undo (#4217) refuses
+ * it. An unknown one is kept past its expiry as the record of what may have changed
+ * (#5577), until its chat is deleted or the account's Google data is purged. */
 const inverseSchema = z.strictObject({ ...scope, inverseId: z.string().min(1).max(128), callId: z.string().min(1).max(128),
   accountIdentity: id, operation: z.enum(GOOGLE_OPERATIONS),
   inverse: z.record(z.string(), z.unknown()), precondition: z.record(z.string(), z.unknown()),
@@ -136,8 +139,9 @@ export function setup(db: Database) {
      * process left (#5520). It becomes unknown, its inverse limited to the
      * recorded messages and every other planned message reported unknown,
      * one with no recorded call included, whose first call may have run.
-     * Nothing is run again. Expired rows are settled too, before the prune.
-     * Like send-lock cleanup, it covers retired chats too.
+     * Nothing is run again. Expired rows are settled too, before the prune,
+     * which keeps them (#5577). Like send-lock cleanup, it covers retired
+     * chats too. Returns how many settled.
      */
     settleInterruptedInversesAtHostStart: (): number => db.transaction(() => {
       const rows = db.query(`SELECT session_id,inverse_id,inverse_json FROM google_inverses WHERE state='prepared' AND operation='gmail.modify'`)
@@ -178,8 +182,9 @@ export function setup(db: Database) {
     }).immediate(),
     pruneExpiredInverses: (now: number): number => db.transaction(() => {
       clock.parse(now);
-      // Removal cannot resurrect authority or content; it also cleans retired leftovers.
-      return db.query("DELETE FROM google_inverses WHERE expires_at<=?").run(now).changes;
+      // Removal cannot resurrect authority or content; it also cleans retired leftovers. An unknown
+      // row is the record that a change may have happened, so expiry ends only its undo (#5577).
+      return db.query("DELETE FROM google_inverses WHERE expires_at<=? AND state<>'unknown'").run(now).changes;
     }).immediate(),
   };
 }
