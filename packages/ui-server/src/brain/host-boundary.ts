@@ -108,9 +108,11 @@ import {
 import { prepareMaintenanceOutput } from "./maintenance-output.js";
 import type { PhaseTimer } from "../activity/turn-lifecycle.js";
 import {
+  evaluateStateBoundary,
   operationalStateMasks,
   operationalStatePaths,
   operationalStateRefusal,
+  recordPinnedStatePaths,
   workerIdentitySentinelDirectory,
   type OperationalStateLayout,
   type WorkerProbeState,
@@ -720,8 +722,85 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
     dbPath: options.dbPath,
     privateStatePaths: options.privateStatePaths,
   };
+  // Monotonically retain previously resolved canonical state paths (and SQLite
+  // sidecars) so symlink retargeting cannot drop an already-open DB (#4301).
+  const pinnedStatePaths = new Map<string, string>();
+  let qualifiedFingerprint: string | null = null;
+  // In memory only: what status reports. A launch's result changes nothing for any other turn (#4301).
+  const stateBoundary: {
+    mode: "boundary" | "walk";
+    reason?: string;
+    checkedAt: number | null;
+    lastRefusal?: { at: number; reason: string; path?: string };
+    ownershipOnly?: string[];
+  } = { mode: "walk", checkedAt: null };
+  const setBoundaryMode = (mode: "boundary" | "walk", reason?: string) => {
+    stateBoundary.mode = mode;
+    if (reason) stateBoundary.reason = reason;
+    else delete stateBoundary.reason;
+  };
+  const boundaryStatus = () => ({ stateBoundary: { ...stateBoundary } });
+  const layoutWithPinned = () => {
+    const extra = recordPinnedStatePaths(layout, pinnedStatePaths);
+    return {
+      extra,
+      walkLayout: extra.length
+        ? { ...layout, privateStatePaths: [...(layout.privateStatePaths ?? []), ...extra] }
+        : layout,
+    };
+  };
+  const checkOperationalState = (checkOptions?: {
+    aliasScan?: { scans: number; entries: number };
+    recordCheckedAt?: boolean;
+  }): OperationalStateCheck & { walked: boolean } => {
+    const { extra, walkLayout } = layoutWithPinned();
+    const first = evaluateStateBoundary(layout, extra.length ? { pinnedPaths: extra } : undefined);
+    if (checkOptions?.recordCheckedAt) stateBoundary.checkedAt = Date.now();
+    if (first.kind === "refused") {
+      qualifiedFingerprint = null;
+      setBoundaryMode("walk");
+      return { refusal: first.refusal, walked: false };
+    }
+    if (first.kind === "walk") {
+      qualifiedFingerprint = null;
+      const refusal = operationalStateRefusal(walkLayout, checkOptions?.aliasScan);
+      setBoundaryMode("walk", first.reason);
+      return { refusal, walked: !refusal };
+    }
+    if (qualifiedFingerprint === first.fingerprint) {
+      setBoundaryMode("boundary");
+      return { refusal: undefined, walked: false };
+    }
+    const refusal = operationalStateRefusal(walkLayout, checkOptions?.aliasScan);
+    if (refusal) {
+      qualifiedFingerprint = null;
+      setBoundaryMode("walk");
+      return { refusal, walked: false };
+    }
+    const { extra: extraAfter } = layoutWithPinned();
+    const second = evaluateStateBoundary(
+      layout,
+      extraAfter.length ? { pinnedPaths: extraAfter } : undefined,
+    );
+    if (second.kind === "refused") {
+      qualifiedFingerprint = null;
+      setBoundaryMode("walk");
+      return { refusal: second.refusal, walked: false };
+    }
+    if (second.kind === "qualified" && second.fingerprint === first.fingerprint) {
+      qualifiedFingerprint = second.fingerprint;
+      setBoundaryMode("boundary");
+      return { refusal: undefined, walked: true };
+    }
+    qualifiedFingerprint = null;
+    setBoundaryMode("walk", second.kind === "walk" ? second.reason : "state_paths_changed");
+    return { refusal: undefined, walked: true };
+  };
   const governed = (startupView?: WorkerStartupView, checkedState?: OperationalStateCheck) =>
-    governedAvailability({ ...layout, workerHost: () => workerHost(startupView) }, checkedState);
+    governedAvailability(
+      { ...layout, workerHost: () => workerHost(startupView) },
+      checkedState ?? checkOperationalState(),
+    );
   const prepareInput = (signal?: AbortSignal) => {
     if (!options.nativeManager)
       throw new Error(
@@ -767,9 +846,9 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
   );
   // Kept: an admission's receipt skips this boundary's own layout, which its prepare walks itself (#4973 r7).
   const ownPrivateState: WorkerPrivateStateProvider = {
-    roots: () => operationalStatePaths(stateLayout),
+    roots: () => operationalStatePaths(layoutWithPinned().walkLayout),
     walk: () => {
-      const refusal = operationalStateRefusal(stateLayout);
+      const refusal = operationalStateRefusal(layoutWithPinned().walkLayout);
       return refusal
         ? {
             reason: refusal.reason as
@@ -799,13 +878,6 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
         ownPrivateState,
         JSON.stringify([stateLayout.dbPath ?? null, stateLayout.privateStatePaths ?? []]),
       );
-  // In memory only: what status reports. A launch's result changes nothing for any other turn (#4301).
-  const stateBoundary: {
-    checkedAt: number | null;
-    lastRefusal?: { at: number; reason: string; path?: string };
-    ownershipOnly?: string[];
-  } = { checkedAt: null };
-  const boundaryStatus = () => ({ stateBoundary: { mode: "walk" as const, ...stateBoundary } });
   /**
    * The admission probe's last private-state refusal, for status only (F14):
    * no admission reads it, and a passing probe clears it.
@@ -1080,19 +1152,21 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
         const aliasScan = timing ? { scans: 0, entries: 0 } : undefined;
         let end: ReturnType<PhaseTimer> | undefined;
         observeDiagnostic(() => (end = timing?.(name)));
-        const refusal = operationalStateRefusal(layout, aliasScan);
-        stateBoundary.checkedAt = Date.now();
+        const checked = checkOperationalState({ aliasScan, recordCheckedAt: true });
         if (aliasScan) observeDiagnostic(() => end?.annotate?.({ aliasScan }));
         observeDiagnostic(() => end?.());
-        return { refusal };
+        return checked;
       };
       /**
-       * The walk that decides this return passed: every other layout of the
-       * brain is walked too, and the admission's view gets a one-shot receipt
-       * its first synchronous launch redeems instead of walking (#4973 r7).
+       * When admission walked this layout, every other layout of the brain is
+       * walked too, and the admission's view gets a one-shot receipt its first
+       * synchronous launch redeems instead of walking (#4973 r7). When admission
+       * proved isolation via `"boundary"` mode without walking, no walk receipt
+       * is minted so synchronous maintenance launches still walk (#4301 ruling
+       * 2026-11-28).
        */
-      const admitted = (decision: GovernedAvailability): GovernedAvailability => {
-        if (!preparedView) return decision;
+      const admitted = (decision: GovernedAvailability, walked: boolean): GovernedAvailability => {
+        if (!preparedView || !walked) return decision;
         try {
           walkForAdmission(preparedView, brain, ownPrivateState);
         } catch (error) {
@@ -1110,10 +1184,10 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
       // Capability proof is already complete. A maintenance output operation
       // has its own lease and must not delay this cached admission fact.
       if (passedMaintenanceProbes.has(maintenanceKey))
-        return admitted(governed(undefined, checkedState));
+        return admitted(governed(undefined, checkedState), checkedState.walked);
       const recheck = () => {
         const fresh = checkState("boundary_recheck");
-        return fresh.refusal ?? admitted(governed(undefined, fresh));
+        return fresh.refusal ?? admitted(governed(undefined, fresh), fresh.walked);
       };
       const acquired = diagnosticInterval(() => timing?.("boundary_output_lock"));
       return outputLock.withLock(

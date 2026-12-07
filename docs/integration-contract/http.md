@@ -1305,11 +1305,22 @@ strict alike; status advertises no strict fallback for it. Nothing is stored:
 the next launch is qualified again, so removing or masking the alias clears it
 with no restart. Owner-only state that the sandbox's UIDs do not own is reported,
 not refused. An exposure never refuses boot.
-The authenticated `governed` status gains an optional `stateBoundary` object
+The authenticated `governed` status carries an optional `stateBoundary` object
 (#4301): `{ mode: "boundary" | "walk", reason?, checkedAt, lastRefusal?: { at,
-reason, path? }, ownershipOnly?: string[] }`. `mode: "walk"` means turn
-admission runs the full alias walk, as every host does today; `checkedAt` is
-the last admission check in epoch milliseconds, or `null` before the first.
+reason, path? }, ownershipOnly?: string[] }`. `mode: "boundary"` means turn
+admission qualified each declared state root on a supported filesystem or
+sibling Btrfs subvolume distinct from the verified native brain subvolume,
+without mount aliases under either root, and reuses that proof after one
+passing full walk while the root identities, mount topology and state paths
+keep the same fingerprint (still checking symlink and lexical containment on
+every admission). `mode: "walk"` means turn admission runs the full alias walk,
+with `reason` naming why boundary proof was unavailable (`unsupported_platform`,
+`brain_boundary`, `shared_volume`, `unsupported_filesystem`, `mount_alias`,
+`state_paths_changed`, `identity_read_failed`); `checkedAt` is the last
+admission check in epoch milliseconds, or `null` before the first. When
+admission runs in `mode: "boundary"` without walking, no admission walk receipt
+is minted, so synchronous maintenance launches still run the full walk before
+spawning.
 `lastRefusal` is the last launch this process refused for private state, with
 the live name in `path`; `ownershipOnly` lists live names reported but
 released because the sandbox's UIDs cannot open them. Both are diagnostics read
