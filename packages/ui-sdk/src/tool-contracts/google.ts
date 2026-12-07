@@ -550,6 +550,12 @@ export const GOOGLE_READ_ANSWERED_SCHEMA = z.strictObject({
   answeredBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("grant"), id: z.string().min(1).max(200) }), z.strictObject({ kind: z.literal("search") }),
     z.strictObject({ kind: z.literal("write") })]),
   approval: GOOGLE_READ_APPROVAL_SCHEMA,
+  /**
+   * The answer never left (#5576): the request that carried it was refused at
+   * its last check, or failed before it reached that check. `reason` is the
+   * host's own reason token, never Google's text. Only ever added to a record.
+   */
+  withheld: z.strictObject({ reason: z.string().regex(/^[a-z0-9_]{1,64}$/) }).optional(),
 });
 /** A session-only chat item, replayed by id, never a provider message. */
 export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;

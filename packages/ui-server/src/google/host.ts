@@ -67,14 +67,14 @@
 import { createGoogleWriteEngine, type GoogleWriteTurn, type GoogleWriteOptions } from "./write-engine.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
-import { admitGoogleWriteRead, admitGoogleWriteRequest, createGoogleReadApprovals, googleCredentialKey, googleWriteReads, type GoogleReadApprovalAudit,
-  type GoogleReadApprovalStorage, type GoogleWriteReads } from "./read-approvals.js";
+import { admitGoogleWriteRead, admitGoogleWriteRequest, createGoogleReadApprovals, googleCredentialKey, googleReadContinuation, googleWriteReads,
+  type GoogleReadApprovalAudit, type GoogleReadApprovalStorage, type GoogleReadContinuation, type GoogleWriteReads } from "./read-approvals.js";
 import { createItemGaps, itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
 import { randomBytes } from "node:crypto";
 import { readGoogleGeneration } from "@schlessera/brain-common/internal/google-token";
 import {
   createGoogleMcpClient, createGmailReads, gmailFetchFailure, gmailHiddenLabels, gmailMismatch,
-  type GoogleMcpClient, type McpFetch, type McpInput, type McpMessage, type McpReadOperation,
+  type GoogleMcpClient, type McpFetch, type McpInput, type McpMessage, type McpReadOperation, type McpResult, type McpValue,
 } from "@schlessera/brain-common/internal/google-mcp";
 import {
   decideGoogleCall, googleAccountsMatch, parseGoogleToolCall,
@@ -240,6 +240,8 @@ const CONNECTION_CHANGED: GoogleError = { code: "unavailable", reason: "connecti
 const NOT_RECORDED: GoogleError = { code: "recording_unavailable", reason: "recording_unavailable",
   message: "The read could not be recorded as untrusted input, so its content was withheld." };
 const NOT_FOUND: GoogleError = { code: "not_found", reason: null, message: GOOGLE_NOT_FOUND_MESSAGE };
+/** A read that ended without an answer from its transport: any answer chosen for it that is still waiting never left (#5576). */
+const READ_ENDED: GoogleError = { code: "unavailable", reason: "not_sent", message: "The read ended before its answer was sent." };
 
 /** A refusal in the result envelope, bounded. A real miss reads exactly as a hidden target does. */
 function refusal(tool: GmailToolName, error: GoogleError): GoogleToolResult {
@@ -291,6 +293,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   const now = options.now ?? Date.now;
   // One call's context: its turn, its approval audit, its omitted search hits (#4553) and, for a turn's call, the mail it received (#5268).
   const approvalScope = new AsyncLocalStorage<GoogleCallContext>();
+  // One read's requests (#5576): an answer chosen for the read is recorded withheld if the request carrying it never leaves.
+  const readScope = new AsyncLocalStorage<GoogleReadContinuation>();
   /** A failing log never changes an answer: the message is built inside the guard, so an error that cannot be shown is dropped too. */
   const report = (message: () => string) => { try { options.report?.(message()); } catch { /* Dropped. */ } };
   // Chats whose record of their results has a gap (#5268 review F1): their cards never say "not from this chat".
@@ -362,8 +366,20 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         const stop = await admitGoogleWriteRead(reads);
         if (stop) return { ok: false, error: stop };
         // Pass the search's hidden labels through, so per-hit omissions (#4553) still apply. A write call's read is
-        // checked again at each of its requests, after discovery, the account's semaphore and the token (#5563).
-        const answer = await client.execute(operation, input, signal, hiddenLabels, reads ? { admit: () => admitGoogleWriteRequest(reads, started) } : undefined);
+        // checked again at each of its requests, after discovery, the account's semaphore and the token (#5563). Every
+        // read's requests report reaching that point, so an answer chosen for it whose request never left is recorded
+        // withheld (#5576): refused there, or failed before it.
+        const continuation = googleReadContinuation();
+        let ended: GoogleError = READ_ENDED;
+        let answer: McpResult<McpValue<O>>;
+        try {
+          answer = await readScope.run(continuation, () => client.execute(operation, input, signal, hiddenLabels, { admit: () => {
+            const refusal = admitGoogleWriteRequest(reads, started);
+            continuation.request(refusal);
+            return refusal;
+          } }));
+          if (!answer.ok) ended = answer.error;
+        } finally { continuation.ended(ended); }
         const seen = approvalScope.getStore()?.seen;
         if (answer.ok && seen) {
           try { seeMail(seen, operation, answer.value); } catch { /* Names are display data; they never change an answer. */ }
@@ -453,7 +469,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           // Google's read approval (#4207): the owner's card, a session grant, or the search the read belongs to.
           approve: (request, signal) => {
             const scope = approvalScope.getStore();
-            return approvals.approve(request, scope?.turn, scope?.audit ?? [], signal, scope?.write);
+            return approvals.approve(request, scope?.turn, scope?.audit ?? [], signal, scope?.write, readScope.getStore());
           } }));
         cached = { generation, transport };
         clients.clear();

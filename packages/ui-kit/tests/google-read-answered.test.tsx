@@ -10,7 +10,8 @@ import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
 
-import { answeredHostile, answeredThread, changeReads, draftReadBack, messageGrantEnded, searchGrantNearLimit, searchHits, threadGrant } from "../fixtures/google-read-answered.js";
+import { answeredHostile, answeredThread, answeredWithheld, changeReads, changeReadsPartlyWithheld, draftReadBack, messageGrantEnded, searchGrantNearLimit, searchHits, threadGrant } from "../fixtures/google-read-answered.js";
+import { accent } from "../src/tokens.js";
 import { GoogleReadAnsweredLine, type GoogleReadAnsweredEntry, type GoogleReadGrantState } from "../src/google/GoogleReadAnsweredLine.js";
 import { GoogleReadGrantList } from "../src/google/GoogleReadGrantList.js";
 import { drawnText } from "./_drawn-text.js";
@@ -26,8 +27,8 @@ const summary = (doc: Document) => doc.querySelector("[data-google-answered-summ
 
 describe("the answered record's shape fits the kit's", () => {
   test("compile-time proof (tsc, not this runner): a host record maps onto an entry without a cast", () => {
-    const record = { id: "answered-loom", approval: { ...answeredThread.request, request: "read" }, choice: "ALLOW_ONCE" } as unknown as GoogleReadAnswered;
-    const entry: GoogleReadAnsweredEntry = { id: record.id, request: record.approval, choice: record.choice };
+    const record = { id: "answered-loom", approval: { ...answeredThread.request, request: "read" }, choice: "ALLOW_ONCE", withheld: { reason: "cancelled" } } as unknown as GoogleReadAnswered;
+    const entry: GoogleReadAnsweredEntry = { id: record.id, request: record.approval, choice: record.choice, withheld: record.withheld };
     expect(entry.request.operation).toBe("gmail.thread.get");
   });
 });
@@ -86,6 +87,27 @@ describe("the answered line", () => {
       .toBe('Read the thread Invoice for the shroud wool ‹U+202E›txt.exe · see‹U+200F› [the ledger](https://ithaca-steward.example/ledger) ![seal](https://ithaca-steward.example/seal.png) <img src="https://ithaca-steward.example/pixel.png">');
     expect(line.textContent).not.toContain("\u202E");
     expect(line.textContent).toContain("[the ledger](https://ithaca-steward.example/ledger)");
+  });
+
+  test("an answer that never left (#5576) reads withheld, drawn in red where an answered line says what answered, and its grant can still be ended", () => {
+    const doc = draw(<GoogleReadAnsweredLine entries={[answeredWithheld]} answeredBy={{ kind: "grant", grant: "live" }} onEndGrant={() => {}} />);
+    expect(summary(doc), "WITHHELD_LINE_SAYS_SO").toBe("Google asked to read a thread: withheld · Read the thread The loom, again · Penelope · 12 Jul");
+    const line = doc.querySelector("[data-google-read-answered]")!;
+    expect(line.getAttribute("data-withheld"), "WITHHELD_LINE_MARKED").toBe("1");
+    const outcome = doc.querySelector<HTMLElement>("[data-google-answered-outcome]")!;
+    expect(outcome.getAttribute("style"), "WITHHELD_OUTCOME_INK").toContain(accent.red.ink);
+    expect(endControls(doc), "WITHHELD_GRANT_STILL_ENDABLE").toHaveLength(1);
+    const answered = draw(<GoogleReadAnsweredLine entries={[answeredThread]} answeredBy={{ kind: "grant", grant: "live" }} />);
+    expect([answered.querySelector("[data-google-read-answered]")!.hasAttribute("data-withheld"), answered.querySelector("[data-google-answered-outcome]")!.getAttribute("style") ?? ""], "ANSWERED_LINE_NOT_WITHHELD")
+      .toEqual([false, "font-weight:600"]);
+  });
+
+  test("a run with one of its answers withheld (#5576) still says what answered, and counts the one withheld", () => {
+    const doc = draw(<GoogleReadAnsweredLine entries={changeReadsPartlyWithheld} answeredBy={{ kind: "write" }} />);
+    expect(summary(doc), "PARTLY_WITHHELD_LINE").toBe("Google asked to read 2 emails: allowed with the change, 1 withheld");
+    expect(doc.querySelector("[data-google-read-answered]")!.getAttribute("data-withheld"), "PARTLY_WITHHELD_MARKED").toBe("1");
+    const all = draw(<GoogleReadAnsweredLine entries={changeReads.map((entry) => ({ ...entry, withheld: { reason: "cancelled" } }))} answeredBy={{ kind: "write" }} />);
+    expect(summary(all), "ALL_WITHHELD_LINE").toBe("Google asked to read 2 emails: withheld");
   });
 
   test("no entries draws nothing", () => {

@@ -280,7 +280,8 @@ function useGrantState(sessionId: string, answeredBy: GoogleReadAnswered["answer
 function AnsweredRecord({ answer }: { answer: GoogleReadAnswered }) {
   const root = useBrainUiRoot();
   const grant = useGrantState(answer.sessionId, answer.answeredBy);
-  const entries = useMemo(() => [{ id: answer.id, request: answer.approval, choice: answer.choice }], [answer]);
+  // A record whose answer never left carries its mark (#5576), and the line says it was withheld.
+  const entries = useMemo(() => [{ id: answer.id, request: answer.approval, choice: answer.choice, ...(answer.withheld ? { withheld: answer.withheld } : {}) }], [answer]);
   const grantId = answer.answeredBy.kind === "grant" ? answer.answeredBy.id : null;
   return (
     <div data-google-read-answered-record={answer.id}>

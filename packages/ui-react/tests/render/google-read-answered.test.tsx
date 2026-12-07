@@ -198,6 +198,30 @@ describe("answered Google reads in the open chat (#5215)", () => {
     } finally { page.done(); }
   });
 
+  test("a record the host marks withheld (#5576) takes its line's place as withheld; a replay without the mark never undoes it", async () => {
+    const { root } = pageRoot(() => Response.json({ grants: LIVE }));
+    const page = openChat(root);
+    try {
+      page.say("t1", "Archiving the loom thread.");
+      const shown = record("w1", "t1", AT + 1, "The loom, again", { kind: "write" });
+      page.answered(shown);
+      await act(flushPromises);
+      const outcome = () => page.lines().map((line) => line.querySelector("[data-google-answered-summary]")!.textContent);
+      expect(outcome(), "ANSWERED_FIRST").toEqual(["Google asked to read a thread: allowed with the change · Read the thread The loom, again · Penelope · 12 Jul"]);
+      // Its answer never left: the host sends the record again under its id, marked.
+      page.answered({ ...shown, withheld: { reason: "recipient_restricted" } });
+      await act(flushPromises);
+      expect(outcome(), "WITHHELD_REPLACES_ANSWERED").toEqual(["Google asked to read a thread: withheld · Read the thread The loom, again · Penelope · 12 Jul"]);
+      expect(page.lines().map((line) => line.dataset.withheld), "WITHHELD_ONE_LINE").toEqual(["1"]);
+      // A replay of the record as it was first sent changes nothing.
+      page.answered(shown);
+      await act(flushPromises);
+      expect(outcome(), "WITHHELD_STAYS").toEqual(["Google asked to read a thread: withheld · Read the thread The loom, again · Penelope · 12 Jul"]);
+      fireEvent.click(page.lines()[0]!.querySelector<HTMLElement>("[data-google-answered-toggle]")!);
+      expect(page.lines()[0]!.querySelector("[data-google-answered-withheld]")!.textContent, "WITHHELD_CAUSE_DRAWN").toBe("recipient_restricted");
+    } finally { page.done(); }
+  });
+
   test("records never share a line by inference: two calls in one turn, and two grants, are separate lines", async () => {
     const { root } = pageRoot(() => Response.json({ grants: LIVE }));
     const page = openChat(root);
