@@ -179,8 +179,13 @@ export function createGmailWriteFactories(options: { db: Database; brainId: stri
             }
             return { ok: false, error: answer.error, notDispatched: true };
           }
-          // Anything else may have reached Google: the digest stays pending, and the answer says so.
-          return { ok: false, error: { code: "outcome_unknown", reason: answer.error.reason ?? answer.error.code, message: SEND_MAY_HAVE_GONE } };
+          // Anything else may have reached Google: the digest stays pending, its cause and the answer say so (#4657).
+          const reason = answer.error.reason ?? answer.error.code;
+          if (reserved) {
+            try { ledger().failSentDigest(accountIdentity, digest, `outcome_unknown/${reason}`); }
+            catch { /* Without its cause the reservation stays pending, which never releases it either. */ }
+          }
+          return { ok: false, error: { code: "outcome_unknown", reason, message: SEND_MAY_HAVE_GONE } };
         }
         // Pending already refuses a resend, including a crash here.
         try { ledger().confirmSentDigest(accountIdentity, digest); }

@@ -126,6 +126,14 @@ const stateUnavailable = error("state_unavailable", "Google write state is unava
 const writeError = (code: "draft_locked" | "outcome_unknown", reason: string): GoogleError => ({ code, reason,
   message: code === "draft_locked" ? "This draft is waiting on an open send card." : "The write may or may not have happened at Google; check before trying again." });
 const cancelled = error("cancelled", "The turn ended before dispatch; nothing was changed. Call again in a current turn.");
+/** The same, once an earlier call of the same write changed a message (#5563). */
+const cancelledAfterChanges = error("cancelled", "The turn ended before dispatch; no further changes were made. Call again in a current turn.");
+/**
+ * The transport's own cancellation (`cancelled`, `packages/common/src/google/mcp/request.ts`) of a request
+ * that never left: the turn ended before dispatch, not Google's failure, so it answers as the engine's (#5521).
+ * One that may have left is the transport's `outcome_unknown/cancelled` instead, and keeps it.
+ */
+const unsentCancellation = (failure: GoogleError) => failure.code === "upstream_error" && failure.reason === "cancelled";
 const changed = error("policy_changed", "The Google policy changed during this turn. Nothing was changed; the current policy applies from the next message.");
 const stale = error("safety_changed", "Safety changed before dispatch. Nothing was changed; call again for a fresh decision.");
 const writesUnavailable = error("writes_unavailable",
@@ -604,7 +612,8 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
       if (finalError && dispatches === 0) return await withdraw(finalError);
       if (!outcome.ok && outcome.notDispatched) {
         dispatched = false;
-        return await withdraw(outcome.error);
+        // Nothing left: a transport cancellation is the turn's end before dispatch, never Google's failure (#5521).
+        return await withdraw(unsentCancellation(outcome.error) ? cancelled : outcome.error);
       }
       if (!dispatched && !(checked && outcome.ok)) return await withdraw(error("missing_admission", "The prepared write did not reach final admission."));
       if (!outcome.ok && outcome.partial) {
@@ -620,7 +629,9 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         }
         // Unknown only when the failed call may have run; one that never ran leaves its message unchanged.
         const ambiguous = partial.result.unknown_message_ids.length > 0 && (outcome.error.code === "outcome_unknown" || outcome.error.code === "upstream_error");
-        const failure = ambiguous ? writeError("outcome_unknown", outcome.error.reason ?? "dispatch_failed") : outcome.error;
+        // A call the turn's end stopped before it left answers the engine's cancellation, after what changed (#5521).
+        const failure = ambiguous ? writeError("outcome_unknown", outcome.error.reason ?? "dispatch_failed")
+          : unsentCancellation(outcome.error) ? partial.result.changed_message_ids.length > 0 ? cancelledAfterChanges : cancelled : outcome.error;
         return { ok: false, tool: call.tool, error: failure, partial: partial.result } as Refusal as GoogleToolResult;
       }
       if (!outcome.ok) {

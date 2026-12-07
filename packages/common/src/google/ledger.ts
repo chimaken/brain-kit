@@ -8,10 +8,10 @@ import { z } from "zod";
 import { GOOGLE_OPERATIONS, type GoogleOperation } from "./catalog.js";
 import { PRE_REQUEST_FAILURES } from "./pre-request.js";
 
-// Only the pairs proven pre-request release a reservation (PRE_REQUEST_FAILURES,
-// with its sources). Historical rows from the retired process transport can
-// record an HTTP refusal after an accepted retry, or exit 2 after dispatch.
-// Never release an outcome_unknown code, even for a matching reason.
+// Only the causes proven pre-request release a reservation (PRE_REQUEST_FAILURES,
+// with its sources): the MCP transport's proof that nothing was dispatched
+// (#4657). Every other cause stays pending, an `outcome_unknown/<reason>` a send
+// records when its request may have reached Google included.
 const retryableSendCauses = PRE_REQUEST_FAILURES;
 const key = z.string().min(1).max(2048);
 const scopeSchema = z.strictObject({ principal_id: key, brain_id: key, account_identity: key });
