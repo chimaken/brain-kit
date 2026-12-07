@@ -11,6 +11,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -655,6 +656,51 @@ test.each(["fixtures", ".git/fixtures"])(
     rmSync(join(dir, alias));
     expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] })).toBe(0);
     expect(readFileSync(join(dir, source), "utf8")).toBe('export const port = "Ithaca";\n');
+  },
+);
+
+test.skipIf(process.platform !== "linux")(
+  "fixture lookups use the resolved directory when a directory alias reaches the symlink limit",
+  () => {
+    const dir = fixtureRepo();
+    const corpus = mkdtempSync(join(tmpdir(), "odysseus-corpus-"));
+    dirs.push(corpus);
+    const target = "packages/core/src/ithaca.ts";
+    const independent = "packages/core/src/troy.ts";
+    const aliases = "packages/core/fixtures";
+    const fixtures = join(corpus, "fixtures");
+    const input = "export const   port='Ithaca';\n";
+    mkdirSync(fixtures);
+    mkdirSync(join(dir, aliases));
+    writeFileSync(join(dir, target), input);
+    writeFileSync(join(dir, independent), "export const   port='Troy';\n");
+    symlinkSync(join(dir, target), join(fixtures, "ithaca.ts"), "file");
+
+    for (const name of ["harbor", "voyage"]) {
+      symlinkSync(join(corpus, name), join(dir, aliases, name), "dir");
+    }
+    const [short, long] = readdirSync(join(dir, aliases), { withFileTypes: true })
+      .map((entry) => entry.name);
+    symlinkSync(fixtures, join(corpus, short!), "dir");
+    let destination = fixtures;
+    // The checkout link and the corpus entry account for two of Linux's 40 links.
+    for (let hop = 0; hop < 38; hop++) {
+      const link = join(corpus, "voyage-" + hop);
+      symlinkSync(destination, link, "dir");
+      destination = link;
+    }
+    symlinkSync(destination, join(corpus, long!), "dir");
+    expect(realpathSync(join(dir, aliases, long!))).toBe(realpathSync(fixtures));
+    const fixture = join(dir, aliases, short!, "ithaca.ts");
+    expect(readFileSync(fixture, "utf8")).toBe(input);
+    git(dir, ["add", "--", target, independent]);
+
+    const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+    expect(
+      { status, contents: readFileSync(fixture, "utf8") },
+      "RESOLVED_FIXTURE_DIRECTORY_PRESERVES_LINKED_BYTES",
+    ).toEqual({ status: 1, contents: input });
+    expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
   },
 );
 

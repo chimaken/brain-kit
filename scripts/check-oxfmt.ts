@@ -217,8 +217,10 @@ function canSearch(directory: string): boolean {
   }
 }
 
-function reverseAliasCandidates(root: string): string[] {
-  const paths = new Set(listTree(root, { includeLinks: () => true }));
+function reverseAliasCandidates(root: string): Array<{ file: string; lookupPath: string }> {
+  const paths = new Map(
+    listTree(root, { includeLinks: () => true }).map((file) => [file, join(root, file)]),
+  );
   const pending = [{ directory: "", resolved: root, inFixture: false }];
   const seenDirectories = new Set<string>();
   const seenFixtures = new Set<string>();
@@ -235,8 +237,9 @@ function reverseAliasCandidates(root: string): string[] {
     for (const entry of readdirSync(resolved, { withFileTypes: true })) {
       const file = join(directory, entry.name);
       const fixture = inFixture || entry.name === "fixtures";
-      if (fixture) paths.add(file);
       const path = join(resolved, entry.name);
+      // Resolve each fixture entry from the directory we already reached.
+      if (fixture) paths.set(file, path);
       if (entry.isDirectory()) {
         pending.push({ directory: file, resolved: path, inFixture: fixture });
       } else if (entry.isSymbolicLink()) {
@@ -247,7 +250,7 @@ function reverseAliasCandidates(root: string): string[] {
       }
     }
   }
-  return [...paths].sort();
+  return [...paths.keys()].sort().map((file) => ({ file, lookupPath: paths.get(file)! }));
 }
 
 export function runOxfmt(
@@ -441,18 +444,18 @@ export function runOxfmt(
         const gitCheckout = gitResult(canonicalRoot, ["rev-parse", "--is-inside-work-tree"]).code === 0;
         const installedPackage = gitCheckout ? undefined : new Bun.Glob("**/node_modules/{*,@*/*}");
         const workspaceRoot = join(canonicalRoot, "packages");
-        let candidates: string[];
+        let candidates: ReturnType<typeof reverseAliasCandidates>;
         try {
           candidates = reverseAliasCandidates(canonicalRoot);
         } catch (error) {
           report("write alias scan", error);
           return code || 1;
         }
-        for (const file of candidates) {
+        for (const { file, lookupPath } of candidates) {
           const path = join(canonicalRoot, file);
           let target: string | undefined;
           try {
-            target = realpathIfResolved(path);
+            target = realpathIfResolved(lookupPath);
           } catch (error) {
             // An unreadable alias could share any of the proposed writes.
             report(file, error);
