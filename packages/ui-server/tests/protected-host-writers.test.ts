@@ -705,9 +705,10 @@ const stagingVariants = [
   ["protected", [".brain-ui"]],
   ["unprotected", ["lore"]],
 ] as const;
+type StagingVariant = (typeof stagingVariants)[number];
 const inboxProtectionName =
   "a governed hosted turn's inbox_add uses the admitted protection set (%s staging)";
-const verifyInboxProtection = async (...[variant, protect]: (typeof stagingVariants)[number]) => {
+const verifyInboxProtection = async (variant: StagingVariant[0], protect: StagingVariant[1]) => {
   const { root, brain } = brainWith(protect);
   const dbPath = join(root, "ui.db"),
     db = createUiDb(dbPath);

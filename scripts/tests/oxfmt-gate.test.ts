@@ -50,7 +50,7 @@ test("oxfmtFiles enrolls listed JS/TS from the enabled workspace packages and to
     const workspace = /^packages\/([^/]+)\//.exec(file)?.[1];
     const reactTest =
       /^packages\/ui-react\/tests\/(?:render\/|[a-z][^/]*$)/.test(file) ||
-      (file.startsWith("packages/ui-react/tests/browser/") && !/\.layout\.tsx$/.test(file));
+      (file.startsWith("packages/ui-react/tests/browser/") && !file.endsWith(".layout.tsx"));
     const serverTest = /^packages\/ui-server\/tests\/[a-p][^/]*$/.test(file);
     const enrolled = workspace
       ? /^packages\/[^/]+\/src\//.test(file) ||

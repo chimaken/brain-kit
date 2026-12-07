@@ -304,8 +304,8 @@ async function pane(
   const closes: number[] = [];
   function Scene() {
     const [open, setOpen] = useState(false);
-    // oxlint-disable-next-line react/purity -- a close handler, not render: the test records when each close arrived.
     const close = () => {
+      // oxlint-disable-next-line react/purity -- record the time when the close handler runs.
       closes.push(Date.now());
       setOpen(false);
     };

@@ -37,11 +37,15 @@ const cases = [
   ["run", "yes", "group", "crash"],
   ["launch", "no", "group/private", "detached"],
 ] as const;
+type FolderFallbackCase = (typeof cases)[number];
 
 const folderFallbackName =
   "%s (descendant %s, replaces %s, owner %s): a folder policy refuses the old host before a governed worker pins the folder";
 const verifyFolderFallback = async (
-  ...[method, descendant, target, scenario]: (typeof cases)[number]
+  method: FolderFallbackCase[0],
+  descendant: FolderFallbackCase[1],
+  target: FolderFallbackCase[2],
+  scenario: FolderFallbackCase[3],
 ) => {
   const root = mkdtempSync("/tmp/odysseus-host-fallback-policy-"),
     brain = join(root, "brain"),
