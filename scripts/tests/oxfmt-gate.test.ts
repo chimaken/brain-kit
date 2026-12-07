@@ -30,11 +30,11 @@ afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-function fixtureRepo(): string {
+function fixtureRepo({ gitTree = true } = {}): string {
   const dir = mkdtempSync(join(tmpdir(), "odysseus-oxfmt-gate-"));
   dirs.push(dir);
   const env = { GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
-  git(dir, ["init", "-q"], { env });
+  if (gitTree) git(dir, ["init", "-q"], { env });
   writeFileSync(join(dir, ".oxfmtrc.json"), readFileSync(join(ROOT, ".oxfmtrc.json"), "utf8"));
   mkdirSync(join(dir, "packages/core/src"), { recursive: true });
   return dir;
@@ -42,12 +42,11 @@ function fixtureRepo(): string {
 
 test("oxfmtFiles enrolls every listed JS/TS workspace source except named exclusions", () => {
   const excluded = OXFMT_EXCLUSIONS.map((entry) => new Bun.Glob(entry.pattern));
-  const expected = listTree(ROOT, { includeDanglingLinks: true }).filter(
-    (file) =>
-      /^packages\/[^/]+\/src\//.test(file) &&
-      EXTENSIONS.includes(extname(file)) &&
-      !excluded.some((glob) => glob.match(file)),
-  );
+  const workspaceSource = (file: string): boolean =>
+    /^packages\/[^/]+\/src\//.test(file) &&
+    EXTENSIONS.includes(extname(file)) &&
+    !excluded.some((glob) => glob.match(file));
+  const expected = listTree(ROOT, { includeLinks: workspaceSource }).filter(workspaceSource);
   expect(oxfmtFiles(ROOT), "ALL_LISTED_WORKSPACE_SOURCES_ENROLLED").toEqual(expected);
 });
 
@@ -150,22 +149,26 @@ test("formatting an in-scope target preserves its inode and symlink", () => {
   expect(lstatSync(join(dir, alias)).isSymbolicLink()).toBe(true);
 });
 
-test("a dangling enrolled symlink is reported", async () => {
-  const dir = fixtureRepo();
-  const valid = "packages/core/src/ithaca.ts";
-  const alias = "packages/core/src/odysseus.ts";
-  writeFileSync(join(dir, valid), 'export const port = "Ithaca";\n');
-  symlinkSync("./fixtures/odysseus.ts", join(dir, alias), "file");
-  git(dir, ["add", "--", valid, alias]);
+test.each(["Git", "exported"] as const)(
+  "%s tree reports a dangling enrolled symlink",
+  async (kind) => {
+    const gitTree = kind === "Git";
+    const dir = fixtureRepo({ gitTree });
+    const valid = "packages/core/src/ithaca.ts";
+    const alias = "packages/core/src/odysseus.ts";
+    writeFileSync(join(dir, valid), 'export const port = "Ithaca";\n');
+    symlinkSync("./fixtures/odysseus.ts", join(dir, alias), "file");
+    if (gitTree) git(dir, ["add", "--", valid, alias]);
 
-  await withSourceCache(async () => {
-    expect(listTree(dir)).not.toContain(alias);
-    expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "DANGLING_ALIAS_REFUSED").toBe(1);
-    expect(oxfmtFiles(dir)).toEqual([valid, alias]);
-    expect(listTree(dir)).not.toContain(alias);
-    expect(lstatSync(join(dir, alias)).isSymbolicLink()).toBe(true);
-  });
-});
+    await withSourceCache(async () => {
+      expect(listTree(dir)).not.toContain(alias);
+      expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "DANGLING_ALIAS_REFUSED").toBe(1);
+      expect(oxfmtFiles(dir)).toEqual([valid, alias]);
+      expect(listTree(dir)).not.toContain(alias);
+      expect(lstatSync(join(dir, alias)).isSymbolicLink()).toBe(true);
+    });
+  },
+);
 
 test("the formatter leaves files inside a substituted source directory untouched", () => {
   const dir = fixtureRepo();
@@ -376,6 +379,45 @@ test("aliases are checked using their own source extension", () => {
   ).toEqual({ check: 2, write: 2 });
   expect(lstatSync(join(dir, alias)).isSymbolicLink()).toBe(true);
 });
+
+test("a target stays intact when its alias rejects the formatted bytes", () => {
+  const dir = fixtureRepo();
+  const target = "packages/core/src/ithaca.ts";
+  const alias = "packages/core/src/odysseus.tsx";
+  const independent = "packages/core/src/troy.ts";
+  const generic = "export const identity = <T,>(arg: T) => arg;\n";
+  writeFileSync(join(dir, target), generic);
+  writeFileSync(join(dir, independent), "export const   port='Troy';\n");
+  symlinkSync("./ithaca.ts", join(dir, alias), "file");
+  git(dir, ["add", "--", target, alias, independent]);
+
+  expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] }), "FORMATTER_REFUSES_INVALID_ALIAS").toBe(
+    2,
+  );
+  expect(readFileSync(join(dir, target), "utf8"), "REJECTED_ALIAS_TARGET_INTACT").toBe(generic);
+  expect(readFileSync(join(dir, independent), "utf8"), "INDEPENDENT_TARGET_FORMATTED").toBe(
+    'export const port = "Troy";\n',
+  );
+});
+
+test.each(["docs", "packages/core/src"])(
+  "a missing child under %s leaves other sources checkable",
+  (parent) => {
+    const dir = fixtureRepo();
+    const source = "packages/core/src/ithaca.ts";
+    const removedParent = join(parent, "voyage");
+    const old = join(removedParent, "port.ts");
+    mkdirSync(join(dir, removedParent), { recursive: true });
+    writeFileSync(join(dir, old), 'export const port = "Troy";\n');
+    writeFileSync(join(dir, source), 'export const port = "Ithaca";\n');
+    git(dir, ["add", "--", old, source]);
+    rmSync(join(dir, removedParent), { recursive: true });
+    writeFileSync(join(dir, removedParent), "Ithaca\n");
+
+    expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "MISSING_CHILD_SCOPED").toBe(0);
+    expect(oxfmtFiles(dir)).toEqual([source]);
+  },
+);
 
 test("a target edited during an alias check is refused", () => {
   const dir = fixtureRepo();

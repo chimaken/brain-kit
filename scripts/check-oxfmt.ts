@@ -66,12 +66,11 @@ export function oxfmtFiles(
 ): string[] {
   const excluded = exclusions.map((entry) => new Bun.Glob(entry.pattern));
   const included = scope.map((pattern) => new Bun.Glob(pattern));
-  return listTree(root, { includeDanglingLinks: true }).filter(
-    (file) =>
-      FORMATTED.test(file) &&
-      included.some((glob) => glob.match(file)) &&
-      !excluded.some((glob) => glob.match(file)),
-  );
+  const inScope = (file: string): boolean =>
+    FORMATTED.test(file) &&
+    included.some((glob) => glob.match(file)) &&
+    !excluded.some((glob) => glob.match(file));
+  return listTree(root, { includeLinks: inScope }).filter(inScope);
 }
 
 /** `files` split into consecutive batches of at most `limit` argument bytes each. */
@@ -315,7 +314,7 @@ export function runOxfmt(
 
     // Validate the target's bytes at each alias's logical path. For example,
     // a .ts alias of a .tsx target must parse under the .ts grammar.
-    const stagedAliases: string[] = [];
+    const stagedAliases: { argument: string; target: string }[] = [];
     for (const { file, target } of aliases) {
       try {
         const contents = plannedSources.get(target);
@@ -323,18 +322,32 @@ export function runOxfmt(
         const staged = join(scratch, file);
         mkdirSync(dirname(staged), { recursive: true });
         writeFileSync(staged, contents);
-        stagedAliases.push(`./${file}`);
+        stagedAliases.push({ argument: `./${file}`, target });
       } catch (error) {
         report(file, error);
       }
     }
     if (stagedAliases.length > 0) {
-      const aliasStatus = invoke("--check", stagedAliases);
+      const aliasStatus = invoke(
+        "--check",
+        stagedAliases.map(({ argument }) => argument),
+      );
       code ||= aliasStatus;
+      if (mode === "write" && aliasStatus !== 0) {
+        // A rejecting alias and its target share the same bytes. Withhold
+        // that target's output and keep independent targets eligible.
+        for (const { argument, target } of stagedAliases) {
+          if (invoke("--check", [argument], true) !== 0) plannedSources.delete(target);
+        }
+      }
     }
     for (const { file, path, target } of aliases) {
       try {
-        if (realpathSync(path) !== target) throw new Error("alias changed during formatting");
+        const currentTarget = realpathSync(path);
+        if (currentTarget !== target) {
+          plannedSources.delete(currentTarget);
+          throw new Error("alias changed during formatting");
+        }
       } catch (error) {
         report(file, error);
       }
