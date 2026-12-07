@@ -1,7 +1,7 @@
 /// <reference types="@vitest/browser-playwright" />
 /**
  * The Gmail standing-permission lists' targets under each native pointer
- * (#4212).
+ * (#4212), and Settings › Google's (#4218).
  *
  * Every story's play measures every control's visible box and touch target
  * from real geometry, the `::after` that `.bk-hit` draws included, and probes
@@ -17,6 +17,10 @@ import { beforeEach, expect, inject, test } from "vitest";
 
 import * as allowances from "../../stories/google/GoogleAllowanceList.stories.js";
 import * as approvals from "../../stories/google/GoogleApprovalList.stories.js";
+import * as disconnect from "../../stories/google/GoogleDisconnectFlow.stories.js";
+import * as policy from "../../stories/google/GooglePolicyControls.stories.js";
+import * as settings from "../../stories/google/GoogleSettingsSection.stories.js";
+import * as training from "../../stories/google/GoogleTrainingConfirmations.stories.js";
 
 declare module "vitest" {
   interface ProvidedContext { railPointer: "fine" | "coarse" | "mixed"; }
@@ -35,7 +39,15 @@ beforeEach(() => {
   clearAllMocks();
 });
 
-for (const [family, module] of [["approvals", approvals], ["allowances", allowances]] as const) {
+for (const [family, module] of [
+  ["approvals", approvals],
+  ["allowances", allowances],
+  // Settings › Google (#4218): its Remove, Withdraw, Confirm… and disconnect controls reach under each pointer too.
+  ["settings", settings],
+  ["policy", policy],
+  ["training", training],
+  ["disconnect", disconnect],
+] as const) {
   for (const [name, story] of stories(module)) {
     test(`google ${family}: ${name}`, async () => {
       const mode = inject("railPointer");

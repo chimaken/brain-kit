@@ -3583,6 +3583,96 @@ ol.bk-ut-list { list-style: decimal outside; }
   border-bottom-right-radius: inherit;
 }
 
+/* ── Google settings (#4218) ─────────────────────────────────────────────
+ * A setting is its words and its control. The words take every spare pixel
+ * (a flex-grow of 999), so on a desktop column the control keeps its 240px
+ * basis beside them; once the two no longer fit on one line, the control
+ * wraps under the words and, alone on its line, fills it. No query container,
+ * so a shrink-to-fit parent still gets the words' intrinsic width.
+ *
+ * A mode is a segment of a radio group with manual activation (the arrows
+ * move focus only). The checked segment is the host's value: canvas fill,
+ * full ink, weight 600 and a 2px amber inset ring, so it never rests on
+ * colour alone. Every segment is a 44px target in its own box. */
+.bk-google-setting { display: flex; flex-wrap: wrap; align-items: center; column-gap: 16px; row-gap: 8px; min-width: 0; }
+.bk-google-setting-text { flex: 999 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bk-google-modes {
+  flex: 1 1 240px;
+  display: grid;
+  gap: 3px;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--bk-color-line);
+  border-radius: 10px;
+  background: var(--bk-color-raised);
+}
+.bk-google-mode {
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--bk-color-ink-dim);
+  font: 500 12.5px/1.2 "Plus Jakarta Sans", sans-serif;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.bk-google-mode[data-checked] {
+  background: var(--bk-color-canvas);
+  color: var(--bk-color-ink);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 2px var(--bk-amber-ink);
+}
+.bk-google-mode:not([data-checked]):not([aria-disabled="true"]):hover { background: var(--bk-hover-veil-soft); color: var(--bk-color-ink); }
+.bk-google-mode[aria-disabled="true"] { cursor: default; }
+.bk-google-mode:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
+/* A settings field's input: the `.bk-field` around it draws the ring, as the
+ * composer's does, and the placeholder is mute ink at full opacity. The input
+ * itself is the 44px editable target, as AskOtherField's is under a touch
+ * target and `.bk-ask-group .bk-field` is. */
+.bk-google-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 11px;
+  border: 0;
+  background: none;
+  color: var(--bk-color-ink);
+  font: 500 12px/1.4 "JetBrains Mono", ui-monospace, monospace;
+  outline: none;
+}
+.bk-google-input::placeholder { color: var(--bk-color-ink-mute); opacity: 1; font-family: "Plus Jakarta Sans", sans-serif; }
+/* Disconnect's Keep switch (#4218): the whole button is the switch, its word
+ * and the kit's Toggle drawn inside it, decorative. Toggle alone paints 38x22,
+ * under the 24px box a target needs, and reaches 44px only through its
+ * `::before`; this box is 44px tall itself and as wide as its word and
+ * drawing, so it needs no reach and grows no invisible target. */
+.bk-google-keep {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 4px 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--bk-color-ink-dim);
+  font: 500 12px/1.2 "Plus Jakarta Sans", sans-serif;
+  cursor: pointer;
+}
+/* The word and the drawing take no pointer of their own: the whole box shows
+ * the button's cursor and every touch lands on the button. */
+.bk-google-keep > * { pointer-events: none; }
+.bk-google-keep:hover { background: var(--bk-hover-veil-soft); }
+.bk-google-keep:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
+
 /* ── Reversible Google calls in the turn journal (#4216) ─────────────────
  * The journal's own list rhythm (`gap-2 any-pointer-coarse:gap-y-4` in
  * `turn-journal.tsx`). It lives here, not in utility classes: a ui-react
