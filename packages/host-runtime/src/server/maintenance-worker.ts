@@ -351,6 +351,7 @@ export function maintenanceLaunch(
             ...(input.writeDirectories ? { writeDirectories: input.writeDirectories } : {}),
             ...(input.output ? { output: input.output } : {}),
             ...(input.git ? { git: input.git } : {}),
+            ...(identity === "separate" ? { separateIdentity: true } : {}),
           },
         }),
   };

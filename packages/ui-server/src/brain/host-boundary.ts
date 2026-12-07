@@ -838,10 +838,12 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
   ];
   const serverMaskPaths = options.serverMaskPaths ?? [];
   const googleHomes = options.googleHomes ?? [];
-  // Every launch for this brain, whichever backend, registry or envelope asks
-  // for it, is checked against the named homes: the launcher refuses a bind
-  // that would show one, naming the setting and the home (#5540;
-  // `assertNoPrivateHomeBind`, `packages/host-runtime/src/server/worker-private-homes.ts`).
+  // Every launch in this process, whichever brain, backend, registry or
+  // envelope asks for it, is checked against the named homes: the launcher
+  // refuses a bind that is one or lies inside one, holds one now a symbolic
+  // link, or holds one in a Git transport, naming the setting and the home,
+  // and otherwise masks one a bind holds (#5540, #5565;
+  // `privateHomeMasks`, `packages/host-runtime/src/server/worker-private-homes.ts`).
   const disposePrivateHomes = googleHomes.length
     ? registerWorkerPrivateHomes(brain, {
         homes: googleHomes,
