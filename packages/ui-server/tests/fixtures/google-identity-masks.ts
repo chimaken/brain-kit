@@ -15,7 +15,8 @@ import { gitResult } from "../../../core/tests/git-fixture.js";
 import { watchdogMs } from "../../../../scripts/test-deadlines.js";
 import { brainGitSync, runMaintenanceWorker } from "../../../host-runtime/src/server/maintenance-worker.js";
 import { parseMountinfo, WORKER_NAMESPACE_SEAL } from "../../../host-runtime/src/server/namespace-qualification.js";
-import { workerCommand } from "../../../host-runtime/src/server/worker-launcher.js";
+import { workerCommand, type WorkerLaunch } from "../../../host-runtime/src/server/worker-launcher.js";
+import { registerWorkerPrivateHomes } from "../../../host-runtime/src/server/worker-private-homes.js";
 import { unqualifiedLaunches, workerPrivateStateProviders, type WorkerPrivateStateEvent } from "../../../host-runtime/src/server/worker-private-state.js";
 import { createFixtureWorkerStartupView } from "../../../host-runtime/tests/helpers/worker-startup-view-fixture.js";
 import { createHostBoundary } from "../../src/brain/host-boundary.js";
@@ -49,6 +50,20 @@ function plan(brain: string, serverHome: string, maskPaths: readonly string[], e
   } catch (error) { return { ok: false as const, error: error instanceof Error ? error.message : String(error) }; }
 }
 
+/**
+ * #5565: a launch planned before and after the brain's host registers the
+ * homes boot named. Today's launches, laid with boot's own masks, plan the
+ * same argv: the check adds no mask a separate identity could not lay.
+ */
+function unchanged(brain: string, homes: Parameters<typeof registerWorkerPrivateHomes>[1]["homes"], input: () => WorkerLaunch) {
+  const planned = () => { try { return { argv: workerCommand(input()) }; } catch (error) { return { error: error instanceof Error ? error.message : String(error) }; } };
+  const before = planned();
+  const dispose = registerWorkerPrivateHomes(brain, { homes });
+  let after: ReturnType<typeof planned>;
+  try { after = planned(); } finally { dispose(); }
+  return { ok: "argv" in after, same: JSON.stringify(after) === JSON.stringify(before), ...("error" in after ? { error: after.error } : {}) };
+}
+
 function boot(root: string, serverHome: string) {
   const brain = join(root, "brain"), home = join(root, "google-home");
   const layout = googleHostLayout({ brainPath: brain, dbPath, serverHome });
@@ -63,6 +78,17 @@ function boot(root: string, serverHome: string) {
     separatePlan: plan(brain, serverHome, list),
     // The control: the same list with the home's mask, which the launcher must widen over the brain.
     control: plan(brain, serverHome, [...list, home]),
+    registered: {
+      // An agent worker runs as the separate identity, with the separate identity's list.
+      agent: unchanged(brain, masks.homes, () => ({ brainPath: brain, command: [process.execPath, "-e", "0"], env: { PATH: "/usr/bin:/bin" },
+        sandbox: { brain, profile: "governed", restricted: false, areas: [], scratchAliasesRemoved: [], readPaths: [process.execPath], maskPaths: list } })),
+      // Credential-free maintenance the helper runs, with the same list.
+      separateMaintenance: unchanged(brain, masks.homes, () => ({ brainPath: brain, command: [process.execPath, "-e", "0"], env: { PATH: "/usr/bin:/bin" },
+        maintenance: { network: false, credentials: false, readPaths: [process.execPath], maskPaths: list, separateIdentity: true } })),
+      // Credentialed maintenance runs as the server, with the exact masks.
+      serverMaintenance: unchanged(brain, masks.homes, () => ({ brainPath: brain, command: [process.execPath, "-e", "0"], env: { PATH: "/usr/bin:/bin" },
+        maintenance: { network: false, credentials: true, home: { path: serverHome }, readPaths: [process.execPath], maskPaths: [...new Set([...list, ...masks.serverPaths])], exactMaskPaths: masks.serverPaths } })),
+    },
   } };
 }
 
