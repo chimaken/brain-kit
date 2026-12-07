@@ -7,9 +7,44 @@
  * that the two processes' clocks agree.
  */
 
-export interface TraceStep { name: string; startedAt: number; endedAt: number | null }
+export interface TraceStep { name: string; startedAt: number; endedAt: number | null; target?: string }
 export interface ObservationTrace { kind: string; turnId: string | null; toolUseId?: string; steps: TraceStep[] }
-export interface ManagerSpan { request: number; operation: string; phase: string; startedAt: number; endedAt: number; holder?: string | null }
+export interface ManagerSpan { request: number; operation: string; phase: string; startedAt: number; endedAt: number; holder?: string | null; target?: string }
+export interface NativeSpawnTarget { operation: "checkpoint" | "delta"; target: string; at: number }
+
+/**
+ * Attribute each manager request's spans to the exact checkpoint/delta target
+ * spawned while that request held the single manager mutex (#4419 G2).
+ */
+export function attributeManagerSpanTargets(
+  spans: readonly ManagerSpan[],
+  spawns: readonly NativeSpawnTarget[],
+): ManagerSpan[] {
+  if (!spawns.length) return [...spans];
+  const targetByRequest = new Map<number, string>();
+  for (const span of spans) {
+    if (span.phase !== "held" || (span.operation !== "checkpoint" && span.operation !== "delta")) continue;
+    const match = spawns.find(item => item.operation === span.operation && item.at >= span.startedAt && item.at <= span.endedAt);
+    if (match) targetByRequest.set(span.request, match.target);
+  }
+  return spans.map(span => {
+    const target = span.target ?? targetByRequest.get(span.request);
+    return target === undefined ? span : { ...span, target };
+  });
+}
+
+/**
+ * Match journal observation captures to a writer tool call (#4419 G3): prefer
+ * exact `toolUseId` attribution from `onObservation`, falling back to window
+ * bounds only for unattributed periodic/scope captures.
+ */
+export function matchCaptureRows<T extends { at: number; toolUseId?: string | null }>(
+  captures: readonly T[],
+  responseToolUseId: string | undefined,
+  within: (at: number) => boolean,
+): T[] {
+  return captures.filter(row => row.toolUseId ? row.toolUseId === responseToolUseId : within(row.at));
+}
 
 /** Steps that contain other steps; every other step is a leaf, and leaves never overlap. */
 const CONTAINERS = new Set(["hold", "observe"]);
@@ -47,11 +82,16 @@ export function observationPhases(trace: ObservationTrace, spans: readonly Manag
     add(phases, step.name, duration(step));
     const operation = NATIVE_STEPS[step.name];
     if (!operation) continue;
-    // The one request of that operation which arrived inside this step.
-    const matches = [...requests.values()].filter(request => {
+    // The one request of that operation which arrived inside this step. When a
+    // concurrent background refresh also took a checkpoint inside the same
+    // window, exact target identity narrows the pair without weakening the clock check (#4419 G2).
+    const byWindow = [...requests.values()].filter(request => {
       const wait = request.find(span => span.phase === "lock_wait");
       return request[0]!.operation === operation && wait && wait.startedAt >= step.startedAt && wait.startedAt <= step.endedAt!;
     });
+    const matches = step.target && byWindow.some(request => request.some(span => span.target !== undefined))
+      ? byWindow.filter(request => request.some(span => span.target === step.target))
+      : byWindow;
     if (matches.length !== 1) { unpaired.push(`${step.name}:${matches.length}`); continue; }
     const request = matches[0]!, wait = request.find(span => span.phase === "lock_wait")!, lock = request.find(span => span.phase === "held");
     paired++;

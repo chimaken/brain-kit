@@ -194,6 +194,15 @@ export function observationRunTimeout(sizes?: ObservationTree): number {
 }
 
 /**
+ * Unscaled per-test timeout for the schedule Git publication proof (#4419 G4b).
+ * Scales with `--tree=large` (whose seeded entries remain in `/brain-fixture/brain`);
+ * Bun's registrar applies `BRAIN_TEST_DEADLINE_FACTOR` once.
+ */
+export function schedulePublicationTimeout(sizes?: ObservationTree): number {
+  return sizes ? treeWatchdogBase(sizes) : 30_000;
+}
+
+/**
  * Fixture principal lifetime in seconds (#4384). Default qualification stays at
  * 3600 s; observation-timing runs exceed the effective per-test timeout
  * (including large-tree scaling and any load deadline factor).
