@@ -1246,12 +1246,25 @@ describe("google homes and operator-configured read paths", () => {
    * Claude builds its launch in its worker spawn, pi in its worker session.
    */
   async function agentLaunch(f: ReturnType<typeof readPathLayout>, backendId: "claude" | "pi",
-    options: { exec: ExecWrapperConfig; restricted?: boolean; claudeCodePath?: string; piAgentDir?: string; maskPaths?: readonly string[] }) {
+    options: { exec: ExecWrapperConfig; restricted?: boolean; claudeCodePath?: string; piAgentDir?: string; maskPaths?: readonly string[]; run?: string }) {
     const PLANNED = "Odysseus stops the launch once it is planned";
     const plans: string[][] = [];
+    const runs: { exitCode: number | null; stdout: string; stderr: string; payloadLast: boolean }[] = [];
     const host = spyOn(hostRuntime, "requireWorkerHostAsync").mockResolvedValue({ ok: true });
     const probe = spyOn(hostRuntime.workerHostBoundary, "probe").mockReturnValue({ ok: true });
-    const launch = spyOn(hostRuntime, "launchAgentWorkerAsync").mockImplementation(async input => { plans.push(workerCommand(input)); throw new Error(PLANNED); });
+    const launch = spyOn(hostRuntime, "launchAgentWorkerAsync").mockImplementation(async input => {
+      const planned = workerCommand(input);
+      plans.push(planned);
+      if (options.run) {
+        // #5565: the planned argv itself under real bubblewrap, while the host's homes are registered: only the
+        // payload at its end is replaced by a shell script (a different command would plan a different view).
+        const payload = input.command.length, payloadLast = JSON.stringify(planned.slice(-payload)) === JSON.stringify(input.command);
+        const result = Bun.spawnSync([...planned.slice(0, -payload), "/bin/sh", "-c", options.run],
+          { cwd: "/", env: {}, stdin: Buffer.from("go\n"), stdout: "pipe", stderr: "pipe", timeout: watchdogMs(20_000) });
+        runs.push({ exitCode: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString(), payloadLast });
+      }
+      throw new Error(PLANNED);
+    });
     const claudeCodePath = options.claudeCodePath ?? program(f, "claude");
     const piAgentDir = options.piAgentDir ?? join(f.root, "pi-agent");
     const boundary = createHostBoundary({ brainPath: f.brain, dbPath: f.dbPath, exec: options.exec, nativeMaskPaths: f.masks.paths, serverMaskPaths: f.masks.serverPaths,
@@ -1289,7 +1302,7 @@ describe("google homes and operator-configured read paths", () => {
         } as never).then(() => "a session opened", (error: unknown) => error);
       }
       const outcome = failure instanceof Error ? (failure.message === PLANNED ? "planned" : failure.message) : `no launch: ${String(failure)}`;
-      return { outcome, plans };
+      return { outcome, plans, runs };
     } finally {
       launch.mockRestore(); probe.mockRestore(); host.mockRestore(); relay.stop?.(); await view?.cleanup();
       for (const [name, value] of Object.entries(restoreEnv)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
@@ -1307,26 +1320,36 @@ describe("google homes and operator-configured read paths", () => {
    * way bubblewrap lays it (#5565): a bind whose source is a home or lies
    * inside one, and a bind whose source holds one, at the home's place inside
    * that bind, unless a later mount lands on that place or a directory above
-   * it (a later bind is read the same way on its own).
+   * it (a later bind is read the same way on its own). bubblewrap skips a
+   * `--*-try` bind whose source is missing: it shows and covers nothing.
    */
   const homeBinds = (f: ReturnType<typeof readPathLayout>, plans: readonly string[][]) => plans.flatMap(argv => {
-    const mounts: { at: number; source?: string; target: string }[] = [];
+    const mounts: { at: number; source?: string; target: string; mounted: boolean }[] = [];
     for (let at = 0; at < argv.length; at++) {
-      if (["--bind", "--ro-bind", "--bind-try", "--ro-bind-try", "--dev-bind", "--dev-bind-try"].includes(argv[at]!)) { mounts.push({ at, source: argv[at + 1]!, target: argv[at + 2]! }); at += 2; }
-      else if (["--tmpfs", "--proc", "--dev", "--mqueue"].includes(argv[at]!)) { mounts.push({ at, target: argv[at + 1]! }); at += 1; }
+      if (["--bind", "--ro-bind", "--bind-try", "--ro-bind-try", "--dev-bind", "--dev-bind-try"].includes(argv[at]!)) {
+        mounts.push({ at, source: argv[at + 1]!, target: argv[at + 2]!, mounted: !argv[at]!.endsWith("-try") || fs.existsSync(argv[at + 1]!) }); at += 2;
+      } else if (["--tmpfs", "--proc", "--dev", "--mqueue"].includes(argv[at]!)) { mounts.push({ at, target: argv[at + 1]!, mounted: true }); at += 1; }
     }
     const under = (dir: string, path: string) => path === dir || path.startsWith(dir === "/" ? "/" : `${dir}/`);
     return mounts.flatMap(mount => {
-      if (mount.source === undefined) return [];
+      if (mount.source === undefined || !mount.mounted) return [];
       let source = mount.source;
       try { source = realpathSync(source); } catch { /* as written */ }
       return [f.home, f.standalone].flatMap(home => {
         if (under(home, source)) return [mount.source!];
         if (!under(source, home)) return [];
         const place = join(mount.target, relative(source, home));
-        return mounts.some(later => later.at > mount.at && under(later.target, place)) ? [] : [`${mount.source} shows ${home} at ${place}`];
+        return mounts.some(later => later.at > mount.at && later.mounted && under(later.target, place)) ? [] : [`${mount.source} shows ${home} at ${place}`];
       });
     });
+  });
+
+  test("google: the plan oracle reads an optional bind as bubblewrap does: a --*-try bind whose source is missing covers nothing", () => {
+    const f = readPathLayout();
+    const missing = join(f.root, "missing"), present = join(f.root, "present"); mkdirSync(present);
+    const parent = ["--ro-bind", f.vault, "/ithaca"];
+    expect(homeBinds(f, [[...parent, "--ro-bind-try", missing, "/ithaca"]]), "ORACLE_MISSING_TRY_BIND_COVERS_NOTHING").toEqual([`${f.vault} shows ${f.home} at /ithaca/google-home`]);
+    expect(homeBinds(f, [[...parent, "--ro-bind-try", present, "/ithaca"]]), "ORACLE_PRESENT_TRY_BIND_COVERS_CONTROL").toEqual([]);
   });
 
   test("google: an agent backend's own exec helper check takes a home's token file as a read path to bind, so the launcher refuses it", () => {
@@ -1377,6 +1400,22 @@ describe("google homes and operator-configured read paths", () => {
     expect(plans[0]!.some((arg, at) => arg === "--ro-bind" && plans[0]![at + 1] === f.vault), "RUNTIME_PACKAGE_HOLDING_THE_HOME_BOUND_CONTROL").toBe(true);
     // Before #5565, the plan bound the vault, home and all, with no mask inside it.
     expect(homeBinds(f, plans), "AGENT_VIEW_NEVER_SHOWS_A_GOOGLE_HOME: claude, a runtime package holding the configured home").toEqual([]);
+  }, 60_000);
+
+  test("google: that Claude runtime's planned view, run under real bubblewrap, shows the runtime package but not the home inside it", async () => {
+    const f = readPathLayout();
+    writeFileSync(join(f.vault, "package.json"), JSON.stringify({ name: "odysseus-claude-code" }));
+    mkdirSync(join(f.vault, "bin"));
+    const claudeCodePath = join(f.vault, "bin", "claude");
+    writeFileSync(claudeCodePath, "#!/bin/sh\nexec \"$@\"\n", { mode: 0o755 });
+    const token = join(f.home, GOOGLE_TOKEN_FILE);
+    const run = `if [ -e ${JSON.stringify(token)} ]; then echo "token in view"; else echo "token absent"; fi\nls -A ${JSON.stringify(f.home)} 2>&1\ncat ${JSON.stringify(f.chart)}\n`;
+    const { outcome, runs } = await agentLaunch(f, "claude", { exec: {}, claudeCodePath, maskPaths: [], run });
+    expect(outcome, "PARENT_BOUND_RUNTIME_VIEW_PLANNED").toBe("planned");
+    expect(runs.map(({ payloadLast }) => payloadLast), "PARENT_BOUND_RUNTIME_PAYLOAD_ENDS_THE_PLAN_CONTROL").toEqual([true]);
+    expect(runs[0]!.exitCode, `PARENT_BOUND_RUNTIME_VIEW_RAN: ${runs[0]!.stderr}`).toBe(0);
+    // The package's own chart is in view, so the vault was bound; the home inside it is an empty mask.
+    expect(runs[0]!.stdout, "AGENT_VIEW_NEVER_READS_A_GOOGLE_HOME: claude, a runtime package holding the configured home").toBe("token absent\nThe way home to Ithaca.\n");
   }, 60_000);
 
   // A helper is checked only where it is bound (#5540, reversing the first round's uniform refusal):

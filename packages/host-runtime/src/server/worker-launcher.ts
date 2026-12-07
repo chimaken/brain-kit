@@ -546,6 +546,19 @@ function separateWorkerIdentity(input: WorkerLaunch): boolean {
   }
 }
 
+/**
+ * The separate worker identity's uid, as a real probe of this brain verified
+ * it (`verifiedWorkerIdentity`), or nothing: a configured or inferred uid
+ * proves nothing about who may pass a directory (#5565).
+ */
+function verifiedWorkerUid(brain: string): number | undefined {
+  try {
+    return verifiedWorkerIdentity(brain)?.workerUid;
+  } catch {
+    return undefined;
+  }
+}
+
 /** What each of a Git transport's own binds is, by every name it resolves to (#5540). */
 function transportBindRoles(envelope: NonNullable<WorkerLaunch["transport"]>): Map<string, string> {
   const roles = new Map<string, string>();
@@ -1368,13 +1381,17 @@ export function workerCommand(
   if (emptyHome) argv.push("--tmpfs", WORKER_EMPTY_HOME, "--remount-ro", WORKER_EMPTY_HOME);
   // No bind of the finished plan may show a private home any host in this
   // process named (#5540, #5565), whatever envelope, backend or registry
-  // asked for it: a bind that is one refuses the launch, and one that holds
-  // one gets the home's mask after every other mount, unless the table
-  // already hides it there.
+  // asked for it: a bind that is one, or holds one now a symbolic link,
+  // refuses the launch; one that holds one gets the home's mask after every
+  // other mount, unless the table already hides it there, except in a Git
+  // transport, where it refuses: a mask never changes what the transport does.
+  const separateIdentity = separateWorkerIdentity(input);
+  const workerUid = separateIdentity ? verifiedWorkerUid(brain) : undefined;
   argv.push(
     ...privateHomeMasks(brain, argv, {
-      separateIdentity: separateWorkerIdentity(input),
-      ...(transport ? { roles: transportBindRoles(transport) } : {}),
+      separateIdentity,
+      ...(workerUid === undefined ? {} : { workerUid }),
+      ...(transport ? { transport: true, roles: transportBindRoles(transport) } : {}),
     }),
   );
   // The last mount option: once it is read-only in the sandbox's table,

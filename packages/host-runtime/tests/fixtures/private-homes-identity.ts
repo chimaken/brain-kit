@@ -10,9 +10,16 @@
  * search (0700); the shelf and the home itself are open to anyone, the
  * permissive configuration a barrier above the bind would no longer protect.
  * Boot lays no mask for a home the separate identity cannot reach.
+ *
+ * The keep is also judged as another user's directory (#5565 review F10):
+ * there the server runs as uid 4242, so the keep this process (uid 0) made is
+ * root's, as a server that is not root sees root's 0700 directory; and a
+ * probe verified the worker identity's uid, or none did.
  */
+import { spyOn } from "bun:test";
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import * as launcher from "../../src/server/worker-launcher.js";
 import { workerCommand, type WorkerLaunch } from "../../src/server/worker-launcher.js";
 import { registerWorkerPrivateHomes } from "../../src/server/worker-private-homes.js";
 
@@ -40,10 +47,29 @@ function both(input: () => WorkerLaunch) {
   try { return { unregistered, registered: plan(input) }; } finally { dispose(); }
 }
 
+/**
+ * The governed agent launch's root bind, with the keep at `mode` owned by
+ * another user: this server runs as uid 4242 here. `workerUid` is the uid a
+ * probe verified for the worker identity, or none.
+ */
+function foreignKeep(mode: number, workerUid?: number) {
+  const getuid = process.getuid;
+  process.getuid = () => 4242;
+  const verified = workerUid === undefined ? undefined
+    : spyOn(launcher, "verifiedWorkerIdentity").mockReturnValue({ identity: "separate_uid", workerUid });
+  chmodSync(keep, mode);
+  try { return both(agent); } finally { chmodSync(keep, 0o700); verified?.mockRestore(); process.getuid = getuid; }
+}
+
 console.log(JSON.stringify({
   uid: process.getuid?.(), keep, shelf, home,
   agentRoot: both(agent),
   separateShelf: both(() => maintenance(shelf, true)),
   separateKeep: both(() => maintenance(keep, true)),
   serverKeep: both(() => maintenance(keep, false)),
+  foreignVerified: foreignKeep(0o700, 1001),
+  foreignUnverified: foreignKeep(0o700),
+  foreignWorkerOwns: foreignKeep(0o700, 0),
+  foreignGroupSearches: foreignKeep(0o710, 1001),
+  foreignOthersSearch: foreignKeep(0o701, 1001),
 }));

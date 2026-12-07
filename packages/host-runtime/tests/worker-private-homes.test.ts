@@ -4,17 +4,19 @@
  * whose paths a worker may bind; every launch in the process is checked
  * against the homes every brain registered. A finished mount plan that binds
  * a home, or a path inside one, refuses the launch, naming the setting (or
- * the bind's role) and the home, never a path; a bind that holds a home gets
- * the home's mask inside it unless the table already hides the home there.
+ * the bind's role) and the home, never a path, as does a bind that holds a
+ * home now a symbolic link, or holds one in a Git transport; any other bind
+ * that holds a home gets the home's mask inside it unless the table already
+ * hides the home there.
  * Plans only: `workerCommand` is the argv bubblewrap would run, so a bind it
  * lists is in the worker's view.
  */
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { workerCommand, type WorkerLaunch } from "../src/server/worker-launcher.js";
-import { registerWorkerPrivateHomes, workerPrivateHomeRefusal, WorkerPrivateHomeError } from "../src/server/worker-private-homes.js";
+import { privateHomeMasks, registerWorkerPrivateHomes, workerPrivateHomeRefusal, WorkerPrivateHomeError } from "../src/server/worker-private-homes.js";
 import { watchdogMs } from "../../../scripts/test-deadlines.js";
 
 const ROOT = resolve(import.meta.dir, "../../..");
@@ -72,24 +74,26 @@ const refusal = (outcome: { error?: unknown }) => outcome.error instanceof Error
  * bubblewrap lays it: a bind whose source is the home or lies inside it, and
  * a bind whose source holds it, at the home's place inside that bind, unless
  * a later mount lands on that place or a directory above it (a later bind is
- * read the same way on its own).
+ * read the same way on its own). bubblewrap skips a `--*-try` bind whose
+ * source is missing: it shows and covers nothing.
  */
 function shownHomes(argv: readonly string[] | undefined, homes: readonly string[]): string[] {
-  const mounts: { at: number; source?: string; target: string }[] = [];
+  const mounts: { at: number; source?: string; target: string; mounted: boolean }[] = [];
   const plan = argv ?? [];
   for (let at = 0; at < plan.length; at++) {
-    if (["--bind", "--ro-bind", "--bind-try", "--ro-bind-try", "--dev-bind", "--dev-bind-try"].includes(plan[at]!)) { mounts.push({ at, source: plan[at + 1]!, target: plan[at + 2]! }); at += 2; }
-    else if (["--tmpfs", "--proc", "--dev", "--mqueue"].includes(plan[at]!)) { mounts.push({ at, target: plan[at + 1]! }); at += 1; }
+    if (["--bind", "--ro-bind", "--bind-try", "--ro-bind-try", "--dev-bind", "--dev-bind-try"].includes(plan[at]!)) {
+      mounts.push({ at, source: plan[at + 1]!, target: plan[at + 2]!, mounted: !plan[at]!.endsWith("-try") || existsSync(plan[at + 1]!) }); at += 2;
+    } else if (["--tmpfs", "--proc", "--dev", "--mqueue"].includes(plan[at]!)) { mounts.push({ at, target: plan[at + 1]!, mounted: true }); at += 1; }
   }
   return mounts.flatMap(mount => {
-    if (mount.source === undefined) return [];
+    if (mount.source === undefined || !mount.mounted) return [];
     let source = mount.source;
     try { source = realpathSync(source); } catch { /* as written */ }
     return homes.flatMap(home => {
       if (isWithin(home, source)) return [`${mount.source} is or lies inside ${home}`];
       if (!isWithin(source, home, { trailingSeparator: "boundary" })) return [];
       const place = join(mount.target, relative(source, home));
-      return mounts.some(later => later.at > mount.at && isWithin(later.target, place, { trailingSeparator: "boundary" })) ? [] : [`${mount.source} shows ${home} at ${place}`];
+      return mounts.some(later => later.at > mount.at && later.mounted && isWithin(later.target, place, { trailingSeparator: "boundary" })) ? [] : [`${mount.source} shows ${home} at ${place}`];
     });
   });
 }
@@ -134,7 +138,7 @@ describe("named private homes in a launch's mount plan", () => {
     expect(argv.findIndex((arg, at) => at > bound && arg === "--tmpfs" && argv[at + 1] === f.home), "HOME_MASK_LAID_AGAIN_INSIDE_IT").toBeGreaterThan(bound);
   });
 
-  test("a Git transport masks nothing of its own: a local remote that is or lies inside the home is refused by its role, and one holding it gets the home's mask", () => {
+  test("a Git transport masks nothing and gets no mask: a local remote or mirror that is, lies inside or holds the home is refused by its role", () => {
     const f = layout();
     expect(homeBinds(plan(transport(f, [f.home])).argv, f), "UNREGISTERED_TRANSPORT_BINDS_THE_HOME_CONTROL").toEqual([f.home]);
     expect(shownHomes(plan(transport(f, [f.vault])).argv, [f.home]), "UNREGISTERED_TRANSPORT_SHOWS_THE_HOME_IT_HOLDS_CONTROL").toEqual([`${f.vault} shows ${f.home} at ${f.home}`]);
@@ -146,13 +150,14 @@ describe("named private homes in a launch's mount plan", () => {
       expect(refusal(refused), "TRANSPORT_REFUSAL_NAMES_THE_REMOTE_AND_THE_HOME").toContain(`The brain's local Git remote is ${CONFIGURED}, or a path inside it`);
       expect(refusal(refused), "TRANSPORT_REFUSAL_NEVER_NAMES_A_PATH").not.toContain(f.root);
     }
-    // #5565: a remote holding the home is bound writable with the home's mask inside it, so the push still runs.
+    // #5565 review F8: a mask inside the remote could hide its hooks or storage and change what the push does, so it is refused, as #5540 did.
     const holding = plan(transport(f, [f.vault]));
-    expect(holding.error, "TRANSPORT_REMOTE_HOLDING_THE_HOME_PLANNED").toBeUndefined();
-    const argv = holding.argv!, bound = bindAt(argv, "--bind", f.vault);
-    expect(bound, "TRANSPORT_REMOTE_HOLDING_THE_HOME_BOUND_CONTROL").toBeGreaterThan(-1);
-    expect(maskedAfter(argv, f.home, bound), "TRANSPORT_HOME_MASKED_INSIDE_THE_REMOTE").toBe(true);
-    expect(shownHomes(argv, [f.home]), "TRANSPORT_PLAN_SHOWS_NO_HOME").toEqual([]);
+    expect(holding.error, "TRANSPORT_REMOTE_HOLDING_THE_HOME_REFUSED").toBeInstanceOf(WorkerPrivateHomeError);
+    expect(refusal(holding), "TRANSPORT_HOLDING_REFUSAL_NAMES_THE_REMOTE_AND_THE_HOME").toContain(`The brain's local Git remote holds ${CONFIGURED}: the Git transport would see that home`);
+    expect(refusal(holding), "TRANSPORT_HOLDING_REFUSAL_NEVER_NAMES_A_PATH").not.toContain(f.root);
+    expect(workerPrivateHomeRefusal(f.brain, refusal(holding)), "TRANSPORT_HOLDING_REFUSAL_RECOGNIZED").toEqual({ subject: "The brain's local Git remote", home: CONFIGURED });
+    const mirrored = plan(transport({ ...f, mirror: f.vault }, []));
+    expect(refusal(mirrored), "TRANSPORT_MIRROR_HOLDING_THE_HOME_REFUSED").toContain(`The Git transport's mirror holds ${CONFIGURED}`);
     // A remote apart from the home is planned as before.
     const apart = join(f.root, "remote.git"); mkdirSync(apart);
     expect(plan(transport(f, [apart])).error, "TRANSPORT_REMOTE_APART_FROM_THE_HOME_PLANNED").toBeUndefined();
@@ -245,6 +250,68 @@ describe("a bind that holds a registered home (#5565)", () => {
   });
 });
 
+describe("a registered home that is now a symbolic link (#5565)", () => {
+  /** The home moved aside within its vault, a relative link left at its registered place. */
+  function linkHome(f: Layout) {
+    const moved = join(f.vault, "moved-home");
+    renameSync(f.home, moved); symlinkSync("moved-home", f.home);
+    return () => { rmSync(f.home); renameSync(moved, f.home); };
+  }
+  const LINKED = `holds ${CONFIGURED}, which is now a symbolic link: a worker could see what it points to`;
+
+  const launches: [name: string, input: (f: Layout) => WorkerLaunch, subject: string][] = [
+    ["agent root bind", f => agent(f, [], []), "A path this worker binds"],
+    ["agent root bind under the boot mask", f => agent(f, []), "A path this worker binds"],
+    ["agent read path", f => agent(f, [f.vault], []), "A path this worker binds"],
+    ["maintenance write bind", f => maintenance(f, [f.vault], []), "A path this worker binds"],
+    ["maintenance write bind under the boot mask", f => maintenance(f, [f.vault]), "A path this worker binds"],
+    ["transport remote", f => transport(f, [f.vault]), "The brain's local Git remote"],
+  ];
+  for (const [name, input, subject] of launches) test(`a launch whose bind holds the link's place refuses, by the bind's role and the home, never a path: ${name}`, () => {
+    const f = layout();
+    const wrapper = join(f.root, "odysseus-wrapper"); writeFileSync(wrapper, "#!/bin/sh\nexec \"$@\"\n", { mode: 0o755 });
+    register(f, [{ setting: "BRAIN_UI_EXEC_WRAPPER", path: wrapper }]);
+    const restore = linkHome(f);
+    const refused = plan(input(f));
+    expect(refused.error, `LINKED_HOME_REFUSED: ${name}`).toBeInstanceOf(WorkerPrivateHomeError);
+    // The root holds every setting's path too; it names none of them.
+    expect(refusal(refused), `LINKED_HOME_REFUSAL_NAMES_THE_ROLE_AND_THE_HOME: ${name}`).toContain(`${subject} ${LINKED}`);
+    expect(refusal(refused), `LINKED_HOME_REFUSAL_NEVER_NAMES_A_PATH: ${name}`).not.toContain(f.root);
+    expect(workerPrivateHomeRefusal(f.brain, refusal(refused)), `LINKED_HOME_REFUSAL_RECOGNIZED: ${name}`).toEqual({ subject, home: CONFIGURED });
+    // Nothing is kept, and the link was the cause: with the home back in place, an agent or
+    // maintenance launch plans, and the transport refuses it as held.
+    restore();
+    const inPlace = plan(input(f));
+    if (name.startsWith("transport")) expect(refusal(inPlace), `RESTORED_HOME_REFUSED_AS_HELD: ${name}`).toContain(`holds ${CONFIGURED}: the Git transport`);
+    else expect(inPlace.error, `RESTORED_HOME_PLANS_AGAIN: ${name}`).toBeUndefined();
+  });
+
+  test("only a launch whose bind holds the link's place refuses: a transport apart from it plans", () => {
+    const f = layout();
+    register(f);
+    linkHome(f);
+    const apart = join(f.root, "remote.git"); mkdirSync(apart);
+    expect(plan(transport(f, [apart])).error, "LINKED_HOME_LEAVES_A_TRANSPORT_APART_PLANNED").toBeUndefined();
+  });
+});
+
+describe("an optional bind in a finished plan (#5565)", () => {
+  test("a --*-try bind whose source is missing is never laid, so it covers no home's place; one whose source exists does", () => {
+    const f = layout();
+    register(f);
+    const missing = join(f.root, "missing"), present = join(f.root, "present"); mkdirSync(present);
+    const parent = ["--ro-bind", f.vault, "/ithaca"], mask = ["--tmpfs", "/ithaca/google-home", "--remount-ro", "/ithaca/google-home"];
+    expect(privateHomeMasks(f.brain, parent), "PARENT_BIND_ALONE_MASKED_CONTROL").toEqual(mask);
+    for (const option of ["--ro-bind-try", "--bind-try", "--dev-bind-try"]) {
+      expect(privateHomeMasks(f.brain, [...parent, option, missing, "/ithaca"]), `MISSING_TRY_BIND_COVERS_NOTHING: ${option}`).toEqual(mask);
+      expect(privateHomeMasks(f.brain, [...parent, option, present, "/ithaca"]), `PRESENT_TRY_BIND_COVERS_THE_PLACE_CONTROL: ${option}`).toEqual([]);
+    }
+    // The test's own oracle reads a plan the same way.
+    expect(shownHomes([...parent, "--ro-bind-try", missing, "/ithaca"], [f.home]), "ORACLE_MISSING_TRY_BIND_COVERS_NOTHING").toEqual([`${f.vault} shows ${f.home} at /ithaca/google-home`]);
+    expect(shownHomes([...parent, "--ro-bind-try", present, "/ithaca"], [f.home]), "ORACLE_PRESENT_TRY_BIND_COVERS_CONTROL").toEqual([]);
+  });
+});
+
 describe("a separate worker identity and a home it cannot reach (#5565)", () => {
   type Planned = { argv: string[] } | { error: string };
   type Pair = { unregistered: Planned; registered: Planned };
@@ -267,7 +334,8 @@ describe("a separate worker identity and a home it cannot reach (#5565)", () => 
     { env: { PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: watchdogMs(60_000) });
     expect(result.exitCode, `IDENTITY_FIXTURE_RAN: ${result.stderr.toString()}`).toBe(0);
     return JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as
-      { uid: number; keep: string; shelf: string; home: string; agentRoot: Pair; separateShelf: Pair; separateKeep: Pair; serverKeep: Pair };
+      { uid: number; keep: string; shelf: string; home: string; agentRoot: Pair; separateShelf: Pair; separateKeep: Pair; serverKeep: Pair } &
+      Record<"foreignVerified" | "foreignUnverified" | "foreignWorkerOwns" | "foreignGroupSearches" | "foreignOthersSearch", Pair>;
   }
   const argvOf = (planned: Planned, label: string) => {
     expect("argv" in planned ? "planned" : planned.error, label).toBe("planned");
@@ -296,6 +364,26 @@ describe("a separate worker identity and a home it cannot reach (#5565)", () => 
     const bound = bindAt(server, "--bind", seen.keep);
     expect(bound, "SERVER_KEEP_BIND_BOUND_CONTROL").toBeGreaterThan(-1);
     expect(maskedAfter(server, seen.home, bound), "SERVER_IDENTITY_KEEP_BIND_MASKS_THE_HOME").toBe(true);
+  }, 90_000);
+
+  test("another user's keep, which a verified worker uid neither owns nor may search, is a barrier: the root bind plans exactly as before", () => {
+    const seen = identityPlans();
+    const credited = argvOf(seen.foreignVerified.registered, "FOREIGN_KEEP_PLANNED");
+    expect(bindAt(credited, "--ro-bind", "/"), "FOREIGN_KEEP_ROOT_BIND_CONTROL").toBeGreaterThan(-1);
+    expect(maskedAfter(argvOf(seen.foreignVerified.unregistered, "UNREGISTERED_FOREIGN_KEEP_PLANNED"), seen.home, -1), "UNREGISTERED_FOREIGN_KEEP_SHOWS_NO_MASK_CONTROL").toBe(false);
+    // As boot left the home unmasked behind that directory.
+    expect(credited, "FOREIGN_BARRIER_CREDITED_AGAINST_THE_VERIFIED_WORKER").toEqual(argvOf(seen.foreignVerified.unregistered, "UNREGISTERED_FOREIGN_KEEP_PLANNED"));
+  }, 90_000);
+
+  // Otherwise nothing proves the worker cannot pass another user's keep, and the home's mask is laid.
+  for (const [name, label, why] of [
+    ["foreignUnverified", "FOREIGN_BARRIER_UNVERIFIED_KEEPS_THE_MASK", "no probe verified the worker's uid"],
+    ["foreignWorkerOwns", "FOREIGN_BARRIER_THE_WORKER_OWNS_KEEPS_THE_MASK", "the worker's uid owns it"],
+    ["foreignGroupSearches", "FOREIGN_BARRIER_ITS_GROUP_SEARCHES_KEEPS_THE_MASK", "its group is the shared group, with a search bit"],
+    ["foreignOthersSearch", "FOREIGN_BARRIER_OTHERS_SEARCH_KEEPS_THE_MASK", "others have a search bit"],
+  ] as const) test(`another user's keep is no barrier when ${why}: the home's mask is laid inside the root bind`, () => {
+    const seen = identityPlans(), argv = argvOf(seen[name].registered, `FOREIGN_KEEP_PLANNED: ${name}`);
+    expect(maskedAfter(argv, seen.home, bindAt(argv, "--ro-bind", "/")), label).toBe(true);
   }, 90_000);
 });
 

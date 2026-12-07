@@ -646,23 +646,44 @@ launcher refuses any launch whose finished mount plan binds one of those
 homes, or a path inside one. The refusal names the setting, or the bind's
 role when no setting explains it, and the home, never the path, and only that
 launch refuses. A bind that holds a home shows it at the home's place inside
-the bind, so the launcher reads the finished mount table: unless a later
-mount lands on that place or above it (a mask, or a bind it checks in turn),
-it lays the home's mask there after every other mount, in every envelope
-(`privateHomeMasks`, `packages/host-runtime/src/server/worker-private-homes.ts`).
-The root bind of a full view therefore keeps launching. Under the separate
-worker identity, a bind that keeps a directory that identity cannot search
-between its root and the home leaves the home behind it, as boot does for a
-home it left unmasked; a bind below that directory rebuilds the path without
-it and gets the mask.
+the bind, so the launcher reads the finished mount table
+(`privateHomeMasks`, `packages/host-runtime/src/server/worker-private-homes.ts`):
+
+- A later mount that lands on that place or above it (a mask, or a bind the
+  launcher checks in turn) hides the home there. A `--*-try` bind whose
+  source is missing is never laid, so it hides nothing.
+- Otherwise, in an agent or maintenance view (the restricted agent
+  included), the launcher lays the home's mask there after every other
+  mount: an empty read-only tmpfs over a directory, `/dev/null` over any
+  other file. The root bind of a full view therefore keeps launching.
+- A Git transport gets no mask. One inside a local remote or the mirror
+  could hide the remote's hooks or storage and change what the push does,
+  so a transport bind that holds a home the plan leaves in view refuses the
+  launch instead.
+- A home that is now a symbolic link refuses every launch with a bind that
+  holds the link's place, whatever mounts follow, the root bind of a full
+  view included. A mask at the link's place would land on whatever the link
+  points to, so nothing establishes what a worker sees there. Putting the
+  home back in place of the link clears it on the next launch.
+
+Under the separate worker identity, a directory between the bind's root
+(included) and the home that the identity cannot search leaves the home
+behind it, as boot does for a home it left unmasked. A server-owned
+directory counts when neither the server's shared group nor others may
+search it. Another user's directory counts only when a real probe verified
+the identity's uid (`verifiedWorkerIdentity`,
+`packages/host-runtime/src/server/worker-launcher.ts`), that uid does not own
+it, and neither the shared group (the only group the identity keeps) nor
+others may search it. A barrier above the bind's root does not count: a bind
+below it rebuilds the path without it and gets the mask.
+
 A helper is therefore refused only for the backend that binds it: an agent
 worker binds the exec wrapper, a pi worker the exec killer
 (`BRAIN_UI_EXEC_KILLER`) as well, and Claude's restricted envelope neither.
 Claude also binds its runtime and the scripts it runs, and pi its prepared
 npm resources from its agent directory. A Git transport binds a local remote
-(an absolute or `file:` URL) writable, so a sync whose remote is a home or
-lies inside one is refused before the transport starts, and one whose remote
-holds a home pushes with the home masked. An
+(an absolute or `file:` URL) writable, so a sync whose remote is a home, lies
+inside one or holds one is refused before the transport starts. An
 autonomous inbox run refused this way records the cause on its run and in
 one structured log line, as an interactive turn does.
 

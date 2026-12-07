@@ -5,13 +5,16 @@
  * brain, with the operator settings whose paths a worker may bind, and the
  * launcher checks every bind of every launch against the homes every brain in
  * the process registered (#5565; `workerCommand`, `worker-launcher.ts`): a
- * bind source that is a home, or lies inside one, refuses the launch, and a
- * bind that holds one gets the home's mask laid inside it unless the finished
- * mount table already hides the home there. The check reads the finished
- * mount plan, so it covers whatever a backend, an injected backend registry
- * or a later envelope adds, and refuses only what a launch would actually bind.
+ * bind source that is a home, or lies inside one, refuses the launch, as does
+ * a bind that holds a home now replaced by a symbolic link. In an agent or
+ * maintenance view, a bind that holds a home gets the home's mask laid inside
+ * it unless the finished mount table already hides the home there; a Git
+ * transport's bind refuses instead, since a mask could change what the
+ * transport does. The check reads the finished mount plan, so it covers
+ * whatever a backend, an injected backend registry or a later envelope adds,
+ * and refuses only what a launch would actually bind.
  */
-import { lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join, normalize, relative } from "node:path";
 import { isWithin } from "@schlessera/brain-common/internal/safe-path";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
@@ -97,13 +100,38 @@ export const WORKER_BIND_ROLES = {
   transportRead: "A path the Git transport reads",
 } as const;
 
+/**
+ * Why a bind refuses its launch: it is a home or lies inside one (`is`); it
+ * holds one in a Git transport, where a mask would change what the transport
+ * does (`holds`, #5565); or it holds a home that is now a symbolic link, whose
+ * confidentiality nothing establishes (`linked`, #5565).
+ */
+type RefusalReason = "is" | "holds" | "linked";
+const REFUSAL_REASONS: readonly RefusalReason[] = ["is", "holds", "linked"];
+
 /** The refusal's text: the setting or role and the home's name, never a path. */
-function refusalMessage(subject: string, home: string, setting: boolean): string {
-  return (
-    `${subject} is ${home}, or a path inside it: ` +
-    "a worker would see that home, so this launch did not start. " +
-    `${setting ? `Point ${subject} at a path apart from it` : "Move that path apart from it"}; the next launch is checked again.`
-  );
+function refusalMessage(
+  subject: string,
+  home: string,
+  setting: boolean,
+  reason: RefusalReason,
+): string {
+  const apart = setting
+    ? `Point ${subject} at a path apart from it`
+    : "Move that path apart from it";
+  if (reason === "linked")
+    return (
+      `${subject} holds ${home}, which is now a symbolic link: ` +
+      "a worker could see what it points to, so this launch did not start. " +
+      "Put the home back in place of the link; the next launch is checked again."
+    );
+  return reason === "holds"
+    ? `${subject} holds ${home}: ` +
+        "the Git transport would see that home, and masking it could change what the transport does, so this launch did not start. " +
+        `${apart}; the next launch is checked again.`
+    : `${subject} is ${home}, or a path inside it: ` +
+        "a worker would see that home, so this launch did not start. " +
+        `${apart}; the next launch is checked again.`;
 }
 
 /** A launch refused because it would bind a named private home (#5540). Never a `WorkerHostError`: the host is fine. */
@@ -114,8 +142,10 @@ export class WorkerPrivateHomeError extends BackendRequestError {
     /** The home's name. */
     readonly home: string,
     setting: boolean,
+    /** Why the bind refuses: it is the home or lies inside it, unless it says otherwise (#5565). */
+    readonly reason: RefusalReason = "is",
   ) {
-    super(refusalMessage(subject, home, setting));
+    super(refusalMessage(subject, home, setting, reason));
     this.name = "WorkerPrivateHomeError";
   }
 }
@@ -138,7 +168,9 @@ export function workerPrivateHomeRefusal(
   ];
   for (const { name } of homes)
     for (const [subject, setting] of subjects)
-      if (refusalMessage(subject, name, setting) === message) return { subject, home: name };
+      for (const reason of REFUSAL_REASONS)
+        if (refusalMessage(subject, name, setting, reason) === message)
+          return { subject, home: name };
   return undefined;
 }
 
@@ -188,11 +220,16 @@ const BIND_OPTIONS = new Set([
 /** Options that mount a fresh filesystem over their one destination. */
 const FRESH_MOUNTS = new Set(["--tmpfs", "--proc", "--dev", "--mqueue"]);
 
-/** One mount of a plan: its place in the argv, its host source when it binds one, and where it lands. */
+/**
+ * One mount of a plan: its place in the argv, its host source when it binds
+ * one, where it lands, and whether bubblewrap lays it at all: a `--*-try`
+ * bind whose source is missing is skipped.
+ */
 interface PlannedMount {
   at: number;
   source?: string;
   destination: string;
+  mounted: boolean;
 }
 
 /** Every mount of a bubblewrap mount section, in the order bubblewrap lays them. */
@@ -201,10 +238,17 @@ function plannedMounts(mounts: readonly string[]): PlannedMount[] {
   for (let at = 0; at < mounts.length; at++) {
     const option = mounts[at]!;
     if (BIND_OPTIONS.has(option) && at + 2 < mounts.length) {
-      planned.push({ at, source: mounts[at + 1]!, destination: normalize(mounts[at + 2]!) });
+      const source = mounts[at + 1]!;
+      planned.push({
+        at,
+        source,
+        destination: normalize(mounts[at + 2]!),
+        // As bubblewrap decides at mount time, by the source it follows; the plan is read just before.
+        mounted: !option.endsWith("-try") || existsSync(source),
+      });
       at += 2;
     } else if (FRESH_MOUNTS.has(option) && at + 1 < mounts.length) {
-      planned.push({ at, destination: normalize(mounts[at + 1]!) });
+      planned.push({ at, destination: normalize(mounts[at + 1]!), mounted: true });
       at += 1;
     }
   }
@@ -215,11 +259,15 @@ function plannedMounts(mounts: readonly string[]): PlannedMount[] {
 const holdsStrictly = (path: string, inside: string) =>
   path !== inside && isWithin(path, inside, { trailingSeparator: "boundary" });
 
-/** What a home is now: a directory or another node a mask can cover, or nothing to mask (missing, or a link a worker resolves in its own view). */
-function homeNode(path: string): "directory" | "file" | undefined {
+/**
+ * What a home is now: a directory or another node a mask can cover, a
+ * symbolic link (its target is wherever the link says, so no mask at the
+ * home's own name establishes anything), or nothing at all (missing).
+ */
+function homeNode(path: string): "directory" | "file" | "link" | undefined {
   try {
     const info = lstatSync(path);
-    if (info.isSymbolicLink()) return undefined;
+    if (info.isSymbolicLink()) return "link";
     return info.isDirectory() ? "directory" : "file";
   } catch {
     return undefined;
@@ -253,22 +301,35 @@ function boundRoot(source: string): string {
 /**
  * Whether a directory on the path from a bind's root down to a home (`below`
  * the root), the root included, is one the separate worker identity cannot
- * search: server-owned, with no search bit for the server's shared group or
- * for others, as `workerMaskCover` (`worker-launcher.ts`) judges an ancestor.
- * Inside the bind that directory keeps its owner and mode, so the home stays
- * out of that identity's reach. A barrier above the bind's root does not
- * count: the bind restores the path below it without it.
+ * search. Inside the bind that directory keeps its owner and mode, so the
+ * home stays out of that identity's reach. A barrier above the bind's root
+ * does not count: the bind restores the path below it without it.
+ *
+ * - A server-owned directory counts with no search bit for the server's
+ *   shared group or for others, as `workerMaskCover` (`worker-launcher.ts`)
+ *   judges an ancestor.
+ * - Another user's directory counts only against the verified worker uid
+ *   (`workerUid`, from `verifiedWorkerIdentity`): that uid is not its owner,
+ *   its group is not the shared group (the only one the identity keeps) with
+ *   a search bit, and others have no search bit. Without a verified uid,
+ *   nothing proves who could pass it.
  */
-function searchBarrier(root: string, below: string): boolean {
+function searchBarrier(root: string, below: string, workerUid?: number): boolean {
   const serverUid = process.getuid?.(),
     sharedGid = process.getgid?.();
   const parts = below.split("/").filter(Boolean);
   for (let depth = 0; depth < parts.length; depth++) {
     try {
       const info = lstatSync(join(root, ...parts.slice(0, depth)));
-      if (!info.isDirectory() || info.isSymbolicLink() || info.uid !== serverUid) continue;
-      const searchable = info.gid === sharedGid ? info.mode & 0o010 : info.mode & 0o001;
-      if (!searchable) return true;
+      if (!info.isDirectory() || info.isSymbolicLink()) continue;
+      if (info.uid === serverUid) {
+        const searchable = info.gid === sharedGid ? info.mode & 0o010 : info.mode & 0o001;
+        if (!searchable) return true;
+        continue;
+      }
+      if (workerUid === undefined || info.uid === workerUid) continue;
+      const groupSearches = info.gid === sharedGid && info.mode & 0o010;
+      if (!groupSearches && !(info.mode & 0o001)) return true;
     } catch {
       /* Unknown: proves no barrier. */
     }
@@ -285,15 +346,25 @@ function searchBarrier(root: string, below: string): boolean {
  * - A bind source that is a registered home, or lies inside one, refuses the
  *   launch: laying the home's mask again over it would leave the bound path
  *   empty.
+ * - A bind that holds a home that is now a symbolic link refuses the launch,
+ *   whatever mounts follow: the link shows what it points to, and masking
+ *   that target could hide anything (#5565).
  * - A bind source that holds a home puts the home at a place inside the
  *   worker. A later mount over that place, or over a directory above it,
  *   replaces what the bind shows there: a mask hides it, and a later bind is
- *   checked as a bind of its own. Otherwise the home's mask is laid at that
- *   place, whatever the envelope, after every other mount.
+ *   checked as a bind of its own. A `--*-try` bind whose source is missing is
+ *   never laid, so it replaces nothing. Otherwise the home's mask is laid at
+ *   that place after every other mount, in an agent or maintenance view.
+ * - `transport`: a Git transport's view gets no mask from this check. A mask
+ *   inside a local remote or the mirror could hide its hooks or storage and
+ *   change what the push does, so a bind there that holds a home the plan
+ *   leaves in view refuses the launch, as #5540 did.
  * - `separateIdentity`: the launch runs as the separate worker identity. A
  *   bind that keeps a directory that identity cannot search between its root
  *   and the home leaves the home behind it, as boot does for a home it left
- *   unmasked; a bind below that directory gets the mask.
+ *   unmasked; a bind below that directory gets the mask. `workerUid` is that
+ *   identity's verified uid, when a probe established it: only against it
+ *   does another user's directory count (`searchBarrier`).
  *
  * `roles` names a bind by the source the caller knows it as, for a refusal
  * no setting explains.
@@ -301,7 +372,12 @@ function searchBarrier(root: string, below: string): boolean {
 export function privateHomeMasks(
   brain: string,
   mounts: readonly string[],
-  options: { separateIdentity?: boolean; roles?: ReadonlyMap<string, string> } = {},
+  options: {
+    separateIdentity?: boolean;
+    workerUid?: number;
+    transport?: boolean;
+    roles?: ReadonlyMap<string, string>;
+  } = {},
 ): string[] {
   const { homes, settings } = workerPrivateHomes(brain);
   if (!homes.length) return [];
@@ -309,29 +385,34 @@ export function privateHomeMasks(
   const binds = planned.flatMap((mount) =>
     mount.source === undefined ? [] : [{ ...mount, sources: resolutions(mount.source) }],
   );
+  function refuse(bind: (typeof binds)[number], home: string, reason: RefusalReason): never {
+    const setting = settingOf(bind.sources, settings);
+    const role = bind.sources.map((source) => options.roles?.get(source)).find(Boolean);
+    throw new WorkerPrivateHomeError(
+      setting ?? role ?? WORKER_BIND_ROLES.bound,
+      home,
+      Boolean(setting),
+      reason,
+    );
+  }
   for (const bind of binds)
-    for (const home of homes) {
-      if (!bind.sources.some((source) => isWithin(home.path, source))) continue;
-      const setting = settingOf(bind.sources, settings);
-      const role = bind.sources.map((source) => options.roles?.get(source)).find(Boolean);
-      throw new WorkerPrivateHomeError(
-        setting ?? role ?? WORKER_BIND_ROLES.bound,
-        home.name,
-        Boolean(setting),
-      );
-    }
-  const masks = new Map<string, "directory" | "file">();
+    for (const home of homes)
+      if (bind.sources.some((source) => isWithin(home.path, source))) refuse(bind, home.name, "is");
   const present = homes.flatMap((home) => {
     const node = homeNode(home.path);
-    return node ? [{ path: home.path, node }] : [];
+    return node ? [{ ...home, node }] : [];
   });
+  const masks = new Map<string, "directory" | "file">();
   for (const bind of binds) {
+    if (!bind.mounted) continue;
     const holding = present.filter((home) =>
       bind.sources.some((source) => holdsStrictly(source, home.path)),
     );
     if (!holding.length) continue;
     const root = boundRoot(bind.source!);
-    for (const home of holding)
+    for (const home of holding) {
+      // Whatever mounts follow: a mask at the link's place lands on its target.
+      if (home.node === "link") refuse(bind, home.name, "linked");
       for (const source of bind.sources) {
         if (!holdsStrictly(source, home.path)) continue;
         const below = relative(source, home.path);
@@ -343,13 +424,16 @@ export function privateHomeMasks(
           planned.some(
             (later) =>
               later.at > bind.at &&
+              later.mounted &&
               isWithin(later.destination, place, { trailingSeparator: "boundary" }),
           )
         )
           continue;
-        if (options.separateIdentity && searchBarrier(root, below)) continue;
+        if (options.separateIdentity && searchBarrier(root, below, options.workerUid)) continue;
+        if (options.transport) refuse(bind, home.name, "holds");
         masks.set(place, home.node);
       }
+    }
   }
   // Deeper places first, so no mask needs a mountpoint inside an empty read-only one.
   return [...masks]
