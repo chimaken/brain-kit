@@ -30,7 +30,9 @@
  *    loaded (#5573), and after every await on the way to the model, the
  *    taint, the names and the audit line included, up to `call`'s return. A
  *    recipient that changed in between refuses (`training_recipient_unknown`):
- *    a request not yet sent sends nothing, and a result is withheld.
+ *    a request not yet sent sends nothing, and a result is withheld; one
+ *    withheld after its audit line was written records that line's
+ *    correction, `withheld`, under the same call id.
  * 4. The read, through the account's transport. A thread read, a message
  *    read and a draft read under a non-empty `hidden_labels` also read the
  *    target's thread, so the decision sees the labels of every message in it.
@@ -138,6 +140,13 @@ export interface GoogleToolsTurn {
    */
   readonly trainingRecipient?: () => GoogleTrainingModelRecipient | null;
   /**
+   * Whether the turn names no recipient because its relay reported a
+   * credential with no billing class, such as a login and a key together
+   * (#5573). The turn runs; its Google calls refuse
+   * `training_recipient_unknown`, naming that credential as the cause.
+   */
+  readonly trainingRecipientUnclassified?: () => boolean;
+  /**
    * Changes whenever the turn's recipient does, including when it is lost
    * (#5550). A training admission is bound to the generation it was decided
    * under and stands only while it is unchanged: before the Google request,
@@ -180,9 +189,10 @@ interface GoogleToolsHostOptions {
   untrusted: (turn: GoogleToolsTurn, event: { tool: GmailReadToolName; detail: string }) => Promise<void>;
   /**
    * Records one audit line per Google call (plan §6 step 13): the governance
-   * event `google_call`, which the safety projection never reads. Awaited, but
-   * never load-bearing: a failure to record it is reported and changes no
-   * answer.
+   * event `google_call`, which the safety projection never reads, and a
+   * second, `withheld`, line for a call whose returned result was withheld
+   * after its line was written (#5573). Awaited, but never load-bearing: a
+   * failure to record it is reported and changes no answer.
    */
   audit?: (scope: GoogleAuditScope, event: GoogleCallAudit) => Promise<void> | void;
   report?: (message: string) => void;
@@ -215,9 +225,19 @@ export interface GoogleCallAudit {
   tool: string;
   /** The catalog operation, or null when the input named none. */
   operation: GoogleOperation | null;
-  /** The view a returned result carries; null for a refusal. */
+  /**
+   * This call's own opaque id (#5573): every line of one call carries it,
+   * and no other call's line does.
+   */
+  callId: string;
+  /** The view a returned result carries; null for a refusal or a withholding. */
   view: "structured" | "content" | null;
-  outcome: "returned" | "refused";
+  /**
+   * How the call ended. `withheld` corrects the same call's earlier
+   * `returned` line: its result was withheld after that line was written
+   * (#5573).
+   */
+  outcome: "returned" | "refused" | "withheld";
   code: GoogleError["code"] | null;
   reason: string | null;
   approvals?: GoogleReadApprovalAudit[];
@@ -561,6 +581,8 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
     async call(turn, call) {
       const approvalAudit: GoogleReadApprovalAudit[] = [];
       const callScope: GoogleCallContext = { turn, audit: approvalAudit, seen: mailSeen() };
+      // Every line of this call carries this id, so a correction is told apart from another call (#5573).
+      const callId = randomUUID();
       let tool: string = GMAIL_TOOL_NAMES.search;
       let parsed: ReturnType<typeof parseGoogleToolCall> | null = null;
       let result: GoogleToolResult;
@@ -586,15 +608,17 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       };
       const operation = () => parsed?.ok ? parsed.call.operation : null;
       const answer = withheld(result);
-      await audited(scope, () => ({ tool, operation: operation(), view: answer.ok ? answer.result.view : null,
+      await audited(scope, () => ({ callId, tool, operation: operation(), view: answer.ok ? answer.result.view : null,
         outcome: answer.ok ? "returned" : "refused", code: answer.ok ? null : answer.error.code, reason: answer.ok ? null : answer.error.reason,
         ...(approvalAudit.length ? { approvals: approvalAudit } : {}),
         ...(callScope.omitted ? { omitted: callScope.omitted } : {}) }));
-      // The line was written while the answer waited: a result withheld since then records a second line.
+      // The line was written while the answer waited: a returned result withheld since then records the
+      // line's correction, the same call's id marked `withheld`. A refusal already returns nothing.
+      if (!answer.ok) return answer;
       const final = withheld(answer);
-      if (final !== answer && !final.ok) {
+      if (!final.ok) {
         const { code, reason } = final.error;
-        await audited(scope, () => ({ tool, operation: operation(), view: null, outcome: "refused", code, reason }));
+        await audited(scope, () => ({ callId, tool, operation: operation(), view: null, outcome: "withheld", code, reason }));
       }
       return final;
     },
@@ -608,7 +632,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         posture: "interactive", policy: () => policy, policyHash: () => request.policyHash, isCurrent: request.isCurrent,
         ...(request.signal ? { signal: request.signal } : {}) } : undefined;
       const result = await approvalScope.run({ audit: approvalAudit, ...(turn ? { turn } : {}) }, () => body(principalId, policy, messageId, approvalAudit));
-      await audited(() => ({ turnId: null, sessionId, actor: "user" }), () => ({ tool: GOOGLE_MESSAGE_BODY_ROUTE, operation: "gmail.message.get",
+      await audited(() => ({ turnId: null, sessionId, actor: "user" }), () => ({ callId: randomUUID(), tool: GOOGLE_MESSAGE_BODY_ROUTE, operation: "gmail.message.get",
         view: result.ok ? "content" : null, outcome: result.ok ? "returned" : "refused", code: result.ok ? null : result.error.code,
         reason: result.ok ? null : result.error.reason, ...(approvalAudit.length ? { approvals: approvalAudit } : {}) }));
       return result;

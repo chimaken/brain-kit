@@ -122,6 +122,7 @@ export async function openTurnBridge(
     // The model provider a Google result would reach (#5127, #5550), read at each Google call, with its generation and changes.
     trainingRecipient: {
       read: () => trainingRecipient(run),
+      unclassified: () => run.held.relay?.reported?.billing === null,
       generation: () => relayReports(run).generation,
       watch: listener => { const { listeners } = relayReports(run); listeners.add(listener); return () => { listeners.delete(listener); }; },
     },
@@ -169,12 +170,14 @@ export async function openTurnBridge(
  * billing class of what it sends there (#5573). Both come from that one
  * report of what the turn actually sends to, never from a profile: a resumed
  * pi session runs its saved model, whatever the pin. Null until the relay
- * reports, and for good once two reports disagree, so a turn that is not on
- * the relay sends no Google result. The vendor name is display only.
+ * reports, for good once two reports disagree, and while the relay's
+ * credential has no class (#5573), so a turn that is not on the relay, or
+ * whose credential's class cannot be told, sends no Google result. The
+ * vendor name is display only.
  */
 function trainingRecipient(run: TurnRun): GoogleTrainingModelRecipient | null {
   const reported = run.held.relay?.reported;
-  if (!reported) return null;
+  if (!reported || reported.billing === null) return null;
   const { origin, billing } = reported;
   return { kind: "model", backend: run.backend.id, origin, billing,
     vendor: Object.hasOwn(FIRST_PARTY_RECIPIENT_ORIGINS, origin) ? FIRST_PARTY_RECIPIENT_ORIGINS[origin]! : null };
@@ -187,13 +190,14 @@ function relayReports(run: TurnRun): NonNullable<TurnRun["held"]["relay"]> {
 
 /**
  * Record the relay's report: the first one stands, and a different later one,
- * or one that is not an origin and a billing class, leaves the turn with none
- * for good. Each change moves the generation and tells every listener, so an
- * open training warning is withdrawn and a pending admission lapses (#5550).
+ * or one that is not an origin and a billing class (or null for a credential
+ * with no class, #5573), leaves the turn with none for good. Each change
+ * moves the generation and tells every listener, so an open training warning
+ * is withdrawn and a pending admission lapses (#5550).
  */
 function relayReported(run: TurnRun, origin: unknown, billing: unknown): void {
   const relay = relayReports(run);
-  const valid = typeof origin === "string" && isBillingMode(billing) ? { origin, billing } : null;
+  const valid = typeof origin === "string" && (billing === null || isBillingMode(billing)) ? { origin, billing } : null;
   const current = relay.reported;
   const next = current === undefined ? valid
     : current && valid && current.origin === valid.origin && current.billing === valid.billing ? current : null;
@@ -353,7 +357,7 @@ export function turnRequest(run: TurnRun, prompt: string, bridge: BackendBridge)
     ...(host.scope && governedHold ? { workerStarted: worker => host.scope!.workerStarted(scopeTurnId, worker) } : {}),
     ...(host.journal && governedHold ? { toolExecution: (toolUseId, path) => host.journal!.toolExecuted(scopeTurnId, toolUseId, path) } : {}),
     // Only a turn the host prepared a relay's egress for can have one to report (#5550).
-    ...(turnEgress ? { inferenceRelayOrigin: (origin: string, billing: BillingMode) => relayReported(run, origin, billing) } : {}),
+    ...(turnEgress ? { inferenceRelayOrigin: (origin: string, billing: BillingMode | null) => relayReported(run, origin, billing) } : {}),
     ...(governedHold ? { workerSandbox: { ...governedHold.sandbox, ...(commandPolicy ? { commandPolicy } : {}), ...(turnEgress ? { egress: turnEgress } : {}),
       ...(worktreeGeneration ? { worktrees: { source: worktreeGeneration.path } } : {}), ...(referenceViews ? { references: referenceViews } : {}), noteFacts: {
       ...governedHold.sandbox.noteFacts,

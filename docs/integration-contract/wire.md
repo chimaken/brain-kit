@@ -4218,7 +4218,8 @@ is that of the credential the relay's requests carry after configured header
 precedence (#5573), classified from each request's own credential resolution:
 a configured header that replaces a login with a key is `api`, a login sent
 only as a header is `subscription`, a credential that would send both has no
-class and its turn is refused, and pi's relays refuse a request whose
+class, so its turn runs with no recipient and its Google calls are refused,
+naming that credential, and pi's relays refuse a request whose
 credential changed shape or class during the turn. No profile stands in for it: the owner's billing override, which only
 prices runs, never changes it, and a resumed session that runs its saved model
 is named by that model's origin and credential, whatever profile its turn
@@ -4229,8 +4230,9 @@ or billing class leaves the turn with no recipient for good: a warning still
 open expires (`tool_resolution` `expired`, `expiryCause: "operation_cancelled"`,
 where the client asked for resolutions), a Proceed on it records nothing, and
 the call refuses `training_recipient_unknown`; a confirmation that was being
-written when the recipient changed is removed, or, when it cannot be, the
-refusal says it was recorded for the recipient the card named (#5573). `vendor` is the provider-policy name of a built-in
+written when the recipient changed, or whose write or read-back failed, is
+removed, or, when it cannot be, the refusal says it was recorded, or may
+remain recorded, for the recipient the card named (#5573). `vendor` is the provider-policy name of a built-in
 first-party origin (`anthropic`, `openai`, …), display only; it never takes
 part in the identity (`googleTrainingRecipientKey`). `account` is the policy's
 Google account as the mailbox parser normalizes it. Bounds are

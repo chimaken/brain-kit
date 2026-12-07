@@ -206,6 +206,7 @@ function applyExternalServices(ctx: BridgeContext, bridge: BackendBridge, transc
       requestPermission: request => bridge.requestPermission(request), toolName,
       isCurrent: () => !signal.aborted && isAuthorized(), routing, tainted,
       trainingRecipient: () => trainingRecipient?.read() ?? null, trainingGeneration: () => trainingRecipient?.generation() ?? 0,
+      trainingRecipientUnclassified: () => trainingRecipient?.unclassified() ?? false,
       // Who could be shown a card now (#5550): the training warning is raised, and first delivered, only while the
       // owner is connected; once delivered it waits across a disconnect like any approval (#5573), and is withdrawn
       // only when the recipient changes.

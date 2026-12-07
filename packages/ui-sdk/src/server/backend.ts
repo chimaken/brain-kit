@@ -911,8 +911,10 @@ export interface StartTurnRequest {
    * it sends there (`subscription` for a login, `api` for a key): the
    * credential its requests carry after configured header precedence,
    * classified from the credential resolution itself (#5573), never from a
-   * profile the turn does not run. A credential that would send a login and a
-   * key together has no class, and the backend refuses the turn. The relay
+   * profile the turn does not run. A credential with no class, such as one
+   * that would send a login and a key together, is reported as `null`: the
+   * turn runs, and the host names no training recipient for it, so its
+   * Google calls are refused, naming that credential as the cause. The relay
    * forwards to no other origin and refuses a request whose credential would
    * send another class. The host names the turn's
    * Google training recipient from this report alone: a turn that never
@@ -920,7 +922,10 @@ export interface StartTurnRequest {
    * to its model, and a second report that differs leaves it with none.
    * Never serialized into a worker.
    */
-  inferenceRelayOrigin?: (origin: string, billing: import("../protocol.js").BillingMode) => void;
+  inferenceRelayOrigin?: (
+    origin: string,
+    billing: import("../protocol.js").BillingMode | null,
+  ) => void;
   /**
    * @internal Host-only observation of validated native memory copy-out, never a worker/client destination.
    * The host may record the note asynchronously; a backend awaits the result before the next note or exit.

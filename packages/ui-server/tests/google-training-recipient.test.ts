@@ -64,7 +64,7 @@ const CLASSES: Record<string, BillingMode> = { [KEY]: "api", [PLAN]: "subscripti
 const recipient = (billing: GoogleTrainingModelRecipient["billing"], origin = ANTHROPIC): GoogleTrainingModelRecipient =>
   ({ kind: "model", backend: "claude", origin, billing, vendor: origin === ANTHROPIC ? "anthropic" : null });
 
-type Result = { ok: boolean; error?: { code: string; reason: string | null } };
+type Result = { ok: boolean; error?: { code: string; reason: string | null; message?: string } };
 type Search = () => Promise<Result>;
 interface Control {
   /** Close the owner's only socket. */
@@ -103,6 +103,8 @@ async function hostedTurns(options: {
   confirmed?: GoogleTrainingModelRecipient[];
   /** The origins each turn's relay reports, each with the billing of the profile it runs; default the Anthropic origin once. */
   relay?: string[];
+  /** The class every report names instead, null for a credential with no class (#5573). */
+  relayBilling?: BillingMode | null;
   /**
    * Instead of the owner's Proceed, runs when a training warning reaches the owner's socket, which leaves it open (#5550);
    * returning false proceeds after all (#5573).
@@ -141,7 +143,7 @@ async function hostedTurns(options: {
     await bridge.inputSafety!.ready("claude", 1);
     // As a first-party relay does once it has started (#5550): its origin, and the class of the credential
     // it holds for the profile it runs.
-    report = origin => request.inferenceRelayOrigin?.(origin, CLASSES[request.profileId ?? ""] ?? "api");
+    report = origin => request.inferenceRelayOrigin?.(origin, options.relayBilling !== undefined ? options.relayBilling : CLASSES[request.profileId ?? ""] ?? "api");
     for (const origin of options.relay ?? [ANTHROPIC]) report(origin);
     bridge.emit({ type: "session_info", sessionId: SESSION, isNew: !request.sessionId });
     try {
@@ -259,6 +261,18 @@ test("a turn whose relay reported no origin, or two, sends Google nothing (#5550
     expect(outcome.mcp(), `TRAINING_UNBOUND_RELAY_SENDS_NOTHING ${relay.length}`).toEqual([]);
   }
 }, 120_000);
+
+// #5573 review F3: a relay whose credential would send a login and a key together reports no class. The turn is not
+// refused for it; its Google calls are, naming that credential, and nothing is asked or sent to Google.
+test("a relay that reports a credential with no billing class leaves its Google calls refused, naming the credential (#5573)", async () => {
+  const results: Result[] = [];
+  const outcome = await hostedTurns({ profiles: [KEY], relayBilling: null, confirmed: [recipient("api"), recipient("subscription")],
+    turns: [{ script: async search => { results.push(await search()); } }] });
+  expect(results, "TRAINING_UNCLASSIFIED_RELAY_REFUSES_GOOGLE").toEqual([expect.objectContaining({ ok: false,
+    error: expect.objectContaining({ code: "policy_denied", reason: "training_recipient_unknown", message: expect.stringContaining("a login and a key together") }) })]);
+  expect(outcome.warnings, "TRAINING_UNCLASSIFIED_RELAY_ASKS_NOTHING").toEqual([]);
+  expect(outcome.mcp(), "TRAINING_UNCLASSIFIED_RELAY_SENDS_NOTHING").toEqual([]);
+}, 60_000);
 
 test("the warning names the origin the turn's relay reported, not the one admission looked up (#5550)", async () => {
   const results: Result[] = [];

@@ -16,8 +16,9 @@ import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
 import { createGoogleTrainingConfirmations } from "../src/google/training-confirmations.js";
 import { createGoogleTrainingGate, googleVoiceConfirmed } from "../src/google/training.js";
 import { createGoogleTrainingConfirmationRoutes } from "../src/routes/google-training-confirmations.js";
+import { governanceEventRow } from "../src/governance/events.js";
 import { approvalRequestFrame } from "../src/ws/frames.js";
-import { HALL, HALL_TEXT, createIthacaMcp } from "./fixtures/google-host-fixture.js";
+import { HALL, HALL_TEXT, MISSING, createIthacaMcp } from "./fixtures/google-host-fixture.js";
 
 const dispose: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const close of dispose.splice(0).reverse()) await close(); });
@@ -45,12 +46,19 @@ function harness() {
     /** Runs when Google receives a request (#5550). */
     onGoogle: undefined as (() => void) | undefined,
     /** Runs while the transport loads a request's token, and while a call's audit line is written (#5573). */
-    onToken: undefined as (() => void) | undefined, onAudit: undefined as (() => void) | undefined };
+    onToken: undefined as (() => void) | undefined, onAudit: undefined as (() => void) | undefined,
+    /** Runs right after each of an admitted call's rechecks has answered (#5573 review F4). */
+    onRecheck: undefined as ((stage: "dispatch" | "release") => void) | undefined };
   const reports: string[] = [];
   // Eurylochus is a principal of the brain who is not its owner.
   const kind = (id: string) => !state.owner ? "none" as const : id === "eurylochus" ? "not_owner" as const : "owner" as const;
   const gate = createGoogleTrainingGate({ store, brainId: BRAIN, principal: kind, now: () => state.now, report: m => { reports.push(m); } });
-  const training: typeof gate = { admit: async (...args) => { const admission = await gate.admit(...args); state.afterAdmit?.(); return admission; } };
+  const training: typeof gate = { admit: async (...args) => {
+    const admission = await gate.admit(...args);
+    state.afterAdmit?.();
+    if (!admission.ok) return admission;
+    return { ok: true, recheck: stage => { const answer = admission.recheck(stage); state.onRecheck?.(stage); return answer; } };
+  } };
   const google: typeof fake.fetch = (...args) => { state.onGoogle?.(); return fake.fetch(...args); };
   /** Each call's audit line, in order (#5573). */
   const audits: GoogleCallAudit[] = [];
@@ -351,8 +359,63 @@ test("a recipient that changes while the call's audit line is written withholds 
   expect(JSON.stringify(result), "TRAINING_AUDIT_AWAIT_RETURNS_NO_MAIL").not.toContain(HALL_TEXT[0]);
   expect(result, "TRAINING_AUDIT_AWAIT_WITHHOLDS").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
   expect(!result.ok && result.error.message).toContain("The result was withheld");
+  // The second line corrects the first (#5573 review F2): the same call's id, marked withheld.
   expect(h.audits.map(line => [line.outcome, line.reason]), "TRAINING_WITHHELD_AFTER_AUDIT_RECORDED")
-    .toEqual([["returned", null], ["refused", "training_recipient_unknown"]]);
+    .toEqual([["returned", null], ["withheld", "training_recipient_unknown"]]);
+  expect(h.audits[1]?.callId, "TRAINING_WITHHELD_LINE_CORRECTS_THE_CALL").toBe(h.audits[0]?.callId);
+});
+
+// #5573 review F2: an auditor tells one call whose result was withheld from two calls, one returned and one refused.
+test("each call's audit lines carry that call's own id, so a withheld call never reads as two calls (#5573)", async () => {
+  const h = harness();
+  await h.readContent();
+  h.audits.length = 0;
+  // Two calls: one returned, one refused.
+  expect(await h.readContent(), "the first call returns").toMatchObject({ ok: true });
+  expect(await h.readContent({ trainingRecipient: () => null }), "the second call refuses").toMatchObject({ ok: false });
+  const two = h.audits.splice(0);
+  // One call, withheld while its line was written.
+  let once = true;
+  h.state.onAudit = () => { if (once) { once = false; h.conflict(); } };
+  await h.readContent();
+  const one = h.audits.splice(0);
+  const shape = (lines: GoogleCallAudit[]) => lines.map((line, n) => [line.outcome, n > 0 && line.callId === lines[0]!.callId]);
+  expect(shape(two), "TRAINING_TWO_CALLS_HAVE_TWO_IDS").toEqual([["returned", false], ["refused", false]]);
+  expect(shape(one), "TRAINING_WITHHELD_CALL_TOLD_FROM_TWO_CALLS").toEqual([["returned", false], ["withheld", true]]);
+  for (const line of [...two, ...one]) {
+    expect(line.callId, "GOOGLE_CALL_AUDIT_HAS_CALL_ID").toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+    // The durable governance validator accepts each line as written.
+    expect(() => governanceEventRow({ kind: "google_call", payload: line, actor: "interactive", sessionId: "session-ithaca", turnId: "turn-ithaca",
+      model: null, profile: null, at: AT }), `GOOGLE_CALL_AUDIT_LINE_VALID ${line.outcome}`).not.toThrow();
+  }
+});
+
+// #5573: `withheld` corrects only a returned line. A refusal returns nothing, so a change while its line is written
+// records no correction and leaves the refusal as it was.
+test("a refused call whose recipient changes while its line is written records no correction (#5573)", async () => {
+  const h = harness();
+  await h.readContent();
+  h.audits.length = 0;
+  let once = true;
+  h.state.onAudit = () => { if (once) { once = false; h.conflict(); } };
+  const result = await h.tools.call(h.turn(), { tool: "brain_google_gmail_read", input: { target: "thread", id: MISSING, view: "content" } });
+  expect(h.audits.map(line => line.outcome), "TRAINING_REFUSED_CALL_HAS_NO_CORRECTION").toEqual(["refused"]);
+  expect(result, "the read's own refusal stands").toMatchObject({ ok: false, error: { code: h.audits[0]?.code } });
+});
+
+// #5573 review F4: a change that lands after the run's own last check, but before `call` resumes from awaiting the
+// run, is caught by the check that follows that await: the call's only audit line says refused, never returned.
+test("a recipient that changes as the run returns is caught after the run's await, before the audit line (#5573)", async () => {
+  const h = harness();
+  expect(JSON.stringify(await h.readContent()), "the recipient is confirmed first, and its result carries the mail").toContain(HALL_TEXT[0]);
+  h.audits.length = 0;
+  let releases = 0;
+  // From inside the run's last check, once it answered: the change is queued ahead of `call`'s resumption.
+  h.state.onRecheck = stage => { if (stage === "release" && ++releases === 1) queueMicrotask(() => h.conflict()); };
+  const result = await h.readContent();
+  expect(releases, "the run's last check ran").toBeGreaterThanOrEqual(1);
+  expect(JSON.stringify(result), "TRAINING_RUN_RETURN_CHANGE_RETURNS_NO_MAIL").not.toContain(HALL_TEXT[0]);
+  expect(h.audits.map(line => line.outcome), "TRAINING_RUN_RETURN_CHANGE_FIRST_LINE_REFUSED").toEqual(["refused"]);
 });
 
 // #5573: the transport checks the admission before each request leaves, after its token loaded.
@@ -394,6 +457,78 @@ test("a stale confirmation that cannot be removed is reported as recorded for th
   expect(!result.ok && result.error.message).not.toContain("Nothing was recorded");
   expect(h.reports.join("\n"), "the removal failure is reported").toContain("SQLiteError");
   expect(h.fake.requests).toEqual([]);
+});
+
+// #5573 review F1: a write whose reply or read-back failed may still have committed. This attempt's row is
+// reconciled by its id as on the clean path, and the refusal says whether a confirmation may remain.
+for (const [name, failing] of [["commit reply", "confirm"], ["read-back", "find"]] as const) {
+  test(`a confirmation whose ${name} failed after the recipient changed is removed, and the refusal says nothing was recorded (#5573)`, async () => {
+    const h = harness();
+    // Another account's confirmation for the same provider stays: only this attempt's row goes.
+    await h.store.confirm({ id: "penelope-confirmed", brainId: BRAIN, recipient: CLAUDE, account: "penelope@example.com", principalId: "odysseus", at: AT });
+    const confirm = h.store.confirm, find = h.store.find;
+    let committed = false;
+    h.store.confirm = async input => {
+      await confirm(input); committed = true; h.conflict();
+      if (failing === "confirm") throw Object.assign(new Error("The loom's reply was lost"), { name: "SQLiteError" });
+    };
+    h.store.find = (...args) => { if (committed && failing === "find") throw Object.assign(new Error("The loom's record is unreadable"), { name: "SQLiteError" }); return find(...args); };
+    const result = await h.read({ watch: undefined });
+    expect(committed, "the row was committed before the failure").toBe(true);
+    expect(h.rows().map(row => (row as { account: string }).account), `TRAINING_STALE_FAILED_WRITE_REMOVED ${failing}`).toEqual(["penelope@example.com"]);
+    expect(result, "TRAINING_STALE_FAILED_WRITE_REFUSES").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
+    expect(!result.ok && result.error.message, "TRAINING_STALE_FAILED_WRITE_SAYS_NOTHING_RECORDED").toContain("Nothing was recorded or sent to Google");
+    expect(h.fake.requests).toEqual([]);
+  });
+}
+
+test("a confirmation whose write failed while the recipient stood is removed too, and the next call asks again (#5573)", async () => {
+  const h = harness();
+  const confirm = h.store.confirm;
+  h.store.confirm = async input => { await confirm(input); throw Object.assign(new Error("The loom's reply was lost"), { name: "SQLiteError" }); };
+  const result = await h.read();
+  expect(h.rows(), "TRAINING_FAILED_WRITE_REMOVED").toEqual([]);
+  expect(result, "TRAINING_FAILED_WRITE_REFUSES").toMatchObject({ ok: false, error: { code: "unavailable", reason: "training_record_unavailable" } });
+  expect(h.fake.requests).toEqual([]);
+  h.store.confirm = confirm;
+  h.cards.length = 0;
+  expect(await h.read(), "the next call asks again and runs").toMatchObject({ ok: true });
+  expect(h.cards, "TRAINING_FAILED_WRITE_ASKS_AGAIN").toHaveLength(1);
+});
+
+for (const stale of [true, false]) {
+  test(`a confirmation whose write failed and that cannot be removed may remain, and the refusal says so (${stale ? "recipient changed" : "recipient stood"}) (#5573)`, async () => {
+    const h = harness();
+    const confirm = h.store.confirm;
+    h.store.confirm = async input => {
+      await confirm(input); if (stale) h.conflict();
+      throw Object.assign(new Error("The loom's reply was lost"), { name: "SQLiteError" });
+    };
+    h.store.withdraw = async () => { throw Object.assign(new Error("The loom's record is stuck"), { name: "SQLiteError" }); };
+    const result = await h.read({ watch: undefined });
+    expect(h.rows(), "the row could not be removed").toHaveLength(1);
+    expect(result, "TRAINING_FAILED_WRITE_UNREMOVED_REFUSES").toMatchObject({ ok: false, error: stale
+      ? { code: "policy_denied", reason: "training_recipient_unknown" } : { code: "unavailable", reason: "training_record_unavailable" } });
+    expect(!result.ok && result.error.message, "TRAINING_FAILED_WRITE_SAYS_MAY_REMAIN").toContain("may remain recorded for the model provider at https://api.anthropic.com");
+    expect(!result.ok && result.error.message).not.toContain("Nothing was recorded");
+    expect(h.reports.join("\n"), "the removal failure is reported").toMatch(/could not be removed \(SQLiteError\)/);
+    expect(h.fake.requests).toEqual([]);
+  });
+}
+
+// #5573 review F3: a credential with no billing class (a login and a key together) leaves the turn with no recipient.
+// Each Google call refuses and names that credential as the cause; nothing is asked and nothing reaches Google.
+test("a turn whose relay credential has no billing class names no recipient, and its Google calls refuse naming the credential (#5573)", async () => {
+  const h = harness();
+  h.state.recipient = null;
+  const result = await h.read({ trainingRecipientUnclassified: () => true });
+  expect(result, "TRAINING_UNCLASSIFIED_REFUSES").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
+  expect(!result.ok && result.error.message, "TRAINING_UNCLASSIFIED_CREDENTIAL_NAMED").toContain("a login and a key together");
+  expect(h.cards).toEqual([]);
+  expect(h.fake.calls).toEqual([]);
+  // Any other turn with no recipient keeps the general refusal.
+  const plain = await h.read();
+  expect(!plain.ok && plain.error.message, "the general refusal names no credential").not.toContain("a login and a key together");
 });
 
 test("a warning open when the recipient changes is withdrawn, and the call refuses at once (#5550)", async () => {

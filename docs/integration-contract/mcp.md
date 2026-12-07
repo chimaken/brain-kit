@@ -1911,10 +1911,13 @@ reaches Google:
    carry after configured header precedence (#5573): a configured
    authorization header that replaces a stored login with a key is `api`, and
    a login supplied only as a header (pi's `ANTHROPIC_AUTH_TOKEN`, a Claude
-   profile's `authTokenEnv`) is `subscription`. A credential that would send a
-   login and a key together has no class, and its turn is refused before the
-   relay starts. Every request is classified from its own credential
-   resolution, and pi's relays refuse a request whose credential changed
+   profile's `authTokenEnv`) is `subscription`. A credential with no class,
+   such as one that would send a login and a key together, does not refuse
+   the turn: the relay reports no class, the turn runs, and it has no
+   recipient, so each of its Google calls refuses `training_recipient_unknown`
+   with a message naming that credential as the cause (#5573). Every request
+   is classified from its own credential resolution, and pi's relays refuse a
+   request whose credential changed
    shape or class from the one the turn reported, as when a login is
    replaced by a stored key or removed to expose an environment key during
    the turn. A resumed session that runs its saved model is
@@ -1938,17 +1941,22 @@ reaches Google:
    redelivered when one reconnects, and a card still unanswered when the turn
    ends expires (`training_unconfirmed`). Any connected client of the owner
    counts; no client capability says whether a connection shows cards. A
-   confirmation store that cannot be read, or a Proceed that cannot be
-   recorded, refuses `training_record_unavailable`.
+   confirmation store that cannot be read, or a Proceed whose record cannot
+   be confirmed as committed, refuses `training_record_unavailable`; that
+   attempt's row is removed, since a write that failed may still have
+   committed (#5573).
 
    An admission holds for the recipient as it stood when it was decided. A
    relay that reports a second, different origin or billing class leaves the
    turn with no recipient for good: a warning still open is withdrawn, a
    Proceed on it records nothing, and a call waiting or admitted refuses
    `training_recipient_unknown`. A confirmation whose recipient changed while
-   it was being written is removed, exactly that attempt's row; when it cannot
-   be removed, the refusal says it was recorded for the recipient the warning
-   named, which is the only one it covers (#5573). The host checks the
+   it was being written is removed, exactly that attempt's row, whether or not
+   its write or read-back failed; when it cannot be removed, the refusal says
+   it was recorded (or, when its write failed, that it may remain recorded)
+   for the recipient the warning named, which is the only one it covers
+   (#5573). A refusal says nothing was recorded only once the row is known to
+   be gone. The host checks the
    recipient again immediately before the read, inside the transport before
    each Google request leaves, after the request's token loaded (#5573), and
    after every await on the way to the model: the taint, the names the call
@@ -2126,11 +2134,14 @@ fetched to name it, and nothing of it enters a result
 ([wire](wire.md#google-read-approvals-additive-4207)).
 
 **Audit.** Every call the host decides, returned or refused, records one governance event
-`google_call` ([governance events](../http-api.md)) with the tool, the
-operation, the view of a returned result, the outcome and a refusal's code and
-reason. A result withheld after its line was written, because the turn's model
-recipient changed while it was being written (#5573), records a second line for
-the same call: `refused`, with the withholding's code and reason. Optional `approvals` entries carry only `tool`, `answeredBy`
+`google_call` ([governance events](../http-api.md)) with the call's own opaque
+`callId`, the tool, the operation, the view of a returned result, the outcome
+and a refusal's code and reason. A returned result withheld after its line was
+written, because the turn's model recipient changed while it was being written
+(#5573), records that line's correction: a second line with the same `callId`,
+outcome `withheld`, `view` null, and the withholding's code and reason. Lines
+of different calls never share a `callId`, so one withheld call is never read
+as two calls. Optional `approvals` entries carry only `tool`, `answeredBy`
 (`card`, `grant`, `search` or `none`), `choice` (the value sent or null) and a
 host-owned `reason` (or null). A successful search that omits unreadable hits
 while labels are hidden also records optional `omitted: { count, causes }`:

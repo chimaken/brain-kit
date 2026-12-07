@@ -499,13 +499,16 @@ export type GoogleTrainingConfirmation = z.infer<typeof GOOGLE_TRAINING_CONFIRMA
  * that closed unanswered or expired with the turn); `training_declined`
  * (`approval_declined`): the owner chose Don't send;
  * `training_recipient_unknown` (`policy_denied`): the host could not name the
- * turn's model provider, as when its inference relay reported nothing, or the
- * provider changed after the call was admitted (a relay's second, different
- * report), and then a request not yet sent sends nothing, a result Google
- * already answered is withheld, and a confirmation being written is removed
- * or named as recorded for the provider the warning named (#5573);
+ * turn's model provider, as when its inference relay reported nothing or a
+ * credential with no billing class (a login and a key together, named in the
+ * message, #5573), or the provider changed after the call was admitted (a
+ * relay's second, different report), and then a request not yet sent sends
+ * nothing, a result Google already answered is withheld, and a confirmation
+ * being written is removed or named as recorded, or possibly recorded, for
+ * the provider the warning named (#5573);
  * `training_record_unavailable` (`unavailable`): the confirmations could not
- * be read, or an accepted warning could not be recorded. Each sends Google
+ * be read, or an accepted warning could not be recorded, whose row is then
+ * removed or named as possibly recorded (#5573). Each sends Google
  * nothing, except where a read's request already left, whose result never
  * reaches the model.
  */

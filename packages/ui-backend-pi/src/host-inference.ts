@@ -58,11 +58,13 @@ export interface PiHostInference {
   /**
    * The billing class of what the relay sends (#5550, #5573): the credential
    * its requests carry after configured header precedence, `subscription` for
-   * a login and `api` for a key. Every request is classified from its own
+   * a login and `api` for a key, or null when it has no class, such as a login
+   * and a key together. The turn still runs, and the host names no Google
+   * training recipient for it. Every request is classified from its own
    * resolution, and one of another class or shape is refused, so the class
    * holds for the relay's life.
    */
-  billing: BillingMode;
+  billing: BillingMode | null;
   /** Environment variables naming this provider's key; the worker must not inherit them. */
   credentialEnv: readonly string[];
   /** pi's host credential files, masked in the worker wherever the host masks do not already hide them. */
@@ -137,13 +139,16 @@ const resolvedType = (resolution: AuthResult | undefined): CredentialType => res
  * The billing class of what one request sends (#5573), after header
  * precedence: each header that can carry a credential is a login when it
  * carries the login pi resolved or an Anthropic login token, and a key
- * otherwise. Headers of both classes, or none, have no class.
+ * otherwise. Headers of both classes, or none, have no class (null).
  */
-function sentBilling(headers: Readonly<Record<string, string>>, login: string | undefined): BillingMode | undefined {
+function sentBilling(headers: Readonly<Record<string, string>>, login: string | undefined): BillingMode | null {
   const classes = new Set(Object.entries(headers).filter(([name]) => CREDENTIAL_HEADER.test(name))
     .map(([, value]): BillingMode => (login && value.includes(login)) || value.includes(ANTHROPIC_LOGIN) ? "subscription" : "api"));
-  return classes.size === 1 ? [...classes][0] : undefined;
+  return classes.size === 1 ? [...classes][0]! : null;
 }
+/** A billing class as a refusal names it. */
+const credentialKind = (billing: BillingMode | null): string =>
+  billing === "api" ? "an API key" : billing === "subscription" ? "a login" : "a login and a key together, or no credential the relay recognises";
 /** A literal key, or a literal value in a credential-like header, anywhere a provider's credential can live. */
 const literalCredential = (provider: unknown): boolean => credentialSites(record(provider)).some(site =>
   literalValue(site.apiKey) || Object.entries(record(site.headers) ?? {}).some(([name, value]) => CREDENTIAL_HEADER.test(name) && literalValue(value)));
@@ -242,7 +247,7 @@ function shapeOf(model: Model<Api>, type: CredentialType, key: string | undefine
  * that resolution and the type it was resolved as.
  */
 function outgoing(model: Model<Api>, auth: AuthResult["auth"] | undefined, type: CredentialType):
-  { shape: Shape; headers: Record<string, string>; billing: BillingMode | undefined } {
+  { shape: Shape; headers: Record<string, string>; billing: BillingMode | null } {
   if (!auth?.apiKey && !auth?.headers) throw new Error("No credential");
   const key = auth.apiKey;
   const shape = shapeOf(model, type, key);
@@ -330,8 +335,11 @@ export async function preparePiHostInference(options: {
   provider: string; modelId: string; agentDir: string; brainPath: string;
   /** The origin turn admission proved the recipient from (#2695); any other endpoint refuses before a credential is read. */
   recipientOrigin?: string;
-  /** The credential class the recipient was named with (#5550); a credential of another class refuses before the relay starts. */
-  recipientBilling?: BillingMode;
+  /**
+   * The credential class the recipient was named with (#5550), null for a credential with no class (#5573);
+   * a credential of another class refuses before the relay starts.
+   */
+  recipientBilling?: BillingMode | null;
   /** The turn proxy's private directory; the relay socket is linked into it. */
   egress: { dir:string } & NonNullable<Parameters<typeof startInferenceRelay>[0]["egress"]>;
   environment: Readonly<Record<string, string | undefined>>;
@@ -389,10 +397,11 @@ export async function preparePiHostInference(options: {
     let first: ReturnType<typeof outgoing>;
     try { first = outgoing(model, resolution?.auth, type); }
     catch (error) { if (error instanceof BackendRequestError) throw error; refuse(`pi has no credential it can send for ${provider}`); }
+    // A credential with no class (#5573) is no reason to refuse the turn: the relay reports none, and the host
+    // then names no Google training recipient for it. A request of another class is still refused below.
     const { shape, billing } = first;
-    if (!billing) refuse(`${provider}'s credential would send a login and a key together, and the relay cannot tell which one bills the turn; configure one of them`);
     if (options.recipientBilling !== undefined && billing !== options.recipientBilling) {
-      refuse(`${provider}'s credential is now ${billing === "api" ? "an API key" : "a login"}, not the ${options.recipientBilling} credential this turn's model provider was named with; retry the turn`);
+      refuse(`${provider}'s credential is now ${credentialKind(billing)}, not the ${options.recipientBilling ?? "unclassified"} credential this turn's model provider was named with; retry the turn`);
     }
     const basePath = endpoint.pathname.replace(/\/+$/, "");
     relay = startInferenceRelay({ upstream: model.baseUrl, routes, egress: options.egress, received: options.received,

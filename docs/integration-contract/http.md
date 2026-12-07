@@ -1938,5 +1938,5 @@ longer matches its key, is skipped, reported in the host log and covers
 nothing. A withdrawal deletes the row; the next Google call reads the table
 again, so it applies to that call. An unknown id answers `{ withdrawn: false }`.
 The host itself deletes a confirmation it was writing when the turn's model
-recipient changed (#5573); one it cannot delete stays listed and covers only
-the recipient it names.
+recipient changed, or when the write or its read-back failed (#5573); one it
+cannot delete stays listed and covers only the recipient it names.

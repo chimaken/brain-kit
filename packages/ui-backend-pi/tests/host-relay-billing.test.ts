@@ -3,7 +3,8 @@
  * request actually sends (#5573): after configured header precedence, from
  * each resolution, never from a credential type captured when the relay
  * started. A request whose class differs from the reported one is refused at
- * the relay, and a credential whose class cannot be decided refuses the turn.
+ * the relay. A credential whose class cannot be decided has none: the turn
+ * runs, and the host names no Google training recipient for it.
  *
  * Through `preparePiHostInference` and pi's own credential store and auth
  * resolver over a private agent directory. Offline: the upstream is a
@@ -73,12 +74,6 @@ function egress(): Parameters<typeof preparePiHostInference>[0]["egress"] {
     dispatch: (send: () => void) => { send(); return { ok: true }; }, failure: () => undefined, finish: () => {}, mark: () => {},
     observeUsage: () => {}, pendingRecording: () => [], reason: () => undefined };
   return { dir, inference: () => operation } as never;
-}
-
-async function prepare(): Promise<PiHostInference> {
-  const relay = await preparePiHostInference({ provider: "anthropic", modelId: MODEL, agentDir, brainPath: brain, egress: egress(), environment: {} });
-  prepared.push(relay);
-  return relay;
 }
 
 /** What the worker's pi would do: one request through the relay socket. Resolves the relay's status. */
@@ -158,13 +153,25 @@ test("a header-only credential whose class changes during the turn is refused, t
   expect(status, "the relay refuses the request").not.toBe(200);
 });
 
-test("a credential that would send a login and an API key together has no class, and the turn is refused (#5573)", async () => {
+// #5573 review F3: no class is no training recipient, not a refused turn. Ordinary inference runs as configured.
+test("a credential that would send a login and an API key together has no class: the turn runs and reports none (#5573)", async () => {
   agentFiles({ auth: storedLogin, headers: { "x-api-key": "$ITHACA_BEARER_KEY" } });
   process.env.ITHACA_BEARER_KEY = KEY;
-  const outcome = await prepare().then(relay => relay.billing, (error: unknown) => error);
-  expect(outcome, "PI_RELAY_MIXED_CLASS_REFUSES").toBeInstanceOf(Error);
-  expect(String((outcome as Error).message)).toContain("cannot tell which one");
-  expect(seen).toEqual([]);
+  const outcome = await prepareWithDir().then(prepared => prepared, (error: unknown) => error);
+  expect(outcome, "PI_RELAY_MIXED_CLASS_RUNS").not.toBeInstanceOf(Error);
+  const { relay, dir } = outcome as { relay: PiHostInference; dir: string };
+  expect(relay.billing, "PI_RELAY_MIXED_CLASS_HAS_NO_CLASS").toBeNull();
+  expect(await send(relay, dir), "PI_RELAY_MIXED_CLASS_RUNS_INFERENCE").toBe(200);
+  expect(seen, "the request carries the credential as configured").toEqual([{ authorization: `Bearer ${LOGIN}`, apiKey: KEY }]);
+  // The web model is bound to the same report: no class.
+  const open = (billing: "subscription" | null) => piWebModelAccess({ provider: "anthropic", modelId: MODEL, agentDir, brainPath: brain,
+    primary: { origin: upstream.url.origin, billing }, environment: {} }).open(egress() as never, undefined)
+    .then(lent => { lent.stop(); return "opened"; }, (error: unknown) => String(error));
+  expect(await open(null), "PI_WEB_MODEL_NO_CLASS_BINDS_TO_NO_CLASS").toBe("opened");
+  expect(await open("subscription"), "PI_WEB_MODEL_NO_CLASS_IS_NOT_A_LOGIN").toContain("not the subscription credential");
+  // A web model whose credential now has a class is not the turn's unclassified one.
+  agentFiles({ auth: storedLogin });
+  expect(await open(null), "PI_WEB_MODEL_CLASS_IS_NOT_NO_CLASS").toContain("not the unclassified credential");
 });
 
 test("the web model's relay is bound to the class of what it sends, not of the credential's stored type (#5573)", async () => {
