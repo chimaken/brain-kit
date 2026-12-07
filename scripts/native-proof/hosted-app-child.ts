@@ -1,4 +1,4 @@
-import { traceObserverBootstrap } from "./observation-tree.js";
+import { observationPrincipalTtlSeconds, traceObserverBootstrap, type ObservationTree } from "./observation-tree.js";
 import { recordingCursors, recordedWindows } from "./observation-recording.js";
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -350,7 +350,10 @@ try {
   }
   const replayBegin = app.wsHost.failureReplay.begin.bind(app.wsHost.failureReplay);
   app.wsHost.failureReplay.begin = async (...args: any[]) => { const answer = await replayBegin(...args), finish = answer.finish.bind(answer); answer.finish = async (...values: any[]) => { const start = performance.now(); event("failure_replay_finish_start"); try { return await finish(...values); } finally { event("failure_replay_finish_end", { elapsedMs: performance.now() - start }); } }; return answer; };
-  const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, { authMethod: "password", label: "Odysseus admission", ttlSeconds: 3600 }));
+  const treeSizes = process.env.BRAIN_NATIVE_PROOF_TREE ? JSON.parse(process.env.BRAIN_NATIVE_PROOF_TREE) as ObservationTree : undefined;
+  const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, {
+    authMethod: "password", label: "Odysseus admission", ttlSeconds: observationPrincipalTtlSeconds(OBSERVATION_TIMING, treeSizes, process.env),
+  }));
   let pathMatrix: Promise<unknown> | undefined;
   server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request: Request, server: any) {
     // Fixture-only endpoint; no product route or provider request is added.

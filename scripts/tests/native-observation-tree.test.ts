@@ -3,8 +3,11 @@ import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nativeHostDockerArgs } from "../prove-native-host";
-import { enableDraftCodeChanges, harbourTurnFrame, harbourWorkspaceMode, harbourWorkspaceSamples, observationTreeOptions, seedObservationTree, traceObserverBootstrap } from "../native-proof/observation-tree";
+import { enableDraftCodeChanges, harbourTurnFrame, harbourWorkspaceMode, harbourWorkspaceSamples, observationPrincipalTtlSeconds, observationRunTimeout, observationTreeOptions, seedObservationTree, traceObserverBootstrap } from "../native-proof/observation-tree";
+import { DEADLINE_FACTOR_ENV, watchdogMs } from "../test-deadlines";
 import { resolveWorkspacesMount, WORKER_MOUNT_SCAN_LIMIT } from "../../packages/host-runtime/src/server/worker-mount-scan";
+import { createUiDb } from "../../packages/ui-server/src/db/client";
+import { createPrincipal } from "../../packages/ui-server/src/db/principals";
 
 test("large observation fixture validates parameter sizes and leaves default Docker arguments unchanged", () => {
   expect(observationTreeOptions(["--observation-timing"])).toBeUndefined();
@@ -226,4 +229,32 @@ test("large-tree harbour mode opts in to code changes, runs the workspaces link 
     { turnId: "turn-6", workspaceMode: "inspect", workspacesWritable: false },
   ]);
   expect(() => harbourWorkspaceSamples(["turn-missing"], [])).toThrow("MISSING_GOVERNED_ADMISSION_EVENT");
+});
+
+test("fixture principal TTL exceeds the effective observation-timing timeout for default and large trees (#4384)", async () => {
+  expect(observationPrincipalTtlSeconds(false, undefined, {}), "DEFAULT_QUALIFICATION_TTL_UNCHANGED").toBe(3600);
+  const cases = [
+    undefined,
+    { workspaceEntries: 80000, dependencyEntries: 19000, journalObjects: 30000, checkouts: 40 },
+    { workspaceEntries: 1000000, dependencyEntries: 1000000, journalObjects: 1000000, checkouts: 1000 },
+  ] as const;
+  const db = createUiDb(":memory:");
+  try {
+    for (const sizes of cases) {
+      for (const factor of [1, 3]) {
+        const env = { [DEADLINE_FACTOR_ENV]: String(factor) };
+        const effectiveTimeoutMs = watchdogMs(observationRunTimeout(sizes), env);
+        const ttlSeconds = observationPrincipalTtlSeconds(true, sizes, env);
+        expect(ttlSeconds * 1000, `PRINCIPAL_TTL_EXCEEDS_EFFECTIVE_TIMEOUT factor=${factor}`).toBeGreaterThan(effectiveTimeoutMs);
+        const before = Date.now();
+        const principal = createPrincipal(db, { authMethod: "password", label: "Odysseus admission", ttlSeconds });
+        expect(principal.expiresAt - before, "CREATED_PRINCIPAL_EXPIRES_AFTER_WATCHDOG").toBeGreaterThan(effectiveTimeoutMs);
+      }
+    }
+  } finally { db.close(); }
+  const childSource = await Bun.file(new URL("../native-proof/hosted-app-child.ts", import.meta.url)).text();
+  expect(childSource, "CHILD_USES_DERIVED_PRINCIPAL_TTL").toContain("observationPrincipalTtlSeconds(OBSERVATION_TIMING, treeSizes, process.env)");
+  const testSource = await Bun.file(new URL("../native-proof/hosted-app.test.ts", import.meta.url)).text();
+  expect(testSource, "PARENT_FORWARDS_TREE_SIZES_TO_CHILD").toContain("BRAIN_NATIVE_PROOF_TREE: process.env.BRAIN_NATIVE_PROOF_TREE");
+  expect(testSource, "PARENT_FORWARDS_DEADLINE_FACTOR_TO_CHILD").toContain("[DEADLINE_FACTOR_ENV]: process.env[DEADLINE_FACTOR_ENV]");
 });
