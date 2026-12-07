@@ -18,7 +18,15 @@ import { makeEmptyBrain } from "./helpers";
 
 describe("pi builtin catalog", () => {
   for (const vendor of ["openai", "openai-codex"] as const) {
-    for (const model of ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol"]) {
+    for (const model of [
+      "gpt-6-astra",
+      "gpt-6-sol",
+      "gpt-6-luna",
+      "gpt-6.1-sol",
+      "gpt-6.1-terra",
+      "gpt-6.2-astra",
+      "gpt-6.2-sol",
+    ]) {
       test(`${vendor}/${model} resolves with upstream Responses metadata`, () => {
         const resolved = toModel({ vendor, model });
         expect(resolved?.id).toBe(model);
@@ -201,5 +209,23 @@ describe("pi builtin catalog", () => {
     } finally {
       brain.cleanup();
     }
+  });
+
+  test("pi 1.8.0 built-in additions resolve and renamed azure provider replaces azure-openai-responses", () => {
+    for (const [vendor, model] of [
+      ["anthropic", "claude-fable-5-2"],
+      ["anthropic", "claude-haiku-5-5"],
+      ["google", "gemini-4-neon"],
+      ["azure", "gpt-6.2-sol"],
+    ] as const) {
+      const resolved = toModel({ vendor, model });
+      expect(resolved?.id).toBe(model);
+      expect(resolved?.provider).toBe(vendor);
+      expect(resolved).toEqual(getBuiltinModel(vendor, model as never));
+      expect(getSupportedThinkingLevels(resolved!).length).toBeGreaterThan(0);
+    }
+    expect(() => toModel({ vendor: "azure-openai-responses", model: "gpt-6.1-sol" })).toThrow(
+      'Unknown model "azure-openai-responses/gpt-6.1-sol"',
+    );
   });
 });

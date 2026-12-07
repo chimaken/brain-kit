@@ -53,11 +53,11 @@
     "@schlessera/brain-host-runtime": "workspace:*",
     "@schlessera/brain": "workspace:*",
     "@schlessera/brain-ui-sdk": "workspace:*",
-    "@earendil-works/pi-coding-agent": "0.99.2",
-    "@earendil-works/pi-agent-core": "0.99.2",
-    "@earendil-works/pi-ai": "0.99.2",
+    "@earendil-works/pi-coding-agent": "1.8.0",
+    "@earendil-works/pi-agent-core": "1.8.0",
+    "@earendil-works/pi-ai": "1.8.0",
     "pi-web-access": "0.41.0",
-    "typebox": "1.1.38",
+    "typebox": "1.3.27",
     "zod": "^4.4.3"
   },
   "peerDependencies": {
