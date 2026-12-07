@@ -3,11 +3,12 @@
  * payload (the proposed policy edit, the disconnect `{ reviewed, keep }`, the
  * withdrawn id, the voice confirmation), that nothing reaches a write
  * callback without its confirmation step, that held and read-only controls
- * propose nothing, and where focus goes after each action. What only a
- * browser can answer (both widths, both themes, real targets, the a11y gate)
- * is the stories' in `stories/google/`.
+ * propose nothing, that a request holds its component's controls until its
+ * promise settles and nothing else does (#5569), and where focus goes after
+ * each action. What only a browser can answer (both widths, both themes, real
+ * targets, the a11y gate) is the stories' in `stories/google/`.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test, type Mock } from "bun:test";
 import { Window } from "happy-dom";
 import { readFileSync } from "node:fs";
 import { act, type ReactElement } from "react";
@@ -19,7 +20,8 @@ import { GoogleDisconnectFlow, type GoogleDisconnectFlowProps } from "../src/goo
 import { GooglePolicyControls, type GooglePolicyControlsProps } from "../src/google/GooglePolicyControls.js";
 import { GoogleSettingsSection } from "../src/google/GoogleSettingsSection.js";
 import { GoogleTrainingConfirmations, type GoogleTrainingConfirmationsProps } from "../src/google/GoogleTrainingConfirmations.js";
-import type { GooglePolicyEdit } from "../src/google/google-settings.js";
+import type { GoogleDisconnectChoice, GooglePolicyEdit } from "../src/google/google-settings.js";
+import * as shared from "../src/google/shared.js";
 
 const saved = new Map<string, PropertyDescriptor | undefined>();
 let win: Window;
@@ -87,6 +89,28 @@ async function type(input: HTMLInputElement, value: string) {
   });
 }
 const calls = (fn: unknown) => (fn as ReturnType<typeof mock>).mock.calls;
+
+/** A host request callback: a spy whose every call returns a promise the test settles, as the host's request finishing would. */
+type HostRequest<A extends unknown[]> = Mock<(...args: A) => Promise<void>> & {
+  /** Settles the oldest unsettled request: done, or refused (rejected), as the host answers. */
+  settle(how?: "done" | "refused"): Promise<void>;
+};
+function hostRequest<A extends unknown[]>(): HostRequest<A> {
+  const unsettled: { resolve(): void; reject(error: Error): void }[] = [];
+  const spy = mock((..._args: A) => {
+    const promise = new Promise<void>((resolve, reject) => unsettled.push({ resolve, reject }));
+    // Heard here too, so a refusal no component listens to is never an unhandled rejection.
+    promise.catch(() => {});
+    return promise;
+  });
+  return Object.assign(spy, {
+    async settle(how: "done" | "refused" = "done") {
+      const next = unsettled.shift();
+      if (!next) throw new Error("no request is waiting to settle");
+      await act(async () => (how === "done" ? next.resolve() : next.reject(new Error("refused"))));
+    },
+  });
+}
 /**
  * An element as a failure prints it, never the whole DOM: its place in the
  * document (so two alike are never equal), its tag, its name and its row.
@@ -97,19 +121,99 @@ function who(el: Element | null | undefined): string {
   const row = el.closest("[data-google-target]")?.getAttribute("data-google-target");
   return `${at} <${el.tagName.toLowerCase()}> ${el.getAttribute("aria-label") ?? el.textContent?.trim() ?? ""}${row ? ` in ${row}` : ""}`;
 }
-/** The kit's stylesheet without its comments, for the rules a control's size rests on. */
-const css = readFileSync(new URL("../src/tokens.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-/** The declarations of the one rule whose selector is exactly `selector`. */
-function rule(selector: string): string {
-  const at = css.indexOf(`${selector} {`);
-  if (at < 0) throw new Error(`no rule for ${selector}`);
-  return css.slice(at, css.indexOf("}", at));
+/** The kit's stylesheet, as a page that imports it holds it. */
+const KIT_CSS = readFileSync(new URL("../src/tokens.css", import.meta.url), "utf8");
+/**
+ * The rendered element's computed `min-height` with the kit's stylesheet in
+ * the document: what it gets from its own classes and from every rule that
+ * matches it, an overriding one included, never what the CSS text says.
+ */
+function minHeightOf(el: Element): string {
+  const sheet = document.createElement("style");
+  sheet.textContent = KIT_CSS;
+  document.head.append(sheet);
+  try {
+    return win.getComputedStyle(el as unknown as Parameters<Window["getComputedStyle"]>[0]).minHeight;
+  } finally {
+    sheet.remove();
+  }
 }
+/** Every control in `scope`, by the name a screen reader gives it. */
+const controlNames = (scope: ParentNode) =>
+  $$("button, [role='button'], [role='switch'], [role='radio'], input, a[href]", scope).map((el) => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "");
+/** The name a screen reader gives a control: its aria-label, else its text. */
+const nameOf = (el: Element) => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "";
+/** Inside a subtree marked busy, whose changes a screen reader may hold back. */
+const inBusy = (el: Element) => el.closest("[aria-busy='true']") !== null;
+/**
+ * What `scope`'s status regions say, each with whether a screen reader
+ * announces it as it changes, or may hold it back inside a busy subtree.
+ * Empty regions say nothing.
+ */
+const spoken = (scope: ParentNode) =>
+  $$("[role='status']", scope)
+    .filter((el) => el.textContent !== "")
+    .map((el) => [el.textContent, inBusy(el) ? "held back inside a busy subtree" : "announced"]);
+
+/* ── The request hold ───────────────────────────────────────────────────── */
+
+describe("useRequestHold", () => {
+  test("a second request before any render is refused: the hold is taken synchronously", async () => {
+    const seen: { hold?: (what: string, call: () => Promise<void>) => boolean } = {};
+    function Probe() {
+      seen.hold = shared.useRequestHold<string>().hold;
+      return null;
+    }
+    await render(<Probe />);
+    const ran: string[] = [];
+    const call = (what: string) => () => {
+      ran.push(what);
+      return new Promise<void>(() => {});
+    };
+    let answers: boolean[] = [];
+    await act(async () => {
+      answers = [seen.hold!("first", call("first")), seen.hold!("second", call("second"))];
+    });
+    expect([answers, ran], "HOLD_REFUSES_WHILE_UNSETTLED").toEqual([[true, false], ["first"]]);
+  });
+
+  test("a call that throws instead of returning a promise releases at once, and the error goes on", async () => {
+    const seen: { hold?: (what: string, call: () => Promise<void>) => boolean; held?: string | null } = {};
+    function Probe() {
+      const request = shared.useRequestHold<string>();
+      seen.hold = request.hold;
+      seen.held = request.held;
+      return null;
+    }
+    await render(<Probe />);
+    let thrown: unknown = null;
+    await act(async () => {
+      try {
+        seen.hold!("first", () => {
+          throw new Error("the host broke");
+        });
+      } catch (error) {
+        thrown = error;
+      }
+    });
+    expect((thrown as Error | null)?.message, "the error goes on").toBe("the host broke");
+    expect(seen.held, "HOLD_THROW_RELEASES").toBeNull();
+    let ran = false;
+    await act(async () => {
+      seen.hold!("second", () => {
+        ran = true;
+        return new Promise<void>(() => {});
+      });
+    });
+    expect([ran, seen.held], "HOLD_THROW_RELEASES_NEXT_RUNS").toEqual([true, "second"]);
+  });
+});
 
 /* ── Policy controls ────────────────────────────────────────────────────── */
 
-function policyProps(over: Partial<GooglePolicyControlsProps> = {}): GooglePolicyControlsProps {
-  return { policy: fx.policy(), checkSendTo: fx.checkSendTo, checkHiddenLabel: fx.checkHiddenLabel, onPropose: mock(() => {}), ...over };
+type PolicyProps = GooglePolicyControlsProps & { onPropose: HostRequest<[GooglePolicyEdit]> };
+function policyProps(over: Partial<GooglePolicyControlsProps> = {}): PolicyProps {
+  return { policy: fx.policy(), checkSendTo: fx.checkSendTo, checkHiddenLabel: fx.checkHiddenLabel, onPropose: hostRequest<[GooglePolicyEdit]>(), ...over } as PolicyProps;
 }
 const group = (effect: string) => $(`[data-google-class="${effect}"] [role="radiogroup"]`);
 const radios = (scope: HTMLElement) => $$<HTMLButtonElement>("[role='radio']", scope);
@@ -117,16 +221,6 @@ const proposed = (p: GooglePolicyControlsProps) => calls(p.onPropose).map((call)
 
 async function openOperations() {
   await click($("[data-google-operations-toggle]"));
-}
-
-/**
- * The host answers the last proposal: it marks it pending, as a container
- * does the moment it sends it, and then the owner settles the review. Only
- * an answer lets the next gesture propose.
- */
-async function hostAnswers(p: GooglePolicyControlsProps, field: GooglePolicyControlsProps["pending"] = "modes") {
-  await render(<GooglePolicyControls {...p} pending={field} />);
-  await render(<GooglePolicyControls {...p} pending={null} />);
 }
 
 describe("GooglePolicyControls: modes", () => {
@@ -144,36 +238,111 @@ describe("GooglePolicyControls: modes", () => {
     await click(named("Allow", group("reversible")));
     expect(proposed(p), "POLICY_MODES_EDIT").toEqual([{ modes: { read: "allow", reversible: "allow", irreversible: "ask" } }]);
     expect(radios(group("reversible")).map((radio) => radio.getAttribute("aria-checked")), "POLICY_HOST_VALUE_STAYS").toEqual(["false", "true", "false"]);
-    await hostAnswers(p);
+    await p.onPropose.settle();
     await click(named("Deny", group("irreversible")));
-    expect(proposed(p)[1]).toEqual({ modes: { read: "allow", reversible: "ask", irreversible: "deny" } });
+    expect(proposed(p)[1], "POLICY_NEXT_MODE_AFTER_SETTLE").toEqual({ modes: { read: "allow", reversible: "ask", irreversible: "deny" } });
   });
 
-  test("one gesture, one proposal: a second press before the host answers proposes nothing, whatever it renders meanwhile", async () => {
+  test("one gesture, one proposal: every control holds until the proposal settles, whatever the host renders meanwhile", async () => {
     const p = policyProps();
     await render(<GooglePolicyControls {...p} />);
     await click(named("Allow", group("reversible")));
     await click(named("Allow", group("reversible")));
-    expect(calls(p.onPropose), "POLICY_LATCH_DOUBLE_MODE").toHaveLength(1);
+    expect(calls(p.onPropose), "POLICY_HOLD_DOUBLE_MODE").toHaveLength(1);
     // The host draws the same props again before it answers: still one.
     await render(<GooglePolicyControls {...p} />);
     await click(named("Deny", group("irreversible")));
-    expect(calls(p.onPropose), "POLICY_LATCH_HOLDS_ACROSS_RENDERS").toHaveLength(1);
-    await hostAnswers(p);
+    expect(calls(p.onPropose), "POLICY_HOLD_ACROSS_RENDERS").toHaveLength(1);
+    // The host marks the proposal pending and clears it again: a prop change, not the request settling.
+    await render(<GooglePolicyControls {...p} pending="modes" />);
+    await render(<GooglePolicyControls {...p} pending={null} />);
     await click(named("Deny", group("irreversible")));
-    expect(proposed(p), "POLICY_LATCH_RESETS_ON_ANSWER").toEqual([
+    expect(calls(p.onPropose), "POLICY_PROPS_RELEASE_NOTHING").toHaveLength(1);
+    await p.onPropose.settle();
+    await click(named("Deny", group("irreversible")));
+    expect(proposed(p), "POLICY_HOLD_RELEASES_ON_SETTLE").toEqual([
       { modes: { read: "allow", reversible: "allow", irreversible: "ask" } },
       { modes: { read: "allow", reversible: "ask", irreversible: "deny" } },
     ]);
   });
 
-  test("a changed policy is an answer too: the next gesture proposes from it", async () => {
+  test("two presses in one frame, before the controls redraw as held, still propose once", async () => {
+    const p = policyProps();
+    await render(<GooglePolicyControls {...p} />);
+    const allow = named("Allow", group("reversible"));
+    const deny = named("Deny", group("irreversible"));
+    await act(async () => {
+      allow.click();
+      deny.click();
+    });
+    expect(proposed(p), "POLICY_SAME_FRAME_ONCE").toEqual([{ modes: { read: "allow", reversible: "allow", irreversible: "ask" } }]);
+  });
+
+  test("an approved policy arriving releases nothing; once the proposal settles, the next gesture proposes from it", async () => {
     const p = policyProps();
     await render(<GooglePolicyControls {...p} />);
     await click(named("Allow", group("reversible")));
-    await render(<GooglePolicyControls {...p} policy={{ ...fx.policy(), modes: { read: "allow", reversible: "allow", irreversible: "ask" } }} />);
+    const approved = { ...fx.policy(), modes: { read: "allow", reversible: "allow", irreversible: "ask" } } as const;
+    await render(<GooglePolicyControls {...p} policy={approved} />);
     await click(named("Deny", group("irreversible")));
-    expect(proposed(p)[1], "POLICY_LATCH_RESETS_ON_NEW_POLICY").toEqual({ modes: { read: "allow", reversible: "allow", irreversible: "deny" } });
+    expect(calls(p.onPropose), "POLICY_NEW_POLICY_HOLDS").toHaveLength(1);
+    await p.onPropose.settle();
+    await click(named("Deny", group("irreversible")));
+    expect(proposed(p)[1], "POLICY_PROPOSES_FROM_NEW_POLICY").toEqual({ modes: { read: "allow", reversible: "allow", irreversible: "deny" } });
+  });
+
+  test("a refused proposal settles it: with an equal policy drawn again, every control proposes again", async () => {
+    const p = policyProps();
+    await render(<GooglePolicyControls {...p} />);
+    await click(named("Allow", group("reversible")));
+    await p.onPropose.settle("refused");
+    // The host draws what it has again: an equal policy, a new object.
+    await render(<GooglePolicyControls {...p} policy={fx.policy()} />);
+    await click(named("Deny", group("irreversible")));
+    expect(calls(p.onPropose), "POLICY_REFUSAL_REARMS_MODES").toHaveLength(2);
+    await p.onPropose.settle("refused");
+    await openOperations();
+    await click(named("Allow", $("[data-google-operation='gmail.draft.save']")));
+    expect(calls(p.onPropose), "POLICY_REFUSAL_REARMS_OPERATIONS").toHaveLength(3);
+    await p.onPropose.settle("refused");
+    await type(field("send_to"), "telemachus@example.com");
+    await click(named("Add recipient"));
+    expect(calls(p.onPropose), "POLICY_REFUSAL_REARMS_ADD").toHaveLength(4);
+    await p.onPropose.settle("refused");
+    await click(named("Unhide Label_7"));
+    expect(calls(p.onPropose), "POLICY_REFUSAL_REARMS_REMOVE").toHaveLength(5);
+    await p.onPropose.settle("refused");
+    expect($$("[aria-disabled='true']", $("[data-google-policy]")).map(who), "POLICY_REFUSAL_LEAVES_NOTHING_HELD").toEqual([]);
+  });
+
+  test("a pending flag set and cleared in one batch leaves the hold to the proposal settling", async () => {
+    const p = policyProps();
+    await render(<GooglePolicyControls {...p} />);
+    await click(named("Allow", group("reversible")));
+    await act(async () => {
+      root!.render(<GooglePolicyControls {...p} pending="modes" />);
+      root!.render(<GooglePolicyControls {...p} pending={null} />);
+    });
+    await p.onPropose.settle();
+    await click(named("Deny", group("irreversible")));
+    expect(calls(p.onPropose), "POLICY_BATCHED_ANSWER_REARMS").toHaveLength(2);
+  });
+
+  test("a held control is busy: unavailable, inside a busy subtree, with Proposing… under its key, announced once by the controls' one status region; a refusal re-arms it", async () => {
+    const p = policyProps();
+    await render(<GooglePolicyControls {...p} />);
+    const policy = $("[data-google-policy]");
+    const regions = $$("[role='status']", policy);
+    await click(named("Allow", group("reversible")));
+    expect($$("[role='radiogroup']", policy).map((g) => g.getAttribute("aria-disabled")), "POLICY_HELD_IS_UNAVAILABLE").toEqual(["true", "true", "true"]);
+    expect(named("Remove self").getAttribute("aria-disabled"), "POLICY_HELD_IS_UNAVAILABLE").toBe("true");
+    expect($$("[data-google-policy-proposing]", policy).map((el) => [el.getAttribute("data-google-policy-proposing"), el.textContent]), "POLICY_HELD_SHOWS_PROPOSING").toEqual([["modes", "Proposing…"]]);
+    // One region, there before the press, outside the busy subtree: never a second region for the same words.
+    expect(spoken(policy), "POLICY_HELD_ANNOUNCED").toEqual([["Proposing…", "announced"]]);
+    expect([regions.length, $$("[role='status']", policy)[0] === regions[0]], "POLICY_STATUS_PERSISTS").toEqual([1, true]);
+    expect(inBusy(named("Remove self")), "POLICY_HELD_IS_BUSY").toBe(true);
+    await p.onPropose.settle("refused");
+    expect([inBusy(named("Remove self")), $$("[aria-disabled='true']", policy).length, $$("[data-google-policy-proposing]", policy).length, spoken(policy)], "POLICY_REJECTED_REARMS").toEqual([false, 0, 0, []]);
   });
 
   test("the checked mode proposes nothing; the arrows move focus and propose nothing", async () => {
@@ -205,7 +374,7 @@ describe("GooglePolicyControls: per operation", () => {
     expect($("[data-google-operation-now]", row("gmail.modify")).textContent).toBe("Now: Allow, set here");
     expect($("[data-google-operation-now]", row("gmail.draft.save")).textContent).toBe("Now: Ask, from its class");
     await click(named("Allow", row("gmail.draft.save")));
-    await hostAnswers(p, "operations");
+    await p.onPropose.settle();
     await click(named("Default: Ask, as its class", row("gmail.trash")));
     expect(proposed(p), "POLICY_OPERATIONS_EDIT").toEqual([
       { operations: { "gmail.modify": "allow", "gmail.trash": "deny", "gmail.draft.save": "allow" } },
@@ -277,7 +446,7 @@ describe("GooglePolicyControls: lists", () => {
     const p = policyProps();
     await render(<GooglePolicyControls {...p} />);
     await click(named("Remove *@ithaca.example"));
-    await hostAnswers(p, "send_to");
+    await p.onPropose.settle();
     await click(named("Unhide Label_7"));
     expect(proposed(p), "POLICY_LIST_REMOVE").toEqual([{ send_to: ["self", "penelope@example.com"] }, { hidden_labels: ["Label_31"] }]);
   });
@@ -288,16 +457,17 @@ describe("GooglePolicyControls: lists", () => {
     await type(field("send_to"), "telemachus@example.com");
     await click(named("Add recipient"));
     await click(named("Add recipient"));
-    expect(calls(p.onPropose), "POLICY_LATCH_DOUBLE_ADD").toHaveLength(1);
+    expect(calls(p.onPropose), "POLICY_HOLD_DOUBLE_ADD").toHaveLength(1);
     const q = policyProps();
     await render(<GooglePolicyControls key="remount" {...q} />);
     await click(named("Remove self"));
     await click(named("Remove self"));
-    expect(proposed(q), "POLICY_LATCH_DOUBLE_REMOVE").toEqual([{ send_to: ["*@ithaca.example", "penelope@example.com"] }]);
+    expect(proposed(q), "POLICY_HOLD_DOUBLE_REMOVE").toEqual([{ send_to: ["*@ithaca.example", "penelope@example.com"] }]);
   });
 
-  test("the entry field is the kit's 44px input", () => {
-    expect(rule(".bk-google-input"), "POLICY_INPUT_REACHES_44").toContain("min-height: 44px;");
+  test("each entry field, as rendered, is the kit's 44px input", async () => {
+    await render(<GooglePolicyControls {...policyProps()} />);
+    expect([minHeightOf(field("send_to")), minHeightOf(field("hidden_labels"))], "POLICY_INPUT_REACHES_44").toEqual(["44px", "44px"]);
   });
 
   test("what was typed stays while proposed and empties once the host's list holds it, unless the owner typed something else", async () => {
@@ -305,6 +475,7 @@ describe("GooglePolicyControls: lists", () => {
     await render(<GooglePolicyControls {...p} />);
     await type(field("send_to"), "telemachus@example.com");
     await click(named("Add recipient"));
+    await p.onPropose.settle();
     await render(<GooglePolicyControls {...p} pending="send_to" />);
     expect(field("send_to").value, "kept while the owner reviews").toBe("telemachus@example.com");
     await render(<GooglePolicyControls {...p} pending={null} policy={{ ...fx.policy(), sendTo: [...fx.policy().sendTo, "telemachus@example.com"] }} />);
@@ -312,6 +483,7 @@ describe("GooglePolicyControls: lists", () => {
     // The owner typed something else while the proposal waited: the approval leaves it.
     await type(field("send_to"), "argos@example.com");
     await click(named("Add recipient"));
+    await p.onPropose.settle();
     await type(field("send_to"), "eumaeus@example.com");
     await render(<GooglePolicyControls {...p} policy={{ ...fx.policy(), sendTo: [...fx.policy().sendTo, "telemachus@example.com", "argos@example.com"] }} />);
     expect(field("send_to").value, "POLICY_NEW_TEXT_STAYS").toBe("eumaeus@example.com");
@@ -363,9 +535,17 @@ describe("GooglePolicyControls: one proposal at a time", () => {
 
 /* ── Training confirmations ─────────────────────────────────────────────── */
 
-function trainingProps(over: Partial<GoogleTrainingConfirmationsProps> = {}): GoogleTrainingConfirmationsProps {
-  return { state: "ready", confirmations: fx.confirmations(), onWithdraw: mock(() => {}), ...over };
+type VoiceChoice = { provider: string; account: string };
+type TrainingProps = GoogleTrainingConfirmationsProps & { onWithdraw: HostRequest<[string]> };
+function trainingProps(over: Partial<GoogleTrainingConfirmationsProps> = {}): TrainingProps {
+  return { state: "ready", confirmations: fx.confirmations(), onWithdraw: hostRequest<[string]>(), ...over } as TrainingProps;
 }
+const WITHDRAW = {
+  claude: `Withdraw the confirmation for Anthropic (Claude · subscription) and ${fx.ODYSSEUS}`,
+  openai: `Withdraw the confirmation for OpenAI (Pi · API key) and ${fx.ODYSSEUS}`,
+  gateway: `Withdraw the confirmation for inference-gateway.harbour-of-phorcys.ithaca.example:8443 (Pi) and ${fx.ODYSSEUS}`,
+};
+const GEMINI_CONFIRM = "Confirm: Gemini Live does not train on my data";
 
 describe("GoogleTrainingConfirmations", () => {
   test("each row names the recipient as the warning does, how it receives the mail, the account and the date", async () => {
@@ -384,29 +564,117 @@ describe("GoogleTrainingConfirmations", () => {
     expect(named(`Withdraw the confirmation for Gemini Live (Voice) and ${fx.ODYSSEUS}`).textContent).toBe("Withdraw");
   });
 
-  test("Withdraw sends exactly that confirmation's id; a busy row sends nothing", async () => {
+  test("Withdraw sends exactly that confirmation's id; while the host says one runs, every Withdraw sends nothing", async () => {
     const p = trainingProps({ busy: "conf-claude" });
     await render(<GoogleTrainingConfirmations {...p} />);
-    // The busy row first, while nothing else has been pressed: only `busy` can hold it.
-    await click(named(`Withdraw the confirmation for Anthropic (Claude · subscription) and ${fx.ODYSSEUS}`));
+    // Nothing has been pressed here: only `busy` can hold these.
+    await click(named(WITHDRAW.claude));
     expect(calls(p.onWithdraw), "TRAINING_WITHDRAW_BUSY_SENDS_NOTHING").toEqual([]);
-    await click(named(`Withdraw the confirmation for OpenAI (Pi · API key) and ${fx.ODYSSEUS}`));
+    expect(named(WITHDRAW.claude).textContent, "the busy row reads Withdrawing…").toBe("Withdrawing…");
+    expect(spoken($("[data-google-training-confirmations]")), "TRAINING_BUSY_ANNOUNCED").toEqual([["Withdrawing…", "announced"]]);
+    await click(named(WITHDRAW.openai));
+    expect(calls(p.onWithdraw), "TRAINING_BUSY_HOLDS_EVERY_WITHDRAW").toEqual([]);
+    await render(<GoogleTrainingConfirmations {...p} busy={null} />);
+    await click(named(WITHDRAW.openai));
     expect(calls(p.onWithdraw), "TRAINING_WITHDRAW_ID").toEqual([["conf-pi-openai"]]);
   });
 
-  test("Withdraw pressed twice before the host answers sends its id once; an answer lets the next one through", async () => {
+  test("Withdraw pressed twice sends its id once, and holds until the withdrawal settles, whatever the host draws meanwhile", async () => {
     const p = trainingProps();
     await render(<GoogleTrainingConfirmations {...p} />);
-    const openai = `Withdraw the confirmation for OpenAI (Pi · API key) and ${fx.ODYSSEUS}`;
-    await click(named(openai));
-    await click(named(openai));
+    await click(named(WITHDRAW.openai));
+    await click(named(WITHDRAW.openai));
     await render(<GoogleTrainingConfirmations {...p} />);
-    await click(named(openai));
+    await click(named(WITHDRAW.openai));
     expect(calls(p.onWithdraw), "TRAINING_WITHDRAW_ONCE").toEqual([["conf-pi-openai"]]);
-    // The withdrawal failed: the host says so, and the owner may press again.
+    // The host draws an error before the request settles: a prop, not the request finishing.
     await render(<GoogleTrainingConfirmations {...p} error="Couldn't withdraw OpenAI." />);
-    await click(named(openai));
-    expect(calls(p.onWithdraw), "TRAINING_WITHDRAW_RESETS_ON_ANSWER").toEqual([["conf-pi-openai"], ["conf-pi-openai"]]);
+    await click(named(WITHDRAW.openai));
+    expect(calls(p.onWithdraw), "TRAINING_PROPS_RELEASE_NOTHING").toHaveLength(1);
+    await p.onWithdraw.settle("refused");
+    await click(named(WITHDRAW.openai));
+    expect(calls(p.onWithdraw), "TRAINING_WITHDRAW_RELEASES_ON_SETTLE").toEqual([["conf-pi-openai"], ["conf-pi-openai"]]);
+  });
+
+  test("the same refusal twice: each settled withdrawal lets the next press through", async () => {
+    const p = trainingProps();
+    await render(<GoogleTrainingConfirmations {...p} />);
+    await click(named(WITHDRAW.openai));
+    await p.onWithdraw.settle("refused");
+    await render(<GoogleTrainingConfirmations {...p} error="refused" />);
+    await click(named(WITHDRAW.openai));
+    expect(calls(p.onWithdraw), "TRAINING_REFUSAL_REARMS_ONCE").toHaveLength(2);
+    await p.onWithdraw.settle("refused");
+    // The host answers with the identical error: nothing about the props changes.
+    await render(<GoogleTrainingConfirmations {...p} error="refused" />);
+    await click(named(WITHDRAW.openai));
+    expect(calls(p.onWithdraw), "TRAINING_REPEATED_REFUSAL_REARMS").toHaveLength(3);
+  });
+
+  test("a confirmation arriving for another account releases nothing", async () => {
+    const p = trainingProps();
+    await render(<GoogleTrainingConfirmations {...p} />);
+    await click(named(WITHDRAW.openai));
+    const penelopes = { ...fx.claudeSubscription, id: "conf-claude-penelope", account: "penelope@example.com" };
+    await render(<GoogleTrainingConfirmations {...p} confirmations={[...fx.confirmations(), penelopes]} />);
+    await click(named(WITHDRAW.openai));
+    expect(calls(p.onWithdraw), "TRAINING_ROW_ARRIVING_HOLDS").toHaveLength(1);
+    await p.onWithdraw.settle();
+    await click(named(WITHDRAW.openai));
+    expect(calls(p.onWithdraw), "one more per settled request").toHaveLength(2);
+  });
+
+  test("one withdrawal at a time: Withdraw A, the host says A runs, Withdraw B, the host says B runs, Withdraw A sends A only", async () => {
+    const p = trainingProps();
+    await render(<GoogleTrainingConfirmations {...p} />);
+    await click(named(WITHDRAW.claude));
+    await render(<GoogleTrainingConfirmations {...p} busy="conf-claude" />);
+    await click(named(WITHDRAW.openai));
+    await render(<GoogleTrainingConfirmations {...p} busy="conf-pi-openai" />);
+    await click(named(WITHDRAW.claude));
+    expect(calls(p.onWithdraw), "TRAINING_ONE_WITHDRAW_AT_A_TIME").toEqual([["conf-claude"]]);
+    await p.onWithdraw.settle();
+    await render(<GoogleTrainingConfirmations {...p} busy={null} />);
+    await click(named(WITHDRAW.openai));
+    expect(calls(p.onWithdraw), "the next one once the first settled").toEqual([["conf-claude"], ["conf-pi-openai"]]);
+  });
+
+  test("Withdraw and the voice Confirm share one hold: neither sends while the other's request runs", async () => {
+    const onGiveVoice = hostRequest<[VoiceChoice]>();
+    const p = trainingProps({ voice: { account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }, onGiveVoice });
+    await render(<GoogleTrainingConfirmations {...p} />);
+    await click(named(WITHDRAW.openai));
+    await click(named(`Confirm Gemini Live for ${fx.ODYSSEUS}…`));
+    await click(named(GEMINI_CONFIRM));
+    expect(calls(onGiveVoice), "TRAINING_WITHDRAW_HOLDS_GIVE").toHaveLength(0);
+    await p.onWithdraw.settle();
+    await click(named(GEMINI_CONFIRM));
+    expect(calls(onGiveVoice), "the Confirm once the withdrawal settled").toHaveLength(1);
+    await click(named(WITHDRAW.gateway));
+    expect(calls(p.onWithdraw), "TRAINING_GIVE_HOLDS_WITHDRAW").toHaveLength(1);
+  });
+
+  test("a held Withdraw is busy: unavailable, inside a busy subtree, reading Withdrawing…, announced once, its name unchanged; a refusal re-arms it", async () => {
+    const p = trainingProps();
+    await render(<GoogleTrainingConfirmations {...p} />);
+    await click(named(WITHDRAW.openai));
+    const list = $("[data-google-training-confirmations]");
+    expect(named(WITHDRAW.openai).textContent, "TRAINING_HELD_SHOWS_WITHDRAWING").toBe("Withdrawing…");
+    expect([WITHDRAW.claude, WITHDRAW.openai, WITHDRAW.gateway].map((name) => named(name).getAttribute("aria-disabled")), "TRAINING_HELD_IS_UNAVAILABLE").toEqual(["true", "true", "true"]);
+    expect(spoken(list), "TRAINING_HELD_ANNOUNCED").toEqual([["Withdrawing…", "announced"]]);
+    expect(inBusy(named(WITHDRAW.openai)), "TRAINING_HELD_IS_BUSY").toBe(true);
+    await p.onWithdraw.settle("refused");
+    expect([named(WITHDRAW.openai).textContent, $$("[aria-disabled='true']", list).length, inBusy(named(WITHDRAW.openai)), spoken(list)], "TRAINING_REJECTED_REARMS").toEqual(["Withdraw", 0, false, []]);
+  });
+
+  test("a remount starts with no request of its own, and the host's busy still holds every Withdraw", async () => {
+    const p = trainingProps();
+    await render(<GoogleTrainingConfirmations key="first" {...p} />);
+    await click(named(WITHDRAW.openai));
+    await render(<GoogleTrainingConfirmations key="second" {...p} busy="conf-pi-openai" />);
+    await click(named(WITHDRAW.openai));
+    await click(named(WITHDRAW.claude));
+    expect(calls(p.onWithdraw), "TRAINING_REMOUNT_HELD_BY_BUSY").toEqual([["conf-pi-openai"]]);
   });
 
   test("a withdrawn row's focus goes to the next row's Withdraw", async () => {
@@ -418,7 +686,7 @@ describe("GoogleTrainingConfirmations", () => {
   });
 
   test("a voice provider is confirmed only through its own question: Confirm… asks, Confirm gives, Cancel returns", async () => {
-    const onGiveVoice = mock((_choice: { provider: string; account: string }) => {});
+    const onGiveVoice = hostRequest<[VoiceChoice]>();
     const p = trainingProps({ voice: { account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }, onGiveVoice });
     await render(<GoogleTrainingConfirmations {...p} />);
     const opener = named(`Confirm GPT-Live for ${fx.ODYSSEUS}…`);
@@ -437,19 +705,24 @@ describe("GoogleTrainingConfirmations", () => {
   });
 
   test("the question is answered once: a second press before the host answers gives nothing; once recorded, focus goes to the new row's Withdraw", async () => {
-    const onGiveVoice = mock(() => {});
+    const onGiveVoice = hostRequest<[VoiceChoice]>();
     const p = trainingProps({ voice: { account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }, onGiveVoice });
     await render(<GoogleTrainingConfirmations {...p} />);
     await click(named(`Confirm Gemini Live for ${fx.ODYSSEUS}…`));
-    const confirm = named("Confirm: Gemini Live does not train on my data");
+    const confirm = named(GEMINI_CONFIRM);
     await click(confirm);
     await click(confirm);
     await render(<GoogleTrainingConfirmations {...p} />);
-    await click(named("Confirm: Gemini Live does not train on my data"));
+    await click(named(GEMINI_CONFIRM));
     expect(calls(onGiveVoice), "TRAINING_VOICE_ONCE").toHaveLength(1);
+    expect([named(GEMINI_CONFIRM).textContent, named(GEMINI_CONFIRM).getAttribute("aria-disabled"), named("Cancel").getAttribute("aria-disabled")], "TRAINING_VOICE_HELD_SHOWS_CONFIRMING").toEqual(["Confirming…", "true", "true"]);
+    expect(spoken($("[data-google-training-confirmations]")), "TRAINING_VOICE_HELD_ANNOUNCED").toEqual([["Confirming…", "announced"]]);
+    // The request settled, and the host still says it records: `giving` alone holds the question.
+    await onGiveVoice.settle();
     await render(<GoogleTrainingConfirmations {...p} giving="gemini-live" />);
-    await click(named("Confirm: Gemini Live does not train on my data"));
+    await click(named(GEMINI_CONFIRM));
     expect(calls(onGiveVoice), "TRAINING_VOICE_ONCE_WHILE_GIVING").toHaveLength(1);
+    expect(spoken($("[data-google-training-confirmations]")), "TRAINING_GIVING_ANNOUNCED").toEqual([["Confirming…", "announced"]]);
     await act(async () => named("Confirm: Gemini Live does not train on my data").focus());
     await render(<GoogleTrainingConfirmations {...p} giving={null} confirmations={[...fx.confirmations(), fx.geminiLive]} />);
     expect($$("[data-google-voice-provider]").map((row) => row.getAttribute("data-google-voice-provider")), "a confirmed provider is no longer offered").toEqual(["gpt-live"]);
@@ -457,7 +730,7 @@ describe("GoogleTrainingConfirmations", () => {
   });
 
   test("focus after a voice confirmation lands goes to the Withdraw of that provider for that account, not another account's", async () => {
-    const onGiveVoice = mock((_choice: { provider: string; account: string }) => {});
+    const onGiveVoice = hostRequest<[VoiceChoice]>();
     const penelopes = { ...fx.geminiLive, id: "conf-gemini-penelope", account: "penelope@example.com" };
     const p = trainingProps({ confirmations: [penelopes, fx.claudeSubscription], voice: { account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }, onGiveVoice });
     await render(<GoogleTrainingConfirmations {...p} />);
@@ -470,7 +743,7 @@ describe("GoogleTrainingConfirmations", () => {
   });
 
   test("the question is bound to the provider and the account it names: a new account closes it, gives nothing and returns focus", async () => {
-    const onGiveVoice = mock((_choice: { provider: string; account: string }) => {});
+    const onGiveVoice = hostRequest<[VoiceChoice]>();
     const p = trainingProps({ voice: { account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }, onGiveVoice });
     await render(<GoogleTrainingConfirmations {...p} />);
     await click(named(`Confirm Gemini Live for ${fx.ODYSSEUS}…`));
@@ -492,7 +765,7 @@ describe("GoogleTrainingConfirmations", () => {
   });
 
   test("a provider the host stops offering closes its question and gives nothing", async () => {
-    const onGiveVoice = mock((_choice: { provider: string; account: string }) => {});
+    const onGiveVoice = hostRequest<[VoiceChoice]>();
     const p = trainingProps({ voice: { account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }, onGiveVoice });
     await render(<GoogleTrainingConfirmations {...p} />);
     await click(named(`Confirm Gemini Live for ${fx.ODYSSEUS}…`));
@@ -502,9 +775,26 @@ describe("GoogleTrainingConfirmations", () => {
     expect(calls(onGiveVoice)).toHaveLength(0);
   });
 
+  test("the offered providers reordering releases nothing: Confirm, reorder, Confirm gives once", async () => {
+    const onGiveVoice = hostRequest<[VoiceChoice]>();
+    const p = trainingProps({ confirmations: [fx.claudeSubscription], voice: { account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }, onGiveVoice });
+    await render(<GoogleTrainingConfirmations {...p} />);
+    await click(named(`Confirm Gemini Live for ${fx.ODYSSEUS}…`));
+    await click(named(GEMINI_CONFIRM));
+    await render(<GoogleTrainingConfirmations {...p} voice={{ account: fx.ODYSSEUS, providers: [...fx.VOICE_PROVIDERS].reverse() }} />);
+    await click(named(GEMINI_CONFIRM));
+    expect(calls(onGiveVoice), "TRAINING_VOICE_REORDER_HOLDS").toHaveLength(1);
+    await onGiveVoice.settle("refused");
+    await click(named(GEMINI_CONFIRM));
+    expect(calls(onGiveVoice), "TRAINING_VOICE_RELEASES_ON_SETTLE").toEqual([
+      [{ provider: "gemini-live", account: fx.ODYSSEUS }],
+      [{ provider: "gemini-live", account: fx.ODYSSEUS }],
+    ]);
+  });
+
   test("a voice provider confirmed for another account is still offered for the policy's", async () => {
     const other = { ...fx.geminiLive, id: "conf-other", account: "penelope@example.com" };
-    await render(<GoogleTrainingConfirmations {...trainingProps({ confirmations: [other], voice: { account: fx.ODYSSEUS, providers: ["gemini-live"] }, onGiveVoice: () => {} })} />);
+    await render(<GoogleTrainingConfirmations {...trainingProps({ confirmations: [other], voice: { account: fx.ODYSSEUS, providers: ["gemini-live"] }, onGiveVoice: hostRequest<[VoiceChoice]>() })} />);
     expect($$("[data-google-voice-provider]").map((row) => row.getAttribute("data-google-voice-provider")), "TRAINING_VOICE_PER_ACCOUNT").toEqual(["gemini-live"]);
   });
 
@@ -523,11 +813,14 @@ describe("GoogleTrainingConfirmations", () => {
 
 /* ── Disconnect ─────────────────────────────────────────────────────────── */
 
-function flowProps(over: Partial<GoogleDisconnectFlowProps> = {}): GoogleDisconnectFlowProps {
-  return { state: "preview", preview: fx.preview(), onConfirm: mock(() => {}), onCancel: mock(() => {}), onRetry: mock(() => {}), onClose: mock(() => {}), ...over };
+type FlowProps = GoogleDisconnectFlowProps & { onConfirm: HostRequest<[GoogleDisconnectChoice]> };
+function flowProps(over: Partial<GoogleDisconnectFlowProps> = {}): FlowProps {
+  return { state: "preview", preview: fx.preview(), onConfirm: hostRequest<[GoogleDisconnectChoice]>(), onCancel: mock(() => {}), onRetry: mock(() => {}), onClose: mock(() => {}), ...over } as FlowProps;
 }
 const keepSwitch = (title: string) => named(`Keep “${title}”`);
 const heading = () => $("[data-google-disconnect-heading]");
+/** The confirmation step's Disconnect: its first button, whatever it reads. */
+const disconnectButton = () => $$("[role='button']", $("[data-google-disconnect='confirm']"))[0]!;
 
 describe("GoogleDisconnectFlow", () => {
   test("Continue never disconnects; only the confirmation step's button does, with every listed chat and none kept", async () => {
@@ -544,21 +837,103 @@ describe("GoogleDisconnectFlow", () => {
     expect(calls(p.onConfirm), "DISCONNECT_CHOICE_DEFAULT_DELETE").toEqual([[{ reviewed: ["chat-suitors", "chat-loom", "chat-phaeacia"], keep: [] }]]);
   });
 
-  test("Disconnect pressed twice before the host answers disconnects once; Back and Continue let it ask again", async () => {
+  test("Disconnect pressed twice disconnects once, and holds until the request settles: drawing the same props again releases nothing", async () => {
     const p = flowProps();
     await render(<GoogleDisconnectFlow {...p} />);
     await click(named("Continue"));
-    const disconnect = named("Disconnect and delete 3 chats");
+    const disconnect = disconnectButton();
     await click(disconnect);
     await click(disconnect);
     await render(<GoogleDisconnectFlow {...p} />);
-    await click(named("Disconnect and delete 3 chats"));
+    await click(disconnectButton());
     expect(calls(p.onConfirm), "DISCONNECT_CONFIRM_ONCE").toHaveLength(1);
-    // The step changes: a new confirmation is a new gesture.
-    await click(named("Back"));
+    await p.onConfirm.settle("refused");
+    await click(disconnectButton());
+    expect(calls(p.onConfirm), "DISCONNECT_RELEASES_ON_SETTLE").toHaveLength(2);
+  });
+
+  test("a submitted disconnect can't be edited: Back holds, and the confirmation keeps showing what was sent, a new preview included", async () => {
+    const p = flowProps();
+    await render(<GoogleDisconnectFlow {...p} />);
+    await click(keepSwitch("Reply to Penelope about the loom"));
     await click(named("Continue"));
-    await click(named("Disconnect and delete 3 chats"));
-    expect(calls(p.onConfirm), "DISCONNECT_LATCH_RESETS_ON_STEP").toHaveLength(2);
+    await click(disconnectButton());
+    const drawn = () => ({
+      step: $("[data-google-disconnect]").getAttribute("data-google-disconnect"),
+      keepSwitches: $$("[role='switch']").length,
+      deletes: $$("[data-google-disconnect-deletes]").map((li) => li.textContent),
+      keeps: $$("[data-google-disconnect-keeps]").map((li) => li.textContent),
+    });
+    const sent = { step: "confirm", keepSwitches: 0, deletes: ["Deletes 2 chats."], keeps: ["Keeps 1 chat, which still holds its Google data: “Reply to Penelope about the loom”"] };
+    expect(named("Back").getAttribute("aria-disabled"), "DISCONNECT_HELD_BACK_UNAVAILABLE").toBe("true");
+    await click(named("Back"));
+    // No way back to the Keep switches: the choice that was sent stays the one drawn.
+    expect(drawn(), "DISCONNECT_HELD_BACK_HOLDS").toEqual(sent);
+    await render(<GoogleDisconnectFlow {...p} preview={fx.longTitlePreview()} />);
+    expect(drawn(), "DISCONNECT_HELD_SHOWS_WHAT_WAS_SENT").toEqual(sent);
+    await render(<GoogleDisconnectFlow {...p} preview={null} />);
+    expect(drawn(), "DISCONNECT_HELD_SHOWS_WHAT_WAS_SENT_WITHOUT_PREVIEW").toEqual(sent);
+    await render(<GoogleDisconnectFlow {...p} preview={fx.longTitlePreview()} />);
+    // Settled: the preview that arrived meanwhile starts a new review.
+    await p.onConfirm.settle("refused");
+    expect([heading().textContent, keepSwitch("Reply to Penelope about the loom").getAttribute("aria-checked"), $$("[role='switch']").length], "DISCONNECT_SETTLED_NEW_PREVIEW_REVIEWS").toEqual([`Disconnect ${fx.ODYSSEUS}?`, "false", 4]);
+  });
+
+  test("Cancel holds while a submitted disconnect runs, and leaves once it settled", async () => {
+    const p = flowProps();
+    await render(<GoogleDisconnectFlow {...p} />);
+    await click(named("Continue"));
+    await click(disconnectButton());
+    // The host draws the refusal before the request it refused has settled.
+    await render(<GoogleDisconnectFlow {...p} state="failed" error="A chat was marked since the preview. Preview again." />);
+    expect(named("Cancel").getAttribute("aria-disabled"), "DISCONNECT_HELD_CANCEL_UNAVAILABLE").toBe("true");
+    await click(named("Cancel"));
+    expect(calls(p.onCancel), "DISCONNECT_HELD_CANCEL_HOLDS").toHaveLength(0);
+    await p.onConfirm.settle("refused");
+    await click(named("Cancel"));
+    expect([named("Cancel").getAttribute("aria-disabled"), calls(p.onCancel).length], "DISCONNECT_CANCEL_AFTER_SETTLE").toEqual([null, 1]);
+  });
+
+  test("a held Disconnect is busy: unavailable, inside a busy subtree, reading Disconnecting…, announced once, its name unchanged; a refusal re-arms it", async () => {
+    const p = flowProps();
+    await render(<GoogleDisconnectFlow {...p} />);
+    await click(named("Continue"));
+    await click(disconnectButton());
+    const flow = $("[data-google-disconnect]");
+    expect(disconnectButton().textContent, "DISCONNECT_HELD_SHOWS_DISCONNECTING").toBe("Disconnecting…");
+    expect(nameOf(disconnectButton()), "DISCONNECT_HELD_KEEPS_NAME").toBe("Disconnect and delete 3 chats");
+    expect(disconnectButton().getAttribute("aria-disabled"), "DISCONNECT_HELD_IS_UNAVAILABLE").toBe("true");
+    expect(spoken(flow), "DISCONNECT_HELD_ANNOUNCED").toEqual([["Disconnecting…", "announced"]]);
+    expect(inBusy(disconnectButton()), "DISCONNECT_HELD_IS_BUSY").toBe(true);
+    await p.onConfirm.settle("refused");
+    expect([disconnectButton().textContent, disconnectButton().getAttribute("aria-disabled"), inBusy(disconnectButton()), spoken(flow)], "DISCONNECT_REJECTED_REARMS").toEqual(["Disconnect and delete 3 chats", null, false, []]);
+  });
+
+  test("a token that couldn't be removed is drawn once, though #5124's answer also names its file among the home's failures", async () => {
+    const p = flowProps({ state: "done" });
+    const drawn = () => ({
+      outcomes: $$("[data-google-disconnect-outcomes] li").map((li) => li.textContent),
+      unfinished: $$("[data-google-disconnect-retry] li").map((li) => li.textContent),
+    });
+    const outcomes = (token: string, home: string) => ["Brain's access was revoked at Google.", token, home, "Emptied 5 stores.", "Deleted 2 chats."];
+    await render(<GoogleDisconnectFlow {...p} answer={fx.tokenFailed()} />);
+    expect(drawn(), "DISCONNECT_FIXTURE_AS_5124").toEqual({
+      outcomes: outcomes("The token couldn't be removed.", "The account's other Google files are gone from this host."),
+      unfinished: ["The token"],
+    });
+    // Another file that failed is still drawn as itself, beside the token.
+    const generation = { name: "connection-generation", code: "EACCES" };
+    await render(<GoogleDisconnectFlow {...p} answer={{ ...fx.tokenFailed(), home: { removed: [], failed: [...fx.tokenFailed().home.failed, generation] } }} />);
+    expect(drawn(), "DISCONNECT_OTHER_FAILED_FILE_DRAWN").toEqual({
+      outcomes: outcomes("The token couldn't be removed.", "1 Google file on this host couldn't be removed."),
+      unfinished: ["The token", "A Google file on this host connection-generation (EACCES)"],
+    });
+    // Only a failed token stands for its file: an answer that says the token went never hides a file that failed.
+    await render(<GoogleDisconnectFlow {...p} answer={{ ...fx.tokenFailed(), token: "removed" }} />);
+    expect(drawn(), "DISCONNECT_TOKEN_FILE_DRAWN_UNLESS_TOKEN_FAILED").toEqual({
+      outcomes: outcomes("The token is gone from this host.", "1 Google file on this host couldn't be removed."),
+      unfinished: ["A Google file on this host token.enc (EBUSY)"],
+    });
   });
 
   test("the confirmation counts the stores apart from the token and the account's other files, as the answer does", async () => {
@@ -581,7 +956,7 @@ describe("GoogleDisconnectFlow", () => {
     await render(<GoogleDisconnectFlow {...flowProps()} />);
     const toggle = keepSwitch("Sort the suitors' letters");
     expect([toggle.tagName, toggle.getAttribute("role"), toggle.classList.contains("bk-google-keep")], "DISCONNECT_KEEP_IS_A_TARGET").toEqual(["BUTTON", "switch", true]);
-    expect(rule(".bk-google-keep"), "DISCONNECT_KEEP_REACHES_44").toContain("min-height: 44px;");
+    expect(minHeightOf(toggle), "DISCONNECT_KEEP_REACHES_44").toBe("44px");
     expect($$("[role='switch'] [role='switch']", $("[data-google-disconnect-chats]")), "the switch it draws is not a second control").toHaveLength(0);
   });
 
@@ -648,10 +1023,11 @@ describe("GoogleDisconnectFlow", () => {
     ]);
   });
 
-  test("running offers nothing to press", async () => {
+  test("running offers nothing to press, and the flow's one status region announces it", async () => {
     await render(<GoogleDisconnectFlow {...flowProps({ state: "running" })} />);
     expect($$("button, [role='button'], [role='switch']"), "DISCONNECT_RUNNING_INERT").toHaveLength(0);
-    expect($("[data-google-disconnect-running]").getAttribute("role")).toBe("status");
+    expect(spoken($("[data-google-disconnect]")), "DISCONNECT_RUNNING_ANNOUNCED").toEqual([["Disconnecting…", "announced"]]);
+    expect(inBusy($("[data-google-disconnect-running]")), "DISCONNECT_RUNNING_IS_BUSY").toBe(true);
   });
 
   test("the answers: complete, revocation failed with its manual step, partial with what to retry", async () => {
@@ -725,6 +1101,54 @@ describe("GoogleSettingsSection", () => {
     expect($$("[data-google-restricted-unkept]")).toHaveLength(1);
   });
 
+  test("every restricted combination offers exactly one control, the purge: no Check again, no children", async () => {
+    const children = <GooglePolicyControls {...policyProps()} />;
+    const drawn: string[] = [];
+    for (const revocation of [fx.restricted().revocation, fx.restrictedUnreadable().revocation]) {
+      for (const email of [fx.ODYSSEUS, null]) {
+        for (const availability of [
+          { state: "available", reason: null },
+          { state: "unavailable", reason: "revoked" },
+          { state: "unavailable", reason: "token_key_mismatch" },
+          { state: "unavailable", reason: "token_missing" },
+        ] as const) {
+          const account = { ...fx.connected(), ...availability, email, revocation };
+          await render(
+            <GoogleSettingsSection state="ready" account={account} endpoints={fx.notAnswering()} onCheckEndpoints={() => {}} onOpenDisconnect={() => {}}>
+              {children}
+            </GoogleSettingsSection>,
+          );
+          const section = $("[data-google-settings]");
+          drawn.push(`${revocation!.cause} ${email ?? "no address"} ${availability.reason ?? "available"}: ${controlNames(section).join(", ")}${$$("[data-google-policy]", section).length > 0 ? " + children" : ""}`);
+        }
+      }
+    }
+    expect(drawn, "SECTION_RESTRICTED_ONLY_PURGE").toEqual(drawn.map((line) => `${line.slice(0, line.indexOf(":"))}: Purge and disconnect…`));
+  });
+
+  test("the open disconnect flow is drawn in place of children, and while restricted it is how the purge is confirmed", async () => {
+    const flow = <GoogleDisconnectFlow {...flowProps({ preview: fx.revokedPreview() })} />;
+    await render(
+      <GoogleSettingsSection state="ready" account={fx.restricted()} endpoints={fx.answering()} onOpenDisconnect={() => {}} disconnect={flow}>
+        <GooglePolicyControls {...policyProps()} />
+      </GoogleSettingsSection>,
+    );
+    expect([$$("[data-google-settings] [data-google-disconnect]").length, $$("[data-google-settings] [data-google-policy]").length], "SECTION_RESTRICTED_DRAWS_OPEN_FLOW").toEqual([1, 0]);
+    expect(heading().textContent).toBe(`Purge ${fx.ODYSSEUS}'s Google data?`);
+    await render(
+      <GoogleSettingsSection state="ready" account={fx.connected()} endpoints={fx.answering()} onOpenDisconnect={() => {}} disconnect={<GoogleDisconnectFlow {...flowProps()} />}>
+        <GooglePolicyControls {...policyProps()} />
+      </GoogleSettingsSection>,
+    );
+    expect([$$("[data-google-settings] [data-google-disconnect]").length, $$("[data-google-settings] [data-google-policy]").length], "SECTION_DISCONNECT_REPLACES_CHILDREN").toEqual([1, 0]);
+    await render(
+      <GoogleSettingsSection state="ready" account={fx.connected()} endpoints={fx.answering()} disconnect={null}>
+        <GooglePolicyControls {...policyProps()} />
+      </GoogleSettingsSection>,
+    );
+    expect($$("[data-google-settings] [data-google-policy]"), "closed, the children are back").toHaveLength(1);
+  });
+
   test("restricted and unavailable are drawn before an unknown address can mean nothing is connected", async () => {
     const onOpenDisconnect = mock(() => {});
     await render(<GoogleSettingsSection state="ready" account={{ ...fx.restricted(), email: null }} endpoints={fx.answering()} onOpenDisconnect={onOpenDisconnect} />);
@@ -781,7 +1205,7 @@ describe("GoogleSettingsSection", () => {
     await render(<GooglePolicyControls {...policyProps({ policy: { ...fx.policy(), operations: [{ id: "gmail.settings.delegates.create-for-the-household", base: "reversible", override: null }] } })} />);
     await openOperations();
     expect($("[data-google-operation-name]").style.overflowWrap, "OVERFLOW_UNKNOWN_OPERATION").toBe("anywhere");
-    await render(<GoogleTrainingConfirmations {...trainingProps({ voice: { account: fx.ODYSSEUS, providers: ["gemini-live"] }, onGiveVoice: () => {} })} />);
+    await render(<GoogleTrainingConfirmations {...trainingProps({ voice: { account: fx.ODYSSEUS, providers: ["gemini-live"] }, onGiveVoice: hostRequest<[VoiceChoice]>() })} />);
     expect($("[data-google-voice-give] > p").style.overflowWrap, "OVERFLOW_VOICE_ACCOUNT").toBe("anywhere");
   });
 
@@ -805,7 +1229,7 @@ describe("GoogleSettingsSection", () => {
   });
 
   test("the section composes the remembered approvals list unchanged: its Revoke reaches the container", async () => {
-    const onRevoke = mock((_id: string) => {});
+    const onRevoke = hostRequest<[string]>();
     await render(
       <GoogleSettingsSection state="ready" account={fx.connected()} endpoints={fx.answering()}>
         <GoogleApprovalList state="ready" accounts={[{ address: fx.ODYSSEUS, approvals: [{ id: "appr-archive", action: { kind: "archive" }, since: fx.SAT_11 }] }]} onRevoke={onRevoke} />
@@ -813,5 +1237,52 @@ describe("GoogleSettingsSection", () => {
     );
     await click(named(`Revoke Archive for ${fx.ODYSSEUS}`));
     expect(calls(onRevoke), "SECTION_COMPOSES_APPROVALS").toEqual([["appr-archive"]]);
+  });
+});
+
+/* ── Remembered approvals: Revoke ───────────────────────────────────────── */
+
+describe("GoogleApprovalList: one revoke at a time", () => {
+  const accounts = () => [
+    {
+      address: fx.ODYSSEUS,
+      approvals: [
+        { id: "appr-archive", action: { kind: "archive" as const }, since: fx.SAT_11 },
+        { id: "appr-drafts", action: { kind: "drafts" as const }, since: fx.FRI_10 },
+      ],
+    },
+  ];
+  const ARCHIVE = `Revoke Archive for ${fx.ODYSSEUS}`;
+  const DRAFTS = `Revoke Save drafts for ${fx.ODYSSEUS}`;
+
+  test("a click and then Enter revoke once; every Revoke holds until that request settles, whatever the props do, and a refusal re-arms them", async () => {
+    const onRevoke = hostRequest<[string]>();
+    await render(<GoogleApprovalList state="ready" accounts={accounts()} onRevoke={onRevoke} />);
+    await click(named(ARCHIVE));
+    await key(named(ARCHIVE), "Enter");
+    expect(calls(onRevoke), "APPROVALS_REVOKE_ONCE").toEqual([["appr-archive"]]);
+    await click(named(DRAFTS));
+    await key(named(DRAFTS), " ");
+    expect(calls(onRevoke), "APPROVALS_ONE_REVOKE_AT_A_TIME").toEqual([["appr-archive"]]);
+    expect([ARCHIVE, DRAFTS].map((name) => named(name).getAttribute("aria-disabled")), "APPROVALS_HELD_IS_UNAVAILABLE").toEqual(["true", "true"]);
+    expect([ARCHIVE, DRAFTS].map((name) => named(name).textContent?.includes("Revoking…")), "APPROVALS_HELD_SHOWS_REVOKING").toEqual([true, false]);
+    // An error drawn meanwhile is not the request settling.
+    await render(<GoogleApprovalList state="ready" accounts={accounts()} error="Couldn't revoke Archive." onRevoke={onRevoke} />);
+    await key(named(ARCHIVE), "Enter");
+    expect(calls(onRevoke), "APPROVALS_PROPS_RELEASE_NOTHING").toHaveLength(1);
+    await onRevoke.settle("refused");
+    expect([ARCHIVE, DRAFTS].map((name) => named(name).getAttribute("aria-disabled")), "APPROVALS_REFUSAL_RELEASES").toEqual([null, null]);
+    await key(named(ARCHIVE), "Enter");
+    expect(calls(onRevoke), "APPROVALS_REVOKE_REARMS").toEqual([["appr-archive"], ["appr-archive"]]);
+  });
+
+  test("while the host says a revoke runs, every Revoke holds, a remounted list included", async () => {
+    const onRevoke = hostRequest<[string]>();
+    await render(<GoogleApprovalList key="first" state="ready" accounts={accounts()} onRevoke={onRevoke} />);
+    await click(named(ARCHIVE));
+    await render(<GoogleApprovalList key="second" state="ready" accounts={accounts()} busy="appr-archive" onRevoke={onRevoke} />);
+    await click(named(DRAFTS));
+    expect(calls(onRevoke), "APPROVALS_BUSY_HOLDS_EVERY_REVOKE").toEqual([["appr-archive"]]);
+    expect([ARCHIVE, DRAFTS].map((name) => named(name).getAttribute("aria-disabled")), "APPROVALS_BUSY_IS_UNAVAILABLE").toEqual(["true", "true"]);
   });
 });

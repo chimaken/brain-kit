@@ -4,7 +4,7 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import * as fx from "../../fixtures/google-settings.js";
 import { GoogleApprovalList, GoogleDisconnectFlow, GooglePolicyControls, GoogleSettingsSection, GoogleTrainingConfirmations } from "../../src/index.js";
 import { column, desktop, narrow, oneAccount } from "./_google.js";
-import { blurActive, callsOf, drawn, holdsTogether } from "./_google-settings.js";
+import { blurActive, callsOf, controlNames, drawn, holdsTogether, unanswered } from "./_google-settings.js";
 
 /**
  * Settings › Google (#4218): the account and what its grant allows, Google's
@@ -28,9 +28,9 @@ export const Assembled = meta.story({
   args: {
     children: (
       <>
-        <GooglePolicyControls policy={fx.policy()} checkSendTo={fx.checkSendTo} checkHiddenLabel={fx.checkHiddenLabel} onPropose={fn()} />
-        <GoogleApprovalList state="ready" accounts={oneAccount()} onRevoke={fn()} />
-        <GoogleTrainingConfirmations state="ready" confirmations={fx.confirmations()} onWithdraw={fn()} voice={{ account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }} onGiveVoice={fn()} />
+        <GooglePolicyControls policy={fx.policy()} checkSendTo={fx.checkSendTo} checkHiddenLabel={fx.checkHiddenLabel} onPropose={unanswered()} />
+        <GoogleApprovalList state="ready" accounts={oneAccount()} onRevoke={fn(async () => {})} />
+        <GoogleTrainingConfirmations state="ready" confirmations={fx.confirmations()} onWithdraw={unanswered()} voice={{ account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }} onGiveVoice={unanswered()} />
       </>
     ),
   },
@@ -97,12 +97,21 @@ export const BroaderGrant = meta.story({
 });
 export const BroaderGrantNarrow = BroaderGrant.extend({ ...narrow });
 
-/** Google revoked access: the cause and date, no Google call runs, and the one control opens the purge. */
+/**
+ * Google revoked access: the cause and date, no Google call runs, and the
+ * section offers only the purge. Its one control opens the purge; the
+ * endpoints can't be checked, and the rest of the section (here, the policy
+ * controls the host passed) is not drawn.
+ */
 export const Restricted = meta.story({
   ...desktop,
-  args: { account: fx.restricted() },
+  args: {
+    account: fx.restricted(),
+    children: <GooglePolicyControls policy={fx.policy()} checkSendTo={fx.checkSendTo} checkHiddenLabel={fx.checkHiddenLabel} onPropose={unanswered()} />,
+  },
   play: async (context) => {
-    await holdsTogether(context, { controls: 2 });
+    await holdsTogether(context, { controls: 1 });
+    await expect(controlNames(drawn(context.canvasElement)), "the purge is the one control: no Check again, no children").toEqual(["Purge and disconnect…"]);
     const canvas = section(context.canvasElement);
     await expect(canvas.getByText("Restricted")).toBeTruthy();
     const note = canvas.getByRole("note", { name: "Access revoked" });
@@ -119,29 +128,33 @@ export const Restricted = meta.story({
 });
 export const RestrictedNarrow = Restricted.extend({ ...narrow });
 
-/** The kept record can't be read, and this restriction lives only in memory. */
+/** The kept record can't be read, and this restriction lives only in memory. Still only the purge. */
 export const RestrictedUnreadable = meta.story({
   ...desktop,
   args: { account: fx.restrictedUnreadable() },
   play: async (context) => {
-    await holdsTogether(context, { controls: 2 });
+    await holdsTogether(context, { controls: 1 });
     const root = drawn(context.canvasElement);
+    await expect(controlNames(root), "the purge is the one control").toEqual(["Purge and disconnect…"]);
     await expect(root.querySelector("[data-google-restricted-cause]")!.textContent).toBe("Brain kept a record that Google revoked its access, and can't read that record now.");
     await expect(root.querySelector("[data-google-restricted-unkept]")).not.toBeNull();
   },
 });
 export const RestrictedUnreadableNarrow = RestrictedUnreadable.extend({ ...narrow });
 
-/** Restricted, with the purge open in the section's place. */
+/** Restricted, with the purge open in the section's place: the open flow is the one thing drawn after the account. */
 export const PurgeOpen = meta.story({
   ...desktop,
   args: {
     account: fx.restricted(),
-    children: <GoogleDisconnectFlow state="preview" preview={fx.revokedPreview()} onConfirm={fn()} onCancel={fn()} />,
+    disconnect: <GoogleDisconnectFlow state="preview" preview={fx.revokedPreview()} onConfirm={unanswered()} onCancel={fn()} />,
   },
   play: async (context) => {
-    await holdsTogether(context, { controls: 7 });
-    await expect(section(context.canvasElement).getByRole("heading", { name: `Purge ${fx.ODYSSEUS}'s Google data?` })).toBeTruthy();
+    // The purge, and the flow's three Keep switches, Continue and Cancel.
+    await holdsTogether(context, { controls: 6 });
+    const canvas = section(context.canvasElement);
+    await expect(canvas.getByRole("heading", { name: `Purge ${fx.ODYSSEUS}'s Google data?` })).toBeTruthy();
+    await expect(canvas.queryByRole("button", { name: "Check again" }), "no endpoint check while restricted").toBeNull();
   },
 });
 export const PurgeOpenNarrow = PurgeOpen.extend({ ...narrow });

@@ -130,7 +130,8 @@ export function GoogleApprovalsSection({ active }: { active: boolean }) {
         unshown={shown.unshown}
         busy={busy}
         error={error}
-        onRevoke={id => void revoke(id)}
+        // The kit holds every row until this settles: the revoke answered, and any read it started done.
+        onRevoke={revoke}
         onRetry={retry}
       />
     </div>

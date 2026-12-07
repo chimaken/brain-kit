@@ -4,20 +4,22 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import * as fx from "../../fixtures/google-settings.js";
 import { GoogleTrainingConfirmations } from "../../src/index.js";
 import { column, desktop, narrow } from "./_google.js";
-import { blurActive, callsOf, drawn, holdsTogether } from "./_google-settings.js";
+import { announces, blurActive, callsOf, drawn, holdsTogether, unanswered } from "./_google-settings.js";
 
 /**
  * Settings › Google: the "does not train on your data" confirmations (#4218,
  * #5127). Each with its recipient, how it receives the mail, the Google
  * account, the date it was given, and Withdraw; and the on-screen
- * confirmation a voice provider can only get here. Every story is drawn at
- * the 680px desktop column and, as `…Narrow`, at 320px.
+ * confirmation a voice provider can only get here. No story's host answers a
+ * request, so once a story withdraws or confirms, every Withdraw and Confirm
+ * holds, busy, as it does while a real host's request runs. Every story is
+ * drawn at the 680px desktop column and, as `…Narrow`, at 320px.
  */
 const meta = preview.meta({
   title: "Google/Settings/Training confirmations",
   component: GoogleTrainingConfirmations,
   decorators: [column],
-  args: { state: "ready" as const, confirmations: fx.confirmations(), busy: null, error: null, onWithdraw: fn() },
+  args: { state: "ready" as const, confirmations: fx.confirmations(), busy: null, error: null, onWithdraw: unanswered() },
 });
 
 const WITHDRAW = {
@@ -27,7 +29,7 @@ const WITHDRAW = {
   gemini: `Withdraw the confirmation for Gemini Live (Voice) and ${fx.ODYSSEUS}`,
 };
 
-/** Three model providers: a subscription, an API key and a gateway Brain names by its host. */
+/** Three model providers: a subscription, an API key and a gateway Brain names by its host. Withdraw holds the list until it settles. */
 export const Confirmed = meta.story({
   ...desktop,
   play: async (context) => {
@@ -41,12 +43,18 @@ export const Confirmed = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: WITHDRAW.openai }));
     await expect(callsOf(context.args.onWithdraw).length).toBe(before + 1);
     await expect(callsOf(context.args.onWithdraw).at(-1), "exactly that confirmation's id").toEqual(["conf-pi-openai"]);
+    // Held while the withdrawal runs: the list busy, every Withdraw unavailable, the pressed one Withdrawing…, announced once.
+    await announces(drawn(context.canvasElement), "Withdrawing…");
+    await expect(canvas.getByRole("button", { name: WITHDRAW.openai }).textContent).toBe("Withdrawing…");
+    for (const name of [WITHDRAW.claude, WITHDRAW.openai, WITHDRAW.gateway]) await expect(canvas.getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(canvas.getByRole("button", { name: WITHDRAW.claude }));
+    await expect(callsOf(context.args.onWithdraw).length, "one withdrawal at a time").toBe(before + 1);
     blurActive();
   },
 });
 export const ConfirmedNarrow = Confirmed.extend({ ...narrow });
 
-/** A withdrawal on its way: Withdrawing…, still focusable, and a second press sends nothing. */
+/** The host says a withdrawal is on its way: Withdrawing…, still focusable, and no Withdraw sends anything meanwhile. */
 export const Withdrawing = meta.story({
   ...desktop,
   args: { busy: "conf-claude" },
@@ -56,8 +64,11 @@ export const Withdrawing = meta.story({
     const busy = canvas.getByRole("button", { name: WITHDRAW.claude });
     await expect(busy.textContent).toContain("Withdrawing…");
     await expect(busy).toHaveAttribute("aria-disabled", "true");
+    await expect(canvas.getByRole("button", { name: WITHDRAW.openai }), "one withdrawal at a time").toHaveAttribute("aria-disabled", "true");
+    await announces(drawn(context.canvasElement), "Withdrawing…");
     const before = callsOf(context.args.onWithdraw).length;
     await userEvent.click(busy);
+    await userEvent.click(canvas.getByRole("button", { name: WITHDRAW.openai }));
     await expect(callsOf(context.args.onWithdraw).length).toBe(before);
     blurActive();
   },
@@ -70,7 +81,7 @@ export const Voice = meta.story({
   args: {
     confirmations: [fx.claudeSubscription, fx.geminiLive],
     voice: { account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS },
-    onGiveVoice: fn(),
+    onGiveVoice: unanswered(),
   },
   play: async (context) => {
     await holdsTogether(context, { controls: 3 });
@@ -84,10 +95,10 @@ export const Voice = meta.story({
 });
 export const VoiceNarrow = Voice.extend({ ...narrow });
 
-/** Confirm… opens the warning's words in place and gives nothing; Confirm gives exactly that provider and account, once; Cancel returns focus. */
+/** Confirm… opens the warning's words in place and gives nothing; Confirm gives exactly that provider and account, once, and reads Confirming… until it settles; Cancel returns focus. */
 export const VoiceQuestion = meta.story({
   ...desktop,
-  args: { confirmations: [fx.claudeSubscription], voice: { account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }, onGiveVoice: fn() },
+  args: { confirmations: [fx.claudeSubscription], voice: { account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }, onGiveVoice: unanswered() },
   play: async (context) => {
     const root = drawn(context.canvasElement);
     const canvas = within(root);
@@ -105,8 +116,11 @@ export const VoiceQuestion = meta.story({
     await userEvent.click(confirm);
     await expect(callsOf(context.args.onGiveVoice).at(-1)).toEqual([{ provider: "gemini-live", account: fx.ODYSSEUS }]);
     const given = callsOf(context.args.onGiveVoice).length;
+    await expect(confirm.textContent, "held while it runs").toBe("Confirming…");
+    await expect(confirm).toHaveAttribute("aria-disabled", "true");
+    await announces(root, "Confirming…");
     await userEvent.click(confirm);
-    await expect(callsOf(context.args.onGiveVoice).length, "a second press before the host answers gives nothing").toBe(given);
+    await expect(callsOf(context.args.onGiveVoice).length, "a second press before the request settles gives nothing").toBe(given);
     // Claude's Withdraw, the open question's Confirm and Cancel, and GPT-Live's Confirm….
     await holdsTogether(context, { controls: 4 });
     blurActive();
@@ -132,7 +146,8 @@ export const Failed = meta.story({
   play: async (context) => {
     await holdsTogether(context, { controls: 1 });
     const root = drawn(context.canvasElement);
-    await expect(within(root).getByRole("status").textContent).toBe("Couldn't load your confirmations.Brain still checks them before every Google result.");
+    await expect(root.querySelector("[data-google-status]")!.textContent).toBe("Couldn't load your confirmations.Brain still checks them before every Google result.");
+    await announces(root, null);
     await expect(root.textContent).not.toContain("None yet");
   },
 });

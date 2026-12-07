@@ -19,7 +19,7 @@ import {
   type GooglePolicyModeView,
   type GooglePolicyView,
 } from "./google-settings.js";
-import { EXPLAINER, HEADING, LIST_ROOT, TARGET_ATTR, useAnswerLatch, useFocusAfterRemoval } from "./shared.js";
+import { EXPLAINER, HEADING, LIST_ROOT, RequestScope, TARGET_ATTR, useFocusAfterRemoval, useRequestHold } from "./shared.js";
 
 /**
  * The Google policy controls of Settings (#4218; plan §9): the three class
@@ -47,11 +47,14 @@ import { EXPLAINER, HEADING, LIST_ROOT, TARGET_ATTR, useAnswerLatch, useFocusAft
  *   policy schema's own parser): the field keeps the text, says why beside
  *   it, takes focus back and proposes nothing. What was typed stays until the host's list
  *   holds it, so a declined proposal loses nothing.
- * - **One proposal at a time.** One gesture proposes once: a second press
- *   before the host answers proposes nothing (`useAnswerLatch`; the answer is
- *   `pending` or a changed policy). While `pending` names a key, every
- *   control holds still (announced as unavailable, still focusable), and the
- *   container's `review` is drawn under that key.
+ * - **One proposal at a time.** A gesture calls `onPropose` once and holds
+ *   every control until the promise it returned settles, fulfilled or
+ *   rejected (`useRequestHold`): meanwhile each control stays focusable and
+ *   says it is unavailable, the controls are busy, "Proposing…" shows under
+ *   the key, and the controls' one status region announces it
+ *   (`RequestScope`). No prop releases it, an equal policy drawn again
+ *   included. While `pending` names a key, or `editable` is false, every
+ *   control holds too, and the container's `review` is drawn under that key.
  *
  * When an approved removal drops the row that held focus, focus goes to the
  * next entry's Remove, else the previous one, else the list's heading.
@@ -69,12 +72,14 @@ export interface GooglePolicyControlsProps {
   checkSendTo(entry: string, list: readonly string[]): string | null;
   /** Why `id` cannot join `gmail.hidden_labels`, or null. */
   checkHiddenLabel(id: string, list: readonly string[]): string | null;
-  onPropose(edit: GooglePolicyEdit): void;
+  /** Proposes one edit. Every control holds until the promise settles: fulfilled once the host has the proposal (it then names it in `pending`) or rejected when it refused it. */
+  onPropose(edit: GooglePolicyEdit): Promise<void>;
 }
 
 const HEADING_TEXT = "What Brain may do in Gmail";
 const EXPLAINER_TEXT = "Each change here is proposed as an edit to your policy file. Nothing changes until you approve it.";
 const PENDING_TEXT = "Proposed. Nothing changes until you approve it.";
+const PROPOSING_TEXT = "Proposing…";
 
 const sub: CSSProperties = { margin: 0, font: `600 12.5px/1.35 ${font.body}`, color: color.ink };
 const note: CSSProperties = { margin: 0, font: `400 11.5px/1.5 ${font.body}`, color: color.inkMute };
@@ -83,83 +88,88 @@ const block: CSSProperties = { display: "flex", flexDirection: "column", gap: 8,
 
 export function GooglePolicyControls(p: GooglePolicyControlsProps) {
   const editable = p.editable !== false;
-  const held = !editable || Boolean(p.pending);
-  const fire = useAnswerLatch(JSON.stringify([p.pending ?? null, editable, p.policy]));
-  const propose = (edit: GooglePolicyEdit) => fire(() => p.onPropose(edit));
+  const request = useRequestHold<GooglePolicyField>();
+  const held = !editable || Boolean(p.pending) || request.held !== null;
+  const propose = (field: GooglePolicyField, edit: GooglePolicyEdit) => request.hold(field, () => p.onPropose(edit));
   const pendingNote = (field: GooglePolicyField) =>
     p.pending === field ? (
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }} data-google-policy-pending={field}>
         <p role="status" style={{ ...note, color: accent.amber.ink, fontWeight: 600 }}>{PENDING_TEXT}</p>
         {p.review}
       </div>
+    ) : request.held === field ? (
+      // Drawn here for the eye; the controls' status region says it once.
+      <p aria-hidden="true" style={{ ...note, color: accent.amber.ink, fontWeight: 600 }} data-google-policy-proposing={field}>{PROPOSING_TEXT}</p>
     ) : null;
 
   return (
     <div style={{ ...LIST_ROOT, gap: 14 }} data-google-policy="">
-      <div role="heading" aria-level={3} tabIndex={-1} style={HEADING}>
-        <Label text={HEADING_TEXT} icon="policy" />
-      </div>
-      <p style={EXPLAINER}>{EXPLAINER_TEXT}</p>
-      {!editable ? (
-        <div data-google-policy-readonly="">
-          <Callout tone="gold" variant="boxed" icon="policy" text={p.readOnlyReason ?? "The policy can't be changed from here right now."} />
+      <RequestScope running={request.held !== null ? PROPOSING_TEXT : null} gap={14}>
+        <div role="heading" aria-level={3} tabIndex={-1} style={HEADING}>
+          <Label text={HEADING_TEXT} icon="policy" />
         </div>
-      ) : null}
+        <p style={EXPLAINER}>{EXPLAINER_TEXT}</p>
+        {!editable ? (
+          <div data-google-policy-readonly="">
+            <Callout tone="gold" variant="boxed" icon="policy" text={p.readOnlyReason ?? "The policy can't be changed from here right now."} />
+          </div>
+        ) : null}
 
-      <div style={block} data-google-policy-modes="">
-        {(["read", "reversible", "irreversible"] as const).map((effect) => (
-          <ClassMode
-            key={effect}
-            effect={effect}
-            value={p.policy.modes[effect]}
-            held={held}
-            onChoose={(mode) => propose({ modes: { ...p.policy.modes, [effect]: mode } as GooglePolicyView["modes"] })}
-          />
-        ))}
-        {pendingNote("modes")}
-      </div>
+        <div style={block} data-google-policy-modes="">
+          {(["read", "reversible", "irreversible"] as const).map((effect) => (
+            <ClassMode
+              key={effect}
+              effect={effect}
+              value={p.policy.modes[effect]}
+              held={held}
+              onChoose={(mode) => propose("modes", { modes: { ...p.policy.modes, [effect]: mode } as GooglePolicyView["modes"] })}
+            />
+          ))}
+          {pendingNote("modes")}
+        </div>
 
-      <Operations
-        operations={p.policy.operations}
-        modes={p.policy.modes}
-        held={held}
-        onChoose={(id, mode) => propose({ operations: nextOverrides(p.policy.operations, id, mode) })}
-        pending={pendingNote("operations")}
-      />
+        <Operations
+          operations={p.policy.operations}
+          modes={p.policy.modes}
+          held={held}
+          onChoose={(id, mode) => propose("operations", { operations: nextOverrides(p.policy.operations, id, mode) })}
+          pending={pendingNote("operations")}
+        />
 
-      <EntryList
-        field="send_to"
-        title="Who Brain may send to"
-        text="Brain sends only to addresses this list covers, and every send still asks. self is your own address; *@example.com is anyone at that domain."
-        empty="Nobody yet, so Brain can't send mail."
-        inputLabel="Recipient to add"
-        addName="Add recipient"
-        removeLabel="Remove"
-        placeholder="self, *@example.com or an address"
-        emptyRefusal="Type self, *@domain or one address."
-        list={p.policy.sendTo}
-        held={held}
-        check={p.checkSendTo}
-        onPropose={(list) => propose({ send_to: list })}
-        pending={pendingNote("send_to")}
-      />
+        <EntryList
+          field="send_to"
+          title="Who Brain may send to"
+          text="Brain sends only to addresses this list covers, and every send still asks. self is your own address; *@example.com is anyone at that domain."
+          empty="Nobody yet, so Brain can't send mail."
+          inputLabel="Recipient to add"
+          addName="Add recipient"
+          removeLabel="Remove"
+          placeholder="self, *@example.com or an address"
+          emptyRefusal="Type self, *@domain or one address."
+          list={p.policy.sendTo}
+          held={held}
+          check={p.checkSendTo}
+          onPropose={(list) => propose("send_to", { send_to: list })}
+          pending={pendingNote("send_to")}
+        />
 
-      <EntryList
-        field="hidden_labels"
-        title="Hidden labels"
-        text="No Google tool sees or touches mail with these labels. Use the label's id, not its name: brain google gmail labels lists them."
-        empty="No label is hidden."
-        inputLabel="Label id to hide"
-        addName="Hide label"
-        removeLabel="Unhide"
-        placeholder="Label_12"
-        emptyRefusal="Type a label id, such as Label_12."
-        list={p.policy.hiddenLabels}
-        held={held}
-        check={p.checkHiddenLabel}
-        onPropose={(list) => propose({ hidden_labels: list })}
-        pending={pendingNote("hidden_labels")}
-      />
+        <EntryList
+          field="hidden_labels"
+          title="Hidden labels"
+          text="No Google tool sees or touches mail with these labels. Use the label's id, not its name: brain google gmail labels lists them."
+          empty="No label is hidden."
+          inputLabel="Label id to hide"
+          addName="Hide label"
+          removeLabel="Unhide"
+          placeholder="Label_12"
+          emptyRefusal="Type a label id, such as Label_12."
+          list={p.policy.hiddenLabels}
+          held={held}
+          check={p.checkHiddenLabel}
+          onPropose={(list) => propose("hidden_labels", { hidden_labels: list })}
+          pending={pendingNote("hidden_labels")}
+        />
+      </RequestScope>
     </div>
   );
 }
@@ -376,7 +386,7 @@ interface EntryListProps {
   list: readonly string[];
   held: boolean;
   check(entry: string, list: readonly string[]): string | null;
-  /** Proposes the whole new list; false when the latch held it. */
+  /** Proposes the whole new list; false when a request held it. */
   onPropose(list: string[]): boolean;
   pending: ReactNode;
 }

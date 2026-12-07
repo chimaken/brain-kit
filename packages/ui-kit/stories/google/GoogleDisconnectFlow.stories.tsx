@@ -4,7 +4,7 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import * as fx from "../../fixtures/google-settings.js";
 import { GoogleDisconnectFlow } from "../../src/index.js";
 import { column, desktop, narrow } from "./_google.js";
-import { blurActive, callsOf, drawn, holdsTogether } from "./_google-settings.js";
+import { announces, blurActive, callsOf, drawn, holdsTogether, unanswered } from "./_google-settings.js";
 
 /**
  * Settings › Google: Disconnect (#4218, #5124; ruling 7 with the owner's
@@ -18,7 +18,7 @@ const meta = preview.meta({
   title: "Google/Settings/Disconnect",
   component: GoogleDisconnectFlow,
   decorators: [column],
-  args: { state: "preview" as const, preview: fx.preview(), onConfirm: fn(), onCancel: fn(), onRetry: fn(), onClose: fn() },
+  args: { state: "preview" as const, preview: fx.preview(), onConfirm: unanswered(), onCancel: fn(), onRetry: fn(), onClose: fn() },
 });
 
 const keep = (title: string) => `Keep “${title}”`;
@@ -46,7 +46,11 @@ export const Review = meta.story({
 });
 export const ReviewNarrow = Review.extend({ ...narrow });
 
-/** One chat kept: the confirmation restates the counts; only its Disconnect sends `{ reviewed, keep }`. */
+/**
+ * One chat kept: the confirmation restates the counts; only its Disconnect
+ * sends `{ reviewed, keep }`, then reads Disconnecting… until the request
+ * settles, and what was sent can't be edited meanwhile: Back holds too.
+ */
 export const ConfirmKeepingOne = meta.story({
   ...desktop,
   play: async (context) => {
@@ -64,8 +68,17 @@ export const ConfirmKeepingOne = meta.story({
     const disconnect = canvas.getByRole("button", { name: "Disconnect and delete 2 chats" });
     await userEvent.click(disconnect);
     await expect(callsOf(context.args.onConfirm).at(-1)).toEqual([{ reviewed: ["chat-suitors", "chat-loom", "chat-phaeacia"], keep: ["chat-loom"] }]);
+    await expect(disconnect.textContent, "held while it runs").toBe("Disconnecting…");
+    await expect(disconnect, "its name stays").toHaveAccessibleName("Disconnect and delete 2 chats");
+    await expect(disconnect).toHaveAttribute("aria-disabled", "true");
+    await announces(root, "Disconnecting…");
     await userEvent.click(disconnect);
-    await expect(callsOf(context.args.onConfirm).length, "a second press before the host answers disconnects nothing").toBe(before + 1);
+    await expect(callsOf(context.args.onConfirm).length, "a second press before the request settles disconnects nothing").toBe(before + 1);
+    const back = canvas.getByRole("button", { name: "Back" });
+    await expect(back, "what was sent can't be edited").toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(back);
+    await expect(canvas.queryAllByRole("switch"), "Back holds: the Keep switches stay out of reach").toHaveLength(0);
+    await expect(root.querySelector("[data-google-disconnect-keeps]")!.textContent, "the confirmation still shows what was sent").toBe("Keeps 1 chat, which still holds its Google data: “Reply to Penelope about the loom”");
     blurActive();
   },
 });
@@ -129,15 +142,16 @@ export const NoChats = meta.story({
 });
 export const NoChatsNarrow = NoChats.extend({ ...narrow });
 
-/** Running: a status, and nothing to press. */
+/** Running: busy, announced once, and nothing to press. */
 export const Running = meta.story({
   ...desktop,
   args: { state: "running" as const },
   play: async (context) => {
     await holdsTogether(context, { controls: 0 });
-    const canvas = within(drawn(context.canvasElement));
-    await expect(canvas.getByRole("status")).toHaveAttribute("aria-busy", "true");
-    await expect(canvas.queryAllByRole("switch")).toHaveLength(0);
+    const root = drawn(context.canvasElement);
+    await announces(root, "Disconnecting…");
+    await expect(within(root).getAllByRole("status"), "the flow's one status region, and no other").toHaveLength(1);
+    await expect(within(root).queryAllByRole("switch")).toHaveLength(0);
   },
 });
 export const RunningNarrow = Running.extend({ ...narrow });

@@ -21,7 +21,7 @@ const ODYSSEUS = "odysseus@example.com";
 const PENELOPE = "penelope@example.com";
 const SAT = { short: "Sat 11 Jul", full: "Saturday 11 July 2026 at 09:14" };
 const UNTIL = { short: "18:02", full: "Sunday 12 July 2026 at 18:02" };
-const noop = () => {};
+const noop = async () => {};
 
 function draw(element: ReactElement): Document {
   const { document } = new Window();
@@ -99,14 +99,15 @@ describe("GoogleApprovalList", () => {
     expect(doc.querySelector("[data-google-account]")?.firstElementChild?.textContent).toBe(ODYSSEUS);
   });
 
-  test("a busy row reads Revoking…, dims and announces itself disabled; the others do not", () => {
+  test("a busy row reads Revoking…, dims and announces itself disabled; the others hold, one revoke at a time, without either", () => {
     const doc = draw(<GoogleApprovalList state="ready" accounts={twoAccounts()} busy="drafts" onRevoke={noop} />);
     const [archive, drafts] = [...doc.querySelectorAll<HTMLElement>("[role='button']")] as [HTMLElement, HTMLElement];
     expect(drafts.getAttribute("aria-disabled"), "KIT_GOOGLE_BUSY_DISABLED").toBe("true");
     expect(drafts.getAttribute("tabindex"), "still a tab stop").toBe("0");
     expect(drafts.textContent).toContain("Revoking…");
     expect(drafts.querySelector<HTMLElement>(".bk-google-row-title")!.style.color).toBe(color.inkDim);
-    expect(archive.getAttribute("aria-disabled")).toBeNull();
+    expect(archive.getAttribute("aria-disabled"), "KIT_GOOGLE_BUSY_HOLDS_OTHERS").toBe("true");
+    expect(archive.getAttribute("tabindex"), "a held row is still a tab stop").toBe("0");
     expect(archive.textContent).toContain("Revoke");
     expect(archive.textContent).not.toContain("Revoking…");
     expect(archive.querySelector<HTMLElement>(".bk-google-row-title")!.style.color).toBe(color.ink);

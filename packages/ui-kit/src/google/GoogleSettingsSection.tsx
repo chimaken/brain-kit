@@ -16,7 +16,8 @@ import { CAPS, Command } from "./shared.js";
  * what its grant allows, the Workspace MCP endpoints and whether they answer,
  * the restricted state after Google revoked access, and, as `children`, the
  * rest of the section (policy controls, remembered approvals, training
- * confirmations, or the disconnect flow in their place).
+ * confirmations). The disconnect flow, while it is open, comes as
+ * `disconnect` and is drawn in their place.
  *
  * - **The account** names the address and when it was connected, then every
  *   scope the grant holds or the policy needs: granted, missing although the
@@ -26,9 +27,12 @@ import { CAPS, Command } from "./shared.js";
  *   policy's to say.
  * - **Restricted** (#5124): when Google refused the grant as revoked, a red
  *   notice says so, with its cause and date, that no Google call runs and
- *   that the data stays until the owner confirms the purge; its one control
- *   opens the disconnect flow, which is where the purge is confirmed. A
- *   revoked grant's scopes and write permission are not claimed.
+ *   that the data stays until the owner confirms the purge. The section then
+ *   offers only the purge: "Purge and disconnect…" is its one control, and it
+ *   opens the disconnect flow (`disconnect`), which is where the purge is
+ *   confirmed. Neither Check again, which would contact Google, nor
+ *   `children` is drawn. A revoked grant's scopes and write permission are
+ *   not claimed.
  * - **Unavailable** for any other reason shows the host's own detail, which
  *   names the setting to fix, and its reason code.
  * - **Not connected** only when the host found no token. Restricted and
@@ -54,7 +58,10 @@ export interface GoogleSettingsSectionProps {
   onRetry?: () => void;
   /** The section's title level. Defaults to 2. */
   headingLevel?: 2 | 3 | 4;
+  /** The rest of the section: policy controls, remembered approvals, training confirmations. Never drawn while restricted. */
   children?: ReactNode;
+  /** The disconnect flow while it is open (`GoogleDisconnectFlow`), drawn in place of `children`; while restricted, it is how the purge is confirmed. */
+  disconnect?: ReactNode;
 }
 
 const text: CSSProperties = { margin: 0, font: `400 12.5px/1.55 ${font.body}`, color: color.ink, overflowWrap: "anywhere" };
@@ -81,6 +88,8 @@ export function GoogleSettingsSection(p: GoogleSettingsSectionProps) {
   const Title = `h${p.headingLevel ?? 2}` as "h2";
   const account = p.state === "ready" ? p.account ?? null : null;
   const status = account ? statusOf(account) : null;
+  // Restricted offers only the purge: no endpoint check, no children.
+  const restricted = Boolean(account?.revocation);
   return (
     <section aria-labelledby={`${id}-title`} style={{ display: "flex", flexDirection: "column", gap: 18, boxSizing: "border-box", width: "100%", minWidth: 0 }} data-google-settings={p.state}>
       <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
@@ -102,8 +111,8 @@ export function GoogleSettingsSection(p: GoogleSettingsSectionProps) {
       {p.state === "ready" ? (
         <>
           <AccountCard account={account} onOpenDisconnect={p.onOpenDisconnect} />
-          <Endpoints level={((p.headingLevel ?? 2) + 1) as 3 | 4 | 5} endpoints={p.endpoints ?? []} checking={p.checking === true} onCheck={p.onCheckEndpoints} />
-          {p.children}
+          <Endpoints level={((p.headingLevel ?? 2) + 1) as 3 | 4 | 5} endpoints={p.endpoints ?? []} checking={p.checking === true} onCheck={restricted ? undefined : p.onCheckEndpoints} />
+          {p.disconnect || (restricted ? null : p.children)}
         </>
       ) : null}
     </section>

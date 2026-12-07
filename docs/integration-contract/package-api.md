@@ -743,8 +743,17 @@ stories; no tool, wire or payload contract changes here.
 
 - `GoogleApprovalList` (`GoogleApprovalListProps`: `state`
   `"ready" | "loading" | "unavailable"`, `accounts` of `{ address, approvals:
-  { id, action, since }[] }`, optional `busy`, `error`, and `onRevoke(id)`)
-  lists remembered approvals for Settings, grouped under each account address.
+  { id, action, since }[] }`, optional `busy`, `error`, and `onRevoke(id):
+  Promise<void>`) lists remembered approvals for Settings, grouped under each
+  account address. One revoke at a time (#5569): one gesture calls
+  `onRevoke` once, so a click followed by Enter revokes once, and every row
+  then holds until the promise it returned settles, fulfilled or rejected.
+  It follows the Settings › Google hold rules below for what releases a
+  hold, a callback that throws, errors and a remount. The host's `busy`
+  holds every row too, for as long as it is set. The row being revoked reads
+  Revoking… and dims, and every held row says it is unavailable and stays
+  focusable; the list keeps its one status region for a failed read and
+  draws no other.
 - `GoogleAllowanceList` (`GoogleAllowanceListProps`: `state`, `grants` of
   `{ id, address, actions, remaining, limit, until }`, optional `busy`,
   `error`, and `onRevoke(id)`) lists a restricted chat's allowances, one row
@@ -784,20 +793,23 @@ payload contract changes here.
   (`"ready" | "loading" | "failed"`), optional `account`
   (`GoogleAccountView`), `endpoints` (`GoogleEndpointView[]`),
   `onCheckEndpoints()`, `checking`, `onOpenDisconnect()`, `onRetry()`,
-  `headingLevel` (2, 3 or 4; default 2) and `children`, drawn after the
-  account and endpoints. `GoogleAccountView` is `{ state, reason, detail,
+  `headingLevel` (2, 3 or 4; default 2), `children`, drawn after the
+  account and endpoints, and `disconnect`, the open disconnect flow, drawn
+  in place of `children`. `GoogleAccountView` is `{ state, reason, detail,
   email, connectedAt, scopes, write, policyWrites, revocation }`: the host's
   availability, the connected address, each `GoogleScopeView` (`{ scope,
   granted, needed }`), whether the grant holds Gmail's write scope, whether
   the policy lets Brain change mail, and `GoogleRevocationView` (`{ cause:
   "refresh_refused" | "record_unreadable", at, kept }`) or `null`. A
-  revocation draws the restricted state, whose one control is
-  `onOpenDisconnect`, even when `email` is `null`. The restricted and
-  unavailable states are drawn first: only `reason: "token_missing"` with no
-  revocation means no account is connected. The write line names the
-  grant's write permission, never whether a change is allowed.
-  `GoogleEndpointView` is `{ service, url, state: "answering" |
-  "not_answering" | "unchecked", checkedAt? }`.
+  revocation draws the restricted state, even when `email` is `null`. The
+  restricted state offers only the purge: its one control is "Purge and
+  disconnect…" (`onOpenDisconnect`), Check again is not drawn whatever
+  `onCheckEndpoints` is, and `children` are not drawn; `disconnect` is, as
+  the place the purge is confirmed. The restricted and unavailable states are
+  drawn first: only `reason: "token_missing"` with no revocation means no
+  account is connected. The write line names the grant's write permission,
+  never whether a change is allowed. `GoogleEndpointView` is `{ service,
+  url, state: "answering" | "not_answering" | "unchecked", checkedAt? }`.
 - `GooglePolicyControls` (`GooglePolicyControlsProps`,
   `packages/ui-kit/src/google/GooglePolicyControls.tsx`): `policy`
   (`GooglePolicyView`: `{ modes, operations, sendTo, hiddenLabels }`, where
@@ -805,30 +817,42 @@ payload contract changes here.
   `GoogleOperationOverrideView`, `{ id, base, override }`), optional
   `editable`, `readOnlyReason`, `pending` (`GooglePolicyField`) and `review`
   (drawn under the pending key), and `checkSendTo(entry, list)`,
-  `checkHiddenLabel(id, list)` and `onPropose(edit)`. `GooglePolicyEdit` is
-  the complete new value of one key: `{ modes }`, `{ operations }` (the
-  whole override map), `{ send_to }` or `{ hidden_labels }`. A class or an
-  operation is offered only the modes `GOOGLE_SETTINGS_CLASS_MODES` lists for
-  its class. A check that returns a string refuses the entry in place and
-  proposes nothing. While `pending` is set or `editable` is `false`, no
-  control proposes. One gesture calls `onPropose` once: a second press calls
-  nothing until the host answers by changing `pending`, `editable` or
-  `policy`, as a container does when it marks the proposal in flight.
+  `checkHiddenLabel(id, list)` and `onPropose(edit): Promise<void>`.
+  `GooglePolicyEdit` is the complete new value of one key: `{ modes }`,
+  `{ operations }` (the whole override map), `{ send_to }` or
+  `{ hidden_labels }`. A class or an operation is offered only the modes
+  `GOOGLE_SETTINGS_CLASS_MODES` lists for its class. A check that returns a
+  string refuses the entry in place and proposes nothing. While `pending` is
+  set or `editable` is `false`, no control proposes. One gesture calls
+  `onPropose` once, and every control (the modes, the per-operation
+  overrides, Add, Remove and Unhide) then holds until the promise it returned
+  settles, fulfilled or rejected: no prop change releases it, an equal
+  `policy` drawn again included. Meanwhile "Proposing…" shows under the key,
+  and the controls' status region announces it. The Per operation toggle,
+  which only folds the overrides, and typing in an entry field never hold.
 - `GoogleTrainingConfirmations` (`GoogleTrainingConfirmationsProps`,
   `packages/ui-kit/src/google/GoogleTrainingConfirmations.tsx`): `state`,
   `confirmations` (`GoogleTrainingConfirmation[]`: `{ id, recipient,
   account, confirmedAt }`, where `recipient` is
   `GoogleTrainingRecipientView`, `{ kind: "model", backend, origin, billing,
-  vendor }` or `{ kind: "voice", provider }`), `onWithdraw(id)`, and
-  optional `busy`, `error`, `onRetry()`, `voice` (`{ account, providers }`),
-  `giving` and `onGiveVoice({ provider, account })`. A voice provider with no
-  confirmation for `voice.account` is offered Confirm…, which opens the
-  training warning's words; only that question's Confirm calls
-  `onGiveVoice`, with the provider and account it showed. The question
-  closes, giving nothing, when the host changes `voice.account` or stops
-  offering the provider. `onWithdraw` and `onGiveVoice` are called once per
-  gesture until the host answers by changing `busy`, `giving`, `error` or
-  the list.
+  vendor }` or `{ kind: "voice", provider }`), `onWithdraw(id):
+  Promise<void>`, and optional `busy`, `error`, `onRetry()`, `voice`
+  (`{ account, providers }`), `giving` and `onGiveVoice({ provider, account }):
+  Promise<void>`. A voice provider with no confirmation for `voice.account`
+  is offered Confirm…, which opens the training warning's words; only that
+  question's Confirm calls `onGiveVoice`, with the provider and account it
+  showed. The question closes, giving nothing, when the host changes
+  `voice.account` or stops offering the provider. One request at a time:
+  one gesture calls `onWithdraw` or `onGiveVoice` once, and then every
+  Withdraw and the question's Confirm hold until the promise it returned
+  settles, fulfilled or rejected. No prop change releases them: not `busy`,
+  `giving` or `error` changing, the same error drawn again, rows arriving,
+  leaving or moving, or the providers reordering. The host's `busy` or
+  `giving` holds them all too, for as long as it is set. Meanwhile the
+  withdrawing row reads Withdrawing… and the confirming question reads
+  Confirming… and holds its Cancel, and the list's status region announces
+  those words. Confirm…, which only opens a question, and Try again never
+  hold.
 - `GoogleDisconnectFlow` (`GoogleDisconnectFlowProps`,
   `packages/ui-kit/src/google/GoogleDisconnectFlow.tsx`): `state`
   (`"loading" | "preview" | "running" | "done" | "failed"`), optional
@@ -836,13 +860,57 @@ payload contract changes here.
   unreachable }`, each chat a `GoogleMarkedChatView`, `{ sessionId, title,
   markedAt }`), `answer` (`GoogleDisconnectAnswer`: `{ status, revocation,
   token, home, stores, chats }`, as #5124's confirm answers), `error`,
-  `onConfirm(choice)`, `onCancel()`, `onRetry()` and `onClose()`. Every chat
-  is deleted unless the owner keeps it; Continue opens a confirmation step,
-  and only that step calls `onConfirm` with `GoogleDisconnectChoice`
-  (`{ reviewed, keep }`, both in the preview's order), once per gesture
-  until `state` changes or the owner goes Back. A new `preview` starts a new
-  review. The manual step shows whenever `revocation.state` is `"failed"`,
-  whatever `status` is.
+  `onConfirm(choice): Promise<void>`, `onCancel()`, `onRetry()` and
+  `onClose()`. Every chat is deleted unless the owner keeps it; Continue
+  opens a confirmation step, and only that step calls `onConfirm` with
+  `GoogleDisconnectChoice` (`{ reviewed, keep }`, both in the preview's
+  order). One gesture calls it once, and the flow then holds until the
+  promise it returned settles, fulfilled or rejected: neither a new `state`
+  nor a new `preview` releases it. What was sent can't be edited meanwhile:
+  Disconnect and Back hold, so the review (its Keep switches, Continue and
+  Cancel) can't be reached, Cancel holds wherever else it is drawn, and the
+  confirmation step keeps drawing the preview and the choice that were sent,
+  even after a new `preview` arrives or `preview` becomes `null`.
+  Disconnect reads Disconnecting…, and the flow's status region announces
+  Disconnecting… while the request is unsettled and while `state` is
+  `"running"`. Try again, Preview again and Done, which only read or close,
+  never hold. The running state draws no control at all. A new `preview`
+  starts a new review, once no request is unsettled. The manual step shows
+  whenever `revocation.state` is `"failed"`, whatever `status` is.
+  `answer.home` is #5124's: `removed` lists every name removed from the
+  account's Google home, the token file first, and `failed` every name that
+  could not be. When `token` is `"failed"`, the token file's entry in
+  `home.failed` is the token itself, so the answer draws the token once and
+  counts only the other files.
+
+Every request callback above returns `Promise<void>`, and each component
+holds its own requests by one rule (#5569):
+
+- **Held from the gesture to the settle.** One gesture calls the callback
+  once and holds every control of that component that asks the host for
+  something, until the promise settles, fulfilled or rejected. No prop
+  change releases it. A callback that throws instead of returning a promise
+  releases the hold at once, and the error goes on to the caller.
+- **Errors are the host's.** A rejection only re-arms the controls; the kit
+  never draws its value. The host draws the outcome through its own props
+  (`error`, `pending`, `state`), as before.
+- **A remount starts open.** The hold lives in the mounted component, so a
+  remount starts with none. The host's in-flight props (`pending`,
+  `editable: false`, `busy`, `giving`, the running state) hold the same
+  controls for as long as they are set, so a remount during a request still
+  sends nothing more.
+- **Busy and announced once.** While a request runs, everything the
+  component draws is one subtree with `aria-busy`; each held control says it
+  is unavailable (`aria-disabled`) and stays focusable; the control that sent
+  the request (for a policy proposal, its key) shows the running words on
+  screen, and every control's accessible name stays what it was. Beside the busy subtree, one visually hidden `role="status"`
+  region, mounted for as long as the component is, holds those words
+  (Proposing…, Withdrawing…, Confirming…, Disconnecting…) and is empty
+  otherwise. No other live region carries them.
+- **Navigation.** Each component above names the controls that do not ask
+  the host for anything and never hold; the disconnect flow's Back and
+  Cancel hold, because leaving or going back would misstate a request
+  already sent.
 
 These exports are new and change no existing export, key or prop (additive,
 minor).

@@ -2040,7 +2040,7 @@ signatures (every public export and the types it is made of)
         unshown?: number;
         busy?: string | null;
         error?: string | null;
-        onRevoke(id: string): void;
+        onRevoke(id: string): Promise<void>;
         onRetry?: () => void;
     }
   GoogleDisconnectAnswer (packages/ui-kit/src/google/google-settings.ts)
@@ -2088,7 +2088,7 @@ signatures (every public export and the types it is made of)
         preview?: GoogleDisconnectPreview | null;
         answer?: GoogleDisconnectAnswer | null;
         error?: string | null;
-        onConfirm(choice: GoogleDisconnectChoice): void;
+        onConfirm(choice: GoogleDisconnectChoice): Promise<void>;
         onCancel?: () => void;
         onRetry?: () => void;
         onClose?: () => void;
@@ -2231,7 +2231,7 @@ signatures (every public export and the types it is made of)
         review?: ReactNode;
         checkSendTo(entry: string, list: readonly string[]): string | null;
         checkHiddenLabel(id: string, list: readonly string[]): string | null;
-        onPropose(edit: GooglePolicyEdit): void;
+        onPropose(edit: GooglePolicyEdit): Promise<void>;
     }
   GooglePolicyEdit (packages/ui-kit/src/google/google-settings.ts)
     export type GooglePolicyEdit = {
@@ -2392,6 +2392,7 @@ signatures (every public export and the types it is made of)
         onRetry?: () => void;
         headingLevel?: 2 | 3 | 4;
         children?: ReactNode;
+        disconnect?: ReactNode;
     }
   GoogleStandingAction (packages/ui-kit/src/google/shared.tsx)
     export type GoogleStandingAction = {
@@ -2421,7 +2422,7 @@ signatures (every public export and the types it is made of)
         confirmations: readonly GoogleTrainingConfirmation[];
         busy?: string | null;
         error?: string | null;
-        onWithdraw(id: string): void;
+        onWithdraw(id: string): Promise<void>;
         onRetry?: () => void;
         voice?: {
             account: string;
@@ -2431,7 +2432,7 @@ signatures (every public export and the types it is made of)
         onGiveVoice?: (choice: {
             provider: string;
             account: string;
-        }) => void;
+        }) => Promise<void>;
     }
   GoogleTrainingRecipientView (packages/ui-kit/src/google/google-settings.ts)
     export type GoogleTrainingRecipientView = {

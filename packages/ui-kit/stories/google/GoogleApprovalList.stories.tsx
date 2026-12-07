@@ -35,7 +35,8 @@ const meta = preview.meta({
   title: "Google/Approval list",
   component: GoogleApprovalList,
   decorators: [column],
-  args: { state: "ready" as const, accounts: oneAccount(), busy: null, error: null, onRevoke: fn() },
+  // A host that has its answer at once: each revoke settles as soon as it is sent.
+  args: { state: "ready" as const, accounts: oneAccount(), busy: null, error: null, onRevoke: fn(async () => {}) },
 });
 
 const HEADING = "Remembered Gmail approvals";
@@ -166,7 +167,7 @@ export const LongLabelName = meta.story({
 });
 export const LongLabelNameNarrow = LongLabelName.extend({ ...narrow });
 
-/** The second row's revoke is in flight: it reads Revoking…, dims, and stays focusable. */
+/** The second row's revoke is in flight: it reads Revoking…, dims, and stays focusable; one revoke at a time, so every row holds. */
 export const Revoking = meta.story({
   ...desktop,
   args: { busy: "appr-voyage" },
@@ -180,10 +181,12 @@ export const Revoking = meta.story({
     await expect(archive!.textContent).not.toContain("Revoking…");
     await expect(getComputedStyle(voyage!.querySelector(".bk-google-row-title")!).color, "the busy row dims")
       .not.toBe(getComputedStyle(archive!.querySelector(".bk-google-row-title")!).color);
+    await expect(archive!, "one revoke at a time: the other rows hold").toHaveAttribute("aria-disabled", "true");
+    await expect(archive!.tabIndex, "a held row keeps its tab stop").toBe(0);
     await userEvent.click(voyage!);
     await expect(context.args.onRevoke, "a busy row does not revoke twice").not.toHaveBeenCalled();
     await userEvent.click(archive!);
-    await expect(context.args.onRevoke).toHaveBeenCalledWith("appr-archive");
+    await expect(context.args.onRevoke, "nor does another row while it runs").not.toHaveBeenCalled();
     blurActive();
   },
 });
@@ -315,7 +318,7 @@ export const PartialRevokeErrorNarrow = PartialRevokeError.extend({ ...narrow })
 
 /* ── Keyboard ────────────────────────────────────────────────────────── */
 
-/** Revokes the harness holds until the play lets them finish. */
+/** Revokes the harness holds until the play lets them finish: finishing one settles its request too. */
 const pending: (() => void)[] = [];
 const finishRevoke = () => pending.shift()?.();
 
@@ -339,12 +342,15 @@ function Host({ replies = [], ...p }: GoogleApprovalListProps & { replies?: Acco
       accounts={accounts}
       busy={busy}
       onRevoke={(id) => {
-        p.onRevoke(id);
+        void p.onRevoke(id);
         setBusy(id);
-        pending.push(() => {
-          const reply = queue.current.shift();
-          setAccounts(reply ?? ((all) => all.map((account) => ({ ...account, approvals: account.approvals.filter((approval) => approval.id !== id) }))));
-          setBusy(null);
+        return new Promise<void>((settle) => {
+          pending.push(() => {
+            const reply = queue.current.shift();
+            setAccounts(reply ?? ((all) => all.map((account) => ({ ...account, approvals: account.approvals.filter((approval) => approval.id !== id) }))));
+            setBusy(null);
+            settle();
+          });
         });
       }}
     />
