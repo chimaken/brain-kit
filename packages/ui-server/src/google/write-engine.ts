@@ -72,6 +72,8 @@ export interface PreparedGoogleWrite {
 interface GoogleWriteHooks {
   /** The final admission's live checks with nothing dispatched or charged; only a write prepared with no dispatch may pass it, once. */
   check(): GoogleError | null;
+  /** A modify's message whose call Google confirmed: recorded in its prepared inverse before the next call (#5520). */
+  changed(messageId: string): Promise<void>;
   /** Google asked to confirm a dispatched write: null allows it once. */
   confirm(request: McpWriteConfirmation): GoogleError | null;
   /** The last check before an allowed answer goes. */
@@ -584,6 +586,11 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
           if (finalError) return finalError;
           checked = true;
           return null;
+        },
+        // Only this call's own prepared modify inverse records a change, and only while the call runs.
+        changed: async messageId => {
+          if (settled || !dispatched || operation !== "gmail.modify" || !inverseId) throw new Error("No prepared modify inverse records this change");
+          await options.state.recordInverseChange(sessionId, inverseId, messageId);
         },
         ...googleWriteConfirmations({ state: () => ({ admission, card: shownCard }), audit,
           current: () => dispatched ? current() : error("missing_admission", "The prepared write did not reach final admission.") }),

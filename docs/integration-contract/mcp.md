@@ -2316,8 +2316,15 @@ reference.
   holds the failed call's message when that call may have run (the error is
   then `outcome_unknown`; otherwise it is the failed call's own, and that
   message is unchanged), and the inverse keeps only the changed messages.
-  Once a message has changed, a refusal says no further changes were made
-  (#5563).
+  Each message a call changed is recorded before the next call goes (#5520).
+  If the host dies during a modify, its next start, before writes are ready
+  and before expired inverses are pruned, makes that inverse `unknown`,
+  limited to the messages recorded as changed, with every other message it
+  was to change in `unknown_message_ids`, even when none was recorded (its
+  first call may have run), and runs nothing again. If the record itself
+  fails, the modify stops before its next call with
+  `unavailable/state_unavailable` and the same `partial`. Once a message has
+  changed, a refusal says no further changes were made (#5563).
 - **Create and reply.** Both call `create_draft`, and the card's `message`
   is exactly what the host composes and sends. A reply sends
   `replyToMessageId`, with To, Cc and the `Re:` subject composed from the
@@ -2332,7 +2339,17 @@ reference.
   (`draft_not_displayable/composed_body_too_large`); Google's quote of a
   reply's original is not host-composed and does not count. A blank body
   refuses (`invalid_input/draft_body_blank`); a reply with no recipient once
-  the account is left out refuses `invalid_input/reply_no_recipient`.
+  the account is left out refuses `invalid_input/reply_no_recipient`. A
+  create or reply stays reversible though the inverse it records, deleting
+  that draft (`prepareCreate`, `packages/common/src/google/mcp/writes.ts`),
+  cannot run until Google's server has a draft-delete tool (undo refuses and
+  says why, #4217): it calls `create_draft` and sends no mail, and the draft
+  can be deleted in Gmail. Without a card it runs only on standing admission
+  (`decideGoogleCall`, `packages/common/src/google/decision.ts`): in a session
+  that has read no untrusted content, policy `allow` (`modes.reversible` or
+  the `gmail.draft.save` override) or a remembered approval for `drafts`; in
+  one that has, only a session allowance for `drafts` granted on an earlier
+  card.
 - **Update.** `update_draft` takes only the fields given. It keeps a field it
   is sent empty and drops attachments it is not sent, so an update refuses
   before any card or write when it would clear a non-empty To, Cc, Bcc,

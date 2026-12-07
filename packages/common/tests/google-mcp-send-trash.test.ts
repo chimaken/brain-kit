@@ -37,6 +37,8 @@ function hooks(over: Partial<GmailWriteHooks> = {}) {
   const value: GmailWriteHooks = {
     admit: credential => { seen.admits++; return over.admit ? over.admit(credential) : null; },
     check: () => over.check ? over.check() : null,
+    // Send and trash keep no inverse, so nothing records a changed message.
+    changed: async () => { throw new Error("Send and trash record no changed message"); },
     confirm: request => over.confirm ? over.confirm(request) : DENIED,
     answer: () => { seen.answers++; return over.answer ? over.answer() : null; },
     unanswered: () => {},

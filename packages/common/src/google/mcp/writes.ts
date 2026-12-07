@@ -63,6 +63,13 @@ export interface GmailWriteHooks extends McpWriteHooks {
    * already hold the change) still passes them once, synchronously, before it answers.
    */
   check(): GoogleError | null;
+  /**
+   * A modify's message whose call Google confirmed: the caller records it as
+   * changed, durably, before the modify makes its next call (#5520), so a
+   * process that dies between calls keeps the undo of what it changed. A
+   * record that fails stops the modify before its next call.
+   */
+  changed(messageId: string): Promise<void>;
 }
 
 /** Body-free operation intent; the identity and fingerprint follow at confirmation. */
@@ -157,6 +164,9 @@ const undisplayable = (reason = "draft_not_displayable", message = "The draft ca
 const shape = (): never => fail("transport_incompatible", "unexpected_shape", "The Google pre-read did not match its target.");
 const UNCONFIRMED: GoogleError = { code: "outcome_unknown", reason: "write_unconfirmed",
   message: "The write may have happened, but its result could not be confirmed. Check before trying again." };
+/** A modify's changed message whose record failed: no further call goes without one (#5520). */
+const UNRECORDED: GoogleError = { code: "unavailable", reason: "state_unavailable",
+  message: "Google write state is unavailable, so this change stopped before its next message. The partial result lists what changed." };
 const sorted = (values: readonly string[]) => [...new Set(values)].sort();
 
 async function sha256(text: string): Promise<string> {
@@ -269,7 +279,8 @@ const REVERSIBLE = new Set<string>(GMAIL_REVERSIBLE_SYSTEM_LABELS);
  * message the change applies to. The inverse is the opposite delta on
  * exactly the messages that change. A failed call stops the rest: the
  * messages already changed keep their inverses, and the rest are reported
- * unchanged, or unknown when the failed call may have run.
+ * unchanged, or unknown when the failed call may have run. Each message a
+ * call changed is recorded (`hooks.changed`) before the next call (#5520).
  */
 export async function prepareGmailModify(ctx: GmailWriteContext, input: GmailModifyInput): Promise<GmailPrepared<GmailModifyResult, GmailModifyResult>> {
   const read = reader(ctx);
@@ -329,6 +340,12 @@ export async function prepareGmailModify(ctx: GmailWriteContext, input: GmailMod
         const now = answer.ok ? answer.value.labelIds ?? [] : [];
         if (answer.ok && answer.value.messageId === change.message_id && add.every(id => now.includes(id)) && !remove.some(id => now.includes(id))) {
           changed.push(change.message_id);
+          // Durable before the next call (#5520). After the last one, the caller's confirmation records the whole inverse.
+          const recorded = await hooks.changed(change.message_id).then(() => true, () => false);
+          if (!recorded && changed.length < changes.length) return { ok: false, error: UNRECORDED, partial: {
+            result: { changed_message_ids: changed, unchanged_message_ids: ids.filter(id => !changed.includes(id)), unknown_message_ids: [] },
+            inverse: { kind: "gmail.modify", changes: changes.filter(item => changed.includes(item.message_id)), unknown_message_ids: [] },
+          } };
           continue;
         }
         const error = answer.ok ? UNCONFIRMED : answer.error;
