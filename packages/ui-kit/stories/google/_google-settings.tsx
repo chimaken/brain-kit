@@ -93,6 +93,24 @@ export async function holdsTogether(context: Context, { controls = 1 }: { contro
   else await expect(measured, `the story's controls (at least ${controls}) are there to measure`).toBeGreaterThanOrEqual(controls);
 }
 
+/**
+ * A component's request as a screen reader meets it (#5569): everything it
+ * draws is one subtree, busy while a request runs, and its one status region,
+ * beside that subtree and never inside it, holds the running words while a
+ * request runs and nothing otherwise. `words` is what it should say, or null.
+ */
+export async function announces(root: HTMLElement, words: string | null) {
+  const scope = root.querySelector<HTMLElement>("[data-google-request-scope]");
+  const regions = [...root.querySelectorAll<HTMLElement>("[data-google-request-status]")];
+  await expect(scope, "the component draws inside its busy subtree").not.toBeNull();
+  await expect(regions, "one status region for its request").toHaveLength(1);
+  const region = regions[0]!;
+  await expect(region.getAttribute("role"), "polite by its role").toBe("status");
+  await expect(region.closest("[aria-busy='true']"), "never inside a busy subtree, where it could be held back").toBeNull();
+  await expect(region.textContent, words === null ? "nothing runs, so it says nothing" : "the running words").toBe(words ?? "");
+  await expect(scope!.getAttribute("aria-busy"), words === null ? "not busy" : "busy while it runs").toBe(words === null ? null : "true");
+}
+
 /** A spy's calls, as its arguments. */
 export const callsOf = (spy: unknown) => (spy as { mock: { calls: unknown[][] } }).mock.calls;
 

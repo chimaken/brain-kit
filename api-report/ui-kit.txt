@@ -2040,7 +2040,7 @@ signatures (every public export and the types it is made of)
         unshown?: number;
         busy?: string | null;
         error?: string | null;
-        onRevoke(id: string): void;
+        onRevoke(id: string): Promise<void>;
         onRetry?: () => void;
     }
   GoogleDisconnectAnswer (packages/ui-kit/src/google/google-settings.ts)

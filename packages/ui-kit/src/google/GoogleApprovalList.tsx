@@ -23,6 +23,7 @@ import {
   unshownCount,
   useFocusAfterRemoval,
   useFocusAfterRetry,
+  useRequestHold,
   type GoogleHostTime,
   type GoogleStandingAction,
 } from "./shared.js";
@@ -41,10 +42,15 @@ import {
  * "since" line has the host's full time as its accessible description. The
  * skin, the `.bk-row` states and the keys are `ListRow`'s.
  *
- * A busy row stays focusable and announces itself as disabled, so a keyboard
- * user who pressed Enter is not dropped while the revoke runs. When the host
- * then drops the row, focus goes to the next row, else the previous one, else
- * the heading.
+ * One revoke at a time (`useRequestHold`, #5569): a gesture calls `onRevoke`
+ * once, so a click followed by Enter revokes once, and every row then holds
+ * until the promise it returned settles, fulfilled or rejected, whatever the
+ * host draws meanwhile. The host's `busy` holds every row too, for as long
+ * as it is set. A held row stays focusable and announces itself as disabled,
+ * so a keyboard user who pressed Enter is not dropped while the revoke runs;
+ * the row being revoked reads Revoking… and dims. When the host then drops
+ * the row, focus goes to the next row, else the previous one, else the
+ * heading.
  *
  * Every account group shows its address, even when there is only one, so the
  * list reads the same at one account and at two. Each group is a named group
@@ -70,7 +76,8 @@ export interface GoogleApprovalListProps {
   busy?: string | null;
   /** The last revoke failure, shown as a banner under the list. */
   error?: string | null;
-  onRevoke(id: string): void;
+  /** Revokes one approval. Every row holds until the promise settles, fulfilled or rejected. */
+  onRevoke(id: string): Promise<void>;
   /** Failed only: read again. Without it the failed state offers no Try again. */
   onRetry?: () => void;
 }
@@ -93,6 +100,13 @@ export function GoogleApprovalList(p: GoogleApprovalListProps) {
   const unshown = unshownCount(p.state, p.unshown);
   const focus = useFocusAfterRemoval(ids, root, heading);
   const retry = useFocusAfterRetry(p.state, root, heading, p.onRetry);
+  const request = useRequestHold<string>();
+  // One revoke at a time: this list's, or the one the host says runs.
+  const held = request.held !== null || Boolean(p.busy);
+  const revoking = p.busy || request.held;
+  const revoke = (id: string) => {
+    request.hold(id, () => p.onRevoke(id));
+  };
 
   return (
     <div ref={root} data-google-approvals={p.state} style={LIST_ROOT} onFocus={focus.onFocus} onBlur={focus.onBlur}>
@@ -107,7 +121,7 @@ export function GoogleApprovalList(p: GoogleApprovalListProps) {
       {groups.length > 0 ? (
         <div className="bk-google-rows" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {groups.map((account) => (
-            <AccountGroup key={account.address} account={account} busy={p.busy ?? null} onRevoke={p.onRevoke} />
+            <AccountGroup key={account.address} account={account} revoking={revoking} held={held} onRevoke={revoke} />
           ))}
         </div>
       ) : null}
@@ -128,11 +142,14 @@ export function GoogleApprovalList(p: GoogleApprovalListProps) {
 
 interface AccountGroupProps {
   account: GoogleApprovalListProps["accounts"][number];
-  busy: string | null;
+  /** The approval whose revoke runs. */
+  revoking: string | null;
+  /** Some revoke runs, so every row holds. */
+  held: boolean;
   onRevoke(id: string): void;
 }
 
-function AccountGroup({ account, busy, onRevoke }: AccountGroupProps) {
+function AccountGroup({ account, revoking, held, onRevoke }: AccountGroupProps) {
   const addressId = useId();
   return (
     <div role="group" aria-labelledby={addressId} data-google-account="" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
@@ -147,7 +164,8 @@ function AccountGroup({ account, busy, onRevoke }: AccountGroupProps) {
                 action={approval.action}
                 since={approval.since}
                 address={account.address}
-                busy={busy === approval.id}
+                busy={revoking === approval.id}
+                held={held}
                 last={i === account.approvals.length - 1}
                 onRevoke={onRevoke}
               />
@@ -164,7 +182,10 @@ interface ApprovalRowProps {
   action: GoogleStandingAction;
   since: GoogleHostTime;
   address: string;
+  /** This row's revoke runs: it reads Revoking… and dims. */
   busy: boolean;
+  /** Some revoke runs: the row holds. */
+  held: boolean;
   last: boolean;
   onRevoke(id: string): void;
 }
@@ -172,7 +193,7 @@ interface ApprovalRowProps {
 function ApprovalRow(p: ApprovalRowProps) {
   const sinceId = useId();
   const revoke = () => {
-    if (!p.busy) p.onRevoke(p.id);
+    if (!p.held) p.onRevoke(p.id);
   };
   // Enter and Space, as every role="button" in the kit takes both.
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -185,7 +206,7 @@ function ApprovalRow(p: ApprovalRowProps) {
     width: "100%",
     padding: "12px 13px",
     borderBottom: p.last ? "none" : `1px solid ${color.line}`,
-    cursor: p.busy ? "default" : "pointer",
+    cursor: p.held ? "default" : "pointer",
     "--hv-bg": color.raised,
   } as CSSProperties;
   return (
@@ -196,7 +217,7 @@ function ApprovalRow(p: ApprovalRowProps) {
       tabIndex={0}
       aria-label={`Revoke ${actionText(p.action)} for ${p.address}`}
       aria-describedby={sinceId}
-      aria-disabled={p.busy ? true : undefined}
+      aria-disabled={p.held ? true : undefined}
       data-busy={p.busy ? "" : undefined}
       style={box}
       onClick={revoke}

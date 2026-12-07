@@ -518,8 +518,9 @@ interface RequestHold<T> {
  * while one is unsettled, every control of it that asks the host for
  * something holds. A held control is busy as the kit's other in-flight
  * controls are: it stays focusable and says it is unavailable
- * (`aria-disabled`), the component says it is busy (`aria-busy`), and the
- * control, or its key, shows the request running ("Withdrawing…").
+ * (`aria-disabled`), and the control, or its key, shows the request running
+ * on screen ("Withdrawing…"). The component's `RequestScope` says it is busy
+ * and announces the running words once.
  *
  * The hold lives in the component, so a remount starts open: the host's own
  * in-flight props (`pending`, `busy`, `giving`, the running state) hold the
@@ -549,6 +550,43 @@ export function useRequestHold<T>(): RequestHold<T> {
     return true;
   }, []);
   return { held: shown === null ? null : shown.what, hold };
+}
+
+/** The busy subtree's paint: the root's column, one level down. */
+const scopeStyle = (gap: number): CSSProperties => ({ display: "flex", flexDirection: "column", gap, minWidth: 0 });
+
+/**
+ * Where a Settings › Google component's request shows (#5569), drawn inside
+ * the component's root, around everything else it draws.
+ *
+ * - **Busy.** While a request runs (the component's own, held by
+ *   `useRequestHold`, or the one the host's in-flight props say runs),
+ *   everything the component draws is one subtree marked busy
+ *   (`aria-busy`), its held controls inside it.
+ * - **Announced once.** Beside that subtree, never inside it, where a screen
+ *   reader may hold a change back until the subtree stops being busy, the
+ *   component keeps one status region for as long as it is mounted. It holds
+ *   the running words ("Withdrawing…") while a request runs and nothing
+ *   otherwise, so the words appear inside a region screen readers already
+ *   watch and are announced once, politely. The region is visually hidden:
+ *   on screen the words are drawn at the control that sent the request,
+ *   whose accessible name stays what it was. The component has no other live
+ *   region for the same words.
+ *
+ * `running` is those words, or null while no request runs. `gap` is the
+ * spacing the root gives its children, which the busy subtree takes over.
+ */
+export function RequestScope({ running, gap, children }: { running: string | null; gap: number; children: ReactNode }) {
+  return (
+    <>
+      <div aria-busy={running !== null || undefined} style={scopeStyle(gap)} data-google-request-scope="">
+        {children}
+      </div>
+      <span role="status" className="bk-sr-only" data-google-request-status="">
+        {running ?? ""}
+      </span>
+    </>
+  );
 }
 
 /* ── Focus after a revoke ───────────────────────────────────────────────── */

@@ -743,8 +743,17 @@ stories; no tool, wire or payload contract changes here.
 
 - `GoogleApprovalList` (`GoogleApprovalListProps`: `state`
   `"ready" | "loading" | "unavailable"`, `accounts` of `{ address, approvals:
-  { id, action, since }[] }`, optional `busy`, `error`, and `onRevoke(id)`)
-  lists remembered approvals for Settings, grouped under each account address.
+  { id, action, since }[] }`, optional `busy`, `error`, and `onRevoke(id):
+  Promise<void>`) lists remembered approvals for Settings, grouped under each
+  account address. One revoke at a time (#5569): one gesture calls
+  `onRevoke` once, so a click followed by Enter revokes once, and every row
+  then holds until the promise it returned settles, fulfilled or rejected.
+  It follows the Settings › Google hold rules below for what releases a
+  hold, a callback that throws, errors and a remount. The host's `busy`
+  holds every row too, for as long as it is set. The row being revoked reads
+  Revoking… and dims, and every held row says it is unavailable and stays
+  focusable; the list keeps its one status region for a failed read and
+  draws no other.
 - `GoogleAllowanceList` (`GoogleAllowanceListProps`: `state`, `grants` of
   `{ id, address, actions, remaining, limit, until }`, optional `busy`,
   `error`, and `onRevoke(id)`) lists a restricted chat's allowances, one row
@@ -818,9 +827,9 @@ payload contract changes here.
   `onPropose` once, and every control (the modes, the per-operation
   overrides, Add, Remove and Unhide) then holds until the promise it returned
   settles, fulfilled or rejected: no prop change releases it, an equal
-  `policy` drawn again included. Meanwhile the controls say they are
-  unavailable and stay focusable, their root has `aria-busy`, and
-  "Proposing…" shows under the key.
+  `policy` drawn again included. Meanwhile "Proposing…" shows under the key,
+  and the controls' status region announces it. The Per operation toggle,
+  which only folds the overrides, and typing in an entry field never hold.
 - `GoogleTrainingConfirmations` (`GoogleTrainingConfirmationsProps`,
   `packages/ui-kit/src/google/GoogleTrainingConfirmations.tsx`): `state`,
   `confirmations` (`GoogleTrainingConfirmation[]`: `{ id, recipient,
@@ -839,10 +848,11 @@ payload contract changes here.
   settles, fulfilled or rejected. No prop change releases them: not `busy`,
   `giving` or `error` changing, the same error drawn again, rows arriving,
   leaving or moving, or the providers reordering. The host's `busy` or
-  `giving` holds them all too, for as long as it is set. Meanwhile the list
-  has `aria-busy`, the held controls say they are unavailable and stay
-  focusable, the withdrawing row reads Withdrawing…, and the confirming
-  question reads Confirming… and holds its Cancel.
+  `giving` holds them all too, for as long as it is set. Meanwhile the
+  withdrawing row reads Withdrawing… and the confirming question reads
+  Confirming… and holds its Cancel, and the list's status region announces
+  those words. Confirm…, which only opens a question, and Try again never
+  hold.
 - `GoogleDisconnectFlow` (`GoogleDisconnectFlowProps`,
   `packages/ui-kit/src/google/GoogleDisconnectFlow.tsx`): `state`
   (`"loading" | "preview" | "running" | "done" | "failed"`), optional
@@ -854,15 +864,53 @@ payload contract changes here.
   `onClose()`. Every chat is deleted unless the owner keeps it; Continue
   opens a confirmation step, and only that step calls `onConfirm` with
   `GoogleDisconnectChoice` (`{ reviewed, keep }`, both in the preview's
-  order). One gesture calls it once, and Disconnect then holds until the
-  promise it returned settles, fulfilled or rejected: neither Back, Continue,
-  a new `state` or a new `preview` releases it. Meanwhile the flow has
-  `aria-busy` and Disconnect reads Disconnecting… and says it is
-  unavailable. The running state draws no control at all. A new `preview`
-  starts a new review. The manual step shows whenever `revocation.state` is
-  `"failed"`, whatever `status` is. `answer.home` is #5124's: `removed`
-  lists every name removed from the account's Google home, the token file
-  first, and `failed` every name that could not be.
+  order). One gesture calls it once, and the flow then holds until the
+  promise it returned settles, fulfilled or rejected: neither a new `state`
+  nor a new `preview` releases it. What was sent can't be edited meanwhile:
+  Disconnect and Back hold, so the review (its Keep switches, Continue and
+  Cancel) can't be reached, Cancel holds wherever else it is drawn, and the
+  confirmation step keeps drawing the preview and the choice that were sent,
+  even after a new `preview` arrives or `preview` becomes `null`.
+  Disconnect reads Disconnecting…, and the flow's status region announces
+  Disconnecting… while the request is unsettled and while `state` is
+  `"running"`. Try again, Preview again and Done, which only read or close,
+  never hold. The running state draws no control at all. A new `preview`
+  starts a new review, once no request is unsettled. The manual step shows
+  whenever `revocation.state` is `"failed"`, whatever `status` is.
+  `answer.home` is #5124's: `removed` lists every name removed from the
+  account's Google home, the token file first, and `failed` every name that
+  could not be. When `token` is `"failed"`, the token file's entry in
+  `home.failed` is the token itself, so the answer draws the token once and
+  counts only the other files.
+
+Every request callback above returns `Promise<void>`, and each component
+holds its own requests by one rule (#5569):
+
+- **Held from the gesture to the settle.** One gesture calls the callback
+  once and holds every control of that component that asks the host for
+  something, until the promise settles, fulfilled or rejected. No prop
+  change releases it. A callback that throws instead of returning a promise
+  releases the hold at once, and the error goes on to the caller.
+- **Errors are the host's.** A rejection only re-arms the controls; the kit
+  never draws its value. The host draws the outcome through its own props
+  (`error`, `pending`, `state`), as before.
+- **A remount starts open.** The hold lives in the mounted component, so a
+  remount starts with none. The host's in-flight props (`pending`,
+  `editable: false`, `busy`, `giving`, the running state) hold the same
+  controls for as long as they are set, so a remount during a request still
+  sends nothing more.
+- **Busy and announced once.** While a request runs, everything the
+  component draws is one subtree with `aria-busy`; each held control says it
+  is unavailable (`aria-disabled`) and stays focusable; the control that sent
+  the request (for a policy proposal, its key) shows the running words on
+  screen, and every control's accessible name stays what it was. Beside the busy subtree, one visually hidden `role="status"`
+  region, mounted for as long as the component is, holds those words
+  (Proposing…, Withdrawing…, Confirming…, Disconnecting…) and is empty
+  otherwise. No other live region carries them.
+- **Navigation.** Each component above names the controls that do not ask
+  the host for anything and never hold; the disconnect flow's Back and
+  Cancel hold, because leaving or going back would misstate a request
+  already sent.
 
 These exports are new and change no existing export, key or prop (additive,
 minor).

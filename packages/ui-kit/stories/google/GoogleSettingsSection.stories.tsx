@@ -29,7 +29,7 @@ export const Assembled = meta.story({
     children: (
       <>
         <GooglePolicyControls policy={fx.policy()} checkSendTo={fx.checkSendTo} checkHiddenLabel={fx.checkHiddenLabel} onPropose={unanswered()} />
-        <GoogleApprovalList state="ready" accounts={oneAccount()} onRevoke={fn()} />
+        <GoogleApprovalList state="ready" accounts={oneAccount()} onRevoke={fn(async () => {})} />
         <GoogleTrainingConfirmations state="ready" confirmations={fx.confirmations()} onWithdraw={unanswered()} voice={{ account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }} onGiveVoice={unanswered()} />
       </>
     ),

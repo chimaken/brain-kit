@@ -4,7 +4,7 @@ import { expect, userEvent, within } from "storybook/test";
 import * as fx from "../../fixtures/google-settings.js";
 import { GooglePolicyControls } from "../../src/index.js";
 import { column, desktop, narrow } from "./_google.js";
-import { blurActive, callsOf, drawn, holdsTogether, unanswered } from "./_google-settings.js";
+import { announces, blurActive, callsOf, drawn, holdsTogether, unanswered } from "./_google-settings.js";
 
 /**
  * Settings › Google: what Brain may do in Gmail (#4218). The three class
@@ -82,11 +82,11 @@ export const ChooseMode = meta.story({
     await expect(callsOf(context.args.onPropose).length).toBe(before + 1);
     await expect(last(context.args.onPropose), "Space proposes the focused mode: the complete modes object").toEqual({ modes: { read: "allow", reversible: "deny", irreversible: "ask" } });
     await expect(checkedIn(reversible), "the host's value stays checked until the owner approves").toEqual(["Ask"]);
-    // Held while the proposal runs: every group unavailable, the controls busy, Proposing… under the modes.
+    // Held while the proposal runs: every group unavailable, the controls busy, Proposing… under the modes, announced once.
     await expect(within(root).getAllByRole("radiogroup").map((group) => group.getAttribute("aria-disabled")), "every mode holds").toEqual(["true", "true", "true"]);
     await expect(within(root).getByRole("button", { name: "Remove self" })).toHaveAttribute("aria-disabled", "true");
-    await expect(root).toHaveAttribute("aria-busy", "true");
-    await expect(within(root.querySelector<HTMLElement>("[data-google-policy-modes]")!).getByRole("status").textContent).toBe("Proposing…");
+    await expect(root.querySelector("[data-google-policy-modes] [data-google-policy-proposing]")!.textContent, "Proposing… under the modes").toBe("Proposing…");
+    await announces(root, "Proposing…");
     await userEvent.click(within(reversible).getByRole("radio", { name: "Allow" }));
     await expect(callsOf(context.args.onPropose).length, "nothing more until the proposal settles").toBe(before + 1);
     blurActive();

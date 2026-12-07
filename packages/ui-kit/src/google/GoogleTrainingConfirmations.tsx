@@ -21,6 +21,7 @@ import {
   FailedRead,
   HEADING,
   LIST_ROOT,
+  RequestScope,
   TARGET_ATTR,
   titleStyle,
   useFocusAfterRemoval,
@@ -57,9 +58,10 @@ import {
  * holds until the promise the call returned settles, fulfilled or rejected,
  * whatever the host draws meanwhile (a new error, an equal one, rows
  * arriving, leaving or moving, the providers reordered). The host's own
- * `busy` and `giving` hold them all too. Meanwhile the list says it is busy,
- * the held controls say they are unavailable and stay focusable, and the
- * pressed one reads Withdrawing… or Confirming….
+ * `busy` and `giving` hold them all too. Meanwhile the list is busy, the
+ * held controls say they are unavailable and stay focusable, the pressed one
+ * reads Withdrawing… or Confirming… with its accessible name unchanged, and
+ * the list's one status region announces those words (`RequestScope`).
  *
  * Presentational only: the host lists, withdraws, records and formats every
  * time.
@@ -87,6 +89,7 @@ export interface GoogleTrainingConfirmationsProps {
 type TrainingRequest = { kind: "withdraw"; id: string } | { kind: "give"; provider: string };
 
 const HEADING_TEXT = "Doesn't train on your data";
+const RUNNING: Record<TrainingRequest["kind"], string> = { withdraw: "Withdrawing…", give: "Confirming…" };
 const EXPLAINER_TEXT =
   "Google's terms don't allow any service that receives your mail to train on it. Gmail results go only to providers you confirmed, for that Google account. Withdraw one and Brain asks again before its next result.";
 const EXPLAINER_LEAD = "Google's terms don't allow any service that receives your mail to train on it.";
@@ -116,6 +119,8 @@ export function GoogleTrainingConfirmations(p: GoogleTrainingConfirmationsProps)
   const held = own !== null || Boolean(p.busy) || Boolean(p.giving);
   const withdrawing = p.busy || (own?.kind === "withdraw" ? own.id : null);
   const giving = p.giving || (own?.kind === "give" ? own.provider : null);
+  // The running words: this component's request first, else the one the host says runs.
+  const running = own !== null ? RUNNING[own.kind] : p.busy ? RUNNING.withdraw : p.giving ? RUNNING.give : null;
   const withdraw = (id: string) => request.hold({ kind: "withdraw", id }, () => p.onWithdraw(id));
 
   // The voice question held focus and is gone because the host recorded the
@@ -143,45 +148,47 @@ export function GoogleTrainingConfirmations(p: GoogleTrainingConfirmationsProps)
     : undefined;
 
   return (
-    <div ref={root} style={LIST_ROOT} aria-busy={held || undefined} data-google-training-confirmations={p.state} onFocus={focus.onFocus} onBlur={focus.onBlur}>
-      <div ref={heading} role="heading" aria-level={3} tabIndex={-1} style={HEADING}>
-        <Label text={HEADING_TEXT} icon="trust" />
-      </div>
-      <p style={EXPLAINER}>{rows.length > 0 ? EXPLAINER_TEXT : EXPLAINER_LEAD}</p>
-      {p.state === "loading" ? <Placeholder variant="loading" lines={2} /> : null}
-      <FailedRead failed={p.state === "failed"} message={FAILED_TEXT} detail={FAILED_DETAIL} onRetry={retry} />
-      {p.state === "ready" && rows.length === 0 ? <Placeholder variant="empty" message={EMPTY_TEXT} /> : null}
-      {rows.length > 0 ? (
-        <Surface pad={0}>
-          <ul className="bk-google-list" role="list">
-            {rows.map((row, i) => (
-              <ConfirmationRow key={row.id} row={row} busy={withdrawing === row.id} held={held} last={i === rows.length - 1} onWithdraw={withdraw} />
-            ))}
-          </ul>
-        </Surface>
-      ) : null}
-      {unconfirmedVoice.length > 0 && p.voice ? (
-        <div
-          onFocus={() => {
-            voiceFocus.current = true;
-          }}
-          onBlur={(event) => {
-            const left = event.target;
-            const wrap = event.currentTarget;
-            // Still in the document: the owner moved focus away. Gone: the host's answer removed it.
-            queueMicrotask(() => {
-              if (left.isConnected && !wrap.contains(left.ownerDocument.activeElement)) voiceFocus.current = false;
-            });
-          }}
-        >
-          <VoiceGive account={p.voice.account} providers={unconfirmedVoice} giving={giving} held={held} onGive={give} />
+    <div ref={root} style={LIST_ROOT} data-google-training-confirmations={p.state} onFocus={focus.onFocus} onBlur={focus.onBlur}>
+      <RequestScope running={running} gap={8}>
+        <div ref={heading} role="heading" aria-level={3} tabIndex={-1} style={HEADING}>
+          <Label text={HEADING_TEXT} icon="trust" />
         </div>
-      ) : null}
-      {p.error ? (
-        <div role="alert">
-          <Callout tone="red" variant="banner" icon="failed" mono text={p.error} />
-        </div>
-      ) : null}
+        <p style={EXPLAINER}>{rows.length > 0 ? EXPLAINER_TEXT : EXPLAINER_LEAD}</p>
+        {p.state === "loading" ? <Placeholder variant="loading" lines={2} /> : null}
+        <FailedRead failed={p.state === "failed"} message={FAILED_TEXT} detail={FAILED_DETAIL} onRetry={retry} />
+        {p.state === "ready" && rows.length === 0 ? <Placeholder variant="empty" message={EMPTY_TEXT} /> : null}
+        {rows.length > 0 ? (
+          <Surface pad={0}>
+            <ul className="bk-google-list" role="list">
+              {rows.map((row, i) => (
+                <ConfirmationRow key={row.id} row={row} busy={withdrawing === row.id} held={held} last={i === rows.length - 1} onWithdraw={withdraw} />
+              ))}
+            </ul>
+          </Surface>
+        ) : null}
+        {unconfirmedVoice.length > 0 && p.voice ? (
+          <div
+            onFocus={() => {
+              voiceFocus.current = true;
+            }}
+            onBlur={(event) => {
+              const left = event.target;
+              const wrap = event.currentTarget;
+              // Still in the document: the owner moved focus away. Gone: the host's answer removed it.
+              queueMicrotask(() => {
+                if (left.isConnected && !wrap.contains(left.ownerDocument.activeElement)) voiceFocus.current = false;
+              });
+            }}
+          >
+            <VoiceGive account={p.voice.account} providers={unconfirmedVoice} giving={giving} held={held} onGive={give} />
+          </div>
+        ) : null}
+        {p.error ? (
+          <div role="alert">
+            <Callout tone="red" variant="banner" icon="failed" mono text={p.error} />
+          </div>
+        ) : null}
+      </RequestScope>
     </div>
   );
 }
@@ -210,7 +217,7 @@ function ConfirmationRow({ row, busy, held, last, onWithdraw }: { row: GoogleTra
         <span id={whenId} hidden>Confirmed {row.confirmedAt.full}</span>
       </span>
       <Button
-        label={busy ? "Withdrawing…" : "Withdraw"}
+        label={busy ? RUNNING.withdraw : "Withdraw"}
         tone="quiet"
         size="sm"
         block={false}
@@ -366,7 +373,7 @@ function VoiceQuestion({ provider, account, giving, held, onConfirm, onCancel }:
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
         <Button
-          label={giving ? "Confirming…" : "Confirm"}
+          label={giving ? RUNNING.give : "Confirm"}
           ariaLabel={`Confirm: ${name} does not train on my data`}
           tone="primary"
           size="sm"

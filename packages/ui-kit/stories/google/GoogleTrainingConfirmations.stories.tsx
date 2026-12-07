@@ -4,7 +4,7 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import * as fx from "../../fixtures/google-settings.js";
 import { GoogleTrainingConfirmations } from "../../src/index.js";
 import { column, desktop, narrow } from "./_google.js";
-import { blurActive, callsOf, drawn, holdsTogether, unanswered } from "./_google-settings.js";
+import { announces, blurActive, callsOf, drawn, holdsTogether, unanswered } from "./_google-settings.js";
 
 /**
  * Settings › Google: the "does not train on your data" confirmations (#4218,
@@ -43,8 +43,8 @@ export const Confirmed = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: WITHDRAW.openai }));
     await expect(callsOf(context.args.onWithdraw).length).toBe(before + 1);
     await expect(callsOf(context.args.onWithdraw).at(-1), "exactly that confirmation's id").toEqual(["conf-pi-openai"]);
-    // Held while the withdrawal runs: the list busy, every Withdraw unavailable, the pressed one Withdrawing….
-    await expect(drawn(context.canvasElement)).toHaveAttribute("aria-busy", "true");
+    // Held while the withdrawal runs: the list busy, every Withdraw unavailable, the pressed one Withdrawing…, announced once.
+    await announces(drawn(context.canvasElement), "Withdrawing…");
     await expect(canvas.getByRole("button", { name: WITHDRAW.openai }).textContent).toBe("Withdrawing…");
     for (const name of [WITHDRAW.claude, WITHDRAW.openai, WITHDRAW.gateway]) await expect(canvas.getByRole("button", { name })).toHaveAttribute("aria-disabled", "true");
     await userEvent.click(canvas.getByRole("button", { name: WITHDRAW.claude }));
@@ -65,7 +65,7 @@ export const Withdrawing = meta.story({
     await expect(busy.textContent).toContain("Withdrawing…");
     await expect(busy).toHaveAttribute("aria-disabled", "true");
     await expect(canvas.getByRole("button", { name: WITHDRAW.openai }), "one withdrawal at a time").toHaveAttribute("aria-disabled", "true");
-    await expect(drawn(context.canvasElement)).toHaveAttribute("aria-busy", "true");
+    await announces(drawn(context.canvasElement), "Withdrawing…");
     const before = callsOf(context.args.onWithdraw).length;
     await userEvent.click(busy);
     await userEvent.click(canvas.getByRole("button", { name: WITHDRAW.openai }));
@@ -118,6 +118,7 @@ export const VoiceQuestion = meta.story({
     const given = callsOf(context.args.onGiveVoice).length;
     await expect(confirm.textContent, "held while it runs").toBe("Confirming…");
     await expect(confirm).toHaveAttribute("aria-disabled", "true");
+    await announces(root, "Confirming…");
     await userEvent.click(confirm);
     await expect(callsOf(context.args.onGiveVoice).length, "a second press before the request settles gives nothing").toBe(given);
     // Claude's Withdraw, the open question's Confirm and Cancel, and GPT-Live's Confirm….
@@ -145,7 +146,8 @@ export const Failed = meta.story({
   play: async (context) => {
     await holdsTogether(context, { controls: 1 });
     const root = drawn(context.canvasElement);
-    await expect(within(root).getByRole("status").textContent).toBe("Couldn't load your confirmations.Brain still checks them before every Google result.");
+    await expect(root.querySelector("[data-google-status]")!.textContent).toBe("Couldn't load your confirmations.Brain still checks them before every Google result.");
+    await announces(root, null);
     await expect(root.textContent).not.toContain("None yet");
   },
 });

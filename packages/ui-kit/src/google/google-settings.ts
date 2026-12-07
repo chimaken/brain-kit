@@ -257,6 +257,14 @@ export interface GoogleDisconnectAnswer {
 /** The purge of the account's Google home: the token and its other files, which the answer reports as `token` and `home`, never as a store. */
 export const HOME_PURGE = "google_home";
 
+/**
+ * The token's file in the account's Google home, as the answer's `home`
+ * names it: `GOOGLE_TOKEN_FILE` (`packages/common/src/google/token/envelope.ts`),
+ * which the kit does not import. A token that could not be removed is
+ * reported as `token: "failed"` and also by this name in `home.failed`.
+ */
+export const TOKEN_FILE = "token.enc";
+
 const PURGE_WORDS: Record<string, string> = {
   [HOME_PURGE]: "The token and the account's other Google files on this host",
   google_read_grants: "Chats' read grants",

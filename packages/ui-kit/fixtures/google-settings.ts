@@ -255,3 +255,15 @@ export const partial = (): GoogleDisconnectAnswer => ({
   stores: outcomes().map((store) => (store.store === "google_call_events" ? { ...store, outcome: "failed" as const } : store)),
   chats: { deleted: ["chat-suitors"], kept: [{ sessionId: "chat-loom", holdsGoogleData: true }], failed: [{ sessionId: "chat-phaeacia", reason: "busy" }] },
 });
+
+/**
+ * The token file could not be removed, as #5124's `GoogleCredential.disconnect`
+ * answers it: `token` says so, and `home.failed` names the same file, with
+ * its error code, among the home's other files.
+ */
+export const tokenFailed = (): GoogleDisconnectAnswer => ({
+  ...complete(),
+  status: "partial",
+  token: "failed",
+  home: { removed: ["connection-generation"], failed: [{ name: "token.enc", code: "EBUSY" }] },
+});
