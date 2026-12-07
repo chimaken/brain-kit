@@ -7,7 +7,7 @@ import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import type { ClientMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { ToolCallTimeline } from "../../src/components/chat/tool-call-timeline.js";
 import { SubagentView } from "../../src/components/chat/subagent-view.js";
-import { activeChat, useChatStore } from "../../src/stores/chat-store.js";
+import { activeChat, useChatStore, type ToolCall } from "../../src/stores/chat-store.js";
 import { replyToToolApproval } from "../../src/lib/tool-approval.js";
 
 let renderer: Root | undefined, root: BrainUiRoot | undefined, host: HTMLDivElement | undefined, styles: HTMLStyleElement;
@@ -31,7 +31,7 @@ for(const width of [320,1280])for(const theme of ["dark","light"])for(const loca
     const parent={spanId:"permission-agent",runId:"permission-run",kind:"subagent" as const,origin:"session" as const,name:"Agent",startedAt:0};
     const children=["edit-original","command-original"].map(spanId=>({...parent,spanId,parentSpanId:parent.spanId,kind:"tool" as const}));
     root.stores.activity.setState({spans:{[parent.runId]:Object.fromEntries([parent,...children].map(span=>[span.spanId,span]))},spanRun:Object.fromEntries([parent,...children].map(span=>[span.spanId,span.runId]))});
-    const replies:ClientMessage[]=[];const send=(message:ClientMessage)=>{replies.push(message);return true;};const decide=(id:string,approved:boolean,always?:boolean)=>replyToToolApproval(root!,null,send,id,approved,always);
+    const replies:ClientMessage[]=[];const send=(message:ClientMessage)=>{replies.push(message);return true;};const decide=(drawn:ToolCall,approved:boolean,always?:boolean)=>replyToToolApproval(root!,null,send,drawn,approved,always);
     function View(){const calls=useChatStore(s=>activeChat(s).messages.at(-1)?.toolCalls??[]);return <>{location==="main"?<ToolCallTimeline live toolCalls={calls} onApproval={decide}/>:<SubagentView spanId={parent.spanId} onApproval={decide}/>}<textarea data-composer aria-label="continue"/></>;}
     host=document.createElement("div");host.style.cssText=`width:${Math.min(width,720)}px;background:var(--bk-color-canvas);color:var(--bk-color-ink)`;document.body.append(host);renderer=createRoot(host);
     flushSync(()=>renderer!.render(<BrainUiProvider root={root}><View/></BrainUiProvider>));

@@ -6,7 +6,7 @@ import type { ClientMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import { ToolCallTimeline } from "../../src/components/chat/tool-call-timeline.js";
-import { activeChat, useChatStore } from "../../src/stores/chat-store.js";
+import { activeChat, useChatStore, type ToolCall } from "../../src/stores/chat-store.js";
 import { replyToToolApproval } from "../../src/lib/tool-approval.js";
 import { googleApproval } from "../fixtures/google-approval.js";
 
@@ -30,7 +30,7 @@ for (const width of [320, 1280]) for (const theme of ["light", "dark"]) {
     root.stores.chat.getState().requestToolApproval(null, "google-send", "brain_google_gmail_send", googleApproval("gmail.draft.send", true), undefined, "google");
     root.stores.chat.getState().requestToolApproval(null, "google-modify", "brain_google_gmail_modify", googleApproval(), undefined, "google");
     root.connection.send = frame => { sent.push(frame); return true; };
-    const decide = (id: string, approved: boolean, always?: boolean, forSession?: boolean | { choice: string; forSession?: boolean }) => replyToToolApproval(root!, null, root!.connection.send, id, approved, always, forSession);
+    const decide = (drawn: ToolCall, approved: boolean, always?: boolean, forSession?: boolean | { choice: string; forSession?: boolean }) => replyToToolApproval(root!, null, root!.connection.send, drawn, approved, always, forSession);
     function View() {
       const messages = useChatStore(s => activeChat(s).messages);
       return <div className="px-4 md:px-6"><div className="mx-auto max-w-3xl"><ToolCallTimeline live toolCalls={messages.flatMap(m => m.toolCalls)} onApproval={decide} /><textarea data-composer aria-label="Continue the chat" /></div></div>;

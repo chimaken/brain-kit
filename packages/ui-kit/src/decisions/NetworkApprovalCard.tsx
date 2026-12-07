@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
 import { Button } from "../primitives/Button.js";
+import { guardApprovalActivation } from "../internal/approval-activation.js";
 import { Chip } from "../primitives/Chip.js";
 import { Icon } from "../primitives/Icon.js";
 import { accent, color, font, token } from "../tokens.js";
@@ -243,6 +244,7 @@ export function NetworkApprovalCard(p: NetworkApprovalCardProps) {
       data-kit-network-approval-card=""
       data-network-state={state}
       aria-busy={sending || undefined}
+      onKeyDownCapture={guardApprovalActivation}
     >
       <div style={head}>
         <Icon icon="approval" size={14} color={accent.amber.ink} />

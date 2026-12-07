@@ -373,7 +373,7 @@ describe("an approval's display facts (#4154)", () => {
     expect(card(r, A, "brain_github_issue_comment").approvalDisplay, "APPROVAL_DISPLAY_ABSENT_IS_UNKNOWN").toBeUndefined();
     raise(r, github("ithaca-brain"));
     const answers: ClientMessage[] = [];
-    expect(replyToToolApproval(r, A, (message) => { answers.push(message); return true; }, "github-1", true), "positive control: the card is answered").toBe(true);
+    expect(replyToToolApproval(r, A, (message) => { answers.push(message); return true; }, card(r, A, "brain_github_issue_comment"), true), "positive control: the card is answered").toBe(true);
     expect(answers, "APPROVAL_DISPLAY_NEVER_SENT_BACK").toEqual([{ type: "tool_approval", toolUseId: "github-1", channel: "card" }]);
   });
 });
