@@ -39,7 +39,9 @@ function harness() {
   const fake = createIthacaMcp(); dispose.push(() => fake.stop());
   const state = { owner: true, current: true, now: AT, email: "odysseus@example.com" };
   const reports: string[] = [];
-  const gate = createGoogleTrainingGate({ store, brainId: BRAIN, principal: () => state.owner ? "owner" : "none", now: () => state.now, report: m => { reports.push(m); } });
+  // Eurylochus is a principal of the brain who is not its owner.
+  const kind = (id: string) => !state.owner ? "none" as const : id === "eurylochus" ? "not_owner" as const : "owner" as const;
+  const gate = createGoogleTrainingGate({ store, brainId: BRAIN, principal: kind, now: () => state.now, report: m => { reports.push(m); } });
   const tools = createGoogleToolsHost({ training: gate, credential: { status: async () => ({ ...structuredClone(AVAILABLE), account: { email: state.email, subject: "ithaca-account" } }), accessToken: async () => "loom", onInvalidToken: async () => false },
     fetch: fake.fetch, principal: () => state.owner ? "owner" : "none", now: () => state.now, untrusted: async () => {} });
   const cards: PermissionRequest[] = [];
@@ -48,7 +50,7 @@ function harness() {
   let decide: (card: PermissionRequest) => Promise<PermissionDecision> = async () => PROCEED;
   const turn = (overrides: Partial<GoogleToolsTurn> = {}): GoogleToolsTurn => ({ turnId: "turn-ithaca", sessionId: () => "session-ithaca", principalId: "odysseus",
     posture: "interactive", policy: () => POLICY, policyHash: () => "ithaca-policy", routing: async () => null, tainted: () => false, isCurrent: () => state.current,
-    trainingRecipient: () => CLAUDE,
+    trainingRecipient: () => CLAUDE, connectedPrincipals: () => ["odysseus"],
     requestPermission: async card => { cards.push(structuredClone(card)); callsAtCard.push(fake.calls.length); return decide(card); }, ...overrides });
   const read = (overrides: Partial<GoogleToolsTurn> = {}) => tools.call(turn(overrides), { tool: "brain_google_gmail_read", input: { target: "thread", id: HALL, view: "structured" } });
   const rows = () => db.query("SELECT brain_id, recipient_key, account, principal_id, confirmed_at FROM google_training_confirmations ORDER BY rowid").all();
@@ -146,6 +148,24 @@ test("voice and a turn without a screen never warn and never grant: the call ref
   h.cards.length = 0;
   expect(await h.read({ posture: "voice" }), "TRAINING_VOICE_USES_CONFIRMATION").toMatchObject({ ok: true });
   expect(h.cards).toEqual([]);
+});
+
+// #5550: the warning is raised only while an owner's client is connected to see it. A card that could only
+// wait for a reconnect is not parked: the call refuses, says how to confirm, and the next call asks again.
+test("a turn no owner can see now refuses instead of parking a training card, and a later call asks", async () => {
+  const h = harness();
+  for (const [name, connectedPrincipals] of [["absent", undefined], ["none", () => []], ["not the owner", () => ["eurylochus"]],
+    ["unreadable", () => { throw new Error("The hall's doors are barred."); }]] as [string, GoogleToolsTurn["connectedPrincipals"]][]) {
+    const result = await h.read({ connectedPrincipals });
+    expect(result, `TRAINING_NO_OWNER_SURFACE_REFUSES ${name}`).toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_unconfirmed" } });
+    expect(!result.ok && result.error.message).toContain("Ask for this in a typed conversation");
+  }
+  expect(h.cards, "TRAINING_NO_OWNER_SURFACE_NO_CARD").toEqual([]);
+  expect(h.fake.calls, "TRAINING_NO_OWNER_SURFACE_SENDS_NOTHING").toEqual([]);
+  expect(h.rows()).toEqual([]);
+  // Another owner login on another device is a surface the owner can answer on.
+  expect(await h.read({ connectedPrincipals: () => ["eurylochus", "odysseus-tablet"] }), "TRAINING_ASKS_WHEN_OWNER_CONNECTED").toMatchObject({ ok: true });
+  expect(h.cards, "TRAINING_OWNER_SURFACE_WARNS").toHaveLength(1);
 });
 
 test("a credential that is unavailable or another account's refuses before any warning", async () => {

@@ -62,6 +62,7 @@ export class TurnInferenceRelay {
   readonly #turnEnvironment: Environment | undefined;
   readonly #authorizedOrigins: ReturnType<typeof resolveEnv>["claudeOAuthOrigins"];
   readonly #recipient: NonNullable<StartTurnRequest["workerSandbox"]>["inferenceRecipient"] | undefined;
+  readonly #reportOrigin: StartTurnRequest["inferenceRelayOrigin"];
 
   /** Selects the route and credential; starts nothing (see `start`). */
   constructor(inputs: { req: StartTurnRequest; profile: InferenceProfile; turnEnvironment: Environment | undefined; brainPath: string }) {
@@ -80,6 +81,7 @@ export class TurnInferenceRelay {
     // Provider folders admitted for a proven recipient (#2695): only its relay may carry this turn.
     this.#recipient = !req.autonomous ? req.workerSandbox?.inferenceRecipient : undefined;
     if (this.#recipient && !this.egress) throw new BackendRequestError("This turn's provider folders were admitted for a recipient, but it has no inference relay to hold it to.");
+    this.#reportOrigin = !req.autonomous ? req.inferenceRelayOrigin : undefined;
     this.#authorizedOrigins = resolveEnv().claudeOAuthOrigins;
   }
 
@@ -106,6 +108,9 @@ export class TurnInferenceRelay {
     this.baseUrl = `http://localhost${new URL(this.selectedUpstream).pathname.replace(/\/+$/, "")}`;
     this.#link = join(egress.dir, "inference.sock");
     linkSync(this.#relay.socketPath, this.#link);
+    // The one origin this relay forwards to, whatever the provider folders: the host names the
+    // turn's Google training recipient from it (#5550). A report that fails names nothing.
+    try { this.#reportOrigin?.(new URL(this.selectedUpstream).origin); } catch { /* The host names no recipient. */ }
   }
 
   /**

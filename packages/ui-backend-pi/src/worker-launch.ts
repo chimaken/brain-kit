@@ -136,7 +136,7 @@ export async function admitPiWorker(request: PiWorkerAdmissionRequest): Promise<
     const path = join(agentDir, name);
     if (existsSync(path)) agentFiles[name] = readFileSync(path, "utf8");
   }
-  const { workerSandbox, workerProviderMasks, workerDataTree, workerLock, workerStarted, workerStartupView, workerSignal, toolExecution, cleanupActivity: _cleanupActivity, startupTiming: _startupTiming, ...workerSessionEnv } = env;
+  const { workerSandbox, workerProviderMasks, workerDataTree, workerLock, workerStarted, workerStartupView, workerSignal, toolExecution, inferenceRelayOrigin, cleanupActivity: _cleanupActivity, startupTiming: _startupTiming, ...workerSessionEnv } = env;
   const npmPath = envelope ? undefined : join(agentDir, "npm", "node_modules");
   let cachedNpmModules: string | undefined;
   if (npmPath && existsSync(npmPath)) {
@@ -164,6 +164,9 @@ export async function admitPiWorker(request: PiWorkerAdmissionRequest): Promise<
         ...(recipient ? { recipientOrigin: recipient.origin } : {}),
         brainPath: backend.brainPath, egress, environment: subprocessEnv(), received: path => { if (!path.endsWith("/count_tokens")) startupTiming?.received(); }, ...(env.workerSignal ? { signal: env.workerSignal } : {}) });
       Object.assign(init, { relayed: hostInference.worker });
+      // The one origin this relay forwards to, whatever the provider folders: the host names the
+      // turn's Google training recipient from it (#5550). A report that fails names nothing.
+      try { inferenceRelayOrigin?.(hostInference.origin); } catch { /* The host names no recipient. */ }
     }
     admissionObservation = checkSessionSize(init);
     const probed = startupTiming?.start("host_probe");

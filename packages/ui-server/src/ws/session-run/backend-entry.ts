@@ -18,6 +18,7 @@ import { withLocalContext } from "../local-exchanges.js";
 import { acceptRequest } from "../recovery.js";
 import type { WsHost } from "../host.js";
 import type { LocalExchange } from "@schlessera/brain-ui-sdk/protocol";
+import type { GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { heldProfile, isRelayed, type GovernedAdmission } from "./admission.js";
 import type { TurnBudget } from "./budget.js";
 import type { TurnRun } from "./types.js";
@@ -118,10 +119,8 @@ export async function openTurnBridge(
       ...(governedHold.sandbox.inferenceRecipient ? { recipient: governedHold.sandbox.inferenceRecipient.name } : {}) } : undefined,
     turnData: governedHold?.dataTree ? { tree: governedHold.dataTree, ...(governedHold.startupView ? { view: governedHold.startupView.root } : {}) } : undefined,
     governance: governedHold ? { policy: governedHold.policy, ...(governedHold.typeFolders ? { typeFolders: governedHold.typeFolders } : {}) } : undefined,
-    // The model provider a Google result would reach (#5127): the backend, the exact origin it named for this
-    // turn and the profile's billing. The vendor name is display only.
-    trainingRecipient: held.inferenceOrigin ? { kind: "model", backend: backend.id, origin: held.inferenceOrigin,
-      billing: run.accountBilling ?? "unknown", vendor: Object.hasOwn(FIRST_PARTY_RECIPIENT_ORIGINS, held.inferenceOrigin) ? FIRST_PARTY_RECIPIENT_ORIGINS[held.inferenceOrigin]! : null } : undefined,
+    // The model provider a Google result would reach (#5127, #5550), read at each Google call.
+    trainingRecipient: () => trainingRecipient(run),
   });
   const safetyWrites=host.activity?.governanceWrites, safetyDb=host.activity?.governanceDb;
   if(safetyWrites&&safetyDb){
@@ -158,6 +157,26 @@ export async function openTurnBridge(
     });
   }
   return { prompt, bridge };
+}
+
+/**
+ * The model provider a Google result would reach (#5127, #5550): the backend,
+ * the one origin its host inference relay reported forwarding to, and the
+ * backend's own billing class for the profile the turn runs. Null until the
+ * relay reports, and for good once two reports disagree, so a turn that is
+ * not on the relay sends no Google result. The vendor name is display only.
+ */
+function trainingRecipient(run: TurnRun): GoogleTrainingModelRecipient | null {
+  const origin = run.held.relayOrigin;
+  if (!origin) return null;
+  return { kind: "model", backend: run.backend.id, origin, billing: run.accountBilling ?? "unknown",
+    vendor: Object.hasOwn(FIRST_PARTY_RECIPIENT_ORIGINS, origin) ? FIRST_PARTY_RECIPIENT_ORIGINS[origin]! : null };
+}
+
+/** Record the relay's report: the first origin stands, and a different later one leaves the turn with none. */
+function relayReported(run: TurnRun, origin: string): void {
+  const { held } = run;
+  held.relayOrigin = held.relayOrigin === undefined && typeof origin === "string" ? origin : held.relayOrigin === origin ? origin : null;
 }
 
 /**
@@ -307,6 +326,8 @@ export function turnRequest(run: TurnRun, prompt: string, bridge: BackendBridge)
     ...(governedHold?.startupView ? { workerStartupView: governedHold.startupView } : {}),
     ...(host.scope && governedHold ? { workerStarted: worker => host.scope!.workerStarted(scopeTurnId, worker) } : {}),
     ...(host.journal && governedHold ? { toolExecution: (toolUseId, path) => host.journal!.toolExecuted(scopeTurnId, toolUseId, path) } : {}),
+    // Only a turn the host prepared a relay's egress for can have one to report (#5550).
+    ...(turnEgress ? { inferenceRelayOrigin: (origin: string) => relayReported(run, origin) } : {}),
     ...(governedHold ? { workerSandbox: { ...governedHold.sandbox, ...(commandPolicy ? { commandPolicy } : {}), ...(turnEgress ? { egress: turnEgress } : {}),
       ...(worktreeGeneration ? { worktrees: { source: worktreeGeneration.path } } : {}), ...(referenceViews ? { references: referenceViews } : {}), noteFacts: {
       ...governedHold.sandbox.noteFacts,

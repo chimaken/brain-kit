@@ -108,8 +108,12 @@ interface TurnHeld {
   referenceTurn: boolean;
   turnEgress?: TurnEgress;
   providerRelay?: ProviderRelay;
-  /** The exact origin the backend named for this turn's inference (#2695), kept to name its Google training recipient (#5127). */
-  inferenceOrigin?: string;
+  /**
+   * The one origin the turn's host inference relay reported forwarding to
+   * (#5550), which names its Google training recipient (#5127). Undefined
+   * until it reports; null once two reports disagreed, and then it names none.
+   */
+  relayOrigin?: string | null;
   /** Index updates this turn's applications queued (#2835), flushed once its workers stop. */
   settleIndex?: () => Promise<void>;
   enteredBackend: boolean;
@@ -130,13 +134,24 @@ export interface TurnRun {
   readonly abortController: AbortController;
   readonly timeoutHandle: ReturnType<typeof setTimeout>;
   readonly billing: RunBilling;
-  /** How the profile's account is billed, before a fast session prices it as API (#4310): the training recipient's account class (#5127). */
+  /**
+   * The backend's own billing class for the profile this turn runs
+   * (`classifyBilling`), never the owner's override and never a fast
+   * session's API pricing (#4310): the training recipient's account class
+   * (#5127, #5550). Undefined when the backend cannot classify it.
+   */
   readonly accountBilling: import("@schlessera/brain-ui-sdk/protocol").BillingMode | undefined;
   readonly failureRecording: FailureRecording;
   readonly recorder: TurnRecorder | undefined;
   readonly workerIdentity: WorkerNoteFacts["identity"] | undefined;
   readonly origin: "voice" | "interactive";
-  /** The slot's profile and session as this turn started; the slot advances them after it. */
+  /**
+   * The profile this turn runs, resolved once as it started (#5550): the
+   * slot's pinned profile, or with none the backend's own first profile,
+   * named so the backend runs exactly that one. Undefined only when there is
+   * no pin and the roster could not be read. The slot advances its pin after
+   * the turn.
+   */
   readonly profileId: string | undefined;
   readonly resumeId: string | undefined;
   readonly startedAt: number;

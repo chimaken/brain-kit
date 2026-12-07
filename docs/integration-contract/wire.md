@@ -4199,8 +4199,9 @@ A Gmail call runs only once the owner has confirmed that the turn's model
 provider does not train on their data, for the policy's Google account. The
 host checks this after the policy admitted the call and the account's
 credential is available, before anything reaches Google. With no
-confirmation, an interactive turn with a current owner and a screen raises a
-`google` card whose `input` is `GoogleTrainingWarning`:
+confirmation, an interactive turn with a current owner raises a `google` card
+whose `input` is `GoogleTrainingWarning`, while one of the owner's clients is
+connected to show it:
 
 ```ts
 { request: "training",
@@ -4208,11 +4209,15 @@ confirmation, an interactive turn with a current owner and a screen raises a
   account: string }
 ```
 
-`recipient` is the most specific identity the host holds for the turn before
-it starts: the backend, the exact origin it named for the turn's inference
-(the origin turn admission names provider-policy recipients from) and the
-billing of the profile's account, which separates a subscription from an API
-key on the same origin. `vendor` is the provider-policy name of a built-in
+`recipient` is the identity of what the turn actually runs (#5550): the
+backend, the one exact origin the turn's host inference relay reported
+forwarding to, whatever the provider folders, and the backend's own billing
+class for the profile the turn runs, which separates a subscription from an
+API key on the same origin. The owner's billing override, which only prices
+runs, never changes it. A turn whose pinned profile left the roster runs, and
+is identified by, the backend's own first profile, which the host names to
+the backend. A turn whose relay reported no origin, or two different ones,
+has no recipient and its Google calls are refused. `vendor` is the provider-policy name of a built-in
 first-party origin (`anthropic`, `openai`, …), display only; it never takes
 part in the identity (`googleTrainingRecipientKey`). `account` is the policy's
 Google account as the mailbox parser normalizes it. Bounds are
@@ -4233,8 +4238,11 @@ share one card. The owner lists and withdraws confirmations through
 [the training-confirmation routes](http.md#google-training-confirmations-additive-5127);
 a withdrawal applies to the next call.
 
-Voice never shows the warning and never grants it, and nor does a turn without
-a screen or one whose authority lapsed: such a call is refused. A voice
+Voice never shows the warning and never grants it, and nor does a turn whose
+authority lapsed or a turn with no owner's client connected: the card is not
+parked for a reconnect, the call is refused and a later call asks again. A
+live conversation's task runs as typed work, so its warning shows on screen
+and only an on-screen Proceed grants it. A voice
 provider (`gpt-live`, `gemini-live`) is itself a recipient: a voice session
 started in a chat whose native history holds a Google tool call carries none
 of the text that may hold a result unless that provider is confirmed for the

@@ -15,10 +15,13 @@
  * 2. A confirmation for exactly that recipient and account lets the call
  *    run. It is read on every call, so a withdrawal applies to the next one.
  *    A store that cannot be read refuses (`training_record_unavailable`).
- * 3. Otherwise only an interactive turn with a current owner and a screen
- *    asks, on a warning card naming the recipient and the account. Voice, a
- *    turn without a screen and a turn whose authority lapsed never ask and
- *    never grant (`training_unconfirmed`, with how to confirm).
+ * 3. Otherwise only an interactive turn with a current owner, while one of
+ *    the owner's clients is connected to see it
+ *    (`GoogleToolsTurn.connectedPrincipals`, #5550), asks, on a warning card
+ *    naming the recipient and the account. Voice, a turn whose card could
+ *    only wait for a reconnect and a turn whose authority lapsed never ask
+ *    and never grant (`training_unconfirmed`, with how to confirm); a later
+ *    call asks again.
  * 4. Proceed records the confirmation, dated, before the call runs; a record
  *    that does not commit sends nothing (`training_record_unavailable`).
  *    Don't send sends nothing (`training_declined`), and a card that closes
@@ -69,13 +72,18 @@ export function createGoogleTrainingGate(options: {
     try { return !turn.signal?.aborted && turn.isCurrent?.() === true && options.principal(turn.principalId) === "owner"; }
     catch { return false; }
   };
+  // An owner's client is connected to show the card now; otherwise it would only wait for a reconnect.
+  const ownerSurface = (turn: GoogleToolsTurn): boolean => {
+    try { return (turn.connectedPrincipals?.() ?? []).some(principalId => options.principal(principalId) === "owner"); }
+    catch { return false; }
+  };
 
   async function decide(turn: GoogleToolsTurn, recipient: GoogleTrainingModelRecipient, account: string, tool: GmailReadToolName): Promise<GoogleError | null> {
     const confirmed = () => options.store.find(options.brainId, recipient, account) !== null;
     try { if (confirmed()) return null; }
     catch (error) { report(`Google training confirmations could not be read (${failure(error)}); the call was refused.`); return RECORD_UNAVAILABLE; }
-    // Voice never shows the warning and never grants it, and nor does a turn without a screen.
-    if (turn.posture !== "interactive" || !turn.requestPermission || !current(turn)) return unconfirmed(recipient);
+    // Voice never shows the warning and never grants it, and nor does a turn no owner can see now.
+    if (turn.posture !== "interactive" || !turn.requestPermission || !current(turn) || !ownerSurface(turn)) return unconfirmed(recipient);
     const input = GOOGLE_TRAINING_WARNING_SCHEMA.parse({ request: "training", recipient, account });
     let decision: Awaited<ReturnType<NonNullable<GoogleToolsTurn["requestPermission"]>>>;
     try {

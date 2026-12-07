@@ -365,6 +365,9 @@ test("Claude's first Gmail read waits for the owner's training confirmation, rec
     expect(capture.gmail!.order, "TRAINING_WARNING_BEFORE_ANY_READ").toEqual(["training", "read", "read", "read"]);
     expect(capture.gmail!.warnings, "TRAINING_WARNING_NAMES_RECIPIENT")
       .toEqual([{ recipient: expect.objectContaining({ kind: "model", backend: "claude" }), account: "odysseus@example.com" }]);
+    // The origin is the one the turn's relay reported forwarding to: the offline capture server (#5550).
+    expect(capture.gmail!.warnings[0]!.recipient, "TRAINING_RECIPIENT_IS_RELAY_ORIGIN")
+      .toMatchObject({ origin: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/) });
     expect(capture.gmail!.confirmations.map(c => [c.recipient, c.account]), "TRAINING_CONFIRMATION_RECORDED")
       .toEqual([[capture.gmail!.warnings[0]!.recipient, "odysseus@example.com"]]);
   }

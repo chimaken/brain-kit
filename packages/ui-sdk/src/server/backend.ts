@@ -894,6 +894,16 @@ export interface StartTurnRequest {
    */
   toolExecution?: (toolUseId: string, path: "host_bridge" | "worker_read" | "worker_write") => void;
   /**
+   * @internal The exact origin (`scheme://host[:port]`) the turn's host
+   * inference relay forwards to, reported once the relay has started and
+   * before any model request, whatever the provider folders (#5550). The
+   * relay forwards to no other origin. The host names the turn's Google
+   * training recipient from this origin alone: a turn that never reports one,
+   * including every turn not on the relay, sends no Google result to its
+   * model. Never serialized into a worker.
+   */
+  inferenceRelayOrigin?: (origin: string) => void;
+  /**
    * @internal Host-only observation of validated native memory copy-out, never a worker/client destination.
    * The host may record the note asynchronously; a backend awaits the result before the next note or exit.
    */

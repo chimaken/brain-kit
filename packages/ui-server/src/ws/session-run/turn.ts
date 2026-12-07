@@ -4,7 +4,7 @@ import type { QueuedFollowUp } from "../turns.js";
 import { recordPendingCancellations } from "./cancellations.js";
 import { admitGovernedTurn, admitWorkerHost, announceTurnStart, armTurnTimeout, confirmAdmission, createRunRecorder } from "./admission.js";
 import { openTurnBridge, prepareRelayedEgress, turnRequest } from "./backend-entry.js";
-import { outputSpeedBilling, resolveRunBilling } from "./billing.js";
+import { outputSpeedBilling, resolveAccountBilling, resolveRunBilling } from "./billing.js";
 import { budgetAttribution, budgetEvent, createTurnBudget, settleBudgetWrites } from "./budget.js";
 import { AdmissionRevoked, classifyCompletedTurn, classifyFailedTurn, UNCLASSIFIED_OUTCOME, type TurnOutcome } from "./outcome.js";
 import { teardownTurn } from "./teardown.js";
@@ -36,6 +36,10 @@ export async function runSlotTurn(slot: SessionSlot, current: QueuedFollowUp, li
   const timeoutHandle = armTurnTimeout(host, turn, abortController);
   const resolvedBilling = await resolveRunBilling(host.registry, backend.id, slot.profileId);
   const billing = outputSpeedBilling(resolvedBilling, turn.outputSpeed);
+  // The one profile this turn runs (#5550): a dropped pin resolves to the backend's own first profile,
+  // which the backend is then told by name, so the run, its billing and its Google training recipient agree.
+  const profileId = resolvedBilling?.profileId ?? slot.profileId;
+  const accountBilling = await resolveAccountBilling(host.registry, backend.id, resolvedBilling?.profileId);
   const failureRecording = await host.failureReplay.begin(backend, slot.resumeId, turn.turnId, abortController.signal);
   // Revocation can land while routing or billing is in flight. This is the
   // final await boundary before startTurn, so an invalid principal never
@@ -80,9 +84,9 @@ export async function runSlotTurn(slot: SessionSlot, current: QueuedFollowUp, li
   };
   turn.isManualRetry = slot.initial.isRetry === true && turn.turnId === slot.firstTurnId;
   const run: TurnRun = {
-    slot, host, turn, backend, current, turnId: turn.turnId, lifecycle, abortController, timeoutHandle, billing, accountBilling: resolvedBilling?.billingMode,
+    slot, host, turn, backend, current, turnId: turn.turnId, lifecycle, abortController, timeoutHandle, billing, accountBilling,
     failureRecording, recorder, workerIdentity: workerHost.identity, origin: work?.posture === "voice" ? "voice" : "interactive",
-    profileId: slot.profileId, resumeId: slot.resumeId, startedAt: Date.now(), mainModel,
+    profileId, resumeId: slot.resumeId, startedAt: Date.now(), mainModel,
     stops: {}, budgetWrites: new Set(), held: { referenceViews: null, referenceTurn: false, enteredBackend: false },
   };
   announceTurnStart(slot, current, run.startedAt);

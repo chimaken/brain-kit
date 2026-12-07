@@ -92,8 +92,10 @@ async function hostedTurn(backendId: "pi" | "claude", script: (call: Call, bridg
   Object.assign(process.env, { BRAIN_UI_GOOGLE_HOME: googleHome(), BRAIN_UI_GOOGLE_TOKEN_KEY: GOOGLE_TEST_KEY });
   await seedGoogleToken(process.env.BRAIN_UI_GOOGLE_HOME!);
   let finished = false, scriptError: unknown, sequence = 0;
-  const backend = makeFakeBackend({ id: backendId, startTurn: async ({ bridge }) => {
+  const backend = makeFakeBackend({ id: backendId, startTurn: async ({ bridge, inferenceRelayOrigin }) => {
     await bridge.inputSafety!.ready(backendId, 1);
+    // As a first-party backend's relay does once it has started: the training gate's recipient origin (#5550).
+    inferenceRelayOrigin?.(RECIPIENTS[backendId].origin);
     bridge.emit({ type: "session_info", sessionId: SESSION, isNew: true });
     try {
       // As a backend runs a tool: admitted and owed before it runs, its result recorded after.

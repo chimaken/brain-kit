@@ -52,6 +52,8 @@ export interface PiRelayedInference {
 
 export interface PiHostInference {
   worker: PiRelayedInference;
+  /** The one exact origin the relay forwards to (#5550). */
+  origin: string;
   /** Environment variables naming this provider's key; the worker must not inherit them. */
   credentialEnv: readonly string[];
   /** pi's host credential files, masked in the worker wherever the host masks do not already hide them. */
@@ -374,6 +376,7 @@ export async function preparePiHostInference(options: {
       // An operator who admits one of these to tools explicitly keeps it.
       ...AGENT_INFERENCE_CREDENTIAL_ENV.filter(name => !operatorAdmittedEnvNames().includes(name))]);
     return {
+      origin: endpoint.origin,
       worker: { provider, basePath, socket: `${WORKER_EGRESS_DIR}/inference.sock`, credential, providerConfig,
         ...(shape === "codex_oauth" ? { transport: "sse" as const } : {}) },
       credentialEnv: [...credentialEnv],

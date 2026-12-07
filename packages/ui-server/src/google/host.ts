@@ -125,11 +125,19 @@ export interface GoogleToolsTurn {
   readonly isCurrent?: () => boolean;
   readonly toolName?: (name: string) => string;
   /**
-   * The model provider this turn's backend sends to (#5127), named by the
-   * host before the turn started; null or absent when it could not be named,
+   * The model provider this turn's backend sends to (#5127): the origin its
+   * host inference relay forwards to and the backend's own billing class for
+   * the profile it runs (#5550). Null or absent when the host cannot name it,
    * and then no Google result may reach it.
    */
   readonly trainingRecipient?: () => GoogleTrainingModelRecipient | null;
+  /**
+   * The principals with an interactive client connected now, where a card
+   * could be shown (#5550). The training warning is raised only while one
+   * of them is the owner; absent, empty or throwing, a call that would need
+   * it is refused instead of parking a card for a reconnect.
+   */
+  readonly connectedPrincipals?: () => readonly string[];
 }
 
 interface GoogleToolsHostOptions {

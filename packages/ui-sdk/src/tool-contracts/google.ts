@@ -418,12 +418,13 @@ function exactOrigin(value: string): boolean {
 }
 
 /**
- * A model provider a turn's backend sends to, by the most specific identity
- * the host holds for the turn before it starts: the backend, the exact origin
- * its host inference relay forwards to (the relay refuses any other), and how
- * the profile's account is billed, which separates a subscription from an API
- * key on the same origin. `vendor` is the provider-policy name of a built-in
- * first-party origin, for display only; it is never part of the identity.
+ * A model provider a turn's backend sends to, by the identity of what the
+ * turn actually runs (#5550): the backend, the one exact origin its host
+ * inference relay reported forwarding to, and the backend's own billing class
+ * for the profile it runs (never the owner's override), which separates a
+ * subscription from an API key on the same origin. `vendor` is the
+ * provider-policy name of a built-in first-party origin, for display only; it
+ * is never part of the identity.
  */
 export const GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA = z.strictObject({
   kind: z.literal("model"),
@@ -487,10 +488,11 @@ export type GoogleTrainingConfirmation = z.infer<typeof GOOGLE_TRAINING_CONFIRMA
 /**
  * The host's refusal reasons for a Google call the training gate stops
  * (`GoogleError.reason`). `training_unconfirmed` (`policy_denied`): no
- * confirmation exists and no owner can be asked (voice, a turn without a
- * screen, a card that closed unanswered); `training_declined`
+ * confirmation exists and no owner can be asked (voice, a turn with no
+ * owner's client connected, a card that closed unanswered); `training_declined`
  * (`approval_declined`): the owner chose Don't send; `training_recipient_unknown`
- * (`policy_denied`): the host could not name the turn's model provider;
+ * (`policy_denied`): the host could not name the turn's model provider, as
+ * when its inference relay reported no origin;
  * `training_record_unavailable` (`unavailable`): the confirmations could not be
  * read, or an accepted warning could not be recorded. Each sends Google nothing.
  */

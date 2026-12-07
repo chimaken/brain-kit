@@ -312,6 +312,20 @@ passes its origin to `startInferenceRelay` as the new internal
 origin, and a turn without a relay refuses to start. The first-party
 Claude and pi backends implement all three.
 
+`StartTurnRequest` gains optional `@internal inferenceRelayOrigin(origin:
+string): void` (#5550). The server supplies it only for a turn whose relay
+egress it prepared; a backend calls it once its host inference relay has
+started, before any model request, with the one exact origin that relay
+forwards to, whatever the provider folders. The server names the turn's
+Google training recipient from that origin alone: a turn that never reports
+one, or reports two different ones, sends no Google result to its model. It is
+never serialized into a worker. The first-party Claude and pi backends report
+it. The server's `BackendRegistry` gains optional `runProfile(backendId,
+profileId)`: the profile a turn runs (the pinned one, or with none the
+backend's own first roster entry, which the preferred default never reorders)
+and the backend's own billing class for it, never the owner's override. A turn
+whose pin was dropped names that profile to its backend.
+
 <a id="consumer-frames-without-pong-breaking-3389"></a>
 
 ## Consumer frames without `pong` (breaking before 1.0, #3389)

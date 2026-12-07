@@ -279,6 +279,10 @@ signatures (every public export and the types it is made of)
         listAllProviders(options?: {
             includeHidden?: boolean;
         }): Promise<ProviderInfo[]>;
+        runProfile?(backendId: string, profileId: string | undefined): Promise<{
+            id: string;
+            accountBilling?: BillingMode;
+        } | undefined>;
         listUnavailableProviders(): Promise<UnavailableProfileInfo[]>;
         getPreferredProfileId(): Promise<string | null>;
         getBackendsInfo(): Promise<Record<string, {
