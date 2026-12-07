@@ -1685,7 +1685,16 @@ remove_label_ids } }` (`message_ids`: the messages that changed) and
 `{ ok: true, operation: "gmail.draft.save", data: { draft_id, fingerprint } }`.
 A modify that stopped at a failed call returns its refusal with
 `partial: { changed_message_ids, unchanged_message_ids, unknown_message_ids }`
-and keeps only the changed messages' inverse. When the failed call may have
+and keeps only the changed messages' inverse. Each changed message is
+recorded in the ledger before the next call (#5520); every modify a process
+died in, one with no recorded message included, is settled by the next write
+that takes the lock, before that write records its own inverse and before
+expired inverses are removed. Its inverse becomes `unknown`, limited to the
+recorded messages, with every other message it was to change in
+`unknown_message_ids`, and nothing runs again. A write that dispatched but
+whose ledger or inverse is gone when it settles never succeeds: it refuses
+`unavailable/recording_unavailable`, saying Gmail made the change and its
+undo record is missing (with `partial` for a modify that stopped). When the failed call may have
 run (a tool error, a timeout or a result it cannot read), the refusal is
 `outcome_unknown`, its reason kept, and that message is in
 `unknown_message_ids`, as on the host. A modify whose messages already hold

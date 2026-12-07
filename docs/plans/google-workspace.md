@@ -573,7 +573,7 @@ and a precondition before it runs:
 
 | Operation | Inverse | Precondition | Ships |
 | --- | --- | --- | --- |
-| Draft create | delete that draft | fingerprint unchanged | with writes |
+| Draft create or reply | delete that draft (`prepareCreate`, `packages/common/src/google/mcp/writes.ts`, records it). It waits for a delete path: Google's Gmail MCP server has no draft-delete tool, so until one exists undo refuses and says why (#4217) | fingerprint unchanged | recorded with writes; runs once a delete path exists |
 | Modify | the opposite label delta on exactly the messages that changed | each still carries the post-change labels | with writes |
 | Event create | delete that event | etag unchanged | only once a calendar can be verified private; until then every calendar write is irreversible (§4) |
 | Draft update | restore the previous snapshot | fingerprint equals the post-write fingerprint | with undo |
