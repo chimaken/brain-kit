@@ -15,6 +15,7 @@ import {
   UNTIL_2140,
   VOYAGE,
   amberInk,
+  announcesRequest,
   blurActive,
   column,
   desktop,
@@ -45,7 +46,8 @@ const meta = preview.meta({
     grants: [{ id: "card-archive", address: ODYSSEUS, actions: [ARCHIVE], remaining: 84, limit: 100, until: UNTIL_1802 }],
     busy: null,
     error: null,
-    onRevoke: fn(),
+    // A host that has its answer at once: each revoke settles as soon as it is sent.
+    onRevoke: fn(async () => {}),
   },
 });
 
@@ -186,19 +188,29 @@ export const UsedUp = meta.story({
 });
 export const UsedUpNarrow = UsedUp.extend({ ...narrow });
 
-/** The first card's revoke is in flight: Revoking…, dimmed, still focusable. */
+/**
+ * The first card's revoke is in flight: Revoking…, dimmed, still focusable;
+ * one revoke at a time, so every Revoke holds. The rows are busy, and the
+ * list's status region says Revoking… (#5584).
+ */
 export const Revoking = meta.story({
   ...desktop,
   args: { grants: nearlyUsed(), busy: "card-ithaca" },
   play: async (context) => {
     await looksRight(context, expected({ copy: ["Revoking…"], names: NEARLY_USED_NAMES, lists: [2] }));
-    const [busy, other] = within(listIn(context.canvasElement)).getAllByRole("button") as [HTMLElement, HTMLElement];
+    const list = listIn(context.canvasElement);
+    await announcesRequest(list, "Revoking…");
+    const [busy, other] = within(list).getAllByRole("button") as [HTMLElement, HTMLElement];
     await expect(busy.textContent).toBe("Revoking…");
     await expect(busy.getAttribute("aria-disabled")).toBe("true");
     await expect(busy.tabIndex, "a busy Revoke keeps its tab stop").toBe(0);
     await expect(other.textContent).toBe("Revoke");
+    await expect(other, "one revoke at a time: the other Revoke holds").toHaveAttribute("aria-disabled", "true");
+    await expect(other.tabIndex, "a held Revoke keeps its tab stop").toBe(0);
     await userEvent.click(busy);
     await expect(context.args.onRevoke, "a busy Revoke does not revoke twice").not.toHaveBeenCalled();
+    await userEvent.click(other);
+    await expect(context.args.onRevoke, "nor does another while it runs").not.toHaveBeenCalled();
     blurActive();
   },
 });
@@ -321,7 +333,7 @@ export const PartialRevokeErrorNarrow = PartialRevokeError.extend({ ...narrow })
 
 /* ── Keyboard ────────────────────────────────────────────────────────── */
 
-/** Revokes the harness holds until the play lets them finish. */
+/** Revokes the harness holds until the play lets them finish: finishing one settles its request too. */
 const pending: (() => void)[] = [];
 const finishRevoke = () => pending.shift()?.();
 
@@ -345,12 +357,15 @@ function Host({ replies = [], ...p }: GoogleAllowanceListProps & { replies?: Gra
       grants={grants}
       busy={busy}
       onRevoke={(id) => {
-        p.onRevoke(id);
+        void p.onRevoke(id);
         setBusy(id);
-        pending.push(() => {
-          const reply = queue.current.shift();
-          setGrants(reply ?? ((all) => all.filter((grant) => grant.id !== id)));
-          setBusy(null);
+        return new Promise<void>((settle) => {
+          pending.push(() => {
+            const reply = queue.current.shift();
+            setGrants(reply ?? ((all) => all.filter((grant) => grant.id !== id)));
+            setBusy(null);
+            settle();
+          });
         });
       }}
     />
@@ -378,13 +393,19 @@ export const KeyboardRevoke = meta.story({
     await expect(document.activeElement, "the first tab stop is the first Revoke").toBe(revoke(ithaca));
     await userEvent.tab();
     await expect(document.activeElement).toBe(revoke(drafts));
+    await announcesRequest(list, null);
     await userEvent.keyboard("{Enter}");
     await expect(context.args.onRevoke).toHaveBeenLastCalledWith("card-drafts");
     await waitFor(() => expect(revoke(drafts).textContent).toBe("Revoking…"));
     await expect(document.activeElement, "the busy Revoke keeps focus").toBe(revoke(drafts));
+    await announcesRequest(list, "Revoking…");
+    // A second press while it runs reaches nothing: one revoke at a time (#5584).
+    await userEvent.keyboard("{Enter}");
+    await expect(context.args.onRevoke, "a press while the revoke runs sends nothing").toHaveBeenCalledTimes(1);
     finishRevoke();
     await waitFor(() => expect(within(list).queryByRole("button", { name: drafts })).toBeNull());
     await expect(document.activeElement, "a middle row's revoke focuses the next Revoke").toBe(revoke(star));
+    await announcesRequest(list, null);
 
     await userEvent.keyboard("{Enter}");
     await expect(context.args.onRevoke).toHaveBeenLastCalledWith("card-star");

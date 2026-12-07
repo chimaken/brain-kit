@@ -2,20 +2,25 @@
  * The Gmail standing-permission lists (#4212) as markup and as a live tree:
  * the action words for every kind, grouping, busy rows, the empty,
  * unavailable and error states, the amber-at-ten rule, and where focus goes
- * when a revoke removes the focused row. What only a browser can answer (the
- * 320px and 680px layouts, both themes, real targets, the a11y gate) is the
- * stories' in `stories/google/`.
+ * when a revoke removes the focused row. With the chat's read-grant list
+ * (#5215), how each list holds its revokes or ends one at a time until the
+ * host's request settles, and what its one status region says meanwhile
+ * (#5584). What only a browser can answer (the 320px and 680px layouts, both
+ * themes, real targets, the a11y gate) is the stories' in `stories/google/`.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, test, type Mock } from "bun:test";
 import { Window } from "happy-dom";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { searchGrantNearLimit, threadGrant } from "../fixtures/google-read-answered.js";
 import { GoogleAllowanceList, type GoogleAllowanceListProps } from "../src/google/GoogleAllowanceList.js";
 import { GoogleApprovalList, type GoogleApprovalListProps } from "../src/google/GoogleApprovalList.js";
+import { GoogleReadGrantList, type GoogleReadGrant } from "../src/google/GoogleReadGrantList.js";
 import { googleActionWords, type GoogleStandingAction } from "../src/google/shared.js";
 import { accent, color } from "../src/tokens.js";
+import { heard, spoken } from "./_status-region.js";
 
 const ODYSSEUS = "odysseus@example.com";
 const PENELOPE = "penelope@example.com";
@@ -202,7 +207,8 @@ describe("GoogleAllowanceList", () => {
     const busy = draw(<GoogleAllowanceList state="ready" grants={[grant("a", 84), grant("b", 3)]} busy="a" onRevoke={noop} />);
     const [a, b] = [...busy.querySelectorAll("[role='button']")] as [Element, Element];
     expect([a.textContent, a.getAttribute("aria-disabled"), a.getAttribute("tabindex")]).toEqual(["Revoking…", "true", "0"]);
-    expect([b.textContent, b.getAttribute("aria-disabled")]).toEqual(["Revoke", null]);
+    // One revoke at a time (#5584): the host's busy holds every Revoke, and only the busy one reads Revoking….
+    expect([b.textContent, b.getAttribute("aria-disabled"), b.getAttribute("tabindex")], "KIT_ALLOWANCE_BUSY_HOLDS_OTHERS").toEqual(["Revoke", "true", "0"]);
 
     expect(draw(<GoogleAllowanceList state="ready" grants={[]} onRevoke={noop} />).body.textContent).toContain("Nothing is allowed in this chat. Each Gmail change asks.");
     const unavailable = draw(<GoogleAllowanceList state="unavailable" grants={[grant("a", 84)]} onRevoke={noop} />);
@@ -568,7 +574,7 @@ describe("an allowance's Revoke, Enter and Space", () => {
   for (const [name, key] of [["Enter", "Enter"], ["Space", " "]] as const) {
     test(`${name} held down, or pressed inside a composition, revokes nothing; a fresh ${name} revokes once`, async () => {
       const revoked: string[] = [];
-      await render(<GoogleAllowanceList state="ready" grants={[grant("card-archive", 84)]} onRevoke={(id) => revoked.push(id)} />);
+      await render(<GoogleAllowanceList state="ready" grants={[grant("card-archive", 84)]} onRevoke={async (id) => { revoked.push(id); }} />);
       const revoke = host.querySelector<HTMLElement>("[role='button']")!;
       expect(revoke.getAttribute("aria-label"), "the allowance's Revoke").toBe("Revoke Archive");
       const press = (init: Record<string, unknown>) => act(() => { revoke.dispatchEvent(new win.KeyboardEvent("keydown", { bubbles: true, key, ...init }) as unknown as Event); });
@@ -579,4 +585,252 @@ describe("an allowance's Revoke, Enter and Space", () => {
       expect(revoked, "KIT_ALLOWANCE_REVOKE_FRESH_ONCE").toEqual(["card-archive"]);
     });
   }
+});
+
+/* ── One request at a time, and what each list's status region says (#5584) ── */
+
+const calls = (fn: unknown) => (fn as ReturnType<typeof mock>).mock.calls;
+
+/** A host request callback: a spy whose every call returns a promise the test settles, as the host's request finishing would. */
+type HostRequest = Mock<(id: string) => Promise<void>> & {
+  /** Settles the oldest unsettled request: done, or refused (rejected), as the host answers. */
+  settle(how?: "done" | "refused"): Promise<void>;
+};
+function hostRequest(): HostRequest {
+  const unsettled: { resolve(): void; reject(error: Error): void }[] = [];
+  const spy = mock((_id: string) => {
+    const promise = new Promise<void>((resolve, reject) => unsettled.push({ resolve, reject }));
+    // Heard here too, so a refusal no component listens to is never an unhandled rejection.
+    promise.catch(() => {});
+    return promise;
+  });
+  return Object.assign(spy, {
+    async settle(how: "done" | "refused" = "done") {
+      const next = unsettled.shift();
+      if (!next) throw new Error("no request is waiting to settle");
+      await act(async () => (how === "done" ? next.resolve() : next.reject(new Error("refused"))));
+    },
+  });
+}
+/** The control whose accessible name is `name`. Finding it by name after a press is the proof the name did not change. */
+function control(name: string): HTMLElement {
+  const found = [...document.querySelectorAll<HTMLElement>("[role='button']")].find((el) => el.getAttribute("aria-label") === name);
+  if (!found) throw new Error(`no control named ${name}`);
+  return found;
+}
+async function click(el: HTMLElement) {
+  await act(async () => el.click());
+}
+async function press(el: HTMLElement, key: string) {
+  await act(async () => {
+    el.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as unknown as Event);
+  });
+}
+const unavailable = (names: string[]) => names.map((name) => control(name).getAttribute("aria-disabled"));
+const tabStops = (names: string[]) => names.map((name) => control(name).getAttribute("tabindex"));
+/** The list's one status region: the same element for the list's whole life. */
+function regionOf(list: Element, label = "one status region"): Element {
+  const regions = list.querySelectorAll("[role='status']");
+  expect(regions.length, label).toBe(1);
+  return regions[0]!;
+}
+/** Whether every row is inside a subtree marked busy (true), none is (false), or they differ. */
+function rowsBusy(list: ParentNode): boolean | "mixed" {
+  const rows = [...list.querySelectorAll("[data-google-target], [data-google-read-grant]")];
+  const busy = rows.map((row) => row.closest("[aria-busy='true']") !== null);
+  return busy.every(Boolean) ? true : busy.some(Boolean) ? "mixed" : false;
+}
+
+describe("GoogleAllowanceList: one revoke at a time", () => {
+  const grants = () => [grant("card-archive", 84), grant("card-drafts", 3, ODYSSEUS, [{ kind: "drafts" }])];
+  const ARCHIVE = "Revoke Archive";
+  const DRAFTS = "Revoke Save drafts";
+
+  test("a click and then Enter revoke once; every Revoke holds until that request settles, whatever the props do, and a refusal re-arms them", async () => {
+    const onRevoke = hostRequest();
+    await render(<GoogleAllowanceList state="ready" grants={grants()} onRevoke={onRevoke} />);
+    await click(control(ARCHIVE));
+    await press(control(ARCHIVE), "Enter");
+    expect(calls(onRevoke), "ALLOWANCES_REVOKE_ONCE").toEqual([["card-archive"]]);
+    await click(control(DRAFTS));
+    await press(control(DRAFTS), " ");
+    expect(calls(onRevoke), "ALLOWANCES_ONE_REVOKE_AT_A_TIME").toEqual([["card-archive"]]);
+    expect(unavailable([ARCHIVE, DRAFTS]), "ALLOWANCES_HELD_IS_UNAVAILABLE").toEqual(["true", "true"]);
+    expect(tabStops([ARCHIVE, DRAFTS]), "ALLOWANCES_HELD_KEEPS_TAB_STOPS").toEqual(["0", "0"]);
+    expect([ARCHIVE, DRAFTS].map((name) => control(name).textContent), "ALLOWANCES_HELD_SHOWS_REVOKING").toEqual(["Revoking…", "Revoke"]);
+    // An error drawn meanwhile is not the request settling.
+    await render(<GoogleAllowanceList state="ready" grants={grants()} error="Couldn't revoke Archive." onRevoke={onRevoke} />);
+    await press(control(ARCHIVE), "Enter");
+    expect(calls(onRevoke), "ALLOWANCES_PROPS_RELEASE_NOTHING").toHaveLength(1);
+    // Nor is the row being revoked leaving the list.
+    await render(<GoogleAllowanceList state="ready" grants={grants().slice(1)} onRevoke={onRevoke} />);
+    await click(control(DRAFTS));
+    expect([calls(onRevoke), unavailable([DRAFTS])], "ALLOWANCES_ROW_LEAVING_RELEASES_NOTHING").toEqual([[["card-archive"]], ["true"]]);
+    await render(<GoogleAllowanceList state="ready" grants={grants()} onRevoke={onRevoke} />);
+    await onRevoke.settle("refused");
+    expect(unavailable([ARCHIVE, DRAFTS]), "ALLOWANCES_REFUSAL_RELEASES").toEqual([null, null]);
+    await press(control(ARCHIVE), "Enter");
+    expect(calls(onRevoke), "ALLOWANCES_REVOKE_REARMS").toEqual([["card-archive"], ["card-archive"]]);
+  });
+
+  test("while the host says a revoke runs, every Revoke holds, a remounted list included", async () => {
+    const onRevoke = hostRequest();
+    await render(<GoogleAllowanceList key="first" state="ready" grants={grants()} onRevoke={onRevoke} />);
+    await click(control(ARCHIVE));
+    await render(<GoogleAllowanceList key="second" state="ready" grants={grants()} busy="card-archive" onRevoke={onRevoke} />);
+    await click(control(DRAFTS));
+    expect(calls(onRevoke), "ALLOWANCES_BUSY_HOLDS_EVERY_REVOKE").toEqual([["card-archive"]]);
+    expect(unavailable([ARCHIVE, DRAFTS]), "ALLOWANCES_BUSY_IS_UNAVAILABLE").toEqual(["true", "true"]);
+  });
+});
+
+describe("GoogleReadGrantList: one end at a time", () => {
+  const grants = (over: Partial<GoogleReadGrant> = {}): GoogleReadGrant[] => [threadGrant, { ...searchGrantNearLimit, ...over }];
+  const THREADS = "End this chat's grant for reading threads";
+  const SEARCH = "End this chat's grant for searching your mail";
+
+  test("a click and then Enter end once; every End holds until that request settles, whatever the props do, and a refusal re-arms them", async () => {
+    const onEnd = hostRequest();
+    await render(<GoogleReadGrantList grants={grants()} onEnd={onEnd} />);
+    await click(control(THREADS));
+    await press(control(THREADS), "Enter");
+    expect(calls(onEnd), "READ_GRANTS_END_ONCE").toEqual([["grant-threads"]]);
+    await click(control(SEARCH));
+    await press(control(SEARCH), " ");
+    expect(calls(onEnd), "READ_GRANTS_ONE_END_AT_A_TIME").toEqual([["grant-threads"]]);
+    expect(unavailable([THREADS, SEARCH]), "READ_GRANTS_HELD_IS_UNAVAILABLE").toEqual(["true", "true"]);
+    expect(tabStops([THREADS, SEARCH]), "READ_GRANTS_HELD_KEEPS_TAB_STOPS").toEqual(["0", "0"]);
+    expect([THREADS, SEARCH].map((name) => control(name).textContent), "READ_GRANTS_HELD_SHOWS_ENDING").toEqual(["Ending…", "End"]);
+    // A list read again meanwhile is not the request settling.
+    await render(<GoogleReadGrantList grants={grants({ answeredCount: 97 })} onEnd={onEnd} />);
+    await press(control(THREADS), "Enter");
+    expect(calls(onEnd), "READ_GRANTS_PROPS_RELEASE_NOTHING").toHaveLength(1);
+    // Nor is the grant being ended leaving the list, which leaves no row marked ending.
+    await render(<GoogleReadGrantList grants={grants().slice(1)} onEnd={onEnd} />);
+    await click(control(SEARCH));
+    expect([calls(onEnd), unavailable([SEARCH])], "READ_GRANTS_ROW_LEAVING_RELEASES_NOTHING").toEqual([[["grant-threads"]], ["true"]]);
+    await render(<GoogleReadGrantList grants={grants()} onEnd={onEnd} />);
+    await onEnd.settle("refused");
+    expect(unavailable([THREADS, SEARCH]), "READ_GRANTS_REFUSAL_RELEASES").toEqual([null, null]);
+    await press(control(THREADS), "Enter");
+    expect(calls(onEnd), "READ_GRANTS_END_REARMS").toEqual([["grant-threads"], ["grant-threads"]]);
+  });
+
+  test("while the host marks a grant ending, every End holds and that one reads Ending…, a remounted list included", async () => {
+    const onEnd = hostRequest();
+    await render(<GoogleReadGrantList key="first" grants={grants()} onEnd={onEnd} />);
+    await click(control(SEARCH));
+    await render(<GoogleReadGrantList key="second" grants={grants({ state: "ending" })} onEnd={onEnd} />);
+    await click(control(THREADS));
+    await click(control(SEARCH));
+    expect(calls(onEnd), "READ_GRANTS_ENDING_HOLDS_EVERY_END").toEqual([["grant-search"]]);
+    expect(unavailable([THREADS, SEARCH]), "READ_GRANTS_ENDING_IS_UNAVAILABLE").toEqual(["true", "true"]);
+    expect(tabStops([THREADS, SEARCH]), "READ_GRANTS_ENDING_KEEPS_TAB_STOPS").toEqual(["0", "0"]);
+    expect([THREADS, SEARCH].map((name) => control(name).textContent), "READ_GRANTS_ENDING_SHOWS_ENDING").toEqual(["End", "Ending…"]);
+  });
+});
+
+describe("each list's one status region says what runs, beside a failed read", () => {
+  test("approvals: Revoking… while a revoke runs, outside the busy rows; a read that fails meanwhile joins it; then the failure alone", async () => {
+    const onRevoke = hostRequest();
+    await render(<GoogleApprovalList state="ready" accounts={twoAccounts()} onRevoke={onRevoke} />);
+    const list = document.querySelector("[data-google-approvals]")!;
+    const region = regionOf(list);
+    expect([spoken(list), rowsBusy(list)], "nothing runs: the region says nothing, the rows are not busy").toEqual([[], false]);
+    await click(control(`Revoke Archive for ${ODYSSEUS}`));
+    expect(spoken(list), "APPROVALS_RUNNING_ANNOUNCED").toEqual([["Revoking…", "announced"]]);
+    expect(regionOf(list), "APPROVALS_STATUS_PERSISTS").toBe(region);
+    expect(rowsBusy(list), "APPROVALS_ROWS_BUSY").toBe(true);
+    await render(<GoogleApprovalList state="failed" accounts={[]} onRevoke={onRevoke} />);
+    expect(spoken(list), "APPROVALS_RUNNING_AND_FAILED_ANNOUNCED").toEqual([[`Revoking…${APPROVAL_FAILED}${APPROVAL_FAILED_DETAIL}`, "announced"]]);
+    await onRevoke.settle();
+    expect(spoken(list), "APPROVALS_FAILED_ALONE_ANNOUNCED").toEqual([[`${APPROVAL_FAILED}${APPROVAL_FAILED_DETAIL}`, "announced"]]);
+    await render(<GoogleApprovalList state="ready" accounts={twoAccounts()} onRevoke={onRevoke} />);
+    expect([regionOf(list), spoken(list), rowsBusy(list)], "settled and read: the same region, saying nothing").toEqual([region, [], false]);
+  });
+
+  test("approvals: the host's busy says Revoking… too", () => {
+    const doc = draw(<GoogleApprovalList state="ready" accounts={twoAccounts()} busy="drafts" onRevoke={noop} />);
+    expect([spoken(doc), rowsBusy(doc)], "APPROVALS_BUSY_ANNOUNCED").toEqual([[["Revoking…", "announced"]], true]);
+  });
+
+  test("allowances: Revoking… while a revoke runs, outside the busy rows; a read that fails meanwhile joins it; then the failure alone", async () => {
+    const onRevoke = hostRequest();
+    await render(<GoogleAllowanceList state="ready" grants={[grant("card-archive", 84), grant("card-drafts", 3)]} onRevoke={onRevoke} />);
+    const list = document.querySelector("[data-google-allowances]")!;
+    const region = regionOf(list);
+    expect([spoken(list), rowsBusy(list)], "nothing runs: the region says nothing, the rows are not busy").toEqual([[], false]);
+    await click(target("card-archive"));
+    expect(spoken(list), "ALLOWANCES_RUNNING_ANNOUNCED").toEqual([["Revoking…", "announced"]]);
+    expect(regionOf(list), "ALLOWANCES_STATUS_PERSISTS").toBe(region);
+    expect(rowsBusy(list), "ALLOWANCES_ROWS_BUSY").toBe(true);
+    await render(<GoogleAllowanceList state="failed" grants={[]} onRevoke={onRevoke} />);
+    expect(spoken(list), "ALLOWANCES_RUNNING_AND_FAILED_ANNOUNCED").toEqual([[`Revoking…${ALLOWANCE_FAILED}${ALLOWANCE_FAILED_DETAIL}`, "announced"]]);
+    await onRevoke.settle();
+    expect(spoken(list), "ALLOWANCES_FAILED_ALONE_ANNOUNCED").toEqual([[`${ALLOWANCE_FAILED}${ALLOWANCE_FAILED_DETAIL}`, "announced"]]);
+  });
+
+  test("allowances: the host's busy says Revoking… too", () => {
+    const doc = draw(<GoogleAllowanceList state="ready" grants={[grant("a", 84), grant("b", 3)]} busy="a" onRevoke={noop} />);
+    expect([spoken(doc), rowsBusy(doc)], "ALLOWANCES_BUSY_ANNOUNCED").toEqual([[["Revoking…", "announced"]], true]);
+  });
+
+  test("read grants: Ending… while an end runs, outside the busy rows; a failed check meanwhile joins it; then the check alone", async () => {
+    const onEnd = hostRequest();
+    await render(<GoogleReadGrantList grants={[threadGrant, searchGrantNearLimit]} onEnd={onEnd} />);
+    const list = document.querySelector("[data-google-read-grants]")!;
+    const region = regionOf(list, "READ_GRANTS_ONE_STATUS_REGION: one, for the list's whole life");
+    expect([spoken(list), rowsBusy(list)], "nothing runs: the region says nothing, the rows are not busy").toEqual([[], false]);
+    await click(control("End this chat's grant for reading threads"));
+    expect(spoken(list), "READ_GRANTS_RUNNING_ANNOUNCED").toEqual([["Ending…", "announced"]]);
+    expect(regionOf(list), "READ_GRANTS_STATUS_PERSISTS").toBe(region);
+    expect(rowsBusy(list), "READ_GRANTS_ROWS_BUSY").toBe(true);
+    await render(<GoogleReadGrantList grants={[threadGrant, { ...searchGrantNearLimit, state: "unverified" }]} onEnd={onEnd} />);
+    expect(spoken(list), "READ_GRANTS_RUNNING_AND_UNVERIFIED_ANNOUNCED").toEqual([[`Ending…${UNVERIFIED_NOTE}`, "announced"]]);
+    expect(regionOf(list), "the same region holds the failed check").toBe(region);
+    await onEnd.settle();
+    expect(spoken(list), "READ_GRANTS_UNVERIFIED_ALONE_ANNOUNCED").toEqual([[UNVERIFIED_NOTE, "announced"]]);
+    await render(<GoogleReadGrantList grants={[threadGrant]} onEnd={onEnd} />);
+    expect([regionOf(list), spoken(list), rowsBusy(list)], "settled and checked: the same region, saying nothing").toEqual([region, [], false]);
+  });
+
+  test("read grants: a grant the host marks ending says Ending… too", () => {
+    const doc = draw(<GoogleReadGrantList grants={[threadGrant, { ...searchGrantNearLimit, state: "ending" }]} onEnd={noop} />);
+    expect([spoken(doc), rowsBusy(doc)], "READ_GRANTS_HOST_ENDING_ANNOUNCED").toEqual([[["Ending…", "announced"]], true]);
+  });
+});
+
+const UNVERIFIED_NOTE =
+  "Brain couldn't check these grants with the host just now. Any of them may have ended; none can be ended from here until the check succeeds.";
+
+describe("a status region is heard only when a screen reader meets it", () => {
+  /** A status region with words, under an ancestor, each shaped by `shape`. */
+  function region(shape: (region: HTMLElement, ancestor: HTMLElement) => void): HTMLElement {
+    const ancestor = document.createElement("div");
+    const status = document.createElement("div");
+    status.setAttribute("role", "status");
+    status.textContent = "Revoking…";
+    ancestor.append(status);
+    document.body.append(ancestor);
+    shape(status, ancestor);
+    return status;
+  }
+
+  test("exposed, and visually hidden the kit's way, it is announced", () => {
+    expect(heard(region(() => {})), "STATUS_EXPOSED_HEARD").toBe("announced");
+    expect(heard(region((status) => status.classList.add("bk-sr-only"))), "STATUS_SR_ONLY_HEARD").toBe("announced");
+    expect(heard(region((_, ancestor) => Object.assign(ancestor.style, { position: "absolute", width: "0", height: "0", overflow: "hidden" }))), "STATUS_CLIPPED_HEARD").toBe("announced");
+  });
+
+  test("hidden, aria-hidden, display: none or visibility: hidden, on it or an ancestor, it is not", () => {
+    expect(heard(region((status) => { status.hidden = true; })), "STATUS_HIDDEN_NOT_HEARD").toBe("the region is hidden");
+    expect(heard(region((_, ancestor) => { ancestor.hidden = true; })), "STATUS_HIDDEN_ANCESTOR_NOT_HEARD").toBe("its ancestor <div> is hidden");
+    expect(heard(region((status) => status.setAttribute("aria-hidden", "true"))), "STATUS_ARIA_HIDDEN_NOT_HEARD").toBe("the region is aria-hidden");
+    expect(heard(region((_, ancestor) => ancestor.setAttribute("aria-hidden", "true"))), "STATUS_ARIA_HIDDEN_ANCESTOR_NOT_HEARD").toBe("its ancestor <div> is aria-hidden");
+    expect(heard(region((status) => { status.style.display = "none"; })), "STATUS_DISPLAY_NONE_NOT_HEARD").toBe("the region is display: none");
+    expect(heard(region((_, ancestor) => { ancestor.style.display = "none"; })), "STATUS_DISPLAY_NONE_ANCESTOR_NOT_HEARD").toBe("its ancestor <div> is display: none");
+    expect(heard(region((status) => { status.style.visibility = "hidden"; })), "STATUS_VISIBILITY_NOT_HEARD").toBe("the region is visibility: hidden");
+    expect(heard(region((_, ancestor) => { ancestor.style.visibility = "hidden"; })), "STATUS_VISIBILITY_ANCESTOR_NOT_HEARD").toBe("the region is visibility: hidden");
+    expect(heard(region((_, ancestor) => ancestor.setAttribute("aria-busy", "true"))), "STATUS_BUSY_HELD_BACK").toBe("held back inside a busy subtree");
+  });
 });

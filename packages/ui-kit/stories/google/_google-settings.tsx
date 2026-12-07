@@ -3,6 +3,7 @@
 
 import { expect, fn } from "storybook/test";
 
+import { hiddenFromScreenReaders } from "../../tests/_status-region.js";
 import { escapes, smallTargets, targets, underCoarsePointer } from "./_gmail.js";
 
 interface Context {
@@ -97,7 +98,9 @@ export async function holdsTogether(context: Context, { controls = 1 }: { contro
  * A component's request as a screen reader meets it (#5569): everything it
  * draws is one subtree, busy while a request runs, and its one status region,
  * beside that subtree and never inside it, holds the running words while a
- * request runs and nothing otherwise. `words` is what it should say, or null.
+ * request runs and nothing otherwise. The region is one a screen reader
+ * meets (#5584): not `hidden`, not under `aria-hidden`, not removed by its
+ * style. `words` is what it should say, or null.
  */
 export async function announces(root: HTMLElement, words: string | null) {
   const scope = root.querySelector<HTMLElement>("[data-google-request-scope]");
@@ -106,6 +109,7 @@ export async function announces(root: HTMLElement, words: string | null) {
   await expect(regions, "one status region for its request").toHaveLength(1);
   const region = regions[0]!;
   await expect(region.getAttribute("role"), "polite by its role").toBe("status");
+  await expect(hiddenFromScreenReaders(region), "a screen reader meets the region: not hidden, aria-hidden or removed by its style").toBeNull();
   await expect(region.closest("[aria-busy='true']"), "never inside a busy subtree, where it could be held back").toBeNull();
   await expect(region.textContent, words === null ? "nothing runs, so it says nothing" : "the running words").toBe(words ?? "");
   await expect(scope!.getAttribute("aria-busy"), words === null ? "not busy" : "busy while it runs").toBe(words === null ? null : "true");
