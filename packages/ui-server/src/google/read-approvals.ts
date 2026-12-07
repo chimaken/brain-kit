@@ -147,8 +147,9 @@ export function createGoogleReadApprovals(options: {
       // Only a grant and an answered record need this context; without it the owner's card
       // is still raised, without the session choice.
       let c: GoogleReadGrantContext | null = null;
+      let grantsUnknown = false;
       try { c = await context(turn); }
-      catch { report("Google read grant storage failed; this read offers no session grant."); }
+      catch { grantsUnknown = true; report("Google read grant storage failed; this read offers no session grant."); }
       if (!current(turn, signal)) return decline("stale_authority");
       // The host's current policy is compared even without a grant context: a card raised
       // for a turn whose policy was already edited still refuses a further edit while it waits.
@@ -211,7 +212,9 @@ export function createGoogleReadApprovals(options: {
         entry.answeredBy = answeredBy.kind; entry.choice = "ALLOW_ONCE";
         return "ALLOW_ONCE";
       }
-      if (turn.posture !== "interactive" || !turn.requestPermission || !stable()) return decline("no_card");
+      if (!stable()) return decline("no_card");
+      // With the grants unreadable a card-less read cannot tell "no grant" from "a grant it could not check" (#5542).
+      if (turn.posture !== "interactive" || !turn.requestPermission) return decline(grantsUnknown ? "grant_storage_failed" : "no_card");
       approval.sessionGrant = !!c && !!storage && approval.choices.includes("ALLOW_ONCE");
       const item = itemFor(request, turn);
       if (item) approval.item = item;

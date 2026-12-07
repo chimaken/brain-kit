@@ -2055,7 +2055,9 @@ for reading emails answers Google for it (#5278), and while any label is
 hidden the read of its thread for labels needs the chat's grant for reading
 threads too. Without a grant that can answer it sends Google no answer and
 refuses `approval_denied` (`no_session_grant`), or `not_found` while any label
-is hidden, as a missing message does. A grant ended after it is reserved
+is hidden, as a missing message does; when the chat's grants cannot be read it
+refuses `approval_denied` (`approval`) instead, since it cannot tell whether one
+would answer (#5542). A grant ended after it is reserved
 applies to the next read ([the route](../http-api.md)). A thread or message read's card names its mail
 from the subject, sender display name and date that the session's own
 successful search and read results returned, which the host records with the
