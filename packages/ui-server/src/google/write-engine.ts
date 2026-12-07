@@ -643,13 +643,18 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         const id = inverseId;
         try { await options.state.confirmInverse(sessionId, id, outcome.inverseResult); }
         catch (cause) {
+          // A confirmation can commit before its reply is lost: a row read back confirmed is the success it is,
+          // a draft's with its fingerprint. Any other state, or a failed read, takes the fallback below (#5592).
+          if (await Promise.resolve().then(() => options.state.inverseState(sessionId, id)).then(state => state === "confirmed", () => false)) return result;
           // A write that sent nothing (a modify whose messages already held the change) withdraws as before.
           if (!dispatched) throw cause;
           // Google confirmed the change; only its undo record failed, which is no ambiguity about the write (#5577).
-          // The record stays, never executable, with what Google confirmed: the changed messages, or the draft's id.
+          // The record stays, never executable, with what Google confirmed: every changed message, the last one's
+          // record included if that failed too (#5592), or the draft's id.
           report(`Google inverse not confirmed: ${String(cause)}`);
           const draftId = result.operation === "gmail.draft.save" ? result.result.draft_id : undefined;
-          await cleanup("Google inverse unknown marking", () => draftId ? options.state.markInverseUnverified(sessionId, id, draftId) : options.state.markInverseUnknown(sessionId, id));
+          const changed = result.operation === "gmail.modify" ? result.result.message_ids : [];
+          await cleanup("Google inverse unknown marking", () => draftId ? options.state.markInverseUnverified(sessionId, id, draftId) : options.state.markInverseUnknown(sessionId, id, changed));
           return draftId ? { ok: false, tool: call.tool as "brain_google_gmail_draft", error: unrecordedChange, draft_id: draftId } : refuse(unrecordedChange);
         }
       }

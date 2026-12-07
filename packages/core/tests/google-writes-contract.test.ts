@@ -348,6 +348,51 @@ test("google standalone write Google confirmed whose confirmation in the ledger 
   }
 });
 
+test("google standalone modify whose last message's record and then its confirmation fail keeps every message Google changed in its unknown record (#5592)", async () => {
+  // The record of the last changed message fails, so its call still counts as the write's success; then its confirmation fails.
+  const s: Awaited<ReturnType<typeof standalone>> = await standalone(ALLOW, called => {
+    if (called !== "update_message_labels") return;
+    const db = new Database(s.ledger);
+    try {
+      db.exec(`CREATE TRIGGER IF NOT EXISTS last_record_failure BEFORE UPDATE ON standalone_inverses
+        WHEN NEW.state='prepared' AND json_array_length(NEW.inverse_json,'$.changed_message_ids')=2 BEGIN SELECT RAISE(ABORT,'record failed'); END`);
+      db.exec(`CREATE TRIGGER IF NOT EXISTS confirm_failure BEFORE UPDATE ON standalone_inverses WHEN NEW.state='confirmed' BEGIN SELECT RAISE(ABORT,'confirm failed'); END`);
+    } finally { db.close(); }
+  });
+  const result = await s.run("modify", HALL, LOOM, "--remove", "INBOX");
+  expect([result, s.writes().map(request => request.params.arguments?.messageId)], "CLI_LAST_UNRECORDED_ANSWER").toEqual([{ code: 1, json: { ok: false, operation: "gmail.modify",
+    error: { code: "unavailable", reason: "recording_unavailable", message: "Gmail made this change, but its undo record could not be kept in the ledger. Do not repeat it." } } }, [HALL, LOOM]]);
+  // Google confirmed both: the record keeps the undo of both, and no message is unknown.
+  expect(s.inverses(), "CLI_LAST_UNRECORDED_KEEPS_EVERY_CHANGE").toEqual([
+    { operation: "gmail.modify", state: "unknown", inverse: { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [] } }]);
+});
+
+test("google standalone write after an interrupted write with an unreadable record runs, settles it unknown as stored, and names it (#5592)", async () => {
+  const s = await standalone();
+  expect(await s.run("modify", BOW, "--remove", "INBOX")).toMatchObject({ code: 0, json: { ok: true } });
+  // A write that died after its first call, one whose record is not JSON, and one not a modify's shape.
+  const corrupt = '{"kind":"gmail.modify","changes":[', misshapen = JSON.stringify({ kind: "gmail.modify", changes: HALL });
+  const db = new Database(s.ledger);
+  try {
+    for (const [id, json] of [["interrupted", JSON.stringify({ kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], changed_message_ids: [HALL] })],
+      ["corrupt", corrupt], ["misshapen", misshapen]])
+      db.query("INSERT INTO standalone_inverses VALUES(?,'ithaca',?,'gmail.modify','prepared',?,'{}',?,?)").run(id, "odysseus@example.com", json, Date.now(), Date.now() + 60_000);
+  } finally { db.close(); }
+  const next = await s.runWithStderr("modify", LOOM, "--remove", "INBOX");
+  expect([next.code, next.json.ok], "CLI_UNREADABLE_ORPHAN_WRITES").toEqual([0, true]);
+  const read = new Database(s.ledger, { readonly: true });
+  try {
+    expect(read.query("SELECT id,state,inverse_json FROM standalone_inverses WHERE id IN ('corrupt','interrupted','misshapen') ORDER BY id").all(), "CLI_UNREADABLE_ORPHAN_KEPT_AS_STORED")
+      .toEqual([{ id: "corrupt", state: "unknown", inverse_json: corrupt },
+        { id: "interrupted", state: "unknown", inverse_json: JSON.stringify({ kind: "gmail.modify", changes: [undoArchive(HALL)], unknown_message_ids: [LOOM] }) },
+        { id: "misshapen", state: "unknown", inverse_json: misshapen }]);
+  } finally { read.close(); }
+  // The count keeps every write it settled; each unreadable one is named once.
+  const named = (id: string) => `Google writes: interrupted Gmail write ${id} has an unreadable record; it was settled unknown with its record kept as stored.`;
+  const lines = next.stderr.trimEnd().split("\n");
+  expect([lines[0], lines.slice(1).sort()], "CLI_UNREADABLE_ORPHAN_LOGGED").toEqual(["Google writes: settled 3 interrupted Gmail writes as unknown.", [named("corrupt"), named("misshapen")]]);
+});
+
 test("google standalone write that never dispatched leaves no row after the next run, as before (#5520)", async () => {
   // The policy changes as the inverse's id is drawn: the row is committed, and the call's own admission refuses it.
   let armed = false, fired = 0;

@@ -2334,11 +2334,17 @@ reference.
   before it prunes, settles as `unknown` every write a stopped host left: a
   modify as above, a draft save keeping the identity, provenance and snapshot
   it recorded, never a draft id Google's lost answer may have held. A write
-  Google confirmed whose inverse the host could not confirm answers
+  whose record is unreadable is settled `unknown` with its record kept
+  exactly as stored, and the host log names its id once; it stops no other
+  write's settlement and never keeps writes from becoming ready (#5592). A
+  write Google confirmed whose inverse the host could not confirm reads the
+  inverse back: one already confirmed (the confirmation committed, its reply
+  was lost) answers the write's success (#5592). Otherwise it answers
   `unavailable/recording_unavailable` (Gmail made the change, its undo
   record could not be kept), not `outcome_unknown`, with a draft's
-  `draft_id`; its inverse is kept `unknown` with every message the modify
-  changed, or the draft's id as `result: { id, verified: false }`. An inverse
+  `draft_id`; its inverse is kept `unknown` with every message Google
+  confirmed the modify changed, the last one included when its own record
+  failed too (#5592), or the draft's id as `result: { id, verified: false }`. An inverse
   expires seven days after its write, and host start prunes expired ones,
   except an `unknown` one (a modify whose outcome is unknown or that stopped
   at a call that may have run, an unverified or unrecorded draft, a write a
