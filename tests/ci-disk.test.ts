@@ -199,8 +199,8 @@ describe("wiring", () => {
   test("proof records the fixtures' disk and names a dip below the floor", () => {
     const proof = readFileSync(join(root, "scripts/ci-proof.ts"), "utf8");
     expect(proof).toContain("disk: disk.summary()");
-    expect(proof).toContain(
-      "floorProblem(resources.disk.path, resources.disk.minimumAvailableBytes, resources.disk.floorBytes)",
+    expect(proof).toMatch(
+      /\bfloorProblem\(\s*resources\.disk\.path\s*,\s*resources\.disk\.minimumAvailableBytes\s*,\s*resources\.disk\.floorBytes\s*,?\s*\)/,
     );
   });
 });
