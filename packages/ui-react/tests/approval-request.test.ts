@@ -10,12 +10,13 @@ import type { ToolCall } from "../src/stores/chat-store.js";
 import { sameApprovalRequest, sameJsonValue } from "../src/lib/tool-approval.js";
 
 const voyage = { operation: "gmail.modify", payload: { message_ids: ["18abc123"], add_label_ids: ["Label_12"], remove_label_ids: ["INBOX"] }, tainted: false };
+/** `voyage` written out by hand with every object's fields in another order: a JSON round trip would keep the order (#5579). */
+const reordered = { tainted: false, payload: { remove_label_ids: ["INBOX"], add_label_ids: ["Label_12"], message_ids: ["18abc123"] }, operation: "gmail.modify" };
 const request = (over: Partial<ToolCall> = {}): ToolCall =>
   ({ id: "google-card", name: "brain_google_gmail_modify", approvalKind: "google", approvalRevision: "ithaca-rev-1", input: voyage, inputJson: "", status: "pending_approval", ...over });
 
 describe("sameJsonValue", () => {
   test("an object's fields compare in any order, at every depth", () => {
-    const reordered = { tainted: false, payload: { remove_label_ids: ["INBOX"], add_label_ids: ["Label_12"], message_ids: ["18abc123"] }, operation: "gmail.modify" };
     expect(sameJsonValue(voyage, reordered), "JSON_FIELD_ORDER_IGNORED").toBe(true);
   });
 
@@ -42,7 +43,8 @@ describe("sameJsonValue", () => {
 
 describe("sameApprovalRequest", () => {
   test("a request raised again with the same content, in another field order, is the same request", () => {
-    expect(sameApprovalRequest(request({ input: JSON.parse(JSON.stringify(voyage)) }), request()), "REQUEST_SAME_CONTENT").toBe(true);
+    expect(JSON.stringify(reordered), "REORDERED_FIELD_ORDER_DIFFERS").not.toBe(JSON.stringify(voyage));
+    expect(sameApprovalRequest(request({ input: reordered }), request()), "REQUEST_SAME_CONTENT").toBe(true);
   });
 
   test.each([

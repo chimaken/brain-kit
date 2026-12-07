@@ -122,6 +122,15 @@ export const OPERATION: Record<GoogleReadOperation, { question: string; short: s
   "gmail.labels.list": { question: "List your mail labels?", short: "List labels", any: "Always allow listing your labels", one: "Always allow this label list" },
 };
 
+/**
+ * What a pending read card is called (#5579): its group's accessible name, and
+ * the name a host gives the focus target it wraps the card in, so focus that
+ * comes back to the card after a redraw is announced as the card.
+ */
+export function googleReadCardName(operation: GoogleReadOperation): string {
+  return `Google asks: ${OPERATION[operation].question}`;
+}
+
 /** The six values Google's elicitation guide documents. */
 const ALWAYS = new Set(["ALLOW_TOOL_ALWAYS", "ALLOW_RESOURCE_ALWAYS", "ALLOW_OWNER_ALWAYS", "ALLOW_AUDIENCE_ALWAYS"]);
 
@@ -562,7 +571,7 @@ export function GoogleReadApprovalCard(p: GoogleReadApprovalCardProps) {
   }
 
   return (
-    <div role="group" aria-label={`Google asks: ${words.question}`} style={box} data-google-read-approval="" onKeyDownCapture={guardApprovalActivation}>
+    <div role="group" aria-label={googleReadCardName(p.request.operation)} style={box} data-google-read-approval="" onKeyDownCapture={guardApprovalActivation}>
       <div style={head}>
         <Icon icon="approval" size={14} color={accent.amber.ink} />
         <span style={{ flex: 1, minWidth: 0 }}>Gmail</span>

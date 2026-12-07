@@ -12,7 +12,9 @@ const FIELDS = new Set(["INPUT", "TEXTAREA", "SELECT"]);
  * the capture phase on an approval card's root (`onKeyDownCapture`), this
  * stops either keydown before it reaches the control it lands on, so every
  * button in the card, the kit `Button` and a native one alike, takes only a
- * fresh press. A field inside the card keeps its own keys.
+ * fresh press. A field inside the card keeps its own keys. A row that revokes
+ * what an approval allowed binds it the same way (#5579): a held key would
+ * revoke the next row's grant once focus moved there.
  *
  * The single-letter answers apply the same two checks on their own
  * (`singleKey`, packages/ui-react/src/lib/single-key.ts).

@@ -849,12 +849,29 @@ test.each(["card", "timeline"] as const)("a Google read choice that lands after 
   expect(s.answers(), "CHAT_REDRAWN_READ_CARD_ANSWERS").toEqual([{ type: "tool_approval", toolUseId: "google-card", updatedInput: { choice: "ALLOW_ONCE" }, revision: "ithaca-rev-2", turnId: "turn-ithaca", channel: "card" }]);
 });
 
+/** A mail card's Allow, and the refusal of a card that only refuses. */
+const mailAllow = (card: HTMLElement) => mailButtons(card)[0]!;
+const dontAllow = (card: HTMLElement) => within(card).getByRole("button", { name: "Don't allow" });
+const readAllowOnce = (card: HTMLElement) => within(card).getByRole("button", { name: "Allow once" });
+/** What a card a refused press can leave focus on is called (#5579): an approval of its tool, or a read card's own question. */
+const TOOL_CARD = "Approval: brain_google_gmail_modify";
+const READ_CARD = "Google asks: Read this email thread?";
+
 test.each([
-  ["card", "a mail write", "one this app cannot read", googleApproval(), UNREADABLE, (card: HTMLElement) => mailButtons(card)[0]!],
-  ["card", "one this app cannot read", "a mail write", UNREADABLE, googleApproval(), (card: HTMLElement) => within(card).getByRole("button", { name: "Don't allow" })],
-  ["actions", "a mail write", "one this app cannot read", googleApproval(), UNREADABLE, (card: HTMLElement) => mailButtons(card)[0]!],
-  ["actions", "one this app cannot read", "a mail write", UNREADABLE, googleApproval(), (card: HTMLElement) => within(card).getByRole("button", { name: "Don't allow" })],
-] as const)("in the %s, a refused press on %s redrawn as %s leaves focus on the card, never on the page (#5560)", async (surface, _from, _to, drawn, replacement, control) => {
+  ["card", "a mail write", "one this app cannot read", googleApproval(), UNREADABLE, mailAllow, TOOL_CARD],
+  ["card", "one this app cannot read", "a mail write", UNREADABLE, googleApproval(), dontAllow, TOOL_CARD],
+  ["actions", "a mail write", "one this app cannot read", googleApproval(), UNREADABLE, mailAllow, TOOL_CARD],
+  ["actions", "one this app cannot read", "a mail write", UNREADABLE, googleApproval(), dontAllow, TOOL_CARD],
+  // #5579: a read card and a mail card are different components, in the timeline and behind the direct card.
+  ["card", "a mail write", "a read", googleApproval(), readFor("ithaca-loom-thread"), mailAllow, READ_CARD],
+  ["card", "a read", "a mail write", readFor("ithaca-loom-thread"), googleApproval(), readAllowOnce, TOOL_CARD],
+  ["timeline", "a mail write", "a read", googleApproval(), readFor("ithaca-loom-thread"), mailAllow, READ_CARD],
+  ["timeline", "a read", "a mail write", readFor("ithaca-loom-thread"), googleApproval(), readAllowOnce, TOOL_CARD],
+  ["card", "a read it cannot read", "a read", UNREADABLE_READ, readFor("ithaca-loom-thread"), dontAllow, READ_CARD],
+  ["card", "a read", "a read it cannot read", readFor("ithaca-loom-thread"), UNREADABLE_READ, readAllowOnce, TOOL_CARD],
+  ["actions", "a mail write", "a read", googleApproval(), readFor("ithaca-loom-thread"), mailAllow, READ_CARD],
+  ["actions", "a read", "a mail write", readFor("ithaca-loom-thread"), googleApproval(), readAllowOnce, TOOL_CARD],
+] as const)("in the %s, a refused press on %s redrawn as %s leaves focus on the card, named as the card, never on the page (#5560, #5579)", async (surface, _from, _to, drawn, replacement, control, name) => {
   const s = socketScene(drawn, surface, { revision: "ithaca-rev-1" });
   await settle();
   const pressed = control(s.card()!);
@@ -866,6 +883,9 @@ test.each([
   expect(pressed.isConnected, "PRESSED_CONTROL_REDRAWN_AWAY").toBe(false);
   const focused = document.activeElement;
   expect(focused === s.card() ? "the card" : !focused || focused === document.body ? "the page" : focused.outerHTML.slice(0, 80), "REFUSED_PRESS_FOCUS_ON_CARD").toBe("the card");
+  // The element focus came back to is announced as the card: a group, by the card's name.
+  const named = within(s.view.container).queryAllByRole("group", { name });
+  expect(named.includes(focused as HTMLElement) ? name : `${focused?.getAttribute("role")} "${focused?.getAttribute("aria-label") ?? ""}"`, "REFUSED_PRESS_FOCUS_NAMED").toBe(name);
 });
 
 /** A row's own header button, which opens its details. */

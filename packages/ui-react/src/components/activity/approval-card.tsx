@@ -1,6 +1,6 @@
 import { googleMailApprovalProps } from "../chat/google-mail-approval.js";
 import { ActionCard, Button, GoogleReadApprovalCard, GoogleMailApprovalCard, GoogleUnreadableApprovalCard, googleApprovalKeys } from "@schlessera/brain-ui-kit";
-import { guardApprovalActivation } from "@schlessera/brain-ui-kit/internal";
+import { googleReadCardName, guardApprovalActivation } from "@schlessera/brain-ui-kit/internal";
 import { useRef, type KeyboardEvent } from "react";
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
 import { GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
@@ -252,8 +252,11 @@ export function ApprovalCard(p: ApprovalCardProps) {
       event.preventDefault();
       decide(event.currentTarget, key === mailKeys.allow);
     };
+    // Focus can come back here after a refused press, so it is a group named as the card it holds:
+    // the read card's question, or the approval of the mail write's tool (#5579).
     return (
       <div ref={root} data-approval-card="" tabIndex={-1} onKeyDown={mailKeys ? onMailKeyDown : undefined}
+        role="group" aria-label={request.success ? googleReadCardName(request.data.operation) : `Approval: ${label}`}
         className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
         {request.success ? (
           <GoogleReadApprovalCard request={request.data} item={googleReadItem(request.data.item)} tainted={p.tainted} onAnswer={sending ? undefined : (answer) => decide(cardOf(), true, undefined, undefined, answer)} />
