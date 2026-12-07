@@ -422,9 +422,26 @@ export function UnshownNotice({ count, children }: { count: number; children: Re
 
 /** The failed read's box: the error state, then Try again under it. */
 const FAILED_BOX: CSSProperties = { display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 8, minWidth: 0 };
-/** Not failed: the box is empty and out of flow, so the list's gap does not count it. */
-const FAILED_QUIET: CSSProperties = { position: "absolute", width: 0, height: 0, overflow: "hidden" };
+/**
+ * A list's status region with nothing drawn in it: empty, or holding only
+ * running words, which are visually hidden. Out of flow, so the list's gap
+ * does not count it; clipping keeps it in the accessibility tree.
+ */
+export const QUIET_REGION: CSSProperties = { position: "absolute", width: 0, height: 0, overflow: "hidden" };
 const STATUS: CSSProperties = { alignSelf: "stretch", minWidth: 0 };
+
+/**
+ * A list's running words (#5584), the first thing in its one status region
+ * while a revoke or an end runs ("Revoking…", "Ending…"), and nothing
+ * otherwise. Visually hidden: on screen the words are drawn at the control
+ * that sent the request, whose accessible name stays what it was, so this is
+ * the one place a screen reader hears them. The region also carries what the
+ * list draws there (a failed read), after these words, so neither replaces
+ * the other.
+ */
+export function RunningWords({ words }: { words: string | null }) {
+  return words === null ? null : <span className="bk-sr-only" data-google-running="">{words}</span>;
+}
 
 /**
  * A read that finished and failed: the kit's error state (red hairline, the
@@ -436,18 +453,25 @@ const STATUS: CSSProperties = { alignSelf: "stretch", minWidth: 0 };
  * and has no coarse-pointer reach (#3252).
  *
  * The list draws this box in every state, so its `role="status"` region lives
- * as long as the list does, empty unless the read failed. Reaching the failed
- * state while the list is on screen (after Try again, or after a read the
- * host started) is then a change inside a region screen readers already
- * watch: they announce it once, politely, as Live service settings' persistent
- * status line is announced. The words are the ones drawn, not a hidden copy,
- * so browse mode reads them once. Loading draws its placeholder outside the
- * region, so nothing announces it; Try again sits outside it too.
+ * as long as the list does, empty unless the read failed or a request runs.
+ * Reaching the failed state while the list is on screen (after Try again, or
+ * after a read the host started) is then a change inside a region screen
+ * readers already watch: they announce it once, politely, as Live service
+ * settings' persistent status line is announced. The words are the ones
+ * drawn, not a hidden copy, so browse mode reads them once. Loading draws its
+ * placeholder outside the region, so nothing announces it; Try again sits
+ * outside it too.
+ *
+ * `running` is the list's running words (`RunningWords`, #5584), drawn first
+ * in the same region while a revoke runs, the failure after them when both
+ * apply. The region sits outside the list's busy rows, so neither is held
+ * back.
  */
-export function FailedRead({ failed, message, detail, onRetry }: { failed: boolean; message: string; detail: string; onRetry?: () => void }) {
+export function FailedRead({ failed, message, detail, running = null, onRetry }: { failed: boolean; message: string; detail: string; running?: string | null; onRetry?: () => void }) {
   return (
-    <div data-google-failed={failed ? "" : undefined} style={failed ? FAILED_BOX : FAILED_QUIET}>
+    <div data-google-failed={failed ? "" : undefined} style={failed ? FAILED_BOX : QUIET_REGION}>
       <div role="status" data-google-status="" style={STATUS}>
+        <RunningWords words={running} />
         {failed ? <Placeholder variant="error" message={message} detail={detail} /> : null}
       </div>
       {failed && onRetry ? <Button label="Try again" icon="retry" tone="ghost" size="sm" block={false} reach onClick={onRetry} /> : null}
@@ -498,7 +522,8 @@ interface RequestHold<T> {
  * The hold every Settings › Google control that asks the host for a change
  * goes through (#4218, #5569): proposing a policy edit, adding or removing a
  * list entry, withdrawing a confirmation, giving a voice confirmation and
- * confirming a disconnect. Its whole lifecycle is here.
+ * confirming a disconnect; and the Google lists' Revoke and End (#5569,
+ * #5584). Its whole lifecycle is here.
  *
  * - **Open** when the component mounts.
  * - **Held from the gesture.** `hold(what, call)` runs `call` only while no
@@ -520,7 +545,8 @@ interface RequestHold<T> {
  * controls are: it stays focusable and says it is unavailable
  * (`aria-disabled`), and the control, or its key, shows the request running
  * on screen ("Withdrawing…"). The component's `RequestScope` says it is busy
- * and announces the running words once.
+ * and announces the running words once; a Google list marks its rows busy
+ * and carries the words in its one status region (`RunningWords`).
  *
  * The hold lives in the component, so a remount starts open: the host's own
  * in-flight props (`pending`, `busy`, `giving`, the running state) hold the

@@ -463,7 +463,8 @@ export function GoogleReadGrantsPanel() {
   if (!sessionId || rows.length === 0) return null;
   return (
     <div className="py-2" data-google-read-grants-panel="" data-verified={view?.verified ? "" : undefined}>
-      <GoogleReadGrantList grants={rows} onEnd={(id) => { void endGoogleReadGrant(root, sessionId, id); }} />
+      {/* The end's own promise: the kit holds every End until it settles, after the host's answer (#5584). */}
+      <GoogleReadGrantList grants={rows} onEnd={(id) => endGoogleReadGrant(root, sessionId, id)} />
     </div>
   );
 }

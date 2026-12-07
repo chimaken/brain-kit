@@ -5,6 +5,7 @@ import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { GoogleApprovalList, type GoogleApprovalListProps } from "../../src/index.js";
 import {
   LONG_LABEL_NAME,
+  announcesRequest,
   blurActive,
   ODYSSEUS,
   PENELOPE,
@@ -167,13 +168,18 @@ export const LongLabelName = meta.story({
 });
 export const LongLabelNameNarrow = LongLabelName.extend({ ...narrow });
 
-/** The second row's revoke is in flight: it reads Revoking…, dims, and stays focusable; one revoke at a time, so every row holds. */
+/**
+ * The second row's revoke is in flight: it reads Revoking…, dims, and stays
+ * focusable; one revoke at a time, so every row holds. The rows are busy, and
+ * the list's status region says Revoking… (#5584).
+ */
 export const Revoking = meta.story({
   ...desktop,
   args: { busy: "appr-voyage" },
   play: async (context) => {
     await looksRight(context, expected({ copy: ["Revoking…"], names: ONE_ACCOUNT_NAMES, lists: [3], groups: [ODYSSEUS] }));
     const list = listIn(context.canvasElement);
+    await announcesRequest(list, "Revoking…");
     const [archive, voyage] = within(list).getAllByRole("button");
     await expect(voyage!.getAttribute("aria-disabled")).toBe("true");
     await expect(voyage!.tabIndex, "a busy row keeps its tab stop").toBe(0);
@@ -381,13 +387,19 @@ export const KeyboardRevoke = meta.story({
     await userEvent.tab();
     await expect(document.activeElement).toBe(row(voyage));
     await expect(getComputedStyle(row(voyage)).borderTopLeftRadius, "a focused middle row stays square").toBe("0px");
+    await announcesRequest(list, null);
     await userEvent.keyboard("{Enter}");
     await expect(context.args.onRevoke).toHaveBeenLastCalledWith("appr-voyage");
     await waitFor(() => expect(row(voyage).getAttribute("aria-disabled")).toBe("true"));
     await expect(document.activeElement, "the busy row keeps focus").toBe(row(voyage));
+    await announcesRequest(list, "Revoking…");
+    // A second press while it runs reaches nothing: one revoke at a time (#5584).
+    await userEvent.keyboard("{Enter}");
+    await expect(context.args.onRevoke, "a press while the revoke runs sends nothing").toHaveBeenCalledTimes(1);
     finishRevoke();
     await waitFor(() => expect(within(list).queryByRole("button", { name: voyage })).toBeNull());
     await expect(document.activeElement, "a middle row's revoke focuses the next row").toBe(row(drafts));
+    await announcesRequest(list, null);
 
     await userEvent.keyboard("{Enter}");
     await expect(context.args.onRevoke).toHaveBeenLastCalledWith("appr-drafts");

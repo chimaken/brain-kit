@@ -204,7 +204,9 @@ export function GoogleAllowancesPanel({ sessionId }: { sessionId: string }) {
         unshown={shown.unshown}
         busy={busy}
         error={error}
-        onRevoke={id => void revoke(id)}
+        // The revoke's own promise: the kit holds every Revoke until it settles, after the
+        // revoke's answer and the read it starts (#5584).
+        onRevoke={revoke}
         onRetry={retry}
       />
     </div>

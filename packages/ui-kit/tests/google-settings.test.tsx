@@ -22,6 +22,8 @@ import { GoogleSettingsSection } from "../src/google/GoogleSettingsSection.js";
 import { GoogleTrainingConfirmations, type GoogleTrainingConfirmationsProps } from "../src/google/GoogleTrainingConfirmations.js";
 import type { GoogleDisconnectChoice, GooglePolicyEdit } from "../src/google/google-settings.js";
 import * as shared from "../src/google/shared.js";
+// What each status region says, and how a screen reader meets it: exposed, and outside any busy subtree.
+import { spoken } from "./_status-region.js";
 
 const saved = new Map<string, PropertyDescriptor | undefined>();
 let win: Window;
@@ -145,15 +147,6 @@ const controlNames = (scope: ParentNode) =>
 const nameOf = (el: Element) => el.getAttribute("aria-label") ?? el.textContent?.trim() ?? "";
 /** Inside a subtree marked busy, whose changes a screen reader may hold back. */
 const inBusy = (el: Element) => el.closest("[aria-busy='true']") !== null;
-/**
- * What `scope`'s status regions say, each with whether a screen reader
- * announces it as it changes, or may hold it back inside a busy subtree.
- * Empty regions say nothing.
- */
-const spoken = (scope: ParentNode) =>
-  $$("[role='status']", scope)
-    .filter((el) => el.textContent !== "")
-    .map((el) => [el.textContent, inBusy(el) ? "held back inside a busy subtree" : "announced"]);
 
 /* ── The request hold ───────────────────────────────────────────────────── */
 

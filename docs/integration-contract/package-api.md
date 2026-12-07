@@ -752,12 +752,18 @@ stories; no tool, wire or payload contract changes here.
   hold, a callback that throws, errors and a remount. The host's `busy`
   holds every row too, for as long as it is set. The row being revoked reads
   Revoking… and dims, and every held row says it is unavailable and stays
-  focusable; the list keeps its one status region for a failed read and
-  draws no other.
+  focusable. Its one status region also announces the revoke (#5584; the
+  lists' status region, below).
 - `GoogleAllowanceList` (`GoogleAllowanceListProps`: `state`, `grants` of
   `{ id, address, actions, remaining, limit, until }`, optional `busy`,
-  `error`, and `onRevoke(id)`) lists a restricted chat's allowances, one row
-  per granting card, with what is left of its budget and when it ends.
+  `error`, and `onRevoke(id): Promise<void>`) lists a restricted chat's
+  allowances, one row per granting card, with what is left of its budget and
+  when it ends. Its Revoke holds as `GoogleApprovalList`'s does (#5584): one
+  gesture calls `onRevoke` once, so a click followed by Enter revokes once,
+  and every Revoke then holds until the promise settles, under the same hold
+  rules. The host's `busy` holds every Revoke too, for as long as it is set.
+  The Revoke being revoked reads Revoking… and its row dims; every held
+  Revoke says it is unavailable, stays focusable and keeps its name.
 - `GoogleStandingAction` is `{ kind: "archive" | "unarchive" | "mark_read" |
   "mark_unread" | "star" | "unstar" | "drafts" }` or `{ kind: "label" |
   "unlabel", labelId, labelName: string | null }`. `GoogleHostTime` is
@@ -778,6 +784,27 @@ again, and an optional `unshown` count of rows the host holds but cannot
 name. While `unshown` is above zero the empty line is never drawn, and a
 notice gives the count. These additions are optional and change no existing
 prop's meaning (additive, minor).
+
+**The lists' status region (#5584).** Each list (`GoogleApprovalList`,
+`GoogleAllowanceList`, and `GoogleReadGrantList` below) keeps one
+`role="status"` region for as long as it is mounted, outside its rows:
+
+- While a revoke or an end runs, its own or the one the host's `busy` or a
+  row's `ending` says runs, the rows are one subtree with `aria-busy`, and
+  the region holds the running words first: Revoking…, or Ending… for read
+  grants. They are visually hidden there; on screen they are drawn on the
+  control that sent the request, whose accessible name does not change.
+- The region also holds what the list draws in it: the failed read's error
+  state (approvals and allowances) or the failed check's notice (read
+  grants), drawn where it always was. When both apply, both are in the
+  region, the running words first; neither replaces the other.
+- With nothing running and nothing failed, the region is empty and takes no
+  space.
+
+`onRevoke` on `GoogleAllowanceList` and `onEnd` on `GoogleReadGrantList`
+returning `Promise<void>` changes two unreleased exports' callback types; a
+host with no request to wait on returns a resolved promise, which holds the
+controls only until it settles (additive to unreleased exports, minor).
 
 ## UI-kit Google settings (additive, 0.46.0, #4218)
 
@@ -1332,10 +1359,19 @@ character shown as its marker.
   `"live" | "ending" | "ended" | "unknown"`.
 - `GoogleReadGrantList` (`GoogleReadGrantListProps`,
   `packages/ui-kit/src/google/GoogleReadGrantList.tsx`): `grants`
-  (`GoogleReadGrant[]`) and optional `onEnd(id)`. `GoogleReadGrant` is `{ id,
-  operation, grantedAt, expiresAt, answeredCount, limit, state? }`, where both
-  times are a `GmailDate` and `state` is `"live" | "ending" | "ended" |
-  "unverified"` (absent means live).
+  (`GoogleReadGrant[]`) and optional `onEnd(id): Promise<void>`.
+  `GoogleReadGrant` is `{ id, operation, grantedAt, expiresAt, answeredCount,
+  limit, state? }`, where both times are a `GmailDate` and `state` is
+  `"live" | "ending" | "ended" | "unverified"` (absent means live). One end
+  at a time (#5584), under the Settings › Google hold rules: one gesture
+  calls `onEnd` once, so a click followed by Enter ends once, and every End
+  then holds until the promise settles, fulfilled or rejected, whatever the
+  host draws meanwhile, a list that no longer names the grant included. A
+  row in `ending` holds every End too, for as long as it is so marked. The
+  End being ended reads Ending…; every held End says it is unavailable, stays
+  focusable and keeps its name. The list's one status region carries Ending…
+  and the failed check's notice ([the lists' status
+  region](#ui-kit-google-approval-lists-additive-0460-4212)).
 - `GoogleUnreadableApprovalCard` (`GoogleUnreadableApprovalCardProps`,
   `packages/ui-kit/src/google/GoogleUnreadableApprovalCard.tsx`): the card for
   a `google` request the client reads as neither a read nor a mail write

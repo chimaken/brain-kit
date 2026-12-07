@@ -2024,7 +2024,7 @@ signatures (every public export and the types it is made of)
         unshown?: number;
         busy?: string | null;
         error?: string | null;
-        onRevoke(id: string): void;
+        onRevoke(id: string): Promise<void>;
         onRetry?: () => void;
     }
   GoogleApprovalList (packages/ui-kit/src/google/GoogleApprovalList.tsx)
@@ -2324,7 +2324,7 @@ signatures (every public export and the types it is made of)
   GoogleReadGrantListProps (packages/ui-kit/src/google/GoogleReadGrantList.tsx)
     export interface GoogleReadGrantListProps {
         grants: readonly GoogleReadGrant[];
-        onEnd?: (id: string) => void;
+        onEnd?: (id: string) => Promise<void>;
     }
   GoogleReadGrantState (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
     export type GoogleReadGrantState = "live" | "ending" | "ended" | "unknown";
