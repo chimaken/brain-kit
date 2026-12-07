@@ -424,6 +424,25 @@ test("google WebSocket archive enforces items_per_call and reversible_per_turn",
   expect(writesOf(f).map(request => request.params.arguments?.messageId)).toEqual([HALL, SWINE]);
 }, 60_000);
 
+// G2: journal is kept from google, and an earlier turn of this conversation showed it (#5519).
+const ROUTED_AWAY = "providers: [{ paths: [journal/**], allow: [anthropic] }]\n";
+const showedJournal = (app: App) => { app.db.query("INSERT INTO session_provider_exposure (turn_id, session_id, recipient, visible, hidden, recorded_at) VALUES (?, ?, ?, ?, ?, ?)")
+  .run("turn-earlier", SESSION, "anthropic", '["journal"]', "[]", Date.now()); };
+
+for (const backend of ["claude", "pi"] as const) test(`google ${backend} WebSocket archive in a conversation routed away from Google sends Google nothing, its pre-read included (#5519)`, async () => {
+  const f = await hosted(backend, { concrete: true, googlePolicy: ROUTED_AWAY, prepare: showedJournal, mcp: archiveMail(), script: async bridge => bridge.google!(ARCHIVE_HALL) });
+  expect(f.result, "MCP_ROUTED_AWAY_REFUSED").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "recipient_restricted" } });
+  expect(f.fake.requests, "MCP_ROUTED_AWAY_NOTHING_SENT").toEqual([]);
+  expect(f.cards, "MCP_ROUTED_AWAY_NO_CARD").toEqual([]);
+}, 60_000);
+
+test("google WebSocket archive the policy denies sends Google nothing, its pre-read included (#5519)", async () => {
+  const f = await hosted("pi", { concrete: true, googlePolicy: "  operations: { gmail.modify: deny }\n", mcp: archiveMail(), script: async bridge => bridge.google!(ARCHIVE_HALL) });
+  expect(f.result, "MCP_DENIED_REFUSED").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "operation_denied" } });
+  expect(f.fake.requests, "MCP_DENIED_NOTHING_SENT").toEqual([]);
+  expect(f.cards, "MCP_DENIED_NO_CARD").toEqual([]);
+}, 60_000);
+
 /** Google asks to confirm the label update (#4211 scope 6), with dialog text the model must never see. */
 const CONFIRMING = (extra: Record<string, Step | Step[]> = {}) => archiveMail({ [`update_message_labels ${HALL}`]: [{ result: prompt() },
   { data: { messageId: HALL, labelIds: ["CATEGORY_PERSONAL"] } }], ...extra });

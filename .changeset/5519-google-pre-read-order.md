@@ -1,0 +1,6 @@
+---
+"@schlessera/brain-common": patch
+"@schlessera/brain-ui-server": patch
+---
+
+A Gmail write's pre-reads now reach Google only after every check they cannot change (#5519). Before the first pre-read, and again before a card's re-preparation reads, the host now refuses, after the owner check it already made there, on posture (an autonomous turn, a voice turn that would need a card, a turn with no approval surface), on a policy `deny` that applies whatever the computed class, and on routing, so a modify's message ids, an update's draft id or a reply's source id are no longer sent to Google first. A write that reads its target before its card (a modify, a trash, a send, a draft update, a reply or a forward) is refused `recipient_restricted` or `recipient_unproven` in a conversation routed away from Google whether or not it needs a card, with a message saying it reads its target first; a plain draft create still reaches its card. The checks that need the pre-reads' facts (hidden labels, recipients, limits, a draft update's class) still run after them, and the decision after preparation and the routing read before recording stay. The refusal codes and reasons are unchanged. The common decision module adds `decideGoogleCallBeforePreReads` to its internal Google entry point.

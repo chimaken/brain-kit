@@ -11766,6 +11766,8 @@ signatures (every public export and the types it is made of)
             kind: z.ZodLiteral<"grant">;
         }, z.core.$strict>, z.ZodObject<{
             kind: z.ZodLiteral<"search">;
+        }, z.core.$strict>, z.ZodObject<{
+            kind: z.ZodLiteral<"write">;
         }, z.core.$strict>], "kind">;
         approval: z.ZodObject<{
             arguments: z.ZodObject<{

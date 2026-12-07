@@ -18,8 +18,10 @@
  *    A modify, a draft save, a send or a trash enters the write engine (`./write-engine.ts`),
  *    whose factories (`./gmail-writes.ts`) pre-read and write through this
  *    host's MCP client: a pre-read Google asks approval for is answered as any
- *    read is, and Google's confirmation of a write is answered only from the
- *    call's own approved card (#4211 scope 6).
+ *    read is, its repeat in the re-preparation after the card and the
+ *    read-back of a draft the call wrote are answered for the write
+ *    (`GoogleWriteReads`, #5517), and Google's confirmation of a write is
+ *    answered only from the call's own approved card (#4211 scope 6).
  * 3. The gate: the decision function with every host fact except the
  *    targets' labels, which only the read itself can give: availability
  *    (owner only, an enabled block naming an account, Gmail listed), input,
@@ -60,7 +62,7 @@
 import { createGoogleWriteEngine, type GoogleWriteTurn, type GoogleWriteOptions } from "./write-engine.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
-import { createGoogleReadApprovals, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage } from "./read-approvals.js";
+import { createGoogleReadApprovals, googleWriteReads, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage, type GoogleWriteReads } from "./read-approvals.js";
 import { createItemGaps, itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
 import { randomBytes } from "node:crypto";
 import { readGoogleGeneration } from "@schlessera/brain-common/internal/google-token";
@@ -275,7 +277,9 @@ function cut(text: string, max: number): string {
 interface GoogleConnection { identity: string; generation: string | symbol }
 const sameConnection = (a: GoogleConnection | null, b: GoogleConnection): boolean =>
   a?.identity === b.identity && a.generation === b.generation;
-type GoogleCallContext = { turn?: GoogleToolsTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen };
+type GoogleCallContext = { turn?: GoogleToolsTurn; audit: GoogleReadApprovalAudit[]; omitted?: GoogleCallAudit["omitted"]; seen?: GoogleMailSeen;
+  /** A write call's own reads (#5517). */
+  write?: GoogleWriteReads };
 
 export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleToolsHost {
   const now = options.now ?? Date.now;
@@ -349,7 +353,16 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         }
         return answer;
       },
-      write: (tool, input, signal, hooks) => client.write(tool, input, signal, hooks),
+      async write(tool, input, signal, hooks) {
+        const answer = await client.write(tool, input, signal, hooks);
+        // The draft a write call's own request created or updated: its read-back is that call's to answer (#5517).
+        const reads = approvalScope.getStore()?.write;
+        if (reads && answer.ok && (tool === "create_draft" || tool === "update_draft")) {
+          const id = (answer.value as { id?: unknown }).id;
+          if (typeof id === "string") reads.written.add(id);
+        }
+        return answer;
+      },
     };
   }
 
@@ -407,7 +420,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           // Google's read approval (#4207): the owner's card, a session grant, or the search the read belongs to.
           approve: (request, signal) => {
             const scope = approvalScope.getStore();
-            return approvals.approve(request, scope?.turn, scope?.audit ?? [], signal);
+            return approvals.approve(request, scope?.turn, scope?.audit ?? [], signal, scope?.write);
           } }));
         cached = { generation, transport };
         clients.clear();
@@ -447,9 +460,14 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   async function run(turn: GoogleToolsTurn, name: string, parsed: ReturnType<typeof parseGoogleToolCall>, audit: Partial<GoogleCallAudit>): Promise<GoogleToolResult> {
       if (!parsed.ok) return refusal(isGmailToolName(name) ? name : GMAIL_TOOL_NAMES.search, parsed.error);
       const tool = parsed.call.tool;
-      if (!isGmailReadToolName(tool)) return write
-        ? write(turn, { tool, input: parsed.call.input } as Parameters<typeof write>[1], parsed.call.operation as Parameters<typeof write>[2], audit)
-        : refusal(tool, WRITES_UNAVAILABLE);
+      if (!isGmailReadToolName(tool)) {
+        if (!write) return refusal(tool, WRITES_UNAVAILABLE);
+        // The call's own reads, kept with its approval scope: the engine moves them through its phases (#5517).
+        const reads = googleWriteReads();
+        const scope = approvalScope.getStore();
+        if (scope) scope.write = reads;
+        return write(turn, { tool, input: parsed.call.input } as Parameters<typeof write>[1], parsed.call.operation as Parameters<typeof write>[2], audit, reads);
+      }
       const { operation, input } = parsed.call;
       try {
         // Clear invalid grants even when this call is refused before transport.

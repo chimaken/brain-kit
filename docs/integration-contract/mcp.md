@@ -2068,7 +2068,15 @@ requests; a policy-hash change, a credential or account change and the loss of
 the principal's authority void it. It survives taint and answers voice reads.
 A search's own `get_thread` requests are answered `ALLOW_ONCE` without a card,
 because the search already ran; a model's `gmail.thread.get` still needs its
-own card or grant. Each request answered without a card records and emits one
+own card or grant. A Gmail write's own reads are answered the same way
+(#5517): its first preparation's reads need the owner's card or a grant, and
+afterwards the host answers `ALLOW_ONCE` for the write, in its re-preparation
+after the card, to a read that repeats one the first preparation had answered
+`ALLOW_ONCE` (the same operation, tool and arguments, under the same
+credential), and after its dispatch, to the read-back of the draft its own
+request created or updated. Any other read, one from another call and one
+after the call ended still go to the owner. Each answer passes the live checks
+a search's does. Each request answered without a card records and emits one
 session-only `google_read_answered` item. The display-only message-body route
 still sends Google no answer. A thread or message read's card names its mail
 from the subject, sender display name and date that the session's own
@@ -2081,7 +2089,7 @@ fetched to name it, and nothing of it enters a result
 `google_call` ([governance events](../http-api.md)) with the tool, the
 operation, the view of a returned result, the outcome and a refusal's code and
 reason. Optional `approvals` entries carry only `tool`, `answeredBy`
-(`card`, `grant`, `search` or `none`), `choice` (the value sent or null) and a
+(`card`, `grant`, `search`, `write` or `none`), `choice` (the value sent or null) and a
 host-owned `reason` (or null). Optional `confirmations` entries (#4213), at
 most 26, record Google's confirmations of the call's writes, metadata only:
 `tool`, the `choices` Google offered, `answeredBy` (`card` only once Allow once
@@ -2254,7 +2262,15 @@ receipt; a changed input cannot borrow its identity or approval.
 `create`, `reply` or `update`, run over Google's Gmail MCP write tools inside
 the #4211 write engine: the account's write lock, the decision, a card where
 one is needed, the decision and inverse recorded before Google is called, and
-a final admission immediately before each call. Names and inputs are
+a final admission immediately before each call. Before the first pre-read,
+and again before a card's re-preparation reads, the engine refuses what no
+pre-read can change: the owner, posture, a `deny` mode or override that
+applies whatever the computed class, and routing (#5519). A write that reads
+its target first (a modify, a trash, a send, an update, a reply or a forward)
+is refused `recipient_restricted` or `recipient_unproven` whether or not it
+needs a card, since its pre-read would send Google that target's id; a plain
+draft create reads nothing first, so its card still gates it. Hidden labels,
+recipients and limits are decided after the pre-reads. Names and inputs are
 unchanged on Claude and pi. The write tools' live shapes are NOT-CHECKED until
 a disposable account exists; inputs and results follow Google's public
 reference.

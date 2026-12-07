@@ -29,6 +29,11 @@
  *
  * Steps 12 and 13 (record, execute, provenance) belong to the host.
  *
+ * Step 3 also orders the host's own requests: before the first pre-read, the
+ * host asks `decideGoogleCallBeforePreReads` for the refusals no pre-read can
+ * change (the owner, posture, a `deny` that applies whatever the class, and
+ * routing), so they send Google nothing.
+ *
  * Every fact the host omits, or supplies in a shape this function does not
  * read, counts against the call: an unknown taint is tainted, an unknown
  * count stops standing admission, unknown recipients or target labels
@@ -248,11 +253,20 @@ const STEP: Record<GoogleRefusalCause, GoogleDecisionStep> = {
   recipient_restricted: 10, recipient_unproven: 10,
 };
 
-function refused(cause: GoogleRefusalCause, detail: GoogleDecisionDetail): GoogleDecision {
-  const { code, message } = REFUSALS[cause];
+/**
+ * What a routing refusal answers for a call refused before the pre-read it
+ * would make first, which a card could not gate: the same reason, saying why
+ * no card was shown (plan §6 step 3, #5519).
+ */
+const PRE_READ_ROUTING: Record<"recipient_restricted" | "recipient_unproven", string> = {
+  recipient_restricted: "This change reads its target from Google before it can be shown for approval, and this conversation has shown content the governance policy keeps from Google, so Google was sent nothing.",
+  recipient_unproven: "This change reads its target from Google before it can be shown for approval, and the host could not establish that this conversation's content may go to Google, so Google was sent nothing.",
+};
+
+function refused(cause: GoogleRefusalCause, detail: GoogleDecisionDetail, message = REFUSALS[cause].message(detail)): GoogleDecision {
   // A hidden target reads as a plain miss: no reason names why.
   const reason = cause === "hidden_label" ? null : cause;
-  return { ...detail, outcome: "refused", step: STEP[cause], cause, error: { code, reason, message: message(detail) } };
+  return { ...detail, outcome: "refused", step: STEP[cause], cause, error: { code: REFUSALS[cause].code, reason, message } };
 }
 
 // ------------------------------------------------------------------ fact readers
@@ -337,13 +351,52 @@ function covered<T extends GoogleStandingApproval>(records: unknown, operation: 
 export function decideGoogleCall(policy: GooglePolicy | null | undefined, call: GoogleDecisionCall, facts: GoogleDecisionFacts): GoogleDecision {
   const detail: GoogleDecisionDetail = { operation: null, effect: "irreversible", mode: null, mode_source: null, items: null, entities: [], tainted: true };
   try {
-    return decide(policy, call, facts ?? ({} as GoogleDecisionFacts), detail);
+    return decide(policy, call, facts ?? ({} as GoogleDecisionFacts), detail, false);
   } catch {
     return refused("decision_error", detail);
   }
 }
 
-function decide(policy: GooglePolicy | null | undefined, call: GoogleDecisionCall, facts: GoogleDecisionFacts, detail: GoogleDecisionDetail): GoogleDecision {
+/**
+ * What refuses a call before its pre-reads, whatever they find (plan §6 step
+ * 3, #5519): the host asks this before the first Google request a call's
+ * preparation makes, so a refusal the pre-reads' facts cannot change sends
+ * Google nothing, not even an id. Null when only the pre-reads can decide.
+ *
+ * - Steps 1 and 2 as in {@link decideGoogleCall}.
+ * - Step 5: a `deny` mode or override refuses when it applies whatever the
+ *   computed class: at the operation's base class, which no fact lowers, and
+ *   at the class every missing fact escalates to. A call's class is one of
+ *   those two.
+ * - Steps 6 and 7 need the pre-reads' facts and do not run: the targets'
+ *   labels, a send's recipients and a thread's message count. A thread
+ *   target counts as the fewest messages it can act on, its own ids.
+ * - Steps 8 to 10 decide with the facts most favourable to the call, its
+ *   base class and those fewest items, so a call refused here (posture, or
+ *   routing once standing admission applies) is refused under any facts.
+ * - A call that reads a target before its card (a modify, a trash, a send,
+ *   a draft update, a reply, a forward) sends Google that target's id, which
+ *   no card can gate: routing refuses it whether or not it needs a card. A
+ *   plain draft create reads nothing first, so its card still gates it.
+ *
+ * The facts the pre-reads give (`items`, `recipients`, `self_addresses`,
+ * `target_label_ids`) and any classification facts are not read.
+ */
+export function decideGoogleCallBeforePreReads(policy: GooglePolicy | null | undefined, call: Pick<GoogleDecisionCall, "operation" | "input">,
+  facts: GoogleDecisionFacts): Extract<GoogleDecision, { outcome: "refused" }> | null {
+  const detail: GoogleDecisionDetail = { operation: null, effect: "irreversible", mode: null, mode_source: null, items: null, entities: [], tainted: true };
+  let decision: GoogleDecision;
+  try {
+    decision = decide(policy, { operation: call.operation, input: call.input }, facts ?? ({} as GoogleDecisionFacts), detail, true);
+  } catch {
+    decision = refused("decision_error", detail);
+  }
+  return decision.outcome === "refused" ? decision : null;
+}
+
+/** `beforePreReads`: decide only what the pre-reads cannot change ({@link decideGoogleCallBeforePreReads}). */
+function decide(policy: GooglePolicy | null | undefined, call: GoogleDecisionCall, facts: GoogleDecisionFacts, detail: GoogleDecisionDetail,
+  beforePreReads: boolean): GoogleDecision {
   const posture = facts.posture;
   const standalone = posture === "standalone";
   // A standalone call has no session, so no taint; in a session, unknown taint is tainted.
@@ -369,7 +422,8 @@ function decide(policy: GooglePolicy | null | undefined, call: GoogleDecisionCal
   const input = parsed.data as Record<string, unknown>;
   if (googleOperationOf(spec.tool, input as never) !== operation) return refused("operation_mismatch", detail);
   detail.entities = entitiesOf(operation, input);
-  detail.items = itemsOf(operation, input, facts.items);
+  // Before the pre-reads, a thread target counts as its own ids: the fewest messages it can act on.
+  detail.items = itemsOf(operation, input, beforePreReads ? 0 : facts.items);
 
   // 4. Effect. A standalone call has no snapshot store, so no host fact may
   // relax an escalation there (a draft update escalates, plan §10). A class
@@ -377,25 +431,30 @@ function decide(policy: GooglePolicy | null | undefined, call: GoogleDecisionCal
   let effect = classifyGoogleCall(operation, call.input, standalone ? {} : call.facts ?? {});
   if (call.effect !== undefined) effect = escalateGoogleEffect(effect, oneOf(GOOGLE_EFFECT_CLASSES, call.effect) ? call.effect : "irreversible");
   detail.effect = effect;
+  // Before the pre-reads, every missing fact escalated `effect`; the facts may
+  // still prove the base class, which no fact lowers. Standalone relaxes nothing.
+  const favourable = beforePreReads && !standalone ? spec.base : effect;
 
   // 5. Mode: the override or the class mode, capped by the computed class. Deny refuses before any card.
   const { mode, source } = effectiveGoogleMode(policy, operation, effect);
   detail.mode = mode;
   detail.mode_source = source;
-  if (mode === "deny") return refused(source === "operation" ? "operation_denied" : "class_denied", detail);
+  const favourableMode = favourable === effect ? mode : effectiveGoogleMode(policy, operation, favourable).mode;
+  if (mode === "deny" && favourableMode === "deny") return refused(source === "operation" ? "operation_denied" : "class_denied", detail);
   // A terminal never shows a card, so it never runs an irreversible call: that
   // is step 9's refusal, made here, before any step that needs a pre-read
   // (a send's recipients, a thread's message count). Nothing is read or sent (#4214).
   if (standalone && effect === "irreversible") return refused("standalone_irreversible", detail);
 
   // 6. Entities. Hidden labels first, so nothing about a hidden target
-  // (its recipients included) is revealed before it reads as missing.
+  // (its recipients included) is revealed before it reads as missing. Only
+  // the pre-reads can give them.
   const hidden = policy.gmail.hidden_labels;
-  if (hidden.length > 0 && hasTarget(operation, input)) {
+  if (!beforePreReads && hidden.length > 0 && hasTarget(operation, input)) {
     if (!isStrings(facts.target_label_ids)) return refused("target_labels_unknown", detail);
     if (facts.target_label_ids.some(label => hidden.includes(label))) return refused("hidden_label", detail);
   }
-  if (operation === "gmail.draft.send") {
+  if (!beforePreReads && operation === "gmail.draft.send") {
     const recipients = facts.recipients;
     if (!isStrings(recipients)) return refused("recipients_unknown", detail);
     // An empty allow-list opens nothing.
@@ -410,23 +469,24 @@ function decide(policy: GooglePolicy | null | undefined, call: GoogleDecisionCal
   // 7. Limits. Ids above items_per_call refuse; card-less reversible items
   // above reversible_per_turn stop standing admission, so the call asks.
   const items = detail.items;
-  if (ID_OPERATIONS.has(operation)) {
+  if (!beforePreReads && ID_OPERATIONS.has(operation)) {
     if (items === null) return refused("item_count_unknown", detail);
     if (items > policy.limits.items_per_call) return refused("items_per_call", detail);
   }
   const used = facts.turn_reversible_items;
   const withinTurn = items !== null && isCount(used) && used + items <= policy.limits.reversible_per_turn;
 
-  // 8. Standing admission. Reads run on their mode; irreversible calls always ask.
+  // 8. Standing admission. Reads run on their mode; irreversible calls always
+  // ask. Before the pre-reads, at the class most favourable to the call.
   let admission: GoogleAdmission | null = null;
   let cardCause: GoogleCardCause = "irreversible";
-  if (effect === "read") {
+  if (favourable === "read") {
     admission = "policy";
-  } else if (effect === "reversible") {
+  } else if (favourable === "reversible") {
     if (!withinTurn) cardCause = "turn_limit";
     else if (standalone) {
       // No session: no taint, no remembered approval, no allowance; only the standalone key with mode allow.
-      if (mode === "allow" && policy.standalone.reversible === "allow") admission = "policy";
+      if (favourableMode === "allow" && policy.standalone.reversible === "allow") admission = "policy";
       else cardCause = "mode_ask";
     } else if (detail.tainted) {
       // G6: policy allow and remembered approvals do not apply; only a session allowance with room for these items.
@@ -434,7 +494,7 @@ function decide(policy: GooglePolicy | null | undefined, call: GoogleDecisionCal
         isCount(record.remaining_items, GOOGLE_SESSION_ALLOWANCE_LIMITS.items) && items !== null && record.remaining_items >= items;
       if (covered(facts.session_allowances, operation, detail.entities, room)) admission = "session_allowance";
       else cardCause = "tainted";
-    } else if (mode === "allow") {
+    } else if (favourableMode === "allow") {
       admission = "policy";
     } else if (covered(facts.remembered_approvals, operation, detail.entities, () => true)) {
       admission = "remembered_approval";
@@ -470,6 +530,12 @@ function decide(policy: GooglePolicy | null | undefined, call: GoogleDecisionCal
     if (facts.routing === "recipient_restricted") return refused("recipient_restricted", detail);
     if (facts.routing !== "allowed") return refused("recipient_unproven", detail);
     return { ...detail, outcome: "admitted", admission };
+  }
+  // A call that reads its target before its card sends Google that target's id
+  // first, which the card cannot gate (step 3).
+  if (beforePreReads && hasTarget(operation, input) && facts.routing !== "allowed") {
+    const cause = facts.routing === "recipient_restricted" ? "recipient_restricted" : "recipient_unproven";
+    return refused(cause, detail, PRE_READ_ROUTING[cause]);
   }
 
   // 11. The card. A reversible card offers one standing choice for its

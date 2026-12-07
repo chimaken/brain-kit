@@ -232,6 +232,7 @@ export "./internal/google-operations" (./src/google/index.ts)
   contentGmailSearch
   contentGmailThread
   decideGoogleCall
+  decideGoogleCallBeforePreReads
   effectiveGoogleMode
   escalateGoogleEffect
   escapeGmailLabelName

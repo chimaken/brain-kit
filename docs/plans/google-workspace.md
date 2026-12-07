@@ -146,7 +146,8 @@ grants authority nor guarantees every effect can be undone).
   │ ui-server  google/host.ts                                 │
   │  1 availability: owner, policy, account, catalog check    │
   │  2 strict input (common schemas)                          │
-  │  3 host pre-reads (draft, event, labels)                  │
+  │  3 owner, posture, fact-free deny, routing; then host     │
+  │    pre-reads (draft, event, labels)                       │
   │  4 classify effect (common, pure)                         │
   │  5 decide (common, pure): mode → entities → limits →      │
   │    hidden labels → standing admission → card need →       │
@@ -414,7 +415,13 @@ in common; the host supplies what only it knows.
    computed class) and G2 routing (step 10). The checks that depend on those
    facts run after the authorised pre-read. A pre-read Google asks approval for
    is answered as any read is (§6): on the owner's read card, or under a session
-   grant for its operation.
+   grant for its operation. The call's own later reads are answered for the
+   write with Allow once and no card (#5517): in the re-preparation after its
+   card, a read that repeats one the first preparation had answered (the same
+   tool and target ids, under the same account), and the post-write read-back
+   of a draft the call just created or updated, whose content its card or
+   admission covered. Each is shown as an answered line, as a search's own
+   thread reads are.
 4. **Effect.** Base class, then escalations.
 5. **Mode.** The operation override if there is one, else the class mode,
    capped by the computed class (§5). `deny` refuses before any card and is

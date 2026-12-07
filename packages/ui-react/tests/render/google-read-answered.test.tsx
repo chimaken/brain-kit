@@ -181,6 +181,23 @@ describe("answered Google reads in the open chat (#5215)", () => {
     } finally { page.done(); }
   });
 
+  test("a read a change answered for itself (#5517) is the change's line: its own words, and no end", async () => {
+    const { root } = pageRoot(() => Response.json({ grants: LIVE }));
+    const page = openChat(root);
+    try {
+      page.say("t1", "Archiving the loom thread.");
+      page.answered(record("w1", "t1", AT + 1, "The loom, again", { kind: "write" }));
+      await act(flushPromises);
+      const [line] = page.lines();
+      expect(line!.dataset.answeredBy, "WRITE_LINE_NAMES_THE_CHANGE").toBe("write");
+      expect(line!.querySelector("[data-google-answered-summary]")!.textContent, "WRITE_LINE_WORDS")
+        .toBe("Google asked to read a thread: allowed with the change · Read the thread The loom, again · Penelope · 12 Jul");
+      expect(line!.querySelectorAll("[data-bk-button]"), "WRITE_LINE_NO_END").toHaveLength(0);
+      fireEvent.click(line!.querySelector<HTMLElement>("[data-google-answered-toggle]")!);
+      expect(line!.querySelector("[data-google-answered-why]")!.textContent, "WRITE_LINE_WHY").toBe("Brain answered Allow once for you: these reads belong to a change you allowed.");
+    } finally { page.done(); }
+  });
+
   test("records never share a line by inference: two calls in one turn, and two grants, are separate lines", async () => {
     const { root } = pageRoot(() => Response.json({ grants: LIVE }));
     const page = openChat(root);
