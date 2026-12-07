@@ -633,8 +633,16 @@ wrapper (`BRAIN_UI_EXEC_WRAPPER`) or a module repository's host mirror
 (`BRAIN_UI_MODULE_REPOSITORIES`), resolves there; its cause names the setting
 and the home, never the path. The check runs at every launch, as the path
 resolves then; only that launch refuses, and correcting the setting clears it
-(`googleHomeRead`, `packages/ui-server/src/brain/host-boundary.ts`). The Git
-transport uses an explicit mount list without the host root or complete
+(`googleHomeRead`, `packages/ui-server/src/brain/host-boundary.ts`). Agent
+workers bind the exec wrapper, and the pi worker the exec killer
+(`BRAIN_UI_EXEC_KILLER`) too, as read-only files, so an agent turn whose
+wrapper or killer resolves there is refused the same way, before the backend
+starts it; the host checks the helpers where it hands them to the backends
+(`refuseGoogleHomeExecHelpers`, `packages/ui-server/src/agent/backend.ts`).
+A hosted sync binds its mirror, which the host keeps in the UI database's
+directory, so a sync run whose mirror is one of those homes is refused before
+it binds anything (`syncMirror`, `packages/ui-server/src/brain/host-boundary.ts`).
+The Git transport uses an explicit mount list without the host root or complete
 `HOME`; its read paths remain excluded from valid Google-home locations.
 
 An owned installed runtime may also live beneath `/tmp` (#1844/#1901).

@@ -364,9 +364,10 @@ const real = (path: string) => {
  * (`runtimeMaskOverlays`, `packages/host-runtime/src/server/worker-launcher.ts`),
  * so a read path that is a home, or lies inside one, puts the home's token
  * file in view. The path is resolved as the launcher resolves what it binds:
- * Bun's realpathSync, which collapses `link/..` lexically.
+ * Bun's realpathSync, which collapses `link/..` lexically. The agent backend
+ * registry asks it of the exec helpers every agent worker binds (#5540).
  */
-function googleHomeRead(
+export function googleHomeRead(
   path: string,
   homes: readonly GoogleMaskedHome[],
 ): GoogleMaskedHome | undefined {
@@ -801,6 +802,25 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
   ];
   const serverMaskPaths = options.serverMaskPaths ?? [];
   const googleHomes = options.googleHomes ?? [];
+  /**
+   * This brain's sync mirror, for a sync run about to bind it (#5540). A sync
+   * binds the mirror read-only, and its `objects` and `refs` writable, after
+   * `command` has checked the operator's read paths (`runMirrorSync`,
+   * `packages/ui-server/src/brain/sync-mirror.ts`). The mirror lies in the UI
+   * database's directory, where a masked Google home may lie too; a mirror
+   * that is one, or lies inside one, refuses this sync run before it binds
+   * anything, checked as it resolves now. The mirror stays where it is.
+   */
+  const syncMirror = (): string => {
+    mirror ??= syncMirrorPath(brain, options.dbPath);
+    const home = googleHomeRead(mirror, googleHomes);
+    if (home)
+      throw new Error(
+        `The host sync mirror, which the host keeps in the UI database's directory (DB_PATH), is ${home.name}, or a path inside it: ` +
+          "a sync worker would see its token file, so nothing ran. Keep every Google home out of the UI database's directory.",
+      );
+    return mirror;
+  };
   // Every launch for this brain is qualified against the same layout, resolved per launch (#4301).
   const stateLayout = {
     brainPath: brain,
@@ -1410,7 +1430,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
                     folderPaths: hold?.folderPaths,
                     command: command(execution),
                     transportEnv: execution.env,
-                    mirror: (mirror ??= syncMirrorPath(brain, options.dbPath)),
+                    mirror: syncMirror(),
                     ...(execution.onPolicyChange
                       ? { onPolicyChange: execution.onPolicyChange }
                       : {}),
@@ -1616,7 +1636,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
           // preparation; attaching a listener alone would miss that event.
           execution.signal?.throwIfAborted();
           const selectedCommand = command(execution);
-          const selectedMirror = (mirror ??= syncMirrorPath(brain, options.dbPath));
+          const selectedMirror = syncMirror();
           const abort = new AbortController();
           const stdout = syncOutput();
           const stderr = syncOutput();

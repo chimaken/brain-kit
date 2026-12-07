@@ -762,6 +762,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     options.registry ??
     createBackendRegistry({
       exec: config.exec,
+      // Named, so a turn whose exec wrapper or killer is one of them refuses (#5540).
+      googleHomes: googleMasks.homes,
       maintenance: boundary.maintenance,
       versionRequirements: backendRequirements,
       unavailableBackends,
