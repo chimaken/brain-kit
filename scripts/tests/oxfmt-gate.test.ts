@@ -554,22 +554,47 @@ test("a directory link to a separate fixture tree protects enrolled source bytes
   const corpus = mkdtempSync(join(tmpdir(), "odysseus-fixtures-"));
   dirs.push(corpus);
   const source = "packages/core/src/ithaca.ts";
+  const independent = "packages/core/src/troy.ts";
   const alias = "packages/core/test-data";
   const input = "export const   port='Ithaca';\n";
   writeFileSync(join(dir, source), input);
+  writeFileSync(join(dir, independent), "export const   port='Troy';\n");
   mkdirSync(join(corpus, "fixtures"));
   symlinkSync(join(dir, source), join(corpus, "fixtures/ithaca.ts"), "file");
   symlinkSync(corpus, join(dir, alias), "dir");
-  git(dir, ["add", "--", source, alias]);
+  git(dir, ["add", "--", source, independent, alias]);
 
   const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
   expect(
     { status, contents: readFileSync(join(dir, alias, "fixtures/ithaca.ts"), "utf8") },
     "EXTERNAL_FIXTURE_ALIAS_INTACT",
   ).toEqual({ status: 1, contents: input });
+  expect(
+    readFileSync(join(dir, independent), "utf8"),
+    "INDEPENDENT_SOURCE_FORMATTED_NEXT_TO_EXTERNAL_FIXTURE",
+  ).toBe('export const port = "Troy";\n');
   rmSync(join(dir, alias));
   expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] })).toBe(0);
   expect(readFileSync(join(dir, source), "utf8")).toBe('export const port = "Ithaca";\n');
+});
+
+test("an empty linked directory permits formatting independent sources", () => {
+  const dir = fixtureRepo();
+  const empty = mkdtempSync(join(tmpdir(), "odysseus-empty-voyage-"));
+  dirs.push(empty);
+  const source = "packages/core/src/ithaca.ts";
+  const alias = "packages/core/voyage";
+  writeFileSync(join(dir, source), "export const   port='Ithaca';\n");
+  writeFileSync(join(dir, ".gitignore"), `/${alias}\n`);
+  symlinkSync(empty, join(dir, alias), "dir");
+  git(dir, ["add", "--", source]);
+  expect(git(dir, ["check-ignore", "--", alias], { trim: true })).toBe(alias);
+
+  const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+  expect(
+    { status, contents: readFileSync(join(dir, source), "utf8") },
+    "EMPTY_LINKED_DIRECTORY_PERMITS_FORMATTING",
+  ).toEqual({ status: 0, contents: 'export const port = "Ithaca";\n' });
 });
 
 test("an unsearchable fixture directory protects its linked source", () => {

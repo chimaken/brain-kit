@@ -206,47 +206,31 @@ function realpathIfResolved(path: string): string | undefined {
 
 function reverseAliasCandidates(root: string): string[] {
   const paths = new Set(listTree(root, { includeLinks: () => true }));
-  const rootPrefix = root.endsWith(sep) ? root : `${root}${sep}`;
-  const inCheckout = (target: string): boolean => target === root || target.startsWith(rootPrefix);
-  const fixtures: string[] = [];
-  const directories = [""];
-  while (directories.length > 0) {
-    const directory = directories.pop()!;
-    for (const entry of readdirSync(join(root, directory), { withFileTypes: true })) {
+  const pending = [{ directory: "", resolved: root, inFixture: false }];
+  const seenDirectories = new Set<string>();
+  const seenFixtures = new Set<string>();
+  // A directory can be reached through both an ordinary path and a fixture
+  // path. Read its entries once for each view to bound directory cycles.
+  while (pending.length > 0) {
+    const { directory, resolved, inFixture } = pending.pop()!;
+    const seen = inFixture ? seenFixtures : seenDirectories;
+    if (seen.has(resolved)) continue;
+    seen.add(resolved);
+    for (const entry of readdirSync(resolved, { withFileTypes: true })) {
       if (entry.name === ".git") continue;
       const file = join(directory, entry.name);
-      if (entry.name === "fixtures") {
-        fixtures.push(file);
-      } else if (entry.isDirectory()) {
-        directories.push(file);
+      const fixture = inFixture || entry.name === "fixtures";
+      if (fixture) paths.add(file);
+      const path = join(resolved, entry.name);
+      if (entry.isDirectory()) {
+        pending.push({ directory: file, resolved: path, inFixture: fixture });
       } else if (entry.isSymbolicLink()) {
-        const target = realpathIfResolved(join(root, file));
-        if (
-          target &&
-          !inCheckout(target) &&
-          lstatSync(target, { throwIfNoEntry: false })?.isDirectory()
-        ) {
-          // A directory alias can expose fixtures even when its name differs.
-          throw new Error(`${file} resolves to a directory outside the checkout`);
+        const target = realpathIfResolved(path);
+        if (target && lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) {
+          pending.push({ directory: file, resolved: target, inFixture: fixture });
         }
       }
     }
-  }
-
-  // Follow directory aliases beneath fixture roots in the checkout. Visiting
-  // each real directory once finds indirect fixture links and bounds cycles.
-  const visited = new Set<string>();
-  while (fixtures.length > 0) {
-    const file = fixtures.pop()!;
-    paths.add(file);
-    const target = realpathIfResolved(join(root, file));
-    if (!target || visited.has(target)) continue;
-    if (!lstatSync(target, { throwIfNoEntry: false })?.isDirectory()) continue;
-    if (!inCheckout(target)) {
-      throw new Error(`${file} resolves to a fixture directory outside the checkout`);
-    }
-    visited.add(target);
-    for (const child of readdirSync(target)) fixtures.push(join(file, child));
   }
   return [...paths].sort();
 }
