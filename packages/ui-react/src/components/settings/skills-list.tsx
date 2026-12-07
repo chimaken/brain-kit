@@ -55,10 +55,13 @@ export function SkillsList(p: SkillsListProps) {
           Your skills
         </h3>
         <Prose className="mt-1 text-xs text-muted-foreground">
-          Custom skills live in your brain repo (<code>.agents/skills/</code>) — they survive
-          redeployments, ride the repo's backups, and apply to every backend. For guided authoring,
-          ask the agent in chat to <span className="font-medium text-foreground">add a skill</span>{" "}
-          — the built-in <code>add-skill</code> skill walks through design and setup.
+          Custom skills live in your brain repo (<code>.agents/skills/</code>
+          {") — they survive redeployments, ride the repo's backups, and apply to every backend. " +
+            "For guided authoring, ask the agent in chat to"}{" "}
+          <span className="font-medium text-foreground">add a skill</span>
+          {" — the built-in "}
+          <code>add-skill</code>
+          {" skill walks through design and setup."}
         </Prose>
 
         {/* Create and Install are two field groups: two-up from 840px of pane.
