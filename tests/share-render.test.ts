@@ -13,6 +13,7 @@ import { trackDisplayFixture } from "../packages/ui-react/tests/track-fixtures.j
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import puppeteer, { type Browser } from "puppeteer-core";
+import { launchTestPuppeteer } from "./helpers/browser-launch";
 import { SHOW_BLOCK_CONTRACT, visibleToolName } from "@schlessera/brain-ui-sdk/client";
 import { PRINT_TOKENS } from "../packages/ui-kit/src/tokens.js";
 import { buildHtmlDocument } from "@schlessera/brain-render-template";
@@ -107,7 +108,7 @@ beforeAll(async () => {
     renderTimeoutMs: 60_000,
     // The renderer's own launch arguments, unchanged; this only listens.
     launch: async (args) => {
-      const browser = await puppeteer.launch(args);
+      const browser = await launchTestPuppeteer(puppeteer, args);
       browser.on("targetcreated", async (target) => {
         const page = await target.page();
         page?.on("request", (request) => void requested.push(request.url()));
@@ -118,7 +119,7 @@ beforeAll(async () => {
   // A separate browser that inspects what the renderer's page would lay out.
   // It runs script (the renderer does not) only to read computed styles, and
   // aborts every request that is not the document or inline data.
-  inspector = await puppeteer.launch({ executablePath: chromePath, headless: true, args: ["--no-sandbox"] });
+  inspector = await launchTestPuppeteer(puppeteer, { executablePath: chromePath, headless: true, args: ["--no-sandbox"] });
 }, 120_000);
 
 afterAll(async () => {

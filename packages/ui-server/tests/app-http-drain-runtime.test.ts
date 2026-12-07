@@ -1,5 +1,6 @@
 import {expect,spyOn,test} from "bun:test";
 import {chromium} from "playwright";
+import {launchTestBrowser} from "../../../tests/helpers/browser-launch";
 import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -20,7 +21,7 @@ test("a native browser's held status belongs to its first app while the next app
   server=Bun.serve({hostname:"127.0.0.1",port:0,fetch:first.app.fetch,websocket:first.app.websocket});
   const origin=`http://127.0.0.1:${server.port}`,executablePath=process.env.PUPPETEER_EXECUTABLE_PATH??["google-chrome-stable","google-chrome","chromium","chromium-browser"].map(name=>Bun.which(name)).find(Boolean);
   if(!executablePath)throw Error("Native HTTP shutdown proof requires real Chrome");
-  browser=await chromium.launch({executablePath,headless:true,args:["--no-sandbox","--disable-dev-shm-usage"]});
+  browser=await launchTestBrowser(chromium,{executablePath,headless:true,args:["--no-sandbox","--disable-dev-shm-usage"]});
   const context=await browser.newContext(),denied:string[]=[];
   await context.route("**/*",route=>{if(new URL(route.request().url()).origin===origin)return route.continue();denied.push(route.request().url());return route.abort();});
   await context.routeWebSocket("**/*",socket=>{denied.push(socket.url());socket.close();});

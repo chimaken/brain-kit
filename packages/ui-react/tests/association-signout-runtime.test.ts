@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { chromium, type Browser, type Page, type Locator } from "playwright";
+import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import { createRecordingObservability, createStaticBackendRegistry, resolveServerConfig } from "@schlessera/brain-ui-server";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import type { SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
@@ -102,7 +103,7 @@ beforeAll(() => hook.phase("setup", async () => {
   passwordHash = await Bun.password.hash(PASSWORD);
   });
   host = await hook.phase("host-start", () => startHost("ithaca.db"));
-  browser = await hook.phase("chrome-launch", () => chromium.launch({ ...(process.env.BRAIN_PINNED_CHROMIUM ? {} : { executablePath }), headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${resolve(scratch!, "microphone.wav")}`, "--autoplay-policy=no-user-gesture-required"], timeout: 120_000 }));
+  browser = await hook.phase("chrome-launch", () => launchTestBrowser(chromium, { ...(process.env.BRAIN_PINNED_CHROMIUM ? {} : { executablePath }), headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", `--use-file-for-fake-audio-capture=${resolve(scratch!, "microphone.wav")}`, "--autoplay-policy=no-user-gesture-required"], timeout: 120_000 }));
 }), 180_000);
 
 afterAll(() => hook.phase("cleanup", async () => {

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import puppeteer, { type Browser, type Page, type HTTPRequest, type Target } from "puppeteer-core";
+import { launchTestPuppeteer } from "../../../tests/helpers/browser-launch";
 import { createBrowserSession, type BrowserSession } from "../src/browser/session.js";
 import { ScrapeClient } from "../src/fetch/http.js";
 import { RateLimiter } from "../src/politeness/rate-limit.js";
@@ -31,7 +32,7 @@ describe.skipIf(!executablePath)("browser main-frame politeness (real Chrome, lo
   const url = (path: string) => `${first.url.origin}${path}`;
 
   beforeAll(async () => {
-    chrome = await puppeteer.launch({ executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+    chrome = await launchTestPuppeteer(puppeteer, { executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
     browserUrl = `http://127.0.0.1:${new URL(chrome.wsEndpoint()).port}`;
     function serve(req: Request): Response {
       const parsed = new URL(req.url);

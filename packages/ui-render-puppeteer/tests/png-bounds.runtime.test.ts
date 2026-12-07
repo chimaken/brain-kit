@@ -2,6 +2,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import puppeteer, { type Browser, type Page, type ScreenshotOptions } from "puppeteer-core";
+import { launchTestPuppeteer } from "../../../tests/helpers/browser-launch";
 import { createRenderer } from "../src/renderer";
 
 const chromePath = [
@@ -71,7 +72,7 @@ const r = createRenderer({
   launch: async options => {
     // Preserve the actual renderer launch arguments and sandbox.
     expect(options.args).not.toContain("--no-sandbox");
-    const browser = await puppeteer.launch(options);
+    const browser = await launchTestPuppeteer(puppeteer, options);
     browsers.push(browser);
     const child = browser.process()!;
     exits.push(new Promise(resolve => child.once("exit", () => resolve())));

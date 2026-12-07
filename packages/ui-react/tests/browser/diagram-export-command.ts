@@ -7,6 +7,7 @@ import {resolve,join} from "node:path";
 import {zeroRequestReplay} from "../../../ui-kit/tests/visual/zero-request-replay.ts";
 import {chromiumTextArgs} from "../../../ui-kit/tests/visual/chromium-text-args.ts";
 import {chromium,type Page} from "playwright";
+import {launchTestBrowser} from "../../../../tests/helpers/browser-launch.ts";
 import type {BrowserCommand} from "vitest/node";
 /** Actual optional-renderer CLI in the pinned offline browser environment. */
 export const diagramFontStyles:BrowserCommand<[],string>=async()=>diagramFontCss();
@@ -48,7 +49,7 @@ export const diagramArtifact:BrowserCommand<[],unknown>=async(ctx)=>{
  for(const format of ["svg","png","pdf"]){const name=`release.${format}`;writeFileSync(resolve(directory,name),releaseBytes[name]!);}
  const artifacts=receipt.artifacts as {format:string;bytes:number;pixelEquivalent?:boolean}[];
  const svg=readFileSync(resolve(directory,"release.svg"),"utf8"),width=Number(/width="([0-9.]+)"/.exec(svg)![1]),height=Number(/height="([0-9.]+)"/.exec(svg)![1]);
- const browser=await chromium.launch({headless:true,executablePath:chromium.executablePath(),args:["--disable-gpu",...fullRasterChromiumArgs]});const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:2});const page=await context.newPage();const replay=await zeroRequestReplay(page);
+ const browser=await launchTestBrowser(chromium,{headless:true,executablePath:chromium.executablePath(),args:["--disable-gpu",...fullRasterChromiumArgs]});const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:2});const page=await context.newPage();const replay=await zeroRequestReplay(page);
  try{
   await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0}svg{display:block}</style></head><body>${svg}</body></html>`);replay.assert("diagram artifact content");await page.evaluate(()=>document.fonts.ready);replay.assert("diagram artifact fonts");const reference=await page.locator("svg").screenshot();writeFileSync(resolve(directory,"reference.png"),reference);
   const identical=await page.evaluate(async([actual,expected])=>{const pixels=async(base64:string)=>{const image=new Image();image.src=`data:image/png;base64,${base64}`;await image.decode();const canvas=document.createElement("canvas");canvas.width=image.width;canvas.height=image.height;const ctx=canvas.getContext("2d")!;ctx.drawImage(image,0,0);return ctx.getImageData(0,0,canvas.width,canvas.height).data;};const a=await pixels(actual!),b=await pixels(expected!);return a.length===b.length&&a.every((value,i)=>value===b[i]);},[readFileSync(resolve(directory,"release.png")).toString("base64"),reference.toString("base64")]);

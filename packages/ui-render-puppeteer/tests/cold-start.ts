@@ -1,5 +1,6 @@
 // Manual measurement: one launch in a fresh process/container; no remote assets.
 import puppeteer from "puppeteer-core";
+import { launchTestPuppeteer } from "../../../tests/helpers/browser-launch";
 import { createRenderer } from "../src/renderer.js";
 
 let launchMs = 0;
@@ -11,7 +12,7 @@ const renderer = createRenderer({
   renderTimeoutMs: 120_000,
   launch: async (args) => {
     const launchStart = performance.now();
-    const browser = await puppeteer.launch({ ...args, timeout: 120_000 });
+    const browser = await launchTestPuppeteer(puppeteer, { ...args, timeout: 120_000 });
     launchMs = performance.now() - launchStart;
     return browser;
   },

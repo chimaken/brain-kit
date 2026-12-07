@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { launchTestPuppeteer } from "./helpers/browser-launch";
 import { expectAsyncRejection } from "./fixtures/async-rejection.ts";
 
 const chromePath = [process.env.PUPPETEER_EXECUTABLE_PATH, process.env.BRAIN_UI_CHROME_PATH,
@@ -13,7 +14,7 @@ let browser: Browser;
 let page: Page;
 beforeAll(async () => {
   if (!chromePath) return;
-  browser = await puppeteer.launch({ executablePath: chromePath, headless: true, args: [
+  browser = await launchTestPuppeteer(puppeteer, { executablePath: chromePath, headless: true, args: [
     "--no-sandbox", "--disable-setuid-sandbox", "--host-resolver-rules=MAP * ~NOTFOUND",
     "--block-new-web-contents", "--disable-dev-shm-usage", "--disable-gpu",
   ] });
