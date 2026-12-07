@@ -43,8 +43,11 @@ export interface GateContext {
   readLane: typeof laneAt;
 }
 
-/** The live PR as an ordinary candidate against main's current tip; anything else is refused. */
-export async function exactMainCandidate(ctx: GateContext, pr: number): Promise<Candidate> {
+/** An ordinary open same-repository PR targeting `main`, with `main`'s live tip and whether the recorded base lags it (#5620). */
+export async function ordinaryMainCandidate(
+  ctx: GateContext,
+  pr: number,
+): Promise<{ candidate: Candidate; recordedBase: string; staleBase: boolean }> {
   const live = await ctx.api.json(`pulls/${pr}`),
     base = await ctx.api.json("git/ref/heads/main");
   if (
@@ -53,19 +56,36 @@ export async function exactMainCandidate(ctx: GateContext, pr: number): Promise<
     live.base?.ref !== "main" ||
     live.head?.repo?.full_name !== ctx.repository ||
     live.base?.repo?.full_name !== ctx.repository ||
-    live.base?.sha !== base.object?.sha ||
     !/^[a-f0-9]{40}$/.test(live.head?.sha ?? "") ||
+    !/^[a-f0-9]{40}$/.test(live.base?.sha ?? "") ||
     !/^[a-f0-9]{40}$/.test(base.object?.sha ?? "")
-  )
+  ) {
     throw new Error(
       "An open ordinary exact-main candidate is required; refresh stale or unsupported native candidates",
     );
+  }
+  const mainTip: string = base.object.sha,
+    recordedBase: string = live.base.sha;
   return {
-    repository: `https://github.com/${ctx.repository}`,
-    pr,
-    head: live.head.sha,
-    base: base.object.sha,
+    candidate: {
+      repository: `https://github.com/${ctx.repository}`,
+      pr,
+      head: live.head.sha,
+      base: mainTip,
+    },
+    recordedBase,
+    staleBase: recordedBase !== mainTip,
   };
+}
+
+/** The live PR as an ordinary candidate against main's current tip; anything else is refused. */
+export async function exactMainCandidate(ctx: GateContext, pr: number): Promise<Candidate> {
+  const { candidate, staleBase } = await ordinaryMainCandidate(ctx, pr);
+  if (staleBase)
+    throw new Error(
+      "An open ordinary exact-main candidate is required; refresh stale or unsupported native candidates",
+    );
+  return candidate;
 }
 
 /**
