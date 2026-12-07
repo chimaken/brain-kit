@@ -2315,10 +2315,12 @@ reference.
   then `outcome_unknown`; otherwise it is the failed call's own, and that
   message is unchanged), and the inverse keeps only the changed messages.
   Each message a call changed is recorded before the next call goes (#5520).
-  If the host dies between calls, its next start makes that inverse
-  `unknown`, limited to the messages recorded as changed, with the other
-  messages it was to change in `unknown_message_ids`, and runs nothing again. If the
-  record itself fails, the modify stops before its next call with
+  If the host dies during a modify, its next start, before writes are ready
+  and before expired inverses are pruned, makes that inverse `unknown`,
+  limited to the messages recorded as changed, with every other message it
+  was to change in `unknown_message_ids`, even when none was recorded (its
+  first call may have run), and runs nothing again. If the record itself
+  fails, the modify stops before its next call with
   `unavailable/state_unavailable` and the same `partial`.
 - **Create and reply.** Both call `create_draft`, and the card's `message`
   is exactly what the host composes and sends. A reply sends
@@ -2338,9 +2340,13 @@ reference.
   create or reply stays reversible though the inverse it records, deleting
   that draft (`prepareCreate`, `packages/common/src/google/mcp/writes.ts`),
   cannot run until Google's server has a draft-delete tool (undo refuses and
-  says why, #4217): the draft is visible only to the account's owner, who can
-  delete it in Gmail, and a create without a card needs the owner's `allow`
-  in a session that has read no untrusted content.
+  says why, #4217): it calls `create_draft` and sends no mail, and the draft
+  can be deleted in Gmail. Without a card it runs only on standing admission
+  (`decideGoogleCall`, `packages/common/src/google/decision.ts`): in a session
+  that has read no untrusted content, policy `allow` (`modes.reversible` or
+  the `gmail.draft.save` override) or a remembered approval for `drafts`; in
+  one that has, only a session allowance for `drafts` granted on an earlier
+  card.
 - **Update.** `update_draft` takes only the fields given. It keeps a field it
   is sent empty and drops attachments it is not sent, so an update refuses
   before any card or write when it would clear a non-empty To, Cc, Bcc,

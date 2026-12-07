@@ -11,14 +11,15 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
-import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { writeGoogleTokenFile } from "@schlessera/brain-common/internal/google-token";
 import { makeTempBrain, cleanup, runCli } from "./cli-harness.js";
 import { runCliInProcess } from "./cli-in-process-runner.ts";
 import { googleCommandDeps } from "../src/cli/commands/google.ts";
 import { createStandaloneGoogle } from "../src/lib/google/standalone.ts";
+import { tryLock } from "../src/lib/compute/lock.ts";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.ts";
 import { BOW, HALL, LOOM, SWINE, ithacaMailbox } from "../../common/tests/support/google-mcp-mailbox.ts";
 import { googlePolicy, fakeTokenFetch, GOOGLE_TEST_KEY, GOOGLE_TEST_RECORD, GOOGLE_TEST_SCOPES, GOOGLE_TEST_WRITE_RECORD, GOOGLE_TEST_WRITE_SCOPES } from "./support/google.ts";
@@ -78,7 +79,9 @@ async function standalone(policy = ALLOW, onCall?: (name: string) => void, recor
     for (const suffix of ["-wal", "-shm"]) rmSync(`${ledger}${suffix}`, { force: true });
     writeFileSync(ledger, committed);
   };
-  return { brain, home, ledger, mailbox, fake, run, inverses, writes, snapshot, restore };
+  /** Removes the ledger, as an owner or a cleanup might while a write runs. */
+  const remove = () => { for (const suffix of ["", "-wal", "-shm"]) rmSync(`${ledger}${suffix}`, { force: true }); };
+  return { brain, home, ledger, mailbox, fake, run, inverses, writes, snapshot, restore, remove };
 }
 
 test("google standalone modify runs card-less under standalone.reversible allow with its inverse in the ledger before the write", async () => {
@@ -179,6 +182,50 @@ test("google standalone modify killed after its second call leaves, at the next 
   expect(s.inverses(), "CLI_KILLED_MODIFY_UNKNOWN_PREFIX").toEqual([
     { operation: "gmail.modify", state: "unknown", inverse: { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [SWINE] } },
     { operation: "gmail.modify", state: "confirmed", inverse: { kind: "gmail.modify", changes: [undoArchive(BOW)] } }]);
+});
+
+test("google standalone modify killed at its first call leaves, at the next run, an unknown inverse with every message unknown, and its dead lock holder frees the lock (#5520)", async () => {
+  // The kill: the ledger as committed when Google receives the first call, nothing recorded as changed.
+  let atKill: Uint8Array | undefined;
+  const s: Awaited<ReturnType<typeof standalone>> = await standalone(ALLOW, name => { if (name === "update_message_labels" && !atKill) atKill = s.snapshot(); });
+  // A run's own settlement comes before it records its own inverse, so it never settles the write it is making.
+  expect(await s.run("modify", HALL, LOOM, "--remove", "INBOX"), "CLI_RUN_OWN_ROW_UNTOUCHED").toMatchObject({ code: 0, json: { ok: true } });
+  s.restore(atKill!);
+  // The killed run held the write lock. The lock is a kernel file lock (acquireLock): another process takes it and dies by SIGKILL.
+  const lockPath = `${realpathSync(dirname(s.ledger))}/google.sqlite.write-lock.sqlite`;
+  const holder = Bun.spawn([process.execPath, join(import.meta.dir, "compute-race.run.ts"), "hold", lockPath], { stdout: "pipe", stderr: "pipe", stdin: "ignore" });
+  disposals.push(async () => { if (holder.exitCode === null && holder.signalCode === null) holder.kill("SIGKILL"); await holder.exited; });
+  const reader = holder.stdout.getReader();
+  const { value } = await reader.read();
+  reader.releaseLock();
+  expect(new TextDecoder().decode(value).trim(), "CLI_LOCK_TAKEN_BY_HOLDER").toBe("held");
+  // While the holder lives, nobody else gets the lock.
+  const contender = tryLock(lockPath);
+  contender?.release();
+  expect(contender, "CLI_LOCK_HELD_WHILE_HOLDER_LIVES").toBeUndefined();
+  holder.kill("SIGKILL");
+  await holder.exited;
+  expect([holder.exitCode, holder.signalCode], "CLI_LOCK_HOLDER_KILLED").toEqual([null, "SIGKILL"]);
+  // The next run takes the freed lock, settles what the kill left, then makes its own change.
+  expect(await s.run("modify", BOW, "--remove", "INBOX"), "CLI_NEXT_RUN_AFTER_KILLED_HOLDER").toMatchObject({ code: 0, json: { ok: true } });
+  expect(s.inverses(), "CLI_FIRST_CALL_KILL_UNKNOWN").toEqual([
+    { operation: "gmail.modify", state: "unknown", inverse: { kind: "gmail.modify", changes: [], unknown_message_ids: [HALL, LOOM] } },
+    { operation: "gmail.modify", state: "confirmed", inverse: { kind: "gmail.modify", changes: [undoArchive(BOW)] } }]);
+}, 30_000);
+
+test("google standalone write whose ledger is gone when it settles is never ok: Gmail made the change, and its undo record is missing", async () => {
+  // The ledger disappears while Google runs the first call.
+  let removing = true;
+  const s: Awaited<ReturnType<typeof standalone>> = await standalone(ALLOW, name => { if (name === "update_message_labels" && removing) { removing = false; s.remove(); } });
+  expect(await s.run("modify", HALL, "--remove", "INBOX"), "CLI_UNSETTLED_CHANGE_NOT_OK").toEqual({ code: 1, json: { ok: false, operation: "gmail.modify",
+    error: { code: "unavailable", reason: "recording_unavailable", message: "Gmail made this change, but its undo record could not be kept in the ledger. Do not repeat it." } } });
+  expect(s.mailbox.messages.get(HALL)!.labelIds, "CLI_UNSETTLED_CHANGE_MADE").not.toContain("INBOX");
+  // A modify whose record fails stops before its next message; its partial keeps saying what changed.
+  removing = true;
+  expect(await s.run("modify", LOOM, SWINE, "--remove", "INBOX"), "CLI_UNSETTLED_PARTIAL_KEPT").toEqual({ code: 1, json: { ok: false, operation: "gmail.modify",
+    error: { code: "unavailable", reason: "recording_unavailable", message: "Gmail made part of this change, but its undo record could not be kept in the ledger. The partial result lists what changed." },
+    partial: { changed_message_ids: [LOOM], unchanged_message_ids: [SWINE], unknown_message_ids: [] } } });
+  expect(s.writes().map(request => request.params.arguments?.messageId), "CLI_UNSETTLED_NO_NEXT_CALL").toEqual([HALL, LOOM]);
 });
 
 test("google standalone write that never dispatched leaves no row after the next run, as before (#5520)", async () => {

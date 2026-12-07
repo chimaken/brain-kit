@@ -33,6 +33,7 @@ import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts
 import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
 import { createHash } from "node:crypto";
 import { GOVERNANCE_EVENT_SCHEMAS } from "../src/governance/events.js";
+import { watchdogMs } from "../../../scripts/test-deadlines.js";
 import { GOOGLE_SAFETY, googleModifyPrepared, googlePolicy } from "./helpers/google-write-fixture.js";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
 import { ACCOUNT, BOW, HALL, LOOM, SWINE, ithacaMailbox } from "../../common/tests/support/google-mcp-mailbox.js";
@@ -56,6 +57,8 @@ interface FixtureOptions {
   approvals?: boolean;
   /** Wraps the production write factories. */
   factories?: (base: GoogleWriteFactories) => GoogleWriteFactories;
+  /** Whether host start has made Google writes ready; always, unless a test runs it. */
+  ready?: () => boolean;
 }
 /** The reads Google asks approval for in the `approvals` fixture. */
 const APPROVED_READS = new Set(["get_message", "get_thread", "get_draft"]);
@@ -119,7 +122,7 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
       accessToken: async () => { onToken(); return "loom"; }, onInvalidToken: async () => true },
     ...(options.approvals ? { readApprovals: { store, brainId: "brain", hostEpoch: "ithaca-epoch", policyHash: () => "ithaca-policy",
       answered: item => { answered.push(item); } } } : {}),
-    writes: { brainId: "brain", hostEpoch: "ithaca-epoch", ledger: () => ledger, allowances: createGoogleAllowances(db), state, ready: () => true,
+    writes: { brainId: "brain", hostEpoch: "ithaca-epoch", ledger: () => ledger, allowances: createGoogleAllowances(db), state, ready: options.ready ?? (() => true),
       resolveAccount: () => resolveAccount(), currentPolicyHash: () => JSON.stringify(livePolicy), currentPolicy: () => livePolicy,
       isDraftLocked: (account, draft, epoch, at) => isDraftSendLocked(db, "brain", account, draft, epoch, at),
       preparedWrites: options.factories ? options.factories(production) : production } });
@@ -176,20 +179,74 @@ test("host three-message modify killed after its second call leaves, after resta
     .toEqual([["confirmed", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM), undoArchive(SWINE)] }]]);
 });
 
-test("host start settles only a modify with recorded calls: a write that never dispatched leaves no row, and one killed at its first call stays prepared (#5520)", async () => {
+test("host start settles every modify a stopped host left, one killed at its first call included; a write that never dispatched leaves no row (#5520)", async () => {
   const f = fixture("allow");
   f.route("recipient_restricted");
   expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM], remove_label_ids: ["INBOX"] } }))
     .toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
   expect(f.writes()).toHaveLength(0);
   expect(inverses((await restartFrom(f.db.serialize())).db), "HOST_UNDISPATCHED_NO_ROW_AFTER_RESTART").toEqual([]);
-  // Killed as Google receives the first call: nothing is recorded as changed, so host start leaves the row prepared, never executable.
+  // Killed as Google receives the first call: nothing is recorded as changed, and that call may have run, so every message is unknown.
   let atKill: Uint8Array | undefined;
   const g: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "update_message_labels" && !atKill) atKill = g.db.serialize(); } });
   expect(await g.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM], remove_label_ids: ["INBOX"] } })).toMatchObject({ ok: true });
-  expect(inverses((await restartFrom(atKill!)).db).map(row => [row.state, row.inverse]), "HOST_FIRST_CALL_KILL_STAYS_PREPARED")
-    .toEqual([["prepared", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)] }]]);
+  expect(inverses((await restartFrom(atKill!)).db).map(row => [row.state, row.inverse]), "HOST_FIRST_CALL_KILL_UNKNOWN")
+    .toEqual([["unknown", { kind: "gmail.modify", changes: [], unknown_message_ids: [HALL, LOOM] }]]);
 });
+
+test("host start settles an expired orphaned modify before it prunes expired inverses (#5520)", async () => {
+  let atKill: Uint8Array | undefined;
+  const f: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "update_message_labels" && !atKill) atKill = f.db.serialize(); } });
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM], remove_label_ids: ["INBOX"] } })).toMatchObject({ ok: true });
+  // The host stays down past the inverse's seven days.
+  const db = Database.deserialize(atKill!);
+  cleanup.push(() => db.close());
+  const day = 86_400_000, now = Date.now();
+  db.query("UPDATE google_inverses SET created_at=?, expires_at=?").run(now - 8 * day, now - day);
+  const state = createGoogleStateWrites(db);
+  const settled: number[] = [];
+  const startup = await initializeGoogleWrites({ ...state, settleInterruptedInversesAtHostStart: async () => {
+    const count = await state.settleInterruptedInversesAtHostStart();
+    settled.push(count);
+    return count;
+  } }, () => {});
+  cleanup.unshift(() => startup.close());
+  expect(settled, "HOST_START_SETTLES_EXPIRED_ORPHAN").toEqual([1]);
+  // Its seven days are over, so the prune then removes the settled row.
+  expect([startup.ready(), inverses(db)], "HOST_START_PRUNES_AFTER_SETTLING").toEqual([true, []]);
+});
+
+test("host start's settlement never touches a write of this process: a write while a retried settlement runs refuses before any state (#5520)", async () => {
+  let ready = () => false;
+  const f = fixture("allow", { ready: () => ready() });
+  const state = createGoogleStateWrites(f.db);
+  let failFirst = true, settling!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { settling = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
+  // The first attempt fails before it settles; the retry settles while the host already serves.
+  const startup = await initializeGoogleWrites({ ...state, settleInterruptedInversesAtHostStart: async () => {
+    settling();
+    await held;
+    return state.settleInterruptedInversesAtHostStart();
+  } }, () => {}, async () => { if (failFirst) { failFirst = false; throw new Error("allowance cleanup failed"); } });
+  cleanup.unshift(() => startup.close());
+  ready = startup.ready;
+  let bound: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([started, new Promise((_, reject) => { bound = setTimeout(() => reject(new Error("HOST_SETTLEMENT_RETRIED: the retry never settled")), watchdogMs(10_000)); })]);
+  } finally { clearTimeout(bound); }
+  const during = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } });
+  expect([during, f.writes().length, inverses(f.db)], "HOST_SETTLING_REFUSES_WRITES")
+    .toEqual([{ ok: false, tool: "brain_google_gmail_modify", error: expect.objectContaining({ code: "unavailable", reason: "state_unavailable" }) }, 0, []]);
+  release();
+  const until = Date.now() + watchdogMs(10_000);
+  while (!startup.ready()) {
+    if (Date.now() > until) throw new Error("HOST_SETTLED_READY: writes never became ready");
+    await Bun.sleep(20);
+  }
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } })).toMatchObject({ ok: true });
+  expect(inverses(f.db).map(row => [row.state, row.inverse]), "HOST_SETTLED_WRITE_CONFIRMS")
+    .toEqual([["confirmed", { kind: "gmail.modify", changes: [undoArchive(HALL)] }]]);
+}, 30_000);
 
 test("host modify whose record of a changed message fails stops before its next call and keeps the inverse it earned (#5520)", async () => {
   const f = fixture("allow");

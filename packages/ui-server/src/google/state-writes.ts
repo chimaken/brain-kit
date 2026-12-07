@@ -131,15 +131,16 @@ export function setup(db: Database) {
         .run(JSON.stringify(recordGmailModifyChange(JSON.parse(row.inverse_json), messageId)), sessionId, inverseId);
     }).immediate(),
     /**
-     * At host start no write is running, so a prepared modify with recorded
-     * calls belongs to one the process died in (#5520): it becomes unknown,
-     * its inverse limited to the recorded messages and the rest reported
-     * unknown. Nothing is run again. One with no recorded call stays prepared,
-     * never executable. Like send-lock cleanup, it covers retired chats too.
+     * Host start runs this before Google writes are ready, so no write of this
+     * process has a row yet: every prepared modify belongs to one a stopped
+     * process left (#5520). It becomes unknown, its inverse limited to the
+     * recorded messages and every other planned message reported unknown,
+     * one with no recorded call included, whose first call may have run.
+     * Nothing is run again. Expired rows are settled too, before the prune.
+     * Like send-lock cleanup, it covers retired chats too.
      */
     settleInterruptedInversesAtHostStart: (): number => db.transaction(() => {
-      const rows = db.query(`SELECT session_id,inverse_id,inverse_json FROM google_inverses
-        WHERE state='prepared' AND operation='gmail.modify' AND json_array_length(inverse_json,'$.changed_message_ids')>0`)
+      const rows = db.query(`SELECT session_id,inverse_id,inverse_json FROM google_inverses WHERE state='prepared' AND operation='gmail.modify'`)
         .all() as { session_id: string; inverse_id: string; inverse_json: string }[];
       for (const row of rows) {
         const unknown = unknownGmailModifyInverse(JSON.parse(row.inverse_json));

@@ -497,6 +497,20 @@ describe("standing admission", () => {
     expect(verdict(decideGoogleCall(ask, draftCreate, facts(remembered(["drafts"], "gmail.draft.save")))).admission).toBe("remembered_approval");
   });
 
+  // What the MCP contract and the policy reference say about a card-less draft create (#5525).
+  test("a draft create runs without a card on policy allow or a remembered drafts approval while untainted, and on a drafts session allowance while tainted", () => {
+    const allow = policy({ modes: { reversible: "allow" } }), override = policy({ operations: { "gmail.draft.save": "allow" } });
+    const drafts = { remembered: remembered(["drafts"], "gmail.draft.save"), allowance: allowances(["drafts"], 100, "gmail.draft.save") };
+    const create = (block: GooglePolicy, over: Partial<GoogleDecisionFacts> = {}) => verdict(decideGoogleCall(block, draftCreate, facts(over)));
+    expect([create(allow), create(override)], "DRAFT_CREATE_CARDLESS_POLICY_UNTAINTED")
+      .toEqual([{ outcome: "admitted", admission: "policy" }, { outcome: "admitted", admission: "policy" }]);
+    expect(create(ask, drafts.remembered), "DRAFT_CREATE_CARDLESS_REMEMBERED_UNTAINTED").toEqual({ outcome: "admitted", admission: "remembered_approval" });
+    expect(create(ask, { tainted: true, ...drafts.allowance }), "DRAFT_CREATE_CARDLESS_ALLOWANCE_TAINTED").toEqual({ outcome: "admitted", admission: "session_allowance" });
+    // Tainted, policy allow and a remembered approval no longer apply; untainted, an allowance does not.
+    expect([create(allow, { tainted: true }), create(ask, { tainted: true, ...drafts.remembered }), create(ask, drafts.allowance)].map(result => result.outcome),
+      "DRAFT_CREATE_CARD_OTHERWISE").toEqual(["needs_card", "needs_card", "needs_card"]);
+  });
+
   test("a session allowance admits only with room for every item", () => {
     const tainted = { tainted: true };
     expect(verdict(decideGoogleCall(ask, archive([M1, M2]), facts({ ...tainted, ...allowances(["archive"], 2) }))).admission).toBe("session_allowance");

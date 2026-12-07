@@ -117,7 +117,7 @@ for (const kind of ["other_operation", "declined", "refused"] as const) test(`go
   expect(f.db.query("SELECT * FROM governance_events").all()).toEqual([]);
 });
 
-test("google modify inverse records each changed message in call order, settles unknown to exactly those at host start, and confirms whole (#5520)", async () => {
+test("google modify inverse records each changed message in call order, settles every prepared one unknown to exactly those at host start, and confirms whole (#5520)", async () => {
   const { db, state, event, inverse } = fixture();
   const undo = (id: string) => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] });
   const commit = (inverseId: string, operation: "gmail.modify" | "gmail.draft.save" = "gmail.modify") => state.commitGoogleDecision(
@@ -134,11 +134,12 @@ test("google modify inverse records each changed message in call order, settles 
   await commit("untouched");
   await commit("draft", "gmail.draft.save");
   await expectRejection(state.recordInverseChange("ithaca", "draft", "hall"), "Only a prepared, live modify inverse records a change", "MODIFY_RECORD_MODIFY_ONLY");
-  expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLED_COUNT").toBe(1);
+  // Every prepared modify settles, one with no recorded call included: its first call may have run.
+  expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLED_COUNT").toBe(2);
   expect(rows(), "MODIFY_SETTLED_AT_HOST_START").toEqual([
     ["draft", "prepared", inverse.inverse],
     ["interrupted", "unknown", { kind: "gmail.modify", changes: [undo("hall"), undo("loom")], unknown_message_ids: ["swine"] }],
-    ["untouched", "prepared", { kind: "gmail.modify", changes: ["hall", "loom", "swine"].map(undo) }]]);
+    ["untouched", "unknown", { kind: "gmail.modify", changes: [], unknown_message_ids: ["hall", "loom", "swine"] }]]);
   // Settling again changes nothing, and a settled row records no further change.
   expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLE_IDEMPOTENT").toBe(0);
   await expectRejection(state.recordInverseChange("ithaca", "interrupted", "swine"), "Only a prepared, live modify inverse records a change", "MODIFY_SETTLED_RECORDS_NOTHING");
