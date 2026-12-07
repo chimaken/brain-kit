@@ -186,13 +186,33 @@ function inventory() {
         expect(path).toBe(resolve(root, "packages/ui-server/src/app.ts"));
         const bound = node.parent;
         if (!ts.isVariableDeclaration(bound) || !ts.isIdentifier(bound.name)) throw new Error("Unscanned bound hygiene CLI");
-        const uses: string[] = [];
+        const uses: ts.Identifier[] = [];
         walk(scope(node), value => {
           if (!ts.isIdentifier(value) || value === bound.name || checker.getSymbolAtLocation(value) !== checker.getSymbolAtLocation(bound.name)) return;
-          const property = value.parent.parent.parent, call = property.parent.parent;
-          uses.push(`${ts.isCallExpression(call) ? call.expression.getText() : "?"}(${property.getText()})`);
+          uses.push(value);
         });
-        expect(uses).toEqual([`createMediaEffects(cli: args => ${bound.name.text}(args))`]);
+        expect(uses, "ONE_BOUND_HYGIENE_CLI_USE").toHaveLength(1);
+        const use = uses[0]!;
+        const forward = use.parent;
+        const callback = forward.parent;
+        const option = callback.parent;
+        const effects = option.parent.parent;
+        if (!ts.isCallExpression(forward) || forward.expression !== use ||
+            !ts.isArrowFunction(callback) || callback.body !== forward ||
+            !ts.isPropertyAssignment(option) ||
+            !ts.isCallExpression(effects) || effects.arguments[1] !== option.parent)
+          throw new Error("Unscanned media effects CLI callback");
+        expect({
+          consumer: effects.expression.getText(),
+          option: option.name.getText(),
+          parameters: callback.parameters.map(parameter => parameter.getText()),
+          arguments: forward.arguments.map(argument => argument.getText()),
+        }, "MEDIA_EFFECTS_FORWARD_BOUND_CLI_ARGS").toEqual({
+          consumer: "createMediaEffects",
+          option: "cli",
+          parameters: ["args"],
+          arguments: ["args"],
+        });
         boundHygiene++;
       }
       if (ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "hygiene") {
