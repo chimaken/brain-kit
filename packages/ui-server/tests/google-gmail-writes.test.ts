@@ -272,6 +272,8 @@ test("host start settles a draft save a stopped host left unknown, keeping the i
   ] as const) {
     const db = Database.deserialize(committed);
     cleanup.push(() => db.close());
+    // The snapshot the interrupted save recorded, byte for byte (#5577 review): settlement keeps it as it was.
+    const recorded = inverses(db).find(row => row.state === "prepared")!.snapshot;
     // The host stays down past the inverses' seven days: the confirmed create before the update expires, the interrupted save stays.
     age(db);
     const log: string[] = [];
@@ -280,7 +282,7 @@ test("host start settles a draft save a stopped host left unknown, keeping the i
     const rows = inverses(db);
     expect([startup.ready(), rows.map(row => [row.state, row.operation, row.inverse])], `HOST_DRAFT_ORPHAN_UNKNOWN ${name}`)
       .toEqual([true, [["unknown", "gmail.draft.save", kept]]]);
-    expect(rows[0]!.snapshot === null, `HOST_DRAFT_ORPHAN_SNAPSHOT_KEPT ${name}`).toBe(name === "create");
+    expect([rows[0]!.snapshot === null, rows[0]!.snapshot], `HOST_DRAFT_ORPHAN_SNAPSHOT_KEPT ${name}`).toEqual([name === "create", recorded]);
     expect(log, `HOST_DRAFT_SETTLEMENT_LOGGED ${name}`).toEqual(["Google writes: host start settled 1 interrupted Gmail write as unknown."]);
   }
 });
@@ -483,7 +485,7 @@ test("host write Google confirmed whose undo record fails answers recording_unav
   noop.db.exec(`CREATE TRIGGER google_confirm_failure BEFORE UPDATE ON google_inverses WHEN NEW.state='confirmed' BEGIN SELECT RAISE(ABORT,'confirm failed'); END`);
   expect([await noop.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], add_label_ids: ["INBOX"] } }), noop.writes().length, inverses(noop.db)],
     "HOST_NOOP_UNRECORDED_CLAIMS_NOTHING").toEqual([{ ok: false, tool: "brain_google_gmail_modify",
-    error: { code: "unavailable", reason: "state_unavailable", message: "Google write preparation or state failed; nothing was sent." } }, 0, []]);
+    error: { code: "unavailable", reason: "state_unavailable", message: "Google write preparation or state failed; nothing was changed." } }, 0, []]);
 });
 
 // ------------------------------------------------------------------ Google's confirmation: the audit names what was sent
