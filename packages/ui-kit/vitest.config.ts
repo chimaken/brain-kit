@@ -236,6 +236,7 @@ const railProject = (mode: "fine" | "coarse" | "mixed") => ({
         buttonPointer,
         focusCapture,
         overlayMouse,
+        parkPointer,
         destinationPaint,
         destinationMotion,
         destinationSafeArea,

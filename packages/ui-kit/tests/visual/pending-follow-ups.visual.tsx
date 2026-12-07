@@ -68,6 +68,8 @@ async function mount(opts: {
   await page.viewport(opts.width, height);
   const previous = await commands.formViewport(opts.width, height);
   outerViewport ??= previous;
+  // A pointer left over the second pill can open its popover on mount.
+  await commands.parkPointer();
   document.documentElement.dataset.theme = opts.theme;
   host = document.createElement("div");
   host.style.cssText = `display:flex;width:${opts.width}px;height:${height}px;background:var(--bk-color-canvas)`;
@@ -204,8 +206,11 @@ for (const width of [320, 900]) {
       followUps: [longFollowUp, pendingFollowUps[1]!],
     });
     const [pill] = pendingItems();
-    const [text] = popovers();
-    expect(text!.hidden).toBe(true);
+    const [text, sibling] = popovers();
+    expect([text!.hidden, sibling!.hidden], "PENDING_FOLLOW_UPS_START_CLOSED").toEqual([
+      true,
+      true,
+    ]);
     if (mode === "fine") {
       await userEvent.hover(pill!);
     } else {
