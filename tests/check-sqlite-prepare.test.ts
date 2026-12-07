@@ -22,7 +22,9 @@ describe("the refused shapes", () => {
       "",
     ].join("\n");
     const { findings } = run(text);
-    expect(findings.map((f) => ({ file: f.file, line: f.line }))).toEqual([{ file: FILE, line: 3 }]);
+    expect(findings.map((f) => ({ file: f.file, line: f.line }))).toEqual([
+      { file: FILE, line: 3 },
+    ]);
     expect(findings[0]!.message).toContain("db.query()");
   });
 
@@ -36,18 +38,31 @@ describe("the refused shapes", () => {
       "this.db.prepare(statements.insertSql)",
       'database!.prepare(("DELETE FROM t") as string)',
     ]) {
-      expect({ call, findings: run(`${call}.run();\n`).findings.length }).toEqual({ call, findings: 1 });
+      expect({ call, findings: run(`${call}.run();\n`).findings.length }).toEqual({
+        call,
+        findings: 1,
+      });
     }
   });
 
   test("SQL held in a same-file constant of any name, or in a tagged template, is refused with its file and line (#4997)", () => {
     const cases = [
-      ['const INSERT_ROW = "INSERT INTO session_drafts (draft_id) VALUES (?)";\nexport const insert = (db: Database, id: string) => db.prepare(INSERT_ROW).run(id);\n', 2],
-      ['export function touch(db: Database, id: string) {\n  const stmt = "UPDATE session_drafts SET updated_at = 0 WHERE draft_id = ?";\n  db.prepare(stmt).run(id);\n}\n', 3],
+      [
+        'const INSERT_ROW = "INSERT INTO session_drafts (draft_id) VALUES (?)";\nexport const insert = (db: Database, id: string) => db.prepare(INSERT_ROW).run(id);\n',
+        2,
+      ],
+      [
+        'export function touch(db: Database, id: string) {\n  const stmt = "UPDATE session_drafts SET updated_at = 0 WHERE draft_id = ?";\n  db.prepare(stmt).run(id);\n}\n',
+        3,
+      ],
       ["export const one = (db: Database) =>\n  db.prepare(String.raw`SELECT 1`).get();\n", 2],
     ] as const;
-    expect(cases.map(([text]) => ({ text, findings: run(text).findings.map((f) => ({ file: f.file, line: f.line })) })))
-      .toEqual(cases.map(([text, line]) => ({ text, findings: [{ file: FILE, line }] })));
+    expect(
+      cases.map(([text]) => ({
+        text,
+        findings: run(text).findings.map((f) => ({ file: f.file, line: f.line })),
+      })),
+    ).toEqual(cases.map(([text, line]) => ({ text, findings: [{ file: FILE, line }] })));
   });
   test("a const name reused across functions resolves in each scope and is refused at both lines (#5008)", () => {
     const text = [
@@ -62,7 +77,10 @@ describe("the refused shapes", () => {
       "}",
       "",
     ].join("\n");
-    expect(run(text).findings.map((f) => ({ file: f.file, line: f.line }))).toEqual([{ file: FILE, line: 4 }, { file: FILE, line: 8 }]);
+    expect(run(text).findings.map((f) => ({ file: f.file, line: f.line }))).toEqual([
+      { file: FILE, line: 4 },
+      { file: FILE, line: 8 },
+    ]);
   });
 });
 
@@ -75,7 +93,7 @@ describe("what passes", () => {
       "const view = { startupView, index }; await privateIndexes.prepare(view);",
       "await options.execution.boundary.prepare(signal, startupView, timing);",
       "await this.settings.prepare(principal.id, { version: 1 });",
-      "await combined.prepare(c.get(\"principal\")!, input, signal);",
+      'await combined.prepare(c.get("principal")!, input, signal);',
       'const note = "await boundary.prepare() before admission"; // db.prepare("SELECT 1")',
       'db.query("UPDATE session_drafts SET updated_at = ? WHERE draft_id = ?").run(at, id);',
     ]) {
@@ -110,43 +128,68 @@ describe("what passes", () => {
 
   // A var is function-scoped: one the use follows, in a nested block or a for header, shadows for the rest of the function.
   test("a var in a nested block shadows a file-level SQL const (#5048)", () => {
-    const text = 'const stmt = "DELETE FROM session_drafts";\nexport function go(b: Boundary, x: boolean) {\n  if (x) { var stmt = plan(); }\n  return b.prepare(stmt);\n}\n';
+    const text =
+      'const stmt = "DELETE FROM session_drafts";\nexport function go(b: Boundary, x: boolean) {\n  if (x) { var stmt = plan(); }\n  return b.prepare(stmt);\n}\n';
     expect(run(text).findings).toEqual([]);
   });
 
   test("a var in a for header shadows a file-level SQL const (#5048)", () => {
-    const text = 'const stmt = "DELETE FROM session_drafts";\nexport function go(b: Boundary) {\n  for (var stmt = plan(); !stmt.ready; stmt = plan()) {}\n  return b.prepare(stmt);\n}\n';
+    const text =
+      'const stmt = "DELETE FROM session_drafts";\nexport function go(b: Boundary) {\n  for (var stmt = plan(); !stmt.ready; stmt = plan()) {}\n  return b.prepare(stmt);\n}\n';
     expect(run(text).findings).toEqual([]);
   });
 
   test("a var inside a nested function does not shadow a file-level SQL const for the outer function (#5048)", () => {
-    const text = 'const stmt = "DELETE FROM session_drafts";\nexport function go(db: Database) {\n  const later = () => { var stmt = plan(); return stmt; };\n  return db.prepare(stmt);\n}\n';
+    const text =
+      'const stmt = "DELETE FROM session_drafts";\nexport function go(db: Database) {\n  const later = () => { var stmt = plan(); return stmt; };\n  return db.prepare(stmt);\n}\n';
     expect(run(text).findings.map((finding) => finding.line)).toEqual([4]);
   });
 
   test("an allow-listed site passes and is listed with its reason", () => {
-    const allow = [{ file: FILE, match: /^"SELECT 1 FROM t WHERE id = \?"$/, reason: "kept for the store's lifetime" }];
+    const allow = [
+      {
+        file: FILE,
+        match: /^"SELECT 1 FROM t WHERE id = \?"$/,
+        reason: "kept for the store's lifetime",
+      },
+    ];
     const text = 'const once = db.prepare("SELECT 1 FROM t WHERE id = ?");\n';
     expect(run(text, FILE, allow)).toEqual({
       findings: [],
-      allowed: [{ file: FILE, line: 1, column: 17, sql: '"SELECT 1 FROM t WHERE id = ?"', reason: "kept for the store's lifetime" }],
+      allowed: [
+        {
+          file: FILE,
+          line: 1,
+          column: 17,
+          sql: '"SELECT 1 FROM t WHERE id = ?"',
+          reason: "kept for the store's lifetime",
+        },
+      ],
       unmatched: [],
     });
     // The entry covers its own SQL only: another statement in the same file is still refused.
-    expect(run(`${text}db.prepare("DELETE FROM t").run();\n`, FILE, allow).findings.map((f) => f.line)).toEqual([2]);
+    expect(
+      run(`${text}db.prepare("DELETE FROM t").run();\n`, FILE, allow).findings.map((f) => f.line),
+    ).toEqual([2]);
   });
 
   test("an entry that matches no site, or more than one, is reported as stale", () => {
     const allow = [{ file: FILE, match: /^"SELECT 1/, reason: "kept for the store's lifetime" }];
-    expect(run("db.query(\"SELECT 1\").get();\n", FILE, allow).unmatched).toEqual(allow);
-    expect(run('db.prepare("SELECT 1").get();\ndb.prepare("SELECT 1 + 1").get();\n', FILE, allow).unmatched).toEqual(allow);
+    expect(run('db.query("SELECT 1").get();\n', FILE, allow).unmatched).toEqual(allow);
+    expect(
+      run('db.prepare("SELECT 1").get();\ndb.prepare("SELECT 1 + 1").get();\n', FILE, allow)
+        .unmatched,
+    ).toEqual(allow);
   });
 });
 
 describe("the tree", () => {
   test("ui-server source on main is clean, and every allowed site is matched once and names a reason", () => {
     const result = scanTree(ROOT);
-    expect({ findings: result.findings, unmatched: result.unmatched }).toEqual({ findings: [], unmatched: [] });
+    expect({ findings: result.findings, unmatched: result.unmatched }).toEqual({
+      findings: [],
+      unmatched: [],
+    });
     expect(result.allowed.length).toBe(ALLOWED.length);
     for (const entry of ALLOWED) expect(entry.reason.length).toBeGreaterThan(20);
   });

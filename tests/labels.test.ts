@@ -61,11 +61,14 @@ describe("label taxonomy", () => {
     // A public issue never names, labels or links the maintainer's private
     // instance (AGENTS.md, "The five repositories"). Names and descriptions
     // both render on every issue that carries the label.
-    const PRIVATE = /brain-ui(?![-\w])|schlessera\/brain(?![-\w])|(?<![-\w])[`'"]?brain[`'"]?\s+repo/i;
+    const PRIVATE =
+      /brain-ui(?![-\w])|schlessera\/brain(?![-\w])|(?<![-\w])[`'"]?brain[`'"]?\s+repo/i;
     for (const repo of ALL_REPOS) {
       const labels = labelsFor(repo);
       expect(labels.length).toBeGreaterThan(0);
-      const leaks = labels.filter((l) => PRIVATE.test(l.name) || PRIVATE.test(l.description)).map((l) => l.name);
+      const leaks = labels
+        .filter((l) => PRIVATE.test(l.name) || PRIVATE.test(l.description))
+        .map((l) => l.name);
       expect({ repo, leaks }).toEqual({ repo, leaks: [] });
     }
     const upstream = (repo: (typeof ALL_REPOS)[number]) =>
@@ -101,7 +104,11 @@ describe("label taxonomy", () => {
   test("the type namespace is closed", () => {
     // Exactly one `type:` goes on an issue, so the set has to be small enough
     // that the choice is obvious. Adding one is a deliberate act.
-    expect(labelsFor("brain-kit").filter((l) => l.name.startsWith("type: ")).map((l) => l.name)).toEqual([
+    expect(
+      labelsFor("brain-kit")
+        .filter((l) => l.name.startsWith("type: "))
+        .map((l) => l.name),
+    ).toEqual([
       "type: feat",
       "type: fix",
       "type: refactor",

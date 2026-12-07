@@ -29,7 +29,9 @@ if (factor > 1) {
   // An unknown never becomes scaled: if a later Bun stops handing the
   // replacement to importers, the run stops here instead of repeating its
   // files under unscaled timeouts.
-  const seen = await import("bun:test") as unknown as Record<string, unknown>;
+  const seen = (await import("bun:test")) as unknown as Record<string, unknown>;
   if (seen.test !== scaled.test || seen.beforeEach !== scaled.beforeEach)
-    throw new Error("bun:test was not replaced for this invocation: explicit test timeouts would stay unscaled under load (scripts/test-deadline-preload.ts)");
+    throw new Error(
+      "bun:test was not replaced for this invocation: explicit test timeouts would stay unscaled under load (scripts/test-deadline-preload.ts)",
+    );
 }

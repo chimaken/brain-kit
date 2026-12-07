@@ -55,9 +55,7 @@ const frames: any = {
     type: "ask_user_form_request",
     requestId: "form-raft",
     prompt: "Supply note",
-    nodes: [
-      { id: "note", kind: "text", prompt: "Supply note", required: true },
-    ],
+    nodes: [{ id: "note", kind: "text", prompt: "Supply note", required: true }],
     maxDepth: 3,
     maxNodes: 10,
     maxOptions: 10,
@@ -113,10 +111,8 @@ for (const [kind, frame] of Object.entries(frames))
         .filter((t) => t.status === "pending_approval").length,
       run: before.runStates.A ?? null,
     };
-    if (kind === "approval")
-      assert.equal(input.approvals, 1, "approval input nonempty");
-    if (["ask", "list", "rank", "form"].includes(kind))
-      assert(input.ask, "ask input nonempty");
+    if (kind === "approval") assert.equal(input.approvals, 1, "approval input nonempty");
+    if (["ask", "list", "rank", "form"].includes(kind)) assert(input.ask, "ask input nonempty");
     if (transition === "A-to-B") c.setActiveSession("B");
     else if (transition === "New-chat") c.clearMessages();
     else if (transition === "overflow")
@@ -182,6 +178,6 @@ results.push({
 r.dispose();
 await Bun.write(
   `${process.argv[2] ?? "/tmp/brain-navigation-recovery"}/store.json`,
-  JSON.stringify(results, null, 2)
+  JSON.stringify(results, null, 2),
 );
 console.log("stored scenarios", results.length);

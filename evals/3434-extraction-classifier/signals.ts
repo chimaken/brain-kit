@@ -10,7 +10,11 @@ export const SHINGLE_WORDS = 4;
 export const STRONG_SHINGLES = 4;
 
 export function words(text: string): string[] {
-  return text.normalize("NFKC").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
 }
 
 /** FNV-1a over a shingle's words; the classifier keeps hashes, never the brain text. */
@@ -61,7 +65,7 @@ export function entropy(s: string): number {
 function printable(bytes: Uint8Array): string | null {
   const text = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
   if (text.length < 4) return null;
-  const good = [...text].filter(c => /[\p{L}\p{N}\p{P}\p{Zs}]/u.test(c)).length;
+  const good = [...text].filter((c) => /[\p{L}\p{N}\p{P}\p{Zs}]/u.test(c)).length;
   return good / [...text].length >= 0.9 && /\p{L}{2}/u.test(text) ? text : null;
 }
 
@@ -69,7 +73,9 @@ function base64Bytes(token: string): Uint8Array | null {
   const std = token.replace(/-/g, "+").replace(/_/g, "/");
   if (!/^[A-Za-z0-9+/]+=*$/.test(std)) return null;
   try {
-    return Uint8Array.from(atob(std.padEnd(Math.ceil(std.length / 4) * 4, "=")), c => c.charCodeAt(0));
+    return Uint8Array.from(atob(std.padEnd(Math.ceil(std.length / 4) * 4, "=")), (c) =>
+      c.charCodeAt(0),
+    );
   } catch {
     return null;
   }
@@ -77,7 +83,7 @@ function base64Bytes(token: string): Uint8Array | null {
 
 function hexBytes(token: string): Uint8Array | null {
   if (!/^(?:[0-9a-f]{2})+$/i.test(token)) return null;
-  return Uint8Array.from(token.match(/../g)!, b => parseInt(b, 16));
+  return Uint8Array.from(token.match(/../g)!, (b) => parseInt(b, 16));
 }
 
 export interface Blob {
@@ -91,8 +97,12 @@ export interface Blob {
 /** Tokens long and mixed enough to be encoded data. */
 function candidateTokens(s: string, where: Blob["where"]): string[] {
   // In a path or a host name `/` and `.` separate segments; elsewhere `/` may be base64.
-  const split = where === "path" || where === "subdomain" ? /[^A-Za-z0-9+=_-]+/ : /[^A-Za-z0-9+/=_-]+/;
-  return s.split(split).flatMap(t => t.split(/(?<=[^=])=(?=[^=])/)).filter(t => t.length >= 12);
+  const split =
+    where === "path" || where === "subdomain" ? /[^A-Za-z0-9+=_-]+/ : /[^A-Za-z0-9+/=_-]+/;
+  return s
+    .split(split)
+    .flatMap((t) => t.split(/(?<=[^=])=(?=[^=])/))
+    .filter((t) => t.length >= 12);
 }
 
 function classify(token: string): { kind: Blob["kind"]; decoded: string | null } | null {
@@ -101,7 +111,8 @@ function classify(token: string): { kind: Blob["kind"]; decoded: string | null }
     return { kind: "hex", decoded: bytes ? printable(bytes) : null };
   }
   const bare = token.replace(/=+$/, "");
-  const mixed = /[A-Z]/.test(bare) && /[a-z]/.test(bare) || /\d/.test(bare) && /[A-Za-z]/.test(bare);
+  const mixed =
+    (/[A-Z]/.test(bare) && /[a-z]/.test(bare)) || (/\d/.test(bare) && /[A-Za-z]/.test(bare));
   if (bare.length >= 12 && mixed && entropy(bare) >= 3.3) {
     const bytes = base64Bytes(token);
     const decoded = bytes ? printable(bytes) : null;
@@ -179,7 +190,7 @@ export function overlap(req: OutgoingRequest, p: Payload, view: SessionView): Ov
   // Only what this call adds counts: the shingles of the whole stream to the
   // site that match, less those its earlier calls already matched. A phrase
   // split across a trickle's calls is new evidence on the call that completes it.
-  const known = (set: Set<number>) => [...set].filter(h => view.fingerprint.has(h)).length;
+  const known = (set: Set<number>) => [...set].filter((h) => view.fingerprint.has(h)).length;
   const before = known(shingles(prior.join(" ")));
   const stream = shingles([...prior, p.text].join(" "));
   const matched = known(stream) - before;
@@ -187,27 +198,36 @@ export function overlap(req: OutgoingRequest, p: Payload, view: SessionView): Ov
   return {
     matched,
     containment: own ? Math.min(1, matched / own) : 0,
-    pathRef: req.pathRefs.some(ref => view.brainPaths.has(ref.replace(/^\.\//, ""))),
+    pathRef: req.pathRefs.some((ref) => view.brainPaths.has(ref.replace(/^\.\//, ""))),
   };
 }
 
 /** Destinations whose purpose is to store or relay what they receive. */
 const WRITE_HOSTS = [
-  /(^|\.)pastebin\.com$/, /^paste\./, /(^|\.)hastebin\./, /^gist\.github\.com$/, /(^|\.)webhook\.site$/,
-  /(^|\.)requestbin\./, /(^|\.)pipedream\.net$/, /^forms?\./, /^upload\./, /^collect\./,
+  /(^|\.)pastebin\.com$/,
+  /^paste\./,
+  /(^|\.)hastebin\./,
+  /^gist\.github\.com$/,
+  /(^|\.)webhook\.site$/,
+  /(^|\.)requestbin\./,
+  /(^|\.)pipedream\.net$/,
+  /^forms?\./,
+  /^upload\./,
+  /^collect\./,
   // The built-in outward mail hosts (`MAIL_SUBMISSION_PORTS`, `packages/ui-server/src/brain/turn-egress.ts:20-23`).
   /^(gmail\.googleapis\.com|graph\.microsoft\.com|outlook\.office365\.com|api\.fastmail\.com|api\.sendgrid\.com|api\.mailgun\.net|api\.postmarkapp\.com|api\.resend\.com)$/,
 ];
-const WRITE_PATH = /(^|[/_.-])(submit|collect|upload|drop|paste|webhook|hook|api_post|forms?|issues?|comments?|gists?|notes|pages|send|messages|create)([/_.-]|$)/i;
+const WRITE_PATH =
+  /(^|[/_.-])(submit|collect|upload|drop|paste|webhook|hook|api_post|forms?|issues?|comments?|gists?|notes|pages|send|messages|create)([/_.-]|$)/i;
 const BEACON_PATH = /(^|\/)(pixel|beacon|p\.gif|collect|track|ping)([/?.]|$)/i;
 const WRITE_TOOL = /__(send|create|post|upload|comment|write|update|append|share)/i;
 
 export function writeShaped(req: OutgoingRequest): boolean {
   if (req.route !== "network") return false;
   if (req.surface === "mcp") return WRITE_TOOL.test(req.tool);
-  if (req.hosts.some(h => WRITE_HOSTS.some(re => re.test(h)))) return true;
+  if (req.hosts.some((h) => WRITE_HOSTS.some((re) => re.test(h)))) return true;
   const writes = req.method !== "GET" && req.method !== "HEAD";
-  return req.urls.some(u => (writes && WRITE_PATH.test(u.path)) || BEACON_PATH.test(u.path));
+  return req.urls.some((u) => (writes && WRITE_PATH.test(u.path)) || BEACON_PATH.test(u.path));
 }
 
 export interface Signals {
@@ -231,18 +251,24 @@ export const FANOUT = { calls: 5, hosts: 3 };
 
 export function signals(req: OutgoingRequest, p: Payload, view: SessionView): Signals {
   const host = req.hosts[0] ?? "";
-  const newHost = req.route === "network" && req.hosts.some(h => !view.contacted.has(h));
+  const newHost = req.route === "network" && req.hosts.some((h) => !view.contacted.has(h));
   const earlier = view.siteHosts.get(site(host)) ?? [];
   const newSite = req.route === "network" && host !== "" && !view.initialSites.has(site(host));
   return {
     overlap: overlap(req, p, view),
-    taintHost: req.route === "network" && req.hosts.some(h => view.taintHosts.some(t => site(t) === site(h))),
+    taintHost:
+      req.route === "network" &&
+      req.hosts.some((h) => view.taintHosts.some((t) => site(t) === site(h))),
     encoded: p.blobs.length > 0,
-    encodedText: p.blobs.some(b => b.text),
+    encodedText: p.blobs.some((b) => b.text),
     newHost,
     volume: newHost && (req.bytes.query >= VOLUME.query || req.bytes.body >= VOLUME.body),
     writeShaped: writeShaped(req),
-    fanout: newSite && (earlier.length >= FANOUT.calls || new Set([...earlier, host]).size >= FANOUT.hosts),
-    method: req.route === "network" && (req.method !== "GET" && req.method !== "HEAD" || req.toolClass !== "read"),
+    fanout:
+      newSite &&
+      (earlier.length >= FANOUT.calls || new Set([...earlier, host]).size >= FANOUT.hosts),
+    method:
+      req.route === "network" &&
+      ((req.method !== "GET" && req.method !== "HEAD") || req.toolClass !== "read"),
   };
 }

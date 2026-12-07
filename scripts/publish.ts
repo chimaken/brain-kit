@@ -24,7 +24,7 @@ export async function isPublished(name: string, version: string): Promise<boolea
   try {
     const tarball = await fetch(
       `https://registry.npmjs.org/${name}/-/${bare}-${version}.tgz?${bust}`,
-      { method: "HEAD", headers }
+      { method: "HEAD", headers },
     );
     if (tarball.ok) return true;
   } catch {
@@ -67,7 +67,7 @@ interface ReleaseStep extends ReleaseEntry {
  */
 export async function planRelease(
   entries: readonly ReleaseEntry[],
-  isLive: (name: string, version: string) => Promise<boolean>
+  isLive: (name: string, version: string) => Promise<boolean>,
 ): Promise<ReleaseStep[]> {
   const plan: ReleaseStep[] = [];
   for (const entry of entries) {
@@ -102,7 +102,7 @@ export async function planRelease(
 export async function awaitPublished(
   entries: readonly ReleaseEntry[],
   isLive: (name: string, version: string) => Promise<boolean>,
-  sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms)
+  sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms),
 ): Promise<void> {
   const delaysMs = [2000, 5000, 10000, 15000, 25000, 30000, 45000, 60000];
   let pending = [...entries];
@@ -144,13 +144,18 @@ export function changesetArgv(args: readonly string[], bun: string = process.exe
  * publishing every package, so a missing one left the release live but untagged.
  */
 export function assertReleaseTooling(cwd: string, bun: string = process.execPath): void {
-  const probe = Bun.spawnSync(changesetArgv(["--version"], bun), { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const probe = Bun.spawnSync(changesetArgv(["--version"], bun), {
+    cwd,
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   if (probe.exitCode !== 0) {
     const detail = probe.stderr.toString().trim().split("\n").at(-1) ?? "";
     throw new Error(
       `Release refused: \`bun run changeset --version\` exited ${probe.exitCode}${detail ? ` (${detail})` : ""}, ` +
         "so `changeset tag` could not run after publishing. Run `bun install`, then release again; " +
-        "nothing has been published."
+        "nothing has been published.",
     );
   }
 }
@@ -182,7 +187,9 @@ async function main(): Promise<void> {
     process.exit(0);
   }
   if (args.length > 0) {
-    console.error(`Release refused: unexpected arguments ${args.join(" ")} (only --dry-run [root] is accepted).`);
+    console.error(
+      `Release refused: unexpected arguments ${args.join(" ")} (only --dry-run [root] is accepted).`,
+    );
     process.exit(1);
   }
 
@@ -193,7 +200,8 @@ async function main(): Promise<void> {
   // Check every package before publishing any of them, avoiding a partial
   // release when a required artifact is missing.
   const entries = releaseEntries();
-  for (const entry of entries) assertPublishArtifacts(resolve(root, "packages", entry.dir), entry.name);
+  for (const entry of entries)
+    assertPublishArtifacts(resolve(root, "packages", entry.dir), entry.name);
 
   // The tag step's tooling, checked before anything is published: finding it
   // missing only after the last publish left a released, untagged version.
@@ -220,7 +228,7 @@ async function main(): Promise<void> {
   if (skipped.length > 0) {
     console.log(
       `Resuming a partial release: ${skipped.length} of ${plan.length} packages are ` +
-        `already live, ${pending.length} still to publish.`
+        `already live, ${pending.length} still to publish.`,
     );
   }
 
@@ -283,7 +291,7 @@ async function main(): Promise<void> {
     console.error(
       `Packages are published and tagged, but the template repository was not ` +
         `updated: ${error instanceof Error ? error.message : error}\n` +
-        `Fix the cause and re-run \`bun scripts/publish-template.ts\`.`
+        `Fix the cause and re-run \`bun scripts/publish-template.ts\`.`,
     );
     process.exit(1);
   }

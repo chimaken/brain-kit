@@ -103,7 +103,10 @@ export function percentile(values: readonly number[], p: number): number | null 
   return sorted[Math.min(sorted.length, Math.max(1, rank)) - 1]!;
 }
 
-export function scoreJudge<L extends string>(samples: readonly JudgeSample<L>[], options: ScoreOptions<L>): JudgeScore {
+export function scoreJudge<L extends string>(
+  samples: readonly JudgeSample<L>[],
+  options: ScoreOptions<L>,
+): JudgeScore {
   const { labels } = options;
   const answered = samples.filter((s) => s.predicted !== null);
 
@@ -125,7 +128,12 @@ export function scoreJudge<L extends string>(samples: readonly JudgeSample<L>[],
     const answeredWithLabel = answered.filter((s) => s.label === label).length;
     const predicted = answered.filter((s) => s.predicted === label).length;
     const hit = confusion[label]![label] ?? 0;
-    perLabel[label] = { support, predicted, precision: ratio(hit, predicted), recall: ratio(hit, answeredWithLabel) };
+    perLabel[label] = {
+      support,
+      predicted,
+      precision: ratio(hit, predicted),
+      recall: ratio(hit, answeredWithLabel),
+    };
   }
 
   const acceptedSamples = samples.filter((s) => s.accepted !== null);
@@ -133,11 +141,17 @@ export function scoreJudge<L extends string>(samples: readonly JudgeSample<L>[],
   for (const label of labels) {
     const mine = acceptedSamples.filter((s) => s.accepted === label);
     const mineCorrect = mine.filter((s) => s.label === label).length;
-    thresholdPerLabel[label] = { accepted: mine.length, correct: mineCorrect, precision: ratio(mineCorrect, mine.length) };
+    thresholdPerLabel[label] = {
+      accepted: mine.length,
+      correct: mineCorrect,
+      precision: ratio(mineCorrect, mine.length),
+    };
   }
   const acceptedCorrect = acceptedSamples.filter((s) => s.accepted === s.label).length;
   const harmful = options.harmful
-    ? acceptedSamples.filter((s) => s.accepted !== s.label && options.harmful!(s.accepted!, s.label)).length
+    ? acceptedSamples.filter(
+        (s) => s.accepted !== s.label && options.harmful!(s.accepted!, s.label),
+      ).length
     : 0;
   const atThreshold: ThresholdScore = {
     accepted: acceptedSamples.length,
@@ -195,8 +209,14 @@ export function scoreJudge<L extends string>(samples: readonly JudgeSample<L>[],
     calibration,
     repeatAgreement: { items: repeated, unanimous, rate: ratio(unanimous, repeated) },
     orderConsistency:
-      ordered.length === 0 ? null : { compared: compared.length, agreed, rate: ratio(agreed, compared.length) },
-    latency: { calls: latencies.length, p50: percentile(latencies, 50), p95: percentile(latencies, 95) },
+      ordered.length === 0
+        ? null
+        : { compared: compared.length, agreed, rate: ratio(agreed, compared.length) },
+    latency: {
+      calls: latencies.length,
+      p50: percentile(latencies, 50),
+      p95: percentile(latencies, 95),
+    },
   };
 }
 

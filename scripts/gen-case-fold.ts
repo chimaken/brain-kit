@@ -27,7 +27,14 @@ const hex = (cp: number) => cp.toString(16).toUpperCase().padStart(4, "0");
 const fold = new Map<number, number[]>();
 for (const line of text.split("\n")) {
   const m = line.match(/^([0-9A-F]+); ([CF]); ([0-9A-F ]+);/);
-  if (m) fold.set(parseInt(m[1], 16), m[3].trim().split(" ").map((h) => parseInt(h, 16)));
+  if (m)
+    fold.set(
+      parseInt(m[1], 16),
+      m[3]
+        .trim()
+        .split(" ")
+        .map((h) => parseInt(h, 16)),
+    );
 }
 
 const entries: string[] = [];

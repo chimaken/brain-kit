@@ -88,7 +88,8 @@ const PATH_ONLY = new RegExp(`^(${FILE})$`);
  * document extension. `process.env` or `e.g` spelled in a span after a comma
  * are not files, so a name without either counts only when the tree has it.
  */
-const FILE_LIKE = /\/|\.(?:[cm]?[jt]sx?|jsonl?|jsonc|md|mdx|ya?ml|toml|sh|py|css|html|sql|txt|lock|png|svg|jpe?g|webp|gif|ico|woff2?|wasm|xml|csv)$/;
+const FILE_LIKE =
+  /\/|\.(?:[cm]?[jt]sx?|jsonl?|jsonc|md|mdx|ya?ml|toml|sh|py|css|html|sql|txt|lock|png|svg|jpe?g|webp|gif|ico|woff2?|wasm|xml|csv)$/;
 
 /**
  * A GitHub permalink pinned to a full commit SHA. Its line fragment names a
@@ -107,7 +108,8 @@ function isFileName(span: string): boolean {
  * a file list, never an anchor. Quoted routes and CSS selectors (`"/ws"`,
  * `.bk-plink-label`) still anchor.
  */
-const PATH_OR_GLOB = /^(?=[\w@.*{},\/-]+$)(?:[^/]+\/|.*\*|\.[\w-]+\.|.*\/$)|^[\w@.-]+\/[^"'`()]*\.[A-Za-z]\w*$/;
+const PATH_OR_GLOB =
+  /^(?=[\w@.*{},\/-]+$)(?:[^/]+\/|.*\*|\.[\w-]+\.|.*\/$)|^[\w@.-]+\/[^"'`()]*\.[A-Za-z]\w*$/;
 
 /** A citation anywhere in prose, outside a code span. */
 const BARE_CITATION = new RegExp(
@@ -200,7 +202,10 @@ export function parseCitations(doc: string, body: string): Citation[] {
   // neighbours. A wrap right after the colon (`hooks.ts:` then `12`) is still
   // one citation.
   const contents = spans.map((span) =>
-    span[1].replace(/:[ \t]*\n\s*(?=\d)/g, ":").replace(/\s+/g, " ").trim(),
+    span[1]
+      .replace(/:[ \t]*\n\s*(?=\d)/g, ":")
+      .replace(/\s+/g, " ")
+      .trim(),
   );
   /** Whether a span is a citation, or a line number continuing one. */
   const citationish: boolean[] = [];
@@ -260,7 +265,12 @@ export function parseCitations(doc: string, body: string): Citation[] {
       if (symbolPath && previous) {
         const between = text.slice(previous.index! + previous[0].length, span.index);
         const candidate = contents[i - 1];
-        if (/^,\s*$/.test(between) && !citationish[i - 1] && !isFileName(candidate) && !PATH_OR_GLOB.test(candidate)) {
+        if (
+          /^,\s*$/.test(between) &&
+          !citationish[i - 1] &&
+          !isFileName(candidate) &&
+          !PATH_OR_GLOB.test(candidate)
+        ) {
           citations.push({
             doc,
             line: lineAt(span.index!),
@@ -374,11 +384,9 @@ function repoTree(rootDir: string = ROOT): Tree {
  * ambiguous.
  */
 function walkRepo(rootDir: string = ROOT): string[] {
-  const out = git(
-    rootDir,
-    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-    { error: (_args, _code, stderr) => `git ls-files failed: ${stderr}` },
-  );
+  const out = git(rootDir, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    error: (_args, _code, stderr) => `git ls-files failed: ${stderr}`,
+  });
   const files = out.split("\0").filter(Boolean);
   // `--cached` still lists a file deleted in the working tree.
   return [...new Set(files)].filter((file) => existsSync(join(rootDir, file)));
@@ -433,11 +441,7 @@ function pinnedLink(text: string): Verdict | undefined {
 }
 
 /** Where a citation stands against the tree. */
-function checkCitation(
-  citation: Citation,
-  citedInDoc: string[],
-  tree: Tree = repoTree(),
-): Verdict {
+function checkCitation(citation: Citation, citedInDoc: string[], tree: Tree = repoTree()): Verdict {
   if (citation.bare || citation.unreadable) {
     const link = /#L\d/i.test(citation.text) ? pinnedLink(citation.text) : undefined;
     if (link) return link;
@@ -445,7 +449,10 @@ function checkCitation(
   if (citation.bare) return { kind: "unanchored", reason: "written outside a code span" };
   if (citation.repo !== undefined) {
     if (citation.repo === "brain-kit") {
-      return { kind: "unresolved", reason: "names this repository; cite the path without a prefix" };
+      return {
+        kind: "unresolved",
+        reason: "names this repository; cite the path without a prefix",
+      };
     }
     if (!CITABLE_REPOS.has(citation.repo)) {
       return {
@@ -463,20 +470,27 @@ function checkCitation(
     return { kind: "external", repo: citation.repo };
   }
   if (citation.unreadable) {
-    return { kind: "unresolved", reason: "not a `path:line` this check can read: another repository, or a bare line number" };
+    return {
+      kind: "unresolved",
+      reason: "not a `path:line` this check can read: another repository, or a bare line number",
+    };
   }
-  if (!citation.path) return { kind: "unresolved", reason: "a bare line number with no file before it" };
+  if (!citation.path)
+    return { kind: "unresolved", reason: "a bare line number with no file before it" };
   const resolved = resolveCitedPath(citation.path, citedInDoc, tree);
   if ("reason" in resolved) return { kind: "unresolved", reason: resolved.reason };
   const lines = tree.lines(resolved.file);
-  const found = citation.anchor && !anchorTooWeak(citation.anchor)
-    ? lines.flatMap((line, i) => (line.includes(citation.anchor!) ? [i + 1] : []))
-    : [];
+  const found =
+    citation.anchor && !anchorTooWeak(citation.anchor)
+      ? lines.flatMap((line, i) => (line.includes(citation.anchor!) ? [i + 1] : []))
+      : [];
   if (!citation.symbol) return { kind: "line", file: resolved.file, found };
   if (anchorTooWeak(citation.anchor!)) {
     return { kind: "unanchored", reason: `anchor \`${citation.anchor}\` is too short to locate` };
   }
-  return found.length ? { kind: "anchored", file: resolved.file } : { kind: "missing", file: resolved.file };
+  return found.length
+    ? { kind: "anchored", file: resolved.file }
+    : { kind: "missing", file: resolved.file };
 }
 
 /**
@@ -635,14 +649,16 @@ export function checkRecords(
     // Full paths the record names anywhere, citation or not, disambiguate the
     // shortened ones: a record that says `packages/ui-server/src/middleware/auth.ts`
     // once can say `auth.ts:321` after it.
-    const named = [
-      ...body.matchAll(/`((?:[\w@.-]+\/)+[\w@.-]+\.\w+)(?::[\d,\s-]+)?`/g),
-    ].map((m) => m[1]);
+    const named = [...body.matchAll(/`((?:[\w@.-]+\/)+[\w@.-]+\.\w+)(?::[\d,\s-]+)?`/g)].map(
+      (m) => m[1],
+    );
     const cited = [...named, ...citations.flatMap((c) => (c.path && !c.bare ? [c.path] : []))];
     for (const citation of citations) {
       if (
         citation.fileName &&
-        !tree.files.some((file) => file === citation.fileName || file.endsWith(`/${citation.fileName}`))
+        !tree.files.some(
+          (file) => file === citation.fileName || file.endsWith(`/${citation.fileName}`),
+        )
       ) {
         continue;
       }
@@ -771,28 +787,45 @@ export function rewriteRecords(
   records: { doc: string; body: string }[],
   tree: Tree = repoTree(),
   exceptions: Record<string, CitationException> = CITATION_EXCEPTIONS,
-): { records: { doc: string; body: string }[]; rewrites: CitationRewrite[]; reportsAfter: Report[] } {
+): {
+  records: { doc: string; body: string }[];
+  rewrites: CitationRewrite[];
+  reportsAfter: Report[];
+} {
   const reports = checkRecords(records, tree, exceptions);
   const rewrites: CitationRewrite[] = [];
   const updatedRecords = records.map((record) => {
     const edits = reports.flatMap(({ citation, verdict, exception }) => {
-      if (citation.doc !== record.doc || exception || verdict.kind !== "line" || !verdict.found.length) return [];
-      if (!citation.anchor || !citation.writtenPath || citation.spanStart === undefined || citation.spanEnd === undefined) {
+      if (
+        citation.doc !== record.doc ||
+        exception ||
+        verdict.kind !== "line" ||
+        !verdict.found.length
+      )
+        return [];
+      if (
+        !citation.anchor ||
+        !citation.writtenPath ||
+        citation.spanStart === undefined ||
+        citation.spanEnd === undefined
+      ) {
         return [];
       }
-      return [{
-        spanStart: citation.spanStart,
-        spanEnd: citation.spanEnd,
-        replacement: `\`${citation.writtenPath}\``,
-        rewrite: {
-          doc: citation.doc,
-          line: citation.line,
-          anchor: citation.anchor,
-          file: verdict.file,
-          before: citation.text,
-          after: citation.writtenPath,
+      return [
+        {
+          spanStart: citation.spanStart,
+          spanEnd: citation.spanEnd,
+          replacement: `\`${citation.writtenPath}\``,
+          rewrite: {
+            doc: citation.doc,
+            line: citation.line,
+            anchor: citation.anchor,
+            file: verdict.file,
+            before: citation.text,
+            after: citation.writtenPath,
+          },
         },
-      }];
+      ];
     });
     if (!edits.length) return record;
     let body = record.body;
@@ -848,7 +881,8 @@ if (import.meta.main) {
   if (!write) {
     const reports = checkRecords(docs, tree, exceptions);
     for (const line of summarize(reports, exceptions)) console.log(line);
-    if (reports.some(failing) || exceptionMismatches(reports, exceptions).length > 0) process.exitCode = 1;
+    if (reports.some(failing) || exceptionMismatches(reports, exceptions).length > 0)
+      process.exitCode = 1;
   } else {
     const { records: updated, rewrites, reportsAfter } = rewriteRecords(docs, tree, exceptions);
     for (let i = 0; i < updated.length; i++) {
@@ -859,9 +893,13 @@ if (import.meta.main) {
     if (rewrites.length > 0) {
       console.log(`Converted ${rewrites.length} citation(s) to symbol-only form:`);
       for (const r of rewrites) {
-        console.log(`  ${r.doc}:${r.line} (\`${r.anchor}\`): \`${r.before}\` -> \`${r.after}\` (${r.file})`);
+        console.log(
+          `  ${r.doc}:${r.line} (\`${r.anchor}\`): \`${r.before}\` -> \`${r.after}\` (${r.file})`,
+        );
       }
-      console.log("Review the records: a conversion does not check that the cited behaviour still matches the claim.");
+      console.log(
+        "Review the records: a conversion does not check that the cited behaviour still matches the claim.",
+      );
     } else {
       console.log("No line citation to convert.");
     }

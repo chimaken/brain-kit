@@ -11,11 +11,23 @@ import { createReferenceTransport } from "../../packages/ui-server/src/brain/ref
 import { referenceWorktreeDependents } from "../../packages/ui-server/src/brain/reference-worktrees.js";
 import { createNativeBrainManagerClient } from "../../packages/host-runtime/src/server/native-brain-manager-client.js";
 
-const [dbPath, socketPath, repository, principalId, clock] = process.argv.slice(2) as [string, string, string, string, string];
+const [dbPath, socketPath, repository, principalId, clock] = process.argv.slice(2) as [
+  string,
+  string,
+  string,
+  string,
+  string,
+];
 const db = createUiDb(dbPath);
-const sources = createReferenceSources({ db, pool: createNativeBrainManagerClient({ socketPath, timeoutMs: 20_000 }),
-  transport: createReferenceTransport({ brainPath: "/brain-fixture/brain" }), brain: "ithaca", credentials: {}, now: () => Number(clock),
-  dependents: rootId => referenceWorktreeDependents(db, rootId) });
+const sources = createReferenceSources({
+  db,
+  pool: createNativeBrainManagerClient({ socketPath, timeoutMs: 20_000 }),
+  transport: createReferenceTransport({ brainPath: "/brain-fixture/brain" }),
+  brain: "ithaca",
+  credentials: {},
+  now: () => Number(clock),
+  dependents: (rootId) => referenceWorktreeDependents(db, rootId),
+});
 console.log("requesting");
 const lease = await sources.request({ principalId, repository, revision: "main" });
 // Reached only if the proof was too late to kill this instance; the proof then fails on its own assertion.

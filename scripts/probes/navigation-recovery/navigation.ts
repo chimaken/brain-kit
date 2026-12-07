@@ -1,7 +1,6 @@
 import { resolve } from "node:path";
 import { createHarness } from "./harness.ts";
-const { results, state, reset, open, persist, close, output } =
-  await createHarness("navigation");
+const { results, state, reset, open, persist, close, output } = await createHarness("navigation");
 try {
   for (const theme of ["dark", "light"])
     for (const width of [320, 390, 480, 900, 1280, 1440])
@@ -14,9 +13,7 @@ try {
           coarse: matchMedia("(pointer: coarse)").matches,
           fine: matchMedia("(any-pointer: fine)").matches,
         }));
-        const nav = p
-          .getByRole("navigation", { name: "Primary" })
-          .filter({ visible: true });
+        const nav = p.getByRole("navigation", { name: "Primary" }).filter({ visible: true });
         const rects = await nav.evaluateAll((ns) =>
           ns.flatMap((n) =>
             [...n.querySelectorAll('[role="tab"],button')].map((e) => {
@@ -28,8 +25,8 @@ try {
                 x: b.x,
                 y: b.y,
               };
-            })
-          )
+            }),
+          ),
         );
         const cap = p.getByText("⌘K", { exact: true }).first();
         const capBefore = await p.getByRole("listbox").count();
@@ -39,15 +36,9 @@ try {
           if (coarse) await cap.tap();
           else await cap.click();
         }
-        const capAfter = await p
-          .getByRole("listbox")
-          .filter({ visible: true })
-          .count();
+        const capAfter = await p.getByRole("listbox").filter({ visible: true }).count();
         await p.keyboard.press("Control+k");
-        const keyboardPalette = await p
-          .getByRole("listbox")
-          .filter({ visible: true })
-          .count();
+        const keyboardPalette = await p.getByRole("listbox").filter({ visible: true }).count();
         let commands: any = [];
         if (keyboardPalette) {
           commands = await p.getByRole("option").evaluateAll((es) =>
@@ -58,13 +49,11 @@ try {
                 const r = e.getBoundingClientRect();
                 return { x: r.x, y: r.y, width: r.width, height: r.height };
               })(),
-            }))
+            })),
           );
           await p.keyboard.press("Escape");
         }
-        const welcome = await p
-          .getByRole("button", { name: "Search…", exact: true })
-          .count();
+        const welcome = await p.getByRole("button", { name: "Search…", exact: true }).count();
         await p.getByRole("button", { name: "Search…", exact: true }).click();
         await p.waitForTimeout(200);
         const searchOpen = (await state(p)).ui.searchPanelOpen;
@@ -87,7 +76,7 @@ try {
                   const r = e.getBoundingClientRect();
                   return { x: r.x, y: r.y, width: r.width, height: r.height };
                 })(),
-              }))
+              })),
             );
           results.navigation.push({
             width,
@@ -122,20 +111,13 @@ try {
             newRect,
           });
         await p.screenshot({
-          path: resolve(
-            output,
-            `navigation-${theme}-${width}-${coarse ? "coarse" : "fine"}.png`
-          ),
+          path: resolve(output, `navigation-${theme}-${width}-${coarse ? "coarse" : "fine"}.png`),
         });
         await persist();
         await p.context().close();
       }
   await persist();
-  console.log(
-    "navigation matrix saved",
-    results.navigation.length,
-    results.faults
-  );
+  console.log("navigation matrix saved", results.navigation.length, results.faults);
 } finally {
   await close();
 }

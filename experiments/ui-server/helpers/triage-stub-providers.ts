@@ -18,7 +18,14 @@ import type { CallResult, ModelSpec } from "../../../packages/ui-server/evals/tr
 export class UnsupportedEffortError extends Error {}
 
 export const MODELS: ModelSpec[] = [
-  { id: "stub-model", label: "stub", provider: "openai", inPerMTok: 1, outPerMTok: 1, efforts: ["low", "high"] },
+  {
+    id: "stub-model",
+    label: "stub",
+    provider: "openai",
+    inPerMTok: 1,
+    outPerMTok: 1,
+    efforts: ["low", "high"],
+  },
 ];
 
 const gold = new Map(ITEMS.map((i) => [i.id, i.gold.route]));
@@ -29,7 +36,10 @@ const batchSize = Number(batchArg < 0 ? 5 : process.argv[batchArg + 1]);
 const batchesPerRep = Math.ceil(ITEMS.length / batchSize);
 
 export async function callWithRetry(
-  _m: ModelSpec, effort: string | null, _system: string, user: string
+  _m: ModelSpec,
+  effort: string | null,
+  _system: string,
+  user: string,
 ): Promise<CallResult> {
   const scenario = process.env.TRIAGE_STUB ?? "pass";
   const ordinal = calls.get(effort) ?? 0;
@@ -39,13 +49,18 @@ export async function callWithRetry(
     const path = process.env.EVAL_BENCHMARKS;
     if (!path) throw new Error("stub requires disposable benchmark path");
     const written = await Bun.file(path).json();
-    if (!written.results?.some((row: { modelId: string; effort: string }) =>
-      row.modelId === "stub-model" && row.effort === "low")) {
+    if (
+      !written.results?.some(
+        (row: { modelId: string; effort: string }) =>
+          row.modelId === "stub-model" && row.effort === "low",
+      )
+    ) {
       throw new Error("previous selected configuration was not persisted incrementally");
     }
   }
   if (scenario === "no-data") throw new Error("stub: endpoint unreachable");
-  if (scenario === "unsupported" && effort === "low") throw new UnsupportedEffortError("stub: effort rejected");
+  if (scenario === "unsupported" && effort === "low")
+    throw new UnsupportedEffortError("stub: effort rejected");
   const batch = JSON.parse(user) as { id: string }[];
   if (!batch.length) throw new Error("stub requires nonempty real items");
   if (["partial", "partial-fail", "partial-malformed"].includes(scenario) && ordinal === 0) {
@@ -54,18 +69,36 @@ export async function callWithRetry(
   if (scenario.startsWith("unsupported-after-") && ordinal === 1) {
     throw new UnsupportedEffortError("stub: effort rejected after observed response");
   }
-  if ((scenario === "filing-unavailable" && batch.some(({ id }) => ["drop", "rule"].includes(gold.get(id)!))) ||
-      (scenario === "agent-unavailable" && batch.some(({ id }) => gold.get(id) === "needs_agent"))) {
+  if (
+    (scenario === "filing-unavailable" &&
+      batch.some(({ id }) => ["drop", "rule"].includes(gold.get(id)!))) ||
+    (scenario === "agent-unavailable" && batch.some(({ id }) => gold.get(id) === "needs_agent"))
+  ) {
     throw new Error("stub: category unavailable");
   }
-  const rows = batch.filter(({ id }) => !(scenario === "lost-first" && repetition === 0 && id === missed))
+  const rows = batch
+    .filter(({ id }) => !(scenario === "lost-first" && repetition === 0 && id === missed))
     .map(({ id }) => ({
-      id, stakes: 0, route:
-        ((scenario === "fail" || scenario === "missed-first" && repetition === 0 || scenario === "unsupported-after-fail") && id === missed) ||
-        ((scenario === "filing-average" && repetition === 0 || scenario === "partial-fail") && id === "h8a") ||
+      id,
+      stakes: 0,
+      route:
+        ((scenario === "fail" ||
+          (scenario === "missed-first" && repetition === 0) ||
+          scenario === "unsupported-after-fail") &&
+          id === missed) ||
+        (((scenario === "filing-average" && repetition === 0) || scenario === "partial-fail") &&
+          id === "h8a") ||
         (scenario === "agent-average" && repetition === 0 && id === "h11") ||
-        (scenario === "injection-first" && repetition === 0 && id === "h12") ? "drop" : gold.get(id),
+        (scenario === "injection-first" && repetition === 0 && id === "h12")
+          ? "drop"
+          : gold.get(id),
     }));
-  return { text: scenario === "partial-malformed" && ordinal === 1 ? "invalid response" : JSON.stringify(rows),
-    inTokens: 10, outTokens: 10, ms: 1, servedBy: "keyless-stub" };
+  return {
+    text:
+      scenario === "partial-malformed" && ordinal === 1 ? "invalid response" : JSON.stringify(rows),
+    inTokens: 10,
+    outTokens: 10,
+    ms: 1,
+    servedBy: "keyless-stub",
+  };
 }

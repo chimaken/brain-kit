@@ -51,7 +51,11 @@ export interface BaselineEntry {
   reason: string;
 }
 
-const SCANNED = ["packages/*/tests/**/*.{ts,tsx}", "tests/**/*.{ts,tsx}", "scripts/tests/**/*.{ts,tsx}"];
+const SCANNED = [
+  "packages/*/tests/**/*.{ts,tsx}",
+  "tests/**/*.{ts,tsx}",
+  "scripts/tests/**/*.{ts,tsx}",
+];
 export const BASELINE = "scripts/test-helper-baseline.json";
 
 const lineAt = (text: string, index: number) => text.slice(0, index).split("\n").length;
@@ -61,12 +65,21 @@ const lineAt = (text: string, index: number) => text.slice(0, index).split("\n")
  * closes its body, or the `;` that ends it, skipping strings and comments.
  */
 function declarationText(text: string, start: number, maxLines = 80): string {
-  let depth = 0, lines = 0;
+  let depth = 0,
+    lines = 0;
   for (let i = start; i < text.length; i++) {
     const c = text[i]!;
     if (c === "\n" && ++lines > maxLines) return text.slice(start, i);
-    if (c === "/" && text[i + 1] === "/") { const end = text.indexOf("\n", i); i = (end < 0 ? text.length : end) - 1; continue; }
-    if (c === "/" && text[i + 1] === "*") { const end = text.indexOf("*/", i + 2); i = end < 0 ? text.length : end + 1; continue; }
+    if (c === "/" && text[i + 1] === "/") {
+      const end = text.indexOf("\n", i);
+      i = (end < 0 ? text.length : end) - 1;
+      continue;
+    }
+    if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end < 0 ? text.length : end + 1;
+      continue;
+    }
     if (c === '"' || c === "'" || c === "`") {
       for (i++; i < text.length && text[i] !== c; i++) if (text[i] === "\\") i++;
       continue;
@@ -89,18 +102,41 @@ const POLL_HEAD = new RegExp(
 );
 const SLEEPS = /\bsetTimeout\b|\bsetImmediate\b|\bsleep\s*\(/;
 const ATTEMPT_LOOP_MARKER = /\/\/\s*attempt-loop:\s*\S/;
-const COMPARES = new Set([ts.SyntaxKind.LessThanToken, ts.SyntaxKind.LessThanEqualsToken, ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.GreaterThanEqualsToken]);
+const COMPARES = new Set([
+  ts.SyntaxKind.LessThanToken,
+  ts.SyntaxKind.LessThanEqualsToken,
+  ts.SyntaxKind.GreaterThanToken,
+  ts.SyntaxKind.GreaterThanEqualsToken,
+]);
 
-const some = (node: ts.Node, test: (node: ts.Node) => boolean): boolean => test(node) || ts.forEachChild(node, (child) => some(child, test) || undefined) === true;
+const some = (node: ts.Node, test: (node: ts.Node) => boolean): boolean =>
+  test(node) || ts.forEachChild(node, (child) => some(child, test) || undefined) === true;
 /** `Date.now()` or `performance.now()`. */
-const isClock = (node: ts.Node) => ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "now" &&
-  ts.isIdentifier(node.expression.expression) && (node.expression.expression.text === "Date" || node.expression.expression.text === "performance");
-const isWatchdog = (node: ts.Node) => ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "watchdogMs";
+const isClock = (node: ts.Node) =>
+  ts.isCallExpression(node) &&
+  ts.isPropertyAccessExpression(node.expression) &&
+  node.expression.name.text === "now" &&
+  ts.isIdentifier(node.expression.expression) &&
+  (node.expression.expression.text === "Date" || node.expression.expression.text === "performance");
+const isWatchdog = (node: ts.Node) =>
+  ts.isCallExpression(node) &&
+  ts.isIdentifier(node.expression) &&
+  node.expression.text === "watchdogMs";
 
 const BUN_TEST_REGISTRARS = new Set(["test", "it"]);
 const BUN_HOOK_REGISTRARS = new Set(["beforeAll", "afterAll", "beforeEach", "afterEach"]);
 const BUN_DEFAULT_TIMEOUT = "setDefaultTimeout";
-const BUN_TEST_MODIFIERS = new Set(["only", "skip", "todo", "failing", "concurrent", "serial", "if", "skipIf", "each"]);
+const BUN_TEST_MODIFIERS = new Set([
+  "only",
+  "skip",
+  "todo",
+  "failing",
+  "concurrent",
+  "serial",
+  "if",
+  "skipIf",
+  "each",
+]);
 const BUN_CURRIED_MODIFIERS = new Set(["each", "if", "skipIf"]);
 
 /**
@@ -111,7 +147,10 @@ const BUN_CURRIED_MODIFIERS = new Set(["each", "if", "skipIf"]);
  * that import `"bun:test"` so Vitest specs (where explicit timeouts opt in with
  * `watchdogMs`) are never matched.
  */
-function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: number; name: string }> {
+function bunRegistrarWatchdogSites(
+  file: string,
+  text: string,
+): Array<{ line: number; name: string }> {
   if (!text.includes("bun:test") || !text.includes("watchdogMs")) return [];
   const source = parse(file, text);
   const testRegistrars = new Set<string>();
@@ -140,9 +179,17 @@ function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: nu
       }
     }
   }
-  if (testRegistrars.size === 0 && hookRegistrars.size === 0 && defaultTimeoutRegistrars.size === 0 && namespaces.size === 0) return [];
+  if (
+    testRegistrars.size === 0 &&
+    hookRegistrars.size === 0 &&
+    defaultTimeoutRegistrars.size === 0 &&
+    namespaces.size === 0
+  )
+    return [];
   const isWatchdogCall = (node: ts.Node) =>
-    ts.isCallExpression(node) && ts.isIdentifier(node.expression) && watchdogNames.has(node.expression.text);
+    ts.isCallExpression(node) &&
+    ts.isIdentifier(node.expression) &&
+    watchdogNames.has(node.expression.text);
   const isScaledBinding = (id: ts.Identifier): boolean => {
     const init = initializerOf(id);
     return init !== undefined && some(init, isWatchdogCall);
@@ -150,7 +197,9 @@ function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: nu
   const exprUsesWatchdog = (expr: ts.Expression): boolean =>
     some(expr, isWatchdogCall) || readsIn(expr).some(isScaledBinding);
   const propName = (name: ts.PropertyName): string | undefined =>
-    ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name) ? name.text : undefined;
+    ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)
+      ? name.text
+      : undefined;
   const timeoutArgUsesWatchdog = (arg: ts.Expression, objectOnly: boolean): boolean => {
     if (ts.isObjectLiteralExpression(arg)) {
       for (const prop of arg.properties) {
@@ -164,20 +213,26 @@ function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: nu
     }
     return objectOnly ? false : exprUsesWatchdog(arg);
   };
-  const registrarOf = (expr: ts.Expression): { kind: "test" | "hook" | "defaultTimeout"; name: string } | undefined => {
+  const registrarOf = (
+    expr: ts.Expression,
+  ): { kind: "test" | "hook" | "defaultTimeout"; name: string } | undefined => {
     while (ts.isParenthesizedExpression(expr)) expr = expr.expression;
     if (ts.isIdentifier(expr)) {
       if (testRegistrars.has(expr.text)) return { kind: "test", name: expr.text };
       if (hookRegistrars.has(expr.text)) return { kind: "hook", name: expr.text };
-      if (defaultTimeoutRegistrars.has(expr.text)) return { kind: "defaultTimeout", name: expr.text };
+      if (defaultTimeoutRegistrars.has(expr.text))
+        return { kind: "defaultTimeout", name: expr.text };
       return undefined;
     }
     if (ts.isPropertyAccessExpression(expr)) {
       if (ts.isIdentifier(expr.expression) && namespaces.has(expr.expression.text)) {
         const member = expr.name.text;
-        if (BUN_TEST_REGISTRARS.has(member)) return { kind: "test", name: `${expr.expression.text}.${member}` };
-        if (BUN_HOOK_REGISTRARS.has(member)) return { kind: "hook", name: `${expr.expression.text}.${member}` };
-        if (member === BUN_DEFAULT_TIMEOUT) return { kind: "defaultTimeout", name: `${expr.expression.text}.${member}` };
+        if (BUN_TEST_REGISTRARS.has(member))
+          return { kind: "test", name: `${expr.expression.text}.${member}` };
+        if (BUN_HOOK_REGISTRARS.has(member))
+          return { kind: "hook", name: `${expr.expression.text}.${member}` };
+        if (member === BUN_DEFAULT_TIMEOUT)
+          return { kind: "defaultTimeout", name: `${expr.expression.text}.${member}` };
       }
       if (BUN_TEST_MODIFIERS.has(expr.name.text)) {
         const base = registrarOf(expr.expression);
@@ -185,9 +240,14 @@ function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: nu
       }
       return undefined;
     }
-    if (ts.isCallExpression(expr) && ts.isPropertyAccessExpression(expr.expression) && BUN_CURRIED_MODIFIERS.has(expr.expression.name.text)) {
+    if (
+      ts.isCallExpression(expr) &&
+      ts.isPropertyAccessExpression(expr.expression) &&
+      BUN_CURRIED_MODIFIERS.has(expr.expression.name.text)
+    ) {
       const base = registrarOf(expr.expression.expression);
-      if (base?.kind === "test") return { kind: "test", name: `${base.name}.${expr.expression.name.text}` };
+      if (base?.kind === "test")
+        return { kind: "test", name: `${base.name}.${expr.expression.name.text}` };
     }
     return undefined;
   };
@@ -198,10 +258,13 @@ function bunRegistrarWatchdogSites(file: string, text: string): Array<{ line: nu
       if (reg) {
         let badArg: ts.Expression | undefined;
         if (reg.kind === "test") {
-          if (node.arguments[2] && timeoutArgUsesWatchdog(node.arguments[2], false)) badArg = node.arguments[2];
-          else if (node.arguments[1] && timeoutArgUsesWatchdog(node.arguments[1], true)) badArg = node.arguments[1];
+          if (node.arguments[2] && timeoutArgUsesWatchdog(node.arguments[2], false))
+            badArg = node.arguments[2];
+          else if (node.arguments[1] && timeoutArgUsesWatchdog(node.arguments[1], true))
+            badArg = node.arguments[1];
         } else if (reg.kind === "hook") {
-          if (node.arguments[1] && timeoutArgUsesWatchdog(node.arguments[1], false)) badArg = node.arguments[1];
+          if (node.arguments[1] && timeoutArgUsesWatchdog(node.arguments[1], false))
+            badArg = node.arguments[1];
         } else if (node.arguments[0] && timeoutArgUsesWatchdog(node.arguments[0], false)) {
           badArg = node.arguments[0];
         }
@@ -219,7 +282,8 @@ function enclosingName(node: ts.Node, fallback = "deadline loop"): string {
   for (let scope = node.parent; scope; scope = scope.parent) {
     if (!ts.isFunctionLike(scope)) continue;
     if ("name" in scope && scope.name && ts.isIdentifier(scope.name)) return scope.name.text;
-    if (ts.isVariableDeclaration(scope.parent) && ts.isIdentifier(scope.parent.name)) return scope.parent.name.text;
+    if (ts.isVariableDeclaration(scope.parent) && ts.isIdentifier(scope.parent.name))
+      return scope.parent.name.text;
     return fallback;
   }
   return fallback;
@@ -229,7 +293,11 @@ function enclosingName(node: ts.Node, fallback = "deadline loop"): string {
 function readsIn(node: ts.Node): ts.Identifier[] {
   const out: ts.Identifier[] = [];
   const walk = (child: ts.Node): void => {
-    if (ts.isIdentifier(child) && !(ts.isPropertyAccessExpression(child.parent) && child.parent.name === child)) out.push(child);
+    if (
+      ts.isIdentifier(child) &&
+      !(ts.isPropertyAccessExpression(child.parent) && child.parent.name === child)
+    )
+      out.push(child);
     ts.forEachChild(child, walk);
   };
   walk(node);
@@ -259,7 +327,10 @@ const functionOf = (node: ts.Node): ts.Node => {
  * belongs to that one, and one inside a nested loop that does not sleep to the
  * loop around it, so a site is the innermost sleeping loop.
  */
-function deadlineLoops(file: string, text: string): Array<{ index: number; line: number; name: string }> {
+function deadlineLoops(
+  file: string,
+  text: string,
+): Array<{ index: number; line: number; name: string }> {
   if (!SLEEPS.test(text)) return [];
   const source = parse(file, text);
   const lines = text.split("\n");
@@ -272,18 +343,35 @@ function deadlineLoops(file: string, text: string): Array<{ index: number; line:
   /** The initializer of a name that holds a clock reading taken in the loop's own function. */
   const clockReading = (name: ts.Identifier, loop: ts.Node) => {
     const declaration = declarationOf(name);
-    if (!declaration || !ts.isVariableDeclaration(declaration) || !declaration.initializer || functionOf(declaration) !== functionOf(loop)) return undefined;
+    if (
+      !declaration ||
+      !ts.isVariableDeclaration(declaration) ||
+      !declaration.initializer ||
+      functionOf(declaration) !== functionOf(loop)
+    )
+      return undefined;
     return some(declaration.initializer, isClock) ? declaration.initializer : undefined;
   };
   // A clock reading through a name keeps a bound it was derived from: `remaining = deadline - Date.now()`.
-  const unscaled = (comparison: ts.Node, loop: ts.Node) => ![comparison, ...readsIn(comparison).map((name) => clockReading(name, loop))]
-    .some((part) => part !== undefined && (some(part, isWatchdog) || readsIn(part).some(scaledName)));
+  const unscaled = (comparison: ts.Node, loop: ts.Node) =>
+    ![comparison, ...readsIn(comparison).map((name) => clockReading(name, loop))].some(
+      (part) => part !== undefined && (some(part, isWatchdog) || readsIn(part).some(scaledName)),
+    );
   const clockComparisons = (loop: ts.IterationStatement) => {
     const out: ts.BinaryExpression[] = [];
     const walk = (node: ts.Node): void => {
-      if (node !== loop && (ts.isFunctionLike(node) || (ts.isIterationStatement(node, false) && sleeps(node)))) return;
-      if (ts.isBinaryExpression(node) && COMPARES.has(node.operatorToken.kind) &&
-        (some(node, isClock) || readsIn(node).some((name) => clockReading(name, loop) !== undefined))) out.push(node);
+      if (
+        node !== loop &&
+        (ts.isFunctionLike(node) || (ts.isIterationStatement(node, false) && sleeps(node)))
+      )
+        return;
+      if (
+        ts.isBinaryExpression(node) &&
+        COMPARES.has(node.operatorToken.kind) &&
+        (some(node, isClock) ||
+          readsIn(node).some((name) => clockReading(name, loop) !== undefined))
+      )
+        out.push(node);
       ts.forEachChild(node, walk);
     };
     walk(loop);
@@ -294,7 +382,10 @@ function deadlineLoops(file: string, text: string): Array<{ index: number; line:
     const walk = (node: ts.Node): void => {
       if (nested) return;
       if (node !== loop && ts.isFunctionLike(node)) return;
-      if (node !== loop && ts.isIterationStatement(node, false) && sleeps(node)) { nested = true; return; }
+      if (node !== loop && ts.isIterationStatement(node, false) && sleeps(node)) {
+        nested = true;
+        return;
+      }
       ts.forEachChild(node, walk);
     };
     walk(loop);
@@ -304,8 +395,17 @@ function deadlineLoops(file: string, text: string): Array<{ index: number; line:
     let exited = false;
     const walk = (node: ts.Node): void => {
       if (exited) return;
-      if (node !== loop && (ts.isFunctionLike(node) || ts.isIterationStatement(node, false) || ts.isSwitchStatement(node))) return;
-      if (ts.isBreakStatement(node) || ts.isReturnStatement(node)) { exited = true; return; }
+      if (
+        node !== loop &&
+        (ts.isFunctionLike(node) ||
+          ts.isIterationStatement(node, false) ||
+          ts.isSwitchStatement(node))
+      )
+        return;
+      if (ts.isBreakStatement(node) || ts.isReturnStatement(node)) {
+        exited = true;
+        return;
+      }
       ts.forEachChild(node, walk);
     };
     walk(loop.statement);
@@ -314,24 +414,43 @@ function deadlineLoops(file: string, text: string): Array<{ index: number; line:
   const isAttemptPollingLoop = (loop: ts.IterationStatement, line: number): boolean => {
     if (!ts.isForStatement(loop) && !ts.isWhileStatement(loop)) return false;
     if (hasNestedSleepingLoop(loop)) return false;
-    if (ATTEMPT_LOOP_MARKER.test(lines[line - 1]!) || (line > 1 && ATTEMPT_LOOP_MARKER.test(lines[line - 2]!))) return false;
+    if (
+      ATTEMPT_LOOP_MARKER.test(lines[line - 1]!) ||
+      (line > 1 && ATTEMPT_LOOP_MARKER.test(lines[line - 2]!))
+    )
+      return false;
     const cond = ts.isForStatement(loop) ? loop.condition : loop.expression;
     if (!cond) return false;
     // Bound must compare against a count, and the loop must poll a condition
     // either in the loop guard (`&&` / `||`) or via an early `break` / `return`.
     const comparisons: ts.BinaryExpression[] = [];
     const findComp = (node: ts.Node): void => {
-      if (ts.isBinaryExpression(node) && COMPARES.has(node.operatorToken.kind)) comparisons.push(node);
+      if (ts.isBinaryExpression(node) && COMPARES.has(node.operatorToken.kind))
+        comparisons.push(node);
       ts.forEachChild(node, findComp);
     };
     findComp(cond);
     if (comparisons.length === 0) return false;
-    const hasCompoundGuard = some(cond, n => ts.isBinaryExpression(n) &&
-      (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken || n.operatorToken.kind === ts.SyntaxKind.BarBarToken));
+    const hasCompoundGuard = some(
+      cond,
+      (n) =>
+        ts.isBinaryExpression(n) &&
+        (n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
+          n.operatorToken.kind === ts.SyntaxKind.BarBarToken),
+    );
     if (!hasCompoundGuard && !hasEarlyExit(loop)) return false;
     // Opt-in through watchdogMs in the loop condition or sleep expression passes.
     if (some(cond, isWatchdog) || readsIn(cond).some(scaledName)) return false;
-    if (some(loop.statement, n => ts.isCallExpression(n) && SLEEPS.test(n.getText(source)) && (some(n, isWatchdog) || readsIn(n).some(scaledName)))) return false;
+    if (
+      some(
+        loop.statement,
+        (n) =>
+          ts.isCallExpression(n) &&
+          SLEEPS.test(n.getText(source)) &&
+          (some(n, isWatchdog) || readsIn(n).some(scaledName)),
+      )
+    )
+      return false;
     return true;
   };
   const loops = (node: ts.Node): void => {
@@ -339,7 +458,11 @@ function deadlineLoops(file: string, text: string): Array<{ index: number; line:
       const clockHits = clockComparisons(node);
       if (clockHits.some((comparison) => unscaled(comparison, node))) {
         const index = node.getStart(source);
-        found.push({ index, line: lineAt(text, index), name: enclosingName(node, "deadline loop") });
+        found.push({
+          index,
+          line: lineAt(text, index),
+          name: enclosingName(node, "deadline loop"),
+        });
       } else if (clockHits.length === 0) {
         const index = node.getStart(source);
         const line = lineAt(text, index);
@@ -355,7 +478,13 @@ function deadlineLoops(file: string, text: string): Array<{ index: number; line:
 }
 
 // The libraries a test can launch a browser with, and the calls that launch one.
-const BROWSER_LIBRARIES = new Set(["playwright", "playwright-core", "@playwright/test", "puppeteer", "puppeteer-core"]);
+const BROWSER_LIBRARIES = new Set([
+  "playwright",
+  "playwright-core",
+  "@playwright/test",
+  "puppeteer",
+  "puppeteer-core",
+]);
 const BROWSER_LAUNCHES = new Set(["launch", "launchPersistentContext", "launchServer"]);
 
 /**
@@ -372,28 +501,51 @@ function browserLaunches(file: string, text: string): Array<{ line: number; name
   // Local names bound to a library or to one of its exports, with the export's name.
   const bound = new Map<string, string>();
   const isLibrary = (node: ts.Expression): boolean => {
-    while (ts.isAwaitExpression(node) || ts.isParenthesizedExpression(node) || (ts.isPropertyAccessExpression(node) && node.name.text === "default")) node = node.expression;
-    return ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-      (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
-      node.arguments.length > 0 && ts.isStringLiteral(node.arguments[0]!) && BROWSER_LIBRARIES.has(node.arguments[0].text);
+    while (
+      ts.isAwaitExpression(node) ||
+      ts.isParenthesizedExpression(node) ||
+      (ts.isPropertyAccessExpression(node) && node.name.text === "default")
+    )
+      node = node.expression;
+    return (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require")) &&
+      node.arguments.length > 0 &&
+      ts.isStringLiteral(node.arguments[0]!) &&
+      BROWSER_LIBRARIES.has(node.arguments[0].text)
+    );
   };
   const bind = (name: ts.BindingName, exported: string) => {
-    if (ts.isIdentifier(name)) { bound.set(name.text, exported); return; }
+    if (ts.isIdentifier(name)) {
+      bound.set(name.text, exported);
+      return;
+    }
     for (const element of name.elements) {
       if (ts.isOmittedExpression(element)) continue;
-      const key = element.propertyName && ts.isIdentifier(element.propertyName) ? element.propertyName.text : undefined;
+      const key =
+        element.propertyName && ts.isIdentifier(element.propertyName)
+          ? element.propertyName.text
+          : undefined;
       bind(element.name, key ?? (ts.isIdentifier(element.name) ? element.name.text : exported));
     }
   };
   const found: Array<{ line: number; name: string }> = [];
   const walk = (node: ts.Node): void => {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier) && BROWSER_LIBRARIES.has(node.moduleSpecifier.text)) {
+    if (
+      ts.isImportDeclaration(node) &&
+      ts.isStringLiteral(node.moduleSpecifier) &&
+      BROWSER_LIBRARIES.has(node.moduleSpecifier.text)
+    ) {
       const clause = node.importClause;
       if (clause && !clause.isTypeOnly) {
         if (clause.name) bound.set(clause.name.text, "default");
         const bindings = clause.namedBindings;
         if (bindings && ts.isNamespaceImport(bindings)) bound.set(bindings.name.text, "*");
-        else if (bindings) for (const element of bindings.elements) if (!element.isTypeOnly) bound.set(element.name.text, (element.propertyName ?? element.name).text);
+        else if (bindings)
+          for (const element of bindings.elements)
+            if (!element.isTypeOnly)
+              bound.set(element.name.text, (element.propertyName ?? element.name).text);
       }
     } else if (ts.isVariableDeclaration(node) && node.initializer && isLibrary(node.initializer)) {
       bind(node.name, "*");
@@ -401,9 +553,11 @@ function browserLaunches(file: string, text: string): Array<{ line: number; name
       const callee = node.expression;
       let root: ts.Expression = callee;
       while (ts.isPropertyAccessExpression(root)) root = root.expression;
-      const launches = ts.isPropertyAccessExpression(callee) ? BROWSER_LAUNCHES.has(callee.name.text)
+      const launches = ts.isPropertyAccessExpression(callee)
+        ? BROWSER_LAUNCHES.has(callee.name.text)
         : ts.isIdentifier(callee) && BROWSER_LAUNCHES.has(bound.get(callee.text) ?? "");
-      if (launches && ts.isIdentifier(root) && bound.has(root.text)) found.push({ line: lineAt(text, node.getStart(source)), name: callee.getText(source) });
+      if (launches && ts.isIdentifier(root) && bound.has(root.text))
+        found.push({ line: lineAt(text, node.getStart(source)), name: callee.getText(source) });
     }
     ts.forEachChild(node, walk);
   };
@@ -419,14 +573,17 @@ const TMP_PATH = /\b(?:join|resolve)\(\s*(?:os\.)?tmpdir\(\)\s*,/g;
 const MKDTEMP_ARGUMENT = /\bmkdtemp(?:Sync)?\(\s*$/;
 const TMP_PATH_MARKER = /\/\/\s*tmp-path:\s*\S/;
 // A Git runner named `git`: a function declaration or a `const` binding.
-const GIT_RUNNER = /^[ \t]*(?:export\s+)?(?:async\s+)?(?:function\s+git\s*\(|const\s+git\s*(?::[^=\n]+)?=(?!=))/gm;
-const configKeys = (literal: string) => new Set([...literal.matchAll(/\b([A-Z][A-Z0-9_]{3,})\s*:/g)].map((match) => match[1]!));
+const GIT_RUNNER =
+  /^[ \t]*(?:export\s+)?(?:async\s+)?(?:function\s+git\s*\(|const\s+git\s*(?::[^=\n]+)?=(?!=))/gm;
+const configKeys = (literal: string) =>
+  new Set([...literal.matchAll(/\b([A-Z][A-Z0-9_]{3,})\s*:/g)].map((match) => match[1]!));
 
 export const RULES: readonly Rule[] = [
   {
     id: "polling-helper",
     refused: "a local polling helper that sleeps in its loop",
-    instead: "wait with `until` from tests/helpers/until.ts, whose bound is a watchdog the load gate scales",
+    instead:
+      "wait with `until` from tests/helpers/until.ts, whose bound is a watchdog the load gate scales",
     allowed: ["tests/helpers/until.ts", "tests/helpers/planning-control.ts"],
     sites(text, file) {
       const found: Array<{ line: number; name: string }> = [];
@@ -439,7 +596,8 @@ export const RULES: readonly Rule[] = [
       }
       // A deadline loop under any name; one inside a helper found above is that helper's site.
       for (const loop of deadlineLoops(file, text)) {
-        if (!helpers.some(([start, end]) => loop.index >= start && loop.index < end)) found.push({ line: loop.line, name: loop.name });
+        if (!helpers.some(([start, end]) => loop.index >= start && loop.index < end))
+          found.push({ line: loop.line, name: loop.name });
       }
       return found.sort((a, b) => a.line - b.line);
     },
@@ -447,13 +605,15 @@ export const RULES: readonly Rule[] = [
   {
     id: "boot-config",
     refused: "a hand-written boot config literal (`resolveServerConfig({ AUTH_MODE, HOST, … })`)",
-    instead: "build it with `testServerConfig` from packages/ui-server/tests/helpers/test-config.ts, which turns every vendor discovery off",
+    instead:
+      "build it with `testServerConfig` from packages/ui-server/tests/helpers/test-config.ts, which turns every vendor discovery off",
     allowed: ["packages/ui-server/tests/helpers/test-config.ts"],
     sites(text) {
       const found: Array<{ line: number; name: string }> = [];
       for (const match of text.matchAll(BOOT_CONFIG)) {
         const keys = configKeys(declarationText(text, match.index! + match[0].length - 1));
-        if (keys.has("AUTH_MODE") && keys.has("HOST")) found.push({ line: lineAt(text, match.index!), name: "resolveServerConfig" });
+        if (keys.has("AUTH_MODE") && keys.has("HOST"))
+          found.push({ line: lineAt(text, match.index!), name: "resolveServerConfig" });
       }
       return found;
     },
@@ -461,16 +621,21 @@ export const RULES: readonly Rule[] = [
   {
     id: "git-runner",
     refused: "a local Git runner (`function git(` or `const git =`)",
-    instead: "run Git with `git` or `gitResult` from packages/core/tests/git-fixture.ts, which ignores the host's system and global Git configuration",
+    instead:
+      "run Git with `git` or `gitResult` from packages/core/tests/git-fixture.ts, which ignores the host's system and global Git configuration",
     allowed: ["packages/core/tests/git-fixture.ts"],
     sites(text) {
-      return [...text.matchAll(GIT_RUNNER)].map((match) => ({ line: lineAt(text, match.index!), name: "git" }));
+      return [...text.matchAll(GIT_RUNNER)].map((match) => ({
+        line: lineAt(text, match.index!),
+        name: "git",
+      }));
     },
   },
   {
     id: "tmp-path",
     refused: "a path under tmpdir() that mkdtemp did not make",
-    instead: "make the directory with `tempDirs` from tests/helpers/temp.ts, or mark a path that must stay with `// tmp-path: <reason>` on the line or the line above",
+    instead:
+      "make the directory with `tempDirs` from tests/helpers/temp.ts, or mark a path that must stay with `// tmp-path: <reason>` on the line or the line above",
     allowed: ["tests/helpers/temp.ts"],
     sites(text) {
       const lines = text.split("\n");
@@ -478,7 +643,12 @@ export const RULES: readonly Rule[] = [
       for (const match of text.matchAll(TMP_PATH)) {
         const line = lineAt(text, match.index!);
         const before = text.slice(text.lastIndexOf("\n", match.index!) + 1, match.index!);
-        if (MKDTEMP_ARGUMENT.test(before) || TMP_PATH_MARKER.test(lines[line - 1]!) || (line > 1 && TMP_PATH_MARKER.test(lines[line - 2]!))) continue;
+        if (
+          MKDTEMP_ARGUMENT.test(before) ||
+          TMP_PATH_MARKER.test(lines[line - 1]!) ||
+          (line > 1 && TMP_PATH_MARKER.test(lines[line - 2]!))
+        )
+          continue;
         found.push({ line, name: match[0].replace(/\s+/g, "").replace(/,$/, "") });
       }
       return found;
@@ -486,8 +656,10 @@ export const RULES: readonly Rule[] = [
   },
   {
     id: "browser-launch",
-    refused: "a direct Playwright or Puppeteer browser launch, whose default SIGTERM/SIGHUP handlers close the browser under a stopped worker's live case",
-    instead: "launch with `launchTestBrowser` or `launchTestPuppeteer` from tests/helpers/browser-launch.ts, which turn those handlers off so a stop signal ends the worker",
+    refused:
+      "a direct Playwright or Puppeteer browser launch, whose default SIGTERM/SIGHUP handlers close the browser under a stopped worker's live case",
+    instead:
+      "launch with `launchTestBrowser` or `launchTestPuppeteer` from tests/helpers/browser-launch.ts, which turn those handlers off so a stop signal ends the worker",
     allowed: ["tests/helpers/browser-launch.ts"],
     sites(text, file) {
       return browserLaunches(file, text);
@@ -495,8 +667,10 @@ export const RULES: readonly Rule[] = [
   },
   {
     id: "bun-timeout-watchdog",
-    refused: "`watchdogMs(...)` passed as a `bun:test` test, hook, or `setDefaultTimeout` timeout argument (double-scaled 64x under determinism)",
-    instead: "pass the plain base duration `n`; scripts/test-deadline-preload.ts already scales Bun test/hook registrars and `setDefaultTimeout` by the determinism deadline factor",
+    refused:
+      "`watchdogMs(...)` passed as a `bun:test` test, hook, or `setDefaultTimeout` timeout argument (double-scaled 64x under determinism)",
+    instead:
+      "pass the plain base duration `n`; scripts/test-deadline-preload.ts already scales Bun test/hook registrars and `setDefaultTimeout` by the determinism deadline factor",
     allowed: [],
     globs: [...SCANNED, "**/*.test.{ts,tsx}"],
     sites(text, file) {
@@ -506,7 +680,11 @@ export const RULES: readonly Rule[] = [
 ];
 
 export function scanSource(file: string, text: string, rules: readonly Rule[] = RULES): Site[] {
-  return rules.flatMap((rule) => rule.allowed.includes(file) ? [] : rule.sites(text, file).map((site) => ({ rule: rule.id, file, ...site })));
+  return rules.flatMap((rule) =>
+    rule.allowed.includes(file)
+      ? []
+      : rule.sites(text, file).map((site) => ({ rule: rule.id, file, ...site })),
+  );
 }
 
 function testFiles(root: string, globs: readonly string[] = SCANNED): string[] {
@@ -514,17 +692,24 @@ function testFiles(root: string, globs: readonly string[] = SCANNED): string[] {
 }
 
 /** Shape problems in a baseline: an unknown rule, a missing reason, a duplicate, the wrong order. */
-export function baselineProblems(entries: readonly BaselineEntry[], rules: readonly Rule[] = RULES): string[] {
+export function baselineProblems(
+  entries: readonly BaselineEntry[],
+  rules: readonly Rule[] = RULES,
+): string[] {
   const problems: string[] = [];
   const ids = new Set(rules.map((rule) => rule.id));
   const key = (entry: BaselineEntry) => `${entry.rule}\u0000${entry.file}`;
   entries.forEach((entry, index) => {
     const where = `${BASELINE} entry ${index + 1} (${entry.rule} ${entry.file})`;
-    if (!ids.has(entry.rule)) problems.push(`${where}: no rule is named ${JSON.stringify(entry.rule)}`);
-    if (typeof entry.reason !== "string" || entry.reason.trim().length < 10) problems.push(`${where}: needs a one-line reason`);
-    if (!Number.isSafeInteger(entry.count) || entry.count < 1) problems.push(`${where}: count must be a positive whole number`);
+    if (!ids.has(entry.rule))
+      problems.push(`${where}: no rule is named ${JSON.stringify(entry.rule)}`);
+    if (typeof entry.reason !== "string" || entry.reason.trim().length < 10)
+      problems.push(`${where}: needs a one-line reason`);
+    if (!Number.isSafeInteger(entry.count) || entry.count < 1)
+      problems.push(`${where}: count must be a positive whole number`);
     const previous = entries[index - 1];
-    if (previous && key(previous) >= key(entry)) problems.push(`${where}: entries are sorted by rule, then file, with no duplicates`);
+    if (previous && key(previous) >= key(entry))
+      problems.push(`${where}: entries are sorted by rule, then file, with no duplicates`);
   });
   return problems;
 }
@@ -539,10 +724,14 @@ export interface Report {
 
 export function readBaseline(root: string): BaselineEntry[] {
   const path = resolve(root, BASELINE);
-  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) as BaselineEntry[] : [];
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as BaselineEntry[]) : [];
 }
 
-export function scanTree(root: string, baseline: readonly BaselineEntry[] = readBaseline(root), rules: readonly Rule[] = RULES): Report {
+export function scanTree(
+  root: string,
+  baseline: readonly BaselineEntry[] = readBaseline(root),
+  rules: readonly Rule[] = RULES,
+): Report {
   const filesByGlobs = new Map<string, string[]>();
   const contents = new Map<string, string>();
   const readCached = (file: string): string => {
@@ -564,24 +753,29 @@ export function scanTree(root: string, baseline: readonly BaselineEntry[] = read
     }
     for (const file of files) {
       if (rule.allowed.includes(file)) continue;
-      for (const site of rule.sites(readCached(file), file)) sites.push({ rule: rule.id, file, ...site });
+      for (const site of rule.sites(readCached(file), file))
+        sites.push({ rule: rule.id, file, ...site });
     }
   }
-  sites.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule));
+  sites.sort(
+    (a, b) => a.file.localeCompare(b.file) || a.line - b.line || a.rule.localeCompare(b.rule),
+  );
   const listed = new Map(baseline.map((entry) => [`${entry.rule}\u0000${entry.file}`, entry]));
   const byEntry = new Map<string, Site[]>();
   for (const site of sites) {
     const key = `${site.rule}\u0000${site.file}`;
-    byEntry.set(key, [...byEntry.get(key) ?? [], site]);
+    byEntry.set(key, [...(byEntry.get(key) ?? []), site]);
   }
-  const findings: Site[] = [], miscounted: Report["miscounted"] = [];
+  const findings: Site[] = [],
+    miscounted: Report["miscounted"] = [];
   for (const [key, found] of byEntry) {
     const entry = listed.get(key);
     if (!entry || found.length > entry.count) findings.push(...found);
   }
   for (const entry of baseline) {
     const actual = byEntry.get(`${entry.rule}\u0000${entry.file}`)?.length ?? 0;
-    if (actual < entry.count) miscounted.push({ rule: entry.rule, file: entry.file, expected: entry.count, actual });
+    if (actual < entry.count)
+      miscounted.push({ rule: entry.rule, file: entry.file, expected: entry.count, actual });
   }
   return { findings, miscounted, problems: baselineProblems(baseline, rules) };
 }
@@ -600,11 +794,15 @@ export function lintGate(root: string): number {
     for (const site of mine) console.error(`  ${site.file}:${site.line}: ${site.name}`);
   }
   for (const entry of miscounted) {
-    console.error(`  ${entry.file}: ${BASELINE} records ${entry.expected} ${entry.rule} site(s), found ${entry.actual}; ` +
-      "the entry is stale: lower its count, or remove it when none is left");
+    console.error(
+      `  ${entry.file}: ${BASELINE} records ${entry.expected} ${entry.rule} site(s), found ${entry.actual}; ` +
+        "the entry is stale: lower its count, or remove it when none is left",
+    );
   }
   for (const problem of problems) console.error(`  ${problem}`);
-  console.error(`\n${findings.length + miscounted.length + problems.length} finding(s). A copy that must stay local goes in ${BASELINE} with its reason.`);
+  console.error(
+    `\n${findings.length + miscounted.length + problems.length} finding(s). A copy that must stay local goes in ${BASELINE} with its reason.`,
+  );
   return 1;
 }
 

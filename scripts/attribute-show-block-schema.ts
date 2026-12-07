@@ -221,7 +221,7 @@ export function attribute(variants: readonly Json[]): {
 export function shareDefinitions(root: Json): JsonObject {
   if (!isObject(root)) throw new Error("shareDefinitions needs a schema object.");
   const candidates = [...repeatedShapes(variantsOf(root))].sort(
-    (a, b) => (b[1] - 1) * b[0].length - (a[1] - 1) * a[0].length
+    (a, b) => (b[1] - 1) * b[0].length - (a[1] - 1) * a[0].length,
   );
   let chosen: string[] = [];
   let best = root;
@@ -234,10 +234,13 @@ export function shareDefinitions(root: Json): JsonObject {
   }
   // Prune: an earlier choice can stop paying once a later, outer one takes
   // over its sites. Repeat until no single removal helps.
-  for (let pruned = true; pruned; ) {
+  for (let pruned = true; pruned;) {
     pruned = false;
     for (const shape of chosen) {
-      const trial = buildShared(root, chosen.filter((other) => other !== shape));
+      const trial = buildShared(
+        root,
+        chosen.filter((other) => other !== shape),
+      );
       if (JSON.stringify(trial).length <= JSON.stringify(best).length) {
         chosen = chosen.filter((other) => other !== shape);
         best = trial;
@@ -263,7 +266,7 @@ function buildShared(root: JsonObject, shapes: readonly string[]): JsonObject {
     const out: JsonObject = { ...schema };
     if (isObject(schema.properties)) {
       out.properties = Object.fromEntries(
-        Object.entries(schema.properties).map(([key, value]) => [key, replace(value, false)])
+        Object.entries(schema.properties).map(([key, value]) => [key, replace(value, false)]),
       );
     }
     if (schema.items !== undefined) {
@@ -282,7 +285,7 @@ function buildShared(root: JsonObject, shapes: readonly string[]): JsonObject {
   };
   const transformed = replace(root, true) as JsonObject;
   const bodies = new Map(
-    [...ids].map(([shape, id]) => [id, replace(JSON.parse(shape) as Json, true)])
+    [...ids].map(([shape, id]) => [id, replace(JSON.parse(shape) as Json, true)]),
   );
   // Only what is reachable from the tree, through other definitions too.
   const used = new Set<string>();
@@ -315,7 +318,9 @@ export function dereference(schema: JsonObject): Json {
       }
     }
     return Object.fromEntries(
-      Object.entries(node).filter(([key]) => key !== "definitions").map(([key, value]) => [key, walk(value)])
+      Object.entries(node)
+        .filter(([key]) => key !== "definitions")
+        .map(([key, value]) => [key, walk(value)]),
     );
   };
   return walk(schema);
@@ -347,7 +352,8 @@ export function descriptions(node: Json, into = new Map<string, number>()): Map<
   if (Array.isArray(node)) for (const child of node) descriptions(child, into);
   else if (isObject(node)) {
     for (const [key, value] of Object.entries(node)) {
-      if (key === "description" && typeof value === "string") into.set(value, (into.get(value) ?? 0) + 1);
+      if (key === "description" && typeof value === "string")
+        into.set(value, (into.get(value) ?? 0) + 1);
       else descriptions(value, into);
     }
   }
@@ -355,12 +361,13 @@ export function descriptions(node: Json, into = new Map<string, number>()): Map<
 }
 
 /** The bridge tools as the server registers them, every handler supplied. */
-export async function listBridgeTools(): Promise<{ name: string; description?: string; inputSchema: Json }[]> {
+export async function listBridgeTools(): Promise<
+  { name: string; description?: string; inputSchema: Json }[]
+> {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
-  const { createBrainUiMcpServer } = await import(
-    "../packages/ui-backend-claude/src/ask-user-tool.js"
-  );
+  const { createBrainUiMcpServer } =
+    await import("../packages/ui-backend-claude/src/ask-user-tool.js");
   // A handler the host does not pass is a tool never registered, so all of
   // them are supplied. None is ever called, so nothing is written to the path.
   const unreachable = () => Promise.reject(new Error("not called"));
@@ -393,7 +400,8 @@ async function main(): Promise<void> {
   const schemaChars = JSON.stringify(schema).length;
   const unionChars = JSON.stringify(variants).length;
   const descriptionChars = JSON.stringify(tool.description ?? "").length;
-  const sum = (pick: (row: VariantRow) => number) => rows.reduce((total, row) => total + pick(row), 0);
+  const sum = (pick: (row: VariantRow) => number) =>
+    rows.reduce((total, row) => total + pick(row), 0);
   const refs = JSON.stringify(schema).match(/"\$ref"|"\$defs"|"definitions"/g)?.length ?? 0;
   const shared = shareDefinitions(schema);
   if (JSON.stringify(dereference(shared)) !== JSON.stringify(schema)) {
@@ -417,7 +425,7 @@ async function main(): Promise<void> {
       .sort((a, b) => b.chars - a.chars)
       .map(
         (row) =>
-          `| \`${row.kind}\` | ${row.chars} | ${row.prose} | ${row.repeated} | ${row.irreducible} | ${range(row.chars)} |`
+          `| \`${row.kind}\` | ${row.chars} | ${row.prose} | ${row.repeated} | ${row.irreducible} | ${range(row.chars)} |`,
       ),
     `| **all ${rows.length}** | **${sum((r) => r.chars)}** | **${sum((r) => r.prose)}** | **${sum((r) => r.repeated)}** | **${sum((r) => r.irreducible)}** | **${range(sum((r) => r.chars))}** |`,
     "",
@@ -426,7 +434,9 @@ async function main(): Promise<void> {
     "| shape | occurrences | chars each |",
     "| --- | --- | --- |",
     ...[...shapes]
-      .filter(([shape]) => variants.some((variant) => outermost(stripProse(variant), shapes).includes(shape)))
+      .filter(([shape]) =>
+        variants.some((variant) => outermost(stripProse(variant), shapes).includes(shape)),
+      )
       .sort((a, b) => b[0].length * b[1] - a[0].length * a[1])
       .map(([shape, count]) => {
         const preview = shape.length > 70 ? `${shape.slice(0, 67)}...` : shape;
@@ -443,7 +453,7 @@ async function main(): Promise<void> {
     "| --- | --- | --- | --- | --- |",
     ...calibration.rows.map(
       (row) =>
-        `| \`${row.tool}\` | ${row.chars} | ${row.tokens} | ${fmt(row.predicted, 0)} | ${fmt(row.residual, 0)} |`
+        `| \`${row.tool}\` | ${row.chars} | ${row.tokens} | ${fmt(row.predicted, 0)} | ${fmt(row.residual, 0)} |`,
     ),
     "",
     "Limits, which apply to every token figure above: five rows; one of them carries most of the leverage; the API renders a tool in its own format rather than as this JSON, so a character is a proxy; and a marginal rate assumes the characters removed tokenise like the average character of these five tools.",
@@ -453,9 +463,11 @@ async function main(): Promise<void> {
   if (process.argv.includes("--prose")) {
     lines.push("| description | occurrences | chars each |", "| --- | --- | --- |");
     for (const [text, count] of [...descriptions(schema)].sort(
-      (a, b) => JSON.stringify(b[0]).length * b[1] - JSON.stringify(a[0]).length * a[1]
+      (a, b) => JSON.stringify(b[0]).length * b[1] - JSON.stringify(a[0]).length * a[1],
     )) {
-      lines.push(`| ${text.replaceAll("|", "\\|")} | ${count} | ${JSON.stringify(text).length + '"description":,'.length} |`);
+      lines.push(
+        `| ${text.replaceAll("|", "\\|")} | ${count} | ${JSON.stringify(text).length + '"description":,'.length} |`,
+      );
     }
     lines.push("");
   }

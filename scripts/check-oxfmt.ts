@@ -36,7 +36,15 @@ export const FORMATTED = /\.(?:[cm]?[jt]s|[jt]sx)$/;
  * docs/decisions/code-formatting.md). New stages append globs here and
  * record each bulk-format squash commit in .git-blame-ignore-revs.
  */
-export const OXFMT_SCOPE = ["packages/*/src/**"] as const;
+export const OXFMT_SCOPE = [
+  "packages/*/src/**",
+  "scripts/**",
+  "tests/**",
+  "experiments/**",
+  "website/**",
+  "evals/**",
+  "template/**",
+] as const;
 
 /**
  * Listed files of a formatted extension excluded from the gate, each with its
@@ -450,7 +458,8 @@ export function runOxfmt(
       }
       if (changedUnder.size > 0) {
         const checkedAliases = new Map(aliases.map(({ path, target }) => [path, target]));
-        const gitCheckout = gitResult(canonicalRoot, ["rev-parse", "--is-inside-work-tree"]).code === 0;
+        const gitCheckout =
+          gitResult(canonicalRoot, ["rev-parse", "--is-inside-work-tree"]).code === 0;
         const installedPackage = gitCheckout ? undefined : new Bun.Glob("**/node_modules/{*,@*/*}");
         const workspaceRoot = join(canonicalRoot, "packages");
         let candidates: ReturnType<typeof reverseAliasCandidates>;

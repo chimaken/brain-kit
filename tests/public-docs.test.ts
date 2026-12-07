@@ -21,8 +21,20 @@ const ROOT = resolve(import.meta.dir, "..");
  */
 function trackedDocs(): string[] {
   const proc = Bun.spawnSync([
-    "git", "-C", ROOT, "ls-files",
-    "*.md", "**/*.md", "*.yml", "**/*.yml", "*.yaml", "**/*.yaml", "*.ts", "**/*.ts", "*.tsx", "**/*.tsx",
+    "git",
+    "-C",
+    ROOT,
+    "ls-files",
+    "*.md",
+    "**/*.md",
+    "*.yml",
+    "**/*.yml",
+    "*.yaml",
+    "**/*.yaml",
+    "*.ts",
+    "**/*.ts",
+    "*.tsx",
+    "**/*.tsx",
   ]);
   return [...new Set(new TextDecoder().decode(proc.stdout).split("\n").filter(Boolean))];
 }
@@ -62,12 +74,12 @@ const MAY_NAME_THE_PRIVATE_REPO = [
  *   version time, from carrying a reference past this test.
  */
 const RECORDED: Record<string, string> = {
-  "scripts/check-citations.ts": "c058587f17903e00",
+  "scripts/check-citations.ts": "5148c78e4bb471b5",
   "scripts/sync-project.ts": "4b5aaec7ab747855",
-  "tests/decision-citations.test.ts": "04c2741f9267c2d7",
-  "scripts/tests/project-blockers.test.ts": "84dc8b0154e79476",
-  "tests/labels.test.ts": "396f8dde5e38d075",
-  "scripts/tests/project-sync-main.test.ts": "67116a2297046d31",
+  "tests/decision-citations.test.ts": "4ea2789ecbc826e6",
+  "scripts/tests/project-blockers.test.ts": "bdc7678bbe3254d8",
+  "tests/labels.test.ts": "57c4450b60b9bd93",
+  "scripts/tests/project-sync-main.test.ts": "02a5a43ba6649521",
   "scripts/tests/project-sync-item.test.ts": "c8805cd52b00d4a9",
   "packages/core/CHANGELOG.md": "74c0ce78fcafc50e",
   "packages/ui-react/CHANGELOG.md": "2d30014b1c9170fd",
@@ -93,27 +105,69 @@ const PRIVATE_REFERENCES: [string, RegExp][] = [
   ["repository name", /(?<![@\w])schlessera\/brain(?:-ui)?(?![-\w])/i],
   ["a link into it", /\]\([^)]*(?:^|\/|\.\.\/)brain-ui\/[^)]*\)/i],
   ['"separate repo"', new RegExp(`${NAME}[^.]{0,24}\\bseparate repo(?:sitory)?\\b`, "i")],
-  ["the repo in words", new RegExp(`${NAME}\`?\\s+(?:repo|repository|repositories|decisions?)\\b|\\bprivate (?:deployment|instance)\\b`, "i")],
-  ["a file in it", new RegExp(`${NAME}(?:${APOS}s)?\\s+\`[\\w./-]+\\.(?:sh|md|ts|ya?ml|conf|json)\`|${NAME}${APOS}s(?:\\s+own)?\\s+[\\w./-]+\\.(?:sh|md|ts|ya?ml|conf|json)\\b`, "i")],
+  [
+    "the repo in words",
+    new RegExp(
+      `${NAME}\`?\\s+(?:repo|repository|repositories|decisions?)\\b|\\bprivate (?:deployment|instance)\\b`,
+      "i",
+    ),
+  ],
+  [
+    "a file in it",
+    new RegExp(
+      `${NAME}(?:${APOS}s)?\\s+\`[\\w./-]+\\.(?:sh|md|ts|ya?ml|conf|json)\`|${NAME}${APOS}s(?:\\s+own)?\\s+[\\w./-]+\\.(?:sh|md|ts|ya?ml|conf|json)\\b`,
+      "i",
+    ),
+  ],
   // A parenthesis that names who owns something: "`docs/decisions.md`
   // (brain-ui)", "(ui-server + brain-ui)", "(brain-ui `docs/decisions.md` #3)",
   // "(brain-ui, private)", "(… in brain-ui)". Not a product label: "(brain-ui)"
   // on its own, "(with brain-ui)", "(primarily **brain-ui**)".
-  ["a parenthetical owner", /`[^`]+`\s*\(brain-ui\)|\([^()]*\+\s*brain-ui\)|\(brain-ui(?:,[^)]*|\s+`[^`]*`[^()]*)\)|\bin brain-ui\)/i],
-  ["a release of it", new RegExp(`${NAME}\\*{0,2}\\s+(?:gets\\s+)?(?:release|bump|client|tags?)\\b|${NAME}[^.]{0,60}\\bredeploy\\b`, "i")],
+  [
+    "a parenthetical owner",
+    /`[^`]+`\s*\(brain-ui\)|\([^()]*\+\s*brain-ui\)|\(brain-ui(?:,[^)]*|\s+`[^`]*`[^()]*)\)|\bin brain-ui\)/i,
+  ],
+  [
+    "a release of it",
+    new RegExp(
+      `${NAME}\\*{0,2}\\s+(?:gets\\s+)?(?:release|bump|client|tags?)\\b|${NAME}[^.]{0,60}\\bredeploy\\b`,
+      "i",
+    ),
+  ],
   ["a repo action", new RegExp(`\\b(?:grep|clone|check out) ${NAME}`, "i")],
   // One real deployment of the product, rather than the product: "the
   // brain-ui container", not "a brain-ui container can be built".
-  ["the deployment", new RegExp(`deployed ${NAME}|\\bthe ${NAME}\`? (?:container|docker image|image|deployment)\\b|${NAME}\`? (?:deploy|deployment shell|shell|docker image)\\b`, "i")],
+  [
+    "the deployment",
+    new RegExp(
+      `deployed ${NAME}|\\bthe ${NAME}\`? (?:container|docker image|image|deployment)\\b|${NAME}\`? (?:deploy|deployment shell|shell|docker image)\\b`,
+      "i",
+    ),
+  ],
   // A statement of what one real deployment has or lacks, rather than what
   // a deployment may have: "the deployment has neither", "A hosting
   // container **does** have `python3`".
-  ["what the deployment has", /\bthe deployment (?:has neither|lacks)\b|\ba hosting container \*{0,2}does\*{0,2} have\b/i],
+  [
+    "what the deployment has",
+    /\bthe deployment (?:has neither|lacks)\b|\ba hosting container \*{0,2}does\*{0,2} have\b/i,
+  ],
   // Its parts and its history: a file of the private deployment, what it had,
   // what a package descends from, and it as the named consumer.
-  ["its parts or history", new RegExp(`\\bmirrored in \`scripts/entrypoint\\.sh\`|\`bun install\`ed by entrypoint\\.sh|\\b${NAME}['\u2019]s (?:hardcoded|container|shell|entrypoint|image|cron)\\b|\\bdescends from ${NAME}|\\bconsumer \\(brain-ui\\)`, "i")],
+  [
+    "its parts or history",
+    new RegExp(
+      `\\bmirrored in \`scripts/entrypoint\\.sh\`|\`bun install\`ed by entrypoint\\.sh|\\b${NAME}['\u2019]s (?:hardcoded|container|shell|entrypoint|image|cron)\\b|\\bdescends from ${NAME}|\\bconsumer \\(brain-ui\\)`,
+      "i",
+    ),
+  ],
   // The two repositories named side by side, as peers that each keep something.
-  ["brain-kit and brain-ui", new RegExp(`brain-kit and (?:the )?(?:private )?${NAME} (?:each|both|repos|repositories)\\b`, "i")],
+  [
+    "brain-kit and brain-ui",
+    new RegExp(
+      `brain-kit and (?:the )?(?:private )?${NAME} (?:each|both|repos|repositories)\\b`,
+      "i",
+    ),
+  ],
   // A citation into it, in any spelling (`[[brain]]`, `[Schlessera/Brain-UI]`,
   // `[brain-ui](Dockerfile:12)`), never a Markdown link whose text is the
   // product name and whose target is not a line.
@@ -155,11 +209,15 @@ describe("public documents do not send readers to the private repositories", () 
         const paragraphs = referencingParagraphs(readFileSync(join(ROOT, f), "utf8"));
         const recorded = RECORDED[f];
         if (recorded === undefined) {
-          return paragraphs.length === 0 ? [] : [`${f}: ${paragraphs.map((p) => p.slice(0, 100)).join(" | ")}`];
+          return paragraphs.length === 0
+            ? []
+            : [`${f}: ${paragraphs.map((p) => p.slice(0, 100)).join(" | ")}`];
         }
         return digest(paragraphs) === recorded
           ? []
-          : [`${f}: recorded ${recorded}, now ${digest(paragraphs)} over ${paragraphs.length} paragraph(s): ${paragraphs.map((p) => p.slice(0, 80)).join(" | ")}`];
+          : [
+              `${f}: recorded ${recorded}, now ${digest(paragraphs)} over ${paragraphs.length} paragraph(s): ${paragraphs.map((p) => p.slice(0, 80)).join(" | ")}`,
+            ];
       });
     expect(offenders).toEqual([]);
   });
@@ -286,7 +344,10 @@ describe("public documents do not send readers to the private repositories", () 
 
   test("the documents that may name them still do, so the allowlist is not dead", () => {
     for (const f of MAY_NAME_THE_PRIVATE_REPO) {
-      expect({ f, named: referencesIn(readFileSync(join(ROOT, f), "utf8")).length > 0 }).toEqual({ f, named: true });
+      expect({ f, named: referencesIn(readFileSync(join(ROOT, f), "utf8")).length > 0 }).toEqual({
+        f,
+        named: true,
+      });
     }
   });
 
@@ -320,14 +381,15 @@ describe("public documents do not send readers to the private repositories", () 
  */
 describe("the documented CLI floor is the one the server enforces", () => {
   test("hosting docs and server README state MIN_BRAIN_CLI_VERSION", () => {
-    const source = readFileSync(
-      join(ROOT, "packages/ui-server/src/brain/client.ts"),
-      "utf8"
-    );
+    const source = readFileSync(join(ROOT, "packages/ui-server/src/brain/client.ts"), "utf8");
     const enforced = /MIN_BRAIN_CLI_VERSION = "([^"]+)"/.exec(source)?.[1];
     expect(enforced).toBeTruthy();
 
-    for (const doc of ["docs/hosting/README.md", "packages/core/skills/brain-host/SKILL.md", "packages/ui-server/README.md"]) {
+    for (const doc of [
+      "docs/hosting/README.md",
+      "packages/core/skills/brain-host/SKILL.md",
+      "packages/ui-server/README.md",
+    ]) {
       const text = readFileSync(join(ROOT, doc), "utf8");
       expect(text).toContain(`older than ${enforced}`);
     }

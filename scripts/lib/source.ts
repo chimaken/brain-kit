@@ -16,7 +16,11 @@ import { git, gitResult } from "./git";
 
 /** The script kind a gate parses `file` with when it does not force one. */
 function scriptKind(file: string): ts.ScriptKind {
-  return /\.[cm]?tsx$|\.jsx$/.test(file) ? ts.ScriptKind.TSX : /\.[cm]?jsx?$/.test(file) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  return /\.[cm]?tsx$|\.jsx$/.test(file)
+    ? ts.ScriptKind.TSX
+    : /\.[cm]?jsx?$/.test(file)
+      ? ts.ScriptKind.JS
+      : ts.ScriptKind.TS;
 }
 
 /**
@@ -52,12 +56,21 @@ let cache: SourceCache | undefined;
 export async function withSourceCache<T>(run: () => Promise<T>): Promise<T> {
   const outer = cache;
   cache = outer ?? { trees: new Map(), sources: new Map(), kept: 0 };
-  try { return await run(); } finally { cache = outer; }
+  try {
+    return await run();
+  } finally {
+    cache = outer;
+  }
 }
 
 /** A source file with parent pointers, its kind chosen by extension unless the caller passes one. */
-export function parse(file: string, text: string, kind: ts.ScriptKind = scriptKind(file)): ts.SourceFile {
-  const key = `${kind}\u0000${file}`, hit = cache?.sources.get(key);
+export function parse(
+  file: string,
+  text: string,
+  kind: ts.ScriptKind = scriptKind(file),
+): ts.SourceFile {
+  const key = `${kind}\u0000${file}`,
+    hit = cache?.sources.get(key);
   if (hit?.text === text) return hit.source;
   const source = ts.createSourceFile(file, text, ts.ScriptTarget.ESNext, true, kind);
   if (!cache) return source;
@@ -85,7 +98,7 @@ export function listTree(
   cache?.trees.set(root, listed);
   if (!includeLinks) return [...listed.files];
   const absoluteRoot = resolve(root);
-  const links = listed.linkCandidates.filter(file => {
+  const links = listed.linkCandidates.filter((file) => {
     if (!includeLinks(file)) return false;
     const leaf = join(absoluteRoot, file);
     for (let path = leaf; path !== absoluteRoot; path = dirname(path)) {
@@ -105,7 +118,8 @@ export function listTree(
 }
 
 function listUncached(root: string): SourceTree {
-  const files: string[] = [], linkCandidates: string[] = [];
+  const files: string[] = [],
+    linkCandidates: string[] = [];
   if (gitResult(root, ["rev-parse", "--is-inside-work-tree"]).code !== 0) {
     for (const file of new Bun.Glob("**").scanSync({ cwd: root, dot: true, onlyFiles: false })) {
       try {
@@ -130,6 +144,6 @@ function listUncached(root: string): SourceTree {
 
 /** The listed files that match any of `patterns`. */
 export function treeFiles(root: string, patterns: string | readonly string[]): string[] {
-  const globs = [patterns].flat().map(pattern => new Bun.Glob(pattern));
-  return listTree(root).filter(file => globs.some(glob => glob.match(file)));
+  const globs = [patterns].flat().map((pattern) => new Bun.Glob(pattern));
+  return listTree(root).filter((file) => globs.some((glob) => glob.match(file)));
 }

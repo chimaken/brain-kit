@@ -53,30 +53,52 @@ const LINTS = [
  * in the list (#5321).
  */
 export const IN_PROCESS = new Set([
-  "check-env-access.ts", "check-frontmatter-parse.ts", "check-inline-containment.ts", "check-module-casts.ts",
-  "check-kit-purity.ts", "check-raw-buttons.ts", "check-root-stores.ts", "check-layer-direction.ts",
-  "check-unused-exports.ts", "check-import-cycles.ts", "check-icon-imports.ts", "check-sqlite-prepare.ts",
-  "check-sqlite-open.ts", "check-test-helpers.ts",
+  "check-env-access.ts",
+  "check-frontmatter-parse.ts",
+  "check-inline-containment.ts",
+  "check-module-casts.ts",
+  "check-kit-purity.ts",
+  "check-raw-buttons.ts",
+  "check-root-stores.ts",
+  "check-layer-direction.ts",
+  "check-unused-exports.ts",
+  "check-import-cycles.ts",
+  "check-icon-imports.ts",
+  "check-sqlite-prepare.ts",
+  "check-sqlite-open.ts",
+  "check-test-helpers.ts",
 ]);
 
 type Gate = { lintGate(root: string): number };
 
 /** Runs `lints` against `root` in order and returns whether any failed; a gate that throws fails without stopping the run. */
-export async function runLints(root: string, lints: readonly string[] = LINTS,
-  load: (path: string) => Promise<Gate> = path => import(path)): Promise<boolean> {
+export async function runLints(
+  root: string,
+  lints: readonly string[] = LINTS,
+  load: (path: string) => Promise<Gate> = (path) => import(path),
+): Promise<boolean> {
   return withSourceCache(() => runEach(root, lints, load));
 }
 
-async function runEach(root: string, lints: readonly string[], load: (path: string) => Promise<Gate>): Promise<boolean> {
+async function runEach(
+  root: string,
+  lints: readonly string[],
+  load: (path: string) => Promise<Gate>,
+): Promise<boolean> {
   let failed = false;
-  const spawned = new Map(lints.filter(lint => !IN_PROCESS.has(lint) && existsSync(join(ROOT, "scripts", lint)))
-    .map(lint => [lint, spawnGate(join(ROOT, "scripts", lint), root)]));
+  const spawned = new Map(
+    lints
+      .filter((lint) => !IN_PROCESS.has(lint) && existsSync(join(ROOT, "scripts", lint)))
+      .map((lint) => [lint, spawnGate(join(ROOT, "scripts", lint), root)]),
+  );
   for (const lint of lints) {
     const path = join(ROOT, "scripts", lint);
     console.log(`\n== ${lint}`);
     if (!existsSync(path)) {
       // A missing lint that "passes" is a silently disabled gate. Fail loudly.
-      console.error(`scripts/${lint} does not exist — a lint listed in scripts/lint.ts is missing.`);
+      console.error(
+        `scripts/${lint} does not exist — a lint listed in scripts/lint.ts is missing.`,
+      );
       failed = true;
       continue;
     }
@@ -84,7 +106,9 @@ async function runEach(root: string, lints: readonly string[], load: (path: stri
       try {
         if ((await load(path)).lintGate(root) !== 0) failed = true;
       } catch (error) {
-        console.error(`scripts/${lint} threw: ${error instanceof Error ? error.stack ?? error.message : String(error)}`);
+        console.error(
+          `scripts/${lint} threw: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+        );
         failed = true;
       }
       // No forced collection between gates: the run's shared parses stay live (#5258).
@@ -99,9 +123,16 @@ async function runEach(root: string, lints: readonly string[], load: (path: stri
 }
 
 /** Starts a gate in its own process, reading its output as it comes so a full pipe never stalls it. */
-async function spawnGate(path: string, root: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+async function spawnGate(
+  path: string,
+  root: string,
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const run = Bun.spawn(["bun", path, root], { stdout: "pipe", stderr: "pipe" });
-  const [stdout, stderr, exitCode] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited]);
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(run.stdout).text(),
+    new Response(run.stderr).text(),
+    run.exited,
+  ]);
   return { stdout, stderr, exitCode };
 }
 

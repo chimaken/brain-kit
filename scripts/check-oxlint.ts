@@ -27,15 +27,21 @@ export const LINTED = /\.(?:[cm]?[jt]sx?|vue|svelte|astro)$/;
  * say the same for editors, plus build output and dependencies, which are never listed.
  */
 export const OXLINT_EXCLUSIONS: ReadonlyArray<{ pattern: string; reason: string }> = [
-  { pattern: "**/fixtures/**", reason: "test inputs, some of which break a rule on purpose for the gate or test that reads them" },
+  {
+    pattern: "**/fixtures/**",
+    reason:
+      "test inputs, some of which break a rule on purpose for the gate or test that reads them",
+  },
 ];
 /** Argument bytes per oxlint process: a quarter of macOS's 1 MiB limit and an eighth of Linux's 2 MiB. */
 const BATCH_BYTES = 256 * 1024;
 
 /** The files the gate hands to oxlint, in listing order. */
 export function oxlintFiles(root: string, exclusions = OXLINT_EXCLUSIONS): string[] {
-  const excluded = exclusions.map(entry => new Bun.Glob(entry.pattern));
-  return listTree(root).filter(file => LINTED.test(file) && !excluded.some(glob => glob.match(file)));
+  const excluded = exclusions.map((entry) => new Bun.Glob(entry.pattern));
+  return listTree(root).filter(
+    (file) => LINTED.test(file) && !excluded.some((glob) => glob.match(file)),
+  );
 }
 
 /** `files` split into consecutive batches of at most `limit` argument bytes each. */
@@ -44,7 +50,10 @@ export function batches(files: readonly string[], limit = BATCH_BYTES): string[]
   let size = Infinity;
   for (const file of files) {
     const bytes = Buffer.byteLength(file) + 1;
-    if (size + bytes > limit) { out.push([]); size = 0; }
+    if (size + bytes > limit) {
+      out.push([]);
+      size = 0;
+    }
     out.at(-1)!.push(file);
     size += bytes;
   }
@@ -54,11 +63,14 @@ export function batches(files: readonly string[], limit = BATCH_BYTES): string[]
 export function lintGate(root: string): number {
   let exitCode = 0;
   for (const batch of batches(oxlintFiles(root))) {
-    const run = Bun.spawnSync(["bun", "x", "oxlint", "-c", join(root, ".oxlintrc.json"), ...batch],
-      { cwd: root, stdout: "inherit", stderr: "inherit" });
+    const run = Bun.spawnSync(
+      ["bun", "x", "oxlint", "-c", join(root, ".oxlintrc.json"), ...batch],
+      { cwd: root, stdout: "inherit", stderr: "inherit" },
+    );
     if (run.exitCode !== 0) exitCode = run.exitCode ?? 1;
   }
   return exitCode;
 }
 
-if (import.meta.main) process.exit(lintGate(resolve(process.argv[2] ?? join(import.meta.dir, ".."))));
+if (import.meta.main)
+  process.exit(lintGate(resolve(process.argv[2] ?? join(import.meta.dir, ".."))));

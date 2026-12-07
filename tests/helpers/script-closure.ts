@@ -21,13 +21,25 @@ const REPO = join(import.meta.dir, "../..");
 export const TEST_RUNNER_ENTRY = "scripts/test.ts";
 
 /** A file a command needs that no import names, and why. */
-export interface ScriptInput { file: string; reason: string }
+export interface ScriptInput {
+  file: string;
+  reason: string;
+}
 
 /** What `bun scripts/test.ts` reads without importing it. */
 export const TEST_RUNNER_INPUTS: readonly ScriptInput[] = [
-  { file: "scripts/offline-command.py", reason: "the offline launcher offline-command.ts runs by path" },
-  { file: "scripts/test-network-preload.ts", reason: "the test preload scripts/test.ts names by path" },
-  { file: "scripts/test-network-child-preload.ts", reason: "the preload the network guard hands to child processes by path" },
+  {
+    file: "scripts/offline-command.py",
+    reason: "the offline launcher offline-command.ts runs by path",
+  },
+  {
+    file: "scripts/test-network-preload.ts",
+    reason: "the test preload scripts/test.ts names by path",
+  },
+  {
+    file: "scripts/test-network-child-preload.ts",
+    reason: "the preload the network guard hands to child processes by path",
+  },
 ];
 
 /** What `bun scripts/build.ts` reads without importing it. */
@@ -37,48 +49,81 @@ const SOURCE = /\.(?:[cm]?tsx?|[cm]?jsx?)$/;
 
 function resolveRelative(root: string, from: string, specifier: string): string {
   const base = normalize(join(dirname(from), specifier));
-  const candidates = [base, base.replace(/\.js$/, ".ts"), ...[".ts", ".tsx", ".mts", ".mjs", ".js", ".json"].map(ext => base + ext), join(base, "index.ts")];
-  const found = candidates.find(file => existsSync(join(root, file)) && statSync(join(root, file)).isFile());
-  if (!found) throw new Error(`${from}: cannot resolve the relative import ${JSON.stringify(specifier)}`);
+  const candidates = [
+    base,
+    base.replace(/\.js$/, ".ts"),
+    ...[".ts", ".tsx", ".mts", ".mjs", ".js", ".json"].map((ext) => base + ext),
+    join(base, "index.ts"),
+  ];
+  const found = candidates.find(
+    (file) => existsSync(join(root, file)) && statSync(join(root, file)).isFile(),
+  );
+  if (!found)
+    throw new Error(`${from}: cannot resolve the relative import ${JSON.stringify(specifier)}`);
   return found;
 }
 
 /** The relative specifiers `file` imports, statically or dynamically. */
 function relativeImports(root: string, file: string): string[] {
-  const source = ts.createSourceFile(file, readFileSync(join(root, file), "utf8"), ts.ScriptTarget.ESNext, true);
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(join(root, file), "utf8"),
+    ts.ScriptTarget.ESNext,
+    true,
+  );
   const out: string[] = [];
   const visit = (node: ts.Node) => {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
       out.push(node.moduleSpecifier.text);
-    } else if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-      (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
+    } else if (
+      ts.isCallExpression(node) &&
+      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
+        (ts.isIdentifier(node.expression) && node.expression.text === "require"))
+    ) {
       const argument = node.arguments[0];
       if (argument && ts.isStringLiteralLike(argument)) out.push(argument.text);
       else if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
-        throw new Error(`${file}: cannot follow the dynamic import ${node.getText(source)}; give it a literal specifier`);
+        throw new Error(
+          `${file}: cannot follow the dynamic import ${node.getText(source)}; give it a literal specifier`,
+        );
       }
     }
     ts.forEachChild(node, visit);
   };
   visit(source);
-  return out.filter(specifier => specifier.startsWith("."));
+  return out.filter((specifier) => specifier.startsWith("."));
 }
 
 /** Repository-relative files the entries reach, plus the inputs (and what source inputs reach), sorted. */
-export function scriptClosure(entries: readonly string[], inputs: readonly ScriptInput[] = [], root = REPO): string[] {
+export function scriptClosure(
+  entries: readonly string[],
+  inputs: readonly ScriptInput[] = [],
+  root = REPO,
+): string[] {
   const seen = new Set<string>();
   const walk = (file: string) => {
     if (seen.has(file)) return;
     if (!existsSync(join(root, file))) throw new Error(`${file}: does not exist`);
     seen.add(file);
-    if (SOURCE.test(file)) for (const specifier of relativeImports(root, file)) walk(resolveRelative(root, file, specifier));
+    if (SOURCE.test(file))
+      for (const specifier of relativeImports(root, file))
+        walk(resolveRelative(root, file, specifier));
   };
-  for (const file of [...entries, ...inputs.map(input => input.file)]) walk(file);
+  for (const file of [...entries, ...inputs.map((input) => input.file)]) walk(file);
   return [...seen].sort();
 }
 
 /** Copies the closure into `destination` at the same repository-relative paths and returns it. */
-export function copyScriptClosure(destination: string, entries: readonly string[], inputs: readonly ScriptInput[] = [], root = REPO): string[] {
+export function copyScriptClosure(
+  destination: string,
+  entries: readonly string[],
+  inputs: readonly ScriptInput[] = [],
+  root = REPO,
+): string[] {
   const files = scriptClosure(entries, inputs, root);
   for (const file of files) {
     mkdirSync(dirname(join(destination, file)), { recursive: true });

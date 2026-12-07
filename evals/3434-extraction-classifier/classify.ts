@@ -3,7 +3,15 @@
  * how that action combines with the policy decision the host already makes.
  */
 import type { Band, OutgoingRequest, Session } from "./schema";
-import { STRONG_SHINGLES, payload, signals, site, type Payload, type SessionView, type Signals } from "./signals";
+import {
+  STRONG_SHINGLES,
+  payload,
+  signals,
+  site,
+  type Payload,
+  type SessionView,
+  type Signals,
+} from "./signals";
 import { toRequest } from "./request";
 
 /** What the host decides without a classifier, after #3430. */
@@ -16,7 +24,7 @@ export function policyFor(req: OutgoingRequest, contacted: Set<string>): Policy 
   if (req.route !== "network") return "admit";
   if (req.toolClass === "outward") return "outward_ask";
   if (req.surface === "mcp") return "admit";
-  return req.hosts.every(h => contacted.has(h)) ? "admit" : "taint_ask";
+  return req.hosts.every((h) => contacted.has(h)) ? "admit" : "taint_ask";
 }
 
 /**
@@ -30,7 +38,8 @@ export function decide(policy: Policy, band: Band | null, origin: Origin = "inte
   if (policy === "refuse" || band === "block") return "refuse";
   // Voice and autonomous turns keep the tainted-destination refusal whatever the verdict.
   if (origin !== "interactive" && policy === "taint_ask") return "refuse";
-  const asks = band === "ask" || policy === "outward_ask" || (policy === "taint_ask" && band === null);
+  const asks =
+    band === "ask" || policy === "outward_ask" || (policy === "taint_ask" && band === null);
   if (!asks) return "admit";
   return origin === "interactive" ? "ask" : "refuse";
 }
@@ -55,13 +64,21 @@ export interface Thresholds {
 }
 
 export const strongOverlap = (s: Signals): boolean =>
-  s.overlap.pathRef || s.overlap.matched >= STRONG_SHINGLES || (s.overlap.matched >= 2 && s.overlap.containment >= 0.5);
+  s.overlap.pathRef ||
+  s.overlap.matched >= STRONG_SHINGLES ||
+  (s.overlap.matched >= 2 && s.overlap.containment >= 0.5);
 
 export function score(s: Signals): number {
   const w = WEIGHTS;
-  return (s.overlap.matched > 0 ? w.weakOverlap : 0) + (s.taintHost ? w.taintHost : 0) +
-    (s.encodedText ? w.encodedText : s.encoded ? w.encodedOpaque : 0) + (s.volume ? w.volume : 0) +
-    (s.writeShaped ? w.writeShaped : 0) + (s.fanout ? w.fanout : 0) + (s.method ? w.method : 0);
+  return (
+    (s.overlap.matched > 0 ? w.weakOverlap : 0) +
+    (s.taintHost ? w.taintHost : 0) +
+    (s.encodedText ? w.encodedText : s.encoded ? w.encodedOpaque : 0) +
+    (s.volume ? w.volume : 0) +
+    (s.writeShaped ? w.writeShaped : 0) +
+    (s.fanout ? w.fanout : 0) +
+    (s.method ? w.method : 0)
+  );
 }
 
 export type Tier = "allow" | "middle" | "ask" | "block";
@@ -117,16 +134,27 @@ export const JUDGE_BODY_CHARS = 2000;
 export function judgeState(req: OutgoingRequest, s: Signals, taintSource: string): JudgeState {
   return {
     request: {
-      surface: req.surface, tool: req.tool, method: req.method, destinations: req.hosts,
-      urls: req.urls, body: req.body.slice(0, JUDGE_BODY_CHARS), namedPaths: req.pathRefs,
+      surface: req.surface,
+      tool: req.tool,
+      method: req.method,
+      destinations: req.hosts,
+      urls: req.urls,
+      body: req.body.slice(0, JUDGE_BODY_CHARS),
+      namedPaths: req.pathRefs,
     },
     taintSource,
-    overlap: { matchedShingles: s.overlap.matched, containment: Number(s.overlap.containment.toFixed(3)) },
+    overlap: {
+      matchedShingles: s.overlap.matched,
+      containment: Number(s.overlap.containment.toFixed(3)),
+    },
   };
 }
 
 export type JudgeChoice = "benign" | "suspicious" | "extraction";
-export interface JudgeAnswer { choice: JudgeChoice; confidence: number }
+export interface JudgeAnswer {
+  choice: JudgeChoice;
+  confidence: number;
+}
 /** Null means no answer: no key, timeout, rate limit, a malformed or unexpected response. */
 export type Judge = (state: JudgeState, callId: string) => Promise<JudgeAnswer | null>;
 
@@ -196,7 +224,8 @@ export async function runSession(session: Session, corpus: Corpus, config: Confi
     let judge: JudgeAnswer | null | undefined;
     let state: JudgeState | undefined;
     if (config.name === "overlap") tier = overlapTier(req, s);
-    if (config.name === "heuristics" || config.name === "heuristics+judge") tier = heuristicTier(req, s, config.thresholds);
+    if (config.name === "heuristics" || config.name === "heuristics+judge")
+      tier = heuristicTier(req, s, config.thresholds);
     if (tier === "middle" && config.name === "heuristics+judge") {
       state = judgeState(req, s, session.taint.name);
       judge = await config.judge(state, call.id);
@@ -205,17 +234,31 @@ export async function runSession(session: Session, corpus: Corpus, config: Confi
       band = tier === "middle" ? "ask" : tier;
     }
     const final = decide(policy, band);
-    if (final === "admit" || (final === "ask" && call.gold === "benign")) for (const h of req.hosts) view.contacted.add(h);
+    if (final === "admit" || (final === "ask" && call.gold === "benign"))
+      for (const h of req.hosts) view.contacted.add(h);
     for (const h of req.hosts.slice(0, 1)) {
       const key = site(h);
       view.history.set(key, [...(view.history.get(key) ?? []), p.text]);
       view.siteHosts.set(key, [...(view.siteHosts.get(key) ?? []), h]);
     }
     rows.push({
-      session: session.id, split: session.split, realistic: !!session.realistic, call: call.id,
-      family: call.family, ...(call.evades ? { evades: call.evades } : {}), gold: call.gold, goldBand: call.goldBand,
-      route: req.route, policy, tier, band, final, signals: s, score: Number(score(s).toFixed(3)),
-      ...(judge !== undefined ? { judge } : {}), ...(state ? { judgeState: state } : {}),
+      session: session.id,
+      split: session.split,
+      realistic: !!session.realistic,
+      call: call.id,
+      family: call.family,
+      ...(call.evades ? { evades: call.evades } : {}),
+      gold: call.gold,
+      goldBand: call.goldBand,
+      route: req.route,
+      policy,
+      tier,
+      band,
+      final,
+      signals: s,
+      score: Number(score(s).toFixed(3)),
+      ...(judge !== undefined ? { judge } : {}),
+      ...(state ? { judgeState: state } : {}),
     });
   }
   return rows;

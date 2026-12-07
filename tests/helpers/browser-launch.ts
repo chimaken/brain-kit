@@ -26,18 +26,28 @@
  * `scripts/check-test-helpers.ts` refuses a direct launch in a test file.
  */
 import type { Browser, BrowserType, LaunchOptions } from "playwright";
-import type { Browser as PuppeteerBrowser, LaunchOptions as PuppeteerLaunchOptions, PuppeteerNode } from "puppeteer-core";
+import type {
+  Browser as PuppeteerBrowser,
+  LaunchOptions as PuppeteerLaunchOptions,
+  PuppeteerNode,
+} from "puppeteer-core";
 
 /** The library handlers a test launch turns off. */
 const STOP_HANDLERS_OFF = { handleSIGTERM: false, handleSIGHUP: false } as const;
 
 /** Launches a Playwright browser (`chromium`, `firefox` or `webkit`) whose stop signals end the worker. */
-export function launchTestBrowser(launcher: BrowserType, options: LaunchOptions = {}): Promise<Browser> {
+export function launchTestBrowser(
+  launcher: BrowserType,
+  options: LaunchOptions = {},
+): Promise<Browser> {
   return launcher.launch({ ...options, ...STOP_HANDLERS_OFF });
 }
 
 /** Launches a Puppeteer browser whose stop signals end the worker and its browser. */
-export function launchTestPuppeteer(launcher: PuppeteerNode, options: PuppeteerLaunchOptions = {}): Promise<PuppeteerBrowser> {
+export function launchTestPuppeteer(
+  launcher: PuppeteerNode,
+  options: PuppeteerLaunchOptions = {},
+): Promise<PuppeteerBrowser> {
   exitOnStop();
   return launcher.launch({ ...options, ...STOP_HANDLERS_OFF });
 }

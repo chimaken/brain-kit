@@ -18,7 +18,7 @@ const shipped = [...new Bun.Glob("packages/*/skills/*/SKILL.md").scanSync({ cwd:
   .map((rel) => join(ROOT, rel));
 
 const manualOnly = shipped.filter(
-  (file) => parseFrontmatter(readFileSync(file, "utf8")).data["disable-model-invocation"] === true
+  (file) => parseFrontmatter(readFileSync(file, "utf8")).data["disable-model-invocation"] === true,
 );
 
 describe("shipped manual-only skills", () => {
@@ -27,7 +27,7 @@ describe("shipped manual-only skills", () => {
       expect.arrayContaining([
         "packages/core/skills/sync",
         "packages/module-speaking/skills/new-submission",
-      ])
+      ]),
     );
   });
 
