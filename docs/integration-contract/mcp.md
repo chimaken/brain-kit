@@ -1878,8 +1878,10 @@ conversation's search for this query did not return, or one that expired),
 connection generation, or an unreadable generation; search again without the cursor),
 `disconnected` with code `unavailable` (since #5124: the owner disconnected
 Google on the host, so the call sent nothing and kept nothing, or a call
-running when the disconnect began had its result withheld; it lifts once the
-home holds a new grant from a reconnect),
+running when the disconnect began had its result withheld; since #5571 the
+disconnect is kept in the Google home, so it holds across a restart, and it
+lifts only once a connect completes, never because a grant was put back by
+hand or became readable again),
 `recording_unavailable` (below) and the training gate's (#5127, step 4 below):
 `training_unconfirmed` with `policy_denied`, `training_declined` with
 `approval_declined`, `training_recipient_unknown` with `policy_denied` and

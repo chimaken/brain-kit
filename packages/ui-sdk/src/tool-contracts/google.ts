@@ -170,10 +170,13 @@ export type GmailReadPayload = z.infer<typeof GMAIL_READ_PAYLOAD_SCHEMA>;
  * host handler in this turn), a host availability reason from the credential
  * (`home_unset`, `not_connected`, `binary_refused`, …), `cursor` (a cursor
  * this conversation was not given, or one that expired), `connection_changed`
- * (the cursor's account identity or connection generation no longer holds) and
+ * (the cursor's account identity or connection generation no longer holds),
  * `recording_unavailable` (the session's taint could not be recorded, so the
- * text was withheld). A hidden thread answers exactly as a missing one does:
- * `not_found` with a null reason.
+ * text was withheld), `chat_not_marked` (the chat could not be marked as
+ * holding Google data, so the result was withheld) and `disconnected` (the
+ * owner disconnected Google on the host: nothing was sent and nothing kept,
+ * until a connect completes). A hidden thread answers exactly as a missing
+ * one does: `not_found` with a null reason.
  */
 export const GOOGLE_ERROR_SCHEMA = z.strictObject({
   code: z.enum(GOOGLE_ERROR_CODES),
