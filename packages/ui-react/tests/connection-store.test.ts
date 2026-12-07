@@ -76,7 +76,15 @@ describe("connection store", () => {
 
   test("a created socket resets the previous socket's evidence without counting an open (#4755)", () => {
     const store = createConnectionStore();
-    store.setState({ handshakeFailures: 2, lastCloseCode: 4008, chatRequestAck: true, sessionProfiles: true, followUpQueue: true, socketOpens: 3, profileEpoch: 5 });
+    store.setState({
+      handshakeFailures: 2,
+      lastCloseCode: 4008,
+      chatRequestAck: true,
+      sessionProfiles: true,
+      followUpQueue: true,
+      socketOpens: 3,
+      profileEpoch: 5,
+    });
     store.getState().noteSocketCreated();
     const state = store.getState();
     expect(state.handshakeFailures).toBe(0);
@@ -105,7 +113,9 @@ describe("an unchanged connectivity poll (#4744)", () => {
     const store = createConnectionStore();
     store.getState().setVpnStatus("connected", "acct-ithaca-01");
     let notified = 0;
-    const unsubscribe = store.subscribe(() => { notified++; });
+    const unsubscribe = store.subscribe(() => {
+      notified++;
+    });
     try {
       store.getState().setVpnStatus("connected", "acct-ithaca-01");
       expect(notified).toBe(0);

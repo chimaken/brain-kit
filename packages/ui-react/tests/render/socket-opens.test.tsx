@@ -26,11 +26,21 @@ class Socket {
   onmessage: ((event: MessageEvent) => void) | null = null;
   onclose: ((event: CloseEvent) => void) | null = null;
   onerror = null;
-  constructor(readonly url = "") { Socket.instances.push(this); }
+  constructor(readonly url = "") {
+    Socket.instances.push(this);
+  }
   send() {}
-  open() { this.readyState = 1; this.onopen?.(); }
-  drop() { this.readyState = 3; this.onclose?.({ code: 1006, wasClean: false } as CloseEvent); }
-  close() { this.readyState = 3; }
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  drop() {
+    this.readyState = 3;
+    this.onclose?.({ code: 1006, wasClean: false } as CloseEvent);
+  }
+  close() {
+    this.readyState = 3;
+  }
 }
 
 const socketDescriptor = Object.getOwnPropertyDescriptor(globalThis, "WebSocket");
@@ -39,18 +49,26 @@ afterEach(() => {
   cleanup();
   for (const root of roots.splice(0)) root.dispose();
   Socket.instances.length = 0;
-  if (socketDescriptor) Object.defineProperty(globalThis, "WebSocket", socketDescriptor); else Reflect.deleteProperty(globalThis, "WebSocket");
+  if (socketDescriptor) Object.defineProperty(globalThis, "WebSocket", socketDescriptor);
+  else Reflect.deleteProperty(globalThis, "WebSocket");
 });
 afterAll(unregisterSocketOpensDom);
 
 /** A root on the socket double; `respond` answers every HTTP request it makes. */
 function makeRoot(respond: (url: string) => Promise<Response>) {
-  Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: Socket });
+  Object.defineProperty(globalThis, "WebSocket", {
+    configurable: true,
+    writable: true,
+    value: Socket,
+  });
   const requests: string[] = [];
   const root = createBrainUiRoot({
     storage: null,
     config: { backendUrl: "https://ithaca-harbour.example" },
-    request: (url) => { requests.push(String(url)); return respond(String(url)); },
+    request: (url) => {
+      requests.push(String(url));
+      return respond(String(url));
+    },
   });
   roots.push(root);
   return { root, requests };
@@ -59,7 +77,9 @@ const ok = async () => Response.json({ runtime: {}, contentRenderers: [] });
 /** Acquires a connection lease inside act; returns its release. */
 function connect(root: BrainUiRoot): () => void {
   let release: () => void = () => {};
-  act(() => { release = root.connection.connect(); });
+  act(() => {
+    release = root.connection.connect();
+  });
   return release;
 }
 const opens = (root: BrainUiRoot) => root.stores.connection.getState().socketOpens;
@@ -102,9 +122,20 @@ describe("the counter's readers", () => {
     });
     const renderers = root.stores.contentRenderers;
     const load = renderers.getState().load;
-    renderers.setState({ load: () => { loading = true; try { return load(); } finally { loading = false; } } });
+    renderers.setState({
+      load: () => {
+        loading = true;
+        try {
+          return load();
+        } finally {
+          loading = false;
+        }
+      },
+    });
     root.stores.connection.setState({ vpnStatus: "connected" });
-    const wrapper = ({ children }: { children: ReactNode }) => <BrainUiProvider root={root}>{children}</BrainUiProvider>;
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <BrainUiProvider root={root}>{children}</BrainUiProvider>
+    );
     function Readers() {
       useWorkerHostStatus();
       useContentRendererDeclarations();
@@ -128,10 +159,16 @@ describe("the counter's readers", () => {
 describe("the connectivity probe", () => {
   function probe() {
     let answer: (response: Response) => void = () => {};
-    const { root } = makeRoot((url) => url.endsWith("/api/vpn-check")
-      ? new Promise<Response>((resolve) => { answer = resolve; })
-      : ok());
-    const wrapper = ({ children }: { children: ReactNode }) => <BrainUiProvider root={root}>{children}</BrainUiProvider>;
+    const { root } = makeRoot((url) =>
+      url.endsWith("/api/vpn-check")
+        ? new Promise<Response>((resolve) => {
+            answer = resolve;
+          })
+        : ok(),
+    );
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <BrainUiProvider root={root}>{children}</BrainUiProvider>
+    );
     renderHook(() => useVpnStatus(), { wrapper });
     return { root, fail: () => answer(new Response("away", { status: 503 })) };
   }
@@ -140,7 +177,9 @@ describe("the connectivity probe", () => {
     const { root, fail } = probe();
     await settle();
     const release = connect(root);
-    await act(async () => { fail(); });
+    await act(async () => {
+      fail();
+    });
     await settle();
     expect(root.stores.connection.getState().vpnStatus).toBe("unreachable");
     release();
@@ -151,7 +190,9 @@ describe("the connectivity probe", () => {
     await settle();
     const release = connect(root);
     act(() => Socket.instances.at(-1)!.open());
-    await act(async () => { fail(); });
+    await act(async () => {
+      fail();
+    });
     await settle();
     expect(root.stores.connection.getState().vpnStatus).not.toBe("unreachable");
     release();

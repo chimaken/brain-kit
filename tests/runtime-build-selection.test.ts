@@ -27,11 +27,12 @@ test("every runtime package hook has one inventoried actual forward closure and 
     expect(text).not.toMatch(
       /BRAIN_(?:JOURNAL|ARTIFACT)_DEPENDENCIES_BUILT|BRAIN_AUTH_FIXTURE_BUILT|scripts\/build\.ts/,
     );
+    // The calls and their package arrays can span lines after formatting.
     const match =
-      /runtimePackageBuild\([^\n]*?, (\[[^\]]+\])/.exec(text) ??
-      /startRuntimeHost\(\{[^\n]*?\bpackages: (\[[^\]]+\])/.exec(text);
+      /runtimePackageBuild\(\s*\w+\s*,\s*(\[[^\]]+\])/.exec(text) ??
+      /startRuntimeHost\(\s*\{[^{}]*?\bpackages\s*:\s*(\[[^\]]+\])/.exec(text);
     expect(match, file).not.toBeNull();
-    const packages = JSON.parse(match![1]!);
+    const packages = JSON.parse(match![1]!.replace(/,\s*\]$/, "]"));
     expect(packages, file).toEqual(runtimeBuildInventory[`packages/ui-react/tests/${file}`]);
     const child = Bun.spawn(
       [process.execPath, "scripts/build.ts", "--dry-run", "--for", packages.join(",")],

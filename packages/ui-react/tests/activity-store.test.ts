@@ -36,32 +36,59 @@ function resetActivityStore() {
 beforeEach(resetActivityStore);
 afterEach(resetActivityStore);
 afterAll(() => {
-  expect(useActivityStore.getState().lifecycles, "LIFECYCLE_TESTS_LEAVE_DEFAULT_STORE_EMPTY").toEqual({});
+  expect(
+    useActivityStore.getState().lifecycles,
+    "LIFECYCLE_TESTS_LEAVE_DEFAULT_STORE_EMPTY",
+  ).toEqual({});
   expect(useActivityStore.getState().highWater).toEqual({});
   expect(useActivityStore.getState().deltaSeq).toEqual({});
 });
 
 function lifecycleFixture(overrides: Partial<ActivityTurnLifecycle> = {}): ActivityTurnLifecycle {
   return {
-    lifecycleId: "lifecycle:ithaca-turn", turnId: "ithaca-turn", sessionId: null,
-    backendRunId: null, acceptedAt: 100, dequeuedAt: null,
-    governedStartedAt: null, governedAcquiredAt: null,
-    budgetStartedAt: null, budgetAdmittedAt: null,
-    journalStartedAt: null, journalBeganAt: null,
-    backendInvokedAt: null, firstFrameAt: null, failureObservedAt: null,
-    endedAt: null, outcome: null, reason: null,
-    totalElapsedMs: null, timeToFirstFrameMs: null, queueWaitMs: null,
-    governedAdmissionMs: null, budgetAdmissionMs: null, journalBeginMs: null,
-    backendStartupMs: null, hostEvents: [], skippedPhases: [],
+    lifecycleId: "lifecycle:ithaca-turn",
+    turnId: "ithaca-turn",
+    sessionId: null,
+    backendRunId: null,
+    acceptedAt: 100,
+    dequeuedAt: null,
+    governedStartedAt: null,
+    governedAcquiredAt: null,
+    budgetStartedAt: null,
+    budgetAdmittedAt: null,
+    journalStartedAt: null,
+    journalBeganAt: null,
+    backendInvokedAt: null,
+    firstFrameAt: null,
+    failureObservedAt: null,
+    endedAt: null,
+    outcome: null,
+    reason: null,
+    totalElapsedMs: null,
+    timeToFirstFrameMs: null,
+    queueWaitMs: null,
+    governedAdmissionMs: null,
+    budgetAdmissionMs: null,
+    journalBeginMs: null,
+    backendStartupMs: null,
+    hostEvents: [],
+    skippedPhases: [],
     ...overrides,
   };
 }
 
 function expectValidLifecycle(lifecycle: ActivityTurnLifecycle) {
-  expect(serverActivitySnapshotSchema.safeParse({
-    type: "activity_snapshot", view: "index", spans: [], events: [],
-    lifecycles: [lifecycle], highWaterSeq: {},
-  }).success, "LIFECYCLE_FIXTURE_SATISFIES_WIRE_SCHEMA").toBe(true);
+  expect(
+    serverActivitySnapshotSchema.safeParse({
+      type: "activity_snapshot",
+      view: "index",
+      spans: [],
+      events: [],
+      lifecycles: [lifecycle],
+      highWaterSeq: {},
+    }).success,
+    "LIFECYCLE_FIXTURE_SATISFIES_WIRE_SCHEMA",
+  ).toBe(true);
 }
 
 describe("snapshot-then-delta (AE6 client half)", () => {
@@ -108,7 +135,13 @@ describe("snapshot-then-delta (AE6 client half)", () => {
       type: "activity_delta" as const,
       runId: "r1",
       seq: 1 + i + 1,
-      event: { spanId: "a", eventIndex: i, ts, eventType: "transcript_assistant", payload: `e${i}` },
+      event: {
+        spanId: "a",
+        eventIndex: i,
+        ts,
+        eventType: "transcript_assistant",
+        payload: `e${i}`,
+      },
     });
     s.applyDelta(ev(1, 20));
     s.applyDelta(ev(0, 10));
@@ -263,8 +296,13 @@ describe("snapshot-then-delta (AE6 client half)", () => {
     });
     expect(useActivityStore.getState().highWater.r1).toBe(7);
     s.applySnapshot({
-      type: "activity_snapshot", view: "run", runId: "r1",
-      spans: [], events: [], highWaterSeq: { r1: 9 }, append: true,
+      type: "activity_snapshot",
+      view: "run",
+      runId: "r1",
+      spans: [],
+      events: [],
+      highWaterSeq: { r1: 9 },
+      append: true,
     });
     expect(useActivityStore.getState().highWater.r1).toBe(9);
   });
@@ -459,30 +497,71 @@ describe("selectors", () => {
     ]);
     expect(runEvents(state, "unknown-run")).toHaveLength(0);
   });
-
 });
 
-
-test("lifecycle sequencing is independent of backend state and stale snapshots cannot reopen terminal admission",()=>{
-  const s=useActivityStore.getState();
+test("lifecycle sequencing is independent of backend state and stale snapshots cannot reopen terminal admission", () => {
+  const s = useActivityStore.getState();
   const lifecycle = lifecycleFixture();
   expectValidLifecycle(lifecycle);
-  s.applySnapshot({type:"activity_snapshot",view:"run",runId:"ithaca-turn",spans:[],events:[],lifecycles:[lifecycle],highWaterSeq:{[lifecycle.lifecycleId]:2}});
-  const terminal={...lifecycle,endedAt:300,outcome:"denied" as const};
-  s.applyDelta({type:"activity_delta",runId:lifecycle.lifecycleId,seq:3,lifecycle:terminal});
-  s.applySnapshot({type:"activity_snapshot",view:"run",spans:[],events:[],lifecycles:[lifecycle],highWaterSeq:{[lifecycle.lifecycleId]:2}});
+  s.applySnapshot({
+    type: "activity_snapshot",
+    view: "run",
+    runId: "ithaca-turn",
+    spans: [],
+    events: [],
+    lifecycles: [lifecycle],
+    highWaterSeq: { [lifecycle.lifecycleId]: 2 },
+  });
+  const terminal = { ...lifecycle, endedAt: 300, outcome: "denied" as const };
+  s.applyDelta({
+    type: "activity_delta",
+    runId: lifecycle.lifecycleId,
+    seq: 3,
+    lifecycle: terminal,
+  });
+  s.applySnapshot({
+    type: "activity_snapshot",
+    view: "run",
+    spans: [],
+    events: [],
+    lifecycles: [lifecycle],
+    highWaterSeq: { [lifecycle.lifecycleId]: 2 },
+  });
   expect(useActivityStore.getState().lifecycles[lifecycle.turnId]).toEqual(terminal);
-  s.applyDelta({type:"activity_delta",runId:"ithaca-turn",seq:1,span:span({spanId:"backend-root",runId:"ithaca-turn",kind:"turn"})});
+  s.applyDelta({
+    type: "activity_delta",
+    runId: "ithaca-turn",
+    seq: 1,
+    span: span({ spanId: "backend-root", runId: "ithaca-turn", kind: "turn" }),
+  });
   expect(useActivityStore.getState().spans["ithaca-turn"]!["backend-root"]).toBeDefined();
-  s.clear();expect(useActivityStore.getState().lifecycles).toEqual({});
+  s.clear();
+  expect(useActivityStore.getState().lifecycles).toEqual({});
 });
 
-
-test("terminal lifecycle eviction also bounds its independent sequence indexes",()=>{
-  const s=useActivityStore.getState();
-  const lifecycles=Array.from({length:101},(_,index)=>lifecycleFixture({lifecycleId:`lifecycle:ithaca-${index}`,turnId:`ithaca-${index}`,acceptedAt:index,endedAt:index+1,outcome:"success",totalElapsedMs:1}));
+test("terminal lifecycle eviction also bounds its independent sequence indexes", () => {
+  const s = useActivityStore.getState();
+  const lifecycles = Array.from({ length: 101 }, (_, index) =>
+    lifecycleFixture({
+      lifecycleId: `lifecycle:ithaca-${index}`,
+      turnId: `ithaca-${index}`,
+      acceptedAt: index,
+      endedAt: index + 1,
+      outcome: "success",
+      totalElapsedMs: 1,
+    }),
+  );
   for (const lifecycle of lifecycles) expectValidLifecycle(lifecycle);
-  s.applySnapshot({type:"activity_snapshot",view:"index",spans:[],events:[],lifecycles,highWaterSeq:Object.fromEntries(lifecycles.map(item=>[item.lifecycleId,1]))});
-  const held=useActivityStore.getState();expect(Object.keys(held.lifecycles)).toHaveLength(100);
-  expect(held.highWater["lifecycle:ithaca-0"]).toBeUndefined();expect(held.lifecycles["ithaca-100"]).toBeDefined();
+  s.applySnapshot({
+    type: "activity_snapshot",
+    view: "index",
+    spans: [],
+    events: [],
+    lifecycles,
+    highWaterSeq: Object.fromEntries(lifecycles.map((item) => [item.lifecycleId, 1])),
+  });
+  const held = useActivityStore.getState();
+  expect(Object.keys(held.lifecycles)).toHaveLength(100);
+  expect(held.highWater["lifecycle:ithaca-0"]).toBeUndefined();
+  expect(held.lifecycles["ithaca-100"]).toBeDefined();
 });

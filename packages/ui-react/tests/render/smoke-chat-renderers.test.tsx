@@ -5,10 +5,18 @@
 // The DOM module import MUST stay first: it registers the happy-dom globals
 // before the component module bodies run (./dom.ts explains why, and why
 // `screen` must not be used).
-import { registerSmokeChatRenderersDom, unregisterSmokeChatRenderersDom } from "./smoke-chat-renderers-dom.js";
+import {
+  registerSmokeChatRenderersDom,
+  unregisterSmokeChatRenderersDom,
+} from "./smoke-chat-renderers-dom.js";
 registerSmokeChatRenderersDom();
 
-import { installSmokeHarness, changeControlledInput, flushPromises, render } from "./smoke-harness.js";
+import {
+  installSmokeHarness,
+  changeControlledInput,
+  flushPromises,
+  render,
+} from "./smoke-harness.js";
 import { trackKey, tracksFor } from "../../src/lib/draft-tracks.js";
 import { describe, expect, test } from "bun:test";
 import { act, fireEvent, waitFor } from "@testing-library/react";
@@ -30,9 +38,7 @@ installSmokeHarness(unregisterSmokeChatRenderersDom);
 describe("MarkdownContent", () => {
   test("renders heading, list, and code from markdown source", () => {
     const { getByRole, getAllByRole, baseElement } = render(
-      <MarkdownContent
-        content={"# Field Notes\n\n- first item\n- second item\n\n`inline code`"}
-      />
+      <MarkdownContent content={"# Field Notes\n\n- first item\n- second item\n\n`inline code`"} />,
     );
     expect(getByRole("heading", { level: 1 }).textContent).toBe("Field Notes");
     expect(getAllByRole("listitem").map((li) => li.textContent)).toEqual([
@@ -55,7 +61,7 @@ describe("ToolCallTimeline", () => {
 
   test("non-live completed run mounts as the collapsed summary row only", () => {
     const { getByRole, queryByText, baseElement } = render(
-      <ToolCallTimeline toolCalls={[completedRead]} onApproval={() => {}} />
+      <ToolCallTimeline toolCalls={[completedRead]} onApproval={() => {}} />,
     );
     // Summary row present…
     expect(getByRole("button").textContent).toContain("1 step");
@@ -68,7 +74,7 @@ describe("ToolCallTimeline", () => {
 
   test("expanding the summary row mounts the per-tool entries", () => {
     const { getByRole, getByText } = render(
-      <ToolCallTimeline toolCalls={[completedRead]} onApproval={() => {}} />
+      <ToolCallTimeline toolCalls={[completedRead]} onApproval={() => {}} />,
     );
     fireEvent.click(getByRole("button"));
     expect(getByText("Read")).toBeTruthy();
@@ -109,10 +115,28 @@ describe("contract-bound tool renderers", () => {
   }
 
   const geometry = {
-    coastline: [[[20.70, 38.36], [20.72, 38.37], [20.73, 38.36]]],
-    roads: [[[20.71, 38.365], [20.72, 38.366]]],
+    coastline: [
+      [
+        [20.7, 38.36],
+        [20.72, 38.37],
+        [20.73, 38.36],
+      ],
+    ],
+    roads: [
+      [
+        [20.71, 38.365],
+        [20.72, 38.366],
+      ],
+    ],
     streets: [],
-    land: [[[20.70, 38.36], [20.72, 38.37], [20.73, 38.36], [20.70, 38.36]]],
+    land: [
+      [
+        [20.7, 38.36],
+        [20.72, 38.37],
+        [20.73, 38.36],
+        [20.7, 38.36],
+      ],
+    ],
     detail: "roads",
     partial: false,
     toleranceM: 8,
@@ -126,7 +150,7 @@ describe("contract-bound tool renderers", () => {
       return Response.json(geometry);
     }) as typeof fetch;
     const result = render(
-      <ToolCallTimeline toolCalls={[locationCall(JSON.stringify(fix))]} onApproval={() => {}} />
+      <ToolCallTimeline toolCalls={[locationCall(JSON.stringify(fix))]} onApproval={() => {}} />,
     );
     expandAll(result);
     const text = result.baseElement.textContent ?? "";
@@ -144,7 +168,12 @@ describe("contract-bound tool renderers", () => {
     await waitFor(() => expect(requests).toHaveLength(1));
     const url = new URL(requests[0]!, "http://localhost");
     expect(url.pathname.endsWith("/geo/coastline")).toBe(true);
-    const [w, s, e, n] = url.searchParams.get("bbox")!.split(",").map(Number) as [number, number, number, number];
+    const [w, s, e, n] = url.searchParams.get("bbox")!.split(",").map(Number) as [
+      number,
+      number,
+      number,
+      number,
+    ];
     expect(w).toBeLessThan(fix.longitude);
     expect(e).toBeGreaterThan(fix.longitude);
     expect(s).toBeLessThan(fix.latitude);
@@ -152,9 +181,15 @@ describe("contract-bound tool renderers", () => {
     expect(url.searchParams.get("width")).toBe("495");
 
     // The geometry lands as paths and land, and the credit comes with it.
-    await waitFor(() => expect(result.baseElement.textContent).toContain("OpenStreetMap contributors"));
+    await waitFor(() =>
+      expect(result.baseElement.textContent).toContain("OpenStreetMap contributors"),
+    );
     // Count the geographic marks themselves; toolbar/pin icons also contain paths.
-    expect(result.baseElement.querySelectorAll('svg polyline[stroke-width="1"], svg polyline[stroke-width="0.6"]')).toHaveLength(2);
+    expect(
+      result.baseElement.querySelectorAll(
+        'svg polyline[stroke-width="1"], svg polyline[stroke-width="0.6"]',
+      ),
+    ).toHaveLength(2);
     expect(result.baseElement.querySelectorAll('svg path[fill-rule="evenodd"]')).toHaveLength(1);
   });
 
@@ -163,7 +198,7 @@ describe("contract-bound tool renderers", () => {
       throw new TypeError("Failed to fetch");
     }) as unknown as typeof fetch;
     const result = render(
-      <ToolCallTimeline toolCalls={[locationCall(JSON.stringify(fix))]} onApproval={() => {}} />
+      <ToolCallTimeline toolCalls={[locationCall(JSON.stringify(fix))]} onApproval={() => {}} />,
     );
     expandAll(result);
     await act(flushPromises);
@@ -177,12 +212,10 @@ describe("contract-bound tool renderers", () => {
       <ToolCallTimeline
         toolCalls={[locationCall("User denied the geolocation request.", true)]}
         onApproval={() => {}}
-      />
+      />,
     );
     expandAll(result);
-    expect(result.baseElement.textContent).toContain(
-      "User denied the geolocation request."
-    );
+    expect(result.baseElement.textContent).toContain("User denied the geolocation request.");
   });
 
   test("a payload the schema rejects falls back to the raw output", () => {
@@ -192,7 +225,7 @@ describe("contract-bound tool renderers", () => {
       <ToolCallTimeline
         toolCalls={[locationCall(JSON.stringify({ ...fix, latitude: "38.3653" }))]}
         onApproval={() => {}}
-      />
+      />,
     );
     expandAll(result);
     expect(result.baseElement.textContent).toContain('"latitude"');
@@ -220,16 +253,14 @@ describe("AskUserCard", () => {
         questions={questions}
         onSubmit={(requestId, answers) => submitted.push([requestId, answers])}
         onCancel={() => {}}
-      />
+      />,
     );
     expect(getByText("Alpha")).toBeTruthy();
     expect(getByText("Beta")).toBeTruthy();
 
     fireEvent.click(getByText("Alpha"));
     fireEvent.click(getByText("Submit"));
-    expect(submitted).toEqual([
-      ["req-1", { "Which draft should I keep?": "Alpha" }],
-    ]);
+    expect(submitted).toEqual([["req-1", { "Which draft should I keep?": "Alpha" }]]);
   });
 
   test("cancelled card collapses to a summary row without options", () => {
@@ -240,7 +271,7 @@ describe("AskUserCard", () => {
         cancelled
         onSubmit={() => {}}
         onCancel={() => {}}
-      />
+      />,
     );
     expect(getByText("Which draft should I keep?")).toBeTruthy();
     expect(getByText("dismissed · the agent got no answer")).toBeTruthy();
@@ -254,10 +285,13 @@ describe("ZoomViewer", () => {
     const { container, getByText, getByRole } = render(
       <ZoomViewer onClose={() => closed++}>
         <div>zoomed content</div>
-      </ZoomViewer>
+      </ZoomViewer>,
     );
     expect(getByText("zoomed content")).toBeTruthy();
-    expect(container.contains(getByText("zoomed content")), "zoom content is portalled outside its inline caller").toBe(false);
+    expect(
+      container.contains(getByText("zoomed content")),
+      "zoom content is portalled outside its inline caller",
+    ).toBe(false);
     fireEvent.click(getByRole("button", { name: "Close" }));
     expect(closed).toBe(1);
   });
@@ -270,26 +304,45 @@ test("capture recovery preserves the saved note and retries indexing without res
     const url = String(input);
     if (url.endsWith("/brain/stats")) return Response.json({ byType: {} });
     calls.push(url);
-    if (url.endsWith("/brain/add")) return Response.json({ success: true, path: "notes/topic.md", indexed: false, indexError: "database is locked" });
+    if (url.endsWith("/brain/add"))
+      return Response.json({
+        success: true,
+        path: "notes/topic.md",
+        indexed: false,
+        indexError: "database is locked",
+      });
     if (url.endsWith("/brain/index")) {
       retries++;
-      return retries === 1 ? Response.json({ error: "still locked" }, { status: 500 }) : Response.json({ success: true });
+      return retries === 1
+        ? Response.json({ error: "still locked" }, { status: 500 })
+        : Response.json({ success: true });
     }
     throw new Error(`Unexpected fetch: ${url}`);
   }) as typeof fetch;
   const view = render(<AddPanel open onClose={() => {}} />);
-  changeControlledInput(view.getByPlaceholderText("What do you want to remember?") as HTMLTextAreaElement, "Topic");
-  await act(async () => { fireEvent.click(view.getByRole("button", { name: /^Add$/ })); });
+  changeControlledInput(
+    view.getByPlaceholderText("What do you want to remember?") as HTMLTextAreaElement,
+    "Topic",
+  );
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: /^Add$/ }));
+  });
   expect(view.getByText(/Saved, but not indexed/)).toBeTruthy();
   expect(view.getByText("notes/topic.md")).toBeTruthy();
   // The old keyboard shortcut could submit the already-saved note again.
-  await act(async () => { fireEvent.keyDown(view.getByText("Added to your brain."), { key: "Enter", ctrlKey: true }); });
-  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Retry indexing" })); });
+  await act(async () => {
+    fireEvent.keyDown(view.getByText("Added to your brain."), { key: "Enter", ctrlKey: true });
+  });
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Retry indexing" }));
+  });
   expect(view.getByText("still locked")).toBeTruthy();
-  await act(async () => { fireEvent.click(view.getByRole("button", { name: "Retry indexing" })); });
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Retry indexing" }));
+  });
   expect(view.getByText(/Saved and indexed/)).toBeTruthy();
-  expect(calls.filter(url => url.endsWith("/brain/add"))).toHaveLength(1);
-  expect(calls.filter(url => url.endsWith("/brain/index"))).toHaveLength(2);
+  expect(calls.filter((url) => url.endsWith("/brain/add"))).toHaveLength(1);
+  expect(calls.filter((url) => url.endsWith("/brain/index"))).toHaveLength(2);
 });
 
 describe("SessionDrawer recovery", () => {
@@ -303,10 +356,16 @@ describe("SessionDrawer recovery", () => {
       });
     }) as typeof fetch;
     const view = render(<SessionDrawer open onClose={() => {}} onResume={() => {}} />);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(view.getByText("Saved conversation")).toBeTruthy();
-    expect(view.getByRole("status").textContent).toContain("Some session histories are unavailable");
-    await act(async () => { fireEvent.click(view.getByText("Retry")); });
+    expect(view.getByRole("status").textContent).toContain(
+      "Some session histories are unavailable",
+    );
+    await act(async () => {
+      fireEvent.click(view.getByText("Retry"));
+    });
     expect(calls).toBe(2);
     expect(view.queryByRole("status")).toBeNull();
     expect(view.getByText("Saved conversation")).toBeTruthy();
@@ -316,25 +375,35 @@ describe("SessionDrawer recovery", () => {
     let fail = false;
     globalThis.fetch = (async (_input: RequestInfo | URL) => {
       if (fail) throw new Error("offline");
-      return Response.json({ sessions: [{ id: "saved", title: "Saved conversation", createdAt: 1, lastActiveAt: 2 }] });
+      return Response.json({
+        sessions: [{ id: "saved", title: "Saved conversation", createdAt: 1, lastActiveAt: 2 }],
+      });
     }) as typeof fetch;
     const props = { onClose: () => {}, onResume: () => {} };
     const view = render(<SessionDrawer open {...props} />);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     view.rerender(<SessionDrawer open={false} {...props} />);
     fail = true;
     view.rerender(<SessionDrawer open {...props} />);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(view.getByText("Saved conversation")).toBeTruthy();
     expect(view.getByRole("status").textContent).toContain("Could not refresh sessions");
   });
 
   test("staged tracks join a new chat's Draft entry or are one, failed before uploading before this tab (#1112)", async () => {
     const uploads: Array<(response: Response) => void> = [];
-    const root = createBrainUiRoot({ storage: null, request: async (url) => {
-      if (url.endsWith("/track-upload")) return new Promise<Response>((resolve) => uploads.push(resolve));
-      return Response.json({ sessions: [] });
-    } });
+    const root = createBrainUiRoot({
+      storage: null,
+      request: async (url) => {
+        if (url.endsWith("/track-upload"))
+          return new Promise<Response>((resolve) => uploads.push(resolve));
+        return Response.json({ sessions: [] });
+      },
+    });
     const gpx = (name: string) => new File(["{}"], name, { type: "application/octet-stream" });
     const drafts = root.stores.drafts.getState();
     // A mixed draft: words, one track the host refused, one still uploading.
@@ -346,32 +415,62 @@ describe("SessionDrawer recovery", () => {
     drafts.newChat();
     const pylos = root.stores.drafts.getState().fresh;
     tracksFor(root, trackKey(null, pylos)).uploads.add([gpx("pylos.gpx")]);
-    const view = render(<BrainUiProvider root={root}><SessionDrawer open onClose={() => {}} onResume={() => {}} /></BrainUiProvider>);
+    const view = render(
+      <BrainUiProvider root={root}>
+        <SessionDrawer open onClose={() => {}} onResume={() => {}} />
+      </BrainUiProvider>,
+    );
     try {
-      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-      const rows = () => [...view.baseElement.querySelectorAll<HTMLElement>("[data-draft-row] [role=\"button\"]")].map((el) => el.getAttribute("aria-label"));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      const rows = () =>
+        [...view.baseElement.querySelectorAll<HTMLElement>('[data-draft-row] [role="button"]')].map(
+          (el) => el.getAttribute("aria-label"),
+        );
       expect(rows()).toEqual([
         "Draft: Draft with 1 track file, uploading 1 track. Open draft.",
         "Draft: Compare day 3 and day 4 routes, not saved yet, uploading 2 tracks. Open draft.",
       ]);
-      await act(async () => { uploads[0]!(Response.json({ error: "unsupported_track" }, { status: 422 })); await new Promise((resolve) => setTimeout(resolve, 0)); });
+      await act(async () => {
+        uploads[0]!(Response.json({ error: "unsupported_track" }, { status: 422 }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
       const row = (title: string) => rows().find((name) => name?.startsWith(`Draft: ${title},`));
       expect(rows()[0], "the newest change first").toMatch(/^Draft: Compare/);
-      expect(row("Compare day 3 and day 4 routes"), "a failed upload wins").toBe("Draft: Compare day 3 and day 4 routes, not saved yet, 1 track failed. Open draft.");
+      expect(row("Compare day 3 and day 4 routes"), "a failed upload wins").toBe(
+        "Draft: Compare day 3 and day 4 routes, not saved yet, 1 track failed. Open draft.",
+      );
       expect(view.baseElement.textContent).toContain("draft · not saved yet · 1 track failed");
-      await act(async () => { uploads[2]!(Response.json({ files: [trackView().file] })); await new Promise((resolve) => setTimeout(resolve, 0)); });
-      expect(row("Draft with 1 track file"), "ready: where it lives").toBe("Draft: Draft with 1 track file, tracks in this tab only. Open draft.");
+      await act(async () => {
+        uploads[2]!(Response.json({ files: [trackView().file] }));
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(row("Draft with 1 track file"), "ready: where it lives").toBe(
+        "Draft: Draft with 1 track file, tracks in this tab only. Open draft.",
+      );
       expect(view.baseElement.textContent).toContain("draft · tracks in this tab only");
       expect(view.baseElement.textContent).not.toMatch(/track[^·]*saved|saved[^·]*track/);
-    } finally { view.unmount(); root.dispose(); }
+    } finally {
+      view.unmount();
+      root.dispose();
+    }
   });
 });
 
 test("sync busy response explains why another sync cannot start", async () => {
-  globalThis.fetch = (async (_input: RequestInfo | URL) => Response.json(
-    { error: "A sync is already running. Wait for it to finish before retrying." }, { status: 409 }
-  )) as typeof fetch;
-  const view = render(<StreamingPanel open title="Sync" endpoint="/api/brain/sync" onClose={() => {}} />);
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  expect(view.getByText("A sync is already running. Wait for it to finish before retrying.")).toBeTruthy();
+  globalThis.fetch = (async (_input: RequestInfo | URL) =>
+    Response.json(
+      { error: "A sync is already running. Wait for it to finish before retrying." },
+      { status: 409 },
+    )) as typeof fetch;
+  const view = render(
+    <StreamingPanel open title="Sync" endpoint="/api/brain/sync" onClose={() => {}} />,
+  );
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(
+    view.getByText("A sync is already running. Wait for it to finish before retrying."),
+  ).toBeTruthy();
 });

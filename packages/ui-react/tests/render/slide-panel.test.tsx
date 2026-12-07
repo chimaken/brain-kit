@@ -3,7 +3,10 @@
 // so a stray click cancelled the run. Same containment contract as
 // the smoke-*.test.tsx files: the DOM module first, `afterAll(unregisterDom)`,
 // queries off `render()` and never `screen`.
-import { registerSlidePanelDom, unregisterSlidePanelDom as unregisterDom } from "./slide-panel-dom.js";
+import {
+  registerSlidePanelDom,
+  unregisterSlidePanelDom as unregisterDom,
+} from "./slide-panel-dom.js";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from "bun:test";
 // A repeated run of this file reuses its modules: register the DOM again before its tests.
@@ -11,7 +14,9 @@ beforeAll(registerSlidePanelDom);
 import { overlayGeometry } from "./overlay-geometry.js";
 
 let restoreGeometry: () => void;
-beforeEach(() => { restoreGeometry = overlayGeometry(); });
+beforeEach(() => {
+  restoreGeometry = overlayGeometry();
+});
 afterEach(() => restoreGeometry());
 
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
@@ -32,7 +37,9 @@ afterAll(async () => {
 
 const realFetch = globalThis.fetch;
 let realMatchMedia: typeof window.matchMedia;
-beforeAll(() => { realMatchMedia = window.matchMedia; });
+beforeAll(() => {
+  realMatchMedia = window.matchMedia;
+});
 afterEach(() => {
   globalThis.fetch = realFetch;
   window.matchMedia = realMatchMedia;
@@ -66,7 +73,11 @@ const escape = () => fireEvent.keyDown(document.activeElement ?? document, { key
 describe("SlidePanel dismissal (closedBy)", () => {
   test("a drawer light-dismisses by default: the backdrop, Escape and the X all close it", () => {
     const onClose = mock(() => {});
-    const view = render(<SlidePanel open onClose={onClose} title="Sessions"><p>list</p></SlidePanel>);
+    const view = render(
+      <SlidePanel open onClose={onClose} title="Sessions">
+        <p>list</p>
+      </SlidePanel>,
+    );
     fireEvent.pointerDown(backdropOf(view));
     expect(onClose).toHaveBeenCalledTimes(1);
     escape();
@@ -78,7 +89,11 @@ describe("SlidePanel dismissal (closedBy)", () => {
 
   test("closerequest: the backdrop is inert, Escape and the X still close it", () => {
     const onClose = mock(() => {});
-    const view = render(<SlidePanel open onClose={onClose} title="Sync" closedBy="closerequest"><p>log</p></SlidePanel>);
+    const view = render(
+      <SlidePanel open onClose={onClose} title="Sync" closedBy="closerequest">
+        <p>log</p>
+      </SlidePanel>,
+    );
     fireEvent.pointerDown(backdropOf(view));
     expect(onClose).toHaveBeenCalledTimes(0);
     expect(view.getByText("log")).toBeTruthy();
@@ -91,7 +106,11 @@ describe("SlidePanel dismissal (closedBy)", () => {
 
   test("none: only the X closes it, and the X is never inert", () => {
     const onClose = mock(() => {});
-    const view = render(<SlidePanel open onClose={onClose} title="Sync" closedBy="none"><p>log</p></SlidePanel>);
+    const view = render(
+      <SlidePanel open onClose={onClose} title="Sync" closedBy="none">
+        <p>log</p>
+      </SlidePanel>,
+    );
     fireEvent.pointerDown(backdropOf(view));
     escape();
     expect(onClose).toHaveBeenCalledTimes(0);
@@ -104,8 +123,14 @@ describe("SlidePanel dismissal (closedBy)", () => {
 
 /** A root whose every request is held open until the test resolves it. */
 function transport() {
-  const requests: Array<{ url: string; init?: RequestInit; response: ReturnType<typeof deferred<Response>> }> = [];
-  const root = createBrainUiRoot({ storage: null, config: { backendUrl: "https://sync.example" },
+  const requests: Array<{
+    url: string;
+    init?: RequestInit;
+    response: ReturnType<typeof deferred<Response>>;
+  }> = [];
+  const root = createBrainUiRoot({
+    storage: null,
+    config: { backendUrl: "https://sync.example" },
     request: (url, init) => {
       const response = deferred<Response>();
       requests.push({ url, init, response });
@@ -116,7 +141,10 @@ function transport() {
 }
 
 /** One progress event and a successful done, the shape both streamed panels read. */
-const stream = (text: string) => new Response(`data: ${JSON.stringify({ type: "progress", text })}\n\ndata: {"type":"done","success":true}\n\n`);
+const stream = (text: string) =>
+  new Response(
+    `data: ${JSON.stringify({ type: "progress", text })}\n\ndata: {"type":"done","success":true}\n\n`,
+  );
 
 describe("StreamingPanel dismissal", () => {
   test("a backdrop click during and after a sync leaves the panel open and the stream untouched", async () => {
@@ -125,7 +153,7 @@ describe("StreamingPanel dismissal", () => {
     const view = render(
       <BrainUiProvider root={root}>
         <StreamingPanel open title="Brain Sync" endpoint="/api/brain/sync" onClose={onClose} />
-      </BrainUiProvider>
+      </BrainUiProvider>,
     );
     try {
       expect(view.getByText("Running...")).toBeTruthy();
@@ -139,7 +167,10 @@ describe("StreamingPanel dismissal", () => {
       expect(signal?.aborted).toBe(false);
       expect(view.getByText("Running...")).toBeTruthy();
 
-      await act(async () => { requests[0]!.response.resolve(stream("indexed 3 files")); await flushPromises(); });
+      await act(async () => {
+        requests[0]!.response.resolve(stream("indexed 3 files"));
+        await flushPromises();
+      });
       expect(view.getByText("Complete")).toBeTruthy();
       expect(view.getByText("indexed 3 files")).toBeTruthy();
 
@@ -149,7 +180,10 @@ describe("StreamingPanel dismissal", () => {
       expect(view.getByText("indexed 3 files")).toBeTruthy();
       escape();
       expect(onClose).toHaveBeenCalledTimes(1);
-    } finally { view.unmount(); root.dispose(); }
+    } finally {
+      view.unmount();
+      root.dispose();
+    }
   });
 
   test("the header's X closes the panel while the job is still running", () => {
@@ -158,7 +192,7 @@ describe("StreamingPanel dismissal", () => {
     const view = render(
       <BrainUiProvider root={root}>
         <StreamingPanel open title="Brain Sync" endpoint="/api/brain/sync" onClose={onClose} />
-      </BrainUiProvider>
+      </BrainUiProvider>,
     );
     try {
       expect(view.getByText("Running...")).toBeTruthy();
@@ -166,7 +200,10 @@ describe("StreamingPanel dismissal", () => {
       expect(onClose).toHaveBeenCalledTimes(1);
       // Closing is the caller's; the X itself does not abort the request.
       expect(requests[0]!.init?.signal?.aborted).toBe(false);
-    } finally { view.unmount(); root.dispose(); }
+    } finally {
+      view.unmount();
+      root.dispose();
+    }
   });
 });
 
@@ -180,7 +217,7 @@ describe("WhatsupPanel dismissal", () => {
     render(
       <BrainUiProvider root={root}>
         <WhatsupPanel open onClose={onClose} />
-      </BrainUiProvider>
+      </BrainUiProvider>,
     );
 
   test("the backdrop and Escape are inert while the briefing loads, and the request survives both", async () => {
@@ -202,7 +239,10 @@ describe("WhatsupPanel dismissal", () => {
       // proof is the request, not just the callback.
       expect(signal?.aborted).toBe(false);
       expect(view.getByText("Reading the briefing...")).toBeTruthy();
-    } finally { view.unmount(); root.dispose(); }
+    } finally {
+      view.unmount();
+      root.dispose();
+    }
   });
 
   test("the backdrop is inert once the briefing has arrived, and Escape dismisses it", async () => {
@@ -210,7 +250,10 @@ describe("WhatsupPanel dismissal", () => {
     const onClose = mock(() => {});
     const view = mount(onClose, root);
     try {
-      await act(async () => { requests[0]!.response.resolve(Response.json({ content: briefing })); await flushPromises(); });
+      await act(async () => {
+        requests[0]!.response.resolve(Response.json({ content: briefing }));
+        await flushPromises();
+      });
       expect(view.queryByText("Reading the briefing...")).toBeNull();
       expect(view.getByText(briefing)).toBeTruthy();
 
@@ -222,7 +265,10 @@ describe("WhatsupPanel dismissal", () => {
 
       escape();
       expect(onClose).toHaveBeenCalledTimes(1);
-    } finally { view.unmount(); root.dispose(); }
+    } finally {
+      view.unmount();
+      root.dispose();
+    }
   });
 
   // The X is never inert: `closedBy` governs the backdrop and Escape, and the
@@ -240,14 +286,21 @@ describe("WhatsupPanel dismissal", () => {
       const view = mount(onClose, root);
       try {
         const arrive = arrivals[state];
-        if (arrive) await act(async () => { requests[0]!.response.resolve(arrive()); await flushPromises(); });
+        if (arrive)
+          await act(async () => {
+            requests[0]!.response.resolve(arrive());
+            await flushPromises();
+          });
         expect(view.queryByText("Reading the briefing...") !== null).toBe(state === "loading");
 
         fireEvent.click(view.getByRole("button", { name: "Close Whatsup" }));
         expect(onClose).toHaveBeenCalledTimes(1);
         // Closing is the caller's; the X itself does not abort the request.
         expect(requests[0]!.init?.signal?.aborted).toBe(false);
-      } finally { view.unmount(); root.dispose(); }
+      } finally {
+        view.unmount();
+        root.dispose();
+      }
     });
   }
 
@@ -264,17 +317,27 @@ describe("WhatsupPanel dismissal", () => {
 
       fireEvent.click(view.getByRole("button", { name: "Close Whatsup" }));
       expect(onClose).toHaveBeenCalledTimes(1);
-    } finally { view.unmount(); root.dispose(); }
+    } finally {
+      view.unmount();
+      root.dispose();
+    }
   });
 });
 
 describe("Settings drawer while a credential is protected", () => {
   test("refuses the backdrop and Escape, keeps the other tabs disabled, and still closes on the X", async () => {
     // Below `laptop:` the panel is the drawer with its backdrop and tab strip.
-    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never;
+    window.matchMedia = ((q: string) => ({
+      matches: false,
+      media: q,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as never;
     globalThis.fetch = (async (input: RequestInfo | URL) => {
-      const path = new URL(input instanceof Request ? input.url : String(input), "http://localhost").pathname;
-      if (path === "/api/agent-policy") return Response.json({ error: "Fixture policy unavailable" }, { status: 503 });
+      const path = new URL(input instanceof Request ? input.url : String(input), "http://localhost")
+        .pathname;
+      if (path === "/api/agent-policy")
+        return Response.json({ error: "Fixture policy unavailable" }, { status: 503 });
       return Response.json({ principals: [] });
     }) as unknown as typeof fetch;
     useUIStore.setState({ settingsTab: "devices" });
@@ -283,13 +346,22 @@ describe("Settings drawer while a credential is protected", () => {
     const onClose = mock(() => {});
     const view = render(<SettingsPanel open onClose={onClose} />);
     await act(flushPromises);
-    await act(async () => { await import("../../src/components/settings/devices-agents-tab.js"); await new Promise(resolve => setTimeout(resolve, 0)); });
-    expect(view.getByText("Could not read this brain's enforcing policy. Refresh Settings to check again.")).toBeTruthy();
+    await act(async () => {
+      await import("../../src/components/settings/devices-agents-tab.js");
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(
+      view.getByText(
+        "Could not read this brain's enforcing policy. Refresh Settings to check again.",
+      ),
+    ).toBeTruthy();
     fireEvent.pointerDown(backdropOf(view));
     escape();
     expect(onClose).toHaveBeenCalledTimes(0);
     expect(view.getByRole("tab", { name: "Security" }).hasAttribute("disabled")).toBe(true);
-    expect(view.getByRole("tab", { name: "Devices & agents" }).hasAttribute("disabled")).toBe(false);
+    expect(view.getByRole("tab", { name: "Devices & agents" }).hasAttribute("disabled")).toBe(
+      false,
+    );
 
     fireEvent.click(view.getByRole("button", { name: "Close Settings" }));
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -306,23 +378,30 @@ describe("Settings drawer while a credential is protected", () => {
 // route that unwound past its last send. The panel must still reach a terminal
 // state, keep what arrived, and swap Cancel for Close.
 describe("a stream that ends without a done frame", () => {
-  const cut = (text: string) => new Response(`data: ${JSON.stringify({ type: "progress", text })}\n\n`);
+  const cut = (text: string) =>
+    new Response(`data: ${JSON.stringify({ type: "progress", text })}\n\n`);
 
   test("StreamingPanel renders what arrived and offers Close", async () => {
     const { root, requests } = transport();
     const view = render(
       <BrainUiProvider root={root}>
         <StreamingPanel open title="Brain Sync" endpoint="/api/brain/sync" onClose={() => {}} />
-      </BrainUiProvider>
+      </BrainUiProvider>,
     );
     try {
-      await act(async () => { requests[0]!.response.resolve(cut("Pulled 3 files")); await flushPromises(); });
+      await act(async () => {
+        requests[0]!.response.resolve(cut("Pulled 3 files"));
+        await flushPromises();
+      });
       expect(view.getByText("Pulled 3 files")).toBeTruthy();
       expect(view.queryByText("Running...")).toBeNull();
       expect(view.getByText("Failed")).toBeTruthy();
       expect(view.queryByRole("button", { name: "Cancel" })).toBeNull();
       expect(view.getByRole("button", { name: "Close" })).toBeTruthy();
-    } finally { view.unmount(); root.dispose(); }
+    } finally {
+      view.unmount();
+      root.dispose();
+    }
   });
 });
 
@@ -334,7 +413,7 @@ describe("WhatsupPanel reads the briefing endpoint", () => {
     render(
       <BrainUiProvider root={root}>
         <WhatsupPanel open onClose={() => {}} />
-      </BrainUiProvider>
+      </BrainUiProvider>,
     );
 
   test("a GET to the briefing route, rendered as markdown once it arrives", async () => {
@@ -346,24 +425,35 @@ describe("WhatsupPanel reads the briefing endpoint", () => {
       expect(requests[0]!.init?.method ?? "GET").toBe("GET");
       expect(view.getByText("Reading the briefing...")).toBeTruthy();
       await act(async () => {
-        requests[0]!.response.resolve(Response.json({ content: "## Deadlines\n\nIthaca by Thursday." }));
+        requests[0]!.response.resolve(
+          Response.json({ content: "## Deadlines\n\nIthaca by Thursday." }),
+        );
         await flushPromises();
       });
       expect(view.queryByText("Reading the briefing...")).toBeNull();
       expect(view.getByRole("heading", { name: "Deadlines" })).toBeTruthy();
       expect(view.getByText("Ithaca by Thursday.")).toBeTruthy();
       expect(view.queryByRole("button", { name: "Retry" })).toBeNull();
-    } finally { view.unmount(); root.dispose(); }
+    } finally {
+      view.unmount();
+      root.dispose();
+    }
   });
 
   test("an empty briefing says so instead of drawing a blank", async () => {
     const { root, requests } = transport();
     const view = mount(root);
     try {
-      await act(async () => { requests[0]!.response.resolve(Response.json({ content: "  \n" })); await flushPromises(); });
+      await act(async () => {
+        requests[0]!.response.resolve(Response.json({ content: "  \n" }));
+        await flushPromises();
+      });
       expect(view.getByText("Nothing in today's briefing.")).toBeTruthy();
       expect(view.getByRole("button", { name: "Close" })).toBeTruthy();
-    } finally { view.unmount(); root.dispose(); }
+    } finally {
+      view.unmount();
+      root.dispose();
+    }
   });
 
   test("a failed read names the server's reason, and Retry reads the briefing again", async () => {
@@ -371,7 +461,9 @@ describe("WhatsupPanel reads the briefing endpoint", () => {
     const view = mount(root);
     try {
       await act(async () => {
-        requests[0]!.response.resolve(Response.json({ error: "brain briefing failed: index missing" }, { status: 500 }));
+        requests[0]!.response.resolve(
+          Response.json({ error: "brain briefing failed: index missing" }, { status: 500 }),
+        );
         await flushPromises();
       });
       expect(view.getByText("Briefing unavailable")).toBeTruthy();
@@ -381,17 +473,26 @@ describe("WhatsupPanel reads the briefing endpoint", () => {
       expect(requests).toHaveLength(2);
       expect(requests[1]!.url).toBe("https://sync.example/api/brain/briefing");
       expect(view.getByText("Reading the briefing...")).toBeTruthy();
-      await act(async () => { requests[1]!.response.resolve(Response.json({ content: "All clear." })); await flushPromises(); });
+      await act(async () => {
+        requests[1]!.response.resolve(Response.json({ content: "All clear." }));
+        await flushPromises();
+      });
       expect(view.getByText("All clear.")).toBeTruthy();
       expect(view.queryByText("Briefing unavailable")).toBeNull();
-    } finally { view.unmount(); root.dispose(); }
+    } finally {
+      view.unmount();
+      root.dispose();
+    }
   });
 
   test("a transport failure is an error with Retry, and Cancel offers Retry too", async () => {
     const { root, requests } = transport();
     const view = mount(root);
     try {
-      await act(async () => { requests[0]!.response.resolve(Promise.reject(new TypeError("Failed to fetch")) as never); await flushPromises(); });
+      await act(async () => {
+        requests[0]!.response.resolve(Promise.reject(new TypeError("Failed to fetch")) as never);
+        await flushPromises();
+      });
       expect(view.getByText("Failed to fetch")).toBeTruthy();
       fireEvent.click(view.getByRole("button", { name: "Retry" }));
       fireEvent.click(view.getByRole("button", { name: "Cancel" }));
@@ -399,33 +500,59 @@ describe("WhatsupPanel reads the briefing endpoint", () => {
       expect(view.getByText("Cancelled.")).toBeTruthy();
       fireEvent.click(view.getByRole("button", { name: "Retry" }));
       expect(requests).toHaveLength(3);
-    } finally { view.unmount(); root.dispose(); }
+    } finally {
+      view.unmount();
+      root.dispose();
+    }
   });
 });
 
 describe("StreamingPanel sync policy review (#4256)", () => {
   const review = {
-    turnId: "sync-policy-ithaca", requestId: "sync-harbor", state: "pending", path: "context/policies/governance.md",
-    baseHash: null, proposedHash: "b".repeat(64), frontmatterDiff: "+ outward:\n+   github:\n+     repositories: [ithaca/*]",
-    sections: ["outward"], bodyChanged: false, bodyDiff: "", rationale: "Incoming from the brain's remote at commit 4b1d0c0ffee4: the pull changes context/policies/governance.md.",
-    warnings: [], message: "Review the incoming policy change.",
+    turnId: "sync-policy-ithaca",
+    requestId: "sync-harbor",
+    state: "pending",
+    path: "context/policies/governance.md",
+    baseHash: null,
+    proposedHash: "b".repeat(64),
+    frontmatterDiff: "+ outward:\n+   github:\n+     repositories: [ithaca/*]",
+    sections: ["outward"],
+    bodyChanged: false,
+    bodyDiff: "",
+    rationale:
+      "Incoming from the brain's remote at commit 4b1d0c0ffee4: the pull changes context/policies/governance.md.",
+    warnings: [],
+    message: "Review the incoming policy change.",
   };
   test("renders the incoming review below the log and sends the owner's one answer to its decide route", async () => {
     const { root, requests } = transport();
     const view = render(
       <BrainUiProvider root={root}>
         <StreamingPanel open title="Brain Sync" endpoint="/api/brain/sync" onClose={() => {}} />
-      </BrainUiProvider>
+      </BrainUiProvider>,
     );
     try {
       const frames = [
         { type: "progress", text: "Pulled 1 commit" },
         { type: "policy_review", turn_id: review.turnId, request_id: review.requestId, review },
-        { type: "done", success: false, reason: "policy_review", text: "Sync paused: the pull changes the governance policy." },
-      ].map(frame => `data: ${JSON.stringify(frame)}\n\n`).join("");
-      await act(async () => { requests[0]!.response.resolve(new Response(frames)); await flushPromises(); });
+        {
+          type: "done",
+          success: false,
+          reason: "policy_review",
+          text: "Sync paused: the pull changes the governance policy.",
+        },
+      ]
+        .map((frame) => `data: ${JSON.stringify(frame)}\n\n`)
+        .join("");
+      await act(async () => {
+        requests[0]!.response.resolve(new Response(frames));
+        await flushPromises();
+      });
       expect(view.getByText("Sync paused: the pull changes the governance policy.")).toBeTruthy();
-      expect(view.getByText("Waiting for your policy review"), "PAUSED_SYNC_NOT_FAILED").toBeTruthy();
+      expect(
+        view.getByText("Waiting for your policy review"),
+        "PAUSED_SYNC_NOT_FAILED",
+      ).toBeTruthy();
       expect(view.queryByText("Failed")).toBeNull();
       const card = view.baseElement.querySelector("[data-sync-policy-review]");
       expect(card?.getAttribute("data-policy-state"), "SYNC_REVIEW_RENDERED").toBe("pending");
@@ -433,17 +560,34 @@ describe("StreamingPanel sync policy review (#4256)", () => {
       expect(card?.textContent).toContain("repositories: [ithaca/*]");
       fireEvent.click(view.getByRole("button", { name: "Approve and write" }));
       await flushPromises();
-      expect(requests[1]?.url, "SYNC_REVIEW_DECIDE_ROUTE").toBe("https://sync.example/api/brain/sync/policy/sync-policy-ithaca/sync-harbor");
+      expect(requests[1]?.url, "SYNC_REVIEW_DECIDE_ROUTE").toBe(
+        "https://sync.example/api/brain/sync/policy/sync-policy-ithaca/sync-harbor",
+      );
       expect(requests[1]?.init?.method).toBe("POST");
-      expect(JSON.parse(String(requests[1]?.init?.body)), "SYNC_REVIEW_APPROVE_BODY").toEqual({ approve: true });
-      await act(async () => {
-        requests[1]!.response.resolve(Response.json({ ...review, state: "updated", message: "Policy updated." }));
-        await flushPromises(); await flushPromises();
+      expect(JSON.parse(String(requests[1]?.init?.body)), "SYNC_REVIEW_APPROVE_BODY").toEqual({
+        approve: true,
       });
-      expect(view.baseElement.querySelector("[data-sync-policy-review]")?.getAttribute("data-policy-state")).toBe("updated");
+      await act(async () => {
+        requests[1]!.response.resolve(
+          Response.json({ ...review, state: "updated", message: "Policy updated." }),
+        );
+        await flushPromises();
+        await flushPromises();
+      });
+      expect(
+        view.baseElement
+          .querySelector("[data-sync-policy-review]")
+          ?.getAttribute("data-policy-state"),
+      ).toBe("updated");
       expect(view.getByText("The policy is adopted. Sync again to finish the sync.")).toBeTruthy();
-      expect(view.queryByRole("button", { name: "Approve and write" }), "SYNC_REVIEW_ANSWERED_ONCE").toBeNull();
+      expect(
+        view.queryByRole("button", { name: "Approve and write" }),
+        "SYNC_REVIEW_ANSWERED_ONCE",
+      ).toBeNull();
       expect(requests).toHaveLength(2);
-    } finally { view.unmount(); root.dispose(); }
+    } finally {
+      view.unmount();
+      root.dispose();
+    }
   });
 });

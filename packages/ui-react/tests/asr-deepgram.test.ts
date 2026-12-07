@@ -28,7 +28,9 @@ let originals: Array<readonly [string, PropertyDescriptor | undefined]> = [];
 
 /** Install just enough of the browser to get `start()` to the socket. */
 function stubBrowser(): { sockets: FakeSocket[] } {
-  originals = GLOBALS.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+  originals = GLOBALS.map(
+    (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
+  );
   const sockets: FakeSocket[] = [];
 
   class FakeWebSocket implements FakeSocket {
@@ -48,7 +50,11 @@ function stubBrowser(): { sockets: FakeSocket[] } {
     send() {}
     close() {}
   }
-  Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: FakeWebSocket });
+  Object.defineProperty(globalThis, "WebSocket", {
+    configurable: true,
+    writable: true,
+    value: FakeWebSocket,
+  });
 
   class FakeMediaRecorder {
     static isTypeSupported() {
@@ -59,7 +65,11 @@ function stubBrowser(): { sockets: FakeSocket[] } {
     stop() {}
     state = "recording";
   }
-  Object.defineProperty(globalThis, "MediaRecorder", { configurable: true, writable: true, value: FakeMediaRecorder });
+  Object.defineProperty(globalThis, "MediaRecorder", {
+    configurable: true,
+    writable: true,
+    value: FakeMediaRecorder,
+  });
 
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
@@ -102,8 +112,7 @@ describe("DeepgramClient handshake", () => {
 
   test("connects to the server-supplied URL verbatim", async () => {
     const { sockets } = stubBrowser();
-    const url =
-      "wss://api.deepgram.com/v1/listen?model=nova-3&keyterm=Brainform";
+    const url = "wss://api.deepgram.com/v1/listen?model=nova-3&keyterm=Brainform";
     const client = new DeepgramClient({ url, token: "t", onEvent: () => {} });
 
     await client.start();
@@ -115,7 +124,9 @@ describe("DeepgramClient handshake", () => {
 
 describe("DeepgramClient drainAndStop (#5143)", () => {
   function stubDrainBrowser(options: { asyncTailChunk?: Blob } = {}) {
-    originals = GLOBALS.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+    originals = GLOBALS.map(
+      (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
+    );
     const sockets: Array<FakeSocket & { sent: unknown[]; closed: boolean }> = [];
     const recorders: Array<{
       state: string;
@@ -147,7 +158,10 @@ describe("DeepgramClient drainAndStop (#5143)", () => {
       }
       addEventListener(type: string, fn: () => void) {
         let set = this.listeners.get(type);
-        if (!set) { set = new Set(); this.listeners.set(type, set); }
+        if (!set) {
+          set = new Set();
+          this.listeners.set(type, set);
+        }
         set.add(fn);
       }
       removeEventListener(type: string, fn: () => void) {
@@ -166,7 +180,11 @@ describe("DeepgramClient drainAndStop (#5143)", () => {
         for (const fn of [...(this.listeners.get("close") ?? [])]) fn();
       }
     }
-    Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: FakeWebSocket });
+    Object.defineProperty(globalThis, "WebSocket", {
+      configurable: true,
+      writable: true,
+      value: FakeWebSocket,
+    });
 
     class FakeMediaRecorder {
       static isTypeSupported() {
@@ -182,7 +200,10 @@ describe("DeepgramClient drainAndStop (#5143)", () => {
       }
       addEventListener(type: string, fn: () => void) {
         let set = this.listeners.get(type);
-        if (!set) { set = new Set(); this.listeners.set(type, set); }
+        if (!set) {
+          set = new Set();
+          this.listeners.set(type, set);
+        }
         set.add(fn);
       }
       removeEventListener(type: string, fn: () => void) {
@@ -210,7 +231,11 @@ describe("DeepgramClient drainAndStop (#5143)", () => {
         for (const fn of [...(this.listeners.get("stop") ?? [])]) fn();
       }
     }
-    Object.defineProperty(globalThis, "MediaRecorder", { configurable: true, writable: true, value: FakeMediaRecorder });
+    Object.defineProperty(globalThis, "MediaRecorder", {
+      configurable: true,
+      writable: true,
+      value: FakeMediaRecorder,
+    });
 
     Object.defineProperty(globalThis, "navigator", {
       configurable: true,
@@ -239,7 +264,7 @@ describe("DeepgramClient drainAndStop (#5143)", () => {
     const drain = client.drainAndStop(500);
     // Reply with Deepgram Metadata once CloseStream arrives so drain finishes cleanly.
     const poll = setInterval(() => {
-      if (ws.sent.some(m => m === JSON.stringify({ type: "CloseStream" }))) {
+      if (ws.sent.some((m) => m === JSON.stringify({ type: "CloseStream" }))) {
         clearInterval(poll);
         ws.onmessage?.({ data: JSON.stringify({ type: "Metadata" }) });
       }
@@ -271,7 +296,7 @@ describe("DeepgramClient drainAndStop (#5143)", () => {
 
     // Wait a tick until Finalize/CloseStream have been sent and drain is awaiting Metadata,
     // then close the socket without ever sending Metadata.
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(ws.sent).toContain(JSON.stringify({ type: "CloseStream" }));
     ws.triggerClose();
 
@@ -289,12 +314,25 @@ describe("DeepgramClient lifecycle (#5264)", () => {
   /** setTimeout/clearTimeout that fire only when the test advances them. */
   function controlledClock() {
     const keys = ["setTimeout", "clearTimeout"] as const;
-    const saved = keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)!] as const);
+    const saved = keys.map(
+      (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)!] as const,
+    );
     let now = 0;
     let seq = 0;
     const timers = new Map<number, { at: number; run: () => void }>();
-    Object.defineProperty(globalThis, "setTimeout", { ...saved[0]![1], value: (run: () => void, delay = 0) => { timers.set(++seq, { at: now + delay, run }); return seq; } });
-    Object.defineProperty(globalThis, "clearTimeout", { ...saved[1]![1], value: (id: number) => { timers.delete(id); } });
+    Object.defineProperty(globalThis, "setTimeout", {
+      ...saved[0]![1],
+      value: (run: () => void, delay = 0) => {
+        timers.set(++seq, { at: now + delay, run });
+        return seq;
+      },
+    });
+    Object.defineProperty(globalThis, "clearTimeout", {
+      ...saved[1]![1],
+      value: (id: number) => {
+        timers.delete(id);
+      },
+    });
     return {
       pending: () => timers.size,
       advance(ms: number) {
@@ -308,14 +346,30 @@ describe("DeepgramClient lifecycle (#5264)", () => {
         }
         now = end;
       },
-      restore() { for (const [key, d] of saved) Object.defineProperty(globalThis, key, d); },
+      restore() {
+        for (const [key, d] of saved) Object.defineProperty(globalThis, key, d);
+      },
     };
   }
 
   function stubLifecycleBrowser() {
-    originals = GLOBALS.map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
-    const sockets: Array<{ readyState: number; closed: number; onopen: (() => void) | null; onmessage: ((evt: { data: string }) => void) | null; onerror: (() => void) | null; onclose: (() => void) | null }> = [];
-    const recorders: Array<{ state: string; stops: number; ondataavailable: ((evt: { data: Blob }) => void) | null; onerror: (() => void) | null }> = [];
+    originals = GLOBALS.map(
+      (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
+    );
+    const sockets: Array<{
+      readyState: number;
+      closed: number;
+      onopen: (() => void) | null;
+      onmessage: ((evt: { data: string }) => void) | null;
+      onerror: (() => void) | null;
+      onclose: (() => void) | null;
+    }> = [];
+    const recorders: Array<{
+      state: string;
+      stops: number;
+      ondataavailable: ((evt: { data: Blob }) => void) | null;
+      onerror: (() => void) | null;
+    }> = [];
     const tracks: Array<{ stops: number }> = [];
     class FakeWebSocket {
       static CONNECTING = 0;
@@ -326,30 +380,61 @@ describe("DeepgramClient lifecycle (#5264)", () => {
       onmessage: ((evt: { data: string }) => void) | null = null;
       onerror: (() => void) | null = null;
       onclose: (() => void) | null = null;
-      constructor() { sockets.push(this); }
+      constructor() {
+        sockets.push(this);
+      }
       send() {}
-      close() { this.closed++; this.readyState = 3; }
+      close() {
+        this.closed++;
+        this.readyState = 3;
+      }
     }
     class FakeMediaRecorder {
-      static isTypeSupported() { return true; }
+      static isTypeSupported() {
+        return true;
+      }
       state = "inactive";
       stops = 0;
       ondataavailable: ((evt: { data: Blob }) => void) | null = null;
       onerror: (() => void) | null = null;
-      constructor() { recorders.push(this); }
-      start() { this.state = "recording"; }
-      stop() { this.stops++; this.state = "inactive"; }
+      constructor() {
+        recorders.push(this);
+      }
+      start() {
+        this.state = "recording";
+      }
+      stop() {
+        this.stops++;
+        this.state = "inactive";
+      }
     }
-    Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: FakeWebSocket });
-    Object.defineProperty(globalThis, "MediaRecorder", { configurable: true, writable: true, value: FakeMediaRecorder });
+    Object.defineProperty(globalThis, "WebSocket", {
+      configurable: true,
+      writable: true,
+      value: FakeWebSocket,
+    });
+    Object.defineProperty(globalThis, "MediaRecorder", {
+      configurable: true,
+      writable: true,
+      value: FakeMediaRecorder,
+    });
     Object.defineProperty(globalThis, "navigator", {
       configurable: true,
       writable: true,
-      value: { mediaDevices: { getUserMedia: async () => {
-        const track = { stops: 0, stop() { this.stops++; } };
-        tracks.push(track);
-        return { getTracks: () => [track] };
-      } } },
+      value: {
+        mediaDevices: {
+          getUserMedia: async () => {
+            const track = {
+              stops: 0,
+              stop() {
+                this.stops++;
+              },
+            };
+            tracks.push(track);
+            return { getTracks: () => [track] };
+          },
+        },
+      },
     });
     return { sockets, recorders, tracks };
   }
@@ -359,9 +444,15 @@ describe("DeepgramClient lifecycle (#5264)", () => {
     const asr = new DeepgramClient({
       url: "wss://api.deepgram.com/v1/listen?model=nova-3",
       token: "minted-grant-token",
-      onEvent: (evt) => { seen.events.push(evt.text); },
-      onError: (err) => { seen.errors.push(err.message); },
-      onClose: () => { seen.closes++; },
+      onEvent: (evt) => {
+        seen.events.push(evt.text);
+      },
+      onError: (err) => {
+        seen.errors.push(err.message);
+      },
+      onClose: () => {
+        seen.closes++;
+      },
     });
     return { asr, seen };
   }
@@ -375,7 +466,9 @@ describe("DeepgramClient lifecycle (#5264)", () => {
       clock.advance(HANDSHAKE_MS - 1);
       expect(seen.errors, "still within the handshake").toEqual([]);
       clock.advance(1);
-      expect(seen.errors, "the take fails once, as a network failure").toEqual(["Deepgram handshake timed out"]);
+      expect(seen.errors, "the take fails once, as a network failure").toEqual([
+        "Deepgram handshake timed out",
+      ]);
       expect(seen.closes, "and ends").toBe(1);
       expect(tracks[0]!.stops, "the microphone is released").toBe(1);
       expect(recorders[0]!.stops, "the recorder stops").toBe(1);
@@ -448,11 +541,20 @@ describe("DeepgramClient lifecycle (#5264)", () => {
       ws.onopen?.();
       asr.stop();
       // What a real socket would still dispatch after close() was called.
-      ws.onmessage?.({ data: JSON.stringify({ type: "Results", is_final: true, channel: { alternatives: [{ transcript: "the sirens are singing" }] } }) });
+      ws.onmessage?.({
+        data: JSON.stringify({
+          type: "Results",
+          is_final: true,
+          channel: { alternatives: [{ transcript: "the sirens are singing" }] },
+        }),
+      });
       ws.onerror?.();
       ws.onclose?.();
       recorders[0]!.ondataavailable?.({ data: new Blob(["late"]) });
-      expect([ws.onopen, ws.onmessage, ws.onerror, ws.onclose], "every socket handler is detached").toEqual([null, null, null, null]);
+      expect(
+        [ws.onopen, ws.onmessage, ws.onerror, ws.onclose],
+        "every socket handler is detached",
+      ).toEqual([null, null, null, null]);
       expect(recorders[0]!.ondataavailable, "the recorder's handler is detached").toBeNull();
       expect(seen, "no late result, error or close").toEqual({ errors: [], closes: 0, events: [] });
     } finally {

@@ -11,7 +11,15 @@ const CHILD_MARKER = "BRAIN_UI_REACT_DESTINATION_PRESS_CHILD";
 /** What a press must leave alone when it only records itself. */
 const placed = (s: UIState) => ({
   view: s.activeView,
-  panels: [s.sessionPanelOpen, s.filePanelOpen, s.settingsPanelOpen, s.searchPanelOpen, s.addPanelOpen, s.syncPanelOpen, s.whatsupPanelOpen],
+  panels: [
+    s.sessionPanelOpen,
+    s.filePanelOpen,
+    s.settingsPanelOpen,
+    s.searchPanelOpen,
+    s.addPanelOpen,
+    s.syncPanelOpen,
+    s.whatsupPanelOpen,
+  ],
   tab: s.settingsTab,
 });
 
@@ -22,7 +30,9 @@ if (!process.env[CHILD_MARKER]) {
       ui.getState().pressDestination("activity");
       expect(ui.getState().activeView).toBe("activity");
       ui.getState().pressDestination("files");
-      expect(ui.getState().filePanelOpen, "Files from Actions lands in Chat with Files drawn").toBe(true);
+      expect(ui.getState().filePanelOpen, "Files from Actions lands in Chat with Files drawn").toBe(
+        true,
+      );
       expect(ui.getState().activeView).toBe("chat");
       expect(ui.getState().destinationPress).toBeNull();
     });
@@ -42,7 +52,11 @@ if (!process.env[CHILD_MARKER]) {
         const n = ui.getState().destinationPress?.n ?? 0;
         ui.getState().pressDestination(destination, { keyboard: destination === "files" });
         expect(placed(ui.getState()), `${destination}: nothing moved`).toEqual(before);
-        expect(ui.getState().destinationPress, `${destination}: one press recorded`).toEqual({ destination, n: n + 1, keyboard: destination === "files" });
+        expect(ui.getState().destinationPress, `${destination}: one press recorded`).toEqual({
+          destination,
+          n: n + 1,
+          keyboard: destination === "files",
+        });
       }
     });
 
@@ -76,7 +90,8 @@ if (!process.env[CHILD_MARKER]) {
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
-    if (exitCode !== 0) throw new Error(`Isolated destination press tests failed (${exitCode})\n${stdout}${stderr}`);
+    if (exitCode !== 0)
+      throw new Error(`Isolated destination press tests failed (${exitCode})\n${stdout}${stderr}`);
     expect(`${stdout}${stderr}`).toMatch(/\b3 pass\b/);
   });
 } else {
@@ -94,9 +109,14 @@ if (!process.env[CHILD_MARKER]) {
     const calls: number[] = [];
     let current = first;
     const view = renderHook(() => useDestinationPress("chat", (p) => calls.push(p.n)), {
-      wrapper: ({ children }: { children: React.ReactNode }) => <BrainUiProvider root={current}>{children}</BrainUiProvider>,
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <BrainUiProvider root={current}>{children}</BrainUiProvider>
+      ),
     });
-    const swap = (next: Root) => { current = next; view.rerender(); };
+    const swap = (next: Root) => {
+      current = next;
+      view.rerender();
+    };
     return { calls, swap };
   }
 

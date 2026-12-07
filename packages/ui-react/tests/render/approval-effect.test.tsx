@@ -3,7 +3,10 @@
 // description, and both places a pending approval is drawn show it. Same
 // containment contract as the smoke-*.test.tsx files: the DOM module first,
 // `afterAll(unregisterDom)`, queries off `render()` and never `screen`.
-import { registerApprovalEffectDom, unregisterApprovalEffectDom as unregisterDom } from "./approval-effect-dom.js";
+import {
+  registerApprovalEffectDom,
+  unregisterApprovalEffectDom as unregisterDom,
+} from "./approval-effect-dom.js";
 registerApprovalEffectDom();
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
@@ -36,7 +39,7 @@ function pending(overrides: Partial<ToolCall> = {}): ToolCall {
 describe("the effect of a confirmed command, on the card", () => {
   test("the Actions-pane card shows it", () => {
     const view = render(
-      <ApprovalCard tool={pending()} origin="this conversation" keys={false} onDecide={() => {}} />
+      <ApprovalCard tool={pending()} origin="this conversation" keys={false} onDecide={() => {}} />,
     );
     const card = view.getByRole("group", { name: "Approval: Bash" });
     expect(card.textContent).toContain(EFFECT);
@@ -57,7 +60,7 @@ describe("the effect of a confirmed command, on the card", () => {
       approvalDescription: 'Tool "mcp__external__publish" is not auto-allowed in this deployment.',
     });
     const card = render(
-      <ApprovalCard tool={grant} origin="this conversation" keys={false} onDecide={() => {}} />
+      <ApprovalCard tool={grant} origin="this conversation" keys={false} onDecide={() => {}} />,
     );
     expect(card.container.textContent).not.toContain("not auto-allowed");
     cleanup();
@@ -73,7 +76,7 @@ describe("the effect of a confirmed command, on the card", () => {
     expect(view.container.textContent ?? "").toContain(EFFECT);
 
     view.rerender(
-      <ToolCallTimeline live toolCalls={[pending({ status: "approved" })]} onApproval={() => {}} />
+      <ToolCallTimeline live toolCalls={[pending({ status: "approved" })]} onApproval={() => {}} />,
     );
     const header = view.container.querySelector("button");
     if (!header) throw new Error("no entry header to reopen the details with");
@@ -89,18 +92,22 @@ describe("the effect of a confirmed command, on the card", () => {
 // and whose description names what tainted the session and what allowing
 // does; both cards draw them, from the existing request shape.
 describe("a tainted session's destination card", () => {
-  const COPY = "This session fetched a web page, so content you did not write may be steering it. "
-    + "Allow it to connect to aeaea.example:443? Allowing lets it send data to aeaea.example for the rest of this session without asking again.";
+  const COPY =
+    "This session fetched a web page, so content you did not write may be steering it. " +
+    "Allow it to connect to aeaea.example:443? Allowing lets it send data to aeaea.example for the rest of this session without asking again.";
   const network = pending({
     id: "net-1",
     name: "Network",
     input: { host: "aeaea.example", port: 443, method: "CONNECT", target: "aeaea.example:443" },
-    inputJson: '{"host":"aeaea.example","port":443,"method":"CONNECT","target":"aeaea.example:443"}',
+    inputJson:
+      '{"host":"aeaea.example","port":443,"method":"CONNECT","target":"aeaea.example:443"}',
     approvalDescription: COPY,
   });
 
   test("the Actions-pane card names the destination, the taint source and the consequence", () => {
-    const view = render(<ApprovalCard tool={network} origin="this conversation" keys={false} onDecide={() => {}} />);
+    const view = render(
+      <ApprovalCard tool={network} origin="this conversation" keys={false} onDecide={() => {}} />,
+    );
     const card = view.getByRole("group", { name: "Approval: Network" });
     expect(card.textContent, "TAINTED_CARD_DESTINATION").toContain("aeaea.example:443");
     expect(card.textContent, "TAINTED_CARD_SOURCE").toContain("This session fetched a web page");

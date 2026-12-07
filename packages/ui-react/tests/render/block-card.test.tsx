@@ -58,7 +58,9 @@ import { BLOCKS, SUGGESTIONS, type AnswerBlockKind } from "../block-fixtures.js"
  */
 const requested: string[] = [];
 let answer: (url: string) => Promise<Response> = async () =>
-  new Response(JSON.stringify(emptyGeometry()), { headers: { "content-type": "application/json" } });
+  new Response(JSON.stringify(emptyGeometry()), {
+    headers: { "content-type": "application/json" },
+  });
 
 function emptyGeometry(): CoastlineGeometry {
   return {
@@ -85,14 +87,17 @@ function render(ui: ReactElement) {
   const view = mount(<BrainUiProvider root={root}>{ui}</BrainUiProvider>);
   // A re-render keeps the provider, so the tree under it is updated in place.
   const update = view.rerender;
-  const rerender = (next: ReactElement) => update(<BrainUiProvider root={root}>{next}</BrainUiProvider>);
+  const rerender = (next: ReactElement) =>
+    update(<BrainUiProvider root={root}>{next}</BrainUiProvider>);
   return { ...view, rerender };
 }
 
 afterEach(() => {
   requested.length = 0;
   answer = async () =>
-    new Response(JSON.stringify(emptyGeometry()), { headers: { "content-type": "application/json" } });
+    new Response(JSON.stringify(emptyGeometry()), {
+      headers: { "content-type": "application/json" },
+    });
 });
 
 /** Text each variant must put on the page, from the payload's own words. */
@@ -111,9 +116,30 @@ const EXPECTED_TEXT: Record<AnswerBlockKind, string[]> = {
   files: ["knowledge/scylla.md", "Names the cost in men.", "people/circe.md"],
   track: ["Reading original track", "ithaca-loop.gpx"],
   graph: ["The crossing", "Scylla", "Circe"],
-  map: ["Where the crew went ashore", "Harbour steps", "Agora well", "Raft timber stand", "no position"],
-  link: ["ithaca-harbour.", "example", "Harbour tide tables, week 39", "Title and summary by the brain"],
-  tracker: ["github.", "ithaca/", "hall", "opened", "#12", "PR 21", "closed not planned", "Weave a second shroud", "Changes as reported by the brain"],
+  map: [
+    "Where the crew went ashore",
+    "Harbour steps",
+    "Agora well",
+    "Raft timber stand",
+    "no position",
+  ],
+  link: [
+    "ithaca-harbour.",
+    "example",
+    "Harbour tide tables, week 39",
+    "Title and summary by the brain",
+  ],
+  tracker: [
+    "github.",
+    "ithaca/",
+    "hall",
+    "opened",
+    "#12",
+    "PR 21",
+    "closed not planned",
+    "Weave a second shroud",
+    "Changes as reported by the brain",
+  ],
 };
 
 describe("BlockCard", () => {
@@ -121,7 +147,7 @@ describe("BlockCard", () => {
     test(`${kind}: the contract accepts the payload and the kit draws its words`, async () => {
       const payload = parseToolPayload(
         SHOW_BLOCK_CONTRACT,
-        JSON.stringify({ block: BLOCKS[kind] })
+        JSON.stringify({ block: BLOCKS[kind] }),
       );
       expect(payload).not.toBeNull();
       const { container } = render(<BlockCard {...payload!} />);
@@ -143,17 +169,22 @@ describe("BlockCard", () => {
       { kind: "contact", label: "Eurycleia" },
       { kind: "trend", values: [1, 2, 3] },
       { kind: "receipt", rows: [{ k: "k", v: "v" }] },
-      { kind: "comparison", columns: [{ label: "A" }, { label: "B" }], rows: [{ label: "r", cells: ["1", "2"] }] },
+      {
+        kind: "comparison",
+        columns: [{ label: "A" }, { label: "B" }],
+        rows: [{ label: "r", cells: ["1", "2"] }],
+      },
     ];
     for (const block of sparse) {
       const { container } = render(<BlockCard block={block} />);
       expect(container.querySelector(`[data-block="${block.kind}"]`)).not.toBeNull();
       const shown = container.textContent ?? "";
       if (block.kind === "trend") {
-        const bars = [...container.querySelectorAll<HTMLElement>("span")].filter((node) => node.style.width === "100%");
+        const bars = [...container.querySelectorAll<HTMLElement>("span")].filter(
+          (node) => node.style.width === "100%",
+        );
         expect(bars.map((node) => node.style.height)).toEqual(["21px", "41px", "62px"]);
-      }
-      else if (block.kind === "quote") expect(shown).toContain("Only these words.");
+      } else if (block.kind === "quote") expect(shown).toContain("Only these words.");
       else if (block.kind === "contact") expect(shown).toContain("Eurycleia");
       else if (block.kind === "receipt") expect(shown).toContain("k");
       else if (block.kind === "comparison") expect(shown).toContain("r");
@@ -197,7 +228,9 @@ describe("BlockCard", () => {
     expect(blockSummary({ block: BLOCKS.contact })).toBe("contact · Eumaeus");
     expect(blockSummary({ block: BLOCKS.files })).toBe("files · 2 files");
     expect(blockSummary({ block: BLOCKS.map })).toBe("map · Where the crew went ashore");
-    expect(blockSummary({ block: { kind: "map", places: [{ label: "Vathy" }] } })).toBe("map · 1 place");
+    expect(blockSummary({ block: { kind: "map", places: [{ label: "Vathy" }] } })).toBe(
+      "map · 1 place",
+    );
     expect(blockSummary({ block: SUGGESTIONS })).toBe("suggestions · 2");
   });
 
@@ -233,7 +266,11 @@ describe("the bound renderer", () => {
     registerBuiltinRenderers();
     const renderer = resolveToolRenderer(call(piName, undefined), "pi")!;
     const Output = renderer.Output!;
-    const rejected = call(piName, "block.columns: Too small: expected array to have >=2 items", true);
+    const rejected = call(
+      piName,
+      "block.columns: Too small: expected array to have >=2 items",
+      true,
+    );
     const { container } = render(<Output tool={rejected} />);
     expect(container.textContent).toContain("Too small");
     expect(renderer.summary?.(rejected)).toBeNull();
@@ -255,7 +292,9 @@ describe("the map block", () => {
 
   function geometry(over: Partial<CoastlineGeometry>) {
     return async () =>
-      new Response(JSON.stringify({ ...emptyGeometry(), ...over }), { headers: { "content-type": "application/json" } });
+      new Response(JSON.stringify({ ...emptyGeometry(), ...over }), {
+        headers: { "content-type": "application/json" },
+      });
   }
 
   test("places saved nowhere are drawn over the existing geometry route, one request per frame", async () => {
@@ -272,7 +311,9 @@ describe("the map block", () => {
     // The street arrived and is drawn, under the brain's own statement about
     // whose positions these are.
     expect(container.querySelectorAll("polyline").length).toBeGreaterThan(0);
-    expect(container.textContent).toContain("Positions as given by the brain · the map does not check them");
+    expect(container.textContent).toContain(
+      "Positions as given by the brain · the map does not check them",
+    );
   });
 
   test("a pair is two requests and one credit", async () => {
@@ -286,7 +327,9 @@ describe("the map block", () => {
 
   test("an empty answer is a line and the whole list, never an empty frame", async () => {
     const { container } = render(<BlockCard block={BLOCKS.map} />);
-    await waitFor(() => expect(container.textContent).toContain("No map for this area · places listed below"));
+    await waitFor(() =>
+      expect(container.textContent).toContain("No map for this area · places listed below"),
+    );
     expect(requested).toHaveLength(1);
     expect(container.querySelector('svg[preserveAspectRatio="none"]')).toBeNull();
     expect(container.textContent).not.toContain("OpenStreetMap");
@@ -296,19 +339,25 @@ describe("the map block", () => {
   test("a failed request is the same honest line: no server, an old one, an outage", async () => {
     answer = async () => new Response("nope", { status: 500 });
     const { container } = render(<BlockCard block={BLOCKS.map} />);
-    await waitFor(() => expect(container.textContent).toContain("No map for this area · places listed below"));
+    await waitFor(() =>
+      expect(container.textContent).toContain("No map for this area · places listed below"),
+    );
     answer = async () => {
       throw new TypeError("network down");
     };
     cleanup();
     const again = render(<BlockCard block={BLOCKS.map} />);
-    await waitFor(() => expect(again.container.textContent).toContain("No map for this area · places listed below"));
+    await waitFor(() =>
+      expect(again.container.textContent).toContain("No map for this area · places listed below"),
+    );
     expect(again.container.querySelectorAll("li[data-place]")).toHaveLength(3);
   });
 
   test("a set too spread out asks for nothing and says why", async () => {
     const { container } = render(
-      <BlockCard block={{ kind: "map", places: [{ label: "Ogygia", lat: 36.05, lon: 14.25 }, VATHY, TROY] }} />,
+      <BlockCard
+        block={{ kind: "map", places: [{ label: "Ogygia", lat: 36.05, lon: 14.25 }, VATHY, TROY] }}
+      />,
     );
     expect(container.textContent).toContain("Too spread out to draw · 1,140 km across");
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -316,7 +365,11 @@ describe("the map block", () => {
   });
 
   test("a static render asks for nothing and opens the whole list", async () => {
-    const places = Array.from({ length: 12 }, (_, i) => ({ label: `Place ${i + 1}`, lat: 38.36 + i * 0.0003, lon: 20.72 }));
+    const places = Array.from({ length: 12 }, (_, i) => ({
+      label: `Place ${i + 1}`,
+      lat: 38.36 + i * 0.0003,
+      lon: 20.72,
+    }));
     const { container } = render(<BlockCard block={{ kind: "map", places }} isStatic />);
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(requested).toHaveLength(0);
@@ -338,7 +391,10 @@ describe("the map block", () => {
   test("an invalid map payload is refused by the contract, so the generic view draws its words", () => {
     registerBuiltinRenderers();
     const piName = visibleToolName(SHOW_BLOCK_CONTRACT.name, "pi");
-    const renderer = resolveToolRenderer({ id: "m", name: piName, input: {}, isError: false }, "pi")!;
+    const renderer = resolveToolRenderer(
+      { id: "m", name: piName, input: {}, isError: false },
+      "pi",
+    )!;
     const Output = renderer.Output!;
     const invalid = [
       { kind: "map", places: [{ label: "half", lat: 38.36 }] },
@@ -349,7 +405,9 @@ describe("the map block", () => {
     for (const block of invalid) {
       const output = JSON.stringify({ block });
       expect(parseToolPayload(SHOW_BLOCK_CONTRACT, output)).toBeNull();
-      const { container } = render(<Output tool={{ id: "m", name: piName, input: {}, output, isError: false }} />);
+      const { container } = render(
+        <Output tool={{ id: "m", name: piName, input: {}, output, isError: false }} />,
+      );
       expect(container.querySelector('[data-block="map"]')).toBeNull();
       expect(container.textContent).toContain('"kind":"map"');
       cleanup();
@@ -361,7 +419,12 @@ describe("the map block", () => {
 describe("an inline block across the frames of its answer (#4749)", () => {
   const UPDATES = 20;
   const noop = () => {};
-  const handlers = { onToolApproval: noop, onAskUserSubmit: noop, onAskUserCancel: noop, onAskUserListSubmit: noop };
+  const handlers = {
+    onToolApproval: noop,
+    onAskUserSubmit: noop,
+    onAskUserCancel: noop,
+    onAskUserListSubmit: noop,
+  };
   const blockTool = (block: Block, id = "block-1"): ToolCall => ({
     id,
     name: visibleToolName(SHOW_BLOCK_CONTRACT.name, "claude"),
@@ -376,7 +439,10 @@ describe("an inline block across the frames of its answer (#4749)", () => {
     role: "assistant",
     content: text,
     toolCalls: [call],
-    parts: [{ kind: "tool", toolIndex: 0 }, { kind: "text", text }],
+    parts: [
+      { kind: "tool", toolIndex: 0 },
+      { kind: "text", text },
+    ],
     isStreaming: true,
     timestamp: 0,
   });
@@ -390,7 +456,14 @@ describe("an inline block across the frames of its answer (#4749)", () => {
       const afterMount = parse.calls;
       expect(afterMount).toBeGreaterThan(0);
       for (let i = 1; i <= UPDATES; i++) {
-        act(() => view.rerender(<MessageBubble message={streaming(call, `The nights${" at sea".repeat(i)}`)} {...handlers} />));
+        act(() =>
+          view.rerender(
+            <MessageBubble
+              message={streaming(call, `The nights${" at sea".repeat(i)}`)}
+              {...handlers}
+            />,
+          ),
+        );
       }
       expect(view.container.textContent).toContain(" at sea".repeat(UPDATES));
       expect(parse.calls).toBe(afterMount);
@@ -402,7 +475,9 @@ describe("an inline block across the frames of its answer (#4749)", () => {
   test("a call replaced by a new object with a new output redraws the block from it", () => {
     const parse = countSafeParse(SHOW_BLOCK_CONTRACT.payload);
     try {
-      const view = render(<MessageBubble message={streaming(blockTool(BLOCKS.table), "The nights")} {...handlers} />);
+      const view = render(
+        <MessageBubble message={streaming(blockTool(BLOCKS.table), "The nights")} {...handlers} />,
+      );
       expect(view.container.querySelector('[data-block="table"]')?.textContent).toContain("Ogygia");
       const replayed: Block = {
         kind: "table",
@@ -410,14 +485,25 @@ describe("an inline block across the frames of its answer (#4749)", () => {
         rows: [{ cells: [{ v: "Thrinacia" }, { v: "30" }] }],
       };
       const parsedBefore = parse.calls;
-      act(() => view.rerender(<MessageBubble message={streaming(blockTool(replayed), "The nights")} {...handlers} />));
+      act(() =>
+        view.rerender(
+          <MessageBubble message={streaming(blockTool(replayed), "The nights")} {...handlers} />,
+        ),
+      );
       const table = view.container.querySelector('[data-block="table"]')?.textContent ?? "";
       expect(table).toContain("Thrinacia");
       expect(table).not.toContain("Ogygia");
       expect(parse.calls).toBe(parsedBefore + 1);
       // The cache key is the object, not the id: a new object with the same id
       // and the same output is parsed again, once.
-      act(() => view.rerender(<MessageBubble message={streaming(blockTool(replayed), "The nights at sea")} {...handlers} />));
+      act(() =>
+        view.rerender(
+          <MessageBubble
+            message={streaming(blockTool(replayed), "The nights at sea")}
+            {...handlers}
+          />,
+        ),
+      );
       expect(parse.calls).toBe(parsedBefore + 2);
     } finally {
       parse.restore();
@@ -439,7 +525,9 @@ describe("an inline block across the frames of its answer (#4749)", () => {
       const view = render(<Parent tick={0} />);
       expect(table).toHaveBeenCalledTimes(1);
       for (let i = 1; i <= UPDATES; i++) act(() => view.rerender(<Parent tick={i} />));
-      expect(view.container.querySelector("[data-tick]")?.getAttribute("data-tick")).toBe(String(UPDATES));
+      expect(view.container.querySelector("[data-tick]")?.getAttribute("data-tick")).toBe(
+        String(UPDATES),
+      );
       expect(view.container.querySelector('[data-block="table"]')?.textContent).toContain("Ogygia");
       expect(table).toHaveBeenCalledTimes(1);
     } finally {

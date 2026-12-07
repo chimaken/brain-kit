@@ -40,6 +40,8 @@ export const OXFMT_SCOPE = [
   "packages/*/src/**",
   "packages/{apify,common,compute-boat,core,geo,host-runtime,module-*}/**",
   "packages/{render-template,scrape,ui-backend-*,ui-kit,ui-render-puppeteer,ui-sdk}/**",
+  "packages/ui-react/tests/render/**",
+  "packages/ui-react/tests/[a-l]*.*",
   "scripts/**",
   "tests/**",
   "experiments/**",

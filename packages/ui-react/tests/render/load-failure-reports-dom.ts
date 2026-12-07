@@ -18,7 +18,12 @@ export function registerLoadReportsDom(): void {
     GlobalRegistrator.register({ url: "http://localhost/" });
   }
   found ??= { descriptor: Object.getOwnPropertyDescriptor(globalThis, ACT_FLAG) };
-  Object.defineProperty(globalThis, ACT_FLAG, { value: true, writable: true, enumerable: true, configurable: true });
+  Object.defineProperty(globalThis, ACT_FLAG, {
+    value: true,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
 }
 
 registerLoadReportsDom();
