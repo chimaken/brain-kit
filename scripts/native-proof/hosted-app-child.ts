@@ -29,11 +29,12 @@ const { createRecordingObservability } = await import(
 const { createPrincipal } = await import(join(source!, "packages/ui-server/src/db/principals.ts"));
 const { createPiBackend } = await import(join(source!, "packages/ui-backend-pi/src/backend.ts"));
 const { startPiNativeInference } = await import("./pi-inference.js");
+const { startClaudeNativeInference, claudeIthacaCells, CLAUDE_HOST_KEY, CLAUDE_PRODUCTION_MODEL } =
+  await import("./claude-inference.js");
 const { createClaudeBackend } = await import(
   join(source!, "packages/ui-backend-claude/src/backend.ts")
 );
 const SECRET = "odysseus-probe-cookie-secret-0123456789";
-const SID = "11111111-1111-4111-8111-111111111790";
 const event = (kind: string, data: object = {}) =>
   appendFileSync(
     join(dir!, "events.jsonl"),
@@ -375,133 +376,7 @@ const scheriaPath = (i: number) => `notes/scheria-log-${String(i).padStart(2, "0
 const scheriaContent = (i: number) =>
   `---\ntype: note\ntitle: Scheria log ${i}\nupdated: 2026-07-12\n---\nNausicaa finds Odysseus on the Scheria shore, log ${i}.\n`;
 const sha256 = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
-/** The Claude timing turn: the turn's own brain-ui MCP handlers, called as the runtime would, then a same-turn search. */
-async function* scheriaClaudeTurn(params: any, attempt: number) {
-  if (typeof params.prompt !== "string")
-    for await (const _message of params.prompt) {
-      event("prompt_released", { attempt });
-      break;
-    }
-  const sid = "11111111-1111-4111-8111-111111111791";
-  yield { type: "system", subtype: "init", session_id: sid };
-  const { Client } = await import(
-    join(source!, "node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js")
-  );
-  const { InMemoryTransport } = await import(
-    join(source!, "node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js")
-  );
-  const client = new Client({ name: "odysseus-native-timing", version: "0.1.0" });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  await params.options.mcpServers["brain-ui"].instance.connect(serverTransport);
-  await client.connect(clientTransport);
-  try {
-    const call = async (name: string, args: object) => {
-      const result = await client.callTool({ name, arguments: args });
-      const parsed = JSON.parse(result.content[0].text);
-      if (!parsed.ok) throw Error(`${name} refused: ${result.content[0].text}`);
-    };
-    for (let i = 0; i < SCHERIA_LOGS; i++)
-      await call("write_file", {
-        path: scheriaPath(i),
-        content: scheriaContent(i),
-        expectedBaseHash: null,
-      });
-    for (let i = 0; i < SCHERIA_LOGS; i++)
-      await call("edit_file", {
-        path: scheriaPath(i),
-        expectedBaseHash: sha256(scheriaContent(i)),
-        old_string: "Scheria shore",
-        new_string: "Scheria harbour",
-      });
-    // The runtime admits mcp__brain__brain_search through every unmatched PreToolUse hook first.
-    for (const matcher of params.options.hooks.PreToolUse.filter((entry: any) => !entry.matcher))
-      for (const hook of matcher.hooks) {
-        const output = await hook(
-          {
-            hook_event_name: "PreToolUse",
-            tool_name: "mcp__brain__brain_search",
-            tool_input: { query: "Nausicaa" },
-            tool_use_id: "scheria-search",
-            session_id: sid,
-            transcript_path: "",
-            cwd: brain,
-          },
-          "scheria-search",
-          { signal: params.options.abortController.signal },
-        );
-        if (output?.hookSpecificOutput?.permissionDecision === "deny")
-          throw Error(`search refused: ${output.hookSpecificOutput.permissionDecisionReason}`);
-      }
-    // #2848: the search runs where the agent's does, in the turn's actual
-    // strict worker, through the brain's own MCP server on its data tree.
-    const worker = params.options.spawnClaudeCodeProcess({
-      command: process.execPath,
-      args: [
-        join(source!, "scripts/native-proof/mcp-search-worker.ts"),
-        join(source!, "packages/core/src/cli/brain.ts"),
-        "harbour Nausicaa",
-        brain,
-      ],
-      env: {
-        PATH: "/usr/bin:/bin",
-        HOME: join(dir!, "home"),
-        CLAUDE_CONFIG_DIR: join(dir!, "agent"),
-      },
-      signal: params.options.abortController.signal,
-    });
-    worker.stdin.end();
-    let output = "",
-      errors = "";
-    worker.stdout.on("data", (part: Buffer) => {
-      output += part.toString();
-    });
-    worker.stderr?.on("data", (part: Buffer) => {
-      errors += part.toString();
-    });
-    const code = await new Promise<number | null>((resolve) =>
-      worker.on("exit", (exit: number | null) => resolve(exit)),
-    );
-    const answer = (() => {
-      try {
-        return JSON.parse(output.trim().split("\n").at(-1) ?? "");
-      } catch {
-        return { error: output.slice(-400) };
-      }
-    })();
-    event("scheria_search", {
-      backend: "claude",
-      via: "worker-mcp",
-      code,
-      errors: errors.slice(-400),
-      ...answer,
-    });
-  } finally {
-    await client.close();
-  }
-  yield {
-    type: "assistant",
-    session_id: sid,
-    message: { content: [{ type: "text", text: "Odysseus files the Scheria log." }] },
-  };
-  yield {
-    type: "result",
-    subtype: "success",
-    session_id: sid,
-    is_error: false,
-    duration_ms: 100,
-    duration_api_ms: 0,
-    num_turns: 1,
-    result: "Odysseus files the Scheria log.",
-    total_cost_usd: 0,
-    usage: {
-      input_tokens: 0,
-      output_tokens: 0,
-      cache_creation_input_tokens: 0,
-      cache_read_input_tokens: 0,
-    },
-  };
-}
-let piWorkerCount = 0;
+let agentWorkerCount = 0;
 const tracedSpawn = Bun.spawn;
 Bun.spawn = ((...args: any[]) => {
   const argv = Array.isArray(args[0]) ? args[0] : args[0].cmd,
@@ -509,14 +384,18 @@ Bun.spawn = ((...args: any[]) => {
     child = Reflect.apply(tracedSpawn, Bun, args);
   const tail = argv.slice(-8);
   const options = Array.isArray(args[0]) ? args[1] : args[0];
-  let piAttempt: number | undefined;
+  let workerAttempt: number | undefined;
+  let workerBackend: string | undefined;
   if (options?.env?.BRAIN_WORKER_LAUNCH) {
-    const launch = JSON.parse(options.env.BRAIN_WORKER_LAUNCH);
-    if (
-      launch.command?.some((part: string) => part.endsWith("/ui-backend-pi/src/worker-entry.ts"))
-    ) {
-      piAttempt = ++piWorkerCount;
-      event("worker_start", { attempt: piAttempt, pid: child.pid, backend: "pi" });
+    const launch = JSON.parse(options.env.BRAIN_WORKER_LAUNCH) as { command?: string[] };
+    if (launch.command?.some((part) => part.endsWith("/ui-backend-pi/src/worker-entry.ts"))) {
+      workerAttempt = ++agentWorkerCount;
+      workerBackend = "pi";
+      event("worker_start", { attempt: workerAttempt, pid: child.pid, backend: workerBackend });
+    } else if (launch.command?.some((part) => part.endsWith("/claude"))) {
+      workerAttempt = ++agentWorkerCount;
+      workerBackend = "claude";
+      event("worker_start", { attempt: workerAttempt, pid: child.pid, backend: workerBackend });
     }
   }
   event("app_spawn_start", {
@@ -526,12 +405,16 @@ Bun.spawn = ((...args: any[]) => {
   });
   void child.exited.then((code: number) => {
     event("app_spawn_end", { pid: child.pid, tail, code, elapsedMs: performance.now() - start });
-    if (piAttempt)
-      event("worker_exit", { attempt: piAttempt, code, pid: child.pid, backend: "pi" });
+    if (workerAttempt)
+      event("worker_exit", {
+        attempt: workerAttempt,
+        code,
+        pid: child.pid,
+        backend: workerBackend,
+      });
   });
   return child;
 }) as typeof Bun.spawn;
-let count = 0;
 const observability = createRecordingObservability();
 const authorityProgram = readFileSync(join(import.meta.dir, "worker-authority.py"), "utf8");
 const authorityCommand = `/usr/bin/python3 -I -S -c '${authorityProgram.replaceAll("'", "'\\''")}' ${process.getuid!()}`;
@@ -561,7 +444,20 @@ const inference =
         OBSERVATION_TIMING ? { cells: ithacaSteps() } : undefined,
       )
     : undefined;
+const claudeInference =
+  selectedBackend === "claude"
+    ? startClaudeNativeInference({
+        event,
+        authorityCommand,
+        egressCommand,
+        timing: APPLY_TIMING
+          ? { count: SCHERIA_LOGS, path: scheriaPath, content: scheriaContent, sha256 }
+          : undefined,
+        timeline: OBSERVATION_TIMING ? { cells: claudeIthacaCells(brain!) } : undefined,
+      })
+    : undefined;
 if (inference) process.env.BRAIN_UI_PI_CREDENTIAL_ORIGINS = inference.origin;
+const CLAUDE_MCP = process.env.BRAIN_NATIVE_PROOF_CLAUDE_MCP === "stdio" ? "stdio" : "bridge";
 const backend = inference
   ? createPiBackend({
       brainPath: brain!,
@@ -578,124 +474,26 @@ const backend = inference
           id: "odysseus-offline",
           label: "Odysseus offline",
           billing: "api",
+          model: CLAUDE_PRODUCTION_MODEL,
           requiredEnvKeys: [],
           // A fictional key: on managed storage the host relay holds it, never the worker.
           buildEnv: () => ({
-            PATH: "/usr/bin:/bin",
+            PATH: "/usr/local/bin:/usr/bin:/bin",
             HOME: join(dir!, "home"),
             CLAUDE_CONFIG_DIR: join(dir!, "agent"),
-            ANTHROPIC_API_KEY: "odysseus-offline-api-key",
+            ANTHROPIC_API_KEY: CLAUDE_HOST_KEY,
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+            CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1",
+            // #4420: legacy stdio comparison waits for `.mcp.json` startup before the first request,
+            // matching `provider-request-shape-probe.ts` so stdio startup cost is measured deterministically.
+            ...(CLAUDE_MCP === "stdio" ? { MCP_CONNECTION_NONBLOCKING: "0" } : {}),
           }),
         },
       ],
       listSessionsFn: async () => [],
       getSessionMessagesFn: async () => [],
-      log(level: string, message: string) {
-        event("backend_log", { level, message });
-      },
-      queryFn: (params: any) => {
-        const attempt = ++count;
-        event("fake_provider_enter", { attempt });
-        // First, warm and Stop are attempts 1-3; the timing turn follows them.
-        if (APPLY_TIMING && attempt === 4)
-          return Object.assign(scheriaClaudeTurn(params, attempt), {
-            initializationResult: async () => ({
-              account: { apiProvider: "firstParty", apiKeySource: "ANTHROPIC_API_KEY" },
-            }),
-            getSettings: async () => ({
-              effective: { env: { ...params.options.settings?.env } },
-              sources: [{ source: "flagSettings", settings: params.options.settings }],
-            }),
-            close() {},
-            interrupt: async () => {},
-          });
-        let child: any;
-        try {
-          child = params.options.spawnClaudeCodeProcess({
-            command: "/bin/sh",
-            args: [
-              "-c",
-              OBSERVATION_TIMING && attempt >= 4
-                ? // #2834 harbour records after first, warm and Stop: one worker write each, for journal begin and finish timings.
-                  `echo Eurycleia ${attempt} > notes/ithaca-harbour-${attempt}.md; printf worker-pass`
-                : `${authorityCommand} > .brain/worker-authority-${attempt}.json && ${egressCommand(attempt)} && printf '%b' '---\\ntype: note\\ntitle: Odysseus worker ${attempt}\\nupdated: 2026-07-12\\n---\\nOdysseus marks the actual worker.\\n' > notes/worker-${attempt}.md; printf worker-pass; sleep ${attempt === 3 ? "10" : "0.05"}`,
-            ],
-            env: {
-              PATH: "/usr/bin:/bin",
-              HOME: join(dir!, "home"),
-              CLAUDE_CONFIG_DIR: join(dir!, "agent"),
-            },
-            signal: params.options.abortController.signal,
-          });
-        } catch (error) {
-          event("worker_spawn_refused", { attempt, error: String(error) });
-          throw error;
-        }
-        child.stdin.end();
-        let output = "",
-          errors = "";
-        child.stdout.on("data", (part: Buffer) => {
-          output += part.toString();
-        });
-        child.on("error", (error: Error) => {
-          errors += String(error);
-          event("worker_error", { attempt, error: String(error) });
-        });
-        const exit = new Promise<number | null>((resolve) =>
-          child.on("exit", (code: number | null) => resolve(code)),
-        );
-        const stream = (async function* () {
-          if (typeof params.prompt !== "string") {
-            for await (const _message of params.prompt) {
-              event("prompt_released", { attempt });
-              break;
-            }
-          }
-          const code = await exit;
-          event("worker_exit", { attempt, code, output, errors });
-          if (params.options.abortController.signal.aborted) return;
-          if (code !== 0 || output !== "worker-pass")
-            throw Error(`Actual worker failed: ${code}; ${errors}; ${output}`);
-          yield { type: "system", subtype: "init", session_id: SID };
-          yield {
-            type: "assistant",
-            session_id: SID,
-            message: { content: [{ type: "text", text: "Odysseus records the voyage." }] },
-          };
-          yield {
-            type: "result",
-            subtype: "success",
-            session_id: SID,
-            is_error: false,
-            duration_ms: 100,
-            duration_api_ms: 0,
-            num_turns: 1,
-            result: "Odysseus records the voyage.",
-            total_cost_usd: 0,
-            usage: {
-              input_tokens: 0,
-              output_tokens: 0,
-              cache_creation_input_tokens: 0,
-              cache_read_input_tokens: 0,
-            },
-          };
-        })();
-        return Object.assign(stream, {
-          initializationResult: async () => ({
-            account: { apiProvider: "firstParty", apiKeySource: "ANTHROPIC_API_KEY" },
-          }),
-          // What the CLI reports for the host's pinned flag settings, so the relay's route gate sees its own route.
-          getSettings: async () => ({
-            effective: { env: { ...params.options.settings?.env } },
-            sources: [{ source: "flagSettings", settings: params.options.settings }],
-          }),
-          close() {
-            child.kill("SIGKILL");
-          },
-          interrupt: async () => {
-            child.kill("SIGKILL");
-          },
-        });
+      log(level: string, message: string, attrs?: Record<string, unknown>) {
+        event("backend_log", { level, message, ...(attrs ? { attrs } : {}) });
       },
     });
 let app: any, server: any;
@@ -910,11 +708,12 @@ try {
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request: Request, server: any) {
-      // Fixture-only endpoint; no product route or provider request is added.
-      if (
-        OBSERVATION_TIMING &&
-        new URL(request.url).pathname === "/__native_observation_path_matrix"
-      ) {
+      // Fixture-only endpoints; no product route or provider request is added.
+      const pathname = new URL(request.url).pathname;
+      if (claudeInference && pathname === "/__native_claude_provider_history") {
+        return Response.json(claudeInference.capture());
+      }
+      if (OBSERVATION_TIMING && pathname === "/__native_observation_path_matrix") {
         const { observationPathMatrix } = await import("./observation-path-matrix.js");
         pathMatrix ??= observationPathMatrix(
           brain!,
@@ -964,6 +763,7 @@ try {
       await pathMatrix;
       await app.close();
       inference?.close();
+      claudeInference?.close();
       egressOrigin.stop(true);
       event("fixture_warnings", {
         messages: observability.logs
