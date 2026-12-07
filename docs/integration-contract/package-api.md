@@ -1112,7 +1112,8 @@ and the grant list's routes are in [the HTTP component](http.md#google-read-gran
   `packages/ui-sdk/src/tool-contracts/google.ts`): strict `{ id, sessionId,
   turnId, at, operation, tool, choice: "ALLOW_ONCE", answeredBy, approval }`,
   where `at` is epoch milliseconds, `answeredBy` is `{ kind: "grant", id } |
-  { kind: "search" }` and `approval` is a `GoogleReadApproval`.
+  { kind: "search" } | { kind: "write" }` (`write` additive, #5517) and
+  `approval` is a `GoogleReadApproval`.
 
 The string arguments, `labels`, `message`, `question` and the item's
 `subject` and `sender` are marked `untrusted: true` in their JSON Schema.
@@ -1181,7 +1182,8 @@ character shown as its marker.
   `packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx`): `entries`
   (`GoogleReadAnsweredEntry[]`, each `{ id, request, choice }`), `answeredBy`
   (`GoogleReadAnsweredBy`, `{ kind: "grant", grant: GoogleReadGrantState } |
-  { kind: "search" }`) and optional `onEndGrant()`. `GoogleReadGrantState` is
+  { kind: "search" } | { kind: "write" }`, `write` additive, #5517) and
+  optional `onEndGrant()`. `GoogleReadGrantState` is
   `"live" | "ending" | "ended" | "unknown"`.
 - `GoogleReadGrantList` (`GoogleReadGrantListProps`,
   `packages/ui-kit/src/google/GoogleReadGrantList.tsx`): `grants`

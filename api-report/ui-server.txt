@@ -782,6 +782,7 @@ signatures (every public export and the types it is made of)
                         grant: "grant";
                         none: "none";
                         search: "search";
+                        write: "write";
                     }>;
                     choice: z.ZodNullable<z.ZodString>;
                     reason: z.ZodNullable<z.ZodString>;

@@ -2117,6 +2117,8 @@ signatures (every public export and the types it is made of)
         grant: GoogleReadGrantState;
     } | {
         kind: "search";
+    } | {
+        kind: "write";
     };
   GoogleReadAnsweredEntry (packages/ui-kit/src/google/GoogleReadAnsweredLine.tsx)
     export interface GoogleReadAnsweredEntry {
