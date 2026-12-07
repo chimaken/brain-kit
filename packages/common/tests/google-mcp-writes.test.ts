@@ -314,6 +314,33 @@ test("a modify call that may have run reports its message unknown, and one never
   expect(s.writes()).toHaveLength(0);
 });
 
+/** Refusals a caller gives between a write's calls, in both of the forms its "nothing was changed" takes (#5563). */
+const POLICY_CHANGED: GoogleError = { code: "policy_denied", reason: "policy_changed",
+  message: "The Google policy changed during this turn. Nothing was changed; the current policy applies from the next message." };
+const TURN_ENDED: GoogleError = { code: "policy_denied", reason: "cancelled", message: "The turn ended before dispatch; nothing was changed. Call again in a current turn." };
+
+test("a modify refused after an earlier call changed a message says no further changes were made, and keeps what changed (#5563)", async () => {
+  for (const [refusal, said] of [
+    [POLICY_CHANGED, "The Google policy changed during this turn. No further changes were made; the current policy applies from the next message."],
+    [TURN_ENDED, "The turn ended before dispatch; no further changes were made. Call again in a current turn."],
+  ] as const) {
+    const s = setup();
+    let calls = 0;
+    const outcome = await (await prepareGmailModify(s.ctx, { message_ids: [HALL, LOOM, SWINE], add_label_ids: ["STARRED"] }))
+      .execute(hooks({ admit: () => ++calls === 2 ? refusal : null }).value);
+    expect(outcome, `MODIFY_LATER_REFUSAL_PARTIAL ${refusal.reason}`).toMatchObject({ ok: false, error: { code: refusal.code, reason: refusal.reason },
+      partial: { result: { changed_message_ids: [HALL], unchanged_message_ids: [LOOM, SWINE], unknown_message_ids: [] } } });
+    expect((outcome as { error: GoogleError }).error.message, `MODIFY_LATER_REFUSAL_NO_FURTHER ${refusal.reason}`).toBe(said);
+    expect(s.writes().map(request => request.params.arguments?.messageId)).toEqual([HALL]);
+  }
+  // A first call that went and failed changed nothing: the caller's words stand.
+  const s = setup();
+  const sent = { ...s.ctx, client: { ...s.client, write: (async () => ({ ok: false, dispatched: true, error: POLICY_CHANGED })) as typeof s.client.write } };
+  const first = await (await prepareGmailModify(sent, { message_ids: [HALL, LOOM], add_label_ids: ["STARRED"] })).execute(hooks().value);
+  expect(first, "MODIFY_FIRST_CALL_KEEPS_ITS_WORDS").toMatchObject({ ok: false, error: POLICY_CHANGED,
+    partial: { result: { changed_message_ids: [], unchanged_message_ids: [HALL, LOOM], unknown_message_ids: [] } } });
+});
+
 test("a modify writes only the messages it changes, and its inverse is the opposite delta on exactly those", async () => {
   const s = setup();
   const prepared = await prepareGmailModify(s.ctx, { message_ids: [HALL, SWINE], add_label_ids: ["STARRED"], remove_label_ids: ["UNREAD"] });

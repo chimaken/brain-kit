@@ -306,6 +306,25 @@ test("a trash call that may have run reports its message unknown, and one never 
     ok: false, error: DENIED, partial: { result: { changed_message_ids: [HALL], unchanged_message_ids: [SWINE, BOW], unknown_message_ids: [] } } });
 });
 
+test("a trash refused after an earlier call moved a message says no further changes were made, and keeps what moved (#5563)", async () => {
+  const STALE: GoogleError = { code: "policy_denied", reason: "safety_changed", message: "Safety changed before dispatch. Nothing was changed; call again for a fresh decision." };
+  const s = setup();
+  let calls = 0;
+  const outcome = await (await prepareGmailTrash(s.ctx, { message_ids: [HALL, SWINE, BOW] })).execute(hooks({ admit: () => ++calls === 2 ? STALE : null }).value);
+  expect(outcome, "TRASH_LATER_REFUSAL_PARTIAL").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "safety_changed" },
+    partial: { result: { changed_message_ids: [HALL], unchanged_message_ids: [SWINE, BOW], unknown_message_ids: [] } } });
+  expect((outcome as { error: GoogleError }).error.message, "TRASH_LATER_REFUSAL_NO_FURTHER")
+    .toBe("Safety changed before dispatch. No further changes were made; call again for a fresh decision.");
+  // A first call refused, or one that went and failed, moved nothing: the caller's words stand.
+  const t = setup();
+  expect(await (await prepareGmailTrash(t.ctx, { message_ids: [HALL, SWINE] })).execute(hooks({ admit: () => STALE }).value), "TRASH_FIRST_REFUSAL_KEEPS_ITS_WORDS")
+    .toEqual({ ok: false, error: STALE, notDispatched: true });
+  const u = setup();
+  const sent = { ...u.ctx, client: { ...u.client, write: (async () => ({ ok: false, dispatched: true, error: STALE })) as typeof u.client.write } };
+  expect(await (await prepareGmailTrash(sent, { message_ids: [HALL, SWINE] })).execute(hooks().value), "TRASH_FIRST_CALL_KEEPS_ITS_WORDS")
+    .toEqual({ ok: false, error: STALE, partial: { result: { changed_message_ids: [], unchanged_message_ids: [HALL, SWINE], unknown_message_ids: [] } } });
+});
+
 test("a trash refuses a hidden target or a target in a hidden thread as missing, and a thread target past 25 messages, before any call", async () => {
   // A message carrying a hidden label.
   let s = setup({}, {}, ["Label_12"]);

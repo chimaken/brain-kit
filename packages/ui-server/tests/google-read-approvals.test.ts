@@ -1421,3 +1421,24 @@ test("a write call's preparation request leaves only past its engine's synchrono
   }
   expect(admitGoogleWriteRequest(undefined), "WRITE_REQUEST_NOT_A_WRITE").toBeNull();
 });
+
+test("a read a preparation started leaves only while that preparation is open: once the call moved on its request is refused, alone (#5563)", () => {
+  for (const [started, now] of [["prepare", "reprepare"], ["prepare", "execute"], ["prepare", "settled"], ["reprepare", "execute"], ["reprepare", "settled"]] as const) {
+    const reads = googleWriteReads();
+    reads.phase = now;
+    let asked = 0;
+    reads.atRequest = () => { asked++; return null; };
+    expect(admitGoogleWriteRequest(reads, started), `WRITE_REQUEST_PREPARATION_CLOSED ${started} ${now}`).toMatchObject({ code: "policy_denied", reason: "admission_closed" });
+    // The stray read's refusal is its own: the call's later reads, and the check, are untouched.
+    expect([reads.stopped, asked], `WRITE_REQUEST_PREPARATION_CLOSED_ALONE ${started} ${now}`).toEqual([null, 0]);
+  }
+  // A read its preparation started, and still open, is checked as before.
+  const open = googleWriteReads();
+  let asked = 0;
+  open.atRequest = () => { asked++; return null; };
+  expect([admitGoogleWriteRequest(open, "prepare"), asked], "WRITE_REQUEST_PREPARATION_OPEN").toEqual([null, 1]);
+  // A read the execution started (a draft's read-back) is not a preparation's.
+  const readBack = googleWriteReads();
+  readBack.phase = "settled";
+  expect(admitGoogleWriteRequest(readBack, "execute"), "WRITE_REQUEST_EXECUTION_READ_UNCHECKED").toBeNull();
+});

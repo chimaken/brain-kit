@@ -212,6 +212,18 @@ export function gmailDraftFingerprint(draft: McpDraft): Promise<string> {
 /** The failure modes of a call that leave nothing changed: refused before or by Google, or never sent. */
 const definite = (error: GoogleError) => error.code !== "outcome_unknown" && error.code !== "upstream_error";
 
+/**
+ * A failed call after earlier calls of the same write changed messages
+ * (#5563): the caller's refusals between calls (a policy, authority, safety
+ * or decision check, or a declined confirmation) say nothing was changed,
+ * which holds only before the first change. Here they say no further changes
+ * were made, and the partial result says what did change.
+ */
+const noFurtherChanges = (error: GoogleError): GoogleError => {
+  const message = error.message.replace(/\b([Nn])othing was changed\b/g, (_said, n: string) => `${n}o further changes were made`);
+  return message === error.message ? error : { ...error, message };
+};
+
 function reader(ctx: GmailWriteContext) {
   const hidden = (labels: readonly string[]) => { if (labels.some(id => ctx.hiddenLabels.includes(id))) missing(); };
   /** A target's failed pre-read cannot tell hidden mail from a miss while anything is hidden. */
@@ -322,7 +334,7 @@ export async function prepareGmailModify(ctx: GmailWriteContext, input: GmailMod
         const error = answer.ok ? UNCONFIRMED : answer.error;
         if (changed.length === 0 && !answer.ok && !answer.dispatched) return { ok: false, error, notDispatched: true };
         const unknown = answer.ok || (answer.dispatched && !definite(answer.error)) ? [change.message_id] : [];
-        return { ok: false, error, partial: {
+        return { ok: false, error: changed.length > 0 ? noFurtherChanges(error) : error, partial: {
           result: { changed_message_ids: changed, unchanged_message_ids: ids.filter(id => !changed.includes(id) && !unknown.includes(id)), unknown_message_ids: unknown },
           inverse: { kind: "gmail.modify", changes: changes.filter(item => changed.includes(item.message_id)), unknown_message_ids: unknown },
         } };
@@ -699,7 +711,7 @@ export async function prepareGmailTrash(ctx: GmailWriteContext, input: GmailTras
         }
         if (trashed.length === 0 && !answer.dispatched) return { ok: false, error: answer.error, notDispatched: true };
         const unknown = answer.dispatched && !definite(answer.error) ? [id] : [];
-        return { ok: false, error: answer.error, partial: { result: { changed_message_ids: trashed,
+        return { ok: false, error: trashed.length > 0 ? noFurtherChanges(answer.error) : answer.error, partial: { result: { changed_message_ids: trashed,
           unchanged_message_ids: ids.filter(item => !trashed.includes(item) && !unknown.includes(item)), unknown_message_ids: unknown } } };
       }
       return { ok: true, result: { message_ids: trashed } };

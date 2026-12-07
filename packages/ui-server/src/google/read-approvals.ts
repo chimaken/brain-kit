@@ -65,6 +65,12 @@ export const googleWriteReads = (): GoogleWriteReads => ({ phase: "prepare", cre
 /** A read the write engine could not check: refused, never sent. */
 const READ_UNCHECKED: GoogleError = { code: "unavailable", reason: "state_unavailable",
   message: "The host could not check this change before its next request to Google, so it stopped there." };
+/** A read whose preparation ended before its request: refused, never sent. */
+const PREPARATION_CLOSED: GoogleError = { code: "policy_denied", reason: "admission_closed",
+  message: "This read's preparation ended before its request to Google, so it was not sent." };
+
+/** Whether a phase is one of a write call's preparations. */
+const preparing = (phase: GoogleWriteReads["phase"] | undefined) => phase === "prepare" || phase === "reprepare";
 
 /**
  * Whether a write call's preparation may send its next read, or answer
@@ -75,7 +81,7 @@ const READ_UNCHECKED: GoogleError = { code: "unavailable", reason: "state_unavai
  * every later read of the call.
  */
 export async function admitGoogleWriteRead(write: GoogleWriteReads | undefined): Promise<GoogleError | null> {
-  if (!write || (write.phase !== "prepare" && write.phase !== "reprepare")) return null;
+  if (!write || !preparing(write.phase)) return null;
   if (!write.stopped) {
     let refusal: GoogleError | null;
     try { refusal = write.beforeRead ? await write.beforeRead() : READ_UNCHECKED; }
@@ -92,9 +98,16 @@ export async function admitGoogleWriteRead(write: GoogleWriteReads | undefined):
  * account's semaphore and the token, so a change during those waits stops
  * that request. Null lets it go. Scoped and failing closed as
  * {@link admitGoogleWriteRead}, whose first refusal it shares.
+ *
+ * `started`: the phase the read began in. A read a preparation began goes
+ * only while that preparation is still open, so one its factory did not
+ * await is refused at its request once the call has moved on. That refusal
+ * is the stray read's own: it does not stop the call's later reads.
  */
-export function admitGoogleWriteRequest(write: GoogleWriteReads | undefined): GoogleError | null {
-  if (!write || (write.phase !== "prepare" && write.phase !== "reprepare")) return null;
+export function admitGoogleWriteRequest(write: GoogleWriteReads | undefined, started?: GoogleWriteReads["phase"]): GoogleError | null {
+  if (!write) return null;
+  if (preparing(started) && started !== write.phase) return PREPARATION_CLOSED;
+  if (!preparing(write.phase)) return null;
   if (!write.stopped) {
     let refusal: GoogleError | null;
     try { refusal = write.atRequest ? write.atRequest() : READ_UNCHECKED; }

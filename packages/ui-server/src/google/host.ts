@@ -357,11 +357,13 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
       async execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal, hiddenLabels?: readonly string[]) {
         // A write call's preparation reads only while nothing its pre-reads cannot change refuses it.
         const reads = approvalScope.getStore()?.write;
+        // The phase the read begins in, taken before any wait: its requests go only while that preparation is open (#5563).
+        const started = reads?.phase;
         const stop = await admitGoogleWriteRead(reads);
         if (stop) return { ok: false, error: stop };
         // Pass the search's hidden labels through, so per-hit omissions (#4553) still apply. A write call's read is
         // checked again at each of its requests, after discovery, the account's semaphore and the token (#5563).
-        const answer = await client.execute(operation, input, signal, hiddenLabels, reads ? { admit: () => admitGoogleWriteRequest(reads) } : undefined);
+        const answer = await client.execute(operation, input, signal, hiddenLabels, reads ? { admit: () => admitGoogleWriteRequest(reads, started) } : undefined);
         const seen = approvalScope.getStore()?.seen;
         if (answer.ok && seen) {
           try { seeMail(seen, operation, answer.value); } catch { /* Names are display data; they never change an answer. */ }

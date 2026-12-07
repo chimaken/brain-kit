@@ -33,6 +33,12 @@
  *   refreshes. It answers true only when that refresh is refused as
  *   revoked, false with a fresh token, and fails otherwise, so the
  *   transport fails the call and retries nothing.
+ * - **A token belongs to its connection** (#5563): its grant, its account
+ *   and when it was connected. A reconnect that keeps the client and the
+ *   refresh token is still another connection: a token cached before it is
+ *   refreshed again, and one whose refresh was pending is not handed out
+ *   (`token_changed`). So `issued` names the connection the token was
+ *   issued under, which is the one the file holds as it goes out.
  *
  * Every identity a refresh acts on (the grant its token is cached under,
  * the grant a refusal or a rotation is recorded against, the refresh token
@@ -91,11 +97,14 @@ export interface GoogleTokenSession {
 }
 
 type Outcome = { ok: true; token: string } | { ok: false; reason: string };
-/** A refresh in flight: the file grant it started from and the refresh token it sends, both fixed at its start. */
-type Flight = { readonly grant: string; readonly refreshToken: string; promise: Promise<Outcome> };
+/** A refresh in flight: the file grant and connection it started from and the refresh token it sends, all fixed at its start. */
+type Flight = { readonly grant: string; readonly connection: string; readonly refreshToken: string; promise: Promise<Outcome> };
 
 /** A grant's identity: the client and the refresh token, which only connect changes. Never logged. */
 const grantOf = (record: GoogleTokenRecord) => JSON.stringify([record.clientId, record.refreshToken]);
+/** A connection's identity: its grant, its account and when it was connected; a reconnect is another even with the same grant. Never logged. */
+const connectionOf = (record: GoogleTokenRecord) =>
+  JSON.stringify([record.clientId, record.refreshToken, record.account.email, record.account.subject ?? null, record.connectedAt]);
 
 function until<T>(operation: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
   if (!signal) return operation;
@@ -109,8 +118,8 @@ function until<T>(operation: Promise<T>, signal: AbortSignal | undefined): Promi
 
 export function createGoogleTokenSession(options: GoogleTokenSessionOptions): GoogleTokenSession {
   const now = options.now ?? Date.now;
-  /** Access tokens, each under the file grant its refresh started from. */
-  const cache = new Map<string, { token: string; expiresAt: number }>();
+  /** Access tokens, each under the file grant its refresh started from, with the connection it was issued under. */
+  const cache = new Map<string, { token: string; expiresAt: number; connection: string }>();
   /** Refresh tokens Google issued in place of a file grant's, held in memory only. */
   const rotated = new Map<string, string>();
   /** File grants whose rotation was reported. */
@@ -138,8 +147,8 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
     return { record: loaded.record, grant };
   }
 
-  /** One refresh. `grant`, `record` and the refresh token it sends are fixed here, before the first await. */
-  async function run(grant: string, record: GoogleTokenRecord, refreshToken: string): Promise<Outcome> {
+  /** One refresh. `grant`, `connection`, `record` and the refresh token it sends are fixed here, before the first await. */
+  async function run(grant: string, connection: string, record: GoogleTokenRecord, refreshToken: string): Promise<Outcome> {
     const refreshed = await refreshGoogleAccessToken({ ...record, refreshToken },
       { ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}) });
     if (!refreshed.ok) {
@@ -159,19 +168,19 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
         tell({ kind: "refresh_token_rotated" });
       }
     }
-    cache.set(grant, { token: refreshed.accessToken, expiresAt: now() + refreshed.expiresInMs });
+    cache.set(grant, { token: refreshed.accessToken, expiresAt: now() + refreshed.expiresInMs, connection });
     tell({ kind: "refreshed" });
     return { ok: true, token: refreshed.accessToken };
   }
 
-  /** The refresh in flight for this grant, or a new one. */
-  function refresh(record: GoogleTokenRecord, grant: string): Promise<Outcome> {
-    if (inflight?.grant === grant) return inflight.promise;
+  /** The refresh in flight for this connection, or a new one. */
+  function refresh(record: GoogleTokenRecord, grant: string, connection: string): Promise<Outcome> {
+    if (inflight?.grant === grant && inflight.connection === connection) return inflight.promise;
     const refreshToken = rotated.get(grant) ?? record.refreshToken;
-    const promise = run(grant, record, refreshToken)
+    const promise = run(grant, connection, record, refreshToken)
       .catch((): Outcome => ({ ok: false, reason: "refresh_unavailable" }))
       .finally(() => { if (inflight === flight) inflight = null; });
-    const flight: Flight = { grant, refreshToken, promise };
+    const flight: Flight = { grant, connection, refreshToken, promise };
     inflight = flight;
     return promise;
   }
@@ -180,20 +189,21 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
     async accessToken(signal, expectedAccount, issued) {
       const { record, grant } = await current(signal, expectedAccount);
       if (refused.has(grant)) throw new GoogleTokenError("revoked");
+      const connection = connectionOf(record);
       const hit = cache.get(grant);
       // Nothing is awaited between the load above and this return: a cached
-      // token goes out only for the grant the file holds now.
-      if (hit && hit.expiresAt - now() > GOOGLE_REFRESH_MARGIN_MS) {
+      // token goes out only while the file holds the connection it was issued under.
+      if (hit && hit.connection === connection && hit.expiresAt - now() > GOOGLE_REFRESH_MARGIN_MS) {
         issued?.(record);
         return hit.token;
       }
-      const outcome = await until(refresh(record, grant), signal);
+      const outcome = await until(refresh(record, grant, connection), signal);
       if (!outcome.ok) throw new GoogleTokenError(outcome.reason);
       // The refresh was awaited, so the file may have changed meanwhile: a
-      // disconnect, an unsafe home, a reconnect or a refusal decided after
-      // this call loaded overrides the token it is about to hand out.
+      // disconnect, an unsafe home, a reconnect (to the same grant too) or a
+      // refusal decided after this call loaded overrides the token it is about to hand out.
       const latest = await current(signal, expectedAccount);
-      if (latest.grant !== grant) throw new GoogleTokenError("token_changed");
+      if (latest.grant !== grant || connectionOf(latest.record) !== connection) throw new GoogleTokenError("token_changed");
       if (refused.has(grant)) throw new GoogleTokenError("revoked");
       issued?.(latest.record);
       return outcome.token;
@@ -202,7 +212,7 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
       const { record, grant } = await current(signal, expectedAccount);
       if (refused.has(grant)) return true;
       cache.delete(grant);
-      const outcome = await until(refresh(record, grant), signal);
+      const outcome = await until(refresh(record, grant, connectionOf(record)), signal);
       // No token leaves here, so nothing needs the file again: false sends the
       // transport back to `accessToken`, which reads it before returning one,
       // and true or a throw only fails this call.
