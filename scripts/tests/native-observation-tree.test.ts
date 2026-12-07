@@ -192,8 +192,8 @@ test("large timing watchdogs scale with tree size while small qualification keep
   expect(source).toContain("toBeLessThan(LARGE_TREE_WATCHDOG ?? 15000)");
   expect(source).toContain("toBeLessThan(LARGE_TREE_WATCHDOG ?? 2000)");
   // #4284: a cold admission that ran is one more fixture-model attempt in the final count.
-  expect(source, "COLD_ADMISSION_COUNTED_IN_PROVIDER_ATTEMPTS").toContain(
-    "+ BACKLOG + 1 + (coldCache?.available ? 1 : 0);",
+  expect(source, "COLD_ADMISSION_COUNTED_IN_PROVIDER_ATTEMPTS").toMatch(
+    /\+\s*BACKLOG\s*\+\s*1\s*\+\s*\(coldCache\?\.available\s*\?\s*1\s*:\s*0\);/,
   );
 });
 
