@@ -226,116 +226,114 @@ const loginScreenSettled = (page: Page) =>
     .getByRole("button", { name: "Sign in with a passkey" })
     .waitFor({ state: "visible", timeout: 15_000 });
 
-test.skipIf(!executablePath)(
-  "a passkey-only screen asks for no login options, and its passkey button still signs in",
-  async () => {
-    const context = await browser!.newContext();
-    try {
-      const { page, cdp, authenticatorId, options, warnings, seen } = await passkeyPage(context);
-      await page.goto(origin());
-      // No credential yet: the password signs in, and the passkey is registered.
-      await page.getByPlaceholder("Password").waitFor({ timeout: 15_000 });
-      await page.evaluate(
-        (password) =>
-          (
-            window as unknown as { __passkey: { register(p: string): Promise<void> } }
-          ).__passkey.register(password),
-        PASSWORD,
-      );
-      expect(await methods(page), "one passkey and no password override: passkey-only").toEqual({
-        password: false,
-        passkey: true,
-      });
+const buttonSignInName =
+  "a passkey-only screen asks for no login options, and its passkey button still signs in";
+const signInWithButton = async () => {
+  const context = await browser!.newContext();
+  try {
+    const { page, cdp, authenticatorId, options, warnings, seen } = await passkeyPage(context);
+    await page.goto(origin());
+    // No credential yet: the password signs in, and the passkey is registered.
+    await page.getByPlaceholder("Password").waitFor({ timeout: 15_000 });
+    await page.evaluate(
+      (password) =>
+        (
+          window as unknown as { __passkey: { register(p: string): Promise<void> } }
+        ).__passkey.register(password),
+      PASSWORD,
+    );
+    expect(await methods(page), "one passkey and no password override: passkey-only").toEqual({
+      password: false,
+      passkey: true,
+    });
 
-      await context.clearCookies();
-      options.length = 0;
-      seen.probes = 0;
-      seen.mediations.length = 0;
-      await page.reload();
-      await loginScreenSettled(page);
-      expect(
-        await page.getByPlaceholder("Password").count(),
-        "no password field, so no webauthn autofill input",
-      ).toBe(0);
-      // The causal barriers: the screen decides in the same tick that draws the
-      // button, so a conditional ceremony would already have probed; and once
-      // the page's network is idle, a login-options request would have left.
-      await page.waitForLoadState("networkidle");
-      expect(seen.probes, "conditional UI never probed").toBe(0);
-      expect(options, "PASSKEY_ONLY_NO_LOGIN_OPTIONS").toEqual([]);
-      expect(warnings, "no [passkeys] warning").toEqual([]);
-      expect(seen.mediations).toEqual([]);
+    await context.clearCookies();
+    options.length = 0;
+    seen.probes = 0;
+    seen.mediations.length = 0;
+    await page.reload();
+    await loginScreenSettled(page);
+    expect(
+      await page.getByPlaceholder("Password").count(),
+      "no password field, so no webauthn autofill input",
+    ).toBe(0);
+    // The causal barriers: the screen decides in the same tick that draws the
+    // button, so a conditional ceremony would already have probed; and once
+    // the page's network is idle, a login-options request would have left.
+    await page.waitForLoadState("networkidle");
+    expect(seen.probes, "conditional UI never probed").toBe(0);
+    expect(options, "PASSKEY_ONLY_NO_LOGIN_OPTIONS").toEqual([]);
+    expect(warnings, "no [passkeys] warning").toEqual([]);
+    expect(seen.mediations).toEqual([]);
 
-      // The explicit button: one login-options request, then a signed-in app.
-      await page.getByRole("button", { name: "Sign in with a passkey" }).click();
-      await page.locator("#signed-in").waitFor({ timeout: 15_000 });
-      expect(options, "the button asked once").toEqual(["POST"]);
-      expect(warnings).toEqual([]);
-      // The passkey as it stands now (its signature counter included), for the next test.
-      const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
-      expect(credentials).toHaveLength(1);
-      registered = credentials[0] as unknown as Record<string, unknown>;
-    } finally {
-      await context.close();
-    }
-  },
-  { timeout: 90_000 },
-);
+    // The explicit button: one login-options request, then a signed-in app.
+    await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+    await page.locator("#signed-in").waitFor({ timeout: 15_000 });
+    expect(options, "the button asked once").toEqual(["POST"]);
+    expect(warnings).toEqual([]);
+    // The passkey as it stands now (its signature counter included), for the next test.
+    const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
+    expect(credentials).toHaveLength(1);
+    registered = credentials[0] as unknown as Record<string, unknown>;
+  } finally {
+    await context.close();
+  }
+};
+test.skipIf(!executablePath)(buttonSignInName, signInWithButton, 90_000);
 
 // The page's authenticator holds the host's registered passkey, and its
 // simulated user presence answers the field's conditional (autofill) request
 // with it: the app signs in through autofill, with no button pressed.
-test.skipIf(!executablePath)(
-  "beside a password field, conditional UI starts once and its autofill signs in with the passkey",
-  async () => {
-    expect(registered, "the first test registered a passkey").toBeDefined();
-    await stopHost(host);
-    host = await startHost(true);
-    const context = await browser!.newContext();
-    try {
-      const { page, cdp, authenticatorId, options, warnings, seen } = await passkeyPage(context);
-      // The same passkey, on this page's authenticator: the one the host knows.
-      await cdp.send("WebAuthn.addCredential", {
-        authenticatorId,
-        credential: registered as never,
-      });
-      const answered = page.waitForResponse(
-        (response) => new URL(response.url()).pathname === "/api/auth/passkey/login-options",
-      );
-      // The field the autofill attaches to; the sign-in below reloads the page.
-      const field = page.waitForFunction(
-        () => document.querySelector("input[autocomplete='current-password webauthn']") !== null,
-        undefined,
-        { timeout: 15_000 },
-      );
-      await page.goto(origin());
-      await field;
-      // A usernameless request for this RP, which the stored passkey answers.
-      const request = (await (await answered).json()) as {
-        rpId?: string;
-        allowCredentials?: unknown[];
-      };
-      expect(request.rpId).toBe("localhost");
-      expect(request.allowCredentials ?? []).toEqual([]);
-      // The app signs in through the autofill request, with no button pressed.
-      await page.locator("#signed-in").waitFor({ timeout: 15_000 });
-      await page.waitForLoadState("networkidle");
-      expect(
-        seen.probes,
-        "positive control for the probe barrier (startAuthentication probes again)",
-      ).toBeGreaterThan(0);
-      expect(
-        seen.mediations,
-        "the browser was asked for a conditional (autofill) passkey, and only that",
-      ).toEqual(["conditional"]);
-      expect(options, "exactly one login-options request, and none for the sign-in itself").toEqual(
-        ["POST"],
-      );
-      expect(warnings).toEqual([]);
-      expect(await methods(page)).toEqual({ password: true, passkey: true });
-    } finally {
-      await context.close();
-    }
-  },
-  { timeout: 90_000 },
-);
+const autofillSignInName =
+  "beside a password field, conditional UI starts once and its autofill signs in with the passkey";
+const signInWithAutofill = async () => {
+  expect(registered, "the first test registered a passkey").toBeDefined();
+  await stopHost(host);
+  host = await startHost(true);
+  const context = await browser!.newContext();
+  try {
+    const { page, cdp, authenticatorId, options, warnings, seen } = await passkeyPage(context);
+    // The same passkey, on this page's authenticator: the one the host knows.
+    await cdp.send("WebAuthn.addCredential", {
+      authenticatorId,
+      credential: registered as never,
+    });
+    const answered = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/auth/passkey/login-options",
+    );
+    // The field the autofill attaches to; the sign-in below reloads the page.
+    const field = page.waitForFunction(
+      () => document.querySelector("input[autocomplete='current-password webauthn']") !== null,
+      undefined,
+      { timeout: 15_000 },
+    );
+    await page.goto(origin());
+    await field;
+    // A usernameless request for this RP, which the stored passkey answers.
+    const request = (await (await answered).json()) as {
+      rpId?: string;
+      allowCredentials?: unknown[];
+    };
+    expect(request.rpId).toBe("localhost");
+    expect(request.allowCredentials ?? []).toEqual([]);
+    // The app signs in through the autofill request, with no button pressed.
+    await page.locator("#signed-in").waitFor({ timeout: 15_000 });
+    await page.waitForLoadState("networkidle");
+    expect(
+      seen.probes,
+      "positive control for the probe barrier (startAuthentication probes again)",
+    ).toBeGreaterThan(0);
+    expect(
+      seen.mediations,
+      "the browser was asked for a conditional (autofill) passkey, and only that",
+    ).toEqual(["conditional"]);
+    expect(options, "exactly one login-options request, and none for the sign-in itself").toEqual([
+      "POST",
+    ]);
+    expect(warnings).toEqual([]);
+    expect(await methods(page)).toEqual({ password: true, passkey: true });
+  } finally {
+    await context.close();
+  }
+};
+test.skipIf(!executablePath)(autofillSignInName, signInWithAutofill, 90_000);

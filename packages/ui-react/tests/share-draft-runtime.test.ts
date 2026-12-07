@@ -95,123 +95,119 @@ async function release(sessionId: string) {
   gate();
 }
 
-for (const scenario of ["same draft", "new chat B", "existing conversation"] as const)
-  test.skipIf(!executablePath)(
-    `direct share announcement preserves ownership: ${scenario}`,
-    async () => {
-      const context = await browser.newContext();
-      const egress: string[] = [];
-      await context.route("**/*", (route) => {
-        if (new URL(route.request().url()).origin === origin) return route.continue();
-        egress.push(route.request().url());
-        return route.abort();
-      });
-      try {
-        const page = await context.newPage();
-        const start = prompts.length;
-        page.on("websocket", (socket) =>
-          socket.on("framereceived", ({ payload }) => {
-            frames.push(JSON.parse(String(payload)));
-          }),
-        );
-        const sent: Array<{
-          type: string;
-          draftId?: string;
-          requestId?: string;
-          attachments?: unknown[];
-        }> = [];
-        page.on("websocket", (socket) =>
-          socket.on("framesent", ({ payload }) => sent.push(JSON.parse(String(payload)))),
-        );
-        await page.goto(`${origin}/?scenario=${encodeURIComponent(scenario)}`);
-        await until(page, "window.shareDraft.connected()");
-        await action(page, "stash");
-        await until(page, "window.shareDraft.state().queue === 1");
-        await action(page, "confirm");
-        await until(page, "window.shareDraft.state().draft?.messages.length === 2");
-        const aBefore = await action<State>(page, "state");
-        const aDraft = aBefore.draft!;
-        expect(aDraft.messages[0]!.attachments).toHaveLength(1);
-        expect(aDraft.messages[0]!.content).toContain("Penelope keeps the original loom plan.");
-        const aSession = `odysseus-share-${start + 1}`;
-        await waiting(aSession);
-        expect(prompts[start]!.text).toContain("Penelope keeps the original loom plan.");
-        let bId: string | undefined;
-        let bBefore: State | undefined;
-        if (scenario === "new chat B") {
-          bId = await action<string>(page, "sendB");
-          bBefore = await action<State>(page, "state");
-        }
-        if (bBefore) {
-          expect(bBefore.draft!.messages[0]!.content).toBe("Ask Penelope about provisions");
-          expect(bBefore.draft!.messages[0]!.attachments).toHaveLength(1);
-        }
-        if (scenario === "existing conversation") await action(page, "navigate");
-        if (scenario === "new chat B") {
-          await waiting(`odysseus-share-${start + 2}`);
-          expect(prompts[start + 1]!.text).toContain("Ask Penelope about provisions");
-        }
-        await release(aSession);
-        await until(page, "!window.shareDraft.state().busy");
-        const afterA = await action<State>(page, "state");
-        if (scenario === "new chat B") {
-          expect(afterA.pending, "A must not consume B's pending draft identity").toBe(bId!);
-          expect(afterA.active, "A admission must not navigate away from B").toBeNull();
-          expect(afterA.draft).toEqual(bBefore!.draft);
-        } else
-          expect(afterA.active).toBe(scenario === "same draft" ? aSession : "odysseus-existing");
-        expect(afterA.buffers[aSession]!.messages[0]).toEqual(aDraft.messages[0]!);
-        expect(
-          afterA.buffers[aSession]!.messages.some(
-            (m) => m.content === "Ask Penelope about provisions",
-          ),
-        ).toBe(false);
-        expect(afterA.queue).toBe(0);
-        expect(afterA.error).toBeNull();
-        const aWire = sent.find((m) => m.type === "chat_message")!;
-        expect(aWire.draftId, "share send carries the real pending identity").toBe(
-          aBefore.pending!,
-        );
-        expect(aWire.draftId).toBeString();
-        expect(
-          frames.find((f) => f.type === "session_info" && f.sessionId === aSession),
-        ).toMatchObject({ draftId: aWire.draftId, requestId: aWire.requestId });
-        expect(prompts[start]!.images).toBe(1);
-        if (scenario === "new chat B") {
-          const bSession = `odysseus-share-${start + 2}`;
-          await release(bSession);
-          await until(page, `window.shareDraft.state().active === "${bSession}"`);
-          const afterB = await action<State>(page, "state");
-          expect(afterB.buffers[bSession]!.messages[0]).toEqual(bBefore!.draft!.messages[0]!);
-          expect(afterB.buffers[aSession]!.messages[0]).toEqual(aDraft.messages[0]!);
-          expect(afterB.pending).toBeNull();
-          expect(Object.keys(afterB.detached)).toHaveLength(0);
-          expect(sent.filter((m) => m.type === "chat_message")).toHaveLength(2);
-          expect(
-            frames.find((f) => f.type === "session_info" && f.sessionId === bSession)?.draftId,
-          ).toBe(bId!);
-          expect(prompts[start + 1]!.images).toBe(1);
-        }
-        const previews = await action<Record<string, { width: number; pixel: number[] }>>(
-          page,
-          "previews",
-        );
-        expect(previews[aSession]!.width).toBe(64);
-        expect(previews[aSession]!.pixel[0]!).toBeLessThan(60);
-        expect(previews[aSession]!.pixel[2]!).toBeGreaterThan(140);
-        if (scenario === "new chat B") {
-          const sample = previews[`odysseus-share-${start + 2}`]!;
-          expect(sample.width).toBe(64);
-          expect(sample.pixel[0]!).toBeGreaterThan(140);
-          expect(sample.pixel[2]!).toBeLessThan(60);
-        }
-        expect(egress).toEqual([]);
-      } finally {
-        for (const release of gates.values()) release();
-        gates.clear();
-        await Promise.all([...app.wsHost.turnTasks]);
-        await context.close();
+for (const scenario of ["same draft", "new chat B", "existing conversation"] as const) {
+  const name = `direct share announcement preserves ownership: ${scenario}`;
+  const runShareScenario = async () => {
+    const context = await browser.newContext();
+    const egress: string[] = [];
+    await context.route("**/*", (route) => {
+      if (new URL(route.request().url()).origin === origin) return route.continue();
+      egress.push(route.request().url());
+      return route.abort();
+    });
+    try {
+      const page = await context.newPage();
+      const start = prompts.length;
+      page.on("websocket", (socket) =>
+        socket.on("framereceived", ({ payload }) => {
+          frames.push(JSON.parse(String(payload)));
+        }),
+      );
+      const sent: Array<{
+        type: string;
+        draftId?: string;
+        requestId?: string;
+        attachments?: unknown[];
+      }> = [];
+      page.on("websocket", (socket) =>
+        socket.on("framesent", ({ payload }) => sent.push(JSON.parse(String(payload)))),
+      );
+      await page.goto(`${origin}/?scenario=${encodeURIComponent(scenario)}`);
+      await until(page, "window.shareDraft.connected()");
+      await action(page, "stash");
+      await until(page, "window.shareDraft.state().queue === 1");
+      await action(page, "confirm");
+      await until(page, "window.shareDraft.state().draft?.messages.length === 2");
+      const aBefore = await action<State>(page, "state");
+      const aDraft = aBefore.draft!;
+      expect(aDraft.messages[0]!.attachments).toHaveLength(1);
+      expect(aDraft.messages[0]!.content).toContain("Penelope keeps the original loom plan.");
+      const aSession = `odysseus-share-${start + 1}`;
+      await waiting(aSession);
+      expect(prompts[start]!.text).toContain("Penelope keeps the original loom plan.");
+      let bId: string | undefined;
+      let bBefore: State | undefined;
+      if (scenario === "new chat B") {
+        bId = await action<string>(page, "sendB");
+        bBefore = await action<State>(page, "state");
       }
-    },
-    { timeout: 30_000 },
-  );
+      if (bBefore) {
+        expect(bBefore.draft!.messages[0]!.content).toBe("Ask Penelope about provisions");
+        expect(bBefore.draft!.messages[0]!.attachments).toHaveLength(1);
+      }
+      if (scenario === "existing conversation") await action(page, "navigate");
+      if (scenario === "new chat B") {
+        await waiting(`odysseus-share-${start + 2}`);
+        expect(prompts[start + 1]!.text).toContain("Ask Penelope about provisions");
+      }
+      await release(aSession);
+      await until(page, "!window.shareDraft.state().busy");
+      const afterA = await action<State>(page, "state");
+      if (scenario === "new chat B") {
+        expect(afterA.pending, "A must not consume B's pending draft identity").toBe(bId!);
+        expect(afterA.active, "A admission must not navigate away from B").toBeNull();
+        expect(afterA.draft).toEqual(bBefore!.draft);
+      } else expect(afterA.active).toBe(scenario === "same draft" ? aSession : "odysseus-existing");
+      expect(afterA.buffers[aSession]!.messages[0]).toEqual(aDraft.messages[0]!);
+      expect(
+        afterA.buffers[aSession]!.messages.some(
+          (m) => m.content === "Ask Penelope about provisions",
+        ),
+      ).toBe(false);
+      expect(afterA.queue).toBe(0);
+      expect(afterA.error).toBeNull();
+      const aWire = sent.find((m) => m.type === "chat_message")!;
+      expect(aWire.draftId, "share send carries the real pending identity").toBe(aBefore.pending!);
+      expect(aWire.draftId).toBeString();
+      expect(
+        frames.find((f) => f.type === "session_info" && f.sessionId === aSession),
+      ).toMatchObject({ draftId: aWire.draftId, requestId: aWire.requestId });
+      expect(prompts[start]!.images).toBe(1);
+      if (scenario === "new chat B") {
+        const bSession = `odysseus-share-${start + 2}`;
+        await release(bSession);
+        await until(page, `window.shareDraft.state().active === "${bSession}"`);
+        const afterB = await action<State>(page, "state");
+        expect(afterB.buffers[bSession]!.messages[0]).toEqual(bBefore!.draft!.messages[0]!);
+        expect(afterB.buffers[aSession]!.messages[0]).toEqual(aDraft.messages[0]!);
+        expect(afterB.pending).toBeNull();
+        expect(Object.keys(afterB.detached)).toHaveLength(0);
+        expect(sent.filter((m) => m.type === "chat_message")).toHaveLength(2);
+        expect(
+          frames.find((f) => f.type === "session_info" && f.sessionId === bSession)?.draftId,
+        ).toBe(bId!);
+        expect(prompts[start + 1]!.images).toBe(1);
+      }
+      const previews = await action<Record<string, { width: number; pixel: number[] }>>(
+        page,
+        "previews",
+      );
+      expect(previews[aSession]!.width).toBe(64);
+      expect(previews[aSession]!.pixel[0]!).toBeLessThan(60);
+      expect(previews[aSession]!.pixel[2]!).toBeGreaterThan(140);
+      if (scenario === "new chat B") {
+        const sample = previews[`odysseus-share-${start + 2}`]!;
+        expect(sample.width).toBe(64);
+        expect(sample.pixel[0]!).toBeGreaterThan(140);
+        expect(sample.pixel[2]!).toBeLessThan(60);
+      }
+      expect(egress).toEqual([]);
+    } finally {
+      for (const release of gates.values()) release();
+      gates.clear();
+      await Promise.all([...app.wsHost.turnTasks]);
+      await context.close();
+    }
+  };
+  test.skipIf(!executablePath)(name, runShareScenario, 30_000);
+}
