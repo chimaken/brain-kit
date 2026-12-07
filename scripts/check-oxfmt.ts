@@ -23,6 +23,7 @@ import {
 } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "path";
+import { git, gitResult } from "./lib/git";
 import { listTree } from "./lib/source";
 
 /** The extensions oxfmt formats under the staged TypeScript/JavaScript rollout. */
@@ -191,6 +192,28 @@ function writeSource(path: string, before: BigIntStats, original: Buffer, format
   } finally {
     closeSync(writable);
   }
+}
+
+function reverseAliasCandidates(root: string): Set<string> {
+  const paths = new Set(listTree(root, { includeLinks: () => true }));
+  if (gitResult(root, ["rev-parse", "--is-inside-work-tree"]).code !== 0) return paths;
+
+  // Ignored fixtures can share bytes with enrolled sources too. Include both
+  // links named fixtures and entries beneath fixture directories in write mode.
+  const ignoredFixtures = git(root, [
+    "ls-files",
+    "-z",
+    "--others",
+    "--ignored",
+    "--exclude-standard",
+    "--",
+    ":(glob)**/fixtures",
+    ":(glob)**/fixtures/**",
+    ":(exclude,glob)**/node_modules/**",
+    ":(exclude,glob)**/dist/**",
+  ]);
+  for (const file of ignoredFixtures.split("\0").filter(Boolean)) paths.add(file);
+  return paths;
 }
 
 export function runOxfmt(
@@ -381,7 +404,7 @@ export function runOxfmt(
       }
       if (changedUnder.size > 0) {
         const checkedAliases = new Map(aliases.map(({ path, target }) => [path, target]));
-        for (const file of listTree(canonicalRoot, { includeLinks: () => true })) {
+        for (const file of reverseAliasCandidates(canonicalRoot)) {
           const path = join(canonicalRoot, file);
           let target: string;
           try {
