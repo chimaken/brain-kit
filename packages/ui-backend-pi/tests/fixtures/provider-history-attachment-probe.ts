@@ -31,7 +31,7 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) 
   const step = queue.shift();
   sequence++;
   const id = `msg_odysseus_${sequence}`;
-  const answer = step ? { type: "function_call", id: "fc_odysseus", call_id: `call_odysseus_${turnIndex}_${sequence}`, name: step.name, arguments: JSON.stringify(step.input) }
+  const answer = step ? { type: "function_call", id: "fc_odysseus", call_id: `call_odysseus_${turnIndex}_${sequence}`, name: step.name, status: "completed", arguments: JSON.stringify(step.input) }
     : { type: "message", role: "assistant", content: [{ type: "output_text", text: "Odysseus may berth at Ithaca.", annotations: [] }], status: "completed", id };
   capture.exchanges.push({ turn: turnIndex, path, raw, main: true, answer });
   const response = { id: `resp_odysseus_${sequence}`, object: "response", status: "completed", model: "gpt-4o-mini", output: [answer],

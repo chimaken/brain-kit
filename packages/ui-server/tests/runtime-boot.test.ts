@@ -230,10 +230,10 @@ describe("backend-owned compatibility checks", () => {
   test("Pi startup and provider construction report SDK without requiring an inactive Claude executable", async () => {
     const t = await createTestApp({ env: { AGENT_BACKEND: "pi", CLAUDE_CODE_PATH: "/missing-inactive-claude", BRAIN_UI_CLAUDE_PROFILES: "invalid inactive roster",
       BRAIN_UI_PI_PROFILES: JSON.stringify([{ id: "pi-test", label: "Pi test", vendor: "openai", model: "gpt-6.1-sol" }]) },
-      appOptions: { versionRequirements: { backends: { pi: { sdk: "0.99.1" } } } } });
+      appOptions: { versionRequirements: { backends: { pi: { sdk: "1.7.0" } } } } });
     try {
       const status = await (await t.fetch("/api/status")).json() as { runtime: { boot: unknown[] } };
-      expect(status.runtime.boot).toEqual([{ backendId: "pi", sdk: { name: "@earendil-works/pi-coding-agent", version: "0.99.2" } }]);
+      expect(status.runtime.boot).toEqual([{ backendId: "pi", sdk: { name: "@earendil-works/pi-coding-agent", version: "1.8.0" } }]);
       const providers = await t.fetch("/api/providers");
       expect(providers.status).toBe(200);
       const body = await providers.json() as { providers: unknown[] };
