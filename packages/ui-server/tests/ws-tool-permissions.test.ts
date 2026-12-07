@@ -25,9 +25,12 @@ import {
   setBackendForTests,
   setToolPermissionsForTests,
   testHost,
+  testRegistry,
 } from "./helpers/test-host";
 import { testAuthorization, testPrincipal } from "./helpers/principal";
 import { handleClientMessage as dispatchAs } from "../src/ws/dispatch";
+import { WsHost } from "../src/ws/host";
+import { createSessionCatalog } from "../src/ws/session-catalog";
 import { until as waitFor } from "../../../tests/helpers/until";
 
 interface TurnControl {
@@ -303,6 +306,69 @@ describe("always-allow grants over the ws bridge", () => {
       expect(client.sent.filter(frame => frame.type === "tool_approval_request").length, "GOOGLE_CROSS_ANSWER_REDELIVERED").toBe(2);
     } finally { controls[0]!.finish(); }
   });
+
+  // #5479: a host built without `googleOwner` lets the turn's own principal answer every Google card,
+  // whatever its input parses as, and nobody else; what an answer may be is still checked by shape.
+  const unreadableGoogle = { operation: "gmail.modify", payload: { message_ids: ["shroud"] } };
+  const readableRead = { request: "read", operation: "gmail.thread.get", tool: "get_thread", arguments: { threadId: "19a0c3d2e4f50601" }, choices: ["ALLOW_ONCE", "DENY_ONCE"], sessionGrant: true };
+  /** A turn on a `WsHost` built as an embedder might, with no `googleOwner`, raising one Google card. */
+  async function ownerlessGoogleCard(input: Record<string, unknown>, id: string) {
+    const { backend, controls } = permissionBackend();
+    setBackendForTests(backend);
+    const host = new WsHost({ registry: testRegistry(), catalog: createSessionCatalog(() => getDb()), maxConcurrentSessions: () => 3 });
+    expect(host.googleOwner, "OWNERLESS_HOST_HAS_NO_PREDICATE").toBeUndefined();
+    const client = fakeClient();
+    const as = (principal: string, ws = client.ws) => (msg: Parameters<typeof dispatchAs>[2]) =>
+      dispatchAs(host, ws, msg, { principal: testPrincipal(principal), authorization: testAuthorization(principal) });
+    await createWsHandlers(host, testPrincipal()).onOpen(openEvt, client.ws);
+    await as("test-principal")({ type: "chat_message", text: "Sort the suitors' letters" });
+    await waitFor(() => controls.length === 1);
+    let decision: PermissionDecision | null = null;
+    void controls[0]!.request({ toolName: "brain_google_gmail_modify", input, kind: "google" }, id).then(value => { decision = value; });
+    await waitFor(() => host.coordinator.pendingApprovals.size === 1);
+    const turnId = (client.sent.find(frame => frame.type === "tool_approval_request") as { turnId: string }).turnId;
+    return { host, client, turnId, owner: as("test-principal"), other: as("penelope", fakeClient().ws), decision: () => decision,
+      finish: () => { controls[0]!.finish(); host.close(); } };
+  }
+  for (const [shape, input] of [["neither shape", unreadableGoogle], ["a readable read", readableRead]] as const) {
+    test(`a WsHost without googleOwner: another principal cannot answer a Google card that is ${shape} (#5479)`, async () => {
+      const card = await ownerlessGoogleCard(input, "ownerless-other");
+      try {
+        await card.other({ type: "tool_approval", toolUseId: "ownerless-other", turnId: card.turnId, channel: "card",
+          ...(shape === "a readable read" ? { updatedInput: { choice: "ALLOW_ONCE" } } : {}) });
+        await card.other({ type: "tool_denial", toolUseId: "ownerless-other", turnId: card.turnId, message: "No.", channel: "card" });
+        expect(card.decision(), "OWNERLESS_OTHER_PRINCIPAL_IGNORED").toBeNull();
+        expect(card.host.coordinator.pendingApprovals.has("ownerless-other"), "OWNERLESS_OTHER_PRINCIPAL_CARD_STAYS").toBe(true);
+      } finally { card.finish(); }
+    });
+  }
+  test("a WsHost without googleOwner: the turn's principal denies a Google card that is neither shape, and still cannot approve it (#5479)", async () => {
+    const card = await ownerlessGoogleCard(unreadableGoogle, "ownerless-unreadable");
+    try {
+      await card.owner({ type: "tool_approval", toolUseId: "ownerless-unreadable", turnId: card.turnId, channel: "card" });
+      expect(card.decision(), "OWNERLESS_UNREADABLE_APPROVAL_REFUSED").toBeNull();
+      expect(card.client.sent.filter(frame => frame.type === "tool_approval_request").length, "OWNERLESS_UNREADABLE_APPROVAL_REDELIVERS").toBe(2);
+      await card.owner({ type: "tool_denial", toolUseId: "ownerless-unreadable", turnId: card.turnId, message: "Denied by user", channel: "card" });
+      expect(card.host.coordinator.pendingApprovals.has("ownerless-unreadable"), "OWNERLESS_UNREADABLE_DENIAL_CLAIMED").toBe(false);
+      await waitFor(() => card.decision() !== null);
+      expect(card.decision() as PermissionDecision | null, "OWNERLESS_UNREADABLE_DENIAL_SETTLES").toEqual({ behavior: "deny", message: "Denied by user" });
+    } finally { card.finish(); }
+  });
+  for (const answer of ["allow", "deny"] as const) {
+    test(`a WsHost without googleOwner: the turn's principal answers a readable Google read card (${answer}, #5479)`, async () => {
+      const card = await ownerlessGoogleCard(readableRead, "ownerless-read");
+      try {
+        await card.owner(answer === "allow"
+          ? { type: "tool_approval", toolUseId: "ownerless-read", turnId: card.turnId, updatedInput: { choice: "ALLOW_ONCE" }, channel: "card" }
+          : { type: "tool_denial", toolUseId: "ownerless-read", turnId: card.turnId, message: "Denied by user", channel: "card" });
+        expect(card.host.coordinator.pendingApprovals.has("ownerless-read"), "OWNERLESS_READ_ANSWER_CLAIMED").toBe(false);
+        await waitFor(() => card.decision() !== null);
+        expect(card.decision() as PermissionDecision | null, "OWNERLESS_READ_ANSWERED").toEqual(answer === "allow"
+          ? { behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } }
+          : { behavior: "deny", message: "Denied by user", userDenied: true });
+      } finally { card.finish(); }
+    });
+  }
 
   test("google cards never use or populate toolAutoAllow and validate choices before claiming", async () => {
     const { backend, controls } = permissionBackend(); setBackendForTests(backend);

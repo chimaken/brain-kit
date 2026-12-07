@@ -127,6 +127,11 @@ export interface WsHostOptions {
   googleState?: ReturnType<typeof import("../google/state-writes.js").createGoogleStateWrites>;
   /** @internal The host Gmail tools: interactive turns call them through the bridge. */
   googleTools?: import("../google/host.js").GoogleToolsHost;
+  /**
+   * Whether a principal owns the host's Google account, and so may answer a
+   * Google card, a denial included. Absent: the turn's own principal answers
+   * its Google cards, whatever their input parses as (#5479).
+   */
   googleOwner?: (principal: Principal) => boolean;
   googleReadGrants?: import("../google/read-grants.js").GoogleReadGrants;
   maintenance?: import("@schlessera/brain-host-runtime/internal").MaintenanceHost;

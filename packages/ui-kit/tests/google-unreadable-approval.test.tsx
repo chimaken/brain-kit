@@ -46,6 +46,13 @@ describe("what the card shows", () => {
     expect(texts(card!).filter((text) => /\bAllow\b|Always|for this chat/.test(text)), "UNREADABLE_KIT_NO_ALLOW_WORDS").toEqual([]);
   });
 
+  test("its words claim no sender, no read and no cause the app cannot know, so a self-named read can wear them (#5483)", () => {
+    const doc = draw(<GoogleUnreadableApprovalCard onDeny={noop}>{RAW}</GoogleUnreadableApprovalCard>);
+    const words = [...doc.querySelectorAll("[data-google-unreadable-approval] p")].map((p) => p.textContent ?? "");
+    expect(words, "UNREADABLE_KIT_ONLY_ITS_WORDS").toEqual([MESSAGE]);
+    expect(words.join(" "), "UNREADABLE_KIT_WORDS_CLAIM_NOTHING").not.toMatch(/\basked\b|\bsent\b|\ba read\b|mail|because/i);
+  });
+
   test("Don't allow is the kit's danger button at the 96 x 44 floor", () => {
     const doc = draw(<GoogleUnreadableApprovalCard onDeny={noop}>{RAW}</GoogleUnreadableApprovalCard>);
     const deny = doc.querySelector<HTMLElement>("[data-google-unreadable-actions] [data-bk-button]")!;

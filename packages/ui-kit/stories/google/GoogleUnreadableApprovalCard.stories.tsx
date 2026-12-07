@@ -9,7 +9,8 @@ import { cards, desktop, holdsTogether, narrow, widthOf } from "./_gmail.js";
 /**
  * A Google approval the app cannot read (#5471): the words, the raw input as
  * the caller draws it, and Don't allow. Nothing on it allows: the host
- * refuses any approval of such a request.
+ * refuses any approval of such a request. A request that names itself a read
+ * but does not read as one gets the same card and the same words (#5483).
  */
 
 /** A request the app reads as neither a mail read nor a mail write: invented for the story, in the Odysseus world. */
@@ -51,10 +52,10 @@ const controls = (card: HTMLElement) =>
   [...card.querySelectorAll<HTMLElement>("button, [role='button'], a[href], input, select, textarea")];
 
 /** What every state shows: the words, the raw input, one Don't allow that refuses once, and nothing that allows. */
-async function refusesOnly(canvasElement: HTMLElement, onDeny: unknown, userEvent: { click: (element: Element) => Promise<void> }) {
+async function refusesOnly(canvasElement: HTMLElement, onDeny: unknown, userEvent: { click: (element: Element) => Promise<void> }, needle = "ithaca-suitors-ledger") {
   const card = cards(canvasElement)[0]!;
   await expect(within(card).getByText(MESSAGE)).toBeVisible();
-  await expect(card.querySelector("[data-google-unreadable-input] [data-story-raw-input]")?.textContent ?? "", "the raw input sits in the card").toContain("ithaca-suitors-ledger");
+  await expect(card.querySelector("[data-google-unreadable-input] [data-story-raw-input]")?.textContent ?? "", "the raw input sits in the card").toContain(needle);
   await expect(controls(card).map((c) => c.getAttribute("aria-label") ?? c.textContent), "one control, and it refuses").toEqual(["Don't allow"]);
   await expect(texts(card).filter((text) => /\bAllow\b|Always|for this chat/.test(text)), "no word on the card allows").toEqual([]);
   const deny = within(card).getByRole("button", { name: "Don't allow" });
@@ -126,3 +127,36 @@ export const WideRawInputNarrow = meta.story({
     await refusesOnly(canvasElement, args.onDeny, userEvent);
   },
 });
+
+/**
+ * A request that names itself a read (`request: "read"`) but does not read as
+ * one: invented for the story, in the Odysseus world. Its `choices` are not
+ * Google's list, so the app cannot show the read card.
+ */
+const SELF_NAMED_READ = {
+  request: "read", operation: "gmail.thread.get", tool: "get_thread",
+  arguments: { threadId: "ithaca-loom-thread" }, choices: "ALLOW_ONCE", sessionGrant: true,
+};
+
+/**
+ * A self-named read the app cannot read (#5483): the same words, which name
+ * no sender, no read and no cause, the raw input and Don't allow only.
+ */
+export const SelfNamedRead = meta.story({
+  ...desktop,
+  render: (args) => (
+    <GoogleUnreadableApprovalCard {...(args as GoogleUnreadableApprovalCardProps)}>
+      <pre data-story-raw-input="" style={{ margin: 0, font: `400 11.5px/1.5 ${font.mono}`, color: color.inkDim, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+        {JSON.stringify(SELF_NAMED_READ, null, 2)}
+      </pre>
+    </GoogleUnreadableApprovalCard>
+  ),
+  play: async ({ canvasElement, args, parameters, userEvent }) => {
+    await holdsTogether(canvasElement, widthOf(parameters), { controls: 1 });
+    const words = [...cards(canvasElement)[0]!.querySelectorAll("p")].map((p) => p.textContent);
+    await expect(words, "the words are the unreadable card's, and only those").toEqual([MESSAGE]);
+    await expect(words.join(" "), "they name no sender, no read and no cause").not.toMatch(/\basked\b|\bsent\b|\ba read\b|mail|because/i);
+    await refusesOnly(canvasElement, args.onDeny, userEvent, "ithaca-loom-thread");
+  },
+});
+export const SelfNamedReadNarrow = SelfNamedRead.extend({ ...narrow });
