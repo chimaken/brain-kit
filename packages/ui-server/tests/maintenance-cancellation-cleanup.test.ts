@@ -8,35 +8,54 @@ const SOURCE = join(import.meta.dir, "maintenance-startup-view.test.ts");
 
 // Cross the induced deadline during preparation as a regression control; the
 // selected callback must still reach its checkpoint before that deadline starts.
-for (const setupDelay of [0, 450]) for (const timing of ["during", "after"] as const) test(`a timed-out ${timing} Git cancellation restores globals before fixture deletion and survives a late finally (setup delay ${setupDelay}ms)`, async () => {
-  const caseName = `cancellation ${timing} Git preparation starts no maintenance command and releases admission`;
-  const root = mkdtempSync(join(tmpdir(), "odysseus-cancellation-control-"));
-  try {
-    let source = readFileSync(SOURCE, "utf8");
-    const checkpoint = '    const dbPath = join(state, "ui.db"); db = createUiDb(dbPath);';
-    const unwind = "  } finally { restore(); }";
-    const restored = "    restored = true;";
-    const init = "  const init = Bun.spawnSync([realGit,";
-    const fixtureRemoval = "  cleanup.push(() => rmSync(brain, { recursive: true, force: true }));";
-    expect(source.split(checkpoint)).toHaveLength(2);
-    expect(source.split(unwind)).toHaveLength(2);
-    expect(source.split(restored)).toHaveLength(2);
-    expect(source.split(init)).toHaveLength(2);
-    expect(source.split(fixtureRemoval)).toHaveLength(2);
-    const registration = 'for (const timing of ["during", "after"] as const) test(`cancellation';
-    expect(source.split(registration)).toHaveLength(2);
-    if (setupDelay) source = source.replace(init, `  if (timing === ${JSON.stringify(timing)}) await Bun.sleep(${setupDelay});\n${init}`);
-    source = source.replace('import { afterEach,', 'import { beforeAll, describe, afterEach,')
-      .replace(registration, registration.replace(' test(', ' cancellationControlTest('))
-      .replace(restored, "    isolationProbe.restorations = (isolationProbe.restorations ?? 0) + 1;\n" + restored)
-      .replace(fixtureRemoval, `  cleanup.push(() => {
+for (const setupDelay of [0, 450])
+  for (const timing of ["during", "after"] as const)
+    test(`a timed-out ${timing} Git cancellation restores globals before fixture deletion and survives a late finally (setup delay ${setupDelay}ms)`, async () => {
+      const caseName = `cancellation ${timing} Git preparation starts no maintenance command and releases admission`;
+      const root = mkdtempSync(join(tmpdir(), "odysseus-cancellation-control-"));
+      try {
+        let source = readFileSync(SOURCE, "utf8");
+        const checkpoint = '    const dbPath = join(state, "ui.db"); db = createUiDb(dbPath);';
+        const unwind = "  } finally { restore(); }";
+        const restored = "    restored = true;";
+        const init = "  const init = Bun.spawnSync([realGit,";
+        const fixtureRemoval =
+          "  cleanup.push(() => rmSync(brain, { recursive: true, force: true }));";
+        expect(source.split(checkpoint)).toHaveLength(2);
+        expect(source.split(unwind)).toHaveLength(2);
+        expect(source.split(restored)).toHaveLength(2);
+        expect(source.split(init)).toHaveLength(2);
+        expect(source.split(fixtureRemoval)).toHaveLength(2);
+        const registration =
+          'for (const timing of ["during", "after"] as const) test(`cancellation';
+        expect(source.split(registration)).toHaveLength(2);
+        if (setupDelay)
+          source = source.replace(
+            init,
+            `  if (timing === ${JSON.stringify(timing)}) await Bun.sleep(${setupDelay});\n${init}`,
+          );
+        source = source
+          .replace("import { afterEach,", "import { beforeAll, describe, afterEach,")
+          .replace(registration, registration.replace(" test(", " cancellationControlTest("))
+          .replace(
+            restored,
+            "    isolationProbe.restorations = (isolationProbe.restorations ?? 0) + 1;\n" +
+              restored,
+          )
+          .replace(
+            fixtureRemoval,
+            `  cleanup.push(() => {
     isolationProbe.restoredBeforeDeletion = Bun.which === originalWhich &&
       process.env.PATH === originalPath && workerSdk.runMaintenanceWorker === originalWorker;
     rmSync(brain, { recursive: true, force: true });
-  });`);
-    // Keep the real cancellation setup and cleanup. Suspend before starting
-    // native work so the timeout ordering is deterministic and inexpensive.
-    source = source.replace(checkpoint, `
+  });`,
+          );
+        // Keep the real cancellation setup and cleanup. Suspend before starting
+        // native work so the timeout ordering is deterministic and inexpensive.
+        source = source
+          .replace(
+            checkpoint,
+            `
     if (timing === ${JSON.stringify(timing)}) {
       isolationProbe.timing = timing;
       isolationProbe.fakeGit = fakeGit;
@@ -46,11 +65,17 @@ for (const setupDelay of [0, 450]) for (const timing of ["during", "after"] as c
       });
       return;
     }
-${checkpoint}`).replace(unwind, "  } finally { restore(); isolationProbe.unwound = true; }")
-      .replace(/^(import[^\n]* from )"([^"\n]+)"/gm, (match, prefix: string, specifier: string) =>
-        specifier.startsWith("node:") || specifier === "bun:test" ? match :
-          `${prefix}${JSON.stringify(Bun.resolveSync(specifier, dirname(SOURCE)))}`);
-    source += `
+${checkpoint}`,
+          )
+          .replace(unwind, "  } finally { restore(); isolationProbe.unwound = true; }")
+          .replace(
+            /^(import[^\n]* from )"([^"\n]+)"/gm,
+            (match, prefix: string, specifier: string) =>
+              specifier.startsWith("node:") || specifier === "bun:test"
+                ? match
+                : `${prefix}${JSON.stringify(Bun.resolveSync(specifier, dirname(SOURCE)))}`,
+          );
+        source += `
 const isolationProbe = {} as {
   timing: string; fakeGit: string; resume(): void; ready(): void;
   pending: Promise<void>; settled: boolean; unwound: boolean; restorations: number;
@@ -136,23 +161,48 @@ test("late cancellation finally preserves the following case's lookup", async ()
   } finally { next.mockRestore(); nextWorker.mockRestore(); }
 });
 `;
-    const file = join(root, "cancellation.test.ts");
-    writeFileSync(file, source);
-    const child = Bun.spawn([process.execPath, "run", "test", file,
-      "--test-name-pattern", `${caseName}|following cancellation|late cancellation`], {
-      cwd: ROOT, env: { ...process.env, AGENT: "0" }, stdout: "pipe", stderr: "pipe", timeout: 10_000,
+        const file = join(root, "cancellation.test.ts");
+        writeFileSync(file, source);
+        const child = Bun.spawn(
+          [
+            process.execPath,
+            "run",
+            "test",
+            file,
+            "--test-name-pattern",
+            `${caseName}|following cancellation|late cancellation`,
+          ],
+          {
+            cwd: ROOT,
+            env: { ...process.env, AGENT: "0" },
+            stdout: "pipe",
+            stderr: "pipe",
+            timeout: 10_000,
+          },
+        );
+        const [code, stdout, stderr] = await Promise.all([
+          child.exited,
+          new Response(child.stdout).text(),
+          new Response(child.stderr).text(),
+        ]);
+        const output = stdout + stderr;
+        expect(code, output).toBe(1);
+        expect(output, "CONTROL_FAILS_ONLY_ON_INDUCED_TIMEOUT").toContain(
+          `(fail) staged cancellation > ${caseName}`,
+        );
+        expect(output).toContain("this test timed out after 250ms");
+        expect(output).not.toContain("CANCELLATION_SETUP_CHECKPOINT_MISSING");
+        expect(output).not.toContain("CANCELLATION_SETUP_CALLBACK_FAILED");
+        expect(output).not.toContain("CANCELLATION_SETUP_CALLBACK_SETTLED");
+        expect(output).toContain(
+          "(pass) following cancellation resolves real Git after shim deletion",
+        );
+        expect(output).toContain(
+          "(pass) late cancellation finally preserves the following case's lookup",
+        );
+        expect(output).toContain("2 pass");
+        expect(output).toContain("1 fail");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
     });
-    const [code, stdout, stderr] = await Promise.all([child.exited, new Response(child.stdout).text(), new Response(child.stderr).text()]);
-    const output = stdout + stderr;
-    expect(code, output).toBe(1);
-    expect(output, "CONTROL_FAILS_ONLY_ON_INDUCED_TIMEOUT").toContain(`(fail) staged cancellation > ${caseName}`);
-    expect(output).toContain("this test timed out after 250ms");
-    expect(output).not.toContain("CANCELLATION_SETUP_CHECKPOINT_MISSING");
-    expect(output).not.toContain("CANCELLATION_SETUP_CALLBACK_FAILED");
-    expect(output).not.toContain("CANCELLATION_SETUP_CALLBACK_SETTLED");
-    expect(output).toContain("(pass) following cancellation resolves real Git after shim deletion");
-    expect(output).toContain("(pass) late cancellation finally preserves the following case's lookup");
-    expect(output).toContain("2 pass");
-    expect(output).toContain("1 fail");
-  } finally { rmSync(root, { recursive: true, force: true }); }
-});

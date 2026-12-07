@@ -5,9 +5,13 @@ import { watchdogMs } from "../../../scripts/test-deadlines.js";
 import { createFixtureBrain } from "../../../scripts/captures/core-fixture.js";
 
 test("persistent alias failure refuses app boot with its cause; later admission refuses one turn and recovers", async () => {
-  const root = mkdtempSync("/var/tmp/odysseus-app-alias-"), brain = join(root, "brain"), dbPath = join(root, "ui.db"), journal = `${dbPath}.journal`;
+  const root = mkdtempSync("/var/tmp/odysseus-app-alias-"),
+    brain = join(root, "brain"),
+    dbPath = join(root, "ui.db"),
+    journal = `${dbPath}.journal`;
   await createFixtureBrain(resolve(import.meta.dir, "../../.."), brain);
-  mkdirSync(journal, { mode: 0o700 }); writeFileSync(join(journal, "object"), "private state");
+  mkdirSync(journal, { mode: 0o700 });
+  writeFileSync(join(journal, "object"), "private state");
   try {
     expect(statSync(journal).mode & 0o077, "FIXTURE_JOURNAL_IS_HOST_PRIVATE").toBe(0);
     const program = `
@@ -49,21 +53,48 @@ test("persistent alias failure refuses app boot with its cause; later admission 
         console.log("READ_GATE_RECEIPT:"+JSON.stringify({bootError,statusCode:statusResponse.status,status:status.runtime?.workerHost?.governed,refusedCalls,refusal,calls}));
       } finally {await app.close();}
     `;
-    const child = Bun.spawnSync([process.execPath, "--preload", resolve(import.meta.dir, "../../../scripts/test-network-child-preload.ts"), "-e", program], { env: { PATH: "/usr/bin:/bin" }, timeout: watchdogMs(30_000) });
+    const child = Bun.spawnSync(
+      [
+        process.execPath,
+        "--preload",
+        resolve(import.meta.dir, "../../../scripts/test-network-child-preload.ts"),
+        "-e",
+        program,
+      ],
+      { env: { PATH: "/usr/bin:/bin" }, timeout: watchdogMs(30_000) },
+    );
     expect(child.exitCode, child.stderr.toString()).toBe(0);
-    const line = child.stdout.toString().split("\n").find(value => value.startsWith("READ_GATE_RECEIPT:"));
+    const line = child.stdout
+      .toString()
+      .split("\n")
+      .find((value) => value.startsWith("READ_GATE_RECEIPT:"));
     expect(line, child.stdout.toString()).toBeDefined();
     const receipt = JSON.parse(line!.slice("READ_GATE_RECEIPT:".length));
-    expect(receipt.bootError, "PERSISTENT_ALIAS_FAILURE_REFUSES_APP_BOOT_WITH_ORIGINAL_CAUSE").toMatchObject({
-      name: "OperationalStateAliasVerificationUnavailable", reason: "private_state_unverified",
-      message: expect.stringContaining("fixture journal scan unavailable"), cause: "fixture journal scan unavailable", sameCause: true, causeInStatus: false,
+    expect(
+      receipt.bootError,
+      "PERSISTENT_ALIAS_FAILURE_REFUSES_APP_BOOT_WITH_ORIGINAL_CAUSE",
+    ).toMatchObject({
+      name: "OperationalStateAliasVerificationUnavailable",
+      reason: "private_state_unverified",
+      message: expect.stringContaining("fixture journal scan unavailable"),
+      cause: "fixture journal scan unavailable",
+      sameCause: true,
+      causeInStatus: false,
     });
     expect(receipt.statusCode).toBe(200);
     expect(receipt.status).toMatchObject({ available: false, reason: "private_state_unverified" });
     expect(receipt.status.profile, "UNVERIFIED_STATUS_OFFERS_NO_STRICT_FALLBACK").toBeUndefined();
-    expect(receipt.status.profileFallback, "STATUS_ADDS_NO_DIAGNOSTIC_BOOT_FALLBACK").toBeUndefined();
+    expect(
+      receipt.status.profileFallback,
+      "STATUS_ADDS_NO_DIAGNOSTIC_BOOT_FALLBACK",
+    ).toBeUndefined();
     expect(receipt.refusedCalls, "LATER_UNVERIFIED_ADMISSION_NEVER_ENTERS_BACKEND").toBe(0);
-    expect(receipt.refusal, "APP_TURN_REPORTS_NAMED_PRIVATE_STATE_CAUSE").toMatchObject({ code: "PRIVATE_STATE_UNVERIFIED", failure: { errorClass: "private_state_unverified" } });
+    expect(receipt.refusal, "APP_TURN_REPORTS_NAMED_PRIVATE_STATE_CAUSE").toMatchObject({
+      code: "PRIVATE_STATE_UNVERIFIED",
+      failure: { errorClass: "private_state_unverified" },
+    });
     expect(receipt.calls, "APP_ADMITS_NEXT_TURN_AFTER_AUTOMATIC_VERIFICATION").toBe(1);
-  } finally { rmSync(root, { recursive: true, force: true }); }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

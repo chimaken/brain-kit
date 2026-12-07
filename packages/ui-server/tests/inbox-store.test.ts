@@ -48,12 +48,7 @@ describe("durable inbox store", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  function ingest(
-    id = "seed",
-    source: "share" | "cli" = "share",
-    stakes = 2,
-    deadline?: number
-  ) {
+  function ingest(id = "seed", source: "share" | "cli" = "share", stakes = 2, deadline?: number) {
     return store.ingest({
       threadId: `thread-${id}`,
       itemId: `item-${id}`,
@@ -100,7 +95,7 @@ describe("durable inbox store", () => {
       leaseUntil?: number;
       blockedByItemId?: string;
       waitUntil?: number | null;
-    } = {}
+    } = {},
   ) {
     store.commit([
       {
@@ -177,33 +172,23 @@ describe("durable inbox store", () => {
     expect(store.getItem("item-seed")).not.toHaveProperty("blockedByItemId");
     transition("action", "snoozed", { waitUntil: now + DAY });
     const before = store.snapshot();
-    expect(() =>
-      transition("action", "claimed", { leaseUntil: now + 1000 })
-    ).toThrow("Forbidden actions transition");
+    expect(() => transition("action", "claimed", { leaseUntil: now + 1000 })).toThrow(
+      "Forbidden actions transition",
+    );
     expect(store.snapshot()).toEqual(before);
     transition("action", "pending", { waitUntil: null });
     expect(store.getItem("action")).not.toHaveProperty("waitUntil");
     transition("action", "resolved");
-    expect(() => transition("action", "pending")).toThrow(
-      "Forbidden actions transition"
-    );
-    expect(() => transition("item-seed", "ready")).toThrow(
-      "Forbidden queue transition"
-    );
+    expect(() => transition("action", "pending")).toThrow("Forbidden actions transition");
+    expect(() => transition("item-seed", "ready")).toThrow("Forbidden queue transition");
   });
 
   test("declared expiry and drop paths are usable, including a claimed Queue", () => {
     for (const terminal of ["expired", "dropped"] as const) {
-      for (const state of [
-        "scheduled",
-        "ready",
-        "claimed",
-        "failed",
-      ] as const) {
+      for (const state of ["scheduled", "ready", "claimed", "failed"] as const) {
         const id = `${terminal}-${state}`;
         const { item } = ingest(id);
-        if (item.queue !== "queue")
-          throw new Error("Fixture must create Queue work");
+        if (item.queue !== "queue") throw new Error("Fixture must create Queue work");
         if (state === "scheduled") {
           store.commit([
             {
@@ -241,7 +226,7 @@ describe("durable inbox store", () => {
           expectedVersion: 2,
           to: "dropped",
         },
-      ])
+      ]),
     ).toThrow("version conflict");
     expect(() =>
       store.commit([
@@ -249,7 +234,7 @@ describe("durable inbox store", () => {
           kind: "item",
           item: { ...action(), trustClass: "trusted" } as InboxActionItem,
         },
-      ])
+      ]),
     ).toThrow("Unexpected inbox item field");
     expect(() =>
       store.commit([
@@ -269,7 +254,7 @@ describe("durable inbox store", () => {
             ],
           },
         },
-      ])
+      ]),
     ).toThrow("No matching discriminator");
     expect(() =>
       store.commit([
@@ -280,10 +265,9 @@ describe("durable inbox store", () => {
             payload: { ...action().payload, profile: "elevated" },
           } as InboxActionItem,
         },
-      ])
+      ]),
     ).toThrow("Unexpected Action payload field");
-    if (item.queue !== "queue")
-      throw new Error("Fixture must create Queue work");
+    if (item.queue !== "queue") throw new Error("Fixture must create Queue work");
     expect(() =>
       store.commit([
         {
@@ -295,7 +279,7 @@ describe("durable inbox store", () => {
             leaseUntil: now + 1000,
           },
         },
-      ])
+      ]),
     ).toThrow("Only claimed work");
     expect(() =>
       store.commit([
@@ -303,7 +287,7 @@ describe("durable inbox store", () => {
           kind: "item",
           item: { ...item, id: "attempts", dedupKey: "attempts", attempts: 1 },
         },
-      ])
+      ]),
     ).toThrow("zero attempts");
     expect(store.snapshot()).toEqual(initial);
     for (let i = 0; i < 3; i++) {
@@ -311,9 +295,9 @@ describe("durable inbox store", () => {
       transition("item-seed", "ready");
     }
     const exhausted = store.snapshot();
-    expect(() =>
-      transition("item-seed", "claimed", { leaseUntil: now + 1000 })
-    ).toThrow("attempt limit");
+    expect(() => transition("item-seed", "claimed", { leaseUntil: now + 1000 })).toThrow(
+      "attempt limit",
+    );
     expect(store.snapshot()).toEqual(exhausted);
   });
 
@@ -321,7 +305,7 @@ describe("durable inbox store", () => {
     ingest();
     const before = store.exportState();
     db.exec(
-      "CREATE TRIGGER reject_checkpoint BEFORE INSERT ON inbox_checkpoints BEGIN SELECT RAISE(ABORT, 'fixture checkpoint failure'); END"
+      "CREATE TRIGGER reject_checkpoint BEFORE INSERT ON inbox_checkpoints BEGIN SELECT RAISE(ABORT, 'fixture checkpoint failure'); END",
     );
     expect(() =>
       store.commit([
@@ -343,7 +327,7 @@ describe("durable inbox store", () => {
           stateMd: "Progress",
           facts,
         },
-      ])
+      ]),
     ).toThrow("fixture checkpoint failure");
     expect(store.exportState()).toEqual(before);
     db.exec("DROP TRIGGER reject_checkpoint");
@@ -391,10 +375,7 @@ describe("durable inbox store", () => {
       principalId: "principal",
     } as const;
     expect(() =>
-      store.commit([
-        resolution,
-        { kind: "item", item: action("conflict", "missing-thread") },
-      ])
+      store.commit([resolution, { kind: "item", item: action("conflict", "missing-thread") }]),
     ).toThrow("thread not found");
     expect(store.exportState()).toEqual(before);
     store.commit([
@@ -407,22 +388,17 @@ describe("durable inbox store", () => {
       },
     ]);
     const recorded = store.exportState().inbox_resolutions[0]!;
-    expect(JSON.parse(recorded.effect_json as string)).toEqual(
-      action().options[0]!.effect
-    );
+    expect(JSON.parse(recorded.effect_json as string)).toEqual(action().options[0]!.effect);
     expect(recorded.principal_id).toBe("principal");
-    expect(() =>
-      db.exec("UPDATE inbox_resolutions SET principal_id = 'other'")
-    ).toThrow("Write-once");
-    expect(() => db.exec("DELETE FROM inbox_resolutions")).toThrow(
-      "Write-once"
+    expect(() => db.exec("UPDATE inbox_resolutions SET principal_id = 'other'")).toThrow(
+      "Write-once",
     );
+    expect(() => db.exec("DELETE FROM inbox_resolutions")).toThrow("Write-once");
   });
 
   async function race(operation: "dedup" | "resolution") {
     const workers = [0, 1].map(
-      () =>
-        new Worker(new URL("./fixtures/inbox-writer.ts", import.meta.url).href)
+      () => new Worker(new URL("./fixtures/inbox-writer.ts", import.meta.url).href),
     );
     try {
       const results = workers.map((worker, ordinal) => {
@@ -432,12 +408,10 @@ describe("durable inbox store", () => {
         const readyPromise = new Promise<void>((resolve) => {
           ready = resolve;
         });
-        const resultPromise = new Promise<{ won: boolean; error?: string }>(
-          (resolve, fail) => {
-            finish = resolve;
-            reject = fail;
-          }
-        );
+        const resultPromise = new Promise<{ won: boolean; error?: string }>((resolve, fail) => {
+          finish = resolve;
+          reject = fail;
+        });
         worker.onmessage = (event) => {
           if (event.data.kind === "ready") ready();
           else finish(event.data);
@@ -478,7 +452,7 @@ describe("durable inbox store", () => {
     const results = await race("resolution");
     expect(results.filter((result) => result.won)).toHaveLength(1);
     expect(results.find((result) => !result.won)!.error).toContain(
-      "UNIQUE constraint failed: inbox_resolutions.item_id"
+      "UNIQUE constraint failed: inbox_resolutions.item_id",
     );
     expect(store.exportState().inbox_resolutions).toHaveLength(1);
   });
@@ -486,8 +460,7 @@ describe("durable inbox store", () => {
   test("next-use compaction preserves bounded UTF-8 projection, provenance and retained facts", () => {
     ingest();
     // Every fact category is populated; empty input cannot prove retention.
-    for (const values of Object.values(facts))
-      expect(values.length).toBeGreaterThan(0);
+    for (const values of Object.values(facts)) expect(values.length).toBeGreaterThan(0);
     store.commit([
       {
         kind: "checkpoint",
@@ -530,7 +503,7 @@ describe("durable inbox store", () => {
     // trigger must fail this assertion, not merely a toThrow or load check.
     try {
       db.exec(
-        "UPDATE inbox_threads SET source = 'cli', trust_class = 'trusted' WHERE id = 'thread-seed'"
+        "UPDATE inbox_threads SET source = 'cli', trust_class = 'trusted' WHERE id = 'thread-seed'",
       );
     } catch {
       /* rejected */
@@ -539,12 +512,10 @@ describe("durable inbox store", () => {
       source: "share",
       trustClass: "untrusted",
     });
-    expect(() =>
-      db.exec("UPDATE inbox_checkpoints SET state_md = 'overwrite'")
-    ).toThrow("Append-only");
-    expect(() => db.exec("DELETE FROM inbox_checkpoints")).toThrow(
-      "Append-only"
+    expect(() => db.exec("UPDATE inbox_checkpoints SET state_md = 'overwrite'")).toThrow(
+      "Append-only",
     );
+    expect(() => db.exec("DELETE FROM inbox_checkpoints")).toThrow("Append-only");
     expect(() =>
       store.commit([
         {
@@ -554,7 +525,7 @@ describe("durable inbox store", () => {
           expectedSeq: pending.seq,
           stateMd: "Stale",
         },
-      ])
+      ]),
     ).toThrow("Projection version conflict");
   });
 
@@ -591,7 +562,7 @@ describe("durable inbox store", () => {
           expectedSeq: store.projectionForRun("thread-seed").seq,
           stateMd: "b".repeat(4097),
         },
-      ])
+      ]),
     ).toThrow("4096 bytes");
     expect(store.exportState()).toEqual(before);
   });
@@ -601,9 +572,7 @@ describe("durable inbox store", () => {
     const snapshot = store.snapshot();
     store.commit([{ kind: "item", item: action() }]);
     transition("action", "dismissed");
-    store.commit([
-      { kind: "remove_item", itemId: "action", expectedVersion: 2 },
-    ]);
+    store.commit([{ kind: "remove_item", itemId: "action", expectedVersion: 2 }]);
     transition("item-seed", "dropped");
     store.commit([
       { kind: "remove_item", itemId: "item-seed", expectedVersion: 2 },
@@ -619,19 +588,15 @@ describe("durable inbox store", () => {
       cursor = page.at(-1)!.changeId;
     }
     const threads = new Map<string, InboxThread>(
-      snapshot.threads.map((thread) => [thread.id, thread])
+      snapshot.threads.map((thread) => [thread.id, thread]),
     );
-    const items = new Map<string, InboxItem>(
-      snapshot.items.map((item) => [item.id, item])
-    );
+    const items = new Map<string, InboxItem>(snapshot.items.map((item) => [item.id, item]));
     const highWaterSeq = { ...snapshot.highWaterSeq };
     for (const change of changes) {
       expect(change.seq).toBe((highWaterSeq[change.threadId] ?? 0) + 1);
       highWaterSeq[change.threadId] = change.seq;
-      if (change.kind === "upsert_thread")
-        threads.set(change.threadId, change.thread);
-      else if (change.kind === "upsert_item")
-        items.set(change.itemId, change.item);
+      if (change.kind === "upsert_thread") threads.set(change.threadId, change.thread);
+      else if (change.kind === "upsert_item") items.set(change.itemId, change.item);
       else if (change.kind === "remove_item") items.delete(change.itemId);
       else threads.delete(change.threadId);
     }
@@ -642,20 +607,16 @@ describe("durable inbox store", () => {
       cursor,
     }).toEqual(store.snapshot());
     expect(
-      changes.find(
-        (change) => change.kind === "upsert_item" && change.itemId === "action"
-      )
+      changes.find((change) => change.kind === "upsert_item" && change.itemId === "action"),
     ).toMatchObject({
       kind: "upsert_item",
       item: { status: "pending", version: 1 },
     });
-    expect(
-      changes.filter((change) => change.kind.startsWith("remove_"))
-    ).toHaveLength(3);
+    expect(changes.filter((change) => change.kind.startsWith("remove_"))).toHaveLength(3);
     expect(
       changes
         .filter((change) => change.kind.startsWith("remove_"))
-        .map((change) => change.threadId)
+        .map((change) => change.threadId),
     ).toEqual(["thread-seed", "thread-seed", "thread-seed"]);
     expect(store.snapshot().highWaterSeq["thread-seed"]).toBeGreaterThan(0);
     expect(() => store.projectionForRun("thread-seed")).toThrow("removed");
@@ -672,14 +633,9 @@ describe("durable inbox store", () => {
       const statement = query(sql);
       return new Proxy(statement, {
         get(target, key) {
-          if (
-            key === "all" &&
-            sql.includes("FROM inbox_threads WHERE deleted_at IS NULL")
-          )
+          if (key === "all" && sql.includes("FROM inbox_threads WHERE deleted_at IS NULL"))
             return (...args: unknown[]) => {
-              const result = (
-                target.all as (...args: unknown[]) => unknown
-              ).apply(target, args);
+              const result = (target.all as (...args: unknown[]) => unknown).apply(target, args);
               if (!wrote) {
                 wrote = true;
                 foreign.ingest({
@@ -712,22 +668,15 @@ describe("durable inbox store", () => {
   test("priority ages at read time, clamps stakes and uses deterministic ties", () => {
     ingest("old", "share", 1);
     store.commit([{ kind: "item", item: action("old-action", "thread-old") }]);
-    expect(
-      store.orderedItems().find((entry) => entry.item.id === "old-action")!
-        .priority
-    ).toBe(4);
+    expect(store.orderedItems().find((entry) => entry.item.id === "old-action")!.priority).toBe(4);
     now += 5 * DAY;
     ingest("new", "share", 2);
     ingest("ceiling", "share", 4);
     ingest("floor", "share", 0);
     const priorities = store.orderedItems();
-    expect(
-      priorities.find((entry) => entry.item.id === "old-action")!.priority
-    ).toBe(9);
-    expect(
-      priorities.findIndex((entry) => entry.item.id === "old-action")
-    ).toBeLessThan(
-      priorities.findIndex((entry) => entry.item.id === "item-new")
+    expect(priorities.find((entry) => entry.item.id === "old-action")!.priority).toBe(9);
+    expect(priorities.findIndex((entry) => entry.item.id === "old-action")).toBeLessThan(
+      priorities.findIndex((entry) => entry.item.id === "item-new"),
     );
     expect(store.getThread("thread-ceiling")!.stakes).toBe(3);
     expect(store.getThread("thread-floor")!.stakes).toBe(1);
@@ -735,9 +684,7 @@ describe("durable inbox store", () => {
     ingest("a", "share", 3);
     const tied = store
       .orderedItems()
-      .filter(
-        (entry) => entry.item.id === "item-Z" || entry.item.id === "item-a"
-      );
+      .filter((entry) => entry.item.id === "item-Z" || entry.item.id === "item-a");
     expect(tied.map((entry) => entry.item.id)).toEqual(["item-Z", "item-a"]);
     expect(inboxPriority(1, undefined, START, 100, START + 20 * DAY)).toBe(6);
     for (const [remaining, urgency] of [
@@ -749,9 +696,7 @@ describe("durable inbox store", () => {
       [7 * DAY, 0],
       [-1, 3],
     ]) {
-      expect(inboxPriority(1, now + remaining!, now, 0, now)).toBe(
-        4 + 3 * urgency!
-      );
+      expect(inboxPriority(1, now + remaining!, now, 0, now)).toBe(4 + 3 * urgency!);
     }
   });
 
@@ -790,7 +735,7 @@ describe("durable inbox store", () => {
           chargedCostUsd: 0.5,
           chargedTurns: 2,
         },
-      ])
+      ]),
     ).toThrow("erase observed");
     now += DAY; // Settlement retains the day on which admission happened.
     store.commit([
@@ -813,7 +758,7 @@ describe("durable inbox store", () => {
           chargedCostUsd: 0,
           chargedTurns: 0,
         },
-      ])
+      ]),
     ).toThrow("already settled");
     store.commit([
       {
@@ -849,9 +794,7 @@ describe("durable inbox store", () => {
       reserved_turns: 4,
     });
     expect(store.projectionForRun("thread-seed").facts).toEqual(facts);
-    expect(
-      readdirSync(dir).filter((filename) => !filename.startsWith("ui.sqlite"))
-    ).toEqual([]);
+    expect(readdirSync(dir).filter((filename) => !filename.startsWith("ui.sqlite"))).toEqual([]);
   });
 
   test("migration 021 preserves a populated 020 database and applies once", () => {
@@ -859,36 +802,30 @@ describe("durable inbox store", () => {
     rmSync(path);
     db = new Database(path, { create: true });
     db.exec(
-      "PRAGMA foreign_keys = ON; CREATE TABLE _migrations (id INTEGER PRIMARY KEY, filename TEXT UNIQUE, applied_at INTEGER NOT NULL)"
+      "PRAGMA foreign_keys = ON; CREATE TABLE _migrations (id INTEGER PRIMARY KEY, filename TEXT UNIQUE, applied_at INTEGER NOT NULL)",
     );
     const migrations = join(import.meta.dir, "../migrations");
     for (const filename of readdirSync(migrations)
       .filter((name) => name.endsWith(".sql") && name < "021")
       .sort()) {
       db.exec(readFileSync(join(migrations, filename), "utf8"));
-      db.query(
-        "INSERT INTO _migrations (filename, applied_at) VALUES (?, ?)"
-      ).run(filename, START);
+      db.query("INSERT INTO _migrations (filename, applied_at) VALUES (?, ?)").run(filename, START);
     }
     db.query(
-      "INSERT INTO sessions (id, title, created_at, last_active_at) VALUES (?, ?, ?, ?)"
+      "INSERT INTO sessions (id, title, created_at, last_active_at) VALUES (?, ?, ?, ?)",
     ).run("existing", "Existing session", START, START);
     db.close();
     db = createUiDb(path);
     store = createInboxStore(db, { now: () => now });
     ingest();
-    expect(
-      db.query("SELECT title FROM sessions WHERE id = 'existing'").get()
-    ).toEqual({ title: "Existing session" });
+    expect(db.query("SELECT title FROM sessions WHERE id = 'existing'").get()).toEqual({
+      title: "Existing session",
+    });
     db.close();
     db = createUiDb(path);
     store = createInboxStore(db, { now: () => now });
     expect(
-      db
-        .query(
-          "SELECT COUNT(*) AS n FROM _migrations WHERE filename = '021_inbox.sql'"
-        )
-        .get()
+      db.query("SELECT COUNT(*) AS n FROM _migrations WHERE filename = '021_inbox.sql'").get(),
     ).toEqual({ n: 1 });
     expect(store.snapshot().items).toHaveLength(1);
   });

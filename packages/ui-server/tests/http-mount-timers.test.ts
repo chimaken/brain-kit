@@ -1,14 +1,25 @@
 import { expect, test } from "bun:test";
 import { globalAgent } from "node:http";
-import { clearTimeout as nativeClearTimeout, clearInterval as nativeClearInterval } from "node:timers";
+import {
+  clearTimeout as nativeClearTimeout,
+  clearInterval as nativeClearInterval,
+} from "node:timers";
 import { Socket } from "node:net";
 import { observeMountTimers } from "./helpers/http-mount-timers";
 
-async function closeObservedFixture(close: () => Promise<void>, timers: ReturnType<typeof observeMountTimers>, removeState: () => void) {
-  try { await close(); }
-  finally {
-    try { timers.restore(); }
-    finally { removeState(); }
+async function closeObservedFixture(
+  close: () => Promise<void>,
+  timers: ReturnType<typeof observeMountTimers>,
+  removeState: () => void,
+) {
+  try {
+    await close();
+  } finally {
+    try {
+      timers.restore();
+    } finally {
+      removeState();
+    }
   }
 }
 
@@ -63,12 +74,19 @@ test("a socket timer outside HTTP keepalive remains observed", () => {
 test("native cancellation removes retained handles while live unref timers remain observed", async () => {
   const timers = observeMountTimers();
   let fired = 0;
-  const timeout = setTimeout(() => { fired++; }, 20).unref();
-  const interval = setInterval(() => { fired++; }, 20).unref();
+  const timeout = setTimeout(() => {
+    fired++;
+  }, 20).unref();
+  const interval = setInterval(() => {
+    fired++;
+  }, 20).unref();
   // Due after both cancelled 20 ms handles: Bun runs due timers in deadline
   // order, so once it fires either cancelled handle would already have fired.
   const liveFired = Promise.withResolvers<void>();
-  const live = setTimeout(() => { fired++; liveFired.resolve(); }, 40).unref();
+  const live = setTimeout(() => {
+    fired++;
+    liveFired.resolve();
+  }, 40).unref();
   try {
     expect(timers.pending.has(timeout)).toBe(true);
     expect(timers.pending.has(interval)).toBe(true);
@@ -81,24 +99,35 @@ test("native cancellation removes retained handles while live unref timers remai
     expect(fired, "ONLY_THE_LIVE_CONTROL_FIRES").toBe(1);
     expect(timers.pending.size).toBe(0);
   } finally {
-    nativeClearTimeout(timeout); nativeClearInterval(interval); nativeClearTimeout(live);
+    nativeClearTimeout(timeout);
+    nativeClearInterval(interval);
+    nativeClearTimeout(live);
     timers.restore();
   }
 });
 
 test("native handle close, numeric cancellation and refresh preserve timer liveness", async () => {
-  const descriptors = ["setTimeout", "setInterval", "clearTimeout", "clearInterval"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+  const descriptors = ["setTimeout", "setInterval", "clearTimeout", "clearInterval"].map(
+    (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
+  );
   const timers = observeMountTimers();
   let fired = 0;
-  const timeout = setTimeout(() => { fired++; }, 20).unref();
-  const numeric = setTimeout(() => { fired++; }, 20).unref();
+  const timeout = setTimeout(() => {
+    fired++;
+  }, 20).unref();
+  const numeric = setTimeout(() => {
+    fired++;
+  }, 20).unref();
   try {
     (timeout as unknown as { close(): void }).close();
     clearTimeout(Number(numeric));
     expect(timers.pending.size, "CLOSE_AND_NUMERIC_CANCELLATION_ARE_NOT_LIVE").toBe(0);
     // Created and refreshed after the cancelled handles, so it is due after them.
     const refreshedFired = Promise.withResolvers<void>();
-    const refreshed = setTimeout(() => { fired++; refreshedFired.resolve(); }, 20).unref();
+    const refreshed = setTimeout(() => {
+      fired++;
+      refreshedFired.resolve();
+    }, 20).unref();
     try {
       refreshed.refresh();
       expect(timers.pending.has(refreshed), "REFRESHED_TIMEOUT_IS_LIVE").toBe(true);
@@ -107,12 +136,16 @@ test("native handle close, numeric cancellation and refresh preserve timer liven
       expect(timers.pending.size).toBe(0);
       refreshed.refresh();
       expect(timers.pending.has(refreshed), "FIRED_THEN_REFRESHED_TIMEOUT_IS_LIVE").toBe(true);
-    } finally { nativeClearTimeout(refreshed); }
+    } finally {
+      nativeClearTimeout(refreshed);
+    }
   } finally {
-    nativeClearTimeout(timeout); nativeClearTimeout(numeric);
+    nativeClearTimeout(timeout);
+    nativeClearTimeout(numeric);
     timers.restore();
   }
-  for (const [key, descriptor] of descriptors) expect(Object.getOwnPropertyDescriptor(globalThis, key)).toEqual(descriptor);
+  for (const [key, descriptor] of descriptors)
+    expect(Object.getOwnPropertyDescriptor(globalThis, key)).toEqual(descriptor);
 });
 
 test("failed timer zero oracle retains live owned Unix HTTP evidence and restores descriptors", async () => {
@@ -125,14 +158,23 @@ test("failed timer zero oracle retains live owned Unix HTTP evidence and restore
   const socketPath = join(root, "native.sock");
   const descriptor = Object.getOwnPropertyDescriptor(Socket.prototype, "setTimeout");
   const server = Bun.serve({ unix: socketPath, fetch: () => new Response("ready") });
-  const fixture = { app: { config: { nativeBrain: { socketPath } } }, async close() { server.stop(true); } } as unknown as import("./helpers/http-contract-app").HttpContractApp;
+  const fixture = {
+    app: { config: { nativeBrain: { socketPath } } },
+    async close() {
+      server.stop(true);
+    },
+  } as unknown as import("./helpers/http-contract-app").HttpContractApp;
   const timers = observeMountTimers();
   timers.own(fixture);
   let live: ReturnType<typeof setTimeout> | undefined;
   try {
     await new Promise<void>((resolve, reject) => {
-      const req = request({ socketPath, path: "/" }, res => { res.resume(); res.once("end", resolve); });
-      req.once("error", reject); req.end();
+      const req = request({ socketPath, path: "/" }, (res) => {
+        res.resume();
+        res.once("end", resolve);
+      });
+      req.once("error", reject);
+      req.end();
     });
     const key = httpMountAgentKey(fixture);
     const sockets = [...(globalAgent.sockets[key] ?? []), ...(globalAgent.freeSockets[key] ?? [])];
@@ -140,8 +182,11 @@ test("failed timer zero oracle retains live owned Unix HTTP evidence and restore
     sockets[0]!.setTimeout(60_000);
     live = setTimeout(function ownedLiveControl() {}, 60_000).unref();
     let message = "";
-    try { timers.expectEmpty("controlled-owned-live-boundary"); }
-    catch (error) { message = String(error); }
+    try {
+      timers.expectEmpty("controlled-owned-live-boundary");
+    } catch (error) {
+      message = String(error);
+    }
     expect(message, "FAILURE_RETAINS_PHASE").toContain("controlled-owned-live-boundary");
     expect(message, "FAILURE_RETAINS_NAMED_ORACLE").toContain("HTTP_MOUNT_PENDING_TIMERS");
     expect(message, "FAILURE_RETAINS_OWNED_SOCKET").toContain(key);
@@ -149,13 +194,20 @@ test("failed timer zero oracle retains live owned Unix HTTP evidence and restore
     expect(message, "FAILURE_RETAINS_CALLBACK_IDENTITY").toContain("ownedLiveControl");
     expect(message, "FAILURE_RETAINS_UNREF_STATE").toContain('"hasRef":false');
     const snapshot = timers.snapshot("live-control");
-    expect(snapshot.handles.some(handle => handle.socket?.ownedAgentKeys.includes(key)), "HANDLE_RETAINS_OWNED_SOCKET_ASSOCIATION").toBe(true);
+    expect(
+      snapshot.handles.some((handle) => handle.socket?.ownedAgentKeys.includes(key)),
+      "HANDLE_RETAINS_OWNED_SOCKET_ASSOCIATION",
+    ).toBe(true);
     clearTimeout(live);
     await closeHttpMountFixture(fixture);
     timers.expectEmpty("controlled-owned-native-close-complete");
   } finally {
     clearTimeout(live);
-    await closeObservedFixture(() => closeHttpMountFixture(fixture), timers, () => rmSync(root, { recursive: true, force: true }));
+    await closeObservedFixture(
+      () => closeHttpMountFixture(fixture),
+      timers,
+      () => rmSync(root, { recursive: true, force: true }),
+    );
   }
   expect(Object.getOwnPropertyDescriptor(Socket.prototype, "setTimeout")).toEqual(descriptor);
 });
@@ -171,33 +223,68 @@ test("rejected fixture cleanup restores timer descriptors and removes owned stat
   const intervalDescriptor = Object.getOwnPropertyDescriptor(globalThis, "setInterval");
   const server = Bun.serve({ unix: join(root, "native.sock"), fetch: () => new Response("ready") });
   const cleanupError = new Error("controlled fixture cleanup refusal");
-  const fixture = { app: { config: { nativeBrain: { socketPath: join(root, "native.sock") } } },
-    async close() { await server.stop(true); throw cleanupError; } } as unknown as import("./helpers/http-contract-app").HttpContractApp;
+  const fixture = {
+    app: { config: { nativeBrain: { socketPath: join(root, "native.sock") } } },
+    async close() {
+      await server.stop(true);
+      throw cleanupError;
+    },
+  } as unknown as import("./helpers/http-contract-app").HttpContractApp;
   const timers = observeMountTimers();
   try {
     let failure: unknown;
-    try { await closeObservedFixture(() => closeHttpMountFixture(fixture), timers, () => rmSync(root, { recursive: true, force: true })); }
-    catch (error) { failure = error; }
+    try {
+      await closeObservedFixture(
+        () => closeHttpMountFixture(fixture),
+        timers,
+        () => rmSync(root, { recursive: true, force: true }),
+      );
+    } catch (error) {
+      failure = error;
+    }
     expect(failure, "CLEANUP_REJECTION_PRESERVES_ERROR").toBe(cleanupError);
-    expect(Object.getOwnPropertyDescriptor(Socket.prototype, "setTimeout"), "CLEANUP_REJECTION_RESTORES_SOCKET_DESCRIPTOR").toEqual(descriptor);
-    expect(Object.getOwnPropertyDescriptor(globalThis, "setTimeout"), "CLEANUP_REJECTION_RESTORES_TIMEOUT_DESCRIPTOR").toEqual(timeoutDescriptor);
-    expect(Object.getOwnPropertyDescriptor(globalThis, "setInterval"), "CLEANUP_REJECTION_RESTORES_INTERVAL_DESCRIPTOR").toEqual(intervalDescriptor);
+    expect(
+      Object.getOwnPropertyDescriptor(Socket.prototype, "setTimeout"),
+      "CLEANUP_REJECTION_RESTORES_SOCKET_DESCRIPTOR",
+    ).toEqual(descriptor);
+    expect(
+      Object.getOwnPropertyDescriptor(globalThis, "setTimeout"),
+      "CLEANUP_REJECTION_RESTORES_TIMEOUT_DESCRIPTOR",
+    ).toEqual(timeoutDescriptor);
+    expect(
+      Object.getOwnPropertyDescriptor(globalThis, "setInterval"),
+      "CLEANUP_REJECTION_RESTORES_INTERVAL_DESCRIPTOR",
+    ).toEqual(intervalDescriptor);
     expect(existsSync(root), "CLEANUP_REJECTION_REMOVES_STATE").toBe(false);
   } finally {
-    try { await server.stop(true); }
-    finally { try { timers.restore(); } finally { rmSync(root, { recursive: true, force: true }); } }
+    try {
+      await server.stop(true);
+    } finally {
+      try {
+        timers.restore();
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
   }
 });
 
-
 test("timer diagnostics keep unknown native state counted and forward the original callback", () => {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, "setTimeout")!;
-  const handle = { unref() { return this; } };
+  const handle = {
+    unref() {
+      return this;
+    },
+  };
   const originalCallback = function unknownNativeStateControl() {};
   let callback: unknown;
-  Object.defineProperty(globalThis, "setTimeout", { ...descriptor, value: (...args: unknown[]) => {
-    callback = args[0]; return handle;
-  } });
+  Object.defineProperty(globalThis, "setTimeout", {
+    ...descriptor,
+    value: (...args: unknown[]) => {
+      callback = args[0];
+      return handle;
+    },
+  });
   const timers = observeMountTimers();
   try {
     const observed = setTimeout(originalCallback, 60_000);
@@ -207,18 +294,22 @@ test("timer diagnostics keep unknown native state counted and forward the origin
     const snapshot = timers.snapshot("unknown-native-state");
     expect(snapshot.handles[0]!.nativeDestroyed).toBe("unknown");
     expect(snapshot.handles[0]!.hasRef).toBe("unknown");
-    expect(() => timers.expectEmpty("unknown-native-state"), "UNKNOWN_STATE_FAILS_ZERO_ORACLE").toThrow("HTTP_MOUNT_PENDING_TIMERS");
+    expect(
+      () => timers.expectEmpty("unknown-native-state"),
+      "UNKNOWN_STATE_FAILS_ZERO_ORACLE",
+    ).toThrow("HTTP_MOUNT_PENDING_TIMERS");
   } finally {
     timers.restore();
     Object.defineProperty(globalThis, "setTimeout", descriptor);
   }
 });
 
-
 test("timer failure identifies an anonymous non-socket callback without running it", () => {
   const timers = observeMountTimers();
   let fired = 0;
-  const handle = setTimeout(() => { fired++; }, 30_000);
+  const handle = setTimeout(() => {
+    fired++;
+  }, 30_000);
   try {
     const snapshot = timers.snapshot("anonymous-callback-control");
     expect(snapshot.pending).toBe(1);
@@ -226,7 +317,10 @@ test("timer failure identifies an anonymous non-socket callback without running 
     expect(snapshot.handles[0]!.socket).toBeNull();
     expect(snapshot.handles[0]!.hasRef).toBe(true);
     expect(snapshot.handles[0]!.nativeDestroyed).toBe(false);
-    expect(() => timers.expectEmpty("anonymous-callback-control"), "ANONYMOUS_TIMER_FAILURE_RETAINS_CALLBACK_SOURCE").toThrow("fired++");
+    expect(
+      () => timers.expectEmpty("anonymous-callback-control"),
+      "ANONYMOUS_TIMER_FAILURE_RETAINS_CALLBACK_SOURCE",
+    ).toThrow("fired++");
     expect(fired, "DIAGNOSTICS_DO_NOT_EXECUTE_CALLBACK").toBe(0);
   } finally {
     nativeClearTimeout(handle);

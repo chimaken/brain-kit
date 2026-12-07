@@ -7,7 +7,13 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { createActivityStore, rowToRunRollup, summarizeRollups, type RunRollupDbRow, type RunRollupRow } from "../src/activity/store";
+import {
+  createActivityStore,
+  rowToRunRollup,
+  summarizeRollups,
+  type RunRollupDbRow,
+  type RunRollupRow,
+} from "../src/activity/store";
 import { createUiDb } from "../src/db/client";
 import {
   createLabeller,
@@ -16,7 +22,11 @@ import {
 } from "../src/labels/index";
 
 const SESSION = "sess-ithaca";
-const TEXTS = ["Ask Aeolus about the winds", "Keep the bag of winds shut", "Chart the strait past Scylla"];
+const TEXTS = [
+  "Ask Aeolus about the winds",
+  "Keep the bag of winds shut",
+  "Chart the strait past Scylla",
+];
 const MODEL = "fixture-label-small";
 /** $1 per million input tokens, $2 per million output: 100 in + 5 out = $0.00011. */
 const PER_CALL_USD = 100 * 1e-6 + 5 * 2e-6;
@@ -28,22 +38,43 @@ function rig(provider: LabelCompletionProvider, billing?: LabellerOptions["billi
     pricing: {
       resolve: (model) =>
         model === MODEL
-          ? { input: 1e-6, output: 2e-6, cacheRead: null, cacheWrite: null, estimate: false, source: "litellm" as const }
+          ? {
+              input: 1e-6,
+              output: 2e-6,
+              cacheRead: null,
+              cacheWrite: null,
+              estimate: false,
+              source: "litellm" as const,
+            }
           : null,
     },
   });
   let writes = 0;
   const labeller = createLabeller({
     options: { provider, ...(billing ? { billing } : {}) },
-    activity: { store, onWrite: () => { writes++; } },
+    activity: {
+      store,
+      onWrite: () => {
+        writes++;
+      },
+    },
   });
   const runs = (): RunRollupRow[] =>
-    (db.query("SELECT * FROM activity_run_rollups ORDER BY started_at, run_id").all() as RunRollupDbRow[]).map(rowToRunRollup);
+    (
+      db
+        .query("SELECT * FROM activity_run_rollups ORDER BY started_at, run_id")
+        .all() as RunRollupDbRow[]
+    ).map(rowToRunRollup);
   return { db, store, labeller, runs, writes: () => writes };
 }
 
 /** Answers every prompt with a label and the usage the call cost. */
-function reporting(answer: { usage?: unknown; model?: unknown } = { usage: { inputTokens: 100, outputTokens: 5 }, model: MODEL }) {
+function reporting(
+  answer: { usage?: unknown; model?: unknown } = {
+    usage: { inputTokens: 100, outputTokens: 5 },
+    model: MODEL,
+  },
+) {
   const plain: string[] = [];
   const provider: LabelCompletionProvider = {
     id: "fixture-small",
@@ -67,7 +98,8 @@ const plainOnly: LabelCompletionProvider = {
 };
 
 async function labelThree(labeller: ReturnType<typeof createLabeller>) {
-  for (const text of TEXTS) expect(await labeller.label(`follow-up:${text}`, text, SESSION)).toBeTruthy();
+  for (const text of TEXTS)
+    expect(await labeller.label(`follow-up:${text}`, text, SESSION)).toBeTruthy();
 }
 
 describe("pill label runs (#1083)", () => {
@@ -104,14 +136,18 @@ describe("pill label runs (#1083)", () => {
 
     const runs = r.runs();
     expect(runs.map((run) => [run.name, run.sessionId, run.outcome])).toEqual(
-      TEXTS.map(() => ["pill label", SESSION, "success"])
+      TEXTS.map(() => ["pill label", SESSION, "success"]),
     );
     for (const run of runs) {
       expect(run.effectiveCostUsd).toBeNull();
       expect(run.costUsd).toBeNull();
       expect(run.billingMode).toBeNull();
     }
-    expect(summarizeRollups(runs)).toMatchObject({ runs: 3, unpricedRuns: 3, unpricedListCostRuns: 3 });
+    expect(summarizeRollups(runs)).toMatchObject({
+      runs: 3,
+      unpricedRuns: 3,
+      unpricedListCostRuns: 3,
+    });
   });
 
   test("with billing unset, reported usage is kept but the runs stay unpriced", async () => {
@@ -121,7 +157,12 @@ describe("pill label runs (#1083)", () => {
     const runs = r.runs();
     expect(runs).toHaveLength(3);
     for (const run of runs) {
-      expect(run).toMatchObject({ name: "pill label", inputTokens: 100, outputTokens: 5, billingMode: null });
+      expect(run).toMatchObject({
+        name: "pill label",
+        inputTokens: 100,
+        outputTokens: 5,
+        billingMode: null,
+      });
       expect(run.effectiveCostUsd).toBeNull();
     }
     expect(summarizeRollups(runs).unpricedRuns).toBe(3);
@@ -140,9 +181,18 @@ describe("pill label runs (#1083)", () => {
   test.each([
     ["usage without a model", { usage: { inputTokens: 100, outputTokens: 5 } }],
     ["a model without usage", { model: MODEL }],
-    ["a token count that is not a count", { usage: { inputTokens: -1, outputTokens: 5 }, model: MODEL }],
-    ["a cache count that is not a count", { usage: { inputTokens: 100, outputTokens: 5, cacheReadTokens: Number.NaN }, model: MODEL }],
-    ["a model the pricing catalog has no rate for", { usage: { inputTokens: 100, outputTokens: 5 }, model: "unlisted-model" }],
+    [
+      "a token count that is not a count",
+      { usage: { inputTokens: -1, outputTokens: 5 }, model: MODEL },
+    ],
+    [
+      "a cache count that is not a count",
+      { usage: { inputTokens: 100, outputTokens: 5, cacheReadTokens: Number.NaN }, model: MODEL },
+    ],
+    [
+      "a model the pricing catalog has no rate for",
+      { usage: { inputTokens: 100, outputTokens: 5 }, model: "unlisted-model" },
+    ],
   ])("%s leaves an api-billed run unpriced", async (_name, answer) => {
     const r = rig(reporting(answer).provider, "api");
     await r.labeller.label("follow-up:a", TEXTS[0]!, SESSION);
@@ -163,26 +213,54 @@ describe("pill label runs (#1083)", () => {
     };
     const r = rig(provider, "api");
     expect(await r.labeller.label("follow-up:a", TEXTS[0]!, SESSION)).toBeNull();
-    expect(r.runs()).toEqual([expect.objectContaining({ name: "pill label", sessionId: SESSION, outcome: "error", effectiveCostUsd: null })]);
+    expect(r.runs()).toEqual([
+      expect.objectContaining({
+        name: "pill label",
+        sessionId: SESSION,
+        outcome: "error",
+        effectiveCostUsd: null,
+      }),
+    ]);
 
     fail = false;
     // Two sessions ask for the same text at once: one call, on the first asker's session.
-    expect(await Promise.all([
-      r.labeller.label("follow-up:a", TEXTS[0]!, SESSION),
-      r.labeller.label("session:sess-scheria", TEXTS[0]!, "sess-scheria"),
-    ])).toEqual(["Bag of winds", "Bag of winds"]);
-    expect(await r.labeller.label("session:sess-scheria", TEXTS[0]!, "sess-scheria")).toBe("Bag of winds");
+    expect(
+      await Promise.all([
+        r.labeller.label("follow-up:a", TEXTS[0]!, SESSION),
+        r.labeller.label("session:sess-scheria", TEXTS[0]!, "sess-scheria"),
+      ]),
+    ).toEqual(["Bag of winds", "Bag of winds"]);
+    expect(await r.labeller.label("session:sess-scheria", TEXTS[0]!, "sess-scheria")).toBe(
+      "Bag of winds",
+    );
     // Both runs can start in the same millisecond, so their order is not asserted.
-    expect(r.runs().map((run) => [run.sessionId, run.outcome]).sort()).toEqual([[SESSION, "error"], [SESSION, "success"]]);
+    expect(
+      r
+        .runs()
+        .map((run) => [run.sessionId, run.outcome])
+        .sort(),
+    ).toEqual([
+      [SESSION, "error"],
+      [SESSION, "success"],
+    ]);
   });
 
   test("an activity store that fails to write never costs the pill its label", async () => {
     const throwing = {
-      startSpan: () => { throw new Error("database is locked"); },
-      endSpan: () => { throw new Error("database is locked"); },
-      rollupRun: () => { throw new Error("database is locked"); },
+      startSpan: () => {
+        throw new Error("database is locked");
+      },
+      endSpan: () => {
+        throw new Error("database is locked");
+      },
+      rollupRun: () => {
+        throw new Error("database is locked");
+      },
     } as never;
-    const labeller = createLabeller({ options: { provider: plainOnly, billing: "api" }, activity: { store: throwing } });
+    const labeller = createLabeller({
+      options: { provider: plainOnly, billing: "api" },
+      activity: { store: throwing },
+    });
     expect(await labeller.label("follow-up:a", TEXTS[0]!, SESSION)).toBe("Bag of winds");
   });
 });

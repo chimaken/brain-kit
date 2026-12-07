@@ -11,15 +11,23 @@ import { DesktopPalette } from "../../src/components/layout/desktop-palette.js";
 import { MobileTabBar } from "../../src/components/layout/mobile-tab-bar.js";
 import { FilePanel } from "../../src/components/files/file-panel.js";
 
-let renderer: Root | undefined, ui: BrainUiRoot | undefined, host: HTMLDivElement | undefined, style: HTMLStyleElement | undefined;
+let renderer: Root | undefined,
+  ui: BrainUiRoot | undefined,
+  host: HTMLDivElement | undefined,
+  style: HTMLStyleElement | undefined;
 let viewport: { width: number; height: number }, outer: { width: number; height: number };
 const themeBefore = document.documentElement.dataset.theme;
 const urlBefore = location.href;
 afterEach(async () => {
   await commands.rankTouch("touchCancel", []);
   if (renderer) flushSync(() => renderer!.unmount());
-  ui?.dispose(); host?.remove(); style?.remove();
-  renderer = undefined; ui = undefined; host = undefined; style = undefined;
+  ui?.dispose();
+  host?.remove();
+  style?.remove();
+  renderer = undefined;
+  ui = undefined;
+  host = undefined;
+  style = undefined;
   if (themeBefore === undefined) delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = themeBefore;
   history.replaceState(null, "", urlBefore);
@@ -27,9 +35,16 @@ afterEach(async () => {
   await commands.formViewport(outer.width - 100, outer.height - 120);
 });
 function Scene() {
-  const files = useUIStore(s => s.filePanelOpen);
-  const close = useUIStore(s => s.setFilePanelOpen);
-  return <><SideRail /><DesktopPalette /><MobileTabBar /><FilePanel open={files} onClose={() => close(false)} /></>;
+  const files = useUIStore((s) => s.filePanelOpen);
+  const close = useUIStore((s) => s.setFilePanelOpen);
+  return (
+    <>
+      <SideRail />
+      <DesktopPalette />
+      <MobileTabBar />
+      <FilePanel open={files} onClose={() => close(false)} />
+    </>
+  );
 }
 async function tap(el: HTMLElement) {
   if (inject("railPointer") === "fine") await userEvent.click(el);
@@ -39,7 +54,9 @@ async function tap(el: HTMLElement) {
   }
 }
 declare module "vitest" {
-  interface ProvidedContext { keyboardHintsLive: boolean; }
+  interface ProvidedContext {
+    keyboardHintsLive: boolean;
+  }
 }
 const live = inject("keyboardHintsLive") === true;
 for (const width of live ? [1280] : [320, 600, 1280]) {
@@ -47,18 +64,39 @@ for (const width of live ? [1280] : [320, 600, 1280]) {
     const fine = inject("railPointer") !== "coarse";
     expect(matchMedia("(any-pointer: fine)").matches, "actual pointer premise").toBe(fine);
     viewport = { width: innerWidth, height: innerHeight };
-    outer = await commands.formViewport(width, 800); await page.viewport(width, 800);
+    outer = await commands.formViewport(width, 800);
+    await page.viewport(width, 800);
     document.documentElement.dataset.theme = "light";
-    style = document.createElement("style"); style.textContent = await commands.formConsumerStyles(); document.head.append(style);
-    host = document.createElement("div"); document.body.append(host);
-    ui = createBrainUiRoot({ storage: null, request: async url => {
-      const path = new URL(String(url), location.origin).searchParams.get("path");
-      return Response.json({ path, kind: "markdown", content: "# Return to Ithaca", size: 18 });
-    } });
-    ui.stores.file.setState({ dirCache: { "": [{ name: "return.md", path: "voyage/return.md", type: "file" }, { name: "circe.md", path: "people/circe.md", type: "file" }] } });
+    style = document.createElement("style");
+    style.textContent = await commands.formConsumerStyles();
+    document.head.append(style);
+    host = document.createElement("div");
+    document.body.append(host);
+    ui = createBrainUiRoot({
+      storage: null,
+      request: async (url) => {
+        const path = new URL(String(url), location.origin).searchParams.get("path");
+        return Response.json({ path, kind: "markdown", content: "# Return to Ithaca", size: 18 });
+      },
+    });
+    ui.stores.file.setState({
+      dirCache: {
+        "": [
+          { name: "return.md", path: "voyage/return.md", type: "file" },
+          { name: "circe.md", path: "people/circe.md", type: "file" },
+        ],
+      },
+    });
     renderer = createRoot(host);
-    flushSync(() => renderer!.render(<BrainUiProvider root={ui}><Scene /><Composer value="" onSend={() => {}} /></BrainUiProvider>));
-    const composerHint = host.querySelector<HTMLElement>('[data-composer-hint]')!;
+    flushSync(() =>
+      renderer!.render(
+        <BrainUiProvider root={ui}>
+          <Scene />
+          <Composer value="" onSend={() => {}} />
+        </BrainUiProvider>,
+      ),
+    );
+    const composerHint = host.querySelector<HTMLElement>("[data-composer-hint]")!;
     if (width >= 480) {
       const all = page.getByRole("button", { name: "All commands" });
       await tap(all.element() as HTMLElement);
@@ -69,13 +107,23 @@ for (const width of live ? [1280] : [320, 600, 1280]) {
       expect(el.innerText.includes("⏎"), "palette Enter fallback and footer").toBe(fine);
       expect(el.innerText.includes("⌘4"), "palette explicit destination hint").toBe(fine);
       await page.getByRole("combobox").fill("Graph");
-      expect((page.getByRole("option", { name: "Graph" }).element() as HTMLElement).innerText.includes("⏎"), "selected-row generated fallback").toBe(fine);
+      expect(
+        (page.getByRole("option", { name: "Graph" }).element() as HTMLElement).innerText.includes(
+          "⏎",
+        ),
+        "selected-row generated fallback",
+      ).toBe(fine);
       await page.getByRole("combobox").fill("");
       expect(el.scrollWidth, "picker fits").toBeLessThanOrEqual(el.clientWidth + 1);
-      await page.screenshot({ path: `../../.vitest-attachments/keyboard-hints/${width}-${live ? "live-fine" : inject("railPointer")}-palette.png` });
+      await page.screenshot({
+        path: `../../.vitest-attachments/keyboard-hints/${width}-${live ? "live-fine" : inject("railPointer")}-palette.png`,
+      });
       if (!fine) {
         const close = page.getByRole("button", { name: "Close commands" });
-        expect(close.element().getBoundingClientRect().height, "touch close target").toBeGreaterThanOrEqual(44);
+        expect(
+          close.element().getBoundingClientRect().height,
+          "touch close target",
+        ).toBeGreaterThanOrEqual(44);
         await tap(close.element() as HTMLElement);
         await expect.element(dialog).not.toBeInTheDocument();
         await tap(all.element() as HTMLElement);
@@ -88,7 +136,10 @@ for (const width of live ? [1280] : [320, 600, 1280]) {
     } else {
       await tap(page.getByRole("tab", { name: "Files" }).element() as HTMLElement);
     }
-    expect(composerHint.getBoundingClientRect().height > 0 && composerHint.innerText.includes("⏎"), "composer keys").toBe(fine);
+    expect(
+      composerHint.getBoundingClientRect().height > 0 && composerHint.innerText.includes("⏎"),
+      "composer keys",
+    ).toBe(fine);
     await expect.poll(() => ui!.stores.ui.getState().filePanelOpen).toBe(true);
     // The open panel has started the real lazy tree load (#3285). Awaiting it
     // states the dependency; the wait below does not need it, because
@@ -103,7 +154,9 @@ for (const width of live ? [1280] : [320, 600, 1280]) {
       expect(files.innerText.includes("j / k move"), "single-key instruction footer").toBe(fine);
       (tree.element() as HTMLElement).focus();
       await userEvent.keyboard("j");
-      expect(document.activeElement).toBe(page.getByRole("treeitem", { name: /circe.md/ }).element());
+      expect(document.activeElement).toBe(
+        page.getByRole("treeitem", { name: /circe.md/ }).element(),
+      );
       await userEvent.keyboard("k");
       expect(document.activeElement).toBe(tree.element());
       flushSync(() => ui!.stores.ui.getState().setSingleKeyShortcuts(false));
@@ -112,9 +165,18 @@ for (const width of live ? [1280] : [320, 600, 1280]) {
     }
     if (live) {
       await commands.dictationPointer(true);
-      await expect.poll(() => matchMedia("(any-pointer: fine)").matches, { message: "live native media change" }).toBe(false);
-      await expect.poll(() => host!.innerText.includes("← → fold"), { message: "live Files footer removal" }).toBe(false);
-      expect(composerHint.getBoundingClientRect().height, "live composer legend removes its row").toBe(0);
+      await expect
+        .poll(() => matchMedia("(any-pointer: fine)").matches, {
+          message: "live native media change",
+        })
+        .toBe(false);
+      await expect
+        .poll(() => host!.innerText.includes("← → fold"), { message: "live Files footer removal" })
+        .toBe(false);
+      expect(
+        composerHint.getBoundingClientRect().height,
+        "live composer legend removes its row",
+      ).toBe(0);
       flushSync(() => ui!.stores.ui.getState().setFilePanelOpen(false));
       await userEvent.click(page.getByRole("button", { name: "All commands" }).element());
       const dialog = page.getByRole("dialog", { name: "Command palette" });
@@ -124,13 +186,27 @@ for (const width of live ? [1280] : [320, 600, 1280]) {
       flushSync(() => ui!.stores.ui.getState().setFilePanelOpen(true));
       await expect.element(tree).toBeVisible();
     }
-    await page.screenshot({ path: `../../.vitest-attachments/keyboard-hints/${width}-${live ? "live-coarse" : inject("railPointer")}-files.png` });
+    await page.screenshot({
+      path: `../../.vitest-attachments/keyboard-hints/${width}-${live ? "live-coarse" : inject("railPointer")}-files.png`,
+    });
     // Enter operates the real tree row even when its legend is suppressed.
-    (tree.element() as HTMLElement).focus(); await userEvent.keyboard("{Enter}");
+    (tree.element() as HTMLElement).focus();
+    await userEvent.keyboard("{Enter}");
     await expect.poll(() => ui!.stores.file.getState().currentPath).toBe("voyage/return.md");
     // Standalone embedders need the kit's own explicit-key gate too.
-    flushSync(() => renderer!.render(<KitSideRail expanded items={[{ icon: "files", label: "Ithaca", shortcut: "⌘9" }]} spendPct={null} hint={null} />));
+    flushSync(() =>
+      renderer!.render(
+        <KitSideRail
+          expanded
+          items={[{ icon: "files", label: "Ithaca", shortcut: "⌘9" }]}
+          spendPct={null}
+          hint={null}
+        />,
+      ),
+    );
     expect(host.innerText).toContain("Ithaca");
-    expect(host.innerText.includes("⌘9"), "standalone rail destination key").toBe(live ? false : fine);
+    expect(host.innerText.includes("⌘9"), "standalone rail destination key").toBe(
+      live ? false : fine,
+    );
   });
 }
