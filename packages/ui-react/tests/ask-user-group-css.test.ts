@@ -20,9 +20,16 @@ async function compileUiReactTheme(): Promise<string> {
       // scripts/build-execution.ts writes into dist/: theme.css verbatim, and
       // tokens.css as the token values joined with the component rules.
       if (id === "@schlessera/brain-ui-kit/tokens.css") {
-        return { path: resolve(kitSrc, "tokens.css"), base: kitSrc, content: publishedTokensCss(kitSrc) };
+        return {
+          path: resolve(kitSrc, "tokens.css"),
+          base: kitSrc,
+          content: publishedTokensCss(kitSrc),
+        };
       }
-      const path = id === "@schlessera/brain-ui-kit/theme.css" ? resolve(kitSrc, "theme.css") : Bun.resolveSync(id, base);
+      const path =
+        id === "@schlessera/brain-ui-kit/theme.css"
+          ? resolve(kitSrc, "theme.css")
+          : Bun.resolveSync(id, base);
       return { path, base: resolve(path, ".."), content: readFileSync(path, "utf8") };
     },
   });
@@ -32,9 +39,15 @@ async function compileUiReactTheme(): Promise<string> {
 describe("AskUserGroupCard touch-target rules in ui-react stylesheet (#5159)", () => {
   test("compiled ui-react theme includes the 44 px .bk-ask-group rules from tokens.css", async () => {
     const css = await compileUiReactTheme();
-    expect(css, "GROUP_OPTION_ROW_SELECTOR_PRESENT").toMatch(/\.bk-ask-group\s+\[data-group-option\]\s*>\s*\.bk-row\s*\{[^}]*min-height:\s*44px/);
-    expect(css, "GROUP_OPTION_OVERFLOW_WRAP_PRESENT").toMatch(/\.bk-ask-group\s+\[data-group-option\]\s*>\s*\.bk-row\s*\{[^}]*overflow-wrap:\s*anywhere/);
-    expect(css, "GROUP_FIELD_SELECTOR_PRESENT").toMatch(/\.bk-ask-group\s+\.bk-field\s*\{[^}]*min-height:\s*44px/);
+    expect(css, "GROUP_OPTION_ROW_SELECTOR_PRESENT").toMatch(
+      /\.bk-ask-group\s+\[data-group-option\]\s*>\s*\.bk-row\s*\{[^}]*min-height:\s*44px/,
+    );
+    expect(css, "GROUP_OPTION_OVERFLOW_WRAP_PRESENT").toMatch(
+      /\.bk-ask-group\s+\[data-group-option\]\s*>\s*\.bk-row\s*\{[^}]*overflow-wrap:\s*anywhere/,
+    );
+    expect(css, "GROUP_FIELD_SELECTOR_PRESENT").toMatch(
+      /\.bk-ask-group\s+\.bk-field\s*\{[^}]*min-height:\s*44px/,
+    );
   });
 
   test("packages/ui-kit/src/theme.css does not duplicate the .bk-ask-group rules", () => {

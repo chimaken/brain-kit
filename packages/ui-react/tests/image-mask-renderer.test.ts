@@ -14,7 +14,13 @@ const payload = JSON.stringify({
 });
 
 function call(name: string, extra: Partial<ToolCallView> = {}): ToolCallView {
-  return { id: "m1", name, input: { imagePath: "assets/images/house.png" }, output: payload, ...extra };
+  return {
+    id: "m1",
+    name,
+    input: { imagePath: "assets/images/house.png" },
+    output: payload,
+    ...extra,
+  };
 }
 
 describe("request_image_mask renderer", () => {

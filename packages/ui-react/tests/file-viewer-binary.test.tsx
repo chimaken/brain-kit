@@ -9,7 +9,11 @@ import type { FileContentResponse } from "@schlessera/brain-ui-sdk/protocol";
 
 import { BrainUiProvider } from "../src/root-context.js";
 import { createBrainUiRoot } from "../src/root.js";
-import { BINARY_PREVIEWERS, FileViewerBinary, binaryPreviewerFor } from "../src/components/files/file-viewer-binary.js";
+import {
+  BINARY_PREVIEWERS,
+  FileViewerBinary,
+  binaryPreviewerFor,
+} from "../src/components/files/file-viewer-binary.js";
 import { PdfPreview } from "../src/components/files/pdf-preview.js";
 
 function binary(path: string, mime: string | undefined): FileContentResponse {
@@ -22,7 +26,7 @@ function render(content: FileContentResponse): string {
     return renderToStaticMarkup(
       <BrainUiProvider root={root}>
         <FileViewerBinary content={content} />
-      </BrainUiProvider>
+      </BrainUiProvider>,
     );
   } finally {
     root.dispose();
@@ -72,7 +76,10 @@ describe("the binary viewer", () => {
   });
 
   test("plays audio in a native audio element", () => {
-    for (const [path, mime] of [["memo.mp3", "audio/mpeg"], ["memo.wav", "audio/wav"]] as const) {
+    for (const [path, mime] of [
+      ["memo.mp3", "audio/mpeg"],
+      ["memo.wav", "audio/wav"],
+    ] as const) {
       const html = render(binary(path, mime));
 
       expect(html).toContain(`<audio controls="" preload="metadata" src="${rawUrl(path)}"`);
@@ -82,10 +89,15 @@ describe("the binary viewer", () => {
   });
 
   test("plays video inline in a native video element", () => {
-    for (const [path, mime] of [["clip.mp4", "video/mp4"], ["clip.webm", "video/webm"]] as const) {
+    for (const [path, mime] of [
+      ["clip.mp4", "video/mp4"],
+      ["clip.webm", "video/webm"],
+    ] as const) {
       const html = render(binary(path, mime));
 
-      expect(html).toContain(`<video controls="" playsInline="" preload="metadata" src="${rawUrl(path)}"`);
+      expect(html).toContain(
+        `<video controls="" playsInline="" preload="metadata" src="${rawUrl(path)}"`,
+      );
       expect(html).not.toContain("<audio");
       expect(html).not.toContain("Preview not available");
     }

@@ -50,6 +50,7 @@ test("oxfmtFiles enrolls listed JS/TS from the enabled workspace packages and to
     const workspace = /^packages\/([^/]+)\//.exec(file)?.[1];
     const enrolled = workspace
       ? /^packages\/[^/]+\/src\//.test(file) ||
+        /^packages\/ui-react\/tests\/(?:render\/|[a-l][^/]*$)/.test(file) ||
         (workspace !== "ui-react" && workspace !== "ui-server")
       : /^(?:scripts|tests|experiments|website|evals|template)\//.test(file);
     return (

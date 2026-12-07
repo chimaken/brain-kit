@@ -4,7 +4,10 @@
 // nothing. Mounted on a real root with no host; a Profiler counts the
 // commits. Queries come from `render()`, never `screen` (tests/render/dom.ts
 // says why).
-import { registerOutgoingSnapshotsDom, unregisterOutgoingSnapshotsDom } from "./outgoing-snapshots-dom.js";
+import {
+  registerOutgoingSnapshotsDom,
+  unregisterOutgoingSnapshotsDom,
+} from "./outgoing-snapshots-dom.js";
 
 registerOutgoingSnapshotsDom();
 
@@ -18,10 +21,26 @@ import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import type { ComposerSnapshot } from "../../src/stores/draft-state.js";
 
 const SESSION = "odysseus-leg-0";
-const LIMITS = { maxFiles: 10, maxFileBytes: 25_000_000, maxTotalBytes: 50_000_000, poolBytes: 1_073_741_824 };
+const LIMITS = {
+  maxFiles: 10,
+  maxFileBytes: 25_000_000,
+  maxTotalBytes: 50_000_000,
+  poolBytes: 1_073_741_824,
+};
 /** Edit's subtitle while the composer holds something (`SnapshotBubble`). */
 const WAIT_FOR_EMPTY = "Edit opens when the composer is empty.";
-const TYPED = ["S", "Si", "Sir", "Sire", "Siren", "Sirens", "Sirens ", "Sirens a", "Sirens ah", "Sirens ahead"];
+const TYPED = [
+  "S",
+  "Si",
+  "Sir",
+  "Sire",
+  "Siren",
+  "Sirens",
+  "Sirens ",
+  "Sirens a",
+  "Sirens ah",
+  "Sirens ahead",
+];
 
 const roots: BrainUiRoot[] = [];
 afterEach(() => {
@@ -30,8 +49,9 @@ afterEach(() => {
 });
 afterAll(unregisterOutgoingSnapshotsDom);
 
-const snap = (over: Partial<ComposerSnapshot> & Pick<ComposerSnapshot, "snapshotId" | "requestId" | "state">): ComposerSnapshot =>
-  ({ text: "Row past the Sirens.", files: [], createdAt: 1, ...over });
+const snap = (
+  over: Partial<ComposerSnapshot> & Pick<ComposerSnapshot, "snapshotId" | "requestId" | "state">,
+): ComposerSnapshot => ({ text: "Row past the Sirens.", files: [], createdAt: 1, ...over });
 
 function fixture(): BrainUiRoot {
   const r = createBrainUiRoot({ storage: null, request: async () => Response.json({}) });
@@ -44,10 +64,27 @@ function fixture(): BrainUiRoot {
 
 async function mounted(r: BrainUiRoot) {
   let commits = 0;
-  const view = render(<BrainUiProvider root={r}><Profiler id="snapshots" onRender={() => { commits++; }}><OutgoingSnapshots /></Profiler></BrainUiProvider>);
+  const view = render(
+    <BrainUiProvider root={r}>
+      <Profiler
+        id="snapshots"
+        onRender={() => {
+          commits++;
+        }}
+      >
+        <OutgoingSnapshots />
+      </Profiler>
+    </BrainUiProvider>,
+  );
   await act(async () => {});
   commits = 0;
-  return { view, commits: () => commits, reset: () => { commits = 0; } };
+  return {
+    view,
+    commits: () => commits,
+    reset: () => {
+      commits = 0;
+    },
+  };
 }
 
 function type(r: BrainUiRoot, texts: readonly string[]) {
@@ -87,7 +124,9 @@ describe("the outgoing snapshots while the reader types", () => {
     const r = fixture();
     addSnapshot(r, snap({ snapshotId: "s-back", requestId: "r-back", state: "returned" }));
     const { view, commits, reset } = await mounted(r);
-    const actions = () => view.container.querySelector('[data-outgoing-snapshot="s-back"] [data-snapshot-actions]')!.textContent;
+    const actions = () =>
+      view.container.querySelector('[data-outgoing-snapshot="s-back"] [data-snapshot-actions]')!
+        .textContent;
     expect(actions()).toContain("Edit");
     expect(actions()).not.toContain(WAIT_FOR_EMPTY);
     type(r, TYPED.slice(0, 1));

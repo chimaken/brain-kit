@@ -16,7 +16,9 @@ import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 beforeAll(registerDom);
 afterAll(unregisterDom);
 
-const saved = (["setInterval", "clearInterval"] as const).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)!] as const);
+const saved = (["setInterval", "clearInterval"] as const).map(
+  (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)!] as const,
+);
 const roots: BrainUiRoot[] = [];
 afterEach(() => {
   cleanup();
@@ -30,12 +32,36 @@ const POLL_MS = 500;
 function intervals() {
   const running = new Map<number, () => void>();
   let seq = 0;
-  Object.defineProperty(globalThis, "setInterval", { ...saved[0]![1], value: (run: () => void) => { running.set(++seq, run); return seq; } });
-  Object.defineProperty(globalThis, "clearInterval", { ...saved[1]![1], value: (id: number) => { running.delete(id); } });
-  return { tick: () => { for (const run of [...running.values()]) act(() => run()); } };
+  Object.defineProperty(globalThis, "setInterval", {
+    ...saved[0]![1],
+    value: (run: () => void) => {
+      running.set(++seq, run);
+      return seq;
+    },
+  });
+  Object.defineProperty(globalThis, "clearInterval", {
+    ...saved[1]![1],
+    value: (id: number) => {
+      running.delete(id);
+    },
+  });
+  return {
+    tick: () => {
+      for (const run of [...running.values()]) act(() => run());
+    },
+  };
 }
 
-const WAITING: TurnRevertReceipt = { id: "op-ithaca", sourceTurnId: "turn-raft", journalTurnId: "revert_op-ithaca", action: "revert", state: "waiting", undoAvailable: false, paths: [], error: null };
+const WAITING: TurnRevertReceipt = {
+  id: "op-ithaca",
+  sourceTurnId: "turn-raft",
+  journalTurnId: "revert_op-ithaca",
+  action: "revert",
+  state: "waiting",
+  undoAvailable: false,
+  paths: [],
+  error: null,
+};
 
 function Harness() {
   const revert = useTurnRevert("odysseus-ithaca", "turn-raft", true, true, () => null);
@@ -50,15 +76,35 @@ test("a slow receipt read is never overtaken: one read is out at a time", async 
   Object.assign(root.api, {
     turnRevertPlan: async () => ({ turnId: "turn-raft", action: "revert", paths: [] }),
     turnRevertLatest: async () => ({ receipt: WAITING }),
-    turnRevertReceipt: () => new Promise<TurnRevertReceipt>((resolve) => { reads.push(resolve); }),
+    turnRevertReceipt: () =>
+      new Promise<TurnRevertReceipt>((resolve) => {
+        reads.push(resolve);
+      }),
   });
-  const view = render(<BrainUiProvider root={root}><Harness /></BrainUiProvider>);
-  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-  expect(view.container.querySelector("[data-revert-receipt]")?.getAttribute("data-revert-receipt"), "the waiting receipt is shown").toBe("waiting");
+  const view = render(
+    <BrainUiProvider root={root}>
+      <Harness />
+    </BrainUiProvider>,
+  );
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+  expect(
+    view.container.querySelector("[data-revert-receipt]")?.getAttribute("data-revert-receipt"),
+    "the waiting receipt is shown",
+  ).toBe("waiting");
   for (let i = 0; i < 4; i++) clock.tick();
-  expect(reads, `four ${POLL_MS} ms ticks with the first read still out make one read`).toHaveLength(1);
+  expect(
+    reads,
+    `four ${POLL_MS} ms ticks with the first read still out make one read`,
+  ).toHaveLength(1);
   // The slow read answers with the same state, so the poll's effect is not re-run: the next tick reads again only because the answer released the guard.
-  await act(async () => { reads[0]!({ ...WAITING }); await Promise.resolve(); await Promise.resolve(); });
+  await act(async () => {
+    reads[0]!({ ...WAITING });
+    await Promise.resolve();
+    await Promise.resolve();
+  });
   clock.tick();
   expect(reads, "the answered read releases the guard").toHaveLength(2);
 });

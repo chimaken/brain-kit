@@ -68,11 +68,7 @@ describe("a contract-bound renderer resolves under every backend's name", () => 
   });
 
   test("an unparseable output leaves summary and meta null rather than throwing", () => {
-    const denied = call(
-      "get_current_location",
-      "User denied the geolocation request.",
-      true
-    );
+    const denied = call("get_current_location", "User denied the geolocation request.", true);
     const renderer = resolveToolRenderer(denied, "claude")!;
     expect(renderer.summary?.(denied)).toBeNull();
     expect(renderer.meta?.(denied)).toBeNull();

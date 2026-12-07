@@ -22,7 +22,7 @@ if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register();
 globalThis.fetch = (async () =>
   new Response(
     JSON.stringify({ entries: [], providers: [], backends: {}, slugs: {}, models: [] }),
-    { status: 200, headers: { "content-type": "application/json" } }
+    { status: 200, headers: { "content-type": "application/json" } },
   )) as unknown as typeof fetch;
 class DeadSocket {
   static CONNECTING = 0;
@@ -98,7 +98,7 @@ function measure(messageCount: number, keystrokes: number) {
 
   const mountStart = performance.now();
   const view = render(
-    React.createElement(React.Profiler, { id: "chat", onRender }, React.createElement(ChatPage))
+    React.createElement(React.Profiler, { id: "chat", onRender }, React.createElement(ChatPage)),
   );
   const mountMs = performance.now() - mountStart;
   // useWebSocket's mount effect owns wsStatus, so force "connected" AFTER
@@ -109,9 +109,7 @@ function measure(messageCount: number, keystrokes: number) {
 
   // Other textareas are on the page (the Add panel has one), so select the
   // composer by its auto-grow wrapper.
-  const textarea = view.baseElement.querySelector<HTMLTextAreaElement>(
-    ".composer-grow textarea"
-  );
+  const textarea = view.baseElement.querySelector<HTMLTextAreaElement>(".composer-grow textarea");
   if (!textarea) throw new Error("composer textarea not found");
   if (textarea.disabled) throw new Error("composer is disabled; nothing would be measured");
 
@@ -147,7 +145,7 @@ for (const n of [0, 10, 40, 100, 400]) {
   log(
     `${String(r.messageCount).padStart(8)} | ${r.mountMs.toFixed(1).padStart(8)} | ` +
       `${r.commitMs.toFixed(2).padStart(13)} | ` +
-      `${r.wallMs.toFixed(2).padStart(11)} | ${r.commits.toFixed(2).padStart(11)}`
+      `${r.wallMs.toFixed(2).padStart(11)} | ${r.commits.toFixed(2).padStart(11)}`,
   );
 }
 process.exit(0);
