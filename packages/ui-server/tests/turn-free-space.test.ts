@@ -42,6 +42,31 @@ describe("turn fixture free-space prerequisite", () => {
     expect(paths).toEqual([brainPath]);
   });
 
+  // #4017: a usrquota tmpfs refuses writes at this user's limit while statfs still shows the rest free.
+  const quotaStats = (total: number, available: number, limitBytes: number, usedBytes: number) =>
+    ({ ...stats(total, available), quota: { limitBytes, usedBytes } });
+
+  test("an exhausted per-user quota refuses while statfs shows space, naming the quota", () => {
+    let failure: unknown;
+    try { requireTurnFreeSpace(brainPath, () => quotaStats(16 * GiB, 3 * GiB, 12 * GiB, 12 * GiB)); }
+    catch (error) { failure = error; }
+    expect(failure, "TURN_FLOOR_COUNTS_QUOTA").toBeInstanceOf(TurnFixtureFreeSpaceError);
+    expect(failure).toMatchObject({ availableBytes: 0, requiredBytes: 2 * GiB,
+      quota: { limitBytes: 12 * GiB, usedBytes: 12 * GiB, headroomBytes: 0 } });
+    expect((failure as Error).message).toContain("0 bytes of per-user quota headroom");
+    expect((failure as Error).message).toContain("df does not show it");
+    expect((failure as Error).message).toContain("Point TMPDIR at owned, adequately provisioned storage");
+  });
+
+  test("quota headroom at the floor passes; statfs still binds when it is the smaller", () => {
+    expect(() => requireTurnFreeSpace(brainPath, () => quotaStats(16 * GiB, 3 * GiB, 12 * GiB, 10 * GiB))).not.toThrow();
+    let failure: unknown;
+    try { requireTurnFreeSpace(brainPath, () => quotaStats(16 * GiB, 2 * GiB - 1, 12 * GiB, 0)); }
+    catch (error) { failure = error; }
+    expect(failure).toMatchObject({ availableBytes: 2 * GiB - 1, quota: undefined });
+    expect((failure as Error).message).toContain("more free space");
+  });
+
   test("statfs failure propagates instead of claiming capacity", () => {
     const failure = new Error("Odysseus brain is unavailable");
     expect(() => requireTurnFreeSpace(brainPath, () => { throw failure; })).toThrow(failure);
