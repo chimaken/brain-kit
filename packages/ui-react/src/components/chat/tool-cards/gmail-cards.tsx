@@ -44,7 +44,7 @@ export interface BodyDetail {
  * reads as unavailable and nothing is spliced.
  */
 function settled(message: GmailContentMessagePayload, answer: GmailBodyResult): BodyDetail {
-  if (!answer.ok) return { state: detailErrorState(answer.error.code) };
+  if (!answer.ok) return { state: detailErrorState(answer.error.code, answer.error.reason) };
   const rest = restOfBody(message.untrusted.body_text, answer.body);
   return rest ? { state: "loaded", rest: rest.rest, restTruncated: rest.truncated } : { state: "unavailable" };
 }

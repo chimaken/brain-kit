@@ -6,6 +6,7 @@ import { Surface } from "../primitives/Surface.js";
 import { color, font } from "../tokens.js";
 import { GmailLabels } from "./GmailLabels.js";
 import { StructuredRow } from "./GmailResultList.js";
+import { GRANT_WORDS } from "./GoogleReadAnsweredLine.js";
 import { mailboxLabels, readMailbox, splitMailboxes, splitQuotedTail } from "./mail-text.js";
 import {
   CONTENT_LINE, Field, Flags, MAIL_SOURCE, META, PROVENANCE, STRUCTURED_LINE_ONE, UnreadDot, When, accessibleName, count, fileSize, plural, spoken,
@@ -32,7 +33,10 @@ import {
  *   of this message."). Under it, the rest loads on demand from the
  *   display-only route through the shared detail section (G2), which says
  *   the rest stays out of Brain's reading. A cut body never folds its
- *   quote: what looks like its end is not the message's end.
+ *   quote: what looks like its end is not the message's end. When Google
+ *   asks to approve that read and the chat holds no session grant to answer
+ *   with (`needs-grant`, #5542), the section says how to give one, in the
+ *   read card's own words, and never that Gmail failed or didn't answer.
  * - **Focus**: a control that removes itself — "Show whole message", the
  *   rest's "Show the rest", "Try again" — would drop focus to the page. It
  *   moves to the message body instead (a labelled group, `tabIndex -1`), so
@@ -56,8 +60,12 @@ export interface GmailStructuredMessage extends GmailFlags {
   attachmentCount?: number | null;
 }
 
-/** The on-demand rest of a body the payload cut, as the host's detail route answered. */
-export type GmailDetailState = "idle" | "loading" | "loaded" | "error" | "rate-limited" | "unavailable" | "gone";
+/**
+ * The on-demand rest of a body the payload cut, as the host's detail route
+ * answered. `needs-grant`: Google asked to approve the read and this chat
+ * holds no session grant for reading emails to answer with (#5542).
+ */
+export type GmailDetailState = "idle" | "loading" | "loaded" | "error" | "rate-limited" | "unavailable" | "gone" | "needs-grant";
 
 export interface GmailBodyDetail {
   state: GmailDetailState;
@@ -158,6 +166,13 @@ function Attachments({ items }: { items: readonly GmailAttachment[] }) {
     </ul>
   );
 }
+
+/**
+ * The `needs-grant` notice: the rest shows once this chat holds the session
+ * grant for reading emails, given by the read card's "Allow for this
+ * session". The grant list's and the answered line's words, and no new ones.
+ */
+const GMAIL_GRANT_NOTE = `The rest of this message shows once this chat holds a session grant for ${GRANT_WORDS["gmail.message.get"]}. Choose "Allow for this session" on a Google read card for an email in this chat, then try again.`;
 
 /** What Brain read of a cut body; `total` is `null` when the payload gave no usable length. It never changes when the reader loads the rest. */
 function readLine(shown: number, total: number | null) {
@@ -279,6 +294,7 @@ export function MessageBody({ message }: { message: GmailContentMessage }) {
               reach
               attribute="data-gmail-detail"
               errorStatus={detail.errorStatus}
+              grantNote={GMAIL_GRANT_NOTE}
               resetAt={detail.resetAt}
               resetIn={detail.resetIn}
               onLoad={detail.onLoad}
