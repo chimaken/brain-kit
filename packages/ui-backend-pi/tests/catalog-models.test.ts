@@ -57,10 +57,10 @@ describe("pi builtin catalog", () => {
         const levels =
           vendor === "openai-codex"
             ? expectedLevels[0] === "off"
-              ? ["off", "minimal", ...expectedLevels.slice(1)]
-              : ["minimal", ...expectedLevels]
-            : [...expectedLevels];
-        expect(getSupportedThinkingLevels(resolved!)).toEqual(levels);
+              ? (["off", "minimal", ...expectedLevels.slice(1)] as const)
+              : (["minimal", ...expectedLevels] as const)
+            : expectedLevels;
+        expect(getSupportedThinkingLevels(resolved!)).toEqual([...levels]);
       });
     }
 
