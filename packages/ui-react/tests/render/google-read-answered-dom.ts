@@ -8,6 +8,7 @@
 // host's own calls use Bun's fetch (`nativeFetch`).
 // `unregister` restores whatever registration replaced.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { enterActEnvironment, restoreActEnvironment } from "../act-environment.js";
 
 const native = { Response: globalThis.Response, Request: globalThis.Request, Headers: globalThis.Headers,
   AbortController: globalThis.AbortController, AbortSignal: globalThis.AbortSignal };
@@ -17,11 +18,15 @@ export const nativeFetch = globalThis.fetch;
 export function registerGoogleReadAnsweredDom(): void {
   if (!GlobalRegistrator.isRegistered) GlobalRegistrator.register({ url: "http://localhost/" });
   Object.assign(globalThis, native);
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  enterActEnvironment();
 }
 
 registerGoogleReadAnsweredDom();
 
 export async function unregisterGoogleReadAnsweredDom(): Promise<void> {
-  if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
+  try {
+    if (GlobalRegistrator.isRegistered) await GlobalRegistrator.unregister();
+  } finally {
+    restoreActEnvironment();
+  }
 }

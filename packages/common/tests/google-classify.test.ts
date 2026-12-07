@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  classifyGoogleCall, escalateGoogleEffect, GOOGLE_OPERATIONS, GOOGLE_OPERATION_SPECS,
+  classifyGoogleCall, escalateGoogleEffect, GOOGLE_EFFECT_CLASSES, GOOGLE_OPERATIONS, GOOGLE_OPERATION_SPECS, lowestGoogleEffect,
   type GoogleCallFacts, type GoogleEffectClass,
 } from "@schlessera/brain-common/internal/google-operations";
 
@@ -99,6 +99,23 @@ describe("classifyGoogleCall", () => {
 
   test("every operation in the catalog has a classified row", () => {
     expect(GOOGLE_OPERATIONS.filter(operation => !rows.some(row => row.operation === operation))).toEqual([]);
+  });
+});
+
+describe("lowestGoogleEffect", () => {
+  test("is the lowest class any facts give the input: what the input alone escalates holds, what facts may prove does not (#5519)", () => {
+    // The facts the table uses, a proof for the draft update, and none at all.
+    const factSets = [...rows.map(row => row.facts), draftFacts(), {}];
+    for (const row of rows) {
+      const reached = factSets.map(facts => classifyGoogleCall(row.operation, row.input, facts));
+      const lowest = GOOGLE_EFFECT_CLASSES.find(effect => reached.includes(effect));
+      expect(lowestGoogleEffect(row.operation, row.input), `LOWEST_EFFECT ${row.name}`).toBe(lowest!);
+    }
+  });
+
+  test("a modify adding SPAM is irreversible before anything is read; an unproven draft update may still be reversible", () => {
+    expect(lowestGoogleEffect("gmail.modify", modify({ add_label_ids: ["SPAM"] })), "LOWEST_INPUT_ESCALATION").toBe("irreversible");
+    expect(lowestGoogleEffect("gmail.draft.save", update), "LOWEST_FACTS_MAY_PROVE").toBe("reversible");
   });
 });
 

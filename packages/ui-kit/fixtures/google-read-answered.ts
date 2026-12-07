@@ -8,7 +8,7 @@
 import type { GoogleReadAnsweredEntry } from "../src/google/GoogleReadAnsweredLine.js";
 import type { GoogleReadGrant } from "../src/google/GoogleReadGrantList.js";
 import type { GmailDate } from "../src/google/shared.js";
-import { messageHostile, messageLong, threadRead } from "./google-read-approvals.js";
+import { draftRead, messageHostile, messageLong, messageRead, threadRead } from "./google-read-approvals.js";
 
 const WITH_RESOURCE = ["ALLOW_ONCE", "ALLOW_RESOURCE_ALWAYS", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"];
 const LABELS = ["Allow", "Always allow this thread", "Always allow", "Don't allow"];
@@ -37,6 +37,18 @@ export const searchHits: GoogleReadAnsweredEntry[] = [
   hit("answered-hit-2", "19a1b2c94e7d3302", "Wool for the shroud", "Eurycleia", "11 Jul"),
   hit("answered-hit-3", "19a1a07733bd1c03", "Suitors at supper, a count", "Penelope", "9 Jul"),
 ];
+
+/**
+ * A change's own reads (#5517): an archive's re-preparation reading again the
+ * two messages its first preparation read under the owner's cards, then a
+ * draft save's read-back of the draft it just saved.
+ */
+export const changeReads: GoogleReadAnsweredEntry[] = [
+  { id: "answered-change-1", choice: "ALLOW_ONCE", request: { ...messageRead, sessionGrant: false } },
+  { id: "answered-change-2", choice: "ALLOW_ONCE", request: { ...messageRead, sessionGrant: false, arguments: { messageId: "19a1b97e44c0aa13", messageFormat: "full" },
+    message: "Read the message **The bow of Eurytus** · Telemachus · 11 Jul" } },
+];
+export const draftReadBack: GoogleReadAnsweredEntry = { id: "answered-change-draft", choice: "ALLOW_ONCE", request: { ...draftRead, sessionGrant: false } };
 
 /** A thread read whose dialog runs past three lines. */
 export const answeredLong: GoogleReadAnsweredEntry = { id: "answered-long", request: messageLong, choice: "ALLOW_ONCE" };

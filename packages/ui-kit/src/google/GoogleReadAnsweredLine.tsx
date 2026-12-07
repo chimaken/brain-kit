@@ -14,13 +14,15 @@ import { CAPS, Field, META } from "./shared.js";
  * Google asks before every mail read. While the owner's "Allow for this
  * session" grant holds, the host answers Google's requests for that
  * operation with Allow once, and once a search has run it answers that
- * search's own thread reads the same way. Google's elicitation guide still
+ * search's own thread reads the same way. A change does too, for the reads it
+ * repeats after its card and for its draft's read-back (#5517). Google's elicitation guide still
  * wants every request shown, so each one the host answered is a line here.
  * Presentational only: no store, no fetch, no grouping.
  *
  * - **One line per request, or one for a run of them** from one call
  *   ("Google asked to read 3 threads: allowed for this session"). The line
- *   says what answered: the session grant, or the search the reads belong to.
+ *   says what answered: the session grant, or the search or change the reads
+ *   belong to.
  *   Pass a run only when the records name the same call; a consumer that
  *   cannot tell passes one entry per line.
  * - **Its details are Google's dialog as the payload carries it**, inert as
@@ -28,8 +30,8 @@ import { CAPS, Field, META } from "./shared.js";
  *   or an image stays text, every hidden character drawn as its marker,
  *   three lines then "Show all"), its question, the choices it offered and
  *   the one Brain sent.
- * - **A grant's line ends that grant**: one press, one call. A search's own
- *   reads have no grant to end, so their line has no control.
+ * - **A grant's line ends that grant**: one press, one call. A search's or a
+ *   change's own reads have no grant to end, so their line has no control.
  */
 
 /** One request the host answered without a card. Every string in `request` but `operation`, `tool` and `choices` is untrusted. */
@@ -48,14 +50,14 @@ export interface GoogleReadAnsweredEntry {
  */
 export type GoogleReadGrantState = "live" | "ending" | "ended" | "unknown";
 
-/** What answered the requests: the session's grant for the operation, or the search they belong to. */
-export type GoogleReadAnsweredBy = { kind: "grant"; grant: GoogleReadGrantState } | { kind: "search" };
+/** What answered the requests: the session's grant for the operation, or the search or change they belong to. */
+export type GoogleReadAnsweredBy = { kind: "grant"; grant: GoogleReadGrantState } | { kind: "search" } | { kind: "write" };
 
 export interface GoogleReadAnsweredLineProps {
   /** The answered requests, oldest first: one, or a run that names one call, all for one tool. */
   entries: readonly GoogleReadAnsweredEntry[];
   answeredBy: GoogleReadAnsweredBy;
-  /** Ends the grant that answered. Offered only for a live grant; a search's reads have none. */
+  /** Ends the grant that answered. Offered only for a live grant; a search's or a change's reads have none. */
   onEndGrant?: () => void;
 }
 
@@ -92,7 +94,15 @@ export const GRANT_WORDS: Record<GoogleReadOperation, string> = {
   "gmail.labels.list": "listing your labels",
 };
 
-const ANSWERED_BY = { grant: "allowed for this session", search: "allowed with the search" } as const;
+const ANSWERED_BY = { grant: "allowed for this session", search: "allowed with the search", write: "allowed with the change" } as const;
+
+/** Why Brain answered, when no grant did. */
+const WHY = {
+  search: "Brain answered Allow once for you: these reads belong to a search you allowed.",
+  write: "Brain answered Allow once for you: these reads belong to a change you allowed.",
+} as const;
+
+const ICON = { grant: "repeat", search: "search", write: "edit" } as const;
 
 const row: CSSProperties = { display: "flex", alignItems: "center", gap: 8, minWidth: 0 };
 const dd: CSSProperties = { margin: 0, minWidth: 0, font: `400 11px/1.5 ${font.mono}`, color: color.inkDim };
@@ -191,7 +201,7 @@ export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps) {
           style={{ ...row, flex: 1, gap: 7, minHeight: 44, textAlign: "start", font: `500 12px/1.4 ${font.body}`, color: color.ink, background: "transparent", border: 0, padding: 0, cursor: "pointer" }}
           data-google-answered-toggle=""
         >
-          <Icon icon={p.answeredBy.kind === "search" ? "search" : "repeat"} size={13} color={accent.teal.ink} />
+          <Icon icon={ICON[p.answeredBy.kind]} size={13} color={accent.teal.ink} />
           <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} data-google-answered-summary="">
             {`Google asked to ${askWords(operation, count)}: `}
             <span style={{ fontWeight: 600 }}>{ANSWERED_BY[p.answeredBy.kind]}</span>
@@ -223,7 +233,7 @@ export function GoogleReadAnsweredLine(p: GoogleReadAnsweredLineProps) {
             <p style={{ ...note, color: color.inkDim }} data-google-answered-why="">
               {p.answeredBy.kind === "grant"
                 ? `Brain answered Allow once for you: this chat holds a session grant for ${words}.`
-                : "Brain answered Allow once for you: these reads belong to a search you allowed."}
+                : WHY[p.answeredBy.kind]}
             </p>
             {count === 1 ? (
               <Dialog entry={first} />

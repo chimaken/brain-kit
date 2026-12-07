@@ -546,7 +546,9 @@ export const GOOGLE_READ_ANSWERED_SCHEMA = z.strictObject({
   operation: z.enum(GOOGLE_READ_OPERATIONS),
   tool: GOOGLE_READ_APPROVAL_SCHEMA.shape.tool,
   choice: z.literal("ALLOW_ONCE"),
-  answeredBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("grant"), id: z.string().min(1).max(200) }), z.strictObject({ kind: z.literal("search") })]),
+  // `write`: a write's re-preparation repeating a read it already had answered, or its draft's read-back (#5517).
+  answeredBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("grant"), id: z.string().min(1).max(200) }), z.strictObject({ kind: z.literal("search") }),
+    z.strictObject({ kind: z.literal("write") })]),
   approval: GOOGLE_READ_APPROVAL_SCHEMA,
 });
 /** A session-only chat item, replayed by id, never a provider message. */

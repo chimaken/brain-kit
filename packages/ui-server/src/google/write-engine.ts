@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createKeyedLock, type PermissionDecision, type PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { sameSafetyAdmission } from "@schlessera/brain-ui-sdk/internal";
 import { safetyAdmissionRefusal, type AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/server";
-import { decideGoogleCall, type GoogleCallFacts, type GoogleDecision, type GoogleDecisionFacts, type GoogleError,
+import { decideGoogleCall, decideGoogleCallBeforePreReads, type GoogleCallFacts, type GoogleDecision, type GoogleDecisionFacts, type GoogleError,
   type GooglePolicy } from "@schlessera/brain-common/internal/google-operations";
 
 import { GOOGLE_APPROVAL_CARD_BYTES, GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_WRITE_SUCCESS_SCHEMA, type GoogleMailApproval,
@@ -16,6 +16,7 @@ import { GMAIL_CONFIRMATION_NOT_SHOWN, gmailWriteConfirmation, type GmailModifyP
 import { GooglePreparationError } from "@schlessera/brain-common/internal/google-operations";
 import type { createGoogleAllowances, GoogleAllowanceContext, GoogleAllowanceRow } from "./allowances.js";
 import type { GoogleToolsTurn, GoogleCallAudit } from "./host.js";
+import type { GoogleWriteReads } from "./read-approvals.js";
 import type { createGoogleStateWrites, GoogleDecisionEvent, GoogleInversePrepared, GoogleInverseResult } from "./state-writes.js";
 
 /** A send that may have reached Google: its digest stays pending, so the same input is never sent again. */
@@ -92,9 +93,10 @@ export interface GoogleWriteOptions {
   ledger(): GoogleLedger;
   allowances: ReturnType<typeof createGoogleAllowances>;
   /**
-   * The identity a write runs as, read before any pre-read or card and again
-   * before dispatch. The host's (`GoogleCredential.resolveAccount`) refuses a
-   * connection without the Gmail write scope (#5518).
+   * The identity a write runs as, read before any pre-read or card, again
+   * before the re-preparation after a card, and again before dispatch. The
+   * host's (`GoogleCredential.resolveAccount`) refuses a connection without
+   * the Gmail write scope (#5518).
    */
   resolveAccount(alias: string): Promise<{ ok: true; value: string } | { ok: false; error: GoogleError }>;
   /** Full governance hash, not merely the Google block. */
@@ -211,9 +213,18 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
     try { await work(); }
     catch (cause) { report(`${label} failed: ${String(cause)}`); retryCleanup(label, work); }
   };
+  /**
+   * `reads`: the call's own reads (#5517), which the host's read approvals
+   * answer for the write in its re-preparation and its draft's read-back. The
+   * engine moves it through the call's phases and sets its `beforeRead`, the
+   * fact-free check the host's client runs before each read a preparation
+   * sends (#5519); without it, every read Google asks approval for is the
+   * owner's, and only the checks at the preparations' entries run.
+   */
   const write = async (turn: GoogleToolsTurn, call: WriteCall, operation: Operation,
-    audit: Partial<GoogleCallAudit>): Promise<GoogleToolResult> => {
+    audit: Partial<GoogleCallAudit>, reads?: GoogleWriteReads): Promise<GoogleToolResult> => {
     const refuse = (failure: GoogleError): GoogleToolResult => ({ ok: false, tool: call.tool, error: failure });
+    const phase = (next: GoogleWriteReads["phase"]) => { if (reads) reads.phase = next; };
     // Availability first: an operation without a port refuses before any state, card or Google request.
     const factory = options.preparedWrites?.[operation];
     if (!factory) return refuse(writesUnavailable);
@@ -329,15 +340,35 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
     const preparedKey = (p: PreparedGoogleWrite) => canonical({ operation: p.operation, input: p.input, payload: p.card.payload,
       facts: p.facts, classificationFacts: p.classificationFacts, precondition: p.inverse?.precondition, sendLock: p.sendLock });
     const prepare = async () => {
-      const p = await factory(turn, call, account, io);
+      let p: PreparedGoogleWrite;
+      // A read the fact-free check stopped refuses the call with that check's answer, whatever the factory made of the failed read.
+      try { p = await factory(turn, call, account, io); }
+      catch (cause) { throw reads?.stopped ? new GooglePreparationError(reads.stopped) : cause; }
+      if (reads?.stopped) throw new GooglePreparationError(reads.stopped);
       if (p.operation !== operation || canonical(p.input) !== canonical(call.input) || p.card.operation !== operation) throw new Error("Google prepared operation mismatch");
       return p;
     };
+    /** What refuses this call whatever its pre-reads find (plan §6 step 3, #5519), on routing as it reads now. */
+    const beforePreReads = (routing: GoogleDecisionFacts["routing"]) =>
+      decideGoogleCallBeforePreReads(policy, { operation, input: call.input }, facts(routing));
+    if (reads) {
+      // Before each read a preparation sends, whichever factory sends it: live authority and policy, then posture
+      // and routing as they read now (#5519). The first preparation records its refusal as the entry check does.
+      reads.beforeRead = async () => {
+        let routing: GoogleDecisionFacts["routing"];
+        try { routing = await turn.routing("google") ?? "allowed"; } catch { routing = "recipient_unproven"; }
+        const failure = live();
+        if (failure) return failure;
+        const unread = beforePreReads(routing);
+        if (unread && reads.phase === "prepare") decision = unread;
+        return unread?.error ?? null;
+      };
+    }
     try {
       // Invalidation runs even on a refused call; a later restoration never revives a grant.
       try { await options.allowances.reconcile(allowanceContext()); }
       catch (cause) { storageFailure("session_allowances", "reconcile", cause); }
-      // Ownership and policy availability precede every pre-read.
+      // Ownership and policy availability precede the account and every pre-read.
       decision = decide("recipient_unproven");
       if (decision.outcome === "refused" && decision.step <= 2) return await refused(decision.error);
       let failure = live();
@@ -354,6 +385,12 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
       if (failure) return await refused(failure);
       const draft = "draft_id" in call.input ? call.input.draft_id : undefined;
       if (draft && options.isDraftLocked(account, draft, hostEpoch, now())) return await refused(writeError("draft_locked", "draft_locked"));
+      // Policy denials, posture and routing the pre-reads cannot change refuse before the first Google request.
+      const early = await turn.routing("google");
+      failure = live();
+      if (failure) return await refused(failure);
+      const unread = beforePreReads(early ?? "allowed");
+      if (unread) { decision = unread; return await refused(unread.error); }
       prepared = await prepare();
       const routed = await turn.routing("google");
       failure = live();
@@ -361,6 +398,9 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
       const decidedSafety = ctx.safety();
       decision = decide(routed ?? "allowed");
       if (decision.outcome === "refused") return await refused(decision.error);
+      // A card's re-preparation reads from Google again: routing that refuses those reads refuses before the card.
+      const rereads = decision.outcome === "needs_card" ? beforePreReads(routed ?? "allowed") : null;
+      if (rereads) return await refused(rereads.error);
       card = GOOGLE_MAIL_APPROVAL_SCHEMA.parse({ ...prepared.card, operation, effect: decision.effect, tainted: decision.tainted,
         entities: decision.entities, offers: decision.outcome === "needs_card" ? decision.offers : { allow_always: false, allow_for_session: false } });
       if (decision.outcome === "needs_card") {
@@ -419,6 +459,17 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         // This card's own send lock was released under the account lock.
         // An older save/delete card must still respect another send's lock.
         if (draft && options.isDraftLocked(account, draft, hostEpoch, now())) return await refused(writeError("draft_locked", "draft_locked"));
+        // The connection may have lost the write scope, or changed, while the card was open: read it again before any further read.
+        const rescoped = await options.resolveAccount(alias);
+        if (!rescoped.ok) return await refused(rescoped.error);
+        if (rescoped.value !== account) return await refused(error("account_changed", "The Google account changed; call again for a fresh decision.", "unavailable"));
+        // The re-preparation's reads are Google requests too, on routing as it reads now.
+        const again = await turn.routing("google");
+        failure = live();
+        if (failure) return await refused(failure);
+        const reread = beforePreReads(again ?? "allowed");
+        if (reread) return await refused(reread.error);
+        phase("reprepare");
         const refreshed = await prepare();
         if (preparedKey(refreshed) !== preparedKey(prepared)) return await refused(error("prepared_changed", "The prepared change no longer matches the approved card; call again."));
         prepared = refreshed;
@@ -520,7 +571,8 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
       };
       // No retries. The concrete operation owns the last synchronous check before each request.
       let outcome: Awaited<ReturnType<PreparedGoogleWrite["execute"]>>;
-      try { outcome = await prepared.execute(finalAdmission, hooks); } finally { settled = true; }
+      phase("execute");
+      try { outcome = await prepared.execute(finalAdmission, hooks); } finally { settled = true; phase("settled"); }
       if (finalError && dispatches === 0) return await withdraw(finalError);
       if (!outcome.ok && outcome.notDispatched) {
         dispatched = false;
@@ -571,7 +623,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
           : writeError("outcome_unknown", "dispatch_failed"));
       }
       return await withdraw(ctx.signal.aborted ? cancelled : cause instanceof GooglePreparationError ? cause.error : error("state_unavailable", "Google write preparation or state failed; nothing was sent.", "unavailable"));
-    } finally { releaseAlias?.(); held?.(); }
+    } finally { phase("settled"); releaseAlias?.(); held?.(); }
   };
   return Object.assign(write, { close: () => { closed = true; for (const timer of retries) clearTimeout(timer); retries.clear(); } });
 }
