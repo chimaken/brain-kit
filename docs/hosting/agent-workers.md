@@ -614,7 +614,8 @@ hidden; nothing the brain names is a runtime exception.
 Google credential homes are also hidden: the configured `BRAIN_UI_GOOGLE_HOME`
 and the standalone default `.local/share/brain/google` under the server's
 `HOME`, wherever an existing directory is safe to mask. A separate worker
-identity needs no mask behind an ancestor it cannot search. Every maintenance
+identity needs no mask behind an ancestor it cannot search, on a filesystem
+whose kernel enforces that (see below). Every maintenance
 launch that runs as the server receives exact masks for those homes, including
 behind server-owned `0700` ancestors. This includes synchronous readers,
 credentialed maintenance, and asynchronous maintenance without a separate
@@ -673,9 +674,15 @@ the bind, so the launcher reads the finished mount table
 - A bind whose source the server cannot look at, for any reason but a
   missing source (a directory on the way it may not search, a loop), is
   uncertain, optional or not: another identity might see what it shows. One
-  whose path, as written, holds a home's place or where that home now
-  resolves refuses the launch, whatever mounts follow; one whose path holds
-  no home and lies inside none refuses nothing. A home the server can no
+  whose path holds a home's place or where that home now resolves refuses
+  the launch, whatever mounts follow; one whose path holds no home and lies
+  inside none refuses nothing. Its path is judged as written, and where a
+  symbolic link on it leads as far as the server can follow it: each link up
+  to the first component the server cannot examine is resolved, and the rest
+  taken as written (`partialResolution`,
+  `packages/host-runtime/src/server/worker-private-homes.ts`). A link that
+  leads through a directory the server may not search into a home, or into a
+  place holding one, is refused like the home's own path. A home the server can no
   longer look at (a directory on its path it may not search) is uncertain
   too: every launch with a bind that holds its place refuses, whatever mounts
   follow, the root bind of a full view included, since no mask there
@@ -717,13 +724,53 @@ read is no barrier, and the home's mask is laid.
 
 Mode bits and an ACL say who may search a directory only where the kernel
 enforces them itself. So a directory counts as a barrier only on a
-filesystem whose kernel driver does: ext2, ext3 and ext4, XFS, Btrfs, tmpfs,
-F2FS and overlayfs, known by the type `statfs(2)` reports for the directory
-(`kernelEnforcesPermissions`,
-`packages/host-runtime/src/server/worker-private-homes.ts`). On any other
-filesystem (FUSE, whose daemon may decide instead, NFS, CIFS, 9p, or a type
-the launcher does not know), or where the type cannot be read, the directory
-is no barrier, and the home's mask is laid.
+filesystem whose kernel driver does, known by the type `statfs(2)` reports
+for the directory (`kernelEnforcesPermissions`,
+`packages/host-runtime/src/server/worker-private-homes.ts`):
+
+- ext2, ext3 and ext4, XFS, Btrfs, tmpfs, F2FS and overlayfs;
+- ZFS, whose type OpenZFS defines outside the kernel's own list;
+- a FUSE mount whose super options, as the process's mount table
+  (`/proc/self/mountinfo`) lists them for the nearest mount at or above the
+  directory, include `default_permissions`: the kernel then checks mode bits
+  itself before the daemon sees a request.
+
+Any other directory that the mode bits and ACL say the identity cannot
+search is unverified: on FUSE without `default_permissions` (whose daemon
+decides), NFS, CIFS, 9p or a type the launcher does not know, or where the
+type or a FUSE mount's options cannot be read, the identity may or may not
+pass it. bubblewrap itself runs as the separate identity, since the identity
+helper drops to it before starting bubblewrap, and lays each mask through
+the directories the bind shows, an unverified one included. So no mask
+behind it is known to be layable, and without one a worker might reach the
+home. A launch whose bind holds a home behind an unverified directory, with
+no later mount over the home's place, therefore refuses
+(`unverified_barrier`) instead of handing bubblewrap a mask it may not be
+able to lay. Its cause names the setting, or the bind's role, and the home,
+never a path, and is recorded as every other refusal here is. Only launches
+whose binds hold that home refuse, and every launch is checked again.
+
+Boot judges a home by the same rule (`reachable`,
+`packages/ui-server/src/google/home.ts`). It leaves a home unmasked behind a
+directory the identity cannot search only where that directory is credited.
+Behind an unverified one it masks the home, and the launcher widens that mask
+to the directory (`workerMaskCover`,
+`packages/host-runtime/src/server/worker-launcher.ts`), where the identity
+can lay it, so the root bind of a full view keeps launching. Where that wider
+mask would hold the brain or a directory workers must see, boot lays none,
+and every launch whose bind holds the home, the root bind of a full view
+included, refuses as above. A home boot left unmasked behind a credited
+directory fails its check (`home_moved`) once that directory is no longer
+credited, as launches that hold it refuse, until the server restarts.
+
+To clear an `unverified_barrier` refusal, an owner can:
+
+- keep the home on a credited filesystem, or mount the FUSE filesystem with
+  `default_permissions`;
+- move the home, or the path the named setting points at, apart from each
+  other;
+- or, where boot could lay no mask, move the home out of the directory that
+  also holds the brain or what workers need, and restart the server.
 
 A helper is therefore refused only for the backend that binds it: an agent
 worker binds the exec wrapper, a pi worker the exec killer

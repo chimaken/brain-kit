@@ -532,6 +532,51 @@ describe("a bind or a home the server cannot look at (#5589)", () => {
     uncertainBind(f, loop, "ELOOP", "LOOPING");
   });
 
+  /**
+   * #5589 review F1: a bind through a symbolic link the server cannot follow
+   * all the way. Its path as written holds no home, but where the link leads,
+   * as far as the server can follow it, does: `alias` leads into a vault
+   * inside a keep the server can no longer search, holding a second home, and
+   * `detour` passes that keep and comes back to the first home's vault. Each
+   * is judged where it leads too, every bind option alike; `inward` leads
+   * inside a home; `aside` leads into the keep but near no home, and plans.
+   */
+  (NO_EACCES ? test.skip : test)(`a bind through a link the server cannot follow all the way is judged where the link leads, as far as the server can follow it${EACCES_NOTE}`, () => {
+    const f = layout();
+    const STANDALONE = "the standalone `brain google` home under the server's HOME";
+    const keep = join(f.root, "keep"), sealed = join(keep, "vault", "google-home");
+    mkdirSync(sealed, { recursive: true, mode: 0o700 }); mkdirSync(join(keep, "elsewhere"));
+    const alias = join(f.root, "alias"), detour = join(f.root, "detour"), inward = join(f.root, "inward"), aside = join(f.root, "aside");
+    symlinkSync("keep/vault", alias); symlinkSync("keep/../vault", detour);
+    symlinkSync("keep/../vault/google-home/token.enc", inward); symlinkSync("keep/elsewhere", aside);
+    cleanups.push(registerWorkerPrivateHomes(f.brain, { homes: [{ path: f.home, name: CONFIGURED }, { path: sealed, name: STANDALONE }],
+      settings: [{ setting: "BRAIN_UI_EXEC_WRAPPER", path: alias }] }));
+    // The controls: while the server can follow them, each link is judged where it leads.
+    expect(outcome(f, ["--ro-bind", alias, "/ithaca"]), "LINKED_BIND_FOLLOWED_ALL_THE_WAY_MASKED_CONTROL: alias").toEqual(HOME_MASK);
+    expect(outcome(f, ["--ro-bind", detour, "/ithaca"]), "LINKED_BIND_FOLLOWED_ALL_THE_WAY_MASKED_CONTROL: detour").toEqual(HOME_MASK);
+    chmodSync(keep, 0o000);
+    cleanups.push(() => chmodSync(keep, 0o755));
+    for (const link of [alias, detour, inward, aside])
+      expect(statCode(link), `LINKED_BIND_STAT_FAILS_WITH_EACCES_PREREQUISITE: ${relative(f.root, link)}`).toBe("EACCES");
+    for (const option of [...BINDS, "--dev-bind"]) {
+      for (const link of [alias, detour]) {
+        expect(outcome(f, [option, link, "/ithaca"]), `PARTIAL_RESOLUTION_HOLDING_A_HOME_REFUSED: ${relative(f.root, link)} ${option}`).toBe("refused: uncertain");
+        expect(outcome(f, [option, link, "/ithaca", "--tmpfs", "/ithaca/google-home"]), `PARTIAL_RESOLUTION_REFUSED_WHATEVER_MOUNTS_FOLLOW: ${relative(f.root, link)} ${option}`).toBe("refused: uncertain");
+      }
+      expect(outcome(f, [option, inward, "/ithaca"]), `PARTIAL_RESOLUTION_INSIDE_A_HOME_REFUSED: ${option}`).toBe("refused: is");
+      // The control: a link that leads into the keep, near no home, refuses nothing.
+      expect(outcome(f, [option, aside, "/ithaca"]), `UNRELATED_PARTIAL_RESOLUTION_PLANNED_CONTROL: ${option}`).toEqual([]);
+    }
+    const refused = (source: string) => { try { privateHomeMasks(f.brain, ["--ro-bind", source, "/ithaca"]); return ""; } catch (error) { return (error as Error).message; } };
+    // A setting names the link it points at; any other bind names its role.
+    expect(refused(alias), "PARTIAL_RESOLUTION_REFUSAL_NAMES_THE_SETTING_AND_THE_HOME").toContain(`BRAIN_UI_EXEC_WRAPPER holds ${STANDALONE}, and the server could not look at that path or at the home`);
+    expect(refused(detour), "PARTIAL_RESOLUTION_REFUSAL_NAMES_THE_ROLE_AND_THE_HOME").toContain(`A path this worker binds ${UNCERTAIN}`);
+    for (const link of [alias, detour]) {
+      expect(refused(link), `PARTIAL_RESOLUTION_REFUSAL_NEVER_NAMES_A_PATH: ${relative(f.root, link)}`).not.toContain(f.root);
+      expect(workerPrivateHomeRefusal(f.brain, refused(link)), `PARTIAL_RESOLUTION_REFUSAL_RECOGNIZED: ${relative(f.root, link)}`).not.toBeUndefined();
+    }
+  });
+
   (NO_EACCES ? test.skip : test)(`a home the server can no longer look at refuses every launch with a bind that holds its place, whatever mounts follow, and plans again once the server can look${EACCES_NOTE}`, () => {
     const f = layout();
     register(f);
@@ -621,23 +666,32 @@ describe("a separate worker identity and a home it cannot reach (#5565)", () => 
    * the keep this test made is another user's. `workerUid` is the uid a probe
    * verified for the identity, or none. An ACL here may name only the mapped
    * uid and gid, so a grant to the identity's own uid names the mapped uid as
-   * that uid.
+   * that uid. `filesystem` declares each directory's `statfs(2)` type and
+   * `mountinfo` the mount table, as the launcher reads them; `masks` is the
+   * masks the plan adds, or `refused: <reason>`.
    */
-  function keepMasks(acl: Acl | undefined, options: { foreign?: boolean; workerUid?: number; mode?: number; filesystem?: (path: string, keep: string) => number }) {
+  function keepMasks(acl: Acl | undefined, options: { foreign?: boolean; workerUid?: number; mode?: number; keepName?: string;
+    filesystem?: (path: string, keep: string) => number; mountinfo?: (keep: string) => string }) {
     const f = layout();
-    const keep = join(f.root, "keep"), home = join(keep, "shelf", "google-home");
+    const keep = join(f.root, options.keepName ?? "keep"), home = join(keep, "shelf", "google-home");
     mkdirSync(home, { recursive: true }); chmodSync(keep, options.mode ?? 0o710);
     expect(acl ? setAcl(keep, acl) : 0, "KEEP_ACL_SET").toBe(0);
     cleanups.push(registerWorkerPrivateHomes(f.brain, { homes: [{ path: home, name: CONFIGURED }] }));
     const { getuid, getgid } = process;
     if (options.foreign) process.getuid = () => 4242;
     process.getgid = () => 4243;
-    const filesystem = options.filesystem;
+    const { filesystem, mountinfo } = options;
+    let masks: string[] | string, message: string | undefined;
     try {
-      return { mode: lstatSync(keep).mode & 0o7777, masks: privateHomeMasks(f.brain, ["--ro-bind", keep, "/ithaca"],
+      masks = privateHomeMasks(f.brain, ["--ro-bind", keep, "/ithaca"],
         { separateIdentity: true, ...(options.workerUid === undefined ? {} : { workerUid: options.workerUid }),
-          ...(filesystem ? { statfs: (path: string) => ({ type: filesystem(path, keep) }) } : {}) }) };
+          ...(filesystem ? { statfs: (path: string) => ({ type: filesystem(path, keep) }) } : {}),
+          ...(mountinfo ? { mountinfo: () => mountinfo(keep) } : {}) });
+    } catch (error) {
+      masks = error instanceof WorkerPrivateHomeError ? `refused: ${error.reason}` : String(error);
+      message = (error as Error).message;
     } finally { process.getuid = getuid; process.getgid = getgid; }
+    return { mode: lstatSync(keep).mode & 0o7777, masks, message, brain: f.brain, root: f.root };
   }
   const KEEP_HOME_MASK = ["--tmpfs", "/ithaca/shelf/google-home", "--remount-ro", "/ithaca/shelf/google-home"];
   const ACL_NOTE = NO_ACL ? ` (ACL case skipped: ${NO_ACL})` : "";
@@ -678,30 +732,69 @@ describe("a separate worker identity and a home it cannot reach (#5565)", () => 
   });
 
   /**
-   * `statfs(2)` magic numbers (`f_type`), as the man page lists them from the
-   * kernel's `include/uapi/linux/magic.h`: the filesystems whose kernel driver
-   * enforces POSIX mode bits and access ACLs itself, and others it does not.
+   * `statfs(2)` magic numbers (`f_type`): the filesystems whose kernel driver
+   * enforces POSIX mode bits and access ACLs itself, as the man page lists them
+   * from the kernel's `include/uapi/linux/magic.h`, and ZFS, whose
+   * `ZFS_SUPER_MAGIC` OpenZFS defines out of tree; and others whose driver
+   * does not, FUSE among them unless its mount has `default_permissions`.
    */
-  const POSIX_FILESYSTEMS = { ext4: 0xef53, xfs: 0x58465342, btrfs: 0x9123683e, tmpfs: 0x01021994, f2fs: 0xf2f52010, overlayfs: 0x794c7630 };
-  const OTHER_FILESYSTEMS = { fuse: 0x65735546, nfs: 0x6969, cifs: 0xff534d42, smb2: 0xfe534d42, v9fs: 0x01021997, unknown: 0x0d15ea5e };
+  const POSIX_FILESYSTEMS = { ext4: 0xef53, xfs: 0x58465342, btrfs: 0x9123683e, tmpfs: 0x01021994, f2fs: 0xf2f52010, overlayfs: 0x794c7630, zfs: 0x2fc12fc1 };
+  const FUSE = 0x65735546;
+  const OTHER_FILESYSTEMS = { fuse: FUSE, nfs: 0x6969, cifs: 0xff534d42, smb2: 0xfe534d42, v9fs: 0x01021997, unknown: 0x0d15ea5e };
+  const UNVERIFIED = `holds ${CONFIGURED}, behind a directory the worker identity may not search, on a filesystem the server cannot verify enforces that`;
 
-  test("a keep counts as a barrier only on a filesystem whose kernel enforces POSIX mode bits and ACLs; anywhere else, or where that cannot be read, the home's mask is laid (#5589)", () => {
+  test("a keep counts as a barrier only on a filesystem whose kernel enforces its mode bits and ACLs; anywhere else, or where that cannot be read, the identity that lays the home's mask may not pass it, so the launch refuses (#5589 review F2)", () => {
     for (const [kind, options] of [["server-owned", { workerUid: MAPPED_UID }], ["foreign", { foreign: true, workerUid: OTHER_UID }]] as const) {
       for (const [name, type] of Object.entries(POSIX_FILESYSTEMS))
-        expect(keepMasks(undefined, { ...options, filesystem: () => type }).masks, `KEEP_ON_A_POSIX_FILESYSTEM_IS_A_BARRIER_CONTROL: ${kind} ${name}`).toEqual([]);
+        expect(keepMasks(undefined, { ...options, filesystem: () => type }).masks, `KEEP_ON_A_CREDITED_FILESYSTEM_IS_A_BARRIER: ${kind} ${name}`).toEqual([]);
       for (const [name, type] of Object.entries(OTHER_FILESYSTEMS)) {
-        expect(keepMasks(undefined, { ...options, filesystem: () => type }).masks, `KEEP_ON_A_FILESYSTEM_NOT_KNOWN_POSIX_KEEPS_THE_MASK: ${kind} ${name}`).toEqual(KEEP_HOME_MASK);
+        // The worker identity lays the mask itself, through the keep: never a mask bubblewrap may be unable to install.
+        expect(keepMasks(undefined, { ...options, filesystem: () => type }).masks, `KEEP_ON_AN_UNCREDITED_FILESYSTEM_REFUSES_THE_LAUNCH: ${kind} ${name}`).toBe("refused: unverified_barrier");
         // Without a group-class search bit no ACL is read, but the mode bits still assume the kernel enforces them.
-        expect(keepMasks(undefined, { ...options, mode: 0o700, filesystem: () => type }).masks, `KEEP_WITHOUT_A_GROUP_SEARCH_BIT_NOT_KNOWN_POSIX_KEEPS_THE_MASK: ${kind} ${name}`).toEqual(KEEP_HOME_MASK);
+        expect(keepMasks(undefined, { ...options, mode: 0o700, filesystem: () => type }).masks, `KEEP_WITHOUT_A_GROUP_SEARCH_BIT_ON_AN_UNCREDITED_FILESYSTEM_REFUSES: ${kind} ${name}`).toBe("refused: unverified_barrier");
+        // The control: a keep the identity may search, on the same filesystem, is no barrier, and the identity lays the mask through it.
+        expect(keepMasks(undefined, { ...options, mode: 0o711, filesystem: () => type }).masks, `PASSABLE_KEEP_ON_AN_UNCREDITED_FILESYSTEM_MASKED_CONTROL: ${kind} ${name}`).toEqual(KEEP_HOME_MASK);
       }
       expect(keepMasks(undefined, { ...options, mode: 0o700, filesystem: () => POSIX_FILESYSTEMS.ext4 }).masks, `KEEP_WITHOUT_A_GROUP_SEARCH_BIT_ON_A_POSIX_FILESYSTEM_IS_A_BARRIER_CONTROL: ${kind}`).toEqual([]);
       const unreadable = () => { throw Object.assign(new Error("EIO: i/o error, statfs"), { code: "EIO" }); };
-      expect(keepMasks(undefined, { ...options, filesystem: unreadable }).masks, `KEEP_WHOSE_FILESYSTEM_CANNOT_BE_READ_KEEPS_THE_MASK: ${kind}`).toEqual(KEEP_HOME_MASK);
+      expect(keepMasks(undefined, { ...options, filesystem: unreadable }).masks, `KEEP_WHOSE_FILESYSTEM_CANNOT_BE_READ_REFUSES: ${kind}`).toBe("refused: unverified_barrier");
       // The keep's own filesystem decides: the directory the identity cannot search.
       const fuseAt = (at: "keep" | "below") => (path: string, keep: string) => (path === keep) === (at === "keep") ? OTHER_FILESYSTEMS.fuse : POSIX_FILESYSTEMS.ext4;
-      expect(keepMasks(undefined, { ...options, filesystem: fuseAt("keep") }).masks, `KEEP_ITSELF_NOT_KNOWN_POSIX_KEEPS_THE_MASK: ${kind}`).toEqual(KEEP_HOME_MASK);
+      expect(keepMasks(undefined, { ...options, filesystem: fuseAt("keep") }).masks, `KEEP_ITSELF_UNCREDITED_REFUSES: ${kind}`).toBe("refused: unverified_barrier");
       expect(keepMasks(undefined, { ...options, filesystem: fuseAt("below") }).masks, `ONLY_THE_KEEPS_OWN_FILESYSTEM_DECIDES_CONTROL: ${kind}`).toEqual([]);
     }
+    const refused = keepMasks(undefined, { workerUid: MAPPED_UID, filesystem: () => FUSE });
+    expect(refused.message, "UNVERIFIED_BARRIER_REFUSAL_NAMES_THE_ROLE_AND_THE_HOME").toContain(`A path this worker binds ${UNVERIFIED}`);
+    expect(refused.message, "UNVERIFIED_BARRIER_REFUSAL_NEVER_NAMES_A_PATH").not.toContain(refused.root);
+    expect(workerPrivateHomeRefusal(refused.brain, refused.message ?? ""), "UNVERIFIED_BARRIER_REFUSAL_RECOGNIZED").toEqual({ subject: "A path this worker binds", home: CONFIGURED });
+  });
+
+  /** A mount-table line as `/proc/self/mountinfo` writes one: the mount point escaped, then the filesystem's type and its super options. */
+  const mountLine = (point: string, superOptions: string, fstype = "fuse.odysseus", mountOptions = "rw,nosuid,nodev,relatime") =>
+    `101 29 0:77 / ${point.replace(/[\\ \t\n]/g, (c) => `\\${c.charCodeAt(0).toString(8).padStart(3, "0")}`)} ${mountOptions} shared:9 - ${fstype} odysseus ${superOptions}`;
+  const ROOT_LINE = "29 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw";
+
+  test("a FUSE keep counts as a barrier only where the mount it lies on, as the mount table shows it, has default_permissions: the kernel then checks mode bits itself (#5589 review F2)", () => {
+    const fuse = { workerUid: MAPPED_UID, filesystem: () => FUSE };
+    const table = (lines: (keep: string) => string[]) => ({ ...fuse, mountinfo: (keep: string) => [ROOT_LINE, ...lines(keep)].join("\n") });
+    for (const [label, lines, options] of [
+      ["FUSE_KEEP_WITH_DEFAULT_PERMISSIONS_IS_A_BARRIER", (keep: string) => [mountLine(keep, "rw,user_id=0,group_id=0,default_permissions,allow_other")], {}],
+      ["FUSE_MOUNT_ABOVE_THE_KEEP_WITH_DEFAULT_PERMISSIONS_IS_A_BARRIER", (keep: string) => [mountLine(dirname(keep), "rw,default_permissions")], {}],
+      ["FUSEBLK_KEEP_WITH_DEFAULT_PERMISSIONS_IS_A_BARRIER", (keep: string) => [mountLine(keep, "rw,default_permissions", "fuseblk")], {}],
+      ["FUSE_KEEP_WITH_AN_ESCAPED_MOUNT_POINT_IS_A_BARRIER", (keep: string) => [mountLine(keep, "rw,default_permissions")], { keepName: "odysseus keep" }],
+      // Mounted over one another, the later mount is the one on top.
+      ["FUSE_KEEP_WITH_IT_ON_THE_TOP_MOUNT_IS_A_BARRIER", (keep: string) => [mountLine(keep, "rw"), mountLine(keep, "rw,default_permissions")], {}],
+    ] as const) expect(keepMasks(undefined, { ...table(lines), ...options }).masks, label).toEqual([]);
+    for (const [label, lines] of [
+      ["FUSE_KEEP_WITHOUT_DEFAULT_PERMISSIONS_REFUSES", (keep: string) => [mountLine(keep, "rw,user_id=0,group_id=0,allow_other")]],
+      ["FUSE_KEEP_WITH_IT_ONLY_AMONG_ITS_MOUNT_OPTIONS_REFUSES", (keep: string) => [mountLine(keep, "rw", "fuse.odysseus", "rw,default_permissions")]],
+      ["FUSE_KEEP_WHOSE_MOUNT_IS_NOT_LISTED_REFUSES", (keep: string) => [mountLine(join(dirname(keep), "brain"), "rw,default_permissions")]],
+      ["FUSE_KEEP_WHOSE_LISTED_MOUNT_IS_NOT_FUSE_REFUSES", (keep: string) => [mountLine(keep, "rw,default_permissions", "ext4")]],
+      ["FUSE_KEEP_WITHOUT_IT_ON_THE_TOP_MOUNT_REFUSES", (keep: string) => [mountLine(keep, "rw,default_permissions"), mountLine(keep, "rw")]],
+      ["FUSE_KEEP_WHOSE_NEAREST_MOUNT_LACKS_IT_REFUSES", (keep: string) => [mountLine(dirname(keep), "rw,default_permissions"), mountLine(keep, "rw")]],
+    ] as const) expect(keepMasks(undefined, table(lines)).masks, label).toBe("refused: unverified_barrier");
+    const unreadable = () => { throw Object.assign(new Error("EACCES: permission denied, open '/proc/self/mountinfo'"), { code: "EACCES" }); };
+    expect(keepMasks(undefined, { ...fuse, mountinfo: unreadable }).masks, "FUSE_KEEP_WHOSE_MOUNT_TABLE_CANNOT_BE_READ_REFUSES").toBe("refused: unverified_barrier");
   });
 
   // Otherwise nothing proves the worker cannot pass another user's keep, and the home's mask is laid.
