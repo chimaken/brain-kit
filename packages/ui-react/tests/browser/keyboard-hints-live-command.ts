@@ -91,6 +91,12 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
     void timedClose.catch(() => {});
   }, timeout).unref();
   const pageErrors: Error[] = [];
+  const assertNoPageErrors = () =>
+    assert.deepEqual(
+      pageErrors.map((error) => error.message),
+      [],
+      "uncaught errors in the live page",
+    );
   try {
     await context.addInitScript({
       content: `window.keyboardHintsWorkerBoundary = (${installWorkerBoundary.toString()})(window);`,
@@ -235,24 +241,34 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
       const standalone = await page.locator("#scene").innerText();
       assert.match(standalone, /Ithaca/);
       assert.doesNotMatch(standalone, /⌘9/);
+      await page.evaluate(() =>
+        window.keyboardHintsWorkerBoundary.assert("after keyboard hints case"),
+      );
+      assertNoPageErrors();
+    } catch (error) {
+      if (!timedClose && !page.isClosed()) {
+        await page
+          .screenshot({ path: "../../.vitest-attachments/keyboard-hints/1280-live-failure.png" })
+          .catch((captureError) =>
+            console.error("Could not capture the live keyboard hints failure", captureError),
+          );
+      }
+      throw error;
     } finally {
       if (!timedClose) {
-        await page.evaluate(() => {
-          const boundary = window.keyboardHintsWorkerBoundary;
-          try {
-            boundary.assert("after keyboard hints case");
-          } finally {
+        try {
+          await page.evaluate(() => window.keyboardHintsFixture?.dispose());
+        } finally {
+          // A separate browser task observes microtasks queued by the app's teardown.
+          await page.evaluate(() => {
+            const boundary = window.keyboardHintsWorkerBoundary;
             try {
-              window.keyboardHintsFixture?.dispose();
+              boundary.assert("after keyboard hints fixture cleanup");
             } finally {
-              try {
-                boundary.assert("after keyboard hints fixture cleanup");
-              } finally {
-                boundary.restore();
-              }
+              boundary.restore();
             }
-          }
-        });
+          });
+        }
         assert.deepEqual(
           await page.evaluate(designFontInputs),
           fontInputs,
@@ -265,11 +281,7 @@ export const keyboardHintsLive: BrowserCommand<[PaintedFont[][]], void> = async 
     await (timedClose ?? context.close());
   }
   assert.ok(!timedClose, timeoutReason);
-  assert.deepEqual(
-    pageErrors.map((error) => error.message),
-    [],
-    "uncaught errors in the live page",
-  );
+  assertNoPageErrors();
 };
 
 declare module "vitest/browser" {
