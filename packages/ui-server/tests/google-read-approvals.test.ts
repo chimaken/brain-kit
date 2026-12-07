@@ -21,7 +21,7 @@ import { Hono } from "hono";
 import type { AppEnv } from "../src/app-env.js";
 import { createGoogleReadApprovals } from "../src/google/read-approvals.js";
 import { createGoogleReadGrantRoutes } from "../src/routes/google-read-grants.js";
-import { HALL, HALL_REPLY, SWINE, ithacaMail } from "./fixtures/google-host-fixture.js";
+import { HALL, HALL_REPLY, SWINE, TRAINING_CONFIRMED, ithacaMail } from "./fixtures/google-host-fixture.js";
 
 const dispose: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const close of dispose.splice(0).reverse()) await close(); });
@@ -67,7 +67,7 @@ function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefi
     return n % 2 === 0 ? { result: dialog ?? prompt(CHOICES, LABELS) } : response;
   } }); dispose.push(() => fake.stop());
   const status = async () => { state.onStatus?.(); return structuredClone(state.status); };
-  const host = () => createGoogleToolsHost({ credential: { status, accessToken: async () => "loom", onInvalidToken: async () => false },
+  const host = () => createGoogleToolsHost({ training: TRAINING_CONFIRMED, credential: { status, accessToken: async () => "loom", onInvalidToken: async () => false },
     fetch: fake.fetch, principal: () => state.owner ? "owner" : "none", now: () => state.now, audit: (_scope, event) => { audits.push(event); }, report: message => { reports.push(message); },
     untrusted: async () => { if (state.taintFails) throw new Error("The taint ledger is full."); },
     // Without the record (#5268): a host with no chat state to keep names in, so nothing can name a later read's mail.

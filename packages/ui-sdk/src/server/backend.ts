@@ -1316,8 +1316,11 @@ export function assertTurnPosture(
   }
 }
 
-/** Host construction type for a Google read card; mail writes may extend the payload later. */
+/**
+ * Host construction type for a Google card: Google's read approval, or the
+ * owner's training warning (#5127); mail writes may extend the payload later.
+ */
 export type GooglePermissionRequest = Omit<PermissionRequest, "kind" | "input"> & {
   kind: "google";
-  input: import("../tool-contracts/google.js").GoogleReadApproval;
+  input: import("../tool-contracts/google.js").GooglePermissionInput;
 };

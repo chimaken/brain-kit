@@ -120,6 +120,7 @@ import * as gmMessage from "../../stories/google/GmailMessage.stories.js";
 import * as gReadApproval from "../../stories/google/GoogleReadApprovalCard.stories.js";
 import * as gReadAnswered from "../../stories/google/GoogleReadAnsweredLine.stories.js";
 import * as gReadGrants from "../../stories/google/GoogleReadGrantList.stories.js";
+import * as gTraining from "../../stories/google/GoogleTrainingWarningCard.stories.js";
 import * as commandPalette from "../../stories/desktop/CommandPalette.stories.js";
 import * as sideRail from "../../stories/desktop/SideRail.stories.js";
 import * as iconButton from "../../stories/primitives/IconButton.stories.js";
@@ -751,6 +752,18 @@ const GOOGLE_READ_ANSWERED: [story: unknown, name: string, width: 320 | 760 | 12
   [gReadGrants.Empty, "google-read-grants-empty", 760, 200],
   [gReadGrants.EmptyNarrow, "google-read-grants-empty-phone", 320, 200],
 ];
+// Brain's training warning (#5127), on the same matrix: the pending card for a
+// known provider on a subscription and an unknown gateway with a long address,
+// and the answered line for each answer. These catch a fact row that lost its
+// caption, an address that escaped at 320px or a line that grew a second row.
+const GOOGLE_TRAINING: [story: unknown, name: string, width: 320 | 760 | 1280, height: number][] = [
+  [gTraining.Subscription, "google-training-subscription", 760, 520],
+  [gTraining.SubscriptionNarrow, "google-training-subscription-phone", 320, 700],
+  [gTraining.UnknownGatewayNarrow, "google-training-gateway-phone", 320, 760],
+  [gTraining.Confirmed, "google-training-confirmed", 760, 120],
+  [gTraining.NotSentNarrow, "google-training-not-sent-phone", 320, 120],
+  [gTraining.ConfirmedOpenNarrow, "google-training-confirmed-open-phone", 320, 760],
+];
 /** Like `inViewport`, with the outer window grown to fit, so a tall card is captured at 1:1 rather than scaled down. */
 async function inTallViewport(width: number, height: number, body: () => Promise<void>) {
   const frameBefore = { width: window.innerWidth, height: window.innerHeight };
@@ -765,7 +778,7 @@ async function inTallViewport(width: number, height: number, body: () => Promise
   expectFullScale();
 }
 for (const light of [false, true]) {
-  for (const [story, name, width, height] of [...GITHUB, ...GMAIL, ...GOOGLE_READ, ...GOOGLE_READ_ANSWERED]) {
+  for (const [story, name, width, height] of [...GITHUB, ...GMAIL, ...GOOGLE_READ, ...GOOGLE_READ_ANSWERED, ...GOOGLE_TRAINING]) {
     test(`${name}${light ? ", on paper" : ""}`, async () => {
       await inTallViewport(width, height, async () => {
         await (light ? looksRightOnPaper(story, name) : looksRight(story, name));

@@ -29,7 +29,7 @@ import { createGoogleToolsHost, type GoogleToolsTurn } from "../../../ui-server/
 import { createGoogleReadApprovals, type GoogleReadApprovalStorage } from "../../../ui-server/src/google/read-approvals.js";
 import { createGoogleReadGrants } from "../../../ui-server/src/google/read-grants.js";
 import { createGoogleReadGrantRoutes } from "../../../ui-server/src/routes/google-read-grants.js";
-import { HALL, ithacaMail } from "../../../ui-server/tests/fixtures/google-host-fixture.js";
+import { HALL, TRAINING_CONFIRMED, ithacaMail } from "../../../ui-server/tests/fixtures/google-host-fixture.js";
 import { drawnText } from "../../../ui-kit/tests/_drawn-text.js";
 import { ChatPage } from "../../src/components/chat/chat-page.js";
 import { GoogleReadGrantsPanel } from "../../src/components/chat/google-read-answered.js";
@@ -2464,7 +2464,7 @@ function googleHost(deliver: (frame: unknown) => void, decide: (request: Permiss
     globalThis.fetch = nativeFetch;
     try { return fake.fetch(url, init); } finally { globalThis.fetch = page; }
   };
-  const tools = createGoogleToolsHost({ credential, fetch: hostFetch, principal: () => "owner", now: () => AT, untrusted: async () => {}, audit: () => {}, readApprovals: storage });
+  const tools = createGoogleToolsHost({ training: TRAINING_CONFIRMED, credential, fetch: hostFetch, principal: () => "owner", now: () => AT, untrusted: async () => {}, audit: () => {}, readApprovals: storage });
   const contexts = createGoogleReadApprovals({ credential, principal: () => "owner", storage, now: () => AT });
   const routes = createGoogleReadGrantRoutes({ brainId: "ithaca", store, authorized: () => true, owns: (_principal, sessionId) => sessionId === SESSION,
     context: (principalId, sessionId) => contexts.context({ principalId, sessionId: () => sessionId, policy: () => POLICY, policyHash: () => HASH }) });

@@ -34,7 +34,8 @@ export async function runSlotTurn(slot: SessionSlot, current: QueuedFollowUp, li
   const workerHost = await admitWorkerHost(host, backend, work, turn.outputSpeed);
   if (workerHost.kind === "denied") return { kind: "denied", error: workerHost.error };
   const timeoutHandle = armTurnTimeout(host, turn, abortController);
-  const billing = outputSpeedBilling(await resolveRunBilling(host.registry, backend.id, slot.profileId), turn.outputSpeed);
+  const resolvedBilling = await resolveRunBilling(host.registry, backend.id, slot.profileId);
+  const billing = outputSpeedBilling(resolvedBilling, turn.outputSpeed);
   const failureRecording = await host.failureReplay.begin(backend, slot.resumeId, turn.turnId, abortController.signal);
   // Revocation can land while routing or billing is in flight. This is the
   // final await boundary before startTurn, so an invalid principal never
@@ -79,7 +80,7 @@ export async function runSlotTurn(slot: SessionSlot, current: QueuedFollowUp, li
   };
   turn.isManualRetry = slot.initial.isRetry === true && turn.turnId === slot.firstTurnId;
   const run: TurnRun = {
-    slot, host, turn, backend, current, turnId: turn.turnId, lifecycle, abortController, timeoutHandle, billing,
+    slot, host, turn, backend, current, turnId: turn.turnId, lifecycle, abortController, timeoutHandle, billing, accountBilling: resolvedBilling?.billingMode,
     failureRecording, recorder, workerIdentity: workerHost.identity, origin: work?.posture === "voice" ? "voice" : "interactive",
     profileId: slot.profileId, resumeId: slot.resumeId, startedAt: Date.now(), mainModel,
     stops: {}, budgetWrites: new Set(), held: { referenceViews: null, referenceTurn: false, enteredBackend: false },

@@ -717,6 +717,38 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     return { root, view, raise, sent, reconnect, get socket() { return current(); }, done: () => { view.unmount(); release(); root.dispose(); } };
   }
 
+  // #5127: Brain's training warning arrives as a `google` card with `request: "training"`. It answers Proceed
+  // (`tool_approval` with exactly `{ choice: "PROCEED" }`) or Don't send (`tool_denial`), from the transcript
+  // and the step's drill-in alike, and the transcript's card settles to one line saying which.
+  test("Brain's training warning answers Proceed or Don't send, and settles to one line (#5127)", () => {
+    const WARNING = { request: "training", recipient: { kind: "model", backend: "claude", origin: "https://api.anthropic.com", billing: "subscription", vendor: "anthropic" },
+      account: "odysseus@example.com" };
+    const TRAINING_ID = "google-training-loom";
+    for (const [name, frame, line] of [
+      ["Proceed: Anthropic does not train on my data", { type: "tool_approval", toolUseId: TRAINING_ID, turnId: "turn-ithaca", updatedInput: { choice: "PROCEED" }, channel: "card" },
+        "Confirmed · Gmail to Anthropic · odysseus@example.com"],
+      ["Don't send, nothing reaches Google", { type: "tool_denial", toolUseId: TRAINING_ID, turnId: "turn-ithaca", message: "Denied by user", channel: "card" },
+        "Not sent · Gmail to Anthropic · odysseus@example.com"],
+    ] as const) for (const location of ["main", "subagent"] as const) {
+      const card = subagentCard(location);
+      try {
+        card.raise(TRAINING_ID, "step-loom", WARNING);
+        expect(card.view.container.querySelectorAll("[data-google-training-warning]"), `TRAINING_CARD_DRAWN ${location}`).toHaveLength(1);
+        expect(card.view.container.querySelectorAll("[data-google-read-approval]"), "it is not drawn as Google's read card").toHaveLength(0);
+        fireEvent.click(card.view.getByRole("button", { name }));
+        expect(card.sent(), `TRAINING_FRAME ${location} ${name}`).toEqual([frame]);
+        if (location === "main") expect(card.view.container.querySelector("[data-google-training-line]")?.textContent, `TRAINING_ANSWERED_LINE ${name}`).toBe(line);
+      } finally { card.done(); }
+    }
+    // The Actions pane builds the same Proceed frame, and nothing for a value the warning does not offer.
+    const tool = { id: TRAINING_ID, name: "brain_google_gmail_read", input: WARNING, inputJson: JSON.stringify(WARNING), status: "pending_approval",
+      approvalKind: "google", approvalTurnId: "turn-ithaca" } as unknown as ToolCall;
+    expect(approvalOutcome(tool, TRAINING_ID, true, undefined, undefined, { choice: "PROCEED" }).frame, "TRAINING_ACTIONS_FRAME")
+      .toEqual({ type: "tool_approval", toolUseId: TRAINING_ID, updatedInput: { choice: "PROCEED" }, turnId: "turn-ithaca", channel: "card" });
+    expect(approvalOutcome(tool, TRAINING_ID, true, undefined, undefined, { choice: "ALLOW_ONCE" }).frame, "TRAINING_ACTIONS_REFUSES_READ_VALUES").toBeNull();
+    expect(approvalOutcome(tool, TRAINING_ID, true, undefined, undefined, { choice: "PROCEED", forSession: true }).frame).toBeNull();
+  });
+
   test("a Google read raised during a subagent step is answerable in its drill-in (#5288)", () => {
     const card = subagentCard("subagent");
     try {

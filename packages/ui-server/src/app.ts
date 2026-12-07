@@ -60,6 +60,9 @@ import { governancePolicyReaderFor } from "./brain/governance-policy.js";
 import { createGoogleReadGrants } from "./google/read-grants.js";
 import { createGoogleReadApprovals, type GoogleReadApprovalStorage } from "./google/read-approvals.js";
 import { createGoogleReadGrantRoutes } from "./routes/google-read-grants.js";
+import { createGoogleTrainingConfirmations } from "./google/training-confirmations.js";
+import { createGoogleTrainingGate, googleVoiceConfirmed } from "./google/training.js";
+import { createGoogleTrainingConfirmationRoutes } from "./routes/google-training-confirmations.js";
 import { createGoogleDetailRoutes } from "./routes/google-details.js";
 import { googleHostLayout, googleWorkerMasks } from "./google/home.js";
 import { ambientExecConfig, apifyLedgerPath, apifyTokenSource, computeConfigForDbPath, githubToolsTokenSource, googleHostEnv, referenceCredentialValues, resolveComputeConfig, resolveServerConfig, resolveWebSearchEnv, subprocessEnv, type ServerConfig } from "./config/env.js";
@@ -959,7 +962,12 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
   const googleReadContext = createGoogleReadApprovals({ credential: google,
     principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()), storage: googleReadStorage, now: Date.now,
     report: body => brainLog.emit({ severityText: "WARN", body }) });
-  const googleTools = createGoogleToolsHost({ readApprovals: googleReadStorage, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
+  // The owner's "does not train on my data" confirmations (#5127): a Google result reaches a turn's model
+  // provider, or a voice provider, only under one for that recipient and the policy's account.
+  const googleTraining = createGoogleTrainingConfirmations(db, writer, body => brainLog.emit({ severityText: "WARN", body }));
+  const googleTrainingGate = createGoogleTrainingGate({ store: googleTraining, brainId: googleBrain, now: Date.now,
+    principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()), report: body => brainLog.emit({ severityText: "WARN", body }) });
+  const googleTools = createGoogleToolsHost({ readApprovals: googleReadStorage, training: googleTrainingGate, credential: google, fetch: options.googleMcpFetch, principal: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()),
     untrusted: async (turn, event) => {
       const collection=db.query("SELECT id,policy_hash FROM safety_collections WHERE turn_id=?").get(turn.turnId) as {id:string;policy_hash:string|null}|null;
       const observed=occurrence(collection?.id??crypto.randomUUID(),"compute_input",null,"finalized");
@@ -1021,6 +1029,11 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
     githubTools,
     google,
     googleTools, googleOwner, googleReadGrants,
+    googleVoiceConfirmed: providerId => {
+      let account: string | null | undefined;
+      try { account = governancePolicyReaderFor(config.brainPath).load().policy.google?.account; } catch { account = null; }
+      return googleVoiceConfirmed(googleTraining, googleBrain, providerId, account);
+    },
     sessionProfiles,
     maintenance: boundary.maintenance,
     budgets,
@@ -1394,6 +1407,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<BrainUi
       return (await registry.getBackendForSession(stored?.backendId ?? null)).getHistory(sessionId);
     },
     settled: () => host.historySettled() }));
+  app.route("/api", createGoogleTrainingConfirmationRoutes({ brainId: googleBrain, store: googleTraining,
+    authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner" }));
   app.route("/api", createGoogleReadGrantRoutes({ brainId: googleBrain, store: googleReadGrants,
     authorized: id => googlePrincipalKind(resolvePrincipal(db, id), authMode, Date.now()) === "owner",
     owns: (id, sessionId) => { const chat = resolveChat(db, { sessionId }); return !("refused" in chat) && chatOwnedBy(db, chat, id) && !host.catalog.chatRetired?.({ sessionId }); },
