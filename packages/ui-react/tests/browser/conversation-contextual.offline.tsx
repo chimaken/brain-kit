@@ -30,30 +30,60 @@ async function contextualScene(ctx: TestContext, provider: "gemini" | "gpt", act
   if (newChat) { s.ui.stores.chat.getState().setActiveSession(null); s.ui.stores.chat.getState().setMessages(null, []); }
   const manualDraftId = s.ui.stores.drafts.getState().idFor(newChat ? null : SESSION);
   s.ui.stores.drafts.getState().edit(manualDraftId, newChat ? null : SESSION, { text: "Keep the separate typed raft draft." });
-  const fixture = await commands.conversationServer({ op: "start", contextual: true, provider, action, delayedIdentity, missingSession, holdOpening, holdValidation }) as { id: string };
-  ctx.onTestFinished(async () => { await commands.conversationServer({ op: "stop", id: fixture.id }); });
+  // #5198: a failure names the scene's phase (start, pump N or click), the fixture
+  // call still pending and the child's log. Diagnostics only: no deadline, control
+  // flow or verdict depends on them.
+  const fixture = { id: crypto.randomUUID() };
+  let phase = { name: "start", began: performance.now(), ended: undefined as number | undefined }, steps = 0;
+  const during = async <T,>(name: string, run: () => Promise<T>) => {
+    phase = { name, began: performance.now(), ended: undefined }; const current = phase;
+    try { return await run(); } finally { current.ended = performance.now(); }
+  };
+  type Diagnostics = { pending: string[]; log: string[] };
+  let atFailure: Promise<{ phase: string; fixture: Diagnostics | string }> | undefined, stopped: Diagnostics | undefined;
+  const attribute = () => {
+    const now = performance.now(), { name, began, ended } = phase;
+    const at = ended === undefined ? `${name} in flight for ${Math.round(now - began)}ms` : `${name} returned ${Math.round(now - ended)}ms earlier, after ${Math.round(ended - began)}ms`;
+    return commands.conversationServer({ op: "diagnostics", id: fixture.id }).then(found => ({ phase: at, fixture: found as Diagnostics }), error => ({ phase: at, fixture: `unavailable (${error})` }));
+  };
+  // A timeout aborts the signal synchronously, before the abandoned test body can move on.
+  ctx.signal.addEventListener("abort", () => { atFailure ??= attribute(); });
+  const started = during("start", () => commands.conversationServer({ op: "start", id: fixture.id, contextual: true, provider, action, delayedIdentity, missingSession, holdOpening, holdValidation }));
+  // Registered before the start settles, so a start that completes after a timeout is still stopped.
+  ctx.onTestFinished(async () => {
+    if (ctx.task.result?.state === "fail") await (atFailure ??= attribute());
+    if (await started.then(() => true, () => false)) stopped = await commands.conversationServer({ op: "stop", id: fixture.id }) as Diagnostics;
+  });
+  // Runs after the stop above, so the log includes what the child wrote once a block ended.
+  ctx.onTestFailed(async () => {
+    const found = await atFailure; if (!found) return;
+    const known = typeof found.fixture === "string" ? undefined : found.fixture;
+    throw new Error(`CONTEXTUAL_PHASE_AT_FAILURE: ${found.phase}\npending fixture call: ${known ? known.pending.join(", ") || "none" : found.fixture}\nchild log${stopped ? " after stop" : ""}: ${(stopped ?? known)?.log.join(" | ") || "none"}`);
+  });
+  await started;
   let cursor = 0;
   const upstream: any[] = [];
   const downstream: ServerMessage[] = [];
   let evidence: any;
   const pump = async (provider: unknown[] = [], release = false, identify = false, failHistory = false, releaseOpening = false, releaseValidation = false, settledWork = false) => {
     const client = s.socket.sent.slice(cursor).map(bytes => JSON.parse(String(bytes.data))); cursor = s.socket.sent.length;
-    evidence = await commands.conversationServer({ op: "step", id: fixture.id, client, provider, release, identify, failHistory, releaseOpening, releaseValidation, settledWork });
+    evidence = await during(`pump ${++steps}`, () => commands.conversationServer({ op: "step", id: fixture.id, client, provider, release, identify, failHistory, releaseOpening, releaseValidation, settledWork }));
     upstream.push(...evidence.sent); downstream.push(...evidence.frames);
     for (const frame of evidence.frames) s.deliver(frame);
     return evidence;
   };
   // Read provider-free hello before Start; dispatch the root's queued chat
   // restoration with the start so their independent lifetime race stays real.
-  const initial=await commands.conversationServer({op:"step",id:fixture.id,client:[],provider:[]}) as {frames:ServerMessage[]};
+  const initial=await during(`pump ${++steps}`, () => commands.conversationServer({op:"step",id:fixture.id,client:[],provider:[]})) as {frames:ServerMessage[]};
   for(const frame of initial.frames){downstream.push(frame);s.deliver(frame);}
   s.client.enter(); s.client.start(); await pump();
-  if (missingSession || holdOpening) return { ...s, mic, pump, upstream, downstream, manualDraftId, evidence: () => evidence };
+  const click = (label: string, target: Parameters<typeof userEvent.click>[0] = s.button(label)) => during(`click ${label}`, () => userEvent.click(target));
+  if (missingSession || holdOpening) return { ...s, mic, pump, click, upstream, downstream, manualDraftId, evidence: () => evidence };
   await expect.poll(async () => { await pump(); return s.client.state.getState().profile; }).not.toBe(null);
   await expect.poll(() => s.client.state.getState().micOn).toBe(true);
   await expect.poll(() => s.socket.frames("conversation_audio").length).toBeGreaterThan(0);
   await pump();
-  return { ...s, mic, pump, upstream, downstream, manualDraftId, evidence: () => evidence };
+  return { ...s, mic, pump, click, upstream, downstream, manualDraftId, evidence: () => evidence };
 }
 
 /** Progress appends retain the binding; only a later outcome is a task result. */
@@ -314,7 +344,7 @@ for (const provider of ["gemini", "gpt"] as const) for (const decision of ["conf
   await expect.poll(() => s.button(decision === "confirm" ? "Allow" : "Deny")).not.toBeUndefined();
   await page.screenshot({ element: s.host, path: `../../.vitest-attachments/conversation/contextual-${provider}-${decision}.png` });
   expect(s.host.scrollWidth).toBeLessThanOrEqual(s.host.clientWidth);
-  await userEvent.click(s.button(decision === "confirm" ? "Allow" : "Deny"));
+  await s.click(decision === "confirm" ? "Allow" : "Deny");
   await expect.poll(async () => { await s.pump(); return s.evidence().tasks[0].completed; }).toBe(true);
   expect(s.evidence().effect).toBe(decision === "confirm");
   expect(s.evidence().tasks[0].applied.ok).toBe(decision === "confirm");
@@ -1043,7 +1073,7 @@ for (const provider of ["gemini", "gpt"] as const) test(`${provider} stale retai
   expect(s.ui.stores.drafts.getState().drafts[s.manualDraftId]?.text).toBe("Keep the separate typed raft draft.");
   const recovery = s.host.querySelector('[data-restoration="failed"]')!;
   const fresh = [...recovery.querySelectorAll<HTMLElement>('button,[role="button"]')].find(button => button.textContent?.includes("New conversation"))!;
-  await userEvent.click(fresh);
+  await s.click("New conversation", fresh);
   expect(s.ui.stores.chat.getState().activeSessionId).toBe(null);
   expect(s.ui.stores.drafts.getState().drafts[s.manualDraftId]?.text, "RECOVERY_KEEPS_THE_OLD_DRAFT").toBe("Keep the separate typed raft draft.");
   await s.pump();
@@ -1052,7 +1082,7 @@ for (const provider of ["gemini", "gpt"] as const) test(`${provider} stale retai
   s.client.enter();
   expect(s.client.state.getState().profile).toBeNull();
   await expect.poll(()=>s.button("Start")).not.toBeUndefined();
-  await userEvent.click(s.button("Start"));
+  await s.click("Start");
   await expect.poll(async () => { await s.pump(); return s.client.state.getState().profile; }).not.toBe(null);
   await expect.poll(() => s.client.state.getState().micOn).toBe(true);
   await expect.poll(() => s.socket.frames("conversation_audio").length).toBeGreaterThan(0);
@@ -1139,7 +1169,7 @@ for (const provider of ["gemini", "gpt"] as const) test(`${provider} history fai
   expect(s.evidence().providerOpens,"REENTRY_NEEDS_START_BEFORE_PROVIDER_OPEN").toBe(1);
   expect(s.mic.opens(),"REENTRY_NEEDS_START_BEFORE_MICROPHONE").toBe(0);
   await expect.poll(()=>s.button("Start")).not.toBeUndefined();
-  await userEvent.click(s.button("Start"));
+  await s.click("Start");
   await expect.poll(async () => { await s.pump(); return s.client.state.getState().profile; }).not.toBe(null);
   expect(s.evidence().providerOpens, "EXPLICIT_RETRY_OPENS_EXACTLY_ONE_REPLACEMENT").toBe(2);
   expect(s.downstream.some(f => f.type === "error" && f.code === "CONVERSATION_LIMIT")).toBe(false);
@@ -1159,7 +1189,7 @@ for (const provider of ["gemini", "gpt"] as const) test(`${provider} retired mis
   expect(s.evidence().providerOpens, "OLD_CHAT_VALIDATION_HAS_NOT_OPENED_A_PROVIDER").toBe(0);
   const recovery = s.host.querySelector('[data-restoration="failed"]')!;
   const fresh = [...recovery.querySelectorAll<HTMLElement>('button,[role="button"]')].find(button => button.textContent?.includes("New conversation"))!;
-  await userEvent.click(fresh);
+  await s.click("New conversation", fresh);
   expect(s.ui.stores.chat.getState().activeSessionId).toBe(null);
   s.client.enter(); s.client.leave(); s.client.enter(); s.client.start(); s.client.mute();
   await s.pump();
