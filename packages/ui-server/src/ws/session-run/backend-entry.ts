@@ -17,7 +17,7 @@ import { makeBridge, settleTurnIndex, hasPendingTurnIndex } from "../bridge.js";
 import { withLocalContext } from "../local-exchanges.js";
 import { acceptRequest } from "../recovery.js";
 import type { WsHost } from "../host.js";
-import type { LocalExchange } from "@schlessera/brain-ui-sdk/protocol";
+import { isBillingMode, type BillingMode, type LocalExchange } from "@schlessera/brain-ui-sdk/protocol";
 import type { GoogleTrainingModelRecipient } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { heldProfile, isRelayed, type GovernedAdmission } from "./admission.js";
 import type { TurnBudget } from "./budget.js";
@@ -119,8 +119,12 @@ export async function openTurnBridge(
       ...(governedHold.sandbox.inferenceRecipient ? { recipient: governedHold.sandbox.inferenceRecipient.name } : {}) } : undefined,
     turnData: governedHold?.dataTree ? { tree: governedHold.dataTree, ...(governedHold.startupView ? { view: governedHold.startupView.root } : {}) } : undefined,
     governance: governedHold ? { policy: governedHold.policy, ...(governedHold.typeFolders ? { typeFolders: governedHold.typeFolders } : {}) } : undefined,
-    // The model provider a Google result would reach (#5127, #5550), read at each Google call.
-    trainingRecipient: () => trainingRecipient(run),
+    // The model provider a Google result would reach (#5127, #5550), read at each Google call, with its generation and changes.
+    trainingRecipient: {
+      read: () => trainingRecipient(run),
+      generation: () => relayReports(run).generation,
+      watch: listener => { const { listeners } = relayReports(run); listeners.add(listener); return () => { listeners.delete(listener); }; },
+    },
   });
   const safetyWrites=host.activity?.governanceWrites, safetyDb=host.activity?.governanceDb;
   if(safetyWrites&&safetyDb){
@@ -161,22 +165,44 @@ export async function openTurnBridge(
 
 /**
  * The model provider a Google result would reach (#5127, #5550): the backend,
- * the one origin its host inference relay reported forwarding to, and the
- * backend's own billing class for the profile the turn runs. Null until the
- * relay reports, and for good once two reports disagree, so a turn that is
- * not on the relay sends no Google result. The vendor name is display only.
+ * and the one origin its host inference relay reported forwarding to with the
+ * billing class of the credential it holds there. Both come from that one
+ * report of what the turn actually sends to, never from a profile: a resumed
+ * pi session runs its saved model, whatever the pin. Null until the relay
+ * reports, and for good once two reports disagree, so a turn that is not on
+ * the relay sends no Google result. The vendor name is display only.
  */
 function trainingRecipient(run: TurnRun): GoogleTrainingModelRecipient | null {
-  const origin = run.held.relayOrigin;
-  if (!origin) return null;
-  return { kind: "model", backend: run.backend.id, origin, billing: run.accountBilling ?? "unknown",
+  const reported = run.held.relay?.reported;
+  if (!reported) return null;
+  const { origin, billing } = reported;
+  return { kind: "model", backend: run.backend.id, origin, billing,
     vendor: Object.hasOwn(FIRST_PARTY_RECIPIENT_ORIGINS, origin) ? FIRST_PARTY_RECIPIENT_ORIGINS[origin]! : null };
 }
 
-/** Record the relay's report: the first origin stands, and a different later one leaves the turn with none. */
-function relayReported(run: TurnRun, origin: string): void {
-  const { held } = run;
-  held.relayOrigin = held.relayOrigin === undefined && typeof origin === "string" ? origin : held.relayOrigin === origin ? origin : null;
+/** The turn's relay reports, created with the first reader. */
+function relayReports(run: TurnRun): NonNullable<TurnRun["held"]["relay"]> {
+  return run.held.relay ??= { reported: undefined, generation: 0, listeners: new Set() };
+}
+
+/**
+ * Record the relay's report: the first one stands, and a different later one,
+ * or one that is not an origin and a billing class, leaves the turn with none
+ * for good. Each change moves the generation and tells every listener, so an
+ * open training warning is withdrawn and a pending admission lapses (#5550).
+ */
+function relayReported(run: TurnRun, origin: unknown, billing: unknown): void {
+  const relay = relayReports(run);
+  const valid = typeof origin === "string" && isBillingMode(billing) ? { origin, billing } : null;
+  const current = relay.reported;
+  const next = current === undefined ? valid
+    : current && valid && current.origin === valid.origin && current.billing === valid.billing ? current : null;
+  if (next === current) return;
+  relay.reported = next;
+  relay.generation++;
+  for (const listener of [...relay.listeners]) {
+    try { listener(); } catch { /* One listener never stops another. */ }
+  }
 }
 
 /**
@@ -327,7 +353,7 @@ export function turnRequest(run: TurnRun, prompt: string, bridge: BackendBridge)
     ...(host.scope && governedHold ? { workerStarted: worker => host.scope!.workerStarted(scopeTurnId, worker) } : {}),
     ...(host.journal && governedHold ? { toolExecution: (toolUseId, path) => host.journal!.toolExecuted(scopeTurnId, toolUseId, path) } : {}),
     // Only a turn the host prepared a relay's egress for can have one to report (#5550).
-    ...(turnEgress ? { inferenceRelayOrigin: (origin: string) => relayReported(run, origin) } : {}),
+    ...(turnEgress ? { inferenceRelayOrigin: (origin: string, billing: BillingMode) => relayReported(run, origin, billing) } : {}),
     ...(governedHold ? { workerSandbox: { ...governedHold.sandbox, ...(commandPolicy ? { commandPolicy } : {}), ...(turnEgress ? { egress: turnEgress } : {}),
       ...(worktreeGeneration ? { worktrees: { source: worktreeGeneration.path } } : {}), ...(referenceViews ? { references: referenceViews } : {}), noteFacts: {
       ...governedHold.sandbox.noteFacts,

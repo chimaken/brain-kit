@@ -21,11 +21,19 @@
  *    naming the recipient and the account. Voice, a turn whose card could
  *    only wait for a reconnect and a turn whose authority lapsed never ask
  *    and never grant (`training_unconfirmed`, with how to confirm); a later
- *    call asks again.
+ *    call asks again. The card is delivered only while an owner's client is
+ *    still connected, and is withdrawn, unanswered, when the last one leaves
+ *    (`training_unconfirmed`).
  * 4. Proceed records the confirmation, dated, before the call runs; a record
  *    that does not commit sends nothing (`training_record_unavailable`).
  *    Don't send sends nothing (`training_declined`), and a card that closes
  *    unanswered sends nothing (`training_unconfirmed`).
+ * 5. The admission is bound to the recipient's generation
+ *    (`GoogleToolsTurn.trainingGeneration`, #5550). When the recipient
+ *    changes or is lost, an open warning is withdrawn, a Proceed records
+ *    nothing, and a call still waiting or admitted refuses
+ *    (`training_recipient_unknown`): the host checks again immediately before
+ *    the Google request and before the result returns to the model.
  *
  * Calls for the same recipient and account wait for each other's card, so
  * one answer serves them, and a sibling call never shows a second card.
@@ -37,10 +45,24 @@ import { GOOGLE_TRAINING_ANSWER_SCHEMA, GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA, 
 import type { GoogleToolsTurn } from "./host.js";
 import type { GoogleTrainingConfirmations } from "./training-confirmations.js";
 
+/**
+ * One call's training admission (#5550). A refusal sends Google nothing. An
+ * admission holds for the recipient generation it was decided under:
+ * `recheck` answers null while that still stands, and otherwise the refusal
+ * for that stage, `dispatch` immediately before the Google request (nothing
+ * sent) and `release` before the result returns to the model (withheld).
+ */
+type GoogleTrainingAdmission =
+  | { ok: false; error: GoogleError }
+  | { ok: true; recheck(stage: "dispatch" | "release"): GoogleError | null };
+
 export interface GoogleTrainingGate {
-  /** Null lets the call run; an error refuses it, with nothing sent to Google. Never throws. */
-  admit(turn: GoogleToolsTurn, account: string, tool: GmailReadToolName): Promise<GoogleError | null>;
+  /** Never throws. */
+  admit(turn: GoogleToolsTurn, account: string, tool: GmailReadToolName): Promise<GoogleTrainingAdmission>;
 }
+
+/** The recipient a call is admitted for, with the generation it was named under. */
+interface Admitted { recipient: GoogleTrainingModelRecipient; key: string; generation: number }
 
 /** The model-facing name of a recipient: its origin, backend and billing, never a label someone chose. */
 function named(recipient: GoogleTrainingModelRecipient): string {
@@ -49,6 +71,13 @@ function named(recipient: GoogleTrainingModelRecipient): string {
 
 const RECIPIENT_UNKNOWN: GoogleError = { code: "policy_denied", reason: "training_recipient_unknown",
   message: "The host could not establish which model provider this turn sends to, so no Google result may reach it. Nothing was sent to Google." };
+const RECIPIENT_CHANGED: GoogleError = { code: "policy_denied", reason: "training_recipient_unknown",
+  message: "The model provider this turn sends to changed while this call waited, so the host cannot say which provider a Google result would reach. Nothing was recorded or sent to Google." };
+const RECIPIENT_CHANGED_WITHHELD: GoogleError = { code: "policy_denied", reason: "training_recipient_unknown",
+  message: "The model provider this turn sends to changed while Google answered, so the host cannot say which provider the result would reach. The result was withheld." };
+/** Why an open warning was withdrawn, shown where the card was. */
+const WITHDRAWN_CHANGED = "The model provider this turn sends to changed, so this warning no longer applies. Nothing was sent to Google.";
+const WITHDRAWN_UNSEEN = "No screen of the owner's is connected to answer this warning, so it was withdrawn. Brain asks again on a later Gmail call.";
 const RECORD_UNAVAILABLE: GoogleError = { code: "unavailable", reason: "training_record_unavailable",
   message: "The host could not read or record the owner's confirmation that this model provider does not train on their data, so nothing was sent to Google. The next call checks again." };
 const unconfirmed = (recipient: GoogleTrainingModelRecipient): GoogleError => ({ code: "policy_denied", reason: "training_unconfirmed",
@@ -78,19 +107,56 @@ export function createGoogleTrainingGate(options: {
     catch { return false; }
   };
 
-  async function decide(turn: GoogleToolsTurn, recipient: GoogleTrainingModelRecipient, account: string, tool: GmailReadToolName): Promise<GoogleError | null> {
+  /** The recipient the turn names now, with its generation; null when it names none. The generation is read first, so a change in between lapses the admission. */
+  const recipientOf = (turn: GoogleToolsTurn): Admitted | null => {
+    try {
+      const generation = turn.trainingGeneration?.() ?? 0;
+      const raw = turn.trainingRecipient?.();
+      if (!raw || typeof generation !== "number") return null;
+      const recipient = GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA.parse(raw);
+      return { recipient, key: googleTrainingRecipientKey(recipient), generation };
+    } catch { return null; }
+  };
+  /** Whether the recipient a call was admitted for still stands: the same generation, naming the same recipient. */
+  const stands = (turn: GoogleToolsTurn, admitted: Admitted): boolean => {
+    const now = recipientOf(turn);
+    return now !== null && now.generation === admitted.generation && now.key === admitted.key;
+  };
+
+  async function decide(turn: GoogleToolsTurn, admitted: Admitted, account: string, tool: GmailReadToolName): Promise<GoogleError | null> {
+    const { recipient } = admitted;
+    // A call that waited for a sibling's warning is decided for the recipient it was admitted for, or not at all.
+    if (!stands(turn, admitted)) return RECIPIENT_CHANGED;
     const confirmed = () => options.store.find(options.brainId, recipient, account) !== null;
     try { if (confirmed()) return null; }
     catch (error) { report(`Google training confirmations could not be read (${failure(error)}); the call was refused.`); return RECORD_UNAVAILABLE; }
     // Voice never shows the warning and never grants it, and nor does a turn no owner can see now.
     if (turn.posture !== "interactive" || !turn.requestPermission || !current(turn) || !ownerSurface(turn)) return unconfirmed(recipient);
     const input = GOOGLE_TRAINING_WARNING_SCHEMA.parse({ request: "training", recipient, account });
-    let decision: Awaited<ReturnType<NonNullable<GoogleToolsTurn["requestPermission"]>>>;
+    // The warning holds only while its recipient stands and an owner's client can see it (#5550): it is
+    // withdrawn when either stops, and delivered only while both hold.
+    const withdraw = new AbortController();
+    const holds = () => {
+      if (withdraw.signal.aborted) return;
+      if (!stands(turn, admitted)) withdraw.abort(WITHDRAWN_CHANGED);
+      else if (!ownerSurface(turn)) withdraw.abort(WITHDRAWN_UNSEEN);
+    };
+    let unwatch: (() => void) | undefined;
+    try { unwatch = turn.watch?.(holds); } catch { unwatch = undefined; }
+    holds();
+    let decision: Awaited<ReturnType<NonNullable<GoogleToolsTurn["requestPermission"]>>> | null;
     try {
-      decision = await turn.requestPermission({ kind: "google", toolUseId: `google-training-${randomUUID()}`,
+      const asked = turn.requestPermission({ kind: "google", toolUseId: `google-training-${randomUUID()}`,
         ...(turn.sourceToolUseId ? { sourceToolUseId: turn.sourceToolUseId } : {}),
-        toolName: turn.toolName?.(tool) ?? tool, input, description: "Send Google results to this model provider?" });
-    } catch { return unconfirmed(recipient); }
+        toolName: turn.toolName?.(tool) ?? tool, input, description: "Send Google results to this model provider?",
+        withdrawal: { signal: withdraw.signal, deliverable: () => stands(turn, admitted) && ownerSurface(turn) } });
+      // A withdrawn warning answers the call at once, whatever the card's own settlement does.
+      decision = await Promise.race([asked, whenAborted(withdraw.signal)]);
+    } catch { decision = null; }
+    finally { try { unwatch?.(); } catch { /* Released with the turn. */ } }
+    // The recipient changed while the warning was open: nothing is recorded, whatever the answer.
+    if (!stands(turn, admitted)) return RECIPIENT_CHANGED;
+    if (!decision) return unconfirmed(recipient);
     if (decision.behavior === "deny") return decision.userDenied ? declined(recipient) : unconfirmed(recipient);
     // Only Proceed, from the owner who still holds the turn, records anything.
     if (!GOOGLE_TRAINING_ANSWER_SCHEMA.safeParse(decision.updatedInput).success || decision.forSession || decision.always || !current(turn)) return unconfirmed(recipient);
@@ -102,29 +168,37 @@ export function createGoogleTrainingGate(options: {
       report(`An accepted Google training warning could not be recorded (${failure(error)}); nothing was sent.`);
       return RECORD_UNAVAILABLE;
     }
+    if (!stands(turn, admitted)) return RECIPIENT_CHANGED;
     return current(turn) ? null : unconfirmed(recipient);
   }
 
   return {
     async admit(turn, account, tool) {
-      let recipient: GoogleTrainingModelRecipient | null = null;
-      try {
-        const raw = turn.trainingRecipient?.();
-        recipient = raw ? GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA.parse(raw) : null;
-      } catch { recipient = null; }
-      if (!recipient) return RECIPIENT_UNKNOWN;
+      const admitted = recipientOf(turn);
+      if (!admitted) return { ok: false, error: RECIPIENT_UNKNOWN };
       const mailbox = parseGoogleMailbox(account);
-      if (!mailbox.ok) return RECORD_UNAVAILABLE;
+      if (!mailbox.ok) return { ok: false, error: RECORD_UNAVAILABLE };
       const address = mailbox.mailbox.address;
-      const key = JSON.stringify([googleTrainingRecipientKey(recipient), address]);
+      const key = JSON.stringify([admitted.key, address]);
       const before = queues.get(key) ?? Promise.resolve();
-      const mine = before.then(() => decide(turn, recipient, address, tool), () => decide(turn, recipient, address, tool))
+      const mine = before.then(() => decide(turn, admitted, address, tool), () => decide(turn, admitted, address, tool))
         .catch(() => RECORD_UNAVAILABLE);
       queues.set(key, mine);
-      try { return await mine; }
+      let error: GoogleError | null;
+      try { error = await mine; }
       finally { if (queues.get(key) === mine) queues.delete(key); }
+      if (error) return { ok: false, error };
+      return { ok: true, recheck: stage => stands(turn, admitted) ? null : stage === "dispatch" ? RECIPIENT_CHANGED : RECIPIENT_CHANGED_WITHHELD };
     },
   };
+}
+
+/** Settles null once `signal` aborts; never rejects. */
+function whenAborted(signal: AbortSignal): Promise<null> {
+  return new Promise(resolve => {
+    if (signal.aborted) resolve(null);
+    else signal.addEventListener("abort", () => resolve(null), { once: true });
+  });
 }
 
 /**

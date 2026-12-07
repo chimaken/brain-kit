@@ -68,6 +68,8 @@ interface Control {
   disconnect(): void;
   /** Open a new socket for the owner. */
   connect(): Promise<void>;
+  /** The turn's relay reports again, as a relay that moved would (#5550). */
+  report(origin: string): void;
 }
 // The toolkit handler both backends call, read from the namespace so its absence fails an assertion, not the module load.
 const handleGoogleTool = (sdk as Record<string, unknown>).handleGoogleTool as ((name: string, input: unknown, bridge: Pick<BackendBridge, "google">, sourceToolUseId?: string) => Promise<{ text: string; isError: boolean }>) | undefined;
@@ -96,8 +98,12 @@ async function hostedTurns(options: {
   preferred?: string;
   /** Recipients the owner already confirmed for the account. */
   confirmed?: GoogleTrainingModelRecipient[];
-  /** The origins each turn's relay reports; default the Anthropic origin once. */
+  /** The origins each turn's relay reports, each with the billing of the profile it runs; default the Anthropic origin once. */
   relay?: string[];
+  /** Instead of the owner's Proceed, runs when a training warning reaches the owner's socket, which leaves it open (#5550). */
+  hold?: (control: Control) => void;
+  /** Runs when Google receives a request (#5550). */
+  onGoogle?: (control: Control) => void;
   turns: { providerId?: string; resume?: boolean; script: (search: Search, control: Control) => Promise<void> }[];
   /** Runs after each turn, before the next is sent. */
   after?: (index: number, registry: ReturnType<typeof createStaticBackendRegistry>) => void;
@@ -120,12 +126,15 @@ async function hostedTurns(options: {
   const warnings: GoogleTrainingModelRecipient[] = [];
   let index = 0, sequence = 0, finished = false, scriptError: unknown;
   let control: Control | undefined;
+  let report: (origin: string) => void = () => {};
   const backend = makeFakeBackend({ id: "claude", profiles: roster, startTurn: async request => {
     const { bridge } = request;
     profileIds.push(request.profileId);
     await bridge.inputSafety!.ready("claude", 1);
-    // As a first-party relay does once it has started (#5550).
-    for (const origin of options.relay ?? [ANTHROPIC]) request.inferenceRelayOrigin?.(origin);
+    // As a first-party relay does once it has started (#5550): its origin, and the class of the credential
+    // it holds for the profile it runs.
+    report = origin => request.inferenceRelayOrigin?.(origin, CLASSES[request.profileId ?? ""] ?? "api");
+    for (const origin of options.relay ?? [ANTHROPIC]) report(origin);
     bridge.emit({ type: "session_info", sessionId: SESSION, isNew: !request.sessionId });
     try {
       const search: Search = async () => {
@@ -154,7 +163,8 @@ async function hostedTurns(options: {
   const app = await createApp({ config: testServerConfig({ brain, db: resolve(root, "ui.db") }, { BRAIN_UI_NATIVE_BRAIN_SOCKET: broker.socketPath,
     AUTH_MODE: "password", NODE_ENV: "test", BRAIN_UI_PASSWORD_HASH: await Bun.password.hash("the bow only Odysseus can string"),
     COOKIE_SECRET: "odysseus-recipient-cookie-secret-0123456789", BRAIN_UI_MODEL_DISCOVERY: "0", BRAIN_UI_PRICING_DISCOVERY: "0" }),
-    registry, observability: createRecordingObservability(), googleOverrides: { fetch: googleTokenFetch }, googleMcpFetch: fake.fetch } as Parameters<typeof createApp>[0]);
+    registry, observability: createRecordingObservability(), googleOverrides: { fetch: googleTokenFetch },
+    googleMcpFetch: ((...args: Parameters<typeof fake.fetch>) => { options.onGoogle?.(control!); return fake.fetch(...args); }) as typeof fake.fetch } as Parameters<typeof createApp>[0]);
   try {
     const owner = createPrincipal(app.db, { authMethod: "password", label: "Odysseus", ttlSeconds: 60 });
     for (const [n, confirmed] of (options.confirmed ?? []).entries()) app.db.query(`INSERT INTO google_training_confirmations (id,brain_id,recipient_key,recipient_json,account,principal_id,confirmed_at)
@@ -165,6 +175,7 @@ async function hostedTurns(options: {
         const frame = JSON.parse(text) as ServerMessage;
         if (frame.type !== "tool_approval_request" || frame.kind !== "google" || (frame.input as { request?: unknown }).request !== "training") return;
         warnings.push((frame.input as { recipient: GoogleTrainingModelRecipient }).recipient);
+        if (options.hold) { queueMicrotask(() => options.hold!(control!)); return; }
         queueMicrotask(() => { void handlers.onMessage({ data: JSON.stringify({ type: "tool_approval", toolUseId: frame.toolUseId, turnId: frame.turnId,
           updatedInput: { choice: "PROCEED" }, channel: "card" }) } as MessageEvent, ws); });
       }, close() {}, readyState: 1 } as WSContext;
@@ -175,6 +186,7 @@ async function hostedTurns(options: {
     control = {
       disconnect: () => open.handlers.onClose({ code: 1000 } as CloseEvent, open.ws),
       connect: async () => { open = socket(); await open.handlers.onOpen(undefined as never, open.ws); },
+      report: origin => report(origin),
     };
     for (const [n, turn] of options.turns.entries()) {
       index = n; finished = false;
@@ -184,7 +196,8 @@ async function hostedTurns(options: {
       if (scriptError) throw scriptError;
       options.after?.(n, registry);
     }
-    return { profileIds, warnings, mcp: () => fake.calls };
+    const confirmations = () => app.db.query("SELECT recipient_key FROM google_training_confirmations WHERE id NOT LIKE 'training-ithaca-%'").all();
+    return { profileIds, warnings, mcp: () => fake.calls, confirmations: confirmations() };
   } finally {
     await app.close(); broker.close(); await native.close();
   }
@@ -268,7 +281,7 @@ test("a turn the host prepared no relay for names no recipient, whatever its bac
   // A host without governed turns prepares no egress, so no relay can hold the turn: a report has nowhere to go.
   const backend = makeFakeBackend({ id: "claude", startTurn: async request => {
     offered = typeof request.inferenceRelayOrigin === "function";
-    request.inferenceRelayOrigin?.(ANTHROPIC);
+    request.inferenceRelayOrigin?.(ANTHROPIC, "api");
     request.bridge.emit({ type: "session_info", sessionId: SESSION, isNew: true });
     try { await request.bridge.google!({ tool: "brain_google_gmail_search", input: { query: "in:inbox", view: "structured" } }); }
     finally { request.bridge.emit({ type: "result", sessionId: SESSION, outcome: "success", durationMs: 1, numTurns: 1, isError: false }); }
@@ -283,3 +296,44 @@ test("a turn the host prepared no relay for names no recipient, whatever its bac
   await runSession(host, { authorization: testAuthorization("odysseus"), text: "Find what Penelope wrote", attachments: [] });
   expect(seen, "TRAINING_NO_RELAY_NO_RECIPIENT").toEqual([{ offered: false, recipient: null }]);
 }, 30_000);
+
+// #5550: the relay reports a second origin after the call was admitted, or while its warning is open, and
+// the owner's last client leaves while it is open. Through createApp and the real WebSocket handlers.
+test("a second relay origin reported while Google answers withholds the admitted call's result (#5550)", async () => {
+  const results: Result[] = [];
+  let moved = false;
+  const outcome = await hostedTurns({ profiles: [KEY], confirmed: [recipient("api")],
+    onGoogle: control => { if (!moved) { moved = true; control.report(GATEWAY); } },
+    turns: [{ script: async search => { results.push(await search()); results.push(await search()); } }] });
+  expect(results[0], "TRAINING_ADMITTED_CALL_WITHHELD_ON_CONFLICT").toEqual(expect.objectContaining({ ok: false,
+    error: expect.objectContaining({ code: "policy_denied", reason: "training_recipient_unknown" }) }));
+  expect(results[1], "TRAINING_CONFLICT_HOLDS_FOR_THE_TURN").toEqual(expect.objectContaining({ ok: false,
+    error: expect.objectContaining({ reason: "training_recipient_unknown" }) }));
+  expect(outcome.warnings).toEqual([]);
+}, 60_000);
+
+test("a second relay origin reported while the warning is open withdraws it: nothing is recorded or sent (#5550)", async () => {
+  const results: (Result | "parked")[] = [];
+  const outcome = await hostedTurns({ profiles: [KEY], hold: control => control.report(GATEWAY),
+    turns: [{ script: async search => { results.push(await Promise.race([search(), Bun.sleep(3_000).then(() => "parked" as const)])); } }] });
+  expect(results[0], "TRAINING_OPEN_WARNING_WITHDRAWN_ON_CONFLICT").toEqual(expect.objectContaining({ ok: false,
+    error: expect.objectContaining({ code: "policy_denied", reason: "training_recipient_unknown" }) }));
+  expect(outcome.warnings, "the warning was shown once").toEqual([recipient("api")]);
+  expect(outcome.confirmations, "TRAINING_CONFLICT_RECORDS_NOTHING").toEqual([]);
+  expect(outcome.mcp(), "TRAINING_CONFLICT_SENDS_NOTHING").toEqual([]);
+}, 60_000);
+
+test("a warning open when the owner's last client leaves is withdrawn as unconfirmed, not parked (#5550)", async () => {
+  const results: (Result | "parked")[] = [];
+  const outcome = await hostedTurns({ profiles: [KEY], hold: control => control.disconnect(),
+    turns: [{ script: async (search, control) => {
+      results.push(await Promise.race([search(), Bun.sleep(3_000).then(() => "parked" as const)]));
+      await control.connect();
+    } }] });
+  expect(results[0], "TRAINING_DISCONNECT_EXPIRES_WARNING").toEqual(expect.objectContaining({ ok: false,
+    error: expect.objectContaining({ code: "policy_denied", reason: "training_unconfirmed" }) }));
+  // A withdrawn warning is not delivered again when the owner reconnects.
+  expect(outcome.warnings, "TRAINING_WITHDRAWN_WARNING_NOT_REDELIVERED").toEqual([recipient("api")]);
+  expect(outcome.confirmations).toEqual([]);
+  expect(outcome.mcp()).toEqual([]);
+}, 60_000);

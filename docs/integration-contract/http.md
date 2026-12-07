@@ -1924,9 +1924,10 @@ creates a confirmation: only the owner's Proceed on a warning card does.
 `{ kind: "model", backend, origin, billing, vendor }` or
 `{ kind: "voice", provider: "gpt-live" | "gemini-live" }`. A model recipient
 is identified by the backend, the exact origin the turn's host inference relay
-reported forwarding to (`StartTurnRequest.inferenceRelayOrigin`, #5550) and the
-backend's own billing class for the profile the turn ran (`subscription`, `api`
-or `unknown`), never the owner's billing override; `vendor` is the provider-policy name of a
+reported forwarding to and the billing class of the credential that relay held
+there (`StartTurnRequest.inferenceRelayOrigin`, #5550): `subscription` or `api`,
+never the owner's billing override nor a profile the turn did not run;
+`unknown` appears only on confirmations recorded before #5550. `vendor` is the provider-policy name of a
 built-in first-party origin, for display only, and never part of the identity.
 `account` is the Google account address as the mailbox parser normalizes it.
 `confirmedAt` is epoch milliseconds. Confirmations are scoped to the brain and

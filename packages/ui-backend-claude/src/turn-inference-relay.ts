@@ -108,9 +108,11 @@ export class TurnInferenceRelay {
     this.baseUrl = `http://localhost${new URL(this.selectedUpstream).pathname.replace(/\/+$/, "")}`;
     this.#link = join(egress.dir, "inference.sock");
     linkSync(this.#relay.socketPath, this.#link);
-    // The one origin this relay forwards to, whatever the provider folders: the host names the
-    // turn's Google training recipient from it (#5550). A report that fails names nothing.
-    try { this.#reportOrigin?.(new URL(this.selectedUpstream).origin); } catch { /* The host names no recipient. */ }
+    // The one origin this relay forwards to, whatever the provider folders, and the class of the
+    // credential it holds: the profile's own key, else the host login. The host names the turn's
+    // Google training recipient from them (#5550). A report that fails names nothing.
+    try { this.#reportOrigin?.(new URL(this.selectedUpstream).origin, this.apiCredential ? "api" : "subscription"); }
+    catch { /* The host names no recipient. */ }
   }
 
   /**

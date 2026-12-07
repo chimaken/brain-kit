@@ -404,7 +404,11 @@ export const GOOGLE_TRAINING_LIMITS = Object.freeze({ backendChars: 64, originCh
 
 /** The voice providers a confirmation can name. */
 export const GOOGLE_TRAINING_VOICE_PROVIDERS = ["gpt-live", "gemini-live"] as const;
-/** How a model recipient's account is billed; `unknown` when the host could not classify it. */
+/**
+ * How a model recipient's credential is billed. The host names `subscription`
+ * or `api` from what the turn's relay reported (#5550); `unknown` is kept only
+ * so a confirmation stored before that still parses.
+ */
 export const GOOGLE_TRAINING_BILLING = ["subscription", "api", "unknown"] as const;
 
 /** An exact `http(s)` origin with nothing else, as `URL#origin` writes it. */
@@ -419,12 +423,13 @@ function exactOrigin(value: string): boolean {
 
 /**
  * A model provider a turn's backend sends to, by the identity of what the
- * turn actually runs (#5550): the backend, the one exact origin its host
- * inference relay reported forwarding to, and the backend's own billing class
- * for the profile it runs (never the owner's override), which separates a
- * subscription from an API key on the same origin. `vendor` is the
- * provider-policy name of a built-in first-party origin, for display only; it
- * is never part of the identity.
+ * turn actually sends to (#5550), from one report of its host inference relay:
+ * the backend, the one exact origin the relay forwards to, and the billing
+ * class of the credential the relay holds there, which separates a
+ * subscription from an API key on the same origin. No profile stands in for
+ * it, so neither the owner's billing override nor a resumed session's pin
+ * changes it. `vendor` is the provider-policy name of a built-in first-party
+ * origin, for display only; it is never part of the identity.
  */
 export const GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA = z.strictObject({
   kind: z.literal("model"),
@@ -489,11 +494,15 @@ export type GoogleTrainingConfirmation = z.infer<typeof GOOGLE_TRAINING_CONFIRMA
  * The host's refusal reasons for a Google call the training gate stops
  * (`GoogleError.reason`). `training_unconfirmed` (`policy_denied`): no
  * confirmation exists and no owner can be asked (voice, a turn with no
- * owner's client connected, a card that closed unanswered); `training_declined`
- * (`approval_declined`): the owner chose Don't send; `training_recipient_unknown`
- * (`policy_denied`): the host could not name the turn's model provider, as
- * when its inference relay reported no origin;
- * `training_record_unavailable` (`unavailable`): the confirmations could not be
- * read, or an accepted warning could not be recorded. Each sends Google nothing.
+ * owner's client connected, a card that closed unanswered or was withdrawn
+ * when the owner's last client left); `training_declined` (`approval_declined`):
+ * the owner chose Don't send; `training_recipient_unknown` (`policy_denied`):
+ * the host could not name the turn's model provider, as when its inference
+ * relay reported nothing, or the provider changed after the call was admitted
+ * (a relay's second, different report), and then a result Google already
+ * answered is withheld; `training_record_unavailable` (`unavailable`): the
+ * confirmations could not be read, or an accepted warning could not be
+ * recorded. Each sends Google nothing, except a withheld result, which never
+ * reaches the model.
  */
 export const GOOGLE_TRAINING_REFUSAL_REASONS = ["training_unconfirmed", "training_declined", "training_recipient_unknown", "training_record_unavailable"] as const;

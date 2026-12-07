@@ -1,4 +1,5 @@
 import type {
+  BillingMode,
   ChatImageAttachment,
   ClientEnvironment,
   DraftRef,
@@ -109,11 +110,14 @@ interface TurnHeld {
   turnEgress?: TurnEgress;
   providerRelay?: ProviderRelay;
   /**
-   * The one origin the turn's host inference relay reported forwarding to
-   * (#5550), which names its Google training recipient (#5127). Undefined
-   * until it reports; null once two reports disagreed, and then it names none.
+   * What the turn's host inference relay reported (#5550), which names its
+   * Google training recipient (#5127): the one origin it forwards to and the
+   * billing class of the credential it holds. `reported` is undefined until
+   * it reports and null once two reports disagreed, and then it names none.
+   * `generation` changes whenever `reported` does, so a training admission
+   * stands only while it is unchanged; `listeners` hear each change.
    */
-  relayOrigin?: string | null;
+  relay?: { reported: { origin: string; billing: BillingMode } | null | undefined; generation: number; readonly listeners: Set<() => void> };
   /** Index updates this turn's applications queued (#2835), flushed once its workers stop. */
   settleIndex?: () => Promise<void>;
   enteredBackend: boolean;
@@ -134,13 +138,6 @@ export interface TurnRun {
   readonly abortController: AbortController;
   readonly timeoutHandle: ReturnType<typeof setTimeout>;
   readonly billing: RunBilling;
-  /**
-   * The backend's own billing class for the profile this turn runs
-   * (`classifyBilling`), never the owner's override and never a fast
-   * session's API pricing (#4310): the training recipient's account class
-   * (#5127, #5550). Undefined when the backend cannot classify it.
-   */
-  readonly accountBilling: import("@schlessera/brain-ui-sdk/protocol").BillingMode | undefined;
   readonly failureRecording: FailureRecording;
   readonly recorder: TurnRecorder | undefined;
   readonly workerIdentity: WorkerNoteFacts["identity"] | undefined;

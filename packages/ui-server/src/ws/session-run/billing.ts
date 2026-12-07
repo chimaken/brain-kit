@@ -40,18 +40,6 @@ export async function resolveRunBilling(
 }
 
 /**
- * The backend's own billing class for the profile a turn runs (#5550): what
- * separates a subscription from an API key in its Google training recipient.
- * Never the owner's override, which only prices runs. Never throws: undefined
- * when it cannot be read, and the recipient's billing is then unknown.
- */
-export async function resolveAccountBilling(registry: BackendRegistry, backendId: string, profileId: string | undefined): Promise<BillingMode | undefined> {
-  if (profileId === undefined) return undefined;
-  try { return (await registry.runProfile?.(backendId, profileId))?.accountBilling; }
-  catch { return undefined; }
-}
-
-/**
  * A fast session's runs are real spend at the fast rate on every billing mode
  * (#4310): fast output on a subscription draws usage beyond the plan, so it
  * is never priced as covered. Its usage is priced at the fast rate

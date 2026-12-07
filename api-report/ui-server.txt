@@ -281,7 +281,6 @@ signatures (every public export and the types it is made of)
         }): Promise<ProviderInfo[]>;
         runProfile?(backendId: string, profileId: string | undefined): Promise<{
             id: string;
-            accountBilling?: BillingMode;
         } | undefined>;
         listUnavailableProviders(): Promise<UnavailableProfileInfo[]>;
         getPreferredProfileId(): Promise<string | null>;

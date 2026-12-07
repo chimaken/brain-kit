@@ -33,6 +33,7 @@ import {
   type InferenceRelay,
 } from "@schlessera/brain-host-runtime/internal";
 import { BackendRequestError } from "@schlessera/brain-ui-sdk/server";
+import type { BillingMode } from "@schlessera/brain-ui-sdk/protocol";
 import { operatorAdmittedEnvNames, readEnvVar } from "./config/env.js";
 
 /** What the worker's trusted entry needs to reach the relay. Never a credential. */
@@ -54,6 +55,12 @@ export interface PiHostInference {
   worker: PiRelayedInference;
   /** The one exact origin the relay forwards to (#5550). */
   origin: string;
+  /**
+   * The billing class of the credential the relay holds (#5550): `subscription`
+   * for a login, `api` for a key. The relay refuses a credential that changes
+   * shape during the turn, so the class holds for its life.
+   */
+  billing: BillingMode;
   /** Environment variables naming this provider's key; the worker must not inherit them. */
   credentialEnv: readonly string[];
   /** pi's host credential files, masked in the worker wherever the host masks do not already hide them. */
@@ -62,6 +69,8 @@ export interface PiHostInference {
 }
 
 type Shape = "api_key" | "anthropic_oauth" | "codex_oauth";
+/** The billing class of a relayed credential's shape (#5550): a login is a subscription, a key is API. */
+const billingOf = (shape: Shape): BillingMode => shape === "api_key" ? "api" : "subscription";
 const API_ROUTES: Partial<Record<Api, readonly string[]>> = {
   "anthropic-messages": ["/v1/messages", "/v1/messages/count_tokens"],
   "openai-completions": ["/chat/completions"],
@@ -272,6 +281,8 @@ export async function preparePiHostInference(options: {
   provider: string; modelId: string; agentDir: string; brainPath: string;
   /** The origin turn admission proved the recipient from (#2695); any other endpoint refuses before a credential is read. */
   recipientOrigin?: string;
+  /** The credential class the recipient was named with (#5550); a credential of another class refuses before the relay starts. */
+  recipientBilling?: BillingMode;
   /** The turn proxy's private directory; the relay socket is linked into it. */
   egress: { dir:string } & NonNullable<Parameters<typeof startInferenceRelay>[0]["egress"]>;
   environment: Readonly<Record<string, string | undefined>>;
@@ -325,6 +336,9 @@ export async function preparePiHostInference(options: {
     if (!check) refuse(`pi has no credential for ${provider}`);
     const first = await runtime.getAuth(model, options.signal ? { signal: options.signal } : {});
     const shape = shapeOf(model, check.type, first?.auth.apiKey);
+    if (options.recipientBilling !== undefined && billingOf(shape) !== options.recipientBilling) {
+      refuse(`${provider}'s credential is now ${billingOf(shape) === "api" ? "an API key" : "a login"}, not the ${options.recipientBilling} credential this turn's model provider was named with; retry the turn`);
+    }
     const basePath = endpoint.pathname.replace(/\/+$/, "");
     relay = startInferenceRelay({ upstream: model.baseUrl, routes, egress: options.egress, received: options.received,
       publicHeader: publicHeaders(configured),
@@ -377,6 +391,7 @@ export async function preparePiHostInference(options: {
       ...AGENT_INFERENCE_CREDENTIAL_ENV.filter(name => !operatorAdmittedEnvNames().includes(name))]);
     return {
       origin: endpoint.origin,
+      billing: billingOf(shape),
       worker: { provider, basePath, socket: `${WORKER_EGRESS_DIR}/inference.sock`, credential, providerConfig,
         ...(shape === "codex_oauth" ? { transport: "sse" as const } : {}) },
       credentialEnv: [...credentialEnv],
@@ -395,18 +410,25 @@ export async function preparePiHostInference(options: {
  * subscription and current-model search. Each `open` starts this relay for
  * exactly that model into the executor's egress route, with every check a
  * turn's relay makes: the same credential store, refresh on the host, the
- * same authorized origins and the same admitted recipient. The executor is
- * told the credential's kind and where the relay is, never the credential.
+ * same authorized origins and the same admitted recipient. It is always
+ * bound to what the turn's own relay reported (#5550): the same origin and
+ * the same credential class, or that web-model call refuses before anything
+ * is sent, whatever the provider folders. The executor is told the
+ * credential's kind and where the relay is, never the credential.
  */
-export function piWebModelAccess(options: { provider: string; modelId: string; agentDir: string; brainPath: string; recipientOrigin?: string;
+export function piWebModelAccess(options: { provider: string; modelId: string; agentDir: string; brainPath: string;
+  /** The turn's own relay, from the configuration snapshot it started with: the recipient the host named. */
+  primary: Pick<PiHostInference, "origin" | "billing">;
   environment: Readonly<Record<string, string | undefined>> }): import("@schlessera/brain-ui-sdk/tool-contracts").WebModelAccess {
+  const { primary, ...relayed } = options;
   return {
     provider: options.provider,
     model: options.modelId,
     async open(egress, signal) {
       // The executor host passes its egress proxy's own operation, which the relay expects.
       const route = egress as Parameters<typeof preparePiHostInference>[0]["egress"];
-      const prepared = await preparePiHostInference({ ...options, egress: route, ...(signal ? { signal } : {}) });
+      const prepared = await preparePiHostInference({ ...relayed, recipientOrigin: primary.origin, recipientBilling: primary.billing,
+        egress: route, ...(signal ? { signal } : {}) });
       const { worker } = prepared;
       return {
         grant: { provider: worker.provider, model: options.modelId, credential: worker.credential.type === "oauth" ? "oauth" : "api_key",

@@ -37,25 +37,50 @@ function harness() {
   const db = createUiDb(":memory:"); dispose.push(() => db.close());
   const store = createGoogleTrainingConfirmations(db);
   const fake = createIthacaMcp(); dispose.push(() => fake.stop());
-  const state = { owner: true, current: true, now: AT, email: "odysseus@example.com" };
+  const state = { owner: true, current: true, now: AT, email: "odysseus@example.com",
+    /** The turn's recipient and its generation (#5550), and the principals connected to see a card. */
+    recipient: CLAUDE as GoogleTrainingModelRecipient | null, generation: 1, connected: ["odysseus"] as string[],
+    /** Runs once a call's training admission returned, before the host goes on (#5550). */
+    afterAdmit: undefined as (() => void) | undefined,
+    /** Runs when Google receives a request (#5550). */
+    onGoogle: undefined as (() => void) | undefined };
   const reports: string[] = [];
   // Eurylochus is a principal of the brain who is not its owner.
   const kind = (id: string) => !state.owner ? "none" as const : id === "eurylochus" ? "not_owner" as const : "owner" as const;
   const gate = createGoogleTrainingGate({ store, brainId: BRAIN, principal: kind, now: () => state.now, report: m => { reports.push(m); } });
-  const tools = createGoogleToolsHost({ training: gate, credential: { status: async () => ({ ...structuredClone(AVAILABLE), account: { email: state.email, subject: "ithaca-account" } }), accessToken: async () => "loom", onInvalidToken: async () => false },
-    fetch: fake.fetch, principal: () => state.owner ? "owner" : "none", now: () => state.now, untrusted: async () => {} });
+  const training: typeof gate = { admit: async (...args) => { const admission = await gate.admit(...args); state.afterAdmit?.(); return admission; } };
+  const google: typeof fake.fetch = (...args) => { state.onGoogle?.(); return fake.fetch(...args); };
+  const tools = createGoogleToolsHost({ training, credential: { status: async () => ({ ...structuredClone(AVAILABLE), account: { email: state.email, subject: "ithaca-account" } }), accessToken: async () => "loom", onInvalidToken: async () => false },
+    fetch: google, principal: () => state.owner ? "owner" : "none", now: () => state.now, untrusted: async () => {} });
   const cards: PermissionRequest[] = [];
+  /** Each card's host-only withdrawal controller (#5550), kept apart: it is never part of what a client sees. */
+  const withdrawals: PermissionRequest["withdrawal"][] = [];
   /** Google calls the fake received while each card waited: the warning must come before any. */
   const callsAtCard: number[] = [];
+  const listeners = new Set<() => void>();
+  const changed = () => { for (const listener of [...listeners]) listener(); };
   let decide: (card: PermissionRequest) => Promise<PermissionDecision> = async () => PROCEED;
   const turn = (overrides: Partial<GoogleToolsTurn> = {}): GoogleToolsTurn => ({ turnId: "turn-ithaca", sessionId: () => "session-ithaca", principalId: "odysseus",
     posture: "interactive", policy: () => POLICY, policyHash: () => "ithaca-policy", routing: async () => null, tainted: () => false, isCurrent: () => state.current,
-    trainingRecipient: () => CLAUDE, connectedPrincipals: () => ["odysseus"],
-    requestPermission: async card => { cards.push(structuredClone(card)); callsAtCard.push(fake.calls.length); return decide(card); }, ...overrides });
+    trainingRecipient: () => state.recipient, trainingGeneration: () => state.generation, connectedPrincipals: () => state.connected,
+    watch: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    requestPermission: async card => {
+      const { withdrawal, ...shown } = card;
+      cards.push(structuredClone(shown)); withdrawals.push(withdrawal); callsAtCard.push(fake.calls.length);
+      return decide(card);
+    }, ...overrides });
   const read = (overrides: Partial<GoogleToolsTurn> = {}) => tools.call(turn(overrides), { tool: "brain_google_gmail_read", input: { target: "thread", id: HALL, view: "structured" } });
   const rows = () => db.query("SELECT brain_id, recipient_key, account, principal_id, confirmed_at FROM google_training_confirmations ORDER BY rowid").all();
-  return { db, store, fake, state, reports, cards, callsAtCard, turn, read, rows, tools, decide: (next: typeof decide) => { decide = next; } };
+  /** The relay reports a second, different origin: the turn's recipient is lost for good, in a new generation. */
+  const conflict = () => { state.recipient = null; state.generation++; changed(); };
+  /** The owner's last client leaves. */
+  const disconnect = () => { state.connected = []; changed(); };
+  return { db, store, fake, state, reports, cards, withdrawals, callsAtCard, turn, read, rows, tools, conflict, disconnect, listeners,
+    decide: (next: typeof decide) => { decide = next; } };
 }
+
+/** A call that is still waiting after this long was parked, not answered. */
+const parked = <T>(call: Promise<T>) => Promise.race([call, Bun.sleep(2_000).then(() => "parked" as const)]);
 
 test("a read with no confirmation shows the warning before anything reaches Google; Proceed records it and the read runs", async () => {
   const h = harness();
@@ -280,4 +305,89 @@ test("recipient keys differ in every identity field and ignore the vendor", () =
   expect(keys.size, "TRAINING_KEY_PER_IDENTITY").toBe(5);
   expect(googleTrainingRecipientKey({ ...CLAUDE, vendor: null })).toBe(googleTrainingRecipientKey(CLAUDE));
   expect(googleTrainingRecipientKey({ kind: "voice", provider: "gpt-live" })).not.toBe(googleTrainingRecipientKey({ kind: "voice", provider: "gemini-live" }));
+});
+
+// #5550: a training admission is bound to the recipient generation it was decided under. A relay that reports
+// a second origin after the call was admitted, while its warning is open, or while Google answers, leaves the
+// call with no recipient: it refuses, records nothing and returns nothing of Google's.
+test("a recipient that changes after the call was admitted refuses it before the Google request (#5550)", async () => {
+  const h = harness();
+  expect(await h.read(), "the recipient is confirmed first").toMatchObject({ ok: true });
+  const sent = h.fake.calls.length;
+  h.state.afterAdmit = () => h.conflict();
+  const result = await h.read();
+  expect(result, "TRAINING_DISPATCH_RECHECKS_RECIPIENT").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
+  expect(h.fake.calls.length, "TRAINING_CHANGED_BEFORE_DISPATCH_SENDS_NOTHING").toBe(sent);
+  expect(!result.ok && result.error.message).toContain("Nothing was recorded or sent to Google");
+});
+
+test("a recipient that changes while Google answers withholds the result from the model (#5550)", async () => {
+  const h = harness();
+  expect(await h.read(), "the recipient is confirmed first").toMatchObject({ ok: true });
+  h.state.onGoogle = () => { if (h.state.recipient) h.conflict(); };
+  const result = await h.read();
+  expect(result, "TRAINING_RELEASE_RECHECKS_RECIPIENT").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
+  expect(!result.ok && result.error.message, "TRAINING_RELEASE_SAYS_WITHHELD").toContain("The result was withheld");
+  expect(JSON.stringify(result), "nothing of the mail reaches the model").not.toContain("Suitors");
+});
+
+test("a warning open when the recipient changes is withdrawn, and the call refuses at once (#5550)", async () => {
+  const h = harness();
+  // The owner never answers: only the withdrawal can end this card.
+  h.decide(async () => { h.conflict(); return new Promise<PermissionDecision>(() => {}); });
+  const result = await parked(h.read());
+  expect(result, "TRAINING_OPEN_CARD_REFUSES_ON_CHANGE").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
+  expect(h.withdrawals[0]?.signal.aborted, "TRAINING_CHANGE_WITHDRAWS_CARD").toBe(true);
+  expect(String(h.withdrawals[0]?.signal.reason)).toContain("changed");
+  expect(h.rows(), "TRAINING_CHANGED_CARD_RECORDS_NOTHING").toEqual([]);
+  expect(h.fake.calls, "TRAINING_CHANGED_CARD_SENDS_NOTHING").toEqual([]);
+  expect(h.listeners.size, "the call stops listening once it is answered").toBe(0);
+});
+
+test("a Proceed on a warning whose recipient changed records nothing and refuses (#5550)", async () => {
+  const h = harness();
+  // No change notice reaches the gate: only its own check after the answer stands between the Proceed and the record.
+  h.decide(async () => { h.conflict(); return PROCEED; });
+  const result = await h.read({ watch: undefined });
+  expect(h.rows(), "TRAINING_CHANGED_PROCEED_RECORDS_NOTHING").toEqual([]);
+  expect(result, "TRAINING_CHANGED_PROCEED_REFUSES").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_recipient_unknown" } });
+  expect(h.fake.calls).toEqual([]);
+});
+
+test("calls waiting behind a warning whose recipient changed refuse instead of using its answer (#5550)", async () => {
+  const h = harness();
+  let release!: () => void;
+  const answered = new Promise<void>(resolve => { release = resolve; });
+  h.decide(async () => { await answered; return PROCEED; });
+  const first = h.read({ watch: undefined }), second = h.read({ watch: undefined });
+  while (h.cards.length === 0) await Bun.sleep(1);
+  await Bun.sleep(10);
+  h.conflict();
+  release();
+  const results = await Promise.all([first, second]);
+  expect(results.map(result => !result.ok && result.error.reason), "TRAINING_QUEUED_CALLS_LAPSE").toEqual(["training_recipient_unknown", "training_recipient_unknown"]);
+  expect(h.rows()).toEqual([]);
+  expect(h.cards).toHaveLength(1);
+});
+
+test("a warning open when the owner's last client leaves is withdrawn as unconfirmed; it is delivered only while one is connected (#5550)", async () => {
+  const h = harness();
+  const deliverable: (boolean | undefined)[] = [];
+  h.decide(async card => {
+    deliverable.push(card.withdrawal?.deliverable?.());
+    h.disconnect();
+    deliverable.push(card.withdrawal?.deliverable?.());
+    return new Promise<PermissionDecision>(() => {});
+  });
+  const result = await parked(h.read());
+  expect(result, "TRAINING_OPEN_CARD_WITHDRAWN_WHEN_UNSEEN").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "training_unconfirmed" } });
+  expect(h.withdrawals[0]?.signal.aborted, "TRAINING_DISCONNECT_WITHDRAWS_CARD").toBe(true);
+  expect(deliverable, "TRAINING_CARD_DELIVERABLE_ONLY_WHILE_SEEN").toEqual([true, false]);
+  expect(h.rows()).toEqual([]);
+  expect(h.fake.calls).toEqual([]);
+  // Once the owner is back, a later call asks again.
+  h.state.connected = ["odysseus"];
+  h.decide(async () => PROCEED);
+  expect(await h.read(), "TRAINING_ASKS_AGAIN_AFTER_WITHDRAWAL").toMatchObject({ ok: true });
+  expect(h.cards).toHaveLength(2);
 });

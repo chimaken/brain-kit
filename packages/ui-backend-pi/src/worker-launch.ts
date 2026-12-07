@@ -164,9 +164,11 @@ export async function admitPiWorker(request: PiWorkerAdmissionRequest): Promise<
         ...(recipient ? { recipientOrigin: recipient.origin } : {}),
         brainPath: backend.brainPath, egress, environment: subprocessEnv(), received: path => { if (!path.endsWith("/count_tokens")) startupTiming?.received(); }, ...(env.workerSignal ? { signal: env.workerSignal } : {}) });
       Object.assign(init, { relayed: hostInference.worker });
-      // The one origin this relay forwards to, whatever the provider folders: the host names the
-      // turn's Google training recipient from it (#5550). A report that fails names nothing.
-      try { inferenceRelayOrigin?.(hostInference.origin); } catch { /* The host names no recipient. */ }
+      // The one origin this relay forwards to, whatever the provider folders, and the class of the
+      // credential it holds for the model that runs: on a resumed session the saved model, not the
+      // profile. The host names the turn's Google training recipient from them (#5550). A report
+      // that fails names nothing.
+      try { inferenceRelayOrigin?.(hostInference.origin, hostInference.billing); } catch { /* The host names no recipient. */ }
     }
     admissionObservation = checkSessionSize(init);
     const probed = startupTiming?.start("host_probe");
@@ -177,9 +179,10 @@ export async function admitPiWorker(request: PiWorkerAdmissionRequest): Promise<
     // budget refuses as worker_state_busy before anything launches.
     reservation = processStateLedger().reserve(undefined, turnTempLimits);
   } catch (error) { envelope?.relay.stop(); hostInference?.stop(); throw error; }
-  // The same model, credential store and admitted recipient the turn's own relay uses.
+  // The same model and credential store the turn's own relay uses, bound to the origin and credential class it
+  // reported (#5550), which is the admitted recipient's whenever provider folders named one (#2695).
   const webModel = hostInference && relayedModel ? piWebModelAccess({ provider: relayedModel.provider, modelId: relayedModel.id, agentDir,
-    brainPath: backend.brainPath, ...(recipient ? { recipientOrigin: recipient.origin } : {}), environment: subprocessEnv() }) : undefined;
+    brainPath: backend.brainPath, primary: hostInference, environment: subprocessEnv() }) : undefined;
   return { agentDir, agentFiles, envelope, egress, hostInference, webModel, cachedNpmModules, init, reservation, admissionObservation, identity,
     hostEnv: { workerSandbox, workerProviderMasks, workerDataTree, workerLock, workerStarted, workerStartupView, workerSignal, toolExecution } };
 }

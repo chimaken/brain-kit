@@ -50,9 +50,14 @@ export interface MakeBridgeOptions {
   /**
    * The model provider this turn sends to, which a Google result would reach
    * (#5127), read at each Google call: null until the host can name it from
-   * the turn's inference relay (#5550).
+   * what the turn's inference relay reported (#5550). `generation` changes
+   * whenever the recipient does, and `watch` hears each change.
    */
-  trainingRecipient?: (() => import("@schlessera/brain-ui-sdk/tool-contracts").GoogleTrainingModelRecipient | null) | undefined;
+  trainingRecipient?: {
+    read(): import("@schlessera/brain-ui-sdk/tool-contracts").GoogleTrainingModelRecipient | null;
+    generation(): number;
+    watch(listener: () => void): () => void;
+  } | undefined;
 }
 
 interface WorkerProfileBinding { origin: "interactive" | "voice"; actualProfile: "governed" | "strict"; draftId?: string; preference?: "governed" | "strict" }
