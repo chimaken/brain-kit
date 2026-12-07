@@ -428,7 +428,8 @@ function exactOrigin(value: string): boolean {
  * A model provider a turn's backend sends to, by the identity of what the
  * turn actually sends to (#5550), from one report of its host inference relay:
  * the backend, the one exact origin the relay forwards to, and the billing
- * class of the credential the relay holds there, which separates a
+ * class of what the relay sends there (the credential its requests carry
+ * after configured header precedence, #5573), which separates a
  * subscription from an API key on the same origin. No profile stands in for
  * it, so neither the owner's billing override nor a resumed session's pin
  * changes it. `vendor` is the provider-policy name of a built-in first-party
@@ -497,15 +498,21 @@ export type GoogleTrainingConfirmation = z.infer<typeof GOOGLE_TRAINING_CONFIRMA
  * The host's refusal reasons for a Google call the training gate stops
  * (`GoogleError.reason`). `training_unconfirmed` (`policy_denied`): no
  * confirmation exists and no owner can be asked (voice, a turn with no
- * owner's client connected, a card that closed unanswered or was withdrawn
- * when the owner's last client left); `training_declined` (`approval_declined`):
- * the owner chose Don't send; `training_recipient_unknown` (`policy_denied`):
- * the host could not name the turn's model provider, as when its inference
- * relay reported nothing, or the provider changed after the call was admitted
- * (a relay's second, different report), and then a result Google already
- * answered is withheld; `training_record_unavailable` (`unavailable`): the
- * confirmations could not be read, or an accepted warning could not be
- * recorded. Each sends Google nothing, except a withheld result, which never
+ * owner's client connected when the card would first be delivered, a card
+ * that closed unanswered or expired with the turn); `training_declined`
+ * (`approval_declined`): the owner chose Don't send;
+ * `training_recipient_unknown` (`policy_denied`): the host could not name the
+ * turn's model provider, as when its inference relay reported nothing or a
+ * credential with no billing class (a login and a key together, named in the
+ * message, #5573), or the provider changed after the call was admitted (a
+ * relay's second, different report), and then a request not yet sent sends
+ * nothing, a result Google already answered is withheld, and a confirmation
+ * being written is removed or named as recorded, or possibly recorded, for
+ * the provider the warning named (#5573);
+ * `training_record_unavailable` (`unavailable`): the confirmations could not
+ * be read, or an accepted warning could not be recorded, whose row is then
+ * removed or named as possibly recorded (#5573). Each sends Google
+ * nothing, except where a read's request already left, whose result never
  * reaches the model.
  */
 export const GOOGLE_TRAINING_REFUSAL_REASONS = ["training_unconfirmed", "training_declined", "training_recipient_unknown", "training_record_unavailable"] as const;
