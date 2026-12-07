@@ -7,9 +7,24 @@
 // (#5064) rather than oxfmt's own directory walk so local runs and CI check
 // the exact same set.
 
-import { lstatSync, realpathSync } from "node:fs";
-import { devNull } from "node:os";
-import { join, resolve } from "path";
+import {
+  type BigIntStats,
+  chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { devNull, tmpdir } from "node:os";
+import { dirname, join, resolve } from "path";
 import { listTree } from "./lib/source";
 
 /** The extensions oxfmt formats under the staged TypeScript/JavaScript rollout. */
@@ -102,6 +117,52 @@ export function formatGeneratedTypeScript(root: string, file: string, source: st
   return result.stdout.toString();
 }
 
+function requireUnchangedSource(path: string, before: BigIntStats): void {
+  const current = lstatSync(path, { bigint: true });
+  if (
+    !current.isFile() ||
+    current.dev !== before.dev ||
+    current.ino !== before.ino ||
+    current.ctimeNs !== before.ctimeNs ||
+    current.mtimeNs !== before.mtimeNs ||
+    current.size !== before.size ||
+    current.nlink !== before.nlink ||
+    realpathSync(path) !== path
+  ) {
+    throw new Error("source changed during formatting");
+  }
+}
+
+function readSource(path: string, writing: boolean): { before: BigIntStats; contents: Buffer } {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const before = fstatSync(fd, { bigint: true });
+    if (!before.isFile()) throw new Error("expected a regular source file");
+    if (writing && before.nlink !== 1n) throw new Error("source shares an inode with another path");
+    requireUnchangedSource(path, before);
+    const contents = readFileSync(fd);
+    requireUnchangedSource(path, before);
+    return { before, contents };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function replaceSource(path: string, before: BigIntStats, contents: Buffer): void {
+  // Stage next to the file so the rename is atomic. The rename replaces a
+  // directory entry without following a symlink or writing through a hard link.
+  const staging = mkdtempSync(join(dirname(path), ".oxfmt-"));
+  try {
+    const replacement = join(staging, "source");
+    writeFileSync(replacement, contents);
+    chmodSync(replacement, Number(before.mode & 0o777n));
+    requireUnchangedSource(path, before);
+    renameSync(replacement, path);
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
+
 export function runOxfmt(
   root: string,
   mode: "check" | "write",
@@ -124,67 +185,86 @@ export function runOxfmt(
   const canonicalRoot = realpathSync(root);
   const configArgs = formatterConfigArgs(canonicalRoot);
   const selectedPaths = new Set(files.map((file) => join(canonicalRoot, file)));
-  const directPaths: string[] = [];
-  const resolvedInputs: { file: string; path: string; target: string }[] = [];
-  for (const file of files) {
-    const path = join(canonicalRoot, file);
-    const target = realpathSync(path);
-    if (!selectedPaths.has(target)) {
-      console.error(`check-oxfmt: ${file} links outside the selected source files.`);
-      return 1;
+  const aliases: { file: string; path: string; target: string }[] = [];
+  const sources: {
+    file: string;
+    path: string;
+    staged: string;
+    before: BigIntStats;
+    contents: Buffer;
+  }[] = [];
+  let refused = false;
+  const report = (file: string, problem: unknown): void => {
+    refused = true;
+    const message = problem instanceof Error ? problem.message : String(problem);
+    console.error(`check-oxfmt: ${file}: ${message}`);
+  };
+
+  // Give oxfmt regular copies. It opens its arguments after the process starts,
+  // so validating the original paths alone cannot prevent a redirected write.
+  const scratch = mkdtempSync(join(tmpdir(), "brain-oxfmt-"));
+  try {
+    for (const file of files) {
+      const path = join(canonicalRoot, file);
+      try {
+        const target = realpathSync(path);
+        if (!selectedPaths.has(target)) throw new Error("links outside the selected source files");
+        if (path !== target) {
+          aliases.push({ file, path, target });
+          continue;
+        }
+        const source = readSource(path, mode === "write");
+        const staged = join(scratch, file);
+        mkdirSync(dirname(staged), { recursive: true });
+        writeFileSync(staged, source.contents);
+        sources.push({ file, path, staged, ...source });
+      } catch (error) {
+        report(file, error);
+      }
     }
-    resolvedInputs.push({ file, path, target });
-    // An in-scope alias is covered by formatting its already selected target.
-    if (path === target) directPaths.push(`./${file}`);
+    if (sources.length === 0) return 1;
+    const pathBatches = batches(sources.map(({ staged }) => staged));
+    const invoke = (flag: "--check" | "--write", quiet = false): number => {
+      let code = 0;
+      for (const batch of pathBatches) {
+        const result = Bun.spawnSync([...command, flag, ...configArgs, ...batch], {
+          cwd: canonicalRoot,
+          stdout: quiet ? "pipe" : "inherit",
+          stderr: quiet ? "pipe" : "inherit",
+        });
+        if (result.exitCode !== 0) code = result.exitCode ?? 1;
+      }
+      return code;
+    };
+
+    let code = invoke(mode === "write" ? "--write" : "--check");
+    // Oxfmt 0.81.0 needs a second pass for some densely packed files.
+    if (mode === "write" && code === 0 && invoke("--check", true) !== 0) {
+      code = invoke("--write") || invoke("--check");
+    }
+
+    for (const { file, path, target } of aliases) {
+      try {
+        if (realpathSync(path) !== target) throw new Error("alias changed during formatting");
+      } catch (error) {
+        report(file, error);
+      }
+    }
+    for (const { file, path, staged, before, contents } of sources) {
+      try {
+        requireUnchangedSource(path, before);
+        if (mode === "write" && code === 0) {
+          const formatted = readFileSync(staged);
+          if (!contents.equals(formatted)) replaceSource(path, before, formatted);
+        }
+      } catch (error) {
+        report(file, error);
+      }
+    }
+    return code || Number(refused);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
   }
-  const inputsStillMatch = (): boolean => {
-    for (const { file, path, target } of resolvedInputs) {
-      const source = lstatSync(path, { throwIfNoEntry: false });
-      if (!source || realpathSync(path) !== target) {
-        console.error(`check-oxfmt: the selected source path changed at ${file}.`);
-        return false;
-      }
-      if (path !== target) continue;
-      if (!source.isFile()) {
-        console.error(`check-oxfmt: expected a regular source file at ${file}.`);
-        return false;
-      }
-      if (mode === "write" && source.nlink > 1) {
-        console.error(
-          `check-oxfmt: ${file} shares an inode with another path. Formatting requires a separate source file.`,
-        );
-        return false;
-      }
-    }
-    return true;
-  };
-  const pathBatches = batches(directPaths);
-  const invoke = (flag: "--check" | "--write", quiet = false): number | null => {
-    let code = 0;
-    for (const batch of pathBatches) {
-      // Recheck the selection, including aliases that are covered by another
-      // argument, before reusing the path batch.
-      if (!inputsStillMatch()) return null;
-      const run = Bun.spawnSync([...command, flag, ...configArgs, ...batch], {
-        cwd: canonicalRoot,
-        stdout: quiet ? "pipe" : "inherit",
-        stderr: quiet ? "pipe" : "inherit",
-      });
-      if (run.exitCode !== 0) code = run.exitCode ?? 1;
-    }
-    return inputsStillMatch() ? code : null;
-  };
-  if (mode === "check") return invoke("--check") ?? 1;
-  const pass1 = invoke("--write");
-  if (pass1 !== 0) return pass1 ?? 1;
-  // oxfmt 0.81.0 takes two passes to reach a fixed point on a handful of densely
-  // packed files; verify silently and run one stabilizing pass when needed so a
-  // single `bun run format` leaves `bun run format:check` green.
-  const verified = invoke("--check", true);
-  if (verified === null) return 1;
-  if (verified === 0) return 0;
-  const pass2 = invoke("--write");
-  return (pass2 !== 0 ? pass2 : invoke("--check")) ?? 1;
 }
 
 export function lintGate(root: string): number {

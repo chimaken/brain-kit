@@ -1567,7 +1567,7 @@ classification:
   `BRAIN_LOCK_KEY` (`export function lockKeyForTool`,
   `packages/ui-backend-claude/src/tool-policy.ts`). The parent process is
   shared across sessions, so the lock is too.
-- Pi takes its lock inside the worker (`brain: createBrainAccess(init.dataTree ? WORKER_DATA_ROOT : init.backend.brainPath)`,
+- Pi takes its lock inside the worker (`lock: init.sharedLock`,
   `packages/ui-backend-pi/src/worker-entry.ts`). Under `governed`, pi's tool
   lock must instead be the server's keyed lock, acquired over the worker RPC.
   Otherwise two pi sessions can interleave `git add` and `git commit`.

@@ -105,6 +105,9 @@ test.each(["file", "directory"] as const)(
     const input = "export const   port='Ithaca';\n";
     mkdirSync(join(dir, base, "fixtures"));
     writeFileSync(join(dir, fixture), input);
+    const safe = `${base}/ithaca.ts`;
+    writeFileSync(join(dir, safe), input);
+    git(dir, ["add", "--", safe]);
     if (kind === "file") {
       symlinkSync("./fixtures/odysseus.ts", join(dir, source), "file");
       git(dir, ["add", "--force", "--", source, fixture]);
@@ -116,13 +119,16 @@ test.each(["file", "directory"] as const)(
       rmSync(redirect, { recursive: true });
       symlinkSync("./fixtures", redirect, "dir");
     }
-    expect(oxfmtFiles(dir)).toEqual([source]);
+    expect(oxfmtFiles(dir)).toEqual([safe, source].sort());
     const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
     const contents = readFileSync(join(dir, fixture), "utf8");
     expect({ status, contents }, "LINKED_EXCLUSION_STAYS_INTACT").toEqual({
       status: 1,
       contents: input,
     });
+    expect(readFileSync(join(dir, safe), "utf8"), "SAFE_SOURCE_FORMATTED_NEXT_TO_EXCLUSION").toBe(
+      'export const port = "Ithaca";\n',
+    );
   },
 );
 
@@ -180,7 +186,7 @@ test("an excluded fixture sharing a source inode stays intact", () => {
 });
 
 test.each(["directory", "alias"] as const)(
-  "each formatter pass rechecks a changed %s input",
+  "formatting refuses %s changes between passes",
   (kind) => {
     const dir = fixtureRepo();
     const base = "packages/core/src";
@@ -219,6 +225,50 @@ test.each(["directory", "alias"] as const)(
     });
   },
 );
+
+test("a directory substituted during formatting is untouched while another source is formatted", () => {
+  const dir = fixtureRepo();
+  const replaced = "packages/core/src/ithaca.ts";
+  const safe = "packages/core/src/odysseus.ts";
+  const data = `${replaced}/ports.json`;
+  const input = '{ "port":"Ithaca" }\n';
+  const rawSource = "export const   port='Ithaca';\n";
+  for (const source of [replaced, safe]) writeFileSync(join(dir, source), rawSource);
+  git(dir, ["add", "--", replaced, safe]);
+
+  mkdirSync(join(dir, "fixtures"));
+  const wrapper = join(dir, "fixtures/formatter.ts");
+  writeFileSync(
+    wrapper,
+    `
+      import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+      const args = process.argv.slice(2);
+      if (args[0] === "--write") {
+        rmSync(${JSON.stringify(replaced)});
+        mkdirSync(${JSON.stringify(replaced)});
+        writeFileSync(${JSON.stringify(data)}, ${JSON.stringify(input)});
+      }
+      const result = Bun.spawnSync([${JSON.stringify(OXFMT_BIN)}, ...args]);
+      process.exit(result.exitCode ?? 1);
+    `,
+  );
+
+  const status = runOxfmt(dir, "write", { binary: [process.execPath, wrapper] });
+  expect(
+    { status, contents: readFileSync(join(dir, data), "utf8") },
+    "IN_FLIGHT_DIRECTORY_STAYS_INTACT",
+  ).toEqual({
+    status: 1,
+    contents: input,
+  });
+  expect(readFileSync(join(dir, safe), "utf8"), "UNAFFECTED_SOURCE_IS_FORMATTED").toBe(
+    'export const port = "Ithaca";\n',
+  );
+  expect(
+    runOxfmt(dir, "check", { binary: [OXFMT_BIN], scope: [safe] }),
+    "UNAFFECTED_SOURCE_PASSES_CHECK",
+  ).toBe(0);
+});
 
 test("generated TypeScript uses Bun when Node is absent from PATH", () => {
   const dir = fixtureRepo();
