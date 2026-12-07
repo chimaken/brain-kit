@@ -28,11 +28,11 @@ import type {
   ActivityRunSummary,
 } from "../../lib/api-client.js";
 import { useActivityStore } from "../../stores/activity-store.js";
-import { useChatStore, pendingApprovals } from "../../stores/chat-store.js";
+import { useChatStore, pendingApprovals, type ToolCall } from "../../stores/chat-store.js";
 import { EmptyState, FilterRow, InlineToast, Label } from "@schlessera/brain-ui-kit";
 import { cn } from "../../lib/utils.js";
 import { ApprovalCard, approvalOutcome } from "./approval-card.js";
-import type { GoogleReadChoice } from "../../lib/tool-approval.js";
+import { currentApproval, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import { useActiveChatTainted } from "../chat/chat-policy.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { formatRelativeTime } from "../chat/tool-views.js";
@@ -447,17 +447,22 @@ export function ActivityPage() {
   }
   function decideApproval(
     key: string | null,
-    toolUseId: string,
+    drawn: ToolCall,
     approved: boolean,
     asked?: boolean,
     networkScope?: import("@schlessera/brain-ui-sdk/protocol").NetworkApprovalScope,
     google?: GoogleReadChoice | boolean
   ): boolean {
-    const tool = approvals.find((a) => a.tool.id === toolUseId)?.tool;
+    // The request as it stands now, never the render's copy, read as the chat's reply path reads it
+    // (#5560): a press that lands after its card settled, while its answer is on its way, or after the
+    // host made it another request decides nothing.
+    const tool = currentApproval(root.stores.chat.getState(), key, drawn);
+    if (!tool) return false;
+    const toolUseId = tool.id;
     const { receipt, frame } = approvalOutcome(tool, toolUseId, approved, asked, networkScope, google);
     if (!frame) return false;
     // Network approvals are host-owned (#4967): mark Sending… and wait for tool_resolution.
-    if (tool?.approvalNetwork || tool?.approvalOrigin) {
+    if (tool.approvalNetwork || tool.approvalOrigin) {
       const chatState = root.stores.chat.getState();
       chatState.markNetworkApprovalSending(key, toolUseId, networkScope);
       if (!root.connection.send(frame)) {
@@ -469,7 +474,7 @@ export function ActivityPage() {
     }
     // A refused send keeps the card open and produces no decision receipt.
     if (!root.connection.send(frame)) return false;
-    googleReceipt.current = tool?.approvalKind === "google" && typeof google === "object" ? { toolUseId, target: receipt.target } : null;
+    googleReceipt.current = tool.approvalKind === "google" && typeof google === "object" ? { toolUseId, target: receipt.target } : null;
     setReceipt(receipt);
     setDrained(inbox.length + approvals.length <= 1);
     resolveToolApproval(key, toolUseId, typeof google === "object" ? google.choice !== "DENY_ONCE" : approved, typeof google === "object" ? google : undefined);
@@ -763,7 +768,7 @@ export function ActivityPage() {
                           origin={key ? `session ${key.slice(0, 8)}` : "this conversation"}
                           tainted={key !== null && key === activeSessionId && activeTainted}
                           keys={keys}
-                          onDecide={(approved, always, networkScope, google) => decideApproval(key, tool.id, approved, always, networkScope, google)}
+                          onDecide={(approved, always, networkScope, google) => decideApproval(key, tool, approved, always, networkScope, google)}
                         />
                       ))}
                     </div>

@@ -17,7 +17,7 @@ import { awaitsDecision, useChatStore, type ToolCall } from "../../stores/chat-s
 import { restoredApprovalWord } from "../../lib/restored-approvals.js";
 import { cn } from "../../lib/utils.js";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { ClampedPre, getToolLabel, getTouchedFile, formatTokenCount } from "./tool-views.js";
+import { ClampedPre, getToolLabel, getTouchedFile, formatTokenCount, PlainInputView } from "./tool-views.js";
 import { formatDuration } from "../../lib/duration.js";
 import { fallbackRenderer, registerBuiltinRenderers, GENERIC_RENDERER } from "./renderers/index.js";
 import type { ToolRenderer, ToolRendererRegistry } from "@schlessera/brain-ui-sdk/client";
@@ -25,6 +25,7 @@ import { linkToolView } from "./renderers/payload-cache.js";
 import { useShallow } from "zustand/react/shallow";
 import { ToolPermissionCard } from "./tool-permission-card.js";
 import { ToolRendererBoundary } from "./tool-renderer-boundary.js";
+import { RefusedPressFocus } from "../../lib/refused-press-focus.js";
 import { useActivityStore, spanForTool, childSpans } from "../../stores/activity-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { useNow } from "../../hooks/use-now.js";
@@ -242,16 +243,31 @@ const ToolCallEntry = memo(function ToolCallEntry(props: EntryProps) {
     prevStatus.current = toolCall.status;
   }, [toolCall.status]);
 
+  // The row owns focus recovery for its approval card (#5579): when the host makes a read card a
+  // mail card or the reverse, the row draws another component, and only the row outlives the swap.
   return (
-    <ToolRendererBoundary toolCall={toolCall}>
-      {(failed) => (
-        <ToolCallEntryView {...props} fallback={failed} expanded={expanded} setExpanded={setExpanded} />
-      )}
-    </ToolRendererBoundary>
+    <RefusedPressFocus>
+      <ToolRendererBoundary toolCall={toolCall}>
+        {(failed) => (
+          <ToolCallEntryView {...props} fallback={failed} expanded={expanded} setExpanded={setExpanded} />
+        )}
+      </ToolRendererBoundary>
+    </RefusedPressFocus>
   );
 });
 
 /** A resolution inside the error fallback, where a throwing predicate must not escape. */
+/**
+ * A call of a Google tool (#5560): raised for a Google approval, or named as
+ * one, which is how a row restored from history still says so. Its input can
+ * carry words taken from mail, and this app may not read its shape at all, so
+ * it is drawn as plain text (`PlainInputView`), never read for file paths.
+ */
+function googleRow(toolCall: ToolCall): boolean {
+  const bare = toolCall.name.startsWith("mcp__") ? toolCall.name.split("__").at(-1)! : toolCall.name;
+  return toolCall.approvalKind === "google" || bare.startsWith("brain_google_");
+}
+
 function resolveQuietly(renderers: ToolRendererRegistry, toolCall: ToolCall, backendId: string): ToolRenderer | null {
   try { return renderers.resolve(toolCall, backendId); } catch { return null; }
 }
@@ -441,8 +457,9 @@ function ToolCallEntryView({
                 !isPending && "rounded-lg p-3 border border-border-subtle bg-surface"
               )}
             >
-              {/* Tool input */}
-              {!isPending && Input && <Input tool={toolCall} />}
+              {/* Tool input. A Google row's is raw input nothing on this side vouches for, so once it
+                  settles it stays plain text, as its approval card drew it (#5560). */}
+              {!isPending && Input && (googleRow(toolCall) ? <PlainInputView input={toolCall.input} /> : <Input tool={toolCall} />)}
 
               {isPending && <ToolPermissionCard toolCall={toolCall} backendId={backendId} onApproval={onApproval} renderer={fallback ? GENERIC_RENDERER : undefined} />}
 

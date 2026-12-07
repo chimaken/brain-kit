@@ -2275,7 +2275,9 @@ that applies at every class the input still allows (a modify adding `SPAM`
 is irreversible before anything is read), a send under an empty `send_to` or
 a `max_recipients` of 0, ids already above `items_per_call`, and routing. The
 first of these refusals sends Google nothing; one that only becomes true
-during a preparation stops its remaining reads. A write that reads its target
+during a preparation stops its remaining reads. The admission is checked again
+at each request, after the transport's own waits, and a draft is bound to the
+credential its write request went under (#5563). A write that reads its target
 first (a modify, a trash, a send, an update, a reply or a forward) is refused
 `recipient_restricted` or `recipient_unproven` whether or not it needs a card,
 since its pre-read would send Google that target's id, with a message that
@@ -2314,6 +2316,15 @@ reference.
   holds the failed call's message when that call may have run (the error is
   then `outcome_unknown`; otherwise it is the failed call's own, and that
   message is unchanged), and the inverse keeps only the changed messages.
+  Each message a call changed is recorded before the next call goes (#5520).
+  If the host dies during a modify, its next start, before writes are ready
+  and before expired inverses are pruned, makes that inverse `unknown`,
+  limited to the messages recorded as changed, with every other message it
+  was to change in `unknown_message_ids`, even when none was recorded (its
+  first call may have run), and runs nothing again. If the record itself
+  fails, the modify stops before its next call with
+  `unavailable/state_unavailable` and the same `partial`. Once a message has
+  changed, a refusal says no further changes were made (#5563).
 - **Create and reply.** Both call `create_draft`, and the card's `message`
   is exactly what the host composes and sends. A reply sends
   `replyToMessageId`, with To, Cc and the `Re:` subject composed from the
@@ -2328,7 +2339,17 @@ reference.
   (`draft_not_displayable/composed_body_too_large`); Google's quote of a
   reply's original is not host-composed and does not count. A blank body
   refuses (`invalid_input/draft_body_blank`); a reply with no recipient once
-  the account is left out refuses `invalid_input/reply_no_recipient`.
+  the account is left out refuses `invalid_input/reply_no_recipient`. A
+  create or reply stays reversible though the inverse it records, deleting
+  that draft (`prepareCreate`, `packages/common/src/google/mcp/writes.ts`),
+  cannot run until Google's server has a draft-delete tool (undo refuses and
+  says why, #4217): it calls `create_draft` and sends no mail, and the draft
+  can be deleted in Gmail. Without a card it runs only on standing admission
+  (`decideGoogleCall`, `packages/common/src/google/decision.ts`): in a session
+  that has read no untrusted content, policy `allow` (`modes.reversible` or
+  the `gmail.draft.save` override) or a remembered approval for `drafts`; in
+  one that has, only a session allowance for `drafts` granted on an earlier
+  card.
 - **Update.** `update_draft` takes only the fields given. It keeps a field it
   is sent empty and drops attachments it is not sent, so an update refuses
   before any card or write when it would clear a non-empty To, Cc, Bcc,
@@ -2445,8 +2466,8 @@ exists; inputs and results follow Google's public reference.
   request never left, or Google asked to confirm and the host declined or its
   answer never left), the reservation is released and the call answers that
   failure; if the release cannot be recorded, the call answers
-  `outcome_unknown/digest_failure_recording_failed`: nothing was sent, but the
-  digest stays pending, so that input is never sent. Anything else may have
+  `outcome_unknown/digest_failure_recording_failed`: the draft was not sent, but
+  the digest stays pending, so that input is never sent. Anything else may have
   reached Google: the digest stays pending, the call answers `outcome_unknown`
   saying the send may have gone, and it is never retried (#4657). This holds
   for a definite refusal from Google too, such as `forbidden/http_403`: unlike
@@ -2475,7 +2496,8 @@ exists; inputs and results follow Google's public reference.
   unproven, and draft deletion left the catalog. A failed call stops the rest: the refusal
   adds `partial: { changed_message_ids, unchanged_message_ids,
   unknown_message_ids }`, with the failed call's message unknown and the error
-  `outcome_unknown` when that call may have run. Trash records no inverse:
+  `outcome_unknown` when that call may have run; once a message has moved, a
+  refusal says no further changes were made. Trash records no inverse:
   whether `untrash_message` plus the labels the pre-read saw restores a
   message exactly is unproven (#4214 scope 3).
 - **Google's confirmation** of a send or a trash is answered as for the

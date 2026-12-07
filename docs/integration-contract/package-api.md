@@ -7268,8 +7268,10 @@ Existing success schemas, inverse storage and draft fingerprints are retained.
 Preparation must include Google's appended reply quote and preserve partial
 modify inverses. There is no registered production write factory yet.
 
-`GoogleLedger` additively provides `prepareStandalone` and
-`settleStandalone` for body-free standalone inverses. The session store also
+`GoogleLedger` additively provides `prepareStandalone`,
+`recordStandaloneChange`, `settleStandalone` and `settleInterruptedStandalone`
+for body-free standalone inverses (a modify records each changed message
+before its next call, #5520). The session store also
 records snapshots for approved irreversible draft updates in the same
 transaction as their outward-action decision; these do not become reversible
 journal receipts. Draft provenance is scoped to session, principal, brain and

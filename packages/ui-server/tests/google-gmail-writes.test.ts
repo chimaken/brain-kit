@@ -11,6 +11,7 @@
  * Keyless and offline.
  */
 import { afterEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { GOOGLE_GENERATION_FILE, GoogleTokenError } from "@schlessera/brain-common/internal/google-token";
@@ -23,6 +24,7 @@ import { createUiDb } from "../src/db/client.js";
 import { createPrincipal } from "../src/db/principals.js";
 import { createGoogleAllowances } from "../src/google/allowances.js";
 import { createGoogleStateWrites, isDraftSendLocked } from "../src/google/state-writes.js";
+import { initializeGoogleWrites } from "../src/google/startup.js";
 import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
 import { createGmailWriteFactories, gmailDraftProvenance } from "../src/google/gmail-writes.js";
 import { googleWriteConfirmations, SEND_MAY_HAVE_GONE, type GoogleWriteFactories } from "../src/google/write-engine.js";
@@ -31,9 +33,11 @@ import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts
 import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
 import { createHash } from "node:crypto";
 import { GOVERNANCE_EVENT_SCHEMAS } from "../src/governance/events.js";
+import { watchdogMs } from "../../../scripts/test-deadlines.js";
 import { GOOGLE_SAFETY, googleModifyPrepared, googlePolicy } from "./helpers/google-write-fixture.js";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
 import { ACCOUNT, BOW, HALL, LOOM, SWINE, ithacaMailbox } from "../../common/tests/support/google-mcp-mailbox.js";
+import { accountCall } from "../../common/src/google/mcp/concurrency.js";
 
 const cleanup: Array<() => void> = [];
 afterEach(() => { for (const close of cleanup.splice(0).reverse()) close(); });
@@ -54,6 +58,8 @@ interface FixtureOptions {
   approvals?: boolean;
   /** Wraps the production write factories. */
   factories?: (base: GoogleWriteFactories) => GoogleWriteFactories;
+  /** Whether host start has made Google writes ready; always, unless a test runs it. */
+  ready?: () => boolean;
 }
 /** The reads Google asks approval for in the `approvals` fixture. */
 const APPROVED_READS = new Set(["get_message", "get_thread", "get_draft"]);
@@ -98,11 +104,13 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
   let routing: () => "recipient_restricted" | "recipient_unproven" | null = () => null;
   // The host's turns are interactive or voice; an autonomous one is cast in, as the decision must still refuse it.
   let posture: GoogleToolsTurn["posture"] = "interactive";
+  // The admission safety's authority epoch, which a test may move on.
+  let authorityEpoch = GOOGLE_SAFETY.authorityEpoch;
   const audits: GoogleCallAudit[] = [], answered: GoogleReadAnswered[] = [];
   const turn: GoogleToolsTurn = { turnId: "turn-ithaca", principalId: "odysseus", sessionId: () => "ithaca", get posture() { return posture; },
     policy: () => policy, routing: async () => routing(), tainted: () => false, signal: controller.signal, isCurrent: () => current,
     ...(options.approvals ? { policyHash: () => "ithaca-policy", requestPermission: async (card: PermissionRequest) => { cards.push(card); return answer(card); } } : {}),
-    write: { signal: controller.signal, toolName: name => name, isCurrent: () => current, safety: () => ({ ...GOOGLE_SAFETY, policyHash: JSON.stringify(policy) }),
+    write: { signal: controller.signal, toolName: name => name, isCurrent: () => current, safety: () => ({ ...GOOGLE_SAFETY, authorityEpoch, policyHash: JSON.stringify(policy) }),
       routingNow: () => routingNow, record: (...args) => state.commitGoogleDecision(...args), requestPermission: async card => { cards.push(card); return answer(card); } } };
   const status: GoogleAvailabilityStatus = { state: "available", reason: null, detail: null, home: { path: home, check: "ok" }, token: { present: true, opens: true },
     account: { email: ACCOUNT, subject: null }, scopes: [], connectedAt: "2026-07-12T09:00:00Z", revoked: false } as never;
@@ -110,14 +118,20 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
   let livePolicy = policy;
   // The identity a write runs as (`GoogleCredential.resolveAccount`), which a test may make refuse.
   let resolveAccount: () => Promise<{ ok: true; value: string } | { ok: false; error: GoogleError }> = async () => ({ ok: true, value: ACCOUNT });
+  // Each token names the credential it was issued under, as the token file holds it then (#5563), unless a test withholds it.
+  let identified = true;
   const store = createGoogleReadGrants(db);
   const production = createGmailWriteFactories({ db, brainId: "brain", ...(options.noLedger ? {} : { ledger: () => ledger }) });
   const host = createGoogleToolsHost({ fetch: fake.fetch, principal: () => "owner", untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
     credential: { status: async () => structuredClone(status),
-      accessToken: async () => { onToken(); return "loom"; }, onInvalidToken: async () => true },
+      accessToken: async (_signal, _account, issued) => {
+        onToken();
+        if (identified) issued?.({ account: structuredClone(status.account!), connectedAt: status.connectedAt });
+        return "loom";
+      }, onInvalidToken: async () => true },
     ...(options.approvals ? { readApprovals: { store, brainId: "brain", hostEpoch: "ithaca-epoch", policyHash: () => "ithaca-policy",
       answered: item => { answered.push(item); } } } : {}),
-    writes: { brainId: "brain", hostEpoch: "ithaca-epoch", ledger: () => ledger, allowances: createGoogleAllowances(db), state, ready: () => true,
+    writes: { brainId: "brain", hostEpoch: "ithaca-epoch", ledger: () => ledger, allowances: createGoogleAllowances(db), state, ready: options.ready ?? (() => true),
       resolveAccount: () => resolveAccount(), currentPolicyHash: () => JSON.stringify(livePolicy), currentPolicy: () => livePolicy,
       isDraftLocked: (account, draft, epoch, at) => isDraftSendLocked(db, "brain", account, draft, epoch, at),
       preparedWrites: options.factories ? options.factories(production) : production } });
@@ -130,6 +144,7 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
     end: () => { current = false; }, abort: () => controller.abort(), beforeToken: (next: () => void) => { onToken = next; }, route: (next: GoogleRoutingVerdict) => { routingNow = next; },
     routing: (next: typeof routing) => { routing = next; }, posture: (next: string) => { posture = next as GoogleToolsTurn["posture"]; },
     livePolicy: (next: GooglePolicy) => { livePolicy = next; }, store, resolve: (next: typeof resolveAccount) => { resolveAccount = next; },
+    reviseSafety: () => { authorityEpoch = String(Number(authorityEpoch) + 1); }, unidentified: () => { identified = false; },
     call: (call: GoogleToolCall) => host.call(turn, call) };
 }
 const valid = (result: GoogleToolResult) => (GOOGLE_RESULT_SCHEMAS[result.tool] as { safeParse(value: unknown): { success: boolean } }).safeParse(result).success;
@@ -147,6 +162,115 @@ test("host three-message modify whose second call fails changes the first, keeps
     { kind: "gmail.modify", changes: [{ message_id: HALL, add_label_ids: ["INBOX"], remove_label_ids: [] }], unknown_message_ids: [] }]]);
   expect(f.writes().map(request => request.params.arguments?.messageId)).toEqual([HALL, LOOM]);
   expect(f.mailbox.messages.get(SWINE)!.labelIds, "HOST_MODIFY_THIRD_UNCHANGED").toContain("INBOX");
+});
+
+/** A host restarted on what a kill left behind: the database as committed at that moment, through the host's own startup. */
+async function restartFrom(committed: Uint8Array) {
+  const db = Database.deserialize(committed);
+  cleanup.push(() => db.close());
+  const startup = await initializeGoogleWrites(createGoogleStateWrites(db), () => {});
+  cleanup.unshift(() => startup.close());
+  return { db, ready: startup.ready() };
+}
+/** The opposite delta of removing INBOX from one message. */
+const undoArchive = (id: string) => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] });
+
+test("host three-message modify killed after its second call leaves, after restart, an unknown inverse of exactly the first two and the third unknown (#5520)", async () => {
+  // The kill: the database as committed when Google receives the third call, the second call's answer already in.
+  let calls = 0, atKill: Uint8Array | undefined;
+  const f: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "update_message_labels" && ++calls === 3) atKill = f.db.serialize(); } });
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM, SWINE], remove_label_ids: ["INBOX"] } })).toMatchObject({ ok: true });
+  const restarted = await restartFrom(atKill!);
+  expect(restarted.ready, "HOST_KILLED_RESTART_READY").toBe(true);
+  expect(inverses(restarted.db).map(row => [row.state, row.inverse]), "HOST_KILLED_MODIFY_UNKNOWN_PREFIX")
+    .toEqual([["unknown", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [SWINE] }]]);
+  // The run that was not killed confirms its whole inverse, with no record of its calls left in it.
+  expect(inverses(f.db).map(row => [row.state, row.inverse]), "HOST_MODIFY_CONFIRMED_WHOLE")
+    .toEqual([["confirmed", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM), undoArchive(SWINE)] }]]);
+});
+
+test("host start settles every modify a stopped host left, one killed at its first call included; a write that never dispatched leaves no row (#5520)", async () => {
+  const f = fixture("allow");
+  f.route("recipient_restricted");
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM], remove_label_ids: ["INBOX"] } }))
+    .toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
+  expect(f.writes()).toHaveLength(0);
+  expect(inverses((await restartFrom(f.db.serialize())).db), "HOST_UNDISPATCHED_NO_ROW_AFTER_RESTART").toEqual([]);
+  // Killed as Google receives the first call: nothing is recorded as changed, and that call may have run, so every message is unknown.
+  let atKill: Uint8Array | undefined;
+  const g: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "update_message_labels" && !atKill) atKill = g.db.serialize(); } });
+  expect(await g.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM], remove_label_ids: ["INBOX"] } })).toMatchObject({ ok: true });
+  expect(inverses((await restartFrom(atKill!)).db).map(row => [row.state, row.inverse]), "HOST_FIRST_CALL_KILL_UNKNOWN")
+    .toEqual([["unknown", { kind: "gmail.modify", changes: [], unknown_message_ids: [HALL, LOOM] }]]);
+});
+
+test("host start settles an expired orphaned modify before it prunes expired inverses (#5520)", async () => {
+  let atKill: Uint8Array | undefined;
+  const f: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "update_message_labels" && !atKill) atKill = f.db.serialize(); } });
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM], remove_label_ids: ["INBOX"] } })).toMatchObject({ ok: true });
+  // The host stays down past the inverse's seven days.
+  const db = Database.deserialize(atKill!);
+  cleanup.push(() => db.close());
+  const day = 86_400_000, now = Date.now();
+  db.query("UPDATE google_inverses SET created_at=?, expires_at=?").run(now - 8 * day, now - day);
+  const state = createGoogleStateWrites(db);
+  const settled: number[] = [];
+  const startup = await initializeGoogleWrites({ ...state, settleInterruptedInversesAtHostStart: async () => {
+    const count = await state.settleInterruptedInversesAtHostStart();
+    settled.push(count);
+    return count;
+  } }, () => {});
+  cleanup.unshift(() => startup.close());
+  expect(settled, "HOST_START_SETTLES_EXPIRED_ORPHAN").toEqual([1]);
+  // Its seven days are over, so the prune then removes the settled row.
+  expect([startup.ready(), inverses(db)], "HOST_START_PRUNES_AFTER_SETTLING").toEqual([true, []]);
+});
+
+test("host start's settlement never touches a write of this process: a write while a retried settlement runs refuses before any state (#5520)", async () => {
+  let ready = () => false;
+  const f = fixture("allow", { ready: () => ready() });
+  const state = createGoogleStateWrites(f.db);
+  let failFirst = true, settling!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { settling = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
+  // The first attempt fails before it settles; the retry settles while the host already serves.
+  const startup = await initializeGoogleWrites({ ...state, settleInterruptedInversesAtHostStart: async () => {
+    settling();
+    await held;
+    return state.settleInterruptedInversesAtHostStart();
+  } }, () => {}, async () => { if (failFirst) { failFirst = false; throw new Error("allowance cleanup failed"); } });
+  cleanup.unshift(() => startup.close());
+  ready = startup.ready;
+  let bound: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([started, new Promise((_, reject) => { bound = setTimeout(() => reject(new Error("HOST_SETTLEMENT_RETRIED: the retry never settled")), watchdogMs(10_000)); })]);
+  } finally { clearTimeout(bound); }
+  const during = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } });
+  expect([during, f.writes().length, inverses(f.db)], "HOST_SETTLING_REFUSES_WRITES")
+    .toEqual([{ ok: false, tool: "brain_google_gmail_modify", error: expect.objectContaining({ code: "unavailable", reason: "state_unavailable" }) }, 0, []]);
+  release();
+  const until = Date.now() + watchdogMs(10_000);
+  while (!startup.ready()) {
+    if (Date.now() > until) throw new Error("HOST_SETTLED_READY: writes never became ready");
+    await Bun.sleep(20);
+  }
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } })).toMatchObject({ ok: true });
+  expect(inverses(f.db).map(row => [row.state, row.inverse]), "HOST_SETTLED_WRITE_CONFIRMS")
+    .toEqual([["confirmed", { kind: "gmail.modify", changes: [undoArchive(HALL)] }]]);
+}, 30_000);
+
+test("host modify whose record of a changed message fails stops before its next call and keeps the inverse it earned (#5520)", async () => {
+  const f = fixture("allow");
+  // The record of the second changed message fails; the narrowing after it does not.
+  f.db.exec(`CREATE TRIGGER google_change_record_failure BEFORE UPDATE ON google_inverses
+    WHEN NEW.state='prepared' AND json_array_length(NEW.inverse_json,'$.changed_message_ids')=2 BEGIN SELECT RAISE(ABORT,'record failed'); END`);
+  const result = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM, SWINE], remove_label_ids: ["INBOX"] } });
+  expect(result, "HOST_UNRECORDED_CHANGE_STOPS").toEqual({ ok: false, tool: "brain_google_gmail_modify",
+    error: { code: "unavailable", reason: "state_unavailable", message: expect.any(String) },
+    partial: { changed_message_ids: [HALL, LOOM], unchanged_message_ids: [SWINE], unknown_message_ids: [] } });
+  expect(valid(result), "HOST_UNRECORDED_CHANGE_SCHEMA").toBe(true);
+  expect(f.writes().map(request => request.params.arguments?.messageId), "HOST_UNRECORDED_CHANGE_NO_NEXT_CALL").toEqual([HALL, LOOM]);
+  expect(inverses(f.db).map(row => [row.state, row.inverse]), "HOST_UNRECORDED_CHANGE_KEEPS_EARNED")
+    .toEqual([["confirmed", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [] }]]);
 });
 
 test("host draft update escalates unless brain-kit created the draft and it is unchanged since brain-kit last wrote it", async () => {
@@ -936,3 +1060,265 @@ test("host re-preparation under a credential reconnected while the card was open
   expect(readTools(f.readCards()), "WRITE_REPREP_RECONNECTED_CARD").toEqual([HALL, LOOM, SWINE, HALL, LOOM, SWINE].map(id => `get_message ${id}`));
   expect(f.answered, "WRITE_REPREP_RECONNECTED_NOT_ANSWERED").toEqual([]);
 });
+
+// ------------------------------------------------------------------ #5563: the check holds at the request, and the writer is the request's credential
+
+/** What may change while a pre-read waits in the transport, and what each refuses. Routing moves in both of the turn's readings. */
+const TRANSPORT_CHANGES: Array<[string, (f: ReturnType<typeof fixture>) => void, string]> = [
+  ["routing", f => { f.routing(() => "recipient_restricted"); f.route("recipient_restricted"); }, "recipient_restricted"],
+  ["policy", f => f.livePolicy({ ...googlePolicy("ask"), operations: { "gmail.modify": "deny" } }), "policy_changed"],
+  ["authority", f => f.end(), "cancelled"],
+];
+/** Every request Google received: its method and, for a call, its tool. */
+const received = (f: ReturnType<typeof fixture>) => f.fake.requests.map(request => request.params.name ?? request.method);
+
+for (const [what, change, reason] of TRANSPORT_CHANGES)
+  test(`host ${what} that changes during catalog discovery stops the pre-read waiting on it: Google receives no request for it (#5563)`, async () => {
+    let f: ReturnType<typeof fixture> | undefined;
+    // The client discovers its catalog inside the first pre-read, after that read's own check passed.
+    f = fixture("ask", { onCall: name => { if (name === "tools/list") change(f!); } });
+    const result = await f.call(ARCHIVE_THREE);
+    expect(result, `DISCOVERY_WAIT_REFUSED ${what}`).toMatchObject({ ok: false, error: { reason } });
+    expect(received(f), `DISCOVERY_WAIT_NO_READ ${what}`).toEqual(["tools/list"]);
+    expect([f.writes().length, f.cards.length], `DISCOVERY_WAIT_NO_CARD_NO_WRITE ${what}`).toEqual([0, 0]);
+  });
+
+for (const [what, change, reason] of TRANSPORT_CHANGES)
+  test(`host ${what} that changes while a pre-read waits for its token stops that read: Google receives no request for it (#5563)`, async () => {
+    const f = fixture("ask");
+    let tokens = 0;
+    // The first token is the catalog discovery's; the second is the first pre-read's own.
+    f.beforeToken(() => { if (++tokens === 2) change(f); });
+    const result = await f.call(ARCHIVE_THREE);
+    expect(result, `TOKEN_WAIT_REFUSED ${what}`).toMatchObject({ ok: false, error: { reason } });
+    expect(received(f), `TOKEN_WAIT_NO_READ ${what}`).toEqual(["tools/list"]);
+    expect(decisions(f.db).map(([, verdict]) => verdict), `TOKEN_WAIT_RECORDED ${what}`).toEqual(["refused"]);
+  });
+
+for (const [what, change, reason] of TRANSPORT_CHANGES)
+  test(`host ${what} that changes while a pre-read waits for the account's read slot stops that read: Google receives no request for it (#5563)`, async () => {
+    const f = fixture("ask");
+    // The account's four read slots, held until the change has landed.
+    const gate = Promise.withResolvers<void>(), signal = new AbortController().signal;
+    const held = Array.from({ length: 4 }, () => accountCall(ACCOUNT, "read", signal, () => gate.promise));
+    // Routing is read before the first pre-read, then by that read's own check.
+    const checked = Promise.withResolvers<void>();
+    let reads = 0;
+    f.routing(() => { if (++reads === 2) checked.resolve(); return null; });
+    const pending = f.call(ARCHIVE_THREE);
+    await checked.promise;
+    // Only promise continuations stand between that check and the slot wait, so one turn of the event loop parks the
+    // read there: the change lands after its check passed and before its request.
+    await new Promise(resolve => setImmediate(resolve));
+    change(f);
+    gate.resolve();
+    await Promise.all(held);
+    const result = await pending;
+    expect(result, `SLOT_WAIT_REFUSED ${what}`).toMatchObject({ ok: false, error: { reason } });
+    expect(received(f), `SLOT_WAIT_NO_READ ${what}`).toEqual(["tools/list"]);
+  });
+
+test("host routing that turns away while a pre-read's own check waits for it stops that read: the check's stale answer does not stand at the request (#5563)", async () => {
+  const f = fixture("ask");
+  let reads = 0;
+  // The first pre-read's check reads routing as allowed, while the turn's synchronous reading turns away during that wait.
+  f.routing(() => { if (++reads === 2) f.route("recipient_restricted"); return null; });
+  const result = await f.call(ARCHIVE_THREE);
+  expect(result, "CHECK_WAIT_REFUSED").toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
+  expect(received(f), "CHECK_WAIT_NO_READ").toEqual(["tools/list"]);
+  // The stop is that call's alone: the next call is checked afresh, on a reading that no longer moves under it.
+  expect(await f.call(ARCHIVE_THREE), "CHECK_WAIT_NEXT_CALL_RUNS").toMatchObject({ ok: true, admission: "card" });
+});
+
+test("host routing that turns away while a write's answer to Google's read approval is recorded sends no answer and shows no answered item (#5563)", async () => {
+  const f = fixture("ask", { approvals: true });
+  const record = f.store.recordAnswer.bind(f.store);
+  f.store.recordAnswer = async answer => {
+    await record(answer);
+    // The re-preparation's first read, answered for the write: routing turns away while that answer is recorded.
+    if (answer.answeredBy.kind === "write") { f.routing(() => "recipient_restricted"); f.route("recipient_restricted"); }
+  };
+  const result = await f.call(ARCHIVE_THREE);
+  expect(result, "RECORDING_ROUTING_REFUSED").toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
+  const answers = f.fake.requests.filter(request => request.params.inputResponses).map(request => request.params.arguments?.messageId);
+  // The first preparation's three answers went; the re-preparation's first did not.
+  expect(answers, "RECORDING_ROUTING_NO_ANSWER").toEqual([HALL, LOOM, SWINE]);
+  expect(f.answered, "RECORDING_ROUTING_NO_ITEM").toEqual([]);
+  expect(f.store.answers("ithaca"), "RECORDING_ROUTING_DISCARDED").toEqual([]);
+  expect(f.audits[0]!.approvals!.slice(3), "RECORDING_ROUTING_DECLINED").toEqual([{ tool: "get_message", answeredBy: "none", choice: null, reason: "recipient_restricted" }]);
+  expect(f.writes(), "RECORDING_ROUTING_NO_WRITE").toEqual([]);
+});
+
+test("host routing that turns away while the owner's session grant for a pre-read is stored sends no answer for that read (#5563)", async () => {
+  const f = fixture("ask", { approvals: true });
+  f.answer(async card => (card.input as { request?: string }).request === "read"
+    ? { behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true } : { behavior: "allow" });
+  const grant = f.store.grant.bind(f.store);
+  f.store.grant = async (...args) => {
+    await grant(...args);
+    f.routing(() => "recipient_restricted"); f.route("recipient_restricted");
+  };
+  const result = await f.call(ARCHIVE_THREE);
+  expect(result, "GRANT_STORAGE_ROUTING_REFUSED").toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
+  expect(f.fake.requests.filter(request => request.params.inputResponses), "GRANT_STORAGE_ROUTING_NO_ANSWER").toEqual([]);
+  expect(f.audits[0]!.approvals, "GRANT_STORAGE_ROUTING_DECLINED").toEqual([{ tool: "get_message", answeredBy: "none", choice: null, reason: "recipient_restricted" }]);
+  expect([f.readCards().length, f.writeCards().length, f.writes().length], "GRANT_STORAGE_ROUTING_NO_WRITE").toEqual([1, 0, 0]);
+});
+
+const CREATE_ITHACA: GoogleToolCall = { tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } };
+
+for (const posture of ["interactive", "voice"] as const)
+  test(`host ${posture} draft written after a reconnect that landed once the call began binds its read-back to the credential that wrote it: answered by the write (#5563)`, async () => {
+    const f = fixture("allow", { approvals: true });
+    f.posture(posture);
+    let reconnected = false;
+    // The call's first token: the same account, connected again before the write request takes its own.
+    f.beforeToken(() => { if (!reconnected) { reconnected = true; f.status.connectedAt = "2026-07-12T10:00:00Z"; } });
+    const result = await f.call(CREATE_ITHACA);
+    expect(result, `WRITER_AT_REQUEST_VERIFIED ${posture}`).toMatchObject({ ok: true, result: { fingerprint: expect.any(String) } });
+    expect(f.readCards(), `WRITER_AT_REQUEST_NO_CARD ${posture}`).toEqual([]);
+    expect(answeredBy(f.answered), `WRITER_AT_REQUEST_ANSWERED_BY_WRITE ${posture}`).toEqual(["get_draft write"]);
+  });
+
+test("host draft whose write request's token names no credential binds nothing: its read-back goes to the owner's card (#5563)", async () => {
+  const f = fixture("allow", { approvals: true });
+  f.unidentified();
+  const result = await f.call(CREATE_ITHACA);
+  expect(result, "WRITER_UNNAMED_VERIFIED").toMatchObject({ ok: true, result: { fingerprint: expect.any(String) } });
+  const id = (result as { result: { draft_id: string } }).result.draft_id;
+  expect(readTools(f.readCards()), "WRITER_UNNAMED_CARD").toEqual([`get_draft ${id}`]);
+  expect(f.answered, "WRITER_UNNAMED_NOT_ANSWERED").toEqual([]);
+});
+
+/** Write refusals that can follow a pre-read, each made after the first `get_message` went (#5563 M1). */
+const AFTER_READ: Array<[string, (f: ReturnType<typeof fixture>) => void]> = [
+  ["policy_changed", f => f.livePolicy({ ...googlePolicy("ask"), operations: { "gmail.modify": "deny" } })],
+  ["voice_posture", f => f.posture("voice")],
+  ["cancelled", f => f.end()],
+  ["safety_changed", f => f.reviseSafety()],
+  // The owner declines the card its three pre-reads came before.
+  ["declined", f => f.answer(async () => ({ behavior: "deny", message: "Not today." }))],
+];
+for (const [reason, change] of AFTER_READ)
+  test(`host write refused ${reason} after one of its pre-reads went says nothing was changed, never that nothing was sent (#5563)`, async () => {
+    let f: ReturnType<typeof fixture> | undefined, changed = false;
+    f = fixture("ask", { onCall: name => { if (name === "get_message" && !changed) { changed = true; change(f!); } } });
+    const result = await f.call(ARCHIVE_THREE);
+    expect(result, `AFTER_READ_REFUSED ${reason}`).toMatchObject({ ok: false, error: { reason } });
+    expect(f.fake.calls.filter(name => name === "get_message").length, `AFTER_READ_READ_WENT ${reason}`).toBeGreaterThan(0);
+    const message = (result as { error: GoogleError }).error.message;
+    expect([/nothing was sent|sent nothing/i.test(message), /nothing was changed/i.test(message)], `AFTER_READ_MESSAGE_TRUE ${reason}`).toEqual([false, true]);
+  });
+
+// ------------------------------------------------------------------ #5563 fix round: refusals after a partial write, and stray preparation reads
+
+/** What stops a card-less modify between its calls once its first message changed (#5563 review F1). */
+const BETWEEN_CALLS: Array<[string, (f: ReturnType<typeof fixture>) => void]> = [
+  ["policy_changed", f => f.livePolicy({ ...googlePolicy("ask"), operations: { "gmail.modify": "deny" } })],
+  ["cancelled", f => f.end()],
+  ["safety_changed", f => f.reviseSafety()],
+];
+const ARCHIVE_TWO: GoogleToolCall = { tool: "brain_google_gmail_modify", input: { message_ids: [HALL, SWINE], remove_label_ids: ["INBOX"] } };
+/** Whether a refusal says no further changes were made, and whether it claims nothing was changed or sent. */
+const furtherClaims = (result: GoogleToolResult) => {
+  const message = (result as { error: GoogleError }).error.message;
+  return [/no further changes were made/i.test(message), /nothing was changed|nothing was sent|sent nothing/i.test(message)];
+};
+
+for (const [reason, change] of BETWEEN_CALLS)
+  test(`host card-less modify stopped ${reason} after its first message changed says no further changes were made, and keeps what changed (#5563)`, async () => {
+    let f: ReturnType<typeof fixture> | undefined, changed = false;
+    f = fixture("allow", { onCall: name => { if (name === "update_message_labels" && !changed) { changed = true; change(f!); } } });
+    const result = await f.call(ARCHIVE_TWO);
+    expect(result, `BETWEEN_CALLS_PARTIAL ${reason}`).toMatchObject({ ok: false, error: { reason },
+      partial: { changed_message_ids: [HALL], unchanged_message_ids: [SWINE], unknown_message_ids: [] } });
+    expect(f.mailbox.messages.get(HALL)!.labelIds, `BETWEEN_CALLS_CHANGE_STANDS ${reason}`).not.toContain("INBOX");
+    expect(furtherClaims(result), `BETWEEN_CALLS_MESSAGE_TRUE ${reason}`).toEqual([true, false]);
+  });
+
+test("host card-less modify whose second call Google asks to confirm declines it and says no further changes were made (#5563)", async () => {
+  const f = fixture("allow");
+  f.mailbox.script(`update_message_labels ${SWINE}`, { result: prompt() });
+  const result = await f.call(ARCHIVE_TWO);
+  expect(result, "CONFIRMATION_AFTER_CHANGE_PARTIAL").toMatchObject({ ok: false, error: { code: "approval_denied", reason: "confirmation_not_shown" },
+    partial: { changed_message_ids: [HALL], unchanged_message_ids: [SWINE], unknown_message_ids: [] } });
+  expect(furtherClaims(result), "CONFIRMATION_AFTER_CHANGE_MESSAGE_TRUE").toEqual([true, false]);
+});
+
+test("host card-less modify whose routing turns away after its first message changed says it stopped before its next request, never that nothing changed (#5563)", async () => {
+  let f: ReturnType<typeof fixture> | undefined;
+  f = fixture("allow", { onCall: name => { if (name === "update_message_labels") f!.route("recipient_restricted"); } });
+  const result = await f.call(ARCHIVE_TWO);
+  expect(result, "ROUTING_AFTER_CHANGE_PARTIAL").toMatchObject({ ok: false, error: { reason: "recipient_restricted" }, partial: { changed_message_ids: [HALL] } });
+  expect([(result as { error: GoogleError }).error.message.includes("stopped before its next request to Google"), furtherClaims(result)[1]],
+    "ROUTING_AFTER_CHANGE_MESSAGE_TRUE").toEqual([true, false]);
+});
+
+test("host trash stopped after its first message moved says no further changes were made, and keeps what moved (#5563)", async () => {
+  let f: ReturnType<typeof fixture> | undefined, changed = false;
+  f = fixture("allow", { onCall: name => { if (name === "trash_message" && !changed) { changed = true; f!.livePolicy({ ...googlePolicy("ask"), operations: { "gmail.trash": "deny" } }); } } });
+  const result = await f.call({ tool: "brain_google_gmail_trash", input: { message_ids: [HALL, SWINE] } });
+  expect(result, "TRASH_BETWEEN_CALLS_PARTIAL").toMatchObject({ ok: false, error: { reason: "policy_changed" },
+    partial: { changed_message_ids: [HALL], unchanged_message_ids: [SWINE], unknown_message_ids: [] } });
+  expect(furtherClaims(result), "TRASH_BETWEEN_CALLS_MESSAGE_TRUE").toEqual([true, false]);
+});
+
+/** A modify factory that starts one more read of its own and does not await it, parked on the account's read slots (#5563 review R4). */
+function strayRead(options: { onPrepare?: (stray: { release(): Promise<unknown> }) => Promise<void>; beforeStray?: () => void } = {}) {
+  const gate = Promise.withResolvers<void>(), signal = new AbortController().signal;
+  let held: Promise<unknown>[] = [], answer: Promise<unknown> | undefined, prepared = 0;
+  const release = async () => { gate.resolve(); await Promise.all(held); return answer; };
+  const factories = (base: GoogleWriteFactories): GoogleWriteFactories => ({ ...base, "gmail.modify": async (turn, call, account, io) => {
+    if (++prepared === 2) await options.onPrepare?.({ release });
+    const result = await base["gmail.modify"]!(turn, call, account, io);
+    if (prepared === 1) {
+      const opened = await io.transport(ACCOUNT);
+      if (!opened.ok) throw new Error("no transport");
+      // Every read slot is taken, so the stray read waits for one after its preparation.
+      held = Array.from({ length: 4 }, () => accountCall(ACCOUNT, "read", signal, () => gate.promise));
+      options.beforeStray?.();
+      answer = opened.client.execute("gmail.message.get", { messageId: LOOM, messageFormat: "MINIMAL" }, signal);
+    }
+    return result;
+  } });
+  return { factories, release };
+}
+
+test("host read a preparation started but did not await is refused at its request once the write settled: Google never receives it (#5563)", async () => {
+  const stray = strayRead();
+  const f = fixture("allow", { factories: stray.factories });
+  const result = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } });
+  expect(result, "STRAY_READ_WRITE_RAN").toMatchObject({ ok: true, admission: "policy", result: { message_ids: [HALL] } });
+  expect(await stray.release(), "STRAY_READ_REFUSED").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "admission_closed" } });
+  expect(f.fake.requests.filter(request => request.params.arguments?.messageId === LOOM), "STRAY_READ_NOT_SENT").toEqual([]);
+});
+
+test("host read the first preparation started but did not await is refused at its request in the re-preparation, which still runs (#5563)", async () => {
+  let refused: unknown;
+  const stray = strayRead({ onPrepare: async ({ release }) => { refused = await release(); } });
+  const f = fixture("ask", { factories: stray.factories });
+  const result = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } });
+  expect(refused, "STRAY_REPREPARE_READ_REFUSED").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "admission_closed" } });
+  expect(f.fake.requests.filter(request => request.params.arguments?.messageId === LOOM), "STRAY_REPREPARE_READ_NOT_SENT").toEqual([]);
+  // The stray read's refusal is its own: the re-preparation's reads go, and the change runs on its card.
+  expect(result, "STRAY_REPREPARE_WRITE_RAN").toMatchObject({ ok: true, admission: "card", result: { message_ids: [HALL] } });
+});
+
+test("host read whose own check was still waiting when its preparation ended is refused at its request: its preparation is the one it began in (#5563)", async () => {
+  // The stray read's check waits on routing until the write has settled.
+  const checking = Promise.withResolvers<null>();
+  let blockNext = false;
+  const stray = strayRead({ beforeStray: () => { blockNext = true; } });
+  const f = fixture("allow", { factories: stray.factories });
+  f.routing(() => {
+    if (!blockNext) return null;
+    blockNext = false;
+    return checking.promise as unknown as null;
+  });
+  const result = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } });
+  expect(result, "STRAY_CHECKING_WRITE_RAN").toMatchObject({ ok: true, result: { message_ids: [HALL] } });
+  checking.resolve(null);
+  expect(await stray.release(), "STRAY_CHECKING_READ_REFUSED").toMatchObject({ ok: false, error: { code: "policy_denied", reason: "admission_closed" } });
+  expect(f.fake.requests.filter(request => request.params.arguments?.messageId === LOOM), "STRAY_CHECKING_READ_NOT_SENT").toEqual([]);
+});
+

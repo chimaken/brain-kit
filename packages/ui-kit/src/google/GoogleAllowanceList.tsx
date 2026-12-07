@@ -1,5 +1,6 @@
 import { Fragment, useId, useRef, type CSSProperties } from "react";
 
+import { guardApprovalActivation } from "../internal/approval-activation.js";
 import { Button } from "../primitives/Button.js";
 import { Callout } from "../primitives/Callout.js";
 import { Label } from "../primitives/Label.js";
@@ -57,7 +58,8 @@ import {
  * apply.
  *
  * When the host drops a revoked row, focus goes to the next row's Revoke,
- * else the previous one, else the heading.
+ * else the previous one, else the heading. Enter and Space on a Revoke act
+ * once per press: a held or composing one revokes nothing (#5579).
  */
 export interface GoogleAllowanceListProps {
   state: "ready" | "loading" | "unavailable" | "failed";
@@ -165,8 +167,11 @@ function GrantRow({ grant, showAddress, busy, last, onRevoke }: GrantRowProps) {
     font: `${low ? 500 : 400} 10.5px/1.4 ${font.body}`,
     color: low ? accent.amber.ink : color.inkMute,
   };
+  // A held Enter or Space repeats, and after a revoke focus moves to the next row's Revoke, so a
+  // repeat could revoke row after row; the row stops one before its Revoke sees it (#5579).
   return (
-    <li {...{ [TARGET_ATTR]: grant.id }} data-google-grant={used ? "used" : low ? "low" : "open"} data-busy={busy ? "" : undefined} style={box}>
+    <li {...{ [TARGET_ATTR]: grant.id }} data-google-grant={used ? "used" : low ? "low" : "open"} data-busy={busy ? "" : undefined} style={box}
+      onKeyDownCapture={guardApprovalActivation}>
       <span style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
         <span style={titleStyle(busy || used)} data-google-title="">
           {grant.actions.map((action, i) => (

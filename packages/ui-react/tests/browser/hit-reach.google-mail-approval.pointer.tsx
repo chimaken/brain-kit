@@ -12,7 +12,7 @@ for (const width of [320, 1280]) test(`Google approval Allow and Deny own their 
     id: `google-${index}`, name: index ? "brain_google_gmail_modify" : "brain_google_gmail_send", status: "pending_approval" as const, approvalKind: "google" as const,
     inputJson: "", input: googleApproval(operation, index === 0),
   }));
-  scene.draw(<div className="px-4 md:px-6"><ToolCallTimeline live toolCalls={tools} onApproval={(...args) => { replies.push(args); }} /></div>);
+  scene.draw(<div className="px-4 md:px-6"><ToolCallTimeline live toolCalls={tools} onApproval={(drawn, ...args) => { replies.push([drawn.id, ...args]); }} /></div>);
   const buttons = [...scene.host.querySelectorAll<HTMLElement>("[data-kit-approval-actions] [role=button]")];
   expect(buttons).toHaveLength(4);
   for (const button of buttons) {

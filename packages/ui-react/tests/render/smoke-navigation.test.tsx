@@ -514,7 +514,7 @@ describe("single-key shortcuts (D36)", () => {
     } as ToolCall;
   }
 
-  function Harness({ calls, onApproval }: { calls: ToolCall[]; onApproval: (id: string, ok: boolean, always?: boolean) => void }) {
+  function Harness({ calls, onApproval }: { calls: ToolCall[]; onApproval: (drawn: ToolCall, ok: boolean, always?: boolean) => void }) {
     return (
       <div>
         <ToolCallTimeline toolCalls={calls} onApproval={onApproval} />
@@ -525,7 +525,7 @@ describe("single-key shortcuts (D36)", () => {
 
   test("a and d decide the approval card that holds focus, and the keys are printed on its buttons", () => {
     const decided: unknown[] = [];
-    const view = render(<Harness calls={[pending("t1")]} onApproval={(...a) => decided.push(a)} />);
+    const view = render(<Harness calls={[pending("t1")]} onApproval={(drawn, ...a) => decided.push([drawn.id, ...a])} />);
     const card = view.getByRole("group", { name: "Approval: Bash" });
     expect(view.getByRole("button", { name: /^Allow/ }).textContent).toBe("Allow a");
     expect(view.getByRole("button", { name: /^Deny/ }).textContent).toBe("Deny d");
@@ -558,7 +558,7 @@ describe("single-key shortcuts (D36)", () => {
     const view = render(
       <>
         <ShortcutSwitch />
-        <Harness calls={[pending("t1")]} onApproval={(...a) => decided.push(a)} />
+        <Harness calls={[pending("t1")]} onApproval={(drawn, ...a) => decided.push([drawn.id, ...a])} />
       </>
     );
     const toggle = view.getByRole("switch", { name: /Single-key shortcuts/ });
@@ -745,7 +745,7 @@ describe("printed keys follow the pointer (#86)", () => {
     withPointer(false, () => {
       const view = render(
         <div>
-          <ToolCallTimeline toolCalls={[pending("t1")]} onApproval={(...a) => decided.push(a)} />
+          <ToolCallTimeline toolCalls={[pending("t1")]} onApproval={(drawn, ...a) => decided.push([drawn.id, ...a])} />
           <textarea data-composer="" aria-label="composer" />
         </div>
       );

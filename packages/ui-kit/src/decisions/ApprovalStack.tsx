@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 
 import { Button } from "../primitives/Button.js";
+import { guardApprovalActivation } from "../internal/approval-activation.js";
 import { Chip } from "../primitives/Chip.js";
 import { Icon } from "../primitives/Icon.js";
 import { accent, color, font, token } from "../tokens.js";
@@ -89,6 +90,7 @@ export function ApprovalStack(p: ApprovalStackProps) {
       data-kit-approval-stack=""
       data-collapsed={p.collapsed ? "true" : "false"}
       aria-label="Needs your approval"
+      onKeyDownCapture={guardApprovalActivation}
     >
       <div aria-live="polite" aria-atomic="true" style={srOnly} data-kit-approval-announcement="">
         {p.announcement ?? ""}

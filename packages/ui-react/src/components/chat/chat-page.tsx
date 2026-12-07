@@ -7,7 +7,7 @@ import { useBrainUiRoot } from "../../root-context.js";
 import { memo, useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from "react";
 import { TranscriptReadingScope } from "@schlessera/brain-ui-kit/internal";
 import { Button, ConversationEndDivider } from "@schlessera/brain-ui-kit";
-import { useChatStore, activeChat, restorationOf } from "../../stores/chat-store.js";
+import { useChatStore, activeChat, restorationOf, type ToolCall } from "../../stores/chat-store.js";
 import type { AskUserAnnotation } from "@schlessera/brain-ui-sdk/protocol";
 import type { AnswerPayload } from "../../lib/answer-delivery/types.js";
 import { useActivityStore, spanForTool } from "../../stores/activity-store.js";
@@ -481,8 +481,8 @@ export function ChatPage() {
   };
 
   const handleToolApproval = useCallback(
-    (toolUseId: string, approved: boolean, always?: boolean, google?: GoogleReadChoice | boolean) => {
-      return replyToToolApproval(root, sessionId, send, toolUseId, approved, always, google);
+    (drawn: ToolCall, approved: boolean, always?: boolean, google?: GoogleReadChoice | boolean) => {
+      return replyToToolApproval(root, sessionId, send, drawn, approved, always, google);
     },
     [send, sessionId, root]
   );
