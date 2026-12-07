@@ -659,7 +659,8 @@ const GITHUB: [story: unknown, name: string, width: 320 | 760 | 1280, height: nu
 // widths, both themes. A structured list in each layout, the content list
 // and an open row, the hidden-character markers, the folded thread (at rest:
 // its story presses nothing) and its quoted history, every on-demand body
-// state and the label overflow. Focus, targets and the structured view's
+// state (and the one that waits on the chat's session grant at both widths)
+// and the label overflow. Focus, targets and the structured view's
 // no-sender guarantee are the stories' own play functions; these catch a
 // lost provenance rule, a column that stopped moving at 560px or a marker
 // chip that lost its frame.
@@ -672,8 +673,11 @@ const GMAIL: [story: unknown, name: string, width: 320 | 760 | 1280, height: num
   [gmThread.FiveMessagesFoldedAtRest, "gmail-thread-folded", 760, 760],
   [gmThread.QuotedHistoryOpenNarrow, "gmail-thread-quoted-open-phone", 320, 1300],
   [gmMessage.RtlOverrideInBody, "gmail-message-hidden-chars", 760, 520],
-  [gmMessage.EveryDetailState, "gmail-detail-states-phone", 320, 2600],
+  [gmMessage.EveryDetailState, "gmail-detail-states-phone", 320, 3000],
   [gmLabels.OverflowExpandedNarrow, "gmail-labels-phone", 320, 160],
+  // #5542: the rest waits on this chat's session grant for reading emails, at both widths.
+  [gmMessage.TruncatedNeedsGrant, "gmail-detail-needs-grant", 760, 640],
+  [gmMessage.TruncatedNeedsGrantNarrow, "gmail-detail-needs-grant-phone", 320, 900],
 ];
 
 // Google's read approval (#5208, card design D1–D7), on the same matrix:
