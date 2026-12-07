@@ -1410,6 +1410,7 @@ for (const width of [320, 1280])
 for (const future of [false, true])
   test(
     `fable F1 browser: ${future ? "combined" : "individual"} live update precedes commit response`,
+    { timeout: watchdogMs(20000) },
     async () => {
       await page.viewport(320, 900);
       fixture = (await commands.safetyServer({ op: "start" })) as typeof fixture;
@@ -1464,7 +1465,6 @@ for (const future of [false, true])
         })
         .toBe(true);
     },
-    watchdogMs(20000),
   );
 test("fable F2 browser: cancel future preparation then individual review is accepted", async () => {
   await page.viewport(320, 900);

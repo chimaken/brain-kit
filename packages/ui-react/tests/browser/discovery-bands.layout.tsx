@@ -78,6 +78,7 @@ const motion = "reduce" as const;
 for (const { fixture, width, theme } of CELLS) {
   test(
     `${fixture} ${width} ${theme} ${motion}: Discovery capture and real selection`,
+    { timeout: watchdogMs(30_000) },
     async () => {
       let data = discoveryScenes[fixture]!;
       const baseline = fixture === "dense" && width !== 1440;
@@ -333,6 +334,5 @@ for (const { fixture, width, theme } of CELLS) {
         expect(host.querySelector("canvas")).toBeNull();
       }
     },
-    watchdogMs(30_000),
   );
 }

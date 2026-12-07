@@ -536,7 +536,7 @@ test(
         "SAFETY_REFUSED_RESULT_GAP_IS_DURABLE",
       ).toEqual({ failure: "recording_failed" });
     }),
-  60000,
+  { timeout: 60000 },
 );
 
 test(
@@ -565,7 +565,7 @@ test(
         "complete",
       );
     }),
-  60000,
+  { timeout: 60000 },
 );
 
 test(
@@ -609,7 +609,7 @@ test(
         "SAFETY_UNRECORDED_RESULT_STORES_NO_FIELD_VALUE",
       ).not.toContain("toolu_sirens");
     }),
-  60000,
+  { timeout: 60000 },
 );
 
 test(
@@ -654,7 +654,7 @@ test(
       // What kept it: the host saw the second admission before its denial.
       expect(first.admitted, "SAFETY_HOST_REPORTS_BOTH_ADMISSIONS").toBe(2);
     }),
-  60000,
+  { timeout: 60000 },
 );
 
 test(
@@ -677,7 +677,7 @@ test(
       expect(first.admitted, "SAFETY_RUNTIME_ADMITS_THE_DENIED_SEARCH_ONCE").toBe(1);
       expect(first.refusals, "SAFETY_CARD_DENY_IS_REPORTED").toBeGreaterThan(0);
     }),
-  60000,
+  { timeout: 60000 },
 );
 
 test(
@@ -716,7 +716,7 @@ test(
         "SAFETY_HOST_REPORTS_THE_READ_AS_A_SECOND_ADMISSION",
       ).toBeGreaterThanOrEqual(2);
     }),
-  60000,
+  { timeout: 60000 },
 );
 
 /** The model searches, then reuses the search's id for a background shell
@@ -910,5 +910,5 @@ test(
         db.query("SELECT failure FROM safety_collections WHERE turn_id='voyage'").get(),
       ).toEqual({ failure: "recording_failed" });
     }),
-  60000,
+  { timeout: 60000 },
 );
