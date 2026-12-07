@@ -25,7 +25,10 @@ export type GoogleCliOperation = "status" | "connect" | "approvals" | "revoke" |
 export type GoogleEnvelope =
   | { ok: true; operation: GoogleCliOperation; data: unknown }
   | { ok: false; operation: GoogleCliOperation; error: GoogleError; partial?: GmailModifyPartial;
-    /** A draft write whose outcome is unknown after Google answered with this draft id, never verified (#4213). */
+    /**
+     * A draft write whose outcome is unknown after Google answered with this draft id, never verified (#4213),
+     * or one Google confirmed whose undo record could not be kept (#5577).
+     */
     draft_id?: string };
 
 export interface GoogleStatus {
@@ -209,10 +212,10 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         if (!lock) return refusal(operation, "write_busy", "Another standalone Google write is running; try again when it finishes.");
         release = () => lock.release();
         ledger = openGoogleLedger(path);
-        // Under the lock no other standalone write runs, and this one has no row yet: every prepared modify died before it settled (#5520).
+        // Under the lock no other standalone write runs, and this one has no row yet: every prepared row died before it settled (#5520, #5577).
         const interrupted = ledger.settleInterruptedStandalone();
         if (interrupted > 0) {
-          try { stderr(`Google writes: settled ${interrupted} interrupted Gmail ${interrupted === 1 ? "modify" : "modifies"} as unknown.`); }
+          try { stderr(`Google writes: settled ${interrupted} interrupted Gmail ${interrupted === 1 ? "write" : "writes"} as unknown.`); }
           catch { /* An owner diagnostic cannot change the write. */ }
         }
         const ctx = { client, account, hiddenLabels: gmailHiddenLabels(policy), signal: new AbortController().signal };
@@ -269,7 +272,8 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         // one after a stopped write keeps the write's own answer, its partial and its draft id (#5577).
         if (!result.ok && result.partial) {
           const error = outcome(result.error), partial = result.partial.result;
-          try { ledger.settleStandalone(id, "confirmed", undefined, result.partial.inverse); }
+          // A failed call that may have run leaves its message unknown: the inverse is not resolved, so it is kept unknown (#5577).
+          try { ledger.settleStandalone(id, partial.unknown_message_ids.length > 0 ? "unknown" : "confirmed", undefined, result.partial.inverse); }
           catch { return { ...refused(operation, unsettled(error, partial.changed_message_ids.length)), partial } as GoogleEnvelope; }
           return { ...refused(operation, error), partial } as GoogleEnvelope;
         }
@@ -285,8 +289,17 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
           return answer(error);
         }
         try { ledger.settleStandalone(id, "confirmed", result.inverseResult); }
-        // A modify whose messages already held the change sent nothing: there is no change to claim.
-        catch { return refusal(operation, "recording_unavailable", dispatched ? UNRECORDED_CHANGE : UNRECORDED_NOOP); }
+        catch {
+          // A modify whose messages already held the change sent nothing: there is no change to claim.
+          if (!dispatched) return refusal(operation, "recording_unavailable", UNRECORDED_NOOP);
+          // Google confirmed the change: its record stays unknown where it still can, never executable, with what Google
+          // confirmed, and the answer keeps the draft's id (#5577).
+          const draftId = result.inverseResult?.id;
+          try { ledger.settleStandalone(id, "unknown", draftId ? { id: draftId, verified: false } : undefined); }
+          catch { /* No row is left to keep it: the answer still says the undo record is missing. */ }
+          const unrecorded = failure("unavailable", "recording_unavailable", UNRECORDED_CHANGE);
+          return draftId ? { ok: false, operation, error: unrecorded, draft_id: draftId } : refused(operation, unrecorded);
+        }
         return { ok: true, operation, data: result.result };
       } catch (cause) {
         if (id && ledger) { try { ledger.settleStandalone(id, dispatched ? "unknown" : "withdrawn"); } catch { /* A retained prepared inverse is never executable. */ } }

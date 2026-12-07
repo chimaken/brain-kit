@@ -2,7 +2,7 @@ import type { createGoogleStateWrites } from "./state-writes.js";
 
 /** Failed startup cleanup restricts only Google writes. Mechanical recovery is
  * retried with capped backoff; the owner's host log retains each cause. It
- * clears send locks, settles every modify a stopped process left (#5520), then
+ * clears send locks, settles every write a stopped process left (#5520, #5577), then
  * prunes expired inverses, all before writes are ready: no write of this
  * process can have a row the settlement touches, and an expired one is
  * settled before the prune, which keeps it (#5577). The host log gets one line
@@ -16,7 +16,7 @@ export async function initializeGoogleWrites(state: ReturnType<typeof createGoog
       await state.clearSendLocksAtHostStart();
       const settled = await state.settleInterruptedInversesAtHostStart();
       if (settled > 0) {
-        try { report(`Google writes: host start settled ${settled} interrupted Gmail ${settled === 1 ? "modify" : "modifies"} as unknown.`); }
+        try { report(`Google writes: host start settled ${settled} interrupted Gmail ${settled === 1 ? "write" : "writes"} as unknown.`); }
         catch { /* Logging cannot stop boot/recovery. */ }
       }
       await state.pruneExpiredInverses(Date.now());

@@ -207,7 +207,22 @@ test("google standalone modify killed after its second call and left past its ex
   expect(s.inverses(), "CLI_EXPIRED_ORPHAN_KEPT_UNKNOWN").toEqual([
     { operation: "gmail.modify", state: "unknown", inverse: { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [SWINE] } },
     { operation: "gmail.modify", state: "confirmed", inverse: { kind: "gmail.modify", changes: [undoArchive(BOW)] } }]);
-  expect(next.stderr, "CLI_SETTLEMENT_LOGGED").toBe("Google writes: settled 1 interrupted Gmail modify as unknown.\n");
+  expect(next.stderr, "CLI_SETTLEMENT_LOGGED").toBe("Google writes: settled 1 interrupted Gmail write as unknown.\n");
+});
+
+test("google standalone draft create killed as Google receives it is unknown at the next run, keeping what it recorded and inventing no draft id, past its expiry (#5577)", async () => {
+  let atKill: Uint8Array | undefined;
+  const s: Awaited<ReturnType<typeof standalone>> = await standalone(ALLOW, name => { if (name === "create_draft") atKill = s.snapshot(); });
+  expect(await s.run("draft", "create", "--to", "penelope@example.com", "--subject", "Ithaca", "--body", "The ship is ready.")).toMatchObject({ code: 0, json: { ok: true } });
+  s.restore(atKill!);
+  // No write runs for longer than the inverse's seven days: Google may hold the draft, and its record must not expire away.
+  s.age();
+  const next = await s.runWithStderr("modify", BOW, "--remove", "INBOX");
+  expect([next.code, next.json.ok], "CLI_NEXT_RUN_AFTER_DRAFT_KILL_WRITES").toEqual([0, true]);
+  expect(s.inverses(), "CLI_DRAFT_ORPHAN_UNKNOWN").toEqual([
+    { operation: "gmail.draft.save", state: "unknown", inverse: { kind: "gmail.draft.delete", created_by_brain_kit: true } },
+    { operation: "gmail.modify", state: "confirmed", inverse: { kind: "gmail.modify", changes: [undoArchive(BOW)] } }]);
+  expect(next.stderr, "CLI_DRAFT_SETTLEMENT_LOGGED").toBe("Google writes: settled 1 interrupted Gmail write as unknown.\n");
 });
 
 test("google standalone modify killed at its first call leaves, at the next run, an unknown inverse with every message unknown, and its dead lock holder frees the lock (#5520)", async () => {
@@ -297,6 +312,42 @@ test("google standalone draft create whose read-back fails and whose ledger is g
     error: { code: "outcome_unknown", reason: "write_unconfirmed", message: expect.stringContaining("could not be kept in the ledger") }, draft_id: id } });
 });
 
+test("google standalone draft create Google confirmed whose ledger is gone when it settles still returns its draft id (#5577)", async () => {
+  // The ledger disappears while Google creates the draft; the read-back confirms it.
+  const s: Awaited<ReturnType<typeof standalone>> = await standalone(ALLOW, name => { if (name === "create_draft") s.remove(); });
+  const result = await s.run("draft", "create", "--to", "penelope@example.com", "--subject", "Ithaca", "--body", "The ship is ready.");
+  const id = [...s.mailbox.drafts.keys()][0]!;
+  expect(result, "CLI_CONFIRMED_UNRECORDED_DRAFT_ID").toEqual({ code: 1, json: { ok: false, operation: "gmail.draft.save",
+    error: { code: "unavailable", reason: "recording_unavailable", message: "Gmail made this change, but its undo record could not be kept in the ledger. Do not repeat it." },
+    draft_id: id } });
+  expect(existsSync(s.ledger), "CLI_CONFIRMED_UNRECORDED_CREATES_NOTHING").toBe(false);
+  // In human output, the draft's line does not call a draft Google confirmed unverified.
+  const human = await runCliInProcess(s.brain, ["google", "gmail", "draft", "create", "--to", "penelope@example.com", "--subject", "Ithaca", "--body", "The ship is ready.", "--human"]);
+  const next = [...s.mailbox.drafts.keys()].find(draft => draft !== id)!;
+  expect([human.code, human.stderr.split("\n").filter(line => line.startsWith("Draft: "))], "CLI_CONFIRMED_UNRECORDED_HUMAN_DRAFT").toEqual([1, [`Draft: ${next}.`]]);
+});
+
+test("google standalone write Google confirmed whose confirmation in the ledger fails keeps an unknown record of the change, a draft's id included (#5577)", async () => {
+  for (const name of ["modify", "draft create"] as const) {
+    // Only the ledger's confirmation of the inverse fails; the row is still there to settle unknown.
+    const s: Awaited<ReturnType<typeof standalone>> = await standalone(ALLOW, called => {
+      if (called !== "update_message_labels" && called !== "create_draft") return;
+      const db = new Database(s.ledger);
+      try { db.exec(`CREATE TRIGGER IF NOT EXISTS confirm_failure BEFORE UPDATE ON standalone_inverses WHEN NEW.state='confirmed' BEGIN SELECT RAISE(ABORT,'confirm failed'); END`); }
+      finally { db.close(); }
+    });
+    const result = name === "modify" ? await s.run("modify", HALL, "--remove", "INBOX")
+      : await s.run("draft", "create", "--to", "penelope@example.com", "--subject", "Ithaca", "--body", "The ship is ready.");
+    const id = [...s.mailbox.drafts.keys()][0];
+    expect(result, `CLI_CONFIRMED_UNRECORDED_ANSWER ${name}`).toEqual({ code: 1, json: { ok: false, operation: name === "modify" ? "gmail.modify" : "gmail.draft.save",
+      error: { code: "unavailable", reason: "recording_unavailable", message: "Gmail made this change, but its undo record could not be kept in the ledger. Do not repeat it." },
+      ...(name === "modify" ? {} : { draft_id: id }) } });
+    expect(s.inverses(), `CLI_CONFIRMED_UNRECORDED_FALLBACK ${name}`).toEqual([name === "modify"
+      ? { operation: "gmail.modify", state: "unknown", inverse: { kind: "gmail.modify", changes: [undoArchive(HALL)], unknown_message_ids: [] } }
+      : { operation: "gmail.draft.save", state: "unknown", inverse: { kind: "gmail.draft.delete", created_by_brain_kit: true, result: { id, verified: false } } }]);
+  }
+});
+
 test("google standalone write that never dispatched leaves no row after the next run, as before (#5520)", async () => {
   // The policy changes as the inverse's id is drawn: the row is committed, and the call's own admission refuses it.
   let armed = false, fired = 0;
@@ -332,8 +383,13 @@ test("google standalone modify whose failed call may have run answers outcome_un
     expect(result, `CLI_MODIFY_AMBIGUOUS_PARTIAL ${name}`).toEqual({ code: 1, json: { ok: false, operation: "gmail.modify",
       error: { code: "outcome_unknown", reason, message: expect.any(String) },
       partial: { changed_message_ids: [HALL], unchanged_message_ids: [SWINE], unknown_message_ids: [LOOM] } } });
-    expect(s.inverses(), `CLI_MODIFY_AMBIGUOUS_PARTIAL_INVERSE ${name}`).toEqual([{ operation: "gmail.modify", state: "confirmed",
-      inverse: { kind: "gmail.modify", changes: [{ message_id: HALL, add_label_ids: ["INBOX"], remove_label_ids: [] }], unknown_message_ids: [LOOM] } }]);
+    // The failed call may have changed its message: the inverse is not resolved, so it is unknown (#5577).
+    const kept = { operation: "gmail.modify", state: "unknown", inverse: { kind: "gmail.modify", changes: [undoArchive(HALL)], unknown_message_ids: [LOOM] } };
+    expect(s.inverses(), `CLI_MODIFY_AMBIGUOUS_PARTIAL_INVERSE ${name}`).toEqual([kept]);
+    // Its seven days end its undo, never the record: the next write's removal of expired inverses keeps it.
+    s.age();
+    expect(await s.run("modify", BOW, "--remove", "INBOX")).toMatchObject({ code: 0, json: { ok: true } });
+    expect(s.inverses()[0], `CLI_PARTIAL_UNKNOWN_OUTLIVES_EXPIRY ${name}`).toEqual(kept);
   }
 });
 

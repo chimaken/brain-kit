@@ -164,6 +164,30 @@ async function restartFrom(committed: Uint8Array) {
 }
 /** The opposite delta of removing INBOX from one message. */
 const undoArchive = (id: string) => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] });
+/** Every inverse outlives its seven days, as when the host stays down for longer. */
+function age(db: Database) {
+  const day = 86_400_000, now = Date.now();
+  db.query("UPDATE google_inverses SET created_at=?, expires_at=?").run(now - 8 * day, now - day);
+}
+
+test("host modify whose failed call may have run stores its inverse unknown, with the changed messages' undo and that message unknown, and keeps it past its expiry (#5577)", async () => {
+  for (const [name, targets, ambiguous, changed, unchanged] of [
+    ["first call", [HALL, LOOM], HALL, [], [LOOM]],
+    ["second call", [HALL, LOOM, SWINE], LOOM, [HALL], [SWINE]],
+  ] as const) {
+    const f = fixture("allow");
+    f.mailbox.script(`update_message_labels ${ambiguous}`, { result: { isError: true } });
+    expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [...targets], remove_label_ids: ["INBOX"] } }), `HOST_PARTIAL_UNKNOWN_ANSWER ${name}`)
+      .toEqual({ ok: false, tool: "brain_google_gmail_modify", error: { code: "outcome_unknown", reason: "tool_error", message: expect.any(String) },
+        partial: { changed_message_ids: [...changed], unchanged_message_ids: [...unchanged], unknown_message_ids: [ambiguous] } });
+    const kept = [["unknown", { kind: "gmail.modify", changes: changed.map(undoArchive), unknown_message_ids: [ambiguous] }]];
+    expect(inverses(f.db).map(row => [row.state, row.inverse]), `HOST_PARTIAL_UNKNOWN_STORED_UNKNOWN ${name}`).toEqual(kept);
+    // Its seven days end its undo, never the record that the failed call may have changed its message.
+    age(f.db);
+    expect(await createGoogleStateWrites(f.db).pruneExpiredInverses(Date.now()), `HOST_PARTIAL_UNKNOWN_NOT_PRUNED ${name}`).toBe(0);
+    expect(inverses(f.db).map(row => [row.state, row.inverse]), `HOST_PARTIAL_UNKNOWN_OUTLIVES_EXPIRY ${name}`).toEqual(kept);
+  }
+});
 
 test("host three-message modify killed after its second call leaves, after restart, an unknown inverse of exactly the first two and the third unknown (#5520)", async () => {
   // The kill: the database as committed when Google receives the third call, the second call's answer already in.
@@ -216,7 +240,39 @@ test("host start settles an expired orphaned modify unknown and keeps it past it
   // Its seven days are over, so it can no longer be undone, but the record of what may have changed outlives the prune.
   expect([startup.ready(), inverses(db).map(row => [row.state, row.inverse])], "HOST_EXPIRED_UNKNOWN_KEPT")
     .toEqual([true, [["unknown", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [SWINE] }]]]);
-  expect(log, "HOST_SETTLEMENT_LOGGED").toEqual(["Google writes: host start settled 1 interrupted Gmail modify as unknown."]);
+  expect(log, "HOST_SETTLEMENT_LOGGED").toEqual(["Google writes: host start settled 1 interrupted Gmail write as unknown."]);
+});
+
+test("host start settles a draft save a stopped host left unknown, keeping the identity and snapshot it recorded and inventing no draft id, and keeps it past its expiry (#5577)", async () => {
+  // An update of a draft brain-kit created, killed as Google receives update_draft.
+  let atUpdate: Uint8Array | undefined, updating = false;
+  const f: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "update_draft" && updating) atUpdate = f.db.serialize(); } });
+  const created = await f.call({ tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } });
+  const id = (created as { result: { draft_id: string } }).result.draft_id;
+  updating = true;
+  expect(await f.call({ tool: "brain_google_gmail_draft", input: { action: "update", draft_id: id, body: "The ship sails at dawn." } })).toMatchObject({ ok: true, admission: "policy" });
+  // A create, killed as Google receives create_draft: Google never answered with an id.
+  let atCreate: Uint8Array | undefined;
+  const g: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "create_draft") atCreate = g.db.serialize(); } });
+  expect(await g.call({ tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } }))
+    .toMatchObject({ ok: true });
+  for (const [name, committed, kept] of [
+    ["update", atUpdate!, { kind: "gmail.draft.restore", draft_id: id, created_by_brain_kit: true }],
+    ["create", atCreate!, { kind: "gmail.draft.delete", created_by_brain_kit: true }],
+  ] as const) {
+    const db = Database.deserialize(committed);
+    cleanup.push(() => db.close());
+    // The host stays down past the inverses' seven days: the confirmed create before the update expires, the interrupted save stays.
+    age(db);
+    const log: string[] = [];
+    const startup = await initializeGoogleWrites(createGoogleStateWrites(db), message => { log.push(message); });
+    cleanup.unshift(() => startup.close());
+    const rows = inverses(db);
+    expect([startup.ready(), rows.map(row => [row.state, row.operation, row.inverse])], `HOST_DRAFT_ORPHAN_UNKNOWN ${name}`)
+      .toEqual([true, [["unknown", "gmail.draft.save", kept]]]);
+    expect(rows[0]!.snapshot === null, `HOST_DRAFT_ORPHAN_SNAPSHOT_KEPT ${name}`).toBe(name === "create");
+    expect(log, `HOST_DRAFT_SETTLEMENT_LOGGED ${name}`).toEqual(["Google writes: host start settled 1 interrupted Gmail write as unknown."]);
+  }
 });
 
 test("host start's settlement never touches a write of this process: a write while a retried settlement runs refuses before any state (#5520)", async () => {
@@ -392,6 +448,32 @@ test("host draft create whose read-back fails is unconfirmed but keeps the draft
     { kind: "gmail.draft.delete", created_by_brain_kit: true, result: { id, verified: false } }]]);
   // Known but unverified: a later update of it escalates.
   expect(gmailDraftProvenance(f.db, { sessionId: "ithaca", principalId: "odysseus", brainId: "brain", account: ACCOUNT }, id)).toEqual({ createdByBrainKit: true, fingerprint: null });
+});
+
+test("host write Google confirmed whose undo record fails answers recording_unavailable, not outcome_unknown, and keeps a draft's id in the answer and its record (#5577)", async () => {
+  for (const name of ["modify", "draft create"] as const) {
+    const f = fixture("allow");
+    // Google's change is confirmed; only the host's confirmation of its inverse fails.
+    f.db.exec(`CREATE TRIGGER google_confirm_failure BEFORE UPDATE ON google_inverses WHEN NEW.state='confirmed' BEGIN SELECT RAISE(ABORT,'confirm failed'); END`);
+    const result = await f.call(name === "modify" ? { tool: "brain_google_gmail_modify", input: { message_ids: [HALL], remove_label_ids: ["INBOX"] } }
+      : { tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } });
+    const id = [...f.mailbox.drafts.keys()][0];
+    expect(result, `HOST_CONFIRMED_UNRECORDED_ANSWER ${name}`).toEqual({ ok: false, tool: name === "modify" ? "brain_google_gmail_modify" : "brain_google_gmail_draft",
+      error: { code: "unavailable", reason: "recording_unavailable", message: "Gmail made this change, but its undo record could not be kept. Do not repeat it." },
+      ...(name === "modify" ? {} : { draft_id: id }) });
+    expect(valid(result), `HOST_CONFIRMED_UNRECORDED_SCHEMA ${name}`).toBe(true);
+    // Never executable, and the record keeps what Google confirmed: every changed message, or the draft's id.
+    expect(inverses(f.db).map(row => [row.state, row.inverse]), `HOST_CONFIRMED_UNRECORDED_RECORD ${name}`).toEqual([["unknown", name === "modify"
+      ? { kind: "gmail.modify", changes: [undoArchive(HALL)], unknown_message_ids: [] }
+      : { kind: "gmail.draft.delete", created_by_brain_kit: true, result: { id, verified: false } }]]);
+    if (name === "modify") expect(f.mailbox.messages.get(HALL)!.labelIds, "HOST_CONFIRMED_UNRECORDED_CHANGE_MADE").not.toContain("INBOX");
+  }
+  // A modify whose messages already hold the change sent nothing: a failed confirmation claims no change and keeps no record.
+  const noop = fixture("allow");
+  noop.db.exec(`CREATE TRIGGER google_confirm_failure BEFORE UPDATE ON google_inverses WHEN NEW.state='confirmed' BEGIN SELECT RAISE(ABORT,'confirm failed'); END`);
+  expect([await noop.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], add_label_ids: ["INBOX"] } }), noop.writes().length, inverses(noop.db)],
+    "HOST_NOOP_UNRECORDED_CLAIMS_NOTHING").toEqual([{ ok: false, tool: "brain_google_gmail_modify",
+    error: { code: "unavailable", reason: "state_unavailable", message: "Google write preparation or state failed; nothing was sent." } }, 0, []]);
 });
 
 // ------------------------------------------------------------------ Google's confirmation: the audit names what was sent

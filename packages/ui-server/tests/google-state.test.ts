@@ -124,7 +124,7 @@ for (const kind of ["other_operation", "declined", "refused"] as const) test(`go
   expect(f.db.query("SELECT * FROM governance_events").all()).toEqual([]);
 });
 
-test("google modify inverse records each changed message in call order, settles every prepared one unknown to exactly those at host start, and confirms whole (#5520)", async () => {
+test("google modify inverse records each changed message in call order, settles every prepared one unknown to exactly those at host start, a draft save too, and confirms whole (#5520, #5577)", async () => {
   const { db, state, event, inverse } = fixture();
   const undo = (id: string) => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] });
   const commit = (inverseId: string, operation: "gmail.modify" | "gmail.draft.save" = "gmail.modify") => state.commitGoogleDecision(
@@ -141,10 +141,11 @@ test("google modify inverse records each changed message in call order, settles 
   await commit("untouched");
   await commit("draft", "gmail.draft.save");
   await expectRejection(state.recordInverseChange("ithaca", "draft", "hall"), "Only a prepared, live modify inverse records a change", "MODIFY_RECORD_MODIFY_ONLY");
-  // Every prepared modify settles, one with no recorded call included: its first call may have run.
-  expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLED_COUNT").toBe(2);
+  // Every prepared write settles, one with no recorded call included: its first call may have run. A draft save keeps
+  // what it recorded and gains no id Google never answered with (#5577).
+  expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLED_COUNT").toBe(3);
   expect(rows(), "MODIFY_SETTLED_AT_HOST_START").toEqual([
-    ["draft", "prepared", inverse.inverse],
+    ["draft", "unknown", inverse.inverse],
     ["interrupted", "unknown", { kind: "gmail.modify", changes: [undo("hall"), undo("loom")], unknown_message_ids: ["swine"] }],
     ["untouched", "unknown", { kind: "gmail.modify", changes: [], unknown_message_ids: ["hall", "loom", "swine"] }]]);
   // Settling again changes nothing, and a settled row records no further change.

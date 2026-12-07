@@ -595,10 +595,17 @@ deletes them for the account (§10). The common ledger
 holds only remembered approvals, sent digests and standalone inverses, and a
 standalone inverse holds no body, because standalone writes are limited to
 modify and draft create (§10). An inverse, a trash inverse included, expires
-after seven days, pruned hourly (§14 default), and is deleted once used. An
+after seven days, pruned hourly (§14 default), and is deleted once used. The
+hourly prune is #5128's: until it lands, expired inverses are pruned only at
+host start (`initializeGoogleWrites`, `packages/ui-server/src/google/startup.ts`)
+and, in the common ledger, as each standalone write prepares its own
+(`prepareStandalone`, `packages/common/src/google/ledger.ts`). An
 `unknown` inverse is never pruned: past its expiry it no longer executes, but it
 stays as the record of what may have changed until its chat is deleted or
-disconnect purges it (#5577).
+disconnect purges it (#5577). A write is never stored as resolved while its
+outcome is not: a modify stopped at a call that may have run, a write a stopped
+process left (a draft save included), and a write Google confirmed whose
+inverse could not be confirmed are each kept `unknown`.
 
 ## 8. Transport: Google's Workspace MCP servers
 

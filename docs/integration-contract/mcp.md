@@ -1864,8 +1864,9 @@ success, which adds `operation`, `effect`, `admission` and an optional
 `standingChoice` (see the payloads below), or
 `{ ok: false, tool, error: { code, reason, message } }` (a tool error). A
 modify that stopped at a failed call adds `partial` to its tool error, and a
-draft save whose outcome is unknown after Google answered with the draft's id
-adds `draft_id` ([#4213](#reversible-gmail-writes-4213)).
+draft save whose outcome is unknown after Google answered with the draft's id,
+or one Google confirmed whose undo record could not be kept (#5577), adds
+`draft_id` ([#4213](#reversible-gmail-writes-4213)).
 `code` is one of the catalog's `GOOGLE_ERROR_CODES`: `invalid_input`,
 `unavailable`, `policy_denied`, `approval_declined`, `approval_denied`, `not_found`, `forbidden`,
 `rate_limited`, `upstream_error`, `already_sent`, `draft_not_displayable`, `draft_locked`,
@@ -2313,7 +2314,9 @@ reference.
   unchanged_message_ids, unknown_message_ids }`, where `unknown_message_ids`
   holds the failed call's message when that call may have run (the error is
   then `outcome_unknown`; otherwise it is the failed call's own, and that
-  message is unchanged), and the inverse keeps only the changed messages.
+  message is unchanged), and the inverse keeps only the changed messages:
+  confirmed, or `unknown` when that message is in `unknown_message_ids`
+  (#5577).
   Each message a call changed is recorded before the next call goes (#5520).
   If the host dies during a modify, its next start, before writes are ready
   and before expired inverses are pruned, makes that inverse `unknown`,
@@ -2323,12 +2326,23 @@ reference.
   line with the number it settled. If the record itself
   fails, the modify stops before its next call with
   `unavailable/state_unavailable` and the same `partial`.
-- **Inverse lifetime (#5577).** An inverse expires seven days after its
-  write, and host start prunes expired ones, except an `unknown` one (a
-  modify whose outcome is unknown, an unverified draft): it is kept as the
-  record of what may have changed, until its chat is deleted or disconnect
-  purges the account's Google data (#5124, #5128). Past its expiry no inverse
-  executes, whatever its state; undo refuses it (#4217).
+- **Inverse lifetime and settlement (#5577).** No write is stored as
+  resolved while its outcome is not. Host start, before writes are ready and
+  before it prunes, settles as `unknown` every write a stopped host left: a
+  modify as above, a draft save keeping the identity, provenance and snapshot
+  it recorded, never a draft id Google's lost answer may have held. A write
+  Google confirmed whose inverse the host could not confirm answers
+  `unavailable/recording_unavailable` (Gmail made the change, its undo
+  record could not be kept), not `outcome_unknown`, with a draft's
+  `draft_id`; its inverse is kept `unknown` with every message the modify
+  changed, or the draft's id as `result: { id, verified: false }`. An inverse
+  expires seven days after its write, and host start prunes expired ones,
+  except an `unknown` one (a modify whose outcome is unknown or that stopped
+  at a call that may have run, an unverified or unrecorded draft, a write a
+  stopped host left): it is kept as the record of what may have changed,
+  until its chat is deleted or disconnect purges the account's Google data
+  (#5124, #5128). Past its expiry no inverse executes, whatever its state;
+  undo refuses it (#4217).
 - **Create and reply.** Both call `create_draft`, and the card's `message`
   is exactly what the host composes and sends. A reply sends
   `replyToMessageId`, with To, Cc and the `Re:` subject composed from the

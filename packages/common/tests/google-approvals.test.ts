@@ -179,7 +179,7 @@ for (const reason of ["spawn_failed", "usage", "config"]) test(`Google unknown s
   expect(ledger.reserveSentDigest("odysseus@example.com", digest, 2)).toBe(false);
 });
 
-test("Google ledger records a standalone modify's changes in call order and settles every interrupted one to exactly those (#5520)", () => {
+test("Google ledger records a standalone modify's changes in call order and settles every interrupted one to exactly those, a draft create too (#5520, #5577)", () => {
   const path = resolve(scratch(), "ledger.sqlite"), ledger = openGoogleLedger(path);
   cleanups.push(() => ledger.close());
   // A ledger that never held a standalone write has nothing to settle, and settling creates nothing.
@@ -202,15 +202,16 @@ test("Google ledger records a standalone modify's changes in call order and sett
   ledger.settleStandalone("thrown", "unknown");
   for (const id of ["hall", "loom", "swine"]) ledger.recordStandaloneChange("whole", id);
   ledger.settleStandalone("whole", "confirmed");
-  // "thrown" already settled unknown in its own run; "interrupted" and "untouched", whose first call may have run, are left prepared.
-  expect(ledger.settleInterruptedStandalone(), "STANDALONE_SETTLED_COUNT").toBe(2);
+  // "thrown" already settled unknown in its own run; "interrupted" and "untouched", whose first call may have run, are left prepared,
+  // and so is "draft", a create whose id Google may have answered with (#5577).
+  expect(ledger.settleInterruptedStandalone(), "STANDALONE_SETTLED_COUNT").toBe(3);
   expect(ledger.settleInterruptedStandalone(), "STANDALONE_SETTLE_IDEMPOTENT").toBe(0);
   const db = new Database(path, { readonly: true });
   try {
     const rows = (db.query("SELECT id,state,inverse_json FROM standalone_inverses ORDER BY id").all() as { id: string; state: string; inverse_json: string }[])
       .map(row => [row.id, row.state, JSON.parse(row.inverse_json)]);
     expect(rows, "STANDALONE_SETTLED_TO_RECORDED").toEqual([
-      ["draft", "prepared", { kind: "gmail.draft.delete", created_by_brain_kit: true }],
+      ["draft", "unknown", { kind: "gmail.draft.delete", created_by_brain_kit: true }],
       ["interrupted", "unknown", { kind: "gmail.modify", changes: [undo("hall"), undo("loom")], unknown_message_ids: ["swine"] }],
       ["thrown", "unknown", { kind: "gmail.modify", changes: [undo("hall")], unknown_message_ids: ["loom", "swine"] }],
       ["untouched", "unknown", { kind: "gmail.modify", changes: [], unknown_message_ids: ["hall", "loom", "swine"] }],

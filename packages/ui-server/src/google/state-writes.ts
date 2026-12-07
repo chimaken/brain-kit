@@ -108,16 +108,21 @@ export function setup(db: Database) {
     }).immediate(),
     /**
      * A modify that stopped at a failed call (#4213): its inverse becomes the
-     * opposite delta on exactly the messages that changed, confirmed. Only a
-     * prepared, live modify inverse narrows.
+     * opposite delta on exactly the messages that changed. It is confirmed
+     * only when no message is unknown; a failed call that may have run leaves
+     * its message in `unknown_message_ids`, and the inverse unknown, kept past
+     * its expiry (#5577). Only a prepared, live modify inverse narrows.
      */
     narrowInverse: (sessionId: string, inverseId: string, rawInverse: Record<string, unknown>): void => db.transaction(() => {
       live(sessionId); id.parse(inverseId);
       const inverse = z.record(z.string(), z.unknown()).parse(rawInverse);
       const row = db.query("SELECT operation FROM google_inverses WHERE session_id=? AND inverse_id=? AND state='prepared'").get(sessionId, inverseId) as { operation: string } | null;
       if (row?.operation !== "gmail.modify") throw new Error("Only a prepared modify inverse narrows");
-      const changed = db.query(`UPDATE google_inverses SET state='confirmed', inverse_json=? WHERE session_id=? AND inverse_id=? AND state='prepared' AND expires_at>?`)
-        .run(JSON.stringify(inverse), sessionId, inverseId, Date.now());
+      // Anything but an absent or empty list of unknown messages is unresolved.
+      const unknown = inverse.unknown_message_ids;
+      const resolved = unknown === undefined || (Array.isArray(unknown) && unknown.length === 0);
+      const changed = db.query(`UPDATE google_inverses SET state=?, inverse_json=? WHERE session_id=? AND inverse_id=? AND state='prepared' AND expires_at>?`)
+        .run(resolved ? "confirmed" : "unknown", JSON.stringify(inverse), sessionId, inverseId, Date.now());
       if (changed.changes !== 1) throw new Error("Google inverse is not prepared and live");
     }).immediate(),
     /**
@@ -135,19 +140,21 @@ export function setup(db: Database) {
     }).immediate(),
     /**
      * Host start runs this before Google writes are ready, so no write of this
-     * process has a row yet: every prepared modify belongs to one a stopped
-     * process left (#5520). It becomes unknown, its inverse limited to the
-     * recorded messages and every other planned message reported unknown,
-     * one with no recorded call included, whose first call may have run.
-     * Nothing is run again. Expired rows are settled too, before the prune,
-     * which keeps them (#5577). Like send-lock cleanup, it covers retired
-     * chats too. Returns how many settled.
+     * process has a row yet: every prepared row belongs to a write a stopped
+     * process left (#5520), and becomes unknown. A modify's inverse is limited
+     * to the recorded messages, every other planned message reported unknown,
+     * one with no recorded call included, whose first call may have run. A
+     * draft save keeps the identity, provenance and snapshot it recorded, and
+     * gains no draft id Google may have answered with (#5577). Nothing is run
+     * again. Expired rows are settled too, before the prune, which keeps them
+     * (#5577). Like send-lock cleanup, it covers retired chats too. Returns
+     * how many settled.
      */
     settleInterruptedInversesAtHostStart: (): number => db.transaction(() => {
-      const rows = db.query(`SELECT session_id,inverse_id,inverse_json FROM google_inverses WHERE state='prepared' AND operation='gmail.modify'`)
-        .all() as { session_id: string; inverse_id: string; inverse_json: string }[];
+      const rows = db.query(`SELECT session_id,inverse_id,operation,inverse_json FROM google_inverses WHERE state='prepared'`)
+        .all() as { session_id: string; inverse_id: string; operation: string; inverse_json: string }[];
       for (const row of rows) {
-        const unknown = unknownGmailModifyInverse(JSON.parse(row.inverse_json));
+        const unknown = row.operation === "gmail.modify" ? unknownGmailModifyInverse(JSON.parse(row.inverse_json)) : null;
         // An unreadable one still becomes unknown: it never executes as prepared.
         db.query("UPDATE google_inverses SET state='unknown', inverse_json=coalesce(?,inverse_json) WHERE session_id=? AND inverse_id=? AND state='prepared'")
           .run(unknown ? JSON.stringify(unknown) : null, row.session_id, row.inverse_id);
@@ -171,8 +178,9 @@ export function setup(db: Database) {
     }).immediate(),
     /**
      * A draft write Google answered with an id whose draft could not be verified
-     * (#4213): unknown, so never executable, with that id kept as its known
-     * target. Downgrade only, like `markInverseUnknown`.
+     * (#4213), or one Google confirmed whose confirmation here failed (#5577):
+     * unknown, so never executable, with that id kept as its known target.
+     * Downgrade only, like `markInverseUnknown`.
      */
     markInverseUnverified: (sessionId: string, inverseId: string, draftId: string): void => db.transaction(() => {
       id.parse(sessionId); id.parse(inverseId);
