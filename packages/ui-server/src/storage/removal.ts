@@ -92,12 +92,11 @@ export function createStorageRemoval(
     journal = options.journal;
   // Core is an optional peer. Load its installed public entry only for removal,
   // preserving server imports and unrelated features when it is absent.
-  let core: typeof import("@schlessera/brain/storage") | undefined;
+  type CoreStorage = typeof import("@schlessera/brain/storage");
+  let core: CoreStorage | undefined;
   function attachments() {
     if (core) return core;
-    const loaded = createRequire(import.meta.url)(
-      coreReader(brain, "storage"),
-    ) as typeof import("@schlessera/brain/storage");
+    const loaded: CoreStorage = createRequire(import.meta.url)(coreReader(brain, "storage"));
     for (const name of [
       "inspectStorageAttachment",
       "removeStorageAttachment",
