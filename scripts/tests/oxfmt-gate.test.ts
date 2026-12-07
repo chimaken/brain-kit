@@ -673,27 +673,35 @@ test("an empty linked directory permits formatting independent sources", () => {
   ).toEqual({ status: 0, contents: 'export const port = "Ithaca";\n' });
 });
 
-test("an unreadable ignored directory permits formatting independent sources", () => {
-  const dir = fixtureRepo();
-  const source = "packages/core/src/ithaca.ts";
-  const ignored = "tmp/voyage";
-  mkdirSync(join(dir, ignored), { recursive: true });
-  writeFileSync(join(dir, ".gitignore"), "/tmp/\n");
-  writeFileSync(join(dir, source), "export const   port='Ithaca';\n");
-  git(dir, ["add", "--", source]);
-  expect(git(dir, ["check-ignore", "--", ignored], { trim: true })).toBe(ignored);
+test.each([
+  ["unreadable", 0o000],
+  ["readable", 0o400],
+] as const)(
+  "a %s ignored directory without search access permits formatting independent sources",
+  (_access, mode) => {
+    const dir = fixtureRepo();
+    const source = "packages/core/src/ithaca.ts";
+    const ignored = "tmp/voyage";
+    mkdirSync(join(dir, ignored), { recursive: true });
+    writeFileSync(join(dir, ".gitignore"), "/tmp/\n");
+    writeFileSync(join(dir, source), "export const   port='Ithaca';\n");
+    writeFileSync(join(dir, ignored, "troy.txt"), "Troy\n");
+    symlinkSync("./troy.txt", join(dir, ignored, "odysseus.txt"), "file");
+    git(dir, ["add", "--", source]);
+    expect(git(dir, ["check-ignore", "--", ignored], { trim: true })).toBe(ignored);
 
-  chmodSync(join(dir, ignored), 0o000);
-  try {
-    const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
-    expect(
-      { status, contents: readFileSync(join(dir, source), "utf8") },
-      "IGNORED_DIRECTORY_PERMITS_FORMATTING",
-    ).toEqual({ status: 0, contents: 'export const port = "Ithaca";\n' });
-  } finally {
-    chmodSync(join(dir, ignored), 0o755);
-  }
-});
+    chmodSync(join(dir, ignored), mode);
+    try {
+      const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+      expect(
+        { status, contents: readFileSync(join(dir, source), "utf8") },
+        "UNSEARCHABLE_IGNORED_DIRECTORY_PERMITS_FORMATTING",
+      ).toEqual({ status: 0, contents: 'export const port = "Ithaca";\n' });
+    } finally {
+      chmodSync(join(dir, ignored), 0o755);
+    }
+  },
+);
 
 test.each(["fixtures", "harbor/fixtures"])(
   "a search-only ignored directory protects the link under %s",

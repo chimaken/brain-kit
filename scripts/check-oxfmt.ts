@@ -7,7 +7,6 @@
 
 import {
   type BigIntStats,
-  type Dirent,
   accessSync,
   closeSync,
   constants,
@@ -207,28 +206,13 @@ function realpathIfResolved(path: string): string | undefined {
   }
 }
 
-function permissionDenied(error: unknown): boolean {
-  const code = (error as NodeJS.ErrnoException).code;
-  return code === "EACCES" || code === "EPERM";
-}
-
 function canSearch(directory: string): boolean {
   try {
     accessSync(directory, constants.X_OK);
     return true;
   } catch (error) {
-    if (permissionDenied(error)) return false;
-    throw error;
-  }
-}
-
-function entriesForAliasScan(directory: string, inFixture: boolean): Dirent[] {
-  try {
-    return readdirSync(directory, { withFileTypes: true });
-  } catch (error) {
-    // Search-only directories can expose fixture paths whose names cannot
-    // be enumerated. Listed paths are still checked separately.
-    if (!inFixture && permissionDenied(error) && !canSearch(directory)) return [];
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EACCES" || code === "EPERM") return false;
     throw error;
   }
 }
@@ -245,7 +229,10 @@ function reverseAliasCandidates(root: string): string[] {
     const seen = inFixture ? seenFixtures : seenDirectories;
     if (seen.has(resolved)) continue;
     seen.add(resolved);
-    for (const entry of entriesForAliasScan(resolved, inFixture)) {
+    // Ordinary directories need search access to expose reachable descendants.
+    // Git-listed paths have already been collected.
+    if (!inFixture && !canSearch(resolved)) continue;
+    for (const entry of readdirSync(resolved, { withFileTypes: true })) {
       if (entry.name === ".git" && !inFixture) continue;
       const file = join(directory, entry.name);
       const fixture = inFixture || entry.name === "fixtures";
