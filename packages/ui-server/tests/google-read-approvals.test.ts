@@ -19,7 +19,7 @@ import type { Step } from "../../common/tests/support/google-mcp.js";
 import { identical } from "../../../tests/helpers/provider-history.js";
 import { Hono } from "hono";
 import type { AppEnv } from "../src/app-env.js";
-import { createGoogleReadApprovals } from "../src/google/read-approvals.js";
+import { admitGoogleWriteRead, createGoogleReadApprovals, googleWriteReads } from "../src/google/read-approvals.js";
 import { createGoogleReadGrantRoutes } from "../src/routes/google-read-grants.js";
 import { HALL, HALL_REPLY, SWINE, ithacaMail } from "./fixtures/google-host-fixture.js";
 
@@ -1366,4 +1366,27 @@ test("one result over the per-chat bound records a durable gap with the records 
   expect(h.gaps(), "GOOGLE_TRUNCATION_GAP: the cut is recorded with the kept records").toEqual([{ session_id: "session-ithaca", cause: "evicted", detail: "result_over_bound" }]);
   expect(await h.tools.call(h.turn(), { tool: "brain_google_gmail_read", input: { target: "message", id: many.at(-1)!, view: "structured" } })).toMatchObject({ ok: true });
   expect(itemOf(h.cards.at(-1)), "GOOGLE_TRUNCATED_ID_UNAVAILABLE").toEqual(UNAVAILABLE);
+});
+
+test("a write call's preparation reads only past its engine's check: a missing or failing check refuses, the first refusal stops every later read, and nothing is checked outside a preparation (#5519)", async () => {
+  const unchecked = googleWriteReads();
+  expect(await admitGoogleWriteRead(unchecked), "WRITE_READ_UNCHECKED_REFUSES").toMatchObject({ code: "unavailable", reason: "state_unavailable" });
+  const failing = googleWriteReads();
+  failing.beforeRead = async () => { throw new Error("the loom broke"); };
+  expect(await admitGoogleWriteRead(failing), "WRITE_READ_CHECK_THROWS_REFUSES").toMatchObject({ code: "unavailable", reason: "state_unavailable" });
+  // Refused once, then the check would pass: the call stays stopped, and the check is not asked again.
+  const reads = googleWriteReads();
+  const answers = [{ code: "policy_denied" as const, reason: "recipient_restricted", message: "Kept from Google." }, null];
+  let asked = 0;
+  reads.beforeRead = async () => answers[asked++] ?? null;
+  expect(await admitGoogleWriteRead(reads)).toMatchObject({ reason: "recipient_restricted" });
+  reads.phase = "reprepare";
+  expect([await admitGoogleWriteRead(reads), asked], "WRITE_READ_STOP_STICKS").toEqual([answers[0], 1]);
+  // A dispatch's own reads and anything after the call are not this check's: final admission gates a dispatch.
+  for (const phase of ["execute", "settled"] as const) {
+    const later = googleWriteReads();
+    later.phase = phase;
+    expect(await admitGoogleWriteRead(later), `WRITE_READ_OUTSIDE_PREPARATION ${phase}`).toBeNull();
+  }
+  expect(await admitGoogleWriteRead(undefined), "WRITE_READ_NOT_A_WRITE").toBeNull();
 });

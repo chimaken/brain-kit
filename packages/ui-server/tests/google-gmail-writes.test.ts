@@ -31,7 +31,7 @@ import type { GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts
 import type { GoogleAvailabilityStatus } from "../src/google/credential.js";
 import { createHash } from "node:crypto";
 import { GOVERNANCE_EVENT_SCHEMAS } from "../src/governance/events.js";
-import { GOOGLE_SAFETY, googlePolicy } from "./helpers/google-write-fixture.js";
+import { GOOGLE_SAFETY, googleModifyPrepared, googlePolicy } from "./helpers/google-write-fixture.js";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
 import { ACCOUNT, BOW, HALL, LOOM, SWINE, ithacaMailbox } from "../../common/tests/support/google-mcp-mailbox.js";
 
@@ -108,6 +108,8 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
     account: { email: ACCOUNT, subject: null }, scopes: [], connectedAt: "2026-07-12T09:00:00Z", revoked: false } as never;
   // The host's current policy, which a test may change while the turn keeps its own.
   let livePolicy = policy;
+  // The identity a write runs as (`GoogleCredential.resolveAccount`), which a test may make refuse.
+  let resolveAccount: () => Promise<{ ok: true; value: string } | { ok: false; error: GoogleError }> = async () => ({ ok: true, value: ACCOUNT });
   const store = createGoogleReadGrants(db);
   const production = createGmailWriteFactories({ db, brainId: "brain", ...(options.noLedger ? {} : { ledger: () => ledger }) });
   const host = createGoogleToolsHost({ fetch: fake.fetch, principal: () => "owner", untrusted: async () => {}, audit: (_scope, event) => { audits.push(event); },
@@ -116,7 +118,7 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
     ...(options.approvals ? { readApprovals: { store, brainId: "brain", hostEpoch: "ithaca-epoch", policyHash: () => "ithaca-policy",
       answered: item => { answered.push(item); } } } : {}),
     writes: { brainId: "brain", hostEpoch: "ithaca-epoch", ledger: () => ledger, allowances: createGoogleAllowances(db), state, ready: () => true,
-      resolveAccount: async () => ({ ok: true, value: ACCOUNT }), currentPolicyHash: () => JSON.stringify(livePolicy), currentPolicy: () => livePolicy,
+      resolveAccount: () => resolveAccount(), currentPolicyHash: () => JSON.stringify(livePolicy), currentPolicy: () => livePolicy,
       isDraftLocked: (account, draft, epoch, at) => isDraftSendLocked(db, "brain", account, draft, epoch, at),
       preparedWrites: options.factories ? options.factories(production) : production } });
   cleanup.unshift(() => host.close?.());
@@ -127,7 +129,7 @@ function fixture(mode: "ask" | "allow" = "ask", options: FixtureOptions = {}) {
   return { db, fake, mailbox, host, cards, readCards, writeCards, answered, writes, audits, ledger, status, answer: (next: typeof answer) => { answer = next; },
     end: () => { current = false; }, abort: () => controller.abort(), beforeToken: (next: () => void) => { onToken = next; }, route: (next: GoogleRoutingVerdict) => { routingNow = next; },
     routing: (next: typeof routing) => { routing = next; }, posture: (next: string) => { posture = next as GoogleToolsTurn["posture"]; },
-    livePolicy: (next: GooglePolicy) => { livePolicy = next; }, store,
+    livePolicy: (next: GooglePolicy) => { livePolicy = next; }, store, resolve: (next: typeof resolveAccount) => { resolveAccount = next; },
     call: (call: GoogleToolCall) => host.call(turn, call) };
 }
 const valid = (result: GoogleToolResult) => (GOOGLE_RESULT_SCHEMAS[result.tool] as { safeParse(value: unknown): { success: boolean } }).safeParse(result).success;
@@ -690,10 +692,13 @@ test("host posture or policy that changes during preparation still refuses befor
   f = fixture("ask", { onCall: name => { if (name === "get_message") f!.posture("voice"); } });
   expect(await f.call(ARCHIVE_THREE), "CHANGE_POSTURE_REFUSES").toMatchObject({ ok: false, error: { reason: "voice_posture" } });
   expect([f.writes().length, f.cards.length]).toEqual([0, 0]);
+  // The next read is checked first: Google received the one read made before the change, and no more (#5519 F1).
+  expect(f.fake.calls.filter(name => name === "get_message"), "CHANGE_POSTURE_STOPS_READS").toHaveLength(1);
   let g: ReturnType<typeof fixture> | undefined;
   g = fixture("ask", { onCall: name => { if (name === "get_message") g!.livePolicy({ ...googlePolicy("ask"), operations: { "gmail.modify": "deny" } }); } });
   expect(await g.call(ARCHIVE_THREE), "CHANGE_POLICY_REFUSES").toMatchObject({ ok: false, error: { reason: "policy_changed" } });
   expect([g.writes().length, g.cards.length]).toEqual([0, 0]);
+  expect(g.fake.calls.filter(name => name === "get_message"), "CHANGE_POLICY_STOPS_READS").toHaveLength(1);
 });
 
 test("host routing that changes while the card is open refuses before the re-preparation reads again (#5519)", async () => {
@@ -704,6 +709,98 @@ test("host routing that changes while the card is open refuses before the re-pre
   const result = await f.call(ARCHIVE_THREE);
   expect(result, "CHANGE_ROUTING_AT_CARD_REFUSES").toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
   expect(f.fake.calls.filter(name => name === "get_message"), "CHANGE_ROUTING_AT_CARD_NO_REREAD").toHaveLength(3);
+  expect(f.writes()).toEqual([]);
+});
+
+test("host routing that turns away after the first pre-read stops the next one: Google received one read, and the refusal does not say it received none (#5519)", async () => {
+  for (const mode of ["allow", "ask"] as const) {
+    let turned = false;
+    const f = fixture(mode, { onCall: name => { if (name === "get_message") turned = true; } });
+    f.routing(() => turned ? "recipient_restricted" : null);
+    const result = await f.call(ARCHIVE_THREE);
+    expect(result, `PER_READ_ROUTING_REFUSED ${mode}`).toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
+    expect(f.fake.calls.filter(name => name === "get_message"), `PER_READ_ROUTING_ONE_READ ${mode}`).toHaveLength(1);
+    expect([f.writes().length, f.cards.length], `PER_READ_ROUTING_NO_CARD_NO_WRITE ${mode}`).toEqual([0, 0]);
+    const message = (result as { error: GoogleError }).error.message;
+    expect([message.includes("sent nothing"), message.includes("stopped before its next request to Google")], `PER_READ_ROUTING_MESSAGE_TRUE ${mode}`).toEqual([false, true]);
+    expect(decisions(f.db).map(([, verdict]) => verdict), `PER_READ_ROUTING_RECORDED ${mode}`).toEqual(["refused"]);
+  }
+});
+
+test("host stopped read answers the check's own refusal, not a miss, while labels are hidden (#5519)", async () => {
+  let turned = false;
+  const f = fixture("ask", { policy: p => ({ ...p, gmail: { ...p.gmail, hidden_labels: ["Label_7"] } }), onCall: name => { if (name === "get_message") turned = true; } });
+  f.routing(() => turned ? "recipient_restricted" : null);
+  // The modify reads each message, then its thread for hidden labels: the thread read is stopped.
+  expect(await f.call(ARCHIVE_THREE), "PER_READ_STOP_ANSWERS_ITS_CAUSE").toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
+  expect(f.fake.calls, "PER_READ_STOP_HIDDEN_ONE_READ").toEqual(["get_message"]);
+});
+
+test("host factory that goes on past a stopped read cannot reach a card or a write (#5519)", async () => {
+  let lists = 0, flips = 0;
+  const f = fixture("ask", { onCall: name => { if (name === "list_labels") lists++; }, factories: base => ({ ...base, "gmail.modify": async (turn, call, account, io) => {
+    const opened = await io.transport(ACCOUNT);
+    if (!opened.ok) throw new Error("no transport");
+    // Two reads whose answers it ignores, then a change prepared from nothing it read.
+    await opened.client.execute("gmail.labels.list", {}, turn.signal);
+    await opened.client.execute("gmail.labels.list", {}, turn.signal);
+    return googleModifyPrepared(call as GoogleToolCall);
+  } }) });
+  // Routing turns away for the second read only, and is allowed again for every later check.
+  f.routing(() => lists === 1 && flips++ === 0 ? "recipient_restricted" : null);
+  expect(await f.call(ARCHIVE_THREE), "STOPPED_FACTORY_REFUSED").toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
+  expect([lists, f.cards.length, f.writes().length], "STOPPED_FACTORY_NO_CARD").toEqual([1, 0, 0]);
+});
+
+test("host routing that turns away during the re-preparation after the card stops its next read, and the write never runs (#5519)", async () => {
+  let reads = 0;
+  const f = fixture("ask", { onCall: name => { if (name === "get_message") reads++; } });
+  // The first re-preparation read arrives fourth.
+  f.routing(() => reads >= 4 ? "recipient_restricted" : null);
+  const result = await f.call(ARCHIVE_THREE);
+  expect(result, "PER_REREAD_ROUTING_REFUSED").toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
+  expect(reads, "PER_REREAD_ROUTING_STOPS").toBe(4);
+  expect([f.writes().length, f.writeCards().length], "PER_REREAD_ROUTING_NO_WRITE").toEqual([0, 1]);
+});
+
+test("host routing that turns away while Google's read approval is open sends no answer: the read is not completed (#5519)", async () => {
+  let turned = false;
+  const f = fixture("ask", { approvals: true });
+  f.routing(() => turned ? "recipient_restricted" : null);
+  f.answer(async card => { turned = true; return (card.input as { request?: string }).request === "read" ? { behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } } : { behavior: "allow" }; });
+  const result = await f.call(ARCHIVE_THREE);
+  expect(result, "CONTINUATION_ROUTING_REFUSED").toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
+  expect(f.fake.requests.filter(request => request.params.inputResponses), "CONTINUATION_NOT_SENT").toEqual([]);
+  expect([f.fake.calls.filter(name => name === "get_message").length, f.readCards().length, f.writeCards().length], "CONTINUATION_ONE_READ_ONE_CARD").toEqual([1, 1, 0]);
+  expect(f.audits[0]!.approvals, "CONTINUATION_DECLINED").toEqual([{ tool: "get_message", answeredBy: "none", choice: null, reason: "recipient_restricted" }]);
+});
+
+test("host send under an empty send_to, and a modify whose own ids exceed items_per_call, refuse before any Google request (#5519)", async () => {
+  const send = fixture("ask", { policy: p => ({ ...p, gmail: { ...p.gmail, send_to: [] } }) });
+  const draft = send.mailbox.seedDraft();
+  expect(await send.call({ tool: "brain_google_gmail_send", input: { draft_id: draft } }), "SEND_TO_EMPTY_REFUSED").toMatchObject({ ok: false, error: { reason: "send_to_empty" } });
+  expect([send.fake.requests.length, send.cards.length], "SEND_TO_EMPTY_NOTHING_SENT").toEqual([0, 0]);
+  const modify = fixture("allow", { limits: { items_per_call: 1 } });
+  expect(await modify.call(ARCHIVE_THREE), "IDS_OVER_LIMIT_REFUSED").toMatchObject({ ok: false, error: { reason: "items_per_call" } });
+  expect([modify.fake.requests.length, modify.cards.length], "IDS_OVER_LIMIT_NOTHING_SENT").toEqual([0, 0]);
+});
+
+test("host modify whose input alone makes it irreversible is refused on that class before any Google request (#5519)", async () => {
+  const f = fixture("allow", { policy: p => ({ ...p, modes: { ...p.modes, irreversible: "deny" } }) });
+  const result = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL], add_label_ids: ["SPAM"] } });
+  expect(result, "INPUT_ESCALATION_DENIED").toMatchObject({ ok: false, error: { reason: "class_denied" } });
+  expect([f.fake.requests.length, f.cards.length], "INPUT_ESCALATION_NOTHING_SENT").toEqual([0, 0]);
+});
+
+test("host write scope lost while the card is open refuses before the re-preparation reads again (#5518)", async () => {
+  const f = fixture("ask");
+  f.answer(async () => {
+    f.resolve(async () => ({ ok: false, error: { code: "unavailable", reason: "write_scope_missing", message: "This Google connection cannot change Gmail." } }));
+    return { behavior: "allow" };
+  });
+  const result = await f.call(ARCHIVE_THREE);
+  expect(result, "SCOPE_LOST_AT_CARD_REFUSED").toMatchObject({ ok: false, error: { reason: "write_scope_missing" } });
+  expect(f.fake.calls.filter(name => name === "get_message"), "SCOPE_LOST_AT_CARD_NO_REREAD").toHaveLength(3);
   expect(f.writes()).toEqual([]);
 });
 
@@ -738,6 +835,26 @@ test("host draft create shows no read card for its read-back, with a card or wit
     const id = (result as { result: { draft_id: string } }).result.draft_id;
     expect(f.answered.map(answer => [answer.tool, answer.answeredBy, answer.approval.arguments.draftId]), `WRITE_READBACK_ANSWERED_BY_WRITE ${mode}`)
       .toEqual([["get_draft", { kind: "write" }, id]]);
+  }
+});
+
+test("host draft read-back under a credential reconnected since the write goes to the owner's card (#5517)", async () => {
+  const create: GoogleToolCall = { tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } };
+  // Reconnected while the write was in flight, or after it answered and before its read-back.
+  for (const when of ["during the write", "before the read-back"] as const) {
+    let wrote = false;
+    let f: ReturnType<typeof fixture> | undefined;
+    f = fixture("allow", { approvals: true, onCall: name => {
+      if (name !== "create_draft") return;
+      wrote = true;
+      if (when === "during the write") f!.status.connectedAt = "2026-07-12T10:00:00Z";
+    } });
+    f.beforeToken(() => { if (wrote && when === "before the read-back") f!.status.connectedAt = "2026-07-12T10:00:00Z"; });
+    const result = await f.call(create);
+    expect(result, `READBACK_RECONNECTED_VERIFIED ${when}`).toMatchObject({ ok: true, result: { fingerprint: expect.any(String) } });
+    const id = (result as { result: { draft_id: string } }).result.draft_id;
+    expect(readTools(f.readCards()), `READBACK_RECONNECTED_CARD ${when}`).toEqual([`get_draft ${id}`]);
+    expect(f.answered, `READBACK_RECONNECTED_NOT_ANSWERED ${when}`).toEqual([]);
   }
 });
 

@@ -255,6 +255,7 @@ export "./internal/google-operations" (./src/google/index.ts)
   isKnownGmailLabelId
   isNonNegativeInteger
   isRfc3339Timestamp
+  lowestGoogleEffect
   matchGoogleAllowList
   matchesAllowList
   normalizeGoogleDomain

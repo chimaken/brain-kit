@@ -93,9 +93,10 @@ export interface GoogleWriteOptions {
   ledger(): GoogleLedger;
   allowances: ReturnType<typeof createGoogleAllowances>;
   /**
-   * The identity a write runs as, read before any pre-read or card and again
-   * before dispatch. The host's (`GoogleCredential.resolveAccount`) refuses a
-   * connection without the Gmail write scope (#5518).
+   * The identity a write runs as, read before any pre-read or card, again
+   * before the re-preparation after a card, and again before dispatch. The
+   * host's (`GoogleCredential.resolveAccount`) refuses a connection without
+   * the Gmail write scope (#5518).
    */
   resolveAccount(alias: string): Promise<{ ok: true; value: string } | { ok: false; error: GoogleError }>;
   /** Full governance hash, not merely the Google block. */
@@ -215,8 +216,10 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
   /**
    * `reads`: the call's own reads (#5517), which the host's read approvals
    * answer for the write in its re-preparation and its draft's read-back. The
-   * engine moves it through the call's phases; without it, every read Google
-   * asks approval for is the owner's.
+   * engine moves it through the call's phases and sets its `beforeRead`, the
+   * fact-free check the host's client runs before each read a preparation
+   * sends (#5519); without it, every read Google asks approval for is the
+   * owner's, and only the checks at the preparations' entries run.
    */
   const write = async (turn: GoogleToolsTurn, call: WriteCall, operation: Operation,
     audit: Partial<GoogleCallAudit>, reads?: GoogleWriteReads): Promise<GoogleToolResult> => {
@@ -337,13 +340,30 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
     const preparedKey = (p: PreparedGoogleWrite) => canonical({ operation: p.operation, input: p.input, payload: p.card.payload,
       facts: p.facts, classificationFacts: p.classificationFacts, precondition: p.inverse?.precondition, sendLock: p.sendLock });
     const prepare = async () => {
-      const p = await factory(turn, call, account, io);
+      let p: PreparedGoogleWrite;
+      // A read the fact-free check stopped refuses the call with that check's answer, whatever the factory made of the failed read.
+      try { p = await factory(turn, call, account, io); }
+      catch (cause) { throw reads?.stopped ? new GooglePreparationError(reads.stopped) : cause; }
+      if (reads?.stopped) throw new GooglePreparationError(reads.stopped);
       if (p.operation !== operation || canonical(p.input) !== canonical(call.input) || p.card.operation !== operation) throw new Error("Google prepared operation mismatch");
       return p;
     };
     /** What refuses this call whatever its pre-reads find (plan §6 step 3, #5519), on routing as it reads now. */
     const beforePreReads = (routing: GoogleDecisionFacts["routing"]) =>
       decideGoogleCallBeforePreReads(policy, { operation, input: call.input }, facts(routing));
+    if (reads) {
+      // Before each read a preparation sends, whichever factory sends it: live authority and policy, then posture
+      // and routing as they read now (#5519). The first preparation records its refusal as the entry check does.
+      reads.beforeRead = async () => {
+        let routing: GoogleDecisionFacts["routing"];
+        try { routing = await turn.routing("google") ?? "allowed"; } catch { routing = "recipient_unproven"; }
+        const failure = live();
+        if (failure) return failure;
+        const unread = beforePreReads(routing);
+        if (unread && reads.phase === "prepare") decision = unread;
+        return unread?.error ?? null;
+      };
+    }
     try {
       // Invalidation runs even on a refused call; a later restoration never revives a grant.
       try { await options.allowances.reconcile(allowanceContext()); }
@@ -439,6 +459,10 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         // This card's own send lock was released under the account lock.
         // An older save/delete card must still respect another send's lock.
         if (draft && options.isDraftLocked(account, draft, hostEpoch, now())) return await refused(writeError("draft_locked", "draft_locked"));
+        // The connection may have lost the write scope, or changed, while the card was open: read it again before any further read.
+        const rescoped = await options.resolveAccount(alias);
+        if (!rescoped.ok) return await refused(rescoped.error);
+        if (rescoped.value !== account) return await refused(error("account_changed", "The Google account changed; call again for a fresh decision.", "unavailable"));
         // The re-preparation's reads are Google requests too, on routing as it reads now.
         const again = await turn.routing("google");
         failure = live();

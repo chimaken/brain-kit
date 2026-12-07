@@ -17,11 +17,14 @@
  * 2. Input: the strict schema (`parseGoogleToolCall`) identifies the operation.
  *    A modify, a draft save, a send or a trash enters the write engine (`./write-engine.ts`),
  *    whose factories (`./gmail-writes.ts`) pre-read and write through this
- *    host's MCP client: a pre-read Google asks approval for is answered as any
- *    read is, its repeat in the re-preparation after the card and the
- *    read-back of a draft the call wrote are answered for the write
- *    (`GoogleWriteReads`, #5517), and Google's confirmation of a write is
- *    answered only from the call's own approved card (#4211 scope 6).
+ *    host's MCP client: each pre-read, and each approval answer that
+ *    completes one, first passes the engine's fact-free check
+ *    (`admitGoogleWriteRead`, #5519); a pre-read Google asks approval for is
+ *    answered as any read is, its repeat in the re-preparation after the card
+ *    and the read-back of a draft the call wrote, under the credential that
+ *    wrote it, are answered for the write (`GoogleWriteReads`, #5517), and
+ *    Google's confirmation of a write is answered only from the call's own
+ *    approved card (#4211 scope 6).
  * 3. The gate: the decision function with every host fact except the
  *    targets' labels, which only the read itself can give: availability
  *    (owner only, an enabled block naming an account, Gmail listed), input,
@@ -62,7 +65,8 @@
 import { createGoogleWriteEngine, type GoogleWriteTurn, type GoogleWriteOptions } from "./write-engine.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
-import { createGoogleReadApprovals, googleWriteReads, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage, type GoogleWriteReads } from "./read-approvals.js";
+import { admitGoogleWriteRead, createGoogleReadApprovals, googleCredentialKey, googleWriteReads, type GoogleReadApprovalAudit, type GoogleReadApprovalStorage,
+  type GoogleWriteReads } from "./read-approvals.js";
 import { createItemGaps, itemsOf, mailSeen, seeMail, type GoogleMailSeen } from "./read-items.js";
 import { randomBytes } from "node:crypto";
 import { readGoogleGeneration } from "@schlessera/brain-common/internal/google-token";
@@ -339,12 +343,17 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
   /**
    * The account's client, handing every successful answer's mail to the call
    * it belongs to (#5268). Observing sends nothing, and there is one wrapper
-   * per client, so the label cache that is keyed by it still holds.
+   * per client, so the label cache that is keyed by it still holds. It is
+   * also the one place a write call's pre-reads leave this host: each passes
+   * the call's fact-free check first (#5519), whichever factory sends it.
    */
-  function observed(client: GoogleMcpClient): GoogleMcpClient {
+  function observed(client: GoogleMcpClient, account: string): GoogleMcpClient {
     return {
       start: signal => client.start(signal),
       async execute<O extends McpReadOperation>(operation: O, input: McpInput<O>, signal?: AbortSignal, hiddenLabels?: readonly string[]) {
+        // A write call's preparation reads only while nothing its pre-reads cannot change refuses it.
+        const stop = await admitGoogleWriteRead(approvalScope.getStore()?.write);
+        if (stop) return { ok: false, error: stop };
         // Pass the search's hidden labels through, so per-hit omissions (#4553) still apply.
         const answer = await client.execute(operation, input, signal, hiddenLabels);
         const seen = approvalScope.getStore()?.seen;
@@ -354,12 +363,19 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
         return answer;
       },
       async write(tool, input, signal, hooks) {
+        const reads = approvalScope.getStore()?.write;
+        const draft = !!reads && (tool === "create_draft" || tool === "update_draft");
+        // The credential the draft is written under, read before the request: a reconnection at any
+        // point after this makes the read-back's credential differ, so the owner answers it (#5517 F4).
+        let writer: string | null = null;
+        if (draft) {
+          try { writer = googleCredentialKey(await options.credential.status(account)); } catch { /* Unknown: the owner answers the read-back. */ }
+        }
         const answer = await client.write(tool, input, signal, hooks);
         // The draft a write call's own request created or updated: its read-back is that call's to answer (#5517).
-        const reads = approvalScope.getStore()?.write;
-        if (reads && answer.ok && (tool === "create_draft" || tool === "update_draft")) {
+        if (draft && writer && answer.ok) {
           const id = (answer.value as { id?: unknown }).id;
-          if (typeof id === "string") reads.written.add(id);
+          if (typeof id === "string") reads!.written.set(id, writer);
         }
         return answer;
       },
@@ -421,7 +437,7 @@ export function createGoogleToolsHost(options: GoogleToolsHostOptions): GoogleTo
           approve: (request, signal) => {
             const scope = approvalScope.getStore();
             return approvals.approve(request, scope?.turn, scope?.audit ?? [], signal, scope?.write);
-          } }));
+          } }), account);
         cached = { generation, transport };
         clients.clear();
         clients.set(identity, cached);

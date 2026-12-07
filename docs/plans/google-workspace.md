@@ -146,8 +146,8 @@ grants authority nor guarantees every effect can be undone).
   │ ui-server  google/host.ts                                 │
   │  1 availability: owner, policy, account, catalog check    │
   │  2 strict input (common schemas)                          │
-  │  3 owner, posture, fact-free deny, routing; then host     │
-  │    pre-reads (draft, event, labels)                       │
+  │  3 host pre-reads (draft, event, labels), each after the  │
+  │    owner, posture, fact-free policy and routing checks    │
   │  4 classify effect (common, pure)                         │
   │  5 decide (common, pure): mode → entities → limits →      │
   │    hidden labels → standing admission → card need →       │
@@ -409,18 +409,27 @@ in common; the host supplies what only it knows.
 3. **Host pre-reads.** What classification needs and the model must not
    supply: the draft for a send or update, the event for an update or delete,
    every modified message's labels under the write lock. Each is one MCP call
-   (§8). Before any Google request, a pre-read included, the host enforces the
-   owner check (step 1), posture, the policy denials that do not depend on the
-   pre-read's facts (a `deny` mode or override that applies whatever the
-   computed class) and G2 routing (step 10). The checks that depend on those
-   facts run after the authorised pre-read. A pre-read Google asks approval for
+   (§8). Before each Google request a preparation makes, every pre-read and
+   every approval answer that completes one included, in the re-preparation
+   after a card too, the host enforces what no pre-read's facts can change:
+   its live authority and policy, the owner check (step 1), posture, the
+   policy denials that do not depend on the pre-read's facts (a `deny` mode or
+   override that applies at every class the input still allows: a modify
+   adding `SPAM` is irreversible before anything is read), the parts of steps
+   6 and 7 no fact can pass (an empty `send_to`, a `max_recipients` of 0, ids
+   already above `items_per_call`) and G2 routing (step 10). The first of
+   these refusals sends Google nothing; one that only becomes true during a
+   preparation stops its remaining reads, and its message never says Google
+   was sent nothing. The account's write scope is read again before the
+   re-preparation after a card (#5518). The checks that depend on those facts
+   run after the authorised pre-reads. A pre-read Google asks approval for
    is answered as any read is (§6): on the owner's read card, or under a session
    grant for its operation. The call's own later reads are answered for the
    write with Allow once and no card (#5517): in the re-preparation after its
    card, a read that repeats one the first preparation had answered (the same
    tool and target ids, under the same account), and the post-write read-back
-   of a draft the call just created or updated, whose content its card or
-   admission covered. Each is shown as an answered line, as a search's own
+   of a draft the call just created or updated, under the credential it wrote
+   the draft with, whose content its card or admission covered. Each is shown as an answered line, as a search's own
    thread reads are.
 4. **Effect.** Base class, then escalations.
 5. **Mode.** The operation override if there is one, else the class mode,
@@ -452,8 +461,7 @@ in common; the host supplies what only it knows.
     `google`: a conversation that has shown a folder the policy keeps from
     `google`, or whose exposure cannot be judged, sends Google nothing. A write
     whose exact payload is on a card is gated by the card, as GitHub writes are
-    (#4029). Routing runs before any Google request, pre-reads included (step
-    3).
+    (#4029). Routing also runs before each pre-read, card or not (step 3).
 11. **Card.** One per call, a new `PermissionRequest` kind `google`: the exact
     payload, the effect class in words, and the taint banner when tainted. Only
     an unedited allow admits, once. A reversible card offers "Allow always for

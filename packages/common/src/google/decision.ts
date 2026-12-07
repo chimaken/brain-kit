@@ -29,10 +29,11 @@
  *
  * Steps 12 and 13 (record, execute, provenance) belong to the host.
  *
- * Step 3 also orders the host's own requests: before the first pre-read, the
- * host asks `decideGoogleCallBeforePreReads` for the refusals no pre-read can
- * change (the owner, posture, a `deny` that applies whatever the class, and
- * routing), so they send Google nothing.
+ * Step 3 also orders the host's own requests: before each pre-read, the host
+ * asks `decideGoogleCallBeforePreReads` for the refusals no pre-read can
+ * change (the owner, a `deny` that applies whatever the class, what the
+ * policy refuses of every recipient set or item count, posture, and routing),
+ * so the first of them sends Google nothing and a later one stops the rest.
  *
  * Every fact the host omits, or supplies in a shape this function does not
  * read, counts against the call: an unknown taint is tainted, an unknown
@@ -47,7 +48,7 @@ import {
   type GmailDraftInput, type GmailModifyInput, type GoogleEffectClass, type GoogleError, type GoogleErrorCode,
   type GoogleOperation, type GoogleToolName,
 } from "./catalog.js";
-import { classifyGoogleCall, type GoogleCallFacts } from "./classify.js";
+import { classifyGoogleCall, lowestGoogleEffect, type GoogleCallFacts } from "./classify.js";
 import {
   effectiveGoogleMode, GOOGLE_POLICY_BOUNDS, isGoogleAccountAddress,
   type GoogleModeSource, type GooglePolicy, type GooglePolicyMode,
@@ -253,15 +254,29 @@ const STEP: Record<GoogleRefusalCause, GoogleDecisionStep> = {
   recipient_restricted: 10, recipient_unproven: 10,
 };
 
+type RoutingCause = "recipient_restricted" | "recipient_unproven";
+
 /**
- * What a routing refusal answers for a call refused before the pre-read it
- * would make first, which a card could not gate: the same reason, saying why
- * no card was shown (plan §6 step 3, #5519).
+ * What a routing refusal answers for a write that reads its target from
+ * Google first (plan §6 step 3, #5519). The host asks before each of those
+ * reads, so the refusal may come before the first or after some of them: it
+ * says only what holds either way, that the change stopped before its next
+ * request. `card`: refused before the card its pre-read would come before,
+ * which no card could gate, saying why no card was shown.
  */
-const PRE_READ_ROUTING: Record<"recipient_restricted" | "recipient_unproven", string> = {
-  recipient_restricted: "This change reads its target from Google before it can be shown for approval, and this conversation has shown content the governance policy keeps from Google, so Google was sent nothing.",
-  recipient_unproven: "This change reads its target from Google before it can be shown for approval, and the host could not establish that this conversation's content may go to Google, so Google was sent nothing.",
+const READ_FIRST_ROUTING: Record<"card" | "admitted", Record<RoutingCause, string>> = {
+  card: {
+    recipient_restricted: "This change reads its target from Google before it can be shown for approval, and this conversation has shown content the governance policy keeps from Google, so it stopped before its next request to Google.",
+    recipient_unproven: "This change reads its target from Google before it can be shown for approval, and the host could not establish that this conversation's content may go to Google, so it stopped before its next request to Google.",
+  },
+  admitted: {
+    recipient_restricted: "This conversation has shown content the governance policy keeps from Google, so this change stopped before its next request to Google.",
+    recipient_unproven: "The host could not establish that this conversation's content may go to Google, so this change stopped before its next request to Google.",
+  },
 };
+
+/** A send refused before its pre-read because the policy allows no recipient at all. */
+const NO_RECIPIENT_ALLOWED = "No send is allowed: the policy's google.gmail.max_recipients is 0. Nothing was sent.";
 
 function refused(cause: GoogleRefusalCause, detail: GoogleDecisionDetail, message = REFUSALS[cause].message(detail)): GoogleDecision {
   // A hidden target reads as a plain miss: no reason names why.
@@ -359,20 +374,26 @@ export function decideGoogleCall(policy: GooglePolicy | null | undefined, call: 
 
 /**
  * What refuses a call before its pre-reads, whatever they find (plan §6 step
- * 3, #5519): the host asks this before the first Google request a call's
+ * 3, #5519): the host asks this before each Google request a call's
  * preparation makes, so a refusal the pre-reads' facts cannot change sends
- * Google nothing, not even an id. Null when only the pre-reads can decide.
+ * Google nothing, not even an id, and one that only became true during the
+ * preparation stops its remaining reads. Null when only the pre-reads can
+ * decide.
  *
  * - Steps 1 and 2 as in {@link decideGoogleCall}.
  * - Step 5: a `deny` mode or override refuses when it applies whatever the
- *   computed class: at the operation's base class, which no fact lowers, and
- *   at the class every missing fact escalates to. A call's class is one of
- *   those two.
- * - Steps 6 and 7 need the pre-reads' facts and do not run: the targets'
- *   labels, a send's recipients and a thread's message count. A thread
- *   target counts as the fewest messages it can act on, its own ids.
- * - Steps 8 to 10 decide with the facts most favourable to the call, its
- *   base class and those fewest items, so a call refused here (posture, or
+ *   computed class: at the lowest class the call can still have, its base
+ *   raised by what its input alone escalates (`lowestGoogleEffect`; a modify
+ *   adding `SPAM` is irreversible whatever is read), and at the class every
+ *   missing fact escalates to. A call's class lies between the two.
+ * - Steps 6 and 7 run only where no pre-read can change the answer: a send
+ *   refuses when `send_to` is empty or `max_recipients` is 0, and a modify or
+ *   trash refuses when its own ids already exceed `items_per_call`. The
+ *   targets' labels, a send's recipients and a thread's message count wait
+ *   for the pre-reads; a thread target counts as the fewest messages it can
+ *   act on, its own ids.
+ * - Steps 8 to 10 decide with the facts most favourable to the call, that
+ *   lowest class and those fewest items, so a call refused here (posture, or
  *   routing once standing admission applies) is refused under any facts.
  * - A call that reads a target before its card (a modify, a trash, a send,
  *   a draft update, a reply, a forward) sends Google that target's id, which
@@ -432,8 +453,9 @@ function decide(policy: GooglePolicy | null | undefined, call: GoogleDecisionCal
   if (call.effect !== undefined) effect = escalateGoogleEffect(effect, oneOf(GOOGLE_EFFECT_CLASSES, call.effect) ? call.effect : "irreversible");
   detail.effect = effect;
   // Before the pre-reads, every missing fact escalated `effect`; the facts may
-  // still prove the base class, which no fact lowers. Standalone relaxes nothing.
-  const favourable = beforePreReads && !standalone ? spec.base : effect;
+  // still prove the lowest class the input allows, which no fact lowers.
+  // Standalone relaxes nothing.
+  const favourable = beforePreReads && !standalone ? lowestGoogleEffect(operation, call.input) : effect;
 
   // 5. Mode: the override or the class mode, capped by the computed class. Deny refuses before any card.
   const { mode, source } = effectiveGoogleMode(policy, operation, effect);
@@ -454,6 +476,12 @@ function decide(policy: GooglePolicy | null | undefined, call: GoogleDecisionCal
     if (!isStrings(facts.target_label_ids)) return refused("target_labels_unknown", detail);
     if (facts.target_label_ids.some(label => hidden.includes(label))) return refused("hidden_label", detail);
   }
+  if (beforePreReads && operation === "gmail.draft.send") {
+    // No recipients the pre-read finds can pass these: an empty allow-list,
+    // and a limit below the one recipient every send needs.
+    if (policy.gmail.send_to.length === 0) return refused("send_to_empty", detail);
+    if (policy.gmail.max_recipients < 1) return refused("too_many_recipients", detail, NO_RECIPIENT_ALLOWED);
+  }
   if (!beforePreReads && operation === "gmail.draft.send") {
     const recipients = facts.recipients;
     if (!isStrings(recipients)) return refused("recipients_unknown", detail);
@@ -468,8 +496,10 @@ function decide(policy: GooglePolicy | null | undefined, call: GoogleDecisionCal
 
   // 7. Limits. Ids above items_per_call refuse; card-less reversible items
   // above reversible_per_turn stop standing admission, so the call asks.
+  // Before the pre-reads `items` is the call's own ids, the fewest it acts
+  // on, so ids already above the limit refuse there too.
   const items = detail.items;
-  if (!beforePreReads && ID_OPERATIONS.has(operation)) {
+  if (ID_OPERATIONS.has(operation)) {
     if (items === null) return refused("item_count_unknown", detail);
     if (items > policy.limits.items_per_call) return refused("items_per_call", detail);
   }
@@ -526,17 +556,17 @@ function decide(policy: GooglePolicy | null | undefined, call: GoogleDecisionCal
 
   // 10. Routing. A read or a card-less write sends model-chosen text to
   // Google; a write whose exact payload is on a card is gated by the card.
+  // A write that reads its target first may already have sent Google those
+  // reads (step 3), so its refusal never says Google was sent nothing.
+  const routingCause: RoutingCause = facts.routing === "recipient_restricted" ? "recipient_restricted" : "recipient_unproven";
+  const readsFirst = spec.base !== "read" && hasTarget(operation, input);
   if (admission) {
-    if (facts.routing === "recipient_restricted") return refused("recipient_restricted", detail);
-    if (facts.routing !== "allowed") return refused("recipient_unproven", detail);
+    if (facts.routing !== "allowed") return readsFirst ? refused(routingCause, detail, READ_FIRST_ROUTING.admitted[routingCause]) : refused(routingCause, detail);
     return { ...detail, outcome: "admitted", admission };
   }
   // A call that reads its target before its card sends Google that target's id
   // first, which the card cannot gate (step 3).
-  if (beforePreReads && hasTarget(operation, input) && facts.routing !== "allowed") {
-    const cause = facts.routing === "recipient_restricted" ? "recipient_restricted" : "recipient_unproven";
-    return refused(cause, detail, PRE_READ_ROUTING[cause]);
-  }
+  if (beforePreReads && readsFirst && facts.routing !== "allowed") return refused(routingCause, detail, READ_FIRST_ROUTING.card[routingCause]);
 
   // 11. The card. A reversible card offers one standing choice for its
   // entities, by taint; an irreversible card offers none.

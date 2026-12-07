@@ -4472,7 +4472,7 @@ a read a Gmail write call makes for itself: in its re-preparation after its
 card, a read that repeats one its first preparation had answered Allow once
 (the same operation, tool and arguments, under the same credential), and,
 after its dispatch, the read-back of the draft its own request created or
-updated. A client whose schema lacks `write` drops that record and draws no
+updated, under the credential the draft was written with. A client whose schema lacks `write` drops that record and draws no
 line for it. Each automatic answer commits one session-owned
 record before dispatch and emits it once live. A reload replays the same ids;
 clients deduplicate by `answer.id`. These are selected answers, not Google

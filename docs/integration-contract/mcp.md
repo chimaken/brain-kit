@@ -1880,7 +1880,7 @@ with code `unavailable`; `write_scope_missing` with code `unavailable`, which
 the four write tools answer on a connection whose stored grant lacks
 `https://www.googleapis.com/auth/gmail.modify` (made by `brain google connect`
 without `--write`), before any pre-read, card or Google request, with a
-message that says to run `brain google connect --write` (#5518). The account is read again after the write is recorded and before it is sent (a session grant once more), so a connection reconnected without the scope while a card is open refuses there, its recorded inverse withdrawn and no write sent; the card's pre-reads may already have run again, as reads may. The send itself does not read the scope again: a reconnect after that last read does not stop the call. Or the MCP transport's coded reason (`approval` with
+message that says to run `brain google connect --write` (#5518). The account is read again when a card is allowed, before its re-preparation reads anything, so a connection reconnected without the scope while the card was open refuses there with no further Google request; and again after the write is recorded and before it is sent (a session grant once more), so one that loses the scope after that refuses there, its recorded inverse withdrawn and no write sent. The send itself does not read the scope again: a reconnect after that last read does not stop the call. Or the MCP transport's coded reason (`approval` with
 `approval_denied`, catalog and response-shape failures with
 `transport_incompatible`, cancellation and request failures with
 `upstream_error`); or one of the host's own: `writes_unavailable` (a host
@@ -2078,8 +2078,9 @@ afterwards the host answers `ALLOW_ONCE` for the write, in its re-preparation
 after the card, to a read that repeats one the first preparation had answered
 `ALLOW_ONCE` (the same operation, tool and arguments, under the same
 credential), and after its dispatch, to the read-back of the draft its own
-request created or updated. Any other read, one from another call and one
-after the call ended still go to the owner. Each answer passes the live checks
+request created or updated, under the credential the draft was written with.
+Any other read, one from another call, one under a credential reconnected
+since, and one after the call ended still go to the owner. Each answer passes the live checks
 a search's does. Each request answered without a card records and emits one
 session-only `google_read_answered` item. The display-only message-body route
 still sends Google no answer. A thread or message read's card names its mail
@@ -2266,15 +2267,22 @@ receipt; a changed input cannot borrow its identity or approval.
 `create`, `reply` or `update`, run over Google's Gmail MCP write tools inside
 the #4211 write engine: the account's write lock, the decision, a card where
 one is needed, the decision and inverse recorded before Google is called, and
-a final admission immediately before each call. Before the first pre-read,
-and again before a card's re-preparation reads, the engine refuses what no
-pre-read can change: the owner, posture, a `deny` mode or override that
-applies whatever the computed class, and routing (#5519). A write that reads
-its target first (a modify, a trash, a send, an update, a reply or a forward)
-is refused `recipient_restricted` or `recipient_unproven` whether or not it
-needs a card, since its pre-read would send Google that target's id; a plain
-draft create reads nothing first, so its card still gates it. Hidden labels,
-recipients and limits are decided after the pre-reads. Names and inputs are
+a final admission immediately before each call. Before each pre-read of the
+first preparation and of a card's re-preparation, and before each approval
+answer that completes one, the host refuses what no pre-read can change
+(#5519): a lost turn, owner or policy, posture, a `deny` mode or override
+that applies at every class the input still allows (a modify adding `SPAM`
+is irreversible before anything is read), a send under an empty `send_to` or
+a `max_recipients` of 0, ids already above `items_per_call`, and routing. The
+first of these refusals sends Google nothing; one that only becomes true
+during a preparation stops its remaining reads. A write that reads its target
+first (a modify, a trash, a send, an update, a reply or a forward) is refused
+`recipient_restricted` or `recipient_unproven` whether or not it needs a card,
+since its pre-read would send Google that target's id, with a message that
+says it stopped before its next request to Google rather than that Google was
+sent nothing; a plain draft create reads nothing first, so its card still
+gates it. The targets' hidden labels, a send's recipients and a thread's
+message count are decided after the pre-reads. Names and inputs are
 unchanged on Claude and pi. The write tools' live shapes are NOT-CHECKED until
 a disposable account exists; inputs and results follow Google's public
 reference.
