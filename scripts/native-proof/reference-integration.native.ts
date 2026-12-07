@@ -23,8 +23,8 @@ import { createNativeBrainManagerClient } from "../../packages/host-runtime/src/
 import { hostOutputStagingLimits } from "../../packages/host-runtime/src/server/worker-state-limits.js";
 import type { NativePoolRecord } from "../../packages/host-runtime/src/server/native-brain-manager-protocol.js";
 import { journalDatabasePath } from "../../packages/ui-server/src/db/journal-database.js";
-import { referenceWorktreeJournalPath } from "../../packages/ui-server/src/brain/reference-worktree-journal.js";
 import { bytes } from "../../tests/helpers/provider-history.js";
+import { assertIntegratedWorktreeJournal } from "./code-change-receipts.js";
 import { INTEGRATION_STEPS, INTEGRATION_TURNS, stepKey } from "./reference-integration-steps.js";
 import { poolIo, poolIoDelta, type PoolIo } from "./pool-io.js";
 
@@ -407,19 +407,16 @@ try {
   const results: Record<string, unknown> = {};
   for (const backend of BACKENDS) {
     const result = await run(backend);
-    // After the app closes: the journal names exactly the two intentional worktree edits, in the worktree scope.
+    // After the app closes: the journal records one checkout receipt listing the two worktree edits and zero file rows (#4414).
     const db = new Database(join(ARTIFACTS, `appdata-${backend}`, "ui.db"), { readonly: true });
     try {
       db.query("ATTACH DATABASE ? AS journal").run(journalDatabasePath(join(ARTIFACTS, `appdata-${backend}`, "ui.db")));
-      const rows = (turnId: string) => db.query("SELECT path, scope FROM turn_journal_changes WHERE turn_id = ? ORDER BY path").all(turnId) as { path: string; scope: string }[];
-      const journal = { inspects: rows(result.turns.inspects!.turnId), corrects: rows(result.turns.corrects!.turnId), returns: rows(result.turns.returns!.turnId) };
+      const journal = assertIntegratedWorktreeJournal(db, backend, result.worktree, {
+        inspects: result.turns.inspects!.turnId,
+        corrects: result.turns.corrects!.turnId,
+        returns: result.turns.returns!.turnId,
+      });
       note(`${backend}-journal`, journal);
-      const tag = backend.toUpperCase();
-      expect(journal.inspects, `INTEGRATED_${tag}_ACQUISITION_NOT_JOURNALED`).toEqual([]);
-      expect(journal.corrects, `INTEGRATED_${tag}_WORKTREE_EDITS_JOURNALED`).toEqual([
-        { path: referenceWorktreeJournalPath(result.worktree, "odyssey/argos.md"), scope: "reference_worktree" },
-        { path: referenceWorktreeJournalPath(result.worktree, "odyssey/book-0/line-0.md"), scope: "reference_worktree" }]);
-      expect(journal.returns, `INTEGRATED_${tag}_RELEASE_NOT_JOURNALED`).toEqual([]);
     } finally { db.close(); }
     results[backend] = { worktree: result.worktree, clean: result.clean, turns: result.turns };
   }

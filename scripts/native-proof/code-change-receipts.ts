@@ -3,6 +3,53 @@ import { expect } from "bun:test";
 import type { Database } from "bun:sqlite";
 import type { TurnJournal } from "../../packages/ui-server/src/brain/turn-journal.js";
 import type { HostBoundary } from "../../packages/ui-server/src/brain/host-boundary.js";
+import { referenceWorktreeJournalPath } from "../../packages/ui-server/src/brain/reference-worktree-journal.js";
+
+/**
+ * The inline checkout-receipt self-test expects a clean `workspaces/` directory;
+ * `--tree=large` seeds empty `.git` markers there, so skip it on large-tree runs (#4414).
+ */
+export function shouldProveCodeChangeReceipts(observationTiming: boolean, treeSizes?: unknown): boolean {
+  return observationTiming && !treeSizes;
+}
+
+/**
+ * Assert the integrated reference-worktree journal shape (#4414): zero file rows
+ * in `turn_journal_changes`, and one complete receipt in `turn_journal_code_receipts`
+ * for the `corrects` turn listing the two worktree edits.
+ */
+export function assertIntegratedWorktreeJournal(
+  db: Database,
+  backend: string,
+  worktreeId: string,
+  turns: { inspects: string; corrects: string; returns: string },
+) {
+  const fileRows = (turnId: string) =>
+    db.query("SELECT path, scope FROM turn_journal_changes WHERE turn_id = ? ORDER BY path").all(turnId) as { path: string; scope: string }[];
+  const receiptRows = (turnId: string) =>
+    (db.query("SELECT checkout, receipt FROM turn_journal_code_receipts WHERE turn_id = ? ORDER BY checkout").all(turnId) as { checkout: string; receipt: string }[])
+      .map(row => ({ checkout: row.checkout, receipt: JSON.parse(row.receipt) as Record<string, unknown> }));
+  const changes = { inspects: fileRows(turns.inspects), corrects: fileRows(turns.corrects), returns: fileRows(turns.returns) };
+  const receipts = { inspects: receiptRows(turns.inspects), corrects: receiptRows(turns.corrects), returns: receiptRows(turns.returns) };
+  const tag = backend.toUpperCase();
+  expect(changes.inspects, `INTEGRATED_${tag}_ACQUISITION_NOT_JOURNALED`).toEqual([]);
+  expect(changes.corrects, `INTEGRATED_${tag}_WORKTREE_EDITS_HAVE_NO_FILE_ROWS`).toEqual([]);
+  expect(changes.returns, `INTEGRATED_${tag}_RELEASE_NOT_JOURNALED`).toEqual([]);
+  expect(receipts.inspects, `INTEGRATED_${tag}_ACQUISITION_HAS_NO_CODE_RECEIPT`).toEqual([]);
+  expect(receipts.returns, `INTEGRATED_${tag}_RELEASE_HAS_NO_CODE_RECEIPT`).toEqual([]);
+  expect(receipts.corrects, `INTEGRATED_${tag}_ONE_WORKTREE_CODE_RECEIPT`).toHaveLength(1);
+  const expectedCheckout = referenceWorktreeJournalPath(worktreeId, "");
+  expect(receipts.corrects[0]!.checkout, `INTEGRATED_${tag}_WORKTREE_RECEIPT_CHECKOUT`).toBe(expectedCheckout);
+  expect(receipts.corrects[0]!.receipt, `INTEGRATED_${tag}_WORKTREE_EDITS_IN_RECEIPT`).toMatchObject({
+    checkout: expectedCheckout,
+    state: "complete",
+    paths: [
+      { path: "odyssey/argos.md", kind: "added", untracked: true },
+      { path: "odyssey/book-0/line-0.md", kind: "modified", untracked: false },
+    ],
+  });
+  return { changes, receipts };
+}
 
 export async function proveCodeChangeReceipts(app: { db: Database; journal?: TurnJournal; execution?: { boundary: HostBoundary } }, note: (kind: string, data: object) => void): Promise<void> {
   if (!app.journal) throw new Error("NATIVE_RECEIPT_PROOF_NEEDS_JOURNAL");
