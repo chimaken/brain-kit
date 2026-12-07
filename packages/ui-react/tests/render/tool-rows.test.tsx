@@ -43,7 +43,8 @@ const handlers = {
 function makeRoot(): BrainUiRoot {
   const r = createBrainUiRoot({
     storage: null,
-    request: async () => new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
+    request: async () =>
+      new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
   });
   r.stores.chat.setState({ activeSessionId: SESSION, backendIds: { [SESSION]: "claude" } });
   roots.push(r);
@@ -61,7 +62,10 @@ function streaming(toolCalls: ToolCall[], text: string): ChatMessage {
     role: "assistant",
     content: text,
     toolCalls,
-    parts: [...toolCalls.map((_, toolIndex) => ({ kind: "tool" as const, toolIndex })), { kind: "text", text }],
+    parts: [
+      ...toolCalls.map((_, toolIndex) => ({ kind: "tool" as const, toolIndex })),
+      { kind: "text", text },
+    ],
     isStreaming: true,
     timestamp: 0,
     turnId: "turn-1",
@@ -81,8 +85,14 @@ function mount(r: BrainUiRoot, message: ChatMessage) {
 /** The activity stream's span for one tool call, server-stamped. */
 function seedSpan(r: BrainUiRoot, toolUseId: string, startedAt: number, endedAt: number) {
   const span = {
-    spanId: toolUseId, runId: "run-1", name: `tool:${toolUseId}`, kind: "tool", origin: "session",
-    sessionId: SESSION, startedAt, endedAt,
+    spanId: toolUseId,
+    runId: "run-1",
+    name: `tool:${toolUseId}`,
+    kind: "tool",
+    origin: "session",
+    sessionId: SESSION,
+    startedAt,
+    endedAt,
   } as ActivitySpan;
   r.stores.activity.setState((s) => ({
     spanRun: { ...s.spanRun, [toolUseId]: "run-1" },
@@ -95,15 +105,19 @@ describe("a streaming answer's completed tool rows", () => {
     const r = makeRoot();
     let summaries = 0;
     r.renderers.register({
-      renderers: [{
-        match: "chart_course",
-        summary: (t) => {
-          summaries++;
-          return `leg ${t.id}`;
+      renderers: [
+        {
+          match: "chart_course",
+          summary: (t) => {
+            summaries++;
+            return `leg ${t.id}`;
+          },
         },
-      }],
+      ],
     });
-    const calls = Array.from({ length: 10 }, (_, i) => tool(`leg-${i}`, "chart_course", `bearing ${i}`));
+    const calls = Array.from({ length: 10 }, (_, i) =>
+      tool(`leg-${i}`, "chart_course", `bearing ${i}`),
+    );
     const { view, update } = mount(r, streaming(calls, "Ithaca"));
     expect(view.container.textContent).toContain("leg leg-9");
     expect(summaries).toBe(10);
@@ -142,7 +156,8 @@ describe("a bound renderer's payload", () => {
       meta: (payload) => `to ${payload.to}`,
     }),
   };
-  const leg = (from: string, to: string) => tool("voyage-1", "plot_voyage", JSON.stringify({ from, to }));
+  const leg = (from: string, to: string) =>
+    tool("voyage-1", "plot_voyage", JSON.stringify({ from, to }));
 
   test("is parsed once for a row's header and output, and not again while the text grows", () => {
     const r = makeRoot();

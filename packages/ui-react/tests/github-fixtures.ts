@@ -2,17 +2,30 @@
 // #3797 result schemas accept, so a test can only exercise what the host
 // really sends. Times are literal and anchored to `fetched_at`.
 
-import { GITHUB_RESULT_SCHEMAS, GITHUB_TOOL_NAMES, type GithubToolResult } from "@schlessera/brain-ui-sdk/tool-contracts";
+import {
+  GITHUB_RESULT_SCHEMAS,
+  GITHUB_TOOL_NAMES,
+  type GithubToolResult,
+} from "@schlessera/brain-ui-sdk/tool-contracts";
 
 export const FETCHED = "2026-07-12T09:00:00Z";
-const DAYS = (n: number) => new Date(Date.parse(FETCHED) - n * 86_400_000).toISOString().replace(".000Z", "Z");
+const DAYS = (n: number) =>
+  new Date(Date.parse(FETCHED) - n * 86_400_000).toISOString().replace(".000Z", "Z");
 
 export const user = (login: string | null, bot = false) => ({ login, is_bot: bot });
-export const author = (login: string | null, association: "OWNER" | "MEMBER" | "CONTRIBUTOR" | "NONE" | null = "MEMBER", bot = false) => ({
+export const author = (
+  login: string | null,
+  association: "OWNER" | "MEMBER" | "CONTRIBUTOR" | "NONE" | null = "MEMBER",
+  bot = false,
+) => ({
   ...user(login, bot),
   author_association: association,
 });
-const list = <T>(items: T[], total: number | null = items.length, more = false) => ({ items, total_count: total, has_more: more });
+const list = <T>(items: T[], total: number | null = items.length, more = false) => ({
+  items,
+  total_count: total,
+  has_more: more,
+});
 const label = (name: string) => ({ name, color: "0e8a16", description: null });
 
 export const HOSTILE_BODY = [
@@ -60,7 +73,11 @@ export function issue(over: Record<string, unknown> = {}) {
     body: "Three amphorae a night. The cellar tally no longer matches the ledger.",
     body_length: 70,
     body_truncated: false,
-    comments: list([comment(6001, "philoetius", "The night guard swaps at the second watch.", 2)], 17, true),
+    comments: list(
+      [comment(6001, "philoetius", "The night guard swaps at the second watch.", 2)],
+      17,
+      true,
+    ),
     html_url: URL_("issues/388"),
     fetched_at: FETCHED,
     ...over,
@@ -79,7 +96,15 @@ export function pull(over: Record<string, unknown> = {}) {
     author: author("telemachus"),
     body: "This swaps the gut string for sinew and adds a tension check.",
     body_length: 61,
-    comments: list([{ ...comment(7001, "telemachus", "Added the check.", 1), html_url: PR_URL("#issuecomment-7001") }], 1),
+    comments: list(
+      [
+        {
+          ...comment(7001, "telemachus", "Added the check.", 1),
+          html_url: PR_URL("#issuecomment-7001"),
+        },
+      ],
+      1,
+    ),
     html_url: PR_URL(),
     draft: false,
     merged: false,
@@ -101,11 +126,23 @@ export function pull(over: Record<string, unknown> = {}) {
         html_url: PR_URL("#pullrequestreview-9001"),
       },
     ]),
-    review_decisions: [{ reviewer: user("eurycleia"), state: "changes_requested" as const, submitted_at: DAYS(2) }],
+    review_decisions: [
+      { reviewer: user("eurycleia"), state: "changes_requested" as const, submitted_at: DAYS(2) },
+    ],
     checks: { passed: 7, failed: 1, running: 0, skipped: 0 },
     changes: { changed_files: 6, additions: 128, deletions: 41 },
     commits: list(
-      [{ sha: SHA, author: user("telemachus"), author_name: "Telemachus", authored_at: DAYS(3), message: "Add tension check before axe test", message_truncated: false, html_url: URL_(`commit/${SHA}`) }],
+      [
+        {
+          sha: SHA,
+          author: user("telemachus"),
+          author_name: "Telemachus",
+          authored_at: DAYS(3),
+          message: "Add tension check before axe test",
+          message_truncated: false,
+          html_url: URL_(`commit/${SHA}`),
+        },
+      ],
       4,
       true,
     ),
@@ -152,7 +189,16 @@ export function envelope(tool: keyof typeof GITHUB_TOOL_NAMES, result: unknown):
   return GITHUB_RESULT_SCHEMAS[name].parse({ ok: true, tool: name, result }) as GithubToolResult;
 }
 
-export function refusal(tool: keyof typeof GITHUB_TOOL_NAMES, code: string, reason: string | null, message: string): GithubToolResult {
+export function refusal(
+  tool: keyof typeof GITHUB_TOOL_NAMES,
+  code: string,
+  reason: string | null,
+  message: string,
+): GithubToolResult {
   const name = GITHUB_TOOL_NAMES[tool];
-  return GITHUB_RESULT_SCHEMAS[name].parse({ ok: false, tool: name, error: { code, reason, message } }) as GithubToolResult;
+  return GITHUB_RESULT_SCHEMAS[name].parse({
+    ok: false,
+    tool: name,
+    error: { code, reason, message },
+  }) as GithubToolResult;
 }

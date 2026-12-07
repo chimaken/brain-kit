@@ -5,13 +5,33 @@
 // The DOM module import MUST stay first: it registers the happy-dom globals
 // before the component module bodies run (./dom.ts explains why, and why
 // `screen` must not be used).
-import { registerSmokeActivityGraphDom, unregisterSmokeActivityGraphDom } from "./smoke-activity-graph-dom.js";
+import {
+  registerSmokeActivityGraphDom,
+  unregisterSmokeActivityGraphDom,
+} from "./smoke-activity-graph-dom.js";
 registerSmokeActivityGraphDom();
 
-import { installSmokeHarness, PageSocket, activityDetail, changeControlledInput, deferred, flushPromises, installActivityFetch, render, renderHook, setHash, useActivityStore, useGraphStore } from "./smoke-harness.js";
+import {
+  installSmokeHarness,
+  PageSocket,
+  activityDetail,
+  changeControlledInput,
+  deferred,
+  flushPromises,
+  installActivityFetch,
+  render,
+  renderHook,
+  setHash,
+  useActivityStore,
+  useGraphStore,
+} from "./smoke-harness.js";
 import { describe, expect, mock, test } from "bun:test";
 import { act, fireEvent } from "@testing-library/react";
-import type { ActivitySpan, GraphMaintenanceResponse, GraphNodePayload } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  ActivitySpan,
+  GraphMaintenanceResponse,
+  GraphNodePayload,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { ActivityPage } from "../../src/components/activity/activity-page.js";
 import { GraphPage } from "../../src/components/graph/graph-page.js";
 import { useWebSocket } from "../../src/hooks/use-websocket.js";
@@ -81,28 +101,26 @@ describe("ActivityPage lifecycle", () => {
         });
       });
       const inboxLoadsBeforeMount = fetchCalls.filter((url) =>
-        url.includes("/activity/inbox")
+        url.includes("/activity/inbox"),
       ).length;
 
       page = render(<ActivityPage />);
       await act(flushPromises);
 
-      expect(activityMessages(first)).toEqual([
-        { type: "activity_subscribe", view: "index" },
-      ]);
+      expect(activityMessages(first)).toEqual([{ type: "activity_subscribe", view: "index" }]);
       expect(fetchCalls.filter((url) => url.includes("/activity/runs?"))).toHaveLength(1);
       expect(fetchCalls.filter((url) => url.includes("/activity/rollups"))).toHaveLength(1);
       expect(fetchCalls.filter((url) => url.includes("/models/pricing"))).toHaveLength(1);
       expect(fetchCalls.filter((url) => url.includes("/activity/inbox"))).toHaveLength(
-        inboxLoadsBeforeMount + 1
+        inboxLoadsBeforeMount + 1,
       );
       const inboxLoadsBeforeReconnect = fetchCalls.filter((url) =>
-        url.includes("/activity/inbox")
+        url.includes("/activity/inbox"),
       ).length;
 
       act(() => first.close());
       const scheduledReconnects = [...reconnectTimers.entries()].filter(
-        ([, timer]) => timer.delay === 1_000
+        ([, timer]) => timer.delay === 1_000,
       );
       expect(scheduledReconnects).toHaveLength(1);
 
@@ -126,28 +144,28 @@ describe("ActivityPage lifecycle", () => {
       ]);
       expect(
         activityMessages(replacement).filter(
-          (message) => (message as { type: string }).type === "activity_subscribe"
-        )
+          (message) => (message as { type: string }).type === "activity_subscribe",
+        ),
       ).toEqual([{ type: "activity_subscribe", view: "index" }]);
       expect(fetchCalls.filter((url) => url.includes("/activity/runs?"))).toHaveLength(2);
       expect(fetchCalls.filter((url) => url.includes("/activity/rollups"))).toHaveLength(2);
       expect(fetchCalls.filter((url) => url.includes("/models/pricing"))).toHaveLength(2);
       expect(fetchCalls.filter((url) => url.includes("/activity/inbox"))).toHaveLength(
-        inboxLoadsBeforeReconnect + 1
+        inboxLoadsBeforeReconnect + 1,
       );
-      expect(
-        [...reconnectTimers.values()].filter((timer) => timer.delay === 1_000)
-      ).toHaveLength(0);
+      expect([...reconnectTimers.values()].filter((timer) => timer.delay === 1_000)).toHaveLength(
+        0,
+      );
 
       act(() => replacement.close());
-      expect(
-        [...reconnectTimers.values()].filter((timer) => timer.delay === 1_000)
-      ).toHaveLength(1);
+      expect([...reconnectTimers.values()].filter((timer) => timer.delay === 1_000)).toHaveLength(
+        1,
+      );
       socketOwner.unmount();
       socketOwner = undefined;
-      expect(
-        [...reconnectTimers.values()].filter((timer) => timer.delay === 1_000)
-      ).toHaveLength(0);
+      expect([...reconnectTimers.values()].filter((timer) => timer.delay === 1_000)).toHaveLength(
+        0,
+      );
     } finally {
       page?.unmount();
       socketOwner?.unmount();
@@ -168,7 +186,7 @@ describe("ActivityPage lifecycle", () => {
     window.addEventListener = ((
       type: string,
       listener: EventListenerOrEventListenerObject,
-      options?: boolean | AddEventListenerOptions
+      options?: boolean | AddEventListenerOptions,
     ) => {
       if (type === "hashchange") hashListeners.add(listener);
       realAddEventListener.call(window, type, listener, options);
@@ -176,7 +194,7 @@ describe("ActivityPage lifecycle", () => {
     window.removeEventListener = ((
       type: string,
       listener: EventListenerOrEventListenerObject,
-      options?: boolean | EventListenerOptions
+      options?: boolean | EventListenerOptions,
     ) => {
       if (type === "hashchange") hashListeners.delete(listener);
       realRemoveEventListener.call(window, type, listener, options);
@@ -201,7 +219,10 @@ describe("ActivityPage lifecycle", () => {
     // still run, so React and the stores work as they do.
     globalThis.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => {
       let id: ReturnType<typeof setTimeout>;
-      const run = () => { liveIntervals.delete(id); if (typeof handler === "function") handler(...args); };
+      const run = () => {
+        liveIntervals.delete(id);
+        if (typeof handler === "function") handler(...args);
+      };
       id = realSetTimeout(run, delay);
       if ((delay ?? 0) > 0) liveIntervals.add(id);
       return id;
@@ -238,9 +259,7 @@ describe("ActivityPage lifecycle", () => {
       const pageTimers = () => [...liveIntervals].filter((id) => !before.has(id));
       expect(hashListeners.size).toBe(1);
       expect(pageTimers(), "the live row's ticker is running").toHaveLength(1);
-      expect(activityMessages(socket)).toEqual([
-        { type: "activity_subscribe", view: "index" },
-      ]);
+      expect(activityMessages(socket)).toEqual([{ type: "activity_subscribe", view: "index" }]);
 
       page.unmount();
       page = undefined;
@@ -305,7 +324,7 @@ describe("ActivityPage lifecycle", () => {
   test("a successful detail response cannot write to the activity store after unmount", async () => {
     const lateDetail = deferred<Response>();
     installActivityFetch((url) =>
-      url.includes("/activity/runs/gone?") ? lateDetail.promise : undefined
+      url.includes("/activity/runs/gone?") ? lateDetail.promise : undefined,
     );
     history.replaceState(null, "", "#/activity/gone");
 
@@ -326,7 +345,7 @@ describe("ActivityPage lifecycle", () => {
         ...activityDetail("gone", "Gone detail"),
         spans: [lateSpan],
         highWaterSeq: 1,
-      })
+      }),
     );
     await act(flushPromises);
 
@@ -429,7 +448,7 @@ describe("GraphPage lifecycle", () => {
         edges: [],
         truncated: false,
         unreachableCount: 11,
-      })
+      }),
     );
     await act(flushPromises);
     expect(useGraphStore.getState().subgraph?.unreachableCount).toBe(22);
@@ -475,9 +494,7 @@ describe("GraphPage lifecycle", () => {
     await act(flushPromises);
     expect(requests.some((url) => url.includes("staleDays=30"))).toBe(true);
 
-    newResponse.resolve(
-      Response.json(graphMaintenance([graphNode(2, "New unreachable")]))
-    );
+    newResponse.resolve(Response.json(graphMaintenance([graphNode(2, "New unreachable")])));
     await act(flushPromises);
     fireEvent.click(page.getByRole("button", { name: "1 unreachable" }));
     expect(page.getByText("New unreachable")).toBeTruthy();
@@ -608,7 +625,7 @@ describe("GraphPage lifecycle", () => {
           init?.signal?.addEventListener(
             "abort",
             () => reject(new DOMException("Aborted", "AbortError")),
-            { once: true }
+            { once: true },
           );
         }),
       ]);
@@ -643,9 +660,7 @@ describe("GraphPage lifecycle", () => {
       await act(flushPromises);
       expect(picker.value).toBe("late");
 
-      const debounce = [...pendingTimers.entries()].find(
-        ([, timer]) => timer.delay === 250
-      );
+      const debounce = [...pendingTimers.entries()].find(([, timer]) => timer.delay === 250);
       expect(debounce).toBeTruthy();
       pendingTimers.delete(debounce![0]);
       act(() => {
@@ -716,7 +731,7 @@ describe("GraphPage lifecycle", () => {
     candidatesResponse.resolve(
       Response.json({
         results: [{ path: "notes/index.md", title: "Project index" }],
-      })
+      }),
     );
     await act(flushPromises);
 
@@ -778,7 +793,17 @@ describe("GraphPage lifecycle", () => {
 describe("graph views", () => {
   test("a segmented choice is a kit FilterRow and a switch is a named kit Toggle", () => {
     const onChange = mock((_v: string) => {});
-    const seg = render(<Segmented options={[{ value: "in", label: "In" }, { value: "out", label: "Out" }, { value: "both", label: "Both" }]} value="out" onChange={onChange} />);
+    const seg = render(
+      <Segmented
+        options={[
+          { value: "in", label: "In" },
+          { value: "out", label: "Out" },
+          { value: "both", label: "Both" },
+        ]}
+        value="out"
+        onChange={onChange}
+      />,
+    );
     expect(seg.getByRole("tab", { name: "Out" }).getAttribute("aria-selected")).toBe("true");
     fireEvent.click(seg.getByRole("tab", { name: "Both" }));
     expect(onChange).toHaveBeenCalledWith("both");
@@ -793,8 +818,28 @@ describe("graph views", () => {
   });
 
   test("the node card shows kind, topic, path and degrees, and offers only the actions that apply", () => {
-    const h = { onOpen: mock(() => {}), onFocus: mock(() => {}), onExpand: mock(() => {}), onClose: mock(() => {}) };
-    const view = render(<NodeCard kind="note" title="Lisbon venues" path="talks/lisbon.md" topic="travel" topicColor="#123456" inDegree={3} outDegree={1} distance={2} canOpen canFocus canExpand {...h} />);
+    const h = {
+      onOpen: mock(() => {}),
+      onFocus: mock(() => {}),
+      onExpand: mock(() => {}),
+      onClose: mock(() => {}),
+    };
+    const view = render(
+      <NodeCard
+        kind="note"
+        title="Lisbon venues"
+        path="talks/lisbon.md"
+        topic="travel"
+        topicColor="#123456"
+        inDegree={3}
+        outDegree={1}
+        distance={2}
+        canOpen
+        canFocus
+        canExpand
+        {...h}
+      />,
+    );
     expect(view.getByText("note")).toBeTruthy();
     expect(view.getByText("topic: travel")).toBeTruthy();
     expect(view.getByText("talks/lisbon.md")).toBeTruthy();
@@ -805,9 +850,23 @@ describe("graph views", () => {
     fireEvent.click(view.getByRole("button", { name: "Focus here" }));
     fireEvent.click(view.getByRole("button", { name: "Expand" }));
     fireEvent.click(view.getByRole("button", { name: "Close" }));
-    expect([h.onOpen, h.onFocus, h.onExpand, h.onClose].map((m) => m.mock.calls.length)).toEqual([1, 1, 1, 1]);
+    expect([h.onOpen, h.onFocus, h.onExpand, h.onClose].map((m) => m.mock.calls.length)).toEqual([
+      1, 1, 1, 1,
+    ]);
     view.unmount();
-    const root = render(<NodeCard kind="root" title="root" path="" inDegree={0} outDegree={4} canOpen={false} canFocus={false} canExpand={false} {...h} />);
+    const root = render(
+      <NodeCard
+        kind="root"
+        title="root"
+        path=""
+        inDegree={0}
+        outDegree={4}
+        canOpen={false}
+        canFocus={false}
+        canExpand={false}
+        {...h}
+      />,
+    );
     expect(root.queryByRole("button", { name: "Open note" })).toBeNull();
     expect(root.queryByText(/hop/)).toBeNull();
     root.unmount();

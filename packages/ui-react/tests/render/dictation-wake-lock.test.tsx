@@ -1,4 +1,7 @@
-import { registerDictationWakeLockDom, unregisterDictationWakeLockDom } from "./dictation-wake-lock-dom.js";
+import {
+  registerDictationWakeLockDom,
+  unregisterDictationWakeLockDom,
+} from "./dictation-wake-lock-dom.js";
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
@@ -63,9 +66,15 @@ class FakeAsrClient implements AsrClient {
   started = 0;
   stopped = 0;
   drained = 0;
-  async start() { this.started++; }
-  stop() { this.stopped++; }
-  async drainAndStop() { this.drained++; }
+  async start() {
+    this.started++;
+  }
+  stop() {
+    this.stopped++;
+  }
+  async drainAndStop() {
+    this.drained++;
+  }
 }
 
 class FakeSocket {
@@ -76,15 +85,23 @@ class FakeSocket {
   onerror: (() => void) | null = null;
   onclose: (() => void) | null = null;
   send() {}
-  close() { this.readyState = 3; }
+  close() {
+    this.readyState = 3;
+  }
 }
 
 class FakeRecorder {
-  static isTypeSupported() { return true; }
+  static isTypeSupported() {
+    return true;
+  }
   state = "inactive";
   ondataavailable: unknown = null;
-  start() { this.state = "recording"; }
-  stop() { this.state = "inactive"; }
+  start() {
+    this.state = "recording";
+  }
+  stop() {
+    this.state = "inactive";
+  }
 }
 
 const roots: BrainUiRoot[] = [];
@@ -102,7 +119,15 @@ beforeEach(() => {
   });
   replaceGlobal(globalThis, "WebSocket", FakeSocket);
   replaceGlobal(globalThis, "MediaRecorder", FakeRecorder);
-  replaceGlobal(globalThis, "AudioContext", class { constructor() { throw new Error("no audio graph"); } });
+  replaceGlobal(
+    globalThis,
+    "AudioContext",
+    class {
+      constructor() {
+        throw new Error("no audio graph");
+      }
+    },
+  );
   replaceGlobal(console, "warn", () => {});
   replaceGlobal(navigator, "mediaDevices", {
     getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
@@ -180,11 +205,15 @@ describe("dictation screen wake lock", () => {
     // 1. Cancel
     const r1 = createRootFor("webspeech-fixture");
     const h1 = mountHook(r1.root);
-    await act(async () => { await h1.result.current.start(); });
+    await act(async () => {
+      await h1.result.current.start();
+    });
     await flushMicrotasks();
     expect(sentinels).toHaveLength(1);
     expect(sentinels[0]!.released).toBe(false);
-    act(() => { h1.result.current.cancel(); });
+    act(() => {
+      h1.result.current.cancel();
+    });
     await flushMicrotasks();
     expect(sentinels[0]!.released).toBe(true);
     h1.unmount();
@@ -192,11 +221,15 @@ describe("dictation screen wake lock", () => {
     // 2. Provider ends capture on its own (providerEnded)
     const r2 = createRootFor("gemini-fixture");
     const h2 = mountHook(r2.root);
-    await act(async () => { await h2.result.current.start(); });
+    await act(async () => {
+      await h2.result.current.start();
+    });
     await flushMicrotasks();
     expect(sentinels).toHaveLength(2);
     expect(sentinels[1]!.released).toBe(false);
-    act(() => { providerEnded(r2.root.stores, r2.clients[0]!); });
+    act(() => {
+      providerEnded(r2.root.stores, r2.clients[0]!);
+    });
     await flushMicrotasks();
     expect(sentinels[1]!.released).toBe(true);
     h2.unmount();
@@ -205,11 +238,15 @@ describe("dictation screen wake lock", () => {
     const rAuth = createRootFor("gemini-fixture");
     rAuth.root.stores.connection.getState().setWsStatus("connected");
     const hAuth = mountHook(rAuth.root);
-    await act(async () => { await hAuth.result.current.start(); });
+    await act(async () => {
+      await hAuth.result.current.start();
+    });
     await flushMicrotasks();
     expect(sentinels).toHaveLength(3);
     expect(sentinels[2]!.released).toBe(false);
-    await act(async () => { await rAuth.root.authLock.expire(); });
+    await act(async () => {
+      await rAuth.root.authLock.expire();
+    });
     await flushMicrotasks();
     expect(sentinels[2]!.released).toBe(true);
     hAuth.unmount();
@@ -217,11 +254,15 @@ describe("dictation screen wake lock", () => {
     // 4. Superseded start() releases the previous capture's wake lock
     const rSup = createRootFor("gemini-fixture");
     const hSup = mountHook(rSup.root);
-    await act(async () => { await hSup.result.current.start(); });
+    await act(async () => {
+      await hSup.result.current.start();
+    });
     await flushMicrotasks();
     expect(sentinels).toHaveLength(4);
     expect(sentinels[3]!.released).toBe(false);
-    await act(async () => { await hSup.result.current.start(); });
+    await act(async () => {
+      await hSup.result.current.start();
+    });
     await flushMicrotasks();
     expect(sentinels[3]!.released).toBe(true);
     expect(sentinels).toHaveLength(5);
@@ -233,7 +274,9 @@ describe("dictation screen wake lock", () => {
     // 5. Unmount while active
     const r3 = createRootFor("gemini-fixture");
     const h3 = mountHook(r3.root);
-    await act(async () => { await h3.result.current.start(); });
+    await act(async () => {
+      await h3.result.current.start();
+    });
     await flushMicrotasks();
     expect(sentinels).toHaveLength(6);
     expect(sentinels[5]!.released).toBe(false);
@@ -290,7 +333,9 @@ describe("dictation screen wake lock", () => {
     expect(sentinels).toHaveLength(2);
     expect(sentinels[1]!.released).toBe(false);
 
-    await act(async () => { await hook.result.current.stop(false); });
+    await act(async () => {
+      await hook.result.current.stop(false);
+    });
     await flushMicrotasks();
     expect(sentinels[1]!.released).toBe(true);
 

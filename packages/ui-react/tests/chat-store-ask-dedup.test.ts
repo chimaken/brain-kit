@@ -28,19 +28,61 @@ const TOOL: Record<Kind, string> = {
 const INPUT: Record<Kind, Record<string, unknown>> = {
   ask_user: {
     questions: [
-      { question: "Which harbour first?", header: "Harbour", multiSelect: false, options: [{ label: "Ithaca Ἰθάκη", description: "Home" }, { label: "Pylos", description: "Nestor" }] },
+      {
+        question: "Which harbour first?",
+        header: "Harbour",
+        multiSelect: false,
+        options: [
+          { label: "Ithaca Ἰθάκη", description: "Home" },
+          { label: "Pylos", description: "Nestor" },
+        ],
+      },
     ],
   },
-  ask_user_list: { prompt: "Which stores are aboard?", scale: [{ label: "Aboard" }, { label: "Missing" }], items: [{ id: "oars", label: "Spare oars" }, { id: "wine", label: "Wine from Maron \u{1F377}" }], allowSkip: true, notes: false },
-  ask_user_rank: { prompt: "Rank the landings", items: [{ id: "aeolia", label: "Aeolia" }, { id: "scheria", label: "Scheria — Σχερίη" }] },
-  ask_user_form: { prompt: "Plan the crossing", nodes: [{ id: "course", kind: "single", prompt: "Which course? →", options: [{ label: "Coast" }, { label: "Open sea" }] }] },
+  ask_user_list: {
+    prompt: "Which stores are aboard?",
+    scale: [{ label: "Aboard" }, { label: "Missing" }],
+    items: [
+      { id: "oars", label: "Spare oars" },
+      { id: "wine", label: "Wine from Maron \u{1F377}" },
+    ],
+    allowSkip: true,
+    notes: false,
+  },
+  ask_user_rank: {
+    prompt: "Rank the landings",
+    items: [
+      { id: "aeolia", label: "Aeolia" },
+      { id: "scheria", label: "Scheria — Σχερίη" },
+    ],
+  },
+  ask_user_form: {
+    prompt: "Plan the crossing",
+    nodes: [
+      {
+        id: "course",
+        kind: "single",
+        prompt: "Which course? →",
+        options: [{ label: "Coast" }, { label: "Open sea" }],
+      },
+    ],
+  },
 };
 
-function requestFrame(kind: Kind, requestId: string, turnId: string, sessionId = "s1"): ServerMessage {
+function requestFrame(
+  kind: Kind,
+  requestId: string,
+  turnId: string,
+  sessionId = "s1",
+): ServerMessage {
   const scope = { requestId, turnId, sessionId };
   switch (kind) {
     case "ask_user":
-      return { type: "ask_user_request", ...scope, questions: INPUT.ask_user.questions } as ServerMessage;
+      return {
+        type: "ask_user_request",
+        ...scope,
+        questions: INPUT.ask_user.questions,
+      } as ServerMessage;
     case "ask_user_list":
       return { type: "ask_user_list_request", ...scope, ...INPUT.ask_user_list } as ServerMessage;
     case "ask_user_rank":
@@ -81,13 +123,25 @@ function drawnCards(sessionId = "s1") {
 function startSession(sessionId = "s1") {
   useChatStore.getState().setActiveSession(sessionId);
   handleServerMessage({ type: "session_info", sessionId, isNew: false } as ServerMessage);
-  handleServerMessage({ type: "text_delta", sessionId, turnId: "turn-1", text: "Let me ask." } as ServerMessage);
+  handleServerMessage({
+    type: "text_delta",
+    sessionId,
+    turnId: "turn-1",
+    text: "Let me ask.",
+  } as ServerMessage);
   flushChatDeltas();
 }
 
 beforeEach(() => {
   flushChatDeltas();
-  useChatStore.setState({ buffers: {}, draft: null, pendingDraftId: null, activeSessionId: null, runStates: {}, deliveries: {} });
+  useChatStore.setState({
+    buffers: {},
+    draft: null,
+    pendingDraftId: null,
+    activeSessionId: null,
+    runStates: {},
+    deliveries: {},
+  });
 });
 
 describe("one request, one card", () => {
@@ -99,7 +153,15 @@ describe("one request, one card", () => {
         handleServerMessage(requestFrame(kind, "toolu_1", "turn-1"));
         expect(cards()).toHaveLength(1);
         expect(cards()[0]).toMatchObject({ requestId: "toolu_1", turnId: "turn-1" });
-        expect(JSON.stringify(cards()[0])).toContain(kind === "ask_user" ? "Ithaca" : kind === "ask_user_list" ? "Maron" : kind === "ask_user_rank" ? "Scheria" : "crossing");
+        expect(JSON.stringify(cards()[0])).toContain(
+          kind === "ask_user"
+            ? "Ithaca"
+            : kind === "ask_user_list"
+              ? "Maron"
+              : kind === "ask_user_rank"
+                ? "Scheria"
+                : "crossing",
+        );
       });
 
       test("a history snapshot, then the host's re-send, leaves one card, which learns its turn", () => {
@@ -174,13 +236,20 @@ describe("exchanges are drawn under their own tool call", () => {
           { id: "toolu_a", name: TOOL.ask_user, input: INPUT.ask_user },
           { id: "toolu_b", name: TOOL.ask_user_rank, input: INPUT.ask_user_rank },
         ],
-        parts: [{ kind: "tool", toolIndex: 0 }, { kind: "tool", toolIndex: 1 }],
+        parts: [
+          { kind: "tool", toolIndex: 0 },
+          { kind: "tool", toolIndex: 1 },
+        ],
       },
     ];
     handleServerMessage({ type: "session_history", sessionId: "s1", messages } as ServerMessage);
     const m = useChatStore.getState().buffers.s1!.messages[0]!;
     const swapped = { ...m, askUserExchanges: [...m.askUserExchanges!].reverse() };
-    const { byPart, unmatched } = matchAskExchanges(swapped.parts, swapped.toolCalls, swapped.askUserExchanges);
+    const { byPart, unmatched } = matchAskExchanges(
+      swapped.parts,
+      swapped.toolCalls,
+      swapped.askUserExchanges,
+    );
     expect(byPart.get(0)!.requestId).toBe("toolu_a");
     expect(byPart.get(1)!.requestId).toBe("toolu_b");
     expect(unmatched).toEqual([]);

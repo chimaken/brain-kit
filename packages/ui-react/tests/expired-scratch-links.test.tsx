@@ -26,10 +26,18 @@ function rootWith(status: (path: string, method: string) => number | Error) {
       const path = new URL(url, "http://localhost").searchParams.get("path") ?? "";
       const answer = status(path, method);
       if (answer instanceof Error) throw answer;
-      const body = answer === 404 ? { error: "not_found" }
-        : answer === 200 ? (path.endsWith(".md") ? { path, kind: "markdown", size: 7, mtime: 0, content: "# Raft\n" } : { path, kind: "binary", size: 1, mtime: 0 })
-        : { error: "internal_error" };
-      return new Response(method === "HEAD" ? null : JSON.stringify(body), { status: answer, headers: { "Content-Type": "application/json" } });
+      const body =
+        answer === 404
+          ? { error: "not_found" }
+          : answer === 200
+            ? path.endsWith(".md")
+              ? { path, kind: "markdown", size: 7, mtime: 0, content: "# Raft\n" }
+              : { path, kind: "binary", size: 1, mtime: 0 }
+            : { error: "internal_error" };
+      return new Response(method === "HEAD" ? null : JSON.stringify(body), {
+        status: answer,
+        headers: { "Content-Type": "application/json" },
+      });
     },
   });
   roots.push(root);
@@ -37,7 +45,9 @@ function rootWith(status: (path: string, method: string) => number | Error) {
 }
 
 if (!process.env[CHILD_MARKER]) {
-  afterEach(() => { for (const root of roots.splice(0)) root.dispose(); });
+  afterEach(() => {
+    for (const root of roots.splice(0)) root.dispose();
+  });
 
   describe("which references count as scratch", () => {
     test("a file inside the scratch area, written either way", () => {
@@ -45,8 +55,15 @@ if (!process.env[CHILD_MARKER]) {
       expect(scratchPath(`./${pdf}`)).toBe(pdf);
     });
 
-    for (const other of ["notes/raft.md", ".brain/scratch/", ".brain/scratch/raft/", ".brain/scratchy/a.pdf",
-      ".brain/scratch/../notes/raft.md", "brain/scratch/a.pdf", undefined]) {
+    for (const other of [
+      "notes/raft.md",
+      ".brain/scratch/",
+      ".brain/scratch/raft/",
+      ".brain/scratchy/a.pdf",
+      ".brain/scratch/../notes/raft.md",
+      "brain/scratch/a.pdf",
+      undefined,
+    ]) {
       test(`not ${String(other)}`, () => expect(scratchPath(other)).toBeNull());
     }
   });
@@ -54,9 +71,14 @@ if (!process.env[CHILD_MARKER]) {
   describe("the existence check", () => {
     test("a 404 marks the scratch file expired, through one HEAD", async () => {
       const { calls, file } = rootWith(() => 404);
-      await Promise.all([file.getState().checkScratchFile(pdf), file.getState().checkScratchFile(`./${pdf}`)]);
+      await Promise.all([
+        file.getState().checkScratchFile(pdf),
+        file.getState().checkScratchFile(`./${pdf}`),
+      ]);
       expect(file.getState().scratchFiles).toEqual({ [pdf]: "expired" });
-      expect(calls).toEqual([{ url: `/api/files/content?path=${encodeURIComponent(pdf)}&raw=1`, method: "HEAD" }]);
+      expect(calls).toEqual([
+        { url: `/api/files/content?path=${encodeURIComponent(pdf)}&raw=1`, method: "HEAD" },
+      ]);
       await file.getState().checkScratchFile(pdf);
       expect(calls).toHaveLength(1);
     });
@@ -98,9 +120,14 @@ if (!process.env[CHILD_MARKER]) {
       let answerHead: (status: number) => void = () => {};
       const root = createBrainUiRoot({
         storage: null,
-        request: (_url, init) => init?.method === "HEAD"
-          ? new Promise<Response>((resolve) => { answerHead = (status) => resolve(new Response(null, { status })); })
-          : Promise.resolve(new Response(JSON.stringify({ error: "not_found" }), { status: 404 })),
+        request: (_url, init) =>
+          init?.method === "HEAD"
+            ? new Promise<Response>((resolve) => {
+                answerHead = (status) => resolve(new Response(null, { status }));
+              })
+            : Promise.resolve(
+                new Response(JSON.stringify({ error: "not_found" }), { status: 404 }),
+              ),
       });
       roots.push(root);
       const file = root.stores.file;
@@ -125,21 +152,32 @@ if (!process.env[CHILD_MARKER]) {
     test("a cleared scratch file is expired, not an error", async () => {
       const { file } = rootWith(() => 404);
       await file.getState().openFile(pdf);
-      expect(file.getState()).toMatchObject({ contentExpired: true, contentError: null, contentLoading: false });
+      expect(file.getState()).toMatchObject({
+        contentExpired: true,
+        contentError: null,
+        contentLoading: false,
+      });
       expect(file.getState().scratchFiles).toEqual({ [pdf]: "expired" });
     });
 
     test("a missing file outside scratch is still not found", async () => {
       const { file } = rootWith(() => 404);
       await file.getState().openFile("notes/gone.md");
-      expect(file.getState()).toMatchObject({ contentExpired: false, contentError: "File not found." });
+      expect(file.getState()).toMatchObject({
+        contentExpired: false,
+        contentError: "File not found.",
+      });
     });
 
     test("opening the next file clears the expired state", async () => {
       const { file } = rootWith((path) => (path === pdf ? 404 : 200));
       await file.getState().openFile(pdf);
       await file.getState().openFile("notes/raft.md");
-      expect(file.getState()).toMatchObject({ contentExpired: false, contentError: null, currentPath: "notes/raft.md" });
+      expect(file.getState()).toMatchObject({
+        contentExpired: false,
+        contentError: null,
+        currentPath: "notes/raft.md",
+      });
     });
   });
 
@@ -155,7 +193,10 @@ if (!process.env[CHILD_MARKER]) {
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
-    if (exitCode !== 0) throw new Error(`Isolated expired-link render tests failed (${exitCode})\n${stdout}${stderr}`);
+    if (exitCode !== 0)
+      throw new Error(
+        `Isolated expired-link render tests failed (${exitCode})\n${stdout}${stderr}`,
+      );
     // A child that registered no tests also exits 0.
     expect(`${stdout}${stderr}`).toMatch(/\b8 pass\b/);
   }, 60_000);
@@ -169,23 +210,33 @@ if (!process.env[CHILD_MARKER]) {
   const { BrainMarkdown } = await import("../src/components/chat/brain-markdown.js");
   const { FileViewer } = await import("../src/components/files/file-viewer.js");
 
-  const show = (root: BrainUiRoot, node: React.ReactNode) => render(<BrainUiProvider root={root}>{node}</BrainUiProvider>);
+  const show = (root: BrainUiRoot, node: React.ReactNode) =>
+    render(<BrainUiProvider root={root}>{node}</BrainUiProvider>);
 
   afterEach(() => {
     cleanup();
     for (const root of roots.splice(0)) root.dispose();
   });
-  afterAll(async () => { await React.act(async () => {}); await GlobalRegistrator.unregister(); });
+  afterAll(async () => {
+    await React.act(async () => {});
+    await GlobalRegistrator.unregister();
+  });
 
   describe("the chat", () => {
     test("a cleared scratch link keeps its words, is inert and is named expired", async () => {
       const { root, calls } = rootWith(() => 404);
-      const { container } = show(root, <BrainMarkdown content={`Read [the raft overview](${pdf}) and ${pdf}.`} fileLinks />);
+      const { container } = show(
+        root,
+        <BrainMarkdown content={`Read [the raft overview](${pdf}) and ${pdf}.`} fileLinks />,
+      );
       // Until the answer arrives the link is an ordinary one.
       expect(container.querySelectorAll("a.brain-file-link")).toHaveLength(2);
       await waitFor(() => expect(container.querySelectorAll("a")).toHaveLength(0));
       const expired = screen.getAllByRole("link", { name: /expired$/ });
-      expect(expired.map((node) => node.textContent)).toEqual(["the raft overview expired", `${pdf} expired`]);
+      expect(expired.map((node) => node.textContent)).toEqual([
+        "the raft overview expired",
+        `${pdf} expired`,
+      ]);
       for (const node of expired) expect(node.getAttribute("aria-disabled")).toBe("true");
       expect(screen.getByRole("link", { name: "the raft overview expired" })).toBe(expired[0]!);
       // Two references, one file, one question.
@@ -194,9 +245,14 @@ if (!process.env[CHILD_MARKER]) {
 
     test("a scratch image that fails to load and is gone becomes a placeholder named expired", async () => {
       const { root } = rootWith(() => 404);
-      const { container } = show(root, <BrainMarkdown content={`![Hull of the raft](${png})`} fileLinks />);
+      const { container } = show(
+        root,
+        <BrainMarkdown content={`![Hull of the raft](${png})`} fileLinks />,
+      );
       const img = container.querySelector("img")!;
-      expect(img.getAttribute("src")).toBe(`/api/files/content?path=${encodeURIComponent(png)}&raw=1`);
+      expect(img.getAttribute("src")).toBe(
+        `/api/files/content?path=${encodeURIComponent(png)}&raw=1`,
+      );
       fireEvent.error(img);
       const placeholder = await screen.findByRole("img", { name: "Hull of the raft, expired" });
       expect(container.querySelector("img")).toBeNull();
@@ -216,7 +272,10 @@ if (!process.env[CHILD_MARKER]) {
 
     test("an expired link around a picture leaves nothing inside it to activate", async () => {
       const { root } = rootWith(() => 404);
-      const { container } = show(root, <BrainMarkdown content={`[![Hull](assets/hull.png)](${pdf})`} fileLinks />);
+      const { container } = show(
+        root,
+        <BrainMarkdown content={`[![Hull](assets/hull.png)](${pdf})`} fileLinks />,
+      );
       // Live, the picture inside the link is the zoomable one.
       expect(container.querySelector('img[role="button"]')).not.toBeNull();
       const link = await screen.findByRole("link", { name: "Hull expired" });
@@ -234,22 +293,32 @@ if (!process.env[CHILD_MARKER]) {
 
     test("a present scratch file, and an image that failed for another reason, stay as they are", async () => {
       const { root, file } = rootWith((path) => (path === png ? 500 : 200));
-      const { container } = show(root, <BrainMarkdown content={`[Overview](${pdf}) ![Hull](${png})`} fileLinks />);
+      const { container } = show(
+        root,
+        <BrainMarkdown content={`[Overview](${pdf}) ![Hull](${png})`} fileLinks />,
+      );
       await waitFor(() => expect(file.getState().scratchFiles[pdf]).toBe("present"));
       fireEvent.error(container.querySelector("img")!);
       await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(container.querySelector("a.brain-file-link")?.getAttribute("href")).toBe(`#/files/${pdf}`);
+      expect(container.querySelector("a.brain-file-link")?.getAttribute("href")).toBe(
+        `#/files/${pdf}`,
+      );
       expect(container.querySelector("img")).not.toBeNull();
       expect(container.textContent).not.toContain("expired");
     });
 
     test("a missing file outside scratch keeps the ordinary link and is never checked", async () => {
       const { root, calls } = rootWith(() => 404);
-      const { container } = show(root, <BrainMarkdown content="[Gone](notes/gone.md) ![Gone](assets/gone.png)" fileLinks />);
+      const { container } = show(
+        root,
+        <BrainMarkdown content="[Gone](notes/gone.md) ![Gone](assets/gone.png)" fileLinks />,
+      );
       fireEvent.error(container.querySelector("img")!);
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(calls.filter((call) => call.url.includes("/files/content"))).toEqual([]);
-      expect(screen.getByRole("link", { name: "Gone" }).getAttribute("href")).toBe("#/files/notes/gone.md");
+      expect(screen.getByRole("link", { name: "Gone" }).getAttribute("href")).toBe(
+        "#/files/notes/gone.md",
+      );
       expect(container.querySelector("img")).not.toBeNull();
       expect(container.textContent).not.toContain("expired");
     });

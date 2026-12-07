@@ -26,10 +26,14 @@ function rootWith(api: Partial<BrainApi>): BrainUiRoot {
   Object.assign(
     root.api,
     {
-      status: async () => { throw new Error("offline"); },
-      brainStatsHistory: async () => { throw new Error("no history route"); },
+      status: async () => {
+        throw new Error("offline");
+      },
+      brainStatsHistory: async () => {
+        throw new Error("no history route");
+      },
     },
-    api
+    api,
   );
   return root;
 }
@@ -41,26 +45,40 @@ async function answer(root: BrainUiRoot) {
   if (!last || last.role !== "assistant") throw new Error("no assistant message");
   const drawn = render(
     <BrainUiProvider root={root}>
-      <MessageBubble message={last} onToolApproval={() => {}} onAskUserSubmit={() => {}} onAskUserCancel={() => {}} onAskUserListSubmit={() => {}} />
-    </BrainUiProvider>
+      <MessageBubble
+        message={last}
+        onToolApproval={() => {}}
+        onAskUserSubmit={() => {}}
+        onAskUserCancel={() => {}}
+        onAskUserListSubmit={() => {}}
+      />
+    </BrainUiProvider>,
   );
   return { message: last, container: drawn.container };
 }
 
 const sections = (container: HTMLElement) =>
-  [...container.querySelectorAll("[data-stats-section]")].map((el) => el.getAttribute("data-stats-section"));
+  [...container.querySelectorAll("[data-stats-section]")].map((el) =>
+    el.getAttribute("data-stats-section"),
+  );
 
 describe("/stats", () => {
   test("the real command and message bubble render core comparisons with one health callout", async () => {
     const trends = actionableTrends();
-    const root = rootWith({ brainStats: async () => corpusStats({ trends }), activityStats: async () => runtimeStats({ window: { ...runtimeStats().window, failures: 0 } }) });
+    const root = rootWith({
+      brainStats: async () => corpusStats({ trends }),
+      activityStats: async () =>
+        runtimeStats({ window: { ...runtimeStats().window, failures: 0 } }),
+    });
     try {
       const { container } = await answer(root);
       expect(container.querySelectorAll('[data-stats-section="callout"]')).toHaveLength(1);
       for (const v of trends.verdicts) expect(container.textContent).toContain(v.message);
       expect(container.textContent).toContain("2026-09-17–2026-09-23");
       expect(container.textContent).toContain("Recorded orphans");
-    } finally { root.dispose(); }
+    } finally {
+      root.dispose();
+    }
   });
   test("answers with tiles, bars and receipts, and no markdown bullets", async () => {
     const root = rootWith({
@@ -86,7 +104,8 @@ describe("/stats", () => {
       ]);
       const text = container.textContent ?? "";
       // The four figures the bullet list dropped.
-      for (const figure of ["3,118", "2,557", "54 · 5.4%", "medium"]) expect(text).toContain(figure);
+      for (const figure of ["3,118", "2,557", "54 · 5.4%", "medium"])
+        expect(text).toContain(figure);
       expect(text).not.toContain("Brain Statistics");
       expect(container.querySelector("li")).toBeNull();
     } finally {
@@ -95,7 +114,9 @@ describe("/stats", () => {
   });
 
   test("a newer server never replaces the loaded client identity", async () => {
-    const root = createBrainUiRoot({ storage: null, config: { sourceCommit: "a".repeat(40) },
+    const root = createBrainUiRoot({
+      storage: null,
+      config: { sourceCommit: "a".repeat(40) },
       request: async (url, init) => {
         if (url.endsWith("/status")) {
           expect(init?.cache).toBe("no-store");
@@ -113,7 +134,9 @@ describe("/stats", () => {
       expect(software.textContent).toContain(`Client build${"a".repeat(40)}`);
       expect(software.textContent).toContain("Server release99.0.0");
       expect(software.textContent).toContain("Client and server differ");
-    } finally { root.dispose(); }
+    } finally {
+      root.dispose();
+    }
   });
 
   test("stats opens offline and shows local identity before requests settle", async () => {
@@ -121,7 +144,10 @@ describe("/stats", () => {
     const root = rootWith({
       brainStats: async () => corpusStats({ documents: 0 }),
       activityStats: async () => runtimeStats(),
-      status: () => new Promise((resolve) => { finishStatus = resolve; }),
+      status: () =>
+        new Promise((resolve) => {
+          finishStatus = resolve;
+        }),
     });
     function Shortcut() {
       const command = useChatCommands();
@@ -129,21 +155,35 @@ describe("/stats", () => {
     }
     try {
       expect(root.stores.connection.getState().wsStatus).not.toBe("connected");
-      const drawn = render(<BrainUiProvider root={root}><Shortcut /></BrainUiProvider>);
+      const drawn = render(
+        <BrainUiProvider root={root}>
+          <Shortcut />
+        </BrainUiProvider>,
+      );
       fireEvent.click(drawn.getByText("Stats"));
       const local = root.stores.chat.getState().draft!.messages.at(-1)!;
-      expect(local.statsAnswer?.[0]).toMatchObject({ kind: "software", details: {
-        client: { release: packageInfo.version }, state: "Checking server",
-      } });
+      expect(local.statsAnswer?.[0]).toMatchObject({
+        kind: "software",
+        details: {
+          client: { release: packageInfo.version },
+          state: "Checking server",
+        },
+      });
       finishStatus({ healthy: true, uptime: 0, cronJobs: [], activeSession: false });
       // Let all three settled requests update the transcript.
       await new Promise((resolve) => setTimeout(resolve, 0));
       const complete = root.stores.chat.getState().draft!.messages.at(-1)!;
       expect(complete.isStreaming).toBe(false);
-      expect(complete.statsAnswer?.at(-1)).toMatchObject({ kind: "software", details: {
-        state: "Build match unverified", server: { release: null, sourceCommit: null },
-      } });
-    } finally { root.dispose(); }
+      expect(complete.statsAnswer?.at(-1)).toMatchObject({
+        kind: "software",
+        details: {
+          state: "Build match unverified",
+          server: { release: null, sourceCommit: null },
+        },
+      });
+    } finally {
+      root.dispose();
+    }
   });
 
   test("a failed runtime call leaves the corpus whole and says the runtime is unavailable", async () => {
@@ -160,7 +200,7 @@ describe("/stats", () => {
       expect(text).toContain("timeout");
       // The corpus half in full: its receipt keeps all nine rows.
       const corpus = [...container.querySelectorAll('[data-stats-section="receipt"]')].find((el) =>
-        el.textContent?.startsWith("Corpus")
+        el.textContent?.startsWith("Corpus"),
       )!;
       expect(corpus.querySelectorAll("[data-tone]")).toHaveLength(9);
       expect(sections(container).filter((s) => s === "bars")).toHaveLength(3);
@@ -224,7 +264,10 @@ describe("/stats", () => {
 
 describe("/stats trends (#581)", () => {
   test("two or more snapshots draw trend charts; one draws none", async () => {
-    for (const [snapshots, expected] of [[3, 5], [1, 0]] as const) {
+    for (const [snapshots, expected] of [
+      [3, 5],
+      [1, 0],
+    ] as const) {
       const root = rootWith({
         brainStats: async () => corpusStats(),
         activityStats: async () => runtimeStats(),
@@ -239,7 +282,9 @@ describe("/stats trends (#581)", () => {
           expect(trends[0].textContent).toContain("402");
         }
         // The rest of the answer is drawn either way.
-        expect(container.querySelectorAll('[data-stats-section="receipt"]').length).toBeGreaterThan(0);
+        expect(container.querySelectorAll('[data-stats-section="receipt"]').length).toBeGreaterThan(
+          0,
+        );
       } finally {
         root.dispose();
         cleanup();
@@ -267,7 +312,9 @@ describe("the bar track follows the width", () => {
       const bars = [...container.querySelectorAll('[data-stats-section="bars"]')];
       // The track is the one fixed-width span beside each label.
       return bars.map((b) => {
-        const track = [...b.querySelectorAll<HTMLElement>("span")].find((el) => el.style.height === "5px");
+        const track = [...b.querySelectorAll<HTMLElement>("span")].find(
+          (el) => el.style.height === "5px",
+        );
         return track?.style.width ?? "none";
       });
     } finally {

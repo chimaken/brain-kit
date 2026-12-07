@@ -113,13 +113,9 @@ describe("chat store", () => {
 
     test("requestToolApproval sets pending status", () => {
       useChatStore.getState().startAssistantMessage(null);
-      useChatStore.getState().requestToolApproval(
-        null,
-        "t1",
-        "Write",
-        { file_path: "/tmp/test" },
-        "Write file"
-      );
+      useChatStore
+        .getState()
+        .requestToolApproval(null, "t1", "Write", { file_path: "/tmp/test" }, "Write file");
 
       const tool = draftMessages()[0].toolCalls[0];
       expect(tool.status).toBe("pending_approval");
