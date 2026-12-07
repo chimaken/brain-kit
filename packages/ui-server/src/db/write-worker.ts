@@ -71,6 +71,13 @@ export interface SqliteWriter {
   ): WriteChannel<P>;
   /** Settles once every call submitted before it has settled. */
   idle(): Promise<void>;
+  /**
+   * Settles once no connection of this writer holds the database file
+   * (#4369): a worker-backed writer waits for its thread to exit, which
+   * releases a connection that outlived its close, so another connection can
+   * take the write lock at once. Every call waits for the same close. An
+   * inline writer owns no connection; it settles once its last call has.
+   */
   close(): Promise<void>;
 }
 
@@ -461,7 +468,8 @@ function workerWriter(path: string, attach: readonly AttachedDatabase[]): Sqlite
   };
   let next = 0,
     channels = 0,
-    closed = false,
+    closing: Promise<void> | undefined,
+    exiting: number | undefined,
     stopped: Error | undefined;
   // An idle writer never keeps the process alive; a pending commit does.
   const reference = () => {
@@ -492,7 +500,13 @@ function workerWriter(path: string, attach: readonly AttachedDatabase[]): Sqlite
     event.preventDefault?.();
     stop(new SqliteWriterClosed(`The SQLite write worker failed: ${event.message}`));
   };
-  worker.addEventListener("close", () => stop(new SqliteWriterClosed()));
+  // Settles once the thread has exited, even before close() asks.
+  const exited = new Promise<void>((resolve) =>
+    worker.addEventListener("close", () => {
+      stop(new SqliteWriterClosed());
+      resolve();
+    }),
+  );
   function send<T>(message: Record<string, unknown>, revive?: Pending["revive"]): Promise<T> {
     if (stopped) return Promise.reject(stopped);
     const id = ++next;
@@ -534,17 +548,26 @@ function workerWriter(path: string, attach: readonly AttachedDatabase[]): Sqlite
     async idle() {
       await send({ kind: "idle" }).catch(() => {});
     },
-    async close() {
-      if (closed) return;
-      closed = true;
-      await send({ kind: "close" }).catch(() => {});
-      stop(new SqliteWriterClosed());
-      worker.terminate();
+    close() {
+      return (closing ??= (async () => {
+        await send({ kind: "close" }).catch(() => {});
+        stop(new SqliteWriterClosed());
+        // A statement the thread never finalized keeps its connection, and any
+        // lock it holds, alive past the reply until the thread exits. Cleanup
+        // guards bound that wait like a pending request.
+        const exit = (exiting = ++next);
+        observed(exit, true);
+        worker.terminate();
+        await exited;
+        exiting = undefined;
+        observed(exit, false);
+      })());
     },
   };
   observeSettlement.set(writer, (observer) => {
     observers.add(observer);
     for (const id of pending.keys()) observer(id, true);
+    if (exiting !== undefined) observer(exiting, true);
     return () => {
       observers.delete(observer);
     };
