@@ -4,11 +4,7 @@ import {
   defaultContentRendererRegistry,
   registerContentRenderers,
 } from "../src/client/content-renderers.js";
-import {
-  createStaticRendererRegistry,
-  registerStaticRenderers,
-  staticRendererFor,
-} from "@schlessera/brain-ui-sdk/render";
+import { createStaticRendererRegistry } from "@schlessera/brain-ui-sdk/render";
 import type { ContentRendererPack } from "@schlessera/brain-ui-sdk/client";
 
 const first: ContentRendererPack = {
@@ -67,23 +63,42 @@ test("default client registry and independent static registry resolve exact clai
   expect(registry.forLanguage("missing")).toBeNull();
   registry.reset();
   expect(registry.has(first)).toBe(false);
-  registerStaticRenderers(first);
-  registerStaticRenderers(second);
-  expect(staticRendererFor("odyssey")).toBe(first.renderers[0]!);
-  expect(staticRendererFor(".odyssey.yaml")).toBe(first.renderers[0]!);
-  expect(staticRendererFor("missing")).toBeNull();
 });
-test("static public entry imports in a fresh DOM-free Bun process and has no React dependency", async () => {
+test("the public static registry resolves claims in a fresh DOM-free process and has no React dependency", async () => {
   const child = Bun.spawn(
     [
       process.execPath,
       "-e",
-      `if (typeof document !== "undefined" || typeof window !== "undefined") throw Error("DOM present"); const m = await import("@schlessera/brain-ui-sdk/render"); if(m.staticRendererFor("missing")!==null) throw Error("unexpected renderer"); console.log("SERVER_SAFE");`,
+      `
+        import assert from "node:assert/strict";
+        assert.equal(typeof document, "undefined");
+        assert.equal(typeof window, "undefined");
+        const { registerStaticRenderers, staticRendererFor } =
+          await import("@schlessera/brain-ui-sdk/render");
+        const first = {
+          languages: ["odyssey"],
+          extensions: [".odyssey.yaml"],
+          needsBrowser: false,
+          toStatic: async (source) => source,
+        };
+        const second = { ...first, toStatic: async () => "second" };
+        registerStaticRenderers({ renderers: [first] });
+        registerStaticRenderers({ renderers: [second] });
+        assert.equal(staticRendererFor("odyssey"), first, "first static language claim");
+        assert.equal(staticRendererFor(".odyssey.yaml"), first, "first static extension claim");
+        assert.equal(staticRendererFor("missing"), null);
+        console.log("SERVER_SAFE");
+      `,
     ],
     { cwd: import.meta.dir, stdout: "pipe", stderr: "pipe" },
   );
-  expect(await child.exited).toBe(0);
-  expect(await new Response(child.stdout).text()).toContain("SERVER_SAFE");
+  const [code, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  expect(code, stderr).toBe(0);
+  expect(stdout).toContain("SERVER_SAFE");
   const built = await Bun.build({
     entrypoints: [new URL("../src/render.ts", import.meta.url).pathname],
     target: "bun",
