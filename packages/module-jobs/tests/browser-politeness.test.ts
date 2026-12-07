@@ -3,6 +3,7 @@ import { tempDirs } from "../../../tests/helpers/temp";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import puppeteer, { type Browser } from "puppeteer-core";
+import { launchTestPuppeteer } from "../../../tests/helpers/browser-launch";
 import { ScrapeClient } from "@schlessera/brain-scrape";
 import { BuiltInAdapter } from "../src/adapters/builtin.js";
 import { openDatabase } from "../src/db.js";
@@ -22,7 +23,7 @@ describe.skipIf(!executablePath)("jobs-owned browser policy (real runner and Chr
   let hits: Array<{ path: string; at: number }>;
   const html = readFileSync(join(import.meta.dir, "fixtures/boards/builtin/rendered-card.html"), "utf8");
   beforeAll(async () => {
-    chrome = await puppeteer.launch({ executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
+    chrome = await launchTestPuppeteer(puppeteer, { executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
     origin = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
       const path = new URL(req.url).pathname;
       hits.push({ path, at: performance.now() });

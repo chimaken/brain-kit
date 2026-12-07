@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { generateSignedCookie } from "hono/cookie";
 import { chromium, type Browser, type Page } from "playwright";
+import { launchTestBrowser } from "../../../tests/helpers/browser-launch";
 import { createRecordingObservability, createStaticBackendRegistry, resolveServerConfig } from "@schlessera/brain-ui-server";
 import { createFixtureApp as createApp } from "../../ui-server/tests/helpers/native-app-fixture.js";
 import { createPrincipal, type Principal } from "../../ui-server/src/db/principals.js";
@@ -72,7 +73,7 @@ beforeAll(async () => {
     const signed = await generateSignedCookie("brain_ui_session", principal.id, SECRET);
     cookies[who] = signed.split(";")[0]!.slice("brain_ui_session=".length);
   }
-  browser = await hook.phase("chrome-launch", () => chromium.launch({ executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] }));
+  browser = await hook.phase("chrome-launch", () => launchTestBrowser(chromium, { executablePath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] }));
 }, 180_000);
 
 afterAll(() => hook.phase("cleanup", async () => {

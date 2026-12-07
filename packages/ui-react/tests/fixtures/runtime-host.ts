@@ -18,6 +18,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, type Browser } from "playwright";
+import { launchTestBrowser } from "../../../../tests/helpers/browser-launch";
 import { createStaticBackendRegistry, type ServerConfig } from "@schlessera/brain-ui-server";
 import type { AgentBackend } from "@schlessera/brain-ui-sdk/server";
 import { createFixtureApp } from "../../../ui-server/tests/helpers/native-app-fixture.js";
@@ -141,7 +142,7 @@ export async function startRuntimeHost(options: RuntimeHostOptions): Promise<Run
           return new Response(Bun.file(isFile(path) ? path : join(paths.assets, "index.html")));
         } });
       releases.push(() => server.stop(true));
-      const browser = await hook.phase("chrome-launch", () => chromium.launch({ executablePath: options.executablePath, headless: true,
+      const browser = await hook.phase("chrome-launch", () => launchTestBrowser(chromium, { executablePath: options.executablePath, headless: true,
         args: [...(options.chromeArgs ?? ["--no-sandbox", "--disable-dev-shm-usage"])], timeout: watchdogMs(120_000) }));
       releases.push(() => browser.close());
       return { ...paths, origin: `http://127.0.0.1:${server.port}`, browser, app, close };
