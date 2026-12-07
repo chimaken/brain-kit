@@ -1,11 +1,9 @@
 // Runs oxfmt (check-only by default, or --write via `bun run format`) with the
 // curated config in .oxfmtrc.json over the staged rollout scope (#5137).
 //
-// Mirrors scripts/check-oxlint.ts: `bun x` resolves the oxfmt pinned in the
-// root package.json (spelled `bun x` rather than `bunx` so environments without
-// the bunx symlink still work), and the file list comes from `listTree`
-// (#5064) rather than oxfmt's own directory walk so local runs and CI check
-// the exact same set.
+// The file list comes from listTree (#5064) rather than oxfmt's own directory
+// walk so local runs and CI check the exact same set. Use the root package's
+// pinned formatter and launch it with Bun.
 
 import {
   type BigIntStats,
@@ -14,6 +12,7 @@ import {
   constants,
   copyFileSync,
   fstatSync,
+  ftruncateSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -23,6 +22,7 @@ import {
   renameSync,
   rmSync,
   writeFileSync,
+  writeSync,
 } from "node:fs";
 import { devNull, tmpdir } from "node:os";
 import { dirname, join, resolve } from "path";
@@ -118,18 +118,20 @@ export function formatGeneratedTypeScript(root: string, file: string, source: st
   return result.stdout.toString();
 }
 
+function sameSource(before: BigIntStats, current: BigIntStats): boolean {
+  return (
+    current.isFile() &&
+    current.dev === before.dev &&
+    current.ino === before.ino &&
+    current.ctimeNs === before.ctimeNs &&
+    current.mtimeNs === before.mtimeNs &&
+    current.size === before.size &&
+    current.nlink === before.nlink
+  );
+}
+
 function requireUnchangedSource(path: string, before: BigIntStats): void {
-  const current = lstatSync(path, { bigint: true });
-  if (
-    !current.isFile() ||
-    current.dev !== before.dev ||
-    current.ino !== before.ino ||
-    current.ctimeNs !== before.ctimeNs ||
-    current.mtimeNs !== before.mtimeNs ||
-    current.size !== before.size ||
-    current.nlink !== before.nlink ||
-    realpathSync(path) !== path
-  ) {
+  if (!sameSource(before, lstatSync(path, { bigint: true })) || realpathSync(path) !== path) {
     throw new Error("source changed during formatting");
   }
 }
@@ -149,22 +151,65 @@ function readSource(path: string, writing: boolean): { before: BigIntStats; cont
   }
 }
 
-function replaceSource(path: string, before: BigIntStats, contents: Buffer): void {
+function writeContents(fd: number, contents: Buffer): void {
+  let offset = 0;
+  while (offset < contents.length) {
+    const written = writeSync(fd, contents, offset, contents.length - offset, offset);
+    if (written === 0) throw new Error("could not write formatted source");
+    offset += written;
+  }
+  ftruncateSync(fd, contents.length);
+}
+
+function replaceSource(
+  path: string,
+  before: BigIntStats,
+  original: Buffer,
+  formatted: Buffer,
+): void {
   // Renaming uses the directory's permissions. Check that the source itself
   // can be opened for writing before replacing it.
   const writable = openSync(path, constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  closeSync(writable);
-  // Stage next to the file so the rename is atomic. The rename replaces a
-  // directory entry without following a symlink or writing through a hard link.
-  const staging = mkdtempSync(join(dirname(path), ".oxfmt-"));
   try {
-    const replacement = join(staging, "source");
-    writeFileSync(replacement, contents);
-    chmodSync(replacement, Number(before.mode & 0o777n));
-    requireUnchangedSource(path, before);
-    renameSync(replacement, path);
+    let staging: string;
+    try {
+      staging = mkdtempSync(join(dirname(path), ".oxfmt-"));
+    } catch (error) {
+      // The pinned formatter can write a writable file in a read-only
+      // directory. In that case bind the write to its original inode.
+      const reason = (error as NodeJS.ErrnoException).code;
+      if (reason !== "EACCES" && reason !== "EPERM" && reason !== "EROFS") throw error;
+      if (!sameSource(before, fstatSync(writable, { bigint: true }))) {
+        throw new Error("source changed during formatting");
+      }
+      requireUnchangedSource(path, before);
+      try {
+        writeContents(writable, formatted);
+      } catch (writeError) {
+        try {
+          writeContents(writable, original);
+        } catch (restoreError) {
+          throw new Error(
+            `Could not format source (${String(writeError)}) or restore it (${String(restoreError)})`,
+          );
+        }
+        throw writeError;
+      }
+      return;
+    }
+    try {
+      // Rename within the directory without following a substituted symlink
+      // or writing through a hard link.
+      const replacement = join(staging, "source");
+      writeFileSync(replacement, formatted);
+      chmodSync(replacement, Number(before.mode & 0o777n));
+      requireUnchangedSource(path, before);
+      renameSync(replacement, path);
+    } finally {
+      rmSync(staging, { recursive: true, force: true });
+    }
   } finally {
-    rmSync(staging, { recursive: true, force: true });
+    closeSync(writable);
   }
 }
 
@@ -186,7 +231,10 @@ export function runOxfmt(
     console.error("check-oxfmt: no files matched OXFMT_SCOPE — refusing to pass an empty gate.");
     return 1;
   }
-  const command = options.binary ?? ["bun", "x", "oxfmt"];
+  const command = options.binary ?? [
+    process.execPath,
+    join(import.meta.dir, "../node_modules/.bin/oxfmt"),
+  ];
   const canonicalRoot = realpathSync(root);
   const selectedPaths = new Set(files.map((file) => join(canonicalRoot, file)));
   const aliases: { file: string; path: string; target: string }[] = [];
@@ -231,12 +279,12 @@ export function runOxfmt(
       }
     }
     if (sources.length === 0) return 1;
-    const stagedPaths = sources.map(({ staged }) => staged);
+    const stagedPaths = sources.map(({ file }) => `./${file}`);
     const invoke = (flag: "--check" | "--write", paths = stagedPaths, quiet = false): number => {
       let code = 0;
       for (const batch of batches(paths)) {
         const result = Bun.spawnSync([...command, flag, ...configArgs, ...batch], {
-          cwd: canonicalRoot,
+          cwd: scratch,
           stdout: quiet ? "pipe" : "inherit",
           stderr: quiet ? "pipe" : "inherit",
         });
@@ -246,7 +294,7 @@ export function runOxfmt(
     };
 
     let code = invoke(mode === "write" ? "--write" : "--check");
-    let publish = false;
+    let verificationFailed = false;
     if (mode === "write") {
       // A parse error leaves that copy unchanged, while oxfmt can still
       // format its neighbors. Verify the changed copies before publishing.
@@ -255,32 +303,59 @@ export function runOxfmt(
           ? stagedPaths
           : sources
               .filter(({ staged, contents }) => !contents.equals(readFileSync(staged)))
-              .map(({ staged }) => staged);
-      if (toVerify.length > 0) {
+              .map(({ file }) => `./${file}`);
+      if (toVerify.length > 0 && invoke("--check", toVerify, true) !== 0) {
         // Oxfmt 0.81.0 needs a second pass for some densely packed files.
-        const verification =
-          invoke("--check", toVerify, true) === 0
-            ? 0
-            : invoke("--write", toVerify) || invoke("--check", toVerify);
-        publish = verification === 0;
-        code ||= verification;
+        const rewritten = invoke("--write", toVerify);
+        const verification = invoke("--check", toVerify);
+        verificationFailed = verification !== 0;
+        code ||= rewritten || verification;
       }
     }
 
-    for (const { file, path, target } of aliases) {
+    const finalSources = new Map<string, Buffer>();
+    for (const { file, path, staged, before, contents } of sources) {
       try {
-        if (realpathSync(path) !== target) throw new Error("alias changed during formatting");
+        requireUnchangedSource(path, before);
+        let final = contents;
+        if (mode === "write") {
+          const formatted = readFileSync(staged);
+          if (
+            !contents.equals(formatted) &&
+            (!verificationFailed || invoke("--check", [`./${file}`], true) === 0)
+          ) {
+            replaceSource(path, before, contents, formatted);
+            final = formatted;
+          }
+        }
+        finalSources.set(path, final);
       } catch (error) {
         report(file, error);
       }
     }
-    for (const { file, path, staged, before, contents } of sources) {
+
+    // Validate the target's bytes at each alias's logical path. For example,
+    // a .ts alias of a .tsx target must parse under the .ts grammar.
+    const stagedAliases: string[] = [];
+    for (const { file, target } of aliases) {
       try {
-        requireUnchangedSource(path, before);
-        if (publish) {
-          const formatted = readFileSync(staged);
-          if (!contents.equals(formatted)) replaceSource(path, before, formatted);
-        }
+        const contents = finalSources.get(target);
+        if (!contents) throw new Error("alias target was unavailable for formatting");
+        const staged = join(scratch, file);
+        mkdirSync(dirname(staged), { recursive: true });
+        writeFileSync(staged, contents);
+        stagedAliases.push(`./${file}`);
+      } catch (error) {
+        report(file, error);
+      }
+    }
+    if (stagedAliases.length > 0) {
+      const aliasStatus = invoke("--check", stagedAliases);
+      code ||= aliasStatus;
+    }
+    for (const { file, path, target } of aliases) {
+      try {
+        if (realpathSync(path) !== target) throw new Error("alias changed during formatting");
       } catch (error) {
         report(file, error);
       }

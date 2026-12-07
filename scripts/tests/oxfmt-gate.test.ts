@@ -1,7 +1,6 @@
 /**
  * The Stage 2 gate checks listed workspace sources except its named exclusions
- * (#5233). Invoke the pinned binary directly because the test preload rewrites
- * spawned `bun x` into a package-script lookup.
+ * (#5233). Use the pinned formatter to test selection, diagnostics and writes.
  */
 import { afterAll, expect, test } from "bun:test";
 import {
@@ -210,11 +209,11 @@ test.each(["directory", "alias"] as const)(
     const args = process.argv.slice(2);
     const run = Bun.spawnSync([${JSON.stringify(OXFMT_BIN)}, ...args]);
     if (run.exitCode !== 0) process.exit(run.exitCode ?? 1);
-    if (args[0] === "--write" && !existsSync("fixtures/first-pass")) {
-      writeFileSync("fixtures/first-pass", "");
-      rmSync(${JSON.stringify(replaced)});
-      ${kind === "directory" ? `mkdirSync(${JSON.stringify(replaced)});` : ""}
-      writeFileSync(${JSON.stringify(data)}, ${JSON.stringify(input)});
+    if (args[0] === "--write" && !existsSync(${JSON.stringify(join(dir, "fixtures/first-pass"))})) {
+      writeFileSync(${JSON.stringify(join(dir, "fixtures/first-pass"))}, "");
+      rmSync(${JSON.stringify(join(dir, replaced))});
+      ${kind === "directory" ? `mkdirSync(${JSON.stringify(join(dir, replaced))});` : ""}
+      writeFileSync(${JSON.stringify(join(dir, data))}, ${JSON.stringify(input)});
     }
   `,
     );
@@ -245,9 +244,9 @@ test("a directory substituted during formatting is untouched while another sourc
       import { mkdirSync, rmSync, writeFileSync } from "node:fs";
       const args = process.argv.slice(2);
       if (args[0] === "--write") {
-        rmSync(${JSON.stringify(replaced)});
-        mkdirSync(${JSON.stringify(replaced)});
-        writeFileSync(${JSON.stringify(data)}, ${JSON.stringify(input)});
+        rmSync(${JSON.stringify(join(dir, replaced))});
+        mkdirSync(${JSON.stringify(join(dir, replaced))});
+        writeFileSync(${JSON.stringify(join(dir, data))}, ${JSON.stringify(input)});
       }
       const result = Bun.spawnSync([${JSON.stringify(OXFMT_BIN)}, ...args]);
       process.exit(result.exitCode ?? 1);
@@ -334,6 +333,107 @@ test("writing respects the original file's write permissions", () => {
     "ORIGINAL_WRITE_PERMISSION_RESPECTED",
   ).toEqual(expected);
   expect(lstatSync(path).mode & 0o777).toBe(0o444);
+});
+
+test("aliases are checked using their own source extension", () => {
+  const dir = fixtureRepo();
+  const jsx = "packages/core/src/ithaca.tsx";
+  const alias = "packages/core/src/odysseus.ts";
+  const input = "export const port = <span>Ithaca</span>;\n";
+  writeFileSync(join(dir, jsx), input);
+  symlinkSync("./ithaca.tsx", join(dir, alias), "file");
+  git(dir, ["add", "--", jsx, alias]);
+  const binary = [OXFMT_BIN];
+
+  expect(runOxfmt(dir, "check", { binary, scope: [jsx] })).toBe(0);
+  expect(
+    { check: runOxfmt(dir, "check", { binary }), write: runOxfmt(dir, "write", { binary }) },
+    "ALIAS_EXTENSION_CHECKED",
+  ).toEqual({ check: 2, write: 2 });
+  expect(lstatSync(join(dir, alias)).isSymbolicLink()).toBe(true);
+});
+
+test("format diagnostics name the source in the checkout", () => {
+  const dir = fixtureRepo();
+  const file = "packages/core/src/ithaca.ts";
+  writeFileSync(join(dir, file), "export const   port='Ithaca';\n");
+  git(dir, ["add", "--", file]);
+  const module = pathToFileURL(join(ROOT, "scripts/check-oxfmt.ts")).href;
+  const source = `
+    const { runOxfmt } = await import(${JSON.stringify(module)});
+    process.exit(runOxfmt(${JSON.stringify(dir)}, "check", { binary: [${JSON.stringify(OXFMT_BIN)}] }));
+  `;
+  const child = Bun.spawnSync([process.execPath, "--no-env-file", "-e", source], { cwd: ROOT });
+
+  expect(child.exitCode).toBe(1);
+  const lines = child.stdout.toString().split("\n");
+  expect(
+    lines.some((line) => line.startsWith(`${file} `)),
+    "CHECKOUT_FORMAT_DIAGNOSTIC",
+  ).toBe(true);
+});
+
+test("a writable source can be formatted inside a read-only directory", () => {
+  const dir = fixtureRepo();
+  const parent = join(dir, "packages/core/src");
+  const file = "packages/core/src/ithaca.ts";
+  const path = join(dir, file);
+  const input = "export const   port='Ithaca';\n";
+  const expected = 'export const port = "Ithaca";\n';
+  writeFileSync(path, input);
+  git(dir, ["add", "--", file]);
+  chmodSync(parent, 0o555);
+  try {
+    const direct = Bun.spawnSync(
+      [OXFMT_BIN, "--write", "--config", join(dir, ".oxfmtrc.json"), file],
+      { cwd: dir },
+    );
+    expect(direct.exitCode, "PINNED_FORMATTER_WRITES_IN_READ_ONLY_DIRECTORY").toBe(0);
+    expect(readFileSync(path, "utf8")).toBe(expected);
+    writeFileSync(path, input);
+    expect(
+      {
+        status: runOxfmt(dir, "write", { binary: [OXFMT_BIN] }),
+        contents: readFileSync(path, "utf8"),
+      },
+      "WRITABLE_SOURCE_IN_READ_ONLY_DIRECTORY",
+    ).toEqual({ status: 0, contents: expected });
+  } finally {
+    chmodSync(parent, 0o755);
+  }
+});
+
+test("incomplete formatter output leaves an independently verified file usable", () => {
+  const dir = fixtureRepo();
+  const failed = "packages/core/src/troy.ts";
+  const healthy = "packages/core/src/ithaca.ts";
+  const input = "export const   port='Ithaca';\n";
+  for (const file of [failed, healthy]) writeFileSync(join(dir, file), input);
+  git(dir, ["add", "--", failed, healthy]);
+  mkdirSync(join(dir, "fixtures"));
+  const wrapper = join(dir, "fixtures/formatter.ts");
+  const marker = join(dir, "fixtures/corrupted-copy");
+  writeFileSync(
+    wrapper,
+    `
+      import { existsSync, writeFileSync } from "node:fs";
+      const args = process.argv.slice(2);
+      const result = Bun.spawnSync([${JSON.stringify(OXFMT_BIN)}, ...args]);
+      if (args[0] === "--write" && !existsSync(${JSON.stringify(marker)})) {
+        const path = args.find((argument) => argument.endsWith(${JSON.stringify("/" + failed)}));
+        writeFileSync(${JSON.stringify(marker)}, "");
+        writeFileSync(path, "export const port =");
+      }
+      process.exit(result.exitCode ?? 1);
+    `,
+  );
+
+  const status = runOxfmt(dir, "write", { binary: [process.execPath, wrapper] });
+  expect(status, "UNVERIFIED_COPY_REFUSED").toBe(2);
+  expect(readFileSync(join(dir, failed), "utf8"), "INCOMPLETE_OUTPUT_NOT_PUBLISHED").toBe(input);
+  expect(readFileSync(join(dir, healthy), "utf8"), "INDEPENDENT_VERIFIED_FILE_PUBLISHED").toBe(
+    'export const port = "Ithaca";\n',
+  );
 });
 
 test("generated TypeScript uses Bun when Node is absent from PATH", () => {
