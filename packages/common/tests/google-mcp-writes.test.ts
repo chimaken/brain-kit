@@ -33,7 +33,7 @@ function setup(scenario: Scenario = {}, options: Partial<GoogleMcpOptions> = {})
 function hooks(over: Partial<GmailWriteHooks> = {}) {
   const seen = { admits: 0, checks: 0, confirms: [] as unknown[], answers: 0, unanswered: [] as unknown[], unsent: [] as unknown[], changed: [] as string[] };
   const value: GmailWriteHooks = {
-    admit: () => { seen.admits++; return over.admit ? over.admit() : null; },
+    admit: credential => { seen.admits++; return over.admit ? over.admit(credential) : null; },
     check: () => { seen.checks++; return over.check ? over.check() : null; },
     changed: async id => { seen.changed.push(id); if (over.changed) await over.changed(id); },
     confirm: request => { seen.confirms.push(request); return over.confirm ? over.confirm(request) : DENIED; },
@@ -151,6 +151,17 @@ test("a write's final admission runs once, after the token, before the request; 
   expect(await client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, allowed.value))
     .toEqual({ ok: true, value: { messageId: HALL, labelIds: ["UNREAD"] } });
   expect([allowed.seen.admits, writes().length]).toEqual([1, 1]);
+});
+
+test("a write's final admission is told the credential its request's token was issued under, and none for a bare token (#5563)", async () => {
+  for (const [token, credential] of [[{ token: "loom", credential: "ithaca-1" }, "ithaca-1"], ["loom", null], [{ token: "loom", credential: 7 }, null]] as const) {
+    const { client } = setup({}, { accessToken: () => token as never });
+    const named: Array<string | null> = [];
+    const h = hooks();
+    expect(await client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal,
+      { ...h.value, admit: used => { named.push(used); return null; } }), `WRITE_ADMIT_TOKEN_ACCEPTED ${JSON.stringify(token)}`).toMatchObject({ ok: true });
+    expect(named, `WRITE_ADMIT_NAMES_CREDENTIAL ${JSON.stringify(token)}`).toEqual([credential]);
+  }
 });
 
 test("Google's confirmation of a write is answered Allow once only when the caller allows it, and its text never reaches the caller", async () => {
@@ -325,6 +336,33 @@ test("a modify call that may have run reports its message unknown, and one never
   const first = await (await prepareGmailModify(s.ctx, { message_ids: [HALL, LOOM], add_label_ids: ["STARRED"] })).execute(hooks({ admit: () => ++calls === 1 ? DENIED : null }).value);
   expect(first, "MODIFY_FIRST_NOT_DISPATCHED").toEqual({ ok: false, error: DENIED, notDispatched: true });
   expect(s.writes()).toHaveLength(0);
+});
+
+/** Refusals a caller gives between a write's calls, in both of the forms its "nothing was changed" takes (#5563). */
+const POLICY_CHANGED: GoogleError = { code: "policy_denied", reason: "policy_changed",
+  message: "The Google policy changed during this turn. Nothing was changed; the current policy applies from the next message." };
+const TURN_ENDED: GoogleError = { code: "policy_denied", reason: "cancelled", message: "The turn ended before dispatch; nothing was changed. Call again in a current turn." };
+
+test("a modify refused after an earlier call changed a message says no further changes were made, and keeps what changed (#5563)", async () => {
+  for (const [refusal, said] of [
+    [POLICY_CHANGED, "The Google policy changed during this turn. No further changes were made; the current policy applies from the next message."],
+    [TURN_ENDED, "The turn ended before dispatch; no further changes were made. Call again in a current turn."],
+  ] as const) {
+    const s = setup();
+    let calls = 0;
+    const outcome = await (await prepareGmailModify(s.ctx, { message_ids: [HALL, LOOM, SWINE], add_label_ids: ["STARRED"] }))
+      .execute(hooks({ admit: () => ++calls === 2 ? refusal : null }).value);
+    expect(outcome, `MODIFY_LATER_REFUSAL_PARTIAL ${refusal.reason}`).toMatchObject({ ok: false, error: { code: refusal.code, reason: refusal.reason },
+      partial: { result: { changed_message_ids: [HALL], unchanged_message_ids: [LOOM, SWINE], unknown_message_ids: [] } } });
+    expect((outcome as { error: GoogleError }).error.message, `MODIFY_LATER_REFUSAL_NO_FURTHER ${refusal.reason}`).toBe(said);
+    expect(s.writes().map(request => request.params.arguments?.messageId)).toEqual([HALL]);
+  }
+  // A first call that went and failed changed nothing: the caller's words stand.
+  const s = setup();
+  const sent = { ...s.ctx, client: { ...s.client, write: (async () => ({ ok: false, dispatched: true, error: POLICY_CHANGED })) as typeof s.client.write } };
+  const first = await (await prepareGmailModify(sent, { message_ids: [HALL, LOOM], add_label_ids: ["STARRED"] })).execute(hooks().value);
+  expect(first, "MODIFY_FIRST_CALL_KEEPS_ITS_WORDS").toMatchObject({ ok: false, error: POLICY_CHANGED,
+    partial: { result: { changed_message_ids: [], unchanged_message_ids: [HALL, LOOM], unknown_message_ids: [] } } });
 });
 
 test("a modify writes only the messages it changes, and its inverse is the opposite delta on exactly those", async () => {

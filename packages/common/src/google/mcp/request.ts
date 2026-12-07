@@ -5,10 +5,18 @@ import { object, type HeaderParameter } from "./tools.js";
 
 export type McpServer = "gmail" | "calendar";
 export type McpFetch = (url: string, init: RequestInit) => Promise<Response>;
+/**
+ * A bearer token with the credential it was issued under (#5563): an opaque
+ * identity the request's `admit` receives, never a secret. Null names none.
+ */
+export interface McpIssuedToken { token: string; credential: string | null }
 export interface McpConnection {
   server: McpServer;
-  /** Obtain a bearer token before each HTTP request, including discovery and continuations. */
-  accessToken: (signal: AbortSignal) => string | Promise<string>;
+  /**
+   * Obtain a bearer token before each HTTP request, including discovery and
+   * continuations, optionally naming the credential it was issued under.
+   */
+  accessToken: (signal: AbortSignal) => string | McpIssuedToken | Promise<string | McpIssuedToken>;
   /**
    * Google rejected the token (HTTP 401, Bearer `error="invalid_token"`). That
    * covers an expired token as well as a revoked one (RFC 6750 §3.1), so the
@@ -117,9 +125,11 @@ export interface RpcRequest {
   headers?: HeaderParameter[];
   /**
    * Called synchronously immediately before the request is sent, after every
-   * wait (the token included). An error ends the call with nothing sent.
+   * wait (the token included), with the credential that token was issued
+   * under (null when the connection named none). An error ends the call with
+   * nothing sent.
    */
-  admit?: () => GoogleError | null;
+  admit?: (credential: string | null) => GoogleError | null;
 }
 export function createRequester(connection: McpConnection) {
   const endpoint = { gmail: "https://gmailmcp.googleapis.com/mcp/v1", calendar: "https://calendarmcp.googleapis.com/mcp/v1" }[connection.server];
@@ -139,9 +149,11 @@ export function createRequester(connection: McpConnection) {
     let verdict: Failure | undefined;
     try {
       if (signal.aborted) throw cancelled();
-      const token = await untilAbort(Promise.resolve(connection.accessToken(deadline)), deadline);
+      const issued = await untilAbort(Promise.resolve(connection.accessToken(deadline)), deadline);
       if (deadline.aborted) throw cancelled();
-      if (!token || /[\s\p{Cc}]/u.test(token)) throw new Failure("unavailable", "credential");
+      const token = typeof issued === "string" ? issued : issued?.token;
+      if (typeof token !== "string" || !token || /[\s\p{Cc}]/u.test(token)) throw new Failure("unavailable", "credential");
+      const credential = typeof issued !== "string" && typeof issued.credential === "string" ? issued.credential : null;
       const headers = new Headers({
         authorization: `Bearer ${token}`, accept: "application/json, text/event-stream", "content-type": "application/json",
         "MCP-Protocol-Version": version, "Mcp-Method": call.method,
@@ -151,7 +163,7 @@ export function createRequester(connection: McpConnection) {
         const value = call.params.arguments?.[field];
         if (value !== undefined) headers.set(`Mcp-Param-${header}`, headerValue(String(value)));
       }
-      const refusal = call.admit?.() ?? null;
+      const refusal = call.admit?.(credential) ?? null;
       if (refusal) throw new AdmissionRefusal(refusal);
       sent = true;
       response = await (connection.fetch ?? globalThis.fetch)(endpoint, {

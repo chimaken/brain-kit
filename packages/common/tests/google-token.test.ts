@@ -500,6 +500,47 @@ describe("google token: the session", () => {
     expect(google.calls, "NO_FURTHER_REFRESH").toHaveLength(2);
   });
 
+  /** Odysseus connects the same account again: the same client and refresh token, a newer connection. */
+  const reconnected = () => record({ connectedAt: "2026-07-12T10:00:00.000Z" });
+
+  test("google: each token names the connection it was issued under, refreshed or cached, and a reconnect with the same grant is refreshed again and names the new one (#5563)", async () => {
+    const dir = home();
+    await writeGoogleTokenFile(dir, record(), KEY);
+    const google = endpoint(granted("ya29.odysseus"), granted("ya29.odysseus-again"));
+    const { tokens } = session(dir, google);
+    const named: string[] = [];
+    const issued = (held: GoogleTokenRecord) => { named.push(`${held.account.email} ${held.connectedAt}`); };
+    expect(await tokens.accessToken(undefined, undefined, issued), "ISSUED_REFRESHED_TOKEN").toBe("ya29.odysseus");
+    expect(await tokens.accessToken(undefined, undefined, issued), "ISSUED_CACHED_TOKEN").toBe("ya29.odysseus");
+    await writeGoogleTokenFile(dir, reconnected(), KEY);
+    // The cached token was issued under the earlier connection: it is not handed out under the new one.
+    expect(await tokens.accessToken(undefined, undefined, issued), "ISSUED_RECONNECTED_TOKEN").toBe("ya29.odysseus-again");
+    expect(google.calls.map(call => call.form.get("refresh_token")), "ISSUED_RECONNECT_REFRESHED_SAME_GRANT").toEqual([MARKER, MARKER]);
+    expect(await tokens.accessToken(undefined, undefined, issued), "ISSUED_RECONNECTED_CACHED").toBe("ya29.odysseus-again");
+    const [earlier, later] = [record(), reconnected()].map(held => `${held.account.email} ${held.connectedAt}`);
+    expect(named, "ISSUED_NAMES_EACH_TOKENS_CONNECTION").toEqual([earlier, earlier, later, later]);
+  });
+
+  test("google: a token whose refresh was pending when the same account was connected again is not handed out, and a caller of the new connection refreshes for it (#5563)", async () => {
+    const dir = home();
+    await writeGoogleTokenFile(dir, record(), KEY);
+    const answer = Promise.withResolvers<void>();
+    const google = endpoint(async () => { await answer.promise; return granted("ya29.odysseus")(); }, granted("ya29.odysseus-again"));
+    const { tokens, loads } = session(dir, google);
+    const named: string[] = [];
+    const issued = (held: GoogleTokenRecord) => { named.push(held.connectedAt); };
+    const pending = tokens.accessToken(undefined, undefined, issued).then(token => `handed out ${token}`, (error: unknown) => (error as GoogleTokenError).reason);
+    await untilCount(() => google.calls.length, 1);
+    await writeGoogleTokenFile(dir, reconnected(), KEY);
+    // A caller of the new connection, once it has read the file, does not join the earlier connection's refresh: it runs its own.
+    const joining = tokens.accessToken(undefined, undefined, issued);
+    await until(() => loads.count >= 2, () => `${loads.count} of 2 loads`, 10_000);
+    answer.resolve();
+    expect(await pending, "SAME_GRANT_RECONNECTED_MID_FLIGHT").toBe("token_changed");
+    expect(await joining, "SAME_GRANT_JOINS_NO_EARLIER_REFRESH").toBe("ya29.odysseus-again");
+    expect([google.calls.length, named], "SAME_GRANT_NEW_CONNECTION_NAMED").toEqual([2, [reconnected().connectedAt]]);
+  });
+
   test("google: a deleted token file fails the next call as token_missing, even with a cached token", async () => {
     const dir = home();
     await writeGoogleTokenFile(dir, record(), KEY);

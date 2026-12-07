@@ -202,8 +202,9 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         /** The full decision with the pre-read facts, under the policy as it reads now. */
         const decide = (): GoogleError | null => {
           const current = load();
+          // The pre-reads went to Google, so this says only what holds either way (#5563).
           if (!current.check.ok || JSON.stringify(current.policy) !== JSON.stringify(policy))
-            return failure("policy_denied", "policy_changed", "The policy changed before dispatch; nothing was sent.");
+            return failure("policy_denied", "policy_changed", "The policy changed before dispatch; nothing was changed.");
           const decision = decideGoogleCall(current.policy, { operation, input: call.call.input, facts: prepared.classificationFacts }, { ...FACTS, ...prepared.facts });
           return decision.outcome === "admitted" ? null : decision.outcome === "refused" ? decision.error : failure("policy_denied", "needs_card", "brain google cannot ask for approval.");
         };
@@ -264,7 +265,7 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
       } catch (cause) {
         if (id && ledger) { try { ledger.settleStandalone(id, dispatched ? "unknown" : "withdrawn"); } catch { /* A retained prepared inverse is never executable. */ } }
         return refused(operation, dispatched ? failure("outcome_unknown", "write_unconfirmed", "The write may have happened; check before trying again.")
-          : cause instanceof GooglePreparationError ? cause.error : failure("unavailable", "recording_unavailable", "The write could not be prepared or recorded; nothing was sent."));
+          : cause instanceof GooglePreparationError ? cause.error : failure("unavailable", "recording_unavailable", "The write could not be prepared or recorded; nothing was changed."));
       } finally { settled = true; ledger?.close(); release?.(); }
     },
     async status() { return { ok: true, operation: "status", data: (await inspect()).data }; },

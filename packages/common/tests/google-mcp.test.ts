@@ -241,6 +241,41 @@ test("an offered denial is forwarded and cannot release data", async () => {
   expect(fake.requests.at(-1)?.params.inputResponses).toEqual({ approval_choice: { action: "accept", content: { approval_choice: "DENY_ONCE" } } });
 });
 
+test("a read's admission runs after discovery and its token, immediately before its request; a refusal answers as itself and sends nothing (#5563)", async () => {
+  const LATE: GoogleError = { code: "policy_denied", reason: "recipient_restricted", message: "Kept from Google." };
+  let tokens = 0;
+  const { fake, client } = setup({}, { accessToken: () => `loom-${++tokens}` });
+  const seen: Array<[number, number]> = [];
+  const answer = await client.execute("gmail.message.get", { messageId: "abc2" }, undefined, [], {
+    admit: () => { seen.push([fake.requests.length, tokens]); return LATE; } });
+  // Discovery went and the read took its own token before the admission ran.
+  expect(seen, "READ_ADMIT_AFTER_DISCOVERY_AND_TOKEN").toEqual([[1, 2]]);
+  expect(answer, "READ_ADMIT_REFUSAL_ANSWERS_ITSELF").toEqual({ ok: false, error: LATE });
+  expect(fake.requests.map(request => request.method), "READ_ADMIT_REFUSAL_SENDS_NOTHING").toEqual(["tools/list"]);
+  // Admitted, it goes as before.
+  expect(await client.execute("gmail.message.get", { messageId: "abc2" }, undefined, [], { admit: () => null }), "READ_ADMIT_PASSES").toMatchObject({ ok: true });
+});
+
+test("a read's admission runs again before its retry and an allowing approval answer, never before a denial (#5563)", async () => {
+  const LATE: GoogleError = { code: "policy_denied", reason: "recipient_restricted", message: "Kept from Google." };
+  const retried = setup({ steps: { get_message: [{ status: 503 }, {}] } });
+  let admits = 0;
+  expect(await retried.client.execute("gmail.message.get", { messageId: "abc2" }, undefined, [], { admit: () => { admits++; return null; } })).toMatchObject({ ok: true });
+  expect(admits, "READ_ADMIT_BEFORE_RETRY").toBe(2);
+  // Allowed: checked again before the answer, whose refusal keeps it from Google.
+  const allowed = setup({ steps: { get_message: [{ result: prompt() }, {}] } }, { approve: () => "ALLOW_ONCE" });
+  let asked = 0;
+  expect(await allowed.client.execute("gmail.message.get", { messageId: "abc2" }, undefined, [], { admit: () => ++asked === 1 ? null : LATE }),
+    "READ_ADMIT_ANSWER_REFUSED").toEqual({ ok: false, error: LATE });
+  expect([asked, allowed.fake.requests.filter(request => request.params.inputResponses).length], "READ_ADMIT_ANSWER_NOT_SENT").toEqual([2, 0]);
+  // A denial carries nothing and stops Google: it goes unchecked.
+  const denied = setup({ steps: { get_message: [{ result: prompt() }, {}] } }, { approve: () => "DENY_ONCE" });
+  let checks = 0;
+  expect(await denied.client.execute("gmail.message.get", { messageId: "abc2" }, undefined, [], { admit: () => ++checks === 1 ? null : LATE }),
+    "READ_ADMIT_DENIAL_ANSWERS_DENIED").toMatchObject(refusal("approval_denied"));
+  expect([checks, denied.fake.requests.filter(request => request.params.inputResponses).length], "READ_ADMIT_DENIAL_UNCHECKED").toEqual([1, 1]);
+});
+
 test("a rejected token goes to the credential before its successful-looking body is read", async () => {
   let reports = 0, reads = 0;
   const { connection, fake } = setup({ steps: { get_message: [{ status: 401 }] } });

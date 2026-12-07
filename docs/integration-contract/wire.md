@@ -4273,8 +4273,8 @@ nothing left, or Google's confirmation was declined or its answer never left)
 releases the reservation with the cause `mcp/not_dispatched`
 (`PRE_REQUEST_FAILURES`, `packages/common/src/google/pre-request.ts`) and
 answers its own refusal; when that release cannot be recorded it answers
-`outcome_unknown/digest_failure_recording_failed` (nothing was sent, and the
-digest stays pending, so that input is never sent). Every other failure after
+`outcome_unknown/digest_failure_recording_failed` (the draft was not sent, and
+the digest stays pending, so that input is never sent). Every other failure after
 the request, a definite refusal from Google such as `forbidden/http_403`
 included, keeps the
 digest pending and answers `outcome_unknown` saying the send may have gone;
