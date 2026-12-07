@@ -407,8 +407,9 @@ policy, hidden-label checks and projections as the hosted tools.
 
 | Command | Behavior |
 |---|---|
-| `google status` | Local policy, home and token-file checks, connected identity and granted scopes; warns on broader scopes |
+| `google status` | Local policy, home and token-file checks, connected identity and granted scopes; warns on broader scopes; reports a definite revocation's cause |
 | `google connect [address] [--credentials FILE] [--remote [--auth-url URL]] [--write]` | OAuth PKCE connect; `--write` refuses while write scopes remain undecided |
+| `google disconnect [--yes]` | Revokes the grant at Google and deletes the home's Google files, after confirmation; refuses a host home |
 | `google gmail search <query…>` | One page of threads; accepts `--view structured\|content` and `--limit` (default 10, maximum 25) |
 | `google gmail read thread\|message\|draft <id>` | Reads one target; accepts `--view structured\|content` |
 | `google gmail labels` | Structured labels, with hidden labels omitted |
@@ -457,9 +458,37 @@ cursor. The host warns once on entering that state, naming `brain google connect
 as the repair. Completing connect restores caching and pagination without a
 server restart. When the host observes changed keys or a missing token, it drops
 the previous account's page tokens immediately.
-The host never writes the generation file. Replacing a token file by hand is
+The host never writes the generation file; only the owner's disconnect removes it. Replacing a token file by hand is
 unsupported: restart the server or wait for the five-minute label cache and
 30-minute cursor lifetime to expire.
+
+**Disconnect.** `brain google disconnect` asks Google to revoke the stored
+grant, then deletes the token file and every other Google file in the home:
+the connection generation, a pending remote attempt, a recorded revocation and
+leftovers of interrupted writes. It deletes them even when Google cannot be
+reached or refuses; the answer then says `revocation_failed` and names the
+page where you remove brain-kit's access by hand. Before it runs, it lists the
+account and those files on the controlling terminal and asks you to type
+`yes`. `--yes` skips the question for scripts; without a terminal and without
+`--yes` it refuses and changes nothing. It cannot reach copies a model
+provider holds, backups, exports, notes and their git history, or output you
+saved from `brain google`. It exits `1` unless everything finished.
+
+A host home (`BRAIN_UI_GOOGLE_HOME` set) is refused with `host_home`: the
+server holds chats and stores this command cannot reach. Disconnect the host
+through the server's disconnect action (`POST /api/google/disconnect`, after
+`GET /api/google/disconnect` lists what it will do), which also deletes every
+chat marked as holding Google data unless you keep it; a kept chat still holds
+its Google data ([the action](integration-contract/http.md#google-disconnect)).
+
+**Revocation.** When Google refuses to refresh the stored grant because access
+was revoked, including the refresh an expired or revoked token's HTTP 401 sets
+off, the account is restricted: no Google call runs with that grant, and the
+data stays until you disconnect. The refusal is recorded beside the token file,
+so it survives a restart, and `brain google status` and the host's status
+report it as `revoked` with its cause. Connecting again clears it. A kept
+record that cannot be read restricts too, but it proves nothing about the grant
+at Google, so `brain google disconnect` still revokes the grant then.
 
 **Reads.** The default view is `content`; `structured` withholds mail text.
 Google's approval requests and display choices appear on the controlling
