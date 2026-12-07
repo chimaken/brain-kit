@@ -387,6 +387,8 @@ export function observePathIdentity(path: string, rows: readonly MountRow[]): Pa
     const mntId = Number(match[1]);
     const row = rows.find((candidate) => candidate.id === mntId);
     if (!row) throw new Error(`Mount id ${mntId} for ${target} is absent from mountinfo`);
+    if (!within(row.point, target))
+      throw new Error(`Mount point ${row.point} for id ${mntId} does not contain ${target}`);
     return {
       target,
       existed,
@@ -465,6 +467,8 @@ function mountSummary(row: MountRow) {
 }
 
 function backingPath(path: string, row: MountRow): string {
+  if (!within(row.point, path))
+    throw new Error(`Mount point ${row.point} for id ${row.id} does not contain ${path}`);
   const rest = path === row.point ? "" : row.point === "/" ? path : path.slice(row.point.length);
   return row.root === "/" ? rest || "/" : `${row.root}${rest}`;
 }
@@ -590,11 +594,11 @@ export function evaluateStateBoundary(
   let brainDescendants: MountRow[];
   try {
     brainId = observe(brain, rows);
-    if (!brainId.existed || !brainId.isDirectory) {
+    if (!brainId.existed || !brainId.isDirectory || !within(brainId.row.point, brainId.target)) {
       return {
         kind: "walk",
         reason: "identity_read_failed",
-        detail: "brain root is not an existing directory",
+        detail: "brain root identity or mount point is inconsistent",
       };
     }
     brainDescendants = liveDescendantMounts(rows, brain);
@@ -645,6 +649,8 @@ export function evaluateStateBoundary(
       let id: PathIdentity;
       try {
         id = observe(target, rows);
+        if (!within(id.row.point, id.target))
+          throw new Error(`Mount point ${id.row.point} does not contain ${id.target}`);
       } catch (error) {
         return {
           kind: "walk",

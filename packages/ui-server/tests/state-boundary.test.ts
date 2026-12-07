@@ -5,7 +5,7 @@
  * mode, and the 2026-11-28 rule that boundary admissions mint no walk receipt.
  */
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -232,6 +232,21 @@ describe("evaluateStateBoundary host conditions (#4301)", () => {
       "STATE_DESCENDANT_MOUNT_ALIAS_WALKS",
     ).toMatchObject({ kind: "walk", reason: "mount_alias" });
 
+    // Recycled/moved mnt_id whose mount point is not an ancestor of target fails closed to identity_read_failed.
+    expect(
+      evaluateStateBoundary(layout, {
+        ...syntheticHost(f),
+        observeIdentity: (path, rows) => {
+          const base = syntheticHost(f).observeIdentity!(path, rows);
+          if (path === f.dbPath) {
+            return { ...base, row: { ...base.row, point: "/unrelated/moved-mount" } };
+          }
+          return base;
+        },
+      }),
+      "NON_PREFIX_MOUNT_POINT_WALKS",
+    ).toMatchObject({ kind: "walk", reason: "identity_read_failed" });
+
     // Failed identity reads always fail closed to walk.
     expect(
       evaluateStateBoundary(layout, { ...syntheticHost(f), readMountinfo: () => undefined }),
@@ -347,6 +362,25 @@ describe("evaluateStateBoundary host conditions (#4301)", () => {
       );
     }
 
+    // Benign descendant mount under a state directory root also changes fingerprint -> forces requalification walk.
+    const benignStateMount = evaluateStateBoundary(
+      layout,
+      syntheticHost(f, {
+        stateFstype: "ext4",
+        stateSb: "8:2",
+        stateDev: 2050n,
+        extraMounts: [
+          mountRow({ id: 42, parent: 21, sb: "8:78", point: join(f.journalDir, "sub"), fstype: "ext4" }),
+        ],
+      }),
+    );
+    expect(benignStateMount.kind).toBe("qualified");
+    if (benignStateMount.kind === "qualified" && baseExt4.kind === "qualified") {
+      expect(benignStateMount.fingerprint, "BENIGN_STATE_DESCENDANT_MOUNT_CHANGES_FINGERPRINT").not.toBe(
+        baseExt4.fingerprint,
+      );
+    }
+
     // Changing store configuration changes fingerprint.
     const addedStore = evaluateStateBoundary(
       {
@@ -388,6 +422,14 @@ describe("observePathIdentity on real Linux /proc (#4301)", () => {
     expect(absent.existed).toBe(false);
     expect(absent.isDirectory).toBe(true);
     expect(absent.target).toBe(f.stateDir);
+
+    // Recycled/moved mnt_id whose row.point no longer contains target is refused.
+    const movedRows = rows.map((row) =>
+      row.id === existing.mntId ? { ...row, point: "/unrelated/moved-mount" } : row,
+    );
+    expect(() => observePathIdentity(f.dbPath, movedRows), "OBSERVE_IDENTITY_REFUSES_NON_PREFIX_MOUNT").toThrow(
+      "does not contain",
+    );
 
     const link = join(f.stateDir, "db-link");
     symlinkSync(f.dbPath, link);
@@ -635,6 +677,94 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
         reason: "state_paths_changed",
       });
       expect(takeAdmissionWalk(view), "CLEAN_SHIFTED_WALK_STILL_NEVER_MINTS_RECEIPT").toBeUndefined();
+    } finally {
+      walkSpy.mockRestore();
+      evalSpy.mockRestore();
+      maintenance.mockRestore();
+      probe.mockRestore();
+    }
+  });
+
+  test("real evaluateStateBoundary requalifies once when a benign mount appears under a state root or an absent state root is created (#4301)", async () => {
+    const f = makeFixture();
+    const absentCompute = join(f.stateDir, "compute");
+    const probe = spyOn(hostExecution, "probe").mockReturnValue({ ok: true });
+    const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({ ok: true }));
+    let extraMounts: MountRow[] = [];
+    const realEval = operationalState.evaluateStateBoundary;
+    const evalSpy = spyOn(operationalState, "evaluateStateBoundary").mockImplementation((layout, opts) => {
+      const host = syntheticHost(f, {
+        stateFstype: "ext4",
+        stateSb: "8:2",
+        stateDev: 2050n,
+        extraMounts,
+      });
+      const baseObserve = host.observeIdentity!;
+      return realEval(layout, {
+        ...opts,
+        ...host,
+        observeIdentity: (path, rows) => {
+          const observed = baseObserve(path, rows);
+          if (path === absentCompute) {
+            const present = existsSync(path);
+            return {
+              ...observed,
+              target: present ? path : f.stateDir,
+              existed: present,
+              isDirectory: true,
+              ino: present ? 777n : observed.ino,
+            };
+          }
+          return observed;
+        },
+      });
+    });
+    const walkSpy = spyOn(operationalState, "operationalStateRefusal");
+    const boundary = createHostBoundary({
+      brainPath: f.brain,
+      dbPath: f.dbPath,
+      privateStatePaths: [
+        { setting: "turn journal", path: f.journalDir },
+        { setting: "BRAIN_UI_COMPUTE_STATE_DIR", path: absentCompute },
+      ],
+      exec: {},
+    });
+    cleanups.push(() => boundary.disposePrivateState?.());
+    const view = createFixtureWorkerStartupView(f.brain);
+    cleanups.push(() => {
+      void view.cleanup();
+    });
+    try {
+      // 1. Initial qualification walks once (absentCompute does not exist yet).
+      expect(await boundary.prepare(undefined, view)).toEqual({ available: true });
+      expect(walkSpy).toHaveBeenCalledTimes(1);
+      expect(boundary.privateStateStatus?.().stateBoundary.mode).toBe("boundary");
+
+      // Warm admission does zero walks.
+      expect(await boundary.prepare(undefined, view)).toEqual({ available: true });
+      expect(walkSpy).toHaveBeenCalledTimes(1);
+
+      // 2. Benign descendant mount under journalDir forces ONE requalification walk.
+      extraMounts = [
+        mountRow({ id: 45, parent: 21, sb: "8:79", point: join(f.journalDir, "sub"), fstype: "ext4" }),
+      ];
+      expect(await boundary.prepare(undefined, view)).toEqual({ available: true });
+      expect(walkSpy, "BENIGN_STATE_DESCENDANT_MOUNT_REQUALIFIES").toHaveBeenCalledTimes(2);
+      expect(boundary.privateStateStatus?.().stateBoundary.mode).toBe("boundary");
+
+      // Warm admission after benign mount does zero walks.
+      expect(await boundary.prepare(undefined, view)).toEqual({ available: true });
+      expect(walkSpy).toHaveBeenCalledTimes(2);
+
+      // 3. Creating previously absent state root forces ONE requalification walk.
+      mkdirSync(absentCompute, { recursive: true });
+      expect(await boundary.prepare(undefined, view)).toEqual({ available: true });
+      expect(walkSpy, "CREATED_ABSENT_STATE_ROOT_REQUALIFIES").toHaveBeenCalledTimes(3);
+      expect(boundary.privateStateStatus?.().stateBoundary.mode).toBe("boundary");
+
+      // Warm admission after creation returns to zero walks.
+      expect(await boundary.prepare(undefined, view)).toEqual({ available: true });
+      expect(walkSpy).toHaveBeenCalledTimes(3);
     } finally {
       walkSpy.mockRestore();
       evalSpy.mockRestore();
