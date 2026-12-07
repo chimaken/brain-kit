@@ -22,7 +22,7 @@ import {
   writeSync,
 } from "node:fs";
 import { devNull, tmpdir } from "node:os";
-import { dirname, join, resolve } from "path";
+import { dirname, join, resolve, sep } from "path";
 import { listTree } from "./lib/source";
 
 /** The extensions oxfmt formats under the staged TypeScript/JavaScript rollout. */
@@ -248,6 +248,10 @@ export function runOxfmt(
     // itself sits under an excluded directory in the checkout.
     writeFileSync(join(scratch, ".oxfmtrc.json"), config);
     const configArgs = formatterConfigArgs(scratch);
+    const scratchPrefix = `${scratch}${sep}`;
+    const canonicalScratchPrefix = `${realpathSync(scratch)}${sep}`;
+    const checkoutPaths = (output: Buffer): string =>
+      output.toString().replaceAll(canonicalScratchPrefix, "").replaceAll(scratchPrefix, "");
     for (const file of files) {
       const path = join(canonicalRoot, file);
       try {
@@ -273,9 +277,13 @@ export function runOxfmt(
       for (const batch of batches(paths)) {
         const result = Bun.spawnSync([...command, flag, ...configArgs, ...batch], {
           cwd: scratch,
-          stdout: quiet ? "pipe" : "inherit",
-          stderr: quiet ? "pipe" : "inherit",
+          stdout: "pipe",
+          stderr: "pipe",
         });
+        if (!quiet) {
+          process.stdout.write(checkoutPaths(result.stdout));
+          process.stderr.write(checkoutPaths(result.stderr));
+        }
         if (result.exitCode !== 0) code = result.exitCode ?? 1;
       }
       return code;
@@ -352,6 +360,35 @@ export function runOxfmt(
         report(file, error);
       }
     }
+    if (mode === "write") {
+      const changedTargets = new Set<string>();
+      for (const { path, contents } of sources) {
+        const planned = plannedSources.get(path);
+        if (planned && !contents.equals(planned)) changedTargets.add(path);
+      }
+      if (changedTargets.size > 0) {
+        // An excluded entry can still expose a selected file's bytes through
+        // a symbolic link. Leave that shared target intact.
+        const outsideScope = (file: string): boolean =>
+          !selectedPaths.has(join(canonicalRoot, file));
+        for (const file of listTree(canonicalRoot, { includeLinks: outsideScope })) {
+          const path = join(canonicalRoot, file);
+          if (!outsideScope(file)) continue;
+          let target: string;
+          try {
+            target = realpathSync(path);
+          } catch {
+            // An unresolvable excluded entry has no observable target to protect.
+            continue;
+          }
+          if (changedTargets.has(target)) {
+            plannedSources.delete(target);
+            report(file, "out-of-scope alias shares a selected source's bytes");
+          }
+        }
+      }
+    }
+
     // Check the originals after the last formatter invocation, including
     // alias checks and individual retries, before applying any output.
     for (const { file, path, before, contents } of sources) {

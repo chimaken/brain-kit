@@ -17,6 +17,7 @@ import {
 import { tmpdir } from "node:os";
 import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { stripVTControlCharacters } from "node:util";
 import { batches, OXFMT_EXCLUSIONS, oxfmtFiles, runOxfmt } from "../check-oxfmt";
 import { git } from "../lib/git";
 import { listTree, withSourceCache } from "../lib/source";
@@ -419,6 +420,42 @@ test.each(["docs", "packages/core/src"])(
   },
 );
 
+test("an excluded fixture alias protects its enrolled target", () => {
+  const dir = fixtureRepo();
+  const base = "packages/core/src";
+  const target = `${base}/ithaca.ts`;
+  const alias = `${base}/fixtures/odysseus.tsx`;
+  const independent = `${base}/troy.ts`;
+  const generic = "export const identity = <T,>(arg: T) => arg;\n";
+  mkdirSync(join(dir, base, "fixtures"));
+  writeFileSync(join(dir, target), generic);
+  writeFileSync(join(dir, independent), "export const   port='Troy';\n");
+  symlinkSync("../ithaca.ts", join(dir, alias), "file");
+  git(dir, ["add", "--force", "--", target, alias, independent]);
+
+  const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+  expect(
+    { status, contents: readFileSync(join(dir, alias), "utf8") },
+    "EXCLUDED_FIXTURE_ALIAS_INTACT",
+  ).toEqual({ status: 1, contents: generic });
+  expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
+});
+
+test("tracked children of a dangling directory alias are reported", () => {
+  const dir = fixtureRepo();
+  const source = "packages/core/src/ithaca.ts";
+  const directory = "packages/core/src/voyage";
+  const child = `${directory}/port.ts`;
+  mkdirSync(join(dir, directory));
+  writeFileSync(join(dir, source), 'export const port = "Ithaca";\n');
+  writeFileSync(join(dir, child), 'export const port = "Troy";\n');
+  git(dir, ["add", "--", source, child]);
+  rmSync(join(dir, directory), { recursive: true });
+  symlinkSync("./fixtures/dangling", join(dir, directory), "dir");
+
+  expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "DANGLING_PARENT_REPORTED").toBe(1);
+});
+
 test("a target edited during an alias check is refused", () => {
   const dir = fixtureRepo();
   const target = "packages/core/src/ithaca.ts";
@@ -448,25 +485,34 @@ test("a target edited during an alias check is refused", () => {
   expect(readFileSync(join(dir, target), "utf8")).toBe(edited);
 });
 
-test("format diagnostics name the source in the checkout", () => {
-  const dir = fixtureRepo();
-  const file = "packages/core/src/ithaca.ts";
-  writeFileSync(join(dir, file), "export const   port='Ithaca';\n");
-  git(dir, ["add", "--", file]);
-  const module = pathToFileURL(join(ROOT, "scripts/check-oxfmt.ts")).href;
-  const source = `
+test.each(["style", "read error"] as const)(
+  "%s diagnostics name the source in the checkout",
+  (kind) => {
+    const dir = fixtureRepo();
+    const file = "packages/core/src/ithaca.ts";
+    const input = kind === "style" ? "export const   port='Ithaca';\n" : Buffer.from([0xff]);
+    writeFileSync(join(dir, file), input);
+    git(dir, ["add", "--", file]);
+    const module = pathToFileURL(join(ROOT, "scripts/check-oxfmt.ts")).href;
+    const source = `
     const { runOxfmt } = await import(${JSON.stringify(module)});
     process.exit(runOxfmt(${JSON.stringify(dir)}, "check", { binary: [${JSON.stringify(OXFMT_BIN)}] }));
   `;
-  const child = Bun.spawnSync([process.execPath, "--no-env-file", "-e", source], { cwd: ROOT });
+    const child = Bun.spawnSync([process.execPath, "--no-env-file", "-e", source], { cwd: ROOT });
 
-  expect(child.exitCode).toBe(1);
-  const lines = child.stdout.toString().split("\n");
-  expect(
-    lines.some((line) => line.startsWith(`${file} `)),
-    "CHECKOUT_FORMAT_DIAGNOSTIC",
-  ).toBe(true);
-});
+    expect(child.exitCode ?? 0).toBeGreaterThan(0);
+    const stdout = stripVTControlCharacters(child.stdout.toString());
+    const stderr = stripVTControlCharacters(child.stderr.toString());
+    if (kind === "style") {
+      expect(
+        stdout.split("\n").some((line) => line.startsWith(`${file} `)),
+        "CHECKOUT_FORMAT_DIAGNOSTIC",
+      ).toBe(true);
+    } else {
+      expect(stdout + stderr, "CHECKOUT_READ_DIAGNOSTIC").toContain(`Failed to read file: ${file}`);
+    }
+  },
+);
 
 test("a writable source can be formatted inside a read-only directory", () => {
   const dir = fixtureRepo();

@@ -10,7 +10,7 @@
  * a gate run alone, or a test that edits a fixture between scans, reads fresh.
  */
 import { existsSync, lstatSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
 import { git, gitResult } from "./git";
 
@@ -84,16 +84,22 @@ export function listTree(
   const listed = cache?.trees.get(root) ?? listUncached(root);
   cache?.trees.set(root, listed);
   if (!includeLinks) return [...listed.files];
+  const absoluteRoot = resolve(root);
   const links = listed.linkCandidates.filter(file => {
     if (!includeLinks(file)) return false;
-    try {
-      return lstatSync(join(root, file), { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
-    } catch (error) {
-      // A removed directory's former child is absent. Leave other errors
-      // visible to the caller so it can report the affected path.
-      const code = (error as NodeJS.ErrnoException).code;
-      return code !== "ENOENT" && code !== "ENOTDIR";
+    const leaf = join(absoluteRoot, file);
+    for (let path = leaf; path !== absoluteRoot; path = dirname(path)) {
+      try {
+        const entry = lstatSync(path, { throwIfNoEntry: false });
+        if (entry) return entry.isSymbolicLink() && (path === leaf || !existsSync(path));
+      } catch (error) {
+        // Inspect missing ancestor entries for dangling links. Other
+        // errors stay visible to the caller at the scoped source path.
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== "ENOENT" && code !== "ENOTDIR") return true;
+      }
     }
+    return false;
   });
   return [...listed.files, ...links].sort();
 }
