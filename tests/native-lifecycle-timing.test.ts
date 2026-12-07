@@ -217,7 +217,7 @@ test("native Claude worker qualification contains host steps before turn complet
     ),
   };
   expect(
-    () => backendStartupSamples("claude", invalid, Array(5).fill(valid)),
+    () => backendStartupSamples("claude", invalid, Array(5).fill(valid), "claude_worker_fixture"),
     "CLAUDE_FIXTURE_STEPS_STAY_INSIDE_OBSERVED_STARTUP",
   ).toThrow("BACKEND_TIMING_OUTSIDE_STARTUP host_probe");
 });
@@ -270,7 +270,12 @@ test("Claude qualification permits worker startup after prompt_prefix opened the
     const sample = lifecycleTimingSample(store.lifecycle("turn-ithaca")!, "claude_worker_fixture")!;
     let output: ReturnType<typeof backendStartupSamples> | undefined;
     expect(() => {
-      output = backendStartupSamples("claude", sample, Array(5).fill(sample));
+      output = backendStartupSamples(
+        "claude",
+        sample,
+        Array(5).fill(sample),
+        "claude_worker_fixture",
+      );
     }, "CLAUDE_BOUNDARY_MUST_INCLUDE_POST_PREFIX_WORKER_STARTUP").not.toThrow();
     expect(
       output!.firstAfterStart?.backendSteps.find((step) => step.name === "worker_launch")?.endedAt,
@@ -290,9 +295,104 @@ test("Claude qualification requires an observed terminal bound instead of guessi
   source.openSubPhases = valid.backendSteps;
   const pending = lifecycleTimingSample(source, "claude_worker_fixture")!;
   expect(
-    () => backendStartupSamples("claude", pending, Array(5).fill(valid)),
+    () => backendStartupSamples("claude", pending, Array(5).fill(valid), "claude_worker_fixture"),
     "CLAUDE_TERMINAL_BOUND_MUST_BE_OBSERVED",
   ).toThrow("BACKEND_TIMING_BOUNDARY_MISSING");
+});
+
+test("native Claude SDK qualification requires runtime_to_sdk_init, first_relay_request, projects backendMcpInit, and permits post-relay CLI worker metrics (#4420)", () => {
+  const source = record();
+  source.backendMcpInit = [
+    { name: "brain", status: "connected", source: "sdk" },
+    { name: "brain-ui", status: "connected", source: "sdk" },
+  ];
+  source.openSubPhases = [
+    { phase: "backend", name: "host_probe", startedAt: 1100, endedAt: 1150, elapsedMs: null },
+    {
+      phase: "backend",
+      name: "brain_tool_inventory",
+      startedAt: 1150,
+      endedAt: 1250,
+      elapsedMs: null,
+    },
+    {
+      phase: "backend",
+      name: "worker_host_probe",
+      startedAt: 1250,
+      endedAt: 1300,
+      elapsedMs: null,
+    },
+    { phase: "backend", name: "worker_launch", startedAt: 1300, endedAt: 1400, elapsedMs: null },
+    {
+      phase: "backend",
+      name: "runtime_to_sdk_init",
+      startedAt: 1400,
+      endedAt: 1550,
+      elapsedMs: null,
+    },
+    {
+      phase: "backend",
+      name: "first_backend_frame",
+      startedAt: 1100,
+      endedAt: 1600,
+      elapsedMs: null,
+    },
+    {
+      phase: "backend",
+      name: "first_relay_request",
+      startedAt: 1100,
+      endedAt: 1700,
+      elapsedMs: null,
+    },
+    {
+      phase: "backend",
+      name: "cli_time_to_request",
+      startedAt: 1950,
+      endedAt: 1950,
+      elapsedMs: null,
+      timeBase: "worker",
+      workerElapsedMs: 420,
+    },
+    {
+      phase: "backend",
+      name: "cli_ttft",
+      startedAt: 1950,
+      endedAt: 1950,
+      elapsedMs: null,
+      timeBase: "worker",
+      workerElapsedMs: 510,
+    },
+  ];
+  const sample = lifecycleTimingSample(source)!;
+  expect(sample.backendMcpInit).toEqual(source.backendMcpInit);
+  const output = backendStartupSamples("claude", sample, Array(5).fill(sample));
+  expect(output.coverage).toEqual({
+    worker: "native",
+    sdk: "native",
+    firstRelayRequest: "required",
+  });
+  expect(output.unobserved).toEqual([]);
+  expect(output.firstAfterStart?.invocationToRelayMs).toBe(600);
+
+  const missingInit = {
+    ...sample,
+    backendSteps: sample.backendSteps.filter((step) => step.name !== "runtime_to_sdk_init"),
+  };
+  expect(
+    () => backendStartupSamples("claude", missingInit, Array(5).fill(sample)),
+    "NATIVE_CLAUDE_REQUIRES_SDK_INIT",
+  ).toThrow("BACKEND_TIMING_MISSING_STEPS runtime_to_sdk_init");
+
+  const lateHostStep = {
+    ...sample,
+    backendSteps: sample.backendSteps.map((step) =>
+      step.name === "host_probe" ? { ...step, endedAt: 1800, elapsedMs: 700 } : step,
+    ),
+  };
+  expect(
+    () => backendStartupSamples("claude", lateHostStep, Array(5).fill(sample)),
+    "NATIVE_CLAUDE_HOST_STEP_MUST_PRECEDE_RELAY",
+  ).toThrow("BACKEND_TIMING_OUTSIDE_STARTUP host_probe");
 });
 
 for (const [name, endedAt] of [
@@ -476,7 +576,12 @@ test("a Pi first frame observed after the relay has no startup-bracket step", ()
 
 test("the native Claude worker fixture preserves absent relay and SDK evidence", () => {
   const sample = claudeStartup();
-  const output = backendStartupSamples("claude", sample, Array(5).fill(sample));
+  const output = backendStartupSamples(
+    "claude",
+    sample,
+    Array(5).fill(sample),
+    "claude_worker_fixture",
+  );
   expect(output.firstAfterStart?.invocationToRelayMs).toBeNull();
   expect(output.warm.map((row) => row?.invocationToRelayMs)).toEqual([
     null,
