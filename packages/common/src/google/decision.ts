@@ -198,6 +198,16 @@ export type GoogleDecision =
 
 // ------------------------------------------------------------------ refusals
 
+/**
+ * What a refusal says did not happen (#5563). A read refused here sent Google
+ * nothing. A write may already have read its target from Google (step 3), so
+ * it says what holds either way: nothing was changed. A send's own refusals
+ * say the draft was not sent.
+ */
+const unchanged = (detail: GoogleDecisionDetail): string =>
+  detail.operation !== null && GOOGLE_OPERATION_SPECS[detail.operation].base !== "read" ? "nothing was changed" : "nothing was sent";
+const Unchanged = (detail: GoogleDecisionDetail): string => { const said = unchanged(detail); return said[0]!.toUpperCase() + said.slice(1); };
+
 const REFUSALS: Record<GoogleRefusalCause, { code: GoogleErrorCode; message: (detail: GoogleDecisionDetail) => string }> = {
   no_principal: { code: "policy_denied", message: () => "The Google tools serve the brain's owner, and this call has no principal the host could establish." },
   not_owner: { code: "policy_denied", message: () => "The Google tools serve the brain's owner only." },
@@ -205,25 +215,25 @@ const REFUSALS: Record<GoogleRefusalCause, { code: GoogleErrorCode; message: (de
   policy_invalid: { code: "unavailable", message: () => "Google is unavailable because its policy block could not be read." },
   no_account: { code: "unavailable", message: () => "Google is unavailable: the policy's google block names no account." },
   service_not_enabled: { code: "unavailable", message: detail => `${serviceName(detail)} is not enabled: the policy's google.services does not list it.` },
-  decision_error: { code: "unavailable", message: () => "The host could not decide this Google call, so nothing was sent." },
+  decision_error: { code: "unavailable", message: detail => `The host could not decide this Google call, so ${unchanged(detail)}.` },
   unknown_operation: { code: "invalid_input", message: () => "This is not a Google operation." },
   schema: { code: "invalid_input", message: () => "The input was refused by the tool's schema." },
   operation_mismatch: { code: "invalid_input", message: () => "The input names a different operation than the call." },
-  class_denied: { code: "policy_denied", message: detail => `The governance policy denies ${detail.effect} Google calls (google.modes.${detail.effect}: deny); nothing was sent.` },
-  operation_denied: { code: "policy_denied", message: detail => `The governance policy denies ${detail.operation} (google.operations); nothing was sent.` },
-  target_labels_unknown: { code: "policy_denied", message: () => "The host could not establish the labels of what this call targets, so nothing was sent." },
+  class_denied: { code: "policy_denied", message: detail => `The governance policy denies ${detail.effect} Google calls (google.modes.${detail.effect}: deny); ${unchanged(detail)}.` },
+  operation_denied: { code: "policy_denied", message: detail => `The governance policy denies ${detail.operation} (google.operations); ${unchanged(detail)}.` },
+  target_labels_unknown: { code: "policy_denied", message: detail => `The host could not establish the labels of what this call targets, so ${unchanged(detail)}.` },
   hidden_label: { code: "not_found", message: () => GOOGLE_NOT_FOUND_MESSAGE },
-  recipients_unknown: { code: "policy_denied", message: () => "The host could not read this draft's recipients, so nothing was sent." },
-  send_to_empty: { code: "policy_denied", message: () => "No send is allowed: the policy's google.gmail.send_to is empty. Nothing was sent." },
-  no_recipients: { code: "policy_denied", message: () => "This draft has no recipient; nothing was sent." },
-  too_many_recipients: { code: "policy_denied", message: () => "This draft has more recipients than the policy's google.gmail.max_recipients allows; nothing was sent." },
-  recipient_not_allowed: { code: "policy_denied", message: () => "A recipient of this draft does not match the policy's google.gmail.send_to; nothing was sent." },
+  recipients_unknown: { code: "policy_denied", message: () => "The host could not read this draft's recipients, so the draft was not sent." },
+  send_to_empty: { code: "policy_denied", message: () => "No send is allowed: the policy's google.gmail.send_to is empty. The draft was not sent." },
+  no_recipients: { code: "policy_denied", message: () => "This draft has no recipient; the draft was not sent." },
+  too_many_recipients: { code: "policy_denied", message: () => "This draft has more recipients than the policy's google.gmail.max_recipients allows; the draft was not sent." },
+  recipient_not_allowed: { code: "policy_denied", message: () => "A recipient of this draft does not match the policy's google.gmail.send_to; the draft was not sent." },
   item_count_unknown: { code: "policy_denied", message: () => "The host could not count the messages this call acts on, so nothing was changed." },
   items_per_call: { code: "policy_denied", message: () => "This call acts on more messages than the policy's google.limits.items_per_call allows; split it. Nothing was changed." },
   autonomous_turn: { code: "policy_denied", message: () => "Google is not available to unattended turns." },
-  posture_unknown: { code: "policy_denied", message: () => "The host could not establish how this turn runs, so nothing was sent." },
-  voice_posture: { code: "approval_declined", message: () => "Voice cannot approve a Google call. Nothing was sent; ask for it in a typed conversation." },
-  no_approval_surface: { code: "policy_denied", message: () => "This call needs the owner's approval and this turn cannot show it; nothing was sent." },
+  posture_unknown: { code: "policy_denied", message: detail => `The host could not establish how this turn runs, so ${unchanged(detail)}.` },
+  voice_posture: { code: "approval_declined", message: detail => `Voice cannot approve a Google call. ${Unchanged(detail)}; ask for it in a typed conversation.` },
+  no_approval_surface: { code: "policy_denied", message: detail => `This call needs the owner's approval and this turn cannot show it; ${unchanged(detail)}.` },
   standalone_irreversible: { code: "policy_denied", message: () => "brain google never makes an irreversible Google call; use a hosted conversation, where it asks first." },
   standalone_not_allowed: { code: "policy_denied", message: () => "brain google may make this change only under the policy's google.standalone.reversible: allow." },
   standalone_needs_card: { code: "policy_denied", message: () => "This change needs the owner's approval, and brain google cannot ask for it; its policy mode must be allow." },
@@ -276,7 +286,7 @@ const READ_FIRST_ROUTING: Record<"card" | "admitted", Record<RoutingCause, strin
 };
 
 /** A send refused before its pre-read because the policy allows no recipient at all. */
-const NO_RECIPIENT_ALLOWED = "No send is allowed: the policy's google.gmail.max_recipients is 0. Nothing was sent.";
+const NO_RECIPIENT_ALLOWED = "No send is allowed: the policy's google.gmail.max_recipients is 0. The draft was not sent.";
 
 function refused(cause: GoogleRefusalCause, detail: GoogleDecisionDetail, message = REFUSALS[cause].message(detail)): GoogleDecision {
   // A hidden target reads as a plain miss: no reason names why.

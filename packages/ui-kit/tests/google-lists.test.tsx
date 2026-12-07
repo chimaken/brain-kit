@@ -543,3 +543,39 @@ describe("Try again, in a live tree", () => {
     });
   }
 });
+
+// #5560: a revoke row takes Enter and Space once per press, as the approval cards do.
+describe("a revoke row's Enter and Space", () => {
+  test("held down, or pressed inside a composition, they revoke nothing; a fresh Enter revokes once", async () => {
+    const revoked: string[] = [];
+    await render(<GoogleApprovalList state="ready" accounts={[{ address: ODYSSEUS, approvals: [{ id: "archive", action: { kind: "archive" }, since: SAT }] }]}
+      onRevoke={(id) => revoked.push(id)} />);
+    const row = host.querySelector<HTMLElement>("[role='button']")!;
+    const press = (init: Record<string, unknown>) => act(() => { row.dispatchEvent(new win.KeyboardEvent("keydown", { bubbles: true, ...init }) as unknown as Event); });
+    for (const key of ["Enter", " "]) {
+      press({ key, repeat: true });
+      press({ key, isComposing: true });
+    }
+    expect(revoked, "KIT_REVOKE_HELD_OR_COMPOSING_NOTHING").toEqual([]);
+    press({ key: "Enter" });
+    expect(revoked, "KIT_REVOKE_FRESH_ENTER_ONCE").toEqual(["archive"]);
+  });
+});
+
+// #5579: an allowance's Revoke is a kit `Button` inside its row, and takes Enter and Space once per press too.
+describe("an allowance's Revoke, Enter and Space", () => {
+  for (const [name, key] of [["Enter", "Enter"], ["Space", " "]] as const) {
+    test(`${name} held down, or pressed inside a composition, revokes nothing; a fresh ${name} revokes once`, async () => {
+      const revoked: string[] = [];
+      await render(<GoogleAllowanceList state="ready" grants={[grant("card-archive", 84)]} onRevoke={(id) => revoked.push(id)} />);
+      const revoke = host.querySelector<HTMLElement>("[role='button']")!;
+      expect(revoke.getAttribute("aria-label"), "the allowance's Revoke").toBe("Revoke Archive");
+      const press = (init: Record<string, unknown>) => act(() => { revoke.dispatchEvent(new win.KeyboardEvent("keydown", { bubbles: true, key, ...init }) as unknown as Event); });
+      press({ repeat: true });
+      press({ isComposing: true });
+      expect(revoked, "KIT_ALLOWANCE_REVOKE_HELD_OR_COMPOSING_NOTHING").toEqual([]);
+      press({});
+      expect(revoked, "KIT_ALLOWANCE_REVOKE_FRESH_ONCE").toEqual(["card-archive"]);
+    });
+  }
+});

@@ -111,7 +111,7 @@ async function scene(width = 320, theme = "dark", zoom = 1, mode = "", rejectRec
   function View() {
     const calls = useChatStore(useShallow(s => activeChat(s).messages.flatMap(m => m.toolCalls)));
     return <><textarea data-composer aria-label="Message" style={{ width: "100%", boxSizing: "border-box" }} /><ToolCallTimeline live toolCalls={calls}
-      onApproval={(id, allow, always) => replyToToolApproval(sceneUi, sceneUi.stores.chat.getState().activeSessionId, send, id, allow, always)} /></>;
+      onApproval={(drawn, allow, always) => replyToToolApproval(sceneUi, sceneUi.stores.chat.getState().activeSessionId, send, drawn, allow, always)} /></>;
   }
   const sceneHost = sceneEvidence.host = host = document.createElement("div"); sceneHost.style.cssText = `width:${Math.min(720, width / zoom)}px;zoom:${zoom};background:var(--bk-color-canvas);color:var(--bk-color-ink)`;
   document.body.append(sceneHost);

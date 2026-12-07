@@ -427,6 +427,48 @@ test("google standalone modify whose messages already hold the change makes no r
   expect([fired > 0, late.writes().length, late.inverses()], "CLI_NOOP_FINAL_CHECK_WITHDRAWS").toEqual([true, 0, []]);
 });
 
+/** Whether a refusal says nothing was changed, no further changes were made, or that nothing was sent. */
+const claims = (json: Record<string, unknown>) => {
+  const message = (json.error as { message: string }).message;
+  return { unchanged: /nothing was changed/i.test(message), further: /no further changes were made/i.test(message), unsent: /nothing was sent|sent nothing/i.test(message) };
+};
+
+test("google standalone policy change after its pre-reads says nothing was changed, never that nothing was sent (#5563)", async () => {
+  // The policy changes while the labels are pre-read.
+  let s: Awaited<ReturnType<typeof standalone>> | undefined;
+  s = await standalone(ALLOW, name => { if (name === "get_message") googlePolicy(s!.brain, "  modes: { reversible: allow }\n"); });
+  const changed = await s.run("modify", HALL, "--remove", "INBOX");
+  expect(changed, "CLI_AFTER_READ_POLICY_CHANGED").toMatchObject({ code: 1, json: { ok: false, error: { reason: "policy_changed" } } });
+  expect([s.fake.calls.includes("get_message"), claims(changed.json)], "CLI_AFTER_READ_POLICY_CHANGED_NOTHING_CHANGED")
+    .toEqual([true, { unchanged: true, further: false, unsent: false }]);
+});
+
+test("google standalone write that cannot be recorded after its pre-reads says nothing was changed, never that nothing was sent (#5563)", async () => {
+  // The inverse cannot be prepared after the pre-reads: its id cannot be drawn.
+  let armed = false, fired = 0;
+  const t: Awaited<ReturnType<typeof standalone>> = await standalone(ALLOW, name => { if (name === "get_message") armed = true; });
+  const real = crypto.randomUUID.bind(crypto);
+  const uuid = spyOn(crypto, "randomUUID").mockImplementation(() => {
+    if (armed && fired++ === 0) throw new Error("the loom is unstrung");
+    return real();
+  });
+  disposals.push(() => uuid.mockRestore());
+  const unrecorded = await t.run("modify", HALL, "--remove", "INBOX");
+  expect(unrecorded, "CLI_AFTER_READ_RECORDING_UNAVAILABLE").toMatchObject({ code: 1, json: { ok: false, error: { reason: "recording_unavailable" } } });
+  expect([fired > 0, t.fake.calls.includes("get_message"), t.writes().length, claims(unrecorded.json)], "CLI_AFTER_READ_RECORDING_NOTHING_CHANGED")
+    .toEqual([true, true, 0, { unchanged: true, further: false, unsent: false }]);
+});
+
+test("google standalone modify stopped after its first message changed says no further changes were made, and keeps what changed (#5563)", async () => {
+  let s: Awaited<ReturnType<typeof standalone>> | undefined, changed = false;
+  s = await standalone(ALLOW, name => { if (name === "update_message_labels" && !changed) { changed = true; googlePolicy(s!.brain, "  modes: { reversible: allow }\n"); } });
+  const result = await s.run("modify", HALL, SWINE, "--remove", "INBOX");
+  expect(result, "CLI_BETWEEN_CALLS_PARTIAL").toMatchObject({ code: 1, json: { ok: false, error: { code: "policy_denied", reason: "policy_changed" },
+    partial: { changed_message_ids: [HALL], unchanged_message_ids: [SWINE], unknown_message_ids: [] } } });
+  expect(claims(result.json), "CLI_BETWEEN_CALLS_NO_FURTHER").toEqual({ unchanged: false, further: true, unsent: false });
+  expect(s.writes().map(request => request.params.arguments?.messageId)).toEqual([HALL]);
+});
+
 test("google standalone write on a read-only connection refuses write_scope_missing before the ledger or any request (#5518)", async () => {
   const s = await standalone(ALLOW, undefined, GOOGLE_TEST_RECORD);
   for (const [args, operation] of [

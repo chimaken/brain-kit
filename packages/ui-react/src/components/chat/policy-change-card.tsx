@@ -8,7 +8,7 @@ import { TURN_END_WORDS } from "../../voice/conversation-permissions.js";
 
 /** A policy approval retains the host's receipt in the same transcript slot. */
 export function PolicyChangeCard({ toolCall, onApproval }: {
-  toolCall: ToolCall; onApproval?: (id: string, approved: boolean, always?: boolean) => unknown;
+  toolCall: ToolCall; onApproval?: (drawn: ToolCall, approved: boolean, always?: boolean) => unknown;
 }) {
   const root = useBrainUiRoot(), api = useBrainApi();
   const sessionId = useChatStore(s => s.activeSessionId);
@@ -75,7 +75,8 @@ export function PolicyChangeCard({ toolCall, onApproval }: {
   function decide(approved: boolean) {
     if (voiceLocked || !verified || !current() || busy || sent.current || review.state !== "pending" || !onApproval) return;
     sent.current = true;
-    if (onApproval(toolCall.id, approved) === false) { sent.current = false; return; }
+    // The answer names the request this card drew: the reply path sends nothing once the host made it another (#5560).
+    if (onApproval(toolCall, approved) === false) { sent.current = false; return; }
     explicit.current = true; setBusy(true); setReader(false);
     setReview(value => ({ ...value, state: "writing", message: approved ? "Writing the policy…" : "Recording the decline…" }));
   }

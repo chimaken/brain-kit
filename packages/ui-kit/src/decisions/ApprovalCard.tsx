@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 
 import { Button } from "../primitives/Button.js";
+import { guardApprovalActivation } from "../internal/approval-activation.js";
 import { Chip } from "../primitives/Chip.js";
 import { DiffBlock } from "../primitives/DiffBlock.js";
 import { Icon, type IconName } from "../primitives/Icon.js";
@@ -139,7 +140,7 @@ export function ApprovalCard(p: ApprovalCardProps) {
   const risk = p.risk ?? "overwrites a field referenced by 2 other docs";
 
   return (
-    <div style={box} data-kit-approval-card>
+    <div style={box} data-kit-approval-card onKeyDownCapture={guardApprovalActivation}>
       <div style={head}>
         <Icon icon={p.toolIcon || "edit"} size={14} color={accent.amber.ink} />
         <span style={toolStyle}>{p.tool ?? "Edit"}</span>

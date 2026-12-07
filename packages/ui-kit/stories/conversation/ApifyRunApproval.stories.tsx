@@ -23,7 +23,7 @@ const REVIEW = {
   input: { startUrls: [{ url: "https://harbor.ithaca.example/notices" }], since: "2026-07-01", maxItems: 200, note: "x".repeat(4000) },
   input_sha256: "e".repeat(64), origins: ["https://harbor.ithaca.example"], max_charge_usd: 0.8, eligibility: { executable: true, reasons: [] }, consent: "one-use",
 };
-function Approval({ onApproval }: { width: number; onApproval: (id: string, approved: boolean, always?: boolean) => void }) {
+function Approval({ onApproval }: { width: number; onApproval: (drawn: ToolCall, approved: boolean, always?: boolean) => void }) {
   const [root] = useState(() => createBrainUiRoot({ storage: null, request: async input => new URL(String(input), location.href).pathname === "/api/apify"
     ? Response.json({ state: "configured", reason: null, account: { id: "OdysseusOps7c2f", username: "odysseus-ops" }, pending_account: null, checked_at: "2026-07-12T09:00:00.000Z",
       policy: { path: "context/policies/governance.md", hash: "a".repeat(64), valid: true, enabled: true, discovery: "ask", actors: "ask", grants: [], budgets: { turn_usd: 4, session_usd: 20, day_usd: 40 },
@@ -96,7 +96,7 @@ export const RunApproval320 = approvalMeta.story({
     await expect(document.querySelector("[data-stale]")!.textContent).toContain("Nothing started");
     await expect(document.querySelector("[data-no-surface]")!.textContent).toContain("This run needs your approval, and there was nowhere to ask. Nothing started.");
     await userEvent.click(view.getByRole("button", { name: /^Deny/ }));
-    await expect(args.onApproval).toHaveBeenCalledWith("apify-run-1", false, undefined);
+    await expect(args.onApproval).toHaveBeenCalledWith(expect.objectContaining({ id: "apify-run-1" }), false, undefined);
   },
 });
 export const RunApproval1280 = RunApproval320.extend(atWidth(1280));

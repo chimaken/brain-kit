@@ -60,6 +60,12 @@ describe("what the card shows", () => {
     expect(deny.style.minWidth, "UNREADABLE_KIT_DENY_96_WIDE").toBe("96px");
   });
 
+  test("the raw input scrolls inside the card past 256px tall, as past its width, and from the keyboard (#5560)", () => {
+    const slot = draw(<GoogleUnreadableApprovalCard onDeny={noop}>{RAW}</GoogleUnreadableApprovalCard>).querySelector<HTMLElement>("[data-google-unreadable-input]")!;
+    expect([slot.style.maxHeight, slot.style.overflowX, slot.style.overflowY], "UNREADABLE_KIT_INPUT_CLAMPED").toEqual(["256px", "auto", "auto"]);
+    expect(slot.getAttribute("tabindex"), "UNREADABLE_KIT_INPUT_KEYBOARD_SCROLLS").toBe("0");
+  });
+
   test("with no raw input, the card draws no empty input slot", () => {
     const doc = draw(<GoogleUnreadableApprovalCard onDeny={noop} />);
     expect(doc.querySelector("[data-google-unreadable-input]"), "UNREADABLE_KIT_NO_EMPTY_SLOT").toBeNull();
@@ -126,5 +132,20 @@ describe("pressing Don't allow", () => {
     expect(denied, "UNREADABLE_KIT_DENY_CALLS_ONCE").toBe(1);
     act(() => { deny[0]!.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event); });
     expect(denied, "UNREADABLE_KIT_ENTER_CALLS_ONCE_MORE").toBe(2);
+  });
+
+  // #5560: a held key's repeats, or a key inside a composition, are not presses.
+  test("Enter or Space held down, or pressed inside a composition, on Don't allow calls nothing", () => {
+    let denied = 0;
+    const host = mount(() => { denied += 1; });
+    const deny = host.querySelector<HTMLElement>("[role='button']")!;
+    for (const key of ["Enter", " "]) {
+      for (const init of [{ repeat: true }, { isComposing: true }]) {
+        act(() => { deny.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, ...init }) as unknown as Event); });
+      }
+    }
+    expect(denied, "UNREADABLE_KIT_HELD_OR_COMPOSING_NOTHING").toBe(0);
+    act(() => { deny.dispatchEvent(new win.KeyboardEvent("keydown", { key: " ", bubbles: true }) as unknown as Event); });
+    expect(denied, "UNREADABLE_KIT_FRESH_SPACE_ONCE").toBe(1);
   });
 });

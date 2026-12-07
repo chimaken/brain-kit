@@ -596,6 +596,10 @@ describe("google availability probe", () => {
     expect(await google.status("odysseus@example.com"), "HOST_STATUS_READ_ONLY_GRANT").toMatchObject({ state: "available", writeScope: false });
     expect(await google.resolveAccount("odysseus@example.com"), "HOST_WRITE_IDENTITY_REFUSES_READ_ONLY").toEqual({ ok: false,
       error: { code: "unavailable", reason: "write_scope_missing", message: expect.stringContaining("brain google connect --write") } });
+    // Read again before a re-preparation, after the first preparation's reads went: it says only what holds either way (#5563).
+    const scopeless = await google.resolveAccount("odysseus@example.com") as { error: { message: string } };
+    expect([/nothing was sent|sent nothing/i.test(scopeless.error.message), scopeless.error.message.includes("nothing was changed")], "WRITE_SCOPE_MISSING_NOTHING_CHANGED")
+      .toEqual([false, true]);
     // A reconnect with --write is seen on the next call, as any reconnect is.
     await connect(f.home, { scopes: ["https://www.googleapis.com/auth/gmail.readonly", GOOGLE_GMAIL_WRITE_SCOPE, "openid", "email"] });
     expect(await google.status("odysseus@example.com"), "HOST_STATUS_WRITE_GRANT").toMatchObject({ state: "available", writeScope: true });
@@ -653,7 +657,11 @@ describe("google availability probe", () => {
     const telemachus = { refreshToken: "1//telemachus-refresh-marker-pylos-0412", account: { email: "telemachus@example.com", subject: "110248495921238986421" } };
     await connect(f.home, telemachus);
     expect(await google.status(), "PROBE_SEES_THE_NEW_GRANT").toMatchObject({ state: "available", reason: null, revoked: false, account: { email: "telemachus@example.com" } });
-    expect(await google.accessToken(signal()), "TRANSPORT_USES_THE_NEW_GRANT").toBe("ya29.telemachus");
+    // Each token names the connection it was issued under, as the probe reports it (#5563).
+    const named: unknown[] = [];
+    expect(await google.accessToken(signal(), undefined, identity => named.push(identity)), "TRANSPORT_USES_THE_NEW_GRANT").toBe("ya29.telemachus");
+    const probed = await google.status();
+    expect(named, "TOKEN_NAMES_ITS_CONNECTION").toEqual([{ account: probed.account, connectedAt: probed.connectedAt }]);
     expect(token.calls.map(form => form.get("refresh_token")), "EACH_REFRESH_ITS_OWN_GRANT").toEqual([REFRESH, REFRESH, telemachus.refreshToken]);
     expect(reports.map(line => line.report.reason), "REVOCATION_AND_ITS_CLEARING_LOGGED").toEqual(expect.arrayContaining(["revoked", "revocation_cleared"]));
     expect(secretsIn(JSON.stringify(reports)), "LOG_HOLDS_NO_SECRET").toEqual([]);

@@ -3,7 +3,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
+import { resolveGooglePolicy, type GoogleError } from "@schlessera/brain-common/internal/google-operations";
 import { GOOGLE_READ_APPROVAL_LIMITS, GOOGLE_READ_APPROVAL_SCHEMA, type GoogleReadApproval, type GoogleReadAnswered } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { PermissionDecision, PermissionRequest } from "@schlessera/brain-ui-sdk/server";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.js";
@@ -19,7 +19,7 @@ import type { Step } from "../../common/tests/support/google-mcp.js";
 import { identical } from "../../../tests/helpers/provider-history.js";
 import { Hono } from "hono";
 import type { AppEnv } from "../src/app-env.js";
-import { admitGoogleWriteRead, createGoogleReadApprovals, googleWriteReads } from "../src/google/read-approvals.js";
+import { admitGoogleWriteRead, admitGoogleWriteRequest, createGoogleReadApprovals, googleWriteReads } from "../src/google/read-approvals.js";
 import { createGoogleReadGrantRoutes } from "../src/routes/google-read-grants.js";
 import { HALL, HALL_REPLY, SWINE, ithacaMail } from "./fixtures/google-host-fixture.js";
 
@@ -1389,4 +1389,71 @@ test("a write call's preparation reads only past its engine's check: a missing o
     expect(await admitGoogleWriteRead(later), `WRITE_READ_OUTSIDE_PREPARATION ${phase}`).toBeNull();
   }
   expect(await admitGoogleWriteRead(undefined), "WRITE_READ_NOT_A_WRITE").toBeNull();
+});
+
+test("a preparation check that answers after its preparation ended refuses only its own read and does not stop the call (#5563)", async () => {
+  // A read its factory did not await: its check is still waiting when the call moves to its re-preparation.
+  const reads = googleWriteReads();
+  let answer!: (refusal: GoogleError | null) => void;
+  reads.beforeRead = () => new Promise(resolve => { answer = resolve; });
+  const stray = admitGoogleWriteRead(reads);
+  reads.phase = "reprepare";
+  answer({ code: "policy_denied", reason: "recipient_restricted", message: "Kept from Google." });
+  expect(await stray, "STRAY_LATE_REFUSAL_IS_ITS_OWN").toMatchObject({ code: "policy_denied", reason: "admission_closed" });
+  expect(reads.stopped, "STRAY_LATE_REFUSAL_STOPS_NOTHING").toBeNull();
+  // The call's own re-preparation reads still go past their check.
+  reads.beforeRead = async () => null;
+  expect(await admitGoogleWriteRead(reads), "STRAY_LATE_REFUSAL_CALL_GOES_ON").toBeNull();
+});
+
+test("a write call's preparation request leaves only past its engine's synchronous check: a missing or failing one refuses, it shares the call's first refusal, and nothing is checked outside a preparation (#5563)", async () => {
+  const unchecked = googleWriteReads();
+  expect(admitGoogleWriteRequest(unchecked), "WRITE_REQUEST_UNCHECKED_REFUSES").toMatchObject({ code: "unavailable", reason: "state_unavailable" });
+  expect(unchecked.stopped, "WRITE_REQUEST_UNCHECKED_STOPS").toMatchObject({ reason: "state_unavailable" });
+  const failing = googleWriteReads();
+  failing.atRequest = () => { throw new Error("the loom broke"); };
+  expect(admitGoogleWriteRequest(failing), "WRITE_REQUEST_CHECK_THROWS_REFUSES").toMatchObject({ code: "unavailable", reason: "state_unavailable" });
+  // Its refusal stops every later read of the call, the asynchronous check's included, which is then not asked.
+  const reads = googleWriteReads();
+  const late = { code: "policy_denied" as const, reason: "recipient_restricted", message: "Kept from Google." };
+  let asked = 0;
+  reads.atRequest = () => late;
+  reads.beforeRead = async () => { asked++; return null; };
+  expect(admitGoogleWriteRequest(reads), "WRITE_REQUEST_REFUSES").toEqual(late);
+  expect([await admitGoogleWriteRead(reads), asked], "WRITE_REQUEST_STOP_SHARED").toEqual([late, 0]);
+  // A call the asynchronous check stopped is refused here without asking.
+  const stopped = googleWriteReads();
+  stopped.stopped = late;
+  stopped.atRequest = () => { throw new Error("not asked"); };
+  expect(admitGoogleWriteRequest(stopped), "WRITE_REQUEST_STOPPED_STAYS").toEqual(late);
+  const passing = googleWriteReads();
+  passing.atRequest = () => null;
+  expect(admitGoogleWriteRequest(passing), "WRITE_REQUEST_PASSES").toBeNull();
+  for (const phase of ["execute", "settled"] as const) {
+    const later = googleWriteReads();
+    later.phase = phase;
+    expect(admitGoogleWriteRequest(later), `WRITE_REQUEST_OUTSIDE_PREPARATION ${phase}`).toBeNull();
+  }
+  expect(admitGoogleWriteRequest(undefined), "WRITE_REQUEST_NOT_A_WRITE").toBeNull();
+});
+
+test("a read a preparation started leaves only while that preparation is open: once the call moved on its request is refused, alone (#5563)", () => {
+  for (const [started, now] of [["prepare", "reprepare"], ["prepare", "execute"], ["prepare", "settled"], ["reprepare", "execute"], ["reprepare", "settled"]] as const) {
+    const reads = googleWriteReads();
+    reads.phase = now;
+    let asked = 0;
+    reads.atRequest = () => { asked++; return null; };
+    expect(admitGoogleWriteRequest(reads, started), `WRITE_REQUEST_PREPARATION_CLOSED ${started} ${now}`).toMatchObject({ code: "policy_denied", reason: "admission_closed" });
+    // The stray read's refusal is its own: the call's later reads, and the check, are untouched.
+    expect([reads.stopped, asked], `WRITE_REQUEST_PREPARATION_CLOSED_ALONE ${started} ${now}`).toEqual([null, 0]);
+  }
+  // A read its preparation started, and still open, is checked as before.
+  const open = googleWriteReads();
+  let asked = 0;
+  open.atRequest = () => { asked++; return null; };
+  expect([admitGoogleWriteRequest(open, "prepare"), asked], "WRITE_REQUEST_PREPARATION_OPEN").toEqual([null, 1]);
+  // A read the execution started (a draft's read-back) is not a preparation's.
+  const readBack = googleWriteReads();
+  readBack.phase = "settled";
+  expect(admitGoogleWriteRequest(readBack, "execute"), "WRITE_REQUEST_EXECUTION_READ_UNCHECKED").toBeNull();
 });
