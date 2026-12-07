@@ -41,7 +41,12 @@ function setup(options: { turnTimeoutMs?: number; emitLateError?: boolean } = {}
     startTurn: async ({ bridge }) => {
       bridge.emit({ type: "session_info", sessionId: "sess-ithaca", isNew: true });
       bridge.emit({ type: "tool_use_start", toolUseId: "tool-provisions", toolName: "Bash" });
-      bridge.emit({ type: "tool_use_complete", toolUseId: "tool-provisions", toolName: "Bash", input: { command: "echo sail" } });
+      bridge.emit({
+        type: "tool_use_complete",
+        toolUseId: "tool-provisions",
+        toolName: "Bash",
+        input: { command: "echo sail" },
+      });
       lastDecision = await bridge.requestPermission({
         toolUseId: "tool-provisions",
         toolName: "Bash",
@@ -57,7 +62,14 @@ function setup(options: { turnTimeoutMs?: number; emitLateError?: boolean } = {}
         });
       }
       await new Promise<void>((r) => (finishTurn = r));
-      bridge.emit({ type: "result", sessionId: "sess-ithaca", outcome: "success", durationMs: 1, numTurns: 1, isError: false });
+      bridge.emit({
+        type: "result",
+        sessionId: "sess-ithaca",
+        outcome: "success",
+        durationMs: 1,
+        numTurns: 1,
+        isError: false,
+      });
     },
   });
 
@@ -87,7 +99,8 @@ function setup(options: { turnTimeoutMs?: number; emitLateError?: boolean } = {}
     const sent: string[] = [];
     const ws = { send: (d: string) => sent.push(d) } as WSContext;
     await handlers.onOpen(undefined as never, ws);
-    const send = (f: Record<string, unknown>) => handlers.onMessage({ data: JSON.stringify(f) } as MessageEvent, ws);
+    const send = (f: Record<string, unknown>) =>
+      handlers.onMessage({ data: JSON.stringify(f) } as MessageEvent, ws);
     send({ type: "client_hello", protocolRev: 4, capabilities: { toolResolution: true } });
     send({ type: "chat_message", text: "Check Ithaca harbour supplies" });
     await until(() => sent.some((raw) => JSON.parse(raw).type === "tool_approval_request"));
@@ -97,8 +110,14 @@ function setup(options: { turnTimeoutMs?: number; emitLateError?: boolean } = {}
   }
 
   return {
-    db, store, host, startAndAwaitCard,
-    finish: async () => { await until(() => lastDecision !== null); finishTurn(); },
+    db,
+    store,
+    host,
+    startAndAwaitCard,
+    finish: async () => {
+      await until(() => lastDecision !== null);
+      finishTurn();
+    },
     spanEvents: (turnId: string, spanId: string) =>
       (store.snapshotRun(turnId)?.events ?? []).filter((e) => e.spanId === spanId),
     getDecision: () => lastDecision,
@@ -134,13 +153,21 @@ describe("approval expiry attribution (#1763)", () => {
     expect(outcome?.reason).toBe("Turn timed out");
 
     const roadblocks = queryGovernanceEvents(s.db, { turnId, kinds: ["roadblock"], limit: 50 });
-    expect(roadblocks.some((r) => (r.payload as { category?: string }).category === "permission_denied")).toBe(false);
+    expect(
+      roadblocks.some((r) => (r.payload as { category?: string }).category === "permission_denied"),
+    ).toBe(false);
   });
 
   test("explicit human denial retains responding principal, approval_decision event and user declined reason", async () => {
     const s = setup({ emitLateError: true });
     const { send, turnId, principal } = await s.startAndAwaitCard();
-    send({ type: "tool_denial", toolUseId: "tool-provisions", message: "Not needed", channel: "card", turnId });
+    send({
+      type: "tool_denial",
+      toolUseId: "tool-provisions",
+      message: "Not needed",
+      channel: "card",
+      turnId,
+    });
     await s.finish();
     await until(() => s.store.getSpan(`${turnId}:turn`)?.outcome !== null);
 
@@ -149,16 +176,29 @@ describe("approval expiry attribution (#1763)", () => {
     expect(span.outcomeReason).toBe("user declined");
     expect(span.principalId).toBe(principal.id);
 
-    const decisions = s.spanEvents(turnId, "tool-provisions").filter((e) => e.eventType === "approval_decision");
+    const decisions = s
+      .spanEvents(turnId, "tool-provisions")
+      .filter((e) => e.eventType === "approval_decision");
     expect(decisions).toHaveLength(1);
-    expect(decisions[0]!.payload).toMatchObject({ principalId: principal.id, decision: "deny", channel: "card" });
+    expect(decisions[0]!.payload).toMatchObject({
+      principalId: principal.id,
+      decision: "deny",
+      channel: "card",
+    });
   });
 
   test("cancellation and host-stop drains retain distinct non-decline causes without permission_denied roadblocks", async () => {
     const s = setup({ emitLateError: true });
     const { turnId } = await s.startAndAwaitCard();
     const turn = [...s.host.coordinator.running][0]!;
-    stopTurnForHost(s.host, turn, turnId, turn.abortController, "egress_record", new Error("disk full"));
+    stopTurnForHost(
+      s.host,
+      turn,
+      turnId,
+      turn.abortController,
+      "egress_record",
+      new Error("disk full"),
+    );
     await s.finish();
 
     await until(() => s.store.getSpan(`${turnId}:turn`)?.outcome !== null);
@@ -168,16 +208,24 @@ describe("approval expiry attribution (#1763)", () => {
     expect(span.outcomeReason).toContain("Stopped by the host");
     expect(span.outcomeReason).not.toBe("user declined");
     expect(span.principalId).toBeNull();
-    expect(s.spanEvents(turnId, "tool-provisions").some((e) => e.eventType === "approval_decision")).toBe(false);
+    expect(
+      s.spanEvents(turnId, "tool-provisions").some((e) => e.eventType === "approval_decision"),
+    ).toBe(false);
 
     const roadblocks = queryGovernanceEvents(s.db, { turnId, kinds: ["roadblock"], limit: 50 });
-    expect(roadblocks.some((r) => (r.payload as { category?: string }).category === "permission_denied")).toBe(false);
+    expect(
+      roadblocks.some((r) => (r.payload as { category?: string }).category === "permission_denied"),
+    ).toBe(false);
   });
 
   test("safety_changed withdrawal records expiry cause rather than user declined", async () => {
     const s = setup();
     const { turnId } = await s.startAndAwaitCard();
-    s.host.coordinator.expireApproval("tool-provisions", "Safety or authority changed before admission.", "safety_changed");
+    s.host.coordinator.expireApproval(
+      "tool-provisions",
+      "Safety or authority changed before admission.",
+      "safety_changed",
+    );
     await s.finish();
 
     await until(() => s.store.getSpan(`${turnId}:turn`)?.outcome !== null);
@@ -186,7 +234,9 @@ describe("approval expiry attribution (#1763)", () => {
     expect(span.outcome).toBe("cancelled");
     expect(span.outcomeReason).toContain("Safety or authority changed");
     expect(span.principalId).toBeNull();
-    const expiredEvents = s.spanEvents(turnId, "tool-provisions").filter((e) => e.eventType === "approval_expired");
+    const expiredEvents = s
+      .spanEvents(turnId, "tool-provisions")
+      .filter((e) => e.eventType === "approval_expired");
     expect(expiredEvents).toHaveLength(1);
     expect(expiredEvents[0]!.payload).toMatchObject({ cause: "safety_changed" });
   });

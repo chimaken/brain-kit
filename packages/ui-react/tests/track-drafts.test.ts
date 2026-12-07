@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { createBrainUiRoot } from "../src/root.ts";
-import { anyStagedTracks, moveTracks, stagedTrackViews, subscribeAllTracks, trackKey, tracksFor } from "../src/lib/draft-tracks.ts";
+import {
+  anyStagedTracks,
+  moveTracks,
+  stagedTrackViews,
+  subscribeAllTracks,
+  trackKey,
+  tracksFor,
+} from "../src/lib/draft-tracks.ts";
 import { draftEntries, draftTitle, trackStateWord } from "../src/lib/drafts.ts";
 import { createDraftStore } from "../src/stores/draft-state.ts";
 import { trackView } from "./track-fixtures.ts";
@@ -12,22 +19,37 @@ const RAFT = "odysseus-raft";
 
 function deferred() {
   let resolve!: (response: Response) => void;
-  const promise = new Promise<Response>((r) => { resolve = r; });
+  const promise = new Promise<Response>((r) => {
+    resolve = r;
+  });
   return { promise, resolve };
 }
 
 /** A root whose track uploads wait until the test answers them. */
 function rootWithUploads() {
   const uploads: Array<ReturnType<typeof deferred>> = [];
-  const root = createBrainUiRoot({ storage: null, request: async (url) => {
-    if (url.endsWith("/track-upload")) { const d = deferred(); uploads.push(d); return d.promise; }
-    return Response.json({});
-  } });
+  const root = createBrainUiRoot({
+    storage: null,
+    request: async (url) => {
+      if (url.endsWith("/track-upload")) {
+        const d = deferred();
+        uploads.push(d);
+        return d.promise;
+      }
+      return Response.json({});
+    },
+  });
   return { root, uploads };
 }
 
-const gpx = (name: string) => new File(['{"type":"LineString","coordinates":[[20.71,38.31],[20.72,38.31]]}'], name, { type: "application/octet-stream" });
-const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); await Bun.sleep(1); };
+const gpx = (name: string) =>
+  new File(['{"type":"LineString","coordinates":[[20.71,38.31],[20.72,38.31]]}'], name, {
+    type: "application/octet-stream",
+  });
+const flush = async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+  await Bun.sleep(1);
+};
 
 describe("the root's track queues, as one", () => {
   test("every add, state change, removal and move is published, and the snapshot holds until one", async () => {
@@ -52,7 +74,9 @@ describe("the root's track queues, as one", () => {
       uploads[0]!.resolve(Response.json({ files: [trackView().file] }));
       await flush();
       expect(calls, "the upload's state changes").toBeGreaterThan(before);
-      expect(stagedTrackViews(root)).toMatchObject([{ key: "draft:d-ithaca", count: 1, failed: 0, pending: 0 }]);
+      expect(stagedTrackViews(root)).toMatchObject([
+        { key: "draft:d-ithaca", count: 1, failed: 0, pending: 0 },
+      ]);
 
       const moved = calls;
       moveTracks(root, "draft:d-ithaca", trackKey(RAFT, "d-ithaca"));
@@ -69,7 +93,9 @@ describe("the root's track queues, as one", () => {
       const after = calls;
       queue.add([gpx("raft.gpx")]);
       expect(calls, "unsubscribed").toBe(after);
-    } finally { root.dispose(); }
+    } finally {
+      root.dispose();
+    }
   });
 
   test("a failed upload and one under way are counted apart", async () => {
@@ -81,8 +107,12 @@ describe("the root's track queues, as one", () => {
       await flush();
       expect(stagedTrackViews(root)).toMatchObject([{ count: 2, failed: 1, pending: 1 }]);
       queue.setOnline(false);
-      expect(stagedTrackViews(root), "waiting for a connection counts as under way").toMatchObject([{ count: 2, failed: 1, pending: 1 }]);
-    } finally { root.dispose(); }
+      expect(stagedTrackViews(root), "waiting for a connection counts as under way").toMatchObject([
+        { count: 2, failed: 1, pending: 1 },
+      ]);
+    } finally {
+      root.dispose();
+    }
   });
 
   test("a composer reopening a queue is no change: its entry keeps its place", async () => {
@@ -100,7 +130,9 @@ describe("the root's track queues, as one", () => {
       expect(stagedTrackViews(root)[0]!.changedAt, "nothing changed").toBe(at);
       queue.add([gpx("day-4.gpx")]);
       expect(stagedTrackViews(root)[0]!.changedAt, "an add is a change").toBeGreaterThan(at);
-    } finally { root.dispose(); }
+    } finally {
+      root.dispose();
+    }
   });
 
   test("rows come only from this root's queues", () => {
@@ -115,7 +147,10 @@ describe("the root's track queues, as one", () => {
       expect(heardB, "another brain is not told").toBe(0);
       const drafts = b.stores.drafts.getState();
       expect(draftEntries(drafts.drafts, stagedTrackViews(b), drafts.originOf)).toEqual([]);
-    } finally { a.dispose(); b.dispose(); }
+    } finally {
+      a.dispose();
+      b.dispose();
+    }
   });
 });
 
@@ -123,9 +158,13 @@ describe("track words", () => {
   test("titles count track files beside images, and text still names the draft", () => {
     expect(draftTitle({ text: "", attachments: [], tracks: 1 })).toBe("Draft with 1 track file");
     expect(draftTitle({ text: "", attachments: [], tracks: 3 })).toBe("Draft with 3 track files");
-    expect(draftTitle({ text: "", attachments: [{}, {}], tracks: 1 })).toBe("Draft with 2 images, 1 track file");
+    expect(draftTitle({ text: "", attachments: [{}, {}], tracks: 1 })).toBe(
+      "Draft with 2 images, 1 track file",
+    );
     expect(draftTitle({ text: "", attachments: [{}, {}] })).toBe("Draft with 2 images");
-    expect(draftTitle({ text: "Compare day 3 and day 4 routes", attachments: [], tracks: 2 })).toBe("Compare day 3 and day 4 routes");
+    expect(draftTitle({ text: "Compare day 3 and day 4 routes", attachments: [], tracks: 2 })).toBe(
+      "Compare day 3 and day 4 routes",
+    );
   });
 
   test("failed wins over uploading, which wins over where they live; never saved", () => {
@@ -136,14 +175,23 @@ describe("track words", () => {
       trackStateWord({ failed: 0, pending: 3 }),
       trackStateWord({ failed: 0, pending: 0 }),
     ];
-    expect(words).toEqual(["1 track failed", "2 tracks failed", "uploading 1 track", "uploading 3 tracks", "tracks in this tab only"]);
+    expect(words).toEqual([
+      "1 track failed",
+      "2 tracks failed",
+      "uploading 1 track",
+      "uploading 3 tracks",
+      "tracks in this tab only",
+    ]);
     for (const w of words) expect(w).not.toMatch(/saved/);
   });
 });
 
 describe("Draft entries with tracks", () => {
-  const tracks = (key: string, changedAt: number, over: Partial<{ count: number; failed: number; pending: number }> = {}) =>
-    ({ key, count: 1, failed: 0, pending: 0, changedAt, ...over });
+  const tracks = (
+    key: string,
+    changedAt: number,
+    over: Partial<{ count: number; failed: number; pending: number }> = {},
+  ) => ({ key, count: 1, failed: 0, pending: 0, changedAt, ...over });
 
   test("a new chat holding only tracks is an entry; its text-holding sibling joins its tracks; sessions' queues are not entries", () => {
     let clock = 1_000;
@@ -153,11 +201,15 @@ describe("Draft entries with tracks", () => {
     s.getState().newChat();
     const trackOnly = s.getState().fresh;
     s.getState().newChat();
-    const entries = draftEntries(s.getState().drafts, [
-      tracks(`draft:${trackOnly}`, 5_000),
-      tracks(`draft:${letter}`, 500, { count: 2, failed: 1 }),
-      tracks(`session:${RAFT}`, 9_000),
-    ], s.getState().originOf);
+    const entries = draftEntries(
+      s.getState().drafts,
+      [
+        tracks(`draft:${trackOnly}`, 5_000),
+        tracks(`draft:${letter}`, 500, { count: 2, failed: 1 }),
+        tracks(`session:${RAFT}`, 9_000),
+      ],
+      s.getState().originOf,
+    );
     expect(entries.map((e) => [e.id, e.draft?.text ?? null, e.tracks?.count ?? 0])).toEqual([
       [trackOnly, null, 1],
       [letter, "Ask about the tide", 2],

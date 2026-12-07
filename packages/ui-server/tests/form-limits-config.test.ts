@@ -19,10 +19,7 @@ test("environment defaults and all three overrides reach host configuration; inv
   });
   const db = createUiDb(":memory:");
   const host = new WsHost({
-    registry: createStaticBackendRegistry(
-      [makeFakeBackend({ id: "fake" })],
-      "fake",
-    ),
+    registry: createStaticBackendRegistry([makeFakeBackend({ id: "fake" })], "fake"),
     catalog: createSessionCatalog(() => db),
     askUserFormLimits: config.askUserFormLimits,
   });

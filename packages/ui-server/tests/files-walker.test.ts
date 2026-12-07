@@ -77,17 +77,23 @@ describe("safeResolve", () => {
     const windowsRoot = "C:\\brain";
     const driveRelative = "C:escape-link/secret.md";
     const resolved = win32.resolve(windowsRoot, driveRelative);
-    const rawCandidates = driveRelative.split("/").reduce<string[]>((candidates, segment) => {
-      candidates.push(win32.join(candidates.at(-1)!, segment));
-      return candidates;
-    }, [windowsRoot]);
+    const rawCandidates = driveRelative.split("/").reduce<string[]>(
+      (candidates, segment) => {
+        candidates.push(win32.join(candidates.at(-1)!, segment));
+        return candidates;
+      },
+      [windowsRoot],
+    );
     const derivedCandidates = win32
       .relative(windowsRoot, resolved)
       .split(win32.sep)
-      .reduce<string[]>((candidates, segment) => {
-        candidates.push(win32.join(candidates.at(-1)!, segment));
-        return candidates;
-      }, [windowsRoot]);
+      .reduce<string[]>(
+        (candidates, segment) => {
+          candidates.push(win32.join(candidates.at(-1)!, segment));
+          return candidates;
+        },
+        [windowsRoot],
+      );
 
     expect(resolved).toBe("C:\\brain\\escape-link\\secret.md");
     expect(rawCandidates.at(-1)).toBe("C:\\brain\\C:escape-link\\secret.md");
@@ -114,7 +120,9 @@ describe("safeResolve", () => {
     }
   });
   test("accepts repo-relative path", async () => {
-    await expect(safeResolve("notes/foo.md", root)).resolves.toBe(join(await realpath(root), "notes/foo.md"));
+    await expect(safeResolve("notes/foo.md", root)).resolves.toBe(
+      join(await realpath(root), "notes/foo.md"),
+    );
   });
   test("accepts empty string (root)", async () => {
     await expect(safeResolve("", root)).resolves.toBe(await realpath(root));
@@ -127,14 +135,28 @@ describe("safeResolve", () => {
     await symlink(join(root, "notes/foo.md"), join(scratch, "foo.md"));
     await symlink(join(root, "notes"), join(scratch, "notes-dir"));
     try {
-      await expect(safeResolve(".brain/scratch/render.pdf", root)).resolves.toBe(join(scratch, "render.pdf"));
-      await expect(safeResolve(".brain/scratch/foo.md", root), "SCRATCH_LINK").rejects.toBeInstanceOf(PathEscapeError);
-      await expect(safeResolve(".brain/scratch/notes-dir/foo.md", root)).rejects.toBeInstanceOf(PathEscapeError);
-      await expect(resolveForRaw(".brain/scratch/foo.md", root)).rejects.toBeInstanceOf(PathEscapeError);
-      expect((await listDirectory(".brain/scratch", root)).map((e) => e.name), "SCRATCH_LISTING").toEqual(["real", "render.pdf"]);
+      await expect(safeResolve(".brain/scratch/render.pdf", root)).resolves.toBe(
+        join(scratch, "render.pdf"),
+      );
+      await expect(
+        safeResolve(".brain/scratch/foo.md", root),
+        "SCRATCH_LINK",
+      ).rejects.toBeInstanceOf(PathEscapeError);
+      await expect(safeResolve(".brain/scratch/notes-dir/foo.md", root)).rejects.toBeInstanceOf(
+        PathEscapeError,
+      );
+      await expect(resolveForRaw(".brain/scratch/foo.md", root)).rejects.toBeInstanceOf(
+        PathEscapeError,
+      );
+      expect(
+        (await listDirectory(".brain/scratch", root)).map((e) => e.name),
+        "SCRATCH_LISTING",
+      ).toEqual(["real", "render.pdf"]);
       // Outside scratch an in-brain link still resolves as before.
       await symlink(join(root, "notes/foo.md"), join(root, "notes/foo-link.md"));
-      await expect(safeResolve("notes/foo-link.md", root)).resolves.toBe(join(await realpath(root), "notes/foo-link.md"));
+      await expect(safeResolve("notes/foo-link.md", root)).resolves.toBe(
+        join(await realpath(root), "notes/foo-link.md"),
+      );
     } finally {
       await rm(join(root, ".brain"), { recursive: true, force: true });
       await rm(join(root, "notes/foo-link.md"), { force: true });
@@ -145,37 +167,58 @@ describe("safeResolve", () => {
   // scratch directory or file for a link in between. The snapshot opens
   // every component without following one, so a swap at that moment fails
   // closed instead of serving the link's target.
-  test.skipIf(process.platform !== "linux")("a scratch file is read through descriptors that never follow a link (#1626)", async () => {
-    const scratch = join(root, ".brain/scratch");
-    await mkdir(join(scratch, "real"), { recursive: true });
-    await writeFile(join(scratch, "real/report.html"), "<p>Ithaca</p>");
-    await symlink(join(root, "notes"), join(scratch, "swapped"));
-    await symlink(join(root, "notes/foo.md"), join(scratch, "swapped.md"));
-    try {
-      expect(new TextDecoder().decode(readAnchoredSnapshot(join(scratch, "real/report.html"), root, "x")!.bytes)).toBe("<p>Ithaca</p>");
-      expect(() => readAnchoredSnapshot(join(scratch, "swapped/foo.md"), root, "x"), "SNAPSHOT_DIR_LINK").toThrow(PathEscapeError);
-      expect(() => readAnchoredSnapshot(join(scratch, "swapped.md"), root, "x"), "SNAPSHOT_FILE_LINK").toThrow(PathEscapeError);
-      // The routes serve the snapshot: whole, ranged and as an HTML preview.
-      const app = createFilesRoutes({ brainRoot: root });
-      const whole = await app.request("/files/content?path=.brain/scratch/real/report.html&raw=1");
-      expect(await whole.text()).toBe("<p>Ithaca</p>");
-      const ranged = await app.request("/files/content?path=.brain/scratch/real/report.html&raw=1", { headers: { Range: "bytes=3-8" } });
-      expect(ranged.status).toBe(206);
-      expect(await ranged.text()).toBe("Ithaca");
-      const preview = await app.request("/files/html?path=.brain/scratch/real/report.html");
-      expect(await preview.text()).toBe("<p>Ithaca</p>");
-      const content = await app.request("/files/content?path=.brain/scratch/real/report.html");
-      expect((await content.json() as { content: string }).content).toBe("<p>Ithaca</p>");
-    } finally {
-      await rm(join(root, ".brain"), { recursive: true, force: true });
-    }
-  });
+  test.skipIf(process.platform !== "linux")(
+    "a scratch file is read through descriptors that never follow a link (#1626)",
+    async () => {
+      const scratch = join(root, ".brain/scratch");
+      await mkdir(join(scratch, "real"), { recursive: true });
+      await writeFile(join(scratch, "real/report.html"), "<p>Ithaca</p>");
+      await symlink(join(root, "notes"), join(scratch, "swapped"));
+      await symlink(join(root, "notes/foo.md"), join(scratch, "swapped.md"));
+      try {
+        expect(
+          new TextDecoder().decode(
+            readAnchoredSnapshot(join(scratch, "real/report.html"), root, "x")!.bytes,
+          ),
+        ).toBe("<p>Ithaca</p>");
+        expect(
+          () => readAnchoredSnapshot(join(scratch, "swapped/foo.md"), root, "x"),
+          "SNAPSHOT_DIR_LINK",
+        ).toThrow(PathEscapeError);
+        expect(
+          () => readAnchoredSnapshot(join(scratch, "swapped.md"), root, "x"),
+          "SNAPSHOT_FILE_LINK",
+        ).toThrow(PathEscapeError);
+        // The routes serve the snapshot: whole, ranged and as an HTML preview.
+        const app = createFilesRoutes({ brainRoot: root });
+        const whole = await app.request(
+          "/files/content?path=.brain/scratch/real/report.html&raw=1",
+        );
+        expect(await whole.text()).toBe("<p>Ithaca</p>");
+        const ranged = await app.request(
+          "/files/content?path=.brain/scratch/real/report.html&raw=1",
+          { headers: { Range: "bytes=3-8" } },
+        );
+        expect(ranged.status).toBe(206);
+        expect(await ranged.text()).toBe("Ithaca");
+        const preview = await app.request("/files/html?path=.brain/scratch/real/report.html");
+        expect(await preview.text()).toBe("<p>Ithaca</p>");
+        const content = await app.request("/files/content?path=.brain/scratch/real/report.html");
+        expect(((await content.json()) as { content: string }).content).toBe("<p>Ithaca</p>");
+      } finally {
+        await rm(join(root, ".brain"), { recursive: true, force: true });
+      }
+    },
+  );
 
   // The agent swaps a file in an area it writes for a link right after the
   // route's last check by path (safeResolve's realpath of the file itself).
   // Served by path, the response would carry the link's target.
-  test.skipIf(process.platform !== "linux").each([".brain/scratch/report.txt", "workspaces/ithaca/report.txt"])(
-    "%s swapped for a link after the checks is never served through it (#1626)", async (rel) => {
+  test
+    .skipIf(process.platform !== "linux")
+    .each([".brain/scratch/report.txt", "workspaces/ithaca/report.txt"])(
+    "%s swapped for a link after the checks is never served through it (#1626)",
+    async (rel) => {
       const outside = await Bun.$`mktemp -d`.text().then((t) => t.trim());
       await writeFile(join(outside, "secret.txt"), "PENELOPE-SECRET");
       const target = join(root, rel);
@@ -188,7 +231,10 @@ describe("safeResolve", () => {
           await writeFile(target, "Ithaca");
           let swapped = false;
           spy.mockImplementation((async (path: string, ...rest: unknown[]) => {
-            const result = await (original as (...args: unknown[]) => Promise<string>)(path, ...rest);
+            const result = await (original as (...args: unknown[]) => Promise<string>)(
+              path,
+              ...rest,
+            );
             if (!swapped && String(path) === target) {
               swapped = true;
               await rm(target);
@@ -198,7 +244,9 @@ describe("safeResolve", () => {
           }) as typeof fsp.realpath);
           const response = await app.request(url);
           expect(swapped, "ROUTE_SWAP_HAPPENED").toBe(true);
-          expect(await response.text(), `ROUTE_SWAP_FOLLOWED ${url}`).not.toContain("PENELOPE-SECRET");
+          expect(await response.text(), `ROUTE_SWAP_FOLLOWED ${url}`).not.toContain(
+            "PENELOPE-SECRET",
+          );
           await rm(target, { force: true });
         }
       } finally {
@@ -206,7 +254,8 @@ describe("safeResolve", () => {
         await rm(outside, { recursive: true, force: true });
         await rm(join(root, rel.split("/")[0]!), { recursive: true, force: true });
       }
-    });
+    },
+  );
 });
 
 describe("listDirectory", () => {
@@ -244,12 +293,7 @@ describe("listDirectory", () => {
   test("excludes build/dependency manifests by name", async () => {
     const fs = await import("node:fs/promises");
     const { join } = await import("node:path");
-    for (const name of [
-      "package.json",
-      "package-lock.json",
-      "bun.lock",
-      "skills-lock.json",
-    ]) {
+    for (const name of ["package.json", "package-lock.json", "bun.lock", "skills-lock.json"]) {
       await fs.writeFile(join(root, name), "{}");
     }
     try {
@@ -261,12 +305,7 @@ describe("listDirectory", () => {
       expect(names).not.toContain("skills-lock.json");
     } finally {
       // Cleanup so subsequent tests aren't affected
-      for (const name of [
-        "package.json",
-        "package-lock.json",
-        "bun.lock",
-        "skills-lock.json",
-      ]) {
+      for (const name of ["package.json", "package-lock.json", "bun.lock", "skills-lock.json"]) {
         await fs.rm(join(root, name), { force: true });
       }
     }
@@ -310,7 +349,10 @@ describe("readFileContent", () => {
   });
 
   test("an uncompressed, all-ASCII PDF is served as binary, not as its source", async () => {
-    await writeFile(join(root, "plain.pdf"), "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n");
+    await writeFile(
+      join(root, "plain.pdf"),
+      "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n",
+    );
     const r = await readFileContent("plain.pdf", root);
     expect(r.kind).toBe("binary");
     expect(r.mime).toBe("application/pdf");
@@ -354,7 +396,7 @@ describe("readFileContent", () => {
     await expect(readFileContent(rel, root)).rejects.toBeInstanceOf(NotFoundError);
 
     const response = await createFilesRoutes({ brainRoot: root }).request(
-      `/files/content?path=${encodeURIComponent(rel)}`
+      `/files/content?path=${encodeURIComponent(rel)}`,
     );
     const body = await response.text();
 
@@ -367,7 +409,7 @@ describe("readFileContent", () => {
     const rel = "x".repeat(256);
 
     const response = await createFilesRoutes({ brainRoot: root }).request(
-      `/files/content?path=${encodeURIComponent(rel)}`
+      `/files/content?path=${encodeURIComponent(rel)}`,
     );
     const body = await response.text();
 
@@ -405,7 +447,7 @@ describe("the brain's scratch area (#310)", () => {
     await writeFile(join(root, ".brain/scratch/trip.pdf"), "%PDF-1.7 scratch");
     try {
       const response = await createFilesRoutes({ brainRoot: root }).request(
-        `/files/content?path=${encodeURIComponent(".brain/scratch/trip.pdf")}&raw=1`
+        `/files/content?path=${encodeURIComponent(".brain/scratch/trip.pdf")}&raw=1`,
       );
       expect(response.status).toBe(200);
       expect(response.headers.get("content-type")).toBe("application/pdf");
@@ -436,11 +478,14 @@ describe("classifyKind by extension", () => {
   test("Dockerfile is text", () => expect(classifyKind("Dockerfile")).toBe("text"));
   test("README is text", () => expect(classifyKind("README")).toBe("text"));
   test("a PDF is binary even when its bytes are plain ASCII", () =>
-    expect(classifyKind("scan.pdf", Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n"))).toBe("binary"));
+    expect(
+      classifyKind("scan.pdf", Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n")),
+    ).toBe("binary"));
   test("the extension is matched whatever its case", () =>
     expect(classifyKind("REPORT.PDF", Buffer.from("%PDF-1.4\n"))).toBe("binary"));
   test("audio and video are binary whatever their bytes", () => {
-    for (const name of ["a.mp3", "a.wav", "a.mp4", "a.webm"]) expect(classifyKind(name, Buffer.from("ascii"))).toBe("binary");
+    for (const name of ["a.mp3", "a.wav", "a.mp4", "a.webm"])
+      expect(classifyKind(name, Buffer.from("ascii"))).toBe("binary");
   });
 });
 
@@ -511,9 +556,7 @@ describe("buildWikilinkMap with internally discovered rejected paths", () => {
   });
 
   test("serves wikilinks for the rest of the repo when a colon-named subtree exists", async () => {
-    const response = await createFilesRoutes({ brainRoot: scanRoot }).request(
-      "/files/wikilinks"
-    );
+    const response = await createFilesRoutes({ brainRoot: scanRoot }).request("/files/wikilinks");
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -526,24 +569,25 @@ describe("buildWikilinkMap with internally discovered rejected paths", () => {
   });
 });
 
-
 test("browsing parses its ignore snapshot despite an unrelated FIFO", async () => {
   const fifo = join(root, "notes/odysseus.pipe");
   const made = Bun.spawnSync(["mkfifo", fifo], { stdout: "pipe", stderr: "pipe" });
   expect(made.exitCode, made.stderr.toString()).toBe(0);
   try {
     const listing = await listDirectory("", root);
-    const names = listing.map(entry => entry.name);
+    const names = listing.map((entry) => entry.name);
     expect(names, "IGNORE_DATA_SNAPSHOT_ONLY").toContain("README.md");
     expect(names).not.toContain("secret");
-  } finally { await rm(fifo, { force: true }); }
+  } finally {
+    await rm(fifo, { force: true });
+  }
 });
-
 
 describe("SVG image classification", () => {
   const source = '<svg xmlns="http://www.w3.org/2000/svg"><title>Odysseus</title></svg>';
   test("UTF-8 SVG remains an image regardless of case or XML text", () => {
-    for (const name of ["crossing.svg", "CROSSING.SVG"]) expect(classifyKind(name, Buffer.from(source))).toBe("binary");
+    for (const name of ["crossing.svg", "CROSSING.SVG"])
+      expect(classifyKind(name, Buffer.from(source))).toBe("binary");
   });
   test("metadata chooses image/svg+xml and keeps source on the existing raw route", async () => {
     await writeFile(join(root, "crossing.svg"), source);
@@ -562,8 +606,8 @@ describe("SVG image classification", () => {
 
 describe("buildWikilinkMap trusts directory entries (#4806)", () => {
   test("only symlinks are stat-ed, and only in-brain symlinked notes are mapped", async () => {
-    const scan = await realpath(await Bun.$`mktemp -d`.text().then(s => s.trim()));
-    const away = await realpath(await Bun.$`mktemp -d`.text().then(s => s.trim()));
+    const scan = await realpath(await Bun.$`mktemp -d`.text().then((s) => s.trim()));
+    const away = await realpath(await Bun.$`mktemp -d`.text().then((s) => s.trim()));
     try {
       await mkdir(join(scan, "voyages/aeaea"), { recursive: true });
       await mkdir(join(scan, "harbor"), { recursive: true });
@@ -579,14 +623,26 @@ describe("buildWikilinkMap trusts directory entries (#4806)", () => {
       await symlink(away, join(scan, "beyond"));
       const original = fsp.stat;
       const stated: string[] = [];
-      const spy = spyOn(fsp, "stat").mockImplementation(((path: Parameters<typeof fsp.stat>[0], ...rest: unknown[]) => {
+      const spy = spyOn(fsp, "stat").mockImplementation(((
+        path: Parameters<typeof fsp.stat>[0],
+        ...rest: unknown[]
+      ) => {
         stated.push(String(path));
         return (original as (...args: unknown[]) => ReturnType<typeof fsp.stat>)(path, ...rest);
       }) as typeof fsp.stat);
       let map: Record<string, string>;
-      try { map = await buildWikilinkMap(scan); } finally { spy.mockRestore(); }
+      try {
+        map = await buildWikilinkMap(scan);
+      } finally {
+        spy.mockRestore();
+      }
       expect(fsp.stat).toBe(original);
-      expect(map).toEqual({ ithaca: "ithaca.md", penelope: "moored/penelope.md", troy: "voyages/troy.md", circe: "voyages/aeaea/circe.md" });
+      expect(map).toEqual({
+        ithaca: "ithaca.md",
+        penelope: "moored/penelope.md",
+        troy: "voyages/troy.md",
+        circe: "voyages/aeaea/circe.md",
+      });
       expect(stated.sort()).toEqual([join(scan, "beyond"), join(scan, "moored")]);
     } finally {
       await rm(scan, { recursive: true, force: true });

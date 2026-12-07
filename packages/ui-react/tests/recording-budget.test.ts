@@ -17,37 +17,93 @@ const stores: RecordingStore[] = [];
 const oldNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 afterEach(() => {
   for (const s of stores.splice(0)) s.dispose();
-  if (oldNavigator) Object.defineProperty(globalThis, "navigator", oldNavigator); else Reflect.deleteProperty(globalThis, "navigator");
+  if (oldNavigator) Object.defineProperty(globalThis, "navigator", oldNavigator);
+  else Reflect.deleteProperty(globalThis, "navigator");
 });
 
 function fixture(free: number) {
   const data = new Map<string, unknown>();
-  const storedChunkBytes = () => [...data].filter(([k]) => k.startsWith("recording:chunk:")).reduce((sum, [, v]) => sum + ((v as { data: Blob }).data.size), 0);
+  const storedChunkBytes = () =>
+    [...data]
+      .filter(([k]) => k.startsWith("recording:chunk:"))
+      .reduce((sum, [, v]) => sum + (v as { data: Blob }).data.size, 0);
   // The device's free space as the estimate reports it, less what was written.
   const device = { free };
   const locks = new Set<string>();
-  Object.defineProperty(globalThis, "navigator", { configurable: true, writable: true, value: {
-    locks: { async request(name: string, _opts: unknown, callback: (lock: unknown) => Promise<unknown>) { if (locks.has(name)) return callback(null); locks.add(name); try { return await callback({ name }); } finally { locks.delete(name); } } },
-    storage: { async estimate() { return { quota: device.free + SAFETY + storedChunkBytes(), usage: storedChunkBytes() }; } },
-  } });
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    writable: true,
+    value: {
+      locks: {
+        async request(name: string, _opts: unknown, callback: (lock: unknown) => Promise<unknown>) {
+          if (locks.has(name)) return callback(null);
+          locks.add(name);
+          try {
+            return await callback({ name });
+          } finally {
+            locks.delete(name);
+          }
+        },
+      },
+      storage: {
+        async estimate() {
+          return { quota: device.free + SAFETY + storedChunkBytes(), usage: storedChunkBytes() };
+        },
+      },
+    },
+  });
   const handle = {
-    async get(k: string) { return data.get(k); },
-    async put(k: string, v: unknown) { data.set(k, v); },
+    async get(k: string) {
+      return data.get(k);
+    },
+    async put(k: string, v: unknown) {
+      data.set(k, v);
+    },
     async write(cs: Array<{ delete?: string; put?: string; value?: unknown }>) {
       for (const c of cs) {
         if (c.delete) data.delete(c.delete);
-        else { data.set(c.put!, c.value); if (c.put!.startsWith("recording:chunk:")) device.free -= (c.value as { data: Blob }).data.size; }
+        else {
+          data.set(c.put!, c.value);
+          if (c.put!.startsWith("recording:chunk:"))
+            device.free -= (c.value as { data: Blob }).data.size;
+        }
       }
     },
-    async list(prefix: string) { return [...data].filter(([k]) => k.startsWith(prefix)).map(([key, value]) => ({ key, value })); },
+    async list(prefix: string) {
+      return [...data]
+        .filter(([k]) => k.startsWith(prefix))
+        .map(([key, value]) => ({ key, value }));
+    },
   };
   let sizesCalls = 0;
   const partitions = {
-    open: () => handle, writerGeneration: () => "initial", subscribeSignOut: () => () => {},
-    async sizes(prefix = "") { sizesCalls++; return [{ partition: ACCOUNT, bytes: [...data].filter(([k]) => k.startsWith(prefix)).reduce((sum, [, v]) => sum + ((v as { data?: Blob }).data?.size ?? 0), 0), records: 0 }]; },
+    open: () => handle,
+    writerGeneration: () => "initial",
+    subscribeSignOut: () => () => {},
+    async sizes(prefix = "") {
+      sizesCalls++;
+      return [
+        {
+          partition: ACCOUNT,
+          bytes: [...data]
+            .filter(([k]) => k.startsWith(prefix))
+            .reduce((sum, [, v]) => sum + ((v as { data?: Blob }).data?.size ?? 0), 0),
+          records: 0,
+        },
+      ];
+    },
   } as unknown as LocalPartitions;
-  const connection = createStore(() => ({ accountKey: "odysseus", wsStatus: "disconnected", vpnStatus: "checking" }));
-  const root = { apiBase: () => "/api", stores: { connection }, authLock: { epoch: () => 0, state: createStore(() => ({ phase: "active" })) }, request: async () => new Response("{}", { status: 404 }) } as unknown as BrainUiServices;
+  const connection = createStore(() => ({
+    accountKey: "odysseus",
+    wsStatus: "disconnected",
+    vpnStatus: "checking",
+  }));
+  const root = {
+    apiBase: () => "/api",
+    stores: { connection },
+    authLock: { epoch: () => 0, state: createStore(() => ({ phase: "active" })) },
+    request: async () => new Response("{}", { status: 404 }),
+  } as unknown as BrainUiServices;
   const store = createRecordingStore({ root, partitions, heldAccountKey: () => "odysseus" });
   stores.push(store);
   const stops: LocalCaptureStopReason[] = [];
@@ -56,14 +112,30 @@ function fixture(free: number) {
 }
 
 /** Drives the capture sink with `count` one-second chunks of `size` bytes; returns the index of a refused chunk. */
-async function record(f: ReturnType<typeof fixture>, count: number, size: number, between?: (index: number) => void): Promise<number | null> {
+async function record(
+  f: ReturnType<typeof fixture>,
+  count: number,
+  size: number,
+  between?: (index: number) => void,
+): Promise<number | null> {
   const sink = f.store.sink();
-  await sink.begin?.({ mimeType: "audio/webm;codecs=opus", stop: async (reason) => { f.stops.push(reason); return reason; } });
+  await sink.begin?.({
+    mimeType: "audio/webm;codecs=opus",
+    stop: async (reason) => {
+      f.stops.push(reason);
+      return reason;
+    },
+  });
   let refused: number | null = null;
   for (let index = 0; index < count; index++) {
     between?.(index);
     try {
-      await sink.chunk({ index, data: new Blob([new Uint8Array(size)]), startMs: index * 1000, endMs: (index + 1) * 1000 });
+      await sink.chunk({
+        index,
+        data: new Blob([new Uint8Array(size)]),
+        startMs: index * 1000,
+        endMs: (index + 1) * 1000,
+      });
     } catch (error) {
       expect(String(error)).toContain("Recording storage is full");
       refused = index;
@@ -93,7 +165,11 @@ describe("the recording budget", () => {
   test("close to running out the budget is read again, and space freed meanwhile lets the recording go on", async () => {
     const f = fixture(730_000);
     // Another app frees 2 MB once the second chunk is written.
-    expect(await record(f, 20, 100_000, (index) => { if (index === 2) f.device.free += 2_000_000; })).toBeNull();
+    expect(
+      await record(f, 20, 100_000, (index) => {
+        if (index === 2) f.device.free += 2_000_000;
+      }),
+    ).toBeNull();
     expect(f.stops).toEqual([]);
     expect(f.kept()).toBe(20);
     expect(f.sizesCalls()).toBeGreaterThan(1);

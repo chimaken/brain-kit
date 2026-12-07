@@ -45,10 +45,21 @@ import { ActivityPage } from "../../src/components/activity/activity-page.js";
 import { GraphPage } from "../../src/components/graph/graph-page.js";
 import { useUIStore } from "../../src/stores/ui-store.js";
 import { OWNED, edgeOwners } from "./hit-reach.js";
-import { DESKTOP, PALETTE_ROWS, TARGET_PALETTE_LABELS, allowed, startsAt, wideAt, type Start, type TargetName } from "./navigation-reach-matrix.js";
+import {
+  DESKTOP,
+  PALETTE_ROWS,
+  TARGET_PALETTE_LABELS,
+  allowed,
+  startsAt,
+  wideAt,
+  type Start,
+  type TargetName,
+} from "./navigation-reach-matrix.js";
 
 declare module "vitest" {
-  interface ProvidedContext { railPointer: "fine" | "coarse" | "mixed"; }
+  interface ProvidedContext {
+    railPointer: "fine" | "coarse" | "mixed";
+  }
 }
 
 class FixtureSocket {
@@ -58,11 +69,20 @@ class FixtureSocket {
   onclose = null;
   onerror = null;
   send() {}
-  close() { this.readyState = 3; }
+  close() {
+    this.readyState = 3;
+  }
 }
 
 const T0 = Date.UTC(2026, 6, 12, 9, 41);
-const SESSIONS = [{ id: "odysseus-B", title: "Raft supplies for Ogygia", createdAt: T0 - 3_600_000, lastActiveAt: T0 - 3_600_000 }];
+const SESSIONS = [
+  {
+    id: "odysseus-B",
+    title: "Raft supplies for Ogygia",
+    createdAt: T0 - 3_600_000,
+    lastActiveAt: T0 - 3_600_000,
+  },
+];
 
 /** Every request the shell makes, answered offline; one scene's writes are recorded. */
 function fixtureRequest(writes: string[]) {
@@ -88,7 +108,14 @@ function Shell() {
 }
 
 /** One test's mounted shell. Nothing about it lives at module scope. */
-type Scene = { ui: BrainUiRoot; host: HTMLDivElement; writes: string[]; signal: AbortSignal; width: number; dispose: () => void };
+type Scene = {
+  ui: BrainUiRoot;
+  host: HTMLDivElement;
+  writes: string[];
+  signal: AbortSignal;
+  width: number;
+  dispose: () => void;
+};
 
 let styles: HTMLStyleElement | undefined;
 let viewport: { width: number; height: number };
@@ -121,7 +148,9 @@ function pointer(): "fine" | "coarse" | "mixed" {
   const mode = inject("railPointer");
   expect(matchMedia("(any-pointer: coarse)").matches, "coarse media premise").toBe(mode !== "fine");
   expect(matchMedia("(any-pointer: fine)").matches, "fine media premise").toBe(mode !== "coarse");
-  expect(matchMedia("(prefers-reduced-motion: reduce)").matches, "reduced motion premise").toBe(true);
+  expect(matchMedia("(prefers-reduced-motion: reduce)").matches, "reduced motion premise").toBe(
+    true,
+  );
   return mode;
 }
 
@@ -137,7 +166,11 @@ const settle = async (s: Scene, n = 3) => {
 const rect = (el: Element) => el.getBoundingClientRect();
 
 /** Mounts the shell for one test. The test's own end unmounts it. */
-async function mount(ctx: TestContext, start: Start, opts: { width: number; height?: number; theme?: "dark" | "light"; connected?: boolean }): Promise<Scene> {
+async function mount(
+  ctx: TestContext,
+  start: Start,
+  opts: { width: number; height?: number; theme?: "dark" | "light"; connected?: boolean },
+): Promise<Scene> {
   const { width } = opts;
   const height = opts.height ?? 760;
   ctx.signal.throwIfAborted();
@@ -173,7 +206,11 @@ async function mount(ctx: TestContext, start: Start, opts: { width: number; heig
   if (start !== "empty") {
     const chat = ui.stores.chat.getState();
     for (let i = 0; i < 12; i++) {
-      chat.addUserMessage(null, `Day ${i + 1} out of Troy: which supplies are still missing for the raft?`, "typed");
+      chat.addUserMessage(
+        null,
+        `Day ${i + 1} out of Troy: which supplies are still missing for the raft?`,
+        "typed",
+      );
       chat.startAssistantMessage(null);
       chat.appendText(null, "Timber and rope are packed; Calypso still owes the sailcloth.");
       chat.finishAssistantMessage(null);
@@ -185,7 +222,13 @@ async function mount(ctx: TestContext, start: Start, opts: { width: number; heig
   if (start === "graph") state.setActiveView("graph");
   if (start === "files") state.openPanel("files");
   if (start === "settings") state.openPanel("settings");
-  flushSync(() => renderer.render(<BrainUiProvider root={ui}><Shell /></BrainUiProvider>));
+  flushSync(() =>
+    renderer.render(
+      <BrainUiProvider root={ui}>
+        <Shell />
+      </BrainUiProvider>,
+    ),
+  );
   await document.fonts.ready;
   await settle(s, 6);
   // ChatPage's socket lease starts the fixture socket, which never opens;
@@ -197,12 +240,22 @@ async function mount(ctx: TestContext, start: Start, opts: { width: number; heig
 
 /** A visible control by accessible name (or its text), or null. */
 function find(s: Scene, name: string | RegExp, role?: string): HTMLElement | null {
-  const all = [...s.host.querySelectorAll<HTMLElement>(role ? `[role="${role}"]` : 'button, [role="button"], [role="tab"], [role="option"]')];
-  return all.find((el) => {
-    const label = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim();
-    const r = rect(el);
-    return (typeof name === "string" ? label === name : name.test(label)) && r.width > 0 && r.height > 0;
-  }) ?? null;
+  const all = [
+    ...s.host.querySelectorAll<HTMLElement>(
+      role ? `[role="${role}"]` : 'button, [role="button"], [role="tab"], [role="option"]',
+    ),
+  ];
+  return (
+    all.find((el) => {
+      const label = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim();
+      const r = rect(el);
+      return (
+        (typeof name === "string" ? label === name : name.test(label)) &&
+        r.width > 0 &&
+        r.height > 0
+      );
+    }) ?? null
+  );
 }
 
 /**
@@ -210,11 +263,16 @@ function find(s: Scene, name: string | RegExp, role?: string): HTMLElement | nul
  * around it, or the exit of something over it. A press is only aimed at a
  * control at rest (#992).
  */
-const moving = (el: Element) => document.getAnimations().some((a) => {
-  const target = (a.effect as KeyframeEffect | null)?.target;
-  return a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity
-    && !!target && (target.contains(el) || el.contains(target));
-});
+const moving = (el: Element) =>
+  document.getAnimations().some((a) => {
+    const target = (a.effect as KeyframeEffect | null)?.target;
+    return (
+      a.playState === "running" &&
+      a.effect?.getComputedTiming().endTime !== Infinity &&
+      !!target &&
+      (target.contains(el) || el.contains(target))
+    );
+  });
 
 /**
  * One native press inside the control's box, checked to land on it first,
@@ -240,7 +298,10 @@ async function press(s: Scene, el: HTMLElement, mode: string) {
   }
   const point = { x: r.left + Math.min(6, r.width / 4), y: r.top + r.height / 2 };
   const hit = document.elementFromPoint(point.x, point.y);
-  expect(el.contains(hit), `nothing covers ${name} at ${point.x},${point.y}: ${hit?.outerHTML.slice(0, 120)}`).toBe(true);
+  expect(
+    el.contains(hit),
+    `nothing covers ${name} at ${point.x},${point.y}: ${hit?.outerHTML.slice(0, 120)}`,
+  ).toBe(true);
   s.signal.throwIfAborted();
   if (mode === "fine") await commands.overlayMouse(point);
   else await commands.rankTap(point);
@@ -248,7 +309,15 @@ async function press(s: Scene, el: HTMLElement, mode: string) {
 
 const ui$ = (s: Scene) => s.ui.stores.ui.getState();
 const chat$ = (s: Scene) => s.ui.stores.chat.getState();
-const PANELS = ["sessionPanelOpen", "syncPanelOpen", "whatsupPanelOpen", "searchPanelOpen", "addPanelOpen", "filePanelOpen", "settingsPanelOpen"] as const;
+const PANELS = [
+  "sessionPanelOpen",
+  "syncPanelOpen",
+  "whatsupPanelOpen",
+  "searchPanelOpen",
+  "addPanelOpen",
+  "filePanelOpen",
+  "settingsPanelOpen",
+] as const;
 const onlyPanel = (s: Scene, key: string) => {
   const state = ui$(s) as unknown as Record<string, unknown>;
   return PANELS.every((k) => state[k] === (k === key));
@@ -259,14 +328,31 @@ const pane = (s: Scene) => s.host.querySelector<HTMLElement>("section[data-sessi
 function onScreen(el: Element | null | undefined) {
   if (!el) return false;
   const r = rect(el);
-  if (r.width === 0 || r.height === 0 || r.left < -0.5 || r.right > innerWidth + 0.5 || r.bottom <= 0 || r.top >= innerHeight) return false;
-  const hit = document.elementFromPoint((r.left + r.right) / 2, Math.max(r.top, 0) + Math.min(r.height / 2, 24));
+  if (
+    r.width === 0 ||
+    r.height === 0 ||
+    r.left < -0.5 ||
+    r.right > innerWidth + 0.5 ||
+    r.bottom <= 0 ||
+    r.top >= innerHeight
+  )
+    return false;
+  const hit = document.elementFromPoint(
+    (r.left + r.right) / 2,
+    Math.max(r.top, 0) + Math.min(r.height / 2, 24),
+  );
   return hit !== null && el.contains(hit);
 }
 /** A panel titled `title` is drawn: a pane named for it, or a drawer whose heading is it. */
 function panelShown(s: Scene, title: string) {
-  const named = [...s.host.querySelectorAll<HTMLElement>(`section[aria-label="${title}"], [role="dialog"][aria-label="${title}"]`)];
-  const drawers = [...s.host.querySelectorAll<HTMLElement>("h2")].filter((h) => h.textContent === title).map((h) => h.parentElement!.parentElement!);
+  const named = [
+    ...s.host.querySelectorAll<HTMLElement>(
+      `section[aria-label="${title}"], [role="dialog"][aria-label="${title}"]`,
+    ),
+  ];
+  const drawers = [...s.host.querySelectorAll<HTMLElement>("h2")]
+    .filter((h) => h.textContent === title)
+    .map((h) => h.parentElement!.parentElement!);
   return [...named, ...drawers].some(onScreen);
 }
 /**
@@ -276,19 +362,26 @@ function panelShown(s: Scene, title: string) {
  */
 const SURFACE: Record<string, (s: Scene) => boolean> = {
   Chat: (s) => onScreen(s.host.querySelector("textarea[data-composer]")),
-  Sessions: (s) => wideAt(s.width) ? onScreen(pane(s)) : panelShown(s, "Sessions"),
+  Sessions: (s) => (wideAt(s.width) ? onScreen(pane(s)) : panelShown(s, "Sessions")),
   Actions: (s) => onScreen(s.host.querySelector('[aria-label="Actions queue"]')),
   Files: (s) => panelShown(s, "Files"),
   Settings: (s) => panelShown(s, "Settings"),
   // Its mode tabs below the laptop width, its controls column from it.
-  Graph: (s) => onScreen(s.host.querySelector('[aria-label="Graph modes"], [aria-label="Graph controls"]')),
-  "New chat": (s) => onScreen(s.host.querySelector("textarea[data-composer]")) && !s.host.querySelector(".chat-message-body"),
+  Graph: (s) =>
+    onScreen(s.host.querySelector('[aria-label="Graph modes"], [aria-label="Graph controls"]')),
+  "New chat": (s) =>
+    onScreen(s.host.querySelector("textarea[data-composer]")) &&
+    !s.host.querySelector(".chat-message-body"),
   Search: (s) => panelShown(s, "Search"),
   "Add a note": (s) => panelShown(s, "Add to brain"),
   "Daily briefing": (s) => panelShown(s, "Whatsup"),
   Sync: (s) => panelShown(s, "Brain Sync"),
   // The answer's own question, drawn in the transcript.
-  Stats: (s) => [...s.host.querySelectorAll<HTMLElement>("p, span, div")].some((el) => el.childElementCount === 0 && el.textContent?.trim() === "Stats" && rect(el).width > 0),
+  Stats: (s) =>
+    [...s.host.querySelectorAll<HTMLElement>("p, span, div")].some(
+      (el) =>
+        el.childElementCount === 0 && el.textContent?.trim() === "Stats" && rect(el).width > 0,
+    ),
   "Open a session": (s) => onScreen(s.host.querySelector("textarea[data-composer]")),
 };
 
@@ -309,18 +402,44 @@ function effect(s: Scene) {
 
 /** A step: the control to press next, or null while it is not on screen. */
 type Step = { name: string; find: (s: Scene) => HTMLElement | null };
-const tab = (name: string): Step => ({ name: `${name} tab`, find: (s) => find(s, new RegExp(`^${name}`), "tab") });
-const act = (name: string): Step => ({ name, find: (s) => s.host.querySelector<HTMLElement>(`[role="toolbar"][aria-label="Acts"] button[aria-label^="${name}"]`) });
+const tab = (name: string): Step => ({
+  name: `${name} tab`,
+  find: (s) => find(s, new RegExp(`^${name}`), "tab"),
+});
+const act = (name: string): Step => ({
+  name,
+  find: (s) =>
+    s.host.querySelector<HTMLElement>(
+      `[role="toolbar"][aria-label="Acts"] button[aria-label^="${name}"]`,
+    ),
+});
 /** The rail's palette button, named `All commands` by its text or (collapsed) its label. */
 const allCommands: Step = {
   name: "All commands",
-  find: (s) => [...s.host.querySelectorAll<HTMLElement>('button[aria-keyshortcuts="Meta+K"]')]
-    .find((el) => rect(el).width > 0 && (el.getAttribute("aria-label") ?? el.textContent ?? "").replace("⌘K", "").trim() === "All commands") ?? null,
+  find: (s) =>
+    [...s.host.querySelectorAll<HTMLElement>('button[aria-keyshortcuts="Meta+K"]')].find(
+      (el) =>
+        rect(el).width > 0 &&
+        (el.getAttribute("aria-label") ?? el.textContent ?? "").replace("⌘K", "").trim() ===
+          "All commands",
+    ) ?? null,
 };
-const option = (name: string): Step => ({ name: `palette ${name}`, find: (s) => find(s, new RegExp(`^${name}`), "option") });
+const option = (name: string): Step => ({
+  name: `palette ${name}`,
+  find: (s) => find(s, new RegExp(`^${name}`), "option"),
+});
 const palette = (name: string) => [allCommands, option(name)];
-const button = (name: string | RegExp): Step => ({ name: String(name), find: (s) => find(s, name, "button") ?? find(s, name) });
-const session: Step = { name: "Raft supplies for Ogygia", find: (s) => s.host.querySelector<HTMLElement>('[data-session="odysseus-B"] [data-session-main] [role="button"]') };
+const button = (name: string | RegExp): Step => ({
+  name: String(name),
+  find: (s) => find(s, name, "button") ?? find(s, name),
+});
+const session: Step = {
+  name: "Raft supplies for Ogygia",
+  find: (s) =>
+    s.host.querySelector<HTMLElement>(
+      '[data-session="odysseus-B"] [data-session-main] [role="button"]',
+    ),
+};
 
 /**
  * What each target is (its effect), and the path the desktop takes to it
@@ -328,64 +447,149 @@ const session: Step = { name: "Raft supplies for Ogygia", find: (s) => s.host.qu
  * root's state and the focus; it is the target's actual effect, not where
  * the press landed.
  */
-type Target = { reached: (s: Scene) => boolean; path: (start: Start, width: number) => Step[]; palette: string | null };
+type Target = {
+  reached: (s: Scene) => boolean;
+  path: (start: Start, width: number) => Step[];
+  palette: string | null;
+};
 const targets: Record<TargetName, Target> = {
-  Chat: { reached: (s) => ui$(s).activeView === "chat" && onlyPanel(s, "none"), path: () => [tab("Chat")], palette: TARGET_PALETTE_LABELS.Chat },
+  Chat: {
+    reached: (s) => ui$(s).activeView === "chat" && onlyPanel(s, "none"),
+    path: () => [tab("Chat")],
+    palette: TARGET_PALETTE_LABELS.Chat,
+  },
   Sessions: {
     // From 1280 Sessions is the pane: Chat stays the view and focus moves into it (D52 §2).
-    reached: (s) => wideAt(s.width) ? ui$(s).activeView === "chat" && onlyPanel(s, "none") && (pane(s)?.contains(document.activeElement) ?? false) : onlyPanel(s, "sessionPanelOpen"),
-    path: () => [tab("Sessions")], palette: TARGET_PALETTE_LABELS.Sessions,
+    reached: (s) =>
+      wideAt(s.width)
+        ? ui$(s).activeView === "chat" &&
+          onlyPanel(s, "none") &&
+          (pane(s)?.contains(document.activeElement) ?? false)
+        : onlyPanel(s, "sessionPanelOpen"),
+    path: () => [tab("Sessions")],
+    palette: TARGET_PALETTE_LABELS.Sessions,
   },
-  Actions: { reached: (s) => ui$(s).activeView === "activity" && onlyPanel(s, "none"), path: () => [tab("Actions")], palette: TARGET_PALETTE_LABELS.Actions },
-  Files: { reached: (s) => onlyPanel(s, "filePanelOpen"), path: () => [tab("Files")], palette: TARGET_PALETTE_LABELS.Files },
-  Settings: { reached: (s) => onlyPanel(s, "settingsPanelOpen"), path: () => [tab("Settings")], palette: TARGET_PALETTE_LABELS.Settings },
-  Graph: { reached: (s) => ui$(s).activeView === "graph" && onlyPanel(s, "none"), path: () => palette("Graph"), palette: TARGET_PALETTE_LABELS.Graph },
+  Actions: {
+    reached: (s) => ui$(s).activeView === "activity" && onlyPanel(s, "none"),
+    path: () => [tab("Actions")],
+    palette: TARGET_PALETTE_LABELS.Actions,
+  },
+  Files: {
+    reached: (s) => onlyPanel(s, "filePanelOpen"),
+    path: () => [tab("Files")],
+    palette: TARGET_PALETTE_LABELS.Files,
+  },
+  Settings: {
+    reached: (s) => onlyPanel(s, "settingsPanelOpen"),
+    path: () => [tab("Settings")],
+    palette: TARGET_PALETTE_LABELS.Settings,
+  },
+  Graph: {
+    reached: (s) => ui$(s).activeView === "graph" && onlyPanel(s, "none"),
+    path: () => palette("Graph"),
+    palette: TARGET_PALETTE_LABELS.Graph,
+  },
   "New chat": {
-    reached: (s) => ui$(s).activeView === "chat" && chat$(s).draft === null && chat$(s).activeSessionId === null && onlyPanel(s, "none"),
-    path: (start, width) => wideAt(width)
-      ? (start === "empty" ? [] : start === "occupied" ? [button("New conversation")] : [tab("Sessions"), button("New conversation")])
-      : (start === "empty" ? [] : start === "occupied" ? [button("New chat")] : start === "sessions" ? [button("New conversation")] : [tab("Chat"), button("New chat")]),
+    reached: (s) =>
+      ui$(s).activeView === "chat" &&
+      chat$(s).draft === null &&
+      chat$(s).activeSessionId === null &&
+      onlyPanel(s, "none"),
+    path: (start, width) =>
+      wideAt(width)
+        ? start === "empty"
+          ? []
+          : start === "occupied"
+            ? [button("New conversation")]
+            : [tab("Sessions"), button("New conversation")]
+        : start === "empty"
+          ? []
+          : start === "occupied"
+            ? [button("New chat")]
+            : start === "sessions"
+              ? [button("New conversation")]
+              : [tab("Chat"), button("New chat")],
     palette: TARGET_PALETTE_LABELS["New chat"],
   },
-  Search: { reached: (s) => ui$(s).searchPanelOpen, path: () => [act("Search the brain")], palette: TARGET_PALETTE_LABELS.Search },
-  "Add a note": { reached: (s) => ui$(s).addPanelOpen, path: () => [act("Add a note")], palette: TARGET_PALETTE_LABELS["Add a note"] },
+  Search: {
+    reached: (s) => ui$(s).searchPanelOpen,
+    path: () => [act("Search the brain")],
+    palette: TARGET_PALETTE_LABELS.Search,
+  },
+  "Add a note": {
+    reached: (s) => ui$(s).addPanelOpen,
+    path: () => [act("Add a note")],
+    palette: TARGET_PALETTE_LABELS["Add a note"],
+  },
   "Daily briefing": {
     reached: (s) => ui$(s).whatsupPanelOpen,
     // Expanded rail: a row of its own. Collapsed: the empty chat's chip, else All commands.
-    path: (start, width) => width >= 900 ? [act("Daily briefing")] : start === "empty" ? [button(/^What's new\?/)] : palette("Daily briefing"),
+    path: (start, width) =>
+      width >= 900
+        ? [act("Daily briefing")]
+        : start === "empty"
+          ? [button(/^What's new\?/)]
+          : palette("Daily briefing"),
     palette: TARGET_PALETTE_LABELS["Daily briefing"],
   },
-  Sync: { reached: (s) => ui$(s).syncPanelOpen, path: () => palette("Sync the brain"), palette: TARGET_PALETTE_LABELS.Sync },
-  Stats: { reached: (s) => (chat$(s).draft?.messages ?? []).some((m) => m.role === "user" && m.content === "Stats"), path: () => palette("Brain statistics"), palette: TARGET_PALETTE_LABELS.Stats },
+  Sync: {
+    reached: (s) => ui$(s).syncPanelOpen,
+    path: () => palette("Sync the brain"),
+    palette: TARGET_PALETTE_LABELS.Sync,
+  },
+  Stats: {
+    reached: (s) =>
+      (chat$(s).draft?.messages ?? []).some((m) => m.role === "user" && m.content === "Stats"),
+    path: () => palette("Brain statistics"),
+    palette: TARGET_PALETTE_LABELS.Stats,
+  },
   "Open a session": {
     reached: (s) => chat$(s).activeSessionId === "odysseus-B" && ui$(s).activeView === "chat",
-    path: (start, width) => wideAt(width)
-      ? (["empty", "occupied"].includes(start) ? [session] : [tab("Sessions"), session])
-      : start === "sessions" ? [session] : [tab("Sessions"), session],
+    path: (start, width) =>
+      wideAt(width)
+        ? ["empty", "occupied"].includes(start)
+          ? [session]
+          : [tab("Sessions"), session]
+        : start === "sessions"
+          ? [session]
+          : [tab("Sessions"), session],
     palette: TARGET_PALETTE_LABELS["Open a session"],
   },
 };
 
 /** The palette's rows, as the mounted palette lists them, without printed keys. */
 function paletteRows(s: Scene): string[] {
-  return [...s.host.querySelectorAll<HTMLElement>('[role="dialog"][aria-label="Command palette"] [role="option"]')]
-    .map((o) => (o.textContent ?? "").replace(/⏎/g, "").replace(/⌘\d$/, "").replace(/(spends|sync|a turn is running|needs the host)+$/g, "").trim());
+  return [
+    ...s.host.querySelectorAll<HTMLElement>(
+      '[role="dialog"][aria-label="Command palette"] [role="option"]',
+    ),
+  ].map((o) =>
+    (o.textContent ?? "")
+      .replace(/⏎/g, "")
+      .replace(/⌘\d$/, "")
+      .replace(/(spends|sync|a turn is running|needs the host)+$/g, "")
+      .trim(),
+  );
 }
 
 /** The cells' themes alternate by start, so each width is drawn in both. */
-const themeOf = (start: Start): "dark" | "light" => (["empty", "sessions", "graph", "settings"].includes(start) ? "dark" : "light");
+const themeOf = (start: Start): "dark" | "light" =>
+  ["empty", "sessions", "graph", "settings"].includes(start) ? "dark" : "light";
 
 /** Takes `steps` from the scene's start, each aimed at a control on screen and at rest. */
 async function walk(s: Scene, steps: Step[], mode: string, toward: string) {
   for (const step of steps) {
     let el: HTMLElement | null = null;
-    await expect.poll(() => (el = step.find(s)) !== null && !moving(el),
-      { interval: 16, message: `${step.name} on screen and at rest, toward ${toward}` }).toBe(true);
+    await expect
+      .poll(() => (el = step.find(s)) !== null && !moving(el), {
+        interval: 16,
+        message: `${step.name} on screen and at rest, toward ${toward}`,
+      })
+      .toBe(true);
     await press(s, el!, mode);
     await settle(s);
   }
 }
-
 
 /**
  * The palette's one conditional row: Continue on another backend (#61), shown
@@ -395,15 +599,30 @@ async function walk(s: Scene, steps: Step[], mode: string, toward: string) {
  * Sessions drawer below 1280 and the pane from 1280; both it and the palette
  * row open the same review for the same session.
  */
-const ITHACA = { id: "odysseus-ithaca", title: "The way home to Ithaca", createdAt: T0, lastActiveAt: T0, totalCostUsd: 0, numTurns: 1, backendId: "claude" };
+const ITHACA = {
+  id: "odysseus-ithaca",
+  title: "The way home to Ithaca",
+  createdAt: T0,
+  lastActiveAt: T0,
+  totalCostUsd: 0,
+  numTurns: 1,
+  backendId: "claude",
+};
 const HANDOFF = "Continue on another backend";
-async function mountHandoff(ctx: TestContext, width: number, theme: "dark" | "light"): Promise<Scene> {
+async function mountHandoff(
+  ctx: TestContext,
+  width: number,
+  theme: "dark" | "light",
+): Promise<Scene> {
   const providers = [
     { id: "claude", label: "Claude Opus", backendId: "claude" },
     { id: "ithaca-proxy", label: "Ithaca proxy · gpt-5.5", backendId: "pi" },
   ];
   const backends = {
-    claude: { id: "claude", capabilities: { concurrentSessions: true, followUp: false, autonomous: true } },
+    claude: {
+      id: "claude",
+      capabilities: { concurrentSessions: true, followUp: false, autonomous: true },
+    },
     pi: { id: "pi", capabilities: { concurrentSessions: true, followUp: true, autonomous: false } },
   };
   const height = 760;
@@ -443,16 +662,32 @@ async function mountHandoff(ctx: TestContext, width: number, theme: "dark" | "li
   const s: Scene = { ui, host, writes, signal: ctx.signal, width, dispose };
   ctx.onTestFinished(dispose);
   ui.stores.ui.getState().setTheme(theme);
-  const roster = { available: providers as never, unavailable: [] as never, backends, pinnedId: "claude", loaded: true };
+  const roster = {
+    available: providers as never,
+    unavailable: [] as never,
+    backends,
+    pinnedId: "claude",
+    loaded: true,
+  };
   ui.stores.provider.setState(roster);
   const chat = ui.stores.chat.getState();
   chat.setActiveSession(ITHACA.id);
   chat.setSessionBackend(ITHACA.id, "claude");
-  chat.addUserMessage(ITHACA.id, "Plan the return to Ithaca; the notes are in plans/ithaca.md.", "typed");
+  chat.addUserMessage(
+    ITHACA.id,
+    "Plan the return to Ithaca; the notes are in plans/ithaca.md.",
+    "typed",
+  );
   chat.startAssistantMessage(ITHACA.id);
   chat.appendText(ITHACA.id, "Sail past the Sirens, then keep clear of Scylla.");
   chat.finishAssistantMessage(ITHACA.id);
-  flushSync(() => renderer.render(<BrainUiProvider root={ui}><Shell /></BrainUiProvider>));
+  flushSync(() =>
+    renderer.render(
+      <BrainUiProvider root={ui}>
+        <Shell />
+      </BrainUiProvider>,
+    ),
+  );
   await document.fonts.ready;
   await settle(s, 6);
   ui.stores.connection.setState({ wsStatus: "connected" } as never);
@@ -463,5 +698,31 @@ async function mountHandoff(ctx: TestContext, width: number, theme: "dark" | "li
 /** The review the handoff opens, for which session. */
 const handoffOpen = (s: Scene) => s.ui.stores.handoff.getState().sheet?.sourceSessionId ?? null;
 
-export { DESKTOP, PALETTE_ROWS, SURFACE, allowed, allCommands, button, effect, find, handoffOpen, HANDOFF, ITHACA, mount, mountHandoff, palette, paletteRows, pointer, rect, settle, startsAt, tab, targets, themeOf, ui$, walk, wideAt };
+export {
+  DESKTOP,
+  PALETTE_ROWS,
+  SURFACE,
+  allowed,
+  allCommands,
+  button,
+  effect,
+  find,
+  handoffOpen,
+  HANDOFF,
+  ITHACA,
+  mount,
+  mountHandoff,
+  palette,
+  paletteRows,
+  pointer,
+  rect,
+  settle,
+  startsAt,
+  tab,
+  targets,
+  themeOf,
+  ui$,
+  walk,
+  wideAt,
+};
 export type { Start, Step };

@@ -23,7 +23,12 @@ import type { AsrClient, VoiceSessionResponse } from "@schlessera/brain-ui-sdk/c
 import { BrainUiProvider } from "../../src/root-context.js";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
 import { ChatPage } from "../../src/components/chat/chat-page.js";
-import { detectLocalCaptureSupport, startLocalCapture, type LocalCaptureChunk, type LocalCaptureSink } from "../../src/voice/local-capture.js";
+import {
+  detectLocalCaptureSupport,
+  startLocalCapture,
+  type LocalCaptureChunk,
+  type LocalCaptureSink,
+} from "../../src/voice/local-capture.js";
 import { primeDictation } from "../fixtures/dictation-discovery.js";
 
 declare module "vitest/browser" {
@@ -41,15 +46,23 @@ class TestSink implements LocalCaptureSink {
   chunks: LocalCaptureChunk[] = [];
   ended: string[] = [];
   mimeType = "";
-  begin(info: { mimeType: string }) { this.mimeType = info.mimeType; }
-  chunk(chunk: LocalCaptureChunk) { this.chunks.push(chunk); }
-  end(reason: string) { this.ended.push(reason); }
+  begin(info: { mimeType: string }) {
+    this.mimeType = info.mimeType;
+  }
+  chunk(chunk: LocalCaptureChunk) {
+    this.chunks.push(chunk);
+  }
+  end(reason: string) {
+    this.ended.push(reason);
+  }
 }
 
 /** A streaming provider that only records that the existing path started it. */
 class FixtureAsr implements AsrClient {
   static started = 0;
-  async start() { FixtureAsr.started++; }
+  async start() {
+    FixtureAsr.started++;
+  }
   stop() {}
   async drainAndStop() {}
 }
@@ -103,7 +116,17 @@ const settle = async (s: { signal: AbortSignal }, n = 3) => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   }
-  await expect.poll(() => document.getAnimations().some((a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity), { message: "entrances settled" }).toBe(false);
+  await expect
+    .poll(
+      () =>
+        document
+          .getAnimations()
+          .some(
+            (a) => a.playState === "running" && a.effect?.getComputedTiming().endTime !== Infinity,
+          ),
+      { message: "entrances settled" },
+    )
+    .toBe(false);
 };
 
 const HELLO = [
@@ -114,7 +137,9 @@ const HELLO = [
 ];
 
 const SESSION: VoiceSessionResponse = {
-  providerId: "fixture", url: "", expiresAt: Date.now() + 60 * 60_000,
+  providerId: "fixture",
+  url: "",
+  expiresAt: Date.now() + 60 * 60_000,
   capabilities: { streaming: true, interimResults: true, keyterms: false, endpointing: false },
 };
 
@@ -127,7 +152,9 @@ function network(ctx: TestContext): FaultNetwork {
       if (url.pathname.endsWith("/sessions")) return Response.json({ sessions: [] });
       return undefined;
     },
-    onOpen: (socket) => { for (const frame of HELLO) socket.deliver(frame); },
+    onOpen: (socket) => {
+      for (const frame of HELLO) socket.deliver(frame);
+    },
   });
   ctx.onTestFinished(() => net.restore());
   return net;
@@ -150,7 +177,15 @@ async function drop(s: Scene) {
   await settle(s);
 }
 
-async function mount(ctx: TestContext, opts: { online?: boolean; gum?: MediaDevices["getUserMedia"]; counts?: Scene["gum"]; net?: FaultNetwork } = {}): Promise<Scene> {
+async function mount(
+  ctx: TestContext,
+  opts: {
+    online?: boolean;
+    gum?: MediaDevices["getUserMedia"];
+    counts?: Scene["gum"];
+    net?: FaultNetwork;
+  } = {},
+): Promise<Scene> {
   ctx.signal.throwIfAborted();
   const net = opts.net ?? network(ctx);
   net.recover();
@@ -160,7 +195,11 @@ async function mount(ctx: TestContext, opts: { online?: boolean; gum?: MediaDevi
   host.style.cssText = "position:fixed;inset:0;width:390px;height:780px";
   document.body.append(host);
   const sink = new TestSink();
-  const ui = createBrainUiRoot({ storage: null, localCapture: { sink: () => sink, timesliceMs: 200 }, request: net.request });
+  const ui = createBrainUiRoot({
+    storage: null,
+    localCapture: { sink: () => sink, timesliceMs: 200 },
+    request: net.request,
+  });
   primeDictation(ui, "fixture");
   ui.asr.register("fixture", () => new FixtureAsr());
   const renderer: Root = createRoot(host);
@@ -174,9 +213,18 @@ async function mount(ctx: TestContext, opts: { online?: boolean; gum?: MediaDevi
   };
   ctx.onTestFinished(close);
   ui.stores.chat.getState().setActiveSession(ITHACA);
-  flushSync(() => renderer.render(<BrainUiProvider root={ui}><ChatPage /></BrainUiProvider>));
+  flushSync(() =>
+    renderer.render(
+      <BrainUiProvider root={ui}>
+        <ChatPage />
+      </BrainUiProvider>,
+    ),
+  );
   ui.connection.connect();
-  const requests = () => net.requests.filter((r) => r.via === "request").map((r) => ({ path: new URL(r.url).pathname, method: r.method }));
+  const requests = () =>
+    net.requests
+      .filter((r) => r.via === "request")
+      .map((r) => ({ path: new URL(r.url).pathname, method: r.method }));
   const s: Scene = { ui, host, sink, net, requests, gum, signal: ctx.signal, close };
   await expect.poll(() => connected(s), { message: "the app reached the host" }).toBe(true);
   // "No host": the socket the app had is gone, and so are its routes.
@@ -186,7 +234,10 @@ async function mount(ctx: TestContext, opts: { online?: boolean; gum?: MediaDevi
   return s;
 }
 
-const mic = (s: Scene) => s.host.querySelector<HTMLElement>('[data-composer] :is(button,[role="button"])[aria-label="Record on this device"], [data-composer] :is(button,[role="button"])[aria-label="Stop and save"], [data-composer] :is(button,[role="button"])[aria-label^="Dictate"], [data-composer] :is(button,[role="button"])[aria-label="Stop dictation"]');
+const mic = (s: Scene) =>
+  s.host.querySelector<HTMLElement>(
+    '[data-composer] :is(button,[role="button"])[aria-label="Record on this device"], [data-composer] :is(button,[role="button"])[aria-label="Stop and save"], [data-composer] :is(button,[role="button"])[aria-label^="Dictate"], [data-composer] :is(button,[role="button"])[aria-label="Stop dictation"]',
+  );
 const field = (s: Scene) => s.host.querySelector<HTMLTextAreaElement>("[data-composer] textarea")!;
 const notice = (s: Scene) => s.host.querySelector<HTMLElement>("[data-capture-notice]");
 const phase = (s: Scene) => s.ui.stores.voice.getState().local;
@@ -195,46 +246,78 @@ const phase = (s: Scene) => s.ui.stores.voice.getState().local;
 async function recordOffline(s: Scene) {
   await expect.poll(() => mic(s), { message: "the composer has a mic" }).not.toBe(null);
   await userEvent.click(mic(s)!);
-  await expect.poll(() => s.sink.chunks.length, { message: "chunks arrive from the fake microphone", timeout: 5000 }).toBeGreaterThanOrEqual(1);
+  await expect
+    .poll(() => s.sink.chunks.length, {
+      message: "chunks arrive from the fake microphone",
+      timeout: 5000,
+    })
+    .toBeGreaterThanOrEqual(1);
 }
 
 test("offline, a tap records on the device: the sink gets ordered chunks and the network sees nothing", async (ctx) => {
   const s = await mount(ctx);
   await commands.startRequestLog();
-  const before = { requests: s.net.requests.length, frames: s.net.frames.length, sockets: s.net.sockets.length };
+  const before = {
+    requests: s.net.requests.length,
+    frames: s.net.frames.length,
+    sockets: s.net.sockets.length,
+  };
   await recordOffline(s);
   await expect.poll(() => s.sink.chunks.length, { timeout: 5000 }).toBeGreaterThanOrEqual(3);
-  expect(mic(s)?.getAttribute("aria-label"), "the mic is the recording's stop").toBe("Stop and save");
+  expect(mic(s)?.getAttribute("aria-label"), "the mic is the recording's stop").toBe(
+    "Stop and save",
+  );
   await userEvent.click(mic(s)!);
   await expect.poll(() => phase(s)).toBe("idle");
   expect(s.gum.calls, "the tap opened the microphone once").toBe(1);
   expect(s.sink.mimeType).toBe("audio/webm;codecs=opus");
   const ends = s.sink.chunks.map((c) => c.endMs);
-  for (let i = 1; i < ends.length; i++) expect(ends[i], `chunk ${i} ends after chunk ${i - 1}`).toBeGreaterThan(ends[i - 1]!);
-  expect(s.sink.chunks.every((c) => c.data.size > 0), "every chunk holds audio").toBe(true);
+  for (let i = 1; i < ends.length; i++)
+    expect(ends[i], `chunk ${i} ends after chunk ${i - 1}`).toBeGreaterThan(ends[i - 1]!);
+  expect(
+    s.sink.chunks.every((c) => c.data.size > 0),
+    "every chunk holds audio",
+  ).toBe(true);
   expect(s.sink.chunks.map((c) => c.startMs).slice(1)).toEqual(ends.slice(0, -1));
   expect(s.sink.ended).toEqual(["user"]);
-  expect(s.net.requests.slice(before.requests), "no request: the app's transport, fetch, XHR or beacon").toEqual([]);
+  expect(
+    s.net.requests.slice(before.requests),
+    "no request: the app's transport, fetch, XHR or beacon",
+  ).toEqual([]);
   expect(s.net.frames.slice(before.frames), "no socket frame").toEqual([]);
   // The app keeps retrying its own socket while the host is away; nothing else opens one.
-  expect(s.net.sockets.slice(before.sockets).filter((socket) => socket.url !== s.ui.wsUrl()), "no socket but the app's own retries").toEqual([]);
+  expect(
+    s.net.sockets.slice(before.sockets).filter((socket) => socket.url !== s.ui.wsUrl()),
+    "no socket but the app's own retries",
+  ).toEqual([]);
   expect(await commands.requestLog(), "no request on the browser's network").toEqual([]);
   // The log could see one: a request now shows up in it.
   await fetch("/__local-capture-probe").catch(() => undefined);
   await expect
-    .poll(async () => (await commands.requestLog()).some((url) => url.endsWith("/__local-capture-probe")), {
-      timeout: watchdogMs(5_000),
-      message: "the request log observes the page",
-    })
+    .poll(
+      async () =>
+        (await commands.requestLog()).some((url) => url.endsWith("/__local-capture-probe")),
+      {
+        timeout: watchdogMs(5_000),
+        message: "the request log observes the page",
+      },
+    )
     .toBe(true);
-  expect(s.net.requests.at(-1)?.url, "and so does the in-page spy").toMatch(/\/__local-capture-probe$/);
+  expect(s.net.requests.at(-1)?.url, "and so does the in-page spy").toMatch(
+    /\/__local-capture-probe$/,
+  );
   new WebSocket("ws://local-capture.invalid/");
-  expect(s.net.sockets.slice(before.sockets).filter((socket) => socket.url !== s.ui.wsUrl()).length, "and a socket of anyone else's").toBe(1);
+  expect(
+    s.net.sockets.slice(before.sockets).filter((socket) => socket.url !== s.ui.wsUrl()).length,
+    "and a socket of anyone else's",
+  ).toBe(1);
 });
 
 test("offline, the mic is labelled for a recording on the device", async (ctx) => {
   const s = await mount(ctx);
-  await expect.poll(() => mic(s)?.getAttribute("aria-label"), { message: "the mic's accessible name" }).toBe("Record on this device");
+  await expect
+    .poll(() => mic(s)?.getAttribute("aria-label"), { message: "the mic's accessible name" })
+    .toBe("Record on this device");
   expect(s.gum.calls).toBe(0);
 });
 
@@ -242,13 +325,23 @@ test("with the host reachable, the mic still runs the streaming dictation throug
   const s = await mount(ctx, { online: true });
   await expect.poll(() => mic(s), { message: "the composer has a mic" }).not.toBe(null);
   await userEvent.click(mic(s)!);
-  await expect.poll(() => FixtureAsr.started, { message: "the existing dictation client started" }).toBe(1);
-  expect(s.host.querySelector("[data-composer] [data-dictation-field]"), "the voice field stands in for the composer").not.toBe(null);
-  expect(s.requests().filter((r) => r.path.endsWith("/voice/session")), "the voice session was requested").toEqual([{ path: "/api/voice/session", method: "POST" }]);
+  await expect
+    .poll(() => FixtureAsr.started, { message: "the existing dictation client started" })
+    .toBe(1);
+  expect(
+    s.host.querySelector("[data-composer] [data-dictation-field]"),
+    "the voice field stands in for the composer",
+  ).not.toBe(null);
+  expect(
+    s.requests().filter((r) => r.path.endsWith("/voice/session")),
+    "the voice session was requested",
+  ).toEqual([{ path: "/api/voice/session", method: "POST" }]);
   expect(s.ui.stores.voice.getState().mode).toBe("dictate");
   expect(phase(s)).toBe("idle");
   expect(s.sink.chunks).toEqual([]);
-  expect(s.gum.calls, "the dictation fixture opens no microphone; local capture opened none").toBe(0);
+  expect(s.gum.calls, "the dictation fixture opens no microphone; local capture opened none").toBe(
+    0,
+  );
 });
 
 test("nothing opens the microphone without a tap: load, reconnect, reload and a permission grant", async (ctx) => {
@@ -265,7 +358,10 @@ test("nothing opens the microphone without a tap: load, reconnect, reload and a 
   expect(counts.calls, "reloading").toBe(0);
   await commands.grantMicrophone();
   await settle(reloaded);
-  expect((await navigator.permissions.query({ name: "microphone" as PermissionName })).state, "the grant took effect").toBe("granted");
+  expect(
+    (await navigator.permissions.query({ name: "microphone" as PermissionName })).state,
+    "the grant took effect",
+  ).toBe("granted");
   expect(counts.calls, "granting permission").toBe(0);
   // The spy sees a call when there is one: a tap makes it.
   await userEvent.click(mic(reloaded)!);
@@ -280,14 +376,26 @@ test("a recording on the device survives losing and regaining the host, and a di
   await recordOffline(s);
   await reconnect(s);
   const atReconnect = s.sink.chunks.length;
-  expect(mic(s)?.getAttribute("aria-label"), "the mic still stops the recording").toBe("Stop and save");
-  await expect.poll(() => s.sink.chunks.length, { message: "recording continues after the host returns", timeout: 5000 }).toBeGreaterThan(atReconnect + 1);
+  expect(mic(s)?.getAttribute("aria-label"), "the mic still stops the recording").toBe(
+    "Stop and save",
+  );
+  await expect
+    .poll(() => s.sink.chunks.length, {
+      message: "recording continues after the host returns",
+      timeout: 5000,
+    })
+    .toBeGreaterThan(atReconnect + 1);
   await drop(s);
   const atDrop = s.sink.chunks.length;
-  await expect.poll(() => s.sink.chunks.length, { message: "and after it goes again", timeout: 5000 }).toBeGreaterThan(atDrop + 1);
+  await expect
+    .poll(() => s.sink.chunks.length, { message: "and after it goes again", timeout: 5000 })
+    .toBeGreaterThan(atDrop + 1);
   expect(phase(s)).toBe("recording");
   expect(s.ui.stores.voice.getState().mode, "never switched to streaming").toBe("idle");
-  expect(s.requests().filter((r) => r.path.includes("/voice/")), "no voice session asked for").toEqual([]);
+  expect(
+    s.requests().filter((r) => r.path.includes("/voice/")),
+    "no voice session asked for",
+  ).toEqual([]);
   expect(s.gum.calls, "never restarted").toBe(1);
   expect(s.sink.ended, "never stopped").toEqual([]);
   await userEvent.click(mic(s)!);
@@ -306,13 +414,24 @@ test("a recording on the device survives losing and regaining the host, and a di
 });
 
 test("a refused microphone shows the denial, keeps focus on the mic and leaves the draft editable", async (ctx) => {
-  const s = await mount(ctx, { gum: async () => { throw new DOMException("Permission denied", "NotAllowedError"); } });
+  const s = await mount(ctx, {
+    gum: async () => {
+      throw new DOMException("Permission denied", "NotAllowedError");
+    },
+  });
   await expect.poll(() => mic(s), { message: "the composer has a mic" }).not.toBe(null);
   const button = mic(s)!;
   await userEvent.click(button);
-  await expect.poll(() => notice(s)?.querySelector("[data-capture-message]")?.textContent, { message: "the denial copy" })
-    .toBe("Brain can't use the microphone. Allow it in your browser's site settings, then tap Record again.");
-  expect(notice(s)?.querySelector('[aria-label="Dismiss capture notice"]')?.textContent).toBe("Dismiss");
+  await expect
+    .poll(() => notice(s)?.querySelector("[data-capture-message]")?.textContent, {
+      message: "the denial copy",
+    })
+    .toBe(
+      "Brain can't use the microphone. Allow it in your browser's site settings, then tap Record again.",
+    );
+  expect(notice(s)?.querySelector('[aria-label="Dismiss capture notice"]')?.textContent).toBe(
+    "Dismiss",
+  );
   expect(s.gum.calls, "one request, no retry loop").toBe(1);
   expect(document.activeElement, "focus stays on the mic").toBe(button);
   expect(phase(s)).toBe("idle");
@@ -325,28 +444,51 @@ test("a refused microphone shows the denial, keeps focus on the mic and leaves t
 });
 
 test("dismissing the denial from the keyboard hands focus back to the mic (#4828)", async (ctx) => {
-  const s = await mount(ctx, { gum: async () => { throw new DOMException("Permission denied", "NotAllowedError"); } });
+  const s = await mount(ctx, {
+    gum: async () => {
+      throw new DOMException("Permission denied", "NotAllowedError");
+    },
+  });
   // Found by its place in the kit's mic slot, never by its accessible name:
   // the composer's own focus return must not depend on the wording either.
-  const resting = () => s.host.querySelector<HTMLElement>("[data-composer] [data-composer-mic] button.bk-voice-mic");
+  const resting = () =>
+    s.host.querySelector<HTMLElement>("[data-composer] [data-composer-mic] button.bk-voice-mic");
   await expect.poll(resting, { message: "the resting mic is drawn" }).not.toBe(null);
   await userEvent.click(resting()!);
-  await expect.poll(() => notice(s)?.querySelector("[data-capture-message]")?.textContent, { message: "the denial copy" })
-    .toBe("Brain can't use the microphone. Allow it in your browser's site settings, then tap Record again.");
+  await expect
+    .poll(() => notice(s)?.querySelector("[data-capture-message]")?.textContent, {
+      message: "the denial copy",
+    })
+    .toBe(
+      "Brain can't use the microphone. Allow it in your browser's site settings, then tap Record again.",
+    );
   const dismiss = notice(s)!.querySelector<HTMLElement>('[aria-label="Dismiss capture notice"]')!;
   dismiss.focus();
   expect(document.activeElement, "Dismiss holds focus").toBe(dismiss);
   await userEvent.keyboard("{Enter}");
-  await expect.poll(() => notice(s)?.querySelector("[data-capture-message]") ?? null, { message: "the notice goes" }).toBe(null);
-  await expect.poll(() => document.activeElement, { message: "focus returns to the mic" }).toBe(resting());
+  await expect
+    .poll(() => notice(s)?.querySelector("[data-capture-message]") ?? null, {
+      message: "the notice goes",
+    })
+    .toBe(null);
+  await expect
+    .poll(() => document.activeElement, { message: "focus returns to the mic" })
+    .toBe(resting());
 });
 
 test("a browser that cannot record on the device says so, with no mic claiming to", async (ctx) => {
   vi.spyOn(MediaRecorder, "isTypeSupported").mockReturnValue(false);
   const s = await mount(ctx);
-  await expect.poll(() => notice(s)?.querySelector("[data-capture-message]")?.textContent, { message: "the unsupported copy" })
-    .toBe("This browser can't save recordings on the device. You can type a note and send it when you're back online.");
-  expect(notice(s)?.querySelector('[aria-label="Dismiss capture notice"]')?.textContent).toBe("Dismiss");
+  await expect
+    .poll(() => notice(s)?.querySelector("[data-capture-message]")?.textContent, {
+      message: "the unsupported copy",
+    })
+    .toBe(
+      "This browser can't save recordings on the device. You can type a note and send it when you're back online.",
+    );
+  expect(notice(s)?.querySelector('[aria-label="Dismiss capture notice"]')?.textContent).toBe(
+    "Dismiss",
+  );
   expect(mic(s), "no mic control").toBe(null);
   expect(s.host.querySelector('[data-composer] [aria-label="Record on this device"]')).toBe(null);
   expect(s.gum.calls).toBe(0);
@@ -357,8 +499,14 @@ test("stop(reason) hands over the final chunk and releases every track before it
   spyMicrophone(gum);
   const order: string[] = [];
   const sink: LocalCaptureSink = {
-    chunk: async (c) => { order.push(`chunk ${c.index}`); await new Promise((r) => setTimeout(r, 30)); order.push(`saved ${c.index}`); },
-    end: (reason) => { order.push(`end ${reason}`); },
+    chunk: async (c) => {
+      order.push(`chunk ${c.index}`);
+      await new Promise((r) => setTimeout(r, 30));
+      order.push(`saved ${c.index}`);
+    },
+    end: (reason) => {
+      order.push(`end ${reason}`);
+    },
   };
   // A long interval: the only chunk is the one stop() flushes.
   const capture = await startLocalCapture({ sink, timesliceMs: 60_000 });
@@ -371,21 +519,54 @@ test("stop(reason) hands over the final chunk and releases every track before it
   const reason = await capture.stop("limit");
   order.push("resolved");
   expect(reason).toBe("limit");
-  expect(order, "the final chunk was saved before stop resolved").toEqual(["chunk 0", "saved 0", "end limit", "resolved"]);
-  expect(tracks.map((t) => t.readyState), "every track ended").toEqual(tracks.map(() => "ended"));
+  expect(order, "the final chunk was saved before stop resolved").toEqual([
+    "chunk 0",
+    "saved 0",
+    "end limit",
+    "resolved",
+  ]);
+  expect(
+    tracks.map((t) => t.readyState),
+    "every track ended",
+  ).toEqual(tracks.map(() => "ended"));
   expect(await capture.stop("user"), "a second stop keeps the first reason").toBe("limit");
 });
 
 test("support needs a recorder container, a Blob write to IndexedDB and a secure context, and never the microphone", async () => {
   const gum = { calls: 0, streams: [] as MediaStream[] };
   spyMicrophone(gum);
-  expect(await detectLocalCaptureSupport()).toEqual({ supported: true, mimeType: "audio/webm;codecs=opus", missing: [] });
-  expect((await indexedDB.databases()).map((d) => d.name), "the probe database is gone again").not.toContain("brain-ui:local-capture-probe");
-  expect((await detectLocalCaptureSupport({ isSecureContext: false })).missing).toEqual(["secure-context"]);
-  const refusing = { open() { throw new DOMException("The user denied permission to access the database.", "InvalidStateError"); } } as unknown as IDBFactory;
-  expect((await detectLocalCaptureSupport({ indexedDB: refusing })).missing, "a storage-blocked page").toEqual(["indexeddb"]);
-  const noContainers = Object.assign(function () {}, { isTypeSupported: () => false }) as unknown as typeof MediaRecorder;
-  expect(await detectLocalCaptureSupport({ MediaRecorder: noContainers })).toEqual({ supported: false, mimeType: null, missing: ["media-recorder"] });
+  expect(await detectLocalCaptureSupport()).toEqual({
+    supported: true,
+    mimeType: "audio/webm;codecs=opus",
+    missing: [],
+  });
+  expect(
+    (await indexedDB.databases()).map((d) => d.name),
+    "the probe database is gone again",
+  ).not.toContain("brain-ui:local-capture-probe");
+  expect((await detectLocalCaptureSupport({ isSecureContext: false })).missing).toEqual([
+    "secure-context",
+  ]);
+  const refusing = {
+    open() {
+      throw new DOMException(
+        "The user denied permission to access the database.",
+        "InvalidStateError",
+      );
+    },
+  } as unknown as IDBFactory;
+  expect(
+    (await detectLocalCaptureSupport({ indexedDB: refusing })).missing,
+    "a storage-blocked page",
+  ).toEqual(["indexeddb"]);
+  const noContainers = Object.assign(function () {}, {
+    isTypeSupported: () => false,
+  }) as unknown as typeof MediaRecorder;
+  expect(await detectLocalCaptureSupport({ MediaRecorder: noContainers })).toEqual({
+    supported: false,
+    mimeType: null,
+    missing: ["media-recorder"],
+  });
   expect(gum.calls).toBe(0);
 });
 
@@ -394,7 +575,9 @@ test("a tap while the microphone is still opening cancels it: nothing records on
   const opened: MediaStream[] = [];
   const s = await mount(ctx, {
     gum: async (constraints) => {
-      await new Promise<void>((resolve) => { answer = resolve; });
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
       const stream = await realGetUserMedia.call(navigator.mediaDevices, constraints);
       opened.push(stream);
       return stream;
@@ -407,7 +590,11 @@ test("a tap while the microphone is still opening cancels it: nothing records on
   await expect.poll(() => phase(s), { message: "the second tap cancelled" }).toBe("idle");
   answer();
   await expect.poll(() => opened.length).toBe(1);
-  await expect.poll(() => opened[0]!.getTracks().map((t) => t.readyState), { message: "the late stream is released" }).toEqual(["ended"]);
+  await expect
+    .poll(() => opened[0]!.getTracks().map((t) => t.readyState), {
+      message: "the late stream is released",
+    })
+    .toEqual(["ended"]);
   await settle(s);
   expect(phase(s), "no recording started").toBe("idle");
   expect(s.sink.mimeType, "the sink never heard of it").toBe("");
@@ -424,7 +611,10 @@ test("a recorder the browser stops on its own ends the recording as interrupted"
   ctx.signal.throwIfAborted();
   // Stopped by whoever else holds the stream: no `ended` event fires.
   for (const track of gum.streams[0]!.getTracks()) track.stop();
-  const outcome = await Promise.race([capture.ended, new Promise<string>((resolve) => setTimeout(() => resolve("still recording"), 3000))]);
+  const outcome = await Promise.race([
+    capture.ended,
+    new Promise<string>((resolve) => setTimeout(() => resolve("still recording"), 3000)),
+  ]);
   expect(outcome, "the recording ended").toBe("interrupted");
   expect(sink.ended).toEqual(["interrupted"]);
 });
@@ -436,12 +626,21 @@ test("beside a recording on the device, dictated words offer no way to start dic
   await recordOffline(s);
   await reconnect(s);
   const field = s.host.querySelector<HTMLTextAreaElement>("textarea[data-composer]");
-  expect(field?.value, "the dictated words are in the draft (D6)").toBe("Ask Penelope about the loom.");
-  const starts = ["Dictate more", "Try again"].map((name) => page.elementLocator(s.host).getByRole("button", { name, exact: true }).query());
+  expect(field?.value, "the dictated words are in the draft (D6)").toBe(
+    "Ask Penelope about the loom.",
+  );
+  const starts = ["Dictate more", "Try again"].map((name) =>
+    page.elementLocator(s.host).getByRole("button", { name, exact: true }).query(),
+  );
   expect(starts, "no dictation entry while recording").toEqual([null, null]);
-  expect(mic(s)?.getAttribute("aria-label"), "the mic is the recording's stop").toBe("Stop and save");
+  expect(mic(s)?.getAttribute("aria-label"), "the mic is the recording's stop").toBe(
+    "Stop and save",
+  );
   await settle(s);
-  expect(s.requests().filter((r) => r.path.includes("/voice/")), "no voice session").toEqual([]);
+  expect(
+    s.requests().filter((r) => r.path.includes("/voice/")),
+    "no voice session",
+  ).toEqual([]);
   expect(s.ui.stores.voice.getState().mode, "no dictation").toBe("idle");
   expect(phase(s)).toBe("recording");
   await userEvent.click(mic(s)!);
@@ -453,10 +652,17 @@ test("a recorder that fails to start reaches no sink and leaves no microphone op
   spyMicrophone(gum);
   const sink = new TestSink();
   class Refusing extends MediaRecorder {
-    override start(): void { throw new DOMException("The recorder could not start.", "NotSupportedError"); }
+    override start(): void {
+      throw new DOMException("The recorder could not start.", "NotSupportedError");
+    }
   }
-  await expect(startLocalCapture({ sink, MediaRecorder: Refusing })).rejects.toThrow("could not start");
+  await expect(startLocalCapture({ sink, MediaRecorder: Refusing })).rejects.toThrow(
+    "could not start",
+  );
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(sink.mimeType, "begin never ran").toBe("");
-  expect(gum.streams[0]!.getTracks().map((t) => t.readyState), "the stream was released").toEqual(["ended"]);
+  expect(
+    gum.streams[0]!.getTracks().map((t) => t.readyState),
+    "the stream was released",
+  ).toEqual(["ended"]);
 });

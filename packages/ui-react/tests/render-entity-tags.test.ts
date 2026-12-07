@@ -2,59 +2,57 @@ import { describe, test, expect } from "bun:test";
 
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { renderEntityTags as markEntityTags, renderEntitiesInText } from "../src/components/chat/brain-markdown-entities.js";
+import {
+  renderEntityTags as markEntityTags,
+  renderEntitiesInText,
+} from "../src/components/chat/brain-markdown-entities.js";
 
 // Observe the production marker conversion and its actual span renderer.
 function renderEntityTags(md: string): string {
-  return renderToStaticMarkup(createElement("span", null, renderEntitiesInText(markEntityTags(md)))).slice(6, -7);
+  return renderToStaticMarkup(
+    createElement("span", null, renderEntitiesInText(markEntityTags(md))),
+  ).slice(6, -7);
 }
 
 describe("renderEntityTags", () => {
   test("converts company tag", () => {
     expect(renderEntityTags("<co>Ithaca Fleet</co>")).toBe(
-      '<span class="entity-co">Ithaca Fleet</span>'
+      '<span class="entity-co">Ithaca Fleet</span>',
     );
   });
 
   test("converts person tag", () => {
-    expect(renderEntityTags("<p>Odysseus</p>")).toBe(
-      '<span class="entity-p">Odysseus</span>'
-    );
+    expect(renderEntityTags("<p>Odysseus</p>")).toBe('<span class="entity-p">Odysseus</span>');
   });
 
   test("converts project tag", () => {
     expect(renderEntityTags("<proj>Return to Ithaca</proj>")).toBe(
-      '<span class="entity-proj">Return to Ithaca</span>'
+      '<span class="entity-proj">Return to Ithaca</span>',
     );
   });
 
   test("converts event tag", () => {
     expect(renderEntityTags("<ev>Fleet council</ev>")).toBe(
-      '<span class="entity-ev">Fleet council</span>'
+      '<span class="entity-ev">Fleet council</span>',
     );
   });
 
   test("converts date tag", () => {
-    expect(renderEntityTags("<d>April 5</d>")).toBe(
-      '<span class="entity-d">April 5</span>'
-    );
+    expect(renderEntityTags("<d>April 5</d>")).toBe('<span class="entity-d">April 5</span>');
   });
 
   test("converts status tag", () => {
-    expect(renderEntityTags("<st>accepted</st>")).toBe(
-      '<span class="entity-st">accepted</span>'
-    );
+    expect(renderEntityTags("<st>accepted</st>")).toBe('<span class="entity-st">accepted</span>');
   });
 
   test("converts file tag", () => {
     expect(renderEntityTags("<f>me/identity.md</f>")).toBe(
-      '<span class="entity-f">me/identity.md</span>'
+      '<span class="entity-f">me/identity.md</span>',
     );
   });
 
   test("handles multiple tags in one line", () => {
-    const input =
-      "- <co>Ithaca Fleet</co> — deadline <d>April 5</d>, status <st>pending</st>";
+    const input = "- <co>Ithaca Fleet</co> — deadline <d>April 5</d>, status <st>pending</st>";
     const result = renderEntityTags(input);
     expect(result).toContain('class="entity-co"');
     expect(result).toContain('class="entity-d"');
@@ -67,7 +65,7 @@ describe("renderEntityTags", () => {
     const input = "**<p>Odysseus</p> (<co>Ithaca Fleet</co>)**";
     const result = renderEntityTags(input);
     expect(result).toBe(
-      '**<span class="entity-p">Odysseus</span> (<span class="entity-co">Ithaca Fleet</span>)**'
+      '**<span class="entity-p">Odysseus</span> (<span class="entity-co">Ithaca Fleet</span>)**',
     );
   });
 
@@ -112,7 +110,7 @@ describe("renderEntityTags", () => {
 
   test("handles real whatsup output line", () => {
     const input =
-      '- **<p>Odysseus</p> (<co>Ithaca Fleet</co>)** — Follow up, deadline <d>April 10</d>';
+      "- **<p>Odysseus</p> (<co>Ithaca Fleet</co>)** — Follow up, deadline <d>April 10</d>";
     const result = renderEntityTags(input);
     expect(result).toContain('<span class="entity-p">Odysseus</span>');
     expect(result).toContain('<span class="entity-co">Ithaca Fleet</span>');

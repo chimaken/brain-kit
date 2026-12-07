@@ -11,16 +11,30 @@ import type {
   StorageRemovalReceipt,
   StorageStatus,
 } from "@schlessera/brain-ui-sdk/protocol";
-import { createStorageInventory, POLL_MS } from "../src/components/settings/storage/storage-inventory.js";
+import {
+  createStorageInventory,
+  POLL_MS,
+} from "../src/components/settings/storage/storage-inventory.js";
 
 type Read = "status" | "removal" | "maintenance";
 
 /** Every read waits until the test answers it, in the order it was made. */
 function fakeApi() {
-  const reads: { kind: Read; signal: AbortSignal; resolve: (value: unknown) => void; reject: (error: Error) => void }[] = [];
+  const reads: {
+    kind: Read;
+    signal: AbortSignal;
+    resolve: (value: unknown) => void;
+    reject: (error: Error) => void;
+  }[] = [];
   const read = (kind: Read) => (signal: AbortSignal) =>
-    new Promise((resolve, reject) => { reads.push({ kind, signal, resolve, reject }); });
-  const api = { status: read("status"), removal: read("removal"), maintenance: read("maintenance") };
+    new Promise((resolve, reject) => {
+      reads.push({ kind, signal, resolve, reject });
+    });
+  const api = {
+    status: read("status"),
+    removal: read("removal"),
+    maintenance: read("maintenance"),
+  };
   return { api: api as unknown as Parameters<typeof createStorageInventory>[0]["api"], reads };
 }
 
@@ -29,9 +43,22 @@ function fakeTimer() {
   const pending = new Map<number, { run: () => void; ms: number }>();
   let next = 0;
   return {
-    timer: { set: (run: () => void, ms: number) => { pending.set(++next, { run, ms }); return next; }, clear: (handle: unknown) => { pending.delete(handle as number); } },
+    timer: {
+      set: (run: () => void, ms: number) => {
+        pending.set(++next, { run, ms });
+        return next;
+      },
+      clear: (handle: unknown) => {
+        pending.delete(handle as number);
+      },
+    },
     pending,
-    fire() { const due = [...pending.entries()]; pending.clear(); for (const [, { run }] of due) run(); return due.map(([, { ms }]) => ms); },
+    fire() {
+      const due = [...pending.entries()];
+      pending.clear();
+      for (const [, { run }] of due) run();
+      return due.map(([, { ms }]) => ms);
+    },
   };
 }
 
@@ -41,15 +68,29 @@ function setup() {
   let epoch = 1;
   const authLock = { epoch: () => epoch };
   const store = createStorageInventory({ api, authLock, timer: clock.timer });
-  return { store, reads, clock, nextEpoch: () => { epoch++; } };
+  return {
+    store,
+    reads,
+    clock,
+    nextEpoch: () => {
+      epoch++;
+    },
+  };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-const snapshot = (id: string, observedAt = 1) => ({ id, observedAt, roots: [] }) as unknown as NonNullable<StorageStatus["snapshot"]>;
-const status = (state: string, extra: Partial<StorageStatus> = {}) => ({ state, snapshot: snapshot("ithaca-1"), ...extra }) as unknown as StorageStatus;
-const capability = { available: true, latest: { review: { id: "review-1" }, state: "completed", items: [] }, limits: { items: 10, totalBytes: 1 } } as unknown as StorageRemovalCapability;
+const snapshot = (id: string, observedAt = 1) =>
+  ({ id, observedAt, roots: [] }) as unknown as NonNullable<StorageStatus["snapshot"]>;
+const status = (state: string, extra: Partial<StorageStatus> = {}) =>
+  ({ state, snapshot: snapshot("ithaca-1"), ...extra }) as unknown as StorageStatus;
+const capability = {
+  available: true,
+  latest: { review: { id: "review-1" }, state: "completed", items: [] },
+  limits: { items: 10, totalBytes: 1 },
+} as unknown as StorageRemovalCapability;
 const owners = { operations: [{ id: "op-1" }] };
-const pending = (reads: ReturnType<typeof fakeApi>["reads"], kind: Read) => reads.filter((r) => r.kind === kind && !r.signal.aborted);
+const pending = (reads: ReturnType<typeof fakeApi>["reads"], kind: Read) =>
+  reads.filter((r) => r.kind === kind && !r.signal.aborted);
 
 describe("the initial load", () => {
   test("applies a fulfilled status when the removal read rejects", async () => {
@@ -140,13 +181,17 @@ describe("the poll while a measurement runs", () => {
     clock.fire();
     reads.at(-1)!.reject(new Error("away"));
     await settle();
-    expect(store.getState().error).toBe("Measurement response unavailable. Check measurement status.");
+    expect(store.getState().error).toBe(
+      "Measurement response unavailable. Check measurement status.",
+    );
   });
 });
 
 describe("the refresh after a settled receipt", () => {
-  const removal = (state: string) => ({ review: { id: "review-7" }, state, items: [] }) as unknown as StorageRemovalReceipt;
-  const upkeep = (state: string) => ({ id: "upkeep-3", state }) as unknown as StorageMaintenanceReceipt;
+  const removal = (state: string) =>
+    ({ review: { id: "review-7" }, state, items: [] }) as unknown as StorageRemovalReceipt;
+  const upkeep = (state: string) =>
+    ({ id: "upkeep-3", state }) as unknown as StorageMaintenanceReceipt;
 
   test("reads the inventory once per settled receipt id", async () => {
     const { store, reads } = setup();
@@ -173,16 +218,28 @@ describe("the measurement announcements", () => {
   test("a requested measurement that became the snapshot", () => {
     const { store } = setup();
     store.getState().setAnnouncement("Visible file list copied.");
-    store.getState().requestScan(status("scanning", { activeScanId: "scan-9" } as Partial<StorageStatus>));
+    store
+      .getState()
+      .requestScan(status("scanning", { activeScanId: "scan-9" } as Partial<StorageStatus>));
     expect(store.getState().announcement).toBe("");
     store.getState().acceptStatus(status("idle", { snapshot: snapshot("scan-9") }));
-    expect(store.getState().announcement).toBe("Storage measurement updated. Existing file selections remain unchanged.");
+    expect(store.getState().announcement).toBe(
+      "Storage measurement updated. Existing file selections remain unchanged.",
+    );
   });
 
   test("a requested measurement that failed", () => {
     const { store } = setup();
-    store.getState().requestScan(status("scanning", { activeScanId: "scan-9" } as Partial<StorageStatus>));
-    store.getState().acceptStatus(status("idle", { lastFailure: { scanId: "scan-9" } } as Partial<StorageStatus>));
-    expect(store.getState().announcement).toBe("Storage measurement did not complete. Previous observations remain available.");
+    store
+      .getState()
+      .requestScan(status("scanning", { activeScanId: "scan-9" } as Partial<StorageStatus>));
+    store
+      .getState()
+      .acceptStatus(
+        status("idle", { lastFailure: { scanId: "scan-9" } } as Partial<StorageStatus>),
+      );
+    expect(store.getState().announcement).toBe(
+      "Storage measurement did not complete. Previous observations remain available.",
+    );
   });
 });

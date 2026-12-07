@@ -8,11 +8,18 @@ import "../../../ui-kit/dist/styles.css";
 import "../../dist/styles.css";
 
 const url = (window as unknown as { __safetyGapUrl: string }).__safetyGapUrl;
-const ui = createBrainUiRoot({ storage: null, config: { backendUrl: url, appName: "Odysseus’s notebook", assistantName: "Brain" } });
+const ui = createBrainUiRoot({
+  storage: null,
+  config: { backendUrl: url, appName: "Odysseus’s notebook", assistantName: "Brain" },
+});
 
 function Scene() {
   useEffect(() => ui.connection.connect(), []);
   return <ChatPage />;
 }
 
-createRoot(document.getElementById("scene")!).render(<BrainUiProvider root={ui}><Scene /></BrainUiProvider>);
+createRoot(document.getElementById("scene")!).render(
+  <BrainUiProvider root={ui}>
+    <Scene />
+  </BrainUiProvider>,
+);

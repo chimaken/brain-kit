@@ -32,7 +32,7 @@ describe("spanToolLabel", () => {
   test("prefers the server-lifted toolName", () => {
     expect(spanToolLabel(span({ toolName: "Agent", kind: "subagent" }))).toBe("Agent");
     expect(spanToolLabel(span({ toolName: "mcp__brain-ui__get_current_location" }))).toBe(
-      "get_current_location"
+      "get_current_location",
     );
   });
 
@@ -46,7 +46,7 @@ describe("spanToolLabel", () => {
 
   test("a cron root labels by its job name, falling back to the span name", () => {
     expect(
-      spanToolLabel(span({ name: "cron daily-digest", kind: "cron", jobName: "daily-digest" }))
+      spanToolLabel(span({ name: "cron daily-digest", kind: "cron", jobName: "daily-digest" })),
     ).toBe("daily-digest");
     expect(spanToolLabel(span({ name: "cron run", kind: "cron" }))).toBe("cron run");
   });
@@ -85,15 +85,13 @@ describe("formatSpanUsage", () => {
             outputTokens: 340,
             cacheReadTokens: 20000,
           },
-        })
-      )
+        }),
+      ),
     ).toBe("sonnet-5 · 1k in · 340 out · 20k cached");
   });
 
   test("zero-valued classes are omitted, not printed as 0", () => {
-    expect(formatSpanUsage(span({ usage: { inputTokens: 500, outputTokens: 0 } }))).toBe(
-      "500 in"
-    );
+    expect(formatSpanUsage(span({ usage: { inputTokens: 500, outputTokens: 0 } }))).toBe("500 in");
   });
 });
 
@@ -171,14 +169,14 @@ describe("runCostText", () => {
   test("a computed effective cost renders through the shared glyph", () => {
     expect(runCostText({ costUsd: 1.5, effectiveCostUsd: 0 })).toBe("free");
     expect(runCostText({ costUsd: 1.5, effectiveCostUsd: 0.5, pricingEstimate: true })).toBe(
-      "~$0.50"
+      "~$0.50",
     );
   });
 
   test("a subscription-billed run says subbed; a zero-rate model still says free", () => {
-    expect(
-      runCostText({ costUsd: 1.5, effectiveCostUsd: 0, billingMode: "subscription" })
-    ).toBe("subbed");
+    expect(runCostText({ costUsd: 1.5, effectiveCostUsd: 0, billingMode: "subscription" })).toBe(
+      "subbed",
+    );
     expect(runCostText({ costUsd: 0, effectiveCostUsd: 0, billingMode: "api" })).toBe("free");
   });
 });
@@ -186,19 +184,19 @@ describe("runCostText", () => {
 describe("digestCostClause", () => {
   test("priced window with no unknowns", () => {
     expect(digestCostClause({ costUsd: 2, effectiveCostUsd: 1.5, unpricedRuns: 0 })).toBe(
-      "$1.50 spent"
+      "$1.50 spent",
     );
   });
 
   test("unpriced runs fold into the clause as a floor", () => {
     expect(digestCostClause({ costUsd: 2, effectiveCostUsd: 1.5, unpricedRuns: 3 })).toBe(
-      "≥ $1.50 spent (3 unpriced)"
+      "≥ $1.50 spent (3 unpriced)",
     );
   });
 
   test("a sub-cent window never prints as $0.00 spent (AE3)", () => {
     expect(digestCostClause({ costUsd: 2, effectiveCostUsd: 0.003, unpricedRuns: 0 })).toBe(
-      "<$0.01 spent"
+      "<$0.01 spent",
     );
   });
 
@@ -208,7 +206,7 @@ describe("digestCostClause", () => {
 
   test("all-unknown window names the unknowns, never $0.00", () => {
     expect(digestCostClause({ costUsd: 0, effectiveCostUsd: 0, unpricedRuns: 4 })).toBe(
-      "4 unpriced"
+      "4 unpriced",
     );
   });
 
@@ -228,7 +226,9 @@ describe("readApprovalDecision (#113)", () => {
       text: "Always allowed on the card",
       facts: null,
     });
-    expect(readApprovalDecision({ decision: "allow", channel: "card", requestKind: "command" })).toEqual({
+    expect(
+      readApprovalDecision({ decision: "allow", channel: "card", requestKind: "command" }),
+    ).toEqual({
       text: "Allowed on the card",
       facts: "command confirmation",
     });

@@ -38,7 +38,9 @@ describe("holdOpenLink", () => {
 
   test("code spans and fences never hold", () => {
     expect(shown("run `a[0](x")).toBe("run `a[0](x");
-    expect(shown("run `a[0](x)` and `https://x.example`")).toBe("run `a[0](x)` and `https://x.example`");
+    expect(shown("run `a[0](x)` and `https://x.example`")).toBe(
+      "run `a[0](x)` and `https://x.example`",
+    );
     expect(shown("run `code` then [b](https://x")).toBe("run `code` then ");
     expect(shown("```ts\nconst a = [b](https://x")).toBe("```ts\nconst a = [b](https://x");
     expect(shown("```ts\nx\n```\nthen [b](https://x")).toBe("```ts\nx\n```\nthen ");
@@ -64,7 +66,10 @@ describe("holdOpenLink", () => {
   });
 
   test("a buffer with nothing open is shown whole", () => {
-    expect(holdOpenLink("Tides are high before dawn.")).toEqual({ shown: "Tides are high before dawn.", held: "" });
+    expect(holdOpenLink("Tides are high before dawn.")).toEqual({
+      shown: "Tides are high before dawn.",
+      held: "",
+    });
     expect(shown("")).toBe("");
   });
 });

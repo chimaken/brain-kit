@@ -25,7 +25,11 @@ beforeAll(async () => {
   app = await createTestApp();
   writeFileSync(join(app.brainPath, "clip.mp4"), BYTES);
   writeFileSync(join(app.brainPath, "empty.mp4"), new Uint8Array(0));
-  server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (req, srv) => app.app.fetch(req, srv as never) });
+  server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: (req, srv) => app.app.fetch(req, srv as never),
+  });
 });
 
 afterAll(async () => {
@@ -33,7 +37,8 @@ afterAll(async () => {
   await app.teardown();
 });
 
-const inProcess = (range?: string) => app.fetch(URL_PATH, range ? { headers: { Range: range } } : {});
+const inProcess = (range?: string) =>
+  app.fetch(URL_PATH, range ? { headers: { Range: range } } : {});
 const overHttp = (range?: string) =>
   fetch(`http://127.0.0.1:${server.port}${URL_PATH}`, range ? { headers: { Range: range } } : {});
 
@@ -107,14 +112,17 @@ describe("the raw file route answers a byte range", () => {
   });
 
   test("an If-Range never matches, since the route sends no validator, so the whole file comes back", async () => {
-    const response = await app.fetch(URL_PATH, { headers: { Range: "bytes=0-1", "If-Range": '"some-etag"' } });
+    const response = await app.fetch(URL_PATH, {
+      headers: { Range: "bytes=0-1", "If-Range": '"some-etag"' },
+    });
 
     expect(response.status).toBe(200);
     expect((await bytesOf(response)).length).toBe(SIZE);
   });
 
   test("an empty file answers a suffix range with its whole, empty self and anything else with 416", async () => {
-    const empty = (range: string) => app.fetch("/api/files/content?path=empty.mp4&raw=1", { headers: { Range: range } });
+    const empty = (range: string) =>
+      app.fetch("/api/files/content?path=empty.mp4&raw=1", { headers: { Range: range } });
 
     const suffix = await empty("bytes=-5");
     expect(suffix.status).toBe(200);
@@ -143,7 +151,9 @@ describe("the raw file route answers a byte range", () => {
               writeFileSync(path, BYTES.slice(0, keep));
               cut = true;
             }
-            return realFile(path, ...rest).slice(start, end).bytes();
+            return realFile(path, ...rest)
+              .slice(start, end)
+              .bytes();
           },
         }),
       });
@@ -240,7 +250,9 @@ describe("over HTTP, through every middleware", () => {
   });
 
   test("an If-Range gets the whole file here too", async () => {
-    const response = await fetch(`http://127.0.0.1:${server.port}${URL_PATH}`, { headers: { Range: "bytes=0-1", "If-Range": '"some-etag"' } });
+    const response = await fetch(`http://127.0.0.1:${server.port}${URL_PATH}`, {
+      headers: { Range: "bytes=0-1", "If-Range": '"some-etag"' },
+    });
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-range")).toBeNull();
@@ -250,7 +262,8 @@ describe("over HTTP, through every middleware", () => {
 
   test("HEAD ignores Range across the native server boundary", async () => {
     const response = await fetch(`http://127.0.0.1:${server.port}${URL_PATH}`, {
-      method: "HEAD", headers: { Range: "bytes=0-1" },
+      method: "HEAD",
+      headers: { Range: "bytes=0-1" },
     });
     expect(response.status).toBe(200);
     expect(response.headers.get("content-range")).toBeNull();

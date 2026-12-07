@@ -12,7 +12,13 @@ import {
   usd,
   type StatsSection,
 } from "../src/lib/stats/compose-stats.js";
-import { actionableTrends, corpusStats, emptyRuntime, runtimeStats, statsHistory } from "./stats-fixtures.js";
+import {
+  actionableTrends,
+  corpusStats,
+  emptyRuntime,
+  runtimeStats,
+  statsHistory,
+} from "./stats-fixtures.js";
 
 /**
  * Characters a receipt value may take at 320px with `RECEIPT_KEY_WIDTH`:
@@ -28,10 +34,16 @@ const ok = <T>(value: T) => ({ ok: true as const, value });
 const failed = (error: string) => ({ ok: false as const, error });
 
 type Of<K extends StatsSection["kind"]> = Extract<StatsSection, { kind: K }>;
-const all = <K extends StatsSection["kind"]>(s: StatsSection[], kind: K) => s.filter((x): x is Of<K> => x.kind === kind);
+const all = <K extends StatsSection["kind"]>(s: StatsSection[], kind: K) =>
+  s.filter((x): x is Of<K> => x.kind === kind);
 const receipt = (s: StatsSection[], title: string) => {
   const found = all(s, "receipt").find((r) => r.title.startsWith(title));
-  if (!found) throw new Error(`no receipt titled ${title}: ${all(s, "receipt").map((r) => r.title).join(", ")}`);
+  if (!found)
+    throw new Error(
+      `no receipt titled ${title}: ${all(s, "receipt")
+        .map((r) => r.title)
+        .join(", ")}`,
+    );
   return found;
 };
 const row = (r: Of<"receipt">, k: string) => {
@@ -45,57 +57,77 @@ describe("core-owned actionable trends", () => {
   test("a current-value finding takes precedence and carries the same trend evidence in one callout", () => {
     const trends = actionableTrends();
     expect(trends.verdicts).toHaveLength(3);
-    expect(trends.verdicts.every(v => v.state === "warning")).toBe(true);
+    expect(trends.verdicts.every((v) => v.state === "warning")).toBe(true);
     const c = corpusStats({ trends });
     const sections = composeStatsAnswer({ corpus: ok(c), runtime: ok(emptyRuntime()) });
-    const callouts = all(sections, "callout").filter(v => v.tone !== "neutral");
+    const callouts = all(sections, "callout").filter((v) => v.tone !== "neutral");
     expect(callouts).toHaveLength(1);
     expect(callouts[0].title).toStartWith("Only 82.0%");
     expect(callouts[0].body).toContain(trends.verdicts[0].message);
     expect(callouts[0].body).toContain("2 more figures");
     for (const v of trends.verdicts) {
-      const comparisons = all(sections, "receipt").filter(r => r.footnote === v.message);
+      const comparisons = all(sections, "receipt").filter((r) => r.footnote === v.message);
       expect(comparisons).toHaveLength(1);
-      expect(comparisons[0].rows.some(r => r.v === String(v.recent.median))).toBe(true);
-      expect(comparisons[0].rows.every(r => r.v.length <= VALUE_BUDGET.plain)).toBe(true);
+      expect(comparisons[0].rows.some((r) => r.v === String(v.recent.median))).toBe(true);
+      expect(comparisons[0].rows.every((r) => r.v.length <= VALUE_BUDGET.plain)).toBe(true);
     }
   });
 
   test("an orphan warning comes from the supplied verdict even when current counts are low", () => {
     const trends = actionableTrends();
-    trends.verdicts = trends.verdicts.filter(v => v.metric === "orphans");
-    const c = corpusStats({ trends, health: { ...corpusStats().health, embeddingCoverage: 1, brokenLinkRate: 0, orphans: 0 } });
+    trends.verdicts = trends.verdicts.filter((v) => v.metric === "orphans");
+    const c = corpusStats({
+      trends,
+      health: { ...corpusStats().health, embeddingCoverage: 1, brokenLinkRate: 0, orphans: 0 },
+    });
     const sections = composeStatsAnswer({ corpus: ok(c), runtime: ok(emptyRuntime()) });
-    const callouts = all(sections, "callout").filter(v => v.tone === "gold");
+    const callouts = all(sections, "callout").filter((v) => v.tone === "gold");
     expect(callouts).toHaveLength(1);
     expect(callouts[0].body).toBe(trends.verdicts[0].message);
     expect(callouts[0].title).toContain("orphans");
   });
 
-  test.each(["insufficient", "stale", "incomparable", "measured-no-warning"] as const)("state %s is never reclassified as a warning in the UI", state => {
-    const trends = actionableTrends();
-    for (const v of trends.verdicts) v.state = state;
-    const c = corpusStats({ trends, health: { ...corpusStats().health, embeddingCoverage: 1, brokenLinkRate: 0 } });
-    const sections = composeStatsAnswer({ corpus: ok(c), runtime: ok(emptyRuntime()) });
-    expect(all(sections, "callout").filter(v => v.tone === "gold" || v.tone === "red")).toHaveLength(0);
-    expect(all(sections, "receipt").filter(v => v.title.startsWith("Recorded "))).toHaveLength(state === "measured-no-warning" ? 3 : 0);
-    expect(text(sections)).not.toContain('"title":"Healthy');
-  });
+  test.each(["insufficient", "stale", "incomparable", "measured-no-warning"] as const)(
+    "state %s is never reclassified as a warning in the UI",
+    (state) => {
+      const trends = actionableTrends();
+      for (const v of trends.verdicts) v.state = state;
+      const c = corpusStats({
+        trends,
+        health: { ...corpusStats().health, embeddingCoverage: 1, brokenLinkRate: 0 },
+      });
+      const sections = composeStatsAnswer({ corpus: ok(c), runtime: ok(emptyRuntime()) });
+      expect(
+        all(sections, "callout").filter((v) => v.tone === "gold" || v.tone === "red"),
+      ).toHaveLength(0);
+      expect(all(sections, "receipt").filter((v) => v.title.startsWith("Recorded "))).toHaveLength(
+        state === "measured-no-warning" ? 3 : 0,
+      );
+      expect(text(sections)).not.toContain('"title":"Healthy');
+    },
+  );
 
   test("incomparable coverage is explained instead of connected as a like-for-like chart", () => {
     const history = statsHistory(3);
     const trends = actionableTrends();
-    trends.verdicts = trends.verdicts.filter(v => v.metric === "embeddingCoverage");
+    trends.verdicts = trends.verdicts.filter((v) => v.metric === "embeddingCoverage");
     trends.verdicts[0].state = "incomparable";
-    trends.verdicts[0].message = "Coverage definitions differ; recorded versions cannot establish comparability.";
+    trends.verdicts[0].message =
+      "Coverage definitions differ; recorded versions cannot establish comparability.";
     history.trends = trends;
-    const sections = composeStatsAnswer({ corpus: ok(corpusStats()), runtime: ok(emptyRuntime()), history: ok(history) });
-    expect(all(sections, "trend").some(v => v.label.startsWith("embedding coverage"))).toBe(false);
+    const sections = composeStatsAnswer({
+      corpus: ok(corpusStats()),
+      runtime: ok(emptyRuntime()),
+      history: ok(history),
+    });
+    expect(all(sections, "trend").some((v) => v.label.startsWith("embedding coverage"))).toBe(
+      false,
+    );
     const reason = receipt(sections, "Recorded embedding coverage");
     expect(row(reason, "comparison").v).toBe("incomparable");
     expect(reason.footnote).toBe(trends.verdicts[0].message);
     expect(reason.footTone).toBe("neutral");
-    expect(all(sections, "trend").some(v => v.label.startsWith("documents"))).toBe(true);
+    expect(all(sections, "trend").some((v) => v.label.startsWith("documents"))).toBe(true);
   });
 });
 
@@ -144,7 +176,9 @@ describe("the full answer", () => {
     expect(callouts).toHaveLength(1);
     const [callout] = callouts;
     expect(callout.tone).toBe("red");
-    expect(callout.title).toBe("Only 82.0% of eligible chunks have a vector, under the 90.0% floor.");
+    expect(callout.title).toBe(
+      "Only 82.0% of eligible chunks have a vector, under the 90.0% floor.",
+    );
     // Chunk coverage, never a claim about notes.
     expect(callout.title + callout.body).not.toContain("notes");
     expect(callout.body).toEndWith("2 more figures are flagged below.");
@@ -153,7 +187,11 @@ describe("the full answer", () => {
   test("the breakdown folds its tail into one row that keeps the total", () => {
     const types = all(sections, "bars").find((b) => b.title === "Documents by type")!;
     expect(types.rows).toHaveLength(BAR_CAP);
-    expect(types.rows.at(-1)).toMatchObject({ label: "4 other types", value: "46", tone: "neutral" });
+    expect(types.rows.at(-1)).toMatchObject({
+      label: "4 other types",
+      value: "46",
+      tone: "neutral",
+    });
     const sum = types.rows.reduce((n, r) => n + Number(r.value.replace(/,/g, "")), 0);
     expect(sum).toBe(412);
     expect(types.meta).toBe("9 types");
@@ -175,7 +213,9 @@ describe("the full answer", () => {
 
   test("retention is said once, in the window's footnote, with its count", () => {
     const runtime = receipt(sections, "Runtime");
-    expect(runtime.footnote).toBe("Chat turns and scheduled jobs · per-run detail is kept 14 days · 38 of these 142 runs are totals only");
+    expect(runtime.footnote).toBe(
+      "Chat turns and scheduled jobs · per-run detail is kept 14 days · 38 of these 142 runs are totals only",
+    );
     expect(runtime.footTone).toBe("gold");
     const labels = all(sections, "tiles")[1].tiles.map((t) => t.label);
     expect(labels).toEqual(["runs · 30d", "spent · 30d"]);
@@ -200,12 +240,19 @@ describe("the full answer", () => {
 describe("health thresholds", () => {
   test("the coverage warning names its eligible denominator, not the total chunk inventory", () => {
     const sections = composeStatsAnswer({
-      corpus: ok(corpusStats({ chunks: 999, embeddings: 50,
-        health: { ...corpusStats().health, brokenLinkRate: 0, embeddingCoverage: 0.5 } })),
+      corpus: ok(
+        corpusStats({
+          chunks: 999,
+          embeddings: 50,
+          health: { ...corpusStats().health, brokenLinkRate: 0, embeddingCoverage: 0.5 },
+        }),
+      ),
       runtime: ok(runtimeStats({ window: { failures: 0 } })),
     });
     const [callout] = all(sections, "callout");
-    expect(callout.title).toBe("Only 50.0% of eligible chunks have a vector, under the 90.0% floor.");
+    expect(callout.title).toBe(
+      "Only 50.0% of eligible chunks have a vector, under the 90.0% floor.",
+    );
     expect(row(receipt(sections, "Corpus"), "chunks").v).toBe("999");
   });
 
@@ -215,7 +262,10 @@ describe("health thresholds", () => {
       embeddings: 3000,
       health: { ...corpusStats().health, brokenLinkRate: 0.003, embeddingCoverage: 0.962 },
     });
-    const sections = composeStatsAnswer({ corpus: ok(quiet), runtime: ok(runtimeStats({ window: { failures: 0 } })) });
+    const sections = composeStatsAnswer({
+      corpus: ok(quiet),
+      runtime: ok(runtimeStats({ window: { failures: 0 } })),
+    });
     expect(all(sections, "callout")).toEqual([]);
     expect(all(sections, "tiles")[0].tiles[1].tone).toBeUndefined();
   });
@@ -226,7 +276,10 @@ describe("health thresholds", () => {
       runtime: ok(runtimeStats({ window: { failures: 0 } })),
     });
     const [callout] = all(sections, "callout");
-    expect(callout).toMatchObject({ tone: "gold", title: "54 links point at notes that don't exist." });
+    expect(callout).toMatchObject({
+      tone: "gold",
+      title: "54 links point at notes that don't exist.",
+    });
     expect(callout.body).toStartWith("That is 5.4% of all links, over the 5.0% ceiling.");
     // `brain validate` is the command that reports unresolved wiki-links.
     expect(callout.body).toContain("`brain validate`");
@@ -239,7 +292,10 @@ describe("health thresholds", () => {
     expect(judgedPair(0.05, 0.05)).toEqual({ ratio: "5.0%", threshold: "5.0%" });
     // Closer than any sensible precision: the side is said, not two equal numbers.
     expect(judgedPair(0.05000000001, 0.05)).toEqual({ ratio: "just over 5.0%", threshold: "5.0%" });
-    expect(judgedPair(0.9, 0.90000000001)).toEqual({ ratio: "just under 90.0%", threshold: "90.0%" });
+    expect(judgedPair(0.9, 0.90000000001)).toEqual({
+      ratio: "just under 90.0%",
+      threshold: "90.0%",
+    });
   });
 });
 
@@ -247,7 +303,11 @@ describe("unknown is never $0", () => {
   test("every run unpriced reads unknown, in the tile and the receipt", () => {
     const sections = composeStatsAnswer({
       corpus: ok(corpusStats()),
-      runtime: ok(runtimeStats({ window: { unpricedRuns: 142, unpricedListCostRuns: 142, effectiveCostUsd: 0, costUsd: 0 } })),
+      runtime: ok(
+        runtimeStats({
+          window: { unpricedRuns: 142, unpricedListCostRuns: 142, effectiveCostUsd: 0, costUsd: 0 },
+        }),
+      ),
     });
     const spent = all(sections, "tiles")[1].tiles[1];
     expect(spent).toMatchObject({ value: "unknown", tone: "dim", meta: "142 of 142 unpriced" });
@@ -274,7 +334,9 @@ describe("unknown is never $0", () => {
 describe("unavailable and empty states", () => {
   test("runtime down: the corpus renders in full, the runtime half says why", () => {
     const sections = composeStatsAnswer({ corpus: ok(corpusStats()), runtime: failed("timeout") });
-    const unavailable = all(sections, "callout").find((c) => c.title === "Runtime figures unavailable.")!;
+    const unavailable = all(sections, "callout").find(
+      (c) => c.title === "Runtime figures unavailable.",
+    )!;
     expect(unavailable.tone).toBe("neutral");
     expect(unavailable.body).toContain("timeout");
     expect(all(sections, "tiles").map((t) => t.source)).toEqual(["corpus"]);
@@ -285,7 +347,10 @@ describe("unavailable and empty states", () => {
   });
 
   test("corpus down: the runtime renders, the corpus half says why", () => {
-    const sections = composeStatsAnswer({ corpus: failed("no brain.db"), runtime: ok(runtimeStats()) });
+    const sections = composeStatsAnswer({
+      corpus: failed("no brain.db"),
+      runtime: ok(runtimeStats()),
+    });
     expect(all(sections, "callout").map((c) => c.title)).toContain("Corpus figures unavailable.");
     expect(all(sections, "tiles").map((t) => t.source)).toEqual(["runtime"]);
     expect(all(sections, "bars")).toEqual([]);
@@ -304,13 +369,28 @@ describe("unavailable and empty states", () => {
   test("no run in this window but some before: zero runs, a dash for cost", () => {
     const sections = composeStatsAnswer({
       corpus: ok(corpusStats()),
-      runtime: ok(runtimeStats({ window: { runs: 0, failures: 0, unpricedRuns: 0, unpricedListCostRuns: 0, costUsd: 0, effectiveCostUsd: 0 } })),
+      runtime: ok(
+        runtimeStats({
+          window: {
+            runs: 0,
+            failures: 0,
+            unpricedRuns: 0,
+            unpricedListCostRuns: 0,
+            costUsd: 0,
+            effectiveCostUsd: 0,
+          },
+        }),
+      ),
     });
     const [runs, spent] = all(sections, "tiles")[1].tiles;
     expect(runs.value).toBe("0");
     expect(spent).toMatchObject({ value: "—", tone: "dim" });
     expect(runs.meta).toBe("none in this window");
-    expect(all(sections, "receipt").map((r) => r.title)).toEqual(["Corpus", "Since 3 Feb 2026", "On disk"]);
+    expect(all(sections, "receipt").map((r) => r.title)).toEqual([
+      "Corpus",
+      "Since 3 Feb 2026",
+      "On disk",
+    ]);
   });
 
   test("a record shorter than the window says how much it covers", () => {
@@ -327,7 +407,12 @@ describe("unavailable and empty states", () => {
 
   test("null coverage reads not measured, never not configured", () => {
     const sections = composeStatsAnswer({
-      corpus: ok(corpusStats({ embeddings: null, health: { ...corpusStats().health, embeddingCoverage: null } })),
+      corpus: ok(
+        corpusStats({
+          embeddings: null,
+          health: { ...corpusStats().health, embeddingCoverage: null },
+        }),
+      ),
       runtime: ok(runtimeStats()),
     });
     const corpus = receipt(sections, "Corpus");
@@ -338,7 +423,17 @@ describe("unavailable and empty states", () => {
 
   test("an empty brain: one notice in place of the corpus blocks", () => {
     const sections = composeStatsAnswer({
-      corpus: ok(corpusStats({ documents: 0, byType: {}, byStatus: {}, byRelevance: {}, links: 0, brokenLinks: 0, health: { ...corpusStats().health, brokenLinkRate: null, embeddingCoverage: null } })),
+      corpus: ok(
+        corpusStats({
+          documents: 0,
+          byType: {},
+          byStatus: {},
+          byRelevance: {},
+          links: 0,
+          brokenLinks: 0,
+          health: { ...corpusStats().health, brokenLinkRate: null, embeddingCoverage: null },
+        }),
+      ),
       runtime: ok(runtimeStats()),
     });
     expect(all(sections, "callout").map((c) => c.title)).toContain("This brain has no notes yet.");
@@ -360,7 +455,14 @@ describe("the row budget", () => {
       brokenLinks: 120_000,
       chunks: 9_999_999,
       embeddings: 9_999_999,
-      health: { ...corpusStats().health, brokenLinkRate: 0.12, embeddingCoverage: 0.5, stale: 99_999, orphans: 99_999, untagged: 99_999 },
+      health: {
+        ...corpusStats().health,
+        brokenLinkRate: 0.12,
+        embeddingCoverage: 0.5,
+        stale: 99_999,
+        orphans: 99_999,
+        untagged: 99_999,
+      },
       size: {
         corpus: { bytes: 999.9 * 1024 ** 3, files: 123_456 },
         db: { bytes: 999.9 * 1024 ** 3, tables: {}, vectorSlots: { live: null, allocated: null } },
@@ -379,16 +481,34 @@ describe("the row budget", () => {
         outputTokens: 999_000_000_000,
         cacheReadTokens: 999_000_000_000,
         cacheCreationTokens: 999_000_000_000,
-        averages: { runsPerDay: 9999.9, costUsdPerDay: null, costUsdPerMonth: null, effectiveCostUsdPerDay: 9999, effectiveCostUsdPerMonth: 99_999.99 },
+        averages: {
+          runsPerDay: 9999.9,
+          costUsdPerDay: null,
+          costUsdPerMonth: null,
+          effectiveCostUsdPerDay: 9999,
+          effectiveCostUsdPerMonth: 99_999.99,
+        },
       },
-      lifetime: { sessions: 999_999, turns: 9_999_999, costUsd: 999_999.99, averages: { costUsdPerSession: 99_999.99, turnsPerSession: 9999.9, costUsdPerDay: 9999, costUsdPerMonth: 99_999.99 } },
+      lifetime: {
+        sessions: 999_999,
+        turns: 9_999_999,
+        costUsd: 999_999.99,
+        averages: {
+          costUsdPerSession: 99_999.99,
+          turnsPerSession: 9999.9,
+          costUsdPerDay: 9999,
+          costUsdPerMonth: 99_999.99,
+        },
+      },
     });
     const sections = composeStatsAnswer({ corpus: ok(big), runtime: ok(bigRuntime) });
     const rows = all(sections, "receipt").flatMap((r) => r.rows);
     expect(rows.length).toBeGreaterThan(25);
     // Only these tones draw a cue glyph before the value (`VALUE_CUE`).
     const cued = new Set(["red", "gold", "amber", "purple"]);
-    const over = rows.filter((r) => [...r.v].length > (cued.has(r.tone ?? "") ? VALUE_BUDGET.toned : VALUE_BUDGET.plain));
+    const over = rows.filter(
+      (r) => [...r.v].length > (cued.has(r.tone ?? "") ? VALUE_BUDGET.toned : VALUE_BUDGET.plain),
+    );
     expect(over).toEqual([]);
   });
 });
@@ -397,9 +517,23 @@ describe("an activity record with no runs, beside sessions that exist", () => {
   test("the runs tile says none are on record, not none in the window", () => {
     const sections = composeStatsAnswer({
       corpus: ok(corpusStats()),
-      runtime: ok(runtimeStats({ window: { recordedSince: null, coveredDays: 0, runs: 0, failures: 0, unpricedRuns: 0, unpricedListCostRuns: 0 } })),
+      runtime: ok(
+        runtimeStats({
+          window: {
+            recordedSince: null,
+            coveredDays: 0,
+            runs: 0,
+            failures: 0,
+            unpricedRuns: 0,
+            unpricedListCostRuns: 0,
+          },
+        }),
+      ),
     });
-    expect(all(sections, "tiles")[1].tiles[0]).toMatchObject({ value: "0", meta: "none on record" });
+    expect(all(sections, "tiles")[1].tiles[0]).toMatchObject({
+      value: "0",
+      meta: "none on record",
+    });
   });
 });
 
@@ -426,7 +560,9 @@ describe("trends from the recorded history (#581)", () => {
   });
 
   test("a null in a series is left out, never drawn as 0", () => {
-    const coverage = all(compose(ok(statsHistory(3))), "trend").find((t) => t.label.startsWith("embedding coverage"));
+    const coverage = all(compose(ok(statsHistory(3))), "trend").find((t) =>
+      t.label.startsWith("embedding coverage"),
+    );
     expect(coverage?.values).toEqual([0.81, 0.82]);
     expect(coverage?.value).toBe("82.0%");
     expect(coverage?.ticks).toEqual(["21 Sep", "22 Sep"]);
@@ -458,17 +594,26 @@ describe("trends from the recorded history (#581)", () => {
   test("a series an older CLI never reported is skipped, not drawn empty", () => {
     const h = statsHistory(3);
     const partial = { dates: h.dates, documents: h.documents } as unknown as typeof h;
-    expect(all(compose(ok(partial)), "trend").map((t) => t.label)).toEqual(["documents · 3 snapshots"]);
+    expect(all(compose(ok(partial)), "trend").map((t) => t.label)).toEqual([
+      "documents · 3 snapshots",
+    ]);
   });
 });
 
 test("failure totals disclose the combined chat and scheduled-job window", () => {
-  const sections = composeStatsAnswer({ corpus: failed("unavailable"), runtime: ok(runtimeStats({ window: { runs: 18, failures: 7 } })) });
-  const warning = all(sections, "callout").find(c => c.tone === "gold");
+  const sections = composeStatsAnswer({
+    corpus: failed("unavailable"),
+    runtime: ok(runtimeStats({ window: { runs: 18, failures: 7 } })),
+  });
+  const warning = all(sections, "callout").find((c) => c.tone === "gold");
   expect(warning?.title).toContain("7 of 18 runs");
   expect(warning?.body).toContain("chat turns and scheduled jobs");
   expect(warning?.body).toContain("timeouts");
-  expect(all(sections, "tiles").flatMap(s => s.tiles).find(t => t.value === "18")?.meta).toContain("all origins");
+  expect(
+    all(sections, "tiles")
+      .flatMap((s) => s.tiles)
+      .find((t) => t.value === "18")?.meta,
+  ).toContain("all origins");
   const runtime = receipt(sections, "Runtime");
   expect(row(runtime, "failed").v).toBe("7");
   expect(runtime.footnote).toContain("Chat turns and scheduled jobs");

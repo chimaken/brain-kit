@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import type { ClientMessage, ServerMessage, SessionRecovery, SessionRecoveryLatest, SessionRecoveryPending } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  ClientMessage,
+  ServerMessage,
+  SessionRecovery,
+  SessionRecoveryLatest,
+  SessionRecoveryPending,
+} from "@schlessera/brain-ui-sdk/protocol";
 import { createBrainUiRoot, type BrainUiRoot } from "../src/root.js";
 import { pendingApprovals, type ToolCall } from "../src/stores/chat-state.js";
 import { replyToToolApproval } from "../src/lib/tool-approval.js";
@@ -13,20 +19,45 @@ import { trackerViews } from "../src/stores/tracker-state.js";
 const A = "odysseus-sirens";
 const B = "odysseus-cyclops";
 const roots: BrainUiRoot[] = [];
-afterEach(() => { for (const r of roots.splice(0)) r.dispose(); });
+afterEach(() => {
+  for (const r of roots.splice(0)) r.dispose();
+});
 
 function latest(over: Partial<SessionRecoveryLatest>): SessionRecoveryLatest {
-  return { requestId: null, turnId: null, state: "unknown", outcome: null, startedAt: null, endedAt: null, ...over };
+  return {
+    requestId: null,
+    turnId: null,
+    state: "unknown",
+    outcome: null,
+    startedAt: null,
+    endedAt: null,
+    ...over,
+  };
 }
 
 type Respond = () => Response | Promise<Response>;
 
-function envelope(sessionId: string, over: Partial<SessionRecoveryLatest>, pending: SessionRecoveryPending[] = [], revision = 2): Respond {
-  const body: SessionRecovery = { sessionId, backendId: "pi", revision, latest: latest(over), pending };
+function envelope(
+  sessionId: string,
+  over: Partial<SessionRecoveryLatest>,
+  pending: SessionRecoveryPending[] = [],
+  revision = 2,
+): Respond {
+  const body: SessionRecovery = {
+    sessionId,
+    backendId: "pi",
+    revision,
+    latest: latest(over),
+    pending,
+  };
   return () => Response.json(body);
 }
 
-const listed = (toolUseId: string, turnId = "turn-2"): SessionRecoveryPending => ({ kind: "approval", requestId: toolUseId, turnId });
+const listed = (toolUseId: string, turnId = "turn-2"): SessionRecoveryPending => ({
+  kind: "approval",
+  requestId: toolUseId,
+  turnId,
+});
 
 function root(envelopes: Record<string, Respond> = {}) {
   const urls: string[] = [];
@@ -42,39 +73,69 @@ function root(envelopes: Record<string, Respond> = {}) {
   });
   r.stores.connection.setState({ wsStatus: "connected" });
   const send = r.connection.send;
-  r.connection.send = (msg) => { sent.push(msg); return send(msg); };
+  r.connection.send = (msg) => {
+    sent.push(msg);
+    return send(msg);
+  };
   roots.push(r);
   return Object.assign(r, { urls, sent });
 }
 
-const frame = (r: BrainUiRoot, msg: Record<string, unknown>) => r.connection.handleServerMessage(msg as unknown as ServerMessage);
+const frame = (r: BrainUiRoot, msg: Record<string, unknown>) =>
+  r.connection.handleServerMessage(msg as unknown as ServerMessage);
 const hello = (r: BrainUiRoot, recovery = true) =>
-  frame(r, { type: "server_hello", protocolRev: 5, principalKey: "pk-ithaca", capabilities: recovery ? { sessionRecovery: true } : {} });
-const settle = async () => { for (let i = 0; i < 3; i++) await new Promise((resolve) => setTimeout(resolve, 0)); };
+  frame(r, {
+    type: "server_hello",
+    protocolRev: 5,
+    principalKey: "pk-ithaca",
+    capabilities: recovery ? { sessionRecovery: true } : {},
+  });
+const settle = async () => {
+  for (let i = 0; i < 3; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+};
 
 /** A reload of `sessionId`: the replay ends on the user's message, then the host re-delivers its pending approval. */
 function restore(r: BrainUiRoot, sessionId: string, toolUseId = "tool-wax", turnId = "turn-2") {
   const chat = r.stores.chat.getState();
   chat.setActiveSession(sessionId);
-  frame(r, { type: "session_history", sessionId, messages: [{ role: "user", content: "Row past the Sirens", toolCalls: [] }] });
   frame(r, {
-    type: "tool_approval_request", sessionId, turnId, toolUseId, toolName: "Bash",
-    input: { command: "seal --ears crew" }, description: "Seal the crew's ears with wax.", kind: "command",
+    type: "session_history",
+    sessionId,
+    messages: [{ role: "user", content: "Row past the Sirens", toolCalls: [] }],
+  });
+  frame(r, {
+    type: "tool_approval_request",
+    sessionId,
+    turnId,
+    toolUseId,
+    toolName: "Bash",
+    input: { command: "seal --ears crew" },
+    description: "Seal the crew's ears with wax.",
+    kind: "command",
   });
 }
 
 function card(r: BrainUiRoot, sessionId: string, name = "Bash"): ToolCall {
-  const tool = r.stores.chat.getState().buffers[sessionId]?.messages.flatMap((m) => m.toolCalls).find((t) => t.name === name);
+  const tool = r.stores.chat
+    .getState()
+    .buffers[sessionId]?.messages.flatMap((m) => m.toolCalls)
+    .find((t) => t.name === name);
   if (!tool) throw new Error(`no ${name} card in ${sessionId}`);
   return tool;
 }
 
-const replies = (r: ReturnType<typeof root>) => r.sent.filter((m) => m.type === "tool_approval" || m.type === "tool_denial");
-const awaiting = (r: BrainUiRoot) => pendingApprovals(r.stores.chat.getState()).map((p) => p.tool.id);
+const replies = (r: ReturnType<typeof root>) =>
+  r.sent.filter((m) => m.type === "tool_approval" || m.type === "tool_denial");
+const awaiting = (r: BrainUiRoot) =>
+  pendingApprovals(r.stores.chat.getState()).map((p) => p.tool.id);
 
 describe("a restored approval card, with the host advertising recovery", () => {
   test("stays answerable while the envelope lists it", async () => {
-    const r = root({ [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [listed("tool-wax")]) });
+    const r = root({
+      [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [
+        listed("tool-wax"),
+      ]),
+    });
     hello(r);
     restore(r, A);
     await settle();
@@ -84,7 +145,13 @@ describe("a restored approval card, with the host advertising recovery", () => {
   });
 
   test("absent from pending while its turn still runs: answered on another device, and nothing is sent", async () => {
-    const r = root({ [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, []) });
+    const r = root({
+      [A]: envelope(
+        A,
+        { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 },
+        [],
+      ),
+    });
     hello(r);
     restore(r, A);
     await settle();
@@ -95,7 +162,14 @@ describe("a restored approval card, with the host advertising recovery", () => {
 
   test("absent from pending once its turn is terminal, lost, or behind a newer turn: ended with the turn", async () => {
     for (const over of [
-      { requestId: "req-2", turnId: "turn-2", state: "terminal" as const, outcome: "success" as const, startedAt: 5, endedAt: 9 },
+      {
+        requestId: "req-2",
+        turnId: "turn-2",
+        state: "terminal" as const,
+        outcome: "success" as const,
+        startedAt: 5,
+        endedAt: 9,
+      },
       { requestId: "req-2", turnId: "turn-2", state: "unknown" as const },
       { requestId: "req-3", turnId: "turn-3", state: "running" as const, startedAt: 11 },
     ]) {
@@ -116,47 +190,108 @@ describe("a restored approval card, with the host advertising recovery", () => {
     expect(card(r, A).readOnly).toBe("unlisted");
     expect(awaiting(r)).toEqual([]);
     // The turn's own result then says which.
-    frame(r, { type: "result", sessionId: A, turnId: "turn-2", outcome: "success", durationMs: 0, numTurns: 1, isError: false });
+    frame(r, {
+      type: "result",
+      sessionId: A,
+      turnId: "turn-2",
+      outcome: "success",
+      durationMs: 0,
+      numTurns: 1,
+      isError: false,
+    });
     expect(card(r, A).readOnly).toBe("ended");
   });
 
   test("a tool result while the card waits here is answered on another device", async () => {
-    const r = root({ [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [listed("tool-wax")]) });
+    const r = root({
+      [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [
+        listed("tool-wax"),
+      ]),
+    });
     hello(r);
     restore(r, A);
     await settle();
-    frame(r, { type: "tool_result", sessionId: A, turnId: "turn-2", toolUseId: "tool-wax", output: "sealed", isError: false });
+    frame(r, {
+      type: "tool_result",
+      sessionId: A,
+      turnId: "turn-2",
+      toolUseId: "tool-wax",
+      output: "sealed",
+      isError: false,
+    });
     expect(card(r, A)).toMatchObject({ status: "complete", readOnly: "answered" });
     expect(replies(r)).toEqual([]);
   });
 
   test("a decision on this page is not answered elsewhere", async () => {
-    const r = root({ [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [listed("tool-wax")]) });
+    const r = root({
+      [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [
+        listed("tool-wax"),
+      ]),
+    });
     hello(r);
     restore(r, A);
     await settle();
     r.stores.chat.getState().resolveToolApproval(A, "tool-wax", true);
-    frame(r, { type: "tool_result", sessionId: A, turnId: "turn-2", toolUseId: "tool-wax", output: "sealed", isError: false });
+    frame(r, {
+      type: "tool_result",
+      sessionId: A,
+      turnId: "turn-2",
+      toolUseId: "tool-wax",
+      output: "sealed",
+      isError: false,
+    });
     expect(card(r, A).readOnly).toBeUndefined();
   });
 
   test("the result of the turn that raised it ends the card; another turn's does not", async () => {
-    const r = root({ [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [listed("tool-wax")]) });
+    const r = root({
+      [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [
+        listed("tool-wax"),
+      ]),
+    });
     hello(r);
     restore(r, A);
     await settle();
-    frame(r, { type: "result", sessionId: A, turnId: "turn-1", outcome: "success", durationMs: 0, numTurns: 1, isError: false });
+    frame(r, {
+      type: "result",
+      sessionId: A,
+      turnId: "turn-1",
+      outcome: "success",
+      durationMs: 0,
+      numTurns: 1,
+      isError: false,
+    });
     expect(card(r, A).readOnly).toBeUndefined();
-    frame(r, { type: "result", sessionId: A, turnId: "turn-2", outcome: "cancelled", durationMs: 0, numTurns: 1, isError: false });
+    frame(r, {
+      type: "result",
+      sessionId: A,
+      turnId: "turn-2",
+      outcome: "cancelled",
+      durationMs: 0,
+      numTurns: 1,
+      isError: false,
+    });
     expect(card(r, A).readOnly).toBe("ended");
     expect(replies(r)).toEqual([]);
   });
 
   test("a read begun before the card was restored does not close it", async () => {
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     // Taken before the request was raised: it lists nothing.
-    const r = root({ [A]: async () => { await gate; return envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [])(); } });
+    const r = root({
+      [A]: async () => {
+        await gate;
+        return envelope(
+          A,
+          { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 },
+          [],
+        )();
+      },
+    });
     hello(r);
     // Session A is tracked: left with a queued request, so a read begins.
     const chat = r.stores.chat.getState();
@@ -175,30 +310,76 @@ describe("a restored approval card, with the host advertising recovery", () => {
 
 describe("a closed card and the evidence around it", () => {
   test("a closed card leaves no tracker asking for it, though its frame was held behind the read", async () => {
-    const r = root({ [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, []) });
+    const r = root({
+      [A]: envelope(
+        A,
+        { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 },
+        [],
+      ),
+    });
     hello(r);
     restore(r, A);
     await settle();
     expect(card(r, A).readOnly).toBe("answered");
     r.stores.chat.getState().setActiveSession(B);
-    expect(trackerViews(r.stores.trackers.getState()).find((v) => v.sessionId === A)?.state).not.toBe("needs_you");
+    expect(
+      trackerViews(r.stores.trackers.getState()).find((v) => v.sessionId === A)?.state,
+    ).not.toBe("needs_you");
   });
 
   test("a late duplicate of a closed card's request does not revive it", async () => {
-    const r = root({ [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "terminal", outcome: "success", startedAt: 5, endedAt: 9 }, []) });
+    const r = root({
+      [A]: envelope(
+        A,
+        {
+          requestId: "req-2",
+          turnId: "turn-2",
+          state: "terminal",
+          outcome: "success",
+          startedAt: 5,
+          endedAt: 9,
+        },
+        [],
+      ),
+    });
     hello(r);
     restore(r, A);
     await settle();
     expect(card(r, A).readOnly).toBe("ended");
-    frame(r, { type: "tool_approval_request", sessionId: A, turnId: "turn-2", toolUseId: "tool-wax", toolName: "Bash", input: { command: "seal --ears crew" }, kind: "command" });
+    frame(r, {
+      type: "tool_approval_request",
+      sessionId: A,
+      turnId: "turn-2",
+      toolUseId: "tool-wax",
+      toolName: "Bash",
+      input: { command: "seal --ears crew" },
+      kind: "command",
+    });
     expect(card(r, A).readOnly).toBe("ended");
     expect(awaiting(r)).toEqual([]);
   });
 
   test("an envelope rolled back below a revision already seen gives no reason", async () => {
     const responses = [
-      envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [listed("tool-wax")], 5),
-      envelope(A, { requestId: "req-1", turnId: "turn-1", state: "terminal", outcome: "success", startedAt: 1, endedAt: 2 }, [], 3),
+      envelope(
+        A,
+        { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 },
+        [listed("tool-wax")],
+        5,
+      ),
+      envelope(
+        A,
+        {
+          requestId: "req-1",
+          turnId: "turn-1",
+          state: "terminal",
+          outcome: "success",
+          startedAt: 1,
+          endedAt: 2,
+        },
+        [],
+        3,
+      ),
     ];
     const r = root({ [A]: () => responses.shift()!() });
     hello(r);
@@ -213,9 +394,24 @@ describe("a closed card and the evidence around it", () => {
 
   test("a rejected envelope that still lists the card proves nothing; a consistent one listing it makes it answerable again", async () => {
     const responses = [
-      envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [listed("tool-wax")], 5),
-      envelope(A, { requestId: "req-1", turnId: "turn-1", state: "running", startedAt: 1 }, [listed("tool-wax")], 3),
-      envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [listed("tool-wax")], 6),
+      envelope(
+        A,
+        { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 },
+        [listed("tool-wax")],
+        5,
+      ),
+      envelope(
+        A,
+        { requestId: "req-1", turnId: "turn-1", state: "running", startedAt: 1 },
+        [listed("tool-wax")],
+        3,
+      ),
+      envelope(
+        A,
+        { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 },
+        [listed("tool-wax")],
+        6,
+      ),
     ];
     const r = root({ [A]: () => responses.shift()!() });
     hello(r);
@@ -234,11 +430,21 @@ describe("a closed card and the evidence around it", () => {
 
   test("a rolled-back envelope stays rejected though a frame held behind it is live proof", async () => {
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    const running = { requestId: "req-2", turnId: "turn-2", state: "running" as const, startedAt: 5 };
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running = {
+      requestId: "req-2",
+      turnId: "turn-2",
+      state: "running" as const,
+      startedAt: 5,
+    };
     const responses: Respond[] = [
       envelope(A, running, [listed("tool-wax")], 5),
-      async () => { await gate; return envelope(A, running, [], 3)(); },
+      async () => {
+        await gate;
+        return envelope(A, running, [], 3)();
+      },
     ];
     const r = root({ [A]: () => responses.shift()!() });
     hello(r);
@@ -252,22 +458,56 @@ describe("a closed card and the evidence around it", () => {
   });
 
   test("a late duplicate of a closed card's request starts no tracker", async () => {
-    const r = root({ [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "terminal", outcome: "success", startedAt: 5, endedAt: 9 }, []) });
+    const r = root({
+      [A]: envelope(
+        A,
+        {
+          requestId: "req-2",
+          turnId: "turn-2",
+          state: "terminal",
+          outcome: "success",
+          startedAt: 5,
+          endedAt: 9,
+        },
+        [],
+      ),
+    });
     hello(r);
     restore(r, A);
     await settle();
     expect(card(r, A).readOnly).toBe("ended");
     r.stores.chat.getState().setActiveSession(B);
-    frame(r, { type: "tool_approval_request", sessionId: A, turnId: "turn-2", toolUseId: "tool-wax", toolName: "Bash", input: { command: "seal --ears crew" }, kind: "command" });
-    expect(trackerViews(r.stores.trackers.getState()).find((v) => v.sessionId === A)?.state).not.toBe("needs_you");
+    frame(r, {
+      type: "tool_approval_request",
+      sessionId: A,
+      turnId: "turn-2",
+      toolUseId: "tool-wax",
+      toolName: "Bash",
+      input: { command: "seal --ears crew" },
+      kind: "command",
+    });
+    expect(
+      trackerViews(r.stores.trackers.getState()).find((v) => v.sessionId === A)?.state,
+    ).not.toBe("needs_you");
   });
 });
 
 describe("a decision on this page while a read is out", () => {
   test("is not overwritten by the read's closure", async () => {
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    const r = root({ [A]: async () => { await gate; return envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [])(); } });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const r = root({
+      [A]: async () => {
+        await gate;
+        return envelope(
+          A,
+          { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 },
+          [],
+        )();
+      },
+    });
     hello(r);
     restore(r, A);
     expect(r.urls).toEqual([`/api/sessions/${A}/recovery`]);
@@ -282,24 +522,34 @@ describe("a decision on this page while a read is out", () => {
 describe("revocation", () => {
   test("a 401 read for one session drops what another session's tracker still lists for its revoked card", async () => {
     const r = root({
-      [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [listed("tool-wax")]),
-      [B]: () => Response.json({ error: "Authentication required", authRequired: true }, { status: 401 }),
+      [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [
+        listed("tool-wax"),
+      ]),
+      [B]: () =>
+        Response.json({ error: "Authentication required", authRequired: true }, { status: 401 }),
     });
     hello(r);
     restore(r, A, "tool-wax", "turn-2");
     await settle();
     // Left with its card waiting: A is tracked, and needs you.
     restore(r, B, "tool-oar", "turn-7");
-    expect(trackerViews(r.stores.trackers.getState()).find((v) => v.sessionId === A)?.state).toBe("needs_you");
+    expect(trackerViews(r.stores.trackers.getState()).find((v) => v.sessionId === A)?.state).toBe(
+      "needs_you",
+    );
     await settle();
     expect(card(r, A).readOnly).toBe("revoked");
-    expect(trackerViews(r.stores.trackers.getState()).find((v) => v.sessionId === A)?.state).not.toBe("needs_you");
+    expect(
+      trackerViews(r.stores.trackers.getState()).find((v) => v.sessionId === A)?.state,
+    ).not.toBe("needs_you");
   });
 
   test("a 401 read makes every restored card no longer yours to answer, and drops its identities", async () => {
     const r = root({
-      [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [listed("tool-wax")]),
-      [B]: () => Response.json({ error: "Authentication required", authRequired: true }, { status: 401 }),
+      [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [
+        listed("tool-wax"),
+      ]),
+      [B]: () =>
+        Response.json({ error: "Authentication required", authRequired: true }, { status: 401 }),
     });
     hello(r);
     restore(r, A, "tool-wax", "turn-2");
@@ -320,7 +570,11 @@ describe("revocation", () => {
   });
 
   test("a revocation makes every restored card no longer yours to answer", async () => {
-    const r = root({ [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [listed("tool-wax")]) });
+    const r = root({
+      [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running", startedAt: 5 }, [
+        listed("tool-wax"),
+      ]),
+    });
     hello(r);
     restore(r, A);
     await settle();
@@ -333,7 +587,9 @@ describe("revocation", () => {
 
 describe("without the capability", () => {
   test("cards behave as after #964: no envelope read, answerable, and a tool result completes them", async () => {
-    const r = root({ [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running" }, []) });
+    const r = root({
+      [A]: envelope(A, { requestId: "req-2", turnId: "turn-2", state: "running" }, []),
+    });
     hello(r, false);
     restore(r, A);
     await settle();
@@ -342,40 +598,100 @@ describe("without the capability", () => {
     expect(card(r, A).readOnly).toBeUndefined();
     expect(awaiting(r)).toEqual(["tool-wax"]);
     r.stores.trackers.getState().revoke();
-    frame(r, { type: "result", sessionId: A, turnId: "turn-1", outcome: "success", durationMs: 0, numTurns: 1, isError: false });
+    frame(r, {
+      type: "result",
+      sessionId: A,
+      turnId: "turn-1",
+      outcome: "success",
+      durationMs: 0,
+      numTurns: 1,
+      isError: false,
+    });
     expect(card(r, A).readOnly).toBeUndefined();
-    frame(r, { type: "tool_result", sessionId: A, turnId: "turn-2", toolUseId: "tool-wax", output: "sealed", isError: false });
+    frame(r, {
+      type: "tool_result",
+      sessionId: A,
+      turnId: "turn-2",
+      toolUseId: "tool-wax",
+      output: "sealed",
+      isError: false,
+    });
     expect(card(r, A).status).toBe("complete");
     expect(card(r, A).readOnly).toBeUndefined();
   });
 });
 
 describe("an approval's display facts (#4154)", () => {
-  const comment = { repository: "odysseus/ithaca", number: 7, body: "The stores are counted again." };
-  const github = (login: string | null) => ({ github: { poster: login ? { login, is_bot: false } : null, target: { kind: "issue" as const, html_url: "https://github.com/odysseus/ithaca/issues/7" } } });
-  const raise = (r: BrainUiRoot, display?: Record<string, unknown>) => frame(r, {
-    type: "tool_approval_request", sessionId: A, turnId: "turn-2", toolUseId: "github-1", toolName: "brain_github_issue_comment",
-    input: comment, kind: "command", ...(display ? { display } : {}),
+  const comment = {
+    repository: "odysseus/ithaca",
+    number: 7,
+    body: "The stores are counted again.",
+  };
+  const github = (login: string | null) => ({
+    github: {
+      poster: login ? { login, is_bot: false } : null,
+      target: { kind: "issue" as const, html_url: "https://github.com/odysseus/ithaca/issues/7" },
+    },
   });
+  const raise = (r: BrainUiRoot, display?: Record<string, unknown>) =>
+    frame(r, {
+      type: "tool_approval_request",
+      sessionId: A,
+      turnId: "turn-2",
+      toolUseId: "github-1",
+      toolName: "brain_github_issue_comment",
+      input: comment,
+      kind: "command",
+      ...(display ? { display } : {}),
+    });
 
   test("ride the card beside its unchanged input, and a re-delivery carries the host's current facts", async () => {
     const r = root();
     hello(r, false);
     r.stores.chat.getState().setActiveSession(A);
-    frame(r, { type: "session_history", sessionId: A, messages: [{ role: "user", content: "Tell the hall the stores are counted", toolCalls: [] }] });
+    frame(r, {
+      type: "session_history",
+      sessionId: A,
+      messages: [{ role: "user", content: "Tell the hall the stores are counted", toolCalls: [] }],
+    });
     raise(r, github("ithaca-brain"));
-    expect(card(r, A, "brain_github_issue_comment").approvalDisplay, "APPROVAL_DISPLAY_STORED").toEqual(github("ithaca-brain"));
-    expect(card(r, A, "brain_github_issue_comment").input, "APPROVAL_DISPLAY_NOT_IN_INPUT").toEqual(comment);
+    expect(
+      card(r, A, "brain_github_issue_comment").approvalDisplay,
+      "APPROVAL_DISPLAY_STORED",
+    ).toEqual(github("ithaca-brain"));
+    expect(card(r, A, "brain_github_issue_comment").input, "APPROVAL_DISPLAY_NOT_IN_INPUT").toEqual(
+      comment,
+    );
     // A reconnect after the host's credential changed: the old poster is not kept.
     raise(r, github(null));
-    expect(card(r, A, "brain_github_issue_comment").approvalDisplay, "APPROVAL_DISPLAY_REDELIVERED").toEqual(github(null));
+    expect(
+      card(r, A, "brain_github_issue_comment").approvalDisplay,
+      "APPROVAL_DISPLAY_REDELIVERED",
+    ).toEqual(github(null));
     raise(r);
-    expect(card(r, A, "brain_github_issue_comment").approvalDisplay, "APPROVAL_DISPLAY_ABSENT_IS_UNKNOWN").toBeUndefined();
+    expect(
+      card(r, A, "brain_github_issue_comment").approvalDisplay,
+      "APPROVAL_DISPLAY_ABSENT_IS_UNKNOWN",
+    ).toBeUndefined();
     raise(r, github("ithaca-brain"));
     const answers: ClientMessage[] = [];
-    expect(replyToToolApproval(r, A, (message) => { answers.push(message); return true; }, "github-1", true), "positive control: the card is answered").toBe(true);
+    expect(
+      replyToToolApproval(
+        r,
+        A,
+        (message) => {
+          answers.push(message);
+          return true;
+        },
+        "github-1",
+        true,
+      ),
+      "positive control: the card is answered",
+    ).toBe(true);
     // The restored card's turn rides with the reply (#5404); its display never does.
-    expect(answers, "APPROVAL_DISPLAY_NEVER_SENT_BACK").toEqual([{ type: "tool_approval", toolUseId: "github-1", turnId: "turn-2", channel: "card" }]);
+    expect(answers, "APPROVAL_DISPLAY_NEVER_SENT_BACK").toEqual([
+      { type: "tool_approval", toolUseId: "github-1", turnId: "turn-2", channel: "card" },
+    ]);
   });
 });
 
@@ -388,16 +704,45 @@ describe("restored transcript reply turn fallback (#5404)", () => {
       chat.setActiveSession(A);
       chat.addUserMessage(A, "Row past the Sirens", "typed");
       // Seed the restored card straight in the store so BrainUiClient's turnByRequest map has no entry for it.
-      chat.requestToolApproval(A, "tool-wax", "Bash", { command: "seal --ears crew" }, "Seal the crew's ears with wax.", "command", true, "turn-2");
-      expect(card(r, A)).toMatchObject({ id: "tool-wax", restored: true, approvalTurnId: "turn-2", status: "pending_approval" });
+      chat.requestToolApproval(
+        A,
+        "tool-wax",
+        "Bash",
+        { command: "seal --ears crew" },
+        "Seal the crew's ears with wax.",
+        "command",
+        true,
+        "turn-2",
+      );
+      expect(card(r, A)).toMatchObject({
+        id: "tool-wax",
+        restored: true,
+        approvalTurnId: "turn-2",
+        status: "pending_approval",
+      });
 
       const answers: ClientMessage[] = [];
-      const sent = replyToToolApproval(r, A, (message) => { answers.push(message); return true; }, "tool-wax", approved);
+      const sent = replyToToolApproval(
+        r,
+        A,
+        (message) => {
+          answers.push(message);
+          return true;
+        },
+        "tool-wax",
+        approved,
+      );
       expect(sent, "restored card reply is dispatched").toBe(true);
       expect(answers, "restored card reply stamps approvalTurnId without SDK echo").toEqual([
         approved
           ? { type: "tool_approval", toolUseId: "tool-wax", turnId: "turn-2", channel: "card" }
-          : { type: "tool_denial", toolUseId: "tool-wax", message: "Denied by user", turnId: "turn-2", channel: "card" },
+          : {
+              type: "tool_denial",
+              toolUseId: "tool-wax",
+              message: "Denied by user",
+              turnId: "turn-2",
+              channel: "card",
+            },
       ]);
       expect(card(r, A).status).toBe(approved ? "approved" : "denied");
     });

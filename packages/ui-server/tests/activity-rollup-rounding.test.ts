@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
-import type { ActivityAggregate, ActivityRollups, ActivityRuntimeStats } from "@schlessera/brain-ui-sdk/protocol";
+import type {
+  ActivityAggregate,
+  ActivityRollups,
+  ActivityRuntimeStats,
+} from "@schlessera/brain-ui-sdk/protocol";
 
 import { createActivityStore, type RollupPricing } from "../src/activity/store";
 import { createUiDb } from "../src/db/client";
@@ -17,10 +21,16 @@ function seededPrecision() {
   const pricing: RollupPricing = {
     resolve: (model) => {
       const cost = costs[Number(model.slice("precision-".length))];
-      return cost ? {
-        input: cost.effective, output: 0, cacheRead: 0, cacheWrite: 0,
-        estimate: false, source: "litellm",
-      } : null;
+      return cost
+        ? {
+            input: cost.effective,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            estimate: false,
+            source: "litellm",
+          }
+        : null;
     },
   };
   const store = createActivityStore(db, { writer: "test", pricing });
@@ -30,8 +40,12 @@ function seededPrecision() {
     for (const [i, cost] of costs.entries()) {
       const runId = `${origin}-${i}`;
       store.startSpan({
-        spanId: runId, runId, name: "precision fixture",
-        kind: origin === "session" ? "turn" : "cron", origin, startedAt,
+        spanId: runId,
+        runId,
+        name: "precision fixture",
+        kind: origin === "session" ? "turn" : "cron",
+        origin,
+        startedAt,
         ...(origin === "session" ? { sessionId: "ithaca" } : { jobName: "voyage" }),
         attrs: {
           "brain.billing_mode": "api",
@@ -41,19 +55,30 @@ function seededPrecision() {
       // Cron pricing reads agent child usage; the root still owns accounting.
       if (origin === "cron") {
         store.startSpan({
-          spanId: `${runId}:agent`, runId, parentSpanId: runId,
-          name: "invoke_agent", kind: "turn", origin, startedAt,
+          spanId: `${runId}:agent`,
+          runId,
+          parentSpanId: runId,
+          name: "invoke_agent",
+          kind: "turn",
+          origin,
+          startedAt,
         });
         store.endSpan(`${runId}:agent`, {
-          outcome: "success", endedAt: startedAt + 500,
+          outcome: "success",
+          endedAt: startedAt + 500,
           usage: { model: `precision-${i}`, inputTokens: 1 },
         });
       }
       store.endSpan(runId, {
-        outcome: i === 0 ? "success" : "error", endedAt: startedAt + 1000,
+        outcome: i === 0 ? "success" : "error",
+        endedAt: startedAt + 1000,
         usage: {
-          model: `precision-${i}`, costUsd: cost.list,
-          inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheCreationTokens: 4,
+          model: `precision-${i}`,
+          costUsd: cost.list,
+          inputTokens: 1,
+          outputTokens: 2,
+          cacheReadTokens: 3,
+          cacheCreationTokens: 4,
         },
       });
       store.rollupRun(runId);
@@ -66,7 +91,7 @@ function seededPrecision() {
 async function readRollups(app: ReturnType<typeof seededPrecision>["app"]) {
   const res = await app.request("/api/activity/rollups?days=7");
   expect(res.status).toBe(200);
-  const body = await res.json() as ActivityRollups;
+  const body = (await res.json()) as ActivityRollups;
   expect(body.days).toHaveLength(1);
   expect(body.jobs).toHaveLength(1);
   expect(body.sessions).toHaveLength(1);
@@ -90,7 +115,9 @@ describe("activity rollup response rounding (#692)", () => {
           const aggregate = body[group][0]!;
           expect(aggregate.runs).toBe(group === "days" ? 4 : 2);
           expect(aggregate[axis]).toBe(rounded[group][axis]);
-        } finally { db.close(); }
+        } finally {
+          db.close();
+        }
       });
     }
   }
@@ -98,12 +125,28 @@ describe("activity rollup response rounding (#692)", () => {
   test("storage, run detail and stats retain the same fixture's original precision", async () => {
     const { db, store, app } = seededPrecision();
     try {
-      const before = db.query("SELECT run_id, cost_usd, effective_cost_usd FROM activity_run_rollups ORDER BY run_id").all();
-      expect(before).toEqual(["cron", "session"].flatMap((origin) => costs.map((cost, i) => ({
-        run_id: `${origin}-${i}`, cost_usd: cost.list, effective_cost_usd: cost.effective,
-      }))));
+      const before = db
+        .query(
+          "SELECT run_id, cost_usd, effective_cost_usd FROM activity_run_rollups ORDER BY run_id",
+        )
+        .all();
+      expect(before).toEqual(
+        ["cron", "session"].flatMap((origin) =>
+          costs.map((cost, i) => ({
+            run_id: `${origin}-${i}`,
+            cost_usd: cost.list,
+            effective_cost_usd: cost.effective,
+          })),
+        ),
+      );
       await readRollups(app);
-      expect(db.query("SELECT run_id, cost_usd, effective_cost_usd FROM activity_run_rollups ORDER BY run_id").all()).toEqual(before);
+      expect(
+        db
+          .query(
+            "SELECT run_id, cost_usd, effective_cost_usd FROM activity_run_rollups ORDER BY run_id",
+          )
+          .all(),
+      ).toEqual(before);
       for (const [i, cost] of costs.entries()) {
         expect(store.getSpan(`session-${i}`)!.usage.costUsd).toBe(cost.list);
         const res = await app.request(`/api/activity/runs/session-${i}`);
@@ -114,11 +157,13 @@ describe("activity rollup response rounding (#692)", () => {
       }
       const res = await app.request("/api/activity/stats?days=7");
       expect(res.status).toBe(200);
-      const stats = await res.json() as ActivityRuntimeStats;
+      const stats = (await res.json()) as ActivityRuntimeStats;
       expect(stats.window.runs).toBe(4);
       expect(stats.window.costUsd).toBe(0.716046);
       expect(stats.window.effectiveCostUsd).toBe(0.666846);
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("rounding preserves all counters and known-zero versus unknown effective costs", async () => {
@@ -129,9 +174,14 @@ describe("activity rollup response rounding (#692)", () => {
         const n = group === "days" ? 2 : 1;
         const aggregate: ActivityAggregate = body[group][0]!;
         expect(aggregate).toMatchObject({
-          runs: 2 * n, failures: n, unpricedRuns: 0,
-          inputTokens: 2 * n, outputTokens: 4 * n,
-          cacheReadTokens: 6 * n, cacheCreationTokens: 8 * n, durationMs: 2000 * n,
+          runs: 2 * n,
+          failures: n,
+          unpricedRuns: 0,
+          inputTokens: 2 * n,
+          outputTokens: 4 * n,
+          cacheReadTokens: 6 * n,
+          cacheCreationTokens: 8 * n,
+          durationMs: 2000 * n,
         });
       }
       // One known subscription zero and one unknown run in each group.
@@ -140,8 +190,11 @@ describe("activity rollup response rounding (#692)", () => {
         for (const known of [true, false]) {
           const runId = `${origin}-${known}`;
           store.startSpan({
-            spanId: runId, runId, name: "zero and unknown fixture",
-            kind: origin === "session" ? "turn" : "cron", origin,
+            spanId: runId,
+            runId,
+            name: "zero and unknown fixture",
+            kind: origin === "session" ? "turn" : "cron",
+            origin,
             ...(origin === "session" ? { sessionId: "ithaca" } : { jobName: "voyage" }),
             ...(known ? { attrs: { "brain.billing_mode": "subscription" } } : {}),
           });
@@ -152,14 +205,27 @@ describe("activity rollup response rounding (#692)", () => {
       const mixed = await readRollups(app);
       for (const group of ["days", "jobs", "sessions"] as const) {
         const n = group === "days" ? 2 : 1;
-        expect(mixed[group][0]).toMatchObject({ runs: 2 * n, costUsd: 0, effectiveCostUsd: 0, unpricedRuns: n });
+        expect(mixed[group][0]).toMatchObject({
+          runs: 2 * n,
+          costUsd: 0,
+          effectiveCostUsd: 0,
+          unpricedRuns: n,
+        });
       }
       const res = await app.request("/api/activity/stats?days=7");
       expect(res.status).toBe(200);
-      const stats = await res.json() as ActivityRuntimeStats;
-      expect(stats.window).toMatchObject({ runs: 4, costUsd: 0, effectiveCostUsd: 0, unpricedRuns: 2, unpricedListCostRuns: 2 });
+      const stats = (await res.json()) as ActivityRuntimeStats;
+      expect(stats.window).toMatchObject({
+        runs: 4,
+        costUsd: 0,
+        effectiveCostUsd: 0,
+        unpricedRuns: 2,
+        unpricedListCostRuns: 2,
+      });
       expect(stats.window.averages.costUsdPerDay).toBeNull();
       expect(stats.window.averages.effectiveCostUsdPerDay).toBeNull();
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 });

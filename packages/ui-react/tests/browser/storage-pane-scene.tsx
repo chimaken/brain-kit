@@ -12,7 +12,14 @@ import type { BrainUiRoot } from "../../src/root.js";
 import { BrainUiProvider } from "../../src/root-context.js";
 import { StorageTab } from "../../src/components/settings/storage-tab.js";
 import { storageViewFixture, type StorageScene } from "../fixtures/storage-view.js";
-import { createTestRoot, expectNoAxeViolations, mount, setDocumentTheme, sizeViewport, type Mounted } from "./harness.js";
+import {
+  createTestRoot,
+  expectNoAxeViolations,
+  mount,
+  setDocumentTheme,
+  sizeViewport,
+  type Mounted,
+} from "./harness.js";
 
 export let ui: BrainUiRoot, host: HTMLDivElement;
 let mounted: Mounted;
@@ -22,30 +29,40 @@ export async function scene(
   width = 320,
   theme = "dark",
   zoom = 1,
-  options: { request?: Fixture["request"]; now?: number } = {}
+  options: { request?: Fixture["request"]; now?: number } = {},
 ) {
   // The runner's outer frame grows with the viewport, so a wide layout is
   // drawn at its own size rather than scaled down to fit the runner.
   await sizeViewport(width * zoom, 800 * zoom);
   const zoomBefore = document.documentElement.style.zoom;
-  onTestFinished(() => { document.documentElement.style.zoom = zoomBefore; });
+  onTestFinished(() => {
+    document.documentElement.style.zoom = zoomBefore;
+  });
   document.documentElement.style.zoom = String(zoom);
   setDocumentTheme(theme);
-  onTestFinished(() => { delete document.body.dataset.buttonGallery; });
+  onTestFinished(() => {
+    delete document.body.dataset.buttonGallery;
+  });
   document.body.dataset.buttonGallery = "";
-  onTestFinished(() => { vi.useRealTimers(); });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(options.now ?? Date.UTC(2026, 6, 12, 9, 41));
   const fixture = storageViewFixture(kind);
   ui = createTestRoot({ request: options.request ?? fixture.request });
-  mounted = mount({ style: `display:flex;width:${width}px;height:800px;background:var(--bk-color-canvas);color:var(--bk-color-ink)` });
+  mounted = mount({
+    style: `display:flex;width:${width}px;height:800px;background:var(--bk-color-canvas);color:var(--bk-color-ink)`,
+  });
   host = mounted.host;
-  mounted.render(<BrainUiProvider root={ui}><StorageTab active /></BrainUiProvider>);
+  mounted.render(
+    <BrainUiProvider root={ui}>
+      <StorageTab active />
+    </BrainUiProvider>,
+  );
   if (!options.request)
     await expect
-      .poll(() =>
-        fixture.requests.some((row) => row.path === "/api/storage/removals")
-      )
+      .poll(() => fixture.requests.some((row) => row.path === "/api/storage/removals"))
       .toBe(true);
   if (kind !== "never")
     await expect
@@ -57,7 +74,11 @@ export async function scene(
 export function replaceRoot(request: Fixture["request"]) {
   const old = ui;
   ui = createTestRoot({ request });
-  mounted.render(<BrainUiProvider root={ui}><StorageTab active /></BrainUiProvider>);
+  mounted.render(
+    <BrainUiProvider root={ui}>
+      <StorageTab active />
+    </BrainUiProvider>,
+  );
   old.dispose();
 }
 export const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -65,21 +86,32 @@ export const button = (name: string | RegExp) =>
   page.getByRole("button", { name, exact: typeof name === "string" });
 /** A breakdown row: the whole row is one button named after its entry. */
 export const row = (name: string) =>
-  page.getByRole("table", { name: /^Contents of / }).getByRole("button", { name: new RegExp(`^${escape(name)}, `) });
+  page
+    .getByRole("table", { name: /^Contents of / })
+    .getByRole("button", { name: new RegExp(`^${escape(name)}, `) });
 /** A Find large files row's content half, which inspects its file. */
 export const inspect = (name: string) => button(new RegExp(`^${escape(name)}, .*inspect$`));
 export const matches = () => page.getByRole("table", { name: /^Matching PDFs/ });
 export const accessible = (element: HTMLElement) =>
-  expectNoAxeViolations(element, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] } }, "STORAGE_ACCESSIBLE");
+  expectNoAxeViolations(
+    element,
+    { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21aa"] } },
+    "STORAGE_ACCESSIBLE",
+  );
 /** Every control names itself: the accessible-name review, mechanised. */
 export function named(element: Element) {
   for (const control of element.querySelectorAll<HTMLElement>(
-    '[role="button"],button,select,input,[role="radio"],[role="switch"]'
+    '[role="button"],button,select,input,[role="radio"],[role="switch"]',
   )) {
     const labelledBy = control.getAttribute("aria-labelledby");
     const label =
       control.getAttribute("aria-label") ??
-      (labelledBy ? labelledBy.split(" ").map((id) => document.getElementById(id)?.textContent ?? "").join(" ") : null) ??
+      (labelledBy
+        ? labelledBy
+            .split(" ")
+            .map((id) => document.getElementById(id)?.textContent ?? "")
+            .join(" ")
+        : null) ??
       (control.id ? document.querySelector(`label[for="${control.id}"]`)?.textContent : null) ??
       control.closest("label")?.textContent ??
       control.textContent;
@@ -88,17 +120,23 @@ export function named(element: Element) {
 }
 export function targets(element: Element, zoom = 1) {
   for (const control of element.querySelectorAll<HTMLElement>(
-    '[role="button"],button,select,input'
+    '[role="button"],button,select,input',
   )) {
     const target = control.matches('input[type="checkbox"],input[type="radio"]')
-      ? control.closest("label") ?? control
+      ? (control.closest("label") ?? control)
       : control;
     const box = target.getBoundingClientRect();
     // An inline text action paints at text size and reaches 44px through an
     // absolutely positioned ::before; measure that reach, not the paint.
     const before = getComputedStyle(target, "::before");
-    const reach = (side: string) => (before.position === "absolute" ? Math.max(0, -parseFloat(before.getPropertyValue(side)) || 0) : 0);
-    const r = { height: box.height + (reach("top") + reach("bottom")) * zoom, width: box.width + (reach("left") + reach("right")) * zoom };
+    const reach = (side: string) =>
+      before.position === "absolute"
+        ? Math.max(0, -parseFloat(before.getPropertyValue(side)) || 0)
+        : 0;
+    const r = {
+      height: box.height + (reach("top") + reach("bottom")) * zoom,
+      width: box.width + (reach("left") + reach("right")) * zoom,
+    };
     // A reaching control (#3252) keeps its paint; its 44px coarse-pointer
     // target is probed edge by edge in hit-reach.settings.pointer.tsx. This
     // project runs under a fine pointer, which has no 44px floor.
@@ -107,20 +145,14 @@ export function targets(element: Element, zoom = 1) {
       continue;
     }
     const what = `${target.tagName} ${target.className} ${(target.getAttribute("aria-label") ?? target.textContent ?? "").slice(0, 40)}`;
-    expect(
-      r.height / zoom,
-      `STORAGE_ACTION_TARGET_HEIGHT ${what}`
-    ).toBeGreaterThanOrEqual(44);
-    expect(
-      r.width / zoom,
-      `STORAGE_ACTION_TARGET_WIDTH ${what}`
-    ).toBeGreaterThanOrEqual(44);
+    expect(r.height / zoom, `STORAGE_ACTION_TARGET_HEIGHT ${what}`).toBeGreaterThanOrEqual(44);
+    expect(r.width / zoom, `STORAGE_ACTION_TARGET_WIDTH ${what}`).toBeGreaterThanOrEqual(44);
   }
 }
 /** Primary-tone buttons on screen: the kit paints primary with its own border token. */
 export const primaries = () =>
   Array.from(host.querySelectorAll<HTMLElement>("[data-bk-button]")).filter((el) =>
-    (el.getAttribute("style") ?? "").includes("button-border-primary")
+    (el.getAttribute("style") ?? "").includes("button-border-primary"),
   );
 export const disabled = (element: Element) =>
   element.getAttribute("aria-disabled") === "true" ||
@@ -134,9 +166,7 @@ export async function files() {
 }
 export async function select(name: string) {
   await inspect(name).click();
-  await expect
-    .poll(() => disabled(button("Select file").element()))
-    .toBe(false);
+  await expect.poll(() => disabled(button("Select file").element())).toBe(false);
   await button("Select file").click();
   await expect.poll(() => page.getByRole("dialog").elements().length).toBe(0);
 }
