@@ -360,7 +360,7 @@ export function setup(db: Database, options: SessionCatalogWriteOptions = {}) {
           ).run(row.id, owner, principalAccount(db, owner), row.at);
           safetyCatalogCreated(db, row.id, owner, row.creatorTurnId);
         }
-      })();
+      }).immediate();
     },
     claudeUsage(
       sessionId: string,
