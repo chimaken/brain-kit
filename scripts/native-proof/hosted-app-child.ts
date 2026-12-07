@@ -276,6 +276,7 @@ child = params.options.spawnClaudeCodeProcess({
 });
 let app: any, server: any;
 try {
+  const treeSizes = process.env.BRAIN_NATIVE_PROOF_TREE ? JSON.parse(process.env.BRAIN_NATIVE_PROOF_TREE) as ObservationTree : undefined;
   const appCreateStartedAt = performance.now();
   app = await createApp({
     config: resolveServerConfig({
@@ -285,8 +286,10 @@ try {
       BRAIN_UI_TURN_TIMEOUT_MS: OBSERVATION_TIMING ? "900000" : "90000", BRAIN_UI_NATIVE_BRAIN_SOCKET: socket
     }), registry: createStaticBackendRegistry([backend], selectedBackend), observability
   });
-  if (OBSERVATION_TIMING) {
-    const { proveCodeChangeReceipts } = await import("./code-change-receipts.js");
+  // #4414: emit immediately after createApp so app_create_complete measures createApp alone.
+  event("app_create_complete", { elapsedMs: performance.now() - appCreateStartedAt });
+  const { proveCodeChangeReceipts, shouldProveCodeChangeReceipts } = await import("./code-change-receipts.js");
+  if (shouldProveCodeChangeReceipts(OBSERVATION_TIMING, treeSizes)) {
     await proveCodeChangeReceipts({ db: app.db, journal: app.wsHost.journal, execution: hostExecution }, event);
   }
   const {spyOn} = await import("bun:test");
@@ -299,7 +302,6 @@ try {
   // Observe the actual final slot release, rather than guessing cleanup duration.
   const releaseSlot = app.wsHost.coordinator.running.delete.bind(app.wsHost.coordinator.running);
   app.wsHost.coordinator.running.delete = (turn: any) => { const released = releaseSlot(turn); event("session_slot_released", {sessionId:turn.sessionId,turnId:turn.turnId}); return released; };
-  event("app_create_complete", { elapsedMs: performance.now() - appCreateStartedAt });
   // Timing wrappers call the original methods unchanged. No admission path is replaced.
   for (const [owner, method, label] of [[app.wsHost.governedTurns, "begin", "governed_begin"], [app.wsHost.journal, "begin", "journal_begin"],
   [app.wsHost.journal, "finish", "journal_finish"]] as any[]) {
@@ -350,7 +352,6 @@ try {
   }
   const replayBegin = app.wsHost.failureReplay.begin.bind(app.wsHost.failureReplay);
   app.wsHost.failureReplay.begin = async (...args: any[]) => { const answer = await replayBegin(...args), finish = answer.finish.bind(answer); answer.finish = async (...values: any[]) => { const start = performance.now(); event("failure_replay_finish_start"); try { return await finish(...values); } finally { event("failure_replay_finish_end", { elapsedMs: performance.now() - start }); } }; return answer; };
-  const treeSizes = process.env.BRAIN_NATIVE_PROOF_TREE ? JSON.parse(process.env.BRAIN_NATIVE_PROOF_TREE) as ObservationTree : undefined;
   const principal = seedServingDb(app.db, seeding => createPrincipal(seeding, {
     authMethod: "password", label: "Odysseus admission", ttlSeconds: observationPrincipalTtlSeconds(OBSERVATION_TIMING, treeSizes, process.env),
   }));
