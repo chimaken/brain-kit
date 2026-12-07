@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nativeHostDockerArgs } from "../prove-native-host";
+import { assertIntegratedWorktreeJournal, shouldProveCodeChangeReceipts } from "../native-proof/code-change-receipts";
 import { enableDraftCodeChanges, harbourTurnFrame, harbourWorkspaceMode, harbourWorkspaceSamples, observationPrincipalTtlSeconds, observationRunTimeout, observationTreeOptions, seedObservationTree, traceObserverBootstrap } from "../native-proof/observation-tree";
 import { DEADLINE_FACTOR_ENV, watchdogMs } from "../test-deadlines";
 import { resolveWorkspacesMount, WORKER_MOUNT_SCAN_LIMIT } from "../../packages/host-runtime/src/server/worker-mount-scan";
+import { referenceWorktreeJournalPath } from "../../packages/ui-server/src/brain/reference-worktree-journal";
 import { createUiDb } from "../../packages/ui-server/src/db/client";
 import { createPrincipal } from "../../packages/ui-server/src/db/principals";
 
@@ -257,4 +260,57 @@ test("fixture principal TTL exceeds the effective observation-timing timeout for
   const testSource = await Bun.file(new URL("../native-proof/hosted-app.test.ts", import.meta.url)).text();
   expect(testSource, "PARENT_FORWARDS_TREE_SIZES_TO_CHILD").toContain("BRAIN_NATIVE_PROOF_TREE: process.env.BRAIN_NATIVE_PROOF_TREE");
   expect(testSource, "PARENT_FORWARDS_DEADLINE_FACTOR_TO_CHILD").toContain("[DEADLINE_FACTOR_ENV]: process.env[DEADLINE_FACTOR_ENV]");
+});
+
+test("integrated proof expects one worktree receipt with zero file rows, skips inline receipts on --tree=large, and scopes app_create_complete to createApp (#4414)", async () => {
+  const sizes = { workspaceEntries: 80000, dependencyEntries: 19000, journalObjects: 30000, checkouts: 40 };
+  expect(shouldProveCodeChangeReceipts(false, undefined), "NO_INLINE_RECEIPTS_OUTSIDE_OBSERVATION_TIMING").toBe(false);
+  expect(shouldProveCodeChangeReceipts(true, undefined), "INLINE_RECEIPTS_RUN_ON_DEFAULT_OBSERVATION_TIMING").toBe(true);
+  expect(shouldProveCodeChangeReceipts(true, sizes), "LARGE_TREE_SKIPS_INLINE_RECEIPT_SELF_TEST").toBe(false);
+
+  const db = new Database(":memory:");
+  try {
+    db.exec(`
+      CREATE TABLE turn_journal_changes (turn_id TEXT, path TEXT, scope TEXT);
+      CREATE TABLE turn_journal_code_receipts (turn_id TEXT, checkout TEXT, receipt TEXT, pack_hash TEXT);
+    `);
+    const worktreeId = "wt-odysseus";
+    const checkout = referenceWorktreeJournalPath(worktreeId, "");
+    const receipt = JSON.stringify({
+      checkout,
+      state: "complete",
+      paths: [
+        { path: "odyssey/argos.md", kind: "added", untracked: true },
+        { path: "odyssey/book-0/line-0.md", kind: "modified", untracked: false },
+      ],
+    });
+    db.query("INSERT INTO turn_journal_code_receipts VALUES (?, ?, ?, ?)").run("turn-corrects", checkout, receipt, "pack-hash-1");
+    for (const backend of ["claude", "pi"]) {
+      const checked = assertIntegratedWorktreeJournal(db, backend, worktreeId, {
+        inspects: "turn-inspects",
+        corrects: "turn-corrects",
+        returns: "turn-returns",
+      });
+      expect(checked.changes.corrects).toEqual([]);
+      expect(checked.receipts.corrects).toHaveLength(1);
+    }
+    // Stale file row on corrects must fail.
+    db.query("INSERT INTO turn_journal_changes VALUES (?, ?, ?)").run("turn-corrects", referenceWorktreeJournalPath(worktreeId, "odyssey/argos.md"), "reference_worktree");
+    expect(() => assertIntegratedWorktreeJournal(db, "claude", worktreeId, {
+      inspects: "turn-inspects", corrects: "turn-corrects", returns: "turn-returns",
+    }), "STALE_FILE_ROW_MUST_FAIL").toThrow("INTEGRATED_CLAUDE_WORKTREE_EDITS_HAVE_NO_FILE_ROWS");
+    db.query("DELETE FROM turn_journal_changes").run();
+    // Missing receipt on corrects must fail.
+    db.query("DELETE FROM turn_journal_code_receipts").run();
+    expect(() => assertIntegratedWorktreeJournal(db, "pi", worktreeId, {
+      inspects: "turn-inspects", corrects: "turn-corrects", returns: "turn-returns",
+    }), "MISSING_RECEIPT_MUST_FAIL").toThrow("INTEGRATED_PI_ONE_WORKTREE_CODE_RECEIPT");
+  } finally { db.close(); }
+
+  const childSource = await Bun.file(new URL("../native-proof/hosted-app-child.ts", import.meta.url)).text();
+  const appCreateEvent = childSource.indexOf('event("app_create_complete"');
+  const receiptCall = childSource.indexOf("proveCodeChangeReceipts(");
+  expect(appCreateEvent, "APP_CREATE_COMPLETE_EMITTED").toBeGreaterThan(0);
+  expect(receiptCall, "RECEIPT_PROOF_PRESENT").toBeGreaterThan(appCreateEvent);
+  expect(childSource, "LARGE_TREE_GATES_RECEIPT_PROOF").toContain("shouldProveCodeChangeReceipts(OBSERVATION_TIMING, treeSizes)");
 });
