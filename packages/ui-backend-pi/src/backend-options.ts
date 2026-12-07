@@ -86,7 +86,7 @@ export interface PiProfile {
   label: string;
   /** pi provider id, e.g. "anthropic", "openai", "google", "openrouter". */
   vendor?: string;
-  /** pi model id within the vendor, e.g. "claude-sonnet-4-5". */
+  /** pi model id within the vendor, e.g. "claude-sonnet-4-6". */
   model: string;
   /**
    * Reasoning default re-read on every turn, including resumed sessions.
