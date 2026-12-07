@@ -134,10 +134,16 @@ export function createApprovalsSlice(ctx: ChatSliceContext): ApprovalsSliceSlice
 
     // Once per record id: live delivery and every resume replay carry the same
     // id (#4207). The host replays at most its newest 500 per chat; so does this.
+    // A record the host later marks withheld (#5576), because its answer never
+    // left, comes again under its id and takes its place; nothing unmarks one.
     addGoogleReadAnswer: (key, answer) =>
       mutateBuffer(key, (chat) => {
         const list = chat.googleReadAnswers ?? [];
-        if (list.some((item) => item.id === answer.id)) return {};
+        const kept = list.findIndex((item) => item.id === answer.id);
+        if (kept !== -1) {
+          if (!answer.withheld || list[kept]!.withheld) return {};
+          return { googleReadAnswers: list.map((item, i) => (i === kept ? answer : item)) };
+        }
         const next = [...list, answer].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(-GOOGLE_READ_ANSWERS_KEPT);
         // A replayed record older than every kept one changes nothing, so a new array means a new record.
         return next.includes(answer) ? { googleReadAnswers: next } : {};

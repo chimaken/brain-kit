@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent } from "react";
 import { GoogleReadApprovalCard, GoogleUnreadableApprovalCard, googleApprovalKeys, type GoogleReadItem } from "@schlessera/brain-ui-kit";
-import { googleReadCardName } from "@schlessera/brain-ui-kit/internal";
+import { googleReadCardName, googleReadSettledName } from "@schlessera/brain-ui-kit/internal";
 import { GOOGLE_READ_APPROVAL_SCHEMA, type GoogleReadApproval as GoogleReadApprovalPayload } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { awaitsDecision, type ToolCall } from "../../stores/chat-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
@@ -101,11 +101,13 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
   // else nothing claimed (a voice-held card, or no record of why).
   const recovered = toolCall.readOnly && toolCall.readOnly !== "unlisted" ? toolCall.readOnly : undefined;
   const closed = toolCall.googleAnswer || pending ? undefined : recovered ?? toolCall.googleClosed ?? "unlisted";
+  const settled = toolCall.googleAnswer ?? closed;
   // Focus can come back here after a refused press (`useRefusedPressFocus`), so it is a group named
-  // as the read card is (#5579).
+  // as the read card is (#5579): while it asks, by its question; once the card settles, by its outcome
+  // and what was read (#5588), so the transcript never reads an answered card as still asking.
   return (
     <div ref={card} data-approval-card={pending ? "" : undefined} data-google-read-row="" data-tool-use-id={toolCall.id} tabIndex={-1} className="rounded-[14px] outline-none"
-      role="group" aria-label={googleReadCardName(request.data.operation)}>
+      role="group" aria-label={settled ? googleReadSettledName(request.data, settled) : googleReadCardName(request.data.operation)}>
       <GoogleReadApprovalCard
         request={request.data}
         item={googleReadItem(request.data.item)}

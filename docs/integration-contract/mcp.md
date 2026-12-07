@@ -2096,7 +2096,13 @@ fetched to name it, and nothing of it enters a result
 operation, the view of a returned result, the outcome and a refusal's code and
 reason. Optional `approvals` entries carry only `tool`, `answeredBy`
 (`card`, `grant`, `search`, `write` or `none`), `choice` (the value sent or null) and a
-host-owned `reason` (or null). Optional `confirmations` entries (#4213), at
+host-owned `reason` (or null). Additively since #5576, an entry whose chosen
+allowing answer never left (its request refused at its last check, or failed
+before it) carries `withheld: true`, keeps the `answeredBy` that chose it, and
+has `choice` null and `reason` saying why; such a card-less answer's
+`google_read_answered` item is marked withheld too
+([wire](wire.md#google-read-approvals-additive-4207)). A denial is sent
+unchecked and is never marked. Optional `confirmations` entries (#4213), at
 most 26, record Google's confirmations of the call's writes, metadata only:
 `tool`, the `choices` Google offered, `answeredBy` (`card` only once Allow once
 was sent, otherwise `none`), `choice` (`ALLOW_ONCE` or null) and a host-owned

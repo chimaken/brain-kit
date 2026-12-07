@@ -42,6 +42,8 @@ function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefi
     onSelect: undefined as (() => void) | undefined,
     // Runs as each credential check starts (#5380, #5381): it may change the credential, or throw as a failed check does.
     onStatus: undefined as (() => void) | undefined,
+    // Runs as each request asks for its token (#5576): it may throw as a failed token does, or cancel the call.
+    onToken: undefined as (() => void) | undefined,
     status: { state: "available", reason: null, detail: null, home: { path: "/ithaca/google", check: "ok" }, token: { present: true, opens: true },
       account: { email: "odysseus@example.com", subject: "ithaca-account" }, scopes: [], writeScope: false, connectedAt: "2026-07-12T08:00:00Z", revoked: false } as GoogleAvailabilityStatus };
   const cards: PermissionRequest[] = [], events: GoogleReadAnswered[] = [], audits: GoogleCallAudit[] = [], reports: string[] = [];
@@ -67,7 +69,7 @@ function harness(options: { dialog?: Dialog | ((tool: string) => Dialog | undefi
     return n % 2 === 0 ? { result: dialog ?? prompt(CHOICES, LABELS) } : response;
   } }); dispose.push(() => fake.stop());
   const status = async () => { state.onStatus?.(); return structuredClone(state.status); };
-  const host = () => createGoogleToolsHost({ credential: { status, accessToken: async () => "loom", onInvalidToken: async () => false },
+  const host = () => createGoogleToolsHost({ credential: { status, accessToken: async () => { state.onToken?.(); return "loom"; }, onInvalidToken: async () => false },
     fetch: fake.fetch, principal: () => state.owner ? "owner" : "none", now: () => state.now, audit: (_scope, event) => { audits.push(event); }, report: message => { reports.push(message); },
     untrusted: async () => { if (state.taintFails) throw new Error("The taint ledger is full."); },
     // Without the record (#5268): a host with no chat state to keep names in, so nothing can name a later read's mail.
@@ -197,6 +199,29 @@ test("google session grant answers only its operation, survives taint and answer
   expect(await h.search()).toMatchObject({ ok: true });
   expect(h.cards, "GOOGLE_OTHER_OPERATION_NEEDS_CARD").toHaveLength(2);
 });
+
+/** How the request carrying a granted read's answer can fail before it leaves, and the cause each records (#5576). */
+const NEVER_LEFT: Array<[string, (h: ReturnType<typeof harness>, cancel: AbortController) => void, string]> = [
+  ["its token fails", () => { throw new Error("The loom's keyring is closed."); }, "credential"],
+  ["its call is cancelled", (_h, cancel) => cancel.abort(), "cancelled"],
+];
+for (const [what, fail, reason] of NEVER_LEFT)
+  test(`google answer a session grant chose, whose request fails before it leaves because ${what}, is withheld and never reads as answered (#5576)`, async () => {
+    const h = harness(); h.decide(async () => ({ behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" }, forSession: true }));
+    expect(await h.read(), "NEVER_LEFT_GRANTED").toMatchObject({ ok: true });
+    const cancel = new AbortController();
+    // The grant answers the next read, and its item is emitted before the request carrying that answer takes its token.
+    h.state.onToken = () => { if (h.events.length === 1) { h.state.onToken = undefined; fail(h, cancel); } };
+    const result = await h.read({ signal: cancel.signal });
+    expect(result, "NEVER_LEFT_READ_REFUSED").toMatchObject({ ok: false });
+    expect(h.answers(), "NEVER_LEFT_ONLY_CARD_ANSWER_SENT").toHaveLength(1);
+    const shown = h.events[0]!;
+    expect(shown, "NEVER_LEFT_ITEM_SHOWN_FIRST").toMatchObject({ answeredBy: { kind: "grant" } });
+    const withheld = { ...shown, withheld: { reason } };
+    expect(h.events, "NEVER_LEFT_FRAME").toEqual([shown, withheld]);
+    expect(h.store.answers("session-ithaca"), "NEVER_LEFT_REPLAY").toEqual([withheld]);
+    expect(h.audits[1]?.approvals, "NEVER_LEFT_AUDIT").toEqual([{ tool: "get_thread", answeredBy: "grant", choice: null, reason, withheld: true }]);
+  });
 
 for (const lapse of ["24 hours", "host process", "policy hash", "disconnect", "account mismatch", "authority loss", "reconnection", "end grant"] as const)
   test(`google read grant lapses on ${lapse}`, async () => {

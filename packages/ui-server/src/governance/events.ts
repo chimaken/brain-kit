@@ -542,6 +542,8 @@ export const GOVERNANCE_EVENT_SCHEMAS = {
             answeredBy: z.enum(["card", "grant", "search", "write", "none"]),
             choice: z.string().max(128).nullable(),
             reason: z.string().max(64).nullable(),
+            // The chosen answer never left (#5576): `choice` is null and `reason` says why.
+            withheld: z.literal(true).optional(),
           }),
         )
         .max(128)

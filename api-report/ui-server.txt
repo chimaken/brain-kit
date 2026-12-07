@@ -787,6 +787,7 @@ signatures (every public export and the types it is made of)
                     choice: z.ZodNullable<z.ZodString>;
                     reason: z.ZodNullable<z.ZodString>;
                     tool: z.ZodString;
+                    withheld: z.ZodOptional<z.ZodLiteral<true>>;
                 }, z.core.$strict>>>;
                 callId: z.ZodOptional<z.ZodString>;
                 code: z.ZodNullable<z.ZodString>;
@@ -1441,6 +1442,8 @@ signatures (every public export and the types it is made of)
     export type GoogleReadItemRecord = z.infer<typeof itemRecord>;
   GoogleReadMode (packages/common/src/google/policy.ts)
     export type GoogleReadMode = "deny" | "allow";
+  GoogleReadWithheld (packages/ui-server/src/google/read-grants.ts)
+    export type GoogleReadWithheld = NonNullable<GoogleReadAnswered["withheld"]>;
   GoogleReversibleMode (packages/common/src/google/policy.ts)
     export type GoogleReversibleMode = "deny" | "ask" | "allow";
   GoogleService (packages/common/src/google/catalog.ts)
@@ -2985,6 +2988,7 @@ signatures (every public export and the types it is made of)
         selectAnswer: (sessionId: string, answerId: string) => Promise<void>;
         serveAnswer(answerId: string): void;
         withdraw(grantId: string): void;
+        withholdAnswer: (sessionId: string, answerId: string, mark: GoogleReadWithheld) => Promise<void>;
     };
   createGptLiveConversationProvider (packages/ui-server/src/voice/gpt-live-conversation.ts)
     export function createGptLiveConversationProvider(apiKey: string): LiveConversationProvider;

@@ -4492,7 +4492,16 @@ updated, under the credential the draft was written with. A client whose schema 
 line for it. Each automatic answer commits one session-owned
 record before dispatch and emits it once live. A reload replays the same ids;
 clients deduplicate by `answer.id`. These are selected answers, not Google
-acceptance receipts. They do not enter canonical dialogue or provider history.
+acceptance receipts. Additively since #5576, an answer whose request never
+left carries `withheld: { reason }`: the request carrying it was refused at
+its last check (routing, policy or authority changed while it waited), or
+failed before it reached that check (the call was cancelled, or its token
+failed). `reason` is the host's reason token (1–64 characters of `a`–`z`,
+`0`–`9` and `_`), never Google's text. The host marks the record and emits it
+again under its id, and a replay carries the mark; a client replaces the record
+it holds for that id with the marked one and never lets an unmarked one replace
+a marked one. A mark is only ever added. A client whose schema lacks `withheld`
+drops the marked record. The answered line draws a withheld answer as such. They do not enter canonical dialogue or provider history.
 Only the owner of the chat receives them. Deleting that chat scrubs them and
 its item record; handoff, fork and import copy neither. The chat draws a
 `google` read request as the read card (#5208; `GoogleReadApprovalCard`,

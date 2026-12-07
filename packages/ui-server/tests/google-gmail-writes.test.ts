@@ -1252,6 +1252,62 @@ test("host routing that turns away while the owner's session grant for a pre-rea
   expect([f.readCards().length, f.writeCards().length, f.writes().length], "GRANT_STORAGE_ROUTING_NO_WRITE").toEqual([1, 0, 0]);
 });
 
+// ------------------------------------------------------------------ #5576: an answer that never left never reads as answered
+
+/** The answered items the owner's screen keeps: one per id, the later frame for an id in its place. */
+const drawnItems = (answers: GoogleReadAnswered[]) => [...new Map(answers.map(answer => [answer.id, answer])).values()];
+
+for (const [what, change, reason] of TRANSPORT_CHANGES)
+  test(`host ${what} that changes while a write's own answer to Google's read approval waits for its token leaves no item that reads as answered: it is withheld, with its cause (#5576)`, async () => {
+    const f = fixture("ask", { approvals: true });
+    let changed = false;
+    // The re-preparation's first read is answered for the write and its item emitted before the request carrying that
+    // answer takes its token: the change lands in that token wait.
+    f.beforeToken(() => { if (!changed && f.answered.length === 1) { changed = true; change(f); } });
+    const result = await f.call(ARCHIVE_THREE);
+    expect(result, `WITHHELD_REFUSED ${what}`).toMatchObject({ ok: false, error: { reason } });
+    const sent = f.fake.requests.filter(request => request.params.inputResponses).map(request => request.params.arguments?.messageId);
+    // The first preparation's three answers went; the one answered for the write did not.
+    expect(sent, `WITHHELD_ANSWER_NOT_SENT ${what}`).toEqual([HALL, LOOM, SWINE]);
+    const shown = f.answered[0]!;
+    expect(shown, `WITHHELD_ITEM_SHOWN_FIRST ${what}`).toMatchObject({ tool: "get_message", answeredBy: { kind: "write" } });
+    const withheld = { ...shown, withheld: { reason } };
+    expect(drawnItems(f.answered), `WITHHELD_FRAME ${what}`).toEqual([withheld]);
+    expect(f.store.answers("ithaca"), `WITHHELD_REPLAY ${what}`).toEqual([withheld]);
+    const row = f.db.query("SELECT answer_json FROM google_read_answers WHERE id=?").get(shown.id) as { answer_json: string };
+    expect(JSON.parse(row.answer_json), `WITHHELD_ROW ${what}`).toEqual(withheld);
+    expect(f.audits[0]!.approvals!.slice(3), `WITHHELD_AUDIT ${what}`).toEqual([{ tool: "get_message", answeredBy: "write", choice: null, reason, withheld: true }]);
+    expect(GOVERNANCE_EVENT_SCHEMAS.google_call.payload.safeParse(f.audits[0]).success, `WITHHELD_AUDIT_EVENT_VALID ${what}`).toBe(true);
+    expect(f.writes(), `WITHHELD_NO_WRITE ${what}`).toEqual([]);
+  });
+
+test("host write's own answer whose request went keeps its item answered, and its audit records the answer sent (#5576)", async () => {
+  const f = fixture("ask", { approvals: true });
+  const result = await f.call(ARCHIVE_THREE);
+  expect(result, "SENT_ANSWER_CALL_RUNS").toMatchObject({ ok: true });
+  expect(f.answered.length, "SENT_ANSWER_ITEMS").toBeGreaterThan(0);
+  expect(f.answered.filter(answer => answer.withheld), "SENT_ANSWER_NONE_WITHHELD").toEqual([]);
+  expect(f.store.answers("ithaca").filter(answer => answer.withheld), "SENT_ANSWER_REPLAY_NONE_WITHHELD").toEqual([]);
+  expect(f.audits[0]!.approvals!.filter(entry => entry.withheld || entry.choice === null), "SENT_ANSWER_AUDIT_ALL_SENT").toEqual([]);
+});
+
+test("host write's answer the owner chose on a pre-read's card whose request was refused before it left is not audited as sent (#5576)", async () => {
+  const f = fixture("ask", { approvals: true });
+  let changed = false;
+  // The first preparation's first read: its card is answered, and routing turns away while the answer's request waits for its token.
+  f.answer(async card => {
+    if ((card.input as { request?: string }).request === "read" && !changed) {
+      f.beforeToken(() => { if (!changed) { changed = true; f.routing(() => "recipient_restricted"); f.route("recipient_restricted"); } });
+    }
+    return (card.input as { request?: string }).request === "read" ? { behavior: "allow", updatedInput: { choice: "ALLOW_ONCE" } } : { behavior: "allow" };
+  });
+  const result = await f.call(ARCHIVE_THREE);
+  expect(result, "CARD_WITHHELD_REFUSED").toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
+  expect(f.fake.requests.filter(request => request.params.inputResponses), "CARD_WITHHELD_NOT_SENT").toEqual([]);
+  expect(f.audits[0]!.approvals, "CARD_WITHHELD_AUDIT").toEqual([{ tool: "get_message", answeredBy: "card", choice: null, reason: "recipient_restricted", withheld: true }]);
+  expect(f.answered, "CARD_WITHHELD_NO_ITEM").toEqual([]);
+});
+
 const CREATE_ITHACA: GoogleToolCall = { tool: "brain_google_gmail_draft", input: { action: "create", to: ["penelope@example.com"], subject: "Ithaca", body: "The ship is ready." } };
 
 for (const posture of ["interactive", "voice"] as const)
