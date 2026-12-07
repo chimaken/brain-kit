@@ -213,5 +213,5 @@ for (const scenario of ["same draft", "new chat B", "existing conversation"] as 
         await context.close();
       }
     },
-    30_000,
+    { timeout: 30_000 },
   );

@@ -279,7 +279,7 @@ test.skipIf(!executablePath)(
       await context.close();
     }
   },
-  90_000,
+  { timeout: 90_000 },
 );
 
 // The page's authenticator holds the host's registered passkey, and its
@@ -337,5 +337,5 @@ test.skipIf(!executablePath)(
       await context.close();
     }
   },
-  90_000,
+  { timeout: 90_000 },
 );
