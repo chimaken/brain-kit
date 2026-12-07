@@ -29,11 +29,21 @@ const CONTROLS = "button, [role='button'], [role='switch'], [role='radio'], a[hr
 /** What isn't a button: the controls whose own box has to take every touch, since they draw no reach. */
 const BOXES = "[role='switch'], input:not([type='hidden']), textarea, select";
 
+/** Each edge, and how to scroll so that edge is on screen even when the box is wider or taller than the viewport. */
+const EDGES = [
+  ["top", { block: "start", inline: "center" }],
+  ["right", { block: "center", inline: "end" }],
+  ["bottom", { block: "end", inline: "center" }],
+  ["left", { block: "center", inline: "start" }],
+] as const;
+
 /**
  * Each switch and field that a point 1px inside the middle of any edge of its
  * box doesn't hit, as sentences: a neighbour's paint or invisible reach lies
- * over it there, which a centre probe never finds. Scrolls each into view to
- * probe it, then puts the page back.
+ * over it there, which a centre probe never finds. Scrolls each edge into view
+ * to probe it, then puts the page back. A point the page cannot scroll on
+ * screen (a desktop story in a phone-sized pointer run) is not probed: a
+ * finger cannot touch it there either.
  */
 function edgeMisses(root: HTMLElement): string[] {
   const out: string[] = [];
@@ -41,11 +51,12 @@ function edgeMisses(root: HTMLElement): string[] {
   try {
     for (const control of root.querySelectorAll<HTMLElement>(BOXES)) {
       if (control.closest("[hidden]")) continue;
-      control.scrollIntoView({ block: "center", inline: "nearest" });
-      const r = control.getBoundingClientRect();
-      const x = (r.left + r.right) / 2;
-      const y = (r.top + r.bottom) / 2;
-      for (const [edge, px, py] of [["top", x, r.top + 1], ["right", r.right - 1, y], ["bottom", x, r.bottom - 1], ["left", r.left + 1, y]] as const) {
+      for (const [edge, align] of EDGES) {
+        control.scrollIntoView(align);
+        const r = control.getBoundingClientRect();
+        const px = edge === "right" ? r.right - 1 : edge === "left" ? r.left + 1 : (r.left + r.right) / 2;
+        const py = edge === "top" ? r.top + 1 : edge === "bottom" ? r.bottom - 1 : (r.top + r.bottom) / 2;
+        if (px < 0 || py < 0 || px >= innerWidth || py >= innerHeight) continue;
         const hit = document.elementFromPoint(px, py);
         if (hit !== control && !control.contains(hit)) out.push(`${control.getAttribute("aria-label") ?? control.tagName}: 1px inside its ${edge} edge is <${hit?.tagName.toLowerCase() ?? "nothing"}>`);
       }
@@ -67,8 +78,8 @@ function edgeMisses(root: HTMLElement): string[] {
 export async function holdsTogether(context: Context, { controls = 1 }: { controls?: number } = {}) {
   const root = drawn(context.canvasElement);
   await expect((context.parameters.a11y as { test?: string } | undefined)?.test, "the a11y gate is at error").toBe("error");
+  // The column, not the viewport: the native-pointer runs draw every story in their own phone-sized viewport.
   const width = context.parameters.googleWidth as number;
-  if (width === 320) await expect(window.innerWidth, "the phone story runs at the 320px viewport").toBe(320);
   await expect(root.getBoundingClientRect().width, "drew at its column").toBe(width);
   await expect(escapes(root), "nothing escapes the component").toEqual([]);
   await expect(smallTargets(root, CONTROLS), "every control is a 24px box with a 44px touch reach, both ways").toEqual([]);
