@@ -11,7 +11,7 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
-import { chmodSync, existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeGoogleTokenFile } from "@schlessera/brain-common/internal/google-token";
@@ -20,7 +20,7 @@ import { runCliInProcess } from "./cli-in-process-runner.ts";
 import { googleCommandDeps } from "../src/cli/commands/google.ts";
 import { createStandaloneGoogle } from "../src/lib/google/standalone.ts";
 import { fakeMcp, prompt } from "../../common/tests/support/google-mcp.ts";
-import { HALL, LOOM, SWINE, ithacaMailbox } from "../../common/tests/support/google-mcp-mailbox.ts";
+import { BOW, HALL, LOOM, SWINE, ithacaMailbox } from "../../common/tests/support/google-mcp-mailbox.ts";
 import { googlePolicy, fakeTokenFetch, GOOGLE_TEST_KEY, GOOGLE_TEST_RECORD, GOOGLE_TEST_SCOPES, GOOGLE_TEST_WRITE_RECORD, GOOGLE_TEST_WRITE_SCOPES } from "./support/google.ts";
 import { GOOGLE_TOKEN_FILE } from "@schlessera/brain-common/internal/google-token";
 
@@ -68,7 +68,17 @@ async function standalone(policy = ALLOW, onCall?: (name: string) => void, recor
     finally { db.close(); }
   };
   const writes = () => fake.requests.filter(request => ["update_message_labels", "create_draft", "update_draft"].includes(request.params.name ?? ""));
-  return { brain, home, ledger, mailbox, fake, run, inverses, writes };
+  /** The ledger as committed now: what a kill at this moment leaves on disk. */
+  const snapshot = () => {
+    const db = new Database(ledger, { readonly: true });
+    try { return db.serialize(); } finally { db.close(); }
+  };
+  /** Puts a snapshot back as the ledger the next run finds. */
+  const restore = (committed: Uint8Array) => {
+    for (const suffix of ["-wal", "-shm"]) rmSync(`${ledger}${suffix}`, { force: true });
+    writeFileSync(ledger, committed);
+  };
+  return { brain, home, ledger, mailbox, fake, run, inverses, writes, snapshot, restore };
 }
 
 test("google standalone modify runs card-less under standalone.reversible allow with its inverse in the ledger before the write", async () => {
@@ -153,6 +163,39 @@ test("google standalone modify that stops at a failed call keeps only the earned
     partial: { changed_message_ids: [HALL], unchanged_message_ids: [LOOM, SWINE], unknown_message_ids: [] } } });
   expect(s.inverses(), "CLI_MODIFY_PARTIAL_INVERSE").toEqual([{ operation: "gmail.modify", state: "confirmed",
     inverse: { kind: "gmail.modify", changes: [{ message_id: HALL, add_label_ids: ["INBOX"], remove_label_ids: [] }], unknown_message_ids: [] } }]);
+});
+
+/** The opposite delta of removing INBOX from one message. */
+const undoArchive = (id: string) => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] });
+
+test("google standalone modify killed after its second call leaves, at the next run, an unknown inverse of exactly the first two and the third unknown (#5520)", async () => {
+  // The kill: the ledger as committed when Google receives the third call, the second call's answer already in.
+  let calls = 0, atKill: Uint8Array | undefined;
+  const s: Awaited<ReturnType<typeof standalone>> = await standalone(ALLOW, name => { if (name === "update_message_labels" && ++calls === 3) atKill = s.snapshot(); });
+  expect(await s.run("modify", HALL, LOOM, SWINE, "--remove", "INBOX")).toMatchObject({ code: 0, json: { ok: true } });
+  s.restore(atKill!);
+  // The next run takes the write lock, settles what the kill left, then makes its own change.
+  expect(await s.run("modify", BOW, "--remove", "INBOX"), "CLI_NEXT_RUN_WRITES").toMatchObject({ code: 0, json: { ok: true } });
+  expect(s.inverses(), "CLI_KILLED_MODIFY_UNKNOWN_PREFIX").toEqual([
+    { operation: "gmail.modify", state: "unknown", inverse: { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [SWINE] } },
+    { operation: "gmail.modify", state: "confirmed", inverse: { kind: "gmail.modify", changes: [undoArchive(BOW)] } }]);
+});
+
+test("google standalone write that never dispatched leaves no row after the next run, as before (#5520)", async () => {
+  // The policy changes as the inverse's id is drawn: the row is committed, and the call's own admission refuses it.
+  let armed = false, fired = 0;
+  const s: Awaited<ReturnType<typeof standalone>> = await standalone(ALLOW, name => { if (name === "get_message") armed = true; });
+  const real = crypto.randomUUID.bind(crypto);
+  const uuid = spyOn(crypto, "randomUUID").mockImplementation(() => {
+    if (armed && fired++ === 0) googlePolicy(s.brain, "  modes: { reversible: allow }\n");
+    return real();
+  });
+  disposals.push(() => uuid.mockRestore());
+  expect(await s.run("modify", HALL, LOOM, "--remove", "INBOX"), "CLI_UNDISPATCHED_REFUSED").toMatchObject({ code: 1, json: { ok: false, error: { reason: "policy_changed" } } });
+  googlePolicy(s.brain, ALLOW);
+  expect(await s.run("modify", BOW, "--remove", "INBOX")).toMatchObject({ code: 0, json: { ok: true } });
+  expect([s.writes().map(request => request.params.arguments?.messageId), s.inverses()], "CLI_UNDISPATCHED_NO_ROW_AFTER_NEXT_RUN")
+    .toEqual([[BOW], [{ operation: "gmail.modify", state: "confirmed", inverse: { kind: "gmail.modify", changes: [undoArchive(BOW)] } }]]);
 });
 
 test("google standalone declines Google's confirmation of a write: a terminal shows no card", async () => {

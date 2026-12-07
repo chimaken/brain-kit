@@ -178,3 +178,43 @@ for (const reason of ["spawn_failed", "usage", "config"]) test(`Google unknown s
   expect(ledger.sentDigest("odysseus@example.com", digest), "DIGEST_UNKNOWN_CODE_RETAINED").toBe("pending");
   expect(ledger.reserveSentDigest("odysseus@example.com", digest, 2)).toBe(false);
 });
+
+test("Google ledger records a standalone modify's changes in call order and settles an interrupted one to exactly those (#5520)", () => {
+  const path = resolve(scratch(), "ledger.sqlite"), ledger = openGoogleLedger(path);
+  cleanups.push(() => ledger.close());
+  // A ledger that never held a standalone write has nothing to settle, and settling creates nothing.
+  expect([ledger.settleInterruptedStandalone(), existsSync(path)], "STANDALONE_SETTLE_NO_LEDGER").toEqual([0, false]);
+  const scope = { brain_id: "ithaca", principal_id: "odysseus", account_identity: "odysseus@example.com" };
+  ledger.remember(scope, "gmail.modify", ["archive"], 1);
+  const old = new Database(path);
+  try { old.exec("DROP TABLE standalone_inverses"); } finally { old.close(); }
+  expect(ledger.settleInterruptedStandalone(), "STANDALONE_SETTLE_PRE_STANDALONE_LEDGER").toBe(0);
+  const undo = (id: string) => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] });
+  const prepare = (id: string, operation: "gmail.modify" | "gmail.draft.save" = "gmail.modify") => ledger.prepareStandalone({ id, brain_id: "ithaca",
+    account_identity: "odysseus@example.com", operation, inverse: operation === "gmail.modify" ? { kind: "gmail.modify", changes: ["hall", "loom", "swine"].map(undo) }
+      : { kind: "gmail.draft.delete", created_by_brain_kit: true }, precondition: {}, created_at: Date.now(), expires_at: Date.now() + 60_000 });
+  prepare("interrupted"); prepare("untouched"); prepare("draft", "gmail.draft.save"); prepare("thrown"); prepare("whole");
+  expect(() => ledger.recordStandaloneChange("interrupted", "loom"), "STANDALONE_RECORD_ONLY_NEXT").toThrow("A modify records only its next planned message as changed");
+  ledger.recordStandaloneChange("interrupted", "hall");
+  ledger.recordStandaloneChange("interrupted", "loom");
+  expect(() => ledger.recordStandaloneChange("draft", "hall"), "STANDALONE_RECORD_MODIFY_ONLY").toThrow("Only a prepared, live modify inverse records a change");
+  ledger.recordStandaloneChange("thrown", "hall");
+  ledger.settleStandalone("thrown", "unknown");
+  for (const id of ["hall", "loom", "swine"]) ledger.recordStandaloneChange("whole", id);
+  ledger.settleStandalone("whole", "confirmed");
+  // "thrown" already settled unknown in its own run; only "interrupted" is left prepared with recorded calls.
+  expect(ledger.settleInterruptedStandalone(), "STANDALONE_SETTLED_COUNT").toBe(1);
+  expect(ledger.settleInterruptedStandalone(), "STANDALONE_SETTLE_IDEMPOTENT").toBe(0);
+  const db = new Database(path, { readonly: true });
+  try {
+    const rows = (db.query("SELECT id,state,inverse_json FROM standalone_inverses ORDER BY id").all() as { id: string; state: string; inverse_json: string }[])
+      .map(row => [row.id, row.state, JSON.parse(row.inverse_json)]);
+    expect(rows, "STANDALONE_SETTLED_TO_RECORDED").toEqual([
+      ["draft", "prepared", { kind: "gmail.draft.delete", created_by_brain_kit: true }],
+      ["interrupted", "unknown", { kind: "gmail.modify", changes: [undo("hall"), undo("loom")], unknown_message_ids: ["swine"] }],
+      ["thrown", "unknown", { kind: "gmail.modify", changes: [undo("hall")], unknown_message_ids: ["loom", "swine"] }],
+      ["untouched", "prepared", { kind: "gmail.modify", changes: ["hall", "loom", "swine"].map(undo) }],
+      ["whole", "confirmed", { kind: "gmail.modify", changes: ["hall", "loom", "swine"].map(undo) }]]);
+  } finally { db.close(); }
+  expect(() => ledger.recordStandaloneChange("interrupted", "swine"), "STANDALONE_SETTLED_RECORDS_NOTHING").toThrow("Only a prepared, live modify inverse records a change");
+});

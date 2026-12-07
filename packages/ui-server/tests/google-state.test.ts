@@ -116,3 +116,41 @@ for (const kind of ["other_operation", "declined", "refused"] as const) test(`go
   expect(f.db.query("SELECT * FROM google_inverses").all()).toEqual([]);
   expect(f.db.query("SELECT * FROM governance_events").all()).toEqual([]);
 });
+
+test("google modify inverse records each changed message in call order, settles unknown to exactly those at host start, and confirms whole (#5520)", async () => {
+  const { db, state, event, inverse } = fixture();
+  const undo = (id: string) => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] });
+  const commit = (inverseId: string, operation: "gmail.modify" | "gmail.draft.save" = "gmail.modify") => state.commitGoogleDecision(
+    { ...event, payload: { ...event.payload, callId: inverseId, inverseId, operation } } as GoogleDecisionEvent,
+    { ...inverse, callId: inverseId, inverseId, operation, snapshot: null,
+      ...(operation === "gmail.modify" ? { inverse: { kind: "gmail.modify", changes: ["hall", "loom", "swine"].map(undo) }, precondition: { before: [] } } : {}) });
+  const rows = () => (db.query("SELECT inverse_id,state,inverse_json FROM google_inverses ORDER BY inverse_id").all() as { inverse_id: string; state: string; inverse_json: string }[])
+    .map(row => [row.inverse_id, row.state, JSON.parse(row.inverse_json)]);
+  await commit("interrupted");
+  await expectRejection(state.recordInverseChange("ithaca", "interrupted", "loom"), "A modify records only its next planned message as changed", "MODIFY_RECORD_ONLY_NEXT");
+  await state.recordInverseChange("ithaca", "interrupted", "hall");
+  await state.recordInverseChange("ithaca", "interrupted", "loom");
+  await expectRejection(state.recordInverseChange("ithaca", "interrupted", "loom"), "A modify records only its next planned message as changed", "MODIFY_RECORD_ONCE");
+  await commit("untouched");
+  await commit("draft", "gmail.draft.save");
+  await expectRejection(state.recordInverseChange("ithaca", "draft", "hall"), "Only a prepared, live modify inverse records a change", "MODIFY_RECORD_MODIFY_ONLY");
+  expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLED_COUNT").toBe(1);
+  expect(rows(), "MODIFY_SETTLED_AT_HOST_START").toEqual([
+    ["draft", "prepared", inverse.inverse],
+    ["interrupted", "unknown", { kind: "gmail.modify", changes: [undo("hall"), undo("loom")], unknown_message_ids: ["swine"] }],
+    ["untouched", "prepared", { kind: "gmail.modify", changes: ["hall", "loom", "swine"].map(undo) }]]);
+  // Settling again changes nothing, and a settled row records no further change.
+  expect(await state.settleInterruptedInversesAtHostStart(), "MODIFY_SETTLE_IDEMPOTENT").toBe(0);
+  await expectRejection(state.recordInverseChange("ithaca", "interrupted", "swine"), "Only a prepared, live modify inverse records a change", "MODIFY_SETTLED_RECORDS_NOTHING");
+  // A confirmed modify keeps its whole inverse, without its record of the calls.
+  await commit("whole");
+  for (const id of ["hall", "loom", "swine"]) await state.recordInverseChange("ithaca", "whole", id);
+  await state.confirmInverse("ithaca", "whole");
+  // One whose outcome turned unknown in the running process keeps only the calls it recorded.
+  await commit("thrown");
+  await state.recordInverseChange("ithaca", "thrown", "hall");
+  await state.markInverseUnknown("ithaca", "thrown");
+  expect(rows().filter(([id]) => id === "whole" || id === "thrown"), "MODIFY_CONFIRMED_WHOLE_UNKNOWN_RECORDED").toEqual([
+    ["thrown", "unknown", { kind: "gmail.modify", changes: [undo("hall")], unknown_message_ids: ["loom", "swine"] }],
+    ["whole", "confirmed", { kind: "gmail.modify", changes: ["hall", "loom", "swine"].map(undo) }]]);
+});

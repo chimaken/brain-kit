@@ -18,6 +18,7 @@ import { GOOGLE_CARD, GOOGLE_MODIFY, GOOGLE_SEND, GOOGLE_SAFETY, googleModifyPre
 import { GMAIL_LIMITS, GOOGLE_APPROVAL_CARD_BYTES, type GoogleMailApproval } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { MAX_WS_MESSAGE_BYTES, jsonBytes, shrinkForReplication } from "../src/ws/shrink.js";
 import { initializeGoogleWrites } from "../src/google/startup.js";
+import { expectRejection } from "./helpers/expect-rejection.js";
 import { createEffectiveSafety } from "../src/governance/effective-safety.js";
 import { acknowledgeSafety, beginSafetyCollection, bindSafetyCollection, endSafetyCollection, latchSafety, recoverSafetyRecording,
   releaseSafetyWrite, reserveSafetyWrite, safetyCatalogCreated, safetyProjection } from "../src/governance/safety-store.js";
@@ -383,7 +384,7 @@ test("google withdrawal and unknown marking that fail are retried until they lan
 test("google startup cleanup failure restricts writes until a retry restores readiness", async () => {
   let failing = true;
   const startup = await initializeGoogleWrites({ clearSendLocksAtHostStart: async () => { if (failing) throw new Error("locked"); },
-    pruneExpiredInverses: async () => 0 } as unknown as Parameters<typeof initializeGoogleWrites>[0], () => {});
+    pruneExpiredInverses: async () => 0, settleInterruptedInversesAtHostStart: async () => 0 } as unknown as Parameters<typeof initializeGoogleWrites>[0], () => {});
   try {
     expect(startup.ready(), "GOOGLE_STARTUP_FAILURE_RESTRICTS").toBe(false);
     failing = false;
@@ -394,6 +395,22 @@ test("google startup cleanup failure restricts writes until a retry restores rea
     }
   } finally { startup.close(); }
 }, 30_000);
+
+test("google write records a changed message only for its own prepared modify inverse, after a dispatch and while the call runs (#5520)", async () => {
+  const f = fixture("allow");
+  let retained: ((id: string) => Promise<void>) | undefined;
+  const early: unknown[] = [];
+  f.prepare(async call => ({ ...googleModifyPrepared(call), execute: async (final, hooks) => {
+    // Before any dispatch nothing changed, so nothing records.
+    early.push(await hooks!.changed("19a0c3d2e4f50601").then(() => null, (error: Error) => error.message));
+    retained = id => hooks!.changed(id);
+    const refusal = final();
+    return refusal ? { ok: false, error: refusal } : { ok: true, result: structuredClone(GOOGLE_CARD.payload) };
+  } }));
+  expect(await f.call()).toMatchObject({ ok: true });
+  expect(early, "GOOGLE_CHANGE_BEFORE_DISPATCH_REFUSED").toEqual(["No prepared modify inverse records this change"]);
+  await expectRejection(retained!("19a0c3d2e4f50601"), "No prepared modify inverse records this change", "GOOGLE_CHANGE_AFTER_SETTLE_REFUSED");
+});
 
 test("google final admission closes when execute settles, so a retained callback never dispatches late", async () => {
   const f = fixture("allow");

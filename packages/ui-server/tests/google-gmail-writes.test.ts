@@ -11,6 +11,7 @@
  * Keyless and offline.
  */
 import { afterEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { GOOGLE_GENERATION_FILE, GoogleTokenError } from "@schlessera/brain-common/internal/google-token";
@@ -23,6 +24,7 @@ import { createUiDb } from "../src/db/client.js";
 import { createPrincipal } from "../src/db/principals.js";
 import { createGoogleAllowances } from "../src/google/allowances.js";
 import { createGoogleStateWrites, isDraftSendLocked } from "../src/google/state-writes.js";
+import { initializeGoogleWrites } from "../src/google/startup.js";
 import { createGoogleToolsHost, type GoogleCallAudit, type GoogleToolsTurn } from "../src/google/host.js";
 import { createGmailWriteFactories, gmailDraftProvenance } from "../src/google/gmail-writes.js";
 import { googleWriteConfirmations, SEND_MAY_HAVE_GONE, type GoogleWriteFactories } from "../src/google/write-engine.js";
@@ -147,6 +149,61 @@ test("host three-message modify whose second call fails changes the first, keeps
     { kind: "gmail.modify", changes: [{ message_id: HALL, add_label_ids: ["INBOX"], remove_label_ids: [] }], unknown_message_ids: [] }]]);
   expect(f.writes().map(request => request.params.arguments?.messageId)).toEqual([HALL, LOOM]);
   expect(f.mailbox.messages.get(SWINE)!.labelIds, "HOST_MODIFY_THIRD_UNCHANGED").toContain("INBOX");
+});
+
+/** A host restarted on what a kill left behind: the database as committed at that moment, through the host's own startup. */
+async function restartFrom(committed: Uint8Array) {
+  const db = Database.deserialize(committed);
+  cleanup.push(() => db.close());
+  const startup = await initializeGoogleWrites(createGoogleStateWrites(db), () => {});
+  cleanup.unshift(() => startup.close());
+  return { db, ready: startup.ready() };
+}
+/** The opposite delta of removing INBOX from one message. */
+const undoArchive = (id: string) => ({ message_id: id, add_label_ids: ["INBOX"], remove_label_ids: [] });
+
+test("host three-message modify killed after its second call leaves, after restart, an unknown inverse of exactly the first two and the third unknown (#5520)", async () => {
+  // The kill: the database as committed when Google receives the third call, the second call's answer already in.
+  let calls = 0, atKill: Uint8Array | undefined;
+  const f: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "update_message_labels" && ++calls === 3) atKill = f.db.serialize(); } });
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM, SWINE], remove_label_ids: ["INBOX"] } })).toMatchObject({ ok: true });
+  const restarted = await restartFrom(atKill!);
+  expect(restarted.ready, "HOST_KILLED_RESTART_READY").toBe(true);
+  expect(inverses(restarted.db).map(row => [row.state, row.inverse]), "HOST_KILLED_MODIFY_UNKNOWN_PREFIX")
+    .toEqual([["unknown", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [SWINE] }]]);
+  // The run that was not killed confirms its whole inverse, with no record of its calls left in it.
+  expect(inverses(f.db).map(row => [row.state, row.inverse]), "HOST_MODIFY_CONFIRMED_WHOLE")
+    .toEqual([["confirmed", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM), undoArchive(SWINE)] }]]);
+});
+
+test("host start settles only a modify with recorded calls: a write that never dispatched leaves no row, and one killed at its first call stays prepared (#5520)", async () => {
+  const f = fixture("allow");
+  f.route("recipient_restricted");
+  expect(await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM], remove_label_ids: ["INBOX"] } }))
+    .toMatchObject({ ok: false, error: { reason: "recipient_restricted" } });
+  expect(f.writes()).toHaveLength(0);
+  expect(inverses((await restartFrom(f.db.serialize())).db), "HOST_UNDISPATCHED_NO_ROW_AFTER_RESTART").toEqual([]);
+  // Killed as Google receives the first call: nothing is recorded as changed, so host start leaves the row prepared, never executable.
+  let atKill: Uint8Array | undefined;
+  const g: ReturnType<typeof fixture> = fixture("allow", { onCall: name => { if (name === "update_message_labels" && !atKill) atKill = g.db.serialize(); } });
+  expect(await g.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM], remove_label_ids: ["INBOX"] } })).toMatchObject({ ok: true });
+  expect(inverses((await restartFrom(atKill!)).db).map(row => [row.state, row.inverse]), "HOST_FIRST_CALL_KILL_STAYS_PREPARED")
+    .toEqual([["prepared", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)] }]]);
+});
+
+test("host modify whose record of a changed message fails stops before its next call and keeps the inverse it earned (#5520)", async () => {
+  const f = fixture("allow");
+  // The record of the second changed message fails; the narrowing after it does not.
+  f.db.exec(`CREATE TRIGGER google_change_record_failure BEFORE UPDATE ON google_inverses
+    WHEN NEW.state='prepared' AND json_array_length(NEW.inverse_json,'$.changed_message_ids')=2 BEGIN SELECT RAISE(ABORT,'record failed'); END`);
+  const result = await f.call({ tool: "brain_google_gmail_modify", input: { message_ids: [HALL, LOOM, SWINE], remove_label_ids: ["INBOX"] } });
+  expect(result, "HOST_UNRECORDED_CHANGE_STOPS").toEqual({ ok: false, tool: "brain_google_gmail_modify",
+    error: { code: "unavailable", reason: "state_unavailable", message: expect.any(String) },
+    partial: { changed_message_ids: [HALL, LOOM], unchanged_message_ids: [SWINE], unknown_message_ids: [] } });
+  expect(valid(result), "HOST_UNRECORDED_CHANGE_SCHEMA").toBe(true);
+  expect(f.writes().map(request => request.params.arguments?.messageId), "HOST_UNRECORDED_CHANGE_NO_NEXT_CALL").toEqual([HALL, LOOM]);
+  expect(inverses(f.db).map(row => [row.state, row.inverse]), "HOST_UNRECORDED_CHANGE_KEEPS_EARNED")
+    .toEqual([["confirmed", { kind: "gmail.modify", changes: [undoArchive(HALL), undoArchive(LOOM)], unknown_message_ids: [] }]]);
 });
 
 test("host draft update escalates unless brain-kit created the draft and it is unchanged since brain-kit last wrote it", async () => {

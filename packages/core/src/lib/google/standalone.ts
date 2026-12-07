@@ -152,7 +152,8 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
     /**
      * The reversible writes (#4213): `gmail.modify` and a draft create, card-less
      * under `google.standalone.reversible: allow`, with the inverse committed in
-     * the private ledger before Google is called. A terminal shows no card, so a
+     * the private ledger before Google is called, and each message a modify
+     * changed recorded before its next call (#5520). A terminal shows no card, so a
      * draft update, which escalates without the host's snapshot store, refuses
      * (plan §10), and Google's confirmation of a write is always declined. A
      * send and a trash are irreversible, so the decision refuses them
@@ -190,6 +191,8 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         if (!lock) return refusal(operation, "write_busy", "Another standalone Google write is running; try again when it finishes.");
         release = () => lock.release();
         ledger = openGoogleLedger(path);
+        // Under the lock no other standalone write runs: a modify left with recorded calls died before it settled (#5520).
+        ledger.settleInterruptedStandalone();
         const ctx = { client, account, hiddenLabels: gmailHiddenLabels(policy), signal: new AbortController().signal };
         const prepared = call.call.tool === GMAIL_TOOL_NAMES.modify ? await prepareGmailModify(ctx, call.call.input)
           : await prepareGmailDraft(ctx, call.call.input as Parameters<typeof prepareGmailDraft>[1], { createdByBrainKit: false, fingerprint: null });
@@ -223,6 +226,11 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
             if (failed) return failed;
             checked = true;
             return null;
+          },
+          // Each changed message is recorded before the next call (#5520).
+          changed: async messageId => {
+            if (settled || !dispatched || !id) throw new Error("No prepared modify inverse records this change");
+            ledger!.recordStandaloneChange(id, messageId);
           },
           // A terminal shows no card, so Google's confirmation is declined (#4211 scope 6).
           confirm: () => GMAIL_CONFIRMATION_NOT_SHOWN,
