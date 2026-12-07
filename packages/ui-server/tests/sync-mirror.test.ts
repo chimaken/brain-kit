@@ -597,7 +597,7 @@ describe("hosted sync and the Google homes", () => {
     } finally { boundary.disposePrivateState?.(); }
   }
 
-  const remotes: [name: string, verb: "is" | "holds", place: (f: ReturnType<typeof fixture>) => string][] = [
+  const remotes: [name: string, verb: "is", place: (f: ReturnType<typeof fixture>) => string][] = [
     ["is the configured home", "is", f => placeHome(f.remote)],
     ["lies inside the configured home", "is", f => {
       const home = placeHome(join(f.root, "vault")), remote = join(home, "remote.git");
@@ -609,7 +609,6 @@ describe("hosted sync and the Google homes", () => {
       git(f.root, "clone", "--bare", f.remote, remote); git(f.brain, "remote", "set-url", "origin", `file://${remote}`);
       return home;
     }],
-    ["holds the configured home", "holds", f => placeHome(join(f.remote, "google-home"))],
   ];
   for (const [name, verb, place] of remotes) test(`a hosted sync whose local remote ${name} is refused before its transport binds the remote, naming the remote and the home`, async () => {
     const f = fixture(join(ROOT, "tmp"));
@@ -622,6 +621,24 @@ describe("hosted sync and the Google homes", () => {
     expect(git(remote, "rev-parse", "main"), `SYNC_LOCAL_REMOTE_GOOGLE_HOME_NEVER_BOUND: ${name}`).toBe(before);
     expect(outcome, `SYNC_LOCAL_REMOTE_REFUSED_WITH_ITS_CAUSE: ${name}`).toContain(`The brain's local Git remote ${verb} ${CONFIGURED}`);
     expect(outcome, `SYNC_LOCAL_REMOTE_REFUSAL_NEVER_NAMES_A_PATH: ${name}`).not.toContain(f.root);
+  }, 120_000);
+
+  test("a hosted sync whose local remote holds the configured home runs, and its transport sees only the home's mask (#5565)", async () => {
+    const f = fixture(join(ROOT, "tmp"));
+    const home = placeHome(join(f.remote, "google-home")), masks = bootMasks(f, home);
+    expect(masks.homes, "REMOTE_HELD_HOME_NAMED_AT_BOOT_CONTROL").toEqual([{ path: home, name: CONFIGURED }]);
+    const token = join(home, "token.enc"), view = join(f.remote, "odysseus-view.txt");
+    // The remote's own hook runs inside the transport's worker on the push and records what it sees of the home.
+    writeFileSync(join(f.remote, "hooks", "post-receive"),
+      `#!/bin/sh\nif [ -e ${JSON.stringify(token)} ]; then echo "token in view"; else echo "token absent"; fi > ${JSON.stringify(view)}\nls -A ${JSON.stringify(home)} >> ${JSON.stringify(view)} 2>&1\n`, { mode: 0o755 });
+    // A commit of the brain's own, so the sync pushes.
+    writeFileSync(join(f.brain, "notes", "loom.md"), "---\ntitle: Loom\ntype: note\ncreated: 2026-07-12\nupdated: 2026-07-12\n---\n\nPenelope weaves by day.\n");
+    git(f.brain, "add", "."); git(f.brain, "commit", "-m", "Weave the shroud");
+    expect(await sync(f, masks), "SYNC_LOCAL_REMOTE_HOLDING_A_HOME_RUNS").toBe("run complete");
+    expect(git(f.remote, "rev-parse", "main"), "SYNC_LOCAL_REMOTE_HOLDING_A_HOME_PUSHED").toBe(git(f.brain, "rev-parse", "HEAD"));
+    // Before #5565 the launcher refused this remote; with the home's mask in place, the worker sees an empty directory.
+    expect(readFileSync(view, "utf8"), "SYNC_TRANSPORT_SEES_ONLY_THE_HOMES_MASK").toBe("token absent\n");
+    expect(readFileSync(token, "utf8"), "SYNC_HOME_TOKEN_UNTOUCHED").toBe("Odysseus's fixture credential");
   }, 120_000);
 
   test("a hosted sync whose local remote lies apart from every home runs as before", async () => {

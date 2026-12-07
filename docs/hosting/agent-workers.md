@@ -639,20 +639,30 @@ Every other launch is checked in the launcher itself, so whatever a backend,
 an injected backend registry or a later envelope binds is covered. The host
 registers the homes it masked, by name, for its brain, with the operator
 settings whose paths a worker may bind: the exec wrapper and killer,
-`CLAUDE_CODE_PATH` and `PI_CODING_AGENT_DIR`. The launcher then refuses any
-launch whose finished mount plan binds one of those homes, or a path inside
-one; in a view that masks nothing (a restricted worker or the Git
-transport), a bind that holds one is refused too. The refusal names the
-setting, or the bind's role when no setting explains it, and the home, never
-the path, and only that launch refuses
-(`assertNoPrivateHomeBind`, `packages/host-runtime/src/server/worker-private-homes.ts`).
+`CLAUDE_CODE_PATH` and `PI_CODING_AGENT_DIR`. Every launch in the process,
+whichever brain it serves, is checked against the homes every brain
+registered; a refusal names only the launching brain's own settings. The
+launcher refuses any launch whose finished mount plan binds one of those
+homes, or a path inside one. The refusal names the setting, or the bind's
+role when no setting explains it, and the home, never the path, and only that
+launch refuses. A bind that holds a home shows it at the home's place inside
+the bind, so the launcher reads the finished mount table: unless a later
+mount lands on that place or above it (a mask, or a bind it checks in turn),
+it lays the home's mask there after every other mount, in every envelope
+(`privateHomeMasks`, `packages/host-runtime/src/server/worker-private-homes.ts`).
+The root bind of a full view therefore keeps launching. Under the separate
+worker identity, a bind that keeps a directory that identity cannot search
+between its root and the home leaves the home behind it, as boot does for a
+home it left unmasked; a bind below that directory rebuilds the path without
+it and gets the mask.
 A helper is therefore refused only for the backend that binds it: an agent
 worker binds the exec wrapper, a pi worker the exec killer
 (`BRAIN_UI_EXEC_KILLER`) as well, and Claude's restricted envelope neither.
 Claude also binds its runtime and the scripts it runs, and pi its prepared
 npm resources from its agent directory. A Git transport binds a local remote
-(an absolute or `file:` URL) writable, so a sync whose remote is a home, lies
-inside one or holds one is refused before the transport starts. An
+(an absolute or `file:` URL) writable, so a sync whose remote is a home or
+lies inside one is refused before the transport starts, and one whose remote
+holds a home pushes with the home masked. An
 autonomous inbox run refused this way records the cause on its run and in
 one structured log line, as an interactive turn does.
 

@@ -21,7 +21,7 @@ import * as fs from "node:fs";
 import { spawn as spawnChild } from "node:child_process";
 import { chmodSync, closeSync, fstatSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { createGoogleToolsHost } from "../src/google/host.js";
 import { resolveGooglePolicy } from "@schlessera/brain-common/internal/google-operations";
 import { createGoogleMcpClient } from "@schlessera/brain-common/internal/google-mcp";
@@ -1246,7 +1246,7 @@ describe("google homes and operator-configured read paths", () => {
    * Claude builds its launch in its worker spawn, pi in its worker session.
    */
   async function agentLaunch(f: ReturnType<typeof readPathLayout>, backendId: "claude" | "pi",
-    options: { exec: ExecWrapperConfig; restricted?: boolean; claudeCodePath?: string; piAgentDir?: string }) {
+    options: { exec: ExecWrapperConfig; restricted?: boolean; claudeCodePath?: string; piAgentDir?: string; maskPaths?: readonly string[] }) {
     const PLANNED = "Odysseus stops the launch once it is planned";
     const plans: string[][] = [];
     const host = spyOn(hostRuntime, "requireWorkerHostAsync").mockResolvedValue({ ok: true });
@@ -1270,7 +1270,7 @@ describe("google homes and operator-configured read paths", () => {
           hostRuntime.securePrivateSocket(inferenceDir, socket, false);
           relay.stop = () => { listener.stop(true); rmSync(inferenceDir!, { recursive: true, force: true }); };
         }
-        const sandbox = { brain: f.brain, profile: "governed", restricted: false, areas: [], scratchAliasesRemoved: [], maskPaths: f.masks.paths };
+        const sandbox = { brain: f.brain, profile: "governed", restricted: false, areas: [], scratchAliasesRemoved: [], maskPaths: options.maskPaths ?? f.masks.paths };
         const spawner = createWorkerSpawn(f.brain, options.exec, new AbortController().signal, inferenceDir ? { inferenceDir } : undefined,
           inferenceDir ? undefined : sandbox as never, undefined, undefined, { ledger: hostRuntime.createStateLedger(),
             limits: { allowanceBytes: 4 * 1024 * 1024, budgetBytes: 8 * 1024 * 1024 }, turnTempLimits: { allowanceBytes: 1024 * 1024, budgetBytes: 2 * 1024 * 1024 } });
@@ -1282,7 +1282,7 @@ describe("google homes and operator-configured read paths", () => {
         process.env.ANTHROPIC_API_KEY = "sk-odysseus-offline";
         process.env.PI_CODING_AGENT_DIR = piAgentDir;
         view = options.restricted ? createFixtureWorkerStartupView(f.brain) : undefined;
-        const sandbox = { brain: f.brain, profile: options.restricted ? "restricted" : "governed", restricted: Boolean(options.restricted), areas: [], scratchAliasesRemoved: [], maskPaths: f.masks.paths };
+        const sandbox = { brain: f.brain, profile: options.restricted ? "restricted" : "governed", restricted: Boolean(options.restricted), areas: [], scratchAliasesRemoved: [], maskPaths: options.maskPaths ?? f.masks.paths };
         failure = await openPiWorkerSession({ brainPath: f.brain, model: "anthropic/claude-sonnet-4-6", exec: options.exec }, join(f.root, `pi-sessions-${plans.length}`), {
           workerSandbox: sandbox as never, ...(view ? { workerStartupView: view } : {}), caps: { askUser: false, askUserList: false, askUserRank: false, location: false, activity: false, mask: false },
           ...(options.restricted ? { autonomous: { origin: "autonomous" as const, persistence: "none" as const, containment: "restricted" as const, allowedTools: [], systemPromptAppend: "Odysseus offline fixture." } } : {}),
@@ -1302,13 +1302,32 @@ describe("google homes and operator-configured read paths", () => {
     writeFileSync(path, "#!/bin/sh\nexec \"$@\"\n", { mode: 0o755 });
     return path;
   };
-  /** Every bind in a launch's mount plan whose source is a home or lies inside one: what its worker would see of a home. */
-  const homeBinds = (f: ReturnType<typeof readPathLayout>, plans: readonly string[][]) => plans.flatMap(argv => argv.flatMap((arg, at) => {
-    if (!["--bind", "--ro-bind", "--bind-try", "--ro-bind-try"].includes(arg)) return [];
-    let source = argv[at + 1]!;
-    try { source = realpathSync(source); } catch { /* as written */ }
-    return [f.home, f.standalone].some(home => source === home || source.startsWith(`${home}/`)) ? [argv[at + 1]!] : [];
-  }));
+  /**
+   * What a launch's worker would see of a home, read off its mount plan the
+   * way bubblewrap lays it (#5565): a bind whose source is a home or lies
+   * inside one, and a bind whose source holds one, at the home's place inside
+   * that bind, unless a later mount lands on that place or a directory above
+   * it (a later bind is read the same way on its own).
+   */
+  const homeBinds = (f: ReturnType<typeof readPathLayout>, plans: readonly string[][]) => plans.flatMap(argv => {
+    const mounts: { at: number; source?: string; target: string }[] = [];
+    for (let at = 0; at < argv.length; at++) {
+      if (["--bind", "--ro-bind", "--bind-try", "--ro-bind-try", "--dev-bind", "--dev-bind-try"].includes(argv[at]!)) { mounts.push({ at, source: argv[at + 1]!, target: argv[at + 2]! }); at += 2; }
+      else if (["--tmpfs", "--proc", "--dev", "--mqueue"].includes(argv[at]!)) { mounts.push({ at, target: argv[at + 1]! }); at += 1; }
+    }
+    const under = (dir: string, path: string) => path === dir || path.startsWith(dir === "/" ? "/" : `${dir}/`);
+    return mounts.flatMap(mount => {
+      if (mount.source === undefined) return [];
+      let source = mount.source;
+      try { source = realpathSync(source); } catch { /* as written */ }
+      return [f.home, f.standalone].flatMap(home => {
+        if (under(home, source)) return [mount.source!];
+        if (!under(source, home)) return [];
+        const place = join(mount.target, relative(source, home));
+        return mounts.some(later => later.at > mount.at && under(later.target, place)) ? [] : [`${mount.source} shows ${home} at ${place}`];
+      });
+    });
+  });
 
   test("google: an agent backend's own exec helper check takes a home's token file as a read path to bind, so the launcher refuses it", () => {
     const f = readPathLayout();
@@ -1343,6 +1362,21 @@ describe("google homes and operator-configured read paths", () => {
     expect(homeBinds(f, plans), `AGENT_VIEW_NEVER_SHOWS_A_GOOGLE_HOME: ${backendId}, ${name}`).toEqual([]);
     expect(outcome, `AGENT_LAUNCH_REFUSED_WITH_ITS_CAUSE: ${backendId}, ${name}`).toContain(`${setting} is ${home}, or a path inside it`);
     for (const path of [f.home, f.standalone, f.root]) expect(outcome, `AGENT_REFUSAL_NEVER_NAMES_A_PATH: ${backendId}, ${name}`).not.toContain(path);
+  }, 60_000);
+
+  test("google: a Claude runtime whose package directory holds the configured home is bound with the home masked inside it, by a sandbox that carries no boot mask", async () => {
+    const f = readPathLayout();
+    // The vault is the runtime's package: the launcher binds its owning package directory, which holds the home.
+    writeFileSync(join(f.vault, "package.json"), JSON.stringify({ name: "odysseus-claude-code" }));
+    mkdirSync(join(f.vault, "bin"));
+    const claudeCodePath = join(f.vault, "bin", "claude");
+    writeFileSync(claudeCodePath, "#!/bin/sh\nexec \"$@\"\n", { mode: 0o755 });
+    // A sandbox an injected registry built without the boot masks: nothing but the launcher's check covers the home.
+    const { outcome, plans } = await agentLaunch(f, "claude", { exec: {}, claudeCodePath, maskPaths: [] });
+    expect(outcome, "PARENT_BOUND_RUNTIME_LAUNCH_PLANNED").toBe("planned");
+    expect(plans[0]!.some((arg, at) => arg === "--ro-bind" && plans[0]![at + 1] === f.vault), "RUNTIME_PACKAGE_HOLDING_THE_HOME_BOUND_CONTROL").toBe(true);
+    // Before #5565, the plan bound the vault, home and all, with no mask inside it.
+    expect(homeBinds(f, plans), "AGENT_VIEW_NEVER_SHOWS_A_GOOGLE_HOME: claude, a runtime package holding the configured home").toEqual([]);
   }, 60_000);
 
   // A helper is checked only where it is bound (#5540, reversing the first round's uniform refusal):
@@ -1453,7 +1487,9 @@ describe("google homes in a qualified credentialed maintenance launch", () => {
     { env: { PATH: "/usr/bin:/bin", BRAIN_TEST_DEADLINE_FACTOR: process.env.BRAIN_TEST_DEADLINE_FACTOR ?? "1" }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: watchdogMs(60_000) });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     type Plan = { ok: true; tmpfs: string[] } | { ok: false; error: string };
-    type Boot = { home: string; standalone: string; masks: string[]; unreachable: boolean; held: boolean; check: GoogleHomeCheck; plan: Plan; separatePlan: Plan; control: Plan };
+    type Unchanged = { ok: boolean; same: boolean; error?: string };
+    type Boot = { home: string; standalone: string; masks: string[]; unreachable: boolean; held: boolean; check: GoogleHomeCheck; plan: Plan; separatePlan: Plan; control: Plan;
+      registered: Record<"agent" | "separateMaintenance" | "serverMaintenance", Unchanged> };
     type Launch = { exitCode?: number; stdout?: string; stderr?: string; error?: string; registered?: number; unqualified?: number; events: unknown[] };
     return JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { uid: number; closed: Boot; open: Boot; reopened: GoogleHomeCheck; launch?: Launch };
   }
@@ -1527,7 +1563,9 @@ describe("google masks under a separate worker identity", () => {
     { env: { PATH: "/usr/bin:/bin" }, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     type Plan = { ok: true; tmpfs: string[] } | { ok: false; error: string };
-    type Boot = { home: string; standalone: string; masks: string[]; unreachable: boolean; held: boolean; check: GoogleHomeCheck; plan: Plan; separatePlan: Plan; control: Plan };
+    type Unchanged = { ok: boolean; same: boolean; error?: string };
+    type Boot = { home: string; standalone: string; masks: string[]; unreachable: boolean; held: boolean; check: GoogleHomeCheck; plan: Plan; separatePlan: Plan; control: Plan;
+      registered: Record<"agent" | "separateMaintenance" | "serverMaintenance", Unchanged> };
     const seen = JSON.parse(result.stdout.toString().trim().split("\n").at(-1)!) as { uid: number; closed: Boot; open: Boot; reopened: GoogleHomeCheck };
     expect(seen.uid, "NAMESPACE_ROOT_IS_THE_SERVER").toBe(0);
     // Brain and home under a server-owned 0700 directory: the separate identity cannot reach the home, so its mask-list control omits it.
@@ -1552,6 +1590,11 @@ describe("google masks under a separate worker identity", () => {
     expect(seen.closed.masks, "NO_MASK_FOR_AN_UNREACHABLE_DEFAULT").not.toContain(seen.closed.standalone);
     // Opened to the worker identity after boot: the unmasked home is refused until a restart.
     expect(seen.reopened, "REOPENED_HOME_REFUSED").toMatchObject({ ok: false, reason: "home_moved", detail: expect.stringContaining("no longer behind a directory workers cannot pass") });
+    // #5565: with every home boot named registered, today's launches plan the same argv. The closed
+    // homes stay behind the 0700 directory the root bind keeps; the open ones are masked at boot.
+    for (const layout of ["closed", "open"] as const)
+      for (const launch of ["agent", "separateMaintenance", "serverMaintenance"] as const)
+        expect(seen[layout].registered[launch], `REGISTERED_HOMES_LEAVE_TODAYS_PLAN_UNCHANGED: ${layout}, ${launch}`).toEqual({ ok: true, same: true });
   });
 });
 
