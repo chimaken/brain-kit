@@ -652,8 +652,8 @@ the bind, so the launcher reads the finished mount table
 - A later mount that lands on that place or above it (a mask, or a bind the
   launcher checks in turn) hides the home there. A `--*-try` bind whose
   source is missing is never laid, so it hides nothing and refuses nothing.
-  One whose source the server may not look at is judged as laid for a
-  refusal, but hides nothing.
+  One whose source the server may not look at is judged for a refusal, but
+  hides nothing.
 - Otherwise, in an agent or maintenance view (the restricted agent
   included), the launcher lays the home's mask there after every other
   mount: an empty read-only tmpfs over a directory, `/dev/null` over any
@@ -670,6 +670,18 @@ the bind, so the launcher reads the finished mount table
   points to, and one at the target could hide anything, so nothing
   establishes what a worker sees there. Putting a directory back in place of
   the link clears it on the next launch.
+- A bind whose source the server cannot look at, for any reason but a
+  missing source (a directory on the way it may not search, a loop), is
+  uncertain, optional or not: another identity might see what it shows. One
+  whose path, as written, holds a home's place or where that home now
+  resolves refuses the launch, whatever mounts follow; one whose path holds
+  no home and lies inside none refuses nothing. A home the server can no
+  longer look at (a directory on its path it may not search) is uncertain
+  too: every launch with a bind that holds its place refuses, whatever mounts
+  follow, the root bind of a full view included, since no mask there
+  establishes what is behind it. Either refusal names the setting or role and
+  the home, never a path; letting the server look at both again clears it on
+  the next launch.
 
 Every bind is judged by the paths it resolves to, against where each home
 resolves now, so a path a planner canonicalized before planning is judged
@@ -702,6 +714,16 @@ and the directory counts only when the ACL also denies the identity search:
 
 A directory with no ACL keeps its mode bits' answer. One whose ACL cannot be
 read is no barrier, and the home's mask is laid.
+
+Mode bits and an ACL say who may search a directory only where the kernel
+enforces them itself. So a directory counts as a barrier only on a
+filesystem whose kernel driver does: ext2, ext3 and ext4, XFS, Btrfs, tmpfs,
+F2FS and overlayfs, known by the type `statfs(2)` reports for the directory
+(`kernelEnforcesPermissions`,
+`packages/host-runtime/src/server/worker-private-homes.ts`). On any other
+filesystem (FUSE, whose daemon may decide instead, NFS, CIFS, 9p, or a type
+the launcher does not know), or where the type cannot be read, the directory
+is no barrier, and the home's mask is laid.
 
 A helper is therefore refused only for the backend that binds it: an agent
 worker binds the exec wrapper, a pi worker the exec killer
