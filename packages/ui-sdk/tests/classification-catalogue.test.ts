@@ -99,12 +99,14 @@ describe("the catalogue", () => {
       transformCandidate(table!, {
         "c0.shape": choice("comparison", 0.9),
         "c0.criteria_first": noul(0.2),
-      })
+      }),
     ).toBeNull();
   });
 
   test("a table the classifier calls data becomes a data table with numeric columns right-aligned and mono", () => {
-    const [table] = detectCandidates("| Island | Nights |\n|---|---|\n| Aeaea | 365 |\n| Ogygia | 2555 |");
+    const [table] = detectCandidates(
+      "| Island | Nights |\n|---|---|\n| Aeaea | 365 |\n| Ogygia | 2555 |",
+    );
     const result = transformCandidate(table!, { "c0.shape": choice("data", 0.8) });
     expect(result?.block).toEqual({
       kind: "table",
@@ -118,15 +120,25 @@ describe("the catalogue", () => {
 
   test("below the swap threshold, or 'plain', nothing is drawn", () => {
     const [table] = detectCandidates(COMPARISON);
-    expect(transformCandidate(table!, { "c0.shape": choice("comparison", 0.6 - 0.01), "c0.criteria_first": noul(1) })).toBeNull();
+    expect(
+      transformCandidate(table!, {
+        "c0.shape": choice("comparison", 0.6 - 0.01),
+        "c0.criteria_first": noul(1),
+      }),
+    ).toBeNull();
     expect(transformCandidate(table!, { "c0.shape": choice("plain", 0.99) })).toBeNull();
     expect(transformCandidate(table!, {})).toBeNull();
   });
 
   test("a comparison with five options is more than the kit draws, so it stays markdown", () => {
-    const [table] = detectCandidates("| | a | b | c | d | e |\n|---|---|---|---|---|---|\n| r | 1 | 2 | 3 | 4 | 5 |");
+    const [table] = detectCandidates(
+      "| | a | b | c | d | e |\n|---|---|---|---|---|---|\n| r | 1 | 2 | 3 | 4 | 5 |",
+    );
     expect(
-      transformCandidate(table!, { "c0.shape": choice("comparison", 0.9), "c0.criteria_first": noul(1) })
+      transformCandidate(table!, {
+        "c0.shape": choice("comparison", 0.9),
+        "c0.criteria_first": noul(1),
+      }),
     ).toBeNull();
   });
 
@@ -134,7 +146,9 @@ describe("the catalogue", () => {
   const wideTable = (options: number) => {
     const headers = ["", ...Array.from({ length: options }, (_, i) => `Ship ${i + 1}`)];
     const row = ["Oars", ...Array.from({ length: options }, (_, i) => String(i + 1))];
-    return [headers, headers.map(() => "---"), row].map((cells) => `| ${cells.join(" | ")} |`).join("\n");
+    return [headers, headers.map(() => "---"), row]
+      .map((cells) => `| ${cells.join(" | ")} |`)
+      .join("\n");
   };
 
   test("no question asked of a table carries more than the classifier's 255 options, however wide the table", () => {
@@ -143,7 +157,9 @@ describe("the catalogue", () => {
     for (const options of [1, 4, 5, 254, 255, 256, 300]) {
       const [table] = detectCandidates(wideTable(options));
       expect(table?.kind).toBe("table");
-      const questions = Object.entries(questionsFor(table!)).filter(([, question]) => question.type === "choice");
+      const questions = Object.entries(questionsFor(table!)).filter(
+        ([, question]) => question.type === "choice",
+      );
       expect(questions.length).toBeGreaterThan(0);
       for (const [id, question] of questions) {
         if (question.type !== "choice") continue;
@@ -155,7 +171,11 @@ describe("the catalogue", () => {
 
   test("the `recommended` question is asked only of a table narrow enough to be drawn as a comparison", () => {
     const [narrow] = detectCandidates(wideTable(4));
-    expect(Object.keys(questionsFor(narrow!))).toEqual(["c0.shape", "c0.recommended", "c0.criteria_first"]);
+    expect(Object.keys(questionsFor(narrow!))).toEqual([
+      "c0.shape",
+      "c0.recommended",
+      "c0.criteria_first",
+    ]);
     const [wide] = detectCandidates(wideTable(5));
     expect(Object.keys(questionsFor(wide!))).toEqual(["c0.shape", "c0.criteria_first"]);
   });
@@ -183,7 +203,7 @@ describe("the catalogue", () => {
     // prototype instead of a key, so both went unoffered.
     for (const header of ["constructor", "__proto__"]) {
       const [table] = detectCandidates(
-        `| | ${header.replaceAll("_", "\\_")} | Pylos |\n|---|---|---|\n| Days at sea | 0 | 4 |\n| Host | Penelope | Nestor |`
+        `| | ${header.replaceAll("_", "\\_")} | Pylos |\n|---|---|---|\n| Days at sea | 0 | 4 |\n| Host | Penelope | Nestor |`,
       );
       const recommended = questionsFor(table!)["c0.recommended"];
       expect(recommended?.type).toBe("choice");
@@ -210,7 +230,7 @@ describe("the catalogue", () => {
         "c0.shape": choice("comparison", 0.9),
         "c0.recommended": choice("Ship 1", 0.95),
         "c0.criteria_first": noul(1),
-      })
+      }),
     ).toBeNull();
     const data = transformCandidate(wide!, { "c0.shape": choice("data", 0.9) });
     expect(data?.block.kind).toBe("table");
@@ -219,23 +239,39 @@ describe("the catalogue", () => {
     const [wider] = detectCandidates(wideTable(6));
     expect(transformCandidate(wider!, { "c0.shape": choice("data", 0.9) })).toBeNull();
     expect(
-      transformCandidate(wider!, { "c0.shape": choice("comparison", 0.9), "c0.criteria_first": noul(1) })
+      transformCandidate(wider!, {
+        "c0.shape": choice("comparison", 0.9),
+        "c0.criteria_first": noul(1),
+      }),
     ).toBeNull();
   });
 
   test("an ordered list becomes steps; checks force the checklist variant", () => {
     const [plain] = detectCandidates("1. String the bow\n2. Shoot");
     expect(
-      transformCandidate(plain!, { "c0.shape": choice("steps", 0.8), "c0.variant": choice("progress", 0.7) })?.block
-    ).toEqual({ kind: "steps", variant: "progress", steps: [{ title: "String the bow" }, { title: "Shoot" }] });
+      transformCandidate(plain!, {
+        "c0.shape": choice("steps", 0.8),
+        "c0.variant": choice("progress", 0.7),
+      })?.block,
+    ).toEqual({
+      kind: "steps",
+      variant: "progress",
+      steps: [{ title: "String the bow" }, { title: "Shoot" }],
+    });
 
     const [checked] = detectCandidates("1. [x] Bow strung\n2. [ ] Axes lined up");
     expect(
-      transformCandidate(checked!, { "c0.shape": choice("steps", 0.8), "c0.variant": choice("numbered", 0.9) })?.block
+      transformCandidate(checked!, {
+        "c0.shape": choice("steps", 0.8),
+        "c0.variant": choice("numbered", 0.9),
+      })?.block,
     ).toEqual({
       kind: "steps",
       variant: "checklist",
-      steps: [{ title: "Bow strung", state: "done" }, { title: "Axes lined up", state: "todo" }],
+      steps: [
+        { title: "Bow strung", state: "done" },
+        { title: "Axes lined up", state: "todo" },
+      ],
     });
     expect(transformCandidate(plain!, { "c0.shape": choice("plain", 0.9) })).toBeNull();
   });
@@ -244,21 +280,43 @@ describe("the catalogue", () => {
     const [list] = detectCandidates("- 09:40 Sail from Aeolia\n- 18:15 Open the bag");
     expect(transformCandidate(list!, { "c0.shape": choice("timeline", 0.8) })?.block).toEqual({
       kind: "timeline",
-      items: [{ time: "09:40", title: "Sail from Aeolia" }, { time: "18:15", title: "Open the bag" }],
+      items: [
+        { time: "09:40", title: "Sail from Aeolia" },
+        { time: "18:15", title: "Open the bag" },
+      ],
     });
     expect(transformCandidate(list!, { "c0.shape": choice("schedule", 0.8) })?.block).toEqual({
       kind: "schedule",
-      groups: [{ day: "Coming up", items: [{ time: "09:40", title: "Sail from Aeolia" }, { time: "18:15", title: "Open the bag" }] }],
+      groups: [
+        {
+          day: "Coming up",
+          items: [
+            { time: "09:40", title: "Sail from Aeolia" },
+            { time: "18:15", title: "Open the bag" },
+          ],
+        },
+      ],
     });
   });
 
   test("a blockquote becomes a quote with its attribution; the tone needs the higher bar", () => {
     const [quote] = detectCandidates("> Sing to me of the man, Muse.\n\n— Homer");
     expect(
-      transformCandidate(quote!, { "c0.shape": choice("quote", 0.9), "c0.tone": choice("purple", 0.9) })?.block
-    ).toEqual({ kind: "quote", quote: "Sing to me of the man, Muse.", source: "Homer", tone: "purple" });
+      transformCandidate(quote!, {
+        "c0.shape": choice("quote", 0.9),
+        "c0.tone": choice("purple", 0.9),
+      })?.block,
+    ).toEqual({
+      kind: "quote",
+      quote: "Sing to me of the man, Muse.",
+      source: "Homer",
+      tone: "purple",
+    });
     expect(
-      transformCandidate(quote!, { "c0.shape": choice("quote", 0.9), "c0.tone": choice("purple", 0.6) })?.block
+      transformCandidate(quote!, {
+        "c0.shape": choice("quote", 0.9),
+        "c0.tone": choice("purple", 0.6),
+      })?.block,
     ).toEqual({ kind: "quote", quote: "Sing to me of the man, Muse.", source: "Homer" });
     expect(transformCandidate(quote!, { "c0.shape": choice("plain", 0.9) })).toBeNull();
   });
@@ -267,11 +325,17 @@ describe("the catalogue", () => {
     const [run] = detectCandidates("**Ships:** 12\n**Crew:** 600");
     expect(transformCandidate(run!, { "c0.shape": choice("receipt", 0.8) })?.block).toEqual({
       kind: "receipt",
-      rows: [{ k: "Ships", v: "12" }, { k: "Crew", v: "600" }],
+      rows: [
+        { k: "Ships", v: "12" },
+        { k: "Crew", v: "600" },
+      ],
     });
     expect(transformCandidate(run!, { "c0.shape": choice("stats", 0.8) })?.block).toEqual({
       kind: "stats",
-      tiles: [{ label: "Ships", value: "12" }, { label: "Crew", value: "600" }],
+      tiles: [
+        { label: "Ships", value: "12" },
+        { label: "Crew", value: "600" },
+      ],
     });
     const [words] = detectCandidates("**Host:** Penelope\n**Port:** Ithaca");
     expect(transformCandidate(words!, { "c0.shape": choice("stats", 0.9) })).toBeNull();
@@ -301,7 +365,7 @@ describe("the catalogue", () => {
     // #167: the address flattens to its text, and a `mailto:` target to the
     // bare address, so the card shows exactly what the reader would type.
     const [run] = detectCandidates(
-      "**Name:** Odysseus\n**Herald:** <mailto:eurybates@ithaca.example>\n**Site:** https://ithaca.example/palace"
+      "**Name:** Odysseus\n**Herald:** <mailto:eurybates@ithaca.example>\n**Site:** https://ithaca.example/palace",
     );
     const result = transformCandidate(run!, {
       "c0.shape": choice("contact", 0.88),
@@ -324,10 +388,16 @@ describe("the catalogue", () => {
     // The run is about someone, but no line carries the name; a label the
     // text does not hold is one the surface would have to invent.
     expect(
-      transformCandidate(run!, { "c0.shape": choice("contact", 0.9), "c0.subject": choice("none", 0.95) })
+      transformCandidate(run!, {
+        "c0.shape": choice("contact", 0.9),
+        "c0.subject": choice("none", 0.95),
+      }),
     ).toBeNull();
     expect(
-      transformCandidate(run!, { "c0.shape": choice("contact", 0.9), "c0.subject": choice("Role", 0.6 - 0.01) })
+      transformCandidate(run!, {
+        "c0.shape": choice("contact", 0.9),
+        "c0.subject": choice("Role", 0.6 - 0.01),
+      }),
     ).toBeNull();
     expect(transformCandidate(run!, { "c0.shape": choice("contact", 0.9) })).toBeNull();
     expect(transformCandidate(run!, { "c0.shape": choice("plain", 0.95) })).toBeNull();
@@ -343,7 +413,10 @@ describe("the catalogue", () => {
     if (options?.type !== "choice") return;
     expect(Object.keys(options.criteria)).toEqual(["none", "Role"]);
     expect(
-      transformCandidate(run!, { "c0.shape": choice("contact", 0.9), "c0.subject": choice("none", 0.95) })
+      transformCandidate(run!, {
+        "c0.shape": choice("contact", 0.9),
+        "c0.subject": choice("none", 0.95),
+      }),
     ).toBeNull();
   });
 
@@ -358,7 +431,10 @@ describe("the catalogue", () => {
       if (subject?.type !== "choice") return;
       expect(Object.keys(subject.criteria)).toEqual(["none", key, "Role"]);
       expect(
-        transformCandidate(run!, { "c0.shape": choice("contact", 0.9), "c0.subject": choice(key, 0.9) })?.block
+        transformCandidate(run!, {
+          "c0.shape": choice("contact", 0.9),
+          "c0.subject": choice(key, 0.9),
+        })?.block,
       ).toMatchObject({ kind: "contact", label: "Odysseus" });
     }
   });
@@ -368,20 +444,34 @@ describe("the catalogue", () => {
     // empty string; `label` is a plain string in the schema, so a blank card
     // would otherwise validate.
     const [run] = detectCandidates("**Name:** ` `\n**Role:** King of Ithaca");
-    expect((run as { rows: Array<{ k: string; v: string }> }).rows[0]).toEqual({ k: "Name", v: "" });
+    expect((run as { rows: Array<{ k: string; v: string }> }).rows[0]).toEqual({
+      k: "Name",
+      v: "",
+    });
     expect(
-      transformCandidate(run!, { "c0.shape": choice("contact", 0.9), "c0.subject": choice("Name", 0.95) })
+      transformCandidate(run!, {
+        "c0.shape": choice("contact", 0.9),
+        "c0.subject": choice("Name", 0.95),
+      }),
     ).toBeNull();
   });
 
   test("when two lines share a key, the first is the name and the second stays a fact", () => {
-    const [run] = detectCandidates("**Name:** Odysseus\n**Name:** Nobody\n**Role:** King of Ithaca");
+    const [run] = detectCandidates(
+      "**Name:** Odysseus\n**Name:** Nobody\n**Role:** King of Ithaca",
+    );
     expect(
-      transformCandidate(run!, { "c0.shape": choice("contact", 0.9), "c0.subject": choice("Name", 0.95) })?.block
+      transformCandidate(run!, {
+        "c0.shape": choice("contact", 0.9),
+        "c0.subject": choice("Name", 0.95),
+      })?.block,
     ).toEqual({
       kind: "contact",
       label: "Odysseus",
-      facts: [{ k: "Name", v: "Nobody" }, { k: "Role", v: "King of Ithaca" }],
+      facts: [
+        { k: "Name", v: "Nobody" },
+        { k: "Role", v: "King of Ithaca" },
+      ],
     });
   });
 
@@ -395,7 +485,10 @@ describe("the catalogue", () => {
     expect(result?.block).toEqual({
       kind: "contact",
       label: "Odysseus",
-      facts: [{ k: "Role", v: "King of Ithaca" }, { k: "Last seen", v: "Ogygia" }],
+      facts: [
+        { k: "Role", v: "King of Ithaca" },
+        { k: "Last seen", v: "Ogygia" },
+      ],
     });
   });
 
@@ -406,8 +499,14 @@ describe("the catalogue", () => {
         "c0.shape": choice("receipt", 0.9),
         "c0.value_tone_0": choice("none", 0.95),
         "c0.value_tone_1": choice("red", 0.9),
-      })?.block
-    ).toEqual({ kind: "receipt", rows: [{ k: "Ships", v: "12" }, { k: "Crew", v: "lost", tone: "red" }] });
+      })?.block,
+    ).toEqual({
+      kind: "receipt",
+      rows: [
+        { k: "Ships", v: "12" },
+        { k: "Crew", v: "lost", tone: "red" },
+      ],
+    });
 
     const [contact] = detectCandidates(CONTACT_RUN);
     expect(
@@ -415,11 +514,14 @@ describe("the catalogue", () => {
         "c0.shape": choice("contact", 0.9),
         "c0.subject": choice("Name", 0.9),
         "c0.value_tone_2": choice("amber", 0.9),
-      })?.block
+      })?.block,
     ).toEqual({
       kind: "contact",
       label: "Odysseus",
-      facts: [{ k: "Role", v: "King of Ithaca" }, { k: "Last seen", v: "Ogygia", tone: "amber" }],
+      facts: [
+        { k: "Role", v: "King of Ithaca" },
+        { k: "Last seen", v: "Ogygia", tone: "amber" },
+      ],
     });
   });
 
@@ -429,8 +531,14 @@ describe("the catalogue", () => {
       transformCandidate(run!, {
         "c0.shape": choice("receipt", 0.9),
         "c0.value_tone_1": choice("red", 0.8 - 0.01),
-      })?.block
-    ).toEqual({ kind: "receipt", rows: [{ k: "Ships", v: "12" }, { k: "Crew", v: "lost" }] });
+      })?.block,
+    ).toEqual({
+      kind: "receipt",
+      rows: [
+        { k: "Ships", v: "12" },
+        { k: "Crew", v: "lost" },
+      ],
+    });
   });
 
   test("the value-tone question does not offer `neutral`, and an answer it did not offer is ignored", () => {
@@ -447,8 +555,14 @@ describe("the catalogue", () => {
       transformCandidate(run!, {
         "c0.shape": choice("receipt", 0.9),
         "c0.value_tone_1": choice("neutral", 0.99),
-      })?.block
-    ).toEqual({ kind: "receipt", rows: [{ k: "Ships", v: "12" }, { k: "Crew", v: "lost" }] });
+      })?.block,
+    ).toEqual({
+      kind: "receipt",
+      rows: [
+        { k: "Ships", v: "12" },
+        { k: "Crew", v: "lost" },
+      ],
+    });
   });
 
   test("a run longer than a card is asked only what shape it is, so the question count follows the shape, not the length", () => {
@@ -462,7 +576,10 @@ describe("the catalogue", () => {
     // And the transform refuses on its own, rather than relying on the
     // answers being absent.
     expect(
-      transformCandidate(run!, { "c0.shape": choice("contact", 0.9), "c0.subject": choice("Oar 1", 0.95) })
+      transformCandidate(run!, {
+        "c0.shape": choice("contact", 0.9),
+        "c0.subject": choice("Oar 1", 0.95),
+      }),
     ).toBeNull();
 
     const [short] = detectCandidates(CONTACT_RUN);
@@ -587,11 +704,25 @@ describe("the kinds the catalogue can draw", () => {
     // Topology is supplied deliberately, never inferred from a prose span.
     const SUPPLIED_TOPOLOGY: readonly string[] = ["graph"];
     const leftOver = BLOCK_KINDS.filter(
-      (kind) => !CATALOGUE_BLOCK_KINDS.includes(kind) && !NOT_ANSWER_CONTENT.includes(kind)
+      (kind) => !CATALOGUE_BLOCK_KINDS.includes(kind) && !NOT_ANSWER_CONTENT.includes(kind),
     );
-    expect(leftOver).toEqual(["trend", "bars", "files", "map", "graph", "track", "link", "tracker"]);
+    expect(leftOver).toEqual([
+      "trend",
+      "bars",
+      "files",
+      "map",
+      "graph",
+      "track",
+      "link",
+      "tracker",
+    ]);
     const figures: string[] = leftOver.filter(
-      (kind) => !LINKS_STAY_IN_PROSE.includes(kind) && !FILE_BACKED.includes(kind) && !AGENT_ACTS.includes(kind) && !SUPPORTING_NOTES.includes(kind) && !SUPPLIED_TOPOLOGY.includes(kind)
+      (kind) =>
+        !LINKS_STAY_IN_PROSE.includes(kind) &&
+        !FILE_BACKED.includes(kind) &&
+        !AGENT_ACTS.includes(kind) &&
+        !SUPPORTING_NOTES.includes(kind) &&
+        !SUPPLIED_TOPOLOGY.includes(kind),
     );
     expect(figures).toEqual(BLOCK_KINDS.filter(carriesAFigure));
   });
@@ -658,7 +789,11 @@ describe("planning and applying one pass", () => {
       "p1c0.shape": choice("plain", 0.9),
     });
     expect(blocks).toHaveLength(1);
-    expect(blocks[0]).toMatchObject({ partIndex: 0, confidence: 0.9, block: { kind: "comparison" } });
+    expect(blocks[0]).toMatchObject({
+      partIndex: 0,
+      confidence: 0.9,
+      block: { kind: "comparison" },
+    });
     expect(parts[0]!.slice(blocks[0]!.start, blocks[0]!.end)).toBe(COMPARISON);
   });
 });
@@ -679,16 +814,24 @@ describe("what the classifier answered, for tuning the thresholds", () => {
       timed_list: { shape: 0.6 },
       blockquote: { shape: 0.6, tone: 0.8 },
       kv_run: {
-        shape: 0.6, subject: 0.6, contact_kind: 0.6,
+        shape: 0.6,
+        subject: 0.6,
+        contact_kind: 0.6,
         ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`value_tone_${i}`, 0.8])),
       },
     };
-    const samples = [...SAMPLES.slice(0, -1), Array.from({ length: 8 }, (_, i) => `**Field ${i}:** ${i}`).join("\n")];
+    const samples = [
+      ...SAMPLES.slice(0, -1),
+      Array.from({ length: 8 }, (_, i) => `**Field ${i}:** ${i}`).join("\n"),
+    ];
     const actual: Record<string, Record<string, number>> = {};
     for (const sample of samples) {
       for (const candidate of detectCandidates(sample)) {
         actual[candidate.kind] = Object.fromEntries(
-          Object.entries(questionsFor(candidate)).map(([id, question]) => [id.slice(id.lastIndexOf(".") + 1), question.threshold])
+          Object.entries(questionsFor(candidate)).map(([id, question]) => [
+            id.slice(id.lastIndexOf(".") + 1),
+            question.threshold,
+          ]),
         );
       }
     }
@@ -733,8 +876,14 @@ describe("what the classifier answered, for tuning the thresholds", () => {
       transformCandidate(run!, {
         "c0.shape": choice("receipt", 0.9),
         "c0.value_tone_2": choice("red", 0.99),
-      })?.block
-    ).toEqual({ kind: "receipt", rows: [{ k: "Ships", v: "12" }, { k: "Crew", v: "600" }] });
+      })?.block,
+    ).toEqual({
+      kind: "receipt",
+      rows: [
+        { k: "Ships", v: "12" },
+        { k: "Crew", v: "600" },
+      ],
+    });
   });
 
   test("a swap records every answer behind it, with the line each had to clear", () => {

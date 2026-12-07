@@ -44,15 +44,18 @@ const LONG = doc(
         "aluminium, which roughly doubles how long the coating lasts before it needs doing again. While the " +
         "mirror is away, cap the tube, check the spider vanes for play, and clean the secondary with distilled " +
         "water only; when the mirror comes back, orient before the first night out."
-      : `## Section ${i}\n\n${`Routine field note ${i} about route walking, weather, water and camp chores. `.repeat(12)}`
+      : `## Section ${i}\n\n${`Routine field note ${i} about route walking, weather, water and camp chores. `.repeat(12)}`,
   ).join("\n\n"),
   // The summary matches too, so both the document row and a chunk match, and
   // the snippet must still come from the chunk.
-  "Route and star guide upkeep, mirror care included"
+  "Route and star guide upkeep, mirror care included",
 );
 
 /** A short note that mentions recoating once, among other words. */
-const SHORT = doc("Workshop Visit", "Talked with the optician about mirror recoating costs and the queue for the spring.");
+const SHORT = doc(
+  "Workshop Visit",
+  "Talked with the optician about mirror recoating costs and the queue for the spring.",
+);
 
 function brain(): string {
   const root = makeTempBrain();
@@ -72,7 +75,11 @@ async function fts(root: string, query: string): Promise<Array<{ path: string; s
 function postings(root: string, word: string): number {
   const db = new Database(join(root, ".brain-index", "brain.db"), { readonly: true });
   try {
-    return (db.prepare("SELECT COUNT(*) AS n FROM chunks_fts WHERE chunks_fts MATCH ?").get(word) as { n: number }).n;
+    return (
+      db.prepare("SELECT COUNT(*) AS n FROM chunks_fts WHERE chunks_fts MATCH ?").get(word) as {
+        n: number;
+      }
+    ).n;
   } finally {
     db.close();
   }
@@ -91,11 +98,23 @@ function integrity(root: string): void {
 describe("the chunk full-text table follows chunks", () => {
   test("a chunk updated in place is re-indexed", () => {
     const db = openDatabase(":memory:");
-    db.run("INSERT INTO documents(id,path,title,type,status,created,updated,content,indexed_at) VALUES (1,'a.md','A','note','active','2026-01-01','2026-01-01','x','2026-01-01')");
-    db.run("INSERT INTO chunks(id,document_id,chunk_index,heading,content,token_estimate) VALUES (1,1,0,'','an old placeholder',1)");
+    db.run(
+      "INSERT INTO documents(id,path,title,type,status,created,updated,content,indexed_at) VALUES (1,'a.md','A','note','active','2026-01-01','2026-01-01','x','2026-01-01')",
+    );
+    db.run(
+      "INSERT INTO chunks(id,document_id,chunk_index,heading,content,token_estimate) VALUES (1,1,0,'','an old placeholder',1)",
+    );
     db.run("UPDATE chunks SET content = 'a new description' WHERE id = 1");
-    const count = (word: string) => (db.prepare("SELECT COUNT(*) AS n FROM chunks_fts WHERE chunks_fts MATCH ?").get(word) as { n: number }).n;
-    expect({ placeholder: count("placeholder"), description: count("description") }).toEqual({ placeholder: 0, description: 1 });
+    const count = (word: string) =>
+      (
+        db.prepare("SELECT COUNT(*) AS n FROM chunks_fts WHERE chunks_fts MATCH ?").get(word) as {
+          n: number;
+        }
+      ).n;
+    expect({ placeholder: count("placeholder"), description: count("description") }).toEqual({
+      placeholder: 0,
+      description: 1,
+    });
     db.run("INSERT INTO chunks_fts(chunks_fts, rank) VALUES ('integrity-check', 1)");
     db.close();
   });
@@ -105,16 +124,36 @@ describe("a document found only across its sections", () => {
   test("is still found, and ranks after every document found in one place, reranked or not", async () => {
     const db = openDatabase(":memory:");
     const add = (id: number, path: string, chunks: string[]) => {
-      db.run("INSERT INTO documents(id,path,title,type,status,created,updated,content,indexed_at) VALUES (?,?,?,'note','active','2026-01-01','2026-01-01',?,'2026-01-01')", [id, path, path, chunks.join("\n\n")]);
-      db.run("INSERT INTO documents_fts(rowid,title,summary,content,tags) VALUES (?,'','',?,'')", [id, chunks.join("\n\n")]);
-      chunks.forEach((text, i) => db.run("INSERT INTO chunks(document_id,chunk_index,heading,content,token_estimate) VALUES (?,?,'',?,1)", [id, i, text]));
+      db.run(
+        "INSERT INTO documents(id,path,title,type,status,created,updated,content,indexed_at) VALUES (?,?,?,'note','active','2026-01-01','2026-01-01',?,'2026-01-01')",
+        [id, path, path, chunks.join("\n\n")],
+      );
+      db.run("INSERT INTO documents_fts(rowid,title,summary,content,tags) VALUES (?,'','',?,'')", [
+        id,
+        chunks.join("\n\n"),
+      ]);
+      chunks.forEach((text, i) =>
+        db.run(
+          "INSERT INTO chunks(document_id,chunk_index,heading,content,token_estimate) VALUES (?,?,'',?,1)",
+          [id, i, text],
+        ),
+      );
     };
     // "the who" is stopwords only, so it is an AND: one-place needs both words in one chunk.
-    add(1, "notes/one-place.md", [`the band called the who played ${"loud and long into the night ".repeat(20)}`]);
+    add(1, "notes/one-place.md", [
+      `the band called the who played ${"loud and long into the night ".repeat(20)}`,
+    ]);
     add(2, "notes/split.md", ["the", "who"]);
     for (const rerank of ["none", undefined] as const) {
-      const { results } = await hybridSearch(db, { query: "the who", mode: "fts", ...(rerank ? { rerank } : {}) });
-      expect({ rerank, paths: results.map((r) => r.path) }).toEqual({ rerank, paths: ["notes/one-place.md", "notes/split.md"] });
+      const { results } = await hybridSearch(db, {
+        query: "the who",
+        mode: "fts",
+        ...(rerank ? { rerank } : {}),
+      });
+      expect({ rerank, paths: results.map((r) => r.path) }).toEqual({
+        rerank,
+        paths: ["notes/one-place.md", "notes/split.md"],
+      });
     }
     db.close();
   });
@@ -127,30 +166,63 @@ function handBuilt() {
   const add = (
     path: string,
     chunks: string[],
-    meta: { title?: string; relevance?: string; status?: string; updated?: string; generatedFrom?: string } = {}
+    meta: {
+      title?: string;
+      relevance?: string;
+      status?: string;
+      updated?: string;
+      generatedFrom?: string;
+    } = {},
   ) => {
     const docId = ++id;
     const body = chunks.join("\n\n");
     db.run(
       "INSERT INTO documents(id,path,title,type,status,relevance,created,updated,content,generated_from,indexed_at) VALUES (?,?,?,'note',?,?,'2026-01-01',?,?,?,'2026-01-01')",
-      [docId, path, meta.title ?? path, meta.status ?? "active", meta.relevance ?? "primary", meta.updated ?? "2026-06-01", body, meta.generatedFrom ?? null]
+      [
+        docId,
+        path,
+        meta.title ?? path,
+        meta.status ?? "active",
+        meta.relevance ?? "primary",
+        meta.updated ?? "2026-06-01",
+        body,
+        meta.generatedFrom ?? null,
+      ],
     );
-    db.run("INSERT INTO documents_fts(rowid,title,summary,content,tags) VALUES (?,?,'',?,'')", [docId, meta.title ?? "", body]);
-    chunks.forEach((text, i) => db.run("INSERT INTO chunks(document_id,chunk_index,heading,content,token_estimate) VALUES (?,?,'',?,1)", [docId, i, text]));
+    db.run("INSERT INTO documents_fts(rowid,title,summary,content,tags) VALUES (?,?,'',?,'')", [
+      docId,
+      meta.title ?? "",
+      body,
+    ]);
+    chunks.forEach((text, i) =>
+      db.run(
+        "INSERT INTO chunks(document_id,chunk_index,heading,content,token_estimate) VALUES (?,?,'',?,1)",
+        [docId, i, text],
+      ),
+    );
   };
   return { db, add };
 }
 
-const filler = (n: number, word = "gravel") => Array.from({ length: n }, (_, i) => `${word}${i}`).join(" ");
+const filler = (n: number, word = "gravel") =>
+  Array.from({ length: n }, (_, i) => `${word}${i}`).join(" ");
 
 describe("the chunk lane picks each document's best chunk before the limit", () => {
   test("a document with one strong section is not pushed out by one with many", async () => {
     const { db, add } = handBuilt();
-    add("notes/a.md", Array.from({ length: 50 }, () => "beacon ".repeat(100).trim()));
-    add("notes/b.md", [`beacon light ${filler(70)}`, ...Array.from({ length: 100 }, (_, i) => filler(30, `ridge${i}x`))]);
+    add(
+      "notes/a.md",
+      Array.from({ length: 50 }, () => "beacon ".repeat(100).trim()),
+    );
+    add("notes/b.md", [
+      `beacon light ${filler(70)}`,
+      ...Array.from({ length: 100 }, (_, i) => filler(30, `ridge${i}x`)),
+    ]);
     add("notes/c.md", [`beacon ${filler(100)}`]);
     const order = async (limit: number) =>
-      (await hybridSearch(db, { query: "beacon", mode: "fts", rerank: "none", limit })).results.map((r) => r.path);
+      (await hybridSearch(db, { query: "beacon", mode: "fts", rerank: "none", limit })).results.map(
+        (r) => r.path,
+      );
     expect(await order(20)).toEqual(["notes/a.md", "notes/b.md", "notes/c.md"]); // every document's best chunk, ranked
     expect(await order(2)).toEqual(["notes/a.md", "notes/b.md"]);
     db.close();
@@ -160,9 +232,18 @@ describe("the chunk lane picks each document's best chunk before the limit", () 
     const { db, add } = handBuilt();
     // Other documents own every strong chunk, so this one's weak chunk is not
     // among the chunk lane's best; it comes in on its title.
-    for (const name of ["s1", "s2", "s3"]) add(`notes/${name}.md`, Array.from({ length: 10 }, () => `beacon beacon ${filler(20)}`));
+    for (const name of ["s1", "s2", "s3"])
+      add(
+        `notes/${name}.md`,
+        Array.from({ length: 10 }, () => `beacon beacon ${filler(20)}`),
+      );
     add("notes/x.md", [filler(40), `the beacon on the ridge ${filler(200)}`], { title: "Beacon" });
-    const { results } = await hybridSearch(db, { query: "beacon", mode: "fts", rerank: "none", limit: 1 });
+    const { results } = await hybridSearch(db, {
+      query: "beacon",
+      mode: "fts",
+      rerank: "none",
+      limit: 1,
+    });
     db.close();
     expect(results[0]?.path).toBe("notes/x.md"); // the premise: its title match wins
     expect(results[0]?.snippet).toContain(">>>beacon<<< on the ridge");
@@ -175,10 +256,17 @@ describe("a full-text search reads one snapshot", () => {
     roots.push(dir);
     const path = join(dir, ".brain-index", "brain.db");
     const writer = openDatabase(path);
-    writer.run("INSERT INTO documents(id,path,title,type,status,created,updated,content,indexed_at) VALUES (1,'notes/coast.md','Coast','note','active','2026-01-01','2026-06-01','x','2026-01-01')");
-    writer.run("INSERT INTO documents_fts(rowid,title,summary,content,tags) VALUES (1,'Coast','','x','')");
+    writer.run(
+      "INSERT INTO documents(id,path,title,type,status,created,updated,content,indexed_at) VALUES (1,'notes/coast.md','Coast','note','active','2026-01-01','2026-06-01','x','2026-01-01')",
+    );
+    writer.run(
+      "INSERT INTO documents_fts(rowid,title,summary,content,tags) VALUES (1,'Coast','','x','')",
+    );
     const TEXT = `the lighthouse keeper logs every beacon ${filler(30)}`;
-    writer.run("INSERT INTO chunks(document_id,chunk_index,heading,content,token_estimate) VALUES (1,0,'',?,1)", [TEXT]);
+    writer.run(
+      "INSERT INTO chunks(document_id,chunk_index,heading,content,token_estimate) VALUES (1,0,'',?,1)",
+      [TEXT],
+    );
 
     const reader = openDatabase(path, { readonly: true });
     // Between the chunk lane's pick and the snippet lookup, another run
@@ -189,12 +277,19 @@ describe("a full-text search reads one snapshot", () => {
       if (!rebuilt && sql.includes("snippet(chunks_fts")) {
         rebuilt = true;
         writer.run("DELETE FROM chunks WHERE document_id = 1");
-        writer.run("INSERT INTO chunks(document_id,chunk_index,heading,content,token_estimate) VALUES (1,0,'',?,1)", [TEXT]);
+        writer.run(
+          "INSERT INTO chunks(document_id,chunk_index,heading,content,token_estimate) VALUES (1,0,'',?,1)",
+          [TEXT],
+        );
       }
       return prepare(sql);
     }) as typeof reader.prepare;
 
-    const { results, warnings } = await hybridSearch(reader, { query: "beacon", mode: "fts", rerank: "none" });
+    const { results, warnings } = await hybridSearch(reader, {
+      query: "beacon",
+      mode: "fts",
+      rerank: "none",
+    });
     reader.close();
     writer.close();
     expect(rebuilt).toBe(true); // the premise: the rebuild did land mid-search
@@ -216,11 +311,17 @@ describe("a document found only across its sections, reranked", () => {
       generatedFrom: "tools/export",
     });
     // Everything in its favour, but its two words sit in different chunks.
-    add("notes/split.md", [`the ${filler(60)}`, `who ${filler(60)}`], { relevance: "primary", updated: "2026-06-30" });
+    add("notes/split.md", [`the ${filler(60)}`, `who ${filler(60)}`], {
+      relevance: "primary",
+      updated: "2026-06-30",
+    });
     const now = new Date("2026-07-01T00:00:00Z");
     for (const rerank of ["none", "heuristic"] as const) {
       const { results } = await hybridSearch(db, { query: "the who", mode: "fts", rerank, now });
-      expect({ rerank, paths: results.map((r) => r.path) }).toEqual({ rerank, paths: ["notes/one-place.md", "notes/split.md"] });
+      expect({ rerank, paths: results.map((r) => r.path) }).toEqual({
+        rerank,
+        paths: ["notes/one-place.md", "notes/split.md"],
+      });
     }
     db.close();
   });
@@ -234,14 +335,29 @@ describe("a document found only across its sections, reranked", () => {
       updated: "2000-01-01",
       generatedFrom: "tools/export",
     });
-    add("notes/split.md", [`the ${filler(60)}`, `who ${filler(60)}`], { relevance: "primary", updated: "2026-06-30" });
+    add("notes/split.md", [`the ${filler(60)}`, `who ${filler(60)}`], {
+      relevance: "primary",
+      updated: "2026-06-30",
+    });
     if (vectors !== "none") {
       expect(await migrateVecSchema(db, 2)).toBe(true);
       setMeta(db, "embedding_model", "test:tier");
-      const near = vectors === "empty" ? null : vectors === "one-place" ? "notes/one-place.md" : "notes/split.md";
+      const near =
+        vectors === "empty"
+          ? null
+          : vectors === "one-place"
+            ? "notes/one-place.md"
+            : "notes/split.md";
       if (near) {
-        const chunk = db.prepare("SELECT c.id FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.path = ? LIMIT 1").get(near) as { id: number };
-        db.run("INSERT INTO vec_chunks(chunk_id,embedding,is_archived,doc_type) VALUES (?,?,0,'note')", [chunk.id, new Uint8Array(new Float32Array([1, 0]).buffer)]);
+        const chunk = db
+          .prepare(
+            "SELECT c.id FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.path = ? LIMIT 1",
+          )
+          .get(near) as { id: number };
+        db.run(
+          "INSERT INTO vec_chunks(chunk_id,embedding,is_archived,doc_type) VALUES (?,?,0,'note')",
+          [chunk.id, new Uint8Array(new Float32Array([1, 0]).buffer)],
+        );
       }
     }
     return db;
@@ -257,18 +373,30 @@ describe("a document found only across its sections, reranked", () => {
   });
   const now = new Date("2026-07-01T00:00:00Z");
   const hybridOrder = async (db: Database, embeddings?: EmbeddingProvider) =>
-    (await hybridSearch(db, { query: "the who", mode: "hybrid", now }, { embeddings })).results.map((r) => r.path);
+    (await hybridSearch(db, { query: "the who", mode: "hybrid", now }, { embeddings })).results.map(
+      (r) => r.path,
+    );
 
   test("stays after it in hybrid degraded to full text: no extension, no provider, no vectors, a failed provider", async () => {
-    const cases: Array<[string, () => Promise<{ db: Database; embeddings?: EmbeddingProvider }>]> = [
-      ["no extension", async () => ({ db: await lifecyclePair("none"), embeddings: provider() })],
-      ["no provider", async () => ({ db: await lifecyclePair("empty") })],
-      ["no stored vectors", async () => ({ db: await lifecyclePair("empty"), embeddings: provider() })],
-      ["a failed provider", async () => ({ db: await lifecyclePair("one-place"), embeddings: provider(true) })],
-    ];
+    const cases: Array<[string, () => Promise<{ db: Database; embeddings?: EmbeddingProvider }>]> =
+      [
+        ["no extension", async () => ({ db: await lifecyclePair("none"), embeddings: provider() })],
+        ["no provider", async () => ({ db: await lifecyclePair("empty") })],
+        [
+          "no stored vectors",
+          async () => ({ db: await lifecyclePair("empty"), embeddings: provider() }),
+        ],
+        [
+          "a failed provider",
+          async () => ({ db: await lifecyclePair("one-place"), embeddings: provider(true) }),
+        ],
+      ];
     for (const [name, make] of cases) {
       const { db, embeddings } = await make();
-      expect({ name, paths: await hybridOrder(db, embeddings) }).toEqual({ name, paths: ["notes/one-place.md", "notes/split.md"] });
+      expect({ name, paths: await hybridOrder(db, embeddings) }).toEqual({
+        name,
+        paths: ["notes/one-place.md", "notes/split.md"],
+      });
       db.close();
     }
   });
@@ -302,7 +430,9 @@ describe("full-text search over chunks", () => {
 
     writeFileSync(join(root, "notes/field-manual.md"), LONG.replaceAll("aluminium", "coating"));
     expect((await runCli(root, ["index", "--json"])).code).toBe(0);
-    expect((await fts(root, "aluminium")).map((r) => r.path)).not.toContain("notes/field-manual.md");
+    expect((await fts(root, "aluminium")).map((r) => r.path)).not.toContain(
+      "notes/field-manual.md",
+    );
     integrity(root);
   }, 120_000);
 
@@ -334,21 +464,30 @@ describe("full-text search over chunks", () => {
     await runCli(root, ["index", "--json"]);
     const path = join(root, ".brain-index", "brain.db");
     const old = new Database(path);
-    for (const trigger of ["chunks_fts_insert", "chunks_fts_delete", "chunks_fts_update"]) old.run(`DROP TRIGGER ${trigger}`);
+    for (const trigger of ["chunks_fts_insert", "chunks_fts_delete", "chunks_fts_update"])
+      old.run(`DROP TRIGGER ${trigger}`);
     old.run("DROP TABLE chunks_fts");
     old.run("UPDATE index_metadata SET value = '12' WHERE key = 'schema_version'");
     old.close();
 
     // Read-only, it is searched as before: whole documents.
     const readonly = openDatabase(path, { readonly: true });
-    const before = await hybridSearch(readonly, { query: "aluminium", mode: "fts", rerank: "none" });
+    const before = await hybridSearch(readonly, {
+      query: "aluminium",
+      mode: "fts",
+      rerank: "none",
+    });
     readonly.close();
     expect(before.results.map((r) => r.path)).toEqual(["notes/field-manual.md"]);
     expect(before.warnings).toEqual([]);
 
     const db = openDatabase(path);
-    const version = db.prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'").get() as { value: string };
-    const rows = db.prepare("SELECT COUNT(*) AS n FROM chunks_fts WHERE chunks_fts MATCH 'aluminium'").get() as { n: number };
+    const version = db
+      .prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'")
+      .get() as { value: string };
+    const rows = db
+      .prepare("SELECT COUNT(*) AS n FROM chunks_fts WHERE chunks_fts MATCH 'aluminium'")
+      .get() as { n: number };
     db.close();
     expect(Number(version.value)).toBe(SCHEMA_VERSION);
     expect(rows.n).toBe(1);

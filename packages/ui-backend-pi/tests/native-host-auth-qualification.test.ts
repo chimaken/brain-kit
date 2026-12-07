@@ -38,7 +38,7 @@ async function nativeFixture(name: string, ...args: string[]) {
         stdout: "pipe",
         stderr: "pipe",
         timeout: 45_000,
-      }
+      },
     );
     const [stdout, stderr, exit] = await Promise.all([
       new Response(child.stdout).text(),
@@ -49,7 +49,7 @@ async function nativeFixture(name: string, ...args: string[]) {
     expect(stderr).toBe("");
     const result = JSON.parse(stdout);
     expect(result.namespace, "NATIVE_AUTH_PRIVATE_NETWORK_NAMESPACE").not.toBe(
-      readlinkSync("/proc/self/ns/net")
+      readlinkSync("/proc/self/ns/net"),
     );
     return result;
   } finally {
@@ -59,10 +59,7 @@ async function nativeFixture(name: string, ...args: string[]) {
 
 test("installed native auth reads current credentials, serializes refresh, cancels and redacts failures", async () => {
   const result = await nativeFixture("native-host-auth-probe");
-  expect(
-    result.changedStoredCredential.freshRead,
-    "NATIVE_CURRENT_STORED_KEY"
-  ).toBe(true);
+  expect(result.changedStoredCredential.freshRead, "NATIVE_CURRENT_STORED_KEY").toBe(true);
   expect(result.nativeRefresh).toEqual({
     concurrentCalls: 2,
     refreshes: 1,
@@ -78,7 +75,7 @@ test("installed native auth reads current credentials, serializes refresh, cance
     namedRefusal: true,
   });
   expect(result.nativeOAuthEndpoint.authenticationBaseUrl).toBe(
-    "https://api.individual.githubcopilot.com"
+    "https://api.individual.githubcopilot.com",
   );
   expect(result.codexRequest).toMatchObject({
     nativeAccount: "odysseus-account",
@@ -103,10 +100,7 @@ for (const mode of ["sse", "websocket", "relay"] as const) {
     expect(result.nativeSdkOnly).toBe(true);
     expect(result.persistedResume).toBe(true);
     expect(result.sessionStable).toBe(true);
-    expect(
-      result.requestAccounts,
-      "NATIVE_AUTH_RESOLVED_EVERY_DISPATCH"
-    ).toEqual([
+    expect(result.requestAccounts, "NATIVE_AUTH_RESOLVED_EVERY_DISPATCH").toEqual([
       "odysseus-account-one",
       "odysseus-account-two",
       "odysseus-account-three",
@@ -115,9 +109,7 @@ for (const mode of ["sse", "websocket", "relay"] as const) {
     expect(result.provider).toBe("openai-codex");
     expect(result.model).toBe("gpt-5.3-codex-spark");
     expect(result.api).toBe("openai-codex-responses");
-    expect(result.inputLengths, "NATIVE_RESUME_RETAINS_ACTUAL_HISTORY").toEqual(
-      [1, 3, 5]
-    );
+    expect(result.inputLengths, "NATIVE_RESUME_RETAINS_ACTUAL_HISTORY").toEqual([1, 3, 5]);
     expect(result.usage).toMatchObject({
       input: 5,
       output: 3,
@@ -141,14 +133,11 @@ for (const mode of ["sse", "websocket", "relay"] as const) {
           status: 200,
         })),
       ]);
-      expect(
-        result.requestCredentials,
-        "HOST_BOUND_HEADER_REPLACES_WORKER_CREDENTIALS"
-      ).toEqual(
+      expect(result.requestCredentials, "HOST_BOUND_HEADER_REPLACES_WORKER_CREDENTIALS").toEqual(
         Array.from({ length: 3 }, () => ({
           hostAuthorization: true,
           workerKey: null,
-        }))
+        })),
       );
       expect(result.zstdSSE).toBe(true);
     } else if (mode === "sse") expect(result.zstdSSE).toBe(true);

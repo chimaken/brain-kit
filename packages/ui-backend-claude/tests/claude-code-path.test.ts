@@ -14,10 +14,21 @@ async function optionsFor(claudeCodePath?: string): Promise<Options | undefined>
   const queryFn = ((params: { options?: Options }) => {
     captured = params.options;
     return (async function* () {
-      yield { type: "result", subtype: "success", session_id: "s", total_cost_usd: 0, duration_ms: 1, num_turns: 1 };
+      yield {
+        type: "result",
+        subtype: "success",
+        session_id: "s",
+        total_cost_usd: 0,
+        duration_ms: 1,
+        num_turns: 1,
+      };
     })();
   }) as unknown as typeof query;
-  const backend = createClaudeBackend({ brainPath: "/brain", queryFn, ...(claudeCodePath ? { claudeCodePath } : {}) });
+  const backend = createClaudeBackend({
+    brainPath: "/brain",
+    queryFn,
+    ...(claudeCodePath ? { claudeCodePath } : {}),
+  });
   await backend
     .startTurn({
       prompt: "hi",
@@ -36,7 +47,9 @@ describe("pathToClaudeCodeExecutable", () => {
   });
 
   test("is the configured path, unchanged", async () => {
-    expect((await optionsFor("/opt/claude/bin/claude"))?.pathToClaudeCodeExecutable).toBe("/opt/claude/bin/claude");
+    expect((await optionsFor("/opt/claude/bin/claude"))?.pathToClaudeCodeExecutable).toBe(
+      "/opt/claude/bin/claude",
+    );
   });
 });
 

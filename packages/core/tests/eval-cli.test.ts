@@ -4,7 +4,17 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { Database } from "bun:sqlite";
 import { basename, join } from "path";
@@ -40,7 +50,10 @@ beforeAll(async () => {
   expect((await runCli(root, ["index", "--json"])).code).toBe(0);
   mkdirSync(join(root, "evals"), { recursive: true });
   outside = mkdtempSync(join(tmpdir(), "brain-eval-outside-"));
-  writeFileSync(join(outside, "outside.md"), "---\ntitle: Outside\ntype: note\n---\n\nknee injury\n");
+  writeFileSync(
+    join(outside, "outside.md"),
+    "---\ntitle: Outside\ntype: note\n---\n\nknee injury\n",
+  );
 });
 
 afterAll(() => {
@@ -103,7 +116,9 @@ describe("scores", () => {
     const set = writeSet("rel.jsonl", TOP1);
     const { code, out } = await evalJson(["--set", set, "--out", "evals/runs/relative.json"]);
     expect(code).toBe(0);
-    expect(JSON.parse(readFileSync(join(root, "evals", "runs", "relative.json"), "utf-8"))).toEqual(out);
+    expect(JSON.parse(readFileSync(join(root, "evals", "runs", "relative.json"), "utf-8"))).toEqual(
+      out,
+    );
   });
 
   test("--out writes the same envelope that --json prints", async () => {
@@ -129,7 +144,14 @@ describe("validity gates exit 2 with no score", () => {
       TOP1[0],
       { ...TOP1[1], expected: ["health/no-such-note.md"] },
     ]);
-    const { code, stdout, stderr } = await runCli(root, ["eval", "--mode", "fts", "--json", "--set", set]);
+    const { code, stdout, stderr } = await runCli(root, [
+      "eval",
+      "--mode",
+      "fts",
+      "--json",
+      "--set",
+      set,
+    ]);
     expect(code).toBe(2);
     expect(stdout).toBe("");
     // The not-indexed gate would also refuse this path, so the assertion is
@@ -147,7 +169,17 @@ describe("validity gates exit 2 with no score", () => {
       for (const path of ["studies/star-chart.pdf", "studies/star-link.pdf"]) {
         db.run(
           "INSERT INTO documents(path,title,type,status,created,updated,content,asset_type,indexed_at) VALUES (?,?,?,?,?,?,?,?,?)",
-          [path, "Star chart", "study", "active", "2026-07-01", "2026-07-01", "", "application/pdf", "2026-07-01"]
+          [
+            path,
+            "Star chart",
+            "study",
+            "active",
+            "2026-07-01",
+            "2026-07-01",
+            "",
+            "application/pdf",
+            "2026-07-01",
+          ],
         );
       }
     } finally {
@@ -160,7 +192,14 @@ describe("validity gates exit 2 with no score", () => {
 
     for (const path of ["studies/star-chart.pdf", "studies/star-link.pdf"]) {
       const set = writeSet("not-a-file.jsonl", [TOP1[0], { ...TOP1[1], expected: [path] }]);
-      const { code, stdout, stderr } = await runCli(root, ["eval", "--mode", "fts", "--json", "--set", set]);
+      const { code, stdout, stderr } = await runCli(root, [
+        "eval",
+        "--mode",
+        "fts",
+        "--json",
+        "--set",
+        set,
+      ]);
       expect(stderr).toContain("are not regular files");
       expect(stderr).toContain(`knee: ${path}`);
       expect(code).toBe(2);
@@ -174,7 +213,14 @@ describe("validity gates exit 2 with no score", () => {
     const escape = `../${basename(outside)}/outside.md`;
     expect(existsSync(join(root, escape))).toBe(true);
     const set = writeSet("escape.jsonl", [TOP1[0], { ...TOP1[1], expected: [escape] }]);
-    const { code, stdout, stderr } = await runCli(root, ["eval", "--mode", "fts", "--json", "--set", set]);
+    const { code, stdout, stderr } = await runCli(root, [
+      "eval",
+      "--mode",
+      "fts",
+      "--json",
+      "--set",
+      set,
+    ]);
     expect(code).toBe(2);
     expect(stdout).toBe("");
     expect(stderr).toContain("resolve outside the brain root");
@@ -183,8 +229,18 @@ describe("validity gates exit 2 with no score", () => {
 
   test("an expected path that escapes the brain root through a symlink", async () => {
     symlinkSync(join(outside, "outside.md"), join(root, "notes", "linked-out.md"));
-    const set = writeSet("escape-link.jsonl", [TOP1[0], { ...TOP1[1], expected: ["notes/linked-out.md"] }]);
-    const { code, stdout, stderr } = await runCli(root, ["eval", "--mode", "fts", "--json", "--set", set]);
+    const set = writeSet("escape-link.jsonl", [
+      TOP1[0],
+      { ...TOP1[1], expected: ["notes/linked-out.md"] },
+    ]);
+    const { code, stdout, stderr } = await runCli(root, [
+      "eval",
+      "--mode",
+      "fts",
+      "--json",
+      "--set",
+      set,
+    ]);
     expect(code).toBe(2);
     expect(stdout).toBe("");
     expect(stderr).toContain("resolve outside the brain root");
@@ -193,7 +249,14 @@ describe("validity gates exit 2 with no score", () => {
 
   test("an expected path that exists but is not indexed", async () => {
     const set = writeSet("unindexed.jsonl", [{ ...TOP1[0], expected: ["brain.config.ts"] }]);
-    const { code, stdout, stderr } = await runCli(root, ["eval", "--mode", "fts", "--json", "--set", set]);
+    const { code, stdout, stderr } = await runCli(root, [
+      "eval",
+      "--mode",
+      "fts",
+      "--json",
+      "--set",
+      set,
+    ]);
     expect(code).toBe(2);
     expect(stdout).toBe("");
     expect(stderr).toContain("not in the index");
@@ -201,7 +264,14 @@ describe("validity gates exit 2 with no score", () => {
 
   test("--mode vector with no provider names the degradation and scores nothing", async () => {
     const set = writeSet("vector.jsonl", TOP1);
-    const { code, stdout, stderr } = await runCli(root, ["eval", "--mode", "vector", "--json", "--set", set]);
+    const { code, stdout, stderr } = await runCli(root, [
+      "eval",
+      "--mode",
+      "vector",
+      "--json",
+      "--set",
+      set,
+    ]);
     expect(code).toBe(2);
     expect(stdout).toBe("");
     expect(stderr).toContain("vector lane degraded");
@@ -210,7 +280,14 @@ describe("validity gates exit 2 with no score", () => {
 
   test("--mode hybrid with no provider refuses instead of scoring the FTS fallback", async () => {
     const set = writeSet("hybrid.jsonl", TOP1);
-    const { code, stdout, stderr } = await runCli(root, ["eval", "--mode", "hybrid", "--json", "--set", set]);
+    const { code, stdout, stderr } = await runCli(root, [
+      "eval",
+      "--mode",
+      "hybrid",
+      "--json",
+      "--set",
+      set,
+    ]);
     expect(code).toBe(2);
     expect(stdout).toBe("");
     expect(stderr).toContain("hybrid lane degraded");
@@ -218,7 +295,12 @@ describe("validity gates exit 2 with no score", () => {
 
   test("a missing set points at docs/evaluating-search.md", async () => {
     const { code, stdout, stderr } = await runCli(root, [
-      "eval", "--mode", "fts", "--json", "--set", join(root, "evals", "nope.jsonl"),
+      "eval",
+      "--mode",
+      "fts",
+      "--json",
+      "--set",
+      join(root, "evals", "nope.jsonl"),
     ]);
     expect(code).toBe(2);
     expect(stdout).toBe("");
@@ -229,7 +311,14 @@ describe("validity gates exit 2 with no score", () => {
   test("an empty set points at docs/evaluating-search.md", async () => {
     const set = join(root, "evals", "empty.jsonl");
     writeFileSync(set, "\n");
-    const { code, stdout, stderr } = await runCli(root, ["eval", "--mode", "fts", "--json", "--set", set]);
+    const { code, stdout, stderr } = await runCli(root, [
+      "eval",
+      "--mode",
+      "fts",
+      "--json",
+      "--set",
+      set,
+    ]);
     expect(code).toBe(2);
     expect(stdout).toBe("");
     expect(stderr).toContain("has no queries");
@@ -257,7 +346,14 @@ describe("--out stays inside the brain", () => {
   test("the out path is checked before the run, not only at the write", async () => {
     const set = writeSet("out-first.jsonl", TOP1);
     const { code, stderr } = await runCli(root, [
-      "eval", "--mode", "vector", "--json", "--set", set, "--out", join(outside, "first.json"),
+      "eval",
+      "--mode",
+      "vector",
+      "--json",
+      "--set",
+      set,
+      "--out",
+      join(outside, "first.json"),
     ]);
     expect(stderr).toContain("Output path is not inside the brain");
     expect(code).toBe(2);
@@ -280,7 +376,9 @@ describe("--out stays inside the brain", () => {
 
   test("an absolute path through a symlinked directory that leaves the brain is refused (#3422)", async () => {
     symlinkSync(outside, join(root, "evals", "abs-linked-dir"));
-    const { code, stderr } = await refusedOut(join(root, "evals", "abs-linked-dir", "through-abs.json"));
+    const { code, stderr } = await refusedOut(
+      join(root, "evals", "abs-linked-dir", "through-abs.json"),
+    );
     expect(code).toBe(2);
     expect(stderr).toContain("Output path is not inside the brain");
     expect(existsSync(join(outside, "through-abs.json"))).toBe(false);
@@ -300,8 +398,18 @@ describe("--out stays inside the brain", () => {
 describe("usage errors exit 2 under brain eval (1 is kept for a failed gate)", () => {
   test("a malformed line names its line number", async () => {
     const set = join(root, "evals", "malformed.jsonl");
-    writeFileSync(set, JSON.stringify(TOP1[0]) + "\n" + JSON.stringify({ id: "x", q: "y", class: "exact" }) + "\n");
-    const { code, stdout, stderr } = await runCli(root, ["eval", "--mode", "fts", "--json", "--set", set]);
+    writeFileSync(
+      set,
+      JSON.stringify(TOP1[0]) + "\n" + JSON.stringify({ id: "x", q: "y", class: "exact" }) + "\n",
+    );
+    const { code, stdout, stderr } = await runCli(root, [
+      "eval",
+      "--mode",
+      "fts",
+      "--json",
+      "--set",
+      set,
+    ]);
     expect(code).toBe(2);
     expect(stdout).toBe("");
     expect(stderr).toContain("line 2");
@@ -319,7 +427,15 @@ describe("usage errors exit 2 under brain eval (1 is kept for a failed gate)", (
   test("a value option given no value is refused, not defaulted", async () => {
     const set = writeSet("bare.jsonl", TOP1);
     for (const flag of ["--k", "--mode", "--rerank", "--out", "--set"]) {
-      const { code, stdout, stderr } = await runCli(root, ["eval", "--set", set, "--mode", "fts", flag, "--json"]);
+      const { code, stdout, stderr } = await runCli(root, [
+        "eval",
+        "--set",
+        set,
+        "--mode",
+        "fts",
+        flag,
+        "--json",
+      ]);
       expect(code).toBe(2);
       expect(stdout).toBe("");
       expect(stderr).toContain(`${flag} requires a value`);
@@ -329,7 +445,16 @@ describe("usage errors exit 2 under brain eval (1 is kept for a failed gate)", (
   test("a cutoff past the supported bound is refused before searching", async () => {
     const set = writeSet("big-k.jsonl", TOP1);
     for (const k of ["1001", "9007199254740993", "9".repeat(400)]) {
-      const { code, stdout, stderr } = await runCli(root, ["eval", "--set", set, "--mode", "fts", "--k", k, "--json"]);
+      const { code, stdout, stderr } = await runCli(root, [
+        "eval",
+        "--set",
+        set,
+        "--mode",
+        "fts",
+        "--k",
+        k,
+        "--json",
+      ]);
       expect(code).toBe(2);
       expect(stdout).toBe("");
       expect(stderr).toContain("--k cutoffs go up to 1000");
@@ -343,7 +468,10 @@ describe("a stale index", () => {
     stale = makeTempBrain();
     expect((await runCli(stale, ["index", "--json"])).code).toBe(0);
     mkdirSync(join(stale, "evals"), { recursive: true });
-    writeFileSync(join(stale, "evals", "retrieval.jsonl"), TOP1.map((q) => JSON.stringify(q)).join("\n"));
+    writeFileSync(
+      join(stale, "evals", "retrieval.jsonl"),
+      TOP1.map((q) => JSON.stringify(q)).join("\n"),
+    );
   });
   afterAll(() => cleanup(stale));
 
@@ -362,16 +490,21 @@ describe("a stale index", () => {
   });
 
   // Root reads through any mode, so the file cannot be made unreadable there.
-  test.skipIf(process.getuid?.() === 0)("an indexed file that cannot be read is refused, naming it", async () => {
-    const path = join(stale, "health", "sleep-tracking.md");
-    chmodSync(path, 0o000);
-    try {
-      const refused = await runCli(stale, ["eval", "--mode", "fts", "--json"]);
-      expect(refused.code).toBe(2);
-      expect(refused.stdout).toBe("");
-      expect(refused.stderr).toContain("health/sleep-tracking.md: cannot be read to check it against the index");
-    } finally {
-      chmodSync(path, 0o644);
-    }
-  });
+  test.skipIf(process.getuid?.() === 0)(
+    "an indexed file that cannot be read is refused, naming it",
+    async () => {
+      const path = join(stale, "health", "sleep-tracking.md");
+      chmodSync(path, 0o000);
+      try {
+        const refused = await runCli(stale, ["eval", "--mode", "fts", "--json"]);
+        expect(refused.code).toBe(2);
+        expect(refused.stdout).toBe("");
+        expect(refused.stderr).toContain(
+          "health/sleep-tracking.md: cannot be read to check it against the index",
+        );
+      } finally {
+        chmodSync(path, 0o644);
+      }
+    },
+  );
 });

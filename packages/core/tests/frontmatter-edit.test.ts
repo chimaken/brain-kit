@@ -48,7 +48,10 @@ const LINES = [
 const SOURCE = LINES.join("\n");
 
 /** SOURCE with the listed lines replaced (by their exact old text), every other line as it was. */
-function withLines(replacements: Record<string, string | null>, appendBeforeFence: string[] = []): string {
+function withLines(
+  replacements: Record<string, string | null>,
+  appendBeforeFence: string[] = [],
+): string {
   const out: string[] = [];
   const fence = LINES.lastIndexOf("---");
   LINES.forEach((line, i) => {
@@ -64,7 +67,9 @@ function withLines(replacements: Record<string, string | null>, appendBeforeFenc
 }
 
 const temps: string[] = [];
-afterAll(() => { for (const dir of temps) rmSync(dir, { recursive: true, force: true }); });
+afterAll(() => {
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
 
 test("archiving changes only the archive fields; every other line is byte-identical", async () => {
   const root = mkdtempSync(join(tmpdir(), "brain-fm-archive-"));
@@ -77,11 +82,13 @@ test("archiving changes only the archive fields; every other line is byte-identi
   } finally {
     setSystemTime();
   }
-  expect(readFileSync(join(root, "notes/demo.md"), "utf8")).toBe(withLines({
-    "status: active": "status: archived",
-    "relevance: 'primary'": "relevance: 'historical'",
-    "updated: 2026-01-05": `updated: ${TODAY}`,
-  }));
+  expect(readFileSync(join(root, "notes/demo.md"), "utf8")).toBe(
+    withLines({
+      "status: active": "status: archived",
+      "relevance: 'primary'": "relevance: 'historical'",
+      "updated: 2026-01-05": `updated: ${TODAY}`,
+    }),
+  );
 });
 
 describe("brain_update over MCP", () => {
@@ -98,7 +105,13 @@ describe("brain_update over MCP", () => {
     temps.push(join(clock, ".."));
     writeHygieneClock(clock, NOW);
     client = new Client({ name: "frontmatter-edit-test", version: "1.0.0" });
-    await client.connect(new StdioClientTransport({ command: "bun", args: ["--preload", clock, BRAIN_BIN, "mcp"], env: keylessEnv(root) }));
+    await client.connect(
+      new StdioClientTransport({
+        command: "bun",
+        args: ["--preload", clock, BRAIN_BIN, "mcp"],
+        env: keylessEnv(root),
+      }),
+    );
   });
 
   afterAll(async () => {
@@ -108,21 +121,26 @@ describe("brain_update over MCP", () => {
 
   const update = async (args: Record<string, unknown>) => {
     writeFileSync(join(root, "notes/demo.md"), SOURCE);
-    const res = await client.callTool({ name: "brain_update", arguments: { path: "notes/demo.md", ...args } });
+    const res = await client.callTool({
+      name: "brain_update",
+      arguments: { path: "notes/demo.md", ...args },
+    });
     expect(res.isError).toBeFalsy();
     return readFileSync(join(root, "notes/demo.md"), "utf8");
   };
 
   test("setting one field leaves the rest of the frontmatter byte-identical", async () => {
-    expect(await update({ summary: "new words: with a colon" })).toBe(withLines({
-      "summary: plain words here": 'summary: "new words: with a colon"',
-      "updated: 2026-01-05": `updated: ${TODAY}`,
-    }));
+    expect(await update({ summary: "new words: with a colon" })).toBe(
+      withLines({
+        "summary: plain words here": 'summary: "new words: with a colon"',
+        "updated: 2026-01-05": `updated: ${TODAY}`,
+      }),
+    );
   });
 
   test("a key that did not exist is appended without reformatting the others", async () => {
     expect(await update({ deadline: "2026-12-01" })).toBe(
-      withLines({ "updated: 2026-01-05": `updated: ${TODAY}` }, ["deadline: 2026-12-01"])
+      withLines({ "updated: 2026-01-05": `updated: ${TODAY}` }, ["deadline: 2026-12-01"]),
     );
   });
 
@@ -131,15 +149,18 @@ describe("brain_update over MCP", () => {
       withLines({
         "tags: [one,two]": "tags: [one, three]",
         "updated: 2026-01-05": `updated: ${TODAY}`,
-      }).replace(/\n$/, "") + "\n\n## Later\n\nMore.\n"
+      }).replace(/\n$/, "") + "\n\n## Later\n\nMore.\n",
     );
   });
 });
 
 describe("editFrontmatter", () => {
   test("a block list is replaced on its key's line, keeping the key's comment", () => {
-    const text = "---\ntitle: T\ntags: # the old way\n  - a\n  - b\nupdated: 2026-01-05\n---\nbody\n";
-    expect(editFrontmatter(text, { tags: ["c"] })).toBe("---\ntitle: T\ntags: [c] # the old way\nupdated: 2026-01-05\n---\nbody\n");
+    const text =
+      "---\ntitle: T\ntags: # the old way\n  - a\n  - b\nupdated: 2026-01-05\n---\nbody\n";
+    expect(editFrontmatter(text, { tags: ["c"] })).toBe(
+      "---\ntitle: T\ntags: [c] # the old way\nupdated: 2026-01-05\n---\nbody\n",
+    );
   });
 
   test("null removes a one-line key, its trailing comment with it", () => {
@@ -176,36 +197,48 @@ describe("editFrontmatter", () => {
   });
 
   test("a block scalar is replaced with its text, every comment around it kept", () => {
-    const text = '---\n# keep\ntitle: "Demo" # keep inline\ntags: [one,two]\nsummary: |\n  old summary\n  second line\nupdated: 2026-01-05\n---\nbody\n';
+    const text =
+      '---\n# keep\ntitle: "Demo" # keep inline\ntags: [one,two]\nsummary: |\n  old summary\n  second line\nupdated: 2026-01-05\n---\nbody\n';
     expect(editFrontmatter(text, { summary: "new summary" })).toBe(
-      '---\n# keep\ntitle: "Demo" # keep inline\ntags: [one,two]\nsummary: "new summary"\nupdated: 2026-01-05\n---\nbody\n'
+      '---\n# keep\ntitle: "Demo" # keep inline\ntags: [one,two]\nsummary: "new summary"\nupdated: 2026-01-05\n---\nbody\n',
     );
   });
 
   test("a quoted key is found and edited in place", () => {
     const text = '---\n"status": active # kept\ntitle: T\n---\nbody\n';
-    expect(editFrontmatter(text, { status: "archived" })).toBe('---\n"status": archived # kept\ntitle: T\n---\nbody\n');
+    expect(editFrontmatter(text, { status: "archived" })).toBe(
+      '---\n"status": archived # kept\ntitle: T\n---\nbody\n',
+    );
   });
 
   test("removing a key keeps a comment line indented under it", () => {
-    const text = "---\ndeadline: 2026-12-01\n  # retain this standalone comment\ntitle: T\n---\nbody\n";
-    expect(editFrontmatter(text, { deadline: null })).toBe("---\n  # retain this standalone comment\ntitle: T\n---\nbody\n");
+    const text =
+      "---\ndeadline: 2026-12-01\n  # retain this standalone comment\ntitle: T\n---\nbody\n";
+    expect(editFrontmatter(text, { deadline: null })).toBe(
+      "---\n  # retain this standalone comment\ntitle: T\n---\nbody\n",
+    );
   });
 
   test("replacing a block list keeps the comment lines between its entries", () => {
     const text = "---\ntags:\n  - a\n  # about b\n  - b\ntitle: T\n---\nbody\n";
-    expect(editFrontmatter(text, { tags: ["c"] })).toBe("---\ntags: [c]\n  # about b\ntitle: T\n---\nbody\n");
+    expect(editFrontmatter(text, { tags: ["c"] })).toBe(
+      "---\ntags: [c]\n  # about b\ntitle: T\n---\nbody\n",
+    );
   });
 
   test("removing a multi-line value takes its lines and leaves its neighbours", () => {
     const text = "---\n# before\naliases:\n  - one\n  - two\n# after\ntitle: T\n---\nbody\n";
-    expect(editFrontmatter(text, { aliases: null })).toBe("---\n# before\n# after\ntitle: T\n---\nbody\n");
+    expect(editFrontmatter(text, { aliases: null })).toBe(
+      "---\n# before\n# after\ntitle: T\n---\nbody\n",
+    );
   });
 
   test("a self-referencing alias in another key neither crashes nor blocks the edit", () => {
     for (const meta of ["&m [*m]", "&m {self: *m}"]) {
       const text = `---\ntitle: T # kept\nmeta: ${meta}\nstatus: active\n---\nbody\n`;
-      expect(editFrontmatter(text, { status: "draft" })).toBe(`---\ntitle: T # kept\nmeta: ${meta}\nstatus: draft\n---\nbody\n`);
+      expect(editFrontmatter(text, { status: "draft" })).toBe(
+        `---\ntitle: T # kept\nmeta: ${meta}\nstatus: draft\n---\nbody\n`,
+      );
       expect(updateDocument(text, { status: "draft" })).toContain("status: draft");
     }
   });
@@ -217,29 +250,43 @@ describe("editFrontmatter", () => {
   });
 
   test("a column-zero comment between block-list entries stays on replace and on removal", () => {
-    const text = '---\ntags:\n  - a\n# keep between\n  - b\ntitle: "Demo" # keep inline\n---\nbody\n';
-    expect(editFrontmatter(text, { tags: ["c"] })).toBe('---\ntags: [c]\n# keep between\ntitle: "Demo" # keep inline\n---\nbody\n');
-    expect(editFrontmatter(text, { tags: null })).toBe('---\n# keep between\ntitle: "Demo" # keep inline\n---\nbody\n');
+    const text =
+      '---\ntags:\n  - a\n# keep between\n  - b\ntitle: "Demo" # keep inline\n---\nbody\n';
+    expect(editFrontmatter(text, { tags: ["c"] })).toBe(
+      '---\ntags: [c]\n# keep between\ntitle: "Demo" # keep inline\n---\nbody\n',
+    );
+    expect(editFrontmatter(text, { tags: null })).toBe(
+      '---\n# keep between\ntitle: "Demo" # keep inline\n---\nbody\n',
+    );
   });
 
   test("a comment less indented than a block scalar's text is outside it and stays", () => {
     for (const indicator of ["|", "|4"]) {
       const text = `---\nsummary: ${indicator}\n    old\n  # standalone outside scalar\ntitle: T\n---\nbody\n`;
-      expect(editFrontmatter(text, { summary: "new" })).toBe("---\nsummary: new\n  # standalone outside scalar\ntitle: T\n---\nbody\n");
-      expect(editFrontmatter(text, { summary: null })).toBe("---\n  # standalone outside scalar\ntitle: T\n---\nbody\n");
+      expect(editFrontmatter(text, { summary: "new" })).toBe(
+        "---\nsummary: new\n  # standalone outside scalar\ntitle: T\n---\nbody\n",
+      );
+      expect(editFrontmatter(text, { summary: null })).toBe(
+        "---\n  # standalone outside scalar\ntitle: T\n---\nbody\n",
+      );
     }
   });
 
   test("blank and comment lines after a value are outside it and stay", () => {
-    const text = "---\ndeadline: 2026-12-01\n\n  # retain\ntags:\n  - a\n\n# after the list\ntitle: T\n---\nbody\n";
-    expect(editFrontmatter(text, { deadline: null })).toBe("---\n\n  # retain\ntags:\n  - a\n\n# after the list\ntitle: T\n---\nbody\n");
-    expect(editFrontmatter(text, { tags: ["b"] })).toBe("---\ndeadline: 2026-12-01\n\n  # retain\ntags: [b]\n\n# after the list\ntitle: T\n---\nbody\n");
+    const text =
+      "---\ndeadline: 2026-12-01\n\n  # retain\ntags:\n  - a\n\n# after the list\ntitle: T\n---\nbody\n";
+    expect(editFrontmatter(text, { deadline: null })).toBe(
+      "---\n\n  # retain\ntags:\n  - a\n\n# after the list\ntitle: T\n---\nbody\n",
+    );
+    expect(editFrontmatter(text, { tags: ["b"] })).toBe(
+      "---\ndeadline: 2026-12-01\n\n  # retain\ntags: [b]\n\n# after the list\ntitle: T\n---\nbody\n",
+    );
   });
 
   test("CRLF frontmatter stays CRLF, appended keys included", () => {
     const text = "---\r\ntags:\r\n  - a\r\nsummary: |\r\n  old\r\ntitle: T\r\n---\r\nbody\r\n";
     expect(editFrontmatter(text, { tags: ["c"], summary: "new", deadline: "2026-12-01" })).toBe(
-      "---\r\ntags: [c]\r\nsummary: new\r\ntitle: T\r\ndeadline: 2026-12-01\r\n---\r\nbody\r\n"
+      "---\r\ntags: [c]\r\nsummary: new\r\ntitle: T\r\ndeadline: 2026-12-01\r\n---\r\nbody\r\n",
     );
   });
 
@@ -250,7 +297,16 @@ describe("editFrontmatter", () => {
         expect({ eol, rule, out: editFrontmatter(text, { deadline: "2026-12-01" }) }).toEqual({
           eol,
           rule,
-          out: ["---", "# keep", 'title: "Demo"', "deadline: 2026-12-01", "---", rule, "Body.", ""].join(eol),
+          out: [
+            "---",
+            "# keep",
+            'title: "Demo"',
+            "deadline: 2026-12-01",
+            "---",
+            rule,
+            "Body.",
+            "",
+          ].join(eol),
         });
       }
     }
@@ -265,6 +321,8 @@ describe("editFrontmatter", () => {
   test("an appended key takes the opening fence's line ending", () => {
     // A CRLF file whose only frontmatter line ends in LF: the fence decides.
     const text = "---\r\ntitle: T\n---\r\nbody\r\n";
-    expect(editFrontmatter(text, { deadline: "2026-12-01" })).toBe("---\r\ntitle: T\ndeadline: 2026-12-01\r\n---\r\nbody\r\n");
+    expect(editFrontmatter(text, { deadline: "2026-12-01" })).toBe(
+      "---\r\ntitle: T\ndeadline: 2026-12-01\r\n---\r\nbody\r\n",
+    );
   });
 });

@@ -32,14 +32,23 @@ function bareTagMatches(html: string): number {
   return html.match(BARE_TAG_ONLY)?.length ?? 0;
 }
 
-const POSTING = '{"@context":"https://schema.org","@type":"JobPosting","title":"Radar Software Engineer"}';
+const POSTING =
+  '{"@context":"https://schema.org","@type":"JobPosting","title":"Radar Software Engineer"}';
 
 /** One opener per real board, plus the spellings HTML allows for the same thing. */
 const OPENERS: Array<[label: string, opener: string, bareTagSees: boolean]> = [
   ["bare, as the old pattern required", '<script type="application/ld+json">', true],
   ["remotely.de: id first", '<script id="job-posting-jsonld" type="application/ld+json">', false],
-  ["dice: test hooks after", '<script type="application/ld+json" data-testid="jobDetailStructuredData" id="jobDetailStructuredData">', false],
-  ["simplyhired: framework hook after", '<script type="application/ld+json" data-next-head="">', false],
+  [
+    "dice: test hooks after",
+    '<script type="application/ld+json" data-testid="jobDetailStructuredData" id="jobDetailStructuredData">',
+    false,
+  ],
+  [
+    "simplyhired: framework hook after",
+    '<script type="application/ld+json" data-next-head="">',
+    false,
+  ],
   ["nodesk: unquoted value", "<script type=application/ld+json>", false],
   ["single quotes", "<script type='application/ld+json'>", false],
   ["whitespace around the equals", '<script type = "application/ld+json">', false],
@@ -76,7 +85,9 @@ describe("extractJsonLd", () => {
   });
 
   test("an empty placeholder tag is not an error", () => {
-    const { documents, errors } = extractJsonLd('<script type="application/ld+json">\n  \n</script>');
+    const { documents, errors } = extractJsonLd(
+      '<script type="application/ld+json">\n  \n</script>',
+    );
     expect(documents).toEqual([]);
     expect(errors).toEqual([]);
   });
@@ -108,10 +119,16 @@ describe("jsonLdNodes", () => {
   test("finds the node in each of the four shapes a page serves it in", () => {
     const bare = posting;
     const array = [{ "@type": "BreadcrumbList" }, posting];
-    const graph = { "@context": "https://schema.org", "@graph": [{ "@type": "CollectionPage" }, posting] };
+    const graph = {
+      "@context": "https://schema.org",
+      "@graph": [{ "@type": "CollectionPage" }, posting],
+    };
     const nested = {
       "@type": "CollectionPage",
-      mainEntity: { "@type": "ItemList", itemListElement: [{ "@type": "ListItem", item: posting }] },
+      mainEntity: {
+        "@type": "ItemList",
+        itemListElement: [{ "@type": "ListItem", item: posting }],
+      },
     };
 
     for (const document of [bare, array, graph, nested]) {
@@ -120,11 +137,16 @@ describe("jsonLdNodes", () => {
   });
 
   test("walks a list of documents, as one page's several script tags give it", () => {
-    expect(jsonLdByType([{ "@type": "BreadcrumbList" }, { "@graph": [posting] }], "JobPosting")).toHaveLength(1);
+    expect(
+      jsonLdByType([{ "@type": "BreadcrumbList" }, { "@graph": [posting] }], "JobPosting"),
+    ).toHaveLength(1);
   });
 
   test("does not descend into @context, which can be an object of terms", () => {
-    const document = { "@context": { JobPosting: "https://schema.org/JobPosting" }, "@type": "WebPage" };
+    const document = {
+      "@context": { JobPosting: "https://schema.org/JobPosting" },
+      "@type": "WebPage",
+    };
     expect(jsonLdNodes(document)).toHaveLength(1);
   });
 
@@ -145,12 +167,25 @@ describe("itemListEntries", () => {
     // Built In writes the payload on the ListItem itself.
     const onTheListItem = {
       "@type": "ItemList",
-      itemListElement: [{ "@type": "ListItem", position: 1, name: "Solutions Architect", url: "https://example.test/a" }],
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          position: 1,
+          name: "Solutions Architect",
+          url: "https://example.test/a",
+        },
+      ],
     };
     // remotely.de wraps it in `item`.
     const inItem = {
       "@type": "ItemList",
-      itemListElement: [{ "@type": "ListItem", position: 1, item: { "@id": "https://example.test/b", name: "Kundenbetreuer" } }],
+      itemListElement: [
+        {
+          "@type": "ListItem",
+          position: 1,
+          item: { "@id": "https://example.test/b", name: "Kundenbetreuer" },
+        },
+      ],
     };
 
     expect(itemListEntries(onTheListItem)[0].name).toBe("Solutions Architect");
@@ -160,7 +195,9 @@ describe("itemListEntries", () => {
   test("drops an item that is a bare URL string, which carries nothing to map", () => {
     const breadcrumbs = {
       "@type": "BreadcrumbList",
-      itemListElement: [{ "@type": "ListItem", name: "Remote jobs", item: "https://example.test/remote-jobs" }],
+      itemListElement: [
+        { "@type": "ListItem", name: "Remote jobs", item: "https://example.test/remote-jobs" },
+      ],
     };
     expect(itemListEntries(breadcrumbs)).toEqual([]);
   });

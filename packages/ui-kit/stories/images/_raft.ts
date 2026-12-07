@@ -22,12 +22,35 @@ export const RAFT_SRC = `data:image/svg+xml,${encodeURIComponent(svg)}`;
 
 export const RAFT_MARKS: Mark[] = [
   { id: "s1", kind: "ellipse", color: "red", width: "medium", x: 1450, y: 1900, w: 900, h: 900 },
-  { id: "s2", kind: "arrow", color: "yellow", width: "medium", from: { x: 2300, y: 3300 }, to: { x: 1700, y: 3100 } },
-  { id: "s3", kind: "arrow", color: "red", width: "thick", from: { x: 600, y: 3600 }, to: { x: 950, y: 3200 } },
-  { id: "s4", kind: "pen", color: "cyan", width: "thin", points: [
-    { x: 400, y: 2400 }, { x: 600, y: 2300 }, { x: 800, y: 2450 }, { x: 1000, y: 2350 }, { x: 1150, y: 2450 },
-  ] },
+  {
+    id: "s2",
+    kind: "arrow",
+    color: "yellow",
+    width: "medium",
+    from: { x: 2300, y: 3300 },
+    to: { x: 1700, y: 3100 },
+  },
+  {
+    id: "s3",
+    kind: "arrow",
+    color: "red",
+    width: "thick",
+    from: { x: 600, y: 3600 },
+    to: { x: 950, y: 3200 },
+  },
+  {
+    id: "s4",
+    kind: "pen",
+    color: "cyan",
+    width: "thin",
+    points: [
+      { x: 400, y: 2400 },
+      { x: 600, y: 2300 },
+      { x: 800, y: 2450 },
+      { x: 1000, y: 2350 },
+      { x: 1150, y: 2450 },
+    ],
+  },
   { id: "s5", kind: "text", color: "red", at: { x: 1900, y: 1750 }, text: "make the sail red" },
   { id: "s6", kind: "text", color: "yellow", at: { x: 1700, y: 3500 }, text: "move the raft here" },
 ];
-

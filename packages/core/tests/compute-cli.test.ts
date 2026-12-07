@@ -27,15 +27,36 @@ afterAll(() => {
   faults?.dispose();
 });
 
-const cli = (b: ComputeBrain, args: string[], env: Record<string, string> = {}) => runCli(b.root, ["compute", ...args], { ...b.env, ...env });
+const cli = (b: ComputeBrain, args: string[], env: Record<string, string> = {}) =>
+  runCli(b.root, ["compute", ...args], { ...b.env, ...env });
 const json = (stdout: string) => JSON.parse(stdout) as Record<string, any>;
-const jobIds = (b: ComputeBrain) => (existsSync(join(b.state, "jobs")) ? readdirSync(join(b.state, "jobs")) : []);
-const liveSandboxes = (b: ComputeBrain) => readdirSync(b.work).filter((d) => !existsSync(join(b.work, d, ".retain-until"))).length;
+const jobIds = (b: ComputeBrain) =>
+  existsSync(join(b.state, "jobs")) ? readdirSync(join(b.state, "jobs")) : [];
+const liveSandboxes = (b: ComputeBrain) =>
+  readdirSync(b.work).filter((d) => !existsSync(join(b.work, d, ".retain-until"))).length;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 function expectJobShape(job: Record<string, any>): void {
   expect(Object.keys(job).sort()).toEqual(
-    ["artifacts", "blocked", "cancelRequested", "cleanup", "cost", "createdAt", "exit", "id", "instance", "lease", "provider", "settled", "source", "state", "terminal", "uncertain", "updatedAt"].sort()
+    [
+      "artifacts",
+      "blocked",
+      "cancelRequested",
+      "cleanup",
+      "cost",
+      "createdAt",
+      "exit",
+      "id",
+      "instance",
+      "lease",
+      "provider",
+      "settled",
+      "source",
+      "state",
+      "terminal",
+      "uncertain",
+      "updatedAt",
+    ].sort(),
   );
   expect(job.id).toMatch(/^cj_[a-z2-7]{26}$/);
   expect(job.createdAt).toMatch(ISO);
@@ -52,10 +73,24 @@ describe("health", () => {
     expect(out.ok).toBe(true);
     expect(out.enabled).toBe(true);
     const byId = Object.fromEntries(out.instances.map((i: any) => [i.id, i]));
-    expect(Object.keys(byId)).toEqual(["argos-unknown", "ithaca-host", "ithaca-long", "pylos-memory", "sparta-keyed"]);
-    expect(byId["ithaca-host"]).toMatchObject({ provider: "local-process", status: "ready", reason: null });
+    expect(Object.keys(byId)).toEqual([
+      "argos-unknown",
+      "ithaca-host",
+      "ithaca-long",
+      "pylos-memory",
+      "sparta-keyed",
+    ]);
+    expect(byId["ithaca-host"]).toMatchObject({
+      provider: "local-process",
+      status: "ready",
+      reason: null,
+    });
     expect(byId["ithaca-host"].capabilities.maxLeaseSeconds).toBe(86400);
-    expect(byId["argos-unknown"]).toMatchObject({ provider: null, status: "provider_unknown", capabilities: null });
+    expect(byId["argos-unknown"]).toMatchObject({
+      provider: null,
+      status: "provider_unknown",
+      capabilities: null,
+    });
     expect(byId["sparta-keyed"].status).toBe("provider_unavailable");
     expect(byId["sparta-keyed"].reason).toContain("ODYSSEUS_SPARTA_COMPUTE_KEY");
     expect(liveSandboxes(box)).toBe(0);
@@ -68,14 +103,54 @@ describe("health", () => {
 
 describe("refusals: machine-readable, exit 1, nothing allocated", () => {
   const cases: [string, () => ComputeBrain, string[], string][] = [
-    ["compute_disabled", () => bare, ["run", "--provider", "ithaca-host", "--json", "--", "true"], "compute_disabled"],
-    ["provider_unknown (no such instance)", () => box, ["run", "--provider", "calypso", "--json", "--", "true"], "provider_unknown"],
-    ["provider_unknown (no such implementation)", () => box, ["run", "--provider", "argos-unknown", "--json", "--", "true"], "provider_unknown"],
-    ["provider_unavailable (credential unset)", () => box, ["run", "--provider", "sparta-keyed", "--json", "--", "exit", "0"], "provider_unavailable"],
-    ["capability_unsupported (lease above the provider's ceiling)", () => box, ["run", "--provider", "ithaca-long", "--lease", "100000", "--json", "--", "true"], "capability_unsupported"],
-    ["capability_unsupported (retention)", () => box, ["plan", "--provider", "pylos-memory", "--retain", "--json", "--", "exit", "0"], "capability_unsupported"],
-    ["policy_denied (credential-shaped variable)", () => box, ["run", "--provider", "ithaca-host", "--env", "ITHACA_TOKEN=x", "--json", "--", "true"], "policy_denied"],
-    ["source_refused (undeclared path)", () => box, ["plan", "--provider", "ithaca-host", "--source", "notes/missing.md", "--json", "--", "true"], "source_refused"],
+    [
+      "compute_disabled",
+      () => bare,
+      ["run", "--provider", "ithaca-host", "--json", "--", "true"],
+      "compute_disabled",
+    ],
+    [
+      "provider_unknown (no such instance)",
+      () => box,
+      ["run", "--provider", "calypso", "--json", "--", "true"],
+      "provider_unknown",
+    ],
+    [
+      "provider_unknown (no such implementation)",
+      () => box,
+      ["run", "--provider", "argos-unknown", "--json", "--", "true"],
+      "provider_unknown",
+    ],
+    [
+      "provider_unavailable (credential unset)",
+      () => box,
+      ["run", "--provider", "sparta-keyed", "--json", "--", "exit", "0"],
+      "provider_unavailable",
+    ],
+    [
+      "capability_unsupported (lease above the provider's ceiling)",
+      () => box,
+      ["run", "--provider", "ithaca-long", "--lease", "100000", "--json", "--", "true"],
+      "capability_unsupported",
+    ],
+    [
+      "capability_unsupported (retention)",
+      () => box,
+      ["plan", "--provider", "pylos-memory", "--retain", "--json", "--", "exit", "0"],
+      "capability_unsupported",
+    ],
+    [
+      "policy_denied (credential-shaped variable)",
+      () => box,
+      ["run", "--provider", "ithaca-host", "--env", "ITHACA_TOKEN=x", "--json", "--", "true"],
+      "policy_denied",
+    ],
+    [
+      "source_refused (undeclared path)",
+      () => box,
+      ["plan", "--provider", "ithaca-host", "--source", "notes/missing.md", "--json", "--", "true"],
+      "source_refused",
+    ],
   ];
   for (const [name, which, args, code] of cases) {
     test(name, async () => {
@@ -110,10 +185,16 @@ describe("usage errors", () => {
   for (const [args, message] of [
     [["run", "--", "true"], "--provider is required"],
     [["run", "--provider", "ithaca-host"], "needs a command after --"],
-    [["run", "--provider", "ithaca-host", "--caller", "penelope", "--", "true"], "Unknown flag: --caller"],
+    [
+      ["run", "--provider", "ithaca-host", "--caller", "penelope", "--", "true"],
+      "Unknown flag: --caller",
+    ],
     [["status"], "Usage: brain compute status JOB"],
     [["abandon", "cj_aaaaaaaaaaaaaaaaaaaaaaaaaa"], "--confirm"],
-    [["run", "--provider", "ithaca-host", "--lease", "1.5", "--", "true"], "--lease must be a positive whole number"],
+    [
+      ["run", "--provider", "ithaca-host", "--lease", "1.5", "--", "true"],
+      "--lease must be a positive whole number",
+    ],
     [["status", "x", "--provider", "ithaca-host"], "Unsupported compute status flag: --provider"],
   ] as [string[], string][]) {
     test(args.join(" "), async () => {
@@ -129,7 +210,22 @@ describe("plan", () => {
   test("returns the lease, the exact source manifest and an unknown estimate as null", async () => {
     // Other cases may have left jobs in the shared brain: a plan adds none.
     const jobsBefore = jobIds(box);
-    const r = await cli(box, ["plan", "--provider", "ithaca-host", "--source", "notes/route.md", "--source", "notes/raft.md", "--artifact", "out/chart.txt:2048", "--lease", "60", "--json", "--", "true"]);
+    const r = await cli(box, [
+      "plan",
+      "--provider",
+      "ithaca-host",
+      "--source",
+      "notes/route.md",
+      "--source",
+      "notes/raft.md",
+      "--artifact",
+      "out/chart.txt:2048",
+      "--lease",
+      "60",
+      "--json",
+      "--",
+      "true",
+    ]);
     expect(r.code).toBe(0);
     const { ok, plan } = json(r.stdout);
     expect(ok).toBe(true);
@@ -150,29 +246,70 @@ describe("plan", () => {
 
 describe("run", () => {
   test("attached: drives the job to its end and prints the final status", async () => {
-    const r = await cli(box, ["run", "--provider", "ithaca-host", "--source", "notes/raft.md", "--artifact", "out.txt", "--env", "VOYAGE=ithaca", "--json", "--", "sh", "-c", 'cat notes/raft.md; printf "%s" "$VOYAGE" > out.txt']);
+    const r = await cli(box, [
+      "run",
+      "--provider",
+      "ithaca-host",
+      "--source",
+      "notes/raft.md",
+      "--artifact",
+      "out.txt",
+      "--env",
+      "VOYAGE=ithaca",
+      "--json",
+      "--",
+      "sh",
+      "-c",
+      'cat notes/raft.md; printf "%s" "$VOYAGE" > out.txt',
+    ]);
     expect(r.code).toBe(0);
     const { ok, job } = json(r.stdout);
     expect(ok).toBe(true);
     expectJobShape(job);
-    expect(job).toMatchObject({ instance: "ithaca-host", provider: "local-process", state: "succeeded", exit: { code: 0, reason: "exited" }, blocked: null });
+    expect(job).toMatchObject({
+      instance: "ithaca-host",
+      provider: "local-process",
+      state: "succeeded",
+      exit: { code: 0, reason: "exited" },
+      blocked: null,
+    });
     expect(job.cleanup.state).toBe("released");
     expect(job.cost.actual).toEqual({ usd: null, coverage: "unknown", source: "none" });
     expect(job.source.files).toBe(1);
-    expect(job.artifacts).toEqual([{ path: "out.txt", status: "collected", bytes: 6, sha256: expect.stringMatching(/^[0-9a-f]{64}$/) }]);
+    expect(job.artifacts).toEqual([
+      {
+        path: "out.txt",
+        status: "collected",
+        bytes: 6,
+        sha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      },
+    ]);
     expect(r.stdout.trim().split("\n")[0]).toBe("{");
 
     const collected = await cli(box, ["collect", job.id, "--json"]);
     expect(collected.code).toBe(0);
     const c = json(collected.stdout);
     expect(Object.keys(c).sort()).toEqual(["artifacts", "job", "ok", "output"]);
-    expect(c.output).toEqual({ stdout: "---\ntype: note\n---\n# The raft\nTwenty trees, felled on Ogygia.\n", stderr: "", truncated: false });
+    expect(c.output).toEqual({
+      stdout: "---\ntype: note\n---\n# The raft\nTwenty trees, felled on Ogygia.\n",
+      stderr: "",
+      truncated: false,
+    });
     expect(c.artifacts[0].file).toStartWith(box.state);
     expect(readFileSync(c.artifacts[0].file, "utf8")).toBe("ithaca");
   });
 
   test("attached: a nonzero exit ends failed with exit 3 and the code kept", async () => {
-    const r = await cli(box, ["run", "--provider", "ithaca-host", "--json", "--", "sh", "-c", "exit 7"]);
+    const r = await cli(box, [
+      "run",
+      "--provider",
+      "ithaca-host",
+      "--json",
+      "--",
+      "sh",
+      "-c",
+      "exit 7",
+    ]);
     expect(r.code).toBe(3);
     const { job } = json(r.stdout);
     expect(job.state).toBe("failed");
@@ -188,7 +325,16 @@ describe("run", () => {
   });
 
   test("--detach returns once started; status, cancel and collect address the job", async () => {
-    const r = await cli(box, ["run", "--provider", "ithaca-host", "--detach", "--json", "--", "sleep", "60"]);
+    const r = await cli(box, [
+      "run",
+      "--provider",
+      "ithaca-host",
+      "--detach",
+      "--json",
+      "--",
+      "sleep",
+      "60",
+    ]);
     expect(r.code).toBe(0);
     const { job } = json(r.stdout);
     expect(job.state).toBe("running");
@@ -201,7 +347,11 @@ describe("run", () => {
     const cancelled = await cli(box, ["cancel", job.id, "--json"]);
     expect(cancelled.code).toBe(0);
     const c = json(cancelled.stdout);
-    expect(c.job).toMatchObject({ state: "cancelled", cancelRequested: true, cleanup: { state: "released" } });
+    expect(c.job).toMatchObject({
+      state: "cancelled",
+      cancelRequested: true,
+      cleanup: { state: "released" },
+    });
     expect(liveSandboxes(box)).toBe(0);
 
     const collected = json((await cli(box, ["collect", job.id, "--json"])).stdout);
@@ -209,27 +359,56 @@ describe("run", () => {
   });
 
   test("SIGTERM during an attached run cancels the job and reports the release", async () => {
-    const proc = Bun.spawn(["bun", BRAIN_BIN, "compute", "run", "--provider", "ithaca-host", "--json", "--", "sleep", "60"], {
-      env: { ...keylessEnv(box.root), ...box.env },
-      stdout: "pipe",
-      stderr: "pipe",
-      stdin: "ignore",
-    });
+    const proc = Bun.spawn(
+      [
+        "bun",
+        BRAIN_BIN,
+        "compute",
+        "run",
+        "--provider",
+        "ithaca-host",
+        "--json",
+        "--",
+        "sleep",
+        "60",
+      ],
+      {
+        env: { ...keylessEnv(box.root), ...box.env },
+        stdout: "pipe",
+        stderr: "pipe",
+        stdin: "ignore",
+      },
+    );
     const before = new Set(jobIds(box));
     const deadline = Date.now() + 20_000;
     let id: string | undefined;
     while (Date.now() < deadline) {
       id = jobIds(box).find((j) => !before.has(j));
-      if (id && existsSync(join(box.state, "jobs", id, "job.json")) && JSON.parse(readFileSync(join(box.state, "jobs", id, "job.json"), "utf8")).state === "running") break;
+      if (
+        id &&
+        existsSync(join(box.state, "jobs", id, "job.json")) &&
+        JSON.parse(readFileSync(join(box.state, "jobs", id, "job.json"), "utf8")).state ===
+          "running"
+      )
+        break;
       await Bun.sleep(50);
     }
     expect(id).toBeDefined();
     proc.kill("SIGTERM");
-    const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
     expect(stderr).toContain("SIGTERM received, cancelling");
     expect(code).toBe(3);
     const { job } = json(stdout);
-    expect(job).toMatchObject({ id, state: "cancelled", cancelRequested: true, cleanup: { state: "released" } });
+    expect(job).toMatchObject({
+      id,
+      state: "cancelled",
+      cancelRequested: true,
+      cleanup: { state: "released" },
+    });
     expect(liveSandboxes(box)).toBe(0);
   }, 30_000);
 });
@@ -249,7 +428,12 @@ describe("a run interrupted or left unclean", () => {
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
       const id = jobIds(faults).find((j) => !before.has(j));
-      if (id && existsSync(join(faults.state, "jobs", id, "job.json")) && JSON.parse(readFileSync(join(faults.state, "jobs", id, "job.json"), "utf8")).state === state) return id;
+      if (
+        id &&
+        existsSync(join(faults.state, "jobs", id, "job.json")) &&
+        JSON.parse(readFileSync(join(faults.state, "jobs", id, "job.json"), "utf8")).state === state
+      )
+        return id;
       await Bun.sleep(50);
     }
     throw new Error(`no new job reached ${state}`);
@@ -261,12 +445,18 @@ describe("a run interrupted or left unclean", () => {
    * everything read. The run logs a signal from its handler, so that line is
    * on stderr once the signal has been recorded.
    */
-  async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, needle: string, seen = ""): Promise<string> {
+  async function readUntil(
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    needle: string,
+    seen = "",
+  ): Promise<string> {
     const decoder = new TextDecoder();
     const deadline = Date.now() + 10_000;
     while (!seen.includes(needle) && Date.now() < deadline) {
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const late = new Promise<undefined>((resolve) => (timer = setTimeout(resolve, deadline - Date.now(), undefined)));
+      const late = new Promise<undefined>(
+        (resolve) => (timer = setTimeout(resolve, deadline - Date.now(), undefined)),
+      );
       const chunk = await Promise.race([reader.read(), late]);
       clearTimeout(timer);
       if (!chunk || chunk.done) break;
@@ -276,9 +466,13 @@ describe("a run interrupted or left unclean", () => {
   }
 
   /** The rest of `reader`'s stream, after `seen`. */
-  async function readToEnd(reader: ReadableStreamDefaultReader<Uint8Array>, seen: string): Promise<string> {
+  async function readToEnd(
+    reader: ReadableStreamDefaultReader<Uint8Array>,
+    seen: string,
+  ): Promise<string> {
     const decoder = new TextDecoder();
-    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) seen += decoder.decode(chunk.value, { stream: true });
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read())
+      seen += decoder.decode(chunk.value, { stream: true });
     return seen + decoder.decode();
   }
 
@@ -287,7 +481,16 @@ describe("a run interrupted or left unclean", () => {
     const before = new Set(jobIds(faults));
     // A leaky-provider case may already have left its sandboxes: this run adds none.
     const sandboxesBefore = liveSandboxes(faults);
-    const proc = spawnRun(["--provider", "ithaca-gated", "--source", "notes/raft.md", "--json", "--", "sleep", "60"]);
+    const proc = spawnRun([
+      "--provider",
+      "ithaca-gated",
+      "--source",
+      "notes/raft.md",
+      "--json",
+      "--",
+      "sleep",
+      "60",
+    ]);
     const id = await newJobIn(before, "staging");
     proc.kill("SIGTERM");
     // Open the stage only once the run has recorded the signal, so it arrives while the job is starting.
@@ -295,12 +498,21 @@ describe("a run interrupted or left unclean", () => {
     const logged = await readUntil(reader, "SIGTERM received");
     expect(logged).toContain("SIGTERM received");
     writeFileSync(gate(), "");
-    const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), readToEnd(reader, logged), proc.exited]);
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(proc.stdout).text(),
+      readToEnd(reader, logged),
+      proc.exited,
+    ]);
     rmSync(gate(), { force: true });
     expect(code).toBe(3);
     expect(stderr).toContain("SIGTERM received, cancelling");
     const { job } = json(stdout);
-    expect(job).toMatchObject({ id, state: "cancelled", cancelRequested: true, cleanup: { state: "released" } });
+    expect(job).toMatchObject({
+      id,
+      state: "cancelled",
+      cancelRequested: true,
+      cleanup: { state: "released" },
+    });
     expect(liveSandboxes(faults)).toBe(sandboxesBefore);
   }, 30_000);
 
@@ -308,7 +520,16 @@ describe("a run interrupted or left unclean", () => {
     rmSync(gate(), { force: true });
     const before = new Set(jobIds(faults));
     const sandboxesBefore = liveSandboxes(faults);
-    const proc = spawnRun(["--provider", "ithaca-gated", "--source", "notes/route.md", "--human", "--", "sleep", "60"]);
+    const proc = spawnRun([
+      "--provider",
+      "ithaca-gated",
+      "--source",
+      "notes/route.md",
+      "--human",
+      "--",
+      "sleep",
+      "60",
+    ]);
     const id = await newJobIn(before, "staging");
     const reader = proc.stderr.getReader();
     const seen = await readUntil(reader, id);
@@ -336,14 +557,24 @@ describe("a run interrupted or left unclean", () => {
 
 describe("human output", () => {
   test("escapes terminal control sequences from the provider and the remote command; JSON keeps the bytes", async () => {
-    const r = await cli(faults, ["run", "--provider", "ithaca-leaky", "--human", "--", "sh", "-c", "printf '\\033]0;Circe\\007\\033[2Jhome\\tport\\n'"]);
+    const r = await cli(faults, [
+      "run",
+      "--provider",
+      "ithaca-leaky",
+      "--human",
+      "--",
+      "sh",
+      "-c",
+      "printf '\\033]0;Circe\\007\\033[2Jhome\\tport\\n'",
+    ]);
     expect(r.code).toBe(2);
     const id = /job (cj_[a-z2-7]{26})/.exec(r.stdout)?.[1];
     expect(id).toBeDefined();
     expect(r.stdout).toContain("the harbour \\x1b]0;Scylla\\x07is closed \\x1b[2J");
     const collected = await cli(faults, ["collect", id!, "--human"]);
     expect(collected.stdout).toContain("\\x1b]0;Circe\\x07\\x1b[2Jhome\tport\n");
-    for (const out of [r.stdout, r.stderr, collected.stdout, collected.stderr]) expect(out).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+    for (const out of [r.stdout, r.stderr, collected.stdout, collected.stderr])
+      expect(out).not.toMatch(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
     const raw = json((await cli(faults, ["collect", id!, "--json"])).stdout);
     expect(raw.output.stdout).toBe("\u001b]0;Circe\u0007\u001b[2Jhome\tport\n");
     expect(raw.job.cleanup.lastError).toContain("\u001b]0;Scylla\u0007");
@@ -369,7 +600,9 @@ describe("caller binding", () => {
   });
 
   test("abandon refuses a job that is not uncertain", async () => {
-    const run = json((await cli(box, ["run", "--provider", "ithaca-host", "--json", "--", "true"])).stdout);
+    const run = json(
+      (await cli(box, ["run", "--provider", "ithaca-host", "--json", "--", "true"])).stdout,
+    );
     const r = await cli(box, ["abandon", run.job.id, "--confirm", "--json"]);
     expect(r.code).toBe(1);
     expect(json(r.stdout).error.code).toBe("policy_denied");

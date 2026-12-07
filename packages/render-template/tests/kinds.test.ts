@@ -58,7 +58,7 @@ describe("document kinds", () => {
 
       test("has exactly one opener, as the first element in <body>", () => {
         const openers = [...html.matchAll(/class="([^"]*)"/g)].filter((m) =>
-          m[1].split(/\s+/).some((c) => (OPENER_CLASSES as readonly string[]).includes(c))
+          m[1].split(/\s+/).some((c) => (OPENER_CLASSES as readonly string[]).includes(c)),
         );
         expect(openers).toHaveLength(1);
         // The first element is the opener itself: a failure prints both class lists.
@@ -75,7 +75,9 @@ describe("document kinds", () => {
       });
 
       test("shows every block its kind names", () => {
-        const used = new Set([...html.matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)));
+        const used = new Set(
+          [...html.matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)),
+        );
         const missing = kind.blocks.filter((name) => {
           const block = DOCUMENT_BLOCKS.find((b) => b.name === name)!;
           // "table" is the unclassed <table>; its one class is optional.
@@ -87,7 +89,9 @@ describe("document kinds", () => {
       test("uses only listed classes, and warns only about what is left to fill in", () => {
         const warnings = lintDocument(html);
         expect(warnings.filter((w) => !FILL_ME.has(w.code))).toEqual([]);
-        const classes = [...source.matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean);
+        const classes = [...source.matchAll(/class="([^"]*)"/g)]
+          .flatMap((m) => m[1].split(/\s+/))
+          .filter(Boolean);
         expect(classes.length).toBeGreaterThan(10);
         expect(classes.filter((c) => !DOCUMENT_CLASSES.includes(c))).toEqual([]);
       });

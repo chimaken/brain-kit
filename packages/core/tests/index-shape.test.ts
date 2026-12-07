@@ -53,7 +53,11 @@ describe("indexShape", () => {
     try {
       await loadVec(db);
       const search = () =>
-        hybridSearch(db, { query: "Ithaca", mode: "hybrid", chunks: true, rerank: "none" }, { embeddings: fakeEmbeddingProvider() });
+        hybridSearch(
+          db,
+          { query: "Ithaca", mode: "hybrid", chunks: true, rerank: "none" },
+          { embeddings: fakeEmbeddingProvider() },
+        );
       const first = await compiled(db, search);
       // The first search does ask, so the probe this test looks for is the one search uses.
       expect(first.filter((sql) => sql.includes("sqlite_master")).length).toBeGreaterThan(0);
@@ -69,7 +73,8 @@ describe("indexShape", () => {
   test("a long-lived reader sees the tables a writable connection's migration added", async () => {
     const path = await stagedBrain();
     const old = openDatabase(path);
-    for (const trigger of ["chunks_fts_insert", "chunks_fts_delete", "chunks_fts_update"]) old.run(`DROP TRIGGER ${trigger}`);
+    for (const trigger of ["chunks_fts_insert", "chunks_fts_delete", "chunks_fts_update"])
+      old.run(`DROP TRIGGER ${trigger}`);
     old.run("DROP TABLE chunks_fts");
     old.run("DROP TABLE name_keys");
     old.run("UPDATE index_metadata SET value = '12' WHERE key = 'schema_version'");
@@ -77,7 +82,8 @@ describe("indexShape", () => {
 
     const reader = openDatabase(path, { readonly: true });
     try {
-      const search = () => hybridSearch(reader, { query: "Ithaca", mode: "fts", chunks: true, rerank: "none" });
+      const search = () =>
+        hybridSearch(reader, { query: "Ithaca", mode: "fts", chunks: true, rerank: "none" });
       let before!: Awaited<ReturnType<typeof search>>;
       const beforeSql = await compiled(reader, async () => (before = await search()));
       expect(before.results.length).toBeGreaterThan(0);

@@ -4,7 +4,17 @@
  * touches the user's state home. The clock starts on the corpus date.
  */
 
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -14,7 +24,12 @@ import type { BrainConfig } from "../../../src/lib/config";
 
 export const PENELOPE: ComputeCaller = { kind: "cli", principal: "penelope" };
 export const TELEMACHUS: ComputeCaller = { kind: "mcp", principal: "telemachus" };
-export const HOSTED: Extract<ComputeCaller, { kind: "hosted" }> = { kind: "hosted", principal: "odysseus", session: "s-ogygia", turn: "t-1" };
+export const HOSTED: Extract<ComputeCaller, { kind: "hosted" }> = {
+  kind: "hosted",
+  principal: "odysseus",
+  session: "s-ogygia",
+  turn: "t-1",
+};
 
 export const START = Date.parse("2026-07-12T08:00:00Z");
 
@@ -57,8 +72,19 @@ export function jobDirs(state: string): string[] {
   return existsSync(jobs) ? readdirSync(jobs) : [];
 }
 
-export function service(box: Sandbox, compute: BrainConfig["compute"], extra: Partial<ComputeServiceOptions> = {}) {
-  return createComputeService({ root: box.root, stateDir: box.state, config: { compute }, env: {}, callTimeoutMs: 2_000, ...extra });
+export function service(
+  box: Sandbox,
+  compute: BrainConfig["compute"],
+  extra: Partial<ComputeServiceOptions> = {},
+) {
+  return createComputeService({
+    root: box.root,
+    stateDir: box.state,
+    config: { compute },
+    env: {},
+    callTimeoutMs: 2_000,
+    ...extra,
+  });
 }
 
 /** Every file under `dir` whose bytes contain `text`. */

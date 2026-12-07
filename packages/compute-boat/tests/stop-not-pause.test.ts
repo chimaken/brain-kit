@@ -16,9 +16,16 @@ describe("stop is never a pause", () => {
     const fake = fakeBoat({ apiKey: KEY, readyAfterGets: 0 });
     const { provider, now } = instantProvider();
     const ctx = () => contextFor(fake, { now });
-    const allocated = await provider.allocate({ key: "job-argos-1", leaseSeconds: 600, retain: true }, ctx());
+    const allocated = await provider.allocate(
+      { key: "job-argos-1", leaseSeconds: 600, retain: true },
+      ctx(),
+    );
     if (allocated.kind !== "ok") throw new Error(allocated.kind);
-    const started = await provider.exec(allocated.sandbox, { argv: ["sleep", "3600"], env: {} }, ctx());
+    const started = await provider.exec(
+      allocated.sandbox,
+      { argv: ["sleep", "3600"], env: {} },
+      ctx(),
+    );
     if (started.kind !== "ok") throw new Error(started.kind);
     expect((await provider.poll(started.handle, ctx())).kind).toBe("running");
 
@@ -36,10 +43,17 @@ describe("stop is never a pause", () => {
   test("a retained sandbox whose data Boat already deleted reports released", async () => {
     const fake = fakeBoat({ apiKey: KEY, readyAfterGets: 0 });
     const { provider, now } = instantProvider();
-    const allocated = await provider.allocate({ key: "job-argos-2", leaseSeconds: 600, retain: true }, contextFor(fake, { now }));
+    const allocated = await provider.allocate(
+      { key: "job-argos-2", leaseSeconds: 600, retain: true },
+      contextFor(fake, { now }),
+    );
     if (allocated.kind !== "ok") throw new Error(allocated.kind);
-    expect((await provider.release(allocated.sandbox, "retain", contextFor(fake, { now }))).kind).toBe("retained");
+    expect(
+      (await provider.release(allocated.sandbox, "retain", contextFor(fake, { now }))).kind,
+    ).toBe("retained");
     fake.sandboxes.get(allocated.sandbox.id)!.dataExpiredAt = now();
-    expect((await provider.release(allocated.sandbox, "retain", contextFor(fake, { now }))).kind).toBe("released");
+    expect(
+      (await provider.release(allocated.sandbox, "retain", contextFor(fake, { now }))).kind,
+    ).toBe("released");
   });
 });

@@ -48,7 +48,11 @@ describe("contrast", () => {
     // the ink and the ground.
     const failures: string[] = [];
     for (const ink of ["color-ink", "color-ink-dim", "color-ink-mute"]) {
-      for (const [name, ground] of [["canvas", CANVAS], ["surface", SURFACE], ["raised", RAISED]] as const) {
+      for (const [name, ground] of [
+        ["canvas", CANVAS],
+        ["surface", SURFACE],
+        ["raised", RAISED],
+      ] as const) {
         const ratio = contrast(solid(ink), ground);
         if (ratio < 4.5) failures.push(`${ink} on ${name} = ${ratio}`);
       }
@@ -59,7 +63,11 @@ describe("contrast", () => {
   test("every accent ink clears 4.5:1 on all three bare grounds", () => {
     const failures: string[] = [];
     for (const tone of ["amber", "gold", "teal", "purple", "blue", "red", "neutral"]) {
-      for (const [name, ground] of [["canvas", CANVAS], ["surface", SURFACE], ["raised", RAISED]] as const) {
+      for (const [name, ground] of [
+        ["canvas", CANVAS],
+        ["surface", SURFACE],
+        ["raised", RAISED],
+      ] as const) {
         const ratio = contrast(solid(`${tone}-ink`), ground);
         if (ratio < 4.5) failures.push(`${tone}-ink on ${name} = ${ratio}`);
       }
@@ -117,9 +125,15 @@ describe("contrast", () => {
     // the two tinted-diff grounds, all under the 10% the floor is stated for.
     // 79 became 83 with the voice field's four grounds (#3692), 8-16%: above
     // that range, and asserted against the floor here all the same.
-    const tints = Object.keys(T).filter((name) => /(^|-)tint(-|$)/.test(name) && T[name]!.startsWith("rgba"));
-    const overSurface = tints.filter((name) => contrast(INK_MUTE, over(parse(T[name]!), SURFACE)) < 4.5);
-    const overRaised = tints.filter((name) => contrast(INK_MUTE, over(parse(T[name]!), RAISED)) < 4.5);
+    const tints = Object.keys(T).filter(
+      (name) => /(^|-)tint(-|$)/.test(name) && T[name]!.startsWith("rgba"),
+    );
+    const overSurface = tints.filter(
+      (name) => contrast(INK_MUTE, over(parse(T[name]!), SURFACE)) < 4.5,
+    );
+    const overRaised = tints.filter(
+      (name) => contrast(INK_MUTE, over(parse(T[name]!), RAISED)) < 4.5,
+    );
 
     expect(tints.length).toBe(83);
     expect(overSurface).toEqual([]);
@@ -189,9 +203,24 @@ describe("contrast", () => {
 
   test("light — the ink ramp and every accent ink clear 4.5:1 on all three grounds", () => {
     const failures: string[] = [];
-    const inks = ["color-ink", "color-ink-dim", "color-ink-mute", "amber-ink", "gold-ink", "teal-ink", "purple-ink", "blue-ink", "red-ink", "neutral-ink"];
+    const inks = [
+      "color-ink",
+      "color-ink-dim",
+      "color-ink-mute",
+      "amber-ink",
+      "gold-ink",
+      "teal-ink",
+      "purple-ink",
+      "blue-ink",
+      "red-ink",
+      "neutral-ink",
+    ];
     for (const ink of inks) {
-      for (const [name, ground] of [["canvas", P_CANVAS], ["surface", P_SURFACE], ["raised", P_RAISED]] as const) {
+      for (const [name, ground] of [
+        ["canvas", P_CANVAS],
+        ["surface", P_SURFACE],
+        ["raised", P_RAISED],
+      ] as const) {
         const ratio = contrast(paper(ink), ground);
         if (ratio < 4.5) failures.push(`${ink} on ${name} = ${ratio}`);
       }
@@ -207,7 +236,9 @@ describe("contrast", () => {
     const failures: string[] = [];
     for (const tone of ["amber", "gold", "teal", "purple", "blue", "red"]) {
       // `-tint-`, not `tinted`: a border is a stroke, not a ground.
-      const tints = Object.keys(L).filter((n) => /(^|-)tint(-|$)/.test(n) && n.endsWith(`-${tone}`) && L[n]!.startsWith("rgba"));
+      const tints = Object.keys(L).filter(
+        (n) => /(^|-)tint(-|$)/.test(n) && n.endsWith(`-${tone}`) && L[n]!.startsWith("rgba"),
+      );
       expect(tints.length).toBeGreaterThan(3);
       for (const tint of tints) {
         const ground = over(parse(L[tint]!), P_SURFACE);
@@ -234,8 +265,12 @@ describe("contrast", () => {
     // against the worst ground holds on the better ones for free — which is
     // the whole argument of §5, demonstrated on paper. If this ever counts
     // above zero the palette moved.
-    const tints = Object.keys(L).filter((n) => /(^|-)tint(-|$)/.test(n) && L[n]!.startsWith("rgba"));
-    const overSurface = tints.filter((n) => contrast(paper("color-ink-mute"), over(parse(L[n]!), P_SURFACE)) < 4.5);
+    const tints = Object.keys(L).filter(
+      (n) => /(^|-)tint(-|$)/.test(n) && L[n]!.startsWith("rgba"),
+    );
+    const overSurface = tints.filter(
+      (n) => contrast(paper("color-ink-mute"), over(parse(L[n]!), P_SURFACE)) < 4.5,
+    );
     expect(tints.length).toBeGreaterThan(70);
     expect(overSurface).toEqual([]);
   });
@@ -249,7 +284,9 @@ describe("contrast", () => {
     // and ink-meta came down a notch, gold followed. This is that claim,
     // measured: every accent ink on every tint of its own hue, over the canvas.
     const failures: string[] = [];
-    const tints = Object.keys(L).filter((n) => /(^|-)tint(-|$)/.test(n) && L[n]!.startsWith("rgba"));
+    const tints = Object.keys(L).filter(
+      (n) => /(^|-)tint(-|$)/.test(n) && L[n]!.startsWith("rgba"),
+    );
     for (const tone of ["amber", "gold", "teal", "purple", "blue", "red"]) {
       for (const tint of tints.filter((n) => n.endsWith(`-${tone}`))) {
         const ratio = contrast(paper(`${tone}-ink`), over(parse(L[tint]!), P_CANVAS));
@@ -269,19 +306,25 @@ describe("contrast", () => {
 });
 
 // D55 / #1379: measure the new controls' actual token expressions.
-for (const [theme, tokens] of [["dark", TOKENS], ["light", LIGHT_TOKENS]] as const) {
+for (const [theme, tokens] of [
+  ["dark", TOKENS],
+  ["light", LIGHT_TOKENS],
+] as const) {
   function resolveColor(value: string): { rgb: Rgb; alpha: number } {
     const reference = /^var\(--bk-([\w-]+)\)$/.exec(value);
     if (reference) return resolveColor(tokens[reference[1]! as keyof typeof TOKENS]);
     const mix = /^color-mix\(in srgb, var\(--bk-([\w-]+)\) ([\d.]+)%, transparent\)$/.exec(value);
     if (mix) {
       const base = resolveColor(tokens[mix[1]! as keyof typeof TOKENS]);
-      return { rgb: base.rgb, alpha: base.alpha * Number(mix[2]) / 100 };
+      return { rgb: base.rgb, alpha: (base.alpha * Number(mix[2])) / 100 };
     }
     return parse(value);
   }
   test(`${theme} — red-ink clears danger hover over surface`, () => {
-    const ground = over(resolveColor(tokens["button-hover-bg-danger"]), parse(tokens["color-surface"]).rgb);
+    const ground = over(
+      resolveColor(tokens["button-hover-bg-danger"]),
+      parse(tokens["color-surface"]).rgb,
+    );
     expect(contrast(parse(tokens["red-ink"]).rgb, ground)).toBeGreaterThanOrEqual(4.5);
   });
   test(`${theme} — the overlay ground is the raised colour at 80%`, () => {

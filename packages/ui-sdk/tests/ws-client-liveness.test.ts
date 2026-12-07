@@ -11,7 +11,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { BrainUiClient, type LivenessEvent } from "../src/client/index.js";
 
-
 class FakeSocket {
   readyState = 0;
   onopen: (() => void) | null = null;
@@ -54,7 +53,9 @@ class Clock {
   async advance(ms: number) {
     const end = this.now + ms;
     for (;;) {
-      const next = [...this.timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+      const next = [...this.timers]
+        .filter(([, t]) => t.at <= end)
+        .sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
       if (!next) break;
       this.now = next[1].at;
       this.timers.delete(next[0]);
@@ -68,24 +69,41 @@ class Clock {
 }
 let clock: Clock;
 const clients: BrainUiClient[] = [];
-const timerDescriptors = Object.fromEntries(["setTimeout", "clearTimeout"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)!]));
+const timerDescriptors = Object.fromEntries(
+  ["setTimeout", "clearTimeout"].map((key) => [
+    key,
+    Object.getOwnPropertyDescriptor(globalThis, key)!,
+  ]),
+);
 const nowDescriptor = Object.getOwnPropertyDescriptor(Date, "now")!;
 beforeEach(() => {
   clock = new Clock();
   Object.defineProperty(Date, "now", { ...nowDescriptor, value: () => clock.now });
-  Object.defineProperty(globalThis, "setTimeout", { ...timerDescriptors.setTimeout, value: (callback: () => void, ms = 0) => {
-    const id = clock.nextId++;
-    clock.registered.push(ms);
-    clock.timers.set(id, { at: clock.now + ms, callback });
-    return id;
-  } });
-  Object.defineProperty(globalThis, "clearTimeout", { ...timerDescriptors.clearTimeout, value: (id: number) => { clock.timers.delete(id); } });
+  Object.defineProperty(globalThis, "setTimeout", {
+    ...timerDescriptors.setTimeout,
+    value: (callback: () => void, ms = 0) => {
+      const id = clock.nextId++;
+      clock.registered.push(ms);
+      clock.timers.set(id, { at: clock.now + ms, callback });
+      return id;
+    },
+  });
+  Object.defineProperty(globalThis, "clearTimeout", {
+    ...timerDescriptors.clearTimeout,
+    value: (id: number) => {
+      clock.timers.delete(id);
+    },
+  });
 });
 afterEach(async () => {
   const failures: unknown[] = [];
   try {
     for (const client of clients.splice(0)) {
-      try { client.close(); } catch (error) { failures.push(error); }
+      try {
+        client.close();
+      } catch (error) {
+        failures.push(error);
+      }
     }
     await Promise.resolve();
   } finally {
@@ -95,7 +113,10 @@ afterEach(async () => {
   if (failures.length) throw new AggregateError(failures, "Liveness clients failed to close");
 });
 
-function harness(capabilities: Record<string, boolean> = { liveness: true, askReceipts: true }, liveness?: { idleMs: number; responseMs: number }) {
+function harness(
+  capabilities: Record<string, boolean> = { liveness: true, askReceipts: true },
+  liveness?: { idleMs: number; responseMs: number },
+) {
   const sockets: FakeSocket[] = [];
   const statuses: string[] = [];
   const events: LivenessEvent[] = [];
@@ -126,7 +147,19 @@ function harness(capabilities: Record<string, boolean> = { liveness: true, askRe
 describe("the client hello", () => {
   test("declares receipt support", () => {
     const { sockets, client } = harness();
-    expect(sockets[0]!.frames("client_hello")[0].capabilities).toEqual({ askReceipts: true, followUpQueue: true, toolResolution: true, sessionDialogue: true, activityCompute: true, attachmentReads: true, imageMarkup: true, sessionSafetyHistory: true, approvalUpdates: true, networkApprovalScopes: true, networkGrants: true });
+    expect(sockets[0]!.frames("client_hello")[0].capabilities).toEqual({
+      askReceipts: true,
+      followUpQueue: true,
+      toolResolution: true,
+      sessionDialogue: true,
+      activityCompute: true,
+      attachmentReads: true,
+      imageMarkup: true,
+      sessionSafetyHistory: true,
+      approvalUpdates: true,
+      networkApprovalScopes: true,
+      networkGrants: true,
+    });
     client.close();
   });
 });
@@ -223,7 +256,10 @@ describe("idle probes", () => {
     sockets[0]!.deliver({ type: "pong", probeId: ping.probeId });
     await clock.advance(5_000);
     expect(sockets).toHaveLength(1);
-    expect(events.find((e) => e.type === "pong")).toMatchObject({ type: "pong", probeId: ping.probeId });
+    expect(events.find((e) => e.type === "pong")).toMatchObject({
+      type: "pong",
+      probeId: ping.probeId,
+    });
     expect(events.map((e) => e.type)).not.toContain("stale");
     client.close();
   });
@@ -279,7 +315,10 @@ describe("cancellation", () => {
     for (const state of ["idle", "probe", "reconnect"] as const) {
       const { client, sockets } = harness();
       if (state === "probe") client.checkLiveness();
-      if (state === "reconnect") { sockets[0]!.close(1006); await clock.advance(0); }
+      if (state === "reconnect") {
+        sockets[0]!.close(1006);
+        await clock.advance(0);
+      }
       client.close();
       expect(clock.timers.size, `CANCELLED_${state}_REGISTRATION`).toBe(0);
       const sent = sockets[0]!.sent.length;
@@ -374,14 +413,25 @@ describe("one live socket and sends that throw (#5250)", () => {
 
   test("a send that throws returns false and keeps the request's turn for the retry", () => {
     const { client, sockets } = harness();
-    sockets[0]!.deliver({ type: "tool_approval_request", toolUseId: "t1", toolName: "Write", input: {}, sessionId: "s1", turnId: "turn-9" });
+    sockets[0]!.deliver({
+      type: "tool_approval_request",
+      toolUseId: "t1",
+      toolName: "Write",
+      input: {},
+      sessionId: "s1",
+      turnId: "turn-9",
+    });
     sockets[0]!.failSend = true;
     let sent: boolean | undefined;
-    expect(() => { sent = client.send({ type: "tool_approval", toolUseId: "t1" } as never); }, "SEND_NEVER_THROWS").not.toThrow();
+    expect(() => {
+      sent = client.send({ type: "tool_approval", toolUseId: "t1" } as never);
+    }, "SEND_NEVER_THROWS").not.toThrow();
     expect(sent, "THROWING_SEND_REPORTS_FAILURE").toBe(false);
     sockets[0]!.failSend = false;
     expect(client.send({ type: "tool_approval", toolUseId: "t1" } as never)).toBe(true);
-    expect(sockets[0]!.frames("tool_approval"), "FAILED_SEND_KEEPS_THE_TURN").toEqual([{ type: "tool_approval", toolUseId: "t1", turnId: "turn-9" }]);
+    expect(sockets[0]!.frames("tool_approval"), "FAILED_SEND_KEEPS_THE_TURN").toEqual([
+      { type: "tool_approval", toolUseId: "t1", turnId: "turn-9" },
+    ]);
     client.close();
   });
 
@@ -391,7 +441,7 @@ describe("one live socket and sends that throw (#5250)", () => {
     client.checkLiveness();
     expect(sockets, "UNSENDABLE_PROBE_REPLACES_AT_ONCE").toHaveLength(2);
     expect(sockets[0]!.closedWith).toBe(4000);
-    expect(events.filter(event => event.type === "probe")).toEqual([]);
+    expect(events.filter((event) => event.type === "probe")).toEqual([]);
     client.close();
   });
 });

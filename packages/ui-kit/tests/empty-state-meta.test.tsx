@@ -24,12 +24,13 @@ const variants: [EmptyVariant, string][] = [
   ["quiet", "Quiet hours"],
 ];
 
-
 for (const [variant, title] of variants) {
   test(`${variant}: omitted metadata uses only this variant's default`, () => {
     const state = mount({ variant });
     expect(state.querySelector('[role="heading"]')!.textContent).toBe(title);
-    expect(state.children[2]!.textContent!.length, "the state body is not empty").toBeGreaterThan(20);
+    expect(state.children[2]!.textContent!.length, "the state body is not empty").toBeGreaterThan(
+      20,
+    );
     if (variant === "caught_up") expect(state.children[3]!.textContent).toBe(activity);
     else expect(state.textContent).not.toContain(activity);
     expect(state.children).toHaveLength(variant === "caught_up" ? 4 : 3);

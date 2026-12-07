@@ -15,7 +15,10 @@ type Answer = { choice: string; confidence: number };
 type Oracle = (questionId: string, item: Record<string, string>) => Answer;
 
 /** A fake Jev that answers every asked question through `oracle`, and records each request. */
-function fakeJev(oracle: Oracle, outcomes: JevResult["outcome"][] = []): JevLike & { requests: JevRequest[] } {
+function fakeJev(
+  oracle: Oracle,
+  outcomes: JevResult["outcome"][] = [],
+): JevLike & { requests: JevRequest[] } {
   const requests: JevRequest[] = [];
   return {
     enabled: true,
@@ -31,7 +34,10 @@ function fakeJev(oracle: Oracle, outcomes: JevResult["outcome"][] = []): JevLike
         const { choice, confidence } = oracle(id, state[key]!);
         const options = Object.keys((question as JevChoiceQuestion).criteria);
         const probabilities = Object.fromEntries(
-          options.map((o) => [o, o === choice ? confidence : (1 - confidence) / (options.length - 1)])
+          options.map((o) => [
+            o,
+            o === choice ? confidence : (1 - confidence) / (options.length - 1),
+          ]),
         );
         answers[id] = { type: "choice", choice, probabilities, confidence };
       }
@@ -40,7 +46,12 @@ function fakeJev(oracle: Oracle, outcomes: JevResult["outcome"][] = []): JevLike
   };
 }
 
-const file = (id: string, path: string, head: string): UnknownFile => ({ id, path, head, bytes: head.length });
+const file = (id: string, path: string, head: string): UnknownFile => ({
+  id,
+  path,
+  head,
+  bytes: head.length,
+});
 const pair = (id: string, ours: string, theirs: string): JudgmentPair => ({
   id,
   path: "projects/active/raft/status.md",
@@ -70,19 +81,33 @@ describe("createSyncJudge: enabled", () => {
 describe("J1: classifyFiles", () => {
   test("a decision is returned only when it clears the file line", async () => {
     const confidences: Record<string, number> = { "a.csv": 0.8, "b.csv": 0.79 };
-    const jev = fakeJev((_, item) => ({ choice: "artifact", confidence: confidences[item.path!]! }));
+    const jev = fakeJev((_, item) => ({
+      choice: "artifact",
+      confidence: confidences[item.path!]!,
+    }));
     const judge = createSyncJudge({ apiKey: "k", client: jev });
-    const decided = await judge.classifyFiles([file("a", "a.csv", "x,y"), file("b", "b.csv", "x,y")]);
+    const decided = await judge.classifyFiles([
+      file("a", "a.csv", "x,y"),
+      file("b", "b.csv", "x,y"),
+    ]);
     expect([...decided.keys()]).toEqual(["a"]);
     expect(decided.get("a")).toEqual({ decision: "artifact", confidence: 0.8 });
-    expect(judge.report()).toMatchObject({ calls: 1, asked: 2, decided: 1, outcomes: { answered: 1 } });
+    expect(judge.report()).toMatchObject({
+      calls: 1,
+      asked: 2,
+      decided: 1,
+      outcomes: { answered: 1 },
+    });
   });
 
   test("a binary head is not asked; a long head is cut to the byte bound", async () => {
     const jev = fakeJev(() => ({ choice: "track", confidence: 0.99 }));
     const judge = createSyncJudge({ apiKey: "k", client: jev });
     const long = "é".repeat(FILE_HEAD_MAX_BYTES); // two bytes each
-    const decided = await judge.classifyFiles([file("bin", "x.dat", "PK\u0003\u0004\u0000\u0000"), file("long", "draft.txt", long)]);
+    const decided = await judge.classifyFiles([
+      file("bin", "x.dat", "PK\u0003\u0004\u0000\u0000"),
+      file("long", "draft.txt", long),
+    ]);
     expect([...decided.keys()]).toEqual(["long"]);
     // One NUL in otherwise plain text is still binary.
     const nul = await createSyncJudge({ apiKey: "k", client: jev }).classifyFiles([
@@ -100,7 +125,9 @@ describe("J1: classifyFiles", () => {
 describe("J2: decidePairs", () => {
   test("both orders are asked in the same request, keyed by item", async () => {
     const jev = fakeJev(() => ({ choice: "distinct", confidence: 0.9 }));
-    await createSyncJudge({ apiKey: "k", client: jev }).decidePairs([pair("p", "ours text", "theirs text")]);
+    await createSyncJudge({ apiKey: "k", client: jev }).decidePairs([
+      pair("p", "ours text", "theirs text"),
+    ]);
     expect(jev.requests).toHaveLength(1);
     const request = jev.requests[0]!;
     expect(Object.keys(request.questions).sort()).toEqual(["p0.relation", "p0r.relation"]);
@@ -111,7 +138,10 @@ describe("J2: decidePairs", () => {
 
   test("order-consistent supersedes is accepted after mapping the directions back", async () => {
     // Forward (A = ours) says A replaces B; reverse (A = theirs) says B replaces A: both mean ours supersedes.
-    const jev = fakeJev((id) => ({ choice: id.startsWith("p0r") ? "B-replaces-A" : "A-replaces-B", confidence: 0.9 }));
+    const jev = fakeJev((id) => ({
+      choice: id.startsWith("p0r") ? "B-replaces-A" : "A-replaces-B",
+      confidence: 0.9,
+    }));
     const judge = createSyncJudge({ apiKey: "k", client: jev });
     const decided = await judge.decidePairs([pair("p", "Deck lashed.", "Deck lashing planned.")]);
     expect(decided.get("p")).toEqual({ decision: "ours-supersedes", confidence: 0.9 });
@@ -142,24 +172,39 @@ describe("J2: decidePairs", () => {
         const mirrored = choice === "A-replaces-B" && isReverse ? "B-replaces-A" : choice;
         return { choice: mirrored, confidence: isReverse ? reverse : forward };
       });
-      const decided = await createSyncJudge({ apiKey: "k", client: jev }).decidePairs([pair("p", "a", "b")]);
-      expect({ choice, forward, reverse, accepted: decided.has("p") }).toEqual({ choice, forward, reverse, accepted });
+      const decided = await createSyncJudge({ apiKey: "k", client: jev }).decidePairs([
+        pair("p", "a", "b"),
+      ]);
+      expect({ choice, forward, reverse, accepted: decided.has("p") }).toEqual({
+        choice,
+        forward,
+        reverse,
+        accepted,
+      });
     }
   });
 
   test("batching splits by item count and by the state budget, and asks every pair once", async () => {
     const small = Array.from({ length: 7 }, (_, i) => pair(`s${i}`, `ours ${i}`, `theirs ${i}`));
     const jev = fakeJev(() => ({ choice: "distinct", confidence: 0.9 }));
-    const decided = await createSyncJudge({ apiKey: "k", client: jev, maxItemsPerRequest: 3 }).decidePairs(small);
+    const decided = await createSyncJudge({
+      apiKey: "k",
+      client: jev,
+      maxItemsPerRequest: 3,
+    }).decidePairs(small);
     expect(jev.requests.map((r) => Object.keys(r.questions).length)).toEqual([6, 6, 2]);
     expect(decided.size).toBe(7);
 
     // 3900 chars per side, four copies per pair (two orders): ~15.6k chars, ~3.9k tokens a pair.
-    const big = Array.from({ length: 12 }, (_, i) => pair(`b${i}`, `${i}`.padEnd(3900, "o"), `${i}`.padEnd(3900, "t")));
+    const big = Array.from({ length: 12 }, (_, i) =>
+      pair(`b${i}`, `${i}`.padEnd(3900, "o"), `${i}`.padEnd(3900, "t")),
+    );
     const plan = planPairBatches(big);
     expect(plan.batches.length).toBeGreaterThan(1);
     for (const batch of plan.batches) {
-      expect(JSON.stringify(batch.request.state).length / 4).toBeLessThanOrEqual(STATE_TOKEN_BUDGET);
+      expect(JSON.stringify(batch.request.state).length / 4).toBeLessThanOrEqual(
+        STATE_TOKEN_BUDGET,
+      );
     }
     expect(plan.batches.flatMap((b) => b.indexes)).toEqual(big.map((_, i) => i));
   });

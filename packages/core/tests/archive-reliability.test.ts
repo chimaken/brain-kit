@@ -1,5 +1,14 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
@@ -15,7 +24,9 @@ function corpus() {
   writeFileSync(join(root, "projects/active/demo.md"), source);
   return root;
 }
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 for (const dryRun of [false, true]) {
   test(`archive collision preserves both files (dryRun=${dryRun})`, async () => {
@@ -23,9 +34,14 @@ for (const dryRun of [false, true]) {
     const destination = join(root, "projects/archive/demo.md");
     writeFileSync(destination, "Older project history.");
     let indexed = false;
-    await expect(archiveDocument(root, "projects/active/demo.md", {
-      dryRun, reindex: async () => { indexed = true; },
-    })).rejects.toThrow("Archive destination already exists");
+    await expect(
+      archiveDocument(root, "projects/active/demo.md", {
+        dryRun,
+        reindex: async () => {
+          indexed = true;
+        },
+      }),
+    ).rejects.toThrow("Archive destination already exists");
     expect(readFileSync(destination, "utf8")).toBe("Older project history.");
     expect(readFileSync(join(root, "projects/active/demo.md"), "utf8")).toBe(source);
     expect(indexed).toBe(false);
@@ -36,7 +52,11 @@ for (const dryRun of [false, true]) {
 test("archive publishes the complete updated document then removes the source", async () => {
   const root = corpus();
   const result = await archiveDocument(root, "projects/active/demo.md");
-  expect(result).toMatchObject({ path: "projects/archive/demo.md", moved: true, status: "archived" });
+  expect(result).toMatchObject({
+    path: "projects/archive/demo.md",
+    moved: true,
+    status: "archived",
+  });
   expect(existsSync(join(root, "projects/active/demo.md"))).toBe(false);
   const archived = readFileSync(join(root, result.path), "utf8");
   expect(archived).toContain("status: archived");
@@ -46,7 +66,10 @@ test("archive publishes the complete updated document then removes the source", 
 
 test("dry run creates no archive and leaves the source unchanged", async () => {
   const root = corpus();
-  expect(await archiveDocument(root, "projects/active/demo.md", { dryRun: true })).toMatchObject({ moved: true, dryRun: true });
+  expect(await archiveDocument(root, "projects/active/demo.md", { dryRun: true })).toMatchObject({
+    moved: true,
+    dryRun: true,
+  });
   expect(readFileSync(join(root, "projects/active/demo.md"), "utf8")).toBe(source);
   expect(readdirSync(join(root, "projects/archive"))).toEqual([]);
 });
@@ -67,7 +90,10 @@ describe("archive demotes a primary or unset relevance to historical", () => {
     const root = corpus();
     const line = relevance === undefined ? "" : `relevance: ${relevance}\n`;
     mkdirSync(join(root, "notes"), { recursive: true });
-    writeFileSync(join(root, "notes/x.md"), `---\ntitle: X\ntype: note\nstatus: active\n${line}---\nBody.\n`);
+    writeFileSync(
+      join(root, "notes/x.md"),
+      `---\ntitle: X\ntype: note\nstatus: active\n${line}---\nBody.\n`,
+    );
     await archiveDocument(root, "notes/x.md");
     const data = parseFrontmatter(readFileSync(join(root, "notes/x.md"), "utf8")).data;
     expect(data.status).toBe("archived");
@@ -88,8 +114,13 @@ describe("archive demotes a primary or unset relevance to historical", () => {
 
   test("the moved project path carries the demotion too", async () => {
     const root = corpus();
-    writeFileSync(join(root, "projects/active/demo.md"), source.replace("status: active\n", "status: active\nrelevance: primary\n"));
+    writeFileSync(
+      join(root, "projects/active/demo.md"),
+      source.replace("status: active\n", "status: active\nrelevance: primary\n"),
+    );
     const result = await archiveDocument(root, "projects/active/demo.md");
-    expect(parseFrontmatter(readFileSync(join(root, result.path), "utf8")).data.relevance).toBe("historical");
+    expect(parseFrontmatter(readFileSync(join(root, result.path), "utf8")).data.relevance).toBe(
+      "historical",
+    );
   });
 });

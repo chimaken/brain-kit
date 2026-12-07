@@ -51,7 +51,9 @@ function render(rows: ReceiptRow[], keyWidth: number | undefined, width = PHONE)
   host.style.width = `${width}px`;
   document.body.append(host);
   const root = host;
-  flushSync(() => createRoot(root).render(<Receipt title="" footnote="" rows={rows} keyWidth={keyWidth} />));
+  flushSync(() =>
+    createRoot(root).render(<Receipt title="" footnote="" rows={rows} keyWidth={keyWidth} />),
+  );
   const values = [...root.querySelectorAll<HTMLElement>("[data-tone]")];
   expect(values).toHaveLength(rows.length);
   return values.map((value) => ({ key: value.previousElementSibling as HTMLElement, value }));
@@ -80,10 +82,15 @@ function glyphEdges({ key, value }: Cells) {
 function expectSeparated(cells: Cells[]) {
   for (const cell of cells) {
     const { keyRight, valueLeft } = glyphEdges(cell);
-    expect(valueLeft - keyRight, `"${cell.key.textContent}" runs into its value`).toBeGreaterThanOrEqual(GAP - 0.5);
+    expect(
+      valueLeft - keyRight,
+      `"${cell.key.textContent}" runs into its value`,
+    ).toBeGreaterThanOrEqual(GAP - 0.5);
     // The box agrees with the glyphs, so nothing is clipped either.
     expect(cell.key.scrollWidth).toBeLessThanOrEqual(cell.key.clientWidth);
-    expect(cell.key.getBoundingClientRect().right + GAP).toBeLessThanOrEqual(cell.value.getBoundingClientRect().left + 0.5);
+    expect(cell.key.getBoundingClientRect().right + GAP).toBeLessThanOrEqual(
+      cell.value.getBoundingClientRect().left + 0.5,
+    );
     expect(cell.key.textContent).not.toMatch(/…/);
   }
 }
@@ -166,7 +173,10 @@ describe("receipt: keys that fit keep today's geometry", () => {
         expect(value.getBoundingClientRect().height).toBe(16.5);
       }
       // Rows are 8 + 16.5 + 8 apart, measured on the text.
-      const tops = cells.map(({ key, value }) => [textRects(key)[0]!.top, textRects(value)[0]!.top]);
+      const tops = cells.map(({ key, value }) => [
+        textRects(key)[0]!.top,
+        textRects(value)[0]!.top,
+      ]);
       expect(tops[1]![0]! - tops[0]![0]!).toBe(32.5);
       expect(tops[1]![1]! - tops[0]![1]!).toBe(32.5);
     });

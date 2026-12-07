@@ -19,7 +19,9 @@ const meta = preview.meta({
 
 export const Default = meta.story({});
 
-export const Large = Default.extend({ args: { icon: "approval", size: 32, color: "var(--color-amber)" } });
+export const Large = Default.extend({
+  args: { icon: "approval", size: 32, color: "var(--color-amber)" },
+});
 
 export const Hairline = Default.extend({ args: { icon: "trust", size: 28, strokeWidth: 1 } });
 

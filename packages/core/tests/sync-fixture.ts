@@ -103,13 +103,29 @@ export function brainWithRemote(): Brain {
 export function mergeFileMarkers(base: string, ours: string, theirs: string, size: number): string {
   const dir = mkdtempSync(join(tmpdir(), "brain-merge-file-"));
   dirs.push(dir);
-  for (const [name, text] of Object.entries({ base, ours, theirs })) writeFileSync(join(dir, name), text);
-  const proc = Bun.spawnSync([
-    "git", "merge-file", "-p", `--marker-size=${size}`, "-L", "HEAD", "-L", "base", "-L", "origin/main",
-    join(dir, "ours"), join(dir, "base"), join(dir, "theirs"),
-  ], { cwd: dir });
+  for (const [name, text] of Object.entries({ base, ours, theirs }))
+    writeFileSync(join(dir, name), text);
+  const proc = Bun.spawnSync(
+    [
+      "git",
+      "merge-file",
+      "-p",
+      `--marker-size=${size}`,
+      "-L",
+      "HEAD",
+      "-L",
+      "base",
+      "-L",
+      "origin/main",
+      join(dir, "ours"),
+      join(dir, "base"),
+      join(dir, "theirs"),
+    ],
+    { cwd: dir },
+  );
   // The exit code is the number of conflicts; a negative one (255 and up) is an error.
-  if (!proc.exitCode || proc.exitCode > 127) throw new Error(`git merge-file did not conflict: ${proc.stderr.toString()}`);
+  if (!proc.exitCode || proc.exitCode > 127)
+    throw new Error(`git merge-file did not conflict: ${proc.stderr.toString()}`);
   return proc.stdout.toString();
 }
 
@@ -122,7 +138,11 @@ export function otherClone(brain: Brain, name = "other"): string {
 }
 
 /** Commit `files` in `clone` (null deletes) and push. */
-export function commitAndPush(clone: string, files: Record<string, string | null>, message: string): void {
+export function commitAndPush(
+  clone: string,
+  files: Record<string, string | null>,
+  message: string,
+): void {
   for (const [file, text] of Object.entries(files)) {
     if (text === null) rmSync(join(clone, file), { force: true });
     else write(clone, file, text);
@@ -132,7 +152,10 @@ export function commitAndPush(clone: string, files: Record<string, string | null
   git(clone, "push", "-q", "origin", "main");
 }
 
-export async function syncJson(root: string, ...args: string[]): Promise<{ code: number; body: any; stderr: string }> {
+export async function syncJson(
+  root: string,
+  ...args: string[]
+): Promise<{ code: number; body: any; stderr: string }> {
   const result = await runCli(root, ["sync", ...args, "--json"]);
   let body: unknown = null;
   try {
@@ -150,7 +173,9 @@ type Answer = { choice: string; confidence: number };
  * id (`f0.kind`, `p0.relation`, `p0r.relation`) and the state item it names,
  * and records each request. Never the network.
  */
-export function fakeJev(oracle: (questionId: string, item: Record<string, string>) => Answer): JevLike & { requests: JevRequest[] } {
+export function fakeJev(
+  oracle: (questionId: string, item: Record<string, string>) => Answer,
+): JevLike & { requests: JevRequest[] } {
   const requests: JevRequest[] = [];
   return {
     enabled: true,
@@ -164,7 +189,10 @@ export function fakeJev(oracle: (questionId: string, item: Record<string, string
         const { choice, confidence } = oracle(id, state[key]!);
         const options = Object.keys((question as JevChoiceQuestion).criteria);
         const probabilities = Object.fromEntries(
-          options.map((o) => [o, o === choice ? confidence : (1 - confidence) / (options.length - 1)])
+          options.map((o) => [
+            o,
+            o === choice ? confidence : (1 - confidence) / (options.length - 1),
+          ]),
         );
         answers[id] = { type: "choice", choice, probabilities, confidence };
       }
@@ -175,7 +203,9 @@ export function fakeJev(oracle: (questionId: string, item: Record<string, string
 
 /** A judge on a fake transport, or a disabled one. */
 export function judgeWith(client: JevLike | null): SyncJudge {
-  return client ? createSyncJudge({ apiKey: "test-key", client }) : createSyncJudge({ apiKey: null });
+  return client
+    ? createSyncJudge({ apiKey: "test-key", client })
+    : createSyncJudge({ apiKey: null });
 }
 
 export const POST_SYNC_STUB: PostSyncResult = {
@@ -191,7 +221,11 @@ export const POST_SYNC_STUB: PostSyncResult = {
 };
 
 /** A SyncEnv for `root` with the brain's real taxonomy, a given judge, and a post-sync that only counts its calls. */
-export async function envFor(root: string, judge: SyncJudge, today = "2026-09-28"): Promise<SyncEnv & { postSyncCalls: number }> {
+export async function envFor(
+  root: string,
+  judge: SyncJudge,
+  today = "2026-09-28",
+): Promise<SyncEnv & { postSyncCalls: number }> {
   const ctx = await initContext({ root });
   const env = {
     root,
@@ -217,13 +251,17 @@ export const CACHE = ".brain-cache/contexts.jsonl";
 export const RIDGE_LINE = "Walk the Ogygia shore twice a week.";
 export const OURS_RIDGE = "Walk the Ogygia shore with a staff, twice a week.";
 export const THEIRS_RIDGE = "Walk the Ogygia shore at dawn, twice a week.";
-const EAGLE_COUNT = "---\ntitle: Eagle count\ntype: note\n---\n\nThree eagles above the Ogygia shore.\n";
+const EAGLE_COUNT =
+  "---\ntitle: Eagle count\ntype: note\n---\n\nThree eagles above the Ogygia shore.\n";
 
 /** A pre-push hook in `root` running `body` (git's own variables unset, so it can drive another clone). */
 export function prePushHook(root: string, body: string): void {
   const hooks = join(root, ".git", "test-hooks");
   mkdirSync(hooks, { recursive: true });
-  writeFileSync(join(hooks, "pre-push"), `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n${body}\n`);
+  writeFileSync(
+    join(hooks, "pre-push"),
+    `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n${body}\n`,
+  );
   chmodSync(join(hooks, "pre-push"), 0o755);
   git(root, "config", "core.hooksPath", hooks);
 }
@@ -235,24 +273,46 @@ export const SCENARIO_SETUPS = {
   /** (b) Local edits only. */
   localOnly(brain: Brain): void {
     write(brain.root, "notes/eagle-count.md", EAGLE_COUNT);
-    write(brain.root, FIELD_NOTE, FIELD_NOTE_TEXT.replace("Sandals repaired in March.", "Sandals repaired in March; straps replaced."));
+    write(
+      brain.root,
+      FIELD_NOTE,
+      FIELD_NOTE_TEXT.replace(
+        "Sandals repaired in March.",
+        "Sandals repaired in March; straps replaced.",
+      ),
+    );
   },
 
   /** (c) Both clones edited, different files. */
   differentFiles(brain: Brain): void {
-    commitAndPush(otherClone(brain), { "notes/elk-sighting.md": "---\ntitle: Elk sighting\ntype: note\n---\n\nA bull elk at the ford.\n" }, "theirs");
+    commitAndPush(
+      otherClone(brain),
+      {
+        "notes/elk-sighting.md":
+          "---\ntitle: Elk sighting\ntype: note\n---\n\nA bull elk at the ford.\n",
+      },
+      "theirs",
+    );
     write(brain.root, "notes/eagle-count.md", EAGLE_COUNT);
   },
 
   /** (d) Both clones edited the same line of one note. */
   sameNote(brain: Brain): void {
-    commitAndPush(otherClone(brain), { [FIELD_NOTE]: FIELD_NOTE_TEXT.replace(RIDGE_LINE, THEIRS_RIDGE) }, "theirs");
+    commitAndPush(
+      otherClone(brain),
+      { [FIELD_NOTE]: FIELD_NOTE_TEXT.replace(RIDGE_LINE, THEIRS_RIDGE) },
+      "theirs",
+    );
     write(brain.root, FIELD_NOTE, FIELD_NOTE_TEXT.replace(RIDGE_LINE, OURS_RIDGE));
   },
 
   /** (e) Both clones edited the same line of a script. */
   codeConflict(brain: Brain): void {
-    commitAndPush(otherClone(brain), { "scripts/backup.sh": "#!/bin/sh\necho backing up to the station\n" }, "theirs");
+    commitAndPush(
+      otherClone(brain),
+      { "scripts/backup.sh": "#!/bin/sh\necho backing up to the station\n" },
+      "theirs",
+    );
     write(brain.root, "scripts/backup.sh", "#!/bin/sh\necho backing up to the cloud\n");
   },
 
@@ -261,7 +321,10 @@ export const SCENARIO_SETUPS = {
     const other = otherClone(brain);
     write(brain.root, "notes/eagle-count.md", EAGLE_COUNT);
     const mark = join(brain.base, "raced");
-    prePushHook(brain.root, `if [ ! -f "${mark}" ]; then touch "${mark}"; cd "${other}" && git commit -q --allow-empty -m raced && git push -q origin main; fi\nexit 0`);
+    prePushHook(
+      brain.root,
+      `if [ ! -f "${mark}" ]; then touch "${mark}"; cd "${other}" && git commit -q --allow-empty -m raced && git push -q origin main; fi\nexit 0`,
+    );
   },
 
   /**
@@ -278,16 +341,29 @@ export const SCENARIO_SETUPS = {
     write(brain.root, CACHE, '{"k":"ours","v":"from this clone"}\n');
     git(brain.root, "commit", "-qam", "our cache");
     git(brain.root, "fetch", "-q", "origin");
-    if (gitMayFail(brain.root, "merge", "origin/main", "--no-edit") === 0) throw new Error("the cache merge did not conflict");
-    commitAndPush(other, { "notes/elk-sighting.md": "---\ntitle: Elk sighting\ntype: note\n---\n\nA bull elk at the ford.\n" }, "after the cache");
+    if (gitMayFail(brain.root, "merge", "origin/main", "--no-edit") === 0)
+      throw new Error("the cache merge did not conflict");
+    commitAndPush(
+      other,
+      {
+        "notes/elk-sighting.md":
+          "---\ntitle: Elk sighting\ntype: note\n---\n\nA bull elk at the ford.\n",
+      },
+      "after the cache",
+    );
   },
 
   /** (h) A `git stash pop` that conflicted after a pull moved the note it stashed. */
   stashPopLeftover(brain: Brain): void {
     write(brain.root, FIELD_NOTE, FIELD_NOTE_TEXT.replace(RIDGE_LINE, OURS_RIDGE));
     git(brain.root, "stash", "-q");
-    commitAndPush(otherClone(brain), { [FIELD_NOTE]: FIELD_NOTE_TEXT.replace(RIDGE_LINE, THEIRS_RIDGE) }, "theirs");
+    commitAndPush(
+      otherClone(brain),
+      { [FIELD_NOTE]: FIELD_NOTE_TEXT.replace(RIDGE_LINE, THEIRS_RIDGE) },
+      "theirs",
+    );
     git(brain.root, "pull", "-q", "--ff-only", "origin", "main");
-    if (gitMayFail(brain.root, "stash", "pop") === 0) throw new Error("the stash pop did not conflict");
+    if (gitMayFail(brain.root, "stash", "pop") === 0)
+      throw new Error("the stash pop did not conflict");
   },
 } satisfies Record<string, (brain: Brain) => void>;

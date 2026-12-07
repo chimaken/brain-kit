@@ -1,12 +1,20 @@
 import preview from "#.storybook/preview";
 import { expect, fn, screen, userEvent, waitFor } from "storybook/test";
 
-import { WORKING_NOW, longWorkingSession, ogygiaClock, workingByState, workingSessions, type WorkingFixture } from "../../fixtures/sessions.js";
+import {
+  WORKING_NOW,
+  longWorkingSession,
+  ogygiaClock,
+  workingByState,
+  workingSessions,
+  type WorkingFixture,
+} from "../../fixtures/sessions.js";
 import { ComposerRow } from "../../src/chrome/ComposerRow.js";
 import { SessionStrip, type WorkingSession } from "../../src/chrome/SessionStrip.js";
 import { stage } from "../_stage.js";
 
-const opens = (list: WorkingFixture[]): WorkingSession[] => list.map((s) => ({ ...s, onOpen: fn() }));
+const opens = (list: WorkingFixture[]): WorkingSession[] =>
+  list.map((s) => ({ ...s, onOpen: fn() }));
 
 const meta = preview.meta({
   title: "Chrome/SessionStrip",
@@ -19,12 +27,16 @@ const meta = preview.meta({
   render: (args) => <ComposerRow left={<SessionStrip {...args} />} />,
 });
 
-const pills = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('[data-session-strip] > *')];
+const pills = (root: HTMLElement) => [
+  ...root.querySelectorAll<HTMLElement>("[data-session-strip] > *"),
+];
 
 /** One working session: one 44px pill, the label then the state word. */
 export const One = meta.story({
   play: async ({ canvas, canvasElement }) => {
-    const pill = canvas.getByRole("button", { name: "Raft timber tally, running, 2m. Open session." });
+    const pill = canvas.getByRole("button", {
+      name: "Raft timber tally, running, 2m. Open session.",
+    });
     await expect(pill.getBoundingClientRect().height).toBe(44);
     await expect(pills(canvasElement)).toHaveLength(1);
     await expect(canvas.getByRole("group", { name: "Working sessions" })).toBeInTheDocument();
@@ -38,22 +50,36 @@ export const Two = meta.story({
     const [first, second] = pills(canvasElement).map((el) => el.getBoundingClientRect());
     await expect(second!.top - first!.bottom).toBe(6);
     // Urgency, not arrival: needs you sorts above done.
-    await expect(canvas.getAllByRole("button")[0]).toHaveAccessibleName("Raft lashing plan, needs you, approval. Open session.");
+    await expect(canvas.getAllByRole("button")[0]).toHaveAccessibleName(
+      "Raft lashing plan, needs you, approval. Open session.",
+    );
   },
 });
 
 /** Three or more: the most urgent pill and a truthful summary of the rest,
  * which opens the Working sheet listing every session. Still 94px. */
 export const Overflow = meta.story({
-  args: { sessions: opens([workingByState.running, workingByState.done, workingByState["needs-you"], workingByState.unknown, longWorkingSession]) },
+  args: {
+    sessions: opens([
+      workingByState.running,
+      workingByState.done,
+      workingByState["needs-you"],
+      workingByState.unknown,
+      longWorkingSession,
+    ]),
+  },
   play: async ({ canvas, canvasElement }) => {
     const strip = canvasElement.querySelector<HTMLElement>("[data-session-strip]")!;
     await expect(strip.getBoundingClientRect().height).toBe(94);
-    const summary = canvas.getByRole("button", { name: "4 more working sessions: 2 running, 1 unknown, 1 done. Open list." });
+    const summary = canvas.getByRole("button", {
+      name: "4 more working sessions: 2 running, 1 unknown, 1 done. Open list.",
+    });
     await userEvent.click(summary);
     const sheet = await screen.findByRole("dialog", { name: "Working" });
     await expect(sheet.querySelectorAll("[data-session]")).toHaveLength(5);
-    await waitFor(() => expect(document.activeElement).toBe(sheet.querySelector('[role="button"]')));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(sheet.querySelector('[role="button"]')),
+    );
     await userEvent.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await expect(document.activeElement).toBe(summary);
@@ -63,9 +89,14 @@ export const Overflow = meta.story({
 /** The composer is focused with the soft keyboard up: one 44px summary, never
  * the rejected 32px row. */
 export const Collapsed = meta.story({
-  args: { sessions: opens([workingByState.running, workingByState["needs-you"], workingByState.done]), keyboardOpen: true },
+  args: {
+    sessions: opens([workingByState.running, workingByState["needs-you"], workingByState.done]),
+    keyboardOpen: true,
+  },
   play: async ({ canvas }) => {
-    const summary = canvas.getByRole("button", { name: "3 working sessions: 1 needs you, 1 running, 1 done. Open list." });
+    const summary = canvas.getByRole("button", {
+      name: "3 working sessions: 1 needs you, 1 running, 1 done. Open list.",
+    });
     await expect(summary.getBoundingClientRect().height).toBe(44);
     await expect(summary).toHaveTextContent("3 working");
   },
@@ -78,14 +109,30 @@ export const AllStates = meta.story({
   play: async ({ canvas }) => {
     await userEvent.click(canvas.getByRole("button", { name: /^8 more working sessions/ }));
     const sheet = await screen.findByRole("dialog", { name: "Working" });
-    const order = [...sheet.querySelectorAll<HTMLElement>("[data-state]")].map((el) => el.dataset.state);
+    const order = [...sheet.querySelectorAll<HTMLElement>("[data-state]")].map(
+      (el) => el.dataset.state,
+    );
     await expect(order).toEqual(workingSessions.map((s) => s.state));
-    for (const word of ["needs you", "interrupted", "unconfirmed", "running · 2m", "queued · busy", "unknown", "can't check", "done · 4m", "cancelled"]) {
+    for (const word of [
+      "needs you",
+      "interrupted",
+      "unconfirmed",
+      "running · 2m",
+      "queued · busy",
+      "unknown",
+      "can't check",
+      "done · 4m",
+      "cancelled",
+    ]) {
       await expect(sheet).toHaveTextContent(word);
     }
     // The queue note is printed at rest, not on hover.
     await expect(sheet).toHaveTextContent("3 turns ahead of this one");
-    await expect(screen.getByRole("button", { name: "Ship's log summary, queued, busy, 3 turns ahead of this one. Open session." })).toBeVisible();
+    await expect(
+      screen.getByRole("button", {
+        name: "Ship's log summary, queued, busy, 3 turns ahead of this one. Open session.",
+      }),
+    ).toBeVisible();
   },
 });
 
@@ -96,7 +143,9 @@ export const Phone320 = Overflow.extend({
   play: async ({ canvasElement }) => {
     const title = canvasElement.querySelector<HTMLElement>("[data-pill-title]")!;
     const value = canvasElement.querySelector<HTMLElement>("[data-pill-value]")!;
-    await expect(value.getBoundingClientRect().top).toBeGreaterThanOrEqual(title.getBoundingClientRect().bottom - 0.5);
+    await expect(value.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      title.getBoundingClientRect().bottom - 0.5,
+    );
     await expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth);
   },
 });
@@ -110,9 +159,13 @@ export const Wide = Overflow.extend({
     const value = canvasElement.querySelector<HTMLElement>("[data-pill-value]")!;
     const half = title.closest<HTMLElement>(".bk-row-half")!;
     if (half.getBoundingClientRect().width >= 240) {
-      await expect(Math.abs(value.getBoundingClientRect().top - title.getBoundingClientRect().top)).toBeLessThan(4);
+      await expect(
+        Math.abs(value.getBoundingClientRect().top - title.getBoundingClientRect().top),
+      ).toBeLessThan(4);
     } else {
-      await expect(value.getBoundingClientRect().top).toBeGreaterThanOrEqual(title.getBoundingClientRect().bottom - 0.5);
+      await expect(value.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+        title.getBoundingClientRect().bottom - 0.5,
+      );
     }
     await expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth);
   },
@@ -137,6 +190,9 @@ export const Empty = meta.story({
   args: { sessions: [] },
   play: async ({ canvasElement }) => {
     await expect(canvasElement.querySelector("[data-session-strip]")).toBeNull();
-    await expect(canvasElement.querySelector<HTMLElement>("[data-composer-row]")!.getBoundingClientRect().height).toBe(0);
+    await expect(
+      canvasElement.querySelector<HTMLElement>("[data-composer-row]")!.getBoundingClientRect()
+        .height,
+    ).toBe(0);
   },
 });

@@ -38,6 +38,8 @@ export const FORMATTED = /\.(?:[cm]?[jt]s|[jt]sx)$/;
  */
 export const OXFMT_SCOPE = [
   "packages/*/src/**",
+  "packages/{apify,common,compute-boat,core,geo,host-runtime,module-*}/**",
+  "packages/{render-template,scrape,ui-backend-*,ui-kit,ui-render-puppeteer,ui-sdk}/**",
   "scripts/**",
   "tests/**",
   "experiments/**",

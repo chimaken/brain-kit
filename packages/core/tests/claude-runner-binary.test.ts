@@ -11,7 +11,11 @@ import { tmpdir } from "node:os";
 import * as nodeModule from "node:module";
 import { join } from "node:path";
 
-import { bundledClaudeCandidates, claudeCommand, prefersMusl } from "../src/providers/agents/claude-binary";
+import {
+  bundledClaudeCandidates,
+  claudeCommand,
+  prefersMusl,
+} from "../src/providers/agents/claude-binary";
 import { claudeRunner } from "../src/providers/agents/cli-runners";
 
 const OAUTH = `sk-ant-oat01-${"o".repeat(95)}AA`;
@@ -27,11 +31,14 @@ beforeAll(() => {
     port: 0,
     fetch(req) {
       if (new URL(req.url).pathname === "/v1/messages") {
-        seen.push({ xApiKey: req.headers.get("x-api-key"), authorization: req.headers.get("authorization") });
+        seen.push({
+          xApiKey: req.headers.get("x-api-key"),
+          authorization: req.headers.get("authorization"),
+        });
       }
       return Response.json(
         { type: "error", error: { type: "invalid_request_error", message: "loopback" } },
-        { status: 400 }
+        { status: 400 },
       );
     },
   });
@@ -58,7 +65,10 @@ function tempDir(prefix: string): string {
 
 /** What the chat backend's copy of the SDK would spawn with no path configured. */
 async function chatBinary(): Promise<string> {
-  const sdk = Bun.resolveSync("@anthropic-ai/claude-agent-sdk", join(import.meta.dir, "../../ui-backend-claude"));
+  const sdk = Bun.resolveSync(
+    "@anthropic-ai/claude-agent-sdk",
+    join(import.meta.dir, "../../ui-backend-claude"),
+  );
   const { query } = (await import(sdk)) as typeof import("@anthropic-ai/claude-agent-sdk");
   let command: string | undefined;
   try {
@@ -109,11 +119,16 @@ describe("the Claude runner's binary", () => {
   });
 
   test("CLAUDE_CODE_PATH, when set, is the binary, as it is for chat", () => {
-    expect(claudeCommand({ CLAUDE_CODE_PATH: "/opt/claude/bin/claude" })).toEqual(["/opt/claude/bin/claude"]);
+    expect(claudeCommand({ CLAUDE_CODE_PATH: "/opt/claude/bin/claude" })).toEqual([
+      "/opt/claude/bin/claude",
+    ]);
   });
 
   test("a JavaScript CLAUDE_CODE_PATH runs through the interpreter the SDK would use", () => {
-    expect(claudeCommand({ CLAUDE_CODE_PATH: "/opt/claude/cli.js" })).toEqual(["bun", "/opt/claude/cli.js"]);
+    expect(claudeCommand({ CLAUDE_CODE_PATH: "/opt/claude/cli.js" })).toEqual([
+      "bun",
+      "/opt/claude/cli.js",
+    ]);
   });
 
   test("without the SDK installed where the runner looks, it runs claude from PATH", () => {
@@ -121,12 +136,15 @@ describe("the Claude runner's binary", () => {
     // Bun may find a globally cached package even from an empty directory.
     // Make the loader's missing-dependency response explicit and observe its call.
     const attempted: string[] = [];
-    const require = spyOn(nodeModule, "createRequire").mockImplementation(() => ({
-      resolve(id: string) {
-        attempted.push(id);
-        throw Object.assign(new Error("fixture missing SDK"), { code: "MODULE_NOT_FOUND" });
-      },
-    }) as unknown as ReturnType<typeof nodeModule.createRequire>);
+    const require = spyOn(nodeModule, "createRequire").mockImplementation(
+      () =>
+        ({
+          resolve(id: string) {
+            attempted.push(id);
+            throw Object.assign(new Error("fixture missing SDK"), { code: "MODULE_NOT_FOUND" });
+          },
+        }) as unknown as ReturnType<typeof nodeModule.createRequire>,
+    );
     try {
       expect(claudeCommand({}, from)).toEqual(["claude"]);
       expect(attempted).toEqual(["@anthropic-ai/claude-agent-sdk"]);
@@ -151,13 +169,12 @@ describe("the Claude runner's binary", () => {
       `${sdk}-linux-x64/claude`,
       `${sdk}-linux-x64-musl/claude`,
     ]);
-    expect(bundledClaudeCandidates({ platform: "linux", arch: "arm64", preferMusl: true })).toEqual([
-      `${sdk}-linux-arm64-musl/claude`,
-      `${sdk}-linux-arm64/claude`,
-    ]);
-    expect(bundledClaudeCandidates({ platform: "android", arch: "arm64", preferMusl: false })).toEqual([
-      `${sdk}-linux-arm64-android/claude`,
-    ]);
+    expect(bundledClaudeCandidates({ platform: "linux", arch: "arm64", preferMusl: true })).toEqual(
+      [`${sdk}-linux-arm64-musl/claude`, `${sdk}-linux-arm64/claude`],
+    );
+    expect(
+      bundledClaudeCandidates({ platform: "android", arch: "arm64", preferMusl: false }),
+    ).toEqual([`${sdk}-linux-arm64-android/claude`]);
     expect(bundledClaudeCandidates({ platform: "win32", arch: "x64", preferMusl: false })).toEqual([
       `${sdk}-win32-x64/claude.exe`,
     ]);

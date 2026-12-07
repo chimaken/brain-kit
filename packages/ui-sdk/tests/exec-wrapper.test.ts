@@ -67,7 +67,7 @@ describe("a wrapper is a path, not a command line", () => {
     // And a program that resolves to nothing fails loudly rather than handing
     // the helper something it will refuse.
     expect(() => wrapCommand(["definitely-not-a-program"], "/opt/run-as-brain")).toThrow(
-      /not an absolute path/
+      /not an absolute path/,
     );
   });
 
@@ -105,7 +105,7 @@ describe("aborting a wrapped spawn kills the process group", () => {
     writeFileSync(
       wrapper,
       `#!/bin/sh\nprintf '%s\\n' "$@" >> '${argvLog}'\n"$@" &\necho $! > '${childPidFile}'\nwait\n`,
-      { mode: 0o755 }
+      { mode: 0o755 },
     );
     chmodSync(wrapper, 0o755);
 
@@ -185,22 +185,18 @@ describe("the cancellation helper", () => {
     const childPidFile = join(dir, "child.pid");
 
     const wrapper = join(dir, "supervise.sh");
-    writeFileSync(
-      wrapper,
-      `#!/bin/sh\n"$@" &\necho $! > '${childPidFile}'\nwait\n`,
-      { mode: 0o755 }
-    );
+    writeFileSync(wrapper, `#!/bin/sh\n"$@" &\necho $! > '${childPidFile}'\nwait\n`, {
+      mode: 0o755,
+    });
     chmodSync(wrapper, 0o755);
 
     // The shape brain-hosting-template docs/decisions/container-privilege.md specifies:
     // `<killer> <pgid> <TERM|KILL|INT>`. A real one is setuid and drops to the
     // agent uid first; this one only has to prove the call and the effect.
     const killer = join(dir, "kill-group.sh");
-    writeFileSync(
-      killer,
-      `#!/bin/sh\nprintf '%s\\n' "$@" >> '${killerLog}'\nkill -"$2" -"$1"\n`,
-      { mode: 0o755 }
-    );
+    writeFileSync(killer, `#!/bin/sh\nprintf '%s\\n' "$@" >> '${killerLog}'\nkill -"$2" -"$1"\n`, {
+      mode: 0o755,
+    });
     chmodSync(killer, 0o755);
 
     const proc = Bun.spawn(wrapCommand(["sleep", "300"], wrapper), {
@@ -241,11 +237,8 @@ describe("the cancellation helper", () => {
     });
 
     const failures: string[] = [];
-    killWrapped(
-      proc,
-      { wrapper, killer: join(dir, "does-not-exist") },
-      "SIGTERM",
-      (message) => failures.push(message)
+    killWrapped(proc, { wrapper, killer: join(dir, "does-not-exist") }, "SIGTERM", (message) =>
+      failures.push(message),
     );
     await proc.exited;
 
@@ -295,7 +288,7 @@ describe("failures of the helper itself are not mistaken for success", () => {
     writeFileSync(
       trapped,
       `#!/bin/sh\ntrap '' TERM\ntouch '${ready}'\nwhile : ; do sleep 0.05; done\n`,
-      { mode: 0o755 }
+      { mode: 0o755 },
     );
     chmodSync(trapped, 0o755);
 

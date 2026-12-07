@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, inject } from "vitest";
 
 declare module "vitest" {
-  interface ProvidedContext { storyTheme: string }
+  interface ProvidedContext {
+    storyTheme: string;
+  }
 }
 
 // Keep runner-only imports out of portable stories and Storybook dev. The
@@ -10,4 +12,6 @@ declare module "vitest" {
 beforeEach(() => {
   document.documentElement.dataset.expectedStoryTheme = inject("storyTheme");
 });
-afterEach(() => { delete document.documentElement.dataset.expectedStoryTheme; });
+afterEach(() => {
+  delete document.documentElement.dataset.expectedStoryTheme;
+});

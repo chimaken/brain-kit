@@ -8,7 +8,15 @@
  * takes a root `/` as holding every absolute path (#3422).
  */
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join, relative } from "path";
 
@@ -17,7 +25,13 @@ import { resolveInRepo } from "@schlessera/brain-ui-sdk/internal";
 import { within as envMasksWithin } from "../src/server/maintenance-env-masks";
 import { inside as poolInside } from "../src/server/native-reference-pool";
 import { within as observerWithin } from "../src/server/worker-file-observer";
-import { holds as launcherHolds, prepareWorkerSandbox, within as launcherWithin, workerCommand, type WorkerLaunch } from "../src/server/worker-launcher";
+import {
+  holds as launcherHolds,
+  prepareWorkerSandbox,
+  within as launcherWithin,
+  workerCommand,
+  type WorkerLaunch,
+} from "../src/server/worker-launcher";
 import { within as rtkWithin } from "../src/server/worker-rtk";
 import { within as turnTempWithin } from "../src/server/worker-turn-temp";
 
@@ -122,9 +136,15 @@ describe("ui-sdk resolveInRepo(root, rel): its resolver row", () => {
 
   test("the mask's scratch area is .brain/scratch, separator-bounded", () => {
     const rootReal = realpathSync(root);
-    expect(maskInScratch(rootReal, ".brain/scratch/m.png", join(rootReal, "notes/m.png"))).toBe(true);
-    expect(maskInScratch(rootReal, "notes/m.png", join(rootReal, ".brain/scratch/m.png"))).toBe(true);
-    expect(maskInScratch(rootReal, ".brain/scratchy/m.png", join(rootReal, ".brain/scratchy/m.png"))).toBe(false);
+    expect(maskInScratch(rootReal, ".brain/scratch/m.png", join(rootReal, "notes/m.png"))).toBe(
+      true,
+    );
+    expect(maskInScratch(rootReal, "notes/m.png", join(rootReal, ".brain/scratch/m.png"))).toBe(
+      true,
+    );
+    expect(
+      maskInScratch(rootReal, ".brain/scratchy/m.png", join(rootReal, ".brain/scratchy/m.png")),
+    ).toBe(false);
     expect(maskInScratch(rootReal, ".brain/m.png", join(rootReal, ".brain/m.png"))).toBe(false);
   });
 });
@@ -136,10 +156,19 @@ describe("ui-sdk resolveInRepo(root, rel): its resolver row", () => {
  * unnormalised segment on the path.
  */
 const PREDICATE_CASES: [string, string][] = [
-  ["/a/b", "/a/b"], ["/a/b", "/a/b/c"], ["/a/b", "/a/bc"], ["/a/b", "/a"],
-  ["/", "/x"], ["/", "/"], ["/", "x"],
-  ["/a/b/", "/a/b/c"], ["/a/b/", "/a/b"],
-  ["/a/b", "/a/b/"], ["/a/b", "/a/b/../c"], ["/a/b", "/a/b/..c"], ["/a/b", "/a/b//c"],
+  ["/a/b", "/a/b"],
+  ["/a/b", "/a/b/c"],
+  ["/a/b", "/a/bc"],
+  ["/a/b", "/a"],
+  ["/", "/x"],
+  ["/", "/"],
+  ["/", "x"],
+  ["/a/b/", "/a/b/c"],
+  ["/a/b/", "/a/b"],
+  ["/a/b", "/a/b/"],
+  ["/a/b", "/a/b/../c"],
+  ["/a/b", "/a/b/..c"],
+  ["/a/b", "/a/b//c"],
 ];
 //                                  =  c  sp pa /x /  rel tr trE p/ .. ..c //
 const LITERAL_SLASH = "T T - - - T - - - T T T T";
@@ -150,17 +179,27 @@ const rows: [string, (root: string, path: string) => boolean, string][] = [
   // Deny direction (#3422): root `/` holds every absolute path.
   ["worker-launcher holds(dir, path)", launcherHolds, TRAILING_TOLERATED],
   ["worker-rtk within(root, path)", rtkWithin, TRAILING_TOLERATED],
-  ["worker-file-observer within(path, root)", (root, path) => observerWithin(path, root), LITERAL_SLASH],
+  [
+    "worker-file-observer within(path, root)",
+    (root, path) => observerWithin(path, root),
+    LITERAL_SLASH,
+  ],
   ["maintenance-env-masks within(dir, path)", envMasksWithin, LITERAL_SLASH],
   ["worker-turn-temp within(dir, path)", turnTempWithin, TRAILING_TOLERATED],
   ["bridge-tools/mask under(dir, path)", maskUnder, LITERAL_SLASH],
-  ["native-reference-pool inside(child, parent)", (root, path) => poolInside(path, root), TRAILING_TOLERATED],
+  [
+    "native-reference-pool inside(child, parent)",
+    (root, path) => poolInside(path, root),
+    TRAILING_TOLERATED,
+  ],
 ];
 
 describe("ui-sdk containment predicates: their matrix rows", () => {
   for (const [name, predicate, expected] of rows) {
     test(name, () => {
-      expect(PREDICATE_CASES.map(([root, path]) => (predicate(root, path) ? "T" : "-")).join(" ")).toBe(expected);
+      expect(
+        PREDICATE_CASES.map(([root, path]) => (predicate(root, path) ? "T" : "-")).join(" "),
+      ).toBe(expected);
     });
   }
 
@@ -184,41 +223,68 @@ describe("ui-sdk containment predicates: their matrix rows", () => {
 describe("worker-launcher deny sites refuse a `/` source (#3422)", () => {
   const linux = process.platform === "linux" && Boolean(Bun.which("bwrap"));
   const brain = realpathSync(root);
-  const launch = (extra: Partial<WorkerLaunch>) => () => workerCommand({ brainPath: brain, command: [process.execPath], env: {}, ...extra });
+  const launch = (extra: Partial<WorkerLaunch>) => () =>
+    workerCommand({ brainPath: brain, command: [process.execPath], env: {}, ...extra });
 
   // A `/` read path is refused first by the runtime placement check, the
   // deny site that keeps runtime paths off the reserved private mounts: `/`
   // holds `/proc`. That check shadows the transport bind check
   // (`transportMounts`) and the restricted envelope's own list for `/`.
   const placement = "owned runtime path / (/) collides with reserved private worker path /proc";
-  test.skipIf(!linux)("a transport read path of `/` (worker-launcher validateRuntimePlacement)", () => {
-    const mirror = join(base, "transport-mirror");
-    mkdirSync(mirror, { recursive: true });
-    expect(launch({ transport: { mirror, readPaths: ["/"] } })).toThrow(placement);
-  });
+  test.skipIf(!linux)(
+    "a transport read path of `/` (worker-launcher validateRuntimePlacement)",
+    () => {
+      const mirror = join(base, "transport-mirror");
+      mkdirSync(mirror, { recursive: true });
+      expect(launch({ transport: { mirror, readPaths: ["/"] } })).toThrow(placement);
+    },
+  );
 
-  test.skipIf(!linux)("a restricted read path of `/` (worker-launcher validateRuntimePlacement)", () => {
-    expect(launch({ restricted: { readPaths: ["/"], inferenceDir: base } })).toThrow(placement);
-  });
+  test.skipIf(!linux)(
+    "a restricted read path of `/` (worker-launcher validateRuntimePlacement)",
+    () => {
+      expect(launch({ restricted: { readPaths: ["/"], inferenceDir: base } })).toThrow(placement);
+    },
+  );
 
-  test.skipIf(!linux)("a managed worktree generation at `/` (worker-launcher sandboxMounts)", () => {
-    const sandbox = prepareWorkerSandbox(brain, { profile: "governed", areas: [] });
-    expect(launch({ sandbox: { ...sandbox, worktrees: { source: "/" } } }))
-      .toThrow("a managed worktree generation must be its pool's root-owned directory outside the brain");
-  });
+  test.skipIf(!linux)(
+    "a managed worktree generation at `/` (worker-launcher sandboxMounts)",
+    () => {
+      const sandbox = prepareWorkerSandbox(brain, { profile: "governed", areas: [] });
+      expect(launch({ sandbox: { ...sandbox, worktrees: { source: "/" } } })).toThrow(
+        "a managed worktree generation must be its pool's root-owned directory outside the brain",
+      );
+    },
+  );
 
   test.skipIf(!linux)("a reference source view at `/` (worker-launcher sandboxMounts)", () => {
     const sandbox = prepareWorkerSandbox(brain, { profile: "governed", areas: [] });
-    expect(launch({ sandbox: { ...sandbox, references: { public: "/" } } }))
-      .toThrow("a reference source view must be its pool's root-owned directory outside the brain");
+    expect(launch({ sandbox: { ...sandbox, references: { public: "/" } } })).toThrow(
+      "a reference source view must be its pool's root-owned directory outside the brain",
+    );
   });
 
-  test.skipIf(!linux)("a maintenance worker's writable directory at `/` (worker-launcher maintenanceMounts)", () => {
-    expect(launch({ maintenance: { network: false, credentials: false, readPaths: [process.execPath], writeDirectories: ["/"] } }))
-      .toThrow("a maintenance worker's writable storage must be an unlinked directory outside the brain");
-  });
+  test.skipIf(!linux)(
+    "a maintenance worker's writable directory at `/` (worker-launcher maintenanceMounts)",
+    () => {
+      expect(
+        launch({
+          maintenance: {
+            network: false,
+            credentials: false,
+            readPaths: [process.execPath],
+            writeDirectories: ["/"],
+          },
+        }),
+      ).toThrow(
+        "a maintenance worker's writable storage must be an unlinked directory outside the brain",
+      );
+    },
+  );
 
   test.skipIf(!linux)("a scratch path of `/` (worker-launcher workerCommand)", () => {
-    expect(launch({ scratchPath: "/" })).toThrow("scratch must be a separate location outside the authoritative brain and its ancestors");
+    expect(launch({ scratchPath: "/" })).toThrow(
+      "scratch must be a separate location outside the authoritative brain and its ancestors",
+    );
   });
 });

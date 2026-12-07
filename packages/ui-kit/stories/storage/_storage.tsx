@@ -11,10 +11,17 @@ import { formatBytes, type StorageEntry, type StorageLargeFile } from "../../fix
 import { appAddedRising } from "../../fixtures/storage-history.js";
 import { Sparkline } from "../../src/storage/Sparkline.js";
 import { StorageBreadcrumb, type StorageCrumb } from "../../src/storage/StorageBreadcrumb.js";
-import { StorageConsumerList, type StorageSortDirection, type StorageSortKey } from "../../src/storage/StorageConsumerList.js";
+import {
+  StorageConsumerList,
+  type StorageSortDirection,
+  type StorageSortKey,
+} from "../../src/storage/StorageConsumerList.js";
 import { StorageConsumerRow, StorageFilterRow } from "../../src/storage/StorageConsumerRow.js";
 import { StorageMap, type StorageMapItem } from "../../src/storage/StorageMap.js";
-import { StorageMapLegend, type StorageMapLegendOwner } from "../../src/storage/StorageMapLegend.js";
+import {
+  StorageMapLegend,
+  type StorageMapLegendOwner,
+} from "../../src/storage/StorageMapLegend.js";
 import { StorageSelectionBar } from "../../src/storage/StorageSelectionBar.js";
 import { StorageSummaryRow } from "../../src/storage/StorageSummaryRow.js";
 import { storageUnknownReason } from "../../src/storage/storage-copy.js";
@@ -34,7 +41,8 @@ export async function storageViewport({ globals }: { globals?: { viewport?: unkn
   if (!document.documentElement.dataset.expectedStoryTheme) return;
   const key = (globals?.viewport as { value?: string } | undefined)?.value ?? "";
   const width = Number(/^consumer-(\d+)$/.exec(key)?.[1]);
-  if (!width) throw new Error(`storage stories open at viewportAt(320) or viewportAt(1280), not "${key}"`);
+  if (!width)
+    throw new Error(`storage stories open at viewportAt(320) or viewportAt(1280), not "${key}"`);
   const { page, commands } = await import("vitest/browser");
   const { onTestFinished } = await import("vitest");
   const before = { width: innerWidth, height: innerHeight };
@@ -44,8 +52,16 @@ export async function storageViewport({ globals }: { globals?: { viewport?: unkn
     if (restored) return;
     restored = true;
     const errors: unknown[] = [];
-    try { await page.viewport(before.width, before.height); } catch (error) { errors.push(error); }
-    try { await commands.consumerParityViewport(null, outer); } catch (error) { errors.push(error); }
+    try {
+      await page.viewport(before.width, before.height);
+    } catch (error) {
+      errors.push(error);
+    }
+    try {
+      await commands.consumerParityViewport(null, outer);
+    } catch (error) {
+      errors.push(error);
+    }
     if (errors.length) throw new AggregateError(errors, "Storage viewport cleanup failed");
   };
   // Storybook runs the returned cleanup only when the next story loads, so
@@ -53,9 +69,12 @@ export async function storageViewport({ globals }: { globals?: { viewport?: unkn
   // reduced-motion emulation to every later file (#4582). Register before
   // resizing: a rejected resize can still have changed the iframe.
   onTestFinished(cleanup);
-  try { await page.viewport(width, 800); }
-  catch (error) {
-    try { await cleanup(); } catch (cleanupError) {
+  try {
+    await page.viewport(width, 800);
+  } catch (error) {
+    try {
+      await cleanup();
+    } catch (cleanupError) {
       throw new AggregateError([error, cleanupError], "Storage viewport setup and cleanup failed");
     }
     throw error;
@@ -66,7 +85,17 @@ export async function storageViewport({ globals }: { globals?: { viewport?: unkn
 /** The 320px phone gutter (storage.md), or desktop padding. */
 export function Frame({ children, filter }: { children: ReactNode; filter?: string }) {
   return (
-    <div data-storage-frame="" style={{ boxSizing: "border-box", width: "100%", padding: 12, background: color.canvas, filter, minHeight: "100vh" }}>
+    <div
+      data-storage-frame=""
+      style={{
+        boxSizing: "border-box",
+        width: "100%",
+        padding: 12,
+        background: color.canvas,
+        filter,
+        minHeight: "100vh",
+      }}
+    >
       {children}
     </div>
   );
@@ -106,18 +135,36 @@ export function mapItemsFor(entries: readonly StorageEntry[], phone: boolean): S
   const measured = entries.filter(known).sort((a, b) => b.bytes! - a.bytes!);
   const total = measured.reduce((sum, e) => sum + e.bytes!, 0);
   if (total <= 0) return [];
-  const shown = measured.filter((e) => e.bytes! / total >= 0.01).slice(0, phone ? 6 : measured.length);
+  const shown = measured
+    .filter((e) => e.bytes! / total >= 0.01)
+    .slice(0, phone ? 6 : measured.length);
   const pct = (bytes: number) => `${((bytes / total) * 100).toPrecision(2)}%`;
-  const items: StorageMapItem[] = shown.map((e) => ({ id: e.id, name: e.name, owner: e.owner, bytes: e.bytes!, label: `${formatBytes(e.bytes!)} · ${pct(e.bytes!)}` }));
+  const items: StorageMapItem[] = shown.map((e) => ({
+    id: e.id,
+    name: e.name,
+    owner: e.owner,
+    bytes: e.bytes!,
+    label: `${formatBytes(e.bytes!)} · ${pct(e.bytes!)}`,
+  }));
   const rest = measured.length - shown.length;
   const remainder = total - shown.reduce((sum, e) => sum + e.bytes!, 0);
   if (rest > 0 && remainder > 0)
-    items.push({ id: SMALLER_ID, name: `+${rest} smaller`, owner: "app", bytes: remainder, label: formatBytes(remainder), smaller: true });
+    items.push({
+      id: SMALLER_ID,
+      name: `+${rest} smaller`,
+      owner: "app",
+      bytes: remainder,
+      label: formatBytes(remainder),
+      smaller: true,
+    });
   return items;
 }
 
 /** Per-owner totals within the view (never across capacities), and how many stores are unknown. */
-export function legendFor(entries: readonly StorageEntry[]): { owners: StorageMapLegendOwner[]; unknownCount: number } {
+export function legendFor(entries: readonly StorageEntry[]): {
+  owners: StorageMapLegendOwner[];
+  unknownCount: number;
+} {
   const order: StorageOwner[] = ["brain", "app", "operator"];
   const owners = order
     .filter((owner) => entries.some((e) => e.owner === owner))
@@ -126,14 +173,19 @@ export function legendFor(entries: readonly StorageEntry[]): { owners: StorageMa
       const sum = mine.filter((e) => e.bytes !== null).reduce((s, e) => s + e.bytes!, 0);
       const partial = mine.some((e) => e.bytes === null || e.atLeast);
       // A measured zero is "none"; an owner with unknown stores has no total, or only a lower bound.
-      const total = sum > 0 ? `${partial ? "\u2265 " : ""}${formatBytes(sum)}` : partial ? undefined : "none";
+      const total =
+        sum > 0 ? `${partial ? "\u2265 " : ""}${formatBytes(sum)}` : partial ? undefined : "none";
       return { owner, total };
     });
   return { owners, unknownCount: entries.filter((e) => e.bytes === null).length };
 }
 
 /** Sorted rows; an unknown size sorts last whatever the direction (Q4). */
-export function sortEntries(entries: readonly StorageEntry[], key: StorageSortKey, direction: StorageSortDirection) {
+export function sortEntries(
+  entries: readonly StorageEntry[],
+  key: StorageSortKey,
+  direction: StorageSortDirection,
+) {
   const sign = direction === "ascending" ? 1 : -1;
   return [...entries].sort((a, b) => {
     if ((a.bytes === null) !== (b.bytes === null)) return a.bytes === null ? 1 : -1;
@@ -144,7 +196,13 @@ export function sortEntries(entries: readonly StorageEntry[], key: StorageSortKe
 
 /** The real usage sparkline (#4543); the row prints the value and window, so the line carries none. */
 export function SummarySparkline() {
-  return <Sparkline points={appAddedRising} label="App added 3.4 GB on Data volume in 7 days" showValue={false} />;
+  return (
+    <Sparkline
+      points={appAddedRising}
+      label="App added 3.4 GB on Data volume in 7 days"
+      showValue={false}
+    />
+  );
 }
 
 export interface BreakdownProps {
@@ -163,15 +221,32 @@ export interface BreakdownProps {
 }
 
 /** The breakdown as the pane composes it: legend, map and list, side by side or stacked. */
-export function Breakdown({ entries, trail = [{ id: "root", label: "Storage" }], summary, noMatchesFor, onDrill, onInspect, onUp, onNavigate, crumbActions }: BreakdownProps) {
+export function Breakdown({
+  entries,
+  trail = [{ id: "root", label: "Storage" }],
+  summary,
+  noMatchesFor,
+  onDrill,
+  onInspect,
+  onUp,
+  onNavigate,
+  crumbActions,
+}: BreakdownProps) {
   const [frame, width] = useWidth<HTMLDivElement>();
-  const [sort, setSort] = useState<{ key: StorageSortKey; direction: StorageSortDirection }>({ key: "size", direction: "descending" });
+  const [sort, setSort] = useState<{ key: StorageSortKey; direction: StorageSortDirection }>({
+    key: "size",
+    direction: "descending",
+  });
   const [highlight, setHighlight] = useState<string | null>(null);
   const side = width >= SIDE_BY_SIDE,
     strip = width > 0 && width < STRIP,
     phone = width < 600;
   const mapWidth = side ? Math.floor((width - 24) / 2) : width;
-  const mapHeight = strip ? 120 : side ? Math.round((mapWidth * 3) / 4) : Math.max(180, Math.round((mapWidth * 10) / 16));
+  const mapHeight = strip
+    ? 120
+    : side
+      ? Math.round((mapWidth * 3) / 4)
+      : Math.max(180, Math.round((mapWidth * 10) / 16));
   const tiles = mapItemsFor(entries, phone);
   const legend = legendFor(entries);
   const here = trail.at(-1)!.label;
@@ -211,7 +286,9 @@ export function Breakdown({ entries, trail = [{ id: "root", label: "Storage" }],
   // The aggregate sorts with the measured rows; unknown rows stay last whatever the order.
   const firstUnknownRow = noMatchesFor ? 0 : visible.findIndex((e) => e.bytes === null);
   if (smaller && !noMatchesFor)
-    rows.splice(firstUnknownRow < 0 ? rows.length : firstUnknownRow, 0,
+    rows.splice(
+      firstUnknownRow < 0 ? rows.length : firstUnknownRow,
+      0,
       <StorageConsumerRow
         key={SMALLER_ID}
         id={rowId(SMALLER_ID)}
@@ -237,32 +314,59 @@ export function Breakdown({ entries, trail = [{ id: "root", label: "Storage" }],
           height={mapHeight}
           label={`Storage map, All, ${here}`}
           descriptionId={descriptionId}
-          onOpen={(id) => (id === SMALLER_ID || entries.find((e) => e.id === id)?.kind === "folder" ? onDrill?.(id) : onInspect?.(id))}
+          onOpen={(id) =>
+            id === SMALLER_ID || entries.find((e) => e.id === id)?.kind === "folder"
+              ? onDrill?.(id)
+              : onInspect?.(id)
+          }
           onUp={() => onUp?.()}
           highlightedId={highlight}
           onHighlight={setHighlight}
           muted={Boolean(noMatchesFor)}
         />
       ) : (
-        <p style={{ margin: 0, font: `400 12px/1.4 ${font.body}`, color: color.inkDim }}>Nothing measured to draw. The list has every entry.</p>
+        <p style={{ margin: 0, font: `400 12px/1.4 ${font.body}`, color: color.inkDim }}>
+          Nothing measured to draw. The list has every entry.
+        </p>
       )}
-      <p id={descriptionId} style={{ margin: 0, font: `400 10.5px/1.4 ${font.mono}`, color: color.inkMute }}>
-        {noMatchesFor ? `Map shows ${here} · search matches none` : "The list below has every entry. Arrow keys move between tiles; Enter opens; Backspace goes up."}
+      <p
+        id={descriptionId}
+        style={{ margin: 0, font: `400 10.5px/1.4 ${font.mono}`, color: color.inkMute }}
+      >
+        {noMatchesFor
+          ? `Map shows ${here} · search matches none`
+          : "The list below has every entry. Arrow keys move between tiles; Enter opens; Backspace goes up."}
       </p>
     </div>
   );
   const list = (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
-      {summary ? <StorageSummaryRow chart={<SummarySparkline />} value="+3.4 GB" window="7 d" /> : null}
+      {summary ? (
+        <StorageSummaryRow chart={<SummarySparkline />} value="+3.4 GB" window="7 d" />
+      ) : null}
       <StorageConsumerList
         label={`Contents of ${here}`}
         sort={sort}
-        onSort={(key) => setSort((s) => ({ key, direction: s.key === key && s.direction === "descending" ? "ascending" : "descending" }))}
+        onSort={(key) =>
+          setSort((s) => ({
+            key,
+            direction: s.key === key && s.direction === "descending" ? "ascending" : "descending",
+          }))
+        }
         onUp={onUp}
         empty={
-          <span style={{ display: "flex", flexDirection: "column", gap: 4, font: `400 12px/1.4 ${font.body}`, color: color.ink }}>
+          <span
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 4,
+              font: `400 12px/1.4 ${font.body}`,
+              color: color.ink,
+            }}
+          >
             <span>
-              No files or folders match &ldquo;{noMatchesFor}&rdquo; in {trail.map((c) => c.label).join(" › ")}.
+              No files or folders match &ldquo;{noMatchesFor}&rdquo; in{" "}
+              {trail.map((c) => c.label).join(" › ")}.
             </span>
           </span>
         }
@@ -272,15 +376,36 @@ export function Breakdown({ entries, trail = [{ id: "root", label: "Storage" }],
     </div>
   );
   return (
-    <div ref={frame} data-storage-breakdown="" data-layout={side ? "side" : strip ? "strip" : "stacked"} style={{ width: "100%", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
-      <StorageBreadcrumb trail={trail} onNavigate={(id) => onNavigate?.(id)} actions={crumbActions} />
+    <div
+      ref={frame}
+      data-storage-breakdown=""
+      data-layout={side ? "side" : strip ? "strip" : "stacked"}
+      style={{ width: "100%", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}
+    >
+      <StorageBreadcrumb
+        trail={trail}
+        onNavigate={(id) => onNavigate?.(id)}
+        actions={crumbActions}
+      />
       <StorageMapLegend
         owners={legend.owners}
         unknownCount={legend.unknownCount}
-        onShowUnknown={firstUnknown ? () => document.getElementById(rowId(firstUnknown.id))?.querySelector("button")?.focus() : undefined}
+        onShowUnknown={
+          firstUnknown
+            ? () =>
+                document.getElementById(rowId(firstUnknown.id))?.querySelector("button")?.focus()
+            : undefined
+        }
       />
       {width > 0 ? (
-        <div style={{ display: "grid", gridTemplateColumns: side ? "minmax(320px, 1fr) minmax(360px, 1fr)" : "minmax(0, 1fr)", gap: side ? 24 : 12, alignItems: "start" }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: side ? "minmax(320px, 1fr) minmax(360px, 1fr)" : "minmax(0, 1fr)",
+            gap: side ? 24 : 12,
+            alignItems: "start",
+          }}
+        >
           {map}
           {list}
         </div>
@@ -290,7 +415,13 @@ export function Breakdown({ entries, trail = [{ id: "root", label: "Storage" }],
 }
 
 /** Find large files: the filter-mode list with its selection bar. */
-export function LargeFiles({ files, initial = [] }: { files: readonly StorageLargeFile[]; initial?: string[] }) {
+export function LargeFiles({
+  files,
+  initial = [],
+}: {
+  files: readonly StorageLargeFile[];
+  initial?: string[];
+}) {
   const [selected, setSelected] = useState<string[]>(initial);
   const chosen = files.filter((f) => selected.includes(f.id));
   const size = chosen.reduce((sum, f) => sum + (f.bytes ?? 0), 0);
@@ -322,7 +453,9 @@ export function LargeFiles({ files, initial = [] }: { files: readonly StorageLar
             eligibility={f.eligibility}
             why={f.why}
             selected={selected.includes(f.id)}
-            onSelectedChange={(next) => setSelected((s) => (next ? [...s, f.id] : s.filter((id) => id !== f.id)))}
+            onSelectedChange={(next) =>
+              setSelected((s) => (next ? [...s, f.id] : s.filter((id) => id !== f.id)))
+            }
             onInspect={() => undefined}
           />
         ))}

@@ -53,7 +53,11 @@ function stats(overrides: Partial<BrainStats> = {}): BrainStats {
     },
     size: {
       corpus: { bytes: 1000, files: 11 },
-      db: { bytes: 4096, tables: { documents: 10, links: 20, chunks: 30 }, vectorSlots: { live: 30, allocated: 1024 } },
+      db: {
+        bytes: 4096,
+        tables: { documents: 10, links: 20, chunks: 30 },
+        vectorSlots: { live: 30, allocated: 1024 },
+      },
       freeBytes: 999,
     },
     ...overrides,
@@ -61,7 +65,8 @@ function stats(overrides: Partial<BrainStats> = {}): BrainStats {
 }
 
 const at = (iso: string) => new Date(`${iso}T03:00:00Z`);
-const snap = (date: string, s: BrainStats = stats()) => snapshotOf(s, { now: at(date), version: "0.40.0" });
+const snap = (date: string, s: BrainStats = stats()) =>
+  snapshotOf(s, { now: at(date), version: "0.40.0" });
 
 function lines(root: string): string[] {
   return readFileSync(join(root, STATS_HISTORY_FILE), "utf8").split("\n").filter(Boolean);
@@ -74,7 +79,13 @@ describe("snapshotOf", () => {
     expect(s.at).toBe("2026-09-29T03:00:00.000Z");
     expect(s.version).toBe("0.40.0");
     expect(s.byType).toEqual({ note: 6, project: 4 });
-    expect(s.health).toEqual({ brokenLinkRate: 0.05, embeddingCoverage: 1, stale: 2, orphans: 3, untagged: 1 });
+    expect(s.health).toEqual({
+      brokenLinkRate: 0.05,
+      embeddingCoverage: 1,
+      stale: 2,
+      orphans: 3,
+      untagged: 1,
+    });
     expect(s.health).not.toHaveProperty("thresholds");
     expect(s.size).toEqual({
       corpusBytes: 1000,
@@ -113,7 +124,11 @@ describe("recordSnapshot", () => {
     recordSnapshot(root, snap("2026-09-29"));
     recordSnapshot(root, snap("2026-09-27"));
     recordSnapshot(root, snap("2026-09-28"));
-    expect(lines(root).map((l) => JSON.parse(l).date)).toEqual(["2026-09-27", "2026-09-28", "2026-09-29"]);
+    expect(lines(root).map((l) => JSON.parse(l).date)).toEqual([
+      "2026-09-27",
+      "2026-09-28",
+      "2026-09-29",
+    ]);
     expect(readFileSync(join(root, STATS_HISTORY_FILE), "utf8").slice(-2)).toBe("}\n");
   });
 
@@ -160,7 +175,9 @@ describe("retention", () => {
     for (let i = 0; i < 60; i++) {
       today = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
       // Everything already past yesterday's daily window was kept for good, a week straddling it included.
-      const before = kept.filter((s) => Date.parse(s.date) < Date.parse(today) - (DAILY_DAYS + 1) * 86_400_000);
+      const before = kept.filter(
+        (s) => Date.parse(s.date) < Date.parse(today) - (DAILY_DAYS + 1) * 86_400_000,
+      );
       expect(before.length).toBeGreaterThan(0);
       kept = thin([...kept, { date: today }], today);
       for (const s of before) expect(kept.map((k) => k.date)).toContain(s.date);
@@ -168,7 +185,10 @@ describe("retention", () => {
   });
 
   test("a week with a gap keeps whichever day it has last", () => {
-    const kept = thin([{ date: "2026-01-05" }, { date: "2026-01-07" }, { date: "2026-09-29" }], "2026-09-29");
+    const kept = thin(
+      [{ date: "2026-01-05" }, { date: "2026-01-07" }, { date: "2026-09-29" }],
+      "2026-09-29",
+    );
     expect(kept.map((s) => s.date)).toEqual(["2026-01-07", "2026-09-29"]);
   });
 
@@ -176,7 +196,8 @@ describe("retention", () => {
     const root = tempBrain({ empty: true });
     writeFileSync(
       join(root, STATS_HISTORY_FILE),
-      ["2026-01-05", "2026-01-06", "2026-01-07"].map((d) => JSON.stringify(snap(d))).join("\n") + "\n"
+      ["2026-01-05", "2026-01-06", "2026-01-07"].map((d) => JSON.stringify(snap(d))).join("\n") +
+        "\n",
     );
     const result = recordSnapshot(root, snap("2026-09-29"));
     expect(result).toEqual({ date: "2026-09-29", replaced: false, kept: 2, thinned: 2 });
@@ -186,7 +207,10 @@ describe("retention", () => {
 
 describe("historySeries", () => {
   test("one array per field, oldest first", () => {
-    const h = historySeries([snap("2026-09-27", stats({ documents: 8 })), snap("2026-09-28", stats({ documents: 9 }))]);
+    const h = historySeries([
+      snap("2026-09-27", stats({ documents: 8 })),
+      snap("2026-09-28", stats({ documents: 9 })),
+    ]);
     expect(h.dates).toEqual(["2026-09-27", "2026-09-28"]);
     expect(h.versions).toEqual(["0.40.0", "0.40.0"]);
     expect(h.documents).toEqual([8, 9]);
@@ -198,8 +222,16 @@ describe("historySeries", () => {
 
   test("a field an older snapshot lacks reads null, never 0", () => {
     // An older line: no health block at all, no size, no byRelevance.
-    const old = { date: "2026-09-01", at: "2026-09-01T03:00:00.000Z", version: "0.39.0", documents: 7, byType: { note: 7 } };
-    const h = historySeries(parseHistory(`${JSON.stringify(old)}\n${JSON.stringify(snap("2026-09-02"))}\n`));
+    const old = {
+      date: "2026-09-01",
+      at: "2026-09-01T03:00:00.000Z",
+      version: "0.39.0",
+      documents: 7,
+      byType: { note: 7 },
+    };
+    const h = historySeries(
+      parseHistory(`${JSON.stringify(old)}\n${JSON.stringify(snap("2026-09-02"))}\n`),
+    );
     // Guard against a vacuous pass: the newer snapshot carries every field.
     expect(h.health.orphans[1]).toBe(3);
     expect(h.health.orphans).toEqual([null, 3]);
@@ -223,9 +255,18 @@ describe("historySeries", () => {
   });
 
   test("two lines for one day (a merge of two clones) resolve to the later recording", () => {
-    const early = snapshotOf(stats({ documents: 1 }), { now: new Date("2026-09-02T01:00:00Z"), version: "0.40.0" });
-    const late = snapshotOf(stats({ documents: 2 }), { now: new Date("2026-09-02T23:00:00Z"), version: "0.40.0" });
-    for (const text of [`${JSON.stringify(late)}\n${JSON.stringify(early)}\n`, `${JSON.stringify(early)}\n${JSON.stringify(late)}\n`]) {
+    const early = snapshotOf(stats({ documents: 1 }), {
+      now: new Date("2026-09-02T01:00:00Z"),
+      version: "0.40.0",
+    });
+    const late = snapshotOf(stats({ documents: 2 }), {
+      now: new Date("2026-09-02T23:00:00Z"),
+      version: "0.40.0",
+    });
+    for (const text of [
+      `${JSON.stringify(late)}\n${JSON.stringify(early)}\n`,
+      `${JSON.stringify(early)}\n${JSON.stringify(late)}\n`,
+    ]) {
       expect(historySeries(parseHistory(text)).documents).toEqual([2]);
     }
   });
@@ -237,8 +278,14 @@ describe("the CLI", () => {
     for (let i = 0; i < 2; i++) {
       const { stdout, code, stderr } = await runCli(root, ["maintain", "--no-git", "--json"]);
       expect(code, stderr).toBe(0);
-      const step = (JSON.parse(stdout) as { step: string; result: string }[]).find((s) => s.step === "stats");
-      expect(step?.result).toMatch(i === 0 ? /^ok — recorded \d{4}-\d{2}-\d{2} in \.stats-history\.jsonl \(1 snapshot kept\)$/ : /^ok — replaced /);
+      const step = (JSON.parse(stdout) as { step: string; result: string }[]).find(
+        (s) => s.step === "stats",
+      );
+      expect(step?.result).toMatch(
+        i === 0
+          ? /^ok — recorded \d{4}-\d{2}-\d{2} in \.stats-history\.jsonl \(1 snapshot kept\)$/
+          : /^ok — replaced /,
+      );
     }
     const stored = lines(root);
     expect(stored.length).toBe(1);
@@ -277,7 +324,11 @@ describe("the CLI", () => {
     const recordedTrends = JSON.parse(recording.stdout).trends;
     expect(beforeTrends.verdicts).toHaveLength(3);
     expect(recordedTrends.verdicts).toEqual(beforeTrends.verdicts);
-    expect(JSON.parse(after.stdout).trends.verdicts.find((v: { metric: string }) => v.metric === "orphans").recent.samples).toBe(1);
+    expect(
+      JSON.parse(after.stdout).trends.verdicts.find(
+        (v: { metric: string }) => v.metric === "orphans",
+      ).recent.samples,
+    ).toBe(1);
     // The note goes to stderr, where it cannot corrupt the JSON.
     expect(recording.stderr).toContain("History: recorded");
   });
@@ -290,11 +341,15 @@ describe("the CLI", () => {
     writeFileSync(
       join(root, STATS_HISTORY_FILE),
       `${JSON.stringify({ date: "2026-01-01", note: "# Title [[nowhere]] #tag" })}\n` +
-        readFileSync(join(root, STATS_HISTORY_FILE), "utf8")
+        readFileSync(join(root, STATS_HISTORY_FILE), "utf8"),
     );
     await runCli(root, ["index", "--force", "--json"]);
     expect(JSON.parse((await runCli(root, ["stats", "--json"])).stdout).documents).toBe(docs);
-    for (const command of [["validate", "--json"], ["audit", "--json"], ["list", "--json", "--limit", "100"]]) {
+    for (const command of [
+      ["validate", "--json"],
+      ["audit", "--json"],
+      ["list", "--json", "--limit", "100"],
+    ]) {
       const { stdout } = await runCli(root, command);
       expect(stdout.length, command.join(" ")).toBeGreaterThan(0);
       expect(stdout, command.join(" ")).not.toContain("stats-history");
@@ -307,13 +362,15 @@ describe("the CLI", () => {
       join(root, STATS_HISTORY_FILE),
       [snap("2026-09-01", stats({ documents: 8 })), snap("2026-09-02", stats({ documents: 9 }))]
         .map((s) => JSON.stringify(s))
-        .join("\n") + "\n"
+        .join("\n") + "\n",
     );
     const all = JSON.parse((await runCli(root, ["stats", "--history", "--json"])).stdout);
     expect(all.dates).toEqual(["2026-09-01", "2026-09-02"]);
     expect(all.documents).toEqual([8, 9]);
     expect(all.health.orphans).toEqual([3, 3]);
-    const since = JSON.parse((await runCli(root, ["stats", "--history", "--since", "2026-09-02", "--json"])).stdout);
+    const since = JSON.parse(
+      (await runCli(root, ["stats", "--history", "--since", "2026-09-02", "--json"])).stdout,
+    );
     expect(since.dates).toEqual(["2026-09-02"]);
 
     const human = await runCli(root, ["stats", "--history", "--human"]);

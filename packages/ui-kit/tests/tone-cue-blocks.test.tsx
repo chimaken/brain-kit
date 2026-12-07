@@ -81,8 +81,22 @@ describe("ComparisonTable", () => {
           { label: "C" },
         ]}
         rows={[
-          { label: "r1", cells: [{ v: "x", tone: "gold" }, { v: "y", tone: "amber" }, { v: "z", tone: "purple" }] },
-          { label: "r2", cells: [{ v: "x", tone: "blue" }, { v: "y", tone: "neutral" }, { v: "z", tone: "dim" }] },
+          {
+            label: "r1",
+            cells: [
+              { v: "x", tone: "gold" },
+              { v: "y", tone: "amber" },
+              { v: "z", tone: "purple" },
+            ],
+          },
+          {
+            label: "r2",
+            cells: [
+              { v: "x", tone: "blue" },
+              { v: "y", tone: "neutral" },
+              { v: "z", tone: "dim" },
+            ],
+          },
           // Untoned: teal in the recommended column, ink elsewhere.
           { label: "r3", cells: ["x", "y", { v: "z", tone: "ink" }] },
         ]}
@@ -149,7 +163,9 @@ describe("StatTiles", () => {
   });
 
   test("the subject icon and the judgement glyph are two different marks", () => {
-    const html = renderToStaticMarkup(<StatTiles tiles={[{ label: "failed runs", value: "1", icon: "failed", tone: "red" }]} />);
+    const html = renderToStaticMarkup(
+      <StatTiles tiles={[{ label: "failed runs", value: "1", icon: "failed", tone: "red" }]} />,
+    );
     // Two triangles: the subject's, in the label row, has no `data-cue`.
     expect(html.match(/lucide-triangle-alert/g)).toHaveLength(2);
     expect(html.match(/data-cue="failed"/g)).toHaveLength(1);
@@ -181,9 +197,24 @@ describe("DataTable", () => {
         columns={[{ label: "where" }, { label: "lost", w: 44, align: "right" }]}
         rows={[
           { cells: [{ v: "Ismarus" }, { v: "72", tone: "gold" }] },
-          { cells: [{ v: "Laestrygonians", tone: "neutral" }, { v: "484", tone: "red" }] },
-          { cells: [{ v: "Aeaea", tone: "blue" }, { v: "1", tone: "teal" }] },
-          { cells: [{ v: "Ogygia", tone: "amber" }, { v: "0", tone: "purple" }] },
+          {
+            cells: [
+              { v: "Laestrygonians", tone: "neutral" },
+              { v: "484", tone: "red" },
+            ],
+          },
+          {
+            cells: [
+              { v: "Aeaea", tone: "blue" },
+              { v: "1", tone: "teal" },
+            ],
+          },
+          {
+            cells: [
+              { v: "Ogygia", tone: "amber" },
+              { v: "0", tone: "purple" },
+            ],
+          },
         ]}
       />,
     );
@@ -236,7 +267,9 @@ describe("Receipt", () => {
     expect(row.slice(0, row.indexOf(">"))).toContain("word-break:break-all");
     expect(row.indexOf("<svg")).toBeLessThan(row.indexOf("82%"));
     // The title and scope icons are shapes already, and carry no cue.
-    const titled = renderToStaticMarkup(<Receipt rows={[{ k: "a", v: "b" }]} titleTone="red" footTone="red" />);
+    const titled = renderToStaticMarkup(
+      <Receipt rows={[{ k: "a", v: "b" }]} titleTone="red" footTone="red" />,
+    );
     expect(titled).not.toContain("data-cue");
   });
 });
@@ -302,7 +335,11 @@ describe("TimelineList", () => {
     expect(html.match(/width="11"/g)).toHaveLength(5);
     // Each mark is the first thing in the gutter column, above its connector
     // and apart from the title: a glyph moved beside the title is not in it.
-    const gutters = [...html.matchAll(/<div style="[^"]*flex-direction:column[^"]*width:11px[^"]*"><span data-tone="([^"]+)"[^>]*>(<span[^>]*><svg[^>]*data-cue="([^"]+)")?/g)];
+    const gutters = [
+      ...html.matchAll(
+        /<div style="[^"]*flex-direction:column[^"]*width:11px[^"]*"><span data-tone="([^"]+)"[^>]*>(<span[^>]*><svg[^>]*data-cue="([^"]+)")?/g,
+      ),
+    ];
     expect(gutters.map((m): [string, string | null] => [m[1]!, m[3] ?? null])).toEqual([
       ["teal", "confirm"],
       ["amber", "agent"],
@@ -375,15 +412,25 @@ describe("ScheduleList", () => {
 
 describe("ContactCard", () => {
   test("a company and a project lead the role line with a kind word; a person does not", () => {
-    const company = renderToStaticMarkup(<ContactCard kind="company" label="The council" role="Olympos" facts={[]} />);
+    const company = renderToStaticMarkup(
+      <ContactCard kind="company" label="The council" role="Olympos" facts={[]} />,
+    );
     expect(company).toMatch(/<span data-kind="company"[^>]*>company ·<\/span>Olympos/);
-    expect(company.split('data-kind="company"')[1]!.slice(0, 200)).toContain("text-transform:uppercase");
-    const project = renderToStaticMarkup(<ContactCard kind="project" label="Get home" role="Active" facts={[]} />);
+    expect(company.split('data-kind="company"')[1]!.slice(0, 200)).toContain(
+      "text-transform:uppercase",
+    );
+    const project = renderToStaticMarkup(
+      <ContactCard kind="project" label="Get home" role="Active" facts={[]} />,
+    );
     expect(project).toMatch(/<span data-kind="project"[^>]*>project ·<\/span>Active/);
-    const person = renderToStaticMarkup(<ContactCard kind="person" label="Penelope" role="Wife" facts={[]} />);
+    const person = renderToStaticMarkup(
+      <ContactCard kind="person" label="Penelope" role="Wife" facts={[]} />,
+    );
     expect(person).not.toContain("data-kind");
     // No role, no separator: the word stands alone rather than trailing a dot.
-    const bare = renderToStaticMarkup(<ContactCard kind="company" label="The council" role="" facts={[]} />);
+    const bare = renderToStaticMarkup(
+      <ContactCard kind="company" label="The council" role="" facts={[]} />,
+    );
     expect(bare).toMatch(/<span data-kind="company"[^>]*>company<\/span>/);
   });
 

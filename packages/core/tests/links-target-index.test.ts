@@ -41,9 +41,11 @@ function tempDbPath(): string {
 
 function seed(db: Database, docs: number): void {
   const insertDoc = db.prepare(
-    "INSERT INTO documents (path, title, type, created, updated, content, indexed_at) VALUES (?, ?, 'note', '2026-01-01', '2026-01-01', 'x', '2026-01-01')"
+    "INSERT INTO documents (path, title, type, created, updated, content, indexed_at) VALUES (?, ?, 'note', '2026-01-01', '2026-01-01', 'x', '2026-01-01')",
   );
-  const insertLink = db.prepare("INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)");
+  const insertLink = db.prepare(
+    "INSERT INTO links (source_id, target, target_id) VALUES (?, ?, ?)",
+  );
   db.transaction(() => {
     for (let i = 0; i < docs; i++) insertDoc.run(`n${i}.md`, `N${i}`);
     for (let i = 1; i <= docs; i++) {
@@ -64,7 +66,9 @@ function plan(db: Database): string[] {
 function linkIndexes(db: Database): string[] {
   return (
     db
-      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'links' AND sql IS NOT NULL")
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'links' AND sql IS NOT NULL",
+      )
       .all() as { name: string }[]
   ).map((row) => row.name);
 }
@@ -73,7 +77,9 @@ function linkIndexes(db: Database): string[] {
 function downgradeToPreIndex(dbPath: string): void {
   const raw = new Database(dbPath);
   raw.run("DROP INDEX IF EXISTS idx_links_target_id");
-  raw.run("UPDATE index_metadata SET value = ? WHERE key = 'schema_version'", [String(PRE_INDEX_VERSION)]);
+  raw.run("UPDATE index_metadata SET value = ? WHERE key = 'schema_version'", [
+    String(PRE_INDEX_VERSION),
+  ]);
   raw.close();
 }
 
@@ -92,7 +98,7 @@ describe("links.target_id index", () => {
       expect(detail.filter((d) => /^SCAN l\b/.test(d))).toEqual([]);
       expect(
         detail.some((d) => /^SEARCH l USING (COVERING )?INDEX \S+ \(target_id=\?\)/.test(d)),
-        detail.join("\n")
+        detail.join("\n"),
       ).toBe(true);
     } finally {
       db.close();
@@ -108,8 +114,12 @@ describe("links.target_id index", () => {
 
     const before = new Database(dbPath, { readonly: true });
     expect(linkIndexes(before)).not.toContain("idx_links_target_id");
-    const docsBefore = (before.prepare("SELECT COUNT(*) AS n FROM documents").get() as { n: number }).n;
-    const linksBefore = before.prepare("SELECT source_id, target, target_id FROM links ORDER BY source_id, target").all();
+    const docsBefore = (
+      before.prepare("SELECT COUNT(*) AS n FROM documents").get() as { n: number }
+    ).n;
+    const linksBefore = before
+      .prepare("SELECT source_id, target, target_id FROM links ORDER BY source_id, target")
+      .all();
     before.close();
 
     openDatabase(dbPath).close();
@@ -121,10 +131,14 @@ describe("links.target_id index", () => {
         .prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'")
         .get() as { value: string };
       expect(Number.parseInt(version.value, 10)).toBe(SCHEMA_VERSION);
-      expect((after.prepare("SELECT COUNT(*) AS n FROM documents").get() as { n: number }).n).toBe(docsBefore);
-      expect(after.prepare("SELECT source_id, target, target_id FROM links ORDER BY source_id, target").all()).toEqual(
-        linksBefore
+      expect((after.prepare("SELECT COUNT(*) AS n FROM documents").get() as { n: number }).n).toBe(
+        docsBefore,
       );
+      expect(
+        after
+          .prepare("SELECT source_id, target, target_id FROM links ORDER BY source_id, target")
+          .all(),
+      ).toEqual(linksBefore);
       expect(plan(after).filter((d) => /^SCAN l\b/.test(d))).toEqual([]);
     } finally {
       after.close();
@@ -138,7 +152,9 @@ describe("links.target_id index", () => {
     // probing a host `claude` CLI (up to 15s per run, and machine-dependent).
     writeFileSync(
       join(root, ".mcp.json"),
-      JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } })
+      JSON.stringify({
+        mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+      }),
     );
     const indexed = await runCli(root, ["index", "--json"]);
     expect(indexed.code, indexed.stderr).toBe(0);
@@ -147,7 +163,11 @@ describe("links.target_id index", () => {
 
     const dbCheck = async () => {
       const result = await runCli(root, ["doctor", "--json"]);
-      const checks = JSON.parse(result.stdout).checks as { id: string; status: string; detail: string }[];
+      const checks = JSON.parse(result.stdout).checks as {
+        id: string;
+        status: string;
+        detail: string;
+      }[];
       return checks.find((c) => c.id === "db")!;
     };
 

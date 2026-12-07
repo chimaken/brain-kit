@@ -68,10 +68,10 @@ describe("ingest", () => {
     const root = makeCorpus();
     const db = openDatabase(":memory:");
     await expect(
-      ingest({ content: "x", type: "note", path: "../evil.md" }, db, { root, taxonomy })
+      ingest({ content: "x", type: "note", path: "../evil.md" }, db, { root, taxonomy }),
     ).rejects.toThrow(/escapes the brain root/);
     await expect(
-      ingest({ content: "x", type: "note", path: "/tmp/evil.md" }, db, { root, taxonomy })
+      ingest({ content: "x", type: "note", path: "/tmp/evil.md" }, db, { root, taxonomy }),
     ).rejects.toThrow(/escapes the brain root/);
     db.close();
   });
@@ -155,9 +155,9 @@ describe("ingest", () => {
   test("rejects an invalid explicit type with the valid list", async () => {
     const root = makeCorpus();
     const db = openDatabase(join(root, ".brain-index", "brain.db"));
-    await expect(
-      ingest({ content: "x", type: "bogus" }, db, { root, taxonomy })
-    ).rejects.toThrow('Invalid type "bogus"');
+    await expect(ingest({ content: "x", type: "bogus" }, db, { root, taxonomy })).rejects.toThrow(
+      'Invalid type "bogus"',
+    );
     db.close();
   });
 });
@@ -170,7 +170,10 @@ describe("capture collisions", () => {
       const titles = ["C++", "C#", "C++", "日本語", "中文", "!!!", "???", "é", "e\u0301"];
       const paths: string[] = [];
       for (const [i, title] of titles.entries()) {
-        const result = await ingest({ content: `Separate body ${i}`, title, type: "note" }, db, { root, taxonomy });
+        const result = await ingest({ content: `Separate body ${i}`, title, type: "note" }, db, {
+          root,
+          taxonomy,
+        });
         expect(result.action).toBe("created");
         expect(result.indexed).toBe(true);
         expect(result.title).toBe(title);
@@ -184,7 +187,9 @@ describe("capture collisions", () => {
         expect(body).toContain(`Separate body ${i}`);
         expect(body).not.toContain("## ");
       }
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("explicit title overrides do not append to the content's classified target", async () => {
@@ -193,11 +198,17 @@ describe("capture collisions", () => {
     const db = openDatabase(join(root, ".brain-index", "brain.db"));
     try {
       await indexAll(db, { root, taxonomy, quiet: true });
-      const result = await ingest({ content: "Raft\nDifferent project.", title: "Mast Support" }, db, { root, taxonomy });
+      const result = await ingest(
+        { content: "Raft\nDifferent project.", title: "Mast Support" },
+        db,
+        { root, taxonomy },
+      );
       expect(result.action).toBe("created");
       expect(result.path).toBe("projects/active/mast-support.md");
       expect(readFileSync(join(root, "projects/active/raft.md"), "utf8")).toBe(original);
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("a stale classified path cannot append to a renamed document", async () => {
@@ -211,7 +222,9 @@ describe("capture collisions", () => {
       expect(result.action).toBe("created");
       expect(result.path).toBe("projects/active/raft-2.md");
       expect(readFileSync(join(root, "projects/active/raft.md"), "utf8")).toBe(replacement);
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 
   test("an explicit occupied path fails without replacing its contents", async () => {
@@ -219,8 +232,12 @@ describe("capture collisions", () => {
     const before = readFileSync(join(root, "notes/existing.md"), "utf8");
     const db = openDatabase(":memory:");
     try {
-      await expect(ingest({ content: "Replacement", path: "notes/existing.md" }, db, { root, taxonomy })).rejects.toThrow("already exists");
+      await expect(
+        ingest({ content: "Replacement", path: "notes/existing.md" }, db, { root, taxonomy }),
+      ).rejects.toThrow("already exists");
       expect(readFileSync(join(root, "notes/existing.md"), "utf8")).toBe(before);
-    } finally { db.close(); }
+    } finally {
+      db.close();
+    }
   });
 });

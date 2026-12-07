@@ -32,7 +32,9 @@ export const CONSUMER_VIEWPORTS = Object.fromEntries(
 export const VIEWPORT_OPTIONS = { ...MINIMAL_VIEWPORTS, ...CONSUMER_VIEWPORTS };
 
 /** The `globals` that open a story at `width`. */
-export const viewportAt = (width: ConsumerWidth) => ({ viewport: { value: consumerViewportKey(width), isRotated: false } });
+export const viewportAt = (width: ConsumerWidth) => ({
+  viewport: { value: consumerViewportKey(width), isRotated: false },
+});
 
 /** `args.width` and its viewport together, for a story that only changes width. */
 export const atWidth = (width: ConsumerWidth) => ({ args: { width }, globals: viewportAt(width) });

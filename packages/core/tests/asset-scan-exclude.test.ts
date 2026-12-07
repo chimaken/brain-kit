@@ -42,7 +42,10 @@ function brainWithDrafts(): string {
   temps.push(root);
   mkdirSync(join(root, "Drafts"), { recursive: true });
   mkdirSync(join(root, "other"), { recursive: true });
-  writeFileSync(join(root, "Drafts/note.md"), "---\ntitle: Upper note\ntype: note\n---\n\nUpper case directory.\n");
+  writeFileSync(
+    join(root, "Drafts/note.md"),
+    "---\ntitle: Upper note\ntype: note\n---\n\nUpper case directory.\n",
+  );
   writeFileSync(join(root, "Drafts/photo.png"), PNG);
   writeFileSync(join(root, "other/control.png"), PNG);
   return root;
@@ -90,7 +93,9 @@ describe("an asset already in the index under a case-distinct directory", () => 
     const dbPath = join(root, ".brain-index", "brain.db");
     const assetRows = (db: Database) =>
       (
-        db.prepare("SELECT path FROM documents WHERE asset_type != 'markdown' ORDER BY path").all() as {
+        db
+          .prepare("SELECT path FROM documents WHERE asset_type != 'markdown' ORDER BY path")
+          .all() as {
           path: string;
         }[]
       ).map((r) => r.path);
@@ -111,7 +116,12 @@ describe("an asset already in the index under a case-distinct directory", () => 
 
       // Now `drafts` and `other` are excluded, on a plain index — the deletion
       // sweep runs on every run. `other/` leaves; `Drafts/` is not `drafts`.
-      await indexAll(db, { root, taxonomy: taxonomyExcluding(["drafts", "other"]), quiet: true, graph: false });
+      await indexAll(db, {
+        root,
+        taxonomy: taxonomyExcluding(["drafts", "other"]),
+        quiet: true,
+        graph: false,
+      });
       expect(assetRows(db)).toEqual(["Drafts/photo.png"]);
     } finally {
       db.close();

@@ -86,7 +86,10 @@ export const LabelledByVisibleText = meta.story({
   args: { label: "ignored when labelledBy is set", labelledBy: "watch-label" },
   render: (args) => (
     <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-      <span id="watch-label" style={{ font: `400 13px/1 ${font.body}`, color: "var(--bk-color-ink)" }}>
+      <span
+        id="watch-label"
+        style={{ font: `400 13px/1 ${font.body}`, color: "var(--bk-color-ink)" }}
+      >
         Watch this folder
       </span>
       <Toggle {...args} />

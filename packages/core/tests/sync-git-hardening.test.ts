@@ -7,7 +7,15 @@
  */
 
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 
@@ -65,7 +73,10 @@ function makeSyncedClones(): { remote: string; local: string; peer: string } {
 }
 
 /** Prepend a shim `git` executable onto `process.env.PATH` for the duration of `fn`. */
-async function withGitShim<T>(scriptBody: string, fn: (shimDir: string) => T | Promise<T>): Promise<T> {
+async function withGitShim<T>(
+  scriptBody: string,
+  fn: (shimDir: string) => T | Promise<T>,
+): Promise<T> {
   const shimDir = makeTempDir("odysseus-git-shim-");
   const shimPath = join(shimDir, "git");
   writeFileSync(shimPath, `#!/bin/sh\n${scriptBody}\n`);
@@ -135,7 +146,7 @@ exec "${REAL_GIT}" "$@"`,
         expect(result.status).toBe("failed");
         expect(result.reason ?? "").toContain("SIGKILL");
         expect(result.steps.push).toEqual([]);
-      }
+      },
     );
   });
 
@@ -161,7 +172,7 @@ exec "${REAL_GIT}" "$@"`,
       () => {
         const state = pendingState(local);
         expect(state.kind).toBe("none");
-      }
+      },
     );
   });
 
@@ -174,7 +185,7 @@ exec "${REAL_GIT}" "$@"`,
         const res = pull(local);
         expect(res.status).toBe("fetch-failed");
         expect(res.reason ?? "").toContain("SIGKILL");
-      }
+      },
     );
   });
 
@@ -193,7 +204,7 @@ exec "${REAL_GIT}" "$@"`,
         expect(result.steps.push.length).toBeGreaterThan(0);
         expect(result.steps.push.every((p) => p.status === "rejected")).toBe(true);
         expect(result.steps.push[0]!.detail).toContain("SIGKILL");
-      }
+      },
     );
   });
 
@@ -225,7 +236,7 @@ exec "${REAL_GIT}" "$@"`,
         expect(result.steps.push.length).toBeGreaterThan(0);
         expect(result.steps.push[0]!.status).toBe("rejected");
         expect(result.status).toBe("failed");
-      }
+      },
     );
   });
 
@@ -244,7 +255,10 @@ exec "${REAL_GIT}" "$@"`,
     realGit(peer, "push", "origin", "main");
 
     // Local dirty derived cache so setDerivedCachesAside runs `restore`.
-    writeFileSync(join(local, ".brain-cache", "contexts.jsonl"), '{"k":"a","v":"one"}\n{"k":"b","v":"two"}\n');
+    writeFileSync(
+      join(local, ".brain-cache", "contexts.jsonl"),
+      '{"k":"a","v":"one"}\n{"k":"b","v":"two"}\n',
+    );
 
     await withGitShim(
       `case " $* " in
@@ -258,7 +272,7 @@ exec "${REAL_GIT}" "$@"`,
         const res = pull(local);
         expect(res.status).toBe("merge-failed");
         expect(res.reason ?? "").toContain("simulated restore failure");
-      }
+      },
     );
   });
 
@@ -286,7 +300,7 @@ exec "${REAL_GIT}" "$@"`,
         expect(res.status).toBe("merge-failed");
         expect(res.reason ?? "").toContain("simulated rm-cached failure");
         expect(existsSync(join(local, ".brain-cache", "contexts.jsonl"))).toBe(true);
-      }
+      },
     );
   });
 
@@ -305,7 +319,10 @@ exec "${REAL_GIT}" "$@"`,
     realGit(peer, "push", "origin", "main");
 
     // Local dirty tracked cache + local dirty notes.md so `merge --ff-only` refuses and calls `putDerivedCachesBack`.
-    writeFileSync(join(local, ".brain-cache", "contexts.jsonl"), '{"k":"a","v":"one"}\n{"k":"local","v":"dirty"}\n');
+    writeFileSync(
+      join(local, ".brain-cache", "contexts.jsonl"),
+      '{"k":"a","v":"one"}\n{"k":"local","v":"dirty"}\n',
+    );
     writeFileSync(join(local, "notes.md"), "Uncommitted local change to notes.\n");
 
     await withGitShim(
@@ -320,7 +337,7 @@ exec "${REAL_GIT}" "$@"`,
         const res = pull(local);
         expect(res.status).toBe("merge-failed");
         expect(res.reason ?? "").toContain("simulated update-index failure");
-      }
+      },
     );
   });
 
@@ -353,7 +370,7 @@ exec "${REAL_GIT}" "$@"`,
         const res = pull(local);
         expect(res.status).toBe("merge-failed");
         expect(res.reason ?? "").toContain("simulated put-back rm-cached failure");
-      }
+      },
     );
   });
 
@@ -387,7 +404,7 @@ exec "${REAL_GIT}" "$@"`,
         const res = pull(local, "merge");
         expect(res.status).toBe("merge-failed");
         expect(res.reason ?? "").toContain("simulated cache add failure");
-      }
+      },
     );
   });
 
@@ -411,7 +428,14 @@ exec "${REAL_GIT}" "$@"`,
 
     // Pre-create a pending merge conflict on the derived cache.
     realGit(local, "fetch", "origin", "main");
-    const mergeAttempt = Bun.spawnSync([REAL_GIT, "-C", local, "merge", "origin/main", "--no-edit"]);
+    const mergeAttempt = Bun.spawnSync([
+      REAL_GIT,
+      "-C",
+      local,
+      "merge",
+      "origin/main",
+      "--no-edit",
+    ]);
     expect(mergeAttempt.exitCode).not.toBe(0);
 
     await withGitShim(
@@ -426,7 +450,7 @@ exec "${REAL_GIT}" "$@"`,
         const res = pull(local, "merge");
         expect(res.status).toBe("merge-failed");
         expect(res.reason ?? "").toContain("simulated pending cache add failure");
-      }
+      },
     );
   });
 
@@ -440,14 +464,20 @@ exec "${REAL_GIT}" "$@"`,
         const res = git(local, ["status"]);
         expect(res.code).toBe(0);
         expect(readFileSync(envLog, "utf8")).toBe("0");
-      }
+      },
     );
 
     const calls: Array<{ cmd: unknown; opts: Record<string, unknown> | undefined }> = [];
     const orig = Bun.spawnSync;
-    const spy = spyOn(Bun, "spawnSync").mockImplementation(((cmd: unknown, opts?: Record<string, unknown>) => {
+    const spy = spyOn(Bun, "spawnSync").mockImplementation(((
+      cmd: unknown,
+      opts?: Record<string, unknown>,
+    ) => {
       calls.push({ cmd, opts });
-      return orig(cmd as Parameters<typeof Bun.spawnSync>[0], opts as Parameters<typeof Bun.spawnSync>[1]);
+      return orig(
+        cmd as Parameters<typeof Bun.spawnSync>[0],
+        opts as Parameters<typeof Bun.spawnSync>[1],
+      );
     }) as typeof Bun.spawnSync);
     try {
       git(local, ["fetch", "origin", "main"]);
@@ -457,11 +487,17 @@ exec "${REAL_GIT}" "$@"`,
       spy.mockRestore();
     }
     expect(calls).toHaveLength(3);
-    expect((calls[0]!.opts?.env as Record<string, string> | undefined)?.GIT_TERMINAL_PROMPT).toBe("0");
+    expect((calls[0]!.opts?.env as Record<string, string> | undefined)?.GIT_TERMINAL_PROMPT).toBe(
+      "0",
+    );
     expect(calls[0]!.opts?.timeout).toBe(120_000);
-    expect((calls[1]!.opts?.env as Record<string, string> | undefined)?.GIT_TERMINAL_PROMPT).toBe("0");
+    expect((calls[1]!.opts?.env as Record<string, string> | undefined)?.GIT_TERMINAL_PROMPT).toBe(
+      "0",
+    );
     expect(calls[1]!.opts?.timeout).toBe(120_000);
-    expect((calls[2]!.opts?.env as Record<string, string> | undefined)?.GIT_TERMINAL_PROMPT).toBe("0");
+    expect((calls[2]!.opts?.env as Record<string, string> | undefined)?.GIT_TERMINAL_PROMPT).toBe(
+      "0",
+    );
     expect(calls[2]!.opts?.timeout).toBeUndefined();
   });
 
@@ -472,7 +508,7 @@ exec "${REAL_GIT}" "$@"`,
       const res = (git as (r: string, a: string[], o?: unknown) => ReturnType<typeof git>)(
         local,
         ["fetch", "origin", "main"],
-        { timeoutMs: 150 }
+        { timeoutMs: 150 },
       );
       const elapsed = performance.now() - start;
       expect(res.code).not.toBe(0);

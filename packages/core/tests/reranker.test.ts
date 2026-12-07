@@ -75,7 +75,10 @@ describe("rerank", () => {
       result({ path: "a.md", title: "Unrelated", updated: "2026-06-01" }),
       result({ path: "b.md", title: "Agentic Engineering", updated: "2026-06-01" }),
     ];
-    const ranked = rerank("agentic engineering", candidates, { mode: "heuristic", now: new Date("2026-06-11") });
+    const ranked = rerank("agentic engineering", candidates, {
+      mode: "heuristic",
+      now: new Date("2026-06-11"),
+    });
     expect(ranked.map((r) => r.path)).toEqual(["a.md", "b.md"]);
   });
 
@@ -84,7 +87,10 @@ describe("rerank", () => {
       result({ path: "notes/talk.md", title: "Talk", updated: "2026-06-01" }),
       result({ path: "media/headshot.jpg", title: "Headshot", updated: "2026-06-01" }),
     ];
-    const ranked = rerank("headshot photo", candidates, { mode: "heuristic", now: new Date("2026-06-11") });
+    const ranked = rerank("headshot photo", candidates, {
+      mode: "heuristic",
+      now: new Date("2026-06-11"),
+    });
     expect(ranked.map((r) => r.path)).toEqual(["notes/talk.md", "media/headshot.jpg"]);
   });
 
@@ -111,9 +117,15 @@ describe("rerank with a pinned now", () => {
     // `now` would pass the first assertion and fail on the second.
     setSystemTime(new Date("2026-07-12"));
     try {
-      const fresh = rerank("query", candidates(), { mode: "heuristic", now: new Date("2026-07-12") });
+      const fresh = rerank("query", candidates(), {
+        mode: "heuristic",
+        now: new Date("2026-07-12"),
+      });
       expect(fresh.map((r) => r.path)).toEqual(["context.md", "identity.md"]);
-      const later = rerank("query", candidates(), { mode: "heuristic", now: new Date("2028-07-12") });
+      const later = rerank("query", candidates(), {
+        mode: "heuristic",
+        now: new Date("2028-07-12"),
+      });
       expect(later.map((r) => r.path)).toEqual(["identity.md", "context.md"]);
     } finally {
       setSystemTime();
@@ -121,9 +133,9 @@ describe("rerank with a pinned now", () => {
   });
 
   test("an invalid now throws", () => {
-    expect(() => rerank("query", candidates(), { mode: "heuristic", now: new Date("nope") })).toThrow(
-      "now must be a valid Date"
-    );
+    expect(() =>
+      rerank("query", candidates(), { mode: "heuristic", now: new Date("nope") }),
+    ).toThrow("now must be a valid Date");
   });
 });
 
@@ -173,16 +185,20 @@ describe("half-lives come from the brain's types", () => {
       result({ path: "note.md", type: "note", updated: "2026-04-12" }),
     ];
     const at = new Date("2026-06-11");
-    expect(rerank("query", candidates(), { mode: "heuristic", now: at, taxonomy }).map((r) => r.path))
-      .toEqual(["note.md", "logbook.md"]);
+    expect(
+      rerank("query", candidates(), { mode: "heuristic", now: at, taxonomy }).map((r) => r.path),
+    ).toEqual(["note.md", "logbook.md"]);
     // Without the taxonomy the logbook falls back to 365 days and leads.
-    expect(rerank("query", candidates(), { mode: "heuristic", now: at }).map((r) => r.path))
-      .toEqual(["logbook.md", "note.md"]);
+    expect(
+      rerank("query", candidates(), { mode: "heuristic", now: at }).map((r) => r.path),
+    ).toEqual(["logbook.md", "note.md"]);
   });
 
   test("halfLifeDays must be a positive whole number of days", () => {
     for (const halfLifeDays of [0, -5, 1.5]) {
-      const parsed = brainConfigSchema.safeParse({ taxonomy: { types: { logbook: { dir: "logbook", halfLifeDays } } } });
+      const parsed = brainConfigSchema.safeParse({
+        taxonomy: { types: { logbook: { dir: "logbook", halfLifeDays } } },
+      });
       expect(parsed.success).toBe(false);
     }
   });

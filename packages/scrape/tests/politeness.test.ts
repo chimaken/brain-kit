@@ -30,8 +30,13 @@ describe("RateLimiter", () => {
     const controller = new AbortController();
     const clock = fakeClock();
     let waiting!: () => void;
-    const asleep = new Promise<void>((resolve) => { waiting = resolve; });
-    clock.sleep = async () => { waiting(); await new Promise(() => {}); };
+    const asleep = new Promise<void>((resolve) => {
+      waiting = resolve;
+    });
+    clock.sleep = async () => {
+      waiting();
+      await new Promise(() => {});
+    };
     const limiter = new RateLimiter({ clock });
     await limiter.acquire("a.example", 1000);
     const cancelled = limiter.acquire("a.example", 1000, controller.signal);
@@ -46,7 +51,9 @@ describe("RateLimiter", () => {
   test("cancelling a queued acquisition never lets its successor overtake the preceding request", async () => {
     let now = 0;
     const pending: Array<() => void> = [];
-    const limiter = new RateLimiter({ clock: { now: () => now, sleep: () => new Promise<void>((resolve) => pending.push(resolve)) } });
+    const limiter = new RateLimiter({
+      clock: { now: () => now, sleep: () => new Promise<void>((resolve) => pending.push(resolve)) },
+    });
     await limiter.acquire("a.example", 1000);
     const grants: string[] = [];
     const before = limiter.acquire("a.example", 1000).then(() => grants.push("before"));
@@ -58,11 +65,15 @@ describe("RateLimiter", () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(pending).toHaveLength(1);
     expect(grants).toEqual([]);
-    now = 1000; pending.shift()!(); await before;
+    now = 1000;
+    pending.shift()!();
+    await before;
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(pending).toHaveLength(1);
     expect(grants).toEqual(["before"]);
-    now = 2000; pending.shift()!(); await after;
+    now = 2000;
+    pending.shift()!();
+    await after;
     expect(grants).toEqual(["before", "after"]);
   });
 
@@ -113,7 +124,7 @@ describe("RateLimiter", () => {
   async function grantTimes(
     limiter: (clock: RateLimiterClock) => RateLimiter,
     first: number | undefined,
-    concurrent: Array<number | undefined>
+    concurrent: Array<number | undefined>,
   ): Promise<number[]> {
     let now = 0;
     const pending: Array<{ at: number; wake: () => void }> = [];
@@ -128,7 +139,7 @@ describe("RateLimiter", () => {
     acquiredAt.push(now);
 
     const callers = concurrent.map((delayMs) =>
-      subject.acquire("a.example", delayMs).then(() => acquiredAt.push(now))
+      subject.acquire("a.example", delayMs).then(() => acquiredAt.push(now)),
     );
 
     // Let every caller that can be granted without a wait go, then run the
@@ -161,7 +172,7 @@ describe("RateLimiter", () => {
     const acquiredAt = await grantTimes(
       (clock) => new RateLimiter({ defaultDelayMs: 1000, clock }),
       undefined,
-      [undefined, undefined, undefined]
+      [undefined, undefined, undefined],
     );
     expect(acquiredAt).toEqual([0, 1000, 2000, 3000]);
   });
@@ -173,7 +184,7 @@ describe("RateLimiter", () => {
     const acquiredAt = await grantTimes(
       (clock) => new RateLimiter({ defaultDelayMs: 1000, clock }),
       undefined,
-      [undefined, 3000, undefined]
+      [undefined, 3000, undefined],
     );
     expect(acquiredAt).toEqual([0, 1000, 4000, 5000]);
   });
@@ -181,7 +192,11 @@ describe("RateLimiter", () => {
   test("a zero-delay call goes straight through without breaking the queue", async () => {
     // With no default, a call without a Crawl-delay is granted at once, but the
     // delayed callers either side of it are still spaced from each other.
-    const acquiredAt = await grantTimes((clock) => new RateLimiter({ clock }), undefined, [1000, 0, 1000]);
+    const acquiredAt = await grantTimes(
+      (clock) => new RateLimiter({ clock }),
+      undefined,
+      [1000, 0, 1000],
+    );
     expect(acquiredAt).toEqual([0, 0, 1000, 2000]);
   });
 
@@ -335,7 +350,7 @@ Disallow: /just-for-us
 
 function cache(
   responses: Record<string, { status: number; body: string }>,
-  counter?: { calls: string[] }
+  counter?: { calls: string[] },
 ) {
   return new RobotsCache({
     async fetcher(url) {
@@ -373,7 +388,10 @@ describe("RobotsCache", () => {
     // Dropping it would read as "no spacing asked for"; it is the opposite.
     for (const value of ["Infinity", "1e306"]) {
       const robots = cache({
-        "https://example.com/robots.txt": { status: 200, body: `User-agent: *\nCrawl-delay: ${value}\n` },
+        "https://example.com/robots.txt": {
+          status: 200,
+          body: `User-agent: *\nCrawl-delay: ${value}\n`,
+        },
       });
       const rules = await robots.forUrl("https://example.com/");
       expect(`${value}: ${rules.crawlDelayMs("some-bot")}`).toBe(`${value}: Infinity`);
@@ -384,7 +402,7 @@ describe("RobotsCache", () => {
     const counter = { calls: [] as string[] };
     const robots = cache(
       { "https://example.com/robots.txt": { status: 200, body: ROBOTS } },
-      counter
+      counter,
     );
 
     await Promise.all([
@@ -436,7 +454,10 @@ describe("RobotsDisallowedError", () => {
 describe("RobotsCache lifetime", () => {
   const HOUR = 60 * 60 * 1000;
   const DISALLOW_ALL = "User-agent: *\nDisallow: /\n";
-  function timed(answers: Array<{ status: number; body: string } | Error>, options: Record<string, number> = {}) {
+  function timed(
+    answers: Array<{ status: number; body: string } | Error>,
+    options: Record<string, number> = {},
+  ) {
     const clock = { now: 0 };
     const calls: string[] = [];
     const robots = new RobotsCache({
@@ -453,8 +474,16 @@ describe("RobotsCache lifetime", () => {
   }
 
   test("a successful load is served for 24 hours and fetched again after", async () => {
-    const { robots, clock, calls } = timed([{ status: 200, body: ROBOTS }, { status: 200, body: DISALLOW_ALL }]);
-    expect((await robots.forUrl("https://example.com/a")).isAllowed("https://example.com/a", "brain-scrape")).toBe(true);
+    const { robots, clock, calls } = timed([
+      { status: 200, body: ROBOTS },
+      { status: 200, body: DISALLOW_ALL },
+    ]);
+    expect(
+      (await robots.forUrl("https://example.com/a")).isAllowed(
+        "https://example.com/a",
+        "brain-scrape",
+      ),
+    ).toBe(true);
     clock.now = 24 * HOUR - 1;
     await robots.forUrl("https://example.com/b");
     expect(calls).toHaveLength(1);
@@ -464,7 +493,10 @@ describe("RobotsCache lifetime", () => {
     expect(reloaded.isAllowed("https://example.com/c", "brain-scrape")).toBe(false);
   });
 
-  for (const [name, failure] of [["a thrown fetch", new Error("network down")], ["a 503", { status: 503, body: "" }]] as const) {
+  for (const [name, failure] of [
+    ["a thrown fetch", new Error("network down")],
+    ["a 503", { status: 503, body: "" }],
+  ] as const) {
     test(`${name} is fetched again after five minutes, and a Disallow it then serves is enforced`, async () => {
       const { robots, clock, calls } = timed([failure, { status: 200, body: DISALLOW_ALL }]);
       const first = await robots.forUrl("https://example.com/x");
@@ -480,19 +512,31 @@ describe("RobotsCache lifetime", () => {
   }
 
   test("a 404 is a definite answer and is not fetched again before 24 hours", async () => {
-    const { robots, clock, calls } = timed([{ status: 404, body: "" }, { status: 200, body: DISALLOW_ALL }]);
+    const { robots, clock, calls } = timed([
+      { status: 404, body: "" },
+      { status: 200, body: DISALLOW_ALL },
+    ]);
     await robots.forUrl("https://example.com/x");
     clock.now = 24 * HOUR - 1;
-    expect((await robots.forUrl("https://example.com/x")).isAllowed("https://example.com/x", "brain-scrape")).toBe(true);
+    expect(
+      (await robots.forUrl("https://example.com/x")).isAllowed(
+        "https://example.com/x",
+        "brain-scrape",
+      ),
+    ).toBe(true);
     expect(calls).toHaveLength(1);
   });
 
   test("concurrent callers share one fetch, for a new origin and for a reload after expiry", async () => {
     const { robots, clock, calls } = timed([{ status: 200, body: ROBOTS }]);
-    await Promise.all(Array.from({ length: 10 }, (_, i) => robots.forUrl(`https://example.com/${i}`)));
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) => robots.forUrl(`https://example.com/${i}`)),
+    );
     expect(calls).toHaveLength(1);
     clock.now = 24 * HOUR;
-    await Promise.all(Array.from({ length: 10 }, (_, i) => robots.forUrl(`https://example.com/${i}`)));
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) => robots.forUrl(`https://example.com/${i}`)),
+    );
     expect(calls).toHaveLength(2);
   });
 
@@ -506,7 +550,10 @@ describe("RobotsCache lifetime", () => {
     await robots.forUrl("https://a.example/x");
     expect(held()).toBeLessThanOrEqual(2);
     expect(calls).toEqual([
-      "https://a.example/robots.txt", "https://b.example/robots.txt", "https://c.example/robots.txt", "https://a.example/robots.txt",
+      "https://a.example/robots.txt",
+      "https://b.example/robots.txt",
+      "https://c.example/robots.txt",
+      "https://a.example/robots.txt",
     ]);
   });
 
@@ -517,6 +564,10 @@ describe("RobotsCache lifetime", () => {
     await robots.forUrl("https://a.example/y");
     await robots.forUrl("https://c.example/x");
     await robots.forUrl("https://a.example/z");
-    expect(calls).toEqual(["https://a.example/robots.txt", "https://b.example/robots.txt", "https://c.example/robots.txt"]);
+    expect(calls).toEqual([
+      "https://a.example/robots.txt",
+      "https://b.example/robots.txt",
+      "https://c.example/robots.txt",
+    ]);
   });
 });

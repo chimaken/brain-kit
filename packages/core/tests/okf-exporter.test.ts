@@ -1,21 +1,10 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
-import {
-  mkdirSync,
-  symlinkSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "fs";
+import { mkdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join } from "path";
 
-import {
-  checkOkfBundle,
-  exportOkfBundle,
-  OkfExportError,
-} from "../src/lib/okf-exporter";
+import { checkOkfBundle, exportOkfBundle, OkfExportError } from "../src/lib/okf-exporter";
 import { getMarkdownFiles } from "../src/lib/indexer";
 import { buildTaxonomy } from "../src/lib/taxonomy";
 import { makeTempBrain, runCli } from "./cli-harness";
@@ -25,11 +14,7 @@ afterAll(() => {
   for (const dir of fixtures) rmSync(dir, { recursive: true, force: true });
 });
 
-function document(
-  title: string,
-  body: string,
-  extra: string[] = []
-): string {
+function document(title: string, body: string, extra: string[] = []): string {
   return [
     "---",
     "type: note",
@@ -88,15 +73,17 @@ function fullFixture(): string {
         "aliases: [source, origin note]",
         "custom_key: retained",
         "deadline: 2026-09-10",
-      ]
+      ],
     ),
     "notes/plain.md": document("Plain Target", "## Details\n\nTarget body."),
-    "library/reference.md": document(
-      "Reference",
-      "Reference body.",
-      ["aliases: [field guide]", "resource: https://example.test/reference", "repo: example-org/reference"]
-    ),
-    "talks/_index.md": document("Talk Registry", "Registry body.", ["summary: A registry of sample talks."]),
+    "library/reference.md": document("Reference", "Reference body.", [
+      "aliases: [field guide]",
+      "resource: https://example.test/reference",
+      "repo: example-org/reference",
+    ]),
+    "talks/_index.md": document("Talk Registry", "Registry body.", [
+      "summary: A registry of sample talks.",
+    ]),
     "some-dir/status.md": document("Directory Status", "Status body."),
     "alpha/duplicate.md": document("Duplicate Alpha", "Alpha body."),
     "beta/duplicate.md": document("Duplicate Beta", "Beta body."),
@@ -117,26 +104,47 @@ describe("OKF exporter", () => {
   test("an exact file rule cannot authorize a directory visible to indexing", async () => {
     const root = makeBrain({ "notes/source.md": document("Source", "Nonempty source") });
     const custom = buildTaxonomy({ user: { exclude: { files: ["published"] } } });
-    await expect(exportOkfBundle({ root, taxonomy: custom, outDir: "published" })).rejects.toThrow("must be excluded from indexing");
-    expect(snapshotTree(root)).toEqual({ "notes/source.md": Buffer.from(document("Source", "Nonempty source")).toString("base64") });
+    await expect(exportOkfBundle({ root, taxonomy: custom, outDir: "published" })).rejects.toThrow(
+      "must be excluded from indexing",
+    );
+    expect(snapshotTree(root)).toEqual({
+      "notes/source.md": Buffer.from(document("Source", "Nonempty source")).toString("base64"),
+    });
   });
 
   test("preserves protected directories even with an exporter marker", async () => {
-    for (const outDir of [".git", ".agents", "scripts", "workspaces", ".brain-ui", "node_modules", ".git/nested"]) {
+    for (const outDir of [
+      ".git",
+      ".agents",
+      "scripts",
+      "workspaces",
+      ".brain-ui",
+      "node_modules",
+      ".git/nested",
+    ]) {
       const root = makeBrain({
         [`${outDir}/keep.txt`]: "valuable data",
         [`${outDir}/.brain-okf-export`]: "brain-kit OKF export\n",
       });
-      await expect(exportOkfBundle({ root, taxonomy: taxonomy(), outDir })).rejects.toThrow("protected");
+      await expect(exportOkfBundle({ root, taxonomy: taxonomy(), outDir })).rejects.toThrow(
+        "protected",
+      );
       expect(readFileSync(join(root, outDir, "keep.txt"), "utf8")).toBe("valuable data");
     }
   });
 
   test("preserves unowned output and refuses a symlinked ownership marker", async () => {
-    const root = makeBrain({ "okf-dist/keep.txt": "valuable data", "marker.txt": "brain-kit OKF export\n" });
-    await expect(exportOkfBundle({ root, taxonomy: taxonomy() })).rejects.toThrow("nonempty directory");
+    const root = makeBrain({
+      "okf-dist/keep.txt": "valuable data",
+      "marker.txt": "brain-kit OKF export\n",
+    });
+    await expect(exportOkfBundle({ root, taxonomy: taxonomy() })).rejects.toThrow(
+      "nonempty directory",
+    );
     symlinkSync(join(root, "marker.txt"), join(root, "okf-dist/.brain-okf-export"));
-    await expect(exportOkfBundle({ root, taxonomy: taxonomy() })).rejects.toThrow("nonempty directory");
+    await expect(exportOkfBundle({ root, taxonomy: taxonomy() })).rejects.toThrow(
+      "nonempty directory",
+    );
     expect(readFileSync(join(root, "okf-dist/keep.txt"), "utf8")).toBe("valuable data");
   });
 
@@ -155,7 +163,9 @@ describe("OKF exporter", () => {
       const root = makeBrain({ "notes/source.md": document("Source", "Nonempty source") });
       const custom = buildTaxonomy({ user: { exclude: { segments: ["published"] } } });
       await exportOkfBundle({ root, taxonomy: custom, outDir });
-      expect(readFileSync(join(root, outDir, "notes/source.md"), "utf8")).toContain("Nonempty source");
+      expect(readFileSync(join(root, outDir, "notes/source.md"), "utf8")).toContain(
+        "Nonempty source",
+      );
       expect(getMarkdownFiles(root, custom)).toEqual(["notes/source.md"]);
     });
   }
@@ -184,14 +194,17 @@ describe("OKF exporter", () => {
     const root = makeTempBrain();
     fixtures.push(root);
     const sourcePath = "notes/anchor-test.md";
-    const source = document("Anchor test", [
-      "## Section one",
-      "",
-      "Plain: [[#Section one]]",
-      "Labelled: [[#Section one|read this section]]",
-      "Trailing slash: [[#Section one/]]",
-      "Missing heading: [[#Missing heading]]",
-    ].join("\n"));
+    const source = document(
+      "Anchor test",
+      [
+        "## Section one",
+        "",
+        "Plain: [[#Section one]]",
+        "Labelled: [[#Section one|read this section]]",
+        "Trailing slash: [[#Section one/]]",
+        "Missing heading: [[#Missing heading]]",
+      ].join("\n"),
+    );
     writeFileSync(join(root, sourcePath), source);
     const before = snapshotTree(root);
     expect(before[sourcePath]).toBe(Buffer.from(source).toString("base64"));
@@ -203,9 +216,11 @@ describe("OKF exporter", () => {
     expect(output).toContain("Plain: [Section one](/notes/anchor-test.md#Section one)");
     expect(output).toContain("Labelled: [read this section](/notes/anchor-test.md#Section one)");
     expect(output).toContain("Trailing slash: [Section one/](/notes/anchor-test.md#Section one/)");
-    expect(output).toContain("Missing heading: [Missing heading](/notes/anchor-test.md#Missing heading)");
+    expect(output).toContain(
+      "Missing heading: [Missing heading](/notes/anchor-test.md#Missing heading)",
+    );
     const after = Object.fromEntries(
-      Object.entries(snapshotTree(root)).filter(([path]) => !path.startsWith("okf-dist/"))
+      Object.entries(snapshotTree(root)).filter(([path]) => !path.startsWith("okf-dist/")),
     );
     expect(after).toEqual(before);
   });
@@ -230,7 +245,9 @@ describe("OKF exporter", () => {
     expect(sourceRaw).toMatch(/^updated: 2026-02-03$/m);
     expect(sourceRaw).toMatch(/^deadline: 2026-09-10$/m);
 
-    const nativeResource = parseFrontmatter(readFileSync(join(root, "okf-dist/library/reference.md"), "utf-8"));
+    const nativeResource = parseFrontmatter(
+      readFileSync(join(root, "okf-dist/library/reference.md"), "utf-8"),
+    );
     expect(nativeResource.data.resource).toBe("https://example.test/reference");
   });
 
@@ -251,14 +268,17 @@ describe("OKF exporter", () => {
       GIT_AUTHOR_DATE: "2026-03-04 12:34:56 +0200",
       GIT_COMMITTER_DATE: "2026-03-04 12:34:56 +0200",
     };
-    const commit = Bun.spawnSync([
-      "git", "-C", root, "-c", "commit.gpgsign=false", "commit", "-qm", "Add fixture concept",
-    ], { env });
+    const commit = Bun.spawnSync(
+      ["git", "-C", root, "-c", "commit.gpgsign=false", "commit", "-qm", "Add fixture concept"],
+      { env },
+    );
     expect(new TextDecoder().decode(commit.stderr)).toBe("");
     expect(commit.exitCode).toBe(0);
 
     await exportOkfBundle({ root, taxonomy: taxonomy() });
-    const exported = parseFrontmatter(readFileSync(join(root, "okf-dist/notes/committed.md"), "utf-8"));
+    const exported = parseFrontmatter(
+      readFileSync(join(root, "okf-dist/notes/committed.md"), "utf-8"),
+    );
     expect(exported.data.timestamp).toBe("2026-03-04T12:34:56+02:00");
     expect(typeof exported.data.timestamp).toBe("string");
   });
@@ -279,9 +299,17 @@ describe("OKF exporter", () => {
     expect(notesIndex).not.toContain("Plain Target](plain.md) -");
     expect(report.indexFilesGenerated).toBeGreaterThan(1);
     expect(report.topLevelDirectories).toEqual([
-      "alpha", "assets", "beta", "library", "notes", "some-dir", "talks",
+      "alpha",
+      "assets",
+      "beta",
+      "library",
+      "notes",
+      "some-dir",
+      "talks",
     ]);
-    expect(readFileSync(join(root, "okf-dist/assets/map.png"))).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    expect(readFileSync(join(root, "okf-dist/assets/map.png"))).toEqual(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47]),
+    );
   });
 
   test("fails before wiping output when a source concept uses a reserved name", async () => {
@@ -320,10 +348,12 @@ describe("OKF exporter", () => {
     expect(report.filesExported).toBe(2);
     expect(report.assetsCopied).toBe(0);
     expect(report.topLevelDirectories).toEqual(["notes"]);
-    expect(readFileSync(join(root, "okf-dist/notes/source.md"), "utf-8")).not.toContain("/library/");
+    expect(readFileSync(join(root, "okf-dist/notes/source.md"), "utf-8")).not.toContain(
+      "/library/",
+    );
 
     await expect(
-      exportOkfBundle({ root, taxonomy: taxonomy(), outDir: "published-bundle" })
+      exportOkfBundle({ root, taxonomy: taxonomy(), outDir: "published-bundle" }),
     ).rejects.toThrow("must be excluded from indexing");
   });
 });
@@ -348,7 +378,11 @@ describe("OKF checker", () => {
     expect(errorReport.ok).toBe(false);
     // One conformance error per broken rule, so losing any one check turns this red.
     expect(errorReport.issues.map((issue) => `${issue.severity} ${issue.path}`).sort()).toEqual([
-      "error empty-type.md", "error index.md", "error index.md", "error log.md", "error missing-frontmatter.md",
+      "error empty-type.md",
+      "error index.md",
+      "error index.md",
+      "error log.md",
+      "error missing-frontmatter.md",
     ]);
     expect(errorReport.errors).toBe(5);
   });
@@ -359,7 +393,9 @@ describe("OKF checker", () => {
       "concept.md": `\uFEFF${document("Concept", "Body.")}`,
     });
     const messages = checkOkfBundle(root).issues.map((issue) => `${issue.path}: ${issue.message}`);
-    expect(messages).toContain("index.md: index.md must not have frontmatter (except root okf_version only)");
+    expect(messages).toContain(
+      "index.md: index.md must not have frontmatter (except root okf_version only)",
+    );
     expect(messages).not.toContain("concept.md: concept document is missing YAML frontmatter");
   });
 });

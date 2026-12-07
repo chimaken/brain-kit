@@ -12,7 +12,8 @@ import { join, resolve } from "path";
 const tempDir = tempDirs({ scope: "file" });
 
 const SKILLS = ["research-opportunity", "interview-scheduled"];
-const read = (skill: string) => readFileSync(join(import.meta.dir, "../skills", skill, "SKILL.md"), "utf-8");
+const read = (skill: string) =>
+  readFileSync(join(import.meta.dir, "../skills", skill, "SKILL.md"), "utf-8");
 
 describe.each(SKILLS)("%s", (skill) => {
   test("names career/opportunities only in the sentence about the default", () => {
@@ -70,7 +71,12 @@ describe("the documented lookup", () => {
 
   test("a null taxonomy directory falls back to the module's opportunitiesDir", async () => {
     const root = makeBrain({
-      modules: { "@schlessera/brain-module-jobs": { criteria: "criteria.md", opportunitiesDir: "work/pipeline" } },
+      modules: {
+        "@schlessera/brain-module-jobs": {
+          criteria: "criteria.md",
+          opportunitiesDir: "work/pipeline",
+        },
+      },
       taxonomy: { types: { opportunity: { dir: null } } },
     });
     const check = (await brain(root, "config", "check", "--json")) as {
@@ -79,7 +85,9 @@ describe("the documented lookup", () => {
     };
     expect(check.valid).toBe(true);
     expect(check.taxonomy.types.opportunity.dir).toBeNull();
-    const block = (await brain(root, "config", "get", "modules.@schlessera/brain-module-jobs")) as { opportunitiesDir?: string };
+    const block = (await brain(root, "config", "get", "modules.@schlessera/brain-module-jobs")) as {
+      opportunitiesDir?: string;
+    };
     expect(block.opportunitiesDir).toBe("work/pipeline");
   });
 

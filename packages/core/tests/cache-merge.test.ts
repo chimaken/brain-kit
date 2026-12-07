@@ -52,7 +52,11 @@ describe("the template's .gitattributes", () => {
     const merge = gitResult(root, "merge", "--no-edit", "other");
     expect(merge.code).toBe(0);
     const lines = readFileSync(join(root, CACHE), "utf8").split("\n").filter(Boolean).sort();
-    expect(lines).toEqual(['{"k":"a","v":"base"}', '{"k":"b","v":"from main"}', '{"k":"c","v":"from other"}']);
+    expect(lines).toEqual([
+      '{"k":"a","v":"base"}',
+      '{"k":"b","v":"from main"}',
+      '{"k":"c","v":"from other"}',
+    ]);
   });
 
   test("without the attribute the same merge conflicts", () => {
@@ -73,16 +77,23 @@ describe("the stats history (#581)", () => {
     git(root, "config", "user.email", "odysseus@example.test");
     git(root, "config", "commit.gpgsign", "false");
     if (attributes !== null) writeFileSync(join(root, ".gitattributes"), attributes);
-    const day = (date: string, at: string, documents: number) => JSON.stringify({ date, at, documents });
+    const day = (date: string, at: string, documents: number) =>
+      JSON.stringify({ date, at, documents });
     const base = day("2026-09-27", "2026-09-27T03:00:00Z", 10);
     writeFileSync(join(root, HISTORY), `${base}\n`);
     git(root, "add", "-A");
     git(root, "commit", "-qm", "base");
     git(root, "checkout", "-qb", "other");
-    writeFileSync(join(root, HISTORY), `${base}\n${day("2026-09-28", "2026-09-28T05:00:00Z", 12)}\n`);
+    writeFileSync(
+      join(root, HISTORY),
+      `${base}\n${day("2026-09-28", "2026-09-28T05:00:00Z", 12)}\n`,
+    );
     git(root, "commit", "-qam", "other clone recorded");
     git(root, "checkout", "-q", "main");
-    writeFileSync(join(root, HISTORY), `${base}\n${day("2026-09-28", "2026-09-28T03:00:00Z", 11)}\n`);
+    writeFileSync(
+      join(root, HISTORY),
+      `${base}\n${day("2026-09-28", "2026-09-28T03:00:00Z", 11)}\n`,
+    );
     git(root, "commit", "-qam", "this clone recorded");
     return root;
   }
@@ -95,7 +106,10 @@ describe("the stats history (#581)", () => {
     expect(text).not.toContain("<<<<<<<");
     expect(text.split("\n").filter(Boolean)).toHaveLength(3);
     const history = parseHistory(text);
-    expect(history.map((s) => [s.date, s.documents])).toEqual([["2026-09-27", 10], ["2026-09-28", 12]]);
+    expect(history.map((s) => [s.date, s.documents])).toEqual([
+      ["2026-09-27", 10],
+      ["2026-09-28", 12],
+    ]);
   });
 
   test("without the attribute the same merge conflicts", () => {
@@ -120,9 +134,13 @@ describe("brain doctor cache-merge", () => {
         if (repo) git(root, "init", "-q");
         const before = JSON.parse((await runCli(root, ["doctor", "--json"])).stdout) as DoctorOut;
         expect(cacheMerge(before)?.status).toBe("warn");
-        expect(cacheMerge(before)?.detail).toContain(".brain-cache/contexts.jsonl, .brain-cache/assets.jsonl and .stats-history.jsonl");
+        expect(cacheMerge(before)?.detail).toContain(
+          ".brain-cache/contexts.jsonl, .brain-cache/assets.jsonl and .stats-history.jsonl",
+        );
 
-        const fixed = JSON.parse((await runCli(root, ["doctor", "--fix", "--json"])).stdout) as DoctorOut;
+        const fixed = JSON.parse(
+          (await runCli(root, ["doctor", "--fix", "--json"])).stdout,
+        ) as DoctorOut;
         expect(fixed.fixesApplied).toContain("cache-merge");
         expect(cacheMerge(fixed)?.status).toBe("pass");
         const attributes = readFileSync(join(root, ".gitattributes"), "utf8");
@@ -145,14 +163,19 @@ describe("brain doctor cache-merge", () => {
       git(root, "init", "-q");
       const committed = readFileSync(TEMPLATE_ATTRIBUTES, "utf8");
       writeFileSync(join(root, ".gitattributes"), committed);
-      writeFileSync(join(root, ".git", "info", "attributes"), ".brain-cache/contexts.jsonl -merge\n");
+      writeFileSync(
+        join(root, ".git", "info", "attributes"),
+        ".brain-cache/contexts.jsonl -merge\n",
+      );
 
       const before = JSON.parse((await runCli(root, ["doctor", "--json"])).stdout) as DoctorOut;
       expect(cacheMerge(before)?.status).toBe("warn");
       expect(cacheMerge(before)?.detail).toContain("a rule local to this clone");
 
       for (let run = 0; run < 2; run++) {
-        const fixed = JSON.parse((await runCli(root, ["doctor", "--fix", "--json"])).stdout) as DoctorOut;
+        const fixed = JSON.parse(
+          (await runCli(root, ["doctor", "--fix", "--json"])).stdout,
+        ) as DoctorOut;
         expect(fixed.fixesApplied).not.toContain("cache-merge");
         expect(cacheMerge(fixed)?.detail).toContain("a rule local to this clone");
       }
@@ -167,17 +190,28 @@ describe("brain doctor cache-merge", () => {
     try {
       git(root, "init", "-q");
       const local = join(root, ".git", "local-attributes");
-      writeFileSync(local, ".brain-cache/contexts.jsonl merge=union\n.brain-cache/assets.jsonl merge=union\n.stats-history.jsonl merge=union\n");
+      writeFileSync(
+        local,
+        ".brain-cache/contexts.jsonl merge=union\n.brain-cache/assets.jsonl merge=union\n.stats-history.jsonl merge=union\n",
+      );
       git(root, "config", "core.attributesFile", local);
-      expect(git(root, "check-attr", "merge", "--", ".brain-cache/contexts.jsonl")).toContain("merge: union");
+      expect(git(root, "check-attr", "merge", "--", ".brain-cache/contexts.jsonl")).toContain(
+        "merge: union",
+      );
 
       const before = JSON.parse((await runCli(root, ["doctor", "--json"])).stdout) as DoctorOut;
       expect(cacheMerge(before)?.status).toBe("warn");
-      expect(cacheMerge(before)?.detail).toContain(".gitattributes gives .brain-cache/contexts.jsonl, .brain-cache/assets.jsonl and .stats-history.jsonl no merge=union");
+      expect(cacheMerge(before)?.detail).toContain(
+        ".gitattributes gives .brain-cache/contexts.jsonl, .brain-cache/assets.jsonl and .stats-history.jsonl no merge=union",
+      );
 
-      const fixed = JSON.parse((await runCli(root, ["doctor", "--fix", "--json"])).stdout) as DoctorOut;
+      const fixed = JSON.parse(
+        (await runCli(root, ["doctor", "--fix", "--json"])).stdout,
+      ) as DoctorOut;
       expect(cacheMerge(fixed)?.status).toBe("pass");
-      expect(readFileSync(join(root, ".gitattributes"), "utf8")).toContain(".brain-cache/contexts.jsonl merge=union");
+      expect(readFileSync(join(root, ".gitattributes"), "utf8")).toContain(
+        ".brain-cache/contexts.jsonl merge=union",
+      );
     } finally {
       cleanup(root);
     }

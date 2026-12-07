@@ -17,5 +17,7 @@ export const statusCapture: BrowserCommand<[string]> = async (ctx, name) => {
 };
 
 declare module "vitest/browser" {
-  interface BrowserCommands { statusCapture(name: string): Promise<void>; }
+  interface BrowserCommands {
+    statusCapture(name: string): Promise<void>;
+  }
 }

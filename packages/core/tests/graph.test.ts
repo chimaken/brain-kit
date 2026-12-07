@@ -9,7 +9,11 @@ import { getMeta, openDatabase, SCHEMA_VERSION, setMeta } from "../src/lib/db";
 import { indexAll } from "../src/lib/indexer";
 import { buildTaxonomy } from "../src/lib/taxonomy";
 import { runGraphPrecompute, runGraphPrecomputeIfChanged } from "../src/lib/graph/precompute";
-import { LAYOUT_ITERATIONS_COLD, LAYOUT_ITERATIONS_WARM, LAYOUT_NODE_CAP } from "../src/lib/graph/layout";
+import {
+  LAYOUT_ITERATIONS_COLD,
+  LAYOUT_ITERATIONS_WARM,
+  LAYOUT_NODE_CAP,
+} from "../src/lib/graph/layout";
 import { LOUVAIN_SEED, PAGERANK_DAMPING } from "../src/lib/graph/metrics";
 import { graphRootKey, resolveGraphRoot } from "../src/lib/graph/root";
 import { readGraphMeta } from "../src/queries";
@@ -87,7 +91,7 @@ const CORPUS: Record<string, string> = {
 
 async function indexCorpus(
   files: Record<string, string> = CORPUS,
-  options: { graph?: boolean } = {}
+  options: { graph?: boolean } = {},
 ): Promise<{ root: string; db: Database }> {
   const root = makeCorpus(files);
   const db = openDatabase(join(root, ".brain-index", "brain.db"));
@@ -128,7 +132,9 @@ describe("schema v8 migration", () => {
     const dbPath = join(root, ".brain-index", "brain.db");
 
     const first = openDatabase(dbPath);
-    first.run("INSERT INTO documents (path, title, type, created, updated, content, indexed_at) VALUES ('a.md','A','note','2026-01-01','2026-01-01','x','2026-01-01')");
+    first.run(
+      "INSERT INTO documents (path, title, type, created, updated, content, indexed_at) VALUES ('a.md','A','note','2026-01-01','2026-01-01','x','2026-01-01')",
+    );
     const docId = idFor(first, "a.md");
     first.run("INSERT INTO graph_metrics (document_id, component) VALUES (?, 0)", [docId]);
     first.close();
@@ -144,7 +150,9 @@ describe("schema v8 migration", () => {
     const dbPath = join(root, ".brain-index", "brain.db");
 
     const seed = openDatabase(dbPath);
-    seed.run("INSERT INTO documents (path, title, type, created, updated, content, indexed_at) VALUES ('a.md','A','note','2026-01-01','2026-01-01','x','2026-01-01')");
+    seed.run(
+      "INSERT INTO documents (path, title, type, created, updated, content, indexed_at) VALUES ('a.md','A','note','2026-01-01','2026-01-01','x','2026-01-01')",
+    );
     seed.run("DROP TABLE graph_metrics");
     seed.run("DROP TABLE graph_communities");
     seed.run("DROP TABLE graph_root_distances");
@@ -157,11 +165,11 @@ describe("schema v8 migration", () => {
       .prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'")
       .get() as { value: string };
     expect(version.value).toBe(String(SCHEMA_VERSION));
+    expect((migrated.prepare("SELECT COUNT(*) AS n FROM documents").get() as { n: number }).n).toBe(
+      1,
+    );
     expect(
-      (migrated.prepare("SELECT COUNT(*) AS n FROM documents").get() as { n: number }).n
-    ).toBe(1);
-    expect(
-      (migrated.prepare("SELECT COUNT(*) AS n FROM graph_metrics").get() as { n: number }).n
+      (migrated.prepare("SELECT COUNT(*) AS n FROM graph_metrics").get() as { n: number }).n,
     ).toBe(0);
     migrated.close();
   });
@@ -172,7 +180,8 @@ describe("precompute", () => {
     const root = makeCorpus(CORPUS);
     const db = openDatabase(join(root, ".brain-index", "brain.db"));
     const options = { root, taxonomy, quiet: true };
-    const inputHash = () => db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_input_hash'").get();
+    const inputHash = () =>
+      db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_input_hash'").get();
     try {
       await indexAll(db, options);
       const hash = inputHash();
@@ -190,7 +199,10 @@ describe("precompute", () => {
       expect(getGraphStats(db).reachable).toBe(2);
 
       const beforeEdit = inputHash();
-      writeFileSync(join(root, "notes/alpha.md"), md("Updated navigation title", "[[delta]]").replace("tags: [test]", "tags: [navigation]"));
+      writeFileSync(
+        join(root, "notes/alpha.md"),
+        md("Updated navigation title", "[[delta]]").replace("tags: [test]", "tags: [navigation]"),
+      );
       expect((await indexAll(db, options)).graphNodes).toBe(8);
       expect(inputHash()).not.toEqual(beforeEdit);
       expect((await indexAll(db, options)).graphNodes).toBe(0);
@@ -239,7 +251,10 @@ describe("precompute", () => {
     try {
       await indexAll(db, options);
       const layout = db.prepare("SELECT * FROM graph_layouts ORDER BY document_id").all();
-      writeFileSync(join(root, "notes/beta.md"), md("Beta", "Links to [[gamma]].\n\nOne more line of body."));
+      writeFileSync(
+        join(root, "notes/beta.md"),
+        md("Beta", "Links to [[gamma]].\n\nOne more line of body."),
+      );
       const stats = await indexAll(db, options);
       expect(stats.updated).toBe(1);
       expect(stats.graphNodes).toBe(0);
@@ -248,7 +263,9 @@ describe("precompute", () => {
       expect(meta.ok).toBe(true);
       expect(meta.ok && meta.value.stale).toBe(false);
       const computedAt = getMeta(db, "graph_computed_at")!;
-      const { newest } = db.prepare("SELECT MAX(indexed_at) AS newest FROM documents").get() as { newest: string };
+      const { newest } = db.prepare("SELECT MAX(indexed_at) AS newest FROM documents").get() as {
+        newest: string;
+      };
       expect(Date.parse(computedAt)).toBeGreaterThanOrEqual(Date.parse(newest));
     } finally {
       db.close();
@@ -264,7 +281,10 @@ describe("precompute", () => {
     const prepare = db.prepare;
     try {
       await indexAll(db, options);
-      writeFileSync(join(root, "notes/beta.md"), md("Beta", "Links to [[gamma]].\n\nOne more line of body."));
+      writeFileSync(
+        join(root, "notes/beta.md"),
+        md("Beta", "Links to [[gamma]].\n\nOne more line of body."),
+      );
       // The reuse decision reads the stored fingerprint right after hashing
       // the inputs. The rename lands exactly there, from another connection,
       // the way a concurrent index run would commit it.
@@ -277,7 +297,8 @@ describe("precompute", () => {
           const row = get(...params);
           if (!renamed && params[0] === "graph_input_hash") {
             renamed = true;
-            other.prepare("UPDATE documents SET title = ?, indexed_at = ? WHERE path = ?")
+            other
+              .prepare("UPDATE documents SET title = ?, indexed_at = ? WHERE path = ?")
               .run("Lonely renamed", new Date().toISOString(), "notes/lonely.md");
           }
           return row;
@@ -307,9 +328,15 @@ describe("precompute", () => {
       await indexAll(db, options);
       writeFileSync(join(root, "notes/lonely.md"), md("Lonely renamed", "No links at all."));
       expect((await indexAll(db, options)).graphNodes).toBe(8);
-      writeFileSync(join(root, "notes/lonely.md"), md("Lonely renamed", "No links at all.").replace("tags: [test]", "tags: [solitude]"));
+      writeFileSync(
+        join(root, "notes/lonely.md"),
+        md("Lonely renamed", "No links at all.").replace("tags: [test]", "tags: [solitude]"),
+      );
       expect((await indexAll(db, options)).graphNodes).toBe(8);
-      writeFileSync(join(root, "notes/lonely.md"), md("Lonely renamed", "Now links to [[alpha]].").replace("tags: [test]", "tags: [solitude]"));
+      writeFileSync(
+        join(root, "notes/lonely.md"),
+        md("Lonely renamed", "Now links to [[alpha]].").replace("tags: [test]", "tags: [solitude]"),
+      );
       expect((await indexAll(db, options)).graphNodes).toBe(8);
       expect((await indexAll(db, options)).graphNodes).toBe(0);
     } finally {
@@ -328,12 +355,19 @@ describe("precompute", () => {
       const resolved = resolveGraphRoot(db, { root, taxonomy });
       expect(resolved ? graphRootKey(resolved) : null).toBe(rootKey);
       const hash = createHash("sha256");
-      hash.update(JSON.stringify({
-        revision, root: resolved, anchors: taxonomy.dirAnchors,
-        damping: PAGERANK_DAMPING, seed: LOUVAIN_SEED,
-        direction: "out", cold: LAYOUT_ITERATIONS_COLD,
-        warm: LAYOUT_ITERATIONS_WARM, cap: LAYOUT_NODE_CAP,
-      }));
+      hash.update(
+        JSON.stringify({
+          revision,
+          root: resolved,
+          anchors: taxonomy.dirAnchors,
+          damping: PAGERANK_DAMPING,
+          seed: LOUVAIN_SEED,
+          direction: "out",
+          cold: LAYOUT_ITERATIONS_COLD,
+          warm: LAYOUT_ITERATIONS_WARM,
+          cap: LAYOUT_NODE_CAP,
+        }),
+      );
       for (const sql of [
         `SELECT ${columns} FROM documents WHERE asset_type = 'markdown' ORDER BY id`,
         "SELECT source_id, target, target_id FROM links ORDER BY source_id, target",
@@ -346,7 +380,11 @@ describe("precompute", () => {
     try {
       await indexAll(db, options);
       expect((await indexAll(db, options)).graphNodes).toBe(0);
-      setMeta(db, "graph_input_hash", fingerprint(1, "id, path, title, type, status, updated, content_hash, indexed_at"));
+      setMeta(
+        db,
+        "graph_input_hash",
+        fingerprint(1, "id, path, title, type, status, updated, content_hash, indexed_at"),
+      );
       expect((await indexAll(db, options)).graphNodes).toBe(8);
       // The same narrowed inputs under the old revision are not reused either.
       setMeta(db, "graph_input_hash", fingerprint(1, "id, path, title"));
@@ -360,15 +398,13 @@ describe("precompute", () => {
   test("indexAll rebuilds the graph tables", async () => {
     const { db } = await indexCorpus();
 
-    const metrics = db
-      .prepare("SELECT COUNT(*) AS n FROM graph_metrics")
-      .get() as { n: number };
+    const metrics = db.prepare("SELECT COUNT(*) AS n FROM graph_metrics").get() as { n: number };
     expect(metrics.n).toBe(8); // every markdown note; AGENTS.md is excluded
 
     const alpha = db
       .prepare(
         `SELECT in_degree AS inDegree, out_degree AS outDegree
-         FROM graph_metrics WHERE document_id = ?`
+         FROM graph_metrics WHERE document_id = ?`,
       )
       .get(idFor(db, "notes/alpha.md")) as { inDegree: number; outDegree: number };
     expect(alpha.outDegree).toBe(2); // beta, gamma
@@ -390,12 +426,17 @@ describe("precompute", () => {
   test("indexAll({ graph: false }) leaves the tables empty", async () => {
     const { db } = await indexCorpus(CORPUS, { graph: false });
 
-    for (const table of ["graph_metrics", "graph_communities", "graph_root_distances", "graph_layouts"]) {
+    for (const table of [
+      "graph_metrics",
+      "graph_communities",
+      "graph_root_distances",
+      "graph_layouts",
+    ]) {
       const rows = db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number };
       expect(rows.n).toBe(0);
     }
     expect(
-      db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_computed_at'").get()
+      db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_computed_at'").get(),
     ).toBeNull();
 
     db.close();
@@ -426,7 +467,7 @@ describe("precompute", () => {
            FROM graph_metrics m
            JOIN documents d ON d.id = m.document_id
            LEFT JOIN graph_layouts l ON l.document_id = m.document_id AND l.mode = 'clusters'
-           ORDER BY d.path`
+           ORDER BY d.path`,
         )
         .all();
 
@@ -456,9 +497,9 @@ describe("root resolution", () => {
   test("an excluded entry file becomes a virtual root seeding its targets at distance 1", async () => {
     const { db } = await indexCorpus();
 
-    const root = db
-      .prepare("SELECT value FROM index_metadata WHERE key = 'graph_root'")
-      .get() as { value: string };
+    const root = db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_root'").get() as {
+      value: string;
+    };
     expect(root.value).toBe("virtual:AGENTS.md");
 
     // No fake documents row for the entry file.
@@ -467,10 +508,10 @@ describe("root resolution", () => {
     const alphaId = idFor(db, "notes/alpha.md");
     const seeds = JSON.parse(
       (
-        db
-          .prepare("SELECT value FROM index_metadata WHERE key = 'graph_root_links'")
-          .get() as { value: string }
-      ).value
+        db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_root_links'").get() as {
+          value: string;
+        }
+      ).value,
     );
     expect(seeds).toEqual([alphaId]);
 
@@ -479,10 +520,10 @@ describe("root resolution", () => {
         db
           .prepare(
             `SELECT d.path AS path, r.distance AS distance, r.parent_id AS parentId
-             FROM graph_root_distances r JOIN documents d ON d.id = r.document_id`
+             FROM graph_root_distances r JOIN documents d ON d.id = r.document_id`,
           )
           .all() as { path: string; distance: number; parentId: number | null }[]
-      ).map((row) => [row.path, row])
+      ).map((row) => [row.path, row]),
     );
 
     expect(distances.get("notes/alpha.md")).toEqual({
@@ -513,7 +554,7 @@ describe("root resolution", () => {
       .prepare(
         `SELECT d.path AS path, r.distance AS distance
          FROM graph_root_distances r JOIN documents d ON d.id = r.document_id
-         ORDER BY r.distance, d.path`
+         ORDER BY r.distance, d.path`,
       )
       .all() as { path: string; distance: number }[];
     expect(rows).toEqual([
@@ -539,19 +580,19 @@ describe("root resolution", () => {
     });
 
     expect(
-      db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_root'").get()
+      db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_root'").get(),
     ).toBeNull();
     expect(
-      (db.prepare("SELECT COUNT(*) AS n FROM graph_root_distances").get() as { n: number }).n
+      (db.prepare("SELECT COUNT(*) AS n FROM graph_root_distances").get() as { n: number }).n,
     ).toBe(0);
     // Without a root, "unreachable" would otherwise be the entire corpus.
     expect(getMaintenanceFindings(db).unreachable).toEqual([]);
 
     // Named explicitly, the same file is honoured — the user said so.
     runGraphPrecompute(db, { root, taxonomy, rootOverride: "AGENTS.md" });
-    const named = db
-      .prepare("SELECT value FROM index_metadata WHERE key = 'graph_root'")
-      .get() as { value: string };
+    const named = db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_root'").get() as {
+      value: string;
+    };
     expect(named.value).toBe("virtual:AGENTS.md");
 
     db.close();
@@ -563,10 +604,10 @@ describe("root resolution", () => {
     const { db } = await indexCorpus(withoutEntry);
 
     expect(
-      db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_root'").get()
+      db.prepare("SELECT value FROM index_metadata WHERE key = 'graph_root'").get(),
     ).toBeNull();
     expect(
-      (db.prepare("SELECT COUNT(*) AS n FROM graph_root_distances").get() as { n: number }).n
+      (db.prepare("SELECT COUNT(*) AS n FROM graph_root_distances").get() as { n: number }).n,
     ).toBe(0);
 
     db.close();
@@ -631,15 +672,14 @@ describe("queries", () => {
     ]);
 
     const inbound = getEgoGraph(db, { center: "notes/alpha.md", depth: 1, direction: "in" });
-    expect(inbound.nodes.map((n) => n.path).sort()).toEqual([
-      "notes/alpha.md",
-      "notes/gamma.md",
-    ]);
+    expect(inbound.nodes.map((n) => n.path).sort()).toEqual(["notes/alpha.md", "notes/gamma.md"]);
 
     // Every edge in the result has both endpoints in it.
     expect(depth1.edges).toHaveLength(4);
     const ids = new Set(depth1.nodes.map((n) => n.id));
-    expect(depth1.edges.filter((edge) => !ids.has(edge.source) || !ids.has(edge.target))).toEqual([]);
+    expect(depth1.edges.filter((edge) => !ids.has(edge.source) || !ids.has(edge.target))).toEqual(
+      [],
+    );
 
     expect(getEgoGraph(db, { center: "does/not/exist.md" }).nodes).toEqual([]);
 
@@ -691,7 +731,10 @@ describe("queries", () => {
     const alphaCommunity = all.nodes.find((n) => n.path === "notes/alpha.md")!.community!;
     const single = getClusterGraph(db, { community: alphaCommunity });
     expect(single.nodes.map((n) => n.path).sort()).toEqual(
-      all.nodes.filter((n) => n.community === alphaCommunity).map((n) => n.path).sort()
+      all.nodes
+        .filter((n) => n.community === alphaCommunity)
+        .map((n) => n.path)
+        .sort(),
     );
     expect(single.nodes.map((n) => n.path)).toContain("notes/alpha.md");
     expect(single.nodes.filter((n) => n.community !== alphaCommunity)).toEqual([]);
@@ -719,7 +762,12 @@ describe("queries", () => {
     // A read-only connection never migrates, so ui-server and `brain graph
     // export` can both meet a database where these tables simply do not exist.
     const { root, db } = await indexCorpus(CORPUS, { graph: false });
-    for (const table of ["graph_metrics", "graph_communities", "graph_root_distances", "graph_layouts"]) {
+    for (const table of [
+      "graph_metrics",
+      "graph_communities",
+      "graph_root_distances",
+      "graph_layouts",
+    ]) {
       db.run(`DROP TABLE ${table}`);
     }
     db.close();

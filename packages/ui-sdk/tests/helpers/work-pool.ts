@@ -1,6 +1,16 @@
 /** Bun's pool held while worker stdio closes, and the descriptors still open on worker FIFOs (#2862, #2863). */
 import { availableParallelism, tmpdir } from "node:os";
-import { closeSync, constants, mkdtempSync, openSync, read, readdirSync, readlinkSync, rmSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  mkdtempSync,
+  openSync,
+  read,
+  readdirSync,
+  readlinkSync,
+  rmSync,
+  writeSync,
+} from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -15,10 +25,20 @@ export function holdWorkPool(dir: string) {
   const writer = openSync(plug, constants.O_RDWR);
   const reads = Array.from({ length: 8 * availableParallelism() + 16 }, () => {
     const fd = openSync(plug, constants.O_RDONLY);
-    return new Promise<void>(done => read(fd, Buffer.alloc(1), 0, 1, null, () => { closeSync(fd); done(); }));
+    return new Promise<void>((done) =>
+      read(fd, Buffer.alloc(1), 0, 1, null, () => {
+        closeSync(fd);
+        done();
+      }),
+    );
   });
   let released: Promise<void> | undefined;
-  return { release: () => released ??= (writeSync(writer, Buffer.alloc(reads.length)), Promise.all(reads).then(() => closeSync(writer))) };
+  return {
+    release: () =>
+      (released ??=
+        (writeSync(writer, Buffer.alloc(reads.length)),
+        Promise.all(reads).then(() => closeSync(writer)))),
+  };
 }
 
 /**
@@ -32,11 +52,18 @@ export function ownedWorkerFifos() {
   const fifos = join(dir, "brain-worker-pipes-");
   return {
     dir,
-    held: () => readdirSync("/proc/self/fd").flatMap(fd => {
-      try { const target = readlinkSync(`/proc/self/fd/${fd}`); return target.startsWith(fifos) ? [target] : []; } catch { return []; }
-    }),
+    held: () =>
+      readdirSync("/proc/self/fd").flatMap((fd) => {
+        try {
+          const target = readlinkSync(`/proc/self/fd/${fd}`);
+          return target.startsWith(fifos) ? [target] : [];
+        } catch {
+          return [];
+        }
+      }),
     restore: () => {
-      if (previous === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = previous;
+      if (previous === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = previous;
       rmSync(dir, { recursive: true, force: true });
     },
   };

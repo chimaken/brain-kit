@@ -15,10 +15,10 @@ import {
 describe("web-search config path", () => {
   test("mirrors the extension's own precedence", () => {
     expect(resolveWebSearchConfigPath({ PI_CODING_AGENT_DIR: "/x/agent" })).toBe(
-      "/x/agent/web-search.json"
+      "/x/agent/web-search.json",
     );
     expect(resolveWebSearchConfigPath({ XDG_CONFIG_HOME: "/x/cfg" })).toBe(
-      "/x/cfg/pi/web-search.json"
+      "/x/cfg/pi/web-search.json",
     );
     expect(resolveWebSearchConfigPath({ HOME: "/home/u" })).toBe("/home/u/.pi/web-search.json");
   });
@@ -78,30 +78,52 @@ describe("credential detection", () => {
   test("a credential command is not a credential: the host executor never runs one (#3686)", () => {
     expect(webSearchKeySource("!pass show perplexity", {})).toBe("command");
     expect(webSearchKeySource("  !op read x", {})).toBe("command");
-    expect(hasWebSearchCredential(perplexity, { perplexityApiKey: "!pass show perplexity" }, {}), "WEB_CREDENTIAL_COMMAND_UNUSABLE").toBe(false);
+    expect(
+      hasWebSearchCredential(perplexity, { perplexityApiKey: "!pass show perplexity" }, {}),
+      "WEB_CREDENTIAL_COMMAND_UNUSABLE",
+    ).toBe(false);
     // The catalog's own environment variable still counts.
-    expect(hasWebSearchCredential(perplexity, { perplexityApiKey: "!pass show perplexity" }, { PERPLEXITY_API_KEY: "k" })).toBe(true);
+    expect(
+      hasWebSearchCredential(
+        perplexity,
+        { perplexityApiKey: "!pass show perplexity" },
+        { PERPLEXITY_API_KEY: "k" },
+      ),
+    ).toBe(true);
   });
 
   test("an environment reference counts only when that variable is set", () => {
     expect(webSearchKeySource("$PERPLEXITY_API_KEY", { PERPLEXITY_API_KEY: "k" })).toBe("env");
     expect(webSearchKeySource("${PERPLEXITY_API_KEY}", {})).toBe("missing");
-    expect(hasWebSearchCredential(perplexity, { perplexityApiKey: "$ODYSSEUS_UNSET" }, {})).toBe(false);
+    expect(hasWebSearchCredential(perplexity, { perplexityApiKey: "$ODYSSEUS_UNSET" }, {})).toBe(
+      false,
+    );
     expect(webSearchKeySource("$!literal", {}), "an escaped literal").toBe("literal");
   });
 });
 
 describe("the host web tools' unavailable features (#3686)", () => {
   test("name every deferred workflow and excluded credential mode once", () => {
-    expect(WEB_TOOL_UNAVAILABLE_FEATURES.map((feature) => feature.id)).toEqual(
-      ["workflows", "answer-mode", "media", "github-clone", "commands", "browser-cookies", "credential-commands"]);
-    expect(WEB_TOOL_UNAVAILABLE_FEATURES.filter((feature) => feature.kind === "excluded").map((feature) => feature.id))
-      .toEqual(["browser-cookies", "credential-commands"]);
+    expect(WEB_TOOL_UNAVAILABLE_FEATURES.map((feature) => feature.id)).toEqual([
+      "workflows",
+      "answer-mode",
+      "media",
+      "github-clone",
+      "commands",
+      "browser-cookies",
+      "credential-commands",
+    ]);
+    expect(
+      WEB_TOOL_UNAVAILABLE_FEATURES.filter((feature) => feature.kind === "excluded").map(
+        (feature) => feature.id,
+      ),
+    ).toEqual(["browser-cookies", "credential-commands"]);
   });
 
   test("the brief lists each of them only when the session has the web tools", () => {
     const withTools = buildSystemPromptAppend({ webTools: true });
-    for (const feature of WEB_TOOL_UNAVAILABLE_FEATURES) expect(withTools, `WEB_BRIEF_NAMES_${feature.id}`).toContain(feature.label);
+    for (const feature of WEB_TOOL_UNAVAILABLE_FEATURES)
+      expect(withTools, `WEB_BRIEF_NAMES_${feature.id}`).toContain(feature.label);
     expect(withTools).toContain("Web tools run on the host.");
     expect(buildSystemPromptAppend({})).not.toContain("Web tools run on the host.");
   });
@@ -110,7 +132,7 @@ describe("the host web tools' unavailable features (#3686)", () => {
 describe("reading a config", () => {
   test("reads the chain, dropping ids outside the catalog", () => {
     expect(
-      readWebSearchRouting({ searchRouting: { providers: ["exa", "nope", "brave"] } })
+      readWebSearchRouting({ searchRouting: { providers: ["exa", "nope", "brave"] } }),
     ).toEqual(["exa", "brave"]);
     expect(readWebSearchRouting({})).toEqual([]);
     expect(readWebSearchRouting({ searchRouting: "nonsense" })).toEqual([]);
@@ -131,7 +153,7 @@ describe("the brief handed to the model", () => {
   test("lists the chain in order, marking what costs money", () => {
     const brief = webSearchBrief(
       { searchRouting: { providers: ["exa", "perplexity"] }, perplexityApiKey: "k" },
-      { toolName: "web_search", env: {} }
+      { toolName: "web_search", env: {} },
     );
     expect(brief.providers.map((p) => p.id)).toEqual(["exa", "perplexity"]);
     expect(brief.providers[0]!.paid).toBe(false);
@@ -143,7 +165,7 @@ describe("the brief handed to the model", () => {
     // model after a provider that always errors.
     const brief = webSearchBrief(
       { searchRouting: { providers: ["exa", "perplexity"] } },
-      { toolName: "web_search", env: {} }
+      { toolName: "web_search", env: {} },
     );
     expect(brief.providers.map((p) => p.id)).toEqual(["exa"]);
   });
@@ -151,7 +173,7 @@ describe("the brief handed to the model", () => {
   test("follows a single-provider override rather than the chain", () => {
     const brief = webSearchBrief(
       { provider: "brave", braveApiKey: "k", searchRouting: { providers: ["exa"] } },
-      { toolName: "web_search", env: {} }
+      { toolName: "web_search", env: {} },
     );
     expect(brief.providers.map((p) => p.id)).toEqual(["brave"]);
   });
@@ -167,7 +189,7 @@ describe("buildSystemPromptAppend — web search", () => {
     const prompt = buildSystemPromptAppend({
       webSearch: webSearchBrief(
         { searchRouting: { providers: ["exa", "perplexity"] }, perplexityApiKey: "k" },
-        { toolName: "web_search", env: {} }
+        { toolName: "web_search", env: {} },
       ),
     });
     expect(prompt).toContain("`exa` (free)");
@@ -183,7 +205,7 @@ describe("buildSystemPromptAppend — web search", () => {
     const prompt = buildSystemPromptAppend({
       webSearch: webSearchBrief(
         { searchRouting: { providers: ["exa"] } },
-        { toolName: "search_the_web", env: {} }
+        { toolName: "search_the_web", env: {} },
       ),
     });
     expect(prompt).toContain("`search_the_web`");

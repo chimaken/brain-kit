@@ -22,23 +22,36 @@ beforeAll(async () => {
 afterAll(() => cleanup(root));
 
 const listWarnings = async (client: Client) =>
-  ((await client.callTool({ name: "brain_list", arguments: {} })).structuredContent as { warnings: string[] }).warnings;
+  (
+    (await client.callTool({ name: "brain_list", arguments: {} })).structuredContent as {
+      warnings: string[];
+    }
+  ).warnings;
 
 test("brain_update resets the staleness cache, so the next read probes again", async () => {
   const client = new Client({ name: "mcp-staleness-reset-test", version: "1.0.0" });
   try {
-    await client.connect(new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }));
+    await client.connect(
+      new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(root) }),
+    );
     expect(await listWarnings(client)).toEqual([]);
 
     // Edited elsewhere: a targeted write leaves it unindexed, so it is stale.
     const future = new Date(Date.now() + 60 * 60 * 1000);
     utimesSync(join(root, "notes/loose-idea.md"), future, future);
-    const update = await client.callTool({ name: "brain_update", arguments: { path: "notes/quick-note-water.md", summary: "Fresh water at the spring" } });
+    const update = await client.callTool({
+      name: "brain_update",
+      arguments: { path: "notes/quick-note-water.md", summary: "Fresh water at the spring" },
+    });
     expect(update.isError).toBeFalsy();
 
     // At least the note edited elsewhere; the updated note itself can also count
     // when its write shares the index run's millisecond.
-    expect(await listWarnings(client)).toEqual([expect.stringMatching(/^index is stale \(\d+ file\(s\) newer than index\); run `brain index`$/)]);
+    expect(await listWarnings(client)).toEqual([
+      expect.stringMatching(
+        /^index is stale \(\d+ file\(s\) newer than index\); run `brain index`$/,
+      ),
+    ]);
   } finally {
     await client.close();
   }
@@ -55,7 +68,9 @@ async function connected(): Promise<{ brain: string; client: Client }> {
   fresh.push(brain);
   expect((await runCli(brain, ["index", "--json"])).code).toBe(0);
   const client = new Client({ name: "mcp-staleness-reset-test", version: "1.0.0" });
-  await client.connect(new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(brain) }));
+  await client.connect(
+    new StdioClientTransport({ command: "bun", args: [BRAIN_BIN, "mcp"], env: keylessEnv(brain) }),
+  );
   expect(await listWarnings(client)).toEqual([]);
   return { brain, client };
 }
@@ -66,9 +81,15 @@ test("a brain_update refused before it writes keeps the cached staleness answer 
     // Stale from here on, but the cache still holds the first read's answer.
     const future = new Date(Date.now() + 60 * 60 * 1000);
     utimesSync(join(brain, "notes/loose-idea.md"), future, future);
-    const update = await client.callTool({ name: "brain_update", arguments: { path: "notes/no-such-harbour.md", summary: "Never written" } });
+    const update = await client.callTool({
+      name: "brain_update",
+      arguments: { path: "notes/no-such-harbour.md", summary: "Never written" },
+    });
     expect(update.isError).toBe(true);
-    const archive = await client.callTool({ name: "brain_archive", arguments: { path: "notes/no-such-harbour.md" } });
+    const archive = await client.callTool({
+      name: "brain_archive",
+      arguments: { path: "notes/no-such-harbour.md" },
+    });
     expect(archive.isError).toBe(true);
     expect(await listWarnings(client)).toEqual([]);
   } finally {
@@ -86,9 +107,16 @@ test("a brain_update whose index run throws after the write still resets the cac
     } finally {
       db.close();
     }
-    const update = await client.callTool({ name: "brain_update", arguments: { path: "notes/quick-note-water.md", summary: "Fresh water at the spring" } });
+    const update = await client.callTool({
+      name: "brain_update",
+      arguments: { path: "notes/quick-note-water.md", summary: "Fresh water at the spring" },
+    });
     expect(update.isError).toBe(true);
-    expect(await listWarnings(client)).toEqual([expect.stringMatching(/^index is stale \(\d+ file\(s\) newer than index\); run `brain index`$/)]);
+    expect(await listWarnings(client)).toEqual([
+      expect.stringMatching(
+        /^index is stale \(\d+ file\(s\) newer than index\); run `brain index`$/,
+      ),
+    ]);
   } finally {
     await client.close();
   }
@@ -105,7 +133,11 @@ for (const [tool, args] of [
       utimesSync(join(brain, "notes/loose-idea.md"), future, future);
       const result = await client.callTool({ name: tool, arguments: args });
       expect(result.isError).toBeFalsy();
-      expect(await listWarnings(client)).toEqual([expect.stringMatching(/^index is stale \(\d+ file\(s\) newer than index\); run `brain index`$/)]);
+      expect(await listWarnings(client)).toEqual([
+        expect.stringMatching(
+          /^index is stale \(\d+ file\(s\) newer than index\); run `brain index`$/,
+        ),
+      ]);
     } finally {
       await client.close();
     }

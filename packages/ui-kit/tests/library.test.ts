@@ -15,7 +15,13 @@
 import { describe, expect, test } from "bun:test";
 import { join, resolve } from "path";
 
-import { knownIssues, library, libraryDomains, messDomains, shipRecords } from "../fixtures/library/index.js";
+import {
+  knownIssues,
+  library,
+  libraryDomains,
+  messDomains,
+  shipRecords,
+} from "../fixtures/library/index.js";
 import { crewEmbarked, crewLosses, shipsEmbarked } from "../fixtures/money.js";
 import { notes } from "../fixtures/notes.js";
 import { people } from "../fixtures/people.js";
@@ -42,10 +48,16 @@ const WIKILINK = /\[\[([^[\]\n]+?)\]\]/g;
 
 // Bare names resolve as the product's slug map does: title slug, then file
 // name, then full path, later passes winning (website/src/demo/corpus.ts).
-const titled = [...[...fixtureTitles].map(([path, title]) => ({ path, title })), ...library.map((d) => ({ path: d.path, title: d.title }))];
+const titled = [
+  ...[...fixtureTitles].map(([path, title]) => ({ path, title })),
+  ...library.map((d) => ({ path: d.path, title: d.title })),
+];
 const slugs = new Map<string, string>();
 const ambiguous = new Set<string>();
-for (const slugOf of [(r: { title: string }) => r.title.toLowerCase().replace(/[^a-z0-9]+/g, "-"), (r: { path: string }) => r.path.split("/").at(-1)!.replace(/\.md$/, "")]) {
+for (const slugOf of [
+  (r: { title: string }) => r.title.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+  (r: { path: string }) => r.path.split("/").at(-1)!.replace(/\.md$/, ""),
+]) {
   const seen = new Map<string, string>();
   for (const r of titled) {
     const slug = slugOf(r as never).toLowerCase();
@@ -94,13 +106,20 @@ test("every library module is deterministic", async () => {
   const names = [...new Bun.Glob("*.ts").scanSync({ cwd: LIBRARY_DIR })].sort();
   expect(names.length, "library source scan is nonempty").toBeGreaterThan(2);
   for (const name of names) {
-    const text = (await Bun.file(join(LIBRARY_DIR, name)).text()).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-    for (const banned of ["Date.now()", "new Date(", "Math.random(", "fetch("]) expect(text.includes(banned), `${name} contains ${banned}`).toBe(false);
+    const text = (await Bun.file(join(LIBRARY_DIR, name)).text())
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/^\s*\/\/.*$/gm, "");
+    for (const banned of ["Date.now()", "new Date(", "Math.random(", "fetch("])
+      expect(text.includes(banned), `${name} contains ${banned}`).toBe(false);
   }
 });
 
 test("the declared broken links are exactly the links that resolve to nothing", () => {
-  const actual = library.flatMap(edgesOf).filter(([, to]) => !allPaths.has(to)).map(key).sort();
+  const actual = library
+    .flatMap(edgesOf)
+    .filter(([, to]) => !allPaths.has(to))
+    .map(key)
+    .sort();
   expect(knownIssues.unresolved.length, "the mess declares broken links").toBeGreaterThan(0);
   expect(actual).toEqual(knownIssues.unresolved.map(key).sort());
 });
@@ -108,14 +127,26 @@ test("the declared broken links are exactly the links that resolve to nothing", 
 // Degree zero over links that resolve, as the graph's maintenance view counts
 // orphans: a record whose only link is broken has no edge, so it is one.
 test("the declared orphans are exactly the records with no resolved link in or out", () => {
-  const touched = new Set(library.flatMap((d) => edgesOf(d).flatMap(([from, to]) => (from === to || !allPaths.has(to) ? [] : [from, to]))));
-  const actual = library.filter((d) => !touched.has(d.path)).map((d) => d.path).sort();
+  const touched = new Set(
+    library.flatMap((d) =>
+      edgesOf(d).flatMap(([from, to]) => (from === to || !allPaths.has(to) ? [] : [from, to])),
+    ),
+  );
+  const actual = library
+    .filter((d) => !touched.has(d.path))
+    .map((d) => d.path)
+    .sort();
   expect(knownIssues.orphans.length, "the mess declares orphans").toBeGreaterThan(0);
   expect(actual).toEqual([...knownIssues.orphans].sort());
 });
 
 test("a bare-name wiki-link never names two records", () => {
-  const wrong = library.flatMap((d) => wikilinks(d.body).map((raw) => raw.split("|")[0].split("#")[0].trim()).filter((text) => !text.includes("/") && ambiguous.has(text.toLowerCase())).map((text) => `${d.path}: [[${text}]]`));
+  const wrong = library.flatMap((d) =>
+    wikilinks(d.body)
+      .map((raw) => raw.split("|")[0].split("#")[0].trim())
+      .filter((text) => !text.includes("/") && ambiguous.has(text.toLowerCase()))
+      .map((text) => `${d.path}: [[${text}]]`),
+  );
   expect(wrong).toEqual([]);
 });
 
@@ -125,12 +156,20 @@ for (const [name, domain] of Object.entries(libraryDomains)) {
     const docs = domain.documents;
 
     test("paths sit under the domain's prefixes and end in .md", () => {
-      const wrong = docs.filter((d) => !d.path.endsWith(".md") || !domain.prefixes.some((p) => d.path.startsWith(p)));
+      const wrong = docs.filter(
+        (d) => !d.path.endsWith(".md") || !domain.prefixes.some((p) => d.path.startsWith(p)),
+      );
       expect(wrong.map((d) => d.path)).toEqual([]);
     });
 
     test("dates are ISO, ordered, and never after the reference date", () => {
-      const wrong = docs.filter((d) => !ISO.test(d.created) || !ISO.test(d.updated) || d.created > d.updated || d.updated > REFERENCE_DATE);
+      const wrong = docs.filter(
+        (d) =>
+          !ISO.test(d.created) ||
+          !ISO.test(d.updated) ||
+          d.created > d.updated ||
+          d.updated > REFERENCE_DATE,
+      );
       expect(wrong.map((d) => `${d.path} ${d.created} ${d.updated}`)).toEqual([]);
     });
 
@@ -138,19 +177,35 @@ for (const [name, domain] of Object.entries(libraryDomains)) {
       const wrong = docs.flatMap((d) => {
         const day = dayOf(d.path);
         if (day === null) return [];
-        return day < 1 || day > DAYS_SINCE_TROY || daysSince(TROY_FELL) - daysSince(d.created) !== day ? [`${d.path} created ${d.created}`] : [];
+        return day < 1 ||
+          day > DAYS_SINCE_TROY ||
+          daysSince(TROY_FELL) - daysSince(d.created) !== day
+          ? [`${d.path} created ${d.created}`]
+          : [];
       });
       expect(wrong).toEqual([]);
     });
 
     if (mess) {
       test("a capture has a title and something written, and no heading for a title", () => {
-        const wrong = docs.filter((d) => !d.title.trim() || d.body.trim().length < 40 || /^#\s/.test(d.body.trim()));
+        const wrong = docs.filter(
+          (d) => !d.title.trim() || d.body.trim().length < 40 || /^#\s/.test(d.body.trim()),
+        );
         expect(wrong.map((d) => d.path)).toEqual([]);
       });
     } else {
       test("every record has a title, a summary, a status, tags and a real body", () => {
-        const wrong = docs.filter((d) => !d.title.trim() || !d.summary?.trim() || !d.type.trim() || !d.status?.trim() || !d.tags.length || d.tags.some((t) => !KEBAB.test(t)) || d.body.trim().length < 200 || /^#\s/.test(d.body.trim()));
+        const wrong = docs.filter(
+          (d) =>
+            !d.title.trim() ||
+            !d.summary?.trim() ||
+            !d.type.trim() ||
+            !d.status?.trim() ||
+            !d.tags.length ||
+            d.tags.some((t) => !KEBAB.test(t)) ||
+            d.body.trim().length < 200 ||
+            /^#\s/.test(d.body.trim()),
+        );
         expect(wrong.map((d) => d.path)).toEqual([]);
       });
 
@@ -158,23 +213,39 @@ for (const [name, domain] of Object.entries(libraryDomains)) {
         const wrong = docs.flatMap((d) => [
           ...(d.links.length ? [] : [`${d.path} has no links`]),
           ...d.links.filter((l) => !allPaths.has(l)).map((l) => `${d.path} -> ${l}`),
-          ...wikilinks(d.body).filter((raw) => !raw.includes("/") || !allPaths.has(target(raw)) || !d.links.includes(target(raw))).map((raw) => `${d.path} -> [[${raw}]]`),
+          ...wikilinks(d.body)
+            .filter(
+              (raw) =>
+                !raw.includes("/") || !allPaths.has(target(raw)) || !d.links.includes(target(raw)),
+            )
+            .map((raw) => `${d.path} -> [[${raw}]]`),
         ]);
         expect(wrong).toEqual([]);
       });
     }
 
     test("every person and place a record names exists", () => {
-      const wrong = docs.flatMap((d) => [...(d.people ?? []).filter((id) => !personIds.has(id)), ...(d.places ?? []).filter((id) => !placeIds.has(id))].map((id) => `${d.path} ${id}`));
+      const wrong = docs.flatMap((d) =>
+        [
+          ...(d.people ?? []).filter((id) => !personIds.has(id)),
+          ...(d.places ?? []).filter((id) => !placeIds.has(id)),
+        ].map((id) => `${d.path} ${id}`),
+      );
       expect(wrong).toEqual([]);
     });
 
     test("contact details use reserved identifiers only", () => {
       const wrong = docs.flatMap((d) => {
         const text = `${d.body} ${Object.values(d.fields ?? {}).join(" ")}`;
-        const phones = [...text.matchAll(/\b\d{3}-\d{4}\b/g)].map((m) => m[0]).filter((p) => !/^555-01\d\d$/.test(p));
-        const emails = [...text.matchAll(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g)].filter((m) => m[1] !== "example.com").map((m) => m[0]);
-        const hosts = [...text.matchAll(/https?:\/\/([^/\s)]+)/g)].filter((m) => m[1] !== "example.com" && !m[1].endsWith(".invalid")).map((m) => m[0]);
+        const phones = [...text.matchAll(/\b\d{3}-\d{4}\b/g)]
+          .map((m) => m[0])
+          .filter((p) => !/^555-01\d\d$/.test(p));
+        const emails = [...text.matchAll(/[\w.+-]+@([\w-]+(?:\.[\w-]+)+)/g)]
+          .filter((m) => m[1] !== "example.com")
+          .map((m) => m[0]);
+        const hosts = [...text.matchAll(/https?:\/\/([^/\s)]+)/g)]
+          .filter((m) => m[1] !== "example.com" && !m[1].endsWith(".invalid"))
+          .map((m) => m[0]);
         return [...phones, ...emails, ...hosts].map((x) => `${d.path} ${x}`);
       });
       expect(wrong).toEqual([]);
@@ -185,7 +256,9 @@ for (const [name, domain] of Object.entries(libraryDomains)) {
 describe("library: the crew ledger closes", () => {
   test("twelve ships, numbered once each, each with a record", () => {
     expect(shipRecords.length).toBe(shipsEmbarked);
-    expect(shipRecords.map((s) => s.ship).sort((a, b) => a - b)).toEqual(Array.from({ length: shipsEmbarked }, (_, i) => i + 1));
+    expect(shipRecords.map((s) => s.ship).sort((a, b) => a - b)).toEqual(
+      Array.from({ length: shipsEmbarked }, (_, i) => i + 1),
+    );
     expect(shipRecords.filter((s) => !libraryPaths.has(s.path)).map((s) => s.path)).toEqual([]);
   });
 
@@ -194,7 +267,15 @@ describe("library: the crew ledger closes", () => {
       const doc = library.find((d) => d.path === s.path)!;
       const lost = Object.values(s.lost).reduce((a, n) => a + n, 0);
       // The roster table: Day | Where | Lost | Aboard, oldest first.
-      const rows = doc.body.split("\n").filter((line) => /^\|\s*\d/.test(line)).map((line) => line.split("|").slice(1, -1).map((cell) => cell.trim()));
+      const rows = doc.body
+        .split("\n")
+        .filter((line) => /^\|\s*\d/.test(line))
+        .map((line) =>
+          line
+            .split("|")
+            .slice(1, -1)
+            .map((cell) => cell.trim()),
+        );
       const tableLost = rows.reduce((a, r) => a + (Number(r[2]) || 0), 0);
       const problems = [
         doc.fields?.ship !== s.ship && "fields.ship",
@@ -218,7 +299,10 @@ describe("library: the crew ledger closes", () => {
     const byPlace: Record<string, number> = {};
     for (const s of shipRecords) {
       for (const [place, n] of Object.entries(s.lost)) byPlace[place] = (byPlace[place] ?? 0) + n;
-      expect(Object.values(s.lost).reduce((a, n) => a + n, 0), `ship ${s.ship}`).toBe(s.embarked);
+      expect(
+        Object.values(s.lost).reduce((a, n) => a + n, 0),
+        `ship ${s.ship}`,
+      ).toBe(s.embarked);
     }
     expect(byPlace).toEqual(Object.fromEntries(crewLosses.map((l) => [l.place, l.lost])));
   });

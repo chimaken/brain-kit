@@ -18,12 +18,28 @@ function seededRoot(): string {
   const root = tempDir("jobs-open-lock-");
   const db = openDatabase(join(root, "jobs.db"));
   try {
-    ingestJobs(db, [
-      { source: "remoteok", source_id: "ithaca-1", title: "Ithaca navigator", company: "Ithaca Fleet" },
-      { source: "remotive", source_id: "ithaca-2", title: "Aeolus wind broker", company: "Aeolia Winds" },
-    ], false);
+    ingestJobs(
+      db,
+      [
+        {
+          source: "remoteok",
+          source_id: "ithaca-1",
+          title: "Ithaca navigator",
+          company: "Ithaca Fleet",
+        },
+        {
+          source: "remotive",
+          source_id: "ithaca-2",
+          title: "Aeolus wind broker",
+          company: "Aeolia Winds",
+        },
+      ],
+      false,
+    );
     db.exec("UPDATE jobs SET relevance_score = 80, review_status = 'queued'");
-  } finally { db.close(); }
+  } finally {
+    db.close();
+  }
   return root;
 }
 
@@ -45,7 +61,9 @@ test("reviewJobs reads the queue while another connection holds the write lock",
 test("a fresh database holds exactly one metadata row, the schema version", () => {
   const db = openDatabase(":memory:");
   handles.push(db);
-  expect(db.query("SELECT key FROM jobs_metadata ORDER BY key").all()).toEqual([{ key: "schema_version" }]);
+  expect(db.query("SELECT key FROM jobs_metadata ORDER BY key").all()).toEqual([
+    { key: "schema_version" },
+  ]);
 });
 
 test("an existing database keeps its previously seeded threshold rows untouched", () => {
@@ -53,7 +71,9 @@ test("an existing database keeps its previously seeded threshold rows untouched"
   const path = join(root, "jobs.db");
   openDatabase(path).close();
   const legacy = new Database(path, { readwrite: true });
-  legacy.exec("INSERT OR REPLACE INTO jobs_metadata (key, value) VALUES ('queue_threshold', '61'), ('dismiss_threshold', '34')");
+  legacy.exec(
+    "INSERT OR REPLACE INTO jobs_metadata (key, value) VALUES ('queue_threshold', '61'), ('dismiss_threshold', '34')",
+  );
   legacy.close();
   const before = new Database(path, { readonly: true });
   const rows = before.query("SELECT key, value FROM jobs_metadata ORDER BY key").all();

@@ -49,20 +49,33 @@ function detailPage(description: string): string {
 }
 
 function job(source: Source, url: string, extra: Partial<RawJob> = {}): RawJob {
-  return { source, source_id: url, title: "Platform Engineer", company: "Example Corp", url, source_url: url, ...extra };
+  return {
+    source,
+    source_id: url,
+    title: "Platform Engineer",
+    company: "Example Corp",
+    url,
+    source_url: url,
+    ...extra,
+  };
 }
 
 /**
  * The enricher, with `detailHosts` defaulting to the hosts the rows point at.
  * Tests about which hosts may be followed pass their own.
  */
-function enricherFor(http: Parameters<typeof createEnricher>[0], config?: Parameters<typeof createEnricher>[1]) {
+function enricherFor(
+  http: Parameters<typeof createEnricher>[0],
+  config?: Parameters<typeof createEnricher>[1],
+) {
   const enricher = createEnricher(http, config);
   const withHosts = (board: BoardEnrichment): BoardEnrichment => ({
     ...board,
     detailHosts:
       board.detailHosts ??
-      board.jobs.flatMap((row) => (row.source_url?.startsWith("http") ? [new URL(row.source_url).hostname] : [])),
+      board.jobs.flatMap((row) =>
+        row.source_url?.startsWith("http") ? [new URL(row.source_url).hostname] : [],
+      ),
   });
   return {
     enrich: (board: BoardEnrichment) => enricher.enrich(withHosts(board)),
@@ -100,7 +113,7 @@ describe("each board's stored rows carry the description its detail page has", (
     // stored no description at all; jobgether's API carries none either. Every
     // one but builtin (read off its own listing, below) has a detail capture.
     expect(captures.map((c): string => c.source).sort()).toEqual(
-      ["dice", "jobgether", "nodesk", "remotelyde", "simplyhired"].sort()
+      ["dice", "jobgether", "nodesk", "remotelyde", "simplyhired"].sort(),
     );
     for (const capture of captures) expect(capture.transport).toBe("http");
   });
@@ -108,9 +121,10 @@ describe("each board's stored rows carry the description its detail page has", (
   for (const capture of captures) {
     test(`${capture.source}: ${capture.fixture}`, async () => {
       const html = read("jsonld", capture.fixture);
-      const expected = jobsFromJsonLd(html, { source: capture.source, pageUrl: capture.url }).jobs.find(
-        (posting) => posting.description
-      )?.description;
+      const expected = jobsFromJsonLd(html, {
+        source: capture.source,
+        pageUrl: capture.url,
+      }).jobs.find((posting) => posting.description)?.description;
       expect(expected?.length).toBeGreaterThan(100);
 
       const http = stubHttp((url) => (url === capture.url ? html : new Error(`unexpected ${url}`)));
@@ -127,7 +141,9 @@ describe("each board's stored rows carry the description its detail page has", (
       const db = openDatabase(":memory:");
       try {
         ingestJobs(db, rows);
-        const stored = db.query("SELECT description_text FROM jobs").get() as { description_text: string };
+        const stored = db.query("SELECT description_text FROM jobs").get() as {
+          description_text: string;
+        };
         expect(stored.description_text.length).toBeGreaterThan(100);
         expect(stored.description_text).toContain(expected!.slice(0, 40));
       } finally {
@@ -142,7 +158,8 @@ describe("each board's stored rows carry the description its detail page has", (
     // structured data the extractor used to ignore.
     const window = new Window({ url: "https://builtin.com/jobs/remote" });
     window.document.body.innerHTML =
-      read("boards", "builtin", "rendered-card.html") + read("boards", "builtin", "listing-jsonld.html");
+      read("boards", "builtin", "rendered-card.html") +
+      read("boards", "builtin", "listing-jsonld.html");
     const globals = globalThis as unknown as { document: unknown };
     const saved = globals.document;
     globals.document = window.document;
@@ -161,7 +178,7 @@ describe("each board's stored rows carry the description its detail page has", (
   test("builtin: a malformed ItemList entry costs that entry, not the page", () => {
     const listing = read("boards", "builtin", "listing-jsonld.html").replace(
       '"itemListElement": [',
-      '"itemListElement": [null, 7, {"item": null},'
+      '"itemListElement": [null, 7, {"item": null},',
     );
     expect(listing).toContain("[null, 7,");
     const window = new Window({ url: "https://builtin.com/jobs/remote" });
@@ -186,7 +203,7 @@ describe("each board's stored rows carry the description its detail page has", (
     window.document.body.innerHTML =
       read("boards", "builtin", "rendered-card.html").replace(
         'href="/job/staff-software-engineer-assets/11309150"',
-        'href="/job/staff-software-engineer-assets/11309150/?utm_source=listing"'
+        'href="/job/staff-software-engineer-assets/11309150/?utm_source=listing"',
       ) + read("boards", "builtin", "listing-jsonld.html");
     const globals = globalThis as unknown as { document: unknown };
     const saved = globals.document;
@@ -211,9 +228,15 @@ describe("each board's stored rows carry the description its detail page has", (
 describe("rows that need no detail page are not fetched", () => {
   test("a row its listing described keeps that description and costs no request", async () => {
     const http = stubHttp(() => new Error("must not fetch"));
-    const rows = [job("remoteok", "https://remoteok.example/1", { description: "<p>From the feed.</p>" })];
+    const rows = [
+      job("remoteok", "https://remoteok.example/1", { description: "<p>From the feed.</p>" }),
+    ];
 
-    const stats = await enricherFor(http).enrich({ source: "remoteok", name: "RemoteOK", jobs: rows });
+    const stats = await enricherFor(http).enrich({
+      source: "remoteok",
+      name: "RemoteOK",
+      jobs: rows,
+    });
 
     expect(http.requests).toEqual([]);
     expect(stats).toMatchObject({ enriched: 0, failed: 0, truncated: 0 });
@@ -283,7 +306,9 @@ describe("rows that need no detail page are not fetched", () => {
     // second row would overwrite the feed's on the first.
     const http = stubHttp(() => detailPage("Detail replacement."));
     const rows = [
-      job("jobgether", "https://jobgether.example/offer/1", { description: "Original feed description." }),
+      job("jobgether", "https://jobgether.example/offer/1", {
+        description: "Original feed description.",
+      }),
       job("jobgether", "https://jobgether.example/offer/1"),
     ];
 
@@ -303,7 +328,10 @@ describe("rows that need no detail page are not fetched", () => {
 
   test("two rows for one posting cost one request and count once", async () => {
     const http = stubHttp(() => detailPage("Fetched once."));
-    const rows = [job("jobgether", "https://jobgether.example/offer/1"), job("jobgether", "https://jobgether.example/offer/1")];
+    const rows = [
+      job("jobgether", "https://jobgether.example/offer/1"),
+      job("jobgether", "https://jobgether.example/offer/1"),
+    ];
 
     const stats = await enricherFor(http, { maxDetailPages: 1 }).enrich({
       source: "jobgether",
@@ -345,7 +373,11 @@ describe("concurrency is bounded and configurable", () => {
     });
     const rows = Array.from({ length: 7 }, (_, i) => job("nodesk", `https://host${i}.example/job`));
 
-    const stats = await enricherFor(http, { concurrency }).enrich({ source: "nodesk", name: "NoDesk", jobs: rows });
+    const stats = await enricherFor(http, { concurrency }).enrich({
+      source: "nodesk",
+      name: "NoDesk",
+      jobs: rows,
+    });
     return { max, done: stats.enriched };
   }
 
@@ -385,7 +417,11 @@ describe("the per-run cap is reported when it truncates", () => {
     const http = stubHttp(() => detailPage("Fetched."));
     const rows = Array.from({ length: 5 }, (_, i) => job("dice", `https://dice.example/${i}`));
 
-    const stats = await enricherFor(http, { maxDetailPages: 2 }).enrich({ source: "dice", name: "Dice", jobs: rows });
+    const stats = await enricherFor(http, { maxDetailPages: 2 }).enrich({
+      source: "dice",
+      name: "Dice",
+      jobs: rows,
+    });
 
     expect(http.requests).toHaveLength(2);
     expect(stats).toMatchObject({ enriched: 2, failed: 0, truncated: 3 });
@@ -401,10 +437,17 @@ describe("the per-run cap is reported when it truncates", () => {
   test("the cap is one budget for the whole run, not one per board", async () => {
     const http = stubHttp(() => detailPage("Fetched."));
     const enricher = enricherFor(http, { maxDetailPages: 3 });
-    const rows = (source: Source) => [job(source, `https://${source}.example/1`), job(source, `https://${source}.example/2`)];
+    const rows = (source: Source) => [
+      job(source, `https://${source}.example/1`),
+      job(source, `https://${source}.example/2`),
+    ];
 
     const first = await enricher.enrich({ source: "dice", name: "Dice", jobs: rows("dice") });
-    const second = await enricher.enrich({ source: "nodesk", name: "NoDesk", jobs: rows("nodesk") });
+    const second = await enricher.enrich({
+      source: "nodesk",
+      name: "NoDesk",
+      jobs: rows("nodesk"),
+    });
 
     expect(first).toMatchObject({ enriched: 2, truncated: 0 });
     expect(second).toMatchObject({ enriched: 1, truncated: 1 });
@@ -456,7 +499,7 @@ describe("the description is stored as the page served it, stripped once", () =>
     // tag-shaped `<10ms …>` that the second strip deletes, with the words in
     // between — the keywords scoring reads.
     const http = stubHttp(() =>
-      detailPage("<p>latency &lt;10ms for distributed systems with throughput &gt;1000 req/s</p>")
+      detailPage("<p>latency &lt;10ms for distributed systems with throughput &gt;1000 req/s</p>"),
     );
     const rows = [job("dice", "https://dice.example/job/1")];
     await enricherFor(http).enrich({ source: "dice", name: "Dice", jobs: rows });
@@ -464,8 +507,12 @@ describe("the description is stored as the page served it, stripped once", () =>
     const db = openDatabase(":memory:");
     try {
       ingestJobs(db, rows);
-      const { description_text } = db.query("SELECT description_text FROM jobs").get() as { description_text: string };
-      expect(description_text).toContain("<10ms for distributed systems with throughput >1000 req/s");
+      const { description_text } = db.query("SELECT description_text FROM jobs").get() as {
+        description_text: string;
+      };
+      expect(description_text).toContain(
+        "<10ms for distributed systems with throughput >1000 req/s",
+      );
     } finally {
       db.close();
     }
@@ -499,7 +546,10 @@ describe("enrichment failures are counted, and lose nothing", () => {
     // `ScrapeClient.getPage` puts the whole response body in its error; a
     // board's 404 page is not something a run report should carry.
     const http = stubHttp(
-      () => new Error(`HTTP 404 from https://nodesk.example/x: <!doctype html><html>${"x".repeat(5000)}</html>`)
+      () =>
+        new Error(
+          `HTTP 404 from https://nodesk.example/x: <!doctype html><html>${"x".repeat(5000)}</html>`,
+        ),
     );
     const stats = await enricherFor(http).enrich({
       source: "nodesk",
@@ -524,14 +574,22 @@ describe("enrichment failures are counted, and lose nothing", () => {
       job("simplyhired", "https://simplyhired.example/good"),
     ];
 
-    const stats = await enricherFor(http).enrich({ source: "simplyhired", name: "SimplyHired", jobs: rows });
+    const stats = await enricherFor(http).enrich({
+      source: "simplyhired",
+      name: "SimplyHired",
+      jobs: rows,
+    });
 
     expect(stats).toMatchObject({ enriched: 1, failed: 2, truncated: 0 });
     expect(stats.errors).toHaveLength(1);
     expect(stats.errors[0]).toContain("SimplyHired");
     expect(stats.errors[0]).toContain("2 of 3 detail pages");
     expect(stats.errors[0]).toContain("HTTP 503");
-    expect(rows.map((row) => row.description ?? null)).toEqual([null, null, "The real description."]);
+    expect(rows.map((row) => row.description ?? null)).toEqual([
+      null,
+      null,
+      "The real description.",
+    ]);
     // The quoted cause is the error's first line, not the page it came with.
     expect(stats.errors[0]).toContain("no JobPosting description");
 
@@ -553,7 +611,11 @@ describe("enrichment failures are counted, and lose nothing", () => {
 describe("a stored row that gains a description is scored again", () => {
   const config = loadScoringConfig(import.meta.dir, "fixtures/criteria.md");
   const row = (extra: Partial<RawJob> = {}) =>
-    job("dice", "https://dice.example/job/1", { title: "Platform Engineer", location: "Remote", ...extra });
+    job("dice", "https://dice.example/job/1", {
+      title: "Platform Engineer",
+      location: "Remote",
+      ...extra,
+    });
   const described = { description: "Build distributed systems with consensus." };
   const state = (db: ReturnType<typeof openDatabase>) =>
     db.query("SELECT relevance_score, review_status, scored_at, reviewed_at FROM jobs").get() as {
@@ -649,7 +711,7 @@ describe("per-host pacing holds with enrichment on", () => {
               now += ms;
               resolve();
             },
-          })
+          }),
         ),
     };
     const http = new ScrapeClient({
@@ -703,10 +765,13 @@ describe("per-host pacing holds with enrichment on", () => {
 describe("runScrape reports enrichment per board", () => {
   async function run(mode: string) {
     const dir = tempDir("brain-enrich-report-");
-    const child = Bun.spawn(["bun", join(import.meta.dir, "helpers/enrich-runner.ts"), mode, join(dir, "jobs.db")], {
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const child = Bun.spawn(
+      ["bun", join(import.meta.dir, "helpers/enrich-runner.ts"), mode, join(dir, "jobs.db")],
+      {
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
     const [stdout, stderr, code] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),

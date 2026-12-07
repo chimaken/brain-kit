@@ -34,7 +34,10 @@ import ts from "typescript";
 import { GLOBAL_FLAGS } from "../src/cli/command-flags";
 import { WRITE_INTENT } from "../src/cli/write-intent";
 import { CORE_COMMANDS } from "../src/cli/commands/index";
-import { BOOLEAN_FLAGS as COMPUTE_BOOLEAN, VALUE_FLAGS as COMPUTE_VALUE } from "../src/cli/commands/compute";
+import {
+  BOOLEAN_FLAGS as COMPUTE_BOOLEAN,
+  VALUE_FLAGS as COMPUTE_VALUE,
+} from "../src/cli/commands/compute";
 import { OPTIONS as GEO_OPTIONS } from "../src/cli/commands/geo";
 import { ALLOWED as QUEUE_ALLOWED } from "../src/cli/commands/queue";
 import { ALLOWED as SCHEDULE_ALLOWED } from "../src/cli/commands/schedule";
@@ -61,15 +64,21 @@ const UNREAD = ["name", "path", "quiet"];
 
 /** The command word → the file under `cli/commands` its loader imports. */
 const COMMAND_FILES: Record<string, string> = Object.fromEntries(
-  [...readFileSync(join(CLI, "commands/index.ts"), "utf8").matchAll(/^ {2}(?:"([a-z-]+)"|([a-z-]+)): \{[\s\S]*?import\("\.\/([\w-]+)\.js"\)/gm)]
-    .map((m) => [m[1] ?? m[2]!, `${m[3]}.ts`]),
+  [
+    ...readFileSync(join(CLI, "commands/index.ts"), "utf8").matchAll(
+      /^ {2}(?:"([a-z-]+)"|([a-z-]+)): \{[\s\S]*?import\("\.\/([\w-]+)\.js"\)/gm,
+    ),
+  ].map((m) => [m[1] ?? m[2]!, `${m[3]}.ts`]),
 );
 
 const COMMANDS: Record<string, CoreCommand> = Object.fromEntries(
-  await Promise.all(Object.entries(CORE_COMMANDS).map(async ([word, entry]) => [word, await entry.load()] as const)),
+  await Promise.all(
+    Object.entries(CORE_COMMANDS).map(async ([word, entry]) => [word, await entry.load()] as const),
+  ),
 );
 
-const declared = (word: string) => new Set([...COMMANDS[word]!.flags.boolean, ...COMMANDS[word]!.flags.value]);
+const declared = (word: string) =>
+  new Set([...COMMANDS[word]!.flags.boolean, ...COMMANDS[word]!.flags.value]);
 const accepted = (word: string, flag: string) => GLOBAL.has(flag) || declared(word).has(flag);
 const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
 
@@ -94,10 +103,12 @@ function readsIn(source: string): Set<string> {
  * source text: everything from `  <word>: ` to the next row, comments dropped.
  */
 const INTENT_ROWS: Record<string, string> = Object.fromEntries(
-  [...(/export const WRITE_INTENT[^{]*\{([\s\S]*?)\n\};/.exec(readFileSync(join(CLI, "write-intent.ts"), "utf8"))![1]!
-    .replace(/^\s*\/\/.*$/gm, "")
-    .matchAll(/^ {2}"?([a-z-]+)"?: ([\s\S]*?)(?=^ {2}"?[a-z-]+"?: |(?![\s\S]))/gm))]
-    .map((m) => [m[1]!, m[2]!]),
+  [
+    .../export const WRITE_INTENT[^{]*\{([\s\S]*?)\n\};/
+      .exec(readFileSync(join(CLI, "write-intent.ts"), "utf8"))![1]!
+      .replace(/^\s*\/\/.*$/gm, "")
+      .matchAll(/^ {2}"?([a-z-]+)"?: ([\s\S]*?)(?=^ {2}"?[a-z-]+"?: |(?![\s\S]))/gm),
+  ].map((m) => [m[1]!, m[2]!]),
 );
 
 /** The commands the bin treats as writing in at least one form. */
@@ -146,7 +157,10 @@ describe("vocabulary", () => {
     for (const [word, command] of Object.entries(COMMANDS)) {
       for (const list of [command.flags.boolean, command.flags.value]) {
         expect({ word, list: [...list] }).toEqual({ word, list: sorted(list) });
-        expect({ word, global: list.filter((flag) => GLOBAL.has(flag)) }).toEqual({ word, global: [] });
+        expect({ word, global: list.filter((flag) => GLOBAL.has(flag)) }).toEqual({
+          word,
+          global: [],
+        });
       }
     }
   });
@@ -154,27 +168,47 @@ describe("vocabulary", () => {
   test("each command that uses parseArgs declares booleans parseArgs knows as booleans and value flags it knows as value flags", () => {
     for (const [word, command] of Object.entries(COMMANDS)) {
       if (word === "compute") continue; // its own parser, compared below
-      expect({ word, boolean: command.flags.boolean.filter((flag) => !BOOLEAN_FLAGS.has(flag)) }).toEqual({ word, boolean: [] });
-      expect({ word, value: command.flags.value.filter((flag) => !VALUE_FLAGS.has(flag)) }).toEqual({ word, value: [] });
+      expect({
+        word,
+        boolean: command.flags.boolean.filter((flag) => !BOOLEAN_FLAGS.has(flag)),
+      }).toEqual({ word, boolean: [] });
+      expect({ word, value: command.flags.value.filter((flag) => !VALUE_FLAGS.has(flag)) }).toEqual(
+        { word, value: [] },
+      );
     }
   });
 
   test("the declarations and the global flags cover the whole vocabulary except the unread flags", () => {
     const covered = new Set(GLOBAL);
-    for (const word of Object.keys(COMMANDS)) if (word !== "compute") for (const flag of declared(word)) covered.add(flag);
-    expect(sorted(covered)).toEqual(sorted([...BOOLEAN_FLAGS, ...VALUE_FLAGS].filter((flag) => !UNREAD.includes(flag))));
+    for (const word of Object.keys(COMMANDS))
+      if (word !== "compute") for (const flag of declared(word)) covered.add(flag);
+    expect(sorted(covered)).toEqual(
+      sorted([...BOOLEAN_FLAGS, ...VALUE_FLAGS].filter((flag) => !UNREAD.includes(flag))),
+    );
   });
 
   test("compute declares exactly its own parser's flags", () => {
-    expect(sorted(declared("compute"))).toEqual(sorted([...COMPUTE_BOOLEAN, ...COMPUTE_VALUE].filter((flag) => !GLOBAL.has(flag))));
-    expect(sorted(COMMANDS.compute!.flags.boolean)).toEqual(sorted([...COMPUTE_BOOLEAN].filter((flag) => !GLOBAL.has(flag))));
+    expect(sorted(declared("compute"))).toEqual(
+      sorted([...COMPUTE_BOOLEAN, ...COMPUTE_VALUE].filter((flag) => !GLOBAL.has(flag))),
+    );
+    expect(sorted(COMMANDS.compute!.flags.boolean)).toEqual(
+      sorted([...COMPUTE_BOOLEAN].filter((flag) => !GLOBAL.has(flag))),
+    );
     expect(sorted(COMMANDS.compute!.flags.value)).toEqual(sorted(COMPUTE_VALUE));
   });
 
   test("geo, schedule and queue declare exactly the union of their per-verb tables, less the global flags", () => {
     expect(sorted(declared("geo"))).toEqual(sorted(Object.values(GEO_OPTIONS).flat()));
-    expect(sorted(declared("schedule"))).toEqual(sorted(Object.values(SCHEDULE_ALLOWED).flat().filter((flag) => !GLOBAL.has(flag))));
-    expect(sorted(declared("queue"))).toEqual(sorted(QUEUE_ALLOWED.filter((flag) => !GLOBAL.has(flag))));
+    expect(sorted(declared("schedule"))).toEqual(
+      sorted(
+        Object.values(SCHEDULE_ALLOWED)
+          .flat()
+          .filter((flag) => !GLOBAL.has(flag)),
+      ),
+    );
+    expect(sorted(declared("queue"))).toEqual(
+      sorted(QUEUE_ALLOWED.filter((flag) => !GLOBAL.has(flag))),
+    );
   });
 });
 
@@ -197,7 +231,10 @@ describe("read check", () => {
   test("every flag a command's source reads is declared or global", () => {
     const undeclaredReads: Record<string, string[]> = {};
     for (const [word, file] of Object.entries(COMMAND_FILES)) {
-      const reads = new Set([...readsIn(readFileSync(join(CLI, "commands", file), "utf8")), ...binReads(word)]);
+      const reads = new Set([
+        ...readsIn(readFileSync(join(CLI, "commands", file), "utf8")),
+        ...binReads(word),
+      ]);
       const missing = sorted([...reads].filter((flag) => !accepted(word, flag)));
       if (missing.length) undeclaredReads[word] = missing;
     }
@@ -205,8 +242,11 @@ describe("read check", () => {
   });
 
   test("the scan sees reads of each kind", () => {
-    expect(readsIn(`flags.limit; flags["max-tokens"]; stringFlag(flags, "mode"); repeatedFlag(args, "tag"); args.includes("--dry-run")`))
-      .toEqual(new Set(["limit", "max-tokens", "mode", "tag", "dry-run"]));
+    expect(
+      readsIn(
+        `flags.limit; flags["max-tokens"]; stringFlag(flags, "mode"); repeatedFlag(args, "tag"); args.includes("--dry-run")`,
+      ),
+    ).toEqual(new Set(["limit", "max-tokens", "mode", "tag", "dry-run"]));
     expect(binReads("tags")).toEqual(new Set(["apply", "dry-run"]));
     expect(binReads("index")).toEqual(new Set(["embeddings", "on-commit", "forget-cache"]));
     expect(binReads("hygiene")).toEqual(new Set(["dry-run"]));
@@ -216,10 +256,30 @@ describe("read check", () => {
     expect(binReads("search")).toEqual(new Set());
     expect(binReads("geo")).toEqual(new Set());
     expect(sorted(Object.keys(INTENT_ROWS))).toEqual(sorted(WRITING_COMMANDS));
-    expect(sorted(WRITING_COMMANDS)).toEqual(sorted([
-      "accept-mtime", "add", "archive", "config", "doctor", "geo", "graph", "hygiene", "import", "index", "maintain", "process",
-      "registry", "render", "scratch", "setup", "skills", "storage", "sync", "tags",
-    ]));
+    expect(sorted(WRITING_COMMANDS)).toEqual(
+      sorted([
+        "accept-mtime",
+        "add",
+        "archive",
+        "config",
+        "doctor",
+        "geo",
+        "graph",
+        "hygiene",
+        "import",
+        "index",
+        "maintain",
+        "process",
+        "registry",
+        "render",
+        "scratch",
+        "setup",
+        "skills",
+        "storage",
+        "sync",
+        "tags",
+      ]),
+    );
   });
 });
 
@@ -235,7 +295,9 @@ const UNDOCUMENTED: Record<string, string[]> = {
 
 /** The `--flag` names in a text, before a bare `--` that ends the flags. */
 function flagsIn(text: string): string[] {
-  return [...text.split(/\s--(?:\s|$)/)[0]!.matchAll(/(?<![\w-])--([a-z][a-z0-9-]*)/g)].map((m) => m[1]!);
+  return [...text.split(/\s--(?:\s|$)/)[0]!.matchAll(/(?<![\w-])--([a-z][a-z0-9-]*)/g)].map(
+    (m) => m[1]!,
+  );
 }
 
 describe("help check", () => {
@@ -248,7 +310,11 @@ describe("help check", () => {
       // A help block that quotes another command (`brain index --compact`) names that command's flags.
       for (const m of help.matchAll(/`brain ([a-z-]+)([^`]*)`/g)) {
         if (m[1] === word || !Object.hasOwn(COMMANDS, m[1]!)) continue;
-        missing.push(...flagsIn(m[2]!).filter((flag) => !accepted(m[1]!, flag)).map((flag) => `${m[1]} --${flag}`));
+        missing.push(
+          ...flagsIn(m[2]!)
+            .filter((flag) => !accepted(m[1]!, flag))
+            .map((flag) => `${m[1]} --${flag}`),
+        );
         help = help.replace(m[0], "");
       }
       const named = new Set([...help.matchAll(/(?<![\w-])--([a-z][a-z0-9-]*)/g)].map((m) => m[1]!));
@@ -262,7 +328,12 @@ describe("help check", () => {
   });
 });
 
-interface Invocation { file: string; line: number; command: string; text: string }
+interface Invocation {
+  file: string;
+  line: number;
+  command: string;
+  text: string;
+}
 
 /** Every `brain <core command> …` invocation in fenced code and inline code of the Markdown under the template, the skills and docs. */
 async function documentedInvocations(): Promise<Invocation[]> {
@@ -275,24 +346,35 @@ async function documentedInvocations(): Promise<Invocation[]> {
       let pending = "";
       let start = 0;
       lines.forEach((line, index) => {
-        if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; pending = ""; return; }
+        if (/^\s*(```|~~~)/.test(line)) {
+          fenced = !fenced;
+          pending = "";
+          return;
+        }
         if (fenced) {
           if (!pending) start = index + 1;
           pending = pending ? `${pending} ${line.trimStart()}` : line;
-          if (/\\\s*$/.test(pending)) { pending = pending.replace(/\\\s*$/, ""); return; }
+          if (/\\\s*$/.test(pending)) {
+            pending = pending.replace(/\\\s*$/, "");
+            return;
+          }
           spans.push({ file, line: start, text: pending });
           pending = "";
         } else {
-          for (const m of line.matchAll(/(`+)([^`]+?)\1/g)) spans.push({ file, line: index + 1, text: m[2]! });
+          for (const m of line.matchAll(/(`+)([^`]+?)\1/g))
+            spans.push({ file, line: index + 1, text: m[2]! });
         }
       });
     }
   }
   const invocations: Invocation[] = [];
   for (const span of spans) {
-    for (const m of span.text.matchAll(/(?<![\w/.-])brain\s+([a-z][a-z-]*)((?:[ \t]+(?:"[^"]*"|'[^']*'|<[^>]*>|[^\s|;&()`<>]+))*)/g)) {
+    for (const m of span.text.matchAll(
+      /(?<![\w/.-])brain\s+([a-z][a-z-]*)((?:[ \t]+(?:"[^"]*"|'[^']*'|<[^>]*>|[^\s|;&()`<>]+))*)/g,
+    )) {
       // A module command is checked by its module, not here.
-      if (Object.hasOwn(COMMANDS, m[1]!)) invocations.push({ file: span.file, line: span.line, command: m[1]!, text: m[0] });
+      if (Object.hasOwn(COMMANDS, m[1]!))
+        invocations.push({ file: span.file, line: span.line, command: m[1]!, text: m[0] });
     }
   }
   return invocations;
@@ -306,11 +388,18 @@ describe("documentation check", () => {
     const invocations = await documentedInvocations();
     // The extractor finds the corpus, not nothing.
     expect(invocations.length).toBeGreaterThan(500);
-    expect(invocations.some((i) => i.command === "search" && flagsIn(i.text).includes("mode"))).toBe(true);
-    const ignored = (i: Invocation) => IGNORED_INVOCATIONS.some((x) => x.file === i.file && x.text === i.text);
+    expect(
+      invocations.some((i) => i.command === "search" && flagsIn(i.text).includes("mode")),
+    ).toBe(true);
+    const ignored = (i: Invocation) =>
+      IGNORED_INVOCATIONS.some((x) => x.file === i.file && x.text === i.text);
     const failures = invocations
       .filter((i) => !ignored(i))
-      .flatMap((i) => flagsIn(i.text).filter((flag) => !accepted(i.command, flag)).map((flag) => `${i.file}:${i.line} brain ${i.command} --${flag}`));
+      .flatMap((i) =>
+        flagsIn(i.text)
+          .filter((flag) => !accepted(i.command, flag))
+          .map((flag) => `${i.file}:${i.line} brain ${i.command} --${flag}`),
+      );
     expect(failures).toEqual([]);
   });
 });
@@ -326,27 +415,70 @@ describe("documentation check", () => {
  * rows: `SHELL_HOSTS` below parses them.
  */
 const HOST_ROWS: { command: string; flags: string[]; file: string }[] = [
-  { command: "module", flags: ["json", "stdin", "preview", "migrate", "revision", "action"], file: "packages/ui-server/src/brain/client.ts" },
-  { command: "search", flags: ["type", "tag", "limit", "mode"], file: "packages/ui-server/src/brain/client.ts" },
+  {
+    command: "module",
+    flags: ["json", "stdin", "preview", "migrate", "revision", "action"],
+    file: "packages/ui-server/src/brain/client.ts",
+  },
+  {
+    command: "search",
+    flags: ["type", "tag", "limit", "mode"],
+    file: "packages/ui-server/src/brain/client.ts",
+  },
   { command: "stats", flags: ["history"], file: "packages/ui-server/src/brain/client.ts" },
-  { command: "list", flags: ["type", "tag", "status", "relevance", "limit"], file: "packages/ui-server/src/brain/client.ts" },
+  {
+    command: "list",
+    flags: ["type", "tag", "status", "relevance", "limit"],
+    file: "packages/ui-server/src/brain/client.ts",
+  },
   { command: "hygiene", flags: ["json"], file: "packages/ui-server/src/brain/client.ts" },
   { command: "sync", flags: ["json"], file: "packages/ui-server/src/brain/client.ts" },
-  { command: "add", flags: ["type", "title", "tags"], file: "packages/ui-server/src/brain/client.ts" },
+  {
+    command: "add",
+    flags: ["type", "title", "tags"],
+    file: "packages/ui-server/src/brain/client.ts",
+  },
   { command: "index", flags: ["force", "json"], file: "packages/ui-server/src/brain/client.ts" },
   { command: "storage", flags: ["json"], file: "packages/ui-server/src/brain/client.ts" },
   { command: "config", flags: ["json"], file: "packages/ui-server/src/brain/client.ts" },
-  { command: "scratch", flags: ["pins-file", "json"], file: "packages/ui-server/src/brain/client.ts" },
+  {
+    command: "scratch",
+    flags: ["pins-file", "json"],
+    file: "packages/ui-server/src/brain/client.ts",
+  },
   { command: "module", flags: ["json"], file: "packages/ui-server/src/cron/module-discovery.ts" },
   { command: "sync", flags: ["human"], file: "packages/ui-server/src/routes/brain.ts" },
   {
     command: "hygiene",
-    flags: ["finding", "dry-run", "expect-fingerprint", "pattern", "to", "ignore-adjust", "handler", "input", "defer", "expect-preview", "reason", "until"],
+    flags: [
+      "finding",
+      "dry-run",
+      "expect-fingerprint",
+      "pattern",
+      "to",
+      "ignore-adjust",
+      "handler",
+      "input",
+      "defer",
+      "expect-preview",
+      "reason",
+      "until",
+    ],
     file: "packages/ui-server/src/inbox/hygiene-review.ts",
   },
   {
     command: "hygiene",
-    flags: ["journal", "expect-fingerprint", "expect-approval", "expect-premise", "ignore-adjust", "pattern", "to", "copy", "copy-sha256"],
+    flags: [
+      "journal",
+      "expect-fingerprint",
+      "expect-approval",
+      "expect-premise",
+      "ignore-adjust",
+      "pattern",
+      "to",
+      "copy",
+      "copy-sha256",
+    ],
     file: "packages/ui-server/src/inbox/media-effects.ts",
   },
 ];
@@ -361,7 +493,10 @@ const HOST_ROWS: { command: string; flags: string[]; file: string }[] = [
  */
 const SHELL_HOSTS: { file: string; commands: string[] }[] = [
   // `module` is the crontab comment emitted when `brain module list` is unavailable.
-  { file: "packages/ui-server/src/cron/emit.ts", commands: ["hygiene", "index", "maintain", "module", "sync", "validate"] },
+  {
+    file: "packages/ui-server/src/cron/emit.ts",
+    commands: ["hygiene", "index", "maintain", "module", "sync", "validate"],
+  },
 ];
 
 /** Flags a host passes that its command does not read, each filed. None today. */
@@ -372,22 +507,45 @@ describe("host check", () => {
     for (const row of HOST_ROWS) {
       const source = readFileSync(join(REPO, row.file), "utf8");
       for (const flag of row.flags) {
-        expect({ ...row, flag, present: new RegExp(`(?<![\\w-])--${flag}(?![\\w-])`).test(source) }).toEqual({ ...row, flag, present: true });
-        const excepted = HOST_EXCEPTIONS.some((x) => x.command === row.command && x.flag === flag && x.file === row.file);
-        expect({ ...row, flag, accepted: excepted || accepted(row.command, flag) }).toEqual({ ...row, flag, accepted: true });
+        expect({
+          ...row,
+          flag,
+          present: new RegExp(`(?<![\\w-])--${flag}(?![\\w-])`).test(source),
+        }).toEqual({ ...row, flag, present: true });
+        const excepted = HOST_EXCEPTIONS.some(
+          (x) => x.command === row.command && x.flag === flag && x.file === row.file,
+        );
+        expect({ ...row, flag, accepted: excepted || accepted(row.command, flag) }).toEqual({
+          ...row,
+          flag,
+          accepted: true,
+        });
       }
     }
   });
 
   test("every flag a host's shell line passes a core command is declared or global", () => {
     for (const host of SHELL_HOSTS) {
-      const source = readFileSync(join(REPO, host.file), "utf8").replace(/^\s*(\/\/|\*|\/\*\*).*$/gm, "");
+      const source = readFileSync(join(REPO, host.file), "utf8").replace(
+        /^\s*(\/\/|\*|\/\*\*).*$/gm,
+        "",
+      );
       const lines = [...source.matchAll(/(?<![\w/.-])brain ([a-z][a-z-]*)((?: +[^\s|&;>`'"$]+)*)/g)]
         .filter((m) => Object.hasOwn(COMMANDS, m[1]!))
         .map((m) => ({ command: m[1]!, flags: flagsIn(m[2]!) }));
-      expect({ file: host.file, commands: sorted(lines.map((l) => l.command)) }).toEqual({ file: host.file, commands: host.commands });
-      const undeclaredFlags = lines.flatMap((l) => l.flags.filter((flag) => !accepted(l.command, flag)).map((flag) => `brain ${l.command} --${flag}`));
-      expect({ file: host.file, undeclared: undeclaredFlags }).toEqual({ file: host.file, undeclared: [] });
+      expect({ file: host.file, commands: sorted(lines.map((l) => l.command)) }).toEqual({
+        file: host.file,
+        commands: host.commands,
+      });
+      const undeclaredFlags = lines.flatMap((l) =>
+        l.flags
+          .filter((flag) => !accepted(l.command, flag))
+          .map((flag) => `brain ${l.command} --${flag}`),
+      );
+      expect({ file: host.file, undeclared: undeclaredFlags }).toEqual({
+        file: host.file,
+        undeclared: [],
+      });
     }
   });
 });

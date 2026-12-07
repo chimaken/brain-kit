@@ -31,7 +31,11 @@ function tempDir(): string {
   return dir;
 }
 
-const CORRUPT = () => Object.assign(new Error("database disk image is malformed"), { name: "SQLiteError", code: "SQLITE_CORRUPT" });
+const CORRUPT = () =>
+  Object.assign(new Error("database disk image is malformed"), {
+    name: "SQLiteError",
+    code: "SQLITE_CORRUPT",
+  });
 
 /** Make `db.prepare` throw `error()` for every statement whose SQL matches. */
 function failPrepare(db: Database, match: RegExp, error: () => Error): void {
@@ -48,8 +52,10 @@ test("brain stats surfaces a corrupt table instead of leaving it out of the coun
   const db = openDatabase(":memory:");
   try {
     failPrepare(db, /^SELECT COUNT\(\*\) as count FROM "links"$/, CORRUPT);
-    await expect(collectStats(db, { root, dbPath: ":memory:", taxonomy: buildTaxonomy({}), config: null }), "TABLE_COUNT_CORRUPT_PROPAGATES")
-      .rejects.toThrow("database disk image is malformed");
+    await expect(
+      collectStats(db, { root, dbPath: ":memory:", taxonomy: buildTaxonomy({}), config: null }),
+      "TABLE_COUNT_CORRUPT_PROPAGATES",
+    ).rejects.toThrow("database disk image is malformed");
   } finally {
     db.close();
   }
@@ -64,12 +70,20 @@ test("corpus size is null when a file cannot be weighed, and skips one that vani
   const realStat = fs.statSync;
   let failing: { name: string; code: string } | null = null;
   const spy = spyOn(fs, "statSync").mockImplementation(((path: fs.PathLike, options?: unknown) => {
-    if (failing && String(path).endsWith(failing.name)) throw Object.assign(new Error(failing.code), { code: failing.code });
+    if (failing && String(path).endsWith(failing.name))
+      throw Object.assign(new Error(failing.code), { code: failing.code });
     return realStat(path, options as never);
   }) as typeof fs.statSync);
   restores.push(() => spy.mockRestore());
   const corpus = async () =>
-    (await collectStats(db, { root, dbPath: ":memory:", taxonomy: buildTaxonomy({}), config: null })).size.corpus;
+    (
+      await collectStats(db, {
+        root,
+        dbPath: ":memory:",
+        taxonomy: buildTaxonomy({}),
+        config: null,
+      })
+    ).size.corpus;
   try {
     expect(await corpus(), "BASELINE").toEqual({ bytes: 16, files: 2 });
     failing = { name: "troy.md", code: "ENOENT" };
@@ -90,12 +104,14 @@ test("db bytes are null when the write-ahead log cannot be weighed, and the main
   const realStat = fs.statSync;
   let walError: string | null = null;
   const spy = spyOn(fs, "statSync").mockImplementation(((path: fs.PathLike, options?: unknown) => {
-    if (walError && String(path) === `${dbPath}-wal`) throw Object.assign(new Error(walError), { code: walError });
+    if (walError && String(path) === `${dbPath}-wal`)
+      throw Object.assign(new Error(walError), { code: walError });
     return realStat(path, options as never);
   }) as typeof fs.statSync);
   restores.push(() => spy.mockRestore());
   const bytes = async () =>
-    (await collectStats(db, { root, dbPath, taxonomy: buildTaxonomy({}), config: null })).size.db.bytes;
+    (await collectStats(db, { root, dbPath, taxonomy: buildTaxonomy({}), config: null })).size.db
+      .bytes;
   try {
     walError = "ENOENT";
     expect(await bytes(), "NO_WAL_IS_MAIN_FILE").toBe(realStat(dbPath).size);

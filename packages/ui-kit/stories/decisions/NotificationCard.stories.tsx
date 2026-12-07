@@ -84,7 +84,9 @@ export const Acted = meta.story({
     await expect(args.actions?.[0].onClick).toHaveBeenCalledTimes(1);
     await expect(args.actions?.[1].onClick).not.toHaveBeenCalled();
     await userEvent.click(await canvas.findByText("Later"));
-    await expect(args.actions?.[1].onClick, "Later reaches its own callback").toHaveBeenCalledTimes(1);
+    await expect(args.actions?.[1].onClick, "Later reaches its own callback").toHaveBeenCalledTimes(
+      1,
+    );
     await expect(args.actions?.[0].onClick).toHaveBeenCalledTimes(1);
   },
 });
@@ -94,7 +96,11 @@ export const Acted = meta.story({
 export const Static = meta.story({
   args: { actions: rich.actions },
   play: async ({ canvas, canvasElement }) => {
-    for (const action of rich.actions) await expect(canvas.queryByText(action.label), `${action.label} is still drawn`).toBeVisible();
+    for (const action of rich.actions)
+      await expect(
+        canvas.queryByText(action.label),
+        `${action.label} is still drawn`,
+      ).toBeVisible();
     await expect(canvas.queryByRole("button")).toBeNull();
     await expect(canvasElement.querySelector("[tabindex]")).toBeNull();
   },

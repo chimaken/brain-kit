@@ -8,7 +8,9 @@ const { ALL_SOURCES } = await import(pathToFileURL(`${source}/types.ts`).href);
 const { getAdapter } = await import(pathToFileURL(`${source}/scrape.ts`).href);
 for (const board of ALL_SOURCES) {
   Object.getPrototypeOf(getAdapter(board)).scrapePages = async () => ({
-    items: [], errors: [], status: "empty",
+    items: [],
+    errors: [],
+    status: "empty",
   });
 }
 const fetchSpy = spyOn(globalThis, "fetch").mockImplementation((() => {

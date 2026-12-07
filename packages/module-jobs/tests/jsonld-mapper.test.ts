@@ -56,7 +56,10 @@ describe("the script tag itself", () => {
     ["remotelyde-detail.html", '<script id="job-posting-jsonld" type="application/ld+json">'],
     ["nodesk-detail.html", "<script type=application/ld+json>"],
     ["simplyhired-detail.html", '<script type="application/ld+json" data-next-head="">'],
-    ["dice-detail.html", '<script type="application/ld+json" data-testid="jobDetailStructuredData" id="jobDetailStructuredData">'],
+    [
+      "dice-detail.html",
+      '<script type="application/ld+json" data-testid="jobDetailStructuredData" id="jobDetailStructuredData">',
+    ],
   ];
 
   for (const [file, opener] of withAttributes) {
@@ -85,7 +88,7 @@ describe("a bare JobPosting node", () => {
     expect(job.company).toBe("Grafana Labs");
     expect(job.source_id).toBe("718323");
     expect(job.url).toBe(
-      "https://www.remotely.de/job/grafana-labs-senior-backend-engineer-databases-analytics-germany-remote"
+      "https://www.remotely.de/job/grafana-labs-senior-backend-engineer-databases-analytics-germany-remote",
     );
     // No `jobLocation` at all: where applicants may be is the only geography
     // this posting states.
@@ -162,7 +165,9 @@ describe("an @graph whose ItemList has no @type", () => {
     expect(result.errors).toEqual([]);
     expect(result.references).toHaveLength(3);
     expect(result.references[0].title).toBe("Staff Software Engineer, Assets");
-    expect(result.references[0].url).toBe("https://builtin.com/job/staff-software-engineer-assets/11309150");
+    expect(result.references[0].url).toBe(
+      "https://builtin.com/job/staff-software-engineer-assets/11309150",
+    );
     for (const reference of result.references) {
       expect(reference.description!.length).toBeGreaterThan(50);
     }
@@ -198,7 +203,7 @@ describe("a top-level array of nodes", () => {
    * capture's; only the wrapper is this test's.
    */
   const arrayOfTheSameNodes = `<script type="application/ld+json">${JSON.stringify(
-    extractJsonLd(fixture("jsonld", "remotelyde-detail.html")).documents
+    extractJsonLd(fixture("jsonld", "remotelyde-detail.html")).documents,
   )}</script>`;
 
   test("maps the same job the two sibling tags do", () => {
@@ -250,7 +255,8 @@ describe("baseSalary", () => {
     // ASSEMBLED: NoDesk's own QuantitativeValue with the unit changed. No
     // board observed on 2026-09-22 quoted a monthly rate; the figures are the
     // capture's and only `unitText` is this test's.
-    const posting = extractJsonLd(fixture("jsonld", "nodesk-detail.html")).documents[0] as JsonLdNode;
+    const posting = extractJsonLd(fixture("jsonld", "nodesk-detail.html"))
+      .documents[0] as JsonLdNode;
     const salary = posting.baseSalary as JsonLdNode;
     const monthly = {
       baseSalary: {
@@ -278,12 +284,12 @@ describe("baseSalary", () => {
     expect(mapBaseSalary({ baseSalary: "" }).min).toBeUndefined();
     expect(mapBaseSalary({ baseSalary: "" }).raw).toBeUndefined();
     expect(
-      mapBaseSalary({ baseSalary: { "@type": "MonetaryAmount", currency: "EUR", value: "" } }).raw
+      mapBaseSalary({ baseSalary: { "@type": "MonetaryAmount", currency: "EUR", value: "" } }).raw,
     ).toBeUndefined();
     expect(
       mapBaseSalary({
         baseSalary: { value: { "@type": "QuantitativeValue", minValue: 0, maxValue: 0 } },
-      }).min
+      }).min,
     ).toBeUndefined();
   });
 
@@ -292,11 +298,13 @@ describe("baseSalary", () => {
     // the mapper this replaces read it from there.
     const nested = mapBaseSalary(
       { baseSalary: { value: { minValue: 100000, maxValue: 120000, currency: "USD" } } },
-      "EUR"
+      "EUR",
     );
     expect(nested.currency).toBe("USD");
     // With neither, the board's own default still applies.
-    expect(mapBaseSalary({ baseSalary: { value: { minValue: 60000 } } }, "EUR").currency).toBe("EUR");
+    expect(mapBaseSalary({ baseSalary: { value: { minValue: 60000 } } }, "EUR").currency).toBe(
+      "EUR",
+    );
   });
 });
 
@@ -304,9 +312,24 @@ describe("the source id", () => {
   test("comes from the identifier's value, never from its label", () => {
     // Dice's label is the COMPANY. Two postings by one employer would collapse
     // into one stored row if the label were read as the id.
-    const first = { "@type": "JobPosting", title: "A", identifier: { "@type": "PropertyValue", name: "FishEye Software", value: "uuid-1" }, url: "https://example.test/1" };
-    const second = { ...first, title: "B", identifier: { "@type": "PropertyValue", name: "FishEye Software", value: "uuid-2" }, url: "https://example.test/2" };
-    const listed = { "@type": "JobPosting", title: "C", identifier: [{ "@type": "PropertyValue", name: "FishEye Software", value: "uuid-3" }], url: "https://example.test/3" };
+    const first = {
+      "@type": "JobPosting",
+      title: "A",
+      identifier: { "@type": "PropertyValue", name: "FishEye Software", value: "uuid-1" },
+      url: "https://example.test/1",
+    };
+    const second = {
+      ...first,
+      title: "B",
+      identifier: { "@type": "PropertyValue", name: "FishEye Software", value: "uuid-2" },
+      url: "https://example.test/2",
+    };
+    const listed = {
+      "@type": "JobPosting",
+      title: "C",
+      identifier: [{ "@type": "PropertyValue", name: "FishEye Software", value: "uuid-3" }],
+      url: "https://example.test/3",
+    };
 
     const html = `<script type="application/ld+json">${JSON.stringify([first, second, listed])}</script>`;
     const result = jobsFromJsonLd(html, { source: "dice" });
@@ -321,7 +344,7 @@ describe("the source id", () => {
         title: "Customer Support Representative",
         hiringOrganization: { name: "CO2Lift" },
       })}</script>`,
-      { source: "remotelyde" }
+      { source: "remotelyde" },
     ).jobs[0];
 
     expect(job.source_id).toBe("CO2Lift-Customer Support Representative");
@@ -335,7 +358,7 @@ describe("the source id", () => {
         identifier: { "@type": "PropertyValue", name: "FishEye Software" },
         url: "https://example.test/1",
       })}</script>`,
-      { source: "dice" }
+      { source: "dice" },
     ).jobs[0];
 
     expect(job.source_id).toBe("https://example.test/1");
@@ -371,7 +394,7 @@ describe("the publication date", () => {
     const html = fixture("jsonld", "jobgether-offer.html");
     // What the board serves, verbatim.
     expect(html).toContain(
-      '"datePosted":"Tue Sep 22 2026 06:31:26 GMT+0000 (Coordinated Universal Time)"'
+      '"datePosted":"Tue Sep 22 2026 06:31:26 GMT+0000 (Coordinated Universal Time)"',
     );
 
     const job = onlyJob("jobgether-offer.html", "jobgether");
@@ -454,7 +477,7 @@ describe("malformed JSON", () => {
         // drift into disagreeing about what a stub is allowed to do.
         throw new Error(
           `StubClient.get(${url}) \u2014 these tests answer from a fixture and must never ` +
-            `reach the network. Add the read path you need to StubClient instead.`
+            `reach the network. Add the read path you need to StubClient instead.`,
         );
       }
     }

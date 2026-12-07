@@ -36,14 +36,26 @@ describe("claudeImports ignores @ inside code", () => {
     ["an unmatched backtick, which is literal", "a ` then @b.md", ["b.md"]],
     ["a backtick fence", "```\n@a.md\n```\n@b.md", ["b.md"]],
     ["a tilde fence", "~~~md\n@a.md\n~~~\n@b.md", ["b.md"]],
-    ["a fence closed only by a run at least as long", "````\n@a.md\n```\n@c.md\n````\n@b.md", ["b.md"]],
+    [
+      "a fence closed only by a run at least as long",
+      "````\n@a.md\n```\n@c.md\n````\n@b.md",
+      ["b.md"],
+    ],
     ["a fence closed only by the same character", "~~~\n@a.md\n```\n@c.md\n~~~\n@b.md", ["b.md"]],
     ["an unclosed fence, which runs to the end", "@b.md\n```\n@a.md\n", ["b.md"]],
-    ["a backtick run whose info string holds a backtick, which is not a fence", "```a`b\n@b.md", ["b.md"]],
+    [
+      "a backtick run whose info string holds a backtick, which is not a fence",
+      "```a`b\n@b.md",
+      ["b.md"],
+    ],
     ["a fence indented four spaces, which is not a fence", "    ```\n@b.md", ["b.md"]],
     // #462: code is whatever the GFM parse says it is, containers included.
     ["a fence inside a blockquote", "> ~~~\n> @a.md\n> ~~~\n\n@b.md", ["b.md"]],
-    ["a fence inside a list item, indented past three spaces", "- item\n\n    ~~~\n    @a.md\n    ~~~\n\n@b.md", ["b.md"]],
+    [
+      "a fence inside a list item, indented past three spaces",
+      "- item\n\n    ~~~\n    @a.md\n    ~~~\n\n@b.md",
+      ["b.md"],
+    ],
     ["an indented code block", "Prose.\n\n    @a.md\n\n@b.md", ["b.md"]],
     ["a one-line triple-backtick span, then an import", "``` @a.md ```\n\n@b.md", ["b.md"]],
   ];
@@ -104,7 +116,11 @@ describe("measureInstructions", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "SKILL.md"), "---\nname: broken\n---\n\nNo description.\n");
     const m = measureInstructions(root, []);
-    expect(m.problems).toContainEqual(expect.stringMatching(/broken.*missing name or description|missing name or description.*broken/));
+    expect(m.problems).toContainEqual(
+      expect.stringMatching(
+        /broken.*missing name or description|missing name or description.*broken/,
+      ),
+    );
     expect(names(root)).not.toContain("skill broken");
   });
 });

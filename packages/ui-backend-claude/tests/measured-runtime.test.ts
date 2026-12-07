@@ -31,18 +31,23 @@ function backendSdkEntry(): string {
 
 function installed(): { agentSdk: string; claudeCode: string } {
   const dir = dirname(backendSdkEntry());
-  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { name: string; version: string };
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
+    name: string;
+    version: string;
+  };
   if (pkg.name !== "@anthropic-ai/claude-agent-sdk") {
     throw new Error(`resolved ${pkg.name} beside the SDK entry, not the SDK`);
   }
-  const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as { version: string };
+  const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")) as {
+    version: string;
+  };
   return { agentSdk: pkg.version, claudeCode: manifest.version };
 }
 
 /** The mismatches between a constant and what is installed. */
 function runtimeDrift(
   measured: { agentSdk: string; claudeCode: string },
-  actual: { agentSdk: string; claudeCode: string }
+  actual: { agentSdk: string; claudeCode: string },
 ): string[] {
   const drift: string[] = [];
   if (measured.agentSdk !== actual.agentSdk) {
@@ -65,7 +70,7 @@ describe("the measured runtime", () => {
     // SDK cannot answer for the one the backend loads.
     const fromTurnRunner = Bun.resolveSync(
       "@anthropic-ai/claude-agent-sdk",
-      dirname(join(BACKEND_SOURCE, "turn-runner.ts"))
+      dirname(join(BACKEND_SOURCE, "turn-runner.ts")),
     );
     expect(backendSdkEntry()).toBe(fromTurnRunner);
     expect(installed().agentSdk).toMatch(/^\d+\.\d+\.\d+$/);
