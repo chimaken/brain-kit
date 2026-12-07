@@ -15,10 +15,10 @@ for (const setupDelay of [0, 450])
       const root = mkdtempSync(join(tmpdir(), "odysseus-cancellation-control-"));
       try {
         let source = readFileSync(SOURCE, "utf8");
-        const checkpoint = '    const dbPath = join(state, "ui.db"); db = createUiDb(dbPath);';
-        const unwind = "  } finally { restore(); }";
-        const restored = "    restored = true;";
-        const init = "  const init = Bun.spawnSync([realGit,";
+        const checkpoint = /const dbPath = join\(state, "ui\.db"\);\s+db = createUiDb\(dbPath\);/;
+        const unwind = /finally\s*\{\s*restore\(\);\s*\}/;
+        const restored = "restored = true;";
+        const init = "const init = Bun.spawnSync([realGit,";
         const fixtureRemoval =
           "  cleanup.push(() => rmSync(brain, { recursive: true, force: true }));";
         expect(source.split(checkpoint)).toHaveLength(2);
@@ -27,7 +27,7 @@ for (const setupDelay of [0, 450])
         expect(source.split(init)).toHaveLength(2);
         expect(source.split(fixtureRemoval)).toHaveLength(2);
         const registration =
-          'for (const timing of ["during", "after"] as const) test(`cancellation';
+          /for \(const timing of \["during", "after"\] as const\)\s+test\(`cancellation/;
         expect(source.split(registration)).toHaveLength(2);
         if (setupDelay)
           source = source.replace(
@@ -36,7 +36,7 @@ for (const setupDelay of [0, 450])
           );
         source = source
           .replace("import { afterEach,", "import { beforeAll, describe, afterEach,")
-          .replace(registration, registration.replace(" test(", " cancellationControlTest("))
+          .replace(registration, (match) => match.replace("test(", "cancellationControlTest("))
           .replace(
             restored,
             "    isolationProbe.restorations = (isolationProbe.restorations ?? 0) + 1;\n" +
@@ -65,11 +65,13 @@ for (const setupDelay of [0, 450])
       });
       return;
     }
-${checkpoint}`,
+$&`,
           )
-          .replace(unwind, "  } finally { restore(); isolationProbe.unwound = true; }")
+          .replace(unwind, (match) =>
+            match.replace("restore();", "restore(); isolationProbe.unwound = true;"),
+          )
           .replace(
-            /^(import[^\n]* from )"([^"\n]+)"/gm,
+            /^(import (?:[^\n{]*\{[^}]*\}|[^\n{]+) from )"([^"\n]+)"/gm,
             (match, prefix: string, specifier: string) =>
               specifier.startsWith("node:") || specifier === "bun:test"
                 ? match

@@ -701,108 +701,108 @@ test("inbox_add's compensation of its own arrival refuses once a link leads it i
 // ---------------------------------------------------------------------------
 // The hosted bridge hands the admitted protection set to inbox staging.
 
-test.each([
+const stagingVariants = [
   ["protected", [".brain-ui"]],
   ["unprotected", ["lore"]],
-] as const)(
-  "a governed hosted turn's inbox_add uses the admitted protection set (%s staging)",
-  async (variant, protect) => {
-    const { root, brain } = brainWith(protect);
-    const dbPath = join(root, "ui.db"),
-      db = createUiDb(dbPath);
-    const principal = createPrincipal(db, {
-      authMethod: "password",
-      label: "Odysseus",
-      ttlSeconds: 3600,
-    });
-    const execution = createHostExecution({ brainPath: brain, dbPath, exec: {} });
-    execution.attach(db);
-    const native = createNativeJournalFixture(brain, root);
-    const turns = createGovernedTurns({
-      nativeManager: native.client,
-      brainPath: brain,
-      execution,
-      profile: "governed",
-      maskPaths: [],
-      index: async () => {},
-      report() {},
-    });
-    const intake = createInboxIntake(db, brain);
-    let added: unknown, failure: (Error & { code?: string }) | undefined;
-    const backend = {
-      ...makeFakeBackend({
-        id: "pi",
-        startTurn: async (request) => {
-          try {
-            added = await request.bridge.inboxAdd!({
-              text: "Remind Odysseus to string the bow.",
-              idempotencyKey: "bow",
-            });
-          } catch (error) {
-            failure = error as Error & { code?: string };
-          }
-          request.bridge.emit({ type: "session_info", sessionId: "session-bow", isNew: true });
-          request.bridge.emit({
-            type: "result",
-            sessionId: "session-bow",
-            durationMs: 1,
-            numTurns: 1,
-            isError: false,
+] as const;
+const inboxProtectionName =
+  "a governed hosted turn's inbox_add uses the admitted protection set (%s staging)";
+const verifyInboxProtection = async (...[variant, protect]: (typeof stagingVariants)[number]) => {
+  const { root, brain } = brainWith(protect);
+  const dbPath = join(root, "ui.db"),
+    db = createUiDb(dbPath);
+  const principal = createPrincipal(db, {
+    authMethod: "password",
+    label: "Odysseus",
+    ttlSeconds: 3600,
+  });
+  const execution = createHostExecution({ brainPath: brain, dbPath, exec: {} });
+  execution.attach(db);
+  const native = createNativeJournalFixture(brain, root);
+  const turns = createGovernedTurns({
+    nativeManager: native.client,
+    brainPath: brain,
+    execution,
+    profile: "governed",
+    maskPaths: [],
+    index: async () => {},
+    report() {},
+  });
+  const intake = createInboxIntake(db, brain);
+  let added: unknown, failure: (Error & { code?: string }) | undefined;
+  const backend = {
+    ...makeFakeBackend({
+      id: "pi",
+      startTurn: async (request) => {
+        try {
+          added = await request.bridge.inboxAdd!({
+            text: "Remind Odysseus to string the bow.",
+            idempotencyKey: "bow",
           });
-        },
-      }),
-      brainApplicationPolicy: createPiBackend({ brainPath: brain, loadExtensions: false })
-        .brainApplicationPolicy,
-    };
-    const host = new WsHost({
-      brainPath: brain,
-      governedTurns: turns,
-      registry: createStaticBackendRegistry([backend], "pi"),
-      catalog: createSessionCatalog(() => db),
-      isPrincipalAuthorized: (id) => {
-        const found = resolvePrincipal(db, id);
-        return found !== null && isUsablePrincipal(found, Date.now());
+        } catch (error) {
+          failure = error as Error & { code?: string };
+        }
+        request.bridge.emit({ type: "session_info", sessionId: "session-bow", isNew: true });
+        request.bridge.emit({
+          type: "result",
+          sessionId: "session-bow",
+          durationMs: 1,
+          numTurns: 1,
+          isError: false,
+        });
       },
-      inboxTools: createInboxBridgeTools(
-        db,
-        intake,
-        createInboxResolver(db, { allowedOperations: () => [] }),
-        brain,
-      ),
-      applicationPlanner: {
-        planAdd: async () => {
-          throw new Error("No capture in this fixture");
-        },
-        index: async () => {},
+    }),
+    brainApplicationPolicy: createPiBackend({ brainPath: brain, loadExtensions: false })
+      .brainApplicationPolicy,
+  };
+  const host = new WsHost({
+    brainPath: brain,
+    governedTurns: turns,
+    registry: createStaticBackendRegistry([backend], "pi"),
+    catalog: createSessionCatalog(() => db),
+    isPrincipalAuthorized: (id) => {
+      const found = resolvePrincipal(db, id);
+      return found !== null && isUsablePrincipal(found, Date.now());
+    },
+    inboxTools: createInboxBridgeTools(
+      db,
+      intake,
+      createInboxResolver(db, { allowedOperations: () => [] }),
+      brain,
+    ),
+    applicationPlanner: {
+      planAdd: async () => {
+        throw new Error("No capture in this fixture");
       },
+      index: async () => {},
+    },
+  });
+  try {
+    await runSession(host, {
+      authorization: testAuthorization(principal.id),
+      text: "Odysseus notes a reminder.",
+      attachments: [],
     });
-    try {
-      await runSession(host, {
-        authorization: testAuthorization(principal.id),
-        text: "Odysseus notes a reminder.",
-        attachments: [],
-      });
-      if (variant === "protected") {
-        expect(
-          { code: failure?.code, message: failure?.message },
-          "HOSTED_INBOX_PROTECTED_STAGING_REFUSED",
-        ).toEqual({ code: "policy_denied", message: PROTECTED_TARGET_REFUSAL });
-        expect(arrivals(join(brain, SHARE_STAGING_DIR))).toEqual([]);
-      } else {
-        expect(failure, String(failure)).toBeUndefined();
-        expect(added).toMatchObject({ created: true });
-        expect(arrivals(join(brain, SHARE_STAGING_DIR))).toHaveLength(1);
-      }
-    } finally {
-      host.close();
-      await intake.close();
-      await native.close();
-      db.close();
-      rmSync(root, { recursive: true, force: true });
+    if (variant === "protected") {
+      expect(
+        { code: failure?.code, message: failure?.message },
+        "HOSTED_INBOX_PROTECTED_STAGING_REFUSED",
+      ).toEqual({ code: "policy_denied", message: PROTECTED_TARGET_REFUSAL });
+      expect(arrivals(join(brain, SHARE_STAGING_DIR))).toEqual([]);
+    } else {
+      expect(failure, String(failure)).toBeUndefined();
+      expect(added).toMatchObject({ created: true });
+      expect(arrivals(join(brain, SHARE_STAGING_DIR))).toHaveLength(1);
     }
-  },
-  60_000,
-);
+  } finally {
+    host.close();
+    await intake.close();
+    await native.close();
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+};
+test.each(stagingVariants)(inboxProtectionName, verifyInboxProtection, 60_000);
 
 test("an autonomous exact approval does not bypass the default checkout inspection guard", async () => {
   const proposal = {
