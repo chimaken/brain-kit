@@ -379,6 +379,119 @@ export const GOOGLE_READ_ANSWERED_SCHEMA = z.strictObject({
   choice: z.literal("ALLOW_ONCE"),
   answeredBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("grant"), id: z.string().min(1).max(200) }), z.strictObject({ kind: z.literal("search") })]),
   approval: GOOGLE_READ_APPROVAL_SCHEMA,
+  /**
+   * The tool call whose read Google asked about (additive, #5343), as a read card's `sourceToolUseId` names it
+   * (#5288): display correlation only, never authority. Absent when the read had no causing call the runtime
+   * named, and dropped when it is not a 1 to 256 character string, so the record still parses.
+   */
+  sourceToolUseId: z.string().min(1).max(256).optional().catch(undefined),
 });
 /** A session-only chat item, replayed by id, never a provider message. */
 export type GoogleReadAnswered = z.infer<typeof GOOGLE_READ_ANSWERED_SCHEMA>;
+
+// ------------------------------------------------- training confirmations
+
+/**
+ * The owner's "does not train on my data" confirmations (#5127; ruling 7,
+ * Nov 30 Q7: warn and confirm per combination). A Google result of either
+ * view reaches a model backend or a voice provider only once the owner has
+ * confirmed, for that recipient and that Google account, that the recipient
+ * does not train on their data. An interactive turn raises a warning card
+ * the first time; a voice or unattended path never raises one and withholds
+ * the result until a confirmation exists.
+ */
+export const GOOGLE_TRAINING_LIMITS = Object.freeze({ backendChars: 64, originChars: 2048, vendorChars: 64, accountChars: 320, idChars: 200 });
+
+/** The voice providers a confirmation can name. */
+export const GOOGLE_TRAINING_VOICE_PROVIDERS = ["gpt-live", "gemini-live"] as const;
+/** How a model recipient's account is billed; `unknown` when the host could not classify it. */
+export const GOOGLE_TRAINING_BILLING = ["subscription", "api", "unknown"] as const;
+
+/** An exact `http(s)` origin with nothing else, as `URL#origin` writes it. */
+function exactOrigin(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && url.origin === value;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A model provider a turn's backend sends to, by the most specific identity
+ * the host holds for the turn before it starts: the backend, the exact origin
+ * its host inference relay forwards to (the relay refuses any other), and how
+ * the profile's account is billed, which separates a subscription from an API
+ * key on the same origin. `vendor` is the provider-policy name of a built-in
+ * first-party origin, for display only; it is never part of the identity.
+ */
+export const GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA = z.strictObject({
+  kind: z.literal("model"),
+  backend: z.string().min(1).max(GOOGLE_TRAINING_LIMITS.backendChars).regex(/^[a-z0-9][a-z0-9._-]*$/),
+  origin: z.string().max(GOOGLE_TRAINING_LIMITS.originChars).refine(exactOrigin, "must be an exact http(s) origin"),
+  billing: z.enum(GOOGLE_TRAINING_BILLING),
+  vendor: z.string().min(1).max(GOOGLE_TRAINING_LIMITS.vendorChars).regex(/^[a-z0-9][a-z0-9._-]*$/).nullable(),
+});
+export type GoogleTrainingModelRecipient = z.infer<typeof GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA>;
+
+/** A voice provider; voice never shows the warning, so it is confirmed only elsewhere. */
+export const GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA = z.strictObject({
+  kind: z.literal("voice"),
+  provider: z.enum(GOOGLE_TRAINING_VOICE_PROVIDERS),
+});
+export const GOOGLE_TRAINING_RECIPIENT_SCHEMA = z.discriminatedUnion("kind", [GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA, GOOGLE_TRAINING_VOICE_RECIPIENT_SCHEMA]);
+export type GoogleTrainingRecipient = z.infer<typeof GOOGLE_TRAINING_RECIPIENT_SCHEMA>;
+
+/**
+ * The one string a confirmation is stored and looked up under. Every identity
+ * field takes part and `vendor` does not, so a confirmation never covers a
+ * recipient that differs in backend, origin, billing or voice provider.
+ */
+export function googleTrainingRecipientKey(recipient: GoogleTrainingRecipient): string {
+  return recipient.kind === "voice"
+    ? JSON.stringify(["voice", recipient.provider])
+    : JSON.stringify(["model", recipient.backend, recipient.billing, recipient.origin]);
+}
+
+/** A Google account address as a confirmation stores it. */
+const trainingAccount = z.string().min(1).max(GOOGLE_TRAINING_LIMITS.accountChars);
+
+/**
+ * The warning card's payload: a `google` permission request with
+ * `request: "training"`. Only a model recipient: voice never shows it.
+ */
+export const GOOGLE_TRAINING_WARNING_SCHEMA = z.strictObject({
+  request: z.literal("training"),
+  recipient: GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA,
+  account: trainingAccount,
+});
+export type GoogleTrainingWarning = z.infer<typeof GOOGLE_TRAINING_WARNING_SCHEMA>;
+
+/** The one value that accepts the warning, sent as `tool_approval.updatedInput`; Don't send is a `tool_denial`. */
+export const GOOGLE_TRAINING_PROCEED = "PROCEED";
+export const GOOGLE_TRAINING_ANSWER_SCHEMA = z.strictObject({ choice: z.literal(GOOGLE_TRAINING_PROCEED) });
+
+/** Every payload a `google` permission request carries: Google's read approval or the training warning. */
+export const GOOGLE_PERMISSION_INPUT_SCHEMA = z.union([GOOGLE_READ_APPROVAL_SCHEMA, GOOGLE_TRAINING_WARNING_SCHEMA]);
+export type GooglePermissionInput = GoogleReadApproval | GoogleTrainingWarning;
+
+/** One recorded confirmation, as the owner's listing route returns it; `confirmedAt` is epoch milliseconds. */
+export const GOOGLE_TRAINING_CONFIRMATION_SCHEMA = z.strictObject({
+  id: z.string().min(1).max(GOOGLE_TRAINING_LIMITS.idChars),
+  recipient: GOOGLE_TRAINING_RECIPIENT_SCHEMA,
+  account: trainingAccount,
+  confirmedAt: z.number().int().nonnegative(),
+});
+export type GoogleTrainingConfirmation = z.infer<typeof GOOGLE_TRAINING_CONFIRMATION_SCHEMA>;
+
+/**
+ * The host's refusal reasons for a Google call the training gate stops
+ * (`GoogleError.reason`). `training_unconfirmed` (`policy_denied`): no
+ * confirmation exists and no owner can be asked (voice, a turn without a
+ * screen, a card that closed unanswered); `training_declined`
+ * (`approval_declined`): the owner chose Don't send; `training_recipient_unknown`
+ * (`policy_denied`): the host could not name the turn's model provider;
+ * `training_record_unavailable` (`unavailable`): the confirmations could not be
+ * read, or an accepted warning could not be recorded. Each sends Google nothing.
+ */
+export const GOOGLE_TRAINING_REFUSAL_REASONS = ["training_unconfirmed", "training_declined", "training_recipient_unknown", "training_record_unavailable"] as const;

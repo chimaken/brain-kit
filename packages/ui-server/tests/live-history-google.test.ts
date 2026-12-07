@@ -1,0 +1,250 @@
+/**
+ * Voice withholding (#5127; ruling 7, Nov 30 Q7): a voice session started in a
+ * chat that holds Google results carries none of their text unless the owner
+ * confirmed that voice provider for the policy's account. Proven where the
+ * history is assembled (`readLiveHistory`), on both actual adapters over real
+ * loopback Bun WebSockets, and through the conversation host. Keyless; the
+ * repo preload refuses non-loopback network.
+ */
+import { afterEach, expect, test } from "bun:test";
+import type { DialoguePage, SessionHistoryMessage } from "@schlessera/brain-ui-sdk/protocol";
+import type { ConversationHistoryEnvelope, LiveConversationProvider, LiveConversationSession, StartTurnRequest } from "@schlessera/brain-ui-sdk/server";
+import { firstGoogleMessage, isGoogleToolCall, readLiveHistory } from "../src/ws/live-history";
+import type { WsHost } from "../src/ws/host";
+import { createGeminiConversationProvider } from "../src/voice/gemini-conversation";
+import { createGptLiveConversationProvider } from "../src/voice/gpt-live-conversation";
+import { createStaticBackendRegistry } from "../src/agent/backend";
+import { createUiDb } from "../src/db/client";
+import type { WSContext } from "../src/ws/clients";
+import { createWsHandlers } from "../src/ws/connection";
+import { WsHost as Host } from "../src/ws/host";
+import { createSessionCatalog } from "../src/ws/session-catalog";
+import { GOOGLE_RESULT_WITHHELD } from "../src/ws/conversation";
+import { makeFakeBackend } from "./helpers/fake-backend";
+import { fakeLiveProvider, SILENCE, type FakeLiveSession } from "./helpers/live-conversation";
+import { testPrincipal } from "./helpers/principal";
+import { until } from "../../../tests/helpers/until";
+
+const cleanups: (() => void | Promise<void>)[] = [];
+const descriptor = Object.getOwnPropertyDescriptor(globalThis, "WebSocket")!;
+afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); Object.defineProperty(globalThis, "WebSocket", descriptor); });
+
+/** What a Gmail result put into the chat: the model quoted it, a task reported it, a voice reply repeated it. */
+const MAIL = "Penelope writes that the suitors leave at the bronze owl signal.";
+// A user message the host recorded as typed: an unsourced one is never sent to voice (`readLiveHistory`).
+const msg = (role: "user" | "assistant", content: string, extra: Partial<SessionHistoryMessage> = {}): SessionHistoryMessage =>
+  ({ role, content, toolCalls: [], ...(role === "user" ? { source: "typed" as const } : {}), ...extra });
+const gmail = (name: string) => ({ id: "toolu_loom", name, input: { query: "from:penelope", view: "content" }, output: `{"ok":true,"result":"${MAIL}"}` });
+
+/** Before the first Gmail call, a typed exchange; from it on, a model that has the result. */
+function chat(toolName: string): SessionHistoryMessage[] {
+  return [
+    msg("user", "Plan Telemachus's crossing.", { turnId: "t0" }),
+    msg("assistant", "The crossing leaves at dawn.", { turnId: "t0" }),
+    msg("user", "What did Penelope write?", { turnId: "t1" }),
+    msg("assistant", `She wrote: ${MAIL}`, { turnId: "t1", toolCalls: [gmail(toolName)] }),
+    msg("user", "Summarise it for the crew.", { turnId: "t2" }),
+    msg("assistant", `For the crew: ${MAIL}`, { turnId: "t2" }),
+  ];
+}
+
+const page: DialoguePage = { ownerId: "ithaca", generation: 1, through: 2, coverage: "complete", records: [
+  { sequence: 1, identity: "heard", evidence: { kind: "voice", conversationId: "old", epoch: 1, providerId: "gemini-live",
+    event: { kind: "unassigned_input_fragment", sequence: 0, text: "Tell me about the mast.", timing: { kind: "unavailable" } } } },
+  { sequence: 2, identity: "reply", evidence: { kind: "voice", conversationId: "old", epoch: 1, providerId: "gemini-live",
+    event: { kind: "output_transcript", sequence: 0, outputId: "o", text: `Earlier I said: ${MAIL}` } } },
+] };
+
+/** A host whose chat holds `native`, and whose stored voice conversation reported `MAIL` as a task's result. */
+function source(native: SessionHistoryMessage[]) {
+  const stored = { id: "old", principalId: "odysseus", epoch: 1, sessionId: "voyage",
+    receipts: [{ provenance: "typed", turnId: "t2", submitted: "Summarise it for the crew.", state: "completed", requestId: "r2", epoch: 1 }],
+    results: [{ requestId: "r2", facts: `Task result: ${MAIL}` }] };
+  const records = [...page.records,
+    { sequence: 3, identity: "request", evidence: { kind: "request", requestId: "r2", turnId: "t2" } },
+    { sequence: 4, identity: "backend", evidence: { kind: "backend", turnId: "t2", start: 0, end: native[5]!.content.length, text: native[5]!.content, digest: Bun.SHA256.hash(native[5]!.content, "hex") } },
+  ] as DialoguePage["records"];
+  const host = { historySettled: async () => {}, catalog: { dialogueRead: async () => ({ ...page, through: 4, records }), dialogueOwnerForId: () => ({ id: "ithaca", generation: 1 }),
+    getStoredBackendId: () => "fake", loadConversation: async () => stored },
+    registry: { getBackendForSession: async () => ({ getHistory: async () => native }) }, prepareHistory: (_id: string, m: SessionHistoryMessage[]) => m } as unknown as WsHost;
+  return host;
+}
+const texts = (out: ConversationHistoryEnvelope | undefined) => out!.items.flatMap(i => "text" in i ? [i.text] : []);
+
+test("Google tool calls are found under either backend's name", () => {
+  expect(isGoogleToolCall("mcp__brain-ui__brain_google_gmail_read"), "CLAUDE_NAME").toBe(true);
+  expect(isGoogleToolCall("brain_google_gmail_search"), "PI_NAME").toBe(true);
+  expect(isGoogleToolCall("brain_add")).toBe(false);
+  expect(isGoogleToolCall("not_brain_google_gmail_read")).toBe(false);
+  expect(firstGoogleMessage(chat("brain_google_gmail_search"))).toBe(3);
+  expect(firstGoogleMessage([msg("user", "No mail here.")])).toBe(-1);
+});
+
+for (const toolName of ["mcp__brain-ui__brain_google_gmail_search", "brain_google_gmail_search"]) {
+  test(`an unconfirmed voice provider gets none of a Google result's text (${toolName})`, async () => {
+    let held: boolean | undefined;
+    const out = await readLiveHistory(source(chat(toolName)), "odysseus", { sessionId: "voyage" }, () => true,
+      { confirmed: () => false, held: found => { held = found; } });
+    expect(held, "VOICE_LEARNS_CHAT_HOLDS_GOOGLE").toBe(true);
+    expect(JSON.stringify(out), "VOICE_HISTORY_WITHHOLDS_GOOGLE_TEXT").not.toContain("bronze owl");
+    expect(texts(out), "the owner's own words and speech stay, and what came before the first call").toEqual(expect.arrayContaining([
+      "Plan Telemachus's crossing.", "The crossing leaves at dawn.", "What did Penelope write?", "Summarise it for the crew.", "Tell me about the mast."]));
+    expect(out!.coverage, "VOICE_HISTORY_SAYS_INCOMPLETE").toMatchObject({ state: "partial", reasons: expect.arrayContaining(["source_unavailable"]) });
+    expect(Object.isFrozen(out)).toBe(true);
+  });
+}
+
+test("a confirmed voice provider gets the chat as before; a confirmation check that throws is no", async () => {
+  const confirmed = await readLiveHistory(source(chat("brain_google_gmail_read")), "odysseus", { sessionId: "voyage" }, () => true, { confirmed: () => true });
+  // The model's quote, the task's result (which stands for its turn's answer) and the earlier voice reply.
+  const all = [`She wrote: ${MAIL}`, `Task result: ${MAIL}`, `Earlier I said: ${MAIL}`];
+  expect(texts(confirmed).filter(t => t.includes("bronze owl")), "VOICE_CONFIRMED_GETS_HISTORY").toEqual(expect.arrayContaining(all));
+  const throwing = await readLiveHistory(source(chat("brain_google_gmail_read")), "odysseus", { sessionId: "voyage" }, () => true,
+    { confirmed: () => { throw new Error("unreadable"); } });
+  expect(JSON.stringify(throwing), "VOICE_UNKNOWN_IS_UNCONFIRMED").not.toContain("bronze owl");
+  // No caller's check at all is no confirmation either.
+  expect(JSON.stringify(await readLiveHistory(source(chat("brain_google_gmail_read")), "odysseus", { sessionId: "voyage" }, () => true))).not.toContain("bronze owl");
+});
+
+test("a chat with no Google result is unchanged", async () => {
+  const native = chat("brain_add");
+  let held: boolean | undefined;
+  const out = await readLiveHistory(source(native), "odysseus", { sessionId: "voyage" }, () => true, { confirmed: () => false, held: found => { held = found; } });
+  expect(held).toBe(false);
+  expect(texts(out).filter(t => t.includes("bronze owl")).sort(), "VOICE_NO_GOOGLE_UNCHANGED")
+    .toEqual([`Earlier I said: ${MAIL}`, `She wrote: ${MAIL}`, `Task result: ${MAIL}`]);
+  expect(out!.coverage.reasons).not.toContain("source_unavailable");
+});
+
+// ---------------------------------------------------------------- both adapters
+
+type Engine = "gemini" | "gpt";
+const Native = WebSocket as unknown as new (url: string, options?: Bun.WebSocketOptions) => WebSocket;
+function loopback(engine: Engine) {
+  const sockets: any[][] = [];
+  const server = Bun.serve<{ frames: any[] }>({ hostname: "127.0.0.1", port: 0,
+    fetch(req, s) { const frames: any[] = []; sockets.push(frames); if (s.upgrade(req, { data: { frames } })) return; return new Response(null, { status: 400 }); },
+    websocket: { message(ws, raw) {
+      const m = JSON.parse(String(raw)); ws.data.frames.push(m);
+      if (engine === "gemini" && m.setup) ws.send(JSON.stringify({ setupComplete: {} }));
+      if (engine === "gpt" && m.type === "session.start") ws.send(JSON.stringify({ type: "session.started", event_id: "s", session: { id: "live-ithaca", model: "gpt-live-1", store: false, delegation: { type: "client" } } }));
+      if (m.type === "session.close") ws.send(JSON.stringify({ type: "session.closed", reason: "close_requested" }));
+    } },
+  });
+  Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: class extends Native {
+    static OPEN = 1;
+    constructor(_: string, options?: Bun.WebSocketOptions) { super(`ws://127.0.0.1:${server.port}`, options); }
+  } });
+  cleanups.push(() => server.stop(true));
+  const provider: LiveConversationProvider = engine === "gemini"
+    ? createGeminiConversationProvider("keyless-odyssey-placeholder") : createGptLiveConversationProvider("keyless-odyssey-placeholder");
+  return { provider, sockets };
+}
+const isInput = (engine: Engine, m: any) => engine === "gemini" ? !!m.realtimeInput : m.type === "session.input_audio.append";
+const rate = (engine: Engine) => engine === "gemini" ? 16000 : 24000;
+
+for (const engine of ["gpt", "gemini"] as const) for (const confirmed of [false, true]) {
+  const id = engine === "gpt" ? "gpt-live" : "gemini-live";
+  test(`${id}: a session started in a chat with Google results ${confirmed ? "carries them once confirmed" : "carries none of their text"}`, async () => {
+    const { provider, sockets } = loopback(engine);
+    expect(provider.id).toBe(id);
+    // The conversation host asks for exactly this provider's confirmation (`googleVoiceConfirmed`).
+    const asked: string[] = [];
+    const history = await readLiveHistory(source(chat("brain_google_gmail_read")), "odysseus", { sessionId: "voyage" }, () => true,
+      { confirmed: () => { asked.push(provider.id); return confirmed; } });
+    const abort = new AbortController(); cleanups.push(() => abort.abort());
+    const session: LiveConversationSession = await provider.open({ conversationId: "ithaca-voice", epoch: 1 }, { signal: abort.signal, history,
+      resync: { work: [], results: confirmed ? [{ conversationId: "ithaca-voice", epoch: 1, requestId: "r2", turnId: "t2", facts: `Task result: ${MAIL}` }] : [] } });
+    void (async () => { for await (const _ of session.events) { /* drain */ } })();
+    session.appendAudio({ utteranceId: "u1", sequence: 0, rate: rate(engine), pcm: new Uint8Array([0, 0]) });
+    await until(() => (sockets[0] ?? []).some(m => isInput(engine, m)));
+    const sent = JSON.stringify(sockets[0]);
+    expect(asked, "VOICE_CHECKS_ITS_OWN_PROVIDER").toEqual([id]);
+    if (confirmed) expect(sent, `VOICE_CONFIRMED_CARRIES ${id}`).toContain("bronze owl");
+    else expect(sent, `VOICE_WITHHELD ${id}`).not.toContain("bronze owl");
+    expect(sent, "the owner's own question still reaches the provider").toContain("What did Penelope write?");
+    await session.close();
+  });
+}
+
+// ------------------------------------------------------- the conversation host
+
+/** The conversation host with a fake provider under a real provider id, and a backend whose turns the test drives. */
+function hosted(providerId: "gpt-live" | "gemini-live", confirmed: { value: boolean }) {
+  const db = createUiDb(":memory:");
+  const live = fakeLiveProvider({ contextualTasks: "supported" });
+  const provider = { ...live.provider, id: providerId };
+  const turns: { req: StartTurnRequest; sessionId: string; answer: (text: string, google?: boolean) => void }[] = [];
+  let native: SessionHistoryMessage[] = [];
+  const backend = makeFakeBackend({ id: "fake", getHistory: async () => native,
+    startTurn: async req => {
+      const sessionId = req.sessionId ?? "voyage";
+      req.bridge.emit({ type: "session_info", sessionId, isNew: req.sessionId === undefined });
+      const [text, google] = await new Promise<[string, boolean]>(resolve => turns.push({ req, sessionId, answer: (t, g = false) => resolve([t, g]) }));
+      if (google) req.bridge.emit({ type: "tool_use_start", sessionId, toolUseId: "toolu_loom", toolName: "mcp__brain-ui__brain_google_gmail_search" } as never);
+      req.bridge.emit({ type: "text_delta", text });
+      req.bridge.emit({ type: "result", sessionId, outcome: "success", durationMs: 1, numTurns: 1, isError: false });
+    } });
+  const asked: string[] = [];
+  const host = new Host({ registry: createStaticBackendRegistry([backend], backend.id), catalog: createSessionCatalog(() => db), conversationProvider: provider,
+    googleVoiceConfirmed: id => { asked.push(id); return confirmed.value; } });
+  cleanups.push(async () => { for (const turn of turns) turn.answer(""); await host.close(); db.close(); });
+  async function connect() {
+    const handlers = createWsHandlers(host, testPrincipal());
+    const sent: string[] = [];
+    const ws = { send: (data: string) => sent.push(data) } as WSContext;
+    await handlers.onOpen(undefined as never, ws);
+    const frames = (type: string): any[] => sent.map(s => JSON.parse(s)).filter(f => f.type === type);
+    const send = (frame: Record<string, unknown>) => handlers.onMessage({ data: JSON.stringify(frame.type === "conversation_start" && !("disclosed" in frame)
+      ? { ...frame, disclosed: host.conversations?.profile(frame.contextualTasks === true) } : frame) } as MessageEvent, ws);
+    let sequence = 0;
+    return {
+      async open(extra: Record<string, unknown> = {}) {
+        sequence = 0;
+        const before = frames("conversation_opened").length;
+        send({ type: "conversation_start", ...extra });
+        await until(() => frames("conversation_opened").length > before);
+        const opened = frames("conversation_opened").at(-1);
+        return { id: opened.conversationId as string, epoch: opened.epoch as number, session: live.sessions.at(-1)! as FakeLiveSession };
+      },
+      async speak(c: { id: string; epoch: number; session: FakeLiveSession }, utteranceId: string, text: string) {
+        send({ type: "conversation_audio", conversationId: c.id, epoch: c.epoch, utteranceId, sequence: sequence++, rate: 16_000, pcm: SILENCE });
+        await until(() => c.session.audio.some(chunk => chunk.utteranceId === utteranceId));
+        const seen = frames("conversation_event").length;
+        c.session.emit({ kind: "input_fragment", utteranceId, sequence: 0, text, finalization: "unknown", certainty: "unknown", origin: "user" });
+        await until(() => frames("conversation_event").length > seen);
+        send({ type: "conversation_commit", conversationId: c.id, epoch: c.epoch, utteranceId, requestId: `r-${utteranceId}`, text });
+      },
+    };
+  }
+  return { host, turns, connect, asked, setNative: (messages: SessionHistoryMessage[]) => { native = messages; } };
+}
+
+for (const providerId of ["gpt-live", "gemini-live"] as const) {
+  test(`${providerId}: a task that reads Gmail returns a notice, not its result, until the provider is confirmed`, async () => {
+    const confirmed = { value: false };
+    const h = hosted(providerId, confirmed);
+    const client = await h.connect();
+    const c = await client.open();
+    await client.speak(c, "u1", "What did Penelope write?");
+    await until(() => h.turns.length === 1);
+    h.turns[0]!.answer(`She wrote: ${MAIL}`, true);
+    await until(() => c.session.returned.length === 1);
+    expect(c.session.returned[0]!.result, "VOICE_TASK_RESULT_WITHHELD").toEqual({ outcome: "completed", facts: GOOGLE_RESULT_WITHHELD, delivery: "when-idle" });
+    expect(h.asked, "VOICE_ASKS_ITS_PROVIDER").toContain(providerId);
+    // A new epoch in the same chat: its history and its resync carry none of it either.
+    h.setNative(chat("mcp__brain-ui__brain_google_gmail_search"));
+    const next = await client.open({ conversationId: c.id });
+    expect(JSON.stringify(next.session.options.history), "VOICE_EPOCH_HISTORY_WITHHELD").not.toContain("bronze owl");
+    expect(next.session.options.resync.results ?? [], "VOICE_EPOCH_RESYNC_WITHHELD").toEqual([]);
+    // Confirmed, the next task's result and the next epoch carry it.
+    confirmed.value = true;
+    await client.speak(next, "u2", "Read it again.");
+    await until(() => h.turns.length === 2);
+    h.turns[1]!.answer(`Again: ${MAIL}`, true);
+    await until(() => next.session.returned.length === 1);
+    expect(next.session.returned[0]!.result.facts, "VOICE_CONFIRMED_TASK_RESULT").toBe(`Again: ${MAIL}`);
+    const third = await client.open({ conversationId: c.id });
+    expect(JSON.stringify(third.session.options.history), "VOICE_CONFIRMED_EPOCH_HISTORY").toContain("bronze owl");
+  });
+}

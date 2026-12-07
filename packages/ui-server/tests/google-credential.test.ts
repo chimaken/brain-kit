@@ -15,6 +15,7 @@
 import { installFixtureNativeStartupViews } from "./helpers/fixture-native-startup.js";
 installFixtureNativeStartupViews();
 import { createNativeJournalFixture } from "./helpers/native-journal-fixture.js";
+import { TRAINING_CONFIRMED } from "./fixtures/google-host-fixture.js";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import { spawn as spawnChild } from "node:child_process";
@@ -1518,7 +1519,7 @@ test("host call refuses a sealed token for another policy account before request
   const token = endpoint(granted(ACCESS));
   const { google } = credential(place.home, place.homeLayout, { fetch: token.fetch });
   const fake = fakeMcp(); cleanups.push(fake.stop);
-  const host = createGoogleToolsHost({ credential: google, fetch: fake.fetch, principal: () => "owner", untrusted: async () => {} });
+  const host = createGoogleToolsHost({ credential: google, fetch: fake.fetch, principal: () => "owner", untrusted: async () => {}, training: TRAINING_CONFIRMED });
   const policy = resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"] });
   const turn = { turnId: "ithaca", principalId: "odysseus", sessionId: () => "ithaca", posture: "interactive" as const, policy: () => policy, routing: async () => null, tainted: () => false };
   expect(await google.status()).toMatchObject({ state: "available", account: { email: "penelope@example.com" } });
@@ -1537,7 +1538,7 @@ test("host session checks the token record after transportFor passed and preserv
   const fake = fakeMcp(); cleanups.push(fake.stop);
   const status = google.status.bind(google);
   let probes = 0;
-  const host = createGoogleToolsHost({ credential: { ...google, async status(account) {
+  const host = createGoogleToolsHost({ training: TRAINING_CONFIRMED, credential: { ...google, async status(account) {
     const passed = await status(account);
     expect(passed.state).toBe("available");
     probes++;
@@ -1563,7 +1564,7 @@ test("host 401 refresh is bound to the policy account: a token file swapped befo
     await connect(place.home, { account: { email: "penelope@example.com" } });
     return new Response(null, { status: 401, headers: { "www-authenticate": 'Bearer error="invalid_token"' } });
   };
-  const host = createGoogleToolsHost({ credential: google, fetch: rejecting, principal: () => "owner", untrusted: async () => {} });
+  const host = createGoogleToolsHost({ credential: google, fetch: rejecting, principal: () => "owner", untrusted: async () => {}, training: TRAINING_CONFIRMED });
   const policy = resolveGooglePolicy({ enabled: true, account: "odysseus@example.com", services: ["gmail"] });
   const turn = { turnId: "ithaca", principalId: "odysseus", sessionId: () => "ithaca", posture: "interactive" as const, policy: () => policy, routing: async () => null, tainted: () => false };
   expect(await host.call(turn, { tool: "brain_google_gmail_read", input: { target: "labels", view: "structured" } }))

@@ -1013,9 +1013,12 @@ and the grant list's routes are in [the HTTP component](http.md#google-read-gran
   `tool_approval.updatedInput`. It has no exported type.
 - `GoogleReadAnswered` (`GOOGLE_READ_ANSWERED_SCHEMA`,
   `packages/ui-sdk/src/tool-contracts/google.ts`): strict `{ id, sessionId,
-  turnId, at, operation, tool, choice: "ALLOW_ONCE", answeredBy, approval }`,
-  where `at` is epoch milliseconds, `answeredBy` is `{ kind: "grant", id } |
-  { kind: "search" }` and `approval` is a `GoogleReadApproval`.
+  turnId, at, operation, tool, choice: "ALLOW_ONCE", answeredBy, approval,
+  sourceToolUseId? }`, where `at` is epoch milliseconds, `answeredBy` is
+  `{ kind: "grant", id } | { kind: "search" }`, `approval` is a
+  `GoogleReadApproval` and the optional `sourceToolUseId` (additive, #5343)
+  is the causing tool call's id, 1 to 256 characters; a value outside that
+  is dropped on parse, not refused.
 
 The string arguments, `labels`, `message`, `question` and the item's
 `subject` and `sender` are marked `untrusted: true` in their JSON Schema.
@@ -1094,6 +1097,62 @@ carry the read approvals:
   `SessionChat.googleGrantCallsSettled` (`string[]`) names the subagent calls
   whose result arrived after they caused a card answered "Allow for this
   session"; the grant list reads again on each.
+
+## Google training warning (additive, #5127)
+
+Brain's warning before a Google result first reaches a model provider the
+owner has not confirmed, for this Google account, as one that does not train
+on their data (ruling 7, Nov 30 Q7). What the host sends and accepts is in
+[the wire component](wire.md#google-training-warning-additive-5127), and the
+confirmation routes are in [the HTTP component](http.md#google-training-confirmations-additive-5127).
+
+`@schlessera/brain-ui-sdk/tool-contracts` (re-exported from `/server` and
+`/client`) exports, from `packages/ui-sdk/src/tool-contracts/google.ts`:
+
+- `GoogleTrainingModelRecipient` (`GOOGLE_TRAINING_MODEL_RECIPIENT_SCHEMA`):
+  strict `{ kind: "model", backend, origin, billing, vendor }`, where
+  `backend` is a lowercase id, `origin` an exact `http(s)` origin, `billing`
+  one of `GOOGLE_TRAINING_BILLING` (`"subscription"`, `"api"`, `"unknown"`)
+  and `vendor` a lowercase provider-policy name or `null`.
+- `GoogleTrainingRecipient` (`GOOGLE_TRAINING_RECIPIENT_SCHEMA`): a model
+  recipient, or strict `{ kind: "voice", provider }`, where `provider` is one
+  of `GOOGLE_TRAINING_VOICE_PROVIDERS` (`"gpt-live"`, `"gemini-live"`).
+- `googleTrainingRecipientKey(recipient)`: the string a confirmation is stored
+  under; every identity field takes part and `vendor` does not.
+- `GoogleTrainingWarning` (`GOOGLE_TRAINING_WARNING_SCHEMA`): strict
+  `{ request: "training", recipient: GoogleTrainingModelRecipient, account }`.
+- The answer: `GOOGLE_TRAINING_PROCEED` (`"PROCEED"`) and
+  `GOOGLE_TRAINING_ANSWER_SCHEMA`, strict `{ choice: "PROCEED" }`.
+- `GooglePermissionInput` (`GOOGLE_PERMISSION_INPUT_SCHEMA`): a
+  `GoogleReadApproval` or a `GoogleTrainingWarning`, every payload a `google`
+  card carries.
+- `GoogleTrainingConfirmation` (`GOOGLE_TRAINING_CONFIRMATION_SCHEMA`): strict
+  `{ id, recipient, account, confirmedAt }`, `confirmedAt` in epoch
+  milliseconds.
+- `GOOGLE_TRAINING_LIMITS` (`{ backendChars: 64, originChars: 2048,
+  vendorChars: 64, accountChars: 320, idChars: 200 }`) and
+  `GOOGLE_TRAINING_REFUSAL_REASONS` (`"training_unconfirmed"`,
+  `"training_declined"`, `"training_recipient_unknown"`,
+  `"training_record_unavailable"`).
+
+On the backend seam (`GooglePermissionRequest`,
+`packages/ui-sdk/src/server/backend.ts`), `GooglePermissionRequest.input` is
+now a `GooglePermissionInput`, and `/schemas` validates a `google` card's
+`input` against `GOOGLE_PERMISSION_INPUT_SCHEMA`.
+
+`@schlessera/brain-ui-kit` exports `GoogleTrainingWarningCard`
+(`GoogleTrainingWarningCardProps`,
+`packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx`): a required
+`recipient` (`GoogleTrainingRecipientView`, `{ backend, vendor, origin,
+billing }`) and `account`, and optional `answer` (`GoogleTrainingAnswer`,
+`"proceed" | "decline"`), `closed` (`GoogleReadClosure`) and
+`onAnswer(answer)`; and `trainingRecipientName(recipient)`, the name the card
+gives the recipient.
+
+`@schlessera/brain-ui-react` adds no export name. A `google` card whose input
+is a training warning draws `GoogleTrainingWarningCard`, and
+`ToolCall.googleAnswer.choice` (display only) is then `"PROCEED"` or
+`"DONT_SEND"`, which is never sent.
 
 ## Per-review line-comment counts (additive, 0.45.0, #4147)
 

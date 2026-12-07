@@ -11,6 +11,8 @@ import { runSession } from "../../packages/ui-server/src/ws/run-session.js";
 import { handleToolApproval } from "../../packages/ui-server/src/ws/handlers/tool-permission.js";
 import { createGoogleToolsHost, googlePrincipalKind } from "../../packages/ui-server/src/google/host.js";
 import { createGoogleReadGrants } from "../../packages/ui-server/src/google/read-grants.js";
+import { createGoogleTrainingConfirmations } from "../../packages/ui-server/src/google/training-confirmations.js";
+import { createGoogleTrainingGate } from "../../packages/ui-server/src/google/training.js";
 import type { GoogleAvailabilityStatus } from "../../packages/ui-server/src/google/credential.js";
 import { fakeMcp, prompt } from "../../packages/common/tests/support/google-mcp.js";
 import { ithacaMail } from "../../packages/ui-server/tests/fixtures/google-host-fixture.js";
@@ -42,10 +44,14 @@ function gmailTools(db: ReturnType<typeof createUiDb>, brainPath: string, record
   } });
   const kind = (id: string) => googlePrincipalKind(resolvePrincipal(db, id), "password", Date.now());
   const reports: string[] = [];
-  const tools = createGoogleToolsHost({ credential: { status: async () => structuredClone(AVAILABLE), accessToken: async () => "loom", onInvalidToken: async () => false },
+  // The real training gate (#5127) on the host's database: the first read of each turn's provider asks on its warning card.
+  const confirmations = createGoogleTrainingConfirmations(db);
+  const training = createGoogleTrainingGate({ store: confirmations, brainId: brainPath, principal: kind, now: Date.now, report: message => { reports.push(message); } });
+  const tools = createGoogleToolsHost({ training, credential: { status: async () => structuredClone(AVAILABLE), accessToken: async () => "loom", onInvalidToken: async () => false },
     fetch: fake.fetch, principal: kind, untrusted: async () => {}, report: message => { reports.push(message); },
     ...(record ? { readApprovals: { store: createGoogleReadGrants(db), brainId: brainPath, hostEpoch: "ithaca-history", policyHash: () => "ithaca-history-policy", answered() {} } } : {}) });
-  return { tools, owner: (principal: Principal) => kind(principal.id) === "owner", reports, calls: () => [...fake.calls], stop: () => fake.stop() };
+  return { tools, owner: (principal: Principal) => kind(principal.id) === "owner", reports, calls: () => [...fake.calls], stop: () => fake.stop(),
+    confirmations: () => confirmations.list(brainPath) };
 }
 
 export function historyHost(brainPath: string, backend: AgentBackend, options: { gmail?: { record: boolean } } = {}) {
@@ -64,8 +70,12 @@ export function historyHost(brainPath: string, backend: AgentBackend, options: {
     } });
   const authorization = host.coordinator.openAuthorization({ principalId: principal.id, valid: true, expiresAt: principal.expiresAt });
   const frames: ServerMessage[] = [];
-  /** Each Google card in order: what it named (#5268), the payload's `item` or null, and the step that caused it (#5288), or null. */
+  /** Each Google read card in order: what it named (#5268), the payload's `item` or null, and the step that caused it (#5288), or null. */
   const cards: { item: unknown; sourceToolUseId: string | null }[] = [];
+  /** Each training warning (#5127): the recipient and account it named. */
+  const warnings: { recipient: unknown; account: unknown }[] = [];
+  /** Every Google card in the order it was raised: the training warning or Google's read approval. */
+  const order: ("training" | "read")[] = [];
   const client = { send(text: string) {
     const frame = JSON.parse(text) as ServerMessage;
     frames.push(frame);
@@ -73,10 +83,14 @@ export function historyHost(brainPath: string, backend: AgentBackend, options: {
     if (gmail && frame.type === "tool_approval_request") queueMicrotask(() => { void answer(frame); });
   } };
   async function answer(frame: Extract<ServerMessage, { type: "tool_approval_request" }>) {
-    if (frame.kind === "google") cards.push({ item: (frame.input as { item?: unknown }).item ?? null, sourceToolUseId: frame.sourceToolUseId ?? null });
+    const training = frame.kind === "google" && (frame.input as { request?: unknown }).request === "training";
+    if (training) warnings.push({ recipient: (frame.input as { recipient?: unknown }).recipient, account: (frame.input as { account?: unknown }).account });
+    else if (frame.kind === "google") cards.push({ item: (frame.input as { item?: unknown }).item ?? null, sourceToolUseId: frame.sourceToolUseId ?? null });
+    if (frame.kind === "google") order.push(training ? "training" : "read");
+    // The owner proceeds on the training warning and allows each read once.
     await handleToolApproval({ host, ws: client, requireEcho: false, connection: { principal: resolvePrincipal(db, principal.id)!, authorization } } as never,
       { type: "tool_approval", toolUseId: frame.toolUseId, channel: "card", ...(frame.revision ? { revision: frame.revision } : {}),
-        ...(frame.kind === "google" ? { updatedInput: { choice: "ALLOW_ONCE" } } : {}) });
+        ...(frame.kind === "google" ? { updatedInput: { choice: training ? "PROCEED" : "ALLOW_ONCE" } } : {}) });
   }
   host.clients.add(client as never, principal.id);
   return {
@@ -90,7 +104,8 @@ export function historyHost(brainPath: string, backend: AgentBackend, options: {
     },
     receipts() { return db.query("SELECT receipt FROM turn_budget_usage ORDER BY rowid").all(); },
     /** The Google side of the turns (#5268): what each card named, what the host reported and what the fake MCP server received. */
-    gmail: () => ({ cards: [...cards], reports: [...(gmail?.reports ?? [])], calls: gmail?.calls() ?? [] }),
+    gmail: () => ({ cards: [...cards], warnings: [...warnings], order: [...order], confirmations: gmail?.confirmations() ?? [],
+      reports: [...(gmail?.reports ?? [])], calls: gmail?.calls() ?? [] }),
     async close() { host.close(); gmail?.stop(); try { await native.close(); } finally { db.close(); } },
   };
 }

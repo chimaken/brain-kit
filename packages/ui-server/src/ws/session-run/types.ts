@@ -108,6 +108,8 @@ interface TurnHeld {
   referenceTurn: boolean;
   turnEgress?: TurnEgress;
   providerRelay?: ProviderRelay;
+  /** The exact origin the backend named for this turn's inference (#2695), kept to name its Google training recipient (#5127). */
+  inferenceOrigin?: string;
   /** Index updates this turn's applications queued (#2835), flushed once its workers stop. */
   settleIndex?: () => Promise<void>;
   enteredBackend: boolean;
@@ -128,6 +130,8 @@ export interface TurnRun {
   readonly abortController: AbortController;
   readonly timeoutHandle: ReturnType<typeof setTimeout>;
   readonly billing: RunBilling;
+  /** How the profile's account is billed, before a fast session prices it as API (#4310): the training recipient's account class (#5127). */
+  readonly accountBilling: import("@schlessera/brain-ui-sdk/protocol").BillingMode | undefined;
   readonly failureRecording: FailureRecording;
   readonly recorder: TurnRecorder | undefined;
   readonly workerIdentity: WorkerNoteFacts["identity"] | undefined;

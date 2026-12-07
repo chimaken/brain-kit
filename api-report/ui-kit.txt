@@ -212,6 +212,10 @@ export "." (./src/index.ts)
   type GoogleReadItem
   type GoogleReadOperation
   type GoogleReadRequest
+  type GoogleTrainingAnswer
+  type GoogleTrainingRecipientView
+  GoogleTrainingWarningCard
+  type GoogleTrainingWarningCardProps
   type GraphEdge
   type GraphLegendItem
   type GraphNode
@@ -551,6 +555,7 @@ export "." (./src/index.ts)
   storageUnknownReason
   thresholdsValid
   tickLayout
+  trainingRecipientName
   z
 
 export "./brand" (./src/brand.ts)
@@ -2014,6 +2019,25 @@ signatures (every public export and the types it is made of)
         question?: string;
         questionTruncated?: boolean;
         sessionGrant: boolean;
+    }
+  GoogleTrainingAnswer (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export type GoogleTrainingAnswer = "proceed" | "decline";
+  GoogleTrainingRecipientView (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export interface GoogleTrainingRecipientView {
+        backend: string;
+        vendor: string | null;
+        origin: string;
+        billing: "subscription" | "api" | "unknown";
+    }
+  GoogleTrainingWarningCard (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export function GoogleTrainingWarningCard(p: GoogleTrainingWarningCardProps): import("react").JSX.Element;
+  GoogleTrainingWarningCardProps (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export interface GoogleTrainingWarningCardProps {
+        recipient: GoogleTrainingRecipientView;
+        account: string;
+        answer?: GoogleTrainingAnswer;
+        closed?: GoogleReadClosure;
+        onAnswer?: (answer: GoogleTrainingAnswer) => void;
     }
   GraphEdge (packages/ui-kit/src/agents/GraphView.tsx)
     export type GraphEdge = [
@@ -4229,6 +4253,8 @@ signatures (every public export and the types it is made of)
         low: string;
         veryLow: string;
     }): TickLayout;
+  trainingRecipientName (packages/ui-kit/src/google/GoogleTrainingWarningCard.tsx)
+    export function trainingRecipientName(recipient: GoogleTrainingRecipientView): string;
   z (packages/ui-kit/src/tokens.ts)
     const z: {
         readonly banner: "var(--bk-z-banner)";

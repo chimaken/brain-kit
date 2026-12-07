@@ -355,6 +355,21 @@ test("Claude Gmail reads send the provider the same bytes with and without the r
   expect(named.exchanges.map(e => e.raw).join("\n"), "GMAIL_DISPLAY_NAME_NOT_PROVIDER: only the record holds it").not.toContain("Telemachus");
 });
 
+// #5127: the same hosted turns run under the real training gate. The first
+// Gmail read shows Brain's training warning naming this backend's provider and
+// the account, before Google's own read card and before any result reaches the
+// model. Proceed is recorded once; the later reads of the same provider and
+// account run without another warning.
+test("Claude's first Gmail read waits for the owner's training confirmation, recorded once per provider and account (#5127)", () => {
+  for (const capture of [captures.gmail_named!, captures.gmail_unnamed!]) {
+    expect(capture.gmail!.order, "TRAINING_WARNING_BEFORE_ANY_READ").toEqual(["training", "read", "read", "read"]);
+    expect(capture.gmail!.warnings, "TRAINING_WARNING_NAMES_RECIPIENT")
+      .toEqual([{ recipient: expect.objectContaining({ kind: "model", backend: "claude" }), account: "odysseus@example.com" }]);
+    expect(capture.gmail!.confirmations.map(c => [c.recipient, c.account]), "TRAINING_CONFIRMATION_RECORDED")
+      .toEqual([[capture.gmail!.warnings[0]!.recipient, "odysseus@example.com"]]);
+  }
+});
+
 // #5288: real runtime calls carry changing host-only source ids. A denial
 // between successful reads changes only the new result, never the prefix.
 test("Claude Gmail calls keep source ids out of results and preserve provider history", () => {

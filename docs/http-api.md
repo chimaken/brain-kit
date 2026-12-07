@@ -10,7 +10,7 @@ compatibility guarantee. Authentication requirements are a separate property.
 A public liveness probe can be supported; an authenticated settings route can
 be internal.
 
-The inventory includes the additive Queue intake, poke, scheduled-task, session-draft, composer-file, session-recovery, attachment-read, interactive HTML preview, saved-audio transcription, human-started hygiene-review, governance-event, roadblock-report, reference-grant, session network-grant, Apify-state, Apify-policy, retained-journal/user-revert, untrusted-mark, chat-deletion, individual and combined future-source safety-review, safety-recording recovery, GitHub detail-page, Gmail message-body, Google read-grant, live-persona and markup-upload, human trust Settings, sync policy-review and storage-events routes (whose `/api/settings/voice` also carries the live-service default) mounted by `createApp`: 213 unique declared
+The inventory includes the additive Queue intake, poke, scheduled-task, session-draft, composer-file, session-recovery, attachment-read, interactive HTML preview, saved-audio transcription, human-started hygiene-review, governance-event, roadblock-report, reference-grant, session network-grant, Apify-state, Apify-policy, retained-journal/user-revert, untrusted-mark, chat-deletion, individual and combined future-source safety-review, safety-recording recovery, GitHub detail-page, Gmail message-body, Google read-grant, Google training-confirmation, live-persona and markup-upload, human trust Settings, sync policy-review and storage-events routes (whose `/api/settings/voice` also carries the live-service default) mounted by `createApp`: 215 unique declared
 method/path pairs, plus the conditional SPA fallback. It describes the current
 implementation, including limitations, rather than a proposed redesign.
 Unknown response fields must be tolerated. There is no HTTP API revision
@@ -184,6 +184,8 @@ client code has a gap. Source owners are listed after the table.
 | GET | `/api/sessions/:id/google/gmail/messages/:message/body` | I | Serve the whole text body of a Gmail message a session's Gmail read returned | Chat Gmail components (#4207); owner account only, decided again under the current policy and hidden labels, display data never provider context, no compatibility guarantee. |
 | GET | `/api/sessions/:id/google/read-grants` | I | List the live Google read grants of one owned chat | Google read approvals (#4207); current Google owner who owns the chat, `private, no-store`, never creates authority ([section](integration-contract/http.md#google-read-grants-additive-4207)). |
 | POST | `/api/sessions/:id/google/read-grants/end` | I | End one Google read grant of one owned chat | Google read approvals (#4207); same owner rule, strict JSON `{ id }`, matches only this session, principal, brain and grant id. |
+| GET | `/api/google/training-confirmations` | I | List the owner's "does not train on my data" confirmations | Google training warning (#5127); current Google owner, `private, no-store`, never creates a confirmation ([section](integration-contract/http.md#google-training-confirmations-additive-5127)). |
+| POST | `/api/google/training-confirmations/withdraw` | I | Withdraw one training confirmation | Google training warning (#5127); same owner rule, strict JSON `{ id }`, matches only this brain; applies to the next Google call. |
 | GET | `/api/sessions/:id/attachment-reads` | S | Read a session's recorded attachment reads, outcome and scope only | Sent-row read states (#3589, #3155); preserve the session and message-reference filters, no text and no provider path. |
 | GET | `/api/sessions/:id/recovery` | S | Read a session's latest accepted work and pending interactions | Trackers and independent session clients (#964, D52); preserve the revision ordering, Activity terminal proof, honest unknown and the no-execution boundary. |
 | POST | `/api/queue` | S | Queue authenticated CLI intake without filing content | CLI and independent intake clients; preserve explicit key, provenance and queue receipt. |
@@ -246,7 +248,7 @@ Authentication factories live in [auth.ts](../packages/ui-server/src/middleware/
 [passkeys.ts](../packages/ui-server/src/middleware/passkeys.ts) and
 [principals.ts](../packages/ui-server/src/middleware/principals.ts).
 [app.ts](../packages/ui-server/src/app.ts) owns prefixing and middleware order.
-All 213 declared endpoints are mounted regardless of backend, renderer or
+All 215 declared endpoints are mounted regardless of backend, renderer or
 speech-provider availability: unavailable capabilities return the responses
 below rather than removing their handlers. Only static serving is conditional.
 
@@ -1573,22 +1575,47 @@ answers 404 `not_found` with no reason, as a missing one does. It is not
 routed: the host sends Google only an id Google minted, and nothing returns to
 a turn.
 
+**Google's read approval (#5278).** Google asks before every message read.
+The route raises no card. When Google asks, the chat's live session grant for
+reading emails (`gmail.message.get`, made by "Allow for this session" on a
+read card in that chat; [read grants](integration-contract/http.md#google-read-grants-additive-4207))
+answers `ALLOW_ONCE`, exactly as it would a turn's read: the same checks
+while the answer is prepared (the caller still owns the chat with a valid
+login, the request is live, the grant's policy hash is that of the policy the
+route decided with and still the host's current one, and the credential is
+unchanged), one of the grant's 100 answers, and one session-only
+`google_read_answered` record ([wire](integration-contract/wire.md#google-read-approvals-additive-4207))
+whose `turnId` names this request, not a turn. Once the grant is reserved,
+an End, withdrawal or void applies to the next read, not this one; and once
+the answer is prepared it is sent, even if the login is revoked or the request
+cancelled while the host fetches its access token, when the route answers 401
+or nobody and the body reaches no one. While any label is hidden,
+the read of the message's thread for its labels is a thread read Google asks
+about too, and only the chat's grant for reading threads answers it. With no
+grant that can answer, Google gets no answer, and the route refuses 403
+`approval_denied` with reason `no_session_grant` and a message saying how to
+make one; while any label is hidden it answers 404 `not_found` instead, as a
+missing message does. When Google asks nothing, the read runs as before.
+
 `200` returns `GMAIL_MESSAGE_BODY_SCHEMA` `{ message_id, body_text,
 body_length, body_truncated }` with `Cache-Control: no-store`: the text body
 up to `GMAIL_DETAIL_LIMITS.bodyChars` (1,048,576 characters), marked
 untrusted, or `null` when the message has none. Failures are `{ error: { code,
 reason, message } }` (`GOOGLE_DETAIL_ERROR_RESPONSE_SCHEMA`) with the tools'
 codes: 503 `unavailable` or `transport_incompatible`, 429 `rate_limited`, 403
-`policy_denied`, `forbidden` or `approval_denied` (Google asked for an
-approval; the route runs outside a turn, so it raises no card and sends Google
-no answer: `createGoogleToolsHost`, `packages/ui-server/src/google/host.ts`),
-404 `not_found` and 502 `upstream_error`. A
-revoked or expired login gets the guard's 401.
+`policy_denied`, `forbidden` or `approval_denied` (reason `no_session_grant`:
+Google asked and the chat holds no grant that can answer; reason `approval`:
+an answer the host could not stand behind, such as a credential that changed
+while it was prepared, or Google refusing after it: `createGoogleToolsHost`,
+`packages/ui-server/src/google/host.ts`), 404 `not_found` and 502
+`upstream_error`. A revoked or expired login gets the guard's 401.
 
 **Display data only.** A response is never added to the session's provider
 conversation, not journaled as turn input, and records no taint. A read the
 host decides records one `google_call` audit event (`tool`
-`gmail_message_body`, `actor` `user`), which is never safety evidence.
+`gmail_message_body`, `actor` `user`), which is never safety evidence. Its
+`approvals` entries record how each of Google's requests was answered:
+`grant`, or `none` with the host's reason; never `card`.
 Reading it changes nothing the next turn sends.
 
 <a id="github-detail-pages-internal-0450-3796"></a>

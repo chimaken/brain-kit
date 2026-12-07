@@ -10,8 +10,11 @@ import type { GoogleToolsHost } from "../google/host.js";
 
 interface GoogleDetailRouteDeps {
   tools: Pick<GoogleToolsHost, "messageBody">;
-  /** The brain's current admitted policy's `google` block, read at each request. */
-  policy: () => GooglePolicy | null | undefined;
+  /**
+   * The brain's current admitted policy, read once per request: its `google` block, and the hash a read grant is
+   * bound to (`"missing"` when no policy file is admitted, as the grant store's own hash reads).
+   */
+  policy: () => { google: GooglePolicy | null | undefined; hash: string | null };
   principalValid: (principal: Principal) => boolean;
   /** Whether the caller is the chat's owner account (any of its logins). */
   owns: (principal: Principal, sessionId: string) => boolean;
@@ -70,7 +73,10 @@ function refuse(c: Context<AppEnv>, error: Pick<GoogleError, "code" | "reason" |
  *   message a Gmail read result in that session returned, decided again as
  *   a read under the brain's current policy: the owner only, Google enabled,
  *   and its thread checked against `hidden_labels`, so a thread hidden since
- *   answers `not_found`.
+ *   answers `not_found`. When Google asks to approve the read, the chat's
+ *   session grant for reading emails answers it, as it would a turn's read
+ *   (#5278); the route raises no card, so without a grant Google gets no
+ *   answer and the route refuses `approval_denied` (`no_session_grant`).
  */
 export function createGoogleDetailRoutes(deps: GoogleDetailRouteDeps): Hono<AppEnv> {
   return new Hono<AppEnv>()
@@ -90,9 +96,12 @@ export function createGoogleDetailRoutes(deps: GoogleDetailRouteDeps): Hono<AppE
       // Bounded authority: only a message this session's Gmail results returned.
       if (!googleSessionMessages(history).has(messageId))
         return refuse(c, { code: "not_found", reason: "not_in_session", message: "No Gmail result in this session returned that message." });
-      let policy: GooglePolicy | null | undefined;
-      try { policy = deps.policy(); } catch { policy = undefined; }
-      const read = await deps.tools.messageBody(principal.id, policy, messageId, sessionId);
+      let policy: GooglePolicy | null | undefined, policyHash: string | null = null;
+      try { ({ google: policy, hash: policyHash } = deps.policy()); } catch { policy = undefined; }
+      const signal = c.req.raw.signal;
+      // Re-checked while Google's approval waits, as a turn's authority is: a grant answers only for a live request.
+      const isCurrent = () => !signal.aborted && deps.principalValid(principal) && deps.owns(principal, sessionId) && !deps.retired(sessionId);
+      const read = await deps.tools.messageBody(principal.id, policy, messageId, sessionId, { policyHash, isCurrent, signal });
       if (!deps.principalValid(principal)) return c.json({ error: "Authentication required", authRequired: true }, 401);
       if (!read.ok) return refuse(c, read.error);
       return c.json(read.body);
