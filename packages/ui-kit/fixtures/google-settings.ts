@@ -233,7 +233,9 @@ export const complete = (): GoogleDisconnectAnswer => ({
   status: "complete",
   revocation: { state: "revoked", reason: null, manualStep: null },
   token: "removed",
-  home: { removed: ["token.json"], failed: [] },
+  // As #5124's `GoogleCredential.disconnect` answers: every name removed from
+  // the home, the token file first, so the token is in both `token` and here.
+  home: { removed: ["token.enc", "connection-generation"], failed: [] },
   stores: outcomes(),
   chats: { deleted: ["chat-suitors", "chat-phaeacia"], kept: [{ sessionId: "chat-loom", holdsGoogleData: true }], failed: [] },
 });

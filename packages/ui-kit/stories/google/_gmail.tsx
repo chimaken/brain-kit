@@ -33,7 +33,7 @@ const COARSE_ALL = new RegExp(COARSE.source, "g");
  * are copied from the page's own stylesheets, so a deleted or broken reach
  * rule is measured as missing, never assumed from a class name.
  */
-function underCoarsePointer<T>(measure: () => T): T {
+export function underCoarsePointer<T>(measure: () => T): T {
   const rules: string[] = [];
   const walk = (list: CSSRuleList) => {
     for (const rule of Array.from(list)) {

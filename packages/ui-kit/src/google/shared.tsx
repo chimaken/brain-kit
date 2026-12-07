@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from "react";
 import { Button } from "../primitives/Button.js";
 import { Callout } from "../primitives/Callout.js";
 import { Icon } from "../primitives/Icon.js";
@@ -484,41 +484,71 @@ export function useFocusAfterRetry(state: string, root: RefObject<HTMLElement | 
   };
 }
 
-/* ── One gesture, one callback ──────────────────────────────────────────── */
+/* ── One request at a time ──────────────────────────────────────────────── */
+
+/** A component's request hold: what its unsettled request is for, and the one way to start a request. */
+interface RequestHold<T> {
+  /** What the unsettled request is for (a key, a row, a provider), or null when none is. */
+  held: T | null;
+  /** Runs `call` unless a request is unsettled, and holds until the promise it returns settles. Returns whether `call` ran. */
+  hold(what: T, call: () => Promise<void>): boolean;
+}
 
 /**
- * The latch every Settings › Google control that asks the host for a change
- * fires through (#4218): proposing a policy edit, adding or removing a list
- * entry, giving a voice confirmation, withdrawing a confirmation and
+ * The hold every Settings › Google control that asks the host for a change
+ * goes through (#4218, #5569): proposing a policy edit, adding or removing a
+ * list entry, withdrawing a confirmation, giving a voice confirmation and
  * confirming a disconnect. Its whole lifecycle is here.
  *
  * - **Open** when the component mounts.
- * - **Fired.** `fire(call)` runs `call` only while the latch is open, and
- *   closes it first, synchronously. A double click, Enter followed by a click
- *   on Add, or a held key reaches the host once, whatever the host renders
- *   before it answers: a re-render with the same answer keeps it closed.
- *   `fire` returns whether `call` ran.
- * - **Reset** when `answer` changes. Each component builds that key from the
- *   props the host answers with and from its own step: `pending` and the
- *   policy for the policy controls, `busy`, `giving`, `error` and the list for
- *   the training confirmations, the state and the step for disconnect. So the
- *   host answers every callback by changing one of them. Setting the in-flight
- *   prop (as the Apify section marks its proposal at once) reopens the latch
- *   while that prop holds the control itself, and clearing it, a changed list
- *   or an error opens it for the next gesture. A host that answers with none of
- *   these leaves the control latched until one of them changes.
+ * - **Held from the gesture.** `hold(what, call)` runs `call` only while no
+ *   request is unsettled, and holds first, synchronously, so a double click,
+ *   Enter followed by a click on Add, or a held key reaches the host once.
+ *   `what` says what the request is for, so the control it came from can
+ *   show the request running.
+ * - **Released when the request settles**: the promise `call` returned is
+ *   fulfilled or rejected, whatever the host answered. Nothing else releases
+ *   it: no prop change, no re-render with the same or an equal answer,
+ *   neither Back nor Continue, no row arriving, leaving or moving. A
+ *   rejection is the host's to draw, through its props (an error, a refusal);
+ *   the hold only lets the next gesture through. A `call` that throws instead
+ *   of returning a promise releases at once, and the error goes on.
+ *
+ * One hold per component, so a component never has two requests in flight:
+ * while one is unsettled, every control of it that asks the host for
+ * something holds. A held control is busy as the kit's other in-flight
+ * controls are: it stays focusable and says it is unavailable
+ * (`aria-disabled`), the component says it is busy (`aria-busy`), and the
+ * control, or its key, shows the request running ("Withdrawing…").
+ *
+ * The hold lives in the component, so a remount starts open: the host's own
+ * in-flight props (`pending`, `busy`, `giving`, the running state) hold the
+ * same controls for as long as the host says its request runs.
  */
-export function useAnswerLatch(answer: string): (call: () => void) => boolean {
-  const held = useRef(false);
-  useLayoutEffect(() => {
-    held.current = false;
-  }, [answer]);
-  return useCallback((call: () => void) => {
-    if (held.current) return false;
-    held.current = true;
-    call();
+export function useRequestHold<T>(): RequestHold<T> {
+  const current = useRef<{ what: T } | null>(null);
+  const [shown, setShown] = useState<{ what: T } | null>(null);
+  const hold = useCallback((what: T, call: () => Promise<void>) => {
+    if (current.current !== null) return false;
+    const request = { what };
+    current.current = request;
+    setShown(request);
+    const release = () => {
+      if (current.current !== request) return;
+      current.current = null;
+      setShown(null);
+    };
+    let settled: Promise<void>;
+    try {
+      settled = call();
+    } catch (error) {
+      release();
+      throw error;
+    }
+    Promise.resolve(settled).then(release, release);
     return true;
   }, []);
+  return { held: shown === null ? null : shown.what, hold };
 }
 
 /* ── Focus after a revoke ───────────────────────────────────────────────── */

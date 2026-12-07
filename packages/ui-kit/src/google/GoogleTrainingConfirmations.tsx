@@ -23,9 +23,9 @@ import {
   LIST_ROOT,
   TARGET_ATTR,
   titleStyle,
-  useAnswerLatch,
   useFocusAfterRemoval,
   useFocusAfterRetry,
+  useRequestHold,
 } from "./shared.js";
 
 /**
@@ -52,9 +52,14 @@ import {
  * Withdraw of that provider for that account. Nothing here is spoken or can
  * be given by voice.
  *
- * Withdraw and Confirm each call the host once per gesture: a second press
- * before the host answers (`busy`, `giving`, `error` or the list) sends
- * nothing (`useAnswerLatch`).
+ * One request at a time (`useRequestHold`): Withdraw and the question's
+ * Confirm call the host once per gesture, and every Withdraw and Confirm
+ * holds until the promise the call returned settles, fulfilled or rejected,
+ * whatever the host draws meanwhile (a new error, an equal one, rows
+ * arriving, leaving or moving, the providers reordered). The host's own
+ * `busy` and `giving` hold them all too. Meanwhile the list says it is busy,
+ * the held controls say they are unavailable and stay focusable, and the
+ * pressed one reads Withdrawing… or Confirming….
  *
  * Presentational only: the host lists, withdraws, records and formats every
  * time.
@@ -66,15 +71,20 @@ export interface GoogleTrainingConfirmationsProps {
   busy?: string | null;
   /** The last withdraw or give failure, shown as a banner under the list. */
   error?: string | null;
-  onWithdraw(id: string): void;
+  /** Withdraws one confirmation. Every Withdraw and Confirm holds until the promise settles, fulfilled or rejected. */
+  onWithdraw(id: string): Promise<void>;
   /** Failed only: read again. */
   onRetry?: () => void;
   /** The voice providers this host offers, and the policy's Google account. Absent: no voice control. */
   voice?: { account: string; providers: readonly string[] } | null;
   /** The voice provider whose confirmation is being recorded. */
   giving?: string | null;
-  onGiveVoice?: (choice: { provider: string; account: string }) => void;
+  /** Records a voice confirmation. Every Withdraw and Confirm holds until the promise settles, fulfilled or rejected. */
+  onGiveVoice?: (choice: { provider: string; account: string }) => Promise<void>;
 }
+
+/** What a confirmation request is for: one row's withdrawal, or one voice provider's confirmation. */
+type TrainingRequest = { kind: "withdraw"; id: string } | { kind: "give"; provider: string };
 
 const HEADING_TEXT = "Doesn't train on your data";
 const EXPLAINER_TEXT =
@@ -100,9 +110,13 @@ export function GoogleTrainingConfirmations(p: GoogleTrainingConfirmationsProps)
     rows.filter((row) => row.recipient.kind === "voice" && row.account === p.voice?.account).map((row) => (row.recipient as { provider: string }).provider),
   );
   const unconfirmedVoice = p.state === "ready" && p.voice ? p.voice.providers.filter((provider) => !confirmedVoice.has(provider)) : [];
-  const fireWithdraw = useAnswerLatch(JSON.stringify([p.state, p.busy ?? null, p.error ?? null, rows.map((row) => row.id)]));
-  const fireGive = useAnswerLatch(JSON.stringify([p.state, p.giving ?? null, p.error ?? null, p.voice?.account ?? null, unconfirmedVoice]));
-  const withdraw = (id: string) => fireWithdraw(() => p.onWithdraw(id));
+  const request = useRequestHold<TrainingRequest>();
+  const own = request.held;
+  // One request at a time: this component's, or the one the host says runs.
+  const held = own !== null || Boolean(p.busy) || Boolean(p.giving);
+  const withdrawing = p.busy || (own?.kind === "withdraw" ? own.id : null);
+  const giving = p.giving || (own?.kind === "give" ? own.provider : null);
+  const withdraw = (id: string) => request.hold({ kind: "withdraw", id }, () => p.onWithdraw(id));
 
   // The voice question held focus and is gone because the host recorded the
   // confirmation: focus goes to the Withdraw of that provider for that
@@ -122,14 +136,14 @@ export function GoogleTrainingConfirmations(p: GoogleTrainingConfirmationsProps)
   });
   const give = p.onGiveVoice
     ? (choice: { provider: string; account: string }) =>
-        fireGive(() => {
+        request.hold({ kind: "give", provider: choice.provider }, () => {
           given.current = choice;
-          p.onGiveVoice!(choice);
+          return p.onGiveVoice!(choice);
         })
     : undefined;
 
   return (
-    <div ref={root} style={LIST_ROOT} data-google-training-confirmations={p.state} onFocus={focus.onFocus} onBlur={focus.onBlur}>
+    <div ref={root} style={LIST_ROOT} aria-busy={held || undefined} data-google-training-confirmations={p.state} onFocus={focus.onFocus} onBlur={focus.onBlur}>
       <div ref={heading} role="heading" aria-level={3} tabIndex={-1} style={HEADING}>
         <Label text={HEADING_TEXT} icon="trust" />
       </div>
@@ -141,7 +155,7 @@ export function GoogleTrainingConfirmations(p: GoogleTrainingConfirmationsProps)
         <Surface pad={0}>
           <ul className="bk-google-list" role="list">
             {rows.map((row, i) => (
-              <ConfirmationRow key={row.id} row={row} busy={p.busy === row.id} last={i === rows.length - 1} onWithdraw={withdraw} />
+              <ConfirmationRow key={row.id} row={row} busy={withdrawing === row.id} held={held} last={i === rows.length - 1} onWithdraw={withdraw} />
             ))}
           </ul>
         </Surface>
@@ -160,7 +174,7 @@ export function GoogleTrainingConfirmations(p: GoogleTrainingConfirmationsProps)
             });
           }}
         >
-          <VoiceGive account={p.voice.account} providers={unconfirmedVoice} giving={p.giving ?? null} onGive={give} />
+          <VoiceGive account={p.voice.account} providers={unconfirmedVoice} giving={giving} held={held} onGive={give} />
         </div>
       ) : null}
       {p.error ? (
@@ -172,7 +186,8 @@ export function GoogleTrainingConfirmations(p: GoogleTrainingConfirmationsProps)
   );
 }
 
-function ConfirmationRow({ row, busy, last, onWithdraw }: { row: GoogleTrainingConfirmation; busy: boolean; last: boolean; onWithdraw(id: string): void }) {
+/** `busy`: this row's withdrawal runs. `held`: some request of the list runs, so Withdraw holds. */
+function ConfirmationRow({ row, busy, held, last, onWithdraw }: { row: GoogleTrainingConfirmation; busy: boolean; held: boolean; last: boolean; onWithdraw(id: string): void }) {
   const whenId = useId();
   const recipient = row.recipient;
   return (
@@ -202,9 +217,9 @@ function ConfirmationRow({ row, busy, last, onWithdraw }: { row: GoogleTrainingC
         reach
         ariaLabel={`Withdraw the confirmation for ${recipientName(recipient)} and ${row.account}`}
         ariaDescribedBy={whenId}
-        ariaDisabled={busy}
+        ariaDisabled={held}
         onClick={() => {
-          if (!busy) onWithdraw(row.id);
+          if (!held) onWithdraw(row.id);
         }}
       />
     </li>
@@ -213,10 +228,12 @@ function ConfirmationRow({ row, busy, last, onWithdraw }: { row: GoogleTrainingC
 
 /* ── Voice ──────────────────────────────────────────────────────────────── */
 
-function VoiceGive({ account, providers, giving, onGive }: {
+/** `giving`: the provider whose confirmation runs. `held`: some request of the list runs, so Confirm holds. */
+function VoiceGive({ account, providers, giving, held, onGive }: {
   account: string;
   providers: readonly string[];
   giving: string | null;
+  held: boolean;
   onGive?: (choice: { provider: string; account: string }) => void;
 }) {
   const id = useId();
@@ -267,6 +284,7 @@ function VoiceGive({ account, providers, giving, onGive }: {
                     provider={provider}
                     account={account}
                     giving={giving === provider}
+                    held={held}
                     /* The account this render's question shows, which the binding above keeps equal to the one asked. */
                     onConfirm={onGive ? () => onGive({ provider, account }) : undefined}
                     onCancel={() => setAsking(null)}
@@ -310,11 +328,16 @@ function VoiceGive({ account, providers, giving, onGive }: {
   );
 }
 
-/** The training warning's words, for a voice provider, answered on screen. */
-function VoiceQuestion({ provider, account, giving, onConfirm, onCancel }: {
+/**
+ * The training warning's words, for a voice provider, answered on screen.
+ * `giving`: this question's confirmation runs, so Cancel holds too. `held`:
+ * some request of the list runs, so Confirm holds.
+ */
+function VoiceQuestion({ provider, account, giving, held, onConfirm, onCancel }: {
   provider: string;
   account: string;
   giving: boolean;
+  held: boolean;
   onConfirm?: () => void;
   onCancel(): void;
 }) {
@@ -349,9 +372,9 @@ function VoiceQuestion({ provider, account, giving, onConfirm, onCancel }: {
           size="sm"
           block={false}
           reach
-          ariaDisabled={giving || !onConfirm}
+          ariaDisabled={held || !onConfirm}
           onClick={() => {
-            if (!giving) onConfirm?.();
+            if (!held) onConfirm?.();
           }}
         />
         <Button label="Cancel" tone="quiet" size="sm" block={false} reach ariaDisabled={giving} onClick={() => {

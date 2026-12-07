@@ -4,7 +4,7 @@ import { expect, fn, userEvent, within } from "storybook/test";
 import * as fx from "../../fixtures/google-settings.js";
 import { GoogleDisconnectFlow } from "../../src/index.js";
 import { column, desktop, narrow } from "./_google.js";
-import { blurActive, callsOf, drawn, holdsTogether } from "./_google-settings.js";
+import { blurActive, callsOf, drawn, holdsTogether, unanswered } from "./_google-settings.js";
 
 /**
  * Settings › Google: Disconnect (#4218, #5124; ruling 7 with the owner's
@@ -18,7 +18,7 @@ const meta = preview.meta({
   title: "Google/Settings/Disconnect",
   component: GoogleDisconnectFlow,
   decorators: [column],
-  args: { state: "preview" as const, preview: fx.preview(), onConfirm: fn(), onCancel: fn(), onRetry: fn(), onClose: fn() },
+  args: { state: "preview" as const, preview: fx.preview(), onConfirm: unanswered(), onCancel: fn(), onRetry: fn(), onClose: fn() },
 });
 
 const keep = (title: string) => `Keep “${title}”`;
@@ -46,7 +46,7 @@ export const Review = meta.story({
 });
 export const ReviewNarrow = Review.extend({ ...narrow });
 
-/** One chat kept: the confirmation restates the counts; only its Disconnect sends `{ reviewed, keep }`. */
+/** One chat kept: the confirmation restates the counts; only its Disconnect sends `{ reviewed, keep }`, then reads Disconnecting… until the request settles. */
 export const ConfirmKeepingOne = meta.story({
   ...desktop,
   play: async (context) => {
@@ -64,8 +64,11 @@ export const ConfirmKeepingOne = meta.story({
     const disconnect = canvas.getByRole("button", { name: "Disconnect and delete 2 chats" });
     await userEvent.click(disconnect);
     await expect(callsOf(context.args.onConfirm).at(-1)).toEqual([{ reviewed: ["chat-suitors", "chat-loom", "chat-phaeacia"], keep: ["chat-loom"] }]);
+    await expect(disconnect.textContent, "held while it runs").toBe("Disconnecting…");
+    await expect(disconnect).toHaveAttribute("aria-disabled", "true");
+    await expect(root).toHaveAttribute("aria-busy", "true");
     await userEvent.click(disconnect);
-    await expect(callsOf(context.args.onConfirm).length, "a second press before the host answers disconnects nothing").toBe(before + 1);
+    await expect(callsOf(context.args.onConfirm).length, "a second press before the request settles disconnects nothing").toBe(before + 1);
     blurActive();
   },
 });

@@ -15,7 +15,7 @@ import {
   type GoogleDisconnectPreview,
   type GoogleMarkedChatView,
 } from "./google-settings.js";
-import { CAPS, counted, useAnswerLatch } from "./shared.js";
+import { CAPS, counted, useRequestHold } from "./shared.js";
 
 /**
  * Disconnect, for Settings (#4218, #5124; ruling 7 with the owner's Q13
@@ -29,9 +29,12 @@ import { CAPS, counted, useAnswerLatch } from "./shared.js";
  * - **Confirm.** Continue never disconnects: it opens a second step that
  *   restates what happens, with the exact counts, and only that step's
  *   Disconnect calls `onConfirm` with `{ reviewed, keep }`: every chat the
- *   preview listed and those of them kept, both in the preview's order, once
- *   per gesture until the host answers (`useAnswerLatch`; the answer is a new
- *   state or step). Back returns to the review with every choice as it was.
+ *   preview listed and those of them kept, both in the preview's order. One
+ *   gesture calls it once, and Disconnect then holds, reading Disconnecting…
+ *   while the flow says it is busy, until the promise it returned settles,
+ *   fulfilled or rejected (`useRequestHold`); neither Back nor Continue nor
+ *   any prop releases it. Back returns to the review with every choice as it
+ *   was.
  *   The token and the account's other files are counted apart from the
  *   stores, as the answer reports them.
  * - **Running** offers nothing to press; **done** draws the host's answer:
@@ -54,7 +57,8 @@ export interface GoogleDisconnectFlowProps {
   answer?: GoogleDisconnectAnswer | null;
   /** Failed only: why the preview or the confirm was refused, in the host's words. */
   error?: string | null;
-  onConfirm(choice: GoogleDisconnectChoice): void;
+  /** Disconnects. Disconnect holds until the promise settles, fulfilled or rejected; the host draws the outcome through `state`. */
+  onConfirm(choice: GoogleDisconnectChoice): Promise<void>;
   /** Leave without disconnecting. Absent while running. */
   onCancel?: () => void;
   /** Read a fresh preview: after a failure, or after a partial answer. */
@@ -99,7 +103,7 @@ export function GoogleDisconnectFlow(p: GoogleDisconnectFlowProps) {
   const root = useRef<HTMLDivElement>(null);
   const view = p.state === "preview" && p.preview ? step : p.state;
   const answered = p.state === "done" && Boolean(p.answer);
-  const fireConfirm = useAnswerLatch(`${p.state}:${step}`);
+  const request = useRequestHold<"disconnect">();
 
   // Each step's heading takes focus when the step appears, and the answer's
   // when the answer arrives, however late after the done state.
@@ -154,14 +158,15 @@ export function GoogleDisconnectFlow(p: GoogleDisconnectFlowProps) {
       <Confirm
         preview={preview}
         keep={keep}
-        onConfirm={() => fireConfirm(() => p.onConfirm({ reviewed, keep: reviewed.filter((id) => keep.has(id)) }))}
+        disconnecting={request.held !== null}
+        onConfirm={() => request.hold("disconnect", () => p.onConfirm({ reviewed, keep: reviewed.filter((id) => keep.has(id)) }))}
         onBack={() => setStep("review")}
       />
     );
   }
 
   return (
-    <div ref={root} role="group" aria-label="Disconnect Google" style={box} data-google-disconnect={view}>
+    <div ref={root} role="group" aria-label="Disconnect Google" aria-busy={request.held !== null || undefined} style={box} data-google-disconnect={view}>
       <div style={{ display: "flex", alignItems: "center", gap: 7, ...CAPS }}>
         <Icon icon="unreachable" size={13} color={accent.red.ink} />
         <span>Disconnect</span>
@@ -268,7 +273,8 @@ function ChatRow({ chat, kept, last, onToggle }: { chat: GoogleMarkedChatView; k
   );
 }
 
-function Confirm({ preview, keep, onConfirm, onBack }: { preview: GoogleDisconnectPreview; keep: ReadonlySet<string>; onConfirm(): void; onBack(): void }) {
+/** `disconnecting`: the confirm request runs, so Disconnect holds. */
+function Confirm({ preview, keep, disconnecting, onConfirm, onBack }: { preview: GoogleDisconnectPreview; keep: ReadonlySet<string>; disconnecting: boolean; onConfirm(): void; onBack(): void }) {
   const kept = preview.chats.filter((chat) => keep.has(chat.sessionId));
   const deleted = preview.chats.length - kept.length;
   // The token and the account's other files are not a store: the answer reports them apart.
@@ -298,12 +304,15 @@ function Confirm({ preview, keep, onConfirm, onBack }: { preview: GoogleDisconne
       <Callout tone="red" variant="boxed" icon="attention" text="This can't be undone." />
       <div style={actions}>
         <Button
-          label={deleted === 0 ? "Disconnect" : `Disconnect and delete ${counted(deleted, "chat", "chats")}`}
+          label={disconnecting ? "Disconnecting…" : deleted === 0 ? "Disconnect" : `Disconnect and delete ${counted(deleted, "chat", "chats")}`}
           tone="danger"
           size="sm"
           block={false}
           reach
-          onClick={onConfirm}
+          ariaDisabled={disconnecting}
+          onClick={() => {
+            if (!disconnecting) onConfirm();
+          }}
         />
         <Button label="Back" tone="quiet" size="sm" block={false} reach onClick={onBack} />
       </div>
