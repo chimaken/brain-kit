@@ -21,14 +21,19 @@ import { CAPS, Command } from "./shared.js";
  * - **The account** names the address and when it was connected, then every
  *   scope the grant holds or the policy needs: granted, missing although the
  *   policy needs it, or granted beyond what the policy uses. A separate line
- *   says whether the grant allows Brain to change mail, and what that means
- *   for a policy that allows changes.
+ *   names the grant's write permission (granted, or read only) and what that
+ *   means for the policy; it never says a change is allowed, which is the
+ *   policy's to say.
  * - **Restricted** (#5124): when Google refused the grant as revoked, a red
  *   notice says so, with its cause and date, that no Google call runs and
  *   that the data stays until the owner confirms the purge; its one control
- *   opens the disconnect flow, which is where the purge is confirmed.
+ *   opens the disconnect flow, which is where the purge is confirmed. A
+ *   revoked grant's scopes and write permission are not claimed.
  * - **Unavailable** for any other reason shows the host's own detail, which
  *   names the setting to fix, and its reason code.
+ * - **Not connected** only when the host found no token. Restricted and
+ *   unavailable are drawn first, so an address the host can't read (a
+ *   revoked account whose token doesn't open) is never called not connected.
  *
  * Words never rest on colour: the state chip, each scope's status and each
  * endpoint's state are written out. Presentational only: no fetch, no store;
@@ -105,8 +110,12 @@ export function GoogleSettingsSection(p: GoogleSettingsSectionProps) {
   );
 }
 
+/** No token at all: the one state that means no account is connected. A revocation or any other reason is drawn as itself. */
+const notConnected = (account: GoogleAccountView): boolean =>
+  !account.revocation && account.state === "unavailable" && account.reason === "token_missing";
+
 function AccountCard({ account, onOpenDisconnect }: { account: GoogleAccountView | null; onOpenDisconnect?: () => void }) {
-  if (!account || account.email === null) {
+  if (!account || notConnected(account)) {
     return (
       <Surface emphasis="hairline" pad={13}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }} data-google-account-card="none">
@@ -125,7 +134,11 @@ function AccountCard({ account, onOpenDisconnect }: { account: GoogleAccountView
       <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }} data-google-account-card={restricted ? "restricted" : account.state}>
         <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
           <span style={{ ...CAPS, display: "block" }}>Account</span>
-          <span style={{ font: `600 13.5px/1.4 ${font.mono}`, color: color.ink, overflowWrap: "anywhere" }} data-google-account-email="">{account.email}</span>
+          {account.email !== null ? (
+            <span style={{ font: `600 13.5px/1.4 ${font.mono}`, color: color.ink, overflowWrap: "anywhere" }} data-google-account-email="">{account.email}</span>
+          ) : (
+            <span style={text} data-google-account-unknown="">Brain can't tell which account this is.</span>
+          )}
           {account.connectedAt ? (
             <span style={note} data-google-account-connected="">
               Connected <time title={account.connectedAt.full}>{account.connectedAt.short}</time>
@@ -157,12 +170,12 @@ function AccountCard({ account, onOpenDisconnect }: { account: GoogleAccountView
           </div>
         ) : null}
 
-        {account.scopes ? <Scopes scopes={account.scopes} /> : null}
-        <WriteLine write={account.write} policyWrites={account.policyWrites} />
+        {!restricted && account.scopes ? <Scopes scopes={account.scopes} /> : null}
+        {!restricted ? <WriteLine write={account.write} policyWrites={account.policyWrites} /> : null}
 
         {onOpenDisconnect && !restricted ? (
           <div>
-            <Button label="Disconnect…" tone="quiet" size="sm" block={false} reach ariaLabel={`Disconnect ${account.email}…`} onClick={onOpenDisconnect} />
+            <Button label="Disconnect…" tone="quiet" size="sm" block={false} reach ariaLabel={`Disconnect ${account.email ?? "Google"}…`} onClick={onOpenDisconnect} />
           </div>
         ) : null}
       </div>
@@ -187,7 +200,7 @@ function Scopes({ scopes }: { scopes: readonly GoogleScopeView[] }) {
           return (
             <li key={scope.scope} style={{ display: "flex", flexWrap: "wrap", alignItems: "baseline", columnGap: 10, rowGap: 1, minWidth: 0 }} data-google-scope={scope.granted ? (scope.needed ? "granted" : "broader") : scope.needed ? "missing" : "absent"}>
               <span style={{ flex: "999 1 160px", minWidth: 0, display: "flex", flexDirection: "column" }}>
-                <span style={{ font: `500 12.5px/1.4 ${font.body}`, color: color.ink }}>{words ?? scope.scope}</span>
+                <span style={{ font: `500 12.5px/1.4 ${font.body}`, color: color.ink, overflowWrap: "anywhere" }} data-google-scope-name="">{words ?? scope.scope}</span>
                 {words ? <span style={mono}>{scope.scope}</span> : null}
               </span>
               <span style={{ flex: "1 1 auto", font: `${status.weight} 11.5px/1.4 ${font.body}`, color: status.color }} data-google-scope-status="">{status.words}</span>
@@ -199,29 +212,34 @@ function Scopes({ scopes }: { scopes: readonly GoogleScopeView[] }) {
   );
 }
 
+/**
+ * The grant's write permission, named as the grant holds it: whether a change
+ * is allowed is the policy's to say, and the line only says what the grant
+ * means for it.
+ */
 function WriteLine({ write, policyWrites }: { write: boolean | null; policyWrites: boolean }) {
   if (write === null) return null;
   let words: ReactNode;
   let tone: string = color.inkDim;
   if (write) {
-    words = policyWrites ? "This connection lets Brain change your mail, as your policy allows." : "This connection allows changes to your mail; your policy allows none.";
+    words = policyWrites ? "Brain uses it only for the changes your policy allows." : "Your policy allows no changes, so Brain doesn't use it.";
   } else if (policyWrites) {
     tone = accent.gold.ink;
     words = (
       <>
-        This connection is read-only, so every change your policy allows is refused. Reconnect with <Command>brain google connect --write</Command> to allow them.
+        Without write permission, every change your policy allows is refused. Reconnect with <Command>brain google connect --write</Command> to grant it.
       </>
     );
   } else {
-    words = "Read-only connection. Your policy allows no changes, so nothing is missing.";
+    words = "Your policy allows no changes, so nothing is missing.";
   }
   return (
-    <p style={{ ...text, display: "flex", gap: 7, alignItems: "flex-start", color: tone }} data-google-write={write ? "allowed" : "read_only"}>
+    <p style={{ ...text, display: "flex", gap: 7, alignItems: "flex-start", color: tone }} data-google-write={write ? "granted" : "read_only"}>
       <span aria-hidden="true" style={{ flex: "none", display: "inline-flex", paddingTop: 3 }}>
         <Icon icon={write ? "edit" : "secure"} size={12} color={tone} />
       </span>
       <span style={{ minWidth: 0 }}>
-        <span style={{ fontWeight: 600 }}>{write ? "Changes allowed. " : "Read only. "}</span>
+        <span style={{ fontWeight: 600 }}>{write ? "Write permission granted. " : "Read only. "}</span>
         {words}
       </span>
     </p>
@@ -240,7 +258,7 @@ function Endpoints({ level, endpoints, checking, onCheck }: { level: 3 | 4 | 5; 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }} data-google-endpoints="">
       <Heading id={`${id}-title`} style={sub}>Google's MCP endpoints</Heading>
-      <p style={note}>Brain calls these on the host for every Gmail operation. Nothing else reaches Google as you.</p>
+      <p style={note}>The Google services Brain calls from this host, and whether each answered its last check.</p>
       {endpoints.length === 0 ? (
         <p style={{ ...note, color: color.inkDim }}>No endpoint is in use: no Google service is turned on in your policy.</p>
       ) : (

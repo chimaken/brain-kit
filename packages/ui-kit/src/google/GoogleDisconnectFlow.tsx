@@ -7,6 +7,7 @@ import { Toggle } from "../primitives/Toggle.js";
 import { Placeholder } from "../states/Placeholder.js";
 import { accent, color, font } from "../tokens.js";
 import {
+  HOME_PURGE,
   purgeWords,
   unreachableWords,
   type GoogleDisconnectAnswer,
@@ -14,7 +15,7 @@ import {
   type GoogleDisconnectPreview,
   type GoogleMarkedChatView,
 } from "./google-settings.js";
-import { CAPS, counted } from "./shared.js";
+import { CAPS, counted, useAnswerLatch } from "./shared.js";
 
 /**
  * Disconnect, for Settings (#4218, #5124; ruling 7 with the owner's Q13
@@ -28,14 +29,20 @@ import { CAPS, counted } from "./shared.js";
  * - **Confirm.** Continue never disconnects: it opens a second step that
  *   restates what happens, with the exact counts, and only that step's
  *   Disconnect calls `onConfirm` with `{ reviewed, keep }`: every chat the
- *   preview listed and those of them kept, both in the preview's order. Back
- *   returns to the review with every choice as it was.
+ *   preview listed and those of them kept, both in the preview's order, once
+ *   per gesture until the host answers (`useAnswerLatch`; the answer is a new
+ *   state or step). Back returns to the review with every choice as it was.
+ *   The token and the account's other files are counted apart from the
+ *   stores, as the answer reports them.
  * - **Running** offers nothing to press; **done** draws the host's answer:
- *   complete, revocation failed with the manual step in the host's words, or
- *   partial, naming what did not finish and offering Preview again.
+ *   complete, partial (naming what did not finish and offering Preview
+ *   again), or revocation failed; whenever the revocation failed, whatever
+ *   else did, the manual step shows in the host's words.
  *
- * Each step's heading takes focus when the step appears, so a keyboard or
- * screen-reader user always lands on what changed. Chat titles are drawn as
+ * Each step's heading takes focus when it appears, an answer that arrives
+ * after the done state included, so a keyboard or screen-reader user always
+ * lands on what changed. Each Keep switch is a 44px button that draws the
+ * kit's switch, never the 22px switch alone. Chat titles are drawn as
  * text, isolated and wrapping anywhere. Presentational only: the host
  * previews, disconnects and formats every time.
  */
@@ -91,11 +98,14 @@ export function GoogleDisconnectFlow(p: GoogleDisconnectFlowProps) {
   }
   const root = useRef<HTMLDivElement>(null);
   const view = p.state === "preview" && p.preview ? step : p.state;
+  const answered = p.state === "done" && Boolean(p.answer);
+  const fireConfirm = useAnswerLatch(`${p.state}:${step}`);
 
-  // Each step's heading takes focus when the step appears.
+  // Each step's heading takes focus when the step appears, and the answer's
+  // when the answer arrives, however late after the done state.
   useLayoutEffect(() => {
     root.current?.querySelector<HTMLElement>("[data-google-disconnect-heading]")?.focus();
-  }, [view]);
+  }, [view, answered]);
 
   let content: ReactNode;
   if (p.state === "loading" || (p.state === "preview" && !p.preview)) {
@@ -144,7 +154,7 @@ export function GoogleDisconnectFlow(p: GoogleDisconnectFlowProps) {
       <Confirm
         preview={preview}
         keep={keep}
-        onConfirm={() => p.onConfirm({ reviewed, keep: reviewed.filter((id) => keep.has(id)) })}
+        onConfirm={() => fireConfirm(() => p.onConfirm({ reviewed, keep: reviewed.filter((id) => keep.has(id)) }))}
         onBack={() => setStep("review")}
       />
     );
@@ -248,10 +258,12 @@ function ChatRow({ chat, kept, last, onToggle }: { chat: GoogleMarkedChatView; k
           <span style={{ fontWeight: 600, color: kept ? accent.teal.ink : accent.red.ink }} data-google-disconnect-fate="">{kept ? "kept" : "deleted"}</span>
         </span>
       </span>
-      <span style={{ flex: "none", display: "inline-flex", alignItems: "center", gap: 8, font: `500 12px/1.2 ${font.body}`, color: color.inkDim }}>
+      {/* The switch is the whole 44px button around the word and the drawing:
+          the kit's Toggle paints 38x22, under the 24px box a target needs. */}
+      <button type="button" role="switch" aria-checked={kept} aria-label={`Keep “${chat.title}”`} className="bk-google-keep" onClick={onToggle}>
         <span aria-hidden="true">Keep</span>
-        <Toggle on={kept} tone="teal" label={`Keep “${chat.title}”`} onClick={onToggle} />
-      </span>
+        <Toggle on={kept} tone="teal" />
+      </button>
     </li>
   );
 }
@@ -259,12 +271,18 @@ function ChatRow({ chat, kept, last, onToggle }: { chat: GoogleMarkedChatView; k
 function Confirm({ preview, keep, onConfirm, onBack }: { preview: GoogleDisconnectPreview; keep: ReadonlySet<string>; onConfirm(): void; onBack(): void }) {
   const kept = preview.chats.filter((chat) => keep.has(chat.sessionId));
   const deleted = preview.chats.length - kept.length;
+  // The token and the account's other files are not a store: the answer reports them apart.
+  const stores = counted(preview.purges.filter((store) => store !== HOME_PURGE).length, "store", "stores");
   return (
     <>
       <Heading>{preview.revoked ? `Purge ${who(preview.account)}'s Google data now?` : `Disconnect ${who(preview.account)} now?`}</Heading>
       <ul style={bullets} data-google-disconnect-summary="">
         <li>{preview.revoked ? "Nothing is sent to Google: access is already revoked." : "Revokes Brain's access at Google."}</li>
-        <li>Removes the token and empties {counted(preview.purges.length, "store", "stores")} on this host.</li>
+        <li>
+          {preview.purges.includes(HOME_PURGE)
+            ? `Removes the token and the account's other Google files, and empties ${stores} on this host.`
+            : `Removes the token and empties ${stores} on this host.`}
+        </li>
         <li data-google-disconnect-deletes="">{deleted === 0 ? "Deletes no chats." : `Deletes ${counted(deleted, "chat", "chats")}.`}</li>
         {kept.length > 0 ? (
           <li data-google-disconnect-keeps="">
@@ -347,10 +365,15 @@ function Answer({ answer, preview, onRetry, onClose }: { answer: GoogleDisconnec
       <ul style={bullets} data-google-disconnect-outcomes="">
         <li data-google-disconnect-revocation={answer.revocation.state}>{REVOCATION_WORDS[answer.revocation.state]}</li>
         <li>{answer.token === "failed" ? "The token couldn't be removed." : "The token is gone from this host."}</li>
+        <li>
+          {answer.home.failed.length === 0
+            ? "The account's other Google files are gone from this host."
+            : `${counted(answer.home.failed.length, "Google file", "Google files")} on this host couldn't be removed.`}
+        </li>
         <li>{failedStores.length === 0 ? `Emptied ${counted(purged, "store", "stores")}.` : `Emptied ${purged} of ${counted(answer.stores.length, "store", "stores")}.`}</li>
         <li>{answer.chats.deleted.length === 0 ? "Deleted no chats." : `Deleted ${counted(answer.chats.deleted.length, "chat", "chats")}.`}</li>
       </ul>
-      {answer.status === "revocation_failed" && answer.revocation.manualStep ? (
+      {answer.revocation.state === "failed" && answer.revocation.manualStep ? (
         <div data-google-disconnect-manual="">
           <Callout tone="gold" variant="boxed" icon="attention">
             <span style={{ display: "block", fontWeight: 600 }}>End Brain's access yourself</span>

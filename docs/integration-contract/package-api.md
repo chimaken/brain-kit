@@ -792,8 +792,12 @@ payload contract changes here.
   the policy lets Brain change mail, and `GoogleRevocationView` (`{ cause:
   "refresh_refused" | "record_unreadable", at, kept }`) or `null`. A
   revocation draws the restricted state, whose one control is
-  `onOpenDisconnect`. `GoogleEndpointView` is `{ service, url, state:
-  "answering" | "not_answering" | "unchecked", checkedAt? }`.
+  `onOpenDisconnect`, even when `email` is `null`. The restricted and
+  unavailable states are drawn first: only `reason: "token_missing"` with no
+  revocation means no account is connected. The write line names the
+  grant's write permission, never whether a change is allowed.
+  `GoogleEndpointView` is `{ service, url, state: "answering" |
+  "not_answering" | "unchecked", checkedAt? }`.
 - `GooglePolicyControls` (`GooglePolicyControlsProps`,
   `packages/ui-kit/src/google/GooglePolicyControls.tsx`): `policy`
   (`GooglePolicyView`: `{ modes, operations, sendTo, hiddenLabels }`, where
@@ -807,7 +811,9 @@ payload contract changes here.
   operation is offered only the modes `GOOGLE_SETTINGS_CLASS_MODES` lists for
   its class. A check that returns a string refuses the entry in place and
   proposes nothing. While `pending` is set or `editable` is `false`, no
-  control proposes.
+  control proposes. One gesture calls `onPropose` once: a second press calls
+  nothing until the host answers by changing `pending`, `editable` or
+  `policy`, as a container does when it marks the proposal in flight.
 - `GoogleTrainingConfirmations` (`GoogleTrainingConfirmationsProps`,
   `packages/ui-kit/src/google/GoogleTrainingConfirmations.tsx`): `state`,
   `confirmations` (`GoogleTrainingConfirmation[]`: `{ id, recipient,
@@ -818,7 +824,11 @@ payload contract changes here.
   `giving` and `onGiveVoice({ provider, account })`. A voice provider with no
   confirmation for `voice.account` is offered Confirm…, which opens the
   training warning's words; only that question's Confirm calls
-  `onGiveVoice`.
+  `onGiveVoice`, with the provider and account it showed. The question
+  closes, giving nothing, when the host changes `voice.account` or stops
+  offering the provider. `onWithdraw` and `onGiveVoice` are called once per
+  gesture until the host answers by changing `busy`, `giving`, `error` or
+  the list.
 - `GoogleDisconnectFlow` (`GoogleDisconnectFlowProps`,
   `packages/ui-kit/src/google/GoogleDisconnectFlow.tsx`): `state`
   (`"loading" | "preview" | "running" | "done" | "failed"`), optional
@@ -829,8 +839,10 @@ payload contract changes here.
   `onConfirm(choice)`, `onCancel()`, `onRetry()` and `onClose()`. Every chat
   is deleted unless the owner keeps it; Continue opens a confirmation step,
   and only that step calls `onConfirm` with `GoogleDisconnectChoice`
-  (`{ reviewed, keep }`, both in the preview's order). A new `preview`
-  starts a new review.
+  (`{ reviewed, keep }`, both in the preview's order), once per gesture
+  until `state` changes or the owner goes Back. A new `preview` starts a new
+  review. The manual step shows whenever `revocation.state` is `"failed"`,
+  whatever `status` is.
 
 These exports are new and change no existing export, key or prop (additive,
 minor).

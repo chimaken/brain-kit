@@ -27,7 +27,8 @@ const keep = (title: string) => `Keep “${title}”`;
 export const Review = meta.story({
   ...desktop,
   play: async (context) => {
-    await holdsTogether(context, { controls: 2 });
+    // Three Keep switches, Continue and Cancel.
+    await holdsTogether(context, { controls: 5 });
     const root = drawn(context.canvasElement);
     const canvas = within(root);
     const heading = canvas.getByRole("heading", { name: `Disconnect ${fx.ODYSSEUS}?` });
@@ -60,8 +61,11 @@ export const ConfirmKeepingOne = meta.story({
     await expect(document.activeElement, "the confirmation's heading takes focus").toBe(heading);
     await expect(root.querySelector("[data-google-disconnect-keeps]")!.textContent).toBe("Keeps 1 chat, which still holds its Google data: “Reply to Penelope about the loom”");
     await holdsTogether(context, { controls: 2 });
-    await userEvent.click(canvas.getByRole("button", { name: "Disconnect and delete 2 chats" }));
+    const disconnect = canvas.getByRole("button", { name: "Disconnect and delete 2 chats" });
+    await userEvent.click(disconnect);
     await expect(callsOf(context.args.onConfirm).at(-1)).toEqual([{ reviewed: ["chat-suitors", "chat-loom", "chat-phaeacia"], keep: ["chat-loom"] }]);
+    await userEvent.click(disconnect);
+    await expect(callsOf(context.args.onConfirm).length, "a second press before the host answers disconnects nothing").toBe(before + 1);
     blurActive();
   },
 });
@@ -80,7 +84,7 @@ export const BackKeepsChoices = meta.story({
     await userEvent.click(canvas.getByRole("button", { name: "Back" }));
     await expect(document.activeElement).toBe(canvas.getByRole("heading", { name: `Disconnect ${fx.ODYSSEUS}?` }));
     await expect(canvas.getByRole("switch", { name: keep("Voyage receipts from Phaeacia") })).toHaveAttribute("aria-checked", "true");
-    await holdsTogether(context, { controls: 2 });
+    await holdsTogether(context, { controls: 5 });
     blurActive();
   },
 });
@@ -91,7 +95,7 @@ export const Purge = meta.story({
   ...desktop,
   args: { preview: fx.revokedPreview() },
   play: async (context) => {
-    await holdsTogether(context, { controls: 2 });
+    await holdsTogether(context, { controls: 5 });
     const canvas = within(drawn(context.canvasElement));
     await expect(canvas.getByRole("heading", { name: `Purge ${fx.ODYSSEUS}'s Google data?` })).toBeTruthy();
     await userEvent.click(canvas.getByRole("button", { name: "Continue" }));
@@ -106,7 +110,7 @@ export const LongTitle = meta.story({
   ...desktop,
   args: { preview: fx.longTitlePreview() },
   play: async (context) => {
-    await holdsTogether(context, { controls: 2 });
+    await holdsTogether(context, { controls: 6 });
     const title = drawn(context.canvasElement).querySelector<HTMLElement>("[data-google-disconnect-chat='chat-accounts'] [data-google-title]")!;
     await expect(title.textContent).toBe(fx.LONG_TITLE);
     await expect(title.getBoundingClientRect().height, "it wraps").toBeGreaterThan(20);

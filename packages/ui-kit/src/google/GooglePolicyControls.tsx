@@ -19,7 +19,7 @@ import {
   type GooglePolicyModeView,
   type GooglePolicyView,
 } from "./google-settings.js";
-import { EXPLAINER, HEADING, LIST_ROOT, TARGET_ATTR, useFocusAfterRemoval } from "./shared.js";
+import { EXPLAINER, HEADING, LIST_ROOT, TARGET_ATTR, useAnswerLatch, useFocusAfterRemoval } from "./shared.js";
 
 /**
  * The Google policy controls of Settings (#4218; plan §9): the three class
@@ -47,8 +47,10 @@ import { EXPLAINER, HEADING, LIST_ROOT, TARGET_ATTR, useFocusAfterRemoval } from
  *   policy schema's own parser): the field keeps the text, says why beside
  *   it, takes focus back and proposes nothing. What was typed stays until the host's list
  *   holds it, so a declined proposal loses nothing.
- * - **One proposal at a time.** While `pending` names a key, every control
- *   holds still (announced as unavailable, still focusable), and the
+ * - **One proposal at a time.** One gesture proposes once: a second press
+ *   before the host answers proposes nothing (`useAnswerLatch`; the answer is
+ *   `pending` or a changed policy). While `pending` names a key, every
+ *   control holds still (announced as unavailable, still focusable), and the
  *   container's `review` is drawn under that key.
  *
  * When an approved removal drops the row that held focus, focus goes to the
@@ -82,6 +84,8 @@ const block: CSSProperties = { display: "flex", flexDirection: "column", gap: 8,
 export function GooglePolicyControls(p: GooglePolicyControlsProps) {
   const editable = p.editable !== false;
   const held = !editable || Boolean(p.pending);
+  const fire = useAnswerLatch(JSON.stringify([p.pending ?? null, editable, p.policy]));
+  const propose = (edit: GooglePolicyEdit) => fire(() => p.onPropose(edit));
   const pendingNote = (field: GooglePolicyField) =>
     p.pending === field ? (
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }} data-google-policy-pending={field}>
@@ -109,7 +113,7 @@ export function GooglePolicyControls(p: GooglePolicyControlsProps) {
             effect={effect}
             value={p.policy.modes[effect]}
             held={held}
-            onChoose={(mode) => p.onPropose({ modes: { ...p.policy.modes, [effect]: mode } as GooglePolicyView["modes"] })}
+            onChoose={(mode) => propose({ modes: { ...p.policy.modes, [effect]: mode } as GooglePolicyView["modes"] })}
           />
         ))}
         {pendingNote("modes")}
@@ -119,7 +123,7 @@ export function GooglePolicyControls(p: GooglePolicyControlsProps) {
         operations={p.policy.operations}
         modes={p.policy.modes}
         held={held}
-        onChoose={(id, mode) => p.onPropose({ operations: nextOverrides(p.policy.operations, id, mode) })}
+        onChoose={(id, mode) => propose({ operations: nextOverrides(p.policy.operations, id, mode) })}
         pending={pendingNote("operations")}
       />
 
@@ -136,7 +140,7 @@ export function GooglePolicyControls(p: GooglePolicyControlsProps) {
         list={p.policy.sendTo}
         held={held}
         check={p.checkSendTo}
-        onPropose={(list) => p.onPropose({ send_to: list })}
+        onPropose={(list) => propose({ send_to: list })}
         pending={pendingNote("send_to")}
       />
 
@@ -153,7 +157,7 @@ export function GooglePolicyControls(p: GooglePolicyControlsProps) {
         list={p.policy.hiddenLabels}
         held={held}
         check={p.checkHiddenLabel}
-        onPropose={(list) => p.onPropose({ hidden_labels: list })}
+        onPropose={(list) => propose({ hidden_labels: list })}
         pending={pendingNote("hidden_labels")}
       />
     </div>
@@ -268,7 +272,7 @@ function OperationRow({ operation, classMode, first, held, onChoose }: {
       data-google-operation={operation.id}
     >
       <div className="bk-google-setting-text">
-        <span id={`${id}-title`} style={{ ...sub, display: "block" }}>{words}</span>
+        <span id={`${id}-title`} style={{ ...sub, display: "block", overflowWrap: "anywhere" }} data-google-operation-name="">{words}</span>
         <span style={{ ...mono, display: "block" }}>{operation.id}</span>
         <span id={`${id}-now`} style={{ ...note, display: "block" }} data-google-operation-now="">Now: {now}</span>
       </div>
@@ -372,7 +376,8 @@ interface EntryListProps {
   list: readonly string[];
   held: boolean;
   check(entry: string, list: readonly string[]): string | null;
-  onPropose(list: string[]): void;
+  /** Proposes the whole new list; false when the latch held it. */
+  onPropose(list: string[]): boolean;
   pending: ReactNode;
 }
 
@@ -405,8 +410,7 @@ function EntryList(p: EntryListProps) {
       input.current?.focus();
       return;
     }
-    setProposed(entry);
-    p.onPropose([...p.list, entry]);
+    if (p.onPropose([...p.list, entry])) setProposed(entry);
   }
 
   return (

@@ -254,8 +254,11 @@ export interface GoogleDisconnectAnswer {
   };
 }
 
+/** The purge of the account's Google home: the token and its other files, which the answer reports as `token` and `home`, never as a store. */
+export const HOME_PURGE = "google_home";
+
 const PURGE_WORDS: Record<string, string> = {
-  google_home: "The token and the account's other Google files on this host",
+  [HOME_PURGE]: "The token and the account's other Google files on this host",
   google_read_grants: "Chats' read grants",
   google_read_answers: "Google's read requests and how they were answered",
   google_read_items: "Mail details kept to name read requests",

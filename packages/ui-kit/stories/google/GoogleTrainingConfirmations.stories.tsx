@@ -84,7 +84,7 @@ export const Voice = meta.story({
 });
 export const VoiceNarrow = Voice.extend({ ...narrow });
 
-/** Confirm… opens the warning's words in place and gives nothing; Confirm gives exactly that provider and account; Cancel returns focus. */
+/** Confirm… opens the warning's words in place and gives nothing; Confirm gives exactly that provider and account, once; Cancel returns focus. */
 export const VoiceQuestion = meta.story({
   ...desktop,
   args: { confirmations: [fx.claudeSubscription], voice: { account: fx.ODYSSEUS, providers: fx.VOICE_PROVIDERS }, onGiveVoice: fn() },
@@ -101,9 +101,14 @@ export const VoiceQuestion = meta.story({
     await expect(callsOf(context.args.onGiveVoice).length, "Cancel gives nothing").toBe(before);
     await expect(document.activeElement, "focus returns to Confirm…").toBe(canvas.getByRole("button", { name: `Confirm GPT-Live for ${fx.ODYSSEUS}…` }));
     await userEvent.click(canvas.getByRole("button", { name: `Confirm Gemini Live for ${fx.ODYSSEUS}…` }));
-    await userEvent.click(canvas.getByRole("button", { name: "Confirm: Gemini Live does not train on my data" }));
+    const confirm = canvas.getByRole("button", { name: "Confirm: Gemini Live does not train on my data" });
+    await userEvent.click(confirm);
     await expect(callsOf(context.args.onGiveVoice).at(-1)).toEqual([{ provider: "gemini-live", account: fx.ODYSSEUS }]);
-    await holdsTogether(context, { controls: 5 });
+    const given = callsOf(context.args.onGiveVoice).length;
+    await userEvent.click(confirm);
+    await expect(callsOf(context.args.onGiveVoice).length, "a second press before the host answers gives nothing").toBe(given);
+    // Claude's Withdraw, the open question's Confirm and Cancel, and GPT-Live's Confirm….
+    await holdsTogether(context, { controls: 4 });
     blurActive();
   },
 });

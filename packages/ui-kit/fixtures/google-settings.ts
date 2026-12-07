@@ -225,7 +225,8 @@ export const longTitlePreview = (): GoogleDisconnectPreview => ({
   chats: [...preview().chats, { sessionId: "chat-accounts", title: LONG_TITLE, markedAt: SUN_12 }],
 });
 
-const outcomes = () => PURGES.slice(1).map((store) => ({ store, outcome: "purged" as const }));
+/** The answer reports the token and the home's files apart, so its stores are the purges without the home: five. */
+const outcomes = () => PURGES.filter((store) => store !== "google_home").map((store) => ({ store, outcome: "purged" as const }));
 
 /** Everything done; the loom chat kept. */
 export const complete = (): GoogleDisconnectAnswer => ({

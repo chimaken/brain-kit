@@ -35,9 +35,10 @@ export const Assembled = meta.story({
     ),
   },
   play: async (context) => {
-    await holdsTogether(context, { controls: 20 });
+    await holdsTogether(context, { controls: 27 });
     const canvas = section(context.canvasElement);
-    await expect(canvas.getByRole("region", { name: "Google" })).toBeTruthy();
+    // The section is the drawn root itself, so it is found from the canvas: `within` searches only below its node.
+    await expect(within(context.canvasElement).getByRole("region", { name: "Google" })).toBe(drawn(context.canvasElement));
     // The outline a screen reader walks: the section, then each part one level down.
     await expect(canvas.getAllByRole("heading").map((h) => `${h.getAttribute("aria-level") ?? h.tagName.slice(1)} ${h.textContent}`).slice(0, 5)).toEqual([
       "2 Google",
@@ -60,7 +61,7 @@ export const Connected = meta.story({
     await expect(root.querySelector("[data-google-account-email]")!.textContent).toBe(fx.ODYSSEUS);
     await expect(root.querySelector("[data-google-account-connected]")!.textContent).toBe("Connected Mon 6 Jul");
     await expect([...root.querySelectorAll("[data-google-scope]")].map((li) => li.getAttribute("data-google-scope"))).toEqual(["granted", "granted", "granted", "granted"]);
-    await expect(root.querySelector("[data-google-write]")!.textContent).toBe("Changes allowed. This connection lets Brain change your mail, as your policy allows.");
+    await expect(root.querySelector("[data-google-write]")!.textContent, "the line names the grant, not what is allowed").toBe("Write permission granted. Brain uses it only for the changes your policy allows.");
     await expect(root.querySelector("[data-google-endpoint-state]")!.textContent).toBe("Answering · checked 18:02");
     const before = callsOf(context.args.onOpenDisconnect).length;
     await userEvent.click(section(context.canvasElement).getByRole("button", { name: `Disconnect ${fx.ODYSSEUS}…` }));
@@ -91,7 +92,7 @@ export const BroaderGrant = meta.story({
     await holdsTogether(context, { controls: 2 });
     const root = drawn(context.canvasElement);
     await expect(root.querySelector("[data-google-scope='broader'] [data-google-scope-status]")!.textContent).toBe("Granted · your policy doesn't use it");
-    await expect(root.querySelector("[data-google-write]")!.textContent).toContain("your policy allows none");
+    await expect(root.querySelector("[data-google-write]")!.textContent).toBe("Write permission granted. Your policy allows no changes, so Brain doesn't use it.");
   },
 });
 export const BroaderGrantNarrow = BroaderGrant.extend({ ...narrow });
@@ -109,6 +110,7 @@ export const Restricted = meta.story({
     await expect(note.textContent).toContain("Google refused to renew Brain's access: it was revoked at Google.");
     await expect(note.textContent).toContain("No Google call runs for this account.");
     await expect(canvas.queryByRole("button", { name: `Disconnect ${fx.ODYSSEUS}…` }), "the purge is the only way out offered").toBeNull();
+    await expect(drawn(context.canvasElement).querySelector("[data-google-write], [data-google-scopes]"), "a revoked grant's permissions are not claimed").toBeNull();
     const before = callsOf(context.args.onOpenDisconnect).length;
     await userEvent.click(canvas.getByRole("button", { name: "Purge and disconnect…" }));
     await expect(callsOf(context.args.onOpenDisconnect).length, "it opens the flow, where the purge is confirmed").toBe(before + 1);
@@ -138,7 +140,7 @@ export const PurgeOpen = meta.story({
     children: <GoogleDisconnectFlow state="preview" preview={fx.revokedPreview()} onConfirm={fn()} onCancel={fn()} />,
   },
   play: async (context) => {
-    await holdsTogether(context, { controls: 4 });
+    await holdsTogether(context, { controls: 7 });
     await expect(section(context.canvasElement).getByRole("heading", { name: `Purge ${fx.ODYSSEUS}'s Google data?` })).toBeTruthy();
   },
 });

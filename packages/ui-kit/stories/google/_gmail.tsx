@@ -125,9 +125,12 @@ interface Target {
   reach: { width: number; height: number };
 }
 
+/** What a Gmail card's controls are: buttons and links. A story with switches or fields passes its own selector. */
+const CONTROLS = "button, [role='button'], a[href]";
+
 /** Every control in `root`, measured. Links inside untrusted prose take 2.5.8's inline exception; hidden ones are not on screen. */
-export function targets(root: HTMLElement): Target[] {
-  const controls = [...root.querySelectorAll<HTMLElement>("button, [role='button'], a[href]")].filter((c) => !c.matches("[data-untrusted-link]") && !c.closest("[hidden]"));
+export function targets(root: HTMLElement, selector = CONTROLS): Target[] {
+  const controls = [...root.querySelectorAll<HTMLElement>(selector)].filter((c) => !c.matches("[data-untrusted-link]") && !c.closest("[hidden]"));
   const boxes = controls.map((c) => size(box(c.getBoundingClientRect())));
   const reaches = underCoarsePointer(() => controls.map((c) => size(touchReach(c))));
   return controls.map((c, i) => ({ name: c.getAttribute("aria-label") ?? c.textContent?.trim().slice(0, 40) ?? "", box: boxes[i]!, reach: reaches[i]! }));
@@ -141,9 +144,9 @@ export function targets(root: HTMLElement): Target[] {
  * `::before`, `.bk-hit`'s `::after` (`Button`'s `reach`), cut by any
  * clipping ancestor — must be at least 44px each way.
  */
-export function smallTargets(root: HTMLElement): string[] {
+export function smallTargets(root: HTMLElement, selector = CONTROLS): string[] {
   const out: string[] = [];
-  for (const t of targets(root)) {
+  for (const t of targets(root, selector)) {
     const smallBox = t.box.width < 24 - 0.5 || t.box.height < 24 - 0.5;
     const shortReach = t.reach.width < 44 - 0.5 || t.reach.height < 44 - 0.5;
     if (smallBox || shortReach) {

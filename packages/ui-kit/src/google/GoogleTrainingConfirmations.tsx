@@ -23,6 +23,7 @@ import {
   LIST_ROOT,
   TARGET_ATTR,
   titleStyle,
+  useAnswerLatch,
   useFocusAfterRemoval,
   useFocusAfterRetry,
 } from "./shared.js";
@@ -43,8 +44,17 @@ import {
  * provider never shows that card (voice cannot confirm), so `voice` offers it
  * here, on screen, for the policy's account: Confirm… opens the warning's
  * words and facts in place, focus moves to its question, and only its own
- * Confirm calls `onGiveVoice`. Cancel closes it and returns focus to the
- * Confirm… that opened it. Nothing here is spoken or can be given by voice.
+ * Confirm calls `onGiveVoice`, naming the provider and the account the
+ * question showed. The question is bound to both: when the host changes the
+ * account or stops offering the provider while it is open, it closes and
+ * gives nothing. Cancel, or that closing, returns focus to the provider's
+ * Confirm…. Once the host records the confirmation, focus goes to the
+ * Withdraw of that provider for that account. Nothing here is spoken or can
+ * be given by voice.
+ *
+ * Withdraw and Confirm each call the host once per gesture: a second press
+ * before the host answers (`busy`, `giving`, `error` or the list) sends
+ * nothing (`useAnswerLatch`).
  *
  * Presentational only: the host lists, withdraws, records and formats every
  * time.
@@ -90,25 +100,32 @@ export function GoogleTrainingConfirmations(p: GoogleTrainingConfirmationsProps)
     rows.filter((row) => row.recipient.kind === "voice" && row.account === p.voice?.account).map((row) => (row.recipient as { provider: string }).provider),
   );
   const unconfirmedVoice = p.state === "ready" && p.voice ? p.voice.providers.filter((provider) => !confirmedVoice.has(provider)) : [];
+  const fireWithdraw = useAnswerLatch(JSON.stringify([p.state, p.busy ?? null, p.error ?? null, rows.map((row) => row.id)]));
+  const fireGive = useAnswerLatch(JSON.stringify([p.state, p.giving ?? null, p.error ?? null, p.voice?.account ?? null, unconfirmedVoice]));
+  const withdraw = (id: string) => fireWithdraw(() => p.onWithdraw(id));
 
   // The voice question held focus and is gone because the host recorded the
-  // confirmation: focus goes to that confirmation's Withdraw, else the heading.
+  // confirmation: focus goes to the Withdraw of that provider for that
+  // account, else the heading.
   const voiceFocus = useRef(false);
-  const given = useRef<string | null>(null);
+  const given = useRef<{ provider: string; account: string } | null>(null);
   useLayoutEffect(() => {
     if (!voiceFocus.current) return;
     const doc = root.current?.ownerDocument;
     const active = doc?.activeElement;
     if (!doc || (active && active !== doc.body && active.isConnected)) return;
     voiceFocus.current = false;
-    const row = given.current === null ? null : root.current?.querySelector<HTMLElement>(`[data-google-training-provider="${given.current}"] [role="button"]`);
-    (row ?? heading.current)?.focus();
+    const choice = given.current;
+    const row = choice === null ? undefined : rows.find((r) => r.recipient.kind === "voice" && r.recipient.provider === choice.provider && r.account === choice.account);
+    const target = row === undefined ? null : [...(root.current?.querySelectorAll<HTMLElement>(`[${TARGET_ATTR}]`) ?? [])].find((el) => el.getAttribute(TARGET_ATTR) === row.id);
+    (target?.querySelector<HTMLElement>("[role='button']") ?? heading.current)?.focus();
   });
   const give = p.onGiveVoice
-    ? (choice: { provider: string; account: string }) => {
-        given.current = choice.provider;
-        p.onGiveVoice!(choice);
-      }
+    ? (choice: { provider: string; account: string }) =>
+        fireGive(() => {
+          given.current = choice;
+          p.onGiveVoice!(choice);
+        })
     : undefined;
 
   return (
@@ -124,7 +141,7 @@ export function GoogleTrainingConfirmations(p: GoogleTrainingConfirmationsProps)
         <Surface pad={0}>
           <ul className="bk-google-list" role="list">
             {rows.map((row, i) => (
-              <ConfirmationRow key={row.id} row={row} busy={p.busy === row.id} last={i === rows.length - 1} onWithdraw={p.onWithdraw} />
+              <ConfirmationRow key={row.id} row={row} busy={p.busy === row.id} last={i === rows.length - 1} onWithdraw={withdraw} />
             ))}
           </ul>
         </Surface>
@@ -203,31 +220,39 @@ function VoiceGive({ account, providers, giving, onGive }: {
   onGive?: (choice: { provider: string; account: string }) => void;
 }) {
   const id = useId();
-  const [asking, setAsking] = useState<string | null>(null);
-  const opener = useRef<string | null>(null);
+  const [asking, setAsking] = useState<{ provider: string; account: string } | null>(null);
   const box = useRef<HTMLDivElement>(null);
-  const open = asking !== null && providers.includes(asking) ? asking : null;
+  // The question is bound to the provider and the account it names. When the
+  // host changes the account, or stops offering the provider, it closes for
+  // good: adjusted during render, React's pattern for state that follows a prop.
+  const bound = asking !== null && asking.account === account && providers.includes(asking.provider);
+  if (asking !== null && !bound) setAsking(null);
+  const open = bound ? asking.provider : null;
+  const was = useRef<string | null>(null);
 
-  // Opening moves focus to the question; closing returns it to the Confirm… that opened it.
+  // Opening moves focus to the question. Closing it (Cancel, or the host
+  // moving the account or the provider under it) returns focus to that
+  // provider's Confirm…, when the question held it and the opener is there.
   useLayoutEffect(() => {
+    const before = was.current;
+    was.current = open;
     const doc = box.current?.ownerDocument;
     if (!doc) return;
     if (open !== null) {
       box.current?.querySelector<HTMLElement>("[data-google-voice-question]")?.focus();
       return;
     }
-    const back = opener.current;
-    opener.current = null;
-    if (back === null) return;
+    if (before === null) return;
     const active = doc.activeElement;
     if (active && active !== doc.body && active.isConnected) return;
-    box.current?.querySelector<HTMLElement>(`[data-google-voice-provider="${back}"] [role="button"]`)?.focus();
+    const row = [...(box.current?.querySelectorAll<HTMLElement>("[data-google-voice-provider]") ?? [])].find((li) => li.getAttribute("data-google-voice-provider") === before);
+    row?.querySelector<HTMLElement>("[role='button']")?.focus();
   }, [open]);
 
   return (
     <div ref={box} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }} data-google-voice-give="">
       <span id={`${id}-title`} style={{ ...CAPS, display: "block" }}>Voice</span>
-      <p style={{ ...EXPLAINER, margin: 0 }}>
+      <p style={{ ...EXPLAINER, margin: 0, overflowWrap: "anywhere" }}>
         Voice can't ask, so a voice provider gets no Gmail results until you confirm it here for {account}.
       </p>
       <Surface pad={0}>
@@ -242,11 +267,9 @@ function VoiceGive({ account, providers, giving, onGive }: {
                     provider={provider}
                     account={account}
                     giving={giving === provider}
+                    /* The account this render's question shows, which the binding above keeps equal to the one asked. */
                     onConfirm={onGive ? () => onGive({ provider, account }) : undefined}
-                    onCancel={() => {
-                      opener.current = provider;
-                      setAsking(null);
-                    }}
+                    onCancel={() => setAsking(null)}
                   />
                 </li>
               );
@@ -274,7 +297,7 @@ function VoiceGive({ account, providers, giving, onGive }: {
                     ariaLabel={`Confirm ${name} for ${account}…`}
                     ariaDisabled={open !== null}
                     onClick={() => {
-                      if (open === null) setAsking(provider);
+                      if (open === null) setAsking({ provider, account });
                     }}
                   />
                 ) : null}

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from "react";
 import { Button } from "../primitives/Button.js";
 import { Callout } from "../primitives/Callout.js";
 import { Icon } from "../primitives/Icon.js";
@@ -482,6 +482,43 @@ export function useFocusAfterRetry(state: string, root: RefObject<HTMLElement | 
     pressed.current = retry !== null && retry.ownerDocument.activeElement === retry;
     onRetry();
   };
+}
+
+/* ── One gesture, one callback ──────────────────────────────────────────── */
+
+/**
+ * The latch every Settings › Google control that asks the host for a change
+ * fires through (#4218): proposing a policy edit, adding or removing a list
+ * entry, giving a voice confirmation, withdrawing a confirmation and
+ * confirming a disconnect. Its whole lifecycle is here.
+ *
+ * - **Open** when the component mounts.
+ * - **Fired.** `fire(call)` runs `call` only while the latch is open, and
+ *   closes it first, synchronously. A double click, Enter followed by a click
+ *   on Add, or a held key reaches the host once, whatever the host renders
+ *   before it answers: a re-render with the same answer keeps it closed.
+ *   `fire` returns whether `call` ran.
+ * - **Reset** when `answer` changes. Each component builds that key from the
+ *   props the host answers with and from its own step: `pending` and the
+ *   policy for the policy controls, `busy`, `giving`, `error` and the list for
+ *   the training confirmations, the state and the step for disconnect. So the
+ *   host answers every callback by changing one of them. Setting the in-flight
+ *   prop (as the Apify section marks its proposal at once) reopens the latch
+ *   while that prop holds the control itself, and clearing it, a changed list
+ *   or an error opens it for the next gesture. A host that answers with none of
+ *   these leaves the control latched until one of them changes.
+ */
+export function useAnswerLatch(answer: string): (call: () => void) => boolean {
+  const held = useRef(false);
+  useLayoutEffect(() => {
+    held.current = false;
+  }, [answer]);
+  return useCallback((call: () => void) => {
+    if (held.current) return false;
+    held.current = true;
+    call();
+    return true;
+  }, []);
 }
 
 /* ── Focus after a revoke ───────────────────────────────────────────────── */

@@ -3630,11 +3630,13 @@ ol.bk-ut-list { list-style: decimal outside; }
 .bk-google-mode[aria-disabled="true"] { cursor: default; }
 .bk-google-mode:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
 /* A settings field's input: the `.bk-field` around it draws the ring, as the
- * composer's does, and the placeholder is mute ink at full opacity. */
+ * composer's does, and the placeholder is mute ink at full opacity. The input
+ * itself is the 44px editable target, as AskOtherField's is under a touch
+ * target and `.bk-ask-group .bk-field` is. */
 .bk-google-input {
   flex: 1;
   min-width: 0;
-  min-height: 42px;
+  min-height: 44px;
   margin: 0;
   padding: 0 11px;
   border: 0;
@@ -3644,6 +3646,32 @@ ol.bk-ut-list { list-style: decimal outside; }
   outline: none;
 }
 .bk-google-input::placeholder { color: var(--bk-color-ink-mute); opacity: 1; font-family: "Plus Jakarta Sans", sans-serif; }
+/* Disconnect's Keep switch (#4218): the whole button is the switch, its word
+ * and the kit's Toggle drawn inside it, decorative. Toggle alone paints 38x22,
+ * under the 24px box a target needs, and reaches 44px only through its
+ * `::before`; this box is 44px tall itself and as wide as its word and
+ * drawing, so it needs no reach and grows no invisible target. */
+.bk-google-keep {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 4px 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--bk-color-ink-dim);
+  font: 500 12px/1.2 "Plus Jakarta Sans", sans-serif;
+  cursor: pointer;
+}
+/* The word and the drawing take no pointer of their own: the whole box shows
+ * the button's cursor and every touch lands on the button. */
+.bk-google-keep > * { pointer-events: none; }
+.bk-google-keep:hover { background: var(--bk-hover-veil-soft); }
+.bk-google-keep:focus-visible { outline: 2px solid var(--bk-focus-ring); outline-offset: 2px; }
 
 /* ── Reversible Google calls in the turn journal (#4216) ─────────────────
  * The journal's own list rhythm (`gap-2 any-pointer-coarse:gap-y-4` in

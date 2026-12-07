@@ -28,7 +28,8 @@ const last = (spy: unknown) => callsOf(spy).at(-1)?.[0];
 export const Policy = meta.story({
   ...desktop,
   play: async (context) => {
-    await holdsTogether(context, { controls: 12 });
+    // Seven mode segments, Per operation, three Remove, two Unhide, two fields and two Add.
+    await holdsTogether(context, { controls: 17 });
     const root = drawn(context.canvasElement);
     const canvas = within(root);
     await expect(canvas.getByRole("heading", { name: "What Brain may do in Gmail" })).toBeTruthy();
@@ -54,18 +55,18 @@ export const Policy = meta.story({
 });
 export const PolicyNarrow = Policy.extend({ ...narrow });
 
-/** A tap proposes the complete modes object; the host's mode stays checked. The arrows only move focus. */
+/**
+ * The arrows only move focus; Space proposes the complete modes object, and
+ * the host's mode stays checked. A tap before the host answers proposes
+ * nothing more: one gesture, one proposal.
+ */
 export const ChooseMode = meta.story({
   ...desktop,
   play: async (context) => {
-    await holdsTogether(context, { controls: 12 });
+    await holdsTogether(context, { controls: 17 });
     const root = drawn(context.canvasElement);
     const reversible = groupOf(root, "reversible");
     const before = callsOf(context.args.onPropose).length;
-    await userEvent.click(within(reversible).getByRole("radio", { name: "Allow" }));
-    await expect(callsOf(context.args.onPropose).length).toBe(before + 1);
-    await expect(last(context.args.onPropose), "the complete modes object").toEqual({ modes: { read: "allow", reversible: "allow", irreversible: "ask" } });
-    await expect(checkedIn(reversible), "the host's value stays checked until the owner approves").toEqual(["Ask"]);
     // Keyboard: one tab stop per group, on the checked mode; the arrows walk without proposing.
     const ask = within(reversible).getByRole("radio", { name: "Ask" });
     ask.focus();
@@ -73,9 +74,13 @@ export const ChooseMode = meta.story({
     await expect(document.activeElement).toBe(within(reversible).getByRole("radio", { name: "Allow" }));
     await userEvent.keyboard("{ArrowRight}");
     await expect(document.activeElement, "→ wraps").toBe(within(reversible).getByRole("radio", { name: "Deny" }));
-    await expect(callsOf(context.args.onPropose).length, "walking proposes nothing").toBe(before + 1);
+    await expect(callsOf(context.args.onPropose).length, "walking proposes nothing").toBe(before);
     await userEvent.keyboard(" ");
-    await expect(last(context.args.onPropose), "Space proposes the focused mode").toEqual({ modes: { read: "allow", reversible: "deny", irreversible: "ask" } });
+    await expect(callsOf(context.args.onPropose).length).toBe(before + 1);
+    await expect(last(context.args.onPropose), "Space proposes the focused mode: the complete modes object").toEqual({ modes: { read: "allow", reversible: "deny", irreversible: "ask" } });
+    await expect(checkedIn(reversible), "the host's value stays checked until the owner approves").toEqual(["Ask"]);
+    await userEvent.click(within(reversible).getByRole("radio", { name: "Allow" }));
+    await expect(callsOf(context.args.onPropose).length, "nothing more until the host answers").toBe(before + 1);
     blurActive();
   },
 });
@@ -89,7 +94,8 @@ export const Operations = meta.story({
     const toggle = within(root).getByRole("button", { name: "Per operation, 2 set" });
     await userEvent.click(toggle);
     await expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    await holdsTogether(context, { controls: 40 });
+    // The folded 17, and each operation's Default and its class's modes: 29 more.
+    await holdsTogether(context, { controls: 46 });
     const rows = [...root.querySelectorAll<HTMLElement>("[data-google-operation]")];
     await expect(rows.map((row) => row.getAttribute("data-google-operation"))).toEqual([
       "gmail.search", "gmail.thread.get", "gmail.message.get", "gmail.draft.get", "gmail.labels.list",
@@ -108,7 +114,7 @@ export const OperationsNarrow = Operations.extend({ ...narrow });
 export const AddByEnter = meta.story({
   ...desktop,
   play: async (context) => {
-    await holdsTogether(context, { controls: 12 });
+    await holdsTogether(context, { controls: 17 });
     const field = within(drawn(context.canvasElement)).getByRole("textbox", { name: "Recipient to add" });
     await userEvent.type(field, " telemachus@example.com {Enter}");
     await expect(last(context.args.onPropose)).toEqual({ send_to: ["self", "*@ithaca.example", "penelope@example.com", "telemachus@example.com"] });
@@ -127,7 +133,7 @@ export const RefusedInPlace = meta.story({
     const before = callsOf(context.args.onPropose).length;
     await userEvent.type(field, "Telemachus <telemachus@example.com>");
     await userEvent.click(within(root).getByRole("button", { name: "Add recipient" }));
-    await holdsTogether(context, { controls: 12 });
+    await holdsTogether(context, { controls: 17 });
     await expect(callsOf(context.args.onPropose).length, "nothing is proposed").toBe(before);
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(field).toHaveAccessibleDescription("Use self, *@domain for exactly one domain, or one plain address.");
@@ -156,7 +162,7 @@ export const Pending = meta.story({
     ),
   },
   play: async (context) => {
-    await holdsTogether(context, { controls: 12 });
+    await holdsTogether(context, { controls: 17 });
     const root = drawn(context.canvasElement);
     const pending = root.querySelector<HTMLElement>("[data-google-policy-pending='send_to']")!;
     await expect(within(pending).getByRole("status").textContent).toBe("Proposed. Nothing changes until you approve it.");
@@ -177,7 +183,7 @@ export const ReadOnly = meta.story({
   ...desktop,
   args: { editable: false, readOnlyReason: "Your policy file has errors, so nothing can be proposed. Fix it in the policy file first." },
   play: async (context) => {
-    await holdsTogether(context, { controls: 12 });
+    await holdsTogether(context, { controls: 17 });
     const root = drawn(context.canvasElement);
     await expect(root.querySelector("[data-google-policy-readonly]")!.textContent).toContain("Your policy file has errors");
     const before = callsOf(context.args.onPropose).length;
@@ -193,7 +199,8 @@ export const Defaults = meta.story({
   ...desktop,
   args: { policy: fx.defaultPolicy() },
   play: async (context) => {
-    await holdsTogether(context, { controls: 10 });
+    // Seven mode segments, Per operation, two fields and two Add: no entry yet.
+    await holdsTogether(context, { controls: 12 });
     const root = drawn(context.canvasElement);
     await expect(root.textContent).toContain("Nobody yet, so Brain can't send mail.");
     await expect(root.textContent).toContain("No label is hidden.");
@@ -207,7 +214,7 @@ export const LongEntries = meta.story({
   ...desktop,
   args: { policy: fx.longEntries() },
   play: async (context) => {
-    await holdsTogether(context, { controls: 12 });
+    await holdsTogether(context, { controls: 17 });
     const entries = [...drawn(context.canvasElement).querySelectorAll<HTMLElement>("[data-google-entries='send_to'] [data-google-title]")];
     const longest = entries.at(-1)!;
     await expect(longest.getClientRects().length > 1 || longest.getBoundingClientRect().height > 20, "the long address wraps").toBe(true);
