@@ -210,8 +210,8 @@ export function applyIndexReads(ctx: Pick<BridgeContext, "host" | "signal">, bri
  * hook. Check live server authority on every parent effect, not only at
  * tool admission. Voice retains the same narrower named capabilities.
  */
-export function applyLiveAuthority(ctx: Pick<BridgeContext, "work" | "afterHolds" | "assertAuthority" | "principalIsAuthorized" | "signal">, bridge: BackendBridge): void {
-  const { work, afterHolds, assertAuthority, principalIsAuthorized, signal } = ctx;
+export function applyLiveAuthority(ctx: Pick<BridgeContext, "work" | "afterHolds" | "assertAuthority" | "principalIsAuthorized" | "signal" | "pauseHold">, bridge: BackendBridge): void {
+  const { work, afterHolds, assertAuthority, principalIsAuthorized, signal, pauseHold } = ctx;
   for (const name of ["requestPermission", "askUser", "askUserList", "askUserRank", "askUserForm", "getLocation", "queryActivity", "requestMask", "requestImageMarkup", "pruneScratch", "inboxList", "inboxGet", "inboxAdd", "resolveAction", "completeShare", "referenceAccess", "compute", "apify", "github", "readAttachment", "webAccess"] as const) {
     const original = bridge[name];
     if (!original) continue;
@@ -220,6 +220,7 @@ export function applyLiveAuthority(ctx: Pick<BridgeContext, "work" | "afterHolds
       const first = name === "requestPermission" ? (args[0] as { toolName?: string; networkCard?: unknown } | undefined) : undefined;
       const isNetworkTaintCard = first?.toolName === "Network" && first?.networkCard !== undefined;
       try {
+        // Other effects wait out a sibling's pending evidence write as a hold (#4578).
         return await afterHolds(() => {
           if (isNetworkTaintCard) {
             // Network taint cards allow sibling `recordingPending` writes and check
@@ -231,7 +232,7 @@ export function applyLiveAuthority(ctx: Pick<BridgeContext, "work" | "afterHolds
           if (work?.posture === "voice" && ["askUserList", "askUserRank", "askUserForm", "requestMask", "requestImageMarkup", "pruneScratch"].includes(name))
             throw new Error("This capability is outside the voice membership.");
           return (original as (...input: unknown[]) => unknown)(...args);
-        });
+        }, isNetworkTaintCard ? pauseHold : true);
       } catch (error) { return Promise.reject(error); }
     };
   }

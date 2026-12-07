@@ -18,10 +18,12 @@ function operationToolNames(backendId: string) {
  */
 export function createApplication(ctx: BridgeContext, self: () => BackendBridge, root: string, applicationPolicy: BrainApplicationPolicy,
   options: Pick<MakeBridgeOptions, "protectedPaths" | "workspaceReadOnly" | "turnData">): { slice: BridgeSlice<"readBrainBase" | "applyBrain"> & Partial<BridgeSlice<"completeShare">>; indexBatch: IndexBatch } {
-  const { host, turn, turnId, principalId, authorization, signal, work, backendId, recorder, maskGuard, toolName, isAuthorized, recordingAvailable, hold, afterHolds, current } = ctx;
+  const { host, turn, turnId, principalId, authorization, signal, work, backendId, recorder, maskGuard, toolName, isAuthorized, recordingAvailable, hold, holdOf, afterHolds, current } = ctx;
   const { protectedPaths, turnData } = options;
   const operationTools = operationToolNames(backendId);
   const effectCurrent = () => current() && recordingAvailable();
+  // A sibling's pending evidence write alone (#4578).
+  const evidenceHold = holdOf(() => false);
   const apply = createBrainApplication({
     root, principalId, turnId, signal, policy: applicationPolicy,
     protectedPaths, workspaceReadOnly: options.workspaceReadOnly,
@@ -49,10 +51,15 @@ export function createApplication(ctx: BridgeContext, self: () => BackendBridge,
       return readBrainApplicationBase(root, path, maskGuard ? { guard: maskGuard, tool: toolName("brain_read_base") } : undefined);
     },
     // The application waits for holds itself, so its refusals are recorded.
+    // A share reserves its receipt first: it waits out a sibling's pending
+    // evidence write, bounded, and reserves only for an application that can
+    // commit now or after a hold, which then checks recording itself before
+    // it commits. Any other application refuses, and records why (#4578).
     applyBrain: input => afterHolds(() => {
       const execute = () => apply({ principalId, turnId, input });
-      return host.inboxTools?.shares ? host.inboxTools.shares.apply(principalId, turnId, turn.sessionId ?? undefined, effectCurrent, input, execute) : execute();
-    }, false),
+      return host.inboxTools?.shares && (effectCurrent() || hold.active())
+        ? host.inboxTools.shares.apply(principalId, turnId, turn.sessionId ?? undefined, current, input, execute) : execute();
+    }, host.inboxTools?.shares ? evidenceHold : false),
   };
   if (host.inboxTools?.shares && work?.posture !== "voice") slice.completeShare = input => afterHolds(() => {
     return host.inboxTools!.shares!.complete(principalId, turnId, turn.sessionId ?? undefined, effectCurrent, input, async () => {
