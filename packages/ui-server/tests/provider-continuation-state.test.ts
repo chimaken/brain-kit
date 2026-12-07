@@ -159,7 +159,7 @@ test("pi: real admission and session open refuse pre-policy entries and continue
   process.env.PI_CODING_AGENT_DIR = agentDir;
   const entry = (id: string, role: "user" | "assistant", text: string, parentId: string | null) => ({ type: "message", id, parentId, timestamp: "2026-07-12T00:00:00.000Z",
     message: role === "user" ? { role, content: text, timestamp: 0 }
-      : { role, content: [{ type: "text", text }], model: "claude-sonnet-4-5", provider: "anthropic", stopReason: "stop", timestamp: 1,
+      : { role, content: [{ type: "text", text }], model: "claude-sonnet-4-6", provider: "anthropic", stopReason: "stop", timestamp: 1,
         usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } } });
   const header = (id: string) => ({ type: "session", version: 3, id, cwd: b.brain, timestamp: "2026-07-12T00:00:00.000Z" });
   savePiSession(sessionDir, PRE_POLICY, [header(PRE_POLICY) as never, entry("u0", "user", "Read me/identity.md", null) as never,
@@ -193,7 +193,7 @@ test("pi: real admission and session open refuse pre-policy entries and continue
     } });
     return { stdin, stdout, stderr, exited: exited.promise, kill: stop, limitReport: () => ({ hits: [], fatal: false }), released: async () => {} } as unknown as worker.LaunchedWorker;
   });
-  const backend = createPiBackend({ brainPath: b.brain, sessionDir, model: "anthropic/claude-sonnet-4-5", loadExtensions: false });
+  const backend = createPiBackend({ brainPath: b.brain, sessionDir, model: "anthropic/claude-sonnet-4-6", loadExtensions: false });
   const h = hosted(b, backend);
   try {
     const refused = await h.send("Continue the old voyage.", PRE_POLICY);

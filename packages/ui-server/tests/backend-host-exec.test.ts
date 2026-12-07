@@ -115,7 +115,7 @@ for (const backendId of ["claude", "pi"] as const)
           BRAIN_PATH: brain,
           AGENT_BACKEND: backendId,
           CLAUDE_CODE_PATH: binary,
-          PI_MODEL: "anthropic/claude-sonnet-4-5",
+          PI_MODEL: "anthropic/claude-sonnet-4-6",
           BRAIN_UI_PRICING_DISCOVERY: "0",
         });
         config.exec = exec;

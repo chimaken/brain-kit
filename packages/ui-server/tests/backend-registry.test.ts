@@ -246,7 +246,7 @@ describe("pi coexistence (BRAIN_UI_PI_PROFILES)", () => {
       registryFor({
         BRAIN_UI_CLAUDE_PROFILES: JSON.stringify([{ id: "fast", label: "Fast (Anthropic)" }]),
         BRAIN_UI_PI_PROFILES: JSON.stringify([
-          { id: "fast", label: "Fast (OpenAI)", vendor: "openai-codex", model: "gpt-5.5" },
+          { id: "fast", label: "Fast (OpenAI)", vendor: "openai-codex", model: "gpt-6.1-sol" },
         ]),
       }).getBackends(),
     ).rejects.toThrow("collides with a BRAIN_UI_CLAUDE_PROFILES entry");
@@ -262,7 +262,7 @@ describe("pi coexistence (BRAIN_UI_PI_PROFILES)", () => {
             id: "shared",
             label: "Shared (OpenAI)",
             vendor: "openai-codex",
-            model: "gpt-5.5",
+            model: "gpt-6.1-sol",
           },
         ]),
       }).getBackends(),
@@ -279,7 +279,7 @@ describe("pi coexistence (BRAIN_UI_PI_PROFILES)", () => {
             id: "gpt-test",
             label: "GPT Test",
             vendor: "openai-codex",
-            model: "gpt-5.5",
+            model: "gpt-6.1-sol",
           },
         ]),
       });

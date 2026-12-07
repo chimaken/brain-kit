@@ -70,7 +70,7 @@ function piFakeSession(script: TurnScript, opts?: { hang?: boolean }): PiSession
 function piHarnessBackend(script: TurnScript, hang: boolean): AgentBackend {
   return createPiBackend({
     brainPath: tempBrain(),
-    profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-5" }],
+    profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-6" }],
     sessionFactory: {
       newSession: async () => piFakeSession(script, { hang }),
       openSession: async () => piFakeSession(script, { hang }),
@@ -82,7 +82,7 @@ function piHangingBackend(): AgentBackend {
   // Unique session per acquisition so two concurrent NEW turns get distinct ids.
   return createPiBackend({
     brainPath: tempBrain(),
-    profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-5" }],
+    profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-6" }],
     sessionFactory: {
       newSession: async () =>
         piFakeSession({ sessionId: `hang-${++hangCounter}`, textDeltas: [] }, { hang: true }),
@@ -148,7 +148,7 @@ const failedAnswer = (errorMessage: string) => ({
 function piEventBackend(script: TurnScript, before: (emit: Emit) => void): AgentBackend {
   return createPiBackend({
     brainPath: tempBrain(),
-    profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-5" }],
+    profiles: [{ id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-6" }],
     sessionFactory: {
       newSession: async () => piEventSession(script, before),
       openSession: async () => piEventSession(script, before),
@@ -165,7 +165,7 @@ const harness: BackendContractHarness = {
     createPiBackend({
       brainPath: tempBrain(),
       profiles: [
-        { id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-5" },
+        { id: "sonnet", label: "Sonnet", vendor: "anthropic", model: "claude-sonnet-4-6" },
       ],
       sessionFactory: {
         newSession: async () => piFailingSession(script),
