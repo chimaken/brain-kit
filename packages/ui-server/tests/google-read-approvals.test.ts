@@ -19,7 +19,7 @@ import type { Step } from "../../common/tests/support/google-mcp.js";
 import { identical } from "../../../tests/helpers/provider-history.js";
 import { Hono } from "hono";
 import type { AppEnv } from "../src/app-env.js";
-import { admitGoogleWriteRead, createGoogleReadApprovals, googleWriteReads } from "../src/google/read-approvals.js";
+import { admitGoogleWriteRead, admitGoogleWriteRequest, createGoogleReadApprovals, googleWriteReads } from "../src/google/read-approvals.js";
 import { createGoogleReadGrantRoutes } from "../src/routes/google-read-grants.js";
 import { HALL, HALL_REPLY, SWINE, ithacaMail } from "./fixtures/google-host-fixture.js";
 
@@ -1389,4 +1389,35 @@ test("a write call's preparation reads only past its engine's check: a missing o
     expect(await admitGoogleWriteRead(later), `WRITE_READ_OUTSIDE_PREPARATION ${phase}`).toBeNull();
   }
   expect(await admitGoogleWriteRead(undefined), "WRITE_READ_NOT_A_WRITE").toBeNull();
+});
+
+test("a write call's preparation request leaves only past its engine's synchronous check: a missing or failing one refuses, it shares the call's first refusal, and nothing is checked outside a preparation (#5563)", async () => {
+  const unchecked = googleWriteReads();
+  expect(admitGoogleWriteRequest(unchecked), "WRITE_REQUEST_UNCHECKED_REFUSES").toMatchObject({ code: "unavailable", reason: "state_unavailable" });
+  expect(unchecked.stopped, "WRITE_REQUEST_UNCHECKED_STOPS").toMatchObject({ reason: "state_unavailable" });
+  const failing = googleWriteReads();
+  failing.atRequest = () => { throw new Error("the loom broke"); };
+  expect(admitGoogleWriteRequest(failing), "WRITE_REQUEST_CHECK_THROWS_REFUSES").toMatchObject({ code: "unavailable", reason: "state_unavailable" });
+  // Its refusal stops every later read of the call, the asynchronous check's included, which is then not asked.
+  const reads = googleWriteReads();
+  const late = { code: "policy_denied" as const, reason: "recipient_restricted", message: "Kept from Google." };
+  let asked = 0;
+  reads.atRequest = () => late;
+  reads.beforeRead = async () => { asked++; return null; };
+  expect(admitGoogleWriteRequest(reads), "WRITE_REQUEST_REFUSES").toEqual(late);
+  expect([await admitGoogleWriteRead(reads), asked], "WRITE_REQUEST_STOP_SHARED").toEqual([late, 0]);
+  // A call the asynchronous check stopped is refused here without asking.
+  const stopped = googleWriteReads();
+  stopped.stopped = late;
+  stopped.atRequest = () => { throw new Error("not asked"); };
+  expect(admitGoogleWriteRequest(stopped), "WRITE_REQUEST_STOPPED_STAYS").toEqual(late);
+  const passing = googleWriteReads();
+  passing.atRequest = () => null;
+  expect(admitGoogleWriteRequest(passing), "WRITE_REQUEST_PASSES").toBeNull();
+  for (const phase of ["execute", "settled"] as const) {
+    const later = googleWriteReads();
+    later.phase = phase;
+    expect(admitGoogleWriteRequest(later), `WRITE_REQUEST_OUTSIDE_PREPARATION ${phase}`).toBeNull();
+  }
+  expect(admitGoogleWriteRequest(undefined), "WRITE_REQUEST_NOT_A_WRITE").toBeNull();
 });

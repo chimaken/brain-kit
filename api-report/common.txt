@@ -73,8 +73,10 @@ export "./internal/google-mcp" (./src/google/mcp/index.ts)
   type McpDraft
   type McpFetch
   type McpInput
+  type McpIssuedToken
   type McpLabel
   type McpMessage
+  type McpReadHooks
   type McpReadOperation
   type McpResult
   type McpSearchPage

@@ -69,8 +69,13 @@ export interface GoogleTokenSessionOptions {
 }
 
 export interface GoogleTokenSession {
-  /** A bearer token for the next request, bound to expectedAccount when supplied. Throws {@link GoogleTokenError} when there is none. */
-  accessToken(signal?: AbortSignal, expectedAccount?: string): Promise<string>;
+  /**
+   * A bearer token for the next request, bound to expectedAccount when
+   * supplied. Throws {@link GoogleTokenError} when there is none. `issued` is
+   * told, synchronously immediately before the token is returned, the record
+   * whose grant it belongs to (#5563).
+   */
+  accessToken(signal?: AbortSignal, expectedAccount?: string, issued?: (record: GoogleTokenRecord) => void): Promise<string>;
   /**
    * Google rejected a token: true when the refresh this forces is refused as
    * revoked, false with a fresh token. Throws otherwise. A false answer hands
@@ -172,13 +177,16 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
   }
 
   return {
-    async accessToken(signal, expectedAccount) {
+    async accessToken(signal, expectedAccount, issued) {
       const { record, grant } = await current(signal, expectedAccount);
       if (refused.has(grant)) throw new GoogleTokenError("revoked");
       const hit = cache.get(grant);
       // Nothing is awaited between the load above and this return: a cached
       // token goes out only for the grant the file holds now.
-      if (hit && hit.expiresAt - now() > GOOGLE_REFRESH_MARGIN_MS) return hit.token;
+      if (hit && hit.expiresAt - now() > GOOGLE_REFRESH_MARGIN_MS) {
+        issued?.(record);
+        return hit.token;
+      }
       const outcome = await until(refresh(record, grant), signal);
       if (!outcome.ok) throw new GoogleTokenError(outcome.reason);
       // The refresh was awaited, so the file may have changed meanwhile: a
@@ -187,6 +195,7 @@ export function createGoogleTokenSession(options: GoogleTokenSessionOptions): Go
       const latest = await current(signal, expectedAccount);
       if (latest.grant !== grant) throw new GoogleTokenError("token_changed");
       if (refused.has(grant)) throw new GoogleTokenError("revoked");
+      issued?.(latest.record);
       return outcome.token;
     },
     async onInvalidToken(signal, expectedAccount) {

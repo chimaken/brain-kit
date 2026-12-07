@@ -33,7 +33,7 @@ function setup(scenario: Scenario = {}, options: Partial<GoogleMcpOptions> = {})
 function hooks(over: Partial<GmailWriteHooks> = {}) {
   const seen = { admits: 0, checks: 0, confirms: [] as unknown[], answers: 0, unanswered: [] as unknown[], unsent: [] as unknown[] };
   const value: GmailWriteHooks = {
-    admit: () => { seen.admits++; return over.admit ? over.admit() : null; },
+    admit: credential => { seen.admits++; return over.admit ? over.admit(credential) : null; },
     check: () => { seen.checks++; return over.check ? over.check() : null; },
     confirm: request => { seen.confirms.push(request); return over.confirm ? over.confirm(request) : DENIED; },
     answer: () => { seen.answers++; return over.answer ? over.answer() : null; },
@@ -150,6 +150,17 @@ test("a write's final admission runs once, after the token, before the request; 
   expect(await client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal, allowed.value))
     .toEqual({ ok: true, value: { messageId: HALL, labelIds: ["UNREAD"] } });
   expect([allowed.seen.admits, writes().length]).toEqual([1, 1]);
+});
+
+test("a write's final admission is told the credential its request's token was issued under, and none for a bare token (#5563)", async () => {
+  for (const [token, credential] of [[{ token: "loom", credential: "ithaca-1" }, "ithaca-1"], ["loom", null], [{ token: "loom", credential: 7 }, null]] as const) {
+    const { client } = setup({}, { accessToken: () => token as never });
+    const named: Array<string | null> = [];
+    const h = hooks();
+    expect(await client.write("update_message_labels", { messageId: HALL, removeLabelIds: ["INBOX"] }, new AbortController().signal,
+      { ...h.value, admit: used => { named.push(used); return null; } }), `WRITE_ADMIT_TOKEN_ACCEPTED ${JSON.stringify(token)}`).toMatchObject({ ok: true });
+    expect(named, `WRITE_ADMIT_NAMES_CREDENTIAL ${JSON.stringify(token)}`).toEqual([credential]);
+  }
 });
 
 test("Google's confirmation of a write is answered Allow once only when the caller allows it, and its text never reaches the caller", async () => {

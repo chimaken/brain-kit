@@ -33,7 +33,8 @@ export interface GoogleReadApprovalAudit {
  *
  * Every read the call's preparations send, and every approval answer that
  * completes one, first passes the engine's fact-free check (`beforeRead`,
- * #5519): {@link admitGoogleWriteRead}.
+ * #5519): {@link admitGoogleWriteRead}; and again at the request boundary,
+ * after every transport wait (`atRequest`, #5563): {@link admitGoogleWriteRequest}.
  */
 export interface GoogleWriteReads {
   phase: "prepare" | "reprepare" | "execute" | "settled";
@@ -49,6 +50,13 @@ export interface GoogleWriteReads {
    * turn's policy, posture and routing as they read now. Null lets the read go.
    */
   beforeRead?: () => Promise<GoogleError | null>;
+  /**
+   * The same check at the request boundary (#5563), synchronously: every part
+   * of `beforeRead` the engine can read without waiting, as it reads now, and
+   * routing as `beforeRead` last admitted it unless the turn's synchronous
+   * reading of it has moved since. Null lets the request go.
+   */
+  atRequest?: () => GoogleError | null;
   /** The check's first refusal: every later read of the call's preparations refuses with it. */
   stopped: GoogleError | null;
 }
@@ -71,6 +79,25 @@ export async function admitGoogleWriteRead(write: GoogleWriteReads | undefined):
   if (!write.stopped) {
     let refusal: GoogleError | null;
     try { refusal = write.beforeRead ? await write.beforeRead() : READ_UNCHECKED; }
+    catch { refusal = READ_UNCHECKED; }
+    if (refusal) write.stopped ??= refusal;
+  }
+  return write.stopped;
+}
+
+/**
+ * The same check, synchronously, at the request boundary (#5563): the host's
+ * client asks it immediately before a preparation's read request leaves (and
+ * an approval answer other than a denial), after catalog discovery, the
+ * account's semaphore and the token, so a change during those waits stops
+ * that request. Null lets it go. Scoped and failing closed as
+ * {@link admitGoogleWriteRead}, whose first refusal it shares.
+ */
+export function admitGoogleWriteRequest(write: GoogleWriteReads | undefined): GoogleError | null {
+  if (!write || (write.phase !== "prepare" && write.phase !== "reprepare")) return null;
+  if (!write.stopped) {
+    let refusal: GoogleError | null;
+    try { refusal = write.atRequest ? write.atRequest() : READ_UNCHECKED; }
     catch { refusal = READ_UNCHECKED; }
     if (refusal) write.stopped ??= refusal;
   }
@@ -264,8 +291,12 @@ export function createGoogleReadApprovals(options: {
           if (grant) { answeredBy = { kind: "grant", id: grant.id }; grantExpiresAt = grant.expires_at; }
         }
       }
-      // A write's preparation read is completed by its answer: the engine's fact-free check passes first (#5519).
-      const writeStopped = async () => { const stop = await admitGoogleWriteRead(write); return stop && (stop.reason ?? stop.code); };
+      // A write's preparation read is completed by its answer: the engine's fact-free check passes first (#5519), its
+      // synchronous half immediately after, so nothing awaited inside the check escapes it (#5563).
+      const writeStopped = async () => {
+        const stop = await admitGoogleWriteRead(write) ?? admitGoogleWriteRequest(write);
+        return stop && (stop.reason ?? stop.code);
+      };
       if (answeredBy) {
         if (!stable()) return decline("stale_authority");
         const stop = await writeStopped();
@@ -289,6 +320,12 @@ export function createGoogleReadApprovals(options: {
           if (!await credentialsCurrent()) {
             await storage.store.discardAnswer(answer.sessionId, answer.id);
             return decline("stale_authority");
+          }
+          // A write's check again after the storage waits, immediately before the answer is served and sent (#5563).
+          const late = await writeStopped();
+          if (late) {
+            await storage.store.discardAnswer(answer.sessionId, answer.id);
+            return decline(late);
           }
         } catch {
           await storage.store.discardAnswer(answer.sessionId, answer.id);
@@ -343,6 +380,10 @@ export function createGoogleReadApprovals(options: {
             await storage!.store.end(c!.sessionId, c!.principalId, c!.brainId, grantId);
             return decline("stale_authority");
           }
+          // A write's check again after the grant's storage waits, immediately before the answer is sent (#5563). The
+          // owner's session choice stands; only this read's answer is withheld.
+          const late = await writeStopped();
+          if (late) return decline(late);
         }
       }
       entry.answeredBy = "card"; entry.choice = choice;

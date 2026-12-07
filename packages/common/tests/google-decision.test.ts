@@ -628,6 +628,19 @@ describe("routing", () => {
       }
     }
   });
+
+  test("a write's refusal says nothing was changed, and a send's that the draft was not sent, since their pre-reads may have gone; a read's still says nothing was sent (#5563)", () => {
+    const denyAll = policy({ modes: { read: "deny", reversible: "deny", irreversible: "deny" } });
+    const read = refusal(decideGoogleCall(denyAll, threadRead, facts())) as { cause: string; message: string };
+    expect([read.cause, read.message], "READ_REFUSAL_NOTHING_SENT").toEqual(["class_denied", expect.stringContaining("nothing was sent")]);
+    const voice = refusal(decideGoogleCall(policy(), archive(), facts({ posture: "voice", items: 2, target_label_ids: [] }))) as { cause: string; message: string };
+    expect([voice.cause, voice.message], "WRITE_VOICE_NOTHING_CHANGED").toEqual(["voice_posture", expect.stringContaining("Nothing was changed")]);
+    const denied = refusal(decideGoogleCall(denyAll, archive(), facts({ items: 2, target_label_ids: [] }))) as { message: string };
+    expect(denied.message, "WRITE_DENY_NOTHING_CHANGED").toContain("nothing was changed");
+    const stranger = refusal(decideGoogleCall(policy({ gmail: { send_to: [PENELOPE] } }), send, facts({ recipients: [EUMAEUS], self_addresses: [] }))) as { cause: string; message: string };
+    expect([stranger.cause, stranger.message], "SEND_REFUSAL_NOT_SENT").toEqual(["recipient_not_allowed", expect.stringContaining("the draft was not sent")]);
+    for (const message of [voice.message, denied.message, stranger.message]) expect(message, "WRITE_REFUSAL_NO_NOTHING_SENT").not.toMatch(/nothing was sent|sent nothing/i);
+  });
 });
 
 // ------------------------------------------------------------------ cards
@@ -862,8 +875,19 @@ describe("what refuses a call before its pre-reads, whatever they find", () => {
       refusals++;
       for (const [more, draft, full] of fulls) {
         const label = `BEFORE_SOUND ${JSON.stringify([call.input, block, host, more, draft])}`;
-        if (full.outcome === "needs_card") expect(routing, label).not.toBe("allowed");
-        else expect(full.outcome, label).toBe("refused");
+        // The one early refusal a card could otherwise follow: the read-first routing refusal, for a call whose pre-read
+        // would send its target's id before any card (#5563 T7). Every call here but the plain create reads first.
+        if (full.outcome === "needs_card") {
+          expect([early.cause as string, call !== draftCreate, early.error.message.includes("stopped before its next request to Google")], label)
+            .toEqual([routing as string, true, true]);
+        } else expect(full.outcome, label).toBe("refused");
+        // Every call here but the plain create reads its target first, so its refusal may follow a request Google received (#5563 M1).
+        if (full.outcome === "refused" && !(call === draftCreate && full.step === 10)) {
+          expect(full.error.message, `WRITE_REFUSAL_NOTHING_SENT_NEVER ${label}`).not.toMatch(/nothing was sent|sent nothing/i);
+        }
+      }
+      if (!(call === draftCreate && early.step === 10)) {
+        expect(early.error.message, `WRITE_EARLY_NOTHING_SENT_NEVER ${JSON.stringify([call.input, block, host])}`).not.toMatch(/nothing was sent|sent nothing/i);
       }
     }
     expect([refusals > 1000, left > 200], "BEFORE_SOUND_EXERCISED").toEqual([true, true]);

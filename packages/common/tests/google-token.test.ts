@@ -500,6 +500,20 @@ describe("google token: the session", () => {
     expect(google.calls, "NO_FURTHER_REFRESH").toHaveLength(2);
   });
 
+  test("google: each token names the record it was issued for, refreshed or cached, and a reconnect names the new one (#5563)", async () => {
+    const dir = home();
+    await writeGoogleTokenFile(dir, record(), KEY);
+    const google = endpoint(granted("ya29.odysseus"), granted("ya29.telemachus"));
+    const { tokens } = session(dir, google);
+    const named: string[] = [];
+    const issued = (held: { account: { email: string } }) => { named.push(held.account.email); };
+    expect(await tokens.accessToken(undefined, undefined, issued), "ISSUED_REFRESHED_TOKEN").toBe("ya29.odysseus");
+    expect(await tokens.accessToken(undefined, undefined, issued), "ISSUED_CACHED_TOKEN").toBe("ya29.odysseus");
+    await writeGoogleTokenFile(dir, telemachus(), KEY);
+    expect(await tokens.accessToken(undefined, undefined, issued), "ISSUED_RECONNECTED_TOKEN").toBe("ya29.telemachus");
+    expect(named, "ISSUED_NAMES_EACH_TOKENS_RECORD").toEqual([record().account.email, record().account.email, "telemachus@example.com"]);
+  });
+
   test("google: a deleted token file fails the next call as token_missing, even with a cached token", async () => {
     const dir = home();
     await writeGoogleTokenFile(dir, record(), KEY);

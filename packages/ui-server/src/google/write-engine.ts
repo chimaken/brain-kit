@@ -116,13 +116,14 @@ const canonical = (value: unknown): string => JSON.stringify(value, (_key, item)
   item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
 const hash = (value: unknown) => createHash("sha256").update(canonical(value ?? null)).digest("hex");
 const error = (reason: string, message: string, code: GoogleError["code"] = "policy_denied"): GoogleError => ({ code, reason, message });
-const recordingUnavailable = error("recording_unavailable", "The decision could not be recorded, so nothing was sent.", "unavailable");
+// A write may already have read its target from Google, so a refusal says only what holds either way: nothing was changed (#5563).
+const recordingUnavailable = error("recording_unavailable", "The decision could not be recorded, so nothing was changed.", "unavailable");
 const stateUnavailable = error("state_unavailable", "Google write state is unavailable; the host will retry initialization.", "unavailable");
 const writeError = (code: "draft_locked" | "outcome_unknown", reason: string): GoogleError => ({ code, reason,
   message: code === "draft_locked" ? "This draft is waiting on an open send card." : "The write may or may not have happened at Google; check before trying again." });
-const cancelled = error("cancelled", "The turn ended before dispatch; nothing was sent. Call again in a current turn.");
-const changed = error("policy_changed", "The Google policy changed during this turn. Nothing was sent; the current policy applies from the next message.");
-const stale = error("safety_changed", "Safety changed before dispatch. Nothing was sent; call again for a fresh decision.");
+const cancelled = error("cancelled", "The turn ended before dispatch; nothing was changed. Call again in a current turn.");
+const changed = error("policy_changed", "The Google policy changed during this turn. Nothing was changed; the current policy applies from the next message.");
+const stale = error("safety_changed", "Safety changed before dispatch. Nothing was changed; call again for a fresh decision.");
 const writesUnavailable = error("writes_unavailable",
   "This Gmail change is not available on this host. Nothing was changed.", "transport_incompatible");
 const noTransport = error("transport_unavailable", "The host has no Google transport for writes; nothing was sent.", "unavailable");
@@ -173,7 +174,7 @@ export function googleWriteConfirmations(options: {
     answer: () => {
       const item = pending;
       pending = null;
-      if (!item) return error("missing_confirmation", "No allowed confirmation is waiting for its answer; nothing was sent.");
+      if (!item) return error("missing_confirmation", "No allowed confirmation is waiting for its answer; nothing was changed.");
       const failure = options.current();
       if (failure) { item.reason = failure.reason; return failure; }
       item.answeredBy = "card"; item.choice = "ALLOW_ONCE";
@@ -352,14 +353,32 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
     const beforePreReads = (routing: GoogleDecisionFacts["routing"]) =>
       decideGoogleCallBeforePreReads(policy, { operation, input: call.input }, facts(routing));
     if (reads) {
+      /** Routing as the turn reads it synchronously, the dispatch boundary's reading; unreadable is unproven. */
+      const routingNow = (): GoogleDecisionFacts["routing"] => { try { return ctx.routingNow(); } catch { return "recipient_unproven"; } };
+      /** The routing the last admitting check decided on, and the synchronous reading taken before it (#5563). */
+      let admitted: { routing: GoogleDecisionFacts["routing"]; witness: GoogleDecisionFacts["routing"] } | null = null;
       // Before each read a preparation sends, whichever factory sends it: live authority and policy, then posture
       // and routing as they read now (#5519). The first preparation records its refusal as the entry check does.
       reads.beforeRead = async () => {
+        // Taken before the routing read is awaited: a change during that wait reads differently at the request.
+        const witness = routingNow();
         let routing: GoogleDecisionFacts["routing"];
         try { routing = await turn.routing("google") ?? "allowed"; } catch { routing = "recipient_unproven"; }
         const failure = live();
         if (failure) return failure;
         const unread = beforePreReads(routing);
+        if (unread && reads.phase === "prepare") decision = unread;
+        if (!unread) admitted = { routing, witness };
+        return unread?.error ?? null;
+      };
+      // The same check at the request, synchronously, after discovery, the account's semaphore and the token (#5563):
+      // live authority, policy, safety and posture as they are now, and routing as the check above decided it unless
+      // the synchronous reading moved since, which then decides. Only an exposure not yet committed escapes both.
+      reads.atRequest = () => {
+        const failure = live();
+        if (failure) return failure;
+        const now = routingNow();
+        const unread = beforePreReads(admitted && now === admitted.witness ? admitted.routing : now);
         if (unread && reads.phase === "prepare") decision = unread;
         return unread?.error ?? null;
       };
@@ -407,7 +426,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         pinned = decidedSafety;
         // The approval frame must reach the owner byte for byte; replication shrinks oversized frames.
         if (new TextEncoder().encode(JSON.stringify(card)).length > GOOGLE_APPROVAL_CARD_BYTES) {
-          return await refused(error("card_too_large", "This change is too large to show exactly on one approval card. Nothing was sent.", "draft_not_displayable"));
+          return await refused(error("card_too_large", "This change is too large to show exactly on one approval card. Nothing was changed.", "draft_not_displayable"));
         }
         if (prepared.sendLock) {
           const at = now();
@@ -439,7 +458,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
               catch (cause) {
                 report(`Google card lock release failed: ${String(cause)}`);
                 releaseFailure = cause instanceof Error && cause.message === "Google send card lost its live lock"
-                  ? error("card_lock_expired", "This approval card expired or lost its lock. Make a new request; nothing was sent.", "unavailable")
+                  ? error("card_lock_expired", "This approval card expired or lost its lock. Make a new request; nothing was changed.", "unavailable")
                   : stateUnavailable;
                 retryCleanup("Google card lock release", () => options.state.releaseSendLock(sessionId, cardId));
               }
@@ -450,9 +469,9 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         if (releaseFailure) return await refused(releaseFailure);
         const edited = answer.behavior === "allow" && answer.updatedInput !== undefined && canonical(answer.updatedInput) !== canonical(card);
         shownCard = { answer: answer.behavior === "allow" ? "allow" : "deny", edited };
-        if (answer.behavior !== "allow" || edited) return await refused(error(edited ? "edited" : "declined", "This Google change was declined; nothing was sent.", "approval_declined"), "declined");
+        if (answer.behavior !== "allow" || edited) return await refused(error(edited ? "edited" : "declined", "This Google change was declined; nothing was changed.", "approval_declined"), "declined");
         if ((answer.always && !card.offers.allow_always) || (answer.forSession && !card.offers.allow_for_session) || (answer.always && answer.forSession))
-          return await refused(error("standing_choice_unavailable", "This standing choice is not offered by this card; nothing was sent.", "approval_declined"), "declined");
+          return await refused(error("standing_choice_unavailable", "This standing choice is not offered by this card; nothing was changed.", "approval_declined"), "declined");
         grant = answer.always ? "always" : answer.forSession ? "session" : undefined;
         failure = live();
         if (failure) return await refused(failure);
@@ -486,7 +505,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
         admission = decision.admission;
       }
       // The decision function never admits an irreversible write without its card; never record or send one that way.
-      if (decision.effect !== "reversible" && admission !== "card") return await refused(error("card_required", "An irreversible Google change needs its exact card; nothing was sent."));
+      if (decision.effect !== "reversible" && admission !== "card") return await refused(error("card_required", "An irreversible Google change needs its exact card; nothing was changed."));
       const dispatchSafety = ctx.safety();
       if (!await record(admission === "card" ? "approved" : "allowed")) {
         // The commit may have landed with its reply lost; nothing will dispatch, so nothing can need its inverse.
@@ -533,11 +552,11 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
       const allowed = prepared.dispatches === undefined ? 1 : prepared.dispatches;
       // Each dispatch acts on one item: a write can never dispatch more calls than the items it was decided for.
       if (!Number.isSafeInteger(allowed) || allowed < 0 || allowed > Math.max(1, decision.items ?? 0))
-        return await withdraw(error("state_unavailable", "Google write preparation or state failed; nothing was sent.", "unavailable"));
+        return await withdraw(error("state_unavailable", "Google write preparation or state failed; nothing was changed.", "unavailable"));
       /** The live re-check every dispatch and every confirmation answer passes. */
       const current = (): GoogleError | null => {
         // A transport that kept the callback past its own answer can never dispatch late.
-        if (settled) return error("admission_closed", "This Google change's admission closed when its call ended; nothing was sent.");
+        if (settled) return error("admission_closed", "This Google change's admission closed when its call ended; nothing was changed.");
         let failure = live();
         if (!failure && !sameSafetyAdmission(dispatchSafety, ctx.safety())) failure = stale;
         if (!failure && admission !== "card") {
@@ -560,7 +579,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
       const hooks: GoogleWriteHooks = {
         // A write that needs no request still passes the live checks once, and charges nothing.
         check: () => {
-          if (allowed !== 0 || checked || settled) return error("check_not_admitted", "This Google change has no admission without a dispatch; nothing was sent.");
+          if (allowed !== 0 || checked || settled) return error("check_not_admitted", "This Google change has no admission without a dispatch; nothing was changed.");
           finalError = current();
           if (finalError) return finalError;
           checked = true;
@@ -622,7 +641,7 @@ export function createGoogleWriteEngine(options: GoogleWriteOptions, principal: 
           ? { code: "outcome_unknown", reason: "dispatch_failed", message: SEND_MAY_HAVE_GONE }
           : writeError("outcome_unknown", "dispatch_failed"));
       }
-      return await withdraw(ctx.signal.aborted ? cancelled : cause instanceof GooglePreparationError ? cause.error : error("state_unavailable", "Google write preparation or state failed; nothing was sent.", "unavailable"));
+      return await withdraw(ctx.signal.aborted ? cancelled : cause instanceof GooglePreparationError ? cause.error : error("state_unavailable", "Google write preparation or state failed; nothing was changed.", "unavailable"));
     } finally { phase("settled"); releaseAlias?.(); held?.(); }
   };
   return Object.assign(write, { close: () => { closed = true; for (const timer of retries) clearTimeout(timer); retries.clear(); } });
