@@ -43,6 +43,7 @@ export class ClientSet {
   // The raw socket remains stable across those wrappers, so it is the identity
   // that admission and removal must share.
   private readonly clients = new Map<unknown, AttachedClient>();
+  private readonly watchers = new Set<() => void>();
 
   constructor(
     readonly maxConnections: number = 32,
@@ -55,6 +56,7 @@ export class ClientSet {
     const identity = ws.raw ?? ws;
     if (!this.clients.has(identity) && this.clients.size >= this.maxConnections) return false;
     this.clients.set(identity, { ws, principalId, ...options });
+    this.changed();
     return true;
   }
 
@@ -63,6 +65,23 @@ export class ClientSet {
     const client = this.clients.get(identity);
     this.clients.delete(identity);
     client?.onRemove?.();
+    if (client) this.changed();
+  }
+
+  /**
+   * Calls `listener` after a socket is attached or forgotten (#5550), so an
+   * open card that only a connected client could answer is withdrawn when the
+   * last such client leaves. Returns the unsubscribe.
+   */
+  watch(listener: () => void): () => void {
+    this.watchers.add(listener);
+    return () => { this.watchers.delete(listener); };
+  }
+
+  private changed(): void {
+    for (const listener of [...this.watchers]) {
+      try { listener(); } catch { /* One watcher never stops another or the socket's own lifecycle. */ }
+    }
   }
 
   /**
@@ -92,6 +111,11 @@ export class ClientSet {
     return this.clients.size > 0;
   }
 
+  /** The principals with at least one attached socket, each once. */
+  principalIds(): string[] {
+    return [...new Set([...this.clients.values()].map(client => client.principalId))];
+  }
+
   /** Whether any attached socket of `principalId` declared `capability`. */
   anyDeclares(capability: string, principalId?: string): boolean {
     for (const client of this.clients.values()) {
@@ -118,6 +142,7 @@ export class ClientSet {
       client.onRemove?.();
       closing.push(client);
     }
+    if (closing.length) this.changed();
     for (const { ws } of closing) {
       try {
         ws.close?.(code, reason);
@@ -140,6 +165,7 @@ export class ClientSet {
     this.invalidateAuthorizations(new Set(clients.map((client) => client.principalId)));
     this.clients.clear();
     for (const client of clients) client.onRemove?.();
+    if (clients.length) this.changed();
     for (const { ws } of clients) {
       try {
         ws.close?.(code, reason);
