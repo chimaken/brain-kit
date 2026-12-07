@@ -595,7 +595,17 @@ deletes them for the account (§10). The common ledger
 holds only remembered approvals, sent digests and standalone inverses, and a
 standalone inverse holds no body, because standalone writes are limited to
 modify and draft create (§10). An inverse, a trash inverse included, expires
-after seven days, pruned hourly (§14 default), and is deleted once used.
+after seven days, pruned hourly (§14 default), and is deleted once used. The
+hourly prune is #5128's: until it lands, expired inverses are pruned only at
+host start (`initializeGoogleWrites`, `packages/ui-server/src/google/startup.ts`)
+and, in the common ledger, as each standalone write prepares its own
+(`prepareStandalone`, `packages/common/src/google/ledger.ts`). An
+`unknown` inverse is never pruned: past its expiry it no longer executes, but it
+stays as the record of what may have changed until its chat is deleted or
+disconnect purges it (#5577). A write is never stored as resolved while its
+outcome is not: a modify stopped at a call that may have run, a write a stopped
+process left (a draft save included), and a write Google confirmed whose
+inverse could not be confirmed are each kept `unknown`.
 
 ## 8. Transport: Google's Workspace MCP servers
 
@@ -955,7 +965,7 @@ the 2026-11-30 plan's defaults, open in §14.
 | Activity | Google tool inputs and outputs are not stored, only a byte count and a marker. Google tool spans are kept at most 30 days, whatever the retention setting says. | #5125 |
 | Governance events | Deleted with their chat, and on disconnect. | #5124 |
 | Notes | Owner content (*ruled*, L3): facts, a summary in the owner's words, short quotes, and an optional source line with the sender's display name, the date, the subject, `threadId`, the message `id` and `viewUrl` (*ruled*). A whole body only on the owner's explicit request and card approval, and it then stays in git history (*ruled*). Committed and pushed, so disconnect leaves them alone. | #5126 |
-| Inverses and snapshots | Expire after 7 days, pruned hourly. Deleted on disconnect. | #5128 |
+| Inverses and snapshots | Expire after 7 days, pruned hourly, except an `unknown` inverse, which stays, never executable, as the record of what may have changed (#5577). Deleted on disconnect. | #5128 |
 | Allowances, locks, handles, label and cursor caches | Deleted on disconnect. | #5124, #5128, #4568 |
 | Common ledger | No expiry. Deleted per account on disconnect. | #5128 |
 | Token file | Deleted on disconnect, even when the revocation at Google fails. | #5124 |
@@ -1209,8 +1219,9 @@ reads under the search, skips the read for a hit that lists its whole thread
 - **Store mechanics no ruling names.** *Default: the 2026-11-30 plan's store
   table (§10).* Activity keeps only a byte count and a marker, and Google spans
   at most 30 days (#5125); inverses and snapshots are pruned hourly after 7 days
-  (#5128), a trash inverse included; the common ledger has no expiry and is
-  deleted per account on disconnect (#5128); the live tool catalog is held in
+  (#5128), a trash inverse included, an `unknown` inverse excepted (#5577); the
+  common ledger has no expiry and is deleted per account on disconnect (#5128);
+  the live tool catalog is held in
   memory only, discarded or refreshed within 30 days and cleared on disconnect
   (#4205); test fixtures are hand-written (#4205); provider copies, backups,
   exports and note history are disclosed and listed by disconnect (#5124,

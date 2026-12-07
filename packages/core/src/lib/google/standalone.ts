@@ -25,7 +25,10 @@ export type GoogleCliOperation = "status" | "connect" | "approvals" | "revoke" |
 export type GoogleEnvelope =
   | { ok: true; operation: GoogleCliOperation; data: unknown }
   | { ok: false; operation: GoogleCliOperation; error: GoogleError; partial?: GmailModifyPartial;
-    /** A draft write whose outcome is unknown after Google answered with this draft id, never verified (#4213). */
+    /**
+     * A draft write whose outcome is unknown after Google answered with this draft id, never verified (#4213),
+     * or one Google confirmed whose undo record could not be kept (#5577).
+     */
     draft_id?: string };
 
 export interface GoogleStatus {
@@ -82,6 +85,21 @@ const INVERSE_LIFETIME_MS = 604_800_000;
 /** A dispatched write the ledger could not settle: Google made the change, and its undo record is missing. */
 const UNRECORDED_CHANGE = "Gmail made this change, but its undo record could not be kept in the ledger. Do not repeat it.";
 const UNRECORDED_PART = "Gmail made part of this change, but its undo record could not be kept in the ledger. The partial result lists what changed.";
+/** A write the ledger could not settle that confirmed no change (#5577): only the missing record is stated. */
+const UNRECORDED_STOP = "Its record could not be kept in the ledger, so it has no undo.";
+const UNRECORDED_NOOP = "No message needed this change, so nothing was sent, but its record could not be kept in the ledger.";
+
+/**
+ * A stopped write whose settlement failed (#5577). A confirmed change whose
+ * next call then failed definitely is answered as the change whose undo
+ * record is missing. Otherwise the write keeps its own answer, its
+ * uncertainty included, and adds that the record is missing; a change is
+ * claimed only where one was confirmed.
+ */
+function unsettled(error: GoogleError, changed: number): GoogleError {
+  if (changed > 0 && error.code !== "outcome_unknown") return failure("unavailable", "recording_unavailable", UNRECORDED_PART);
+  return { ...error, message: `${error.message} ${changed > 0 ? UNRECORDED_PART : UNRECORDED_STOP}` };
+}
 
 /**
  * The standalone write mutex beside the ledger. Its inode must not be
@@ -194,8 +212,12 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         if (!lock) return refusal(operation, "write_busy", "Another standalone Google write is running; try again when it finishes.");
         release = () => lock.release();
         ledger = openGoogleLedger(path);
-        // Under the lock no other standalone write runs, and this one has no row yet: every prepared modify died before it settled (#5520).
-        ledger.settleInterruptedStandalone();
+        // Under the lock no other standalone write runs, and this one has no row yet: every prepared row died before it settled (#5520, #5577).
+        const interrupted = ledger.settleInterruptedStandalone();
+        if (interrupted > 0) {
+          try { stderr(`Google writes: settled ${interrupted} interrupted Gmail ${interrupted === 1 ? "write" : "writes"} as unknown.`); }
+          catch { /* An owner diagnostic cannot change the write. */ }
+        }
         const ctx = { client, account, hiddenLabels: gmailHiddenLabels(policy), signal: new AbortController().signal };
         const prepared = call.call.tool === GMAIL_TOOL_NAMES.modify ? await prepareGmailModify(ctx, call.call.input)
           : await prepareGmailDraft(ctx, call.call.input as Parameters<typeof prepareGmailDraft>[1], { createdByBrainKit: false, fingerprint: null });
@@ -247,20 +269,38 @@ export function createStandaloneGoogle(options: StandaloneGoogleOptions): Standa
         /** A dispatched call's ambiguous failure may have changed Gmail: unknown, as the host answers it. */
         const outcome = (error: GoogleError) => dispatched && (error.code === "upstream_error" || error.code === "outcome_unknown")
           ? failure("outcome_unknown", error.reason ?? "write_unconfirmed", "The write may have happened; check before trying again.") : error;
-        // A settle that fails after Google made a change never answers as if its undo were recorded.
+        // A settle that fails after Google made a change never answers as if its undo were recorded;
+        // one after a stopped write keeps the write's own answer, its partial and its draft id (#5577).
         if (!result.ok && result.partial) {
-          try { ledger.settleStandalone(id, "confirmed", undefined, result.partial.inverse); }
-          catch { return { ...refusal(operation, "recording_unavailable", UNRECORDED_PART), partial: result.partial.result } as GoogleEnvelope; }
-          return { ...refused(operation, outcome(result.error)), partial: result.partial.result } as GoogleEnvelope;
+          const error = outcome(result.error), partial = result.partial.result;
+          // A failed call that may have run leaves its message unknown: the inverse is not resolved, so it is kept unknown (#5577).
+          try { ledger.settleStandalone(id, partial.unknown_message_ids.length > 0 ? "unknown" : "confirmed", undefined, result.partial.inverse); }
+          catch { return { ...refused(operation, unsettled(error, partial.changed_message_ids.length)), partial } as GoogleEnvelope; }
+          return { ...refused(operation, error), partial } as GoogleEnvelope;
         }
         if (!result.ok) {
           // A draft Google answered with but could not be verified stays a known target, never executable.
-          const known = dispatched ? result.unverified : undefined;
-          ledger.settleStandalone(id, dispatched ? "unknown" : "withdrawn", known ? { id: known.id, verified: false } : undefined);
-          return known ? { ...refused(operation, outcome(result.error)), draft_id: known.id } : refused(operation, outcome(result.error));
+          const known = dispatched ? result.unverified : undefined, error = outcome(result.error);
+          const answer = (failed: GoogleError): GoogleEnvelope => known ? { ok: false, operation, error: failed, draft_id: known.id } : refused(operation, failed);
+          try { ledger.settleStandalone(id, dispatched ? "unknown" : "withdrawn", known ? { id: known.id, verified: false } : undefined); }
+          catch (cause) {
+            if (!dispatched) throw cause;
+            return answer(unsettled(error, 0));
+          }
+          return answer(error);
         }
         try { ledger.settleStandalone(id, "confirmed", result.inverseResult); }
-        catch { return refusal(operation, "recording_unavailable", UNRECORDED_CHANGE); }
+        catch {
+          // A modify whose messages already held the change sent nothing: there is no change to claim.
+          if (!dispatched) return refusal(operation, "recording_unavailable", UNRECORDED_NOOP);
+          // Google confirmed the change: its record stays unknown where it still can, never executable, with what Google
+          // confirmed, and the answer keeps the draft's id (#5577).
+          const draftId = result.inverseResult?.id;
+          try { ledger.settleStandalone(id, "unknown", draftId ? { id: draftId, verified: false } : undefined); }
+          catch { /* No row is left to keep it: the answer still says the undo record is missing. */ }
+          const unrecorded = failure("unavailable", "recording_unavailable", UNRECORDED_CHANGE);
+          return draftId ? { ok: false, operation, error: unrecorded, draft_id: draftId } : refused(operation, unrecorded);
+        }
         return { ok: true, operation, data: result.result };
       } catch (cause) {
         if (id && ledger) { try { ledger.settleStandalone(id, dispatched ? "unknown" : "withdrawn"); } catch { /* A retained prepared inverse is never executable. */ } }
