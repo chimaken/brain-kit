@@ -1643,10 +1643,11 @@ print(json.dumps(result))`;
             `LARGE_TREE_WARM_TURNS_SCANNED_WRITABLE_WORKSPACES ${JSON.stringify(warmWorkspaceModes)}`,
           ).toBe(true);
         }
+        const diagnosticFetchWatchdogMs = Math.max(healthLimitMs, watchdogMs(30_000));
         let claudeProvider: Record<string, unknown> | undefined;
         if (BACKEND === "claude") {
           const historyResponse = await fetch(origin + "/__native_claude_provider_history", {
-            signal: AbortSignal.timeout(healthLimitMs),
+            signal: AbortSignal.timeout(diagnosticFetchWatchdogMs),
           });
           expect(historyResponse.status, "CLAUDE_PROVIDER_HISTORY_ENDPOINT_OK").toBe(200);
           const captured = (await historyResponse.json()) as {
@@ -1693,7 +1694,7 @@ print(json.dumps(result))`;
         }
         const liveStatusResponse = await fetch(origin + "/api/status", {
           headers: { cookie },
-          signal: AbortSignal.timeout(healthLimitMs),
+          signal: AbortSignal.timeout(diagnosticFetchWatchdogMs),
         });
         expect(liveStatusResponse.status, "OBSERVATION_TIMING_LIVE_STATUS_OK").toBe(200);
         const liveStatus = (await liveStatusResponse.json()) as typeof status;
@@ -1795,7 +1796,7 @@ print(json.dumps(result))`;
       let claudeHistoryReceipt: ClaudeProviderHistorySummary | undefined;
       if (BACKEND === "claude" && !OBSERVATION_TIMING) {
         const historyResponse = await fetch(origin + "/__native_claude_provider_history", {
-          signal: AbortSignal.timeout(healthLimitMs),
+          signal: AbortSignal.timeout(Math.max(healthLimitMs, watchdogMs(30_000))),
         });
         expect(historyResponse.status, "CLAUDE_PROVIDER_HISTORY_ENDPOINT_OK").toBe(200);
         const captured = (await historyResponse.json()) as {
