@@ -29,6 +29,7 @@ import {
 import { hygieneServer } from "../ui-react/tests/browser/hygiene-server-command.ts";
 import { dispatchActions } from "../ui-react/tests/browser/dispatch-actions-command.ts";
 import { safetyGapChats } from "../ui-react/tests/browser/safety-gap-command.ts";
+import { keyboardHintsLive } from "../ui-react/tests/browser/keyboard-hints-live-command.ts";
 import { transcriptionHttp } from "../ui-react/tests/browser/offline/transcription-http.ts";
 import path from "node:path";
 import { MeasuredBrowserSequencer } from "../../scripts/browser-sequencer.ts";
@@ -682,8 +683,6 @@ export default mergeConfig(
         {
           extends: true,
           test: {
-            // Touch emulation does not restore fine-pointer media on disable.
-            // Own its browser lifetime so live hint proof cannot affect other files.
             name: "keyboard-hints-live",
             include: ["../ui-react/tests/browser/keyboard-hints.pointer.tsx"],
             provide: {
@@ -693,7 +692,7 @@ export default mergeConfig(
             },
             browser: {
               enabled: true,
-              commands: { dictationPointer, formViewport, formConsumerStyles, rankTouch, rankTap },
+              commands: { keyboardHintsLive },
               provider: chromiumProvider({ contextOptions: { reducedMotion: "reduce" } }),
               headless: true,
               instances: [{ browser: "chromium" }],
