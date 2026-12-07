@@ -202,6 +202,26 @@ This is a test prerequisite selected in
 for the real runtime monitor. The production floor and its Stop-only behavior
 remain enforced, including if free space falls during a turn.
 
+**Per-user tmpfs quotas.** A `/tmp` or `/dev/shm` mounted with `usrquota` (as
+systemd may mount them) gives each user a hard block limit. Every process of
+that user counts against it, including other sessions running as the same user.
+At the limit, writes fail with `EDQUOT` ("Disk quota exceeded") while `df` and
+`statfs` still report the rest of the filesystem as available, so free space
+alone cannot explain the failure
+([#4017](https://github.com/schlessera/brain-kit/issues/4017)). The capacity
+readers therefore ask the kernel for the current user's quota on the same
+filesystem (`readUserQuota`, `scripts/ci-disk.ts`, through `quotactl_fd(2)` on
+Linux x64 and arm64). They count the smaller of `statfs` available bytes and
+the quota's headroom: `requireTurnFreeSpace`, `readDisk` and the hosted disk
+sampler. A filesystem without a user quota (`ESRCH`, `ENOSYS`, `EINVAL` or
+`ENOTTY`), a zero hard limit and any other platform mean no limit; any other
+error stops the reading and names it. `bun run check:pr` prints the quota on
+`TMPDIR`'s filesystem whenever one exists. It refuses before running any check
+when the headroom is below the turn-fixture floor, naming the limit, the usage
+and the headroom (`requireTmpdirQuota`, `scripts/check-pr.ts`). The remedy is
+the same as for a full filesystem: point `TMPDIR` at owned, adequately
+provisioned storage.
+
 Hosted unit shards keep fixture brains on the runner's root filesystem, where
 the 5% term is about 3.8 GB. Their environment setup runs
 `bun scripts/ci-disk.ts reclaim` (`reclaim`, `scripts/ci-disk.ts`), which
