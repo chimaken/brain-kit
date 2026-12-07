@@ -233,7 +233,6 @@ function reverseAliasCandidates(root: string): string[] {
     // Git-listed paths have already been collected.
     if (!inFixture && !canSearch(resolved)) continue;
     for (const entry of readdirSync(resolved, { withFileTypes: true })) {
-      if (entry.name === ".git" && !inFixture) continue;
       const file = join(directory, entry.name);
       const fixture = inFixture || entry.name === "fixtures";
       if (fixture) paths.add(file);

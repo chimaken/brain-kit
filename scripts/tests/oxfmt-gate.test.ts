@@ -625,34 +625,38 @@ test("an enrolled directory alias with a validated child permits formatting", ()
   expect(readFileSync(join(dir, second), "utf8")).toBe("export const   port='Troy';\n");
 });
 
-test("a directory link to a separate fixture tree protects enrolled source bytes", () => {
-  const dir = fixtureRepo();
-  const corpus = mkdtempSync(join(tmpdir(), "odysseus-fixtures-"));
-  dirs.push(corpus);
-  const source = "packages/core/src/ithaca.ts";
-  const independent = "packages/core/src/troy.ts";
-  const alias = "packages/core/test-data";
-  const input = "export const   port='Ithaca';\n";
-  writeFileSync(join(dir, source), input);
-  writeFileSync(join(dir, independent), "export const   port='Troy';\n");
-  mkdirSync(join(corpus, "fixtures"));
-  symlinkSync(join(dir, source), join(corpus, "fixtures/ithaca.ts"), "file");
-  symlinkSync(corpus, join(dir, alias), "dir");
-  git(dir, ["add", "--", source, independent, alias]);
+test.each(["fixtures", ".git/fixtures"])(
+  "a directory link to a separate tree protects enrolled source bytes linked under %s",
+  (fixtureDirectory) => {
+    const dir = fixtureRepo();
+    const corpus = mkdtempSync(join(tmpdir(), "odysseus-fixtures-"));
+    dirs.push(corpus);
+    const source = "packages/core/src/ithaca.ts";
+    const independent = "packages/core/src/troy.ts";
+    const alias = "packages/core/test-data";
+    const input = "export const   port='Ithaca';\n";
+    writeFileSync(join(dir, source), input);
+    writeFileSync(join(dir, independent), "export const   port='Troy';\n");
+    const fixture = join(fixtureDirectory, "ithaca.ts");
+    mkdirSync(join(corpus, fixtureDirectory), { recursive: true });
+    symlinkSync(join(dir, source), join(corpus, fixture), "file");
+    symlinkSync(corpus, join(dir, alias), "dir");
+    git(dir, ["add", "--", source, independent, alias]);
 
-  const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
-  expect(
-    { status, contents: readFileSync(join(dir, alias, "fixtures/ithaca.ts"), "utf8") },
-    "EXTERNAL_FIXTURE_ALIAS_INTACT",
-  ).toEqual({ status: 1, contents: input });
-  expect(
-    readFileSync(join(dir, independent), "utf8"),
-    "INDEPENDENT_SOURCE_FORMATTED_NEXT_TO_EXTERNAL_FIXTURE",
-  ).toBe('export const port = "Troy";\n');
-  rmSync(join(dir, alias));
-  expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] })).toBe(0);
-  expect(readFileSync(join(dir, source), "utf8")).toBe('export const port = "Ithaca";\n');
-});
+    const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+    expect(
+      { status, contents: readFileSync(join(dir, alias, fixture), "utf8") },
+      "EXTERNAL_FIXTURE_ALIAS_INTACT",
+    ).toEqual({ status: 1, contents: input });
+    expect(
+      readFileSync(join(dir, independent), "utf8"),
+      "INDEPENDENT_SOURCE_FORMATTED_NEXT_TO_EXTERNAL_FIXTURE",
+    ).toBe('export const port = "Troy";\n');
+    rmSync(join(dir, alias));
+    expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] })).toBe(0);
+    expect(readFileSync(join(dir, source), "utf8")).toBe('export const port = "Ithaca";\n');
+  },
+);
 
 test("an empty linked directory permits formatting independent sources", () => {
   const dir = fixtureRepo();
