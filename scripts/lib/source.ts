@@ -9,7 +9,7 @@
  * `PARSE_CACHE_TEXT_LENGTH` of source text (#5321). Outside it nothing is kept:
  * a gate run alone, or a test that edits a fixture between scans, reads fresh.
  */
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 import { git, gitResult } from "./git";
@@ -30,8 +30,13 @@ function scriptKind(file: string): ts.ScriptKind {
  */
 export const PARSE_CACHE_TEXT_LENGTH = 9_000_000;
 
+interface SourceTree {
+  files: readonly string[];
+  missing: readonly string[];
+}
+
 interface SourceCache {
-  trees: Map<string, readonly string[]>;
+  trees: Map<string, SourceTree>;
   sources: Map<string, { text: string; source: ts.SourceFile }>;
   /** The text length of every parse in `sources`. */
   kept: number;
@@ -69,23 +74,30 @@ export function parse(file: string, text: string, kind: ts.ScriptKind = scriptKi
 
 /**
  * The tree every lint gate but leakage scans (#4674): tracked files plus untracked
- * files that are not ignored, limited to paths that exist in the working tree,
- * sorted. Outside a Git work tree (a fixture directory) it is every file under `root`.
+ * files that are not ignored, sorted. Outside Git it is every file under `root`.
+ * The formatter also asks for dangling links so it can report their invalid paths.
  */
-export function listTree(root: string): string[] {
+export function listTree(root: string, { includeDanglingLinks = false } = {}): string[] {
   const listed = cache?.trees.get(root) ?? listUncached(root);
   cache?.trees.set(root, listed);
-  return [...listed];
+  if (!includeDanglingLinks) return [...listed.files];
+  const dangling = listed.missing.filter(file =>
+    lstatSync(join(root, file), { throwIfNoEntry: false })?.isSymbolicLink());
+  return [...listed.files, ...dangling].sort();
 }
 
-function listUncached(root: string): string[] {
+function listUncached(root: string): SourceTree {
   if (gitResult(root, ["rev-parse", "--is-inside-work-tree"]).code !== 0) {
-    return [...new Bun.Glob("**").scanSync({ cwd: root, dot: true })].sort();
+    return { files: [...new Bun.Glob("**").scanSync({ cwd: root, dot: true })].sort(), missing: [] };
   }
   const out = git(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
     error: (_args, _code, stderr) => `git ls-files failed: ${stderr}`,
   });
-  return [...new Set(out.split("\0").filter(file => file && existsSync(join(root, file))))].sort();
+  const files: string[] = [], missing: string[] = [];
+  for (const file of new Set(out.split("\0").filter(Boolean))) {
+    (existsSync(join(root, file)) ? files : missing).push(file);
+  }
+  return { files: files.sort(), missing };
 }
 
 /** The listed files that match any of `patterns`. */

@@ -7,7 +7,6 @@
 
 import {
   type BigIntStats,
-  chmodSync,
   closeSync,
   constants,
   copyFileSync,
@@ -19,7 +18,6 @@ import {
   openSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   writeFileSync,
   writeSync,
@@ -69,7 +67,7 @@ export function oxfmtFiles(
 ): string[] {
   const excluded = exclusions.map((entry) => new Bun.Glob(entry.pattern));
   const included = scope.map((pattern) => new Bun.Glob(pattern));
-  return listTree(root).filter(
+  return listTree(root, { includeDanglingLinks: true }).filter(
     (file) =>
       FORMATTED.test(file) &&
       included.some((glob) => glob.match(file)) &&
@@ -161,52 +159,36 @@ function writeContents(fd: number, contents: Buffer): void {
   ftruncateSync(fd, contents.length);
 }
 
-function replaceSource(
-  path: string,
-  before: BigIntStats,
-  original: Buffer,
-  formatted: Buffer,
-): void {
-  // Renaming uses the directory's permissions. Check that the source itself
-  // can be opened for writing before replacing it.
+function writeSource(path: string, before: BigIntStats, original: Buffer, formatted: Buffer): void {
+  // Write through the checked descriptor. This preserves file metadata and
+  // cannot overwrite a later save that replaced the path with another inode.
   const writable = openSync(path, constants.O_WRONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    let staging: string;
-    try {
-      staging = mkdtempSync(join(dirname(path), ".oxfmt-"));
-    } catch (error) {
-      // The pinned formatter can write a writable file in a read-only
-      // directory. In that case bind the write to its original inode.
-      const reason = (error as NodeJS.ErrnoException).code;
-      if (reason !== "EACCES" && reason !== "EPERM" && reason !== "EROFS") throw error;
-      if (!sameSource(before, fstatSync(writable, { bigint: true }))) {
-        throw new Error("source changed during formatting");
-      }
-      requireUnchangedSource(path, before);
-      try {
-        writeContents(writable, formatted);
-      } catch (writeError) {
-        try {
-          writeContents(writable, original);
-        } catch (restoreError) {
-          throw new Error(
-            `Could not format source (${String(writeError)}) or restore it (${String(restoreError)})`,
-          );
-        }
-        throw writeError;
-      }
-      return;
+    if (!sameSource(before, fstatSync(writable, { bigint: true }))) {
+      throw new Error("source changed during formatting");
     }
+    requireUnchangedSource(path, before);
     try {
-      // Rename within the directory without following a substituted symlink
-      // or writing through a hard link.
-      const replacement = join(staging, "source");
-      writeFileSync(replacement, formatted);
-      chmodSync(replacement, Number(before.mode & 0o777n));
-      requireUnchangedSource(path, before);
-      renameSync(replacement, path);
-    } finally {
-      rmSync(staging, { recursive: true, force: true });
+      writeContents(writable, formatted);
+    } catch (writeError) {
+      try {
+        writeContents(writable, original);
+      } catch (restoreError) {
+        throw new Error(
+          `Could not format source (${String(writeError)}) or restore it (${String(restoreError)})`,
+        );
+      }
+      throw writeError;
+    }
+    const current = lstatSync(path, { bigint: true });
+    if (
+      !current.isFile() ||
+      current.dev !== before.dev ||
+      current.ino !== before.ino ||
+      current.nlink !== before.nlink ||
+      realpathSync(path) !== path
+    ) {
+      throw new Error("source changed during formatting");
     }
   } finally {
     closeSync(writable);
@@ -254,7 +236,7 @@ export function runOxfmt(
 
   // Give oxfmt regular copies. It opens its arguments after the process starts,
   // so validating the original paths alone cannot prevent a redirected write.
-  const scratch = mkdtempSync(join(tmpdir(), "brain-oxfmt-"));
+  const scratch = mkdtempSync(resolve(tmpdir(), "brain-oxfmt-"));
   try {
     // Resolve config globs against the staged tree, including when TMPDIR
     // itself sits under an excluded directory in the checkout.
@@ -293,37 +275,29 @@ export function runOxfmt(
       return code;
     };
 
-    let code = invoke(mode === "write" ? "--write" : "--check");
-    let verificationFailed = false;
-    if (mode === "write") {
-      // A parse error leaves that copy unchanged, while oxfmt can still
-      // format its neighbors. Verify the changed copies before publishing.
-      const toVerify =
-        code === 0
-          ? stagedPaths
-          : sources
-              .filter(({ staged, contents }) => !contents.equals(readFileSync(staged)))
-              .map(({ file }) => `./${file}`);
-      if (toVerify.length > 0 && invoke("--check", toVerify, true) !== 0) {
-        // Oxfmt 0.81.0 needs a second pass for some densely packed files.
-        const rewritten = invoke("--write", toVerify);
-        const verification = invoke("--check", toVerify);
-        verificationFailed = verification !== 0;
-        code ||= rewritten || verification;
-      }
-    }
+    const formatToFixedPoint = (paths: string[], quiet = false): number => {
+      const firstPass = invoke("--write", paths, quiet);
+      if (firstPass !== 0 || invoke("--check", paths, true) === 0) return firstPass;
+      // Oxfmt 0.81.0 needs a second pass for some densely packed files.
+      return invoke("--write", paths, quiet) || invoke("--check", paths, quiet);
+    };
 
+    let code = mode === "write" ? formatToFixedPoint(stagedPaths) : invoke("--check");
     const plannedSources = new Map<string, Buffer>();
     for (const { file, path, staged, contents } of sources) {
       try {
         let planned = contents;
         if (mode === "write") {
           const formatted = readFileSync(staged);
-          if (
-            !contents.equals(formatted) &&
-            (!verificationFailed || invoke("--check", [`./${file}`], true) === 0)
-          ) {
-            planned = formatted;
+          if (!contents.equals(formatted)) {
+            if (code === 0) {
+              planned = formatted;
+            } else {
+              // A failed invocation can leave truncated but valid-looking
+              // output. Retry from the original bytes before trusting it.
+              writeFileSync(staged, contents);
+              if (formatToFixedPoint([`./${file}`], true) === 0) planned = readFileSync(staged);
+            }
           }
         }
         plannedSources.set(path, planned);
@@ -366,7 +340,7 @@ export function runOxfmt(
       try {
         requireUnchangedSource(path, before);
         if (mode === "write" && !contents.equals(formatted)) {
-          replaceSource(path, before, contents, formatted);
+          writeSource(path, before, contents, formatted);
         }
       } catch (error) {
         report(file, error);

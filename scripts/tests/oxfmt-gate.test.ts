@@ -19,7 +19,7 @@ import { extname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { batches, OXFMT_EXCLUSIONS, oxfmtFiles, runOxfmt } from "../check-oxfmt";
 import { git } from "../lib/git";
-import { listTree } from "../lib/source";
+import { listTree, withSourceCache } from "../lib/source";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const OXFMT_BIN = join(ROOT, "node_modules/.bin/oxfmt");
@@ -42,7 +42,7 @@ function fixtureRepo(): string {
 
 test("oxfmtFiles enrolls every listed JS/TS workspace source except named exclusions", () => {
   const excluded = OXFMT_EXCLUSIONS.map((entry) => new Bun.Glob(entry.pattern));
-  const expected = listTree(ROOT).filter(
+  const expected = listTree(ROOT, { includeDanglingLinks: true }).filter(
     (file) =>
       /^packages\/[^/]+\/src\//.test(file) &&
       EXTENSIONS.includes(extname(file)) &&
@@ -132,7 +132,7 @@ test.each(["file", "directory"] as const)(
   },
 );
 
-test("formatting an in-scope target preserves its symlink", () => {
+test("formatting an in-scope target preserves its inode and symlink", () => {
   const dir = fixtureRepo();
   const source = "packages/core/src/ithaca.ts";
   const alias = "packages/core/src/odysseus.ts";
@@ -140,10 +140,31 @@ test("formatting an in-scope target preserves its symlink", () => {
   symlinkSync("./ithaca.ts", join(dir, alias), "file");
   git(dir, ["add", "--", source, alias]);
 
+  const before = lstatSync(join(dir, source), { bigint: true });
   expect(oxfmtFiles(dir)).toEqual([source, alias]);
   expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] })).toBe(0);
   expect(readFileSync(join(dir, source), "utf8")).toBe('export const port = "Ithaca";\n');
+  expect(lstatSync(join(dir, source), { bigint: true }).ino, "SOURCE_INODE_PRESERVED").toBe(
+    before.ino,
+  );
   expect(lstatSync(join(dir, alias)).isSymbolicLink()).toBe(true);
+});
+
+test("a dangling enrolled symlink is reported", async () => {
+  const dir = fixtureRepo();
+  const valid = "packages/core/src/ithaca.ts";
+  const alias = "packages/core/src/odysseus.ts";
+  writeFileSync(join(dir, valid), 'export const port = "Ithaca";\n');
+  symlinkSync("./fixtures/odysseus.ts", join(dir, alias), "file");
+  git(dir, ["add", "--", valid, alias]);
+
+  await withSourceCache(async () => {
+    expect(listTree(dir)).not.toContain(alias);
+    expect(runOxfmt(dir, "check", { binary: [OXFMT_BIN] }), "DANGLING_ALIAS_REFUSED").toBe(1);
+    expect(oxfmtFiles(dir)).toEqual([valid, alias]);
+    expect(listTree(dir)).not.toContain(alias);
+    expect(lstatSync(join(dir, alias)).isSymbolicLink()).toBe(true);
+  });
 });
 
 test("the formatter leaves files inside a substituted source directory untouched", () => {
@@ -286,28 +307,31 @@ test("a syntax error leaves the input intact and another source formatted", () =
   );
 });
 
-test("an excluded parent of TMPDIR does not hide enrolled sources", () => {
-  const dir = fixtureRepo();
-  const file = "packages/core/src/ithaca.ts";
-  const temporary = join(dir, "fixtures");
-  mkdirSync(temporary);
-  writeFileSync(join(dir, file), "export const   port='Ithaca';\n");
-  git(dir, ["add", "--", file]);
-  const module = pathToFileURL(join(ROOT, "scripts/check-oxfmt.ts")).href;
-  const source = `
+test.each(["absolute", "relative"] as const)(
+  "%s TMPDIR under an exclusion keeps enrolled sources",
+  (kind) => {
+    const dir = fixtureRepo();
+    const file = "packages/core/src/ithaca.ts";
+    const temporary = join(dir, "fixtures");
+    mkdirSync(temporary);
+    writeFileSync(join(dir, file), "export const   port='Ithaca';\n");
+    git(dir, ["add", "--", file]);
+    const module = pathToFileURL(join(ROOT, "scripts/check-oxfmt.ts")).href;
+    const source = `
     const { runOxfmt } = await import(${JSON.stringify(module)});
     const root = ${JSON.stringify(dir)};
     const binary = [${JSON.stringify(OXFMT_BIN)}];
     process.exit(runOxfmt(root, "write", { binary }) || runOxfmt(root, "check", { binary }));
   `;
-  const child = Bun.spawnSync([process.execPath, "--no-env-file", "-e", source], {
-    cwd: ROOT,
-    env: { ...process.env, TMPDIR: temporary },
-  });
+    const child = Bun.spawnSync([process.execPath, "--no-env-file", "-e", source], {
+      cwd: dir,
+      env: { ...process.env, TMPDIR: kind === "absolute" ? temporary : "fixtures" },
+    });
 
-  expect(child.exitCode, "CHECKOUT_TMPDIR_STILL_FORMATS").toBe(0);
-  expect(readFileSync(join(dir, file), "utf8")).toBe('export const port = "Ithaca";\n');
-});
+    expect(child.exitCode, "CHECKOUT_TMPDIR_STILL_FORMATS").toBe(0);
+    expect(readFileSync(join(dir, file), "utf8")).toBe('export const port = "Ithaca";\n');
+  },
+);
 
 test("writing respects the original file's write permissions", () => {
   const dir = fixtureRepo();
@@ -432,38 +456,45 @@ test("a writable source can be formatted inside a read-only directory", () => {
   }
 });
 
-test("incomplete formatter output leaves an independently verified file usable", () => {
-  const dir = fixtureRepo();
-  const failed = "packages/core/src/troy.ts";
-  const healthy = "packages/core/src/ithaca.ts";
-  const input = "export const   port='Ithaca';\n";
-  for (const file of [failed, healthy]) writeFileSync(join(dir, file), input);
-  git(dir, ["add", "--", failed, healthy]);
-  mkdirSync(join(dir, "fixtures"));
-  const wrapper = join(dir, "fixtures/formatter.ts");
-  const marker = join(dir, "fixtures/corrupted-copy");
-  writeFileSync(
-    wrapper,
-    `
-      import { existsSync, writeFileSync } from "node:fs";
+test.each([
+  ["invalid", "export const port =", 0],
+  ["truncated", "", 2],
+] as const)(
+  "%s formatter output leaves an independently formatted file usable",
+  (_kind, partial, exit) => {
+    const dir = fixtureRepo();
+    const failed = "packages/core/src/troy.ts";
+    const healthy = "packages/core/src/ithaca.ts";
+    const input = "export const   port='Ithaca';\n";
+    for (const file of [failed, healthy]) writeFileSync(join(dir, file), input);
+    git(dir, ["add", "--", failed, healthy]);
+    mkdirSync(join(dir, "fixtures"));
+    const wrapper = join(dir, "fixtures/formatter.ts");
+    writeFileSync(
+      wrapper,
+      `
+      import { writeFileSync } from "node:fs";
       const args = process.argv.slice(2);
       const result = Bun.spawnSync([${JSON.stringify(OXFMT_BIN)}, ...args]);
-      if (args[0] === "--write" && !existsSync(${JSON.stringify(marker)})) {
+      if (args[0] === "--write") {
         const path = args.find((argument) => argument.endsWith(${JSON.stringify("/" + failed)}));
-        writeFileSync(${JSON.stringify(marker)}, "");
-        writeFileSync(path, "export const port =");
+        if (path) {
+          writeFileSync(path, ${JSON.stringify(partial)});
+          if (${exit}) process.exit(${exit});
+        }
       }
       process.exit(result.exitCode ?? 1);
     `,
-  );
+    );
 
-  const status = runOxfmt(dir, "write", { binary: [process.execPath, wrapper] });
-  expect(status, "UNVERIFIED_COPY_REFUSED").toBe(2);
-  expect(readFileSync(join(dir, failed), "utf8"), "INCOMPLETE_OUTPUT_NOT_PUBLISHED").toBe(input);
-  expect(readFileSync(join(dir, healthy), "utf8"), "INDEPENDENT_VERIFIED_FILE_PUBLISHED").toBe(
-    'export const port = "Ithaca";\n',
-  );
-});
+    const status = runOxfmt(dir, "write", { binary: [process.execPath, wrapper] });
+    expect(status, "UNVERIFIED_COPY_REFUSED").toBe(2);
+    expect(readFileSync(join(dir, failed), "utf8"), "INCOMPLETE_OUTPUT_NOT_PUBLISHED").toBe(input);
+    expect(readFileSync(join(dir, healthy), "utf8"), "INDEPENDENT_VERIFIED_FILE_PUBLISHED").toBe(
+      'export const port = "Ithaca";\n',
+    );
+  },
+);
 
 test("generated TypeScript uses Bun when Node is absent from PATH", () => {
   const dir = fixtureRepo();
