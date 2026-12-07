@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { Button } from "../primitives/Button.js";
+import { guardApprovalActivation } from "../internal/approval-activation.js";
 import { Chip } from "../primitives/Chip.js";
 import { Icon } from "../primitives/Icon.js";
 import { accent, color, font, token } from "../tokens.js";
@@ -561,7 +562,7 @@ export function GoogleReadApprovalCard(p: GoogleReadApprovalCardProps) {
   }
 
   return (
-    <div role="group" aria-label={`Google asks: ${words.question}`} style={box} data-google-read-approval="">
+    <div role="group" aria-label={`Google asks: ${words.question}`} style={box} data-google-read-approval="" onKeyDownCapture={guardApprovalActivation}>
       <div style={head}>
         <Icon icon="approval" size={14} color={accent.amber.ink} />
         <span style={{ flex: 1, minWidth: 0 }}>Gmail</span>

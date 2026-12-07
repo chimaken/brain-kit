@@ -7,6 +7,7 @@ import { awaitsDecision, offersAlwaysAllow, useChatStore, type ToolCall } from "
 import { useUIStore } from "../../stores/ui-store.js";
 import { useFinePointer } from "../../hooks/use-fine-pointer.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
+import { useRefusedPressFocus } from "../../lib/refused-press-focus.js";
 import { GENERIC_RENDERER, registerBuiltinRenderers } from "./renderers/index.js";
 import type { ToolRenderer } from "@schlessera/brain-ui-sdk/client";
 import { effectOf, getToolLabel, PlainInputView } from "./tool-views.js";
@@ -27,6 +28,7 @@ export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: 
   const keys = useUIStore(s => s.singleKeyShortcuts);
   const printKeys = useFinePointer() && keys;
   const card = useRef<HTMLDivElement>(null);
+  const keepFocus = useRefusedPressFocus(card);
   const decision = useRef({ id: toolCall.id, revision: toolCall.approvalRevision, sent: false });
   if (decision.current.id !== toolCall.id || decision.current.revision !== toolCall.approvalRevision) {
     decision.current = { id: toolCall.id, revision: toolCall.approvalRevision, sent: false };
@@ -55,10 +57,12 @@ export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: 
     decision.current.sent = true;
     const focused = document.activeElement;
     if (card.current) focusAfterDecision(card.current, "[data-approval-card]", "textarea[data-composer]");
-    const accepted = forSession === undefined ? onApproval(toolCall.id, approved, always) : onApproval(toolCall.id, approved, always, forSession);
+    // The answer names the request this card drew: the reply path sends nothing once the host made it another (#5560).
+    const accepted = forSession === undefined ? onApproval(toolCall, approved, always) : onApproval(toolCall, approved, always, forSession);
     if (accepted === false) {
       decision.current.sent = false;
       if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
+      keepFocus();
     }
   }
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {

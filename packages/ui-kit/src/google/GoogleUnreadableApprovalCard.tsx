@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 
 import { Button } from "../primitives/Button.js";
+import { guardApprovalActivation } from "../internal/approval-activation.js";
 import { Chip } from "../primitives/Chip.js";
 import { Icon } from "../primitives/Icon.js";
 import { accent, color, font } from "../tokens.js";
@@ -46,7 +47,7 @@ const RAW_INPUT_HEIGHT = 256;
 
 export function GoogleUnreadableApprovalCard(p: GoogleUnreadableApprovalCardProps) {
   return (
-    <div style={box} data-google-unreadable-approval="">
+    <div style={box} data-google-unreadable-approval="" onKeyDownCapture={guardApprovalActivation}>
       <div style={head}>
         <Icon icon="approval" size={14} color={accent.amber.ink} />
         <span style={{ flex: 1, minWidth: 0 }}>Google</span>

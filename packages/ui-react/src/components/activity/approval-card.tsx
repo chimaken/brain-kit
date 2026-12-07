@@ -1,12 +1,14 @@
 import { googleMailApprovalProps } from "../chat/google-mail-approval.js";
 import { ActionCard, Button, GoogleReadApprovalCard, GoogleMailApprovalCard, GoogleUnreadableApprovalCard, googleApprovalKeys } from "@schlessera/brain-ui-kit";
-import type { KeyboardEvent } from "react";
+import { guardApprovalActivation } from "@schlessera/brain-ui-kit/internal";
+import { useRef, type KeyboardEvent } from "react";
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
 import { GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { googleReadApprovalFrame, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import { offersAlwaysAllow, type ToolCall } from "../../stores/chat-store.js";
 import { formatNetworkOriginLabel } from "../../stores/chat-slices/approvals.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
+import { useRefusedPressFocus } from "../../lib/refused-press-focus.js";
 import { effectOf, getToolLabel, getToolSummary, PlainInputView } from "../chat/tool-views.js";
 import { googleReadItem } from "../chat/google-read-approval.js";
 import { KeyCap } from "../layout/key-cap.js";
@@ -51,6 +53,14 @@ function googleReceipt(google: GoogleReadChoice): string {
 }
 
 const APPROVAL_CARD = "[data-approval-card]";
+
+/** What the printed `a` hint calls the choice `a` makes: the narrowest scope the card offers, or a plain allow. */
+const NARROWEST_HINT: Record<NetworkApprovalScope | "none", string> = {
+  once: "allow once",
+  origin: "allow this site",
+  session: "allow all sites",
+  none: "allow",
+};
 
 /**
  * What a decision on an Actions card prints and sends. The receipt follows
@@ -174,12 +184,24 @@ export function ApprovalCard(p: ApprovalCardProps) {
     ? formatNetworkOriginLabel(p.tool.approvalOrigin, networkOffer, p.tool.input)
     : undefined;
   const sending = p.tool.approvalSending === true;
+  // Keyboard shortcut `a` stays the narrowest advertised choice: once < origin < session (#3595).
+  // The printed hint names this same choice.
+  const narrowest: NetworkApprovalScope | undefined = networkScopes?.includes("once")
+    ? "once"
+    : networkScopes?.includes("origin")
+      ? "origin"
+      : networkScopes?.includes("session")
+        ? "session"
+        : undefined;
+  const root = useRef<HTMLDivElement>(null);
+  const keepFocus = useRefusedPressFocus(root);
   function decide(card: HTMLElement | null, approved: boolean, always?: boolean, networkScope?: NetworkApprovalScope, google?: GoogleReadChoice | boolean) {
     if (sending) return;
     const focused = document.activeElement;
     if (card) focusAfterDecision(card, APPROVAL_CARD, "[data-needs-you-heading]");
     if (p.onDecide(approved, always, networkScope, google) === false) {
       if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
+      keepFocus();
     }
   }
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -188,14 +210,6 @@ export function ApprovalCard(p: ApprovalCardProps) {
     if (key !== "a" && key !== "d") return;
     event.preventDefault();
     if (key === "a") {
-      // Keyboard shortcut `a` stays the narrowest advertised choice: once < origin < session (#3595).
-      const narrowest: NetworkApprovalScope | undefined = networkScopes?.includes("once")
-        ? "once"
-        : networkScopes?.includes("origin")
-          ? "origin"
-          : networkScopes?.includes("session")
-            ? "session"
-            : undefined;
       decide(event.currentTarget, true, undefined, narrowest);
     } else {
       decide(event.currentTarget, false);
@@ -217,7 +231,7 @@ export function ApprovalCard(p: ApprovalCardProps) {
         decide(event.currentTarget, false);
       };
       return (
-        <div data-approval-card="" role="group" aria-label={`Approval: ${label}`} tabIndex={0} onKeyDown={onUnreadableKeyDown}
+        <div ref={root} data-approval-card="" role="group" aria-label={`Approval: ${label}`} tabIndex={0} onKeyDown={onUnreadableKeyDown}
           className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
           <GoogleUnreadableApprovalCard restored={p.tool.restored} {...(printKeys ? { shortcuts: { deny } } : {})}
             onDeny={sending ? undefined : () => decide(cardOf(), false)}>
@@ -239,7 +253,7 @@ export function ApprovalCard(p: ApprovalCardProps) {
       decide(event.currentTarget, key === mailKeys.allow);
     };
     return (
-      <div data-approval-card="" tabIndex={-1} onKeyDown={mailKeys ? onMailKeyDown : undefined}
+      <div ref={root} data-approval-card="" tabIndex={-1} onKeyDown={mailKeys ? onMailKeyDown : undefined}
         className="flex flex-col gap-1 rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
         {request.success ? (
           <GoogleReadApprovalCard request={request.data} item={googleReadItem(request.data.item)} tainted={p.tainted} onAnswer={sending ? undefined : (answer) => decide(cardOf(), true, undefined, undefined, answer)} />
@@ -255,7 +269,9 @@ export function ApprovalCard(p: ApprovalCardProps) {
     );
   }
   return (
-    <div data-approval-card="" role="group" aria-label={`Approval: ${label}`} tabIndex={0} onKeyDown={onKeyDown} className="rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+    // Its buttons are the pane's own, so Enter and Space are guarded here, as the kit's approval cards guard theirs (#5560).
+    <div ref={root} data-approval-card="" role="group" aria-label={`Approval: ${label}`} tabIndex={0} onKeyDownCapture={guardApprovalActivation} onKeyDown={onKeyDown}
+      className="rounded-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
       <ActionCard
         kind="approval"
         kindLabel={sending ? "Sending…" : "Live approval"}
@@ -329,7 +345,7 @@ export function ApprovalCard(p: ApprovalCardProps) {
           )}
           {printKeys && (
             <span className="ml-auto flex items-center gap-2 text-[10px] text-muted-foreground" aria-hidden="true">
-              <span>{networkScopes ? "allow once" : "allow"} <KeyCap>a</KeyCap></span>
+              <span>{NARROWEST_HINT[narrowest ?? "none"]} <KeyCap>a</KeyCap></span>
               <span>deny <KeyCap>d</KeyCap></span>
             </span>
           )}

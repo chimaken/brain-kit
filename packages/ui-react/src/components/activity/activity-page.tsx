@@ -32,7 +32,7 @@ import { useChatStore, pendingApprovals, type ToolCall } from "../../stores/chat
 import { EmptyState, FilterRow, InlineToast, Label } from "@schlessera/brain-ui-kit";
 import { cn } from "../../lib/utils.js";
 import { ApprovalCard, approvalOutcome } from "./approval-card.js";
-import type { GoogleReadChoice } from "../../lib/tool-approval.js";
+import { currentApproval, type GoogleReadChoice } from "../../lib/tool-approval.js";
 import { useActiveChatTainted } from "../chat/chat-policy.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { formatRelativeTime } from "../chat/tool-views.js";
@@ -453,11 +453,11 @@ export function ActivityPage() {
     networkScope?: import("@schlessera/brain-ui-sdk/protocol").NetworkApprovalScope,
     google?: GoogleReadChoice | boolean
   ): boolean {
-    // The request as it stands now, as the chat's reply path reads it (`replyToToolApproval`), never
-    // the render's copy (#5560): a press that lands after its card settled, while its answer is on its
-    // way, or after the host made it another request decides nothing.
-    const tool = pendingApprovals(root.stores.chat.getState()).find((a) => a.key === key && a.tool.id === drawn.id)?.tool;
-    if (!tool || tool.approvalSending || !sameRequest(tool, drawn)) return false;
+    // The request as it stands now, never the render's copy, read as the chat's reply path reads it
+    // (#5560): a press that lands after its card settled, while its answer is on its way, or after the
+    // host made it another request decides nothing.
+    const tool = currentApproval(root.stores.chat.getState(), key, drawn);
+    if (!tool) return false;
     const toolUseId = tool.id;
     const { receipt, frame } = approvalOutcome(tool, toolUseId, approved, asked, networkScope, google);
     if (!frame) return false;
@@ -997,19 +997,6 @@ export function ActivityPage() {
       )}
     </div>
   );
-}
-
-/**
- * Whether the pending request is still the one a card was drawn for (#5560):
- * the host raised it again with nothing changed, or not at all. A new
- * revision, kind or input makes it another request, which that card's
- * answer does not decide.
- */
-function sameRequest(current: ToolCall, drawn: ToolCall): boolean {
-  return current.name === drawn.name
-    && current.approvalKind === drawn.approvalKind
-    && current.approvalRevision === drawn.approvalRevision
-    && (current.input === drawn.input || JSON.stringify(current.input) === JSON.stringify(drawn.input));
 }
 
 /** How many watched-and-ended runs wait for a REST refresh at most. */

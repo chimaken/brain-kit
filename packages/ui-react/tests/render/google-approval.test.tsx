@@ -2,6 +2,8 @@ import { registerGoogleApprovalDom, unregisterGoogleApprovalDom } from "./google
 registerGoogleApprovalDom();
 import { afterAll, afterEach, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, within } from "@testing-library/react";
+import * as framerMotion from "framer-motion";
+import type { ReactNode } from "react";
 import type { ClientMessage } from "@schlessera/brain-ui-sdk/protocol";
 import { GOOGLE_MAIL_APPROVAL_SCHEMA, type GoogleMailApproval } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { createBrainUiRoot, type BrainUiRoot } from "../../src/root.js";
@@ -12,13 +14,29 @@ import { SubagentView } from "../../src/components/chat/subagent-view.js";
 import { ToolPermissionCard } from "../../src/components/chat/tool-permission-card.js";
 import { ToolCallTimeline } from "../../src/components/chat/tool-call-timeline.js";
 import { googleMailApprovalProps } from "../../src/components/chat/google-mail-approval.js";
-import { activeChat, useChatStore } from "../../src/stores/chat-store.js";
+import { activeChat, useChatStore, type ToolCall } from "../../src/stores/chat-store.js";
 import { replyToToolApproval } from "../../src/lib/tool-approval.js";
 import { createConversationPermissions } from "../../src/voice/conversation-permissions.js";
 import { GMAIL_TOOL_NAMES } from "@schlessera/brain-ui-sdk/tool-contracts";
 import { googleApproval } from "../fixtures/google-approval.js";
 
 const roots: BrainUiRoot[] = [];
+/**
+ * The root's provider with animations skipped, as `gmail-tools.test.tsx` draws it: a row that settles
+ * animates its details closed, and happy-dom rejects a cancelled animation's `finished` promise, which a
+ * test that ends mid-animation would leave to the next. Read through the namespace, for the reason given there.
+ */
+const MotionConfig = (framerMotion as Partial<typeof framerMotion>).MotionConfig;
+const Provided = ({ root, children }: { root: BrainUiRoot; children: ReactNode }) => (
+  <BrainUiProvider root={root}>{MotionConfig ? <MotionConfig skipAnimations>{children}</MotionConfig> : children}</BrainUiProvider>
+);
+/** A Google read card's choice, or a mail card's standing flag, as a card hands it to the reply path. */
+type Choice = boolean | { choice: string; forSession?: boolean };
+/** The request the store holds under `id` now: what a card drawn from the current store hands the reply path. */
+function held(root: BrainUiRoot, id: string): ToolCall {
+  return activeChat(root.stores.chat.getState()).messages.flatMap(m => m.toolCalls).find(call => call.id === id)
+    ?? { id, name: "", input: {}, inputJson: "", status: "pending_approval" };
+}
 /** Undone after each test, last first: a socket scene's connection lease and the `WebSocket` it replaced. */
 const teardowns: (() => void)[] = [];
 afterEach(() => { cleanup(); for (const undo of teardowns.splice(0).reverse()) undo(); for (const root of roots.splice(0)) root.dispose(); });
@@ -39,15 +57,17 @@ function scene(input: Record<string, unknown> = googleApproval(), timeline = fal
   root.stores.activity.setState({ spans: { [span.runId]: { [span.spanId]: span, [child.spanId]: child } }, spanRun: { [span.spanId]: span.runId, [child.spanId]: child.runId } });
   const sent: ClientMessage[] = [];
   root.connection.send = frame => { sent.push(frame); return true; };
-  const decide = (id: string, approved: boolean, always?: boolean, forSession?: boolean | { choice: string; forSession?: boolean }) => replyToToolApproval(root, sessionId, root.connection.send, id, approved, always, forSession);
+  const reply = (drawn: ToolCall, approved: boolean, always?: boolean, forSession?: Choice) => replyToToolApproval(root, sessionId, root.connection.send, drawn, approved, always, forSession);
+  /** A press on a card drawn for the request the store holds now. */
+  const decide = (id: string, approved: boolean, always?: boolean, forSession?: Choice) => reply(held(root, id), approved, always, forSession);
   function View() {
     const messages = useChatStore(s => activeChat(s).messages);
     const calls = messages.flatMap(m => m.toolCalls);
-    if (surface === "subagent") return <SubagentView spanId={span.spanId} onApproval={decide} />;
+    if (surface === "subagent") return <SubagentView spanId={span.spanId} onApproval={reply} />;
     if (surface === "actions") return <ApprovalCard tool={calls[0]!} origin="Ithaca" keys onDecide={(approved, always, scope, choice) => {
       const answer = approvalOutcome(calls[0], "google-card", approved, always, scope, choice); if (answer.frame) root.connection.send(answer.frame);
     }} />;
-    return timeline ? <ToolCallTimeline live toolCalls={calls} onApproval={decide} /> : <ToolPermissionCard toolCall={calls[0]!} onApproval={decide} />;
+    return timeline ? <ToolCallTimeline live toolCalls={calls} onApproval={reply} /> : <ToolPermissionCard toolCall={calls[0]!} onApproval={reply} />;
   }
   const view = render(<BrainUiProvider root={root}><View /><textarea data-composer /></BrainUiProvider>);
   return { root, sent, view, decide, card: () => view.container.querySelector<HTMLElement>("[data-approval-card]")! };
@@ -130,7 +150,7 @@ test.each(["double press", "key plus press"])("local answer-once guard: %s befor
   const root = createBrainUiRoot({ storage: null }); roots.push(root); root.stores.ui.getState().setSingleKeyShortcuts(true);
   const replies: unknown[] = [];
   const tool = { id: "g", name: "brain_google_gmail_modify", status: "pending_approval" as const, approvalKind: "google" as const, input: googleApproval(), inputJson: "" };
-  const view = render(<BrainUiProvider root={root}><ToolPermissionCard toolCall={tool} onApproval={(...args) => { replies.push(args); }} /></BrainUiProvider>);
+  const view = render(<BrainUiProvider root={root}><ToolPermissionCard toolCall={tool} onApproval={(drawn, ...args) => { replies.push([drawn.id, ...args]); }} /></BrainUiProvider>);
   const card = view.container.querySelector<HTMLElement>("[data-approval-card]")!;
   const allow = view.container.querySelector<HTMLElement>("[data-kit-approval-actions] [role=button]")!;
   if (gesture === "double press") fireEvent.click(allow); else fireEvent.keyDown(card, { key: "a" });
@@ -201,17 +221,19 @@ function socketScene(input: Record<string, unknown>, surface: "card" | "cards" |
   const span = { spanId: "ithaca-agent", runId: "ithaca-run", kind: "subagent" as const, origin: "session" as const, name: "Agent", startedAt: 0 };
   const child = { ...span, spanId: "google-card", parentSpanId: span.spanId, kind: "tool" as const, name: "gmail" };
   root.stores.activity.setState({ spans: { [span.runId]: { [span.spanId]: span, [child.spanId]: child } }, spanRun: { [span.spanId]: span.runId, [child.spanId]: child.runId } });
-  const decide = (id: string, approved: boolean, always?: boolean, choice?: boolean | { choice: string; forSession?: boolean }) =>
-    replyToToolApproval(root, "ithaca", frame => root.connection.send(frame), id, approved, always, choice);
+  const reply = (drawn: ToolCall, approved: boolean, always?: boolean, choice?: Choice) =>
+    replyToToolApproval(root, "ithaca", frame => root.connection.send(frame), drawn, approved, always, choice);
+  /** A press on a card drawn for the request the store holds now. */
+  const decide = (id: string, approved: boolean, always?: boolean, choice?: Choice) => reply(held(root, id), approved, always, choice);
   function View() {
     const messages = useChatStore(s => activeChat(s).messages);
     const calls = messages.flatMap(m => m.toolCalls);
-    if (surface === "subagent") return <SubagentView spanId={span.spanId} onApproval={decide} />;
+    if (surface === "subagent") return <SubagentView spanId={span.spanId} onApproval={reply} />;
     if (surface === "actions") return <ActivityPage />;
-    if (surface === "cards") return <>{calls.map(call => <ToolPermissionCard key={call.id} toolCall={call} onApproval={decide} />)}</>;
-    return surface === "timeline" ? <ToolCallTimeline live toolCalls={calls} onApproval={decide} /> : calls[0] ? <ToolPermissionCard toolCall={calls[0]} onApproval={decide} /> : null;
+    if (surface === "cards") return <>{calls.map(call => <ToolPermissionCard key={call.id} toolCall={call} onApproval={reply} />)}</>;
+    return surface === "timeline" ? <ToolCallTimeline live toolCalls={calls} onApproval={reply} /> : calls[0] ? <ToolPermissionCard toolCall={calls[0]} onApproval={reply} /> : null;
   }
-  const view = render(<BrainUiProvider root={root}><View /><textarea data-composer /></BrainUiProvider>);
+  const view = render(<Provided root={root}><View /><textarea data-composer /></Provided>);
   const answers = () => socket.sent.map(frame => JSON.parse(frame) as ClientMessage).filter(frame => frame.type === "tool_approval" || frame.type === "tool_denial");
   return { root, socket, view, decide, answers, card: () => view.container.querySelector<HTMLElement>("[data-approval-card]") };
 }
@@ -652,14 +674,16 @@ test("two presses of a network card's Allow once on the Actions pane, both befor
 test.each([
   ["one this app cannot read", UNREADABLE, (card: HTMLElement) => within(card).getByRole("button", { name: "Don't allow" })],
   ["another mail write", googleApproval("gmail.trash"), (card: HTMLElement) => mailButtons(card)[1]!],
-] as const)("an Allow on the Actions pane that lands after the host replaced its request with %s sends nothing, and the redrawn card answers the new request (#5560)", async (_change, input, refusal) => {
+] as const)("an Allow or a refusal on the Actions pane that lands after the host replaced its request with %s sends nothing, and the redrawn card answers the new request (#5560)", async (_change, input, refusal) => {
   const s = socketScene(googleApproval(), "actions", { revision: "ithaca-rev-1" });
   await settle();
-  const allow = mailButtons(s.card()!)[0]!;
-  // The new request arrives, and the press lands on the card as it was drawn before it.
-  act(() => { s.socket.deliver(reraise(input, "ithaca-rev-2")); allow.click(); });
+  const [allow, deny] = mailButtons(s.card()!);
+  // The new request arrives, and both presses land on the card as it was drawn before it. The app could
+  // refuse an Allow of a request it cannot read for that reason alone; only the drawn request stops the
+  // refusal from denying a request nobody saw.
+  act(() => { s.socket.deliver(reraise(input, "ithaca-rev-2")); allow!.click(); deny!.click(); });
   await settle();
-  expect(s.answers(), "PANE_STALE_ALLOW_SENDS_NOTHING").toEqual([]);
+  expect(s.answers(), "PANE_STALE_PRESS_SENDS_NOTHING").toEqual([]);
   const tool = activeChat(s.root.stores.chat.getState()).messages.flatMap(m => m.toolCalls).find(call => call.id === "google-card");
   expect([tool?.status, tool?.approvalRevision], "PANE_CHANGED_REQUEST_STILL_PENDING").toEqual(["pending_approval", "ithaca-rev-2"]);
   fireEvent.click(refusal(s.card()!));
@@ -677,6 +701,8 @@ const HOSTILE = [
 ] as const;
 /** How many of a raw input's fields a card draws before it counts the rest. */
 const RAW_FIELDS = 12;
+/** How many characters of one raw value a card draws before it counts the rest. */
+const RAW_VALUE_CAP = 4_000;
 
 for (const [where, surface, read] of [["the chat", "card", false], ["the chat's read fallback", "card", true], ["the Actions pane", "actions", false]] as const) {
   test.each(HOSTILE)(`raw input with %s renders as bounded plain text in ${where} (#5560)`, async (_shape, hostile) => {
@@ -694,7 +720,7 @@ for (const [where, surface, read] of [["the chat", "card", false], ["the chat's 
     expect(region!.querySelector("[data-plain-input-more]")?.textContent ?? null, "RAW_INPUT_REST_COUNTED")
       .toBe(fields.length > RAW_FIELDS ? `${fields.length - RAW_FIELDS} more fields` : null);
     for (const [key, value] of Object.entries(input).slice(0, RAW_FIELDS)) {
-      expect(region!.textContent, `RAW_INPUT_VALUE_AS_TEXT ${key}`).toContain(String(value));
+      expect(region!.textContent, `RAW_INPUT_VALUE_AS_TEXT ${key}`).toContain(String(value).slice(0, RAW_VALUE_CAP));
     }
   });
 }
@@ -736,4 +762,230 @@ test.each([
     fireEvent.keyDown(card, { key: "d" });
     expect(s.answers(), "PANE_MAIL_D_AS_BOUND").toEqual(enabled ? [DENIAL] : []);
   }
+});
+
+/* ── #5560 review round: every card answers only the request it drew, settled Google rows stay inert, Enter and Space answer once ── */
+
+/** The same JSON value with every object's fields in the reverse order. */
+function reordered(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(reordered);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).reverse().map(([key, field]) => [key, reordered(field)]));
+}
+/** The request the store holds for the card now: its status and revision. */
+const standing = (s: ReturnType<typeof socketScene>) => {
+  const tool = held(s.root, "google-card");
+  return [tool.status, tool.approvalRevision];
+};
+/** A Google read card for one thread, as the host raises it. */
+const readFor = (threadId: string) => ({ request: "read", operation: "gmail.thread.get", tool: "get_thread", arguments: { threadId }, choices: ["ALLOW_ONCE", "DENY_ONCE"], sessionGrant: true });
+/** Each way a chat mail card can allow: its Allow, its standing choice, and its `a`. */
+const ALLOW_GESTURES = [
+  ["Allow", (card: HTMLElement) => fireEvent.click(mailButtons(card)[0]!)],
+  ["the standing choice", (card: HTMLElement) => fireEvent.click(within(card).getByRole("button", { name: /Always allow/ }))],
+  ["a", (card: HTMLElement) => fireEvent.keyDown(card, { key: "a" })],
+] as const;
+
+for (const [surface, history] of [["card", false], ["timeline", false], ["subagent", false], ["card", true]] as const) {
+  const where = history ? "a restored chat card" : `the chat's ${surface}`;
+  test.each(ALLOW_GESTURES)(`%s on ${where} that lands after the host replaced its mail write with another sends nothing, and the redrawn card answers the new request (#5560)`, async (_gesture, press) => {
+    const s = socketScene(googleApproval(), surface, { revision: "ithaca-rev-1" }, history);
+    const card = s.card()!;
+    act(() => { s.socket.deliver(reraise(googleApproval("gmail.trash"), "ithaca-rev-2")); press(card); });
+    await settle();
+    expect(s.answers(), "CHAT_STALE_ALLOW_SENDS_NOTHING").toEqual([]);
+    expect(standing(s), "CHAT_CHANGED_REQUEST_STILL_PENDING").toEqual(["pending_approval", "ithaca-rev-2"]);
+    fireEvent.click(mailButtons(s.card()!)[1]!);
+    expect(s.answers(), "CHAT_REDRAWN_CARD_ANSWERS_NEW_REQUEST").toEqual([{ ...DENIAL, revision: "ithaca-rev-2" }]);
+  });
+}
+
+test.each([
+  ["one this app cannot read", UNREADABLE],
+  ["another mail write", googleApproval("gmail.trash")],
+] as const)("a refusal on a chat mail card that lands after the host replaced it with %s denies nothing (#5560)", async (_change, input) => {
+  const s = socketScene(googleApproval(), "card", { revision: "ithaca-rev-1" });
+  const deny = mailButtons(s.card()!)[1]!;
+  act(() => { s.socket.deliver(reraise(input, "ithaca-rev-2")); deny.click(); });
+  await settle();
+  expect(s.answers(), "CHAT_STALE_DENIAL_DENIES_NOTHING").toEqual([]);
+  expect(standing(s), "CHAT_REPLACEMENT_STILL_PENDING").toEqual(["pending_approval", "ithaca-rev-2"]);
+});
+
+/** One field of the request changed, its revision not: each is still another request. */
+const SAME_REVISION_CHANGES = [
+  ["its input", { input: { ...googleApproval(), payload: { message_ids: ["18abc999"], add_label_ids: ["Label_12"], remove_label_ids: ["INBOX"] } } }],
+  ["its tool", { toolName: "brain_google_gmail_draft" }],
+  ["its kind", { kind: "tool" }],
+] as const;
+for (const surface of ["card", "actions"] as const) {
+  test.each(SAME_REVISION_CHANGES)(`an Allow that lands after the host changed only %s, under the same revision, sends nothing (${surface}) (#5560)`, async (_field, change) => {
+    const s = socketScene(googleApproval(), surface, { revision: "ithaca-rev-1" });
+    await settle();
+    const allow = mailButtons(s.card()!)[0]!;
+    act(() => { s.socket.deliver({ ...reraise(googleApproval(), "ithaca-rev-1"), ...change }); allow.click(); });
+    await settle();
+    expect(s.answers(), "SAME_REVISION_CHANGE_SENDS_NOTHING").toEqual([]);
+    expect(standing(s), "SAME_REVISION_CHANGE_STILL_PENDING").toEqual(["pending_approval", "ithaca-rev-1"]);
+  });
+  test(`an Allow that lands after the host raised the same request again, its fields in another order, still answers it (${surface}) (#5560)`, async () => {
+    const s = socketScene(googleApproval(), surface, { revision: "ithaca-rev-1" });
+    await settle();
+    const allow = mailButtons(s.card()!)[0]!;
+    act(() => { s.socket.deliver(reraise(reordered(googleApproval()) as Record<string, unknown>, "ithaca-rev-1")); allow.click(); });
+    await settle();
+    expect(s.answers(), "REORDERED_INPUT_IS_SAME_REQUEST").toEqual([{ type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca", revision: "ithaca-rev-1" }]);
+  });
+}
+
+test.each(["card", "timeline"] as const)("a Google read choice that lands after the host asked about another thread sends nothing, and the redrawn card answers the new one (%s) (#5560)", async surface => {
+  const s = socketScene(readFor("ithaca-loom-thread"), surface, { revision: "ithaca-rev-1" });
+  const allowOnce = within(s.card()!).getByRole("button", { name: "Allow once" });
+  act(() => { s.socket.deliver(reraise(readFor("ithaca-suitors-thread"), "ithaca-rev-2")); allowOnce.click(); });
+  await settle();
+  expect(s.answers(), "CHAT_STALE_READ_CHOICE_SENDS_NOTHING").toEqual([]);
+  expect(standing(s), "CHAT_READ_REPLACEMENT_STILL_PENDING").toEqual(["pending_approval", "ithaca-rev-2"]);
+  fireEvent.click(within(s.card()!).getByRole("button", { name: "Allow once" }));
+  expect(s.answers(), "CHAT_REDRAWN_READ_CARD_ANSWERS").toEqual([{ type: "tool_approval", toolUseId: "google-card", updatedInput: { choice: "ALLOW_ONCE" }, revision: "ithaca-rev-2", turnId: "turn-ithaca", channel: "card" }]);
+});
+
+test.each([
+  ["card", "a mail write", "one this app cannot read", googleApproval(), UNREADABLE, (card: HTMLElement) => mailButtons(card)[0]!],
+  ["card", "one this app cannot read", "a mail write", UNREADABLE, googleApproval(), (card: HTMLElement) => within(card).getByRole("button", { name: "Don't allow" })],
+  ["actions", "a mail write", "one this app cannot read", googleApproval(), UNREADABLE, (card: HTMLElement) => mailButtons(card)[0]!],
+  ["actions", "one this app cannot read", "a mail write", UNREADABLE, googleApproval(), (card: HTMLElement) => within(card).getByRole("button", { name: "Don't allow" })],
+] as const)("in the %s, a refused press on %s redrawn as %s leaves focus on the card, never on the page (#5560)", async (surface, _from, _to, drawn, replacement, control) => {
+  const s = socketScene(drawn, surface, { revision: "ithaca-rev-1" });
+  await settle();
+  const pressed = control(s.card()!);
+  act(() => pressed.focus());
+  expect(document.activeElement === pressed, "PRESSED_CONTROL_FOCUSED").toBe(true);
+  act(() => { s.socket.deliver(reraise(replacement, "ithaca-rev-2")); pressed.click(); });
+  await settle();
+  expect(s.answers(), "REFUSED_PRESS_SENDS_NOTHING").toEqual([]);
+  expect(pressed.isConnected, "PRESSED_CONTROL_REDRAWN_AWAY").toBe(false);
+  const focused = document.activeElement;
+  expect(focused === s.card() ? "the card" : !focused || focused === document.body ? "the page" : focused.outerHTML.slice(0, 80), "REFUSED_PRESS_FOCUS_ON_CARD").toBe("the card");
+});
+
+/** A row's own header button, which opens its details. */
+const openRow = (s: ReturnType<typeof socketScene>, id: string) => fireEvent.click(s.view.container.querySelector<HTMLElement>(`[data-tool-call="${id}"] button`)!);
+/** Raw input with a repository path and markup in it: as a Google row's, it must stay text. */
+const LURE = { operation: "gmail.modify", note: "notes/ithaca.md", markup: "<img src=x onerror=alert(1)>" };
+
+test.each([
+  ["a Gmail write it refused", "brain_google_gmail_modify", googleApproval(), (card: HTMLElement) => mailButtons(card)[1]!, "Label_12"],
+  ["an unknown Google tool it refused", "brain_google_calendar_insert", LURE, (card: HTMLElement) => within(card).getByRole("button", { name: "Don't allow" }), "notes/ithaca.md"],
+] as const)("once settled, %s keeps its raw input as plain text in its row (#5560)", async (_what, toolName, input, refusal, shown) => {
+  const s = socketScene(input, "timeline", { toolName });
+  fireEvent.click(refusal(s.card()!));
+  await settle();
+  expect(s.card(), "SETTLED_GOOGLE_ROW_CARD_GONE").toBeNull();
+  openRow(s, "google-card");
+  const row = s.view.container.querySelector<HTMLElement>('[data-tool-call="google-card"]')!;
+  expect(row.querySelector("[data-plain-input]"), "SETTLED_GOOGLE_ROW_PLAIN").not.toBeNull();
+  expect(row.querySelectorAll("a, [href]").length, "SETTLED_GOOGLE_ROW_NO_LINK").toBe(0);
+  expect(row.querySelector("img"), "SETTLED_GOOGLE_ROW_MARKUP_ESCAPED").toBeNull();
+  expect(row.textContent, "SETTLED_GOOGLE_ROW_INPUT_SHOWN").toContain(shown);
+});
+
+test("a restored Google card closed by the host keeps its raw input as plain text in its row (#5560)", () => {
+  const s = scene(LURE, true, "ithaca", "restored");
+  expect(s.card(), "RESTORED_GOOGLE_CARD_DRAWN").not.toBeNull();
+  act(() => s.root.stores.chat.getState().closeRestoredApprovals("ithaca", [{ toolUseId: "google-card", closure: "ended" }]));
+  expect(s.card(), "RESTORED_GOOGLE_CARD_CLOSED").toBeNull();
+  // A closed card stays pending in the store, so its row stays open.
+  const row = s.view.container.querySelector<HTMLElement>('[data-tool-call="google-card"]')!;
+  expect(row.querySelector("[data-plain-input]"), "SETTLED_GOOGLE_ROW_PLAIN").not.toBeNull();
+  expect(row.querySelectorAll("a, [href]").length, "SETTLED_GOOGLE_ROW_NO_LINK").toBe(0);
+});
+
+test.each([
+  ["a Gmail write", "mcp__brain-ui__brain_google_gmail_modify", true],
+  ["another tool", "ithaca_ledger", false],
+] as const)("a row restored from history for %s draws its input as plain text only if it is a Google tool's (#5560)", async (_what, name, google) => {
+  const root = createBrainUiRoot({ storage: null }); roots.push(root);
+  root.stores.chat.getState().setActiveSession("ithaca");
+  act(() => root.connection.handleServerMessage({ type: "session_history", sessionId: "ithaca", messages: [
+    { role: "user", content: "Tidy the hall's mail", toolCalls: [] },
+    { role: "assistant", content: "", toolCalls: [{ id: "stored", name, input: { note: "notes/ithaca.md" }, output: "done" }], parts: [{ kind: "tool", toolIndex: 0 }] },
+  ] }));
+  function View() {
+    const messages = useChatStore(s => activeChat(s).messages);
+    return <ToolCallTimeline live toolCalls={messages.flatMap(m => m.toolCalls)} onApproval={() => false} />;
+  }
+  const view = render(<Provided root={root}><View /></Provided>);
+  fireEvent.click(view.container.querySelector<HTMLElement>('[data-tool-call="stored"] button')!);
+  const row = view.container.querySelector<HTMLElement>('[data-tool-call="stored"]')!;
+  expect(row.querySelector("[data-plain-input]") !== null, "HISTORY_ROW_PLAIN_ONLY_FOR_GOOGLE").toBe(google);
+  expect(row.querySelectorAll("a[href]").length > 0, "HISTORY_ROW_LINKS_ONLY_FOR_OTHERS").toBe(!google);
+});
+
+test.each([
+  ["the chat's mail card", "card", googleApproval(), (card: HTMLElement) => mailButtons(card)[0]!, { type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca" }],
+  ["the chat's card for a request it cannot read", "card", UNREADABLE, (card: HTMLElement) => within(card).getByRole("button", { name: "Don't allow" }), DENIAL],
+  ["the chat's read card", "card", readFor("ithaca-loom-thread"), (card: HTMLElement) => within(card).getByRole("button", { name: "Allow once" }), { type: "tool_approval", toolUseId: "google-card", updatedInput: { choice: "ALLOW_ONCE" }, turnId: "turn-ithaca", channel: "card" }],
+  ["the pane's mail card", "actions", googleApproval(), (card: HTMLElement) => mailButtons(card)[0]!, { type: "tool_approval", toolUseId: "google-card", channel: "card", turnId: "turn-ithaca" }],
+  ["the pane's card for a request it cannot read", "actions", UNREADABLE, (card: HTMLElement) => within(card).getByRole("button", { name: "Don't allow" }), DENIAL],
+] as const)("Enter or Space held down, or pressed inside a composition, on %s answers nothing; a fresh Enter answers once (#5560)", async (_where, surface, input, control, answer) => {
+  const s = socketScene(input, surface);
+  await settle();
+  const button = control(s.card()!);
+  act(() => button.focus());
+  for (const key of ["Enter", " "]) {
+    fireEvent.keyDown(button, { key, repeat: true });
+    expect(s.answers(), `HELD_${key === "Enter" ? "ENTER" : "SPACE"}_ANSWERS_NOTHING`).toEqual([]);
+    fireEvent.keyDown(button, { key, isComposing: true });
+    expect(s.answers(), `COMPOSING_${key === "Enter" ? "ENTER" : "SPACE"}_ANSWERS_NOTHING`).toEqual([]);
+  }
+  fireEvent.keyDown(button, { key: "Enter" });
+  await settle();
+  expect(s.answers(), "FRESH_ENTER_ANSWERS_ONCE").toEqual([answer]);
+});
+
+test("the pane's network card Allow once ignores a held or composing Enter, and a fresh one answers once (#5560)", async () => {
+  const s = socketScene(googleApproval(), "actions");
+  act(() => s.socket.deliver({ type: "tool_approval_request", sessionId: "ithaca", turnId: "turn-ithaca", toolUseId: "ithaca-net", toolName: "Network", input: {}, kind: "tool",
+    origin: "https://ithaca.example:443", revision: "net-rev-1", network: { transport: "http", scheme: "https", host: "ithaca.example", port: 443, scopes: ["once"] } }));
+  await settle();
+  const allowOnce = s.view.getByRole("button", { name: "Allow once" });
+  act(() => allowOnce.focus());
+  fireEvent.keyDown(allowOnce, { key: "Enter", repeat: true });
+  fireEvent.keyDown(allowOnce, { key: "Enter", isComposing: true });
+  expect(s.answers(), "PANE_NETWORK_HELD_OR_COMPOSING_ENTER_NOTHING").toEqual([]);
+  fireEvent.keyDown(allowOnce, { key: "Enter" });
+  await settle();
+  expect(s.answers(), "PANE_NETWORK_FRESH_ENTER_ONCE").toEqual([{ type: "tool_approval", toolUseId: "ithaca-net", revision: "net-rev-1", networkScope: "once", channel: "card", turnId: "turn-ithaca" }]);
+});
+
+test.each([
+  ["once, origin and session", ["once", "origin", "session"], "allow once"],
+  ["origin and session", ["origin", "session"], "allow this site"],
+  ["session only", ["session"], "allow all sites"],
+] as const)("the pane's network card with %s prints the scope a selects, and a selects it (#5560)", async (_scopes, scopes, hint) => {
+  pointer(true);
+  const s = socketScene(googleApproval(), "actions"); act(() => s.root.stores.ui.getState().setSingleKeyShortcuts(true));
+  act(() => s.socket.deliver({ type: "tool_approval_request", sessionId: "ithaca", turnId: "turn-ithaca", toolUseId: "ithaca-net", toolName: "Network", input: {}, kind: "tool",
+    origin: "https://ithaca.example:443", revision: "net-rev-1", network: { transport: "http", scheme: "https", host: "ithaca.example", port: 443, scopes } }));
+  await settle();
+  const card = [...s.view.container.querySelectorAll<HTMLElement>("[data-approval-card]")].find(el => el.textContent?.includes("Network"))!;
+  const printed = card.querySelector('[aria-hidden="true"] span')?.textContent ?? "";
+  expect(printed, "NETWORK_HINT_NAMES_SELECTED_SCOPE").toBe(`${hint} a`);
+  fireEvent.keyDown(card, { key: "a" });
+  await settle();
+  expect(s.answers().map(frame => frame.type === "tool_approval" ? frame.networkScope : null), "NETWORK_A_SELECTS_HINTED_SCOPE").toEqual([scopes[0]]);
+});
+
+test("a raw value past the cap puts only the cap in the page, and counts the rest (#5560)", async () => {
+  // Under the client's frame cap, far over the value cap.
+  const huge = "Penelope weaves by day. ".repeat(40_000);
+  const s = socketScene({ operation: "gmail.modify", shroud: huge }, "card");
+  const region = s.card()!.querySelector<HTMLElement>("[data-google-unreadable-input]")!;
+  const field = [...region.querySelectorAll("[data-plain-input-field]")].find(row => row.firstElementChild?.textContent === "shroud:")!;
+  const value = field.lastElementChild!;
+  const cut = value.querySelector("[data-plain-input-cut]");
+  expect((value.textContent ?? "").length - (cut?.textContent ?? "").length, "RAW_VALUE_CAPPED").toBe(RAW_VALUE_CAP);
+  expect(cut?.textContent, "RAW_VALUE_REST_COUNTED").toBe(` … ${huge.length - RAW_VALUE_CAP} more characters`);
+  expect(value.textContent!.startsWith(huge.slice(0, RAW_VALUE_CAP)), "RAW_VALUE_START_SHOWN").toBe(true);
+  expect(region.textContent!.length, "RAW_INPUT_DOM_BOUNDED").toBeLessThan(RAW_VALUE_CAP + 200);
 });

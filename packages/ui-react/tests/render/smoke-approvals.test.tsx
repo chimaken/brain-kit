@@ -570,7 +570,7 @@ for(const location of ["main","subagent"] as const){
     const child={...span,spanId:permissionTool.id,parentSpanId:span.spanId,kind:"tool" as const,name:"Edit"};
     root.stores.activity.setState({spans:{"permission-run":{[span.spanId]:span,[child.spanId]:child}},spanRun:{[span.spanId]:span.runId,[child.spanId]:child.runId}});
     try {
-      const onApproval=(...args:unknown[])=>decisions.push(args);
+      const onApproval=(drawn:ToolCall,...args:unknown[])=>decisions.push([drawn.id,...args]);
       const view=render(<BrainUiProvider root={root}>{location==="main"?<ToolCallTimeline toolCalls={[permissionTool]} onApproval={onApproval}/>:<PermissionSubagentView spanId={span.spanId} onApproval={onApproval}/>}</BrainUiProvider>);
       expect(activeChat(root.stores.chat.getState()).messages.at(-1)!.toolCalls).toHaveLength(1);
       expect(view.container.textContent).toContain("Edit");
@@ -597,11 +597,11 @@ for (const location of ["main", "subagent"] as const) {
     let connected = false;
     root.stores.chat.getState().requestToolApproval(null, permissionTool.id, permissionTool.name, permissionTool.input, undefined, "tool");
     const span = permissionMirror(root);
-    const decide = (id: string, approved: boolean, always?: boolean) => replyToToolApproval(root, null, message => {
+    const decide = (drawn: ToolCall, approved: boolean, always?: boolean) => replyToToolApproval(root, null, message => {
       if (!connected) return false;
       accepted.push(message);
       return true;
-    }, id, approved, always);
+    }, drawn, approved, always);
     function Pending() {
       const calls = useChatStore(s => activeChat(s).messages.at(-1)?.toolCalls ?? []);
       return <>{location === "main" ? <ToolCallTimeline live toolCalls={calls} onApproval={decide} /> : <PermissionSubagentView spanId={span.spanId} onApproval={decide} />}<textarea data-composer aria-label="continue after permission" /></>;
@@ -629,7 +629,7 @@ test("duplicate main and subagent controls send the original request once and sh
   const root=createBrainUiRoot({storage:null});const replies:PermissionReply[]=[];
   root.stores.chat.getState().requestToolApproval(null,permissionTool.id,permissionTool.name,permissionTool.input,undefined,"tool");const span=permissionMirror(root);
   const send=(message:PermissionReply)=>{replies.push(message);return true;};
-  const decide=(id:string,approved:boolean,always?:boolean)=>replyToToolApproval(root,null,send,id,approved,always);
+  const decide=(drawn:ToolCall,approved:boolean,always?:boolean)=>replyToToolApproval(root,null,send,drawn,approved,always);
   function Both(){const calls=useChatStore(s=>activeChat(s).messages.at(-1)?.toolCalls??[]);return <><ToolCallTimeline live toolCalls={calls} onApproval={decide}/><PermissionSubagentView spanId={span.spanId} onApproval={decide}/><textarea data-composer aria-label="continue"/></>;}
   try {
     const view=render(<BrainUiProvider root={root}><Both/></BrainUiProvider>);
@@ -662,7 +662,7 @@ test("an ordinary subagent card still matches its own id when source metadata is
   const span = permissionMirror(root);
   try {
     const view = render(<BrainUiProvider root={root}><PermissionSubagentView spanId={span.spanId}
-      onApproval={(id, ok, keep) => replyToToolApproval(root, null, message => { replies.push(message); return true; }, id, ok, keep)} /></BrainUiProvider>);
+      onApproval={(drawn, ok, keep) => replyToToolApproval(root, null, message => { replies.push(message); return true; }, drawn, ok, keep)} /></BrainUiProvider>);
     expect(view.container.querySelectorAll("[data-kit-approval-card]"), "OWN_ID_SURVIVES_WRONG_SOURCE").toHaveLength(1);
     fireEvent.click(view.getByRole("button", { name: /^Allow(?:$| )/ }));
     expect(replies).toEqual([{ type: "tool_approval", toolUseId: permissionTool.id, channel: "card" }]);
@@ -678,7 +678,7 @@ test("a stale Always allow callback cannot remember a command or a host-refused 
   for(const [kind,rememberable] of [["command",true],["tool",false]] as const){
     const root=createBrainUiRoot({storage:null});const replies:PermissionReply[]=[];
     try {root.stores.chat.getState().requestToolApproval(null,permissionTool.id,permissionTool.name,permissionTool.input,undefined,kind,rememberable);
-      replyToToolApproval(root,null,message=>{replies.push(message);return true;},permissionTool.id,true,true);
+      replyToToolApproval(root,null,message=>{replies.push(message);return true;},activeChat(root.stores.chat.getState()).messages.at(-1)!.toolCalls[0]!,true,true);
       expect(replies).toEqual([{type:"tool_approval",toolUseId:permissionTool.id,channel:"card"}]);
     }finally{root.dispose();}
   }
@@ -690,9 +690,9 @@ test("restored closed subagent requests have no decision controls and stale call
     root.stores.chat.getState().requestToolApproval(null,permissionTool.id,permissionTool.name,permissionTool.input,undefined,"tool");const span=permissionMirror(root);
     root.stores.chat.getState().closeRestoredApprovals(null,[{toolUseId:permissionTool.id,closure:"answered"}]);
     const tool=activeChat(root.stores.chat.getState()).messages.at(-1)!.toolCalls[0]!;expect(tool.restored).toBe(true);expect(tool.readOnly).toBe("answered");
-    const view=render(<BrainUiProvider root={root}><PermissionSubagentView spanId={span.spanId} onApproval={(id,ok,keep)=>replyToToolApproval(root,null,message=>{replies.push(message);return true;},id,ok,keep)}/></BrainUiProvider>);
+    const view=render(<BrainUiProvider root={root}><PermissionSubagentView spanId={span.spanId} onApproval={(drawn,ok,keep)=>replyToToolApproval(root,null,message=>{replies.push(message);return true;},drawn,ok,keep)}/></BrainUiProvider>);
     expect(view.container.querySelectorAll('[data-kit-approval-card]')).toHaveLength(0);
-    replyToToolApproval(root,null,message=>{replies.push(message);return true;},permissionTool.id,true,true);expect(replies).toEqual([]);
+    replyToToolApproval(root,null,message=>{replies.push(message);return true;},tool,true,true);expect(replies).toEqual([]);
   }finally{root.dispose();}
 });
 
@@ -742,8 +742,8 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
       type: "tool_approval_request", toolUseId: id, toolName: "brain_google_gmail_read", kind: "google", input,
       turnId: "turn-ithaca", ...(sourceToolUseId ? { sourceToolUseId } : {}), ...scope,
     }));
-    const decide = (id: string, approved: boolean, always?: boolean, google?: boolean | { choice: string; forSession?: boolean }) =>
-      replyToToolApproval(root, chat, frame => root.connection.send(frame), id, approved, always, google);
+    const decide = (drawn: ToolCall, approved: boolean, always?: boolean, google?: boolean | { choice: string; forSession?: boolean }) =>
+      replyToToolApproval(root, chat, frame => root.connection.send(frame), drawn, approved, always, google);
     function Pending() {
       const last = useChatStore(s => activeChat(s).messages.at(-1));
       const calls = last?.toolCalls ?? [];
@@ -833,8 +833,8 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     const root = createBrainUiRoot({ storage: null });
     const sent: PermissionReply[] = [];
     root.stores.chat.getState().requestToolApproval(null, ID, "brain_google_gmail_read", input, "Allow Google to complete this mail read?", "google");
-    const decide = (id: string, approved: boolean, always?: boolean, google?: boolean | { choice: string; forSession?: boolean }) =>
-      replyToToolApproval(root, null, message => { sent.push(message); return true; }, id, approved, always, google);
+    const decide = (drawn: ToolCall, approved: boolean, always?: boolean, google?: boolean | { choice: string; forSession?: boolean }) =>
+      replyToToolApproval(root, null, message => { sent.push(message); return true; }, drawn, approved, always, google);
     function Pending() {
       const calls = useChatStore(s => activeChat(s).messages.at(-1)?.toolCalls ?? []);
       return <><ToolCallTimeline live toolCalls={calls} onApproval={decide} /><textarea data-composer aria-label="continue" /></>;
@@ -881,7 +881,7 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     ] as const) {
       const { root, sent, view, tool } = mount(input);
       try {
-        expect(replyToToolApproval(root, null, message => { sent.push(message); return true; }, ID, approved, undefined, google), "GOOGLE_REFUSED_ANSWER").toBe(false);
+        expect(replyToToolApproval(root, null, message => { sent.push(message); return true; }, tool(), approved, undefined, google), "GOOGLE_REFUSED_ANSWER").toBe(false);
         expect(sent).toEqual([]);
         expect(tool().status).toBe("pending_approval");
       } finally { view.unmount(); root.dispose(); }
@@ -894,8 +894,8 @@ describe("a Google read card answers with exactly the chosen value (#5208)", () 
     const sent: PermissionReply[] = [];
     root.stores.chat.getState().startAssistantMessage(null, "turn-loom");
     root.stores.chat.getState().requestToolApproval(null, ID, "brain_google_gmail_read", READ, undefined, "google", undefined, "turn-loom");
-    const decide = (id: string, approved: boolean, always?: boolean, google?: boolean | { choice: string; forSession?: boolean }) =>
-      replyToToolApproval(root, null, message => { if (!connected()) return false; sent.push(message); return true; }, id, approved, always, google);
+    const decide = (drawn: ToolCall, approved: boolean, always?: boolean, google?: boolean | { choice: string; forSession?: boolean }) =>
+      replyToToolApproval(root, null, message => { if (!connected()) return false; sent.push(message); return true; }, drawn, approved, always, google);
     function Pending() {
       const calls = useChatStore(s => activeChat(s).messages.at(-1)?.toolCalls ?? []);
       return <><ToolCallTimeline live toolCalls={calls} onApproval={decide} /><textarea data-composer aria-label="continue" /></>;

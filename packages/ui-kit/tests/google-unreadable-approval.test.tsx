@@ -133,4 +133,19 @@ describe("pressing Don't allow", () => {
     act(() => { deny[0]!.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }) as unknown as Event); });
     expect(denied, "UNREADABLE_KIT_ENTER_CALLS_ONCE_MORE").toBe(2);
   });
+
+  // #5560: a held key's repeats, or a key inside a composition, are not presses.
+  test("Enter or Space held down, or pressed inside a composition, on Don't allow calls nothing", () => {
+    let denied = 0;
+    const host = mount(() => { denied += 1; });
+    const deny = host.querySelector<HTMLElement>("[role='button']")!;
+    for (const key of ["Enter", " "]) {
+      for (const init of [{ repeat: true }, { isComposing: true }]) {
+        act(() => { deny.dispatchEvent(new win.KeyboardEvent("keydown", { key, bubbles: true, ...init }) as unknown as Event); });
+      }
+    }
+    expect(denied, "UNREADABLE_KIT_HELD_OR_COMPOSING_NOTHING").toBe(0);
+    act(() => { deny.dispatchEvent(new win.KeyboardEvent("keydown", { key: " ", bubbles: true }) as unknown as Event); });
+    expect(denied, "UNREADABLE_KIT_FRESH_SPACE_ONCE").toBe(1);
+  });
 });
