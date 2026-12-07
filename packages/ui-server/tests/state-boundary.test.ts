@@ -587,7 +587,7 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
     }
   });
 
-  test("fingerprint shift during the qualifying walk keeps walk mode with reason state_paths_changed", async () => {
+  test("fingerprint shift during the qualifying walk re-walks the post-shift layout, refuses an introduced alias, and never mints a receipt", async () => {
     const f = makeFixture();
     const probe = spyOn(hostExecution, "probe").mockReturnValue({ ok: true });
     const maintenance = spyOn(hostExecution, "maintenanceProbe").mockImplementation(async () => ({ ok: true }));
@@ -597,6 +597,15 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
       fingerprint: `fp-${++call}`,
       resolvedPaths: [],
     }));
+    const realWalk = operationalState.operationalStateRefusal;
+    let walkCount = 0;
+    const walkSpy = spyOn(operationalState, "operationalStateRefusal").mockImplementation((layout, counts) => {
+      walkCount++;
+      const res = realWalk(layout, counts);
+      // Simulate an alias appearing during the first qualifying walk right before post-walk check.
+      if (walkCount === 1) linkSync(f.dbPath, join(f.brain, "notes", "shifted-alias.md"));
+      return res;
+    });
     const boundary = createHostBoundary({ brainPath: f.brain, dbPath: f.dbPath, exec: {} });
     cleanups.push(() => boundary.disposePrivateState?.());
     const view = createFixtureWorkerStartupView(f.brain);
@@ -604,14 +613,30 @@ describe("createHostBoundary stateBoundary lifecycle (#4301)", () => {
       void view.cleanup();
     });
     try {
+      const refused = await boundary.prepare(undefined, view);
+      expect(refused, "POST_SHIFT_WALK_REFUSES_INTRODUCED_ALIAS").toMatchObject({
+        available: false,
+        reason: "database_in_brain",
+      });
+      expect(walkCount, "POST_SHIFT_LAYOUT_IS_WALKED_AGAIN").toBe(2);
+      expect(boundary.privateStateStatus?.().stateBoundary).toMatchObject({
+        mode: "walk",
+        reason: "state_paths_changed",
+      });
+      expect(takeAdmissionWalk(view), "SHIFTED_WALK_NEVER_MINTS_RECEIPT").toBeUndefined();
+
+      // Remove the alias and verify a clean shift still re-walks and withholds the receipt.
+      unlinkSync(join(f.brain, "notes", "shifted-alias.md"));
+      walkSpy.mockRestore();
       const result = await boundary.prepare(undefined, view);
       expect(result).toEqual({ available: true });
       expect(boundary.privateStateStatus?.().stateBoundary).toMatchObject({
         mode: "walk",
         reason: "state_paths_changed",
       });
-      expect(takeAdmissionWalk(view), "SHIFTED_WALK_NEVER_MINTS_RECEIPT").toBeUndefined();
+      expect(takeAdmissionWalk(view), "CLEAN_SHIFTED_WALK_STILL_NEVER_MINTS_RECEIPT").toBeUndefined();
     } finally {
+      walkSpy.mockRestore();
       evalSpy.mockRestore();
       maintenance.mockRestore();
       probe.mockRestore();

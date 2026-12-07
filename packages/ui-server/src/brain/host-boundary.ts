@@ -777,7 +777,7 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
       setBoundaryMode("walk");
       return { refusal, walked: false };
     }
-    const { extra: extraAfter } = layoutWithPinned();
+    const { extra: extraAfter, walkLayout: walkLayoutAfter } = layoutWithPinned();
     const second = evaluateStateBoundary(
       layout,
       extraAfter.length ? { pinnedPaths: extraAfter } : undefined,
@@ -794,9 +794,11 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
     }
     qualifiedFingerprint = null;
     setBoundaryMode("walk", second.kind === "walk" ? second.reason : "state_paths_changed");
-    // Layout shifted during or after the walk: never mint a walk receipt for
-    // synchronous maintenance launches against the stale walk.
-    return { refusal: undefined, walked: false };
+    // Layout shifted during or after the walk: walk the post-shift layout so an
+    // alias or unreadable path introduced during the shift is refused rather than
+    // admitted on the stale walk, and withhold any admission walk receipt.
+    const postShiftRefusal = operationalStateRefusal(walkLayoutAfter, checkOptions?.aliasScan);
+    return { refusal: postShiftRefusal, walked: false };
   };
   const governed = (startupView?: WorkerStartupView, checkedState?: OperationalStateCheck) =>
     governedAvailability(
