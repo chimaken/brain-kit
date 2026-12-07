@@ -1881,7 +1881,10 @@ Google on the host, so the call sent nothing and kept nothing, or a call
 running when the disconnect began had its result withheld; since #5571 the
 disconnect is kept in the Google home, so it holds across a restart, and it
 lifts only once a connect completes, never because a grant was put back by
-hand or became readable again),
+hand or became readable again), `connect_incomplete` with code `unavailable`
+(since #5594: a connect started replacing the token and has not published its
+connection marker, so the call sent nothing, whichever grant the token file
+holds, until a connect completes),
 `recording_unavailable` (below) and the training gate's (#5127, step 4 below):
 `training_unconfirmed` with `policy_denied`, `training_declined` with
 `approval_declined`, `training_recipient_unknown` with `policy_denied` and
@@ -2019,15 +2022,20 @@ uses a stable legacy generation, so homes connected before this change retain
 caching and pagination, still bound to their stored account identity. The next
 completed connect replaces legacy with a real generation.
 
-An unreadable, malformed, symlinked or oversized marker is unknown on every
-call: reads continue, but the host reloads both the MCP catalog and label list,
+The `connecting` marker connect writes before it replaces the token
+(`GOOGLE_CONNECTING_MARKER`) is not unknown (since #5594): while it is there,
+the credential answers `unavailable` / `connect_incomplete` and no read runs,
+for whichever grant the token file holds, until a connect publishes a new
+generation. Any other unreadable, malformed, symlinked or oversized marker is
+unknown on every call: reads continue, but the host reloads both the MCP catalog and label list,
 reuses no cached state and returns `next_cursor: null`. On entering this state
 for an identity, the host reports one owner-visible warning naming
 `brain google connect` as the repair; repeated calls in that state do not
 repeat it. Recovery resets that warning. The host never writes the marker; only
 the owner's [disconnect](http.md#google-disconnect) removes it with the token file.
-The shared name and reader are `GOOGLE_GENERATION_FILE` and
-`readGoogleGeneration` (`packages/common/src/google/token/generation.ts`).
+The shared name and readers are `GOOGLE_GENERATION_FILE`,
+`readGoogleGeneration` and `googleConnectIncomplete`
+(`packages/common/src/google/token/generation.ts`).
 
 **Cursors.** `next_cursor` is minted by the host (`gc_` and 24 base64url
 characters) and maps, on the host only, to Google's page token: the token

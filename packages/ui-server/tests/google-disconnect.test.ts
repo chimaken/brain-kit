@@ -10,7 +10,9 @@
  * and the restriction a refused refresh leaves, kept across a restart. Since
  * #5571: the disconnect kept in the home across a restart, a fence that lifts
  * only on a completed connect, no write or answer after the fence, and only a
- * disconnect's own recorded deletions continued.
+ * disconnect's own recorded deletions continued. Since #5594: a connect that
+ * has not published its connection keeps Google closed whatever records the
+ * home keeps.
  *
  * On a file-backed SQLite write worker with the real credential, Gmail tools,
  * read approvals, governance writes and Activity recorder, the loopback MCP
@@ -51,7 +53,7 @@ import { googleWorkerMasks, type GoogleHomeLayout } from "../src/google/home.js"
 import { createGoogleToolsHost, type GoogleToolsTurn } from "../src/google/host.js";
 import { createGoogleReadGrants } from "../src/google/read-grants.js";
 import { createGoogleTrainingConfirmations } from "../src/google/training-confirmations.js";
-import { createGoogleTrainingGate } from "../src/google/training.js";
+import { createGoogleTrainingGate, type GoogleTrainingGate } from "../src/google/training.js";
 import { createGovernanceWrites } from "../src/governance/event-writes.js";
 import { createGoogleDisconnectRoutes } from "../src/routes/google-disconnect.js";
 import { createStatusRoutes } from "../src/routes/health.js";
@@ -119,8 +121,8 @@ interface FixtureOptions {
   fenceDrainMs?: number;
   /** Runs as each content result's taint is recorded. */
   untrusted?: (turn: GoogleToolsTurn) => Promise<void>;
-  /** The real training gate (#5127), with no confirmation yet, in place of one that admits every call. */
-  training?: "unconfirmed";
+  /** The real training gate (#5127), with no confirmation yet, or another gate, in place of one that admits every call. */
+  training?: "unconfirmed" | GoogleTrainingGate;
   /** Runs before each audit line is recorded. */
   audit?: () => Promise<void>;
 }
@@ -166,7 +168,7 @@ async function fixture(options: FixtureOptions = {}) {
   const marked = options.marked;
   const training = options.training === "unconfirmed"
     ? createGoogleTrainingGate({ store: createGoogleTrainingConfirmations(db, writer), brainId: "/ithaca/brain", principal: () => "owner", now: () => Date.parse("2026-07-12T09:00:00Z") })
-    : TRAINING_CONFIRMED;
+    : options.training ?? TRAINING_CONFIRMED;
   const tools = createGoogleToolsHost({ training, credential, fetch: options.transport ? options.transport(mcp.fetch) : mcp.fetch,
     principal: () => "owner", untrusted: async turn => { await options.untrusted?.(turn); taints.push(turn.sessionId()!); }, report: message => { reports.push(message); },
     ...(options.fenceDrainMs !== undefined ? { fenceDrainMs: options.fenceDrainMs } : {}),
@@ -658,10 +660,12 @@ describe("the admission fence", () => {
     expect(f.reports.some(line => line.includes("still ran")), "GOOGLE_LATE_DRAIN_BOUND_LOGGED").toBe(true);
   });
 
-  test("google fence: a call fenced while it records the names its result returned is withheld", async () => {
+  test("google fence: a call fenced while it records the names its result returned is withheld, and consults nothing more", async () => {
     let release!: () => void, entered = false;
     const held = new Promise<void>(resolve => { release = resolve; });
-    const f = await fixture();
+    // The training gate's rechecks, by stage: the recipient check before the result returns is for a result that may still return.
+    const rechecks: string[] = [];
+    const f = await fixture({ training: { admit: async () => ({ ok: true, recheck: stage => { rechecks.push(stage); return null; } }) } });
     const recordItems = f.grants.recordItems;
     f.grants.recordItems = async (...args) => { entered = true; await held; return recordItems(...args); };
     await f.chat("ithaca", "The hall at Ithaca");
@@ -673,6 +677,8 @@ describe("the admission fence", () => {
     expect(result, "GOOGLE_FENCED_DURING_NAMES_WITHHELD").toMatchObject({ ok: false, error: { code: "unavailable", reason: "disconnected" } });
     expect(outcome, "GOOGLE_FENCED_DURING_NAMES_COMPLETE").toMatchObject({ ok: true, result: { status: "complete", chats: { deleted: ["ithaca"] } } });
     expect(f.db.query("SELECT COUNT(*) AS n FROM google_read_items").get(), "GOOGLE_FENCED_DURING_NAMES_PURGED").toEqual({ n: 0 });
+    // Withheld as soon as the names were kept (#5594): the release recheck never ran for it.
+    expect(rechecks, "GOOGLE_FENCED_DURING_NAMES_NO_RELEASE_RECHECK").toEqual(["dispatch"]);
   });
 
   test("google fence: a call fenced while its taint is recorded, past the drain bound, names nothing after the purge, even in a kept chat", async () => {
@@ -1028,6 +1034,11 @@ describe("a connect keeps the disconnect until it completes (#5571)", () => {
     const failed = await google.connect();
     spy.mockRestore();
     expect(failed, `${label}_REFUSED`).toMatchObject({ ok: false, error: { reason: step === "removal" ? "disconnect_record" : "connect_failed" } });
+    // What the connect left (#5594): the new grant once its token was stored, and the new marker once it was published.
+    const stored = await createGoogleTokenReader().read(f.home, KEY);
+    expect(stored.ok && stored.record.refreshToken, `${label}_STORED_GRANT`).toBe(step === "token" ? REFRESH : "1//odysseus-reconnected-grant");
+    const marker = readFileSync(join(f.home, GOOGLE_GENERATION_FILE), "utf8");
+    expect(step === "removal" ? /^[a-f0-9]{32}\n$/.test(marker) && marker !== "11111111111111111111111111111111\n" : marker === "connecting\n", `${label}_PUBLISHED_GENERATION`).toBe(true);
     const restarted = f.restart();
     expect(await restarted.credential.status(), `${label}_STAYS_CLOSED`).toMatchObject({ state: "unavailable", reason: "disconnected" });
     expect(existsSync(join(f.home, GOOGLE_DISCONNECT_FILE)), `${label}_KEEPS_THE_DISCONNECT`).toBe(true);
@@ -1041,6 +1052,41 @@ describe("a connect keeps the disconnect until it completes (#5571)", () => {
     expect(await google.connect(), `${label}_NEXT_CONNECT`).toMatchObject({ ok: true, data: { account: "odysseus@example.com" } });
     expect(await restarted.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), `${label}_NEXT_CONNECT_OPENS`).toMatchObject({ ok: true });
     expect(await google.command().status(), `${label}_NEXT_CONNECT_OPENS_BRAIN_GOOGLE`).toMatchObject({ ok: true, data: { state: "available" } });
+  });
+
+  test("google connect: one whose marker cannot be published over a revocation of the old grant alone leaves the running host, a restarted host and brain google refusing, and the next connect opens Google (#5594)", async () => {
+    const f = await fixture();
+    await f.chat("ithaca", "The hall at Ithaca");
+    // A revocation that failed earlier: Google refused the old grant, and no disconnect is kept.
+    writeGoogleRevocation(f.home, record(), new Date("2026-07-12T09:20:00Z"));
+    expect(await f.credential.status(), "GOOGLE_REVOCATION_ONLY_CONTROL").toMatchObject({ state: "unavailable", reason: "revoked" });
+    const google = brainGoogle(f);
+    const spy = failAt(f.home, "marker");
+    cleanups.push(() => spy.mockRestore());
+    const failed = await google.connect();
+    spy.mockRestore();
+    expect(failed, "GOOGLE_REVOCATION_ONLY_MARKER_FAILURE_REFUSED").toMatchObject({ ok: false, error: { reason: "connect_failed" } });
+    // The new grant is stored, and the old one's revocation no longer applies to it: only the unpublished connection holds Google closed.
+    const stored = await createGoogleTokenReader().read(f.home, KEY);
+    expect(stored.ok && stored.record.refreshToken, "GOOGLE_REVOCATION_ONLY_NEW_GRANT_STORED").toBe("1//odysseus-reconnected-grant");
+    const restarted = f.restart();
+    const command = await google.command().status();
+    // The running host, a restarted host and brain google in the host's home.
+    expect([(await f.credential.status()).reason, (await restarted.credential.status()).reason, command.ok ? (command.data as { reason: string | null }).reason : command.error.reason],
+      "GOOGLE_REVOCATION_ONLY_STAYS_CLOSED").toEqual(["connect_incomplete", "connect_incomplete", "connect_incomplete"]);
+    expect(await f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_REVOCATION_ONLY_RUNNING_HOST_CALL_REFUSED")
+      .toMatchObject({ ok: false, error: { code: "unavailable", reason: "connect_incomplete" } });
+    expect(await restarted.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_REVOCATION_ONLY_CALL_REFUSED")
+      .toMatchObject({ ok: false, error: { code: "unavailable", reason: "connect_incomplete" } });
+    expect(await failure(restarted.credential.accessToken(signal())), "GOOGLE_REVOCATION_ONLY_NO_TOKEN").toBe("connect_incomplete");
+    expect([f.mcp.callsOf("search_threads"), f.google.calls, restarted.requests, restarted.oauth.calls], "GOOGLE_REVOCATION_ONLY_SENDS_GOOGLE_NOTHING").toEqual([[], [], [], []]);
+    // Another connect completes it: Google opens again with the new grant, for both hosts and for brain google.
+    expect(await google.connect(), "GOOGLE_REVOCATION_ONLY_NEXT_CONNECT").toMatchObject({ ok: true, data: { account: "odysseus@example.com" } });
+    expect(existsSync(join(f.home, GOOGLE_REVOCATION_FILE)), "GOOGLE_REVOCATION_ONLY_NEXT_CONNECT_CLEARS").toBe(false);
+    expect(await restarted.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_REVOCATION_ONLY_NEXT_CONNECT_OPENS").toMatchObject({ ok: true });
+    expect(await f.call("ithaca", "brain_google_gmail_search", { query: "from:penelope", view: "structured" }), "GOOGLE_REVOCATION_ONLY_NEXT_CONNECT_OPENS_RUNNING_HOST")
+      .toMatchObject({ ok: true });
+    expect(await google.command().status(), "GOOGLE_REVOCATION_ONLY_NEXT_CONNECT_OPENS_BRAIN_GOOGLE").toMatchObject({ ok: true, data: { state: "available" } });
   });
 });
 

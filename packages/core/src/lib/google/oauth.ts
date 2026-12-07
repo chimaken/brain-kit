@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { z } from "zod";
 import { googleAccountsMatch, isGoogleAccountAddress } from "@schlessera/brain-common/internal/google-operations";
 import {
-  GOOGLE_GENERATION_FILE, GOOGLE_PENDING_FILE, GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, removeGoogleDisconnectIntent, removeGoogleRevocation, sealGoogleEnvelope, writeGoogleTokenFile,
+  GOOGLE_CONNECTING_MARKER, GOOGLE_GENERATION_FILE, GOOGLE_PENDING_FILE, GOOGLE_TOKEN_ENDPOINT, openGoogleEnvelope, removeGoogleDisconnectIntent, removeGoogleRevocation, sealGoogleEnvelope,
+  writeGoogleTokenFile,
   type GoogleTokenFetch, type GoogleTokenRecord,
 } from "@schlessera/brain-common/internal/google-token";
 import type { GoogleConnectInput } from "./standalone.js";
@@ -70,7 +71,10 @@ async function savePending(home: string, pending: Pending, key: string): Promise
   } finally { try { unlinkSync(temporary); } catch { /* Renamed or never created. */ } }
 }
 
-/** Replace the marker atomically; "connecting" withdraws cache authority before token publication. */
+/**
+ * Replace the marker atomically. `connecting` withdraws cache authority before token publication, and keeps
+ * Google closed for the host and `brain google` until a connect publishes its connection (#5594).
+ */
 function publishGeneration(home: string, value: string): void {
   const temporary = join(home, `.generation-${randomBytes(12).toString("hex")}.tmp`);
   try {
@@ -262,8 +266,10 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
     const connectedAt = new Date(now()).toISOString();
     context.checkHome();
     // Unknown during publication: even a failed token/marker write must never
-    // leave the previous generation authorizing cached labels or cursors.
-    publishGeneration(home, "connecting");
+    // leave the previous generation authorizing cached labels or cursors. Closed too
+    // (#5594): whichever grant the token file holds, the host and brain google use
+    // none until the new connection is published, kept records or not.
+    publishGeneration(home, GOOGLE_CONNECTING_MARKER);
     // The kept revocation and the owner's kept disconnect (#5124, #5571) stay in force until the new
     // connection is fully published: the token stored, the home's placement rechecked, the new marker
     // written. A failure or a crash at any of those steps leaves the home refusing, and the next connect
@@ -271,7 +277,12 @@ export async function connectGoogleOAuth(input: GoogleConnectInput, context: {
     await writeGoogleTokenFile(home, { version: 1, clientId: pending.client.client_id,
       ...(pending.client.client_secret ? { clientSecret: pending.client.client_secret } : {}), refreshToken: body.refresh_token,
       account, scopes: granted, connectedAt }, key);
-    context.checkHome();
+    // The token is stored: a home that fails its check now says so, as the records' refusals below do.
+    try { context.checkHome(); }
+    catch (error) {
+      if (!(error instanceof GoogleConnectError)) throw error;
+      return refuse(error.reason, `The new token was stored, but the Google home failed its check before the connection was published, so Google stays closed. ${error.message} Then connect again.`);
+    }
     publishGeneration(home, randomBytes(16).toString("hex"));
     // A new grant is never restricted by the old one's revocation (#5124); one that cannot be read
     // restricts whatever grant the file holds, so a record that stays keeps Google closed.
