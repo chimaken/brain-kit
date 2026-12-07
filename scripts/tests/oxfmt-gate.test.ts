@@ -549,6 +549,61 @@ test.each(["Git", "exported"] as const)(
   },
 );
 
+test("a tracked dependency link protects its workspace sources", () => {
+  const dir = fixtureRepo();
+  const workspace = "packages/core";
+  const source = `${workspace}/src/ithaca.ts`;
+  const independent = "packages/geo/src/troy.ts";
+  const dependency = "node_modules/odysseus";
+  const input = "export const   port='Ithaca';\n";
+  mkdirSync(join(dir, dirname(dependency)), { recursive: true });
+  mkdirSync(join(dir, dirname(independent)), { recursive: true });
+  writeFileSync(join(dir, ".gitignore"), "/node_modules/\n");
+  writeFileSync(join(dir, source), input);
+  writeFileSync(join(dir, independent), "export const   port='Troy';\n");
+  symlinkSync(relative(dirname(dependency), workspace), join(dir, dependency), "dir");
+  git(dir, ["add", "--force", "--", source, independent, dependency]);
+
+  const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+  expect(
+    { status, contents: readFileSync(join(dir, dependency, "src/ithaca.ts"), "utf8") },
+    "TRACKED_DEPENDENCY_LINK_INTACT",
+  ).toEqual({ status: 1, contents: input });
+  expect(readFileSync(join(dir, independent), "utf8")).toBe('export const port = "Troy";\n');
+});
+
+test("an enrolled directory alias with a validated child permits formatting", () => {
+  const dir = fixtureRepo();
+  const base = "packages/core/src";
+  const targetDir = `${base}/voyage`;
+  const aliasDir = `${base}/harbor`;
+  const target = `${targetDir}/ithaca.ts`;
+  const alias = `${aliasDir}/ithaca.ts`;
+  const input = "export const   port='Ithaca';\n";
+  mkdirSync(join(dir, targetDir));
+  mkdirSync(join(dir, aliasDir));
+  writeFileSync(join(dir, target), input);
+  writeFileSync(join(dir, alias), input);
+  git(dir, ["add", "--", target, alias]);
+  rmSync(join(dir, aliasDir), { recursive: true });
+  symlinkSync("./voyage", join(dir, aliasDir), "dir");
+
+  expect(oxfmtFiles(dir)).toEqual([alias, target]);
+  expect(
+    runOxfmt(dir, "write", { binary: [OXFMT_BIN] }),
+    "VALIDATED_DIRECTORY_ALIAS_FORMATS",
+  ).toBe(0);
+  expect(readFileSync(join(dir, alias), "utf8")).toBe('export const port = "Ithaca";\n');
+
+  const second = `${targetDir}/troy.ts`;
+  writeFileSync(join(dir, target), input);
+  writeFileSync(join(dir, second), "export const   port='Troy';\n");
+  git(dir, ["add", "--", second]);
+  expect(runOxfmt(dir, "write", { binary: [OXFMT_BIN] })).toBe(1);
+  expect(readFileSync(join(dir, alias), "utf8")).toBe('export const port = "Ithaca";\n');
+  expect(readFileSync(join(dir, second), "utf8")).toBe("export const   port='Troy';\n");
+});
+
 test("a directory link to a separate fixture tree protects enrolled source bytes", () => {
   const dir = fixtureRepo();
   const corpus = mkdtempSync(join(tmpdir(), "odysseus-fixtures-"));
@@ -595,6 +650,28 @@ test("an empty linked directory permits formatting independent sources", () => {
     { status, contents: readFileSync(join(dir, source), "utf8") },
     "EMPTY_LINKED_DIRECTORY_PERMITS_FORMATTING",
   ).toEqual({ status: 0, contents: 'export const port = "Ithaca";\n' });
+});
+
+test("an unreadable ignored directory permits formatting independent sources", () => {
+  const dir = fixtureRepo();
+  const source = "packages/core/src/ithaca.ts";
+  const ignored = "tmp/voyage";
+  mkdirSync(join(dir, ignored), { recursive: true });
+  writeFileSync(join(dir, ".gitignore"), "/tmp/\n");
+  writeFileSync(join(dir, source), "export const   port='Ithaca';\n");
+  git(dir, ["add", "--", source]);
+  expect(git(dir, ["check-ignore", "--", ignored], { trim: true })).toBe(ignored);
+
+  chmodSync(join(dir, ignored), 0o000);
+  try {
+    const status = runOxfmt(dir, "write", { binary: [OXFMT_BIN] });
+    expect(
+      { status, contents: readFileSync(join(dir, source), "utf8") },
+      "IGNORED_DIRECTORY_PERMITS_FORMATTING",
+    ).toEqual({ status: 0, contents: 'export const port = "Ithaca";\n' });
+  } finally {
+    chmodSync(join(dir, ignored), 0o755);
+  }
 });
 
 test("an unsearchable fixture directory protects its linked source", () => {

@@ -7,6 +7,7 @@
 
 import {
   type BigIntStats,
+  type Dirent,
   closeSync,
   constants,
   fstatSync,
@@ -23,7 +24,8 @@ import {
   writeSync,
 } from "node:fs";
 import { devNull, tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "path";
+import { dirname, join, relative, resolve, sep } from "path";
+import { gitResult } from "./lib/git";
 import { listTree } from "./lib/source";
 
 /** The extensions oxfmt formats under the staged TypeScript/JavaScript rollout. */
@@ -216,7 +218,17 @@ function reverseAliasCandidates(root: string): string[] {
     const seen = inFixture ? seenFixtures : seenDirectories;
     if (seen.has(resolved)) continue;
     seen.add(resolved);
-    for (const entry of readdirSync(resolved, { withFileTypes: true })) {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(resolved, { withFileTypes: true });
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      // The listed paths are inspected separately. An opaque ordinary
+      // directory adds no fixture paths to that listing.
+      if (!inFixture && (code === "EACCES" || code === "EPERM")) continue;
+      throw error;
+    }
+    for (const entry of entries) {
       if (entry.name === ".git") continue;
       const file = join(directory, entry.name);
       const fixture = inFixture || entry.name === "fixtures";
@@ -423,7 +435,8 @@ export function runOxfmt(
       }
       if (changedUnder.size > 0) {
         const checkedAliases = new Map(aliases.map(({ path, target }) => [path, target]));
-        const installedPackage = new Bun.Glob("**/node_modules/{*,@*/*}");
+        const gitCheckout = gitResult(canonicalRoot, ["rev-parse", "--is-inside-work-tree"]).code === 0;
+        const installedPackage = gitCheckout ? undefined : new Bun.Glob("**/node_modules/{*,@*/*}");
         const workspaceRoot = join(canonicalRoot, "packages");
         let candidates: string[];
         try {
@@ -449,20 +462,17 @@ export function runOxfmt(
           if (
             changed[0] !== target &&
             dirname(target) === workspaceRoot &&
-            installedPackage.match(file) &&
+            installedPackage?.match(file) &&
             !file.split(sep).includes("fixtures")
           ) {
             continue;
           }
-          // A checked file alias has already accepted the target bytes.
-          if (
-            changed.length === 1 &&
-            changed[0] === target &&
-            checkedAliases.get(path) === target
-          ) {
-            continue;
-          }
-          for (const source of changed) plannedSources.delete(source);
+          // A checked projection has already accepted its target bytes.
+          const unchecked = changed.filter(
+            (source) => checkedAliases.get(join(path, relative(target, source))) !== source,
+          );
+          if (unchecked.length === 0) continue;
+          for (const source of unchecked) plannedSources.delete(source);
           report(file, "unchecked alias shares a selected source's bytes");
         }
       }
