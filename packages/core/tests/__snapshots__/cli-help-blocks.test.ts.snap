@@ -22,7 +22,7 @@ Commands:
   doctor        Run the health check battery (add --fix to auto-repair)
   eval          Score a retrieval query set against this brain's index
   geo           Geocode, route, find POIs, measure tracks and export static maps
-  google        Google Workspace: status, connect and Gmail reads under the governance policy
+  google        Google Workspace: status, connect, disconnect and Gmail reads under the governance policy
   graph         Inspect and rebuild the derived wiki-link graph
   hygiene       Reconcile, read and triage the content-hygiene log
   import        Mechanical frontmatter stamping for imported markdown
