@@ -1,7 +1,7 @@
 import type { ClientMessage, NetworkApprovalScope } from "@schlessera/brain-ui-sdk/protocol";
 import { GOOGLE_MAIL_APPROVAL_SCHEMA, GOOGLE_READ_APPROVAL_SCHEMA } from "@schlessera/brain-ui-sdk/tool-contracts";
 import type { BrainUiRoot } from "../root.js";
-import { awaitsDecision, offersAlwaysAllow, type PendingNetworkApproval, type ToolCall } from "../stores/chat-store.js";
+import { offersAlwaysAllow, pendingApprovals, type ChatState, type PendingNetworkApproval, type ToolCall } from "../stores/chat-store.js";
 
 /** The owner's answer on a Google read card (#5208): Google's value, and whether Brain keeps it for the session. */
 export interface GoogleReadChoice { choice: string; forSession?: boolean }
@@ -29,13 +29,77 @@ export function googleReadApprovalFrame(tool: ToolCall, answer: GoogleReadChoice
   };
 }
 
-/** Existing card reply, guarded by the current shared request state. */
+/**
+ * Whether two JSON values are the same value (#5560): an object's fields in
+ * any order, and a field whose value is `undefined` counted as absent, as it
+ * is once sent. A part both sides share compares by reference in one step, so
+ * an unchanged input costs nothing however large it is. The walk keeps its own
+ * stack, so no depth of nesting can exhaust the call stack. The values are
+ * JSON the host sent, so they hold no cycles.
+ */
+export function sameJsonValue(a: unknown, b: unknown): boolean {
+  const pairs: Array<[unknown, unknown]> = [[a, b]];
+  for (let pair = pairs.pop(); pair; pair = pairs.pop()) {
+    const [x, y] = pair;
+    if (x === y) continue;
+    if (typeof x !== "object" || typeof y !== "object" || x === null || y === null) return false;
+    if (Array.isArray(x) || Array.isArray(y)) {
+      if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length) return false;
+      for (let i = 0; i < x.length; i++) pairs.push([x[i], y[i]]);
+      continue;
+    }
+    const left = x as Record<string, unknown>, right = y as Record<string, unknown>;
+    const keys = Object.keys(left).filter(key => left[key] !== undefined);
+    if (keys.length !== Object.keys(right).filter(key => right[key] !== undefined).length) return false;
+    for (const key of keys) {
+      if (!Object.hasOwn(right, key)) return false;
+      pairs.push([left[key], right[key]]);
+    }
+  }
+  return true;
+}
+
+/** What makes a pending approval one request: its tool, its kind, the host's revision and its input. */
+type ApprovalRequest = Pick<ToolCall, "name" | "approvalKind" | "approvalRevision" | "input">;
+
+/**
+ * Whether the request pending now is the one a card drew (#5560). The host
+ * can raise another request under the same id (a new revision, another tool
+ * or kind, other input), and a press on the card drawn for the old one must
+ * not answer it. A request raised again with the same content is the same
+ * request, however its input's fields are ordered (`sameJsonValue`).
+ */
+export function sameApprovalRequest(current: ApprovalRequest, drawn: ApprovalRequest): boolean {
+  return current.name === drawn.name
+    && current.approvalKind === drawn.approvalKind
+    && current.approvalRevision === drawn.approvalRevision
+    && sameJsonValue(current.input, drawn.input);
+}
+
+/**
+ * The request a card drew, as it stands when the press is sent (#5560): read
+ * from the store, never from the render's copy. It is null, and the press
+ * sends nothing, when the request is no longer waiting on a decision, when its
+ * answer is already on its way, or when the host made it another request
+ * (`sameApprovalRequest`). The chat's reply path (`replyToToolApproval`) and
+ * the Actions pane (`decideApproval`, packages/ui-react/src/components/activity/activity-page.tsx)
+ * both answer through it.
+ */
+export function currentApproval(state: Pick<ChatState, "buffers" | "draft">, key: string | null, drawn: ToolCall): ToolCall | null {
+  const tool = pendingApprovals(state).find(pending => pending.key === key && pending.tool.id === drawn.id)?.tool;
+  return tool && !tool.approvalSending && sameApprovalRequest(tool, drawn) ? tool : null;
+}
+
+/**
+ * A card's reply, sent only to the request the card drew (`drawn`) and only
+ * while it is still the one pending (`currentApproval`).
+ */
 export function replyToToolApproval(root: BrainUiRoot, sessionId: string | null,
-  send: (message: ClientMessage) => boolean, toolUseId: string, approved: boolean, always?: boolean, choice?: GoogleReadChoice | boolean) {
+  send: (message: ClientMessage) => boolean, drawn: ToolCall, approved: boolean, always?: boolean, choice?: GoogleReadChoice | boolean) {
   const chat = root.stores.chat.getState();
-  const buffer = sessionId === null ? chat.draft : chat.buffers[sessionId];
-  const pending = buffer?.messages.flatMap(message => message.toolCalls).find(tool => tool.id === toolUseId);
-  if (!pending || !awaitsDecision(pending)) return false;
+  const pending = currentApproval(chat, sessionId, drawn);
+  if (!pending) return false;
+  const toolUseId = pending.id;
   const google = typeof choice === "object" ? choice : undefined;
   const forSession = typeof choice === "boolean" ? choice : undefined;
   const mail = pending.approvalKind === "google" ? GOOGLE_MAIL_APPROVAL_SCHEMA.safeParse(pending.input) : null;
@@ -78,20 +142,30 @@ export function replyToToolApproval(root: BrainUiRoot, sessionId: string | null,
   return sent;
 }
 
+/** A network approval as a request (`sameApprovalRequest`): its tool, the host's revision and its input. */
+function networkRequest(item: Pick<PendingNetworkApproval, "toolName" | "revision" | "input">): ApprovalRequest {
+  return { name: item.toolName, approvalRevision: item.revision, input: item.input };
+}
+
 /**
  * Host-owned network approval reply (#4967, #3595): echoes `revision` and
  * optional `networkScope`, marks the card `"sending"` (never optimistically
  * `"approved"`), and settles only when `tool_resolution` arrives from the host.
+ * Like a card's reply (#5560), it answers only the request the card drew
+ * (`drawn`), as the store holds it now: nothing is sent once that request is
+ * gone, read-only, already sending its answer, or another request.
  */
 export function replyToNetworkApproval(
   root: BrainUiRoot,
   sessionId: string | null,
   send: (message: ClientMessage) => boolean,
-  item: Pick<PendingNetworkApproval, "toolUseId" | "turnId" | "revision" | "network" | "sending" | "readOnly">,
+  drawn: Pick<PendingNetworkApproval, "toolUseId" | "toolName" | "revision" | "input">,
   decision: { approved: true; scope?: NetworkApprovalScope } | { approved: false; message?: string }
 ): boolean {
-  if (item.sending || item.readOnly) return false;
   const chat = root.stores.chat.getState();
+  const buffer = sessionId === null ? chat.draft : chat.buffers[sessionId];
+  const item = buffer?.networkApprovals?.find(pending => pending.toolUseId === drawn.toolUseId);
+  if (!item || item.sending || item.readOnly || !sameApprovalRequest(networkRequest(item), networkRequest(drawn))) return false;
   const advertised = item.network?.scopes;
   let scope: NetworkApprovalScope | undefined;
   if (decision.approved && decision.scope !== undefined) {

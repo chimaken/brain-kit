@@ -610,6 +610,7 @@ export "./internal" (./src/internal.ts)
   TranscriptReadingScope
   TranscriptSymbols
   canvas
+  guardApprovalActivation
   mapViewBounds
   printThemeCss
   watchCloseRequests

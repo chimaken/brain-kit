@@ -475,12 +475,17 @@ describe("network approval stack (#4967, #3595)", () => {
         expect(openRestoredCards(root2.stores.chat.getState().buffers["pylos"])).toEqual([]);
 
         const sent2: ClientMessage[] = [];
+        // A pending request the host raised with no network metadata: it advertised no scope.
+        chat2.requestToolApproval("pylos", "net-no-meta", "Network", { host: "pylos.example", port: 443 }, "Allow pylos.example?", "command", false, "turn-9",
+          undefined, { origin: "https://pylos.example:443", revision: "rev-0" });
+        const noMeta = root2.stores.chat.getState().buffers["pylos"]!.networkApprovals!.find((item) => item.toolUseId === "net-no-meta")!;
+        expect([noMeta.readOnly, noMeta.network], "NO_META_PENDING_WITHOUT_OFFER").toEqual([undefined, undefined]);
         expect(
           replyToNetworkApproval(
             root2,
             "pylos",
             (m) => { sent2.push(m); return true; },
-            { toolUseId: "net-no-meta", revision: "rev-0", network: undefined },
+            noMeta,
             { approved: true, scope: "session" }
           ),
           "UNADVERTISED_WITHOUT_METADATA_REFUSED"
@@ -737,6 +742,84 @@ describe("network approval stack (#4967, #3595)", () => {
         root.stores.chat.getState().networkGrants["ithaca"]?.map((g) => g.grantId),
         "FAILED_REVOKE_LEAVES_GRANT_INTACT"
       ).toEqual(["g-2"]);
+    } finally {
+      root.dispose();
+    }
+  });
+});
+
+describe("the chat's network cards answer only the request they drew (#5560)", () => {
+  /** The open chat with one pending network request for ithaca.example, drawn in its stack. */
+  function stacked() {
+    const root = createBrainUiRoot({ storage: null });
+    const sent: ClientMessage[] = [];
+    const chat = root.stores.chat.getState();
+    chat.setActiveSession("ithaca");
+    chat.startAssistantMessage("ithaca", "turn-1");
+    const raise = (revision: string, input: Record<string, unknown> = { host: "ithaca.example", port: 443, method: "GET", protocol: "https:" }) =>
+      root.stores.chat.getState().requestToolApproval("ithaca", "net-1", "Network", input, "Allow ithaca.example?", "command", false, "turn-1", undefined,
+        { origin: "https://ithaca.example:443", revision, network: offer("ithaca.example") });
+    raise("rev-1");
+    const view = render(
+      <BrainUiProvider root={root}>
+        <ChatApprovalStack send={(msg) => { sent.push(msg); return true; }} armingMs={0} />
+      </BrainUiProvider>
+    );
+    const button = (name: string) => view.getAllByRole("button").find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").startsWith(name))!;
+    return { root, sent, view, raise, button };
+  }
+
+  test("an Allow once that lands after the host raised the request again sends nothing, and the redrawn card answers the new revision", () => {
+    const { root, sent, raise, button } = stacked();
+    try {
+      const allowOnce = button("Allow once");
+      act(() => { raise("rev-2"); allowOnce.click(); });
+      expect(sent, "NETWORK_STACK_STALE_ALLOW_SENDS_NOTHING").toEqual([]);
+      act(() => { button("Allow once").click(); });
+      expect(sent, "NETWORK_STACK_REDRAWN_ANSWERS_NEW_REVISION").toEqual([
+        { type: "tool_approval", toolUseId: "net-1", turnId: "turn-1", revision: "rev-2", networkScope: "once", channel: "card" },
+      ]);
+    } finally {
+      root.dispose();
+    }
+  });
+
+  test("a Deny that lands after the host replaced the request denies nothing", () => {
+    const { root, sent, raise, button } = stacked();
+    try {
+      const deny = button("Deny");
+      act(() => { raise("rev-2", { host: "ithaca.example", port: 443, method: "POST", protocol: "https:" }); deny.click(); });
+      expect(sent, "NETWORK_STACK_STALE_DENIAL_DENIES_NOTHING").toEqual([]);
+    } finally {
+      root.dispose();
+    }
+  });
+
+  test("a second press before the card redraws as Sending sends nothing more", () => {
+    const { root, sent, button } = stacked();
+    try {
+      const allowOnce = button("Allow once");
+      act(() => { allowOnce.click(); allowOnce.click(); });
+      expect(sent, "NETWORK_STACK_DUPLICATE_SENDS_ONCE").toEqual([
+        { type: "tool_approval", toolUseId: "net-1", turnId: "turn-1", revision: "rev-1", networkScope: "once", channel: "card" },
+      ]);
+    } finally {
+      root.dispose();
+    }
+  });
+
+  test("Enter held down, or pressed inside a composition, on a network card answers nothing; a fresh Enter answers once", () => {
+    const { root, sent, button } = stacked();
+    try {
+      const allowOnce = button("Allow once");
+      act(() => allowOnce.focus());
+      fireEvent.keyDown(allowOnce, { key: "Enter", repeat: true });
+      fireEvent.keyDown(allowOnce, { key: "Enter", isComposing: true });
+      expect(sent, "NETWORK_STACK_HELD_OR_COMPOSING_ENTER_NOTHING").toEqual([]);
+      fireEvent.keyDown(allowOnce, { key: "Enter" });
+      expect(sent, "NETWORK_STACK_FRESH_ENTER_ONCE").toEqual([
+        { type: "tool_approval", toolUseId: "net-1", turnId: "turn-1", revision: "rev-1", networkScope: "once", channel: "card" },
+      ]);
     } finally {
       root.dispose();
     }

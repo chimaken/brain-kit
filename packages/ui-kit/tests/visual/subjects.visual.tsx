@@ -720,6 +720,9 @@ const GOOGLE_READ: [story: unknown, name: string, width: 320 | 760 | 1280, heigh
   [gUnreadable.PendingNarrow, "google-unreadable-phone", 320, 480],
   [gUnreadable.DenyKeyPrinted, "google-unreadable-key", 760, 360],
   [gUnreadable.RestoredNarrow, "google-unreadable-restored-phone", 320, 480],
+  // A raw input taller than the card allows scrolls down inside it (#5560).
+  [gUnreadable.TallRawInput, "google-unreadable-tall", 760, 520],
+  [gUnreadable.TallRawInputNarrow, "google-unreadable-tall-phone", 320, 600],
   // A request that names itself a read but does not read as one (#5483): the same card and words.
   [gUnreadable.SelfNamedRead, "google-unreadable-read", 760, 480],
   [gUnreadable.SelfNamedReadNarrow, "google-unreadable-read-phone", 320, 640],

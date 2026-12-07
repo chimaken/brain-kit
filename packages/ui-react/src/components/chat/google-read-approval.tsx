@@ -5,11 +5,11 @@ import { awaitsDecision, type ToolCall } from "../../stores/chat-store.js";
 import { useUIStore } from "../../stores/ui-store.js";
 import { useFinePointer } from "../../hooks/use-fine-pointer.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
+import { useRefusedPressFocus } from "../../lib/refused-press-focus.js";
 import type { GoogleReadChoice } from "../../lib/tool-approval.js";
 import { useActiveChatTainted } from "./chat-policy.js";
 import { gmailDate } from "./renderers/gmail-mapping.js";
-import { GENERIC_RENDERER } from "./renderers/generic.js";
-import { getToolLabel } from "./tool-views.js";
+import { getToolLabel, PlainInputView } from "./tool-views.js";
 
 /**
  * The mail the host named for a thread or message read (#5268), in the kit's
@@ -33,8 +33,11 @@ export function isGoogleReadRequest(input: unknown): boolean {
     || (typeof input === "object" && input !== null && (input as { request?: unknown }).request === "read");
 }
 
-/** A card's answer callback: the ordinary three arguments, and a Google read card's choice. `false` means nothing was sent. */
-export type ApprovalHandler = (toolUseId: string, approved: boolean, always?: boolean, google?: GoogleReadChoice | boolean) => unknown;
+/**
+ * A card's answer callback: the request the card drew, the ordinary answer, and a Google read card's
+ * choice. `false` means nothing was sent. The reply path answers only that request (#5560).
+ */
+export type ApprovalHandler = (drawn: ToolCall, approved: boolean, always?: boolean, google?: GoogleReadChoice | boolean) => unknown;
 
 /**
  * Google's approval of a read, in the transcript (#5208, #4207): the kit
@@ -47,6 +50,7 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
   const keys = useUIStore(s => s.singleKeyShortcuts);
   const printKeys = useFinePointer() && keys;
   const card = useRef<HTMLDivElement>(null);
+  const keepFocus = useRefusedPressFocus(card);
   const decision = useRef({ id: toolCall.id, revision: toolCall.approvalRevision, sent: false });
   if (decision.current.id !== toolCall.id || decision.current.revision !== toolCall.approvalRevision) {
     decision.current = { id: toolCall.id, revision: toolCall.approvalRevision, sent: false };
@@ -59,9 +63,10 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
     decision.current.sent = true;
     const focused = document.activeElement;
     if (card.current) focusAfterDecision(card.current, "[data-approval-card]", "textarea[data-composer]");
-    if (onApproval(toolCall.id, approved, undefined, google) === false) {
+    if (onApproval(toolCall, approved, undefined, google) === false) {
       decision.current.sent = false;
       if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
+      keepFocus();
     }
   }
 
@@ -69,23 +74,22 @@ export function GoogleReadApproval({ toolCall, onApproval }: { toolCall: ToolCal
     // The host checks the payload before it raises the card, so this is a
     // client that cannot read it (#5483). It draws the kit's card for a Google
     // approval this app cannot read, as a request that does not name itself a
-    // read gets (`ToolPermissionCard`): the raw input, Don't allow with its
-    // printed key, and the restored chip. Its words claim no sender and no
-    // cause, and nothing on it allows: `replyToToolApproval` refuses any
-    // approval of it, and Don't allow sends one plain denial.
+    // read gets (`ToolPermissionCard`): the raw input as plain text (#5560),
+    // Don't allow with its printed key, and the restored chip. Its words claim
+    // no sender and no cause, and nothing on it allows: `replyToToolApproval`
+    // refuses any approval of it, and Don't allow sends one plain denial.
     if (!pending) return null;
     const deny = googleApprovalKeys("irreversible").deny;
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
       if (!keys || singleKey(event) !== deny) return;
       event.preventDefault(); send(false);
     };
-    const RawInput = GENERIC_RENDERER.Input;
     return (
       <div ref={card} data-approval-card data-tool-use-id={toolCall.id} role="group" aria-label={`Approval: ${getToolLabel(toolCall.name)}`} tabIndex={0} onKeyDown={onKeyDown}
         className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary/50" style={{ overflowWrap: "anywhere" }}>
         <GoogleUnreadableApprovalCard restored={toolCall.restored} {...(printKeys ? { shortcuts: { deny } } : {})}
           onDeny={onApproval ? () => send(false) : undefined}>
-          {RawInput ? <RawInput tool={toolCall} /> : null}
+          <PlainInputView input={toolCall.input} />
         </GoogleUnreadableApprovalCard>
       </div>
     );

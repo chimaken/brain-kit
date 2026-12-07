@@ -7,9 +7,10 @@ import { awaitsDecision, offersAlwaysAllow, useChatStore, type ToolCall } from "
 import { useUIStore } from "../../stores/ui-store.js";
 import { useFinePointer } from "../../hooks/use-fine-pointer.js";
 import { focusAfterDecision, singleKey } from "../../lib/single-key.js";
+import { useRefusedPressFocus } from "../../lib/refused-press-focus.js";
 import { GENERIC_RENDERER, registerBuiltinRenderers } from "./renderers/index.js";
 import type { ToolRenderer } from "@schlessera/brain-ui-sdk/client";
-import { effectOf, getToolLabel } from "./tool-views.js";
+import { effectOf, getToolLabel, PlainInputView } from "./tool-views.js";
 import { riskHints } from "./risk-hints.js";
 import { APIFY_APPROVAL_TOOLS, apifyApprovalTarget } from "./renderers/apify-tools.js";
 import { githubApproval } from "./renderers/github-tools.js";
@@ -27,6 +28,7 @@ export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: 
   const keys = useUIStore(s => s.singleKeyShortcuts);
   const printKeys = useFinePointer() && keys;
   const card = useRef<HTMLDivElement>(null);
+  const keepFocus = useRefusedPressFocus(card);
   const decision = useRef({ id: toolCall.id, revision: toolCall.approvalRevision, sent: false });
   if (decision.current.id !== toolCall.id || decision.current.revision !== toolCall.approvalRevision) {
     decision.current = { id: toolCall.id, revision: toolCall.approvalRevision, sent: false };
@@ -41,7 +43,7 @@ export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: 
   // A Google request that fails the parse has an unknown effect: no single-key allow.
   const boundKeys = toolCall.approvalKind === "google" ? googleApprovalKeys(google?.effect ?? "irreversible") : { allow: "a", deny: "d" };
   const label = typeof renderer.label === "function" ? renderer.label(toolCall) : renderer.label ?? getToolLabel(toolCall.name);
-  const Input = toolCall.approvalKind === "google" && !google ? GENERIC_RENDERER.Input : renderer.Input;
+  const Input = renderer.Input;
   const input = toolCall.input ?? {};
   // An Apify card names its Actor or query; its review renders below, never as one JSON line (#3163).
   const apifyRun = toolCall.name === APIFY_APPROVAL_TOOLS.run;
@@ -55,10 +57,12 @@ export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: 
     decision.current.sent = true;
     const focused = document.activeElement;
     if (card.current) focusAfterDecision(card.current, "[data-approval-card]", "textarea[data-composer]");
-    const accepted = forSession === undefined ? onApproval(toolCall.id, approved, always) : onApproval(toolCall.id, approved, always, forSession);
+    // The answer names the request this card drew: the reply path sends nothing once the host made it another (#5560).
+    const accepted = forSession === undefined ? onApproval(toolCall, approved, always) : onApproval(toolCall, approved, always, forSession);
     if (accepted === false) {
       decision.current.sent = false;
       if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
+      keepFocus();
     }
   }
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -74,10 +78,10 @@ export function ToolPermissionCard({ toolCall, onApproval, backendId, renderer: 
       {...(onApproval && google.effect === "reversible" && (google.tainted ? google.offers.allow_for_session : google.offers.allow_always)
         ? { onStanding: () => google.tainted ? decide(true, undefined, true) : decide(true, true) } : {})} />
       // A Google request this client reads as neither a read nor a mail write can only be refused (#5471).
-      // The host refuses any approval of it, so the kit card draws no allow.
+      // The host refuses any approval of it, so the kit card draws no allow. Its raw input is plain text (#5560).
       : toolCall.approvalKind === "google" ? <GoogleUnreadableApprovalCard restored={toolCall.restored}
         {...(printKeys ? { shortcuts: { deny: boundKeys.deny } } : {})} onDeny={onApproval ? () => decide(false) : undefined}>
-        {Input ? <Input tool={toolCall} /> : null}
+        <PlainInputView input={toolCall.input} />
       </GoogleUnreadableApprovalCard> : <ApprovalCard tool={toolCall.name} target={target} toolIcon="approval"
       badge={`Approval needed${apifyRun ? " · paid run" : ""}${toolCall.restored ? " · restored" : ""}`}
       {...(apifyApprovalTarget(toolCall) !== null ? { allowLabel: "Allow once" } : {})}

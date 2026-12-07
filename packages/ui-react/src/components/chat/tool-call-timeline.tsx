@@ -17,7 +17,7 @@ import { awaitsDecision, useChatStore, type ToolCall } from "../../stores/chat-s
 import { restoredApprovalWord } from "../../lib/restored-approvals.js";
 import { cn } from "../../lib/utils.js";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { ClampedPre, getToolLabel, getTouchedFile, formatTokenCount } from "./tool-views.js";
+import { ClampedPre, getToolLabel, getTouchedFile, formatTokenCount, PlainInputView } from "./tool-views.js";
 import { formatDuration } from "../../lib/duration.js";
 import { fallbackRenderer, registerBuiltinRenderers, GENERIC_RENDERER } from "./renderers/index.js";
 import type { ToolRenderer, ToolRendererRegistry } from "@schlessera/brain-ui-sdk/client";
@@ -252,6 +252,17 @@ const ToolCallEntry = memo(function ToolCallEntry(props: EntryProps) {
 });
 
 /** A resolution inside the error fallback, where a throwing predicate must not escape. */
+/**
+ * A call of a Google tool (#5560): raised for a Google approval, or named as
+ * one, which is how a row restored from history still says so. Its input can
+ * carry words taken from mail, and this app may not read its shape at all, so
+ * it is drawn as plain text (`PlainInputView`), never read for file paths.
+ */
+function googleRow(toolCall: ToolCall): boolean {
+  const bare = toolCall.name.startsWith("mcp__") ? toolCall.name.split("__").at(-1)! : toolCall.name;
+  return toolCall.approvalKind === "google" || bare.startsWith("brain_google_");
+}
+
 function resolveQuietly(renderers: ToolRendererRegistry, toolCall: ToolCall, backendId: string): ToolRenderer | null {
   try { return renderers.resolve(toolCall, backendId); } catch { return null; }
 }
@@ -441,8 +452,9 @@ function ToolCallEntryView({
                 !isPending && "rounded-lg p-3 border border-border-subtle bg-surface"
               )}
             >
-              {/* Tool input */}
-              {!isPending && Input && <Input tool={toolCall} />}
+              {/* Tool input. A Google row's is raw input nothing on this side vouches for, so once it
+                  settles it stays plain text, as its approval card drew it (#5560). */}
+              {!isPending && Input && (googleRow(toolCall) ? <PlainInputView input={toolCall.input} /> : <Input tool={toolCall} />)}
 
               {isPending && <ToolPermissionCard toolCall={toolCall} backendId={backendId} onApproval={onApproval} renderer={fallback ? GENERIC_RENDERER : undefined} />}
 
