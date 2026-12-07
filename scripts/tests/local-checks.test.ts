@@ -149,10 +149,17 @@ test("focused and full local CLI refuse setup before downstream proof while plan
   // helpers. Planning must inspect this tiny Git root, never the worker checkout.
   cpSync(join(owner, "scripts/check-pr.ts"), entry);
   expect(readFileSync(entry)).toEqual(readFileSync(join(owner, "scripts/check-pr.ts")));
-  for (const helper of ["ci-plan", "ci-runner", "check-packages", "check-receipt", "ci-disk", "test-shards", "test", "unit-workers", "lib/git"]) {
+  for (const helper of ["ci-plan", "ci-runner", "check-packages", "check-receipt", "test-shards", "test", "unit-workers", "lib/git"]) {
     writeFileSync(join(dir, `scripts/${helper}.ts`), `export * from ${JSON.stringify(join(owner, `scripts/${helper}.ts`))};\n`);
   }
   writeFileSync(join(dir, "scripts/host-admission.mjs"), `export * from ${JSON.stringify(join(owner, "scripts/host-admission.mjs"))};\n`);
+  // TMPDIR's reading is fixed, so the host's own per-user quota (#4017) never changes what the entry does.
+  const realDisk = JSON.stringify(join(owner, "scripts/ci-disk.ts"));
+  const diskReading = (usedBytes?: number) => writeFileSync(join(dir, "scripts/ci-disk.ts"),
+    `export * from ${realDisk};\nimport { readDisk as read } from ${realDisk};\n`
+    + "export const readDisk = () => read(\"/tmp\", () => ({ blocks: 4006475, bsize: 4096, bavail: 801295"
+    + (usedBytes === undefined ? "" : `, quota: { limitBytes: 13128417280, usedBytes: ${usedBytes} }`) + " }));\n");
+  diskReading();
   writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, workspaces: ["packages/*"] }));
   writeFileSync(join(dir, "packages/ithaca/package.json"), JSON.stringify({ name: "@odysseus/ithaca" }));
   mkdirSync(join(dir, "tests"));
@@ -241,10 +248,7 @@ test("focused and full local CLI refuse setup before downstream proof while plan
   expect(error).toContain("usage: bun run check:pr");
   expect(error).toContain("[--import-graph]");
   // #4017: the entry reads TMPDIR's quota before the sandbox probe; an exhausted one refuses every check.
-  const realDisk = JSON.stringify(join(owner, "scripts/ci-disk.ts"));
-  writeFileSync(join(dir, "scripts/ci-disk.ts"), `export * from ${realDisk};\nimport { readDisk as read } from ${realDisk};\n`
-    + "export const readDisk = () => read(\"/tmp\", () => ({ blocks: 4006475, bsize: 4096, bavail: 801295,"
-    + " quota: { limitBytes: 13128417280, usedBytes: 13128417280 } }));\n");
+  diskReading(13128417280);
   const quotaTrace = join(dir, "tmp", "quota.jsonl");
   const exhausted = Bun.spawn([process.execPath, "--preload", preload, entry, "--base", base],
     { cwd: dir, env: { ...process.env, LOCAL_CLI_TRACE: quotaTrace }, stdout: "pipe", stderr: "pipe" });

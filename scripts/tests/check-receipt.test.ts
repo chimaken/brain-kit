@@ -93,6 +93,10 @@ test("check:pr CLI writes a receipt recording a forced timeout and prints the PR
   cpSync(join(owner, "scripts/check-pr.ts"), entry);
   for (const helper of ["ci-plan", "ci-runner", "check-packages", "check-receipt", "test-shards", "test", "unit-workers", "lib/git"]) writeFileSync(join(dir, `scripts/${helper}.ts`), `export * from ${JSON.stringify(join(owner, `scripts/${helper}.ts`))};\n`);
   writeFileSync(join(dir, "scripts/host-admission.mjs"), `export * from ${JSON.stringify(join(owner, "scripts/host-admission.mjs"))};\n`);
+  // A fixed TMPDIR reading without a quota, so the host's own per-user quota (#4017) cannot refuse this run.
+  const realDisk = JSON.stringify(join(owner, "scripts/ci-disk.ts"));
+  writeFileSync(join(dir, "scripts/ci-disk.ts"), `export * from ${realDisk};\nimport { readDisk as read } from ${realDisk};\n`
+    + "export const readDisk = () => read(\"/tmp\", () => ({ blocks: 4006475, bsize: 4096, bavail: 801295 }));\n");
   writeFileSync(join(dir, "package.json"), JSON.stringify({ private: true, workspaces: ["packages/*"] }));
   writeFileSync(join(dir, "packages/ithaca/package.json"), JSON.stringify({ name: "@odysseus/ithaca" }));
   writeFileSync(join(dir, ".gitignore"), "tmp/\n");
