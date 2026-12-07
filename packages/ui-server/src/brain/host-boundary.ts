@@ -72,13 +72,17 @@ import {
   type ProviderRelayReceipt,
   kernelRealpath,
   privateStateRefusalOf,
+  registerWorkerPrivateHomes,
   registerWorkerPrivateState,
   walkForAdmission,
+  type WorkerHomeSetting,
   type WorkerPrivateStateEvent,
   type WorkerPrivateStateProvider,
 } from "@schlessera/brain-host-runtime/internal";
 import {
   createKeyedLock,
+  EXEC_KILLER_ENV,
+  EXEC_WRAPPER_ENV,
   type KeyedLock,
   killWrapped,
   wrapCommand,
@@ -364,10 +368,9 @@ const real = (path: string) => {
  * (`runtimeMaskOverlays`, `packages/host-runtime/src/server/worker-launcher.ts`),
  * so a read path that is a home, or lies inside one, puts the home's token
  * file in view. The path is resolved as the launcher resolves what it binds:
- * Bun's realpathSync, which collapses `link/..` lexically. The agent backend
- * registry asks it of the exec helpers every agent worker binds (#5540).
+ * Bun's realpathSync, which collapses `link/..` lexically.
  */
-export function googleHomeRead(
+function googleHomeRead(
   path: string,
   homes: readonly GoogleMaskedHome[],
 ): GoogleMaskedHome | undefined {
@@ -378,6 +381,33 @@ export function googleHomeRead(
     return undefined; // Missing: the launcher binds nothing for it either.
   }
   return homes.find((home) => within(home.path, bound));
+}
+
+/**
+ * The masked Google home a host-placed directory is, lies inside or holds,
+ * judged against each home's place as boot masked it (#5540): the directory
+ * as it resolves now and as its place is named. A missing directory is no
+ * clearance: one the host creates at a masked home's place is that home to
+ * every later check, and the boot masks do not move until the server
+ * restarts. `path` is the host's own canonical name for the place
+ * (`syncMirrorPath` resolves its directory).
+ */
+function googleHomePlacement(
+  path: string,
+  homes: readonly GoogleMaskedHome[],
+): { home: GoogleMaskedHome; holds: boolean } | undefined {
+  const names = new Set<string>([resolve(path)]);
+  try {
+    names.add(realpathSync(path));
+  } catch {
+    /* Missing: judged by its place alone. */
+  }
+  for (const home of homes)
+    for (const name of names) {
+      if (within(home.path, name)) return { home, holds: false };
+      if (within(name, home.path)) return { home, holds: true };
+    }
+  return undefined;
 }
 
 /** A verdict for one preparation only; never retained across turns. */
@@ -511,6 +541,12 @@ export interface HostBoundaryOptions {
    * mirror) is one of them, or lies inside one, is refused.
    */
   googleHomes?: readonly GoogleMaskedHome[];
+  /**
+   * Operator settings besides the exec helpers whose paths a worker may bind
+   * (`CLAUDE_CODE_PATH`, `PI_CODING_AGENT_DIR`), so the launcher's refusal of
+   * a bind that would show a Google home names the setting (#5540).
+   */
+  boundSettings?: readonly WorkerHomeSetting[];
   /** The writer gate, once the database is open. */
   gate?: () => WriterGate | null;
   /** Whether a governed turn has ever started on this brain: the durable record in the UI database. */
@@ -802,21 +838,40 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
   ];
   const serverMaskPaths = options.serverMaskPaths ?? [];
   const googleHomes = options.googleHomes ?? [];
+  // Every launch for this brain, whichever backend, registry or envelope asks
+  // for it, is checked against the named homes: the launcher refuses a bind
+  // that would show one, naming the setting and the home (#5540;
+  // `assertNoPrivateHomeBind`, `packages/host-runtime/src/server/worker-private-homes.ts`).
+  const disposePrivateHomes = googleHomes.length
+    ? registerWorkerPrivateHomes(brain, {
+        homes: googleHomes,
+        settings: [
+          ...(exec.wrapper ? [{ setting: EXEC_WRAPPER_ENV, path: exec.wrapper }] : []),
+          ...(exec.killer ? [{ setting: EXEC_KILLER_ENV, path: exec.killer }] : []),
+          ...(options.boundSettings ?? []),
+        ],
+      })
+    : () => {};
   /**
    * This brain's sync mirror, for a sync run about to bind it (#5540). A sync
    * binds the mirror read-only, and its `objects` and `refs` writable, after
    * `command` has checked the operator's read paths (`runMirrorSync`,
-   * `packages/ui-server/src/brain/sync-mirror.ts`). The mirror lies in the UI
+   * `packages/ui-server/src/brain/sync-mirror.ts`), and its Git transport
+   * binds it writable in a view that masks nothing. The mirror lies in the UI
    * database's directory, where a masked Google home may lie too; a mirror
-   * that is one, or lies inside one, refuses this sync run before it binds
-   * anything, checked as it resolves now. The mirror stays where it is.
+   * that is one, lies inside one or holds one refuses this sync run before it
+   * binds or creates anything. It is judged by where it is placed against the
+   * homes as boot masked them (`googleHomePlacement`), not only by what is
+   * there now: a home moved away leaves its masked place, and a sync that
+   * recreated the mirror there would only be refused again by the next run.
+   * The mirror stays where it is.
    */
   const syncMirror = (): string => {
     mirror ??= syncMirrorPath(brain, options.dbPath);
-    const home = googleHomeRead(mirror, googleHomes);
-    if (home)
+    const placed = googleHomePlacement(mirror, googleHomes);
+    if (placed)
       throw new Error(
-        `The host sync mirror, which the host keeps in the UI database's directory (DB_PATH), is ${home.name}, or a path inside it: ` +
+        `The host sync mirror, which the host keeps in the UI database's directory (DB_PATH), ${placed.holds ? "holds" : "is"} ${placed.home.name}${placed.holds ? "" : ", or a path inside it"}: ` +
           "a sync worker would see its token file, so nothing ran. Keep every Google home out of the UI database's directory.",
       );
     return mirror;
@@ -1147,7 +1202,10 @@ export function createHostBoundary(options: HostBoundaryOptions): HostBoundary {
       }),
     },
     isolated,
-    disposePrivateState,
+    disposePrivateState: () => {
+      disposePrivateState();
+      disposePrivateHomes();
+    },
     privateStateStatus: () => ({
       ...boundaryStatus(),
       ...(probeRefusal && !passedMaintenanceProbes.has(maintenanceKey)

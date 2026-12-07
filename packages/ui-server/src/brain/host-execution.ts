@@ -103,6 +103,8 @@ export function createHostExecution(options: {
   serverMaskPaths?: readonly string[];
   /** The Google homes boot masks, named: no launch's operator-configured read path may be one (#5350). */
   googleHomes?: import("./host-boundary.js").HostBoundaryOptions["googleHomes"];
+  /** Operator settings besides the exec helpers whose paths a worker may bind, named in a refusal (#5540). */
+  boundSettings?: import("./host-boundary.js").HostBoundaryOptions["boundSettings"];
   /** The CLI provider relay for credentialed maintenance (#1673); only with `nativeManager`. */
   providerRelay?: import("./host-boundary.js").HostBoundaryOptions["providerRelay"];
   maintenanceTemp?: WorkerStateLimits;
@@ -147,6 +149,7 @@ export function createHostExecution(options: {
     ...(options.nativeMaskPaths ? { nativeMaskPaths: options.nativeMaskPaths } : {}),
     ...(options.serverMaskPaths ? { serverMaskPaths: options.serverMaskPaths } : {}),
     ...(options.googleHomes ? { googleHomes: options.googleHomes } : {}),
+    ...(options.boundSettings ? { boundSettings: options.boundSettings } : {}),
     ...(options.maintenanceTemp ? { maintenanceTemp: options.maintenanceTemp } : {}),
     ...(options.exec ? { exec: options.exec } : {}),
     ...(options.home ? { home: options.home } : {}),

@@ -14,13 +14,11 @@ import type {
   BackendSettingsReaders,
   ResolvedBackendModule,
 } from "@schlessera/brain-ui-sdk/server";
-import { assertVersionRequirements, validateVersionMinimum, BackendProfileConfigError, BackendRequestError, EXEC_KILLER_ENV, EXEC_WRAPPER_ENV } from "@schlessera/brain-ui-sdk/server";
-import type { BackendRuntimeReport, ExecWrapperConfig } from "@schlessera/brain-ui-sdk/server";
+import { assertVersionRequirements, validateVersionMinimum, BackendProfileConfigError } from "@schlessera/brain-ui-sdk/server";
+import type { BackendRuntimeReport } from "@schlessera/brain-ui-sdk/server";
 import { createRequire } from "module";
 
-import { googleHomeRead } from "../brain/host-boundary.js";
-import { ambientExecConfig, type AgentConfig } from "../config/env.js";
-import type { GoogleMaskedHome } from "../google/home.js";
+import type { AgentConfig } from "../config/env.js";
 
 export type { BackendLogFn } from "@schlessera/brain-ui-sdk/server";
 export type ModelDiscoverySource = BackendModelSource;
@@ -52,11 +50,6 @@ export interface BackendRegistryOptions {
   agent: AgentConfig;
   /** Backends refused by startup validation; never constructed or routed to. */
   unavailableBackends?: readonly BackendBootFailure[];
-  /**
-   * The Google homes boot masks, named (#5540). A turn whose exec wrapper or
-   * killer (`exec`) is one of them, or lies inside one, is refused.
-   */
-  googleHomes?: readonly GoogleMaskedHome[];
   getHiddenModelIds?: () => string[];
   getDefaultModelId?: () => string | null;
   getCustomOpenRouterModels?: () => string[];
@@ -502,44 +495,6 @@ function settingsFor(
   };
 }
 
-/**
- * A backend whose every turn first checks the exec helpers the host handed it
- * (#5540). An agent worker binds the operator's exec wrapper, and the pi
- * worker its killer too, read-only into its view (`workerExecHelpers`,
- * `packages/host-runtime/src/server/worker-exec-helpers.ts`), and the
- * launcher lays again only the masks strictly inside a read path
- * (`runtimeMaskOverlays`, `packages/host-runtime/src/server/worker-launcher.ts`):
- * a helper that is a masked Google home, or lies inside one, would put the
- * home in that worker's view. The host hands every backend the same exec
- * configuration here, so one check covers each backend's launches and no
- * backend needs the homes. Checked at every turn, as the helper resolves
- * then (`googleHomeRead`, `packages/ui-server/src/brain/host-boundary.ts`):
- * only that turn refuses, naming the setting and the home, never a path, and
- * nothing is kept, so the next turn runs once the helper resolves outside
- * every home.
- */
-function refuseGoogleHomeExecHelpers(backend: AgentBackend, exec: ExecWrapperConfig, homes: readonly GoogleMaskedHome[]): AgentBackend {
-  const helpers: [setting: string, path: string][] = [];
-  if (exec.wrapper) helpers.push([EXEC_WRAPPER_ENV, exec.wrapper]);
-  if (exec.killer) helpers.push([EXEC_KILLER_ENV, exec.killer]);
-  if (!helpers.length) return backend;
-  const startTurn = backend.startTurn.bind(backend);
-  return {
-    ...backend,
-    async startTurn(req) {
-      for (const [setting, path] of helpers) {
-        const home = googleHomeRead(path, homes);
-        if (home)
-          throw new BackendRequestError(
-            `${setting} is ${home.name}, or a path inside it: an agent worker would see the home, so this turn did not start. ` +
-              `Point ${setting} at a program outside every Google home.`
-          );
-      }
-      return startTurn(req);
-    },
-  };
-}
-
 export function createBackendRegistry(options: BackendRegistryOptions): BackendRegistry {
   const { brainPath, agent } = options;
   const versionRequirements = validateBackendVersionRequirements(agent, options.versionRequirements);
@@ -603,12 +558,8 @@ export function createBackendRegistry(options: BackendRegistryOptions): BackendR
           `Backend descriptor "${descriptor.id}" built backend "${resolution.value.backend.id}".`
         );
       }
-      // The exec helpers are checked where the host hands them over (#5540).
-      const backend = options.googleHomes?.length
-        ? refuseGoogleHomeExecHelpers(resolution.value.backend, options.exec ?? ambientExecConfig(), options.googleHomes)
-        : resolution.value.backend;
-      resolved.set(descriptor.id, { ...resolution.value, backend });
-      backends.push(backend);
+      resolved.set(descriptor.id, resolution.value);
+      backends.push(resolution.value.backend);
       modelSource ??= source;
     }
     return buildSnapshot(backends, primary, resolved, modelSource);
