@@ -1342,6 +1342,9 @@ export function createPermissionWiring(
         : toolAdmissionSafety(req.bridge, opts.toolUseID, toolName);
       let before = shown ? cached.snapshot : safety?.read();
       if (shown) {
+        // Only pending sibling recordings awaited here may settle under O2; an
+        // occurrence that already committed before canUseTool began is an
+        // independent non-awaited revision and must invalidate the cached card.
         for (const pending of safety?.pendingRecording?.(before, signal) ?? []) await pending;
         if (signal.aborted) throw new Error("Turn cancelled before tool admission.");
         const stale = outwardAdmissionRefusal(safety, before);
