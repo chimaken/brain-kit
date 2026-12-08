@@ -47,6 +47,7 @@ export const OXFMT_SCOPE = [
   "packages/ui-react/tests/browser/*-{scene,fixture,controls,chunk}.tsx",
   "packages/ui-react/tests/browser/harness.tsx",
   "packages/ui-react/tests/browser/**/*.pointer.tsx",
+  "packages/ui-react/tests/browser/discovery-expansion.layout.tsx",
   "packages/ui-server/tests/[a-p]*.*",
   "scripts/**",
   "tests/**",
