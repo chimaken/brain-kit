@@ -5,8 +5,10 @@ import { type AdmissionSafetySnapshot } from "@schlessera/brain-ui-sdk/server";
 import {
   PROVIDER_RELAY_KEYS_NAME,
   PROVIDER_RELAY_SOCKET_NAME,
+  egressWorkerReadPaths,
   heldCustomProviderKeys,
   startProviderRelay,
+  workerProfile,
   type ProviderRelayReceipt,
 } from "@schlessera/brain-host-runtime/internal";
 import { protectedPaths } from "@schlessera/brain-common/internal/protected-paths";
@@ -239,17 +241,43 @@ export async function openTurnBridge(
         stopTurnForHost(host, turn, run.turnId, run.abortController, "safety_recording", error),
       onReady: () => recorder?.setSafetyHooked(),
       policyHash: governedHold?.policy.hash ?? null,
-      ...(governedHold?.sandbox.profile === "strict" && governedHold.startupView
-        ? {
-            grepCheckpoint: {
-              root: governedHold.startupView.root,
-              masked: [
-                ...(governedHold.sandbox.providerMasks?.folders ?? []),
-                ...governedHold.sandbox.areas.map((area) => area.rel),
-                ...(governedHold.sandbox.maskPaths ?? []),
-              ],
-            },
-          }
+      ...(governedHold?.startupView && workerProfile(governedHold.sandbox) !== "governed"
+        ? (() => {
+            const profile =
+              workerProfile(governedHold.sandbox) === "restricted"
+                ? ("restricted" as const)
+                : ("strict" as const);
+            return {
+              workerView: {
+                profile,
+                brainPath: host.brainPath ?? governedHold.sandbox.brain,
+                checkpointRoot: governedHold.startupView.root,
+                ...(governedHold.sandbox.providerMasks
+                  ? { providerMasks: governedHold.sandbox.providerMasks }
+                  : {}),
+                ...(governedHold.dataTree ? { indexMutable: true } : {}),
+                // Restricted workers launch with backend-derived `restricted.readPaths`
+                // and no host `maskPaths`; omit both here so paths outside the brain
+                // stay "unknown". Strict workers include `egressWorkerReadPaths()`
+                // alongside `sandbox.readPaths`.
+                ...(profile === "strict"
+                  ? {
+                      ...(governedHold.sandbox.maskPaths
+                        ? { maskPaths: governedHold.sandbox.maskPaths }
+                        : {}),
+                      ...(governedHold.sandbox.readPaths
+                        ? {
+                            readPaths: [
+                              ...governedHold.sandbox.readPaths,
+                              ...egressWorkerReadPaths(),
+                            ],
+                          }
+                        : {}),
+                    }
+                  : {}),
+              },
+            };
+          })()
         : {}),
       referenceReads: host.referenceTools,
     });

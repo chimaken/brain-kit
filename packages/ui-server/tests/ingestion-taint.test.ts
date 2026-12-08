@@ -1,4 +1,9 @@
 import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { egressWorkerReadPaths } from "@schlessera/brain-host-runtime/internal";
+import { createPermissionWiring } from "../../ui-backend-claude/src/permission-hooks";
 import { StreamAdapter } from "../../ui-backend-claude/src/stream-adapter";
 import {
   inputTaintSource,
@@ -7,8 +12,13 @@ import {
 } from "../src/activity/ingestion-taint";
 import { createTurnRecorder } from "../src/activity/recorder";
 import { createActivityStore } from "../src/activity/store";
+import { createWorkerViewResolver } from "../src/activity/worker-view";
 import { createUiDb } from "../src/db/client";
+import { markKey, untrustedMarkOperations } from "../src/files/untrusted-marks";
+import { createGovernanceWrites } from "../src/governance/event-writes";
 import { queryGovernanceEvents, recordGovernanceEvent } from "../src/governance/events";
+import { createSafetyCollector } from "../src/governance/safety-collector";
+import { safetyCatalogCreated } from "../src/governance/safety-store";
 
 const brain = "/srv/odysseus/brain";
 /** The sources a search's output reports, as the turn extractor reads them. */
@@ -527,3 +537,1023 @@ for (const mode of ["content", "count"] as const)
       db.close();
     }
   });
+
+test("filename-less single-file Grep row with one apparent candidate retains unknown (#4347, #4943)", async () => {
+  const clockRow = JSON.stringify({
+    mode: "content",
+    numFiles: 0,
+    filenames: [],
+    content: "1:Departure at 09:30:00",
+    numLines: 1,
+    totalLines: 1,
+  });
+  expect(
+    outputTaintSignals(
+      "Grep",
+      clockRow,
+      brain,
+      () => false,
+      searchOutputContext("Grep", { path: "notes/troy.md", output_mode: "content" }),
+    ).map((signal) => signal.source),
+    "SINGLE_FILE_APPARENT_CANDIDATE_STAYS_UNKNOWN",
+  ).toEqual(["legacy_unknown"]);
+
+  const root = mkdtempSync(join(tmpdir(), "brain-grep-single-"));
+  const checkpoint = join(root, "checkpoint");
+  mkdirSync(join(checkpoint, "notes"), { recursive: true });
+  writeFileSync(join(checkpoint, "notes/troy.txt"), "Departure at 09:30:00\n");
+  writeFileSync(join(checkpoint, "notes/ithaca.md"), "sirens\n");
+  const db = createUiDb(":memory:");
+  try {
+    const writes = createGovernanceWrites(db);
+    const bindingId = crypto.randomUUID();
+    await writes.safetyBegin({
+      turnId: "voyage-single",
+      bindingId,
+      sessionId: null,
+      principalId: "odysseus",
+      backendId: "claude",
+      at: Date.UTC(2026, 6, 12),
+    });
+    db.exec(
+      "INSERT INTO sessions(id,created_at,last_active_at) VALUES('ithaca',0,0); INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES('ithaca','odysseus',0)",
+    );
+    safetyCatalogCreated(db, "ithaca", "odysseus", "voyage-single");
+    await writes.bind("voyage-single", "ithaca");
+    const collector = createSafetyCollector(db, writes, {
+      turnId: "voyage-single",
+      bindingId,
+      backendId: "claude",
+      sessionId: () => "ithaca",
+      brainPath: root,
+      grepCheckpoint: { root: checkpoint, masked: [] },
+      shellProxied: () => true,
+      signal: new AbortController().signal,
+    });
+    collector.admitting?.("single_clock", "Grep");
+    await collector.begin("single_clock", "Grep", {
+      path: join(root, "notes/troy.txt"),
+      pattern: "09:30",
+      output_mode: "content",
+    });
+    await collector.result("single_clock", "Grep", clockRow, true);
+    expect(
+      writes.safety(null, "ithaca").unresolvedCount,
+      "COLLECTOR_SINGLE_FILE_CLOCK_ROW_IS_UNKNOWN",
+    ).toBe(1);
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("structured Grep content retains a synthetically marked joined filename without breaking ordinary matches (#4347, #4608)", () => {
+  const joinedName = "raft:1:sail\nloom.md";
+  // Product marks still reject colon-bearing paths; this regression uses an explicitly synthetic lookup.
+  expect(markKey(joinedName), "PRODUCT_MARK_KEY_STILL_REJECTS_COLON").toBeNull();
+  const syntheticMarked = (path: string) => path === joinedName;
+  const joinedOutput = JSON.stringify({
+    mode: "content",
+    numFiles: 0,
+    filenames: [],
+    content: `${joinedName}:2:sirens`,
+    numLines: 2,
+    totalLines: 2,
+  });
+  const signals = outputTaintSignals(
+    "Grep",
+    joinedOutput,
+    brain,
+    syntheticMarked,
+    searchOutputContext("Grep", { output_mode: "content" }),
+  );
+  expect(
+    signals.map((signal) => [signal.source, signal.key]).sort(),
+    "STRUCTURED_JOINED_FILENAME_RETAINS_MARK_AND_UNKNOWN",
+  ).toEqual([
+    ["legacy_unknown", "unknown_remainder"],
+    ["user_marked", joinedName],
+  ]);
+
+  const ordinaryOutput = JSON.stringify({
+    mode: "content",
+    numFiles: 0,
+    filenames: [],
+    content: "notes/loom.md:1:sirens\nnotes/raft.md:2:sirens",
+    numLines: 2,
+    totalLines: 2,
+  });
+  expect(
+    outputTaintSignals(
+      "Grep",
+      ordinaryOutput,
+      brain,
+      syntheticMarked,
+      searchOutputContext("Grep", { output_mode: "content" }),
+    ),
+    "ORDINARY_DIRECTORY_MATCHES_STAY_HEALTHY",
+  ).toEqual([]);
+});
+
+test("strict checkpoint certifies a unique clock-time Grep row and colon-number path (#4347)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "brain-grep-cert-"));
+  const checkpoint = join(root, "checkpoint");
+  mkdirSync(join(checkpoint, "notes"), { recursive: true });
+  mkdirSync(join(checkpoint, "workspaces/voyage"), { recursive: true });
+  writeFileSync(join(checkpoint, "notes/voyage.md"), "Departure at 09:30:00 from Ithaca\n");
+  writeFileSync(join(checkpoint, "workspaces/voyage/log:2:home.md"), "sirens\n");
+  const db = createUiDb(":memory:");
+  try {
+    const writes = createGovernanceWrites(db);
+    const bindingId = crypto.randomUUID();
+    await writes.safetyBegin({
+      turnId: "voyage-cert",
+      bindingId,
+      sessionId: null,
+      principalId: "odysseus",
+      backendId: "claude",
+      at: Date.UTC(2026, 6, 12),
+    });
+    db.exec(
+      "INSERT INTO sessions(id,created_at,last_active_at) VALUES('ithaca',0,0); INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES('ithaca','odysseus',0)",
+    );
+    safetyCatalogCreated(db, "ithaca", "odysseus", "voyage-cert");
+    await writes.bind("voyage-cert", "ithaca");
+    const collector = createSafetyCollector(db, writes, {
+      turnId: "voyage-cert",
+      bindingId,
+      backendId: "claude",
+      sessionId: () => "ithaca",
+      brainPath: root,
+      grepCheckpoint: { root: checkpoint, masked: [] },
+      shellProxied: () => true,
+      signal: new AbortController().signal,
+    });
+    const absNote = join(root, "notes/voyage.md");
+    collector.admitting?.("clock_abs", "Grep");
+    await collector.begin("clock_abs", "Grep", {
+      path: root,
+      pattern: "09:30",
+      output_mode: "content",
+    });
+    await collector.result(
+      "clock_abs",
+      "Grep",
+      JSON.stringify({
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: `${absNote}:12:Departure at 09:30:00 from Ithaca`,
+        numLines: 1,
+        totalLines: 1,
+      }),
+      true,
+    );
+    expect(
+      writes.safety(null, "ithaca").unresolvedCount,
+      "PROVEN_CLOCK_TIME_ROW_CLEARS_UNKNOWN",
+    ).toBe(0);
+
+    const absColon = join(root, "workspaces/voyage/log:2:home.md");
+    collector.admitting?.("colon_abs", "Grep");
+    await collector.begin("colon_abs", "Grep", {
+      path: root,
+      pattern: "sirens",
+      output_mode: "content",
+    });
+    await collector.result(
+      "colon_abs",
+      "Grep",
+      JSON.stringify({
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: `${absColon}:7:sirens`,
+        numLines: 1,
+        totalLines: 1,
+      }),
+      true,
+    );
+    expect(
+      queryGovernanceEvents(db, { sessionId: "ithaca", kinds: ["taint"], limit: 10 }).map(
+        (event) => event.payload.source,
+      ),
+      "PROVEN_COLON_PATH_ATTRIBUTED_WITHOUT_UNKNOWN",
+    ).toEqual(["workspace_read"]);
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("G1/G2/G3: single host view resolver enforces cwd, stable checkpoint, masks, private index, readPaths, restricted profile and symlinks (#4347)", () => {
+  const root = mkdtempSync(join(tmpdir(), "brain-view-g3-"));
+  const checkpoint = join(root, "checkpoint");
+  const privateIndex = join(root, "private-index");
+  const runtimeDir = dirname(import.meta.dir);
+  const secretDir = import.meta.dir;
+  const brainDir = "/srv/odysseus/brain";
+  mkdirSync(join(checkpoint, "notes"), { recursive: true });
+  mkdirSync(join(checkpoint, "private"), { recursive: true });
+  mkdirSync(join(checkpoint, ".git"), { recursive: true });
+  mkdirSync(join(checkpoint, ".brain-index"), { recursive: true });
+  mkdirSync(join(checkpoint, ".brain-cache"), { recursive: true });
+  mkdirSync(privateIndex, { recursive: true });
+  writeFileSync(join(checkpoint, "notes/voyage.md"), "Departure at 09:30:00\n");
+  writeFileSync(join(checkpoint, "notes/hidden.md"), "Unlisted note\n");
+  writeFileSync(join(checkpoint, "private/diary.md"), "Masked folder note\n");
+  writeFileSync(join(checkpoint, ".git/config"), "[core]\n");
+  writeFileSync(join(checkpoint, ".brain-index/host-only.md"), "Underlying index file\n");
+  writeFileSync(join(checkpoint, ".brain-cache/chunks.json"), "{}\n");
+  writeFileSync(join(checkpoint, ".context-cache.jsonl"), "{}\n");
+  writeFileSync(join(checkpoint, ".env"), "SECRET=odysseus\n");
+  writeFileSync(join(privateIndex, "catalog.md"), "Private index entry\n");
+  symlinkSync("notes", join(checkpoint, "notes-link"));
+  symlinkSync("/tmp", join(checkpoint, "escape-link"));
+
+  try {
+    // G2: governed workers see the live brain and never get a stable view resolver.
+    expect(
+      createWorkerViewResolver({
+        profile: "governed" as never,
+        brainPath: brainDir,
+        checkpointRoot: checkpoint,
+      }),
+      "G2_GOVERNED_HAS_NO_STABLE_VIEW",
+    ).toBeUndefined();
+
+    // G3: strict worker with provider masks, private index, hidden .git, empty .brain-cache, readPaths and maskPaths.
+    const strictView = createWorkerViewResolver({
+      profile: "strict",
+      brainPath: brainDir,
+      checkpointRoot: checkpoint,
+      providerMasks: {
+        folders: ["private"],
+        visible: ["notes/voyage.md"],
+        index: privateIndex,
+      },
+      readPaths: [runtimeDir],
+      maskPaths: [secretDir],
+    })!;
+    expect(strictView).toBeDefined();
+
+    // G1: relative paths require a reported cwd.
+    expect(strictView.resolve("notes/voyage.md").kind, "G1_MISSING_CWD_IS_UNKNOWN").toBe("unknown");
+    expect(strictView.resolve("notes/voyage.md", brainDir).kind, "G1_REPORTED_CWD_RESOLVES").toBe(
+      "file",
+    );
+    expect(
+      strictView.resolve("voyage.md", `${brainDir}/notes`).kind,
+      "G1_SUBDIR_CWD_RESOLVES",
+    ).toBe("file");
+
+    // G3: provider visible allowlist & folder masks.
+    expect(
+      strictView.resolve("notes/hidden.md", brainDir).kind,
+      "G3_VISIBLE_ALLOWLIST_HIDES_UNLISTED",
+    ).toBe("absent");
+    expect(
+      strictView.resolve("private/diary.md", brainDir).kind,
+      "G3_PROVIDER_FOLDER_MASK_HIDES_CHILDREN",
+    ).toBe("absent");
+    expect(strictView.resolve("private", brainDir).kind).toBe("directory");
+
+    // G3: private index over .brain-index, hidden .git, empty .brain-cache, legacy cache and .env.
+    expect(
+      strictView.resolve(".brain-index/host-only.md", brainDir).kind,
+      "G3_PRIVATE_INDEX_HIDES_UNDERLYING_HOST_FILE",
+    ).toBe("absent");
+    expect(
+      strictView.resolve(".brain-index/catalog.md", brainDir).kind,
+      "G3_PRIVATE_INDEX_SERVES_PRIVATE_ENTRY",
+    ).toBe("file");
+    expect(strictView.resolve(".git/config", brainDir).kind, "G3_HIDDEN_GIT_HIDES_CHILDREN").toBe(
+      "absent",
+    );
+    expect(
+      strictView.resolve(".brain-cache/chunks.json", brainDir).kind,
+      "G3_EMPTY_BRAIN_CACHE_HIDES_CHILDREN",
+    ).toBe("absent");
+    expect(strictView.resolve(".context-cache.jsonl", brainDir).kind).toBe("other");
+    expect(strictView.resolve(".env", brainDir).kind).toBe("other");
+
+    // G2: mutable private index stays unknown for entries beneath .brain-index.
+    const mutableIndexView = createWorkerViewResolver({
+      profile: "strict",
+      brainPath: brainDir,
+      checkpointRoot: checkpoint,
+      providerMasks: { folders: ["private"], index: privateIndex },
+      indexMutable: true,
+    })!;
+    expect(
+      mutableIndexView.resolve(".brain-index/catalog.md", brainDir).kind,
+      "G2_MUTABLE_PRIVATE_INDEX_IS_UNKNOWN",
+    ).toBe("unknown");
+
+    // G3: readPaths, nested maskPaths, HOST_MASKS and symlinks (no pre-normalization past symlinks).
+    expect(
+      strictView.resolve(join(runtimeDir, "package.json")).kind,
+      "G3_READ_PATH_IS_UNKNOWN",
+    ).toBe("unknown");
+    expect(
+      strictView.resolve(join(secretDir, "ingestion-taint.test.ts")).kind,
+      "G3_NESTED_MASK_IS_ABSENT",
+    ).toBe("absent");
+    expect(strictView.resolve("/home/odysseus/unmounted.md").kind, "G3_HOST_MASK_IS_ABSENT").toBe(
+      "absent",
+    );
+    // On a full checkpoint (without visible allowlist), symlinks stay unknown and are never normalized past `..`.
+    const plainStrictView = createWorkerViewResolver({
+      profile: "strict",
+      brainPath: brainDir,
+      checkpointRoot: checkpoint,
+    })!;
+    expect(
+      plainStrictView.resolve("notes-link/../notes/voyage.md", brainDir).kind,
+      "G3_SYMLINK_BEFORE_DOTDOT_IS_UNKNOWN",
+    ).toBe("unknown");
+    expect(
+      plainStrictView.resolve("escape-link/anything", brainDir).kind,
+      "G3_OUTSIDE_SYMLINK_IS_UNKNOWN",
+    ).toBe("unknown");
+
+    // G3: restricted profile starts from an empty root and always hides .git.
+    const restrictedView = createWorkerViewResolver({
+      profile: "restricted",
+      brainPath: brainDir,
+      checkpointRoot: checkpoint,
+      readPaths: [runtimeDir],
+    })!;
+    expect(
+      restrictedView.resolve("/opt/not-mounted/spec.md").kind,
+      "G3_RESTRICTED_UNMOUNTED_IS_ABSENT",
+    ).toBe("absent");
+    expect(
+      restrictedView.resolve(join(runtimeDir, "package.json")).kind,
+      "G3_RESTRICTED_READ_PATH_IS_UNKNOWN",
+    ).toBe("unknown");
+    expect(restrictedView.resolve(".git/config", brainDir).kind, "G3_RESTRICTED_HIDES_GIT").toBe(
+      "absent",
+    );
+    expect(restrictedView.resolve("notes/voyage.md", brainDir).kind).toBe("file");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("ambiguity and independent marked-candidate collection are both enforced across parser and collector (#4347)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "brain-grep-ambig-"));
+  const checkpoint = join(root, "checkpoint");
+  mkdirSync(join(checkpoint, "notes"), { recursive: true });
+  // Both candidates exist in notes/, while only one exists at the brain root (G1 subdirectory check).
+  writeFileSync(join(checkpoint, "voyage"), "root file\n");
+  writeFileSync(join(checkpoint, "notes/voyage"), "ambiguous prefix\n");
+  writeFileSync(join(checkpoint, "notes/voyage:2:home.md"), "sirens\n");
+  writeFileSync(join(checkpoint, "notes/clock.md"), "Departure at 09:30:00\n");
+
+  const resolver = createWorkerViewResolver({
+    profile: "strict",
+    brainPath: root,
+    checkpointRoot: checkpoint,
+  })!;
+  const subdir = join(root, "notes");
+
+  // Parser-level: ambiguous row with BOTH candidates marked preserves EVERY marked candidate + unknown.
+  const bothMarked = (path: string) => path === "notes/voyage" || path === "notes/voyage:2:home.md";
+  const ambigSignals = outputTaintSignals(
+    "Grep",
+    JSON.stringify({
+      mode: "content",
+      numFiles: 0,
+      filenames: [],
+      content: "voyage:2:home.md:7:sirens",
+      numLines: 1,
+      totalLines: 1,
+    }),
+    root,
+    bothMarked,
+    {
+      ...searchOutputContext("Grep", { output_mode: "content" }),
+      cwd: subdir,
+      resolvePath: (candidate) => resolver.resolve(candidate, subdir),
+    },
+  );
+  expect(
+    ambigSignals.map((signal) => [signal.source, signal.key]).sort(),
+    "AMBIGUOUS_ROW_RETAINS_UNKNOWN_AND_ALL_MARKED_CANDIDATES",
+  ).toEqual([
+    ["legacy_unknown", "unknown_remainder"],
+    ["user_marked", "notes/voyage"],
+    ["user_marked", "notes/voyage:2:home.md"],
+  ]);
+
+  // Real collector + real Claude permission hooks threading cwd (G1) vs governed live view (G2).
+  const db = createUiDb(":memory:");
+  try {
+    const writes = createGovernanceWrites(db);
+    const openSession = async (turnId: string, sessionId: string, strict: boolean) => {
+      const bindingId = crypto.randomUUID();
+      await writes.safetyBegin({
+        turnId,
+        bindingId,
+        sessionId: null,
+        principalId: "odysseus",
+        backendId: "claude",
+        at: Date.UTC(2026, 6, 12),
+      });
+      db.exec(
+        `INSERT INTO sessions(id,created_at,last_active_at) VALUES('${sessionId}',0,0); INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES('${sessionId}','odysseus',0)`,
+      );
+      safetyCatalogCreated(db, sessionId, "odysseus", turnId);
+      await writes.bind(turnId, sessionId);
+      return createSafetyCollector(db, writes, {
+        turnId,
+        bindingId,
+        backendId: "claude",
+        sessionId: () => sessionId,
+        brainPath: root,
+        ...(strict
+          ? {
+              workerView: {
+                profile: "strict" as const,
+                brainPath: root,
+                checkpointRoot: checkpoint,
+              },
+            }
+          : {}),
+        shellProxied: () => true,
+        signal: new AbortController().signal,
+      });
+    };
+
+    // Strict worker through real Claude PreToolUse + PostToolUse hooks with subdirectory cwd.
+    const strictCollector = await openSession("voyage-strict", "ithaca-strict", true);
+    const wiring = createPermissionWiring({
+      req: {
+        prompt: "Search notes.",
+        signal: new AbortController().signal,
+        bridge: {
+          emit() {},
+          requestPermission: async () => ({ behavior: "allow" }),
+          inputSafety: strictCollector,
+        },
+      },
+      allowedTools: ["Grep"],
+      confirmPatterns: [],
+      brainPath: root,
+      turnLock: { acquireForTool: async () => ({ ok: true }), releaseForTool() {} } as never,
+      childEnv: { PATH: "/usr/bin:/bin" },
+      log() {},
+    });
+    const pre = wiring.hooks!.PreToolUse!.find((group) => !group.matcher)!.hooks[0]!;
+    const post = wiring.hooks!.PostToolUse!.find((group) => !group.matcher)!.hooks[0]!;
+    const runHookedGrep = async (
+      toolUseId: string,
+      input: Record<string, unknown>,
+      response: Record<string, unknown>,
+      preCwd?: string,
+      postCwd?: string,
+    ) => {
+      await pre(
+        {
+          hook_event_name: "PreToolUse",
+          session_id: "ithaca-strict",
+          transcript_path: join(root, "transcript.jsonl"),
+          cwd: preCwd ?? "",
+          tool_name: "Grep",
+          tool_input: input,
+          tool_use_id: toolUseId,
+        } as never,
+        toolUseId,
+        { signal: new AbortController().signal },
+      );
+      await post(
+        {
+          hook_event_name: "PostToolUse",
+          session_id: "ithaca-strict",
+          transcript_path: join(root, "transcript.jsonl"),
+          cwd: postCwd ?? "",
+          tool_name: "Grep",
+          tool_input: input,
+          tool_response: response,
+          tool_use_id: toolUseId,
+        } as never,
+        toolUseId,
+        { signal: new AbortController().signal },
+      );
+    };
+
+    // Unique clock-time row in subdir cwd resolves with 0 unknown.
+    await runHookedGrep(
+      "hook_clock_ok",
+      { pattern: "09:30", output_mode: "content" },
+      {
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: "clock.md:1:Departure at 09:30:00",
+        numLines: 1,
+        totalLines: 1,
+      },
+      subdir,
+      subdir,
+    );
+    expect(
+      writes.safety(null, "ithaca-strict").unresolvedCount,
+      "HOOKED_SUBDIR_CWD_CERTIFIES_CLOCK_ROW",
+    ).toBe(0);
+
+    // Missing cwd cannot certify relative candidate (G1).
+    await runHookedGrep(
+      "hook_missing_cwd",
+      { pattern: "09:30", output_mode: "content" },
+      {
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: "clock.md:1:Departure at 09:30:00",
+        numLines: 1,
+        totalLines: 1,
+      },
+      "",
+      "",
+    );
+    expect(
+      writes.safety(null, "ithaca-strict").unresolvedCount,
+      "G1_MISSING_HOOK_CWD_RETAINS_UNKNOWN",
+    ).toBe(1);
+
+    // Conflicting cwd between PreToolUse and PostToolUse cannot certify (G1).
+    await runHookedGrep(
+      "hook_conflict_cwd",
+      { pattern: "09:30", output_mode: "content" },
+      {
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: "clock.md:1:Departure at 09:30:00",
+        numLines: 1,
+        totalLines: 1,
+      },
+      subdir,
+      root,
+    );
+    expect(
+      writes.safety(null, "ithaca-strict").unresolvedCount,
+      "G1_CONFLICTING_HOOK_CWD_RETAINS_UNKNOWN",
+    ).toBe(2);
+
+    // Both candidates exist in subdir (even though only 1 exists at brain root): stays unknown + keeps mark!
+    untrustedMarkOperations(db).mark("notes/voyage", null, Date.UTC(2026, 6, 12));
+    await runHookedGrep(
+      "hook_ambig_subdir",
+      { pattern: "sirens", output_mode: "content" },
+      {
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: "voyage:2:home.md:7:sirens",
+        numLines: 1,
+        totalLines: 1,
+      },
+      subdir,
+      subdir,
+    );
+    expect(
+      queryGovernanceEvents(db, {
+        sessionId: "ithaca-strict",
+        kinds: ["taint"],
+        limit: 20,
+      }).filter((event) => event.payload.source === "user_marked"),
+      "AMBIGUOUS_COLLECTOR_ROW_PRESERVES_MARK",
+    ).toHaveLength(1);
+    expect(
+      writes.safety(null, "ithaca-strict").unresolvedCount,
+      "G1_SUBDIR_AMBIGUITY_NOT_CLEARED_BY_BRAIN_ROOT",
+    ).toBe(4);
+
+    // Governed worker (G2: live brain, no workerView) retains unknown for the exact same clock-time row.
+    const governedCollector = await openSession("voyage-governed", "ithaca-governed", false);
+    governedCollector.admitting?.("gov_clock", "Grep");
+    await governedCollector.begin(
+      "gov_clock",
+      "Grep",
+      { pattern: "09:30", output_mode: "content" },
+      { cwd: subdir },
+    );
+    await governedCollector.result(
+      "gov_clock",
+      "Grep",
+      JSON.stringify({
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: "clock.md:1:Departure at 09:30:00",
+        numLines: 1,
+        totalLines: 1,
+      }),
+      true,
+      undefined,
+      undefined,
+      { cwd: subdir },
+    );
+    expect(
+      writes.safety(null, "ithaca-governed").unresolvedCount,
+      "G2_GOVERNED_LIVE_VIEW_RETAINS_UNKNOWN",
+    ).toBe(1);
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("symlink brainPath, mask/readPath precedence, reused toolUseId, and conflicting cwd fail closed (#4347)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "brain-grep-r1-"));
+  const realBrain = join(root, "real-brain");
+  const symlinkBrain = join(root, "brain-link");
+  const checkpoint = join(root, "checkpoint");
+  // Use real non-/tmp host directories so Region 3 mask/readPath precedence is exercised (not /tmp tmpfs).
+  const restoredReadPath = dirname(import.meta.dir);
+  const maskedParent = dirname(restoredReadPath);
+  const nestedPrivateMask = join(restoredReadPath, "tests");
+  const db = createUiDb(join(root, "ui.sqlite"));
+  try {
+    mkdirSync(join(realBrain, "notes"), { recursive: true });
+    symlinkSync(realBrain, symlinkBrain);
+    mkdirSync(join(checkpoint, "notes"), { recursive: true });
+    writeFileSync(join(checkpoint, "notes/clock.md"), "Departure at 09:30:00\n");
+    writeFileSync(join(checkpoint, "notes/marked.md"), "sirens\n");
+
+    // 1. maskPaths vs readPaths precedence (strict & restricted) + egressWorkerReadPaths().
+    const strictPrecedence = createWorkerViewResolver({
+      profile: "strict",
+      brainPath: realBrain,
+      checkpointRoot: checkpoint,
+      maskPaths: [maskedParent, nestedPrivateMask],
+      readPaths: [restoredReadPath, ...egressWorkerReadPaths()],
+    })!;
+    expect(
+      strictPrecedence.resolve(restoredReadPath).kind,
+      "LIVE_READ_PATH_DIR_NEVER_CERTIFIED_AS_DIRECTORY",
+    ).toBe("unknown");
+    expect(
+      strictPrecedence.resolve(`${restoredReadPath}/../unmounted-sibling/secret.md`).kind,
+      "OUTSIDE_BRAIN_DOTDOT_NEVER_FOLDS_TO_ABSENT",
+    ).toBe("unknown");
+    expect(
+      strictPrecedence.resolve(join(restoredReadPath, "package.json")).kind,
+      "READ_PATH_UNDER_MASK_PARENT_IS_UNKNOWN",
+    ).toBe("unknown");
+    expect(
+      strictPrecedence.resolve(join(maskedParent, "unmounted-sibling/secret.md")).kind,
+      "SIBLING_UNDER_MASK_PARENT_IS_ABSENT",
+    ).toBe("absent");
+    expect(
+      strictPrecedence.resolve(join(nestedPrivateMask, "ingestion-taint.test.ts")).kind,
+      "STRICTLY_NESTED_MASK_INSIDE_READ_PATH_IS_ABSENT",
+    ).toBe("absent");
+    expect(
+      strictPrecedence.resolve(egressWorkerReadPaths()[0]!).kind,
+      "EGRESS_READ_PATH_IS_UNKNOWN",
+    ).toBe("unknown");
+    // Without explicit readPaths, strict fails closed to unknown under maskPaths too.
+    const strictNoReadPaths = createWorkerViewResolver({
+      profile: "strict",
+      brainPath: realBrain,
+      checkpointRoot: checkpoint,
+      maskPaths: [maskedParent],
+    })!;
+    expect(
+      strictNoReadPaths.resolve(join(maskedParent, "unmounted-sibling/secret.md")).kind,
+      "STRICT_WITHOUT_READ_PATHS_FAILS_CLOSED",
+    ).toBe("unknown");
+    // Restricted never mounts host maskPaths (neither mask nor ancestor becomes directory).
+    const restrictedWithMasks = createWorkerViewResolver({
+      profile: "restricted",
+      brainPath: realBrain,
+      checkpointRoot: checkpoint,
+      maskPaths: [maskedParent],
+      readPaths: [restoredReadPath],
+    })!;
+    expect(
+      restrictedWithMasks.resolve(join(maskedParent, "unmounted-sibling/secret.md")).kind,
+      "RESTRICTED_IGNORES_HOST_MASK_PATHS",
+    ).toBe("absent");
+    const restrictedNoReadPaths = createWorkerViewResolver({
+      profile: "restricted",
+      brainPath: realBrain,
+      checkpointRoot: checkpoint,
+      maskPaths: [maskedParent],
+    })!;
+    expect(
+      restrictedNoReadPaths.resolve(maskedParent).kind,
+      "RESTRICTED_WITHOUT_READ_PATHS_IS_UNKNOWN_NOT_DIRECTORY",
+    ).toBe("unknown");
+
+    // Real collector checks for symlink brainPath, reused toolUseId, and conflicting cwd.
+    const writes = createGovernanceWrites(db);
+    await writes.safetyBegin({
+      bindingId: "bind-r1",
+      turnId: "turn-r1",
+      principalId: "odysseus",
+      sessionId: null,
+      backendId: "claude",
+      at: Date.UTC(2026, 6, 12),
+    });
+    db.exec(
+      "INSERT INTO sessions(id,created_at,last_active_at) VALUES('ithaca-r1',0,0); INSERT INTO chat_session_owners(session_id,principal_id,created_at) VALUES('ithaca-r1','odysseus',0)",
+    );
+    safetyCatalogCreated(db, "ithaca-r1", "odysseus", "turn-r1");
+    await writes.bind("turn-r1", "ithaca-r1");
+    untrustedMarkOperations(db).mark("notes/clock.md", null, Date.UTC(2026, 6, 12));
+    untrustedMarkOperations(db).mark("notes/marked.md", null, Date.UTC(2026, 6, 12));
+
+    const collector = createSafetyCollector(db, writes, {
+      bindingId: "bind-r1",
+      turnId: "turn-r1",
+      backendId: "claude",
+      sessionId: () => "ithaca-r1",
+      actor: "interactive",
+      brainPath: symlinkBrain,
+      shellProxied: () => false,
+      signal: new AbortController().signal,
+      workerView: {
+        profile: "strict",
+        brainPath: symlinkBrain,
+        checkpointRoot: checkpoint,
+        readPaths: [],
+      },
+    });
+
+    const canonicalNotes = join(realpathSync(realBrain), "notes");
+    // 2. Symlink brainPath + canonical cwd still emits user_marked when certifying clock-time row.
+    collector.admitting?.("symlink_clock", "Grep");
+    await collector.begin(
+      "symlink_clock",
+      "Grep",
+      { pattern: "09:30", output_mode: "content" },
+      { cwd: canonicalNotes },
+    );
+    await collector.result(
+      "symlink_clock",
+      "Grep",
+      JSON.stringify({
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: "clock.md:1:Departure at 09:30:00",
+        numLines: 1,
+        totalLines: 1,
+      }),
+      true,
+      undefined,
+      undefined,
+      { cwd: canonicalNotes },
+    );
+    const eventToolUseId = (event: { payload: Record<string, unknown> }) =>
+      (event.payload.occurrence as { entry?: { toolUseId?: string } } | undefined)?.entry
+        ?.toolUseId;
+    const symlinkEvents = queryGovernanceEvents(db, {
+      sessionId: "ithaca-r1",
+      kinds: ["taint"],
+      limit: 50,
+    }).filter((event) => eventToolUseId(event) === "symlink_clock");
+    expect(
+      symlinkEvents.map((e) => e.payload.source),
+      "SYMLINK_BRAIN_PRESERVES_USER_MARKED_ON_CERTIFIED_ROW",
+    ).toEqual(["user_marked"]);
+
+    // 3. Second admitting() reusing toolUseId after begin() prevents certification and retains unknown.
+    collector.admitting?.("reused_after_begin", "Grep");
+    await collector.begin(
+      "reused_after_begin",
+      "Grep",
+      { pattern: "09:30", output_mode: "content" },
+      { cwd: canonicalNotes },
+    );
+    collector.admitting?.("reused_after_begin", "Grep");
+    await collector.result(
+      "reused_after_begin",
+      "Grep",
+      JSON.stringify({
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: "clock.md:1:Departure at 09:30:00",
+        numLines: 1,
+        totalLines: 1,
+      }),
+      true,
+      undefined,
+      undefined,
+      { cwd: canonicalNotes },
+    );
+    const reusedSources = queryGovernanceEvents(db, {
+      sessionId: "ithaca-r1",
+      kinds: ["taint"],
+      limit: 50,
+    })
+      .filter((event) => eventToolUseId(event) === "reused_after_begin")
+      .map((e) => e.payload.source)
+      .sort();
+    expect(reusedSources, "REUSED_TOOL_USE_ID_AFTER_BEGIN_RETAINS_UNKNOWN").toContain(
+      "legacy_unknown",
+    );
+
+    // 3b. Untracked call (no admitting() recorded, e.g. past 2000-entry cap) cannot certify.
+    await collector.begin(
+      "untracked_clock",
+      "Grep",
+      { pattern: "09:30", output_mode: "content" },
+      { cwd: canonicalNotes },
+    );
+    await collector.result(
+      "untracked_clock",
+      "Grep",
+      JSON.stringify({
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: "clock.md:1:Departure at 09:30:00",
+        numLines: 1,
+        totalLines: 1,
+      }),
+      true,
+      undefined,
+      undefined,
+      { cwd: canonicalNotes },
+    );
+    const untrackedSources = queryGovernanceEvents(db, {
+      sessionId: "ithaca-r1",
+      kinds: ["taint"],
+      limit: 100,
+    })
+      .filter((event) => eventToolUseId(event) === "untracked_clock")
+      .map((e) => e.payload.source)
+      .sort();
+    expect(untrackedSources, "UNTRACKED_TOOL_USE_ID_RETAINS_UNKNOWN").toContain("legacy_unknown");
+
+    // 4. Conflicting cwd on 1-candidate relative content (valid numFiles: 0), files_with_matches, and count retains unknown + subdir mark.
+    for (const [id, input, output] of [
+      [
+        "conflict_content",
+        { pattern: "sirens", output_mode: "content" },
+        {
+          mode: "content",
+          numFiles: 0,
+          filenames: [],
+          content: "marked.md:1:sirens",
+          numLines: 1,
+          totalLines: 1,
+        },
+      ],
+      [
+        "conflict_files",
+        { pattern: "sirens", output_mode: "files_with_matches" },
+        {
+          mode: "files_with_matches",
+          numFiles: 1,
+          filenames: ["marked.md"],
+        },
+      ],
+      [
+        "conflict_count",
+        { pattern: "sirens", output_mode: "count" },
+        {
+          mode: "count",
+          numFiles: 1,
+          filenames: [],
+          content: "marked.md:1",
+          numMatches: 1,
+        },
+      ],
+    ] as const) {
+      collector.admitting?.(id, "Grep");
+      await collector.begin(id, "Grep", input, { cwd: canonicalNotes });
+      await collector.result(id, "Grep", JSON.stringify(output), true, undefined, undefined, {
+        cwd: realpathSync(realBrain),
+      });
+      const sources = queryGovernanceEvents(db, {
+        sessionId: "ithaca-r1",
+        kinds: ["taint"],
+        limit: 100,
+      })
+        .filter((event) => eventToolUseId(event) === id)
+        .map((e) => e.payload.source)
+        .sort();
+      expect(sources, `CWD_CONFLICT_RETAINS_UNKNOWN_AND_SUBDIR_MARK_${id}`).toEqual([
+        "legacy_unknown",
+        "user_marked",
+      ]);
+    }
+
+    // 5. Result-time cwd arrival / conflict re-evaluates relative Read inputTaintSignals.
+    collector.admitting?.("read_result_cwd_conflict", "Read");
+    await collector.begin(
+      "read_result_cwd_conflict",
+      "Read",
+      { file_path: "marked.md" },
+      { cwd: canonicalNotes },
+    );
+    await collector.result(
+      "read_result_cwd_conflict",
+      "Read",
+      "sirens",
+      true,
+      undefined,
+      undefined,
+      { cwd: realpathSync(realBrain) },
+    );
+    const readConflictSources = queryGovernanceEvents(db, {
+      sessionId: "ithaca-r1",
+      kinds: ["taint"],
+      limit: 100,
+    })
+      .filter((event) => eventToolUseId(event) === "read_result_cwd_conflict")
+      .map((e) => e.payload.source)
+      .sort();
+    expect(readConflictSources, "READ_RESULT_CWD_CONFLICT_RECORDS_UNKNOWN_AND_MARK").toEqual([
+      "legacy_unknown",
+      "user_marked",
+    ]);
+
+    // 6. searchOutputContext never folds "symlink/.." to "." (explicitPath stays true).
+    expect(
+      searchOutputContext("Grep", { path: "symlink/..", output_mode: "content" }, "claude")
+        .explicitPath,
+      "SYMLINK_DOTDOT_PATH_STAYS_EXPLICIT",
+    ).toBe(true);
+    expect(
+      searchOutputContext("Grep", { path: ".", output_mode: "content" }, "claude").explicitPath,
+    ).toBe(false);
+
+    // 7. Second begin() with an absolute input and new cwd re-evaluates prior relative op.inputs[0].
+    collector.admitting?.("begin_twice_cwd_conflict", "Read");
+    await collector.begin("begin_twice_cwd_conflict", "Read", { file_path: "marked.md" });
+    await collector.begin(
+      "begin_twice_cwd_conflict",
+      "Read",
+      { file_path: join(realpathSync(realBrain), "notes/plain.md") },
+      { cwd: canonicalNotes },
+    );
+    const beginTwiceSources = queryGovernanceEvents(db, {
+      sessionId: "ithaca-r1",
+      kinds: ["taint"],
+      limit: 100,
+    })
+      .filter((event) => eventToolUseId(event) === "begin_twice_cwd_conflict")
+      .map((e) => e.payload.source)
+      .sort();
+    expect(beginTwiceSources, "SECOND_BEGIN_NEW_CWD_REEVALUATES_PRIOR_RELATIVE_INPUT").toEqual([
+      "user_marked",
+    ]);
+
+    // 8. Duplicate result() with identical output bytes but a conflicting cwd is NOT skipped.
+    // Unmarked file so first result has 0 occurrences; second conflicting-cwd result records legacy_unknown
+    // and fails closed on the turn.
+    writeFileSync(join(checkpoint, "notes/plain.md"), "harbor\n");
+    collector.admitting?.("dup_result_cwd_conflict", "Grep");
+    await collector.begin(
+      "dup_result_cwd_conflict",
+      "Grep",
+      { pattern: "harbor", output_mode: "content" },
+      { cwd: canonicalNotes },
+    );
+    const dupOutput = JSON.stringify({
+      mode: "content",
+      numFiles: 0,
+      filenames: [],
+      content: "plain.md:1:harbor",
+      numLines: 1,
+      totalLines: 1,
+    });
+    await collector.result(
+      "dup_result_cwd_conflict",
+      "Grep",
+      dupOutput,
+      true,
+      undefined,
+      undefined,
+      { cwd: canonicalNotes },
+    );
+    await expect(
+      collector.result("dup_result_cwd_conflict", "Grep", dupOutput, true, undefined, undefined, {
+        cwd: realpathSync(realBrain),
+      }),
+    ).rejects.toThrow("Conflicting safety result delivery");
+    const dupConflictSources = queryGovernanceEvents(db, {
+      sessionId: "ithaca-r1",
+      kinds: ["taint"],
+      limit: 100,
+    })
+      .filter((event) => eventToolUseId(event) === "dup_result_cwd_conflict")
+      .map((e) => e.payload.source)
+      .sort();
+    expect(dupConflictSources, "DUPLICATE_RESULT_CONFLICTING_CWD_RECORDS_UNKNOWN").toEqual([
+      "legacy_unknown",
+    ]);
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
