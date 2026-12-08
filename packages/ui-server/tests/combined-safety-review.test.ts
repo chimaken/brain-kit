@@ -1102,3 +1102,147 @@ test("matrix SS-R retained operation: pruning its verdict receipt cannot erase t
     await f.close();
   }
 });
+
+async function withPlatform(platform: NodeJS.Platform, run: () => Promise<void>) {
+  const original = Object.getOwnPropertyDescriptor(process, "platform");
+  Object.defineProperty(process, "platform", {
+    value: platform,
+    configurable: true,
+    enumerable: original?.enumerable ?? true,
+    writable: original?.writable ?? false,
+  });
+  try {
+    await run();
+  } finally {
+    if (original) Object.defineProperty(process, "platform", original);
+  }
+}
+
+test("future-rule offer and combined preparation reflect host platform availability without leaving verdict rows (#4436)", async () => {
+  const { Hono } = await import("hono"),
+    { authGuard } = await import("../src/middleware/auth"),
+    { createOwnerSafetyReviewRoutes } = await import("../src/routes/owner-safety-review");
+  await withPlatform("darwin", async () => {
+    const f = await fixture(),
+      app = new Hono<import("../src/app-env").AppEnv>();
+    f.reviews!.enableFutureRules(f.settings);
+    app.use("/api/*", authGuard("password", f.auth, f.db));
+    app.route("/api", createOwnerSafetyReviewRoutes(f.reviews!, false, f.combined));
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch }),
+      origin = `http://127.0.0.1:${server.port}`;
+    try {
+      const socket = await f.connect();
+      if (socket.hello.type !== "server_hello") throw new Error("Missing hello");
+      expect(
+        socket.hello.capabilities?.sessionSafetyFutureRules,
+        "FUTURE_RULE_OFFER_RESPECTS_PLATFORM_AVAILABILITY",
+      ).toBe(false);
+      expect(socket.hello.safetyCapabilities).toMatchObject({
+        read: true,
+        review: true,
+        originRules: false,
+        recipientRules: false,
+        repositoryRules: false,
+        readOnlyReason: null,
+      });
+      const a = await f.add("A"),
+        body = f.body(a.id);
+      const response = await fetch(`${origin}/api/sessions/ithaca/safety/reviews/future/prepare`, {
+        method: "POST",
+        headers: { cookie: f.cookie, origin, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(503);
+      expect(await response.json()).toMatchObject({ code: "unavailable", reason: "unavailable" });
+      expect(
+        f.db.query("SELECT count(*) n FROM safety_review_requests").get(),
+        "REFUSED_COMBINED_PREPARE_LEAVES_NO_VERDICT_ROW",
+      ).toEqual({ n: 0 });
+      expect(f.db.query("SELECT count(*) n FROM trust_settings_operations").get()).toEqual({
+        n: 0,
+      });
+      const { future: _, ...individualBody } = body;
+      const prepared = await f.reviews!.review(f.principal, individualBody, null);
+      expect(prepared.receipt.stage).toBe("prepared");
+      const committed = await f.reviews!.review(
+        f.principal,
+        individualBody,
+        prepared.receipt.requestId!,
+      );
+      expect(committed.receipt.verdict, "INDIVIDUAL_REVIEW_STILL_WORKS_ON_NON_LINUX").toBe(
+        "committed",
+      );
+      expect(f.writes.safety(null, "ithaca").unresolvedCount).toBe(0);
+    } finally {
+      server.stop(true);
+      await f.close();
+    }
+  });
+});
+
+test("refused Settings preparation leaves no prepared verdict row (#4436)", async () => {
+  const { mkdirSync, writeFileSync } = await import("node:fs"),
+    { join } = await import("node:path");
+  const f = await fixture();
+  try {
+    mkdirSync(join(f.root, "context/policies"), { recursive: true });
+    writeFileSync(
+      join(f.root, "context/policies/governance.md"),
+      "---\nschema_version: invalid\n---\n",
+    );
+    const a = await f.add("A");
+    expect(await rejected(f.combined.prepare(f.principal, f.body(a.id)))).toBe("unavailable");
+    expect(
+      f.db.query("SELECT count(*) n FROM safety_review_requests").get(),
+      "INVALID_POLICY_PREPARE_LEAVES_NO_VERDICT_ROW",
+    ).toEqual({ n: 0 });
+    // A concurrent policy change after list() refuses inside settings.prepare with stale_base.
+    writeFileSync(join(f.root, "context/policies/governance.md"), "---\nschema_version: 1\n---\n");
+    const list = f.settings.list;
+    f.settings.list = async (principal) => {
+      const policy = await list(principal);
+      writeFileSync(
+        join(f.root, "context/policies/governance.md"),
+        "---\nschema_version: 1\n---\n# concurrent edit\n",
+      );
+      return policy;
+    };
+    expect(await rejected(f.combined.prepare(f.principal, f.body(a.id)))).toBe("stale_base");
+    expect(
+      f.db.query("SELECT count(*) n FROM safety_review_requests").get(),
+      "STALE_BASE_PREPARE_LEAVES_NO_VERDICT_ROW",
+    ).toEqual({ n: 0 });
+  } finally {
+    await f.close();
+  }
+});
+
+test("future-rule offer is false when runtime origin enforcement is disabled (#4436)", async () => {
+  const f = await fixture();
+  try {
+    const { originEnforcement: _, ...withoutEnforcement } = f.options;
+    const settings = createTrustSettings(withoutEnforcement);
+    const combined = new CombinedSafetyReviews(f.db, f.reviews!, settings);
+    f.reviews!.enableFutureRules(settings);
+    const socket = await f.connect();
+    if (socket.hello.type !== "server_hello") throw new Error("Missing hello");
+    expect(
+      socket.hello.capabilities?.sessionSafetyFutureRules,
+      "FUTURE_RULE_OFFER_REQUIRES_ORIGIN_ENFORCEMENT",
+    ).toBe(false);
+    expect(socket.hello.safetyCapabilities).toMatchObject({
+      read: true,
+      review: true,
+      originRules: false,
+      recipientRules: false,
+      repositoryRules: false,
+    });
+    const a = await f.add("A");
+    expect(await rejected(combined.prepare(f.principal, f.body(a.id)))).toBe(
+      "enforcement_unavailable",
+    );
+    expect(f.db.query("SELECT count(*) n FROM safety_review_requests").get()).toEqual({ n: 0 });
+  } finally {
+    await f.close();
+  }
+});
