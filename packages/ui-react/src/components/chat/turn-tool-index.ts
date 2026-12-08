@@ -23,7 +23,11 @@ interface TurnTools {
 function timelineSteps(message: ChatMessage): ToolCall[] {
   return message.parts.flatMap((part) => {
     const tool = part.kind === "tool" ? message.toolCalls[part.toolIndex] : undefined;
-    return tool && !isAskExchangeTool(tool.name) && !(isShowBlockTool(tool.name) && cachedToolPayload(SHOW_BLOCK_CONTRACT, tool)) ? [tool] : [];
+    return tool &&
+      !isAskExchangeTool(tool.name) &&
+      !(isShowBlockTool(tool.name) && cachedToolPayload(SHOW_BLOCK_CONTRACT, tool))
+      ? [tool]
+      : [];
   });
 }
 
@@ -34,11 +38,18 @@ export function turnToolIndex(messages: readonly ChatMessage[]): ReadonlyMap<str
   const cached = cache.get(messages);
   if (cached) return cached;
   builds++;
-  const index = new Map<string, { calls: ToolCall[]; drawn: Set<ToolCall>; firstStep: Map<string, ToolCall> }>();
+  const index = new Map<
+    string,
+    { calls: ToolCall[]; drawn: Set<ToolCall>; firstStep: Map<string, ToolCall> }
+  >();
   for (const message of messages) {
     const turn = message.turnId ?? message.streamTurnId;
     if (!turn || !message.toolCalls.length) continue;
-    const entry = index.get(turn) ?? { calls: [], drawn: new Set<ToolCall>(), firstStep: new Map<string, ToolCall>() };
+    const entry = index.get(turn) ?? {
+      calls: [],
+      drawn: new Set<ToolCall>(),
+      firstStep: new Map<string, ToolCall>(),
+    };
     entry.calls.push(...message.toolCalls);
     for (const step of timelineSteps(message)) {
       entry.drawn.add(step);

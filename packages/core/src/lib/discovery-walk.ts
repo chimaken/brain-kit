@@ -9,10 +9,12 @@ type UnrepresentableName = (path: string, directory: boolean) => void;
  * whose UTF-8 round-trip is exact; never reopen a replacement-character alias.
  */
 function readDiscoveryDirectory(path: string, onUnrepresentable?: UnrepresentableName): Dirent[] {
-  return readdirSync(path, { withFileTypes: true, encoding: "latin1" }).flatMap(entry => {
-    const raw = Buffer.from(entry.name, "latin1"), name = raw.toString("utf8");
+  return readdirSync(path, { withFileTypes: true, encoding: "latin1" }).flatMap((entry) => {
+    const raw = Buffer.from(entry.name, "latin1"),
+      name = raw.toString("utf8");
     if (Buffer.from(name).equals(raw)) return [Object.assign(entry, { name })];
-    if (!name.startsWith(".") && (entry.isDirectory() || entry.isFile())) onUnrepresentable?.(name, entry.isDirectory());
+    if (!name.startsWith(".") && (entry.isDirectory() || entry.isFile()))
+      onUnrepresentable?.(name, entry.isDirectory());
     return [];
   });
 }
@@ -21,9 +23,15 @@ function readDiscoveryDirectory(path: string, onUnrepresentable?: Unrepresentabl
  * Reference inventories must supply onUnrepresentable and refuse an unknown
  * note or directory, since silently skipping it could hide a media reference.
  */
-export function* discoveryFiles(root: string, excludedDirectory: (path: string) => boolean,
-  read: (path: string, onUnrepresentable?: UnrepresentableName) => Dirent[] = readDiscoveryDirectory,
-  onUnrepresentable?: UnrepresentableName): Generator<string> {
+export function* discoveryFiles(
+  root: string,
+  excludedDirectory: (path: string) => boolean,
+  read: (
+    path: string,
+    onUnrepresentable?: UnrepresentableName,
+  ) => Dirent[] = readDiscoveryDirectory,
+  onUnrepresentable?: UnrepresentableName,
+): Generator<string> {
   function* walk(prefix: string): Generator<string> {
     for (const entry of read(join(root, prefix), (name, directory) => {
       const path = prefix + name;

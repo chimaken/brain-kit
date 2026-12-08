@@ -2,7 +2,14 @@ import preview from "#.storybook/preview";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 
 import { MessageBubble } from "../../src/chrome/MessageBubble.js";
-import { ConversationEndDivider, SpokenTurn, UncertainWord, UnplayedText, VoiceToolChip, type SpokenTurnDetails } from "../../src/voice/SpokenTurn.js";
+import {
+  ConversationEndDivider,
+  SpokenTurn,
+  UncertainWord,
+  UnplayedText,
+  VoiceToolChip,
+  type SpokenTurnDetails,
+} from "../../src/voice/SpokenTurn.js";
 import { stage } from "../_stage.js";
 import { reducedMotion, voiceA11y } from "./_checks.js";
 import { CHAT } from "./_voice.js";
@@ -31,7 +38,9 @@ export const TypedVsSpoken = meta.story({
       <MessageBubble role="user" text={CHAT.ask} />
       <MessageBubble role="brain" text={CHAT.answer} actions={false} />
       <SpokenTurn speaker="you">{CHAT.spoken}</SpokenTurn>
-      <SpokenTurn speaker="brain">{CHAT.reply} {CHAT.replyTail}</SpokenTurn>
+      <SpokenTurn speaker="brain">
+        {CHAT.reply} {CHAT.replyTail}
+      </SpokenTurn>
     </>
   ),
   play: async ({ canvas, canvasElement }) => {
@@ -44,7 +53,11 @@ export const TypedVsSpoken = meta.story({
 
 /** Your words build in an outlined bubble with an amber cursor. */
 export const InProgress = meta.story({
-  render: () => <SpokenTurn speaker="you" inProgress>When is Calypso’s</SpokenTurn>,
+  render: () => (
+    <SpokenTurn speaker="you" inProgress>
+      When is Calypso’s
+    </SpokenTurn>
+  ),
   play: async ({ canvasElement }) => {
     const bubble = canvasElement.querySelector(".bk-spoken-bubble")!;
     await expect(bubble.getAttribute("data-in-progress")).toBe("true");
@@ -55,7 +68,11 @@ export const InProgress = meta.story({
 /** A word recognition was unsure of: dotted, and named as uncertain. Never invented. */
 export const UncertainWordInTurn = meta.story({
   name: "Uncertain word",
-  render: () => <SpokenTurn speaker="you">When is <UncertainWord onClick={fn()}>Calypso’s</UncertainWord> axe back?</SpokenTurn>,
+  render: () => (
+    <SpokenTurn speaker="you">
+      When is <UncertainWord onClick={fn()}>Calypso’s</UncertainWord> axe back?
+    </SpokenTurn>
+  ),
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByRole("button", { name: /Calypso’s \(uncertain\)/ })).toBeVisible();
     await voiceA11y(canvasElement);
@@ -64,16 +81,26 @@ export const UncertainWordInTurn = meta.story({
 
 /** Words brighten as they are played; the rest waits, dimmed. */
 export const PartlyPlayed = meta.story({
-  render: () => <SpokenTurn speaker="brain">{CHAT.reply} <UnplayedText>{CHAT.replyTail}</UnplayedText></SpokenTurn>,
+  render: () => (
+    <SpokenTurn speaker="brain">
+      {CHAT.reply} <UnplayedText>{CHAT.replyTail}</UnplayedText>
+    </SpokenTurn>
+  ),
   play: async ({ canvasElement }) => {
     const tail = canvasElement.querySelector(".bk-unplayed")!;
-    await expect(getComputedStyle(tail).color).not.toBe(getComputedStyle(tail.parentElement!).color);
+    await expect(getComputedStyle(tail).color).not.toBe(
+      getComputedStyle(tail.parentElement!).color,
+    );
   },
 });
 
 /** Talked over: the unplayed words stay dimmed, with a quiet "cut off" tag. */
 export const CutOff = meta.story({
-  render: () => <SpokenTurn speaker="brain" cutOff>{CHAT.reply} <UnplayedText>{CHAT.replyTail}</UnplayedText></SpokenTurn>,
+  render: () => (
+    <SpokenTurn speaker="brain" cutOff>
+      {CHAT.reply} <UnplayedText>{CHAT.replyTail}</UnplayedText>
+    </SpokenTurn>
+  ),
   play: async ({ canvas }) => {
     await expect(canvas.getByText("cut off")).toBeVisible();
   },
@@ -112,13 +139,19 @@ export const AllMarks = meta.story({
     <>
       <MessageBubble role="user" text={CHAT.ask} />
       <MessageBubble role="brain" text={CHAT.answer} actions={false} />
-      <SpokenTurn speaker="you">When is <UncertainWord onClick={fn()}>Calypso’s</UncertainWord> axe back?</SpokenTurn>
+      <SpokenTurn speaker="you">
+        When is <UncertainWord onClick={fn()}>Calypso’s</UncertainWord> axe back?
+      </SpokenTurn>
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         <VoiceToolChip state="done" label="Read the timber tally" />
         <VoiceToolChip state="running" label="Checking the yard" />
       </div>
-      <SpokenTurn speaker="brain" cutOff>{CHAT.reply} <UnplayedText>{CHAT.replyTail}</UnplayedText></SpokenTurn>
-      <SpokenTurn speaker="you" inProgress>Which twelfth</SpokenTurn>
+      <SpokenTurn speaker="brain" cutOff>
+        {CHAT.reply} <UnplayedText>{CHAT.replyTail}</UnplayedText>
+      </SpokenTurn>
+      <SpokenTurn speaker="you" inProgress>
+        Which twelfth
+      </SpokenTurn>
       <ConversationEndDivider label="Live · 1:12 · Ithaca steward" />
       <MessageBubble role="user" text="Legacy turn, saved before spoken marks." />
     </>
@@ -132,8 +165,13 @@ export const AllMarks = meta.story({
 /** Reduced motion: the cursor is solid and the running chip is still. */
 export const ReducedMotion = AllMarks.extend({
   render: () => (
-    <div data-motion="reduce" style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}>
-      <SpokenTurn speaker="you" inProgress>Which twelfth</SpokenTurn>
+    <div
+      data-motion="reduce"
+      style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}
+    >
+      <SpokenTurn speaker="you" inProgress>
+        Which twelfth
+      </SpokenTurn>
       <VoiceToolChip state="running" label="Checking the yard" />
     </div>
   ),
@@ -177,21 +215,31 @@ const detailStage = { stageWidth: 560 };
 const DetailTurns = () => (
   <>
     <MessageBubble role="user" text={CHAT.ask} />
-    <SpokenTurn speaker="you" details={HEARD}>When is <UncertainWord onClick={fn()}>Calypso’s</UncertainWord> axe back?</SpokenTurn>
-    <SpokenTurn speaker="brain" details={SAID}>{CHAT.reply} {CHAT.replyTail}</SpokenTurn>
+    <SpokenTurn speaker="you" details={HEARD}>
+      When is <UncertainWord onClick={fn()}>Calypso’s</UncertainWord> axe back?
+    </SpokenTurn>
+    <SpokenTurn speaker="brain" details={SAID}>
+      {CHAT.reply} {CHAT.replyTail}
+    </SpokenTurn>
   </>
 );
 
 const stopOf = (root: HTMLElement, name: string) => within(root).getByRole("button", { name });
-const turnOf = (root: HTMLElement, speaker: "you" | "brain") => root.querySelector<HTMLElement>(`.bk-spoken-turn[data-speaker="${speaker}"]`)!;
-const dialog = (root: HTMLElement) => within(root.ownerDocument.body).queryByRole("dialog", { name: "Transcript details" });
+const turnOf = (root: HTMLElement, speaker: "you" | "brain") =>
+  root.querySelector<HTMLElement>(`.bk-spoken-turn[data-speaker="${speaker}"]`)!;
+const dialog = (root: HTMLElement) =>
+  within(root.ownerDocument.body).queryByRole("dialog", { name: "Transcript details" });
 /** Shown means unclipped; the opacity fades in over 120ms, so it is awaited where it matters. */
 const shown = (stop: HTMLElement) => getComputedStyle(stop).clipPath === "none";
 
 /** No glyph inside or beside a spoken turn: the only icon is the spoken mark. */
 async function noGlyph(root: HTMLElement) {
-  await expect(root.querySelector(".bk-transcript-glyphs, .bk-transcript-qualifiers"), "no evidence glyph").toBeNull();
-  for (const turn of root.querySelectorAll(".bk-spoken-turn")) await expect(turn.querySelectorAll("svg"), "only the spoken mark").toHaveLength(1);
+  await expect(
+    root.querySelector(".bk-transcript-glyphs, .bk-transcript-qualifiers"),
+    "no evidence glyph",
+  ).toBeNull();
+  for (const turn of root.querySelectorAll(".bk-spoken-turn"))
+    await expect(turn.querySelectorAll("svg"), "only the spoken mark").toHaveLength(1);
 }
 
 /** Close the dialog with Escape and prove focus is back on the Details stop. */
@@ -214,12 +262,17 @@ export const DetailsAtRest = meta.story({
       await expect(getComputedStyle(stop).display, "clipped, not display:none").not.toBe("none");
       await expect(getComputedStyle(stop).clipPath).toBe("inset(50%)");
     }
-    await expect(canvasElement.querySelectorAll("[data-transcript-trigger]"), "one stop per spoken turn").toHaveLength(2);
+    await expect(
+      canvasElement.querySelectorAll("[data-transcript-trigger]"),
+      "one stop per spoken turn",
+    ).toHaveLength(2);
     const bubble = canvasElement.querySelector<HTMLElement>(".bk-spoken-bubble")!;
     const height = bubble.getBoundingClientRect().height;
     await userEvent.tab();
     await userEvent.tab();
-    await expect(bubble.getBoundingClientRect().height, "the pill never moves the chat").toBe(height);
+    await expect(bubble.getBoundingClientRect().height, "the pill never moves the chat").toBe(
+      height,
+    );
     await voiceA11y(canvasElement);
   },
 });
@@ -244,8 +297,14 @@ export const DetailsKeyboard = meta.story({
     await expect(yours).toHaveFocus();
     await expect(shown(yours), "pill shows on focus").toBe(true);
     await userEvent.keyboard("{Enter}");
-    await waitFor(() => expect(body.getByRole("heading", { name: "Transcript details" })).toHaveFocus());
-    await waitFor(() => expect(body.getByText("Recognized speech. Words may be uncertain; speaker unverified.")).toBeVisible());
+    await waitFor(() =>
+      expect(body.getByRole("heading", { name: "Transcript details" })).toHaveFocus(),
+    );
+    await waitFor(() =>
+      expect(
+        body.getByText("Recognized speech. Words may be uncertain; speaker unverified."),
+      ).toBeVisible(),
+    );
     await closeBackTo(canvasElement, yours);
 
     await userEvent.keyboard("{Shift>}{F10}{/Shift}");
@@ -262,7 +321,13 @@ export const DetailsKeyboard = meta.story({
     const brains = stopOf(canvasElement, BRAINS);
     await expect(brains, "Tab goes on to the next spoken turn").toHaveFocus();
     await userEvent.keyboard(" ");
-    await waitFor(() => expect(body.getByText("Generated voice reply. This is service-generated text, not a host task result.")).toBeVisible());
+    await waitFor(() =>
+      expect(
+        body.getByText(
+          "Generated voice reply. This is service-generated text, not a host task result.",
+        ),
+      ).toBeVisible(),
+    );
     await closeBackTo(canvasElement, brains);
   },
 });
@@ -303,7 +368,9 @@ export const DetailsHover = meta.story({
     await waitFor(() => expect(shown(stop)).toBe(true), { timeout: 1000 });
     await expect(turn.dataset.reveal).toBe("true");
     const pill = stop.querySelector(".bk-transcript-pill")!.getBoundingClientRect();
-    await expect(pill.left, "outer corner: left for brain's").toBeGreaterThanOrEqual(turn.getBoundingClientRect().left);
+    await expect(pill.left, "outer corner: left for brain's").toBeGreaterThanOrEqual(
+      turn.getBoundingClientRect().left,
+    );
     await expect(pill.left).toBeLessThan(turn.getBoundingClientRect().left + 24);
   },
 });
@@ -331,7 +398,8 @@ export const DetailsPressed = meta.story({
   name: "Details · long-press pressed",
   render: DetailTurns,
   play: async ({ canvasElement }) => {
-    for (const turn of canvasElement.querySelectorAll<HTMLElement>(".bk-spoken-turn")) turn.setAttribute("data-pressed", "true");
+    for (const turn of canvasElement.querySelectorAll<HTMLElement>(".bk-spoken-turn"))
+      turn.setAttribute("data-pressed", "true");
     const bubble = getComputedStyle(canvasElement.querySelector(".bk-spoken-bubble")!);
     await expect(bubble.backgroundImage, "veil").not.toBe("none");
     await expect(bubble.transform, "no scale").toBe("none");
@@ -340,7 +408,18 @@ export const DetailsPressed = meta.story({
 });
 
 const touch = (target: Element, type: string, x: number, y: number) =>
-  target.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerType: "touch", pointerId: 7, isPrimary: true, clientX: x, clientY: y }));
+  target.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+      pointerType: "touch",
+      pointerId: 7,
+      isPrimary: true,
+      clientX: x,
+      clientY: y,
+    }),
+  );
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -353,7 +432,9 @@ export const DetailsLongPress = meta.story({
   name: "Details · long-press",
   args: { onWord: fn() },
   render: (args) => (
-    <SpokenTurn speaker="you" details={HEARD}>When is <UncertainWord onClick={args.onWord}>Calypso’s</UncertainWord> axe back?</SpokenTurn>
+    <SpokenTurn speaker="you" details={HEARD}>
+      When is <UncertainWord onClick={args.onWord}>Calypso’s</UncertainWord> axe back?
+    </SpokenTurn>
   ),
   play: async ({ args, canvasElement }) => {
     const turn = turnOf(canvasElement, "you");
@@ -366,7 +447,9 @@ export const DetailsLongPress = meta.story({
     await expect(turn.dataset.pressed, "no veil before 150ms").toBeUndefined();
     await waitFor(() => expect(turn.dataset.pressed).toBe("true"));
     await expect(dialog(canvasElement), "not open before 500ms").toBeNull();
-    await waitFor(() => expect(dialog(canvasElement), "held: open").not.toBeNull(), { timeout: 1500 });
+    await waitFor(() => expect(dialog(canvasElement), "held: open").not.toBeNull(), {
+      timeout: 1500,
+    });
     await expect(turn.dataset.pressed, "veil lifts when the details open").toBeUndefined();
     touch(word, "pointerup", x, y);
     (word as HTMLElement).click();
@@ -387,7 +470,9 @@ export const DetailsLongPress = meta.story({
     // Within 10px the press holds.
     touch(word, "pointerdown", x, y);
     touch(word, "pointermove", x + 6, y + 6);
-    await waitFor(() => expect(dialog(canvasElement), "within slop: open").not.toBeNull(), { timeout: 1500 });
+    await waitFor(() => expect(dialog(canvasElement), "within slop: open").not.toBeNull(), {
+      timeout: 1500,
+    });
     touch(word, "pointerup", x, y);
     await closeBackTo(canvasElement, stopOf(canvasElement, YOURS));
 
@@ -412,8 +497,16 @@ export const DetailsOpen = meta.story({
     turn.querySelector(".bk-spoken-bubble")!.dispatchEvent(menu);
     await expect(menu.defaultPrevented, "no native menu").toBe(true);
     const body = within(canvasElement.ownerDocument.body);
-    await waitFor(() => expect(body.getByRole("heading", { name: "Transcript details" })).toHaveFocus());
-    await waitFor(() => expect(body.getByText("Service finish marker received. This does not verify the words or speaker.")).toBeVisible());
+    await waitFor(() =>
+      expect(body.getByRole("heading", { name: "Transcript details" })).toHaveFocus(),
+    );
+    await waitFor(() =>
+      expect(
+        body.getByText(
+          "Service finish marker received. This does not verify the words or speaker.",
+        ),
+      ).toBeVisible(),
+    );
     await expect(stopOf(canvasElement, YOURS).getAttribute("aria-expanded")).toBe("true");
   },
 });
@@ -425,7 +518,9 @@ export const DetailsRightClickSelection = meta.story({
   render: DetailTurns,
   play: async ({ canvasElement }) => {
     const prose = turnOf(canvasElement, "brain").querySelector(".bk-spoken-prose")!;
-    const text = [...prose.childNodes].find((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.includes("twelfth"))!;
+    const text = [...prose.childNodes].find(
+      (node) => node.nodeType === Node.TEXT_NODE && node.textContent!.includes("twelfth"),
+    )!;
     const range = document.createRange();
     range.setStart(text, text.textContent!.indexOf("twelfth"));
     range.setEnd(text, text.textContent!.indexOf("twelfth") + "twelfth".length);
@@ -446,7 +541,10 @@ export const DetailsReducedMotion = meta.story({
   parameters: detailStage,
   name: "Details · reduced motion",
   render: () => (
-    <div data-motion="reduce" style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}>
+    <div
+      data-motion="reduce"
+      style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}
+    >
       <DetailTurns />
     </div>
   ),

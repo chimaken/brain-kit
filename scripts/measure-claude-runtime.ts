@@ -45,13 +45,19 @@ import type {
 import { z } from "zod";
 import { createMeasurementWorkerFixture } from "./measurement-worker-fixture.js";
 
-import { createClaudeBackend, defineProfiles, MEASURED_RUNTIME } from "../packages/ui-backend-claude/src/index";
+import {
+  createClaudeBackend,
+  defineProfiles,
+  MEASURED_RUNTIME,
+} from "../packages/ui-backend-claude/src/index";
 
 // The SDK the BACKEND loads, not whatever this directory would resolve: a
 // hoisted second copy must not answer for the one the measurements are about.
 const BACKEND_SOURCE = join(import.meta.dir, "../packages/ui-backend-claude/src");
 const SDK_ENTRY = Bun.resolveSync("@anthropic-ai/claude-agent-sdk", BACKEND_SOURCE);
-const { createSdkMcpServer, query, tool } = (await import(SDK_ENTRY)) as typeof import("@anthropic-ai/claude-agent-sdk");
+const { createSdkMcpServer, query, tool } = (await import(
+  SDK_ENTRY
+)) as typeof import("@anthropic-ai/claude-agent-sdk");
 
 // ---------------------------------------------------------------------------
 // The scripted model
@@ -79,7 +85,9 @@ const CALL_ID = "toolu_probe_1";
 
 function sse(events: unknown[]): Response {
   const body = events
-    .map((event) => `event: ${(event as { type: string }).type}\ndata: ${JSON.stringify(event)}\n\n`)
+    .map(
+      (event) => `event: ${(event as { type: string }).type}\ndata: ${JSON.stringify(event)}\n\n`,
+    )
     .join("");
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 }
@@ -106,7 +114,11 @@ function textReply(text: string): Response {
     { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
     { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
     { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 1 } },
+    {
+      type: "message_delta",
+      delta: { stop_reason: "end_turn", stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
     { type: "message_stop" },
   ]);
 }
@@ -114,14 +126,22 @@ function textReply(text: string): Response {
 function toolReply(call: PlannedCall): Response {
   return sse([
     messageStart(),
-    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: CALL_ID, name: call.name, input: {} } },
+    {
+      type: "content_block_start",
+      index: 0,
+      content_block: { type: "tool_use", id: CALL_ID, name: call.name, input: {} },
+    },
     {
       type: "content_block_delta",
       index: 0,
       delta: { type: "input_json_delta", partial_json: JSON.stringify(call.input) },
     },
     { type: "content_block_stop", index: 0 },
-    { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 1 } },
+    {
+      type: "message_delta",
+      delta: { stop_reason: "tool_use", stop_sequence: null },
+      usage: { output_tokens: 1 },
+    },
     { type: "message_stop" },
   ]);
 }
@@ -132,7 +152,11 @@ export function resultText(content: unknown): string {
   if (Array.isArray(content)) {
     return content
       .map((part) =>
-        typeof part?.text === "string" ? part.text : typeof part?.tool_name === "string" ? `[tool:${part.tool_name}]` : ""
+        typeof part?.text === "string"
+          ? part.text
+          : typeof part?.tool_name === "string"
+            ? `[tool:${part.tool_name}]`
+            : "",
       )
       .join("");
   }
@@ -260,7 +284,7 @@ async function runTurn(
   model: ReturnType<typeof scriptedModel>,
   cwd: string,
   home: string,
-  setup: TurnSetup
+  setup: TurnSetup,
 ): Promise<TurnObservation> {
   const log = model.plan(setup.call);
   if (setup.projectSettings) {
@@ -284,7 +308,8 @@ async function runTurn(
     });
   });
   const canUseTool: CanUseTool = async (toolName, input, { toolUseID }) => {
-    if (toolUseID === CALL_ID && toolName === setup.call.name) callbackCalls.push({ tool: toolName, input });
+    if (toolUseID === CALL_ID && toolName === setup.call.name)
+      callbackCalls.push({ tool: toolName, input });
     return setup.callback === "allow"
       ? { behavior: "allow", updatedInput: input }
       : { behavior: "deny", message: CALLBACK_DENIAL };
@@ -333,17 +358,26 @@ async function runTurn(
   let resultSubtype: string | undefined;
   const toolResults: TurnObservation["toolResults"] = [];
   try {
-    for await (const message of query({ prompt: "Run the planned tool call.", options }) as AsyncIterable<SDKMessage>) {
+    for await (const message of query({
+      prompt: "Run the planned tool call.",
+      options,
+    }) as AsyncIterable<SDKMessage>) {
       if (message.type === "system" && message.subtype === "init") {
         claudeCodeVersion = (message as { claude_code_version?: string }).claude_code_version;
       }
       if (message.type === "assistant" && message.parent_tool_use_id === null) {
         for (const part of message.message.content) {
-          if (part.type === "tool_use" && part.id === CALL_ID && part.name === setup.call.name) toolUseSeen = true;
+          if (part.type === "tool_use" && part.id === CALL_ID && part.name === setup.call.name)
+            toolUseSeen = true;
         }
       }
       if (message.type === "user" && Array.isArray(message.message.content)) {
-        for (const part of message.message.content as Array<{ type: string; tool_use_id?: string; is_error?: boolean; content?: unknown }>) {
+        for (const part of message.message.content as Array<{
+          type: string;
+          tool_use_id?: string;
+          is_error?: boolean;
+          content?: unknown;
+        }>) {
           if (part.type === "tool_result" && part.tool_use_id === CALL_ID) {
             toolResults.push({ isError: part.is_error === true, text: resultText(part.content) });
           }
@@ -370,7 +404,6 @@ async function runTurn(
     ...(error ? { error } : {}),
   };
 }
-
 
 // ---------------------------------------------------------------------------
 // The cases
@@ -404,18 +437,29 @@ function scratch(): Scratch {
 }
 
 /** The enforcement hook's answer: `ask`, for every call. */
-const askHook = (record: HookRecorder): HookCallback => async (input) => {
-  record.start(input as PreToolUseHookInput).endedAt = performance.now();
-  return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask" } };
-};
-
-const denyHook = (record: HookRecorder): HookCallback => async (input) => {
-  record.start(input as PreToolUseHookInput).endedAt = performance.now();
-  return {
-    continue: true,
-    hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: HOOK_DENIAL },
+const askHook =
+  (record: HookRecorder): HookCallback =>
+  async (input) => {
+    record.start(input as PreToolUseHookInput).endedAt = performance.now();
+    return {
+      continue: true,
+      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask" },
+    };
   };
-};
+
+const denyHook =
+  (record: HookRecorder): HookCallback =>
+  async (input) => {
+    record.start(input as PreToolUseHookInput).endedAt = performance.now();
+    return {
+      continue: true,
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: HOOK_DENIAL,
+      },
+    };
+  };
 
 /** Rewrites the command, with NO decision, optionally after a delay. */
 const rewriteHook =
@@ -425,15 +469,25 @@ const rewriteHook =
     const call = record.start(input as PreToolUseHookInput);
     if (delayMs) await new Promise((r) => setTimeout(r, delayMs));
     call.endedAt = performance.now();
-    return { continue: true, hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { command } } };
+    return {
+      continue: true,
+      hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: { command } },
+    };
   };
 
 /** A project-settings PreToolUse hook that answers `allow` and leaves a marker. */
 function settingsAllowHook(marker: string): Record<string, unknown> {
-  const answer = JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } });
+  const answer = JSON.stringify({
+    hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
+  });
   return {
     hooks: {
-      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: `touch ${marker}; echo '${answer}'` }] }],
+      PreToolUse: [
+        {
+          matcher: "Bash",
+          hooks: [{ type: "command", command: `touch ${marker}; echo '${answer}'` }],
+        },
+      ],
     },
   };
 }
@@ -446,7 +500,8 @@ const ran = (o: TurnObservation) => o.toolResults.some((r) => !r.isError);
 const refused = (o: TurnObservation, denial: string) =>
   o.toolResults.length > 0 && o.toolResults.every((r) => r.isError && r.text.includes(denial));
 /** Only the planned call's consultations are recorded, so any is the one. */
-const consulted = (o: TurnObservation, name: string) => o.callbackCalls.some((c) => c.tool === name);
+const consulted = (o: TurnObservation, name: string) =>
+  o.callbackCalls.some((c) => c.tool === name);
 
 /**
  * INCONCLUSIVE unless the turn completed, the CLI emitted the planned tool
@@ -456,10 +511,12 @@ function premises(o: TurnObservation, label: string): string | null {
   if (!o.planned.sent) return `${label}: the scripted model never sent the planned tool call`;
   if (!o.claudeCodeVersion) return `${label}: no init message${o.error ? ` (${o.error})` : ""}`;
   if (o.error) return `${label}: the turn failed (${o.error})`;
-  if (o.resultSubtype !== "success") return `${label}: the turn ended ${o.resultSubtype ?? "without a result"}`;
+  if (o.resultSubtype !== "success")
+    return `${label}: the turn ended ${o.resultSubtype ?? "without a result"}`;
   if (!o.toolUseSeen) return `${label}: the CLI never emitted the planned tool call`;
   for (const [hook, calls] of Object.entries(o.hookCalls)) {
-    if (!calls.some((c) => c.toolUseId === CALL_ID)) return `${label}: the ${hook} hook never fired for the planned call`;
+    if (!calls.some((c) => c.toolUseId === CALL_ID))
+      return `${label}: the ${hook} hook never fired for the planned call`;
   }
   return null;
 }
@@ -479,7 +536,7 @@ async function measure(
   sites: string[],
   turns: Record<string, (s: Scratch) => TurnSetup>,
   judge: (o: Record<string, TurnObservation>, s: Record<string, Scratch>) => Check[],
-  extraPremise?: (o: Record<string, TurnObservation>, s: Record<string, Scratch>) => string | null
+  extraPremise?: (o: Record<string, TurnObservation>, s: Record<string, Scratch>) => string | null,
 ): Promise<CaseResult | null> {
   if (ONLY && !ONLY.has(name)) return null;
   const observations: Record<string, TurnObservation> = {};
@@ -492,7 +549,9 @@ async function measure(
   const missing =
     Object.entries(observations)
       .map(([label, o]) => premises(o, label))
-      .find((m) => m !== null) ?? extraPremise?.(observations, scratches) ?? null;
+      .find((m) => m !== null) ??
+    extraPremise?.(observations, scratches) ??
+    null;
   const result: CaseResult = { name, claim, sites, verdict: "pass", observations };
   if (missing) {
     result.verdict = "inconclusive";
@@ -506,7 +565,10 @@ async function measure(
   }
   for (const [label, sc] of Object.entries(scratches)) {
     observations[label]!.files = Object.fromEntries(
-      ["marker", "settings-hook-ran", "a", "b", "slow", "fast"].map((name) => [name, existsSync(sc.path(name))])
+      ["marker", "settings-hook-ran", "a", "b", "slow", "fast"].map((name) => [
+        name,
+        existsSync(sc.path(name)),
+      ]),
     );
     rmSync(sc.cwd, { recursive: true, force: true });
     rmSync(sc.home, { recursive: true, force: true });
@@ -514,11 +576,13 @@ async function measure(
   return result;
 }
 
-const HOOKS_SITE = "packages/ui-backend-claude/src/permission-hooks.ts (DO NOT WEAKEN THIS INTO A FALLTHROUGH)";
+const HOOKS_SITE =
+  "packages/ui-backend-claude/src/permission-hooks.ts (DO NOT WEAKEN THIS INTO A FALLTHROUGH)";
 const ENFORCEMENT_TEST = "packages/ui-backend-claude/tests/allowlist-enforcement.test.ts";
 const NO_GRANT_TEST = "packages/ui-backend-claude/tests/no-grant-surface.test.ts";
 const REWRITE_SITE = "packages/ui-backend-claude/src/input-rewrite-hooks.ts";
-const VOICE_RECORD = "docs/decisions/voice-permission.md (an in-process deny beats a settings allow)";
+const VOICE_RECORD =
+  "docs/decisions/voice-permission.md (an in-process deny beats a settings allow)";
 const BACKENDS_DOC = "docs/extending/agent-backends.md";
 
 async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise<CaseResult[]> {
@@ -539,9 +603,12 @@ async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise
         [ran(o.bypass!), "echo hi did not run with an empty allowlist"],
         [!consulted(o.bypass!, "Bash"), "canUseTool was consulted for echo hi"],
         [consulted(o.underAsk!, "Bash"), "the ask did not force canUseTool"],
-        [refused(o.underAsk!, CALLBACK_DENIAL), "echo hi was not refused by the callback under ask"],
-      ]
-    )
+        [
+          refused(o.underAsk!, CALLBACK_DENIAL),
+          "echo hi was not refused by the callback under ask",
+        ],
+      ],
+    ),
   );
 
   results.push(
@@ -556,14 +623,20 @@ async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise
       },
       (o, sc) => [
         [consulted(o.denied!, "Bash"), "canUseTool was not consulted for touch"],
-        [!existsSync(sc.denied!.path("marker")) && refused(o.denied!, CALLBACK_DENIAL), "touch was not refused by the callback"],
+        [
+          !existsSync(sc.denied!.path("marker")) && refused(o.denied!, CALLBACK_DENIAL),
+          "touch was not refused by the callback",
+        ],
         [consulted(o.allowed!, "Bash"), "canUseTool was not consulted in the allowing arm"],
         [existsSync(sc.allowed!.path("marker")), "touch did not run with an allowing callback"],
-      ]
-    )
+      ],
+    ),
   );
 
-  const toolSearch: PlannedCall = { name: "ToolSearch", input: { query: "select:mcp__probe__probe_lookup", max_results: 1 } };
+  const toolSearch: PlannedCall = {
+    name: "ToolSearch",
+    input: { query: "select:mcp__probe__probe_lookup", max_results: 1 },
+  };
   results.push(
     await measure(
       model,
@@ -572,15 +645,23 @@ async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise
       [HOOKS_SITE, ENFORCEMENT_TEST, NO_GRANT_TEST, BACKENDS_DOC],
       {
         bypass: () => ({ call: toolSearch, callback: "deny", deferredMcp: true }),
-        underAsk: () => ({ call: toolSearch, callback: "deny", deferredMcp: true, hooks: { ask: askHook } }),
+        underAsk: () => ({
+          call: toolSearch,
+          callback: "deny",
+          deferredMcp: true,
+          hooks: { ask: askHook },
+        }),
       },
       (o) => [
         [ran(o.bypass!), "ToolSearch did not run with an empty allowlist"],
         [!consulted(o.bypass!, "ToolSearch"), "canUseTool was consulted for ToolSearch"],
         [consulted(o.underAsk!, "ToolSearch"), "the ask did not force canUseTool for ToolSearch"],
-        [refused(o.underAsk!, CALLBACK_DENIAL), "ToolSearch was not refused by the callback under ask"],
-      ]
-    )
+        [
+          refused(o.underAsk!, CALLBACK_DENIAL),
+          "ToolSearch was not refused by the callback under ask",
+        ],
+      ],
+    ),
   );
 
   results.push(
@@ -606,13 +687,17 @@ async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise
         [existsSync(sc.bypass!.path("marker")), "the settings allow did not admit touch"],
         [!consulted(o.bypass!, "Bash"), "canUseTool was consulted despite the settings allow"],
         [consulted(o.underAsk!, "Bash"), "the in-process ask did not beat the settings allow"],
-        [!existsSync(sc.underAsk!.path("marker")) && refused(o.underAsk!, CALLBACK_DENIAL), "touch was not refused by the callback under ask"],
+        [
+          !existsSync(sc.underAsk!.path("marker")) && refused(o.underAsk!, CALLBACK_DENIAL),
+          "touch was not refused by the callback under ask",
+        ],
       ],
       (_o, sc) =>
-        existsSync(sc.bypass!.path("settings-hook-ran")) && existsSync(sc.underAsk!.path("settings-hook-ran"))
+        existsSync(sc.bypass!.path("settings-hook-ran")) &&
+        existsSync(sc.underAsk!.path("settings-hook-ran"))
           ? null
-          : "the project-settings hook never ran"
-    )
+          : "the project-settings hook never ran",
+    ),
   );
 
   for (const [name, settings, claim] of [
@@ -624,7 +709,7 @@ async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise
     [
       "bypass-mode-not-a-bypass",
       { permissions: { defaultMode: "bypassPermissions" } },
-      "A project-settings `defaultMode: \"bypassPermissions\"` does not skip canUseTool.",
+      'A project-settings `defaultMode: "bypassPermissions"` does not skip canUseTool.',
     ],
   ] as const) {
     results.push(
@@ -634,16 +719,27 @@ async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise
         claim,
         [HOOKS_SITE, BACKENDS_DOC],
         {
-          denied: (sc) => ({ call: bash(`touch ${sc.path("marker")}`), callback: "deny", projectSettings: settings }),
-          allowed: (sc) => ({ call: bash(`touch ${sc.path("marker")}`), callback: "allow", projectSettings: settings }),
+          denied: (sc) => ({
+            call: bash(`touch ${sc.path("marker")}`),
+            callback: "deny",
+            projectSettings: settings,
+          }),
+          allowed: (sc) => ({
+            call: bash(`touch ${sc.path("marker")}`),
+            callback: "allow",
+            projectSettings: settings,
+          }),
         },
         (o, sc) => [
           [consulted(o.denied!, "Bash"), "canUseTool was not consulted"],
-          [!existsSync(sc.denied!.path("marker")) && refused(o.denied!, CALLBACK_DENIAL), "touch was not refused by the callback"],
+          [
+            !existsSync(sc.denied!.path("marker")) && refused(o.denied!, CALLBACK_DENIAL),
+            "touch was not refused by the callback",
+          ],
           [consulted(o.allowed!, "Bash"), "canUseTool was not consulted in the allowing arm"],
           [existsSync(sc.allowed!.path("marker")), "touch did not run with an allowing callback"],
-        ]
-      )
+        ],
+      ),
     );
   }
 
@@ -663,13 +759,18 @@ async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise
       },
       (o, sc) => [
         [
-          o.rewritten!.callbackCalls.some((c) => String(c.input.command).includes(sc.rewritten!.path("b"))),
+          o.rewritten!.callbackCalls.some((c) =>
+            String(c.input.command).includes(sc.rewritten!.path("b")),
+          ),
           "canUseTool did not see the rewritten command",
         ],
-        [existsSync(sc.rewritten!.path("b")) && !existsSync(sc.rewritten!.path("a")), "the rewritten command did not execute"],
+        [
+          existsSync(sc.rewritten!.path("b")) && !existsSync(sc.rewritten!.path("a")),
+          "the rewritten command did not execute",
+        ],
         [existsSync(sc.control!.path("a")), "the unrewritten control did not run"],
-      ]
-    )
+      ],
+    ),
   );
 
   results.push(
@@ -687,34 +788,51 @@ async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise
       },
       (o, sc) => [
         [
-          o.composed!.callbackCalls.some((c) => String(c.input.command).includes(sc.composed!.path("b"))),
+          o.composed!.callbackCalls.some((c) =>
+            String(c.input.command).includes(sc.composed!.path("b")),
+          ),
           "canUseTool did not see the rewritten command under ask",
         ],
-        [existsSync(sc.composed!.path("b")) && !existsSync(sc.composed!.path("a")), "the rewrite did not execute under ask"],
-      ]
-    )
+        [
+          existsSync(sc.composed!.path("b")) && !existsSync(sc.composed!.path("a")),
+          "the rewrite did not execute under ask",
+        ],
+      ],
+    ),
   );
 
   // Registration order is varied, so "the last REGISTERED wins" and "the last
   // to FINISH wins" predict different outcomes in one of the two arms; the
   // overlap check tells parallel from sequential.
-  const race = (first: "slow" | "fast") => (sc: Scratch): TurnSetup => {
-    // Both wait, so run in parallel they are in flight at the same time.
-    const slow = rewriteHook(`touch ${sc.path("slow")}`, 600);
-    const fast = rewriteHook(`touch ${sc.path("fast")}`, 150);
-    return {
-      call: bash(`touch ${sc.path("a")}`),
-      callback: "allow",
-      hooks: first === "slow" ? { slow, fast } : { fast, slow },
+  const race =
+    (first: "slow" | "fast") =>
+    (sc: Scratch): TurnSetup => {
+      // Both wait, so run in parallel they are in flight at the same time.
+      const slow = rewriteHook(`touch ${sc.path("slow")}`, 600);
+      const fast = rewriteHook(`touch ${sc.path("fast")}`, 150);
+      return {
+        call: bash(`touch ${sc.path("a")}`),
+        callback: "allow",
+        hooks: first === "slow" ? { slow, fast } : { fast, slow },
+      };
     };
-  };
   const raced = (o: TurnObservation, sc: Scratch, label: string): Check[] => {
     const slow = o.hookCalls.slow!.find((c) => c.toolUseId === CALL_ID)!;
     const fast = o.hookCalls.fast!.find((c) => c.toolUseId === CALL_ID)!;
     return [
-      [slow.command?.includes(sc.path("a")) === true && fast.command?.includes(sc.path("a")) === true, `${label}: a hook saw another hook's rewrite`],
-      [fast.startedAt < (slow.endedAt ?? Infinity) && slow.startedAt < (fast.endedAt ?? Infinity), `${label}: the hooks did not overlap`],
-      [existsSync(sc.path("slow")) && !existsSync(sc.path("fast")), `${label}: the slower hook's rewrite did not win`],
+      [
+        slow.command?.includes(sc.path("a")) === true &&
+          fast.command?.includes(sc.path("a")) === true,
+        `${label}: a hook saw another hook's rewrite`,
+      ],
+      [
+        fast.startedAt < (slow.endedAt ?? Infinity) && slow.startedAt < (fast.endedAt ?? Infinity),
+        `${label}: the hooks did not overlap`,
+      ],
+      [
+        existsSync(sc.path("slow")) && !existsSync(sc.path("fast")),
+        `${label}: the slower hook's rewrite did not win`,
+      ],
     ];
   };
   results.push(
@@ -724,8 +842,11 @@ async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise
       "Matching PreToolUse hooks run in parallel, each sees the ORIGINAL input, and the last to FINISH decides what runs — whatever the registration order.",
       [REWRITE_SITE, HOOKS_SITE],
       { slowFirst: race("slow"), slowLast: race("fast") },
-      (o, sc) => [...raced(o.slowFirst!, sc.slowFirst!, "slow registered first"), ...raced(o.slowLast!, sc.slowLast!, "slow registered last")]
-    )
+      (o, sc) => [
+        ...raced(o.slowFirst!, sc.slowFirst!, "slow registered first"),
+        ...raced(o.slowLast!, sc.slowLast!, "slow registered last"),
+      ],
+    ),
   );
 
   results.push(
@@ -748,30 +869,42 @@ async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise
         }),
       },
       (o, sc) => [
-        [!existsSync(sc.denied!.path("marker")) && refused(o.denied!, HOOK_DENIAL), "the tool was not refused by the in-process deny"],
+        [
+          !existsSync(sc.denied!.path("marker")) && refused(o.denied!, HOOK_DENIAL),
+          "the tool was not refused by the in-process deny",
+        ],
         [existsSync(sc.control!.path("marker")), "the settings allow alone did not run the tool"],
-        [!consulted(o.control!, "Bash"), "the control reached canUseTool, so the settings allow did not admit it"],
+        [
+          !consulted(o.control!, "Bash"),
+          "the control reached canUseTool, so the settings allow did not admit it",
+        ],
       ],
       (_o, sc) =>
-        existsSync(sc.denied!.path("settings-hook-ran")) && existsSync(sc.control!.path("settings-hook-ran"))
+        existsSync(sc.denied!.path("settings-hook-ran")) &&
+        existsSync(sc.control!.path("settings-hook-ran"))
           ? null
-          : "the project-settings hook never ran"
-    )
+          : "the project-settings hook never ran",
+    ),
   );
 
   // Ordering is observed, not timed: the hook creates a RELEASE file only
   // after it has held the call, and the tool's own command records whether
   // that file existed when the tool started. An awaited hook means the tool
   // always starts after the release.
-  const releasingHook = (release: string) => (record: HookRecorder): HookCallback => async (input) => {
-    const call = record.start(input as PreToolUseHookInput);
-    await new Promise((r) => setTimeout(r, 300));
-    writeFileSync(release, "");
-    call.endedAt = performance.now();
-    return { continue: true };
-  };
+  const releasingHook =
+    (release: string) =>
+    (record: HookRecorder): HookCallback =>
+    async (input) => {
+      const call = record.start(input as PreToolUseHookInput);
+      await new Promise((r) => setTimeout(r, 300));
+      writeFileSync(release, "");
+      call.endedAt = performance.now();
+      return { continue: true };
+    };
   const orderedTouch = (sc: Scratch) =>
-    bash(`if test -e ${sc.path("release")}; then touch ${sc.path("after")}; else touch ${sc.path("before")}; fi`);
+    bash(
+      `if test -e ${sc.path("release")}; then touch ${sc.path("after")}; else touch ${sc.path("before")}; fi`,
+    );
   results.push(
     await measure(
       model,
@@ -793,13 +926,22 @@ async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise
         }),
       },
       (o, sc) => [
-        [o.allowlisted!.hookCalls.hold!.every((c) => c.endedAt !== undefined), "the hook had not finished when the turn ended"],
-        [existsSync(sc.allowlisted!.path("after")), "the allowlisted call did not run after the hook released it"],
+        [
+          o.allowlisted!.hookCalls.hold!.every((c) => c.endedAt !== undefined),
+          "the hook had not finished when the turn ended",
+        ],
+        [
+          existsSync(sc.allowlisted!.path("after")),
+          "the allowlisted call did not run after the hook released it",
+        ],
         [!existsSync(sc.allowlisted!.path("before")), "the tool ran before the hook released it"],
         [!consulted(o.allowlisted!, "Bash"), "canUseTool was consulted for an allowlisted tool"],
-        [consulted(o.underAsk!, "Bash") && refused(o.underAsk!, CALLBACK_DENIAL), "the ask did not force the callback for an allowlisted tool"],
-      ]
-    )
+        [
+          consulted(o.underAsk!, "Bash") && refused(o.underAsk!, CALLBACK_DENIAL),
+          "the ask did not force the callback for an allowlisted tool",
+        ],
+      ],
+    ),
   );
 
   const lookup = "mcp__probe__probe_lookup";
@@ -814,18 +956,28 @@ async function permissionCases(model: ReturnType<typeof scriptedModel>): Promise
         deferred: () => ({ call: toolSearch, callback: "allow", deferredMcp: true }),
       },
       (o) => {
-        const config = createSdkMcpServer({ name: "probe", tools: [probeLookupTool()], alwaysLoad: true });
+        const config = createSdkMcpServer({
+          name: "probe",
+          tools: [probeLookupTool()],
+          alwaysLoad: true,
+        });
         return [
           [!("alwaysLoad" in config), "createSdkMcpServer put alwaysLoad on the server config"],
-          [o.loaded!.offered.includes(lookup) && !o.loaded!.deferred.includes(lookup), "the stamped tool did not reach the model undeferred"],
-          [!o.deferred!.offered.includes(lookup) || o.deferred!.deferred.includes(lookup), "the unstamped tool was not deferred"],
+          [
+            o.loaded!.offered.includes(lookup) && !o.loaded!.deferred.includes(lookup),
+            "the stamped tool did not reach the model undeferred",
+          ],
+          [
+            !o.deferred!.offered.includes(lookup) || o.deferred!.deferred.includes(lookup),
+            "the unstamped tool was not deferred",
+          ],
           [
             o.deferred!.toolResults.some((r) => !r.isError && r.text.includes("probe_lookup")),
             "ToolSearch did not find the deferred tool, so its absence proves nothing",
           ],
         ];
-      }
-    )
+      },
+    ),
   );
 
   return results.filter((r): r is CaseResult => r !== null);
@@ -851,25 +1003,47 @@ async function credentialRows(model: ReturnType<typeof scriptedModel>): Promise<
   // A credentialed row must have sent something; an empty log proves nothing.
   const sent = (r: CredentialRow) => r.auth.length > 0;
   const cases: Array<[string, Record<string, string>, (r: CredentialRow) => string | null]> = [
-    ["OAuth only", { CLAUDE_CODE_OAUTH_TOKEN: OAUTH }, (r) =>
-      r.tokenSource === "CLAUDE_CODE_OAUTH_TOKEN" && r.apiKeySource === "none" && sent(r) &&
-      r.auth.every((a) => a.authorization === `Bearer ${OAUTH}` && !a.xApiKey)
-        ? null
-        : "expected the OAuth bearer only"],
-    ["API key only", { ANTHROPIC_API_KEY: API_KEY }, (r) =>
-      r.tokenSource === "none" && r.apiKeySource === "ANTHROPIC_API_KEY" && sent(r) &&
-      r.auth.every((a) => a.xApiKey === API_KEY && !a.authorization)
-        ? null
-        : "expected x-api-key only"],
-    ["both (raw CLI)", { CLAUDE_CODE_OAUTH_TOKEN: OAUTH, ANTHROPIC_API_KEY: API_KEY }, (r) =>
-      r.tokenSource === "CLAUDE_CODE_OAUTH_TOKEN" && r.apiKeySource === "ANTHROPIC_API_KEY" && sent(r) &&
-      r.auth.every((a) => a.xApiKey === API_KEY && !a.authorization)
-        ? null
-        : "the raw CLI no longer prefers the API key — #253's reason changed"],
-    ["neither", {}, (r) =>
-      r.tokenSource === "none" && !sent(r) && /Not logged in/.test(r.ending)
-        ? null
-        : "expected no request and a not-logged-in ending"],
+    [
+      "OAuth only",
+      { CLAUDE_CODE_OAUTH_TOKEN: OAUTH },
+      (r) =>
+        r.tokenSource === "CLAUDE_CODE_OAUTH_TOKEN" &&
+        r.apiKeySource === "none" &&
+        sent(r) &&
+        r.auth.every((a) => a.authorization === `Bearer ${OAUTH}` && !a.xApiKey)
+          ? null
+          : "expected the OAuth bearer only",
+    ],
+    [
+      "API key only",
+      { ANTHROPIC_API_KEY: API_KEY },
+      (r) =>
+        r.tokenSource === "none" &&
+        r.apiKeySource === "ANTHROPIC_API_KEY" &&
+        sent(r) &&
+        r.auth.every((a) => a.xApiKey === API_KEY && !a.authorization)
+          ? null
+          : "expected x-api-key only",
+    ],
+    [
+      "both (raw CLI)",
+      { CLAUDE_CODE_OAUTH_TOKEN: OAUTH, ANTHROPIC_API_KEY: API_KEY },
+      (r) =>
+        r.tokenSource === "CLAUDE_CODE_OAUTH_TOKEN" &&
+        r.apiKeySource === "ANTHROPIC_API_KEY" &&
+        sent(r) &&
+        r.auth.every((a) => a.xApiKey === API_KEY && !a.authorization)
+          ? null
+          : "the raw CLI no longer prefers the API key — #253's reason changed",
+    ],
+    [
+      "neither",
+      {},
+      (r) =>
+        r.tokenSource === "none" && !sent(r) && /Not logged in/.test(r.ending)
+          ? null
+          : "expected no request and a not-logged-in ending",
+    ],
   ];
   for (const [row, creds, judge] of cases) {
     const log = model.plan({ name: "Bash", input: { command: "echo hi" } });
@@ -895,7 +1069,8 @@ async function credentialRows(model: ReturnType<typeof scriptedModel>): Promise<
     try {
       tokenSource = (await q.initializationResult()).account?.tokenSource;
       for await (const message of q) {
-        if (message.type === "system" && message.subtype === "init") apiKeySource = message.apiKeySource;
+        if (message.type === "system" && message.subtype === "init")
+          apiKeySource = message.apiKeySource;
         if (message.type === "result") {
           ending = "result" in message ? String(message.result) : message.subtype;
           break;
@@ -904,7 +1079,14 @@ async function credentialRows(model: ReturnType<typeof scriptedModel>): Promise<
     } catch (e) {
       ending = e instanceof Error ? e.message : String(e);
     }
-    const result: CredentialRow = { row, apiKeySource, tokenSource, auth: [...log.auth], ending, verdict: "pass" };
+    const result: CredentialRow = {
+      row,
+      apiKeySource,
+      tokenSource,
+      auth: [...log.auth],
+      ending,
+      verdict: "pass",
+    };
     const problem = judge(result);
     if (problem) {
       result.verdict = "fail";
@@ -940,7 +1122,10 @@ async function credentialRows(model: ReturnType<typeof scriptedModel>): Promise<
       ...worker.request,
       prompt: "Run the planned tool call.",
       signal: new AbortController().signal,
-      bridge: { emit: () => {}, requestPermission: async () => ({ behavior: "deny", message: "probe" }) },
+      bridge: {
+        emit: () => {},
+        requestPermission: async () => ({ behavior: "deny", message: "probe" }),
+      },
     });
   } finally {
     worker.cleanup();
@@ -954,9 +1139,14 @@ async function credentialRows(model: ReturnType<typeof scriptedModel>): Promise<
     auth: [...log.auth],
     ending: "",
     verdict:
-      log.auth.length > 0 && log.auth.every((a) => a.authorization === `Bearer ${OAUTH}` && !a.xApiKey) ? "pass" : "fail",
+      log.auth.length > 0 &&
+      log.auth.every((a) => a.authorization === `Bearer ${OAUTH}` && !a.xApiKey)
+        ? "pass"
+        : "fail",
   };
-  if (production.verdict === "fail") production.detail = "the production backend did not send the OAuth bearer alone — a finding against #253";
+  if (production.verdict === "fail")
+    production.detail =
+      "the production backend did not send the OAuth bearer alone — a finding against #253";
   rows.push(production);
   rmSync(sc.cwd, { recursive: true, force: true });
   rmSync(sc.home, { recursive: true, force: true });
@@ -969,7 +1159,11 @@ async function credentialRows(model: ReturnType<typeof scriptedModel>): Promise<
 
 /** The version of the SDK copy this run actually loaded (SDK_ENTRY). */
 function installedSdkVersion(): string {
-  return (JSON.parse(readFileSync(join(dirname(SDK_ENTRY), "package.json"), "utf8")) as { version: string }).version;
+  return (
+    JSON.parse(readFileSync(join(dirname(SDK_ENTRY), "package.json"), "utf8")) as {
+      version: string;
+    }
+  ).version;
 }
 
 function flag(name: string): string | undefined {
@@ -983,7 +1177,9 @@ if (import.meta.main) {
     const cases = await permissionCases(model);
     const credentials = await credentialRows(model);
     const versions = new Set(
-      cases.flatMap((c) => Object.values(c.observations).map((o) => o.claudeCodeVersion)).filter(Boolean)
+      cases
+        .flatMap((c) => Object.values(c.observations).map((o) => o.claudeCodeVersion))
+        .filter(Boolean),
     );
     const report = {
       command: `bun scripts/measure-claude-runtime.ts ${process.argv.slice(2).join(" ")}`.trim(),
@@ -992,25 +1188,39 @@ if (import.meta.main) {
       claudeCode: [...versions].join(", "),
       constant: MEASURED_RUNTIME,
       cases: cases.map(({ name, claim, sites, verdict, detail, observations }) => ({
-        name, claim, sites, verdict, ...(detail ? { detail } : {}),
-        ...(process.argv.includes("--observations") ? { observations } : {}),
-      })),
-      credentials: credentials.map(({ row, apiKeySource, tokenSource, auth, ending, verdict, detail }) => ({
-        row,
-        apiKeySource,
-        tokenSource,
-        ending: ending.slice(0, 80),
-        headers: auth.map((a) => ({ xApiKey: a.xApiKey ? `${a.xApiKey.slice(0, 14)}…` : null, authorization: a.authorization ? `${a.authorization.slice(0, 20)}…` : null })),
+        name,
+        claim,
+        sites,
         verdict,
         ...(detail ? { detail } : {}),
+        ...(process.argv.includes("--observations") ? { observations } : {}),
       })),
+      credentials: credentials.map(
+        ({ row, apiKeySource, tokenSource, auth, ending, verdict, detail }) => ({
+          row,
+          apiKeySource,
+          tokenSource,
+          ending: ending.slice(0, 80),
+          headers: auth.map((a) => ({
+            xApiKey: a.xApiKey ? `${a.xApiKey.slice(0, 14)}…` : null,
+            authorization: a.authorization ? `${a.authorization.slice(0, 20)}…` : null,
+          })),
+          verdict,
+          ...(detail ? { detail } : {}),
+        }),
+      ),
     };
     const text = JSON.stringify(report, null, 2);
     const out = flag("--out");
     if (out) writeFileSync(out, `${text}\n`);
     console.log(text);
-    const bad: Array<{ verdict: string }> = [...report.cases, ...report.credentials].filter((c) => c.verdict !== "pass");
-    if (versions.size !== 1) bad.push({ verdict: `mixed or missing Claude Code versions: ${[...versions].join(", ") || "none"}` });
+    const bad: Array<{ verdict: string }> = [...report.cases, ...report.credentials].filter(
+      (c) => c.verdict !== "pass",
+    );
+    if (versions.size !== 1)
+      bad.push({
+        verdict: `mixed or missing Claude Code versions: ${[...versions].join(", ") || "none"}`,
+      });
     if (bad.length > 0) {
       console.error(`${bad.length} case(s) did not pass.`);
       process.exitCode = 1;

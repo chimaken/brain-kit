@@ -5,9 +5,20 @@
  * scratch pin snapshot. Nothing here writes, reconciles or reads server state.
  */
 
-import { canonicalFindings, mediaReviewCounts, readHygieneLog, type HygieneLogEntry } from "./hygiene.js";
+import {
+  canonicalFindings,
+  mediaReviewCounts,
+  readHygieneLog,
+  type HygieneLogEntry,
+} from "./hygiene.js";
 import type { MediaPolicy } from "./media.js";
-import { mediaCandidates, mediaInventory, pinnedPathLimit, readScratchPins, type ScratchPins } from "./media-inventory.js";
+import {
+  mediaCandidates,
+  mediaInventory,
+  pinnedPathLimit,
+  readScratchPins,
+  type ScratchPins,
+} from "./media-inventory.js";
 import { mediaReferenceLimits, type MediaReferenceScanOptions } from "./media-references.js";
 import type { AssessedFile } from "./sync/artifacts.js";
 import { resolveEnv } from "../config/env.js";
@@ -25,7 +36,12 @@ export interface SyncMediaCounts {
  * log that cannot be read leaves no disposition in force, so the count
  * errs towards files awaiting review, never towards "all decided".
  */
-export function syncMediaCounts(root: string, policy: MediaPolicy, assessed: readonly AssessedFile[], now: Date): SyncMediaCounts {
+export function syncMediaCounts(
+  root: string,
+  policy: MediaPolicy,
+  assessed: readonly AssessedFile[],
+  now: Date,
+): SyncMediaCounts {
   let pins: ScratchPins;
   try {
     pins = readScratchPins(root, pinnedPathLimit(resolveEnv().mediaPinnedPathLimit));
@@ -39,9 +55,21 @@ export function syncMediaCounts(root: string, policy: MediaPolicy, assessed: rea
   try {
     references = { limits: mediaReferenceLimits(resolveEnv().mediaReferenceLimits) };
   } catch {
-    references = { limits: { notes: 0, noteBytes: 1, perNote: 1, scanTime: 1, refsPerFinding: 1, rewrittenNotes: 1, preview: 1 } };
+    references = {
+      limits: {
+        notes: 0,
+        noteBytes: 1,
+        perNote: 1,
+        scanTime: 1,
+        refsPerFinding: 1,
+        rewrittenNotes: 1,
+        preview: 1,
+      },
+    };
   }
-  const findings = canonicalFindings(mediaCandidates(mediaInventory(root, policy, assessed, pins, references)));
+  const findings = canonicalFindings(
+    mediaCandidates(mediaInventory(root, policy, assessed, pins, references)),
+  );
   let entries: HygieneLogEntry[] = [];
   try {
     entries = readHygieneLog(root);
@@ -49,7 +77,10 @@ export function syncMediaCounts(root: string, policy: MediaPolicy, assessed: rea
     entries = [];
   }
   const counts = mediaReviewCounts(root, policy, findings, entries, now);
-  return { pending: counts.awaitingReview, setAside: { dismissed: counts.dismissed, snoozed: counts.snoozed, kept: counts.kept } };
+  return {
+    pending: counts.awaitingReview,
+    setAside: { dismissed: counts.dismissed, snoozed: counts.snoozed, kept: counts.kept },
+  };
 }
 
 /**

@@ -5,7 +5,16 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync }
 import { join } from "node:path";
 import { brainConfigSchema } from "../src/lib/config";
 import { runCli } from "./cli-harness";
-import { brainWithRemote, cleanupFixtures, commitAndPush, git, gitMayFail, otherClone, write, type Brain } from "./sync-fixture";
+import {
+  brainWithRemote,
+  cleanupFixtures,
+  commitAndPush,
+  git,
+  gitMayFail,
+  otherClone,
+  write,
+  type Brain,
+} from "./sync-fixture";
 
 withoutSigningForEach();
 
@@ -21,30 +30,64 @@ function commit(root: string, files: Record<string, string>, message = "local co
 
 function divergent(shared = false): Brain {
   const brain = brainWithRemote();
-  commit(brain.root, { [CACHE]: "", "notes/shared.md": "# Shared\n\nOriginal paragraph.\n" }, "shared baseline");
+  commit(
+    brain.root,
+    { [CACHE]: "", "notes/shared.md": "# Shared\n\nOriginal paragraph.\n" },
+    "shared baseline",
+  );
   git(brain.root, "push", "-q", "origin", "main");
-  commitAndPush(otherClone(brain), shared ? { "notes/shared.md": "# Shared\n\nRemote paragraph.\n" } : { "notes/remote.md": "# Remote\n" }, "remote content");
-  commit(brain.root, shared ? { "notes/shared.md": "# Shared\n\nLocal paragraph.\n" } : { "notes/local.md": "# Local\n" });
+  commitAndPush(
+    otherClone(brain),
+    shared
+      ? { "notes/shared.md": "# Shared\n\nRemote paragraph.\n" }
+      : { "notes/remote.md": "# Remote\n" },
+    "remote content",
+  );
+  commit(
+    brain.root,
+    shared
+      ? { "notes/shared.md": "# Shared\n\nLocal paragraph.\n" }
+      : { "notes/local.md": "# Local\n" },
+  );
   return brain;
 }
 
 function expectNoRebase(root: string): void {
   for (const kind of ["rebase-merge", "rebase-apply"]) {
-    expect(existsSync(git(root, "rev-parse", "--path-format=absolute", "--git-path", kind))).toBe(false);
+    expect(existsSync(git(root, "rev-parse", "--path-format=absolute", "--git-path", kind))).toBe(
+      false,
+    );
   }
 }
 
 /** Record actual rebase invocations, even ones Git would refuse before running a hook. */
-function recordingGit(root: string, refuseAbort = false): { env: Record<string, string>; calls(): string[] } {
+function recordingGit(
+  root: string,
+  refuseAbort = false,
+): { env: Record<string, string>; calls(): string[] } {
   const bin = join(root, ".git", "test-bin");
   mkdirSync(bin);
   const log = join(bin, "rebase-calls");
   const executable = Bun.which("git")!;
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
-  const script = ["#!/bin/sh", 'for arg do', '  if [ "$arg" = rebase ]; then', `    printf '%s\\n' "$*" >> ${quote(log)}`, refuseAbort ? '    case " $* " in *" --abort "*) exit 1;; esac' : "", "    break", "  fi", "done", `exec ${quote(executable)} "$@"`, ""].join("\n");
+  const script = [
+    "#!/bin/sh",
+    "for arg do",
+    '  if [ "$arg" = rebase ]; then',
+    `    printf '%s\\n' "$*" >> ${quote(log)}`,
+    refuseAbort ? '    case " $* " in *" --abort "*) exit 1;; esac' : "",
+    "    break",
+    "  fi",
+    "done",
+    `exec ${quote(executable)} "$@"`,
+    "",
+  ].join("\n");
   writeFileSync(join(bin, "git"), script);
   chmodSync(join(bin, "git"), 0o755);
-  return { env: { PATH: `${bin}:${process.env.PATH}` }, calls: () => existsSync(log) ? readFileSync(log, "utf-8").trim().split("\n") : [] };
+  return {
+    env: { PATH: `${bin}:${process.env.PATH}` },
+    calls: () => (existsSync(log) ? readFileSync(log, "utf-8").trim().split("\n") : []),
+  };
 }
 
 async function pull(root: string, env: Record<string, string> = {}) {
@@ -128,7 +171,9 @@ describe("rebase-first sync pull", () => {
     const { result, body } = await pull(root);
     expect(body.status).toBe("merged");
     expect(result.code).toBe(0);
-    expect(git(root, "log", "--merges", "--format=%H", "origin/main..HEAD").split("\n")).toHaveLength(1);
+    expect(
+      git(root, "log", "--merges", "--format=%H", "origin/main..HEAD").split("\n"),
+    ).toHaveLength(1);
     expectNoRebase(root);
   });
 
@@ -153,7 +198,14 @@ describe("rebase-first sync pull", () => {
         expect(gitMayFail(root, "merge", "origin/main", "--no-edit")).not.toBe(0);
         if (state === "unmerged") rmSync(join(root, ".git", "MERGE_HEAD"));
       } else {
-        expect(gitMayFail(root, "rebase", ...(state === "rebase-apply" ? ["--apply"] : []), "origin/main")).not.toBe(0);
+        expect(
+          gitMayFail(
+            root,
+            "rebase",
+            ...(state === "rebase-apply" ? ["--apply"] : []),
+            "origin/main",
+          ),
+        ).not.toBe(0);
         expect(existsSync(join(root, ".git", state))).toBe(true);
       }
       const before = head(root);
@@ -168,7 +220,11 @@ describe("rebase-first sync pull", () => {
     });
   }
 
-  for (const [hooked, locallyDirty] of [[false, true], [true, true], [true, false]] as const) {
+  for (const [hooked, locallyDirty] of [
+    [false, true],
+    [true, true],
+    [true, false],
+  ] as const) {
     test(`clean rebase unions local and fetched caches (reindex hook=${hooked}, local cache=${locallyDirty})`, async () => {
       const brain = brainWithRemote();
       commit(brain.root, { [CACHE]: "" });
@@ -185,7 +241,9 @@ describe("rebase-first sync pull", () => {
       }
       const { result, body } = await pull(brain.root);
       expect(body.status).toBe("rebased");
-      expect(readFileSync(join(brain.root, CACHE), "utf-8")).toBe((locallyDirty ? ours : "") + theirs);
+      expect(readFileSync(join(brain.root, CACHE), "utf-8")).toBe(
+        (locallyDirty ? ours : "") + theirs,
+      );
       expect(body.mergedCaches).toEqual([CACHE]);
       expect(result.code).toBe(0);
     });
@@ -202,7 +260,8 @@ describe("rebase-first sync pull", () => {
     expect(git(root, "log", "--merges", "--format=%H", "origin/main..HEAD")).toBe("");
     expect(body.status).toBe("rebased");
     expect(result.code).toBe(0);
-    for (const file of ["local", "remote", "topic"]) expect(readFileSync(join(root, `notes/${file}.md`), "utf-8")).toContain("# ");
+    for (const file of ["local", "remote", "topic"])
+      expect(readFileSync(join(root, `notes/${file}.md`), "utf-8")).toContain("# ");
   });
 
   test("rebase never autostashes unrelated dirty work even when configured", async () => {
@@ -241,7 +300,10 @@ describe("rebase-first sync pull", () => {
     commitAndPush(other, { "notes/later.md": "# Later\n" }, "remote moves again");
     const hook = join(brain.root, ".git", "hooks", "pre-rebase");
     const ready = join(brain.root, ".git", "ready-for-rebase");
-    writeFileSync(hook, '#!/bin/sh\ntest ! -f .git/MERGE_HEAD || exit 9\ntest -z "$(git ls-files --unmerged)" || exit 9\nprintf ready > .git/ready-for-rebase\n');
+    writeFileSync(
+      hook,
+      '#!/bin/sh\ntest ! -f .git/MERGE_HEAD || exit 9\ntest -z "$(git ls-files --unmerged)" || exit 9\nprintf ready > .git/ready-for-rebase\n',
+    );
     chmodSync(hook, 0o755);
     const { result, body } = await pull(brain.root);
     expect(existsSync(ready)).toBe(true);
@@ -256,7 +318,11 @@ describe("rebase-first sync pull", () => {
     for (const strategy of ["rebase", "merge"] as const) {
       test(`sync ${verb} consumes configured sync.pull=${strategy}`, async () => {
         const brain = brainWithRemote();
-        write(brain.root, "brain.config.ts", `export default { sync: { pull: "${strategy}", judge: "off" } };\n`);
+        write(
+          brain.root,
+          "brain.config.ts",
+          `export default { sync: { pull: "${strategy}", judge: "off" } };\n`,
+        );
         git(brain.root, "add", "brain.config.ts");
         git(brain.root, "commit", "-qm", "configure sync");
         git(brain.root, "push", "-q", "origin", "main");
@@ -265,10 +331,14 @@ describe("rebase-first sync pull", () => {
         const result = await runCli(brain.root, ["sync", verb, "--json"]);
         expect(result.code).toBe(0);
         const body = JSON.parse(result.stdout);
-        expect(verb === "pull" ? body.status : body.steps.pull[0].status).toBe(strategy === "rebase" ? "rebased" : "merged");
+        expect(verb === "pull" ? body.status : body.steps.pull[0].status).toBe(
+          strategy === "rebase" ? "rebased" : "merged",
+        );
         const merges = git(brain.root, "log", "--merges", "--format=%H");
         expect(merges ? merges.split("\n").length : 0).toBe(strategy === "merge" ? 1 : 0);
-        expect(gitMayFail(brain.root, "merge-base", "--is-ancestor", "origin/main", "HEAD")).toBe(0);
+        expect(gitMayFail(brain.root, "merge-base", "--is-ancestor", "origin/main", "HEAD")).toBe(
+          0,
+        );
         if (verb === "run") expect(git(brain.remote, "rev-parse", "main")).toBe(head(brain.root));
       });
     }
@@ -280,7 +350,8 @@ describe("rebase-first sync pull", () => {
       expect(parsed.success).toBe(true);
       if (parsed.success) expect(parsed.data.sync).toEqual({ pull: strategy, judge: "off" });
     }
-    for (const pull of [true, "squash", null, 0]) expect(brainConfigSchema.safeParse({ sync: { pull } }).success).toBe(false);
+    for (const pull of [true, "squash", null, 0])
+      expect(brainConfigSchema.safeParse({ sync: { pull } }).success).toBe(false);
     expect(brainConfigSchema.safeParse({ sync: {} }).success).toBe(true);
   });
 });

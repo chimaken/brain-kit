@@ -47,9 +47,11 @@ function blobToBase64(blob: Blob): Promise<string> {
  * orientation) and falls back to an `<img>` decode when it rejects (e.g.
  * older Safari, some codecs).
  */
-async function decodeImage(
-  file: File
-): Promise<{ width: number; height: number; draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void } | null> {
+async function decodeImage(file: File): Promise<{
+  width: number;
+  height: number;
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void;
+} | null> {
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     return {
@@ -89,9 +91,7 @@ async function decodeImage(
  * re-encoded to JPEG. Rejects (with a human message) on unsupported types,
  * decode failure, or oversize-after-downscale.
  */
-export async function fileToAttachment(
-  file: File
-): Promise<FileToAttachmentResult> {
+export async function fileToAttachment(file: File): Promise<FileToAttachmentResult> {
   const type = file.type || "";
 
   // GIF: keep the raw bytes (canvas would flatten the animation). Measure its
@@ -157,7 +157,7 @@ export async function fileToAttachment(
   decoded.draw(ctx, targetW, targetH);
 
   const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, "image/jpeg", 0.85)
+    canvas.toBlob(resolve, "image/jpeg", 0.85),
   );
   if (!blob) {
     return { error: `${file.name}: failed to encode` };
@@ -193,15 +193,11 @@ export function validateAttachments(pending: PendingAttachment[]): {
 
   for (const item of pending) {
     if (accepted.length >= MAX_IMAGES_PER_MESSAGE) {
-      errors.push(
-        `${item.name}: over the ${MAX_IMAGES_PER_MESSAGE}-image limit`
-      );
+      errors.push(`${item.name}: over the ${MAX_IMAGES_PER_MESSAGE}-image limit`);
       continue;
     }
     if (total + item.bytes > MAX_TOTAL_IMAGE_BYTES) {
-      errors.push(
-        `${item.name}: over the ${mb(MAX_TOTAL_IMAGE_BYTES)} total-size limit`
-      );
+      errors.push(`${item.name}: over the ${mb(MAX_TOTAL_IMAGE_BYTES)} total-size limit`);
       continue;
     }
     total += item.bytes;

@@ -8,13 +8,32 @@
 import { withoutSigningForEach } from "./git-fixture";
 import { afterEach, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { dirname, join } from "path";
-import { ASSET_CACHE_PATH, CACHE_DIR, CONTEXT_CACHE_PATH } from "@schlessera/brain-common/internal/cache-location";
+import {
+  ASSET_CACHE_PATH,
+  CACHE_DIR,
+  CONTEXT_CACHE_PATH,
+} from "@schlessera/brain-common/internal/cache-location";
 
 import { chunkContextKey, indexAll } from "../src/lib/indexer";
-import { forgetContextEntries, loadAssetCache, loadContextCache, migrateSidecarCaches } from "../src/lib/indexer/caches";
+import {
+  forgetContextEntries,
+  loadAssetCache,
+  loadContextCache,
+  migrateSidecarCaches,
+} from "../src/lib/indexer/caches";
 import { classifyPostSyncDirt, workingTreeDirt } from "../src/lib/sync/assess";
 import { migrateVecSchema, openDatabase } from "../src/lib/db";
 import { buildTaxonomy } from "../src/lib/taxonomy";
@@ -52,19 +71,42 @@ const read = (root: string, rel: string) => readFileSync(join(root, rel), "utf8"
 
 /** Ithaca's harbour log, in sections big enough to stay chunks of their own. */
 function harbourLog(): string {
-  const sections = ["moorings", "beacons"].flatMap((word) => [`## About ${word}`, "", `${word} `.repeat(120).trim(), ""]);
-  return ["---", "type: note", "title: Ithaca harbour log", 'created: "2026-07-12"', 'updated: "2026-07-12"', "---", "", ...sections].join("\n");
+  const sections = ["moorings", "beacons"].flatMap((word) => [
+    `## About ${word}`,
+    "",
+    `${word} `.repeat(120).trim(),
+    "",
+  ]);
+  return [
+    "---",
+    "type: note",
+    "title: Ithaca harbour log",
+    'created: "2026-07-12"',
+    'updated: "2026-07-12"',
+    "---",
+    "",
+    ...sections,
+  ].join("\n");
 }
 
 function provider(): EmbeddingProvider {
-  const vector = (seed: number) => Float32Array.from({ length: DIM }, (_, i) => ((seed * 31 + i * 7) % 97) / 97);
+  const vector = (seed: number) =>
+    Float32Array.from({ length: DIM }, (_, i) => ((seed * 31 + i * 7) % 97) / 97);
   return {
     id: "fake:v1",
     dimensions: DIM,
-    async embed(texts) { return texts.map((t, i) => vector(t.length + i)); },
-    async embedQuery(text) { return vector(text.length); },
-    async embedImage(_buffer, _mime, description) { return vector(description.length + 1); },
-    async embedPdf(_buffer, description) { return vector(description.length + 2); },
+    async embed(texts) {
+      return texts.map((t, i) => vector(t.length + i));
+    },
+    async embedQuery(text) {
+      return vector(text.length);
+    },
+    async embedImage(_buffer, _mime, description) {
+      return vector(description.length + 1);
+    },
+    async embedPdf(_buffer, description) {
+      return vector(description.length + 2);
+    },
   };
 }
 
@@ -74,8 +116,14 @@ function enrichment(): { enrichment: Enrichment; calls: string[] } {
   return {
     calls,
     enrichment: {
-      async describeAsset(_buffer, _mime, context) { calls.push(`describe ${context}`); return `Penelope's description of ${context}`; },
-      async generateChunkContext(_title, _text, heading) { calls.push(`context ${heading}`); return `Penelope's context for ${heading}`; },
+      async describeAsset(_buffer, _mime, context) {
+        calls.push(`describe ${context}`);
+        return `Penelope's description of ${context}`;
+      },
+      async generateChunkContext(_title, _text, heading) {
+        calls.push(`context ${heading}`);
+        return `Penelope's context for ${heading}`;
+      },
     },
   };
 }
@@ -83,7 +131,14 @@ function enrichment(): { enrichment: Enrichment; calls: string[] } {
 async function embeddingsRun(root: string, model: Enrichment): Promise<void> {
   const db = openDatabase(join(root, ".brain-index", "brain.db"), { embeddingDimensions: DIM });
   if (vecAvailable) await migrateVecSchema(db, DIM);
-  await indexAll(db, { root, taxonomy, quiet: true, embeddings: true, provider: provider(), enrichment: model });
+  await indexAll(db, {
+    root,
+    taxonomy,
+    quiet: true,
+    embeddings: true,
+    provider: provider(),
+    enrichment: model,
+  });
   db.close();
 }
 
@@ -92,7 +147,8 @@ test("an embeddings run writes both caches into .brain-cache/ and nothing into t
   await embeddingsRun(root, enrichment().enrichment);
   expect(read(root, CONTEXT_CACHE_PATH).trim(), "CONTEXTS_IN_CACHE_DIRECTORY").not.toBe("");
   expect(read(root, ASSET_CACHE_PATH).trim(), "ASSETS_IN_CACHE_DIRECTORY").not.toBe("");
-  for (const name of [OLD_CONTEXTS, OLD_ASSETS]) expect(existsSync(join(root, name)), `NO_ROOT_LEVEL_${name}`).toBe(false);
+  for (const name of [OLD_CONTEXTS, OLD_ASSETS])
+    expect(existsSync(join(root, name)), `NO_ROOT_LEVEL_${name}`).toBe(false);
 });
 
 test("an existing clone keeps its cached contexts and asset descriptions after the move: no paid call is repeated", async () => {
@@ -102,14 +158,17 @@ test("an existing clone keeps its cached contexts and asset descriptions after t
   const first = enrichment();
   await embeddingsRun(root, first.enrichment);
   expect(first.calls.length, "FIRST_RUN_PAID_FOR_ENRICHMENT").toBeGreaterThan(0);
-  const contexts = read(root, CONTEXT_CACHE_PATH), assets = read(root, ASSET_CACHE_PATH);
+  const contexts = read(root, CONTEXT_CACHE_PATH),
+    assets = read(root, ASSET_CACHE_PATH);
   renameSync(join(root, CONTEXT_CACHE_PATH), join(root, OLD_CONTEXTS));
   renameSync(join(root, ASSET_CACHE_PATH), join(root, OLD_ASSETS));
   rmSync(join(root, CACHE_DIR), { recursive: true });
   rmSync(join(root, ".brain-index"), { recursive: true });
 
   // Read before any write: both locations count.
-  expect(loadContextCache(root).size, "LEGACY_CONTEXTS_READ_BEFORE_THE_MOVE").toBe(contexts.trim().split("\n").length);
+  expect(loadContextCache(root).size, "LEGACY_CONTEXTS_READ_BEFORE_THE_MOVE").toBe(
+    contexts.trim().split("\n").length,
+  );
   expect(loadAssetCache(root).size, "LEGACY_ASSETS_READ_BEFORE_THE_MOVE").toBe(1);
 
   const second = enrichment();
@@ -117,16 +176,26 @@ test("an existing clone keeps its cached contexts and asset descriptions after t
   expect(second.calls, "NO_PAID_CALL_REPEATED_AFTER_THE_MOVE").toEqual([]);
   expect(read(root, CONTEXT_CACHE_PATH), "CONTEXT_LINES_MOVED_BYTE_FOR_BYTE").toBe(contexts);
   expect(read(root, ASSET_CACHE_PATH), "ASSET_LINES_MOVED_BYTE_FOR_BYTE").toBe(assets);
-  for (const name of [OLD_CONTEXTS, OLD_ASSETS]) expect(existsSync(join(root, name)), `LEGACY_${name}_REMOVED`).toBe(false);
+  for (const name of [OLD_CONTEXTS, OLD_ASSETS])
+    expect(existsSync(join(root, name)), `LEGACY_${name}_REMOVED`).toBe(false);
 });
 
 /** A union-merged legacy file: unsorted, a key held twice with different text, and a line no reader accepts. */
-const UNION_MERGED = ['{"k":"oar","v":"from Ithaca"}', '{"k":"loom","v":"Penelope weaves"}', '{"k":"oar","v":"from Ogygia"}', "not json at all"];
+const UNION_MERGED = [
+  '{"k":"oar","v":"from Ithaca"}',
+  '{"k":"loom","v":"Penelope weaves"}',
+  '{"k":"oar","v":"from Ogygia"}',
+  "not json at all",
+];
 
 test.each([
   ["old-only", null, UNION_MERGED],
   ["new-only", ['{"k":"bow","v":"Odysseus strings it"}'], null],
-  ["both-present", ['{"k":"bow","v":"Odysseus strings it"}', '{"k":"oar","v":"from Ithaca"}'], UNION_MERGED],
+  [
+    "both-present",
+    ['{"k":"bow","v":"Odysseus strings it"}', '{"k":"oar","v":"from Ithaca"}'],
+    UNION_MERGED,
+  ],
 ] as const)("the move keeps every line and is idempotent (%s)", (_label, current, legacy) => {
   const root = brain();
   if (current) write(root, CONTEXT_CACHE_PATH, `${current.join("\n")}\n`);
@@ -134,8 +203,12 @@ test.each([
   const before = loadContextCache(root);
   const expected = [...new Set([...(current ?? []), ...(legacy ?? [])])].sort();
 
-  expect(migrateSidecarCaches(root), "MOVED_ONLY_WHAT_WAS_THERE").toEqual(legacy ? [OLD_CONTEXTS] : []);
-  expect(read(root, CONTEXT_CACHE_PATH), "EVERY_DISTINCT_LINE_KEPT_SORTED").toBe(`${expected.join("\n")}\n`);
+  expect(migrateSidecarCaches(root), "MOVED_ONLY_WHAT_WAS_THERE").toEqual(
+    legacy ? [OLD_CONTEXTS] : [],
+  );
+  expect(read(root, CONTEXT_CACHE_PATH), "EVERY_DISTINCT_LINE_KEPT_SORTED").toBe(
+    `${expected.join("\n")}\n`,
+  );
   expect(existsSync(join(root, OLD_CONTEXTS)), "LEGACY_FILE_REMOVED").toBe(false);
   expect(loadContextCache(root), "READERS_RESOLVE_THE_SAME_VALUES").toEqual(before);
 
@@ -150,7 +223,9 @@ test("a move interrupted after writing the new file finishes on the next run wit
   // The new file already holds the lines; the old one was never removed.
   write(root, ASSET_CACHE_PATH, `${[...UNION_MERGED].sort().join("\n")}\n`);
   expect(migrateSidecarCaches(root)).toEqual([OLD_ASSETS]);
-  expect(read(root, ASSET_CACHE_PATH), "NO_LINE_DUPLICATED").toBe(`${[...UNION_MERGED].sort().join("\n")}\n`);
+  expect(read(root, ASSET_CACHE_PATH), "NO_LINE_DUPLICATED").toBe(
+    `${[...UNION_MERGED].sort().join("\n")}\n`,
+  );
 });
 
 test("the move leaves a cache it cannot treat as a file, and refuses a linked cache directory", () => {
@@ -161,8 +236,12 @@ test("the move leaves a cache it cannot treat as a file, and refuses a linked ca
   write(root, OLD_CONTEXTS, '{"k":"oar","v":"from Ithaca"}\n');
   const elsewhere = brain();
   Bun.spawnSync(["ln", "-s", elsewhere, join(root, CACHE_DIR)]);
-  expect(() => migrateSidecarCaches(root), "LINKED_CACHE_DIRECTORY_REFUSED").toThrow(`${CACHE_DIR} in the brain root is not a directory`);
-  expect(read(root, OLD_CONTEXTS), "REFUSED_MOVE_KEEPS_THE_OLD_FILE").toBe('{"k":"oar","v":"from Ithaca"}\n');
+  expect(() => migrateSidecarCaches(root), "LINKED_CACHE_DIRECTORY_REFUSED").toThrow(
+    `${CACHE_DIR} in the brain root is not a directory`,
+  );
+  expect(read(root, OLD_CONTEXTS), "REFUSED_MOVE_KEEPS_THE_OLD_FILE").toBe(
+    '{"k":"oar","v":"from Ithaca"}\n',
+  );
 });
 
 test("brain doctor names root-level caches and --fix moves them", async () => {
@@ -172,20 +251,39 @@ test("brain doctor names root-level caches and --fix moves them", async () => {
   // prunes what no document reaches, keeps it.
   expect((await runCli(root, ["index", "--json"])).code).toBe(0);
   const db = new Database(join(root, ".brain-index", "brain.db"), { readonly: true });
-  const chunk = db.prepare("SELECT d.title, c.heading, c.content FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.asset_type = 'markdown' LIMIT 1")
+  const chunk = db
+    .prepare(
+      "SELECT d.title, c.heading, c.content FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.asset_type = 'markdown' LIMIT 1",
+    )
     .get() as { title: string; heading: string; content: string };
   db.close();
-  write(root, OLD_CONTEXTS, `${JSON.stringify({ k: chunkContextKey(chunk.title, chunk.heading, chunk.content), v: "from Ithaca" })}\n`);
-  const checks = async () => Object.fromEntries((JSON.parse((await runCli(root, ["doctor", "--json"])).stdout).checks as { id: string; status: string; detail: string }[])
-    .map((check) => [check.id, check]));
+  write(
+    root,
+    OLD_CONTEXTS,
+    `${JSON.stringify({ k: chunkContextKey(chunk.title, chunk.heading, chunk.content), v: "from Ithaca" })}\n`,
+  );
+  const checks = async () =>
+    Object.fromEntries(
+      (
+        JSON.parse((await runCli(root, ["doctor", "--json"])).stdout).checks as {
+          id: string;
+          status: string;
+          detail: string;
+        }[]
+      ).map((check) => [check.id, check]),
+    );
   const before = await checks();
   expect(before["legacy-caches"]?.status, "LEGACY_CACHES_REPORTED").toBe("warn");
-  expect(before["legacy-caches"]?.detail).toContain(`${OLD_CONTEXTS} in the brain root is a cache from an earlier release`);
+  expect(before["legacy-caches"]?.detail).toContain(
+    `${OLD_CONTEXTS} in the brain root is a cache from an earlier release`,
+  );
   const fixed = await runCli(root, ["doctor", "--fix", "--json"]);
   expect(fixed.stdout + fixed.stderr).not.toContain("legacy-caches fix failed");
   expect(read(root, CONTEXT_CACHE_PATH), "FIX_MOVED_THE_LINE").toContain('"from Ithaca"');
   expect(existsSync(join(root, OLD_CONTEXTS)), "FIX_REMOVED_THE_OLD_FILE").toBe(false);
-  expect((await checks())["legacy-caches"]?.status, "LEGACY_CACHES_CHECK_PASSES_AFTER_FIX").toBe("pass");
+  expect((await checks())["legacy-caches"]?.status, "LEGACY_CACHES_CHECK_PASSES_AFTER_FIX").toBe(
+    "pass",
+  );
 });
 
 /** Push one commit from another clone of `remote`, as a machine still on an older release would. */
@@ -205,31 +303,46 @@ function pushFromOldClone(remote: string, rel: string, text: string): void {
 test.each([
   ["a rename git follows", 0],
   ["a modify/delete conflict", 40],
-] as const)("a moved clone that pulls an older clone's root-level additions keeps both sides' lines (%s)", async (_label, extra) => {
-  const b = brainWithRemote();
-  const base = ['{"k":"loom","v":"Penelope weaves"}', '{"k":"oar","v":"from Ithaca"}'];
-  write(b.root, OLD_CONTEXTS, `${base.join("\n")}\n`);
-  git(b.root, "add", "--", OLD_CONTEXTS);
-  git(b.root, "commit", "-qm", "Refresh derived index caches");
-  git(b.root, "push", "-q", "origin", "main");
-  // The older clone keeps appending at the root-level name.
-  const theirs = '{"k":"bow","v":"Odysseus strings it"}';
-  pushFromOldClone(b.remote, OLD_CONTEXTS, `${[...base, theirs].sort().join("\n")}\n`);
-  // This clone moves its lines, plus enough of its own to defeat rename
-  // detection in the second case, and commits the move.
-  const ours = Array.from({ length: extra }, (_, i) => `{"k":"suitor-${String(i).padStart(2, "0")}","v":"turned away"}`);
-  if (ours.length) write(b.root, OLD_CONTEXTS, `${[...base, ...ours].sort().join("\n")}\n`);
-  expect(migrateSidecarCaches(b.root)).toEqual([OLD_CONTEXTS]);
-  git(b.root, "add", "-A", "--", OLD_CONTEXTS, CACHE_DIR);
-  git(b.root, "commit", "-qm", "Move the caches into .brain-cache/");
+] as const)(
+  "a moved clone that pulls an older clone's root-level additions keeps both sides' lines (%s)",
+  async (_label, extra) => {
+    const b = brainWithRemote();
+    const base = ['{"k":"loom","v":"Penelope weaves"}', '{"k":"oar","v":"from Ithaca"}'];
+    write(b.root, OLD_CONTEXTS, `${base.join("\n")}\n`);
+    git(b.root, "add", "--", OLD_CONTEXTS);
+    git(b.root, "commit", "-qm", "Refresh derived index caches");
+    git(b.root, "push", "-q", "origin", "main");
+    // The older clone keeps appending at the root-level name.
+    const theirs = '{"k":"bow","v":"Odysseus strings it"}';
+    pushFromOldClone(b.remote, OLD_CONTEXTS, `${[...base, theirs].sort().join("\n")}\n`);
+    // This clone moves its lines, plus enough of its own to defeat rename
+    // detection in the second case, and commits the move.
+    const ours = Array.from(
+      { length: extra },
+      (_, i) => `{"k":"suitor-${String(i).padStart(2, "0")}","v":"turned away"}`,
+    );
+    if (ours.length) write(b.root, OLD_CONTEXTS, `${[...base, ...ours].sort().join("\n")}\n`);
+    expect(migrateSidecarCaches(b.root)).toEqual([OLD_CONTEXTS]);
+    git(b.root, "add", "-A", "--", OLD_CONTEXTS, CACHE_DIR);
+    git(b.root, "commit", "-qm", "Move the caches into .brain-cache/");
 
-  const pull = JSON.parse((await runCli(b.root, ["sync", "pull", "--json"])).stdout) as { status: string; conflicts: string[] };
-  expect(["rebased", "merged"], `PULL_INTEGRATED: ${JSON.stringify(pull)}`).toContain(pull.status);
-  expect(pull.conflicts, "NO_CACHE_CONFLICT_LEFT").toEqual([]);
-  // The pull itself moves what the older clone committed at the old name.
-  expect(existsSync(join(b.root, OLD_CONTEXTS)), "PULL_MOVES_THE_INCOMING_ROOT_LEVEL_CACHE").toBe(false);
-  expect([...loadContextCache(b.root).keys()].sort(), "BOTH_CLONES_ENTRIES_KEPT").toEqual(["bow", "loom", "oar", ...ours.map((line) => JSON.parse(line).k)].sort());
-});
+    const pull = JSON.parse((await runCli(b.root, ["sync", "pull", "--json"])).stdout) as {
+      status: string;
+      conflicts: string[];
+    };
+    expect(["rebased", "merged"], `PULL_INTEGRATED: ${JSON.stringify(pull)}`).toContain(
+      pull.status,
+    );
+    expect(pull.conflicts, "NO_CACHE_CONFLICT_LEFT").toEqual([]);
+    // The pull itself moves what the older clone committed at the old name.
+    expect(existsSync(join(b.root, OLD_CONTEXTS)), "PULL_MOVES_THE_INCOMING_ROOT_LEVEL_CACHE").toBe(
+      false,
+    );
+    expect([...loadContextCache(b.root).keys()].sort(), "BOTH_CLONES_ENTRIES_KEPT").toEqual(
+      ["bow", "loom", "oar", ...ours.map((line) => JSON.parse(line).k)].sort(),
+    );
+  },
+);
 
 test("a cache the move cannot read is never removed, whichever side fails", () => {
   const root = brain();
@@ -238,14 +351,23 @@ test("a cache the move cannot read is never removed, whichever side fails", () =
   try {
     expect(migrateSidecarCaches(root), "UNREADABLE_LEGACY_NOT_MOVED").toEqual([]);
     expect(existsSync(join(root, OLD_CONTEXTS)), "UNREADABLE_LEGACY_KEPT").toBe(true);
-  } finally { chmodSync(join(root, OLD_CONTEXTS), 0o644); }
+  } finally {
+    chmodSync(join(root, OLD_CONTEXTS), 0o644);
+  }
   write(root, CONTEXT_CACHE_PATH, '{"k":"bow","v":"Odysseus strings it"}\n');
   chmodSync(join(root, CONTEXT_CACHE_PATH), 0o000);
   try {
     expect(migrateSidecarCaches(root), "UNREADABLE_DESTINATION_NOT_OVERWRITTEN").toEqual([]);
-    expect(existsSync(join(root, OLD_CONTEXTS)), "LEGACY_KEPT_BESIDE_AN_UNREADABLE_DESTINATION").toBe(true);
-  } finally { chmodSync(join(root, CONTEXT_CACHE_PATH), 0o644); }
-  expect(read(root, CONTEXT_CACHE_PATH), "DESTINATION_ONLY_LINE_KEPT").toBe('{"k":"bow","v":"Odysseus strings it"}\n');
+    expect(
+      existsSync(join(root, OLD_CONTEXTS)),
+      "LEGACY_KEPT_BESIDE_AN_UNREADABLE_DESTINATION",
+    ).toBe(true);
+  } finally {
+    chmodSync(join(root, CONTEXT_CACHE_PATH), 0o644);
+  }
+  expect(read(root, CONTEXT_CACHE_PATH), "DESTINATION_ONLY_LINE_KEPT").toBe(
+    '{"k":"bow","v":"Odysseus strings it"}\n',
+  );
 });
 
 test("a cache is published whole: when its new copy cannot be staged, both files stay as they were", () => {
@@ -255,22 +377,33 @@ test("a cache is published whole: when its new copy cannot be staged, both files
   chmodSync(join(root, CACHE_DIR), 0o555);
   try {
     expect(migrateSidecarCaches(root), "NOTHING_MOVED_WITHOUT_A_STAGED_COPY").toEqual([]);
-  } finally { chmodSync(join(root, CACHE_DIR), 0o755); }
-  expect(read(root, CONTEXT_CACHE_PATH), "DESTINATION_UNTOUCHED").toBe('{"k":"bow","v":"Odysseus strings it"}\n');
+  } finally {
+    chmodSync(join(root, CACHE_DIR), 0o755);
+  }
+  expect(read(root, CONTEXT_CACHE_PATH), "DESTINATION_UNTOUCHED").toBe(
+    '{"k":"bow","v":"Odysseus strings it"}\n',
+  );
   expect(read(root, OLD_CONTEXTS), "LEGACY_UNTOUCHED").toBe('{"k":"oar","v":"from Ithaca"}\n');
 });
 
 test("a linked .brain-cache is refused by every cache write, even when nothing would change, and never pruned through", () => {
-  const root = brain(), elsewhere = brain();
+  const root = brain(),
+    elsewhere = brain();
   write(elsewhere, "contexts.jsonl", '{"k":"oar","v":"from Ithaca"}\n');
   symlinkSync(elsewhere, join(root, CACHE_DIR));
   // Same lines on both sides: the move would write nothing.
   write(root, OLD_CONTEXTS, '{"k":"oar","v":"from Ithaca"}\n');
-  expect(() => migrateSidecarCaches(root), "EQUAL_CONTENT_MOVE_REFUSED").toThrow(`${CACHE_DIR} in the brain root is not a directory`);
+  expect(() => migrateSidecarCaches(root), "EQUAL_CONTENT_MOVE_REFUSED").toThrow(
+    `${CACHE_DIR} in the brain root is not a directory`,
+  );
   expect(existsSync(join(root, OLD_CONTEXTS)), "REFUSED_MOVE_KEEPS_THE_LEGACY_FILE").toBe(true);
   rmSync(join(root, OLD_CONTEXTS));
-  expect(() => forgetContextEntries(root, new Set(["oar"])), "PRUNE_THROUGH_LINK_REFUSED").toThrow(`${CACHE_DIR} in the brain root is not a directory`);
-  expect(read(elsewhere, "contexts.jsonl"), "LINKED_TREE_UNTOUCHED").toBe('{"k":"oar","v":"from Ithaca"}\n');
+  expect(() => forgetContextEntries(root, new Set(["oar"])), "PRUNE_THROUGH_LINK_REFUSED").toThrow(
+    `${CACHE_DIR} in the brain root is not a directory`,
+  );
+  expect(read(elsewhere, "contexts.jsonl"), "LINKED_TREE_UNTOUCHED").toBe(
+    '{"k":"oar","v":"from Ithaca"}\n',
+  );
 });
 
 test("a staged cache move, which git reports as a rename, lists the legacy name for post-sync to commit too", () => {
@@ -281,5 +414,8 @@ test("a staged cache move, which git reports as a rename, lists the legacy name 
   expect(migrateSidecarCaches(b.root)).toEqual([OLD_CONTEXTS]);
   git(b.root, "add", "-A", "--", OLD_CONTEXTS, CACHE_DIR);
   expect(git(b.root, "status", "--porcelain"), "GIT_PAIRS_THE_MOVE_AS_A_RENAME").toContain("R  ");
-  expect(classifyPostSyncDirt(workingTreeDirt(b.root)).caches.sort(), "BOTH_ENDS_OF_THE_MOVE_ARE_DERIVED_DIRT").toEqual([CONTEXT_CACHE_PATH, OLD_CONTEXTS].sort());
+  expect(
+    classifyPostSyncDirt(workingTreeDirt(b.root)).caches.sort(),
+    "BOTH_ENDS_OF_THE_MOVE_ARE_DERIVED_DIRT",
+  ).toEqual([CONTEXT_CACHE_PATH, OLD_CONTEXTS].sort());
 });

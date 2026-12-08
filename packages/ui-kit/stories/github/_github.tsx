@@ -23,7 +23,10 @@ import telemachus from "./_avatars/telemachus.svg?no-inline";
 export const AVATARS = { telemachus, philoetius, antinous, eurymachus, penelope };
 
 /** A person with a loaded, same-origin avatar. */
-export const withAvatar = (person: GitHubPerson, name: keyof typeof AVATARS): GitHubPerson => ({ ...person, avatarSrc: AVATARS[name] });
+export const withAvatar = (person: GitHubPerson, name: keyof typeof AVATARS): GitHubPerson => ({
+  ...person,
+  avatarSrc: AVATARS[name],
+});
 
 /** Waits until every avatar inside `root` has loaded or failed, so a capture never catches one mid-load. */
 export async function avatarsLoaded(root: ParentNode) {

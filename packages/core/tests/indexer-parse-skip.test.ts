@@ -1,6 +1,14 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "fs";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { dirname, join, resolve } from "path";
 import type { Database } from "bun:sqlite";
@@ -18,7 +26,9 @@ import { cleanup, makeTempBrain, runCli } from "./cli-harness";
 // the corpus a full parse would.
 const taxonomy = buildTaxonomy({ user: null });
 const cleanups: Array<() => void> = [];
-afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); });
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0).reverse()) cleanup();
+});
 
 const note = (title: string, body: string, extra = "") =>
   `---\ntitle: ${title}\ntype: note\ncreated: "2026-07-01"\nupdated: "2026-07-12"\n${extra}---\n${body}\n`;
@@ -43,8 +53,9 @@ const options = (root: string, tax: Taxonomy = taxonomy) => ({ root, taxonomy: t
 /** Count the frontmatter parses `run` performs; the spy is gone when it returns. */
 async function countParses<T>(run: () => Promise<T>): Promise<{ result: T; parses: number }> {
   const original = frontmatter.parseFrontmatter;
-  const spy = spyOn(frontmatter, "parseFrontmatter").mockImplementation(((...args: Parameters<typeof original>) =>
-    original(...args)) as typeof original);
+  const spy = spyOn(frontmatter, "parseFrontmatter").mockImplementation(((
+    ...args: Parameters<typeof original>
+  ) => original(...args)) as typeof original);
   try {
     const result = await run();
     return { result, parses: spy.mock.calls.length };
@@ -60,11 +71,21 @@ async function captureMaps<T>(run: () => Promise<T>) {
   let fileMap: Map<string, string> | undefined;
   let aliasMap: Map<string, string[]> | undefined;
   const spies = [
-    spyOn(links, "createWikiLinkResolver").mockImplementation(((map: Map<string, string>, ...rest: unknown[]) => {
+    spyOn(links, "createWikiLinkResolver").mockImplementation(((
+      map: Map<string, string>,
+      ...rest: unknown[]
+    ) => {
       fileMap = map;
-      return (createResolver as (...args: unknown[]) => ReturnType<typeof createResolver>)(map, ...rest);
+      return (createResolver as (...args: unknown[]) => ReturnType<typeof createResolver>)(
+        map,
+        ...rest,
+      );
     }) as typeof createResolver),
-    spyOn(links, "resolveAlias").mockImplementation(((target: string, map: Map<string, string[]>, source?: string) => {
+    spyOn(links, "resolveAlias").mockImplementation(((
+      target: string,
+      map: Map<string, string[]>,
+      source?: string,
+    ) => {
       aliasMap = map;
       return lookupAlias(target, map, source);
     }) as typeof lookupAlias),
@@ -81,18 +102,30 @@ async function captureMaps<T>(run: () => Promise<T>) {
 function resolved(db: Database) {
   const rows = (sql: string) => db.prepare(sql).all();
   return {
-    links: rows(`SELECT s.path AS source, l.target, t.path AS resolved FROM links l JOIN documents s ON s.id = l.source_id
+    links:
+      rows(`SELECT s.path AS source, l.target, t.path AS resolved FROM links l JOIN documents s ON s.id = l.source_id
       LEFT JOIN documents t ON t.id = l.target_id ORDER BY source, l.target`),
-    supersedes: rows(`SELECT s.path AS source, x.target, t.path AS resolved FROM supersedes x JOIN documents s ON s.id = x.source_id
+    supersedes:
+      rows(`SELECT s.path AS source, x.target, t.path AS resolved FROM supersedes x JOIN documents s ON s.id = x.source_id
       LEFT JOIN documents t ON t.id = x.target_id ORDER BY source, x.target`),
-    nameKeys: rows("SELECT k.key, d.path FROM name_keys k JOIN documents d ON d.id = k.document_id ORDER BY k.key, d.path"),
+    nameKeys: rows(
+      "SELECT k.key, d.path FROM name_keys k JOIN documents d ON d.id = k.document_id ORDER BY k.key, d.path",
+    ),
   };
 }
 
 const CORPUS = {
-  "notes/calypso.md": note("Calypso", "Keeps [[Nymph of Ogygia]] company.", "aliases: [Nymph of Ogygia, The Island]\n"),
-  "notes/odysseus.md": note("Odysseus", "Sails from [[The Island]] to [[ithaca]].", "aliases: [Ulysses]\n"),
-  "notes/ithaca.md": note("Ithaca", "Home of [[Ulysses]].", "supersedes: [\"[[old-ithaca]]\"]\n"),
+  "notes/calypso.md": note(
+    "Calypso",
+    "Keeps [[Nymph of Ogygia]] company.",
+    "aliases: [Nymph of Ogygia, The Island]\n",
+  ),
+  "notes/odysseus.md": note(
+    "Odysseus",
+    "Sails from [[The Island]] to [[ithaca]].",
+    "aliases: [Ulysses]\n",
+  ),
+  "notes/ithaca.md": note("Ithaca", "Home of [[Ulysses]].", 'supersedes: ["[[old-ithaca]]"]\n'),
   "notes/old-ithaca.md": note("Old Ithaca", "Before the war."),
   "notes/raft.md": note("Raft", "Built on [[The Island]] for [[nowhere]]."),
 };
@@ -113,7 +146,10 @@ describe("unchanged files are read and hashed, not parsed (#4781)", () => {
     await indexAll(db, options(root));
     const readFileSync = fs.readFileSync;
     const reads: string[] = [];
-    const spy = spyOn(fs, "readFileSync").mockImplementation(((path: unknown, ...rest: unknown[]) => {
+    const spy = spyOn(fs, "readFileSync").mockImplementation(((
+      path: unknown,
+      ...rest: unknown[]
+    ) => {
       if (typeof path === "string" && path.endsWith(".md")) reads.push(resolve(path));
       return (readFileSync as (...a: unknown[]) => unknown)(path, ...rest);
     }) as typeof fs.readFileSync);
@@ -122,7 +158,11 @@ describe("unchanged files are read and hashed, not parsed (#4781)", () => {
     } finally {
       spy.mockRestore();
     }
-    expect(reads.sort()).toEqual(Object.keys(CORPUS).map((path) => resolve(root, path)).sort());
+    expect(reads.sort()).toEqual(
+      Object.keys(CORPUS)
+        .map((path) => resolve(root, path))
+        .sort(),
+    );
   });
 
   test("the corpus maps and what they resolve equal a full parse", async () => {
@@ -130,13 +170,25 @@ describe("unchanged files are read and hashed, not parsed (#4781)", () => {
     const db = open(root, "brain");
     await indexAll(db, options(root));
     // One parsed file claims an alias an unparsed file also claims.
-    write(root, "notes/raft.md", note("Raft", "Built on [[The Island]] for [[nowhere]].", "aliases: [The Island]\n"));
+    write(
+      root,
+      "notes/raft.md",
+      note("Raft", "Built on [[The Island]] for [[nowhere]].", "aliases: [The Island]\n"),
+    );
     const skipping = await captureMaps(() => indexAll(db, options(root)));
     const skipped = resolved(db);
     const full = open(root, "full");
     const parsing = await captureMaps(() => indexAll(full, { ...options(root), force: true }));
-    expect(skipped.links).toContainEqual({ source: "notes/calypso.md", target: "Nymph of Ogygia", resolved: "notes/calypso.md" });
-    expect(skipped.links).toContainEqual({ source: "notes/ithaca.md", target: "Ulysses", resolved: "notes/odysseus.md" });
+    expect(skipped.links).toContainEqual({
+      source: "notes/calypso.md",
+      target: "Nymph of Ogygia",
+      resolved: "notes/calypso.md",
+    });
+    expect(skipped.links).toContainEqual({
+      source: "notes/ithaca.md",
+      target: "Ulysses",
+      resolved: "notes/odysseus.md",
+    });
     expect(skipped).toEqual(resolved(full));
     expect(skipping).toEqual(parsing);
     expect(skipping.aliasMap).toContainEqual(["the island", ["notes/calypso.md", "notes/raft.md"]]);
@@ -152,9 +204,15 @@ describe("unchanged files are read and hashed, not parsed (#4781)", () => {
     expect([stats.added, stats.updated, stats.unchanged]).toEqual([0, 0, stats.total]);
     const run = await runCli(root, ["eval", "--mode", "fts", "--rerank", "heuristic", "--json"]);
     expect(run.code).toBe(0);
-    const goldens = JSON.parse(readFileSync(join(root, "evals/expected-ranks.json"), "utf-8")) as
-      Record<string, { rank: number | null; current_first?: boolean; top?: string[] }>;
-    const outcomes = (JSON.parse(run.stdout).per_query as { id: string; rank: number | null; current_first: boolean | null; top: string[] }[]);
+    const goldens = JSON.parse(
+      readFileSync(join(root, "evals/expected-ranks.json"), "utf-8"),
+    ) as Record<string, { rank: number | null; current_first?: boolean; top?: string[] }>;
+    const outcomes = JSON.parse(run.stdout).per_query as {
+      id: string;
+      rank: number | null;
+      current_first: boolean | null;
+      top: string[];
+    }[];
     expect(outcomes.map((o) => o.id).sort()).toEqual(Object.keys(goldens).sort());
     const scored = outcomes.map((o) => {
       const golden = goldens[o.id];
@@ -182,8 +240,13 @@ describe("unchanged files are read and hashed, not parsed (#4781)", () => {
     expect(after.size).toBe(before.size);
     expect(after.mtimeNs).toBe(before.mtimeNs);
     expect((await indexAll(db, options(root))).updated).toBe(1);
-    expect((db.prepare("SELECT content FROM documents WHERE path = 'notes/old-ithaca.md'").get() as { content: string }).content)
-      .toContain("Before the waR.");
+    expect(
+      (
+        db.prepare("SELECT content FROM documents WHERE path = 'notes/old-ithaca.md'").get() as {
+          content: string;
+        }
+      ).content,
+    ).toContain("Before the waR.");
   });
 
   test("a cleared hash, an older chunker and a full-text rebuild still parse what they must", async () => {
@@ -193,7 +256,9 @@ describe("unchanged files are read and hashed, not parsed (#4781)", () => {
     db.run("UPDATE documents SET content_hash = NULL WHERE asset_type = 'markdown'");
     let run = await countParses(() => indexAll(db, options(root)));
     expect([run.parses, run.result.updated]).toEqual([5, 5]);
-    db.run("UPDATE documents SET chunker_version = chunker_version - 1 WHERE path = 'notes/raft.md'");
+    db.run(
+      "UPDATE documents SET chunker_version = chunker_version - 1 WHERE path = 'notes/raft.md'",
+    );
     run = await countParses(() => indexAll(db, options(root)));
     expect([run.parses, run.result.updated, run.result.unchanged]).toEqual([1, 1, 4]);
     const none = buildTaxonomy({ user: { search: { language: "none" } } });
@@ -208,20 +273,31 @@ describe("unchanged files are read and hashed, not parsed (#4781)", () => {
     await indexAll(db, options(root));
     write(root, "notes/raft.md", "---\ntitle: [unclosed\n---\nBroken.\n");
     const warnings: string[] = [];
-    const warn = spyOn(console, "warn").mockImplementation((...args: unknown[]) => { warnings.push(args.map(String).join(" ")); });
+    const warn = spyOn(console, "warn").mockImplementation((...args: unknown[]) => {
+      warnings.push(args.map(String).join(" "));
+    });
     try {
       await indexAll(db, { ...options(root), quiet: false });
     } finally {
       warn.mockRestore();
     }
-    expect(warnings.some((line) => line.includes("SKIP: notes/raft.md — invalid frontmatter"))).toBe(true);
-    expect(db.prepare("SELECT title FROM documents WHERE path = 'notes/raft.md'").get()).toEqual({ title: "Raft" });
+    expect(
+      warnings.some((line) => line.includes("SKIP: notes/raft.md — invalid frontmatter")),
+    ).toBe(true);
+    expect(db.prepare("SELECT title FROM documents WHERE path = 'notes/raft.md'").get()).toEqual({
+      title: "Raft",
+    });
   });
 
   test("an unchanged complete run executes as many statements on 200 notes as on 20", async () => {
     const executions = async (size: number) => {
       const files: Record<string, string> = {};
-      for (let i = 0; i < size; i++) files[`notes/n${String(i).padStart(3, "0")}.md`] = note(`Note ${i}`, `Body ${i}.`, `aliases: [Alias ${i}]\n`);
+      for (let i = 0; i < size; i++)
+        files[`notes/n${String(i).padStart(3, "0")}.md`] = note(
+          `Note ${i}`,
+          `Body ${i}.`,
+          `aliases: [Alias ${i}]\n`,
+        );
       const root = brain(files);
       const db = open(root, "brain");
       await indexAll(db, options(root));
@@ -240,14 +316,18 @@ describe("unchanged files are read and hashed, not parsed (#4781)", () => {
   test("an alias with a line break reads back whole, as a parse reads it (#4876)", async () => {
     const root = brain({
       ...CORPUS,
-      "notes/penelope.md": note("Penelope", "Weaves.", "aliases: [\"Weaver\\nof Ithaca\"]\n"),
+      "notes/penelope.md": note("Penelope", "Weaves.", 'aliases: ["Weaver\\nof Ithaca"]\n'),
     });
     const db = open(root, "brain");
     await indexAll(db, options(root));
     const skipping = await captureMaps(() => indexAll(db, options(root)));
     write(root, "notes/raft.md", note("Raft", "Built on [[The Island]] for [[nowhere]] again."));
-    const targeted = await captureMaps(() => indexAll(db, { ...options(root), paths: ["notes/raft.md"] }));
-    const parsing = await captureMaps(() => indexAll(open(root, "full"), { ...options(root), force: true }));
+    const targeted = await captureMaps(() =>
+      indexAll(db, { ...options(root), paths: ["notes/raft.md"] }),
+    );
+    const parsing = await captureMaps(() =>
+      indexAll(open(root, "full"), { ...options(root), force: true }),
+    );
     expect(skipping.aliasMap).toEqual(parsing.aliasMap);
     expect(targeted.aliasMap).toEqual(parsing.aliasMap);
     expect(parsing.aliasMap).toContainEqual(["weaver\nof ithaca", ["notes/penelope.md"]]);

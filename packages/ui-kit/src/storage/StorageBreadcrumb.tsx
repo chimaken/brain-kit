@@ -28,25 +28,68 @@ export interface StorageBreadcrumbProps {
  * (`tabIndex=-1`, `data-storage-crumb-current`) so a caller can move focus to
  * it after drilling, as storage.md asks.
  */
-export function StorageBreadcrumb({ trail, onNavigate, actions, label = "Storage location" }: StorageBreadcrumbProps) {
+export function StorageBreadcrumb({
+  trail,
+  onNavigate,
+  actions,
+  label = "Storage location",
+}: StorageBreadcrumbProps) {
   return (
     <nav aria-label={label} data-storage-breadcrumb="" style={{ minWidth: 0, maxWidth: "100%" }}>
-      <ol style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0 2px", margin: 0, padding: 0, listStyle: "none", font: `500 12.5px/1.3 ${font.body}`, color: color.inkDim }}>
+      <ol
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          alignItems: "center",
+          gap: "0 2px",
+          margin: 0,
+          padding: 0,
+          listStyle: "none",
+          font: `500 12.5px/1.3 ${font.body}`,
+          color: color.inkDim,
+        }}
+      >
         {trail.map((crumb, index) => {
           const current = index === trail.length - 1;
           return (
-            <li key={crumb.id} style={{ display: "inline-flex", alignItems: "center", minWidth: 0, maxWidth: "100%" }}>
+            <li
+              key={crumb.id}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                minWidth: 0,
+                maxWidth: "100%",
+              }}
+            >
               {current ? (
                 <span
                   aria-current="location"
                   tabIndex={-1}
                   data-storage-crumb-current=""
-                  style={{ display: "inline-flex", alignItems: "center", minHeight: 44, padding: "0 4px", fontWeight: 600, color: color.ink, overflowWrap: "anywhere" }}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    minHeight: 44,
+                    padding: "0 4px",
+                    fontWeight: 600,
+                    color: color.ink,
+                    overflowWrap: "anywhere",
+                  }}
                 >
                   {crumb.label}
                 </span>
               ) : (
-                <TextButton label={crumb.label} tone="inherit" onClick={() => onNavigate(crumb.id)} style={{ overflowWrap: "anywhere", textAlign: "left", minWidth: 44, justifyContent: "center" }} />
+                <TextButton
+                  label={crumb.label}
+                  tone="inherit"
+                  onClick={() => onNavigate(crumb.id)}
+                  style={{
+                    overflowWrap: "anywhere",
+                    textAlign: "left",
+                    minWidth: 44,
+                    justifyContent: "center",
+                  }}
+                />
               )}
               {current ? null : (
                 <span aria-hidden="true" style={{ padding: "0 2px", color: color.inkMute }}>
@@ -56,7 +99,9 @@ export function StorageBreadcrumb({ trail, onNavigate, actions, label = "Storage
             </li>
           );
         })}
-        {actions ? <li style={{ display: "inline-flex", alignItems: "center" }}>{actions}</li> : null}
+        {actions ? (
+          <li style={{ display: "inline-flex", alignItems: "center" }}>{actions}</li>
+        ) : null}
       </ol>
     </nav>
   );

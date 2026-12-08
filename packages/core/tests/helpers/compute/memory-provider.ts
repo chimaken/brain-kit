@@ -18,14 +18,30 @@ import type {
   SandboxRef,
 } from "../../../src/lib/seams";
 
-type Method = "health" | "allocate" | "find" | "stage" | "exec" | "poll" | "kill" | "collect" | "release" | "usage";
+type Method =
+  | "health"
+  | "allocate"
+  | "find"
+  | "stage"
+  | "exec"
+  | "poll"
+  | "kill"
+  | "collect"
+  | "release"
+  | "usage";
 
 interface Command {
   id: string;
   argv: string[];
   env: Record<string, string>;
   startedAt: number;
-  exit?: { code: number | null; signal: string | null; reason: "exited" | "killed" | "oom"; stdout: string; stderr: string };
+  exit?: {
+    code: number | null;
+    signal: string | null;
+    reason: "exited" | "killed" | "oom";
+    stdout: string;
+    stderr: string;
+  };
 }
 
 export interface MemorySandbox {
@@ -62,7 +78,9 @@ export interface MemoryCompute {
   throwOn(method: Method): void;
 }
 
-export const memoryOptionsSchema = z.object({ region: z.enum(["ithaca", "pylos", "sparta"]).default("ithaca") }).strict();
+export const memoryOptionsSchema = z
+  .object({ region: z.enum(["ithaca", "pylos", "sparta"]).default("ithaca") })
+  .strict();
 
 export interface MemoryComputeOptions {
   clock?: { now(): number };
@@ -97,12 +115,20 @@ export function memoryCompute(opts: MemoryComputeOptions = {}): MemoryCompute {
   let sequence = 0;
 
   /** Record the call and apply faults; returns an outcome to use instead, or undefined to proceed. */
-  function enter(method: Method, ctx: ComputeContext): { kind: "uncertain"; reason: string } | { kind: "failed"; reason: string } | "hang" | undefined {
+  function enter(
+    method: Method,
+    ctx: ComputeContext,
+  ):
+    | { kind: "uncertain"; reason: string }
+    | { kind: "failed"; reason: string }
+    | "hang"
+    | undefined {
     calls.push({ method, instanceId: ctx.instanceId, options: ctx.options, secret: ctx.secret });
     if (throwing.delete(method)) throw new Error(`transport exploded during ${method}`);
     if (hung.delete(method)) return "hang";
     if (ctx.signal.aborted) return { kind: "failed", reason: "aborted before sending" };
-    if (transport.delete(method)) return { kind: "uncertain", reason: `connection reset during ${method}` };
+    if (transport.delete(method))
+      return { kind: "uncertain", reason: `connection reset during ${method}` };
     return undefined;
   }
   const never = () => new Promise<never>(() => {});
@@ -117,7 +143,8 @@ export function memoryCompute(opts: MemoryComputeOptions = {}): MemoryCompute {
   function statusOf(cmd: Command): CommandStatus {
     if (cmd.exit) return { kind: "exited", ...cmd.exit };
     const [verb, arg] = cmd.argv;
-    if (verb === "sleep" && clock.now() < cmd.startedAt + Number(arg) * 1000) return { kind: "running" };
+    if (verb === "sleep" && clock.now() < cmd.startedAt + Number(arg) * 1000)
+      return { kind: "running" };
     cmd.exit = { code: 0, signal: null, reason: "exited", stdout: "", stderr: "" };
     return { kind: "exited", ...cmd.exit };
   }
@@ -129,15 +156,20 @@ export function memoryCompute(opts: MemoryComputeOptions = {}): MemoryCompute {
     async health(ctx) {
       const fault = enter("health", ctx);
       if (fault === "hang") return never();
-      return fault?.kind === "uncertain" ? { kind: "unavailable", reason: fault.reason } : { kind: "ok" };
+      return fault?.kind === "uncertain"
+        ? { kind: "unavailable", reason: fault.reason }
+        : { kind: "ok" };
     },
     async allocate(req, ctx) {
       const fault = enter("allocate", ctx);
       if (fault === "hang") return never();
       if (fault) return fault;
       if (capabilities.idempotentAllocate) {
-        const existing = [...sandboxes.values()].find((s) => s.key === req.key && s.releasedAt === null);
-        if (existing) return leave("allocate", { kind: "ok" as const, sandbox: { id: existing.id } });
+        const existing = [...sandboxes.values()].find(
+          (s) => s.key === req.key && s.releasedAt === null,
+        );
+        if (existing)
+          return leave("allocate", { kind: "ok" as const, sandbox: { id: existing.id } });
       }
       const id = `sbx-${(++sequence).toString().padStart(4, "0")}`;
       created += 1;
@@ -160,16 +192,50 @@ export function memoryCompute(opts: MemoryComputeOptions = {}): MemoryCompute {
       if (fault) return fault;
       const s = sandbox(ref);
       if (!s) return { kind: "failed", reason: "no such sandbox" };
-      const cmd: Command = { id: `cmd-${++sequence}`, argv: command.argv, env: { ...command.env }, startedAt: clock.now() };
+      const cmd: Command = {
+        id: `cmd-${++sequence}`,
+        argv: command.argv,
+        env: { ...command.env },
+        startedAt: clock.now(),
+      };
       const [verb, ...args] = command.argv;
-      if (verb === "exit") cmd.exit = { code: Number(args[0]), signal: null, reason: "exited", stdout: "", stderr: "" };
+      if (verb === "exit")
+        cmd.exit = {
+          code: Number(args[0]),
+          signal: null,
+          reason: "exited",
+          stdout: "",
+          stderr: "",
+        };
       else if (verb === "write") {
         s.files.set(args[0], new TextEncoder().encode(args[1]));
         cmd.exit = { code: 0, signal: null, reason: "exited", stdout: "", stderr: "" };
       } else if (verb === "printenv") {
-        cmd.exit = { code: 0, signal: null, reason: "exited", stdout: Object.entries(cmd.env).map(([k, v]) => `${k}=${v}`).join("\n"), stderr: "" };
-      } else if (verb === "oom") cmd.exit = { code: null, signal: "SIGKILL", reason: "oom", stdout: "", stderr: "out of memory" };
-      else if (verb !== "sleep") cmd.exit = { code: 127, signal: null, reason: "exited", stdout: "", stderr: `${verb}: not found` };
+        cmd.exit = {
+          code: 0,
+          signal: null,
+          reason: "exited",
+          stdout: Object.entries(cmd.env)
+            .map(([k, v]) => `${k}=${v}`)
+            .join("\n"),
+          stderr: "",
+        };
+      } else if (verb === "oom")
+        cmd.exit = {
+          code: null,
+          signal: "SIGKILL",
+          reason: "oom",
+          stdout: "",
+          stderr: "out of memory",
+        };
+      else if (verb !== "sleep")
+        cmd.exit = {
+          code: 127,
+          signal: null,
+          reason: "exited",
+          stdout: "",
+          stderr: `${verb}: not found`,
+        };
       s.commands.set(cmd.id, cmd);
       return leave("exec", { kind: "ok" as const, handle: { sandbox: { id: s.id }, id: cmd.id } });
     },
@@ -187,7 +253,8 @@ export function memoryCompute(opts: MemoryComputeOptions = {}): MemoryCompute {
       if (fault) return fault;
       const cmd = sandboxes.get(handle.sandbox.id)?.commands.get(handle.id);
       // A command that already ended on the clock is not killed after the fact.
-      if (cmd && statusOf(cmd).kind === "running") cmd.exit = { code: null, signal: "SIGKILL", reason: "killed", stdout: "", stderr: "" };
+      if (cmd && statusOf(cmd).kind === "running")
+        cmd.exit = { code: null, signal: "SIGKILL", reason: "killed", stdout: "", stderr: "" };
       return leave("kill", { kind: "ok" as const });
     },
     async release(ref, mode, ctx) {
@@ -200,11 +267,15 @@ export function memoryCompute(opts: MemoryComputeOptions = {}): MemoryCompute {
       }
       const s = sandboxes.get(ref.id);
       if (s && s.releasedAt === null) {
-        for (const cmd of s.commands.values()) if (!cmd.exit) cmd.exit = { code: null, signal: "SIGKILL", reason: "killed", stdout: "", stderr: "" };
+        for (const cmd of s.commands.values())
+          if (!cmd.exit)
+            cmd.exit = { code: null, signal: "SIGKILL", reason: "killed", stdout: "", stderr: "" };
         s.releasedAt = clock.now();
-        if (mode === "retain" && capabilities.retain) s.retainedUntil = clock.now() + capabilities.retain.maxSeconds * 1000;
+        if (mode === "retain" && capabilities.retain)
+          s.retainedUntil = clock.now() + capabilities.retain.maxSeconds * 1000;
       }
-      if (mode === "retain" && s?.retainedUntil) return leave("release", { kind: "retained" as const, until: s.retainedUntil });
+      if (mode === "retain" && s?.retainedUntil)
+        return leave("release", { kind: "retained" as const, until: s.retainedUntil });
       return leave("release", { kind: "released" as const });
     },
   };
@@ -240,7 +311,8 @@ export function memoryCompute(opts: MemoryComputeOptions = {}): MemoryCompute {
         artifacts: request.paths.map(({ path, maxBytes }) => {
           const data = s.files.get(path);
           if (!data) return { path, status: "missing" as const };
-          if (data.byteLength > maxBytes) return { path, status: "too_large" as const, bytes: data.byteLength };
+          if (data.byteLength > maxBytes)
+            return { path, status: "too_large" as const, bytes: data.byteLength };
           return { path, status: "collected" as const, data };
         }),
       });
@@ -252,9 +324,14 @@ export function memoryCompute(opts: MemoryComputeOptions = {}): MemoryCompute {
       if (fault === "hang") return never();
       if (fault) return { usd: null, seconds: null, coverage: "unknown" };
       const s = sandboxes.get(ref.id);
-      if (!s || opts.ratePerHourUsd === undefined) return { usd: null, seconds: null, coverage: "unknown" };
+      if (!s || opts.ratePerHourUsd === undefined)
+        return { usd: null, seconds: null, coverage: "unknown" };
       const seconds = ((s.releasedAt ?? clock.now()) - s.createdAt) / 1000;
-      return { usd: (opts.ratePerHourUsd * seconds) / 3600, seconds, coverage: s.releasedAt === null ? "partial" : "complete" };
+      return {
+        usd: (opts.ratePerHourUsd * seconds) / 3600,
+        seconds,
+        coverage: s.releasedAt === null ? "partial" : "complete",
+      };
     };
   }
 

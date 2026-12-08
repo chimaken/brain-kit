@@ -100,7 +100,9 @@ describe("tone cues", () => {
       Object.values(map).filter((k): k is NonNullable<typeof k> => k !== null),
     );
     expect(keys.length).toBeGreaterThan(0);
-    const unresolved = keys.filter((key) => !Object.hasOwn(ICONS, key) || !exported.has(ICONS[key]));
+    const unresolved = keys.filter(
+      (key) => !Object.hasOwn(ICONS, key) || !exported.has(ICONS[key]),
+    );
     expect(unresolved).toEqual([]);
   });
 });

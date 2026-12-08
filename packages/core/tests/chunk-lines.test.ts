@@ -21,11 +21,19 @@ afterAll(() => {
 });
 
 const para = (topic: string, n: number) =>
-  Array.from({ length: n }, (_, i) => `${topic} paragraph ${i + 1} fills out the section with plain field notes.`).join("\n\n");
-const study = (body: string) => `---\ntype: study\ntitle: Folded\ncreated: 2026-01-01\nupdated: 2026-06-01\ntags: [sailor]\n---\n\n${body}`;
+  Array.from(
+    { length: n },
+    (_, i) => `${topic} paragraph ${i + 1} fills out the section with plain field notes.`,
+  ).join("\n\n");
+const study = (body: string) =>
+  `---\ntype: study\ntitle: Folded\ncreated: 2026-01-01\nupdated: 2026-06-01\ntags: [sailor]\n---\n\n${body}`;
 const PATH = "studies/folded.md";
 /** The 1-based line of the text after `file`'s frontmatter that starts with `start`, as the chunker counts it. */
-const lineOf = (file: string, start: string) => file.slice(file.indexOf("\n---\n") + 5).split("\n").findIndex((line) => line.startsWith(start)) + 1;
+const lineOf = (file: string, start: string) =>
+  file
+    .slice(file.indexOf("\n---\n") + 5)
+    .split("\n")
+    .findIndex((line) => line.startsWith(start)) + 1;
 
 async function brainWith(file: string) {
   const root = mkdtempSync(join(tmpdir(), "brain-chunk-lines-"));
@@ -40,12 +48,16 @@ async function brainWith(file: string) {
 
 const rows = (db: ReturnType<typeof openDatabase>) =>
   db
-    .prepare("SELECT c.heading, c.start_line, c.end_line FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.path = ? ORDER BY c.chunk_index")
+    .prepare(
+      "SELECT c.heading, c.start_line, c.end_line FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.path = ? ORDER BY c.chunk_index",
+    )
     .all(PATH) as { heading: string; start_line: number | null; end_line: number | null }[];
 
 describe("recorded chunk lines in the index", () => {
   test("a schema 16 index gains the columns, and the next run fills them", async () => {
-    const file = study(`## Signal\n\nThe beacon code is violet.\n\n## Tides\n\n${para("Tide", 8)}\n`);
+    const file = study(
+      `## Signal\n\nThe beacon code is violet.\n\n## Tides\n\n${para("Tide", 8)}\n`,
+    );
     const { root, ctx } = await brainWith(file);
     const db = openDatabase(ctx.dbPath);
     await indexAll(db, { root, taxonomy: ctx.taxonomy, quiet: true });
@@ -59,12 +71,22 @@ describe("recorded chunk lines in the index", () => {
     const reopened = openDatabase(ctx.dbPath);
     try {
       expect(SCHEMA_VERSION).toBe(17);
-      expect(reopened.prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'").get()).toEqual({ value: "17" });
+      expect(
+        reopened.prepare("SELECT value FROM index_metadata WHERE key = 'schema_version'").get(),
+      ).toEqual({ value: "17" });
       expect(rows(reopened)).toEqual([{ heading: "Tides", start_line: null, end_line: null }]);
       await indexAll(reopened, { root, taxonomy: ctx.taxonomy, quiet: true });
       // The chunk is the folded Signal and Tides: Signal's heading to Tides' last line.
-      expect(rows(reopened)).toEqual([{ heading: "Tides", start_line: lineOf(file, "## Signal"), end_line: lineOf(file, "Tide paragraph 8 ") }]);
-      expect(reopened.prepare("SELECT chunker_version FROM documents WHERE path = ?").get(PATH)).toEqual({ chunker_version: CHUNKER_VERSION });
+      expect(rows(reopened)).toEqual([
+        {
+          heading: "Tides",
+          start_line: lineOf(file, "## Signal"),
+          end_line: lineOf(file, "Tide paragraph 8 "),
+        },
+      ]);
+      expect(
+        reopened.prepare("SELECT chunker_version FROM documents WHERE path = ?").get(PATH),
+      ).toEqual({ chunker_version: CHUNKER_VERSION });
     } finally {
       reopened.close();
     }
@@ -84,8 +106,16 @@ describe("recorded chunk lines in the index", () => {
       await indexAll(db, { root, taxonomy: ctx.taxonomy, quiet: true });
       const after = rows(db);
       expect(after.map((r) => r.heading)).toEqual(["Weather", "Notes", "Tides"]);
-      expect(before[1]).toEqual({ heading: "Tides", start_line: lineOf(study(body), "## Tides"), end_line: lineOf(study(body), "Tide paragraph 8 ") });
-      expect(after[2]).toEqual({ heading: "Tides", start_line: lineOf(edited, "## Tides"), end_line: lineOf(edited, "Tide paragraph 8 ") });
+      expect(before[1]).toEqual({
+        heading: "Tides",
+        start_line: lineOf(study(body), "## Tides"),
+        end_line: lineOf(study(body), "Tide paragraph 8 "),
+      });
+      expect(after[2]).toEqual({
+        heading: "Tides",
+        start_line: lineOf(edited, "## Tides"),
+        end_line: lineOf(edited, "Tide paragraph 8 "),
+      });
       expect(after[2]!.start_line).toBeGreaterThan(before[1]!.start_line!);
     } finally {
       db.close();

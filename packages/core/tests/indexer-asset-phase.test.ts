@@ -24,7 +24,9 @@ import { buildTaxonomy } from "../src/lib/taxonomy";
 const DESCRIBE_CONCURRENCY = 10;
 
 const taxonomy = buildTaxonomy({ user: null });
-const FAKE_PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+const FAKE_PNG = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+]);
 
 const fixtures: string[] = [];
 afterAll(() => {
@@ -37,7 +39,8 @@ afterEach(() => {
 });
 
 /** Asset `i`'s bytes: distinct per asset, and its last byte names it. */
-const assetBytes = (i: number, generation = 0) => Buffer.concat([FAKE_PNG, Buffer.from([generation, i])]);
+const assetBytes = (i: number, generation = 0) =>
+  Buffer.concat([FAKE_PNG, Buffer.from([generation, i])]);
 const assetPath = (i: number) => `assets/asset-${String(i).padStart(2, "0")}.png`;
 
 function corpus(count: number): string {
@@ -73,9 +76,20 @@ function enrichment(describe: (buffer: Uint8Array) => Promise<string>): Enrichme
 
 const dbPath = (root: string) => join(root, ".brain-index", "brain.db");
 
-async function embeddingsRun(root: string, describe: (buffer: Uint8Array) => Promise<string>, db = openDatabase(dbPath(root))) {
+async function embeddingsRun(
+  root: string,
+  describe: (buffer: Uint8Array) => Promise<string>,
+  db = openDatabase(dbPath(root)),
+) {
   try {
-    return await indexAll(db, { root, taxonomy, quiet: true, embeddings: true, provider, enrichment: enrichment(describe) });
+    return await indexAll(db, {
+      root,
+      taxonomy,
+      quiet: true,
+      embeddings: true,
+      provider,
+      enrichment: enrichment(describe),
+    });
   } finally {
     db.close();
   }
@@ -108,7 +122,10 @@ describe("the asset phase", () => {
     const inTransaction: boolean[] = [];
     let busy: string | null = "not probed";
     const readFile = fs.readFileSync;
-    const spy = spyOn(fs, "readFileSync").mockImplementation(((path: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+    const spy = spyOn(fs, "readFileSync").mockImplementation(((
+      path: fs.PathOrFileDescriptor,
+      ...rest: unknown[]
+    ) => {
       if (typeof path === "string" && path.startsWith(join(root, "assets"))) {
         inTransaction.push(db.inTransaction);
         if (busy === "not probed") {
@@ -183,7 +200,10 @@ describe("the asset phase", () => {
     const row = () => {
       const db = new Database(dbPath(root), { readonly: true });
       try {
-        return db.query("SELECT content, content_hash FROM documents WHERE path = ?").get(path) as { content: string; content_hash: string };
+        return db.query("SELECT content, content_hash FROM documents WHERE path = ?").get(path) as {
+          content: string;
+          content_hash: string;
+        };
       } finally {
         db.close();
       }
@@ -192,10 +212,15 @@ describe("the asset phase", () => {
     const staleHash = createHash("sha256").update(assetBytes(rewritten!)).digest("hex");
     expect(row()).toEqual({ content: `[Image: ${path}]`, content_hash: staleHash });
     const cacheFile = join(root, ".brain-cache", "assets.jsonl");
-    const cacheLines = existsSync(cacheFile) ? readFileSync(cacheFile, "utf8").split("\n").filter(Boolean) : [];
+    const cacheLines = existsSync(cacheFile)
+      ? readFileSync(cacheFile, "utf8").split("\n").filter(Boolean)
+      : [];
     expect(cacheLines.filter((line) => line.includes(staleHash))).toEqual([]);
 
-    await embeddingsRun(root, async (buffer) => `Asset ${assetIndex(buffer)} generation ${buffer[buffer.length - 2]}`);
+    await embeddingsRun(
+      root,
+      async (buffer) => `Asset ${assetIndex(buffer)} generation ${buffer[buffer.length - 2]}`,
+    );
     expect(row()).toEqual({
       content: `Asset ${rewritten} generation 1`,
       content_hash: createHash("sha256").update(assetBytes(rewritten!, 1)).digest("hex"),

@@ -11,6 +11,8 @@ import { isUsablePrincipal, type Principal } from "../db/principals.js";
 export function isLiveSettingsWriter(principal: Principal | undefined, now: number): boolean {
   if (!principal || !isUsablePrincipal(principal, now)) return false;
   if (principal.kind === "ambient") return principal.authMethod === "ambient";
-  return principal.kind === "owner" && (principal.authMethod === "password" || principal.authMethod === "passkey");
+  return (
+    principal.kind === "owner" &&
+    (principal.authMethod === "password" || principal.authMethod === "passkey")
+  );
 }
-

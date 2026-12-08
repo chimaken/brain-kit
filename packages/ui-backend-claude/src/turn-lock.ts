@@ -18,7 +18,7 @@ export interface ActiveTurn {
 export interface TurnLockBinding {
   acquireForTool(
     toolUseId: string,
-    lockKey: string | null
+    lockKey: string | null,
   ): Promise<{ ok: true } | { ok: false; reason: string }>;
   releaseForTool(toolUseId: string): void;
   close(): void;
@@ -45,21 +45,21 @@ export function createTurnLockBinding(options: {
   // callers turn it into a DENY with a reason the model can act on. Stalling
   // here instead would run into the CLI's own hook timeout, whose refusal
   // message ("hook did not respond") reads like a broken call.
-  const acquireForTool: TurnLockBinding["acquireForTool"] = async (
-    toolUseId,
-    lockKey
-  ) => {
-    if (turn.ended || waiting.signal.aborted) return { ok: false, reason: "Turn ended before lock admission." };
+  const acquireForTool: TurnLockBinding["acquireForTool"] = async (toolUseId, lockKey) => {
+    if (turn.ended || waiting.signal.aborted)
+      return { ok: false, reason: "Turn ended before lock admission." };
     if (lockKey === null || turn.pendingReleases.has(toolUseId)) return { ok: true };
     const waitStarted = Date.now();
     let release: () => void;
     try {
-      release = await writeLock.acquire(
-        lockKey,
-        { ...options.admission, signal: waiting.signal, ...(lockWaitMs > 0 ? { timeoutMs: lockWaitMs } : {}) }
-      );
+      release = await writeLock.acquire(lockKey, {
+        ...options.admission,
+        signal: waiting.signal,
+        ...(lockWaitMs > 0 ? { timeoutMs: lockWaitMs } : {}),
+      });
     } catch (err) {
-      if (waiting.signal.aborted) return { ok: false, reason: "Turn cancelled while waiting for the shared write lock." };
+      if (waiting.signal.aborted)
+        return { ok: false, reason: "Turn cancelled while waiting for the shared write lock." };
       if (err instanceof LockBusyError) {
         log("warn", "lock wait exceeded the bound; denying with retry", {
           key: lockKey,

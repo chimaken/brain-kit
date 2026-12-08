@@ -26,8 +26,25 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const ADDED = { path: "notes/ithaca-landing.md", indexed: true, title: "Ithaca landing", type: "note", action: "created" };
-const STATS = { documents: 1, byType: { note: 1 }, byStatus: { active: 1 }, byRelevance: {}, tags: 0, links: 0, brokenLinks: 0, chunks: 1, embeddings: 1, health: {} };
+const ADDED = {
+  path: "notes/ithaca-landing.md",
+  indexed: true,
+  title: "Ithaca landing",
+  type: "note",
+  action: "created",
+};
+const STATS = {
+  documents: 1,
+  byType: { note: 1 },
+  byStatus: { active: 1 },
+  byRelevance: {},
+  tags: 0,
+  links: 0,
+  brokenLinks: 0,
+  chunks: 1,
+  embeddings: 1,
+  health: {},
+};
 
 /**
  * A brain whose CLI answers `--version`, and for `command` prints `output`
@@ -38,13 +55,20 @@ const STATS = { documents: 1, byType: { note: 1 }, byStatus: { active: 1 }, byRe
 function brainAnswering(command: string, output: unknown, afterMs: number | null) {
   const root = mkdtempSync(join(tmpdir(), "odysseus-close-grace-"));
   roots.push(root);
-  const cli = installFakeBrain(root, { body: `if (args[0] !== ${JSON.stringify(command)}) { console.log("{}"); process.exit(0); }
-${afterMs === null ? "setInterval(() => {}, 1000);" : `await Bun.sleep(${afterMs});\nconsole.log(${JSON.stringify(JSON.stringify(output))});`}` });
-  const running = () => readdirSync("/proc").some(pid => {
-    if (!/^\d+$/.test(pid)) return false;
-    try { const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0"); return argv.includes(cli) && argv.includes(command); }
-    catch { return false; }
+  const cli = installFakeBrain(root, {
+    body: `if (args[0] !== ${JSON.stringify(command)}) { console.log("{}"); process.exit(0); }
+${afterMs === null ? "setInterval(() => {}, 1000);" : `await Bun.sleep(${afterMs});\nconsole.log(${JSON.stringify(JSON.stringify(output))});`}`,
   });
+  const running = () =>
+    readdirSync("/proc").some((pid) => {
+      if (!/^\d+$/.test(pid)) return false;
+      try {
+        const argv = readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+        return argv.includes(cli) && argv.includes(command);
+      } catch {
+        return false;
+      }
+    });
   return { root, started: () => until(running, `${command} started`) };
 }
 
@@ -69,9 +93,20 @@ async function until(ready: () => boolean, what: string, ms = 15_000) {
 /** Resolves "closed", or "open" if close() is still waiting after `ms`. */
 async function closeWithin(app: { close(): Promise<void> }, ms: number) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const open = new Promise<"open">(resolve => { timer = setTimeout(() => resolve("open"), ms); });
-  try { return await Promise.race([app.close().then(() => "closed" as const, () => "closed" as const), open]); }
-  finally { clearTimeout(timer); }
+  const open = new Promise<"open">((resolve) => {
+    timer = setTimeout(() => resolve("open"), ms);
+  });
+  try {
+    return await Promise.race([
+      app.close().then(
+        () => "closed" as const,
+        () => "closed" as const,
+      ),
+      open,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 test("close cancels a read that never exits once the grace period ends", async () => {
@@ -80,10 +115,23 @@ test("close cancels a read that never exits once the grace period ends", async (
   const stats = Promise.resolve(app.fetch(new Request("http://localhost/api/brain/stats")));
   await cli.started();
   const begun = performance.now();
-  const outcome = app.close().then(() => "resolved", error => error);
-  expect(await closeWithin(app, 20_000), "CLOSE_MUST_NOT_WAIT_FOR_A_HUNG_SHARED_RUN").toBe("closed");
-  expect(performance.now() - begun, "the grace period is honoured before cancelling").toBeGreaterThan(9_500);
-  expect(await stats.then(response => response.status, () => "rejected")).not.toBe(200);
+  const outcome = app.close().then(
+    () => "resolved",
+    (error) => error,
+  );
+  expect(await closeWithin(app, 20_000), "CLOSE_MUST_NOT_WAIT_FOR_A_HUNG_SHARED_RUN").toBe(
+    "closed",
+  );
+  expect(
+    performance.now() - begun,
+    "the grace period is honoured before cancelling",
+  ).toBeGreaterThan(9_500);
+  expect(
+    await stats.then(
+      (response) => response.status,
+      () => "rejected",
+    ),
+  ).not.toBe(200);
   expect(await outcome, "HEALTHY_FULL_GRACE_CLOSE_MUST_RESOLVE").toBe("resolved");
 }, 45_000);
 
@@ -100,12 +148,25 @@ test("a read that finishes within the grace period is answered", async () => {
 test("close lets a writer that outlasts the grace period finish", async () => {
   const cli = brainAnswering("add", ADDED, 11_000);
   const app = await appFor(cli.root);
-  const add = Promise.resolve(app.fetch(new Request("http://localhost/api/brain/add", { method: "POST",
-    headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "Landed on Ithaca at dawn." }) })));
+  const add = Promise.resolve(
+    app.fetch(
+      new Request("http://localhost/api/brain/add", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ content: "Landed on Ithaca at dawn." }),
+      }),
+    ),
+  );
   await cli.started();
-  const outcome = app.close().then(() => "resolved", error => error);
+  const outcome = app.close().then(
+    () => "resolved",
+    (error) => error,
+  );
   const closed = closeWithin(app, 25_000);
-  expect(await (await add).json(), "WRITER_MUST_COMPLETE_ACROSS_CLOSE").toMatchObject({ success: true, path: ADDED.path });
+  expect(await (await add).json(), "WRITER_MUST_COMPLETE_ACROSS_CLOSE").toMatchObject({
+    success: true,
+    path: ADDED.path,
+  });
   expect(await closed).toBe("closed");
   expect(await outcome, "PROTECTED_OVER_GRACE_WRITER_CLOSE_MUST_RESOLVE").toBe("resolved");
 }, 45_000);
@@ -114,7 +175,10 @@ test("the client's shutdown signal cancels a plain index with its exact reason",
   const cli = brainAnswering("index", { indexed: 0 }, null);
   const shutdown = new AbortController();
   const brain = createBrainClient({ brainPath: cli.root, shutdown: shutdown.signal });
-  const index = brain.index().then(() => "resolved", error => error);
+  const index = brain.index().then(
+    () => "resolved",
+    (error) => error,
+  );
   await cli.started();
   const reason = new Error("Server shutting down");
   shutdown.abort(reason);
@@ -134,20 +198,36 @@ test("the client's shutdown signal never cancels a writer", async () => {
 
 test("the client's closing signal lets admitted metadata finish", async () => {
   const cli = brainAnswering("module", { enabled: [], available: [] }, 1_000);
-  const closing = new AbortController(), shutdown = new AbortController();
-  const brain = createBrainClient({ brainPath: cli.root, closing: closing.signal, shutdown: shutdown.signal });
-  const modules = brain.modules!().catch(error => error);
+  const closing = new AbortController(),
+    shutdown = new AbortController();
+  const brain = createBrainClient({
+    brainPath: cli.root,
+    closing: closing.signal,
+    shutdown: shutdown.signal,
+  });
+  const modules = brain.modules!().catch((error) => error);
   await cli.started();
   // closing cancels only metadata still waiting for admission (#2457).
   closing.abort(new Error("Server shutting down"));
-  expect(await modules, "ADMITTED_METADATA_SURVIVES_CLOSING").toEqual({ enabled: [], available: [] });
+  expect(await modules, "ADMITTED_METADATA_SURVIVES_CLOSING").toEqual({
+    enabled: [],
+    available: [],
+  });
 }, 45_000);
 
 test("the client's shutdown signal cancels admitted metadata with its exact reason", async () => {
   const cli = brainAnswering("module", { enabled: [], available: [] }, null);
-  const closing = new AbortController(), shutdown = new AbortController();
-  const brain = createBrainClient({ brainPath: cli.root, closing: closing.signal, shutdown: shutdown.signal });
-  const modules = brain.modules!().then(() => "resolved", error => error);
+  const closing = new AbortController(),
+    shutdown = new AbortController();
+  const brain = createBrainClient({
+    brainPath: cli.root,
+    closing: closing.signal,
+    shutdown: shutdown.signal,
+  });
+  const modules = brain.modules!().then(
+    () => "resolved",
+    (error) => error,
+  );
   await cli.started();
   closing.abort(new Error("Server shutting down"));
   const reason = new Error("Server shutting down");

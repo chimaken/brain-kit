@@ -17,7 +17,10 @@ import { useBrainUiRoot } from "../../root-context.js";
 import type { ChatMessage, TurnNotice as TurnNoticeValue } from "../../stores/chat-store.js";
 import { useChatStore } from "../../stores/chat-store.js";
 
-const TURN_NOTICE_COPY: Record<Exclude<TurnNoticeValue["cause"], "host_stop">, { tag: string; body: string }> = {
+const TURN_NOTICE_COPY: Record<
+  Exclude<TurnNoticeValue["cause"], "host_stop">,
+  { tag: string; body: string }
+> = {
   timeout: {
     tag: "Turn timed out",
     body: "The host's time limit for one turn ran out, so this turn stopped.",
@@ -36,7 +39,10 @@ export function TurnNotice({ message }: { message: ChatMessage }) {
   const root = useBrainUiRoot();
   const sessionId = useChatStore((s) => s.activeSessionId);
   const notice = message.runtimeNotice!;
-  const copy = notice.cause === "host_stop" ? hostStopNoticeCopy(notice.hostStop ?? null) : TURN_NOTICE_COPY[notice.cause];
+  const copy =
+    notice.cause === "host_stop"
+      ? hostStopNoticeCopy(notice.hostStop ?? null)
+      : TURN_NOTICE_COPY[notice.cause];
   // Fixed at mount: a replay that keeps this row mounted does not announce.
   const [announce] = useState(Boolean(message.runtimeNoticeLive));
   useEffect(() => {

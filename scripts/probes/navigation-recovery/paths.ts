@@ -1,17 +1,9 @@
 import { createHarness } from "./harness.ts";
-const { results, state, reset, open, persist, close, requests } =
-  await createHarness("paths");
+const { results, state, reset, open, persist, close, requests } = await createHarness("paths");
 try {
   for (const width of [390, 900]) {
     const p = await open(width, width === 390, "dark");
-    for (const from of [
-      "empty-chat",
-      "occupied-chat",
-      "activity",
-      "files",
-      "graph",
-      "settings",
-    ])
+    for (const from of ["empty-chat", "occupied-chat", "activity", "files", "graph", "settings"])
       for (const act of [
         "New chat",
         "Sessions",
@@ -22,8 +14,7 @@ try {
         "Brain statistics",
       ]) {
         await reset(p, from !== "empty-chat");
-        if (!from.includes("chat"))
-          await p.evaluate((v) => (window as any).probe.view(v), from);
+        if (!from.includes("chat")) await p.evaluate((v) => (window as any).probe.view(v), from);
         await p.waitForTimeout(100);
         await p.waitForTimeout(250);
         const before = await state(p),
@@ -77,9 +68,7 @@ try {
                   count++;
                   route = "chat disc";
                 } else {
-                  await p
-                    .getByRole("tab", { name: "More", exact: true })
-                    .click({ timeout: 2000 });
+                  await p.getByRole("tab", { name: "More", exact: true }).click({ timeout: 2000 });
                   count++;
                   await p
                     .getByRole("button", { name: /Sessions/ })
@@ -97,33 +86,24 @@ try {
                 }
               } else {
                 if (from === "empty-chat" && act === "Search the brain") {
-                  await p
-                    .getByRole("button", { name: "Search…", exact: true })
-                    .click();
+                  await p.getByRole("button", { name: "Search…", exact: true }).click();
                   count++;
                   route = "welcome";
                 } else {
-                  await p
-                    .locator("textarea")
-                    .fill(act === "Add a note" ? "/add" : "/search");
+                  await p.locator("textarea").fill(act === "Add a note" ? "/add" : "/search");
                   await p
                     .getByRole("button", {
                       name:
-                        act === "Add a note"
-                          ? "/add Add a note"
-                          : "/search Search knowledge base",
+                        act === "Add a note" ? "/add Add a note" : "/search Search knowledge base",
                       exact: true,
                     })
                     .click();
                   count++;
-                  route =
-                    "slash (typing prerequisite excluded from activation count)";
+                  route = "slash (typing prerequisite excluded from activation count)";
                 }
               }
             } else {
-              await p
-                .getByRole("tab", { name: "More", exact: true })
-                .click({ timeout: 2000 });
+              await p.getByRole("tab", { name: "More", exact: true }).click({ timeout: 2000 });
               count++;
               await p
                 .getByRole("dialog", { name: "More" })
@@ -153,24 +133,10 @@ try {
         });
         await persist();
       }
-    for (const from of [
-      "empty-chat",
-      "occupied-chat",
-      "activity",
-      "files",
-      "graph",
-      "settings",
-    ]) {
-      for (const destination of [
-        "Chat",
-        "Actions",
-        "Files",
-        "Graph",
-        "Settings",
-      ]) {
+    for (const from of ["empty-chat", "occupied-chat", "activity", "files", "graph", "settings"]) {
+      for (const destination of ["Chat", "Actions", "Files", "Graph", "Settings"]) {
         await reset(p, from !== "empty-chat");
-        if (!from.includes("chat"))
-          await p.evaluate((v) => (window as any).probe.view(v), from);
+        if (!from.includes("chat")) await p.evaluate((v) => (window as any).probe.view(v), from);
         await p.waitForTimeout(350);
         let count = 0;
         if (width === 390 && ["files", "settings"].includes(from)) {
@@ -189,8 +155,7 @@ try {
         // This fixture intentionally mounts only the selected page. Files/Settings
         // live inside ChatPage today, so a non-Chat page needs a Chat activation.
         const viaChat =
-          ["activity", "graph"].includes(from) &&
-          ["Files", "Settings"].includes(destination);
+          ["activity", "graph"].includes(from) && ["Files", "Settings"].includes(destination);
         if (viaChat) {
           await p
             .getByRole("navigation", { name: "Primary" })

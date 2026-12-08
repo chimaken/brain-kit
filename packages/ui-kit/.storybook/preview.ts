@@ -37,10 +37,17 @@ export default definePreview({
     if (!projectTheme) return; // Interactive Storybook has no project matrix.
     const globalTheme = storyGlobals.theme ?? projectTheme;
     const paintedTheme = parameters.themes?.themeOverride ?? globalTheme;
-    await expect(globals.theme, "story uses the intended project or explicit theme").toBe(globalTheme);
-    await expect(document.documentElement.dataset.theme, "theme decorator painted the intended theme").toBe(paintedTheme);
-    await expect(getComputedStyle(document.documentElement).colorScheme, "native token color-scheme follows the theme")
-      .toBe(paintedTheme === "print" ? "light" : paintedTheme);
+    await expect(globals.theme, "story uses the intended project or explicit theme").toBe(
+      globalTheme,
+    );
+    await expect(
+      document.documentElement.dataset.theme,
+      "theme decorator painted the intended theme",
+    ).toBe(paintedTheme);
+    await expect(
+      getComputedStyle(document.documentElement).colorScheme,
+      "native token color-scheme follows the theme",
+    ).toBe(paintedTheme === "print" ? "light" : paintedTheme);
   },
   parameters: {
     // THE GATE. D17 is closed here.

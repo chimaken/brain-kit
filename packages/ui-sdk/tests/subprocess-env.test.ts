@@ -27,9 +27,7 @@ describe("subprocess environment descriptor", () => {
       "NOMINATIM_PUBLIC_SERVICE_ELIGIBLE",
       "BRAIN_GEO_CONFIG_JSON",
     ] as const;
-    const source = Object.fromEntries(
-      serverOnly.map((name) => [name, "server-only-test-value"])
-    );
+    const source = Object.fromEntries(serverOnly.map((name) => [name, "server-only-test-value"]));
     for (const audience of ["cron", "agent", "brainCli"] as const) {
       const filtered = filterSubprocessEnv(source, audience);
       for (const name of serverOnly) {
@@ -64,7 +62,7 @@ describe("subprocess environment descriptor", () => {
     (audience) => {
       const filtered = filterSubprocessEnv({ TYPESAFE_API_KEY: "jev-test-key" }, audience);
       expect(filtered).toEqual({ TYPESAFE_API_KEY: "jev-test-key" });
-    }
+    },
   );
 
   test.each([
@@ -81,11 +79,11 @@ describe("subprocess environment descriptor", () => {
           FUTURE_OPERATOR_VARIABLE: "unknown-test-value",
           COOKIE_SECRET: "server-only-test-value",
         },
-        audience
+        audience,
       );
 
       expect(filtered).toEqual({ [admitted]: "audience-value" });
-    }
+    },
   );
 
   test.each(["cron", "agent", "brainCli"] as const)(
@@ -97,16 +95,16 @@ describe("subprocess environment descriptor", () => {
           UNLISTED_VARIABLE: "must-stay-out",
         },
         audience,
-        ["CUSTOM_PROFILE_TOKEN"]
+        ["CUSTOM_PROFILE_TOKEN"],
       );
 
       expect(filtered).toEqual({ CUSTOM_PROFILE_TOKEN: "custom-token" });
-    }
+    },
   );
 
   test("the escape hatch admits valid names for every audience but never itself", () => {
     const extraNames = parseSubprocessEnvExtra(
-      " CUSTOM_TOKEN, SECOND_TOKEN, CUSTOM_TOKEN, BRAIN_UI_SUBPROCESS_ENV_EXTRA "
+      " CUSTOM_TOKEN, SECOND_TOKEN, CUSTOM_TOKEN, BRAIN_UI_SUBPROCESS_ENV_EXTRA ",
     );
 
     for (const audience of ["cron", "agent", "brainCli"] as const) {
@@ -118,8 +116,8 @@ describe("subprocess environment descriptor", () => {
             BRAIN_UI_SUBPROCESS_ENV_EXTRA: "CUSTOM_TOKEN",
           },
           audience,
-          extraNames
-        )
+          extraNames,
+        ),
       ).toEqual({ CUSTOM_TOKEN: "custom", SECOND_TOKEN: "second" });
     }
   });
@@ -127,8 +125,8 @@ describe("subprocess environment descriptor", () => {
   test("escape-hatch parsing ignores empty, malformed, spaced, and duplicate entries", () => {
     expect(
       parseSubprocessEnvExtra(
-        " , VALID_NAME,VALID_NAME,  SECOND_2  ,bad-name,has space,2INVALID,, "
-      )
+        " , VALID_NAME,VALID_NAME,  SECOND_2  ,bad-name,has space,2INVALID,, ",
+      ),
     ).toEqual(["VALID_NAME", "SECOND_2"]);
     expect(parseSubprocessEnvExtra(undefined)).toEqual([]);
     expect(parseSubprocessEnvExtra("")).toEqual([]);
@@ -136,11 +134,25 @@ describe("subprocess environment descriptor", () => {
 
   test("a host-only secret reaches no audience, even when the escape hatch or a spawn names it", () => {
     const sentinel = "apify_api_ODYSSEUS_SENTINEL_never_in_a_worker";
-    const env = { APIFY_TOKEN: sentinel, PATH: "/usr/bin", BRAIN_UI_SUBPROCESS_ENV_EXTRA: "APIFY_TOKEN,CUSTOM_TOKEN", CUSTOM_TOKEN: "ithaca" };
-    expect(parseSubprocessEnvExtra(env.BRAIN_UI_SUBPROCESS_ENV_EXTRA), "HOST_ONLY_SECRET_EXTRA_REFUSED").toEqual(["CUSTOM_TOKEN"]);
+    const env = {
+      APIFY_TOKEN: sentinel,
+      PATH: "/usr/bin",
+      BRAIN_UI_SUBPROCESS_ENV_EXTRA: "APIFY_TOKEN,CUSTOM_TOKEN",
+      CUSTOM_TOKEN: "ithaca",
+    };
+    expect(
+      parseSubprocessEnvExtra(env.BRAIN_UI_SUBPROCESS_ENV_EXTRA),
+      "HOST_ONLY_SECRET_EXTRA_REFUSED",
+    ).toEqual(["CUSTOM_TOKEN"]);
     for (const audience of ["cron", "agent", "brainCli"] as const) {
-      const filtered = filterSubprocessEnv(env, audience, [...parseSubprocessEnvExtra(env.BRAIN_UI_SUBPROCESS_ENV_EXTRA), "APIFY_TOKEN"]);
-      expect(filtered, `HOST_ONLY_SECRET_WITHHELD: ${audience}`).toEqual({ PATH: "/usr/bin", CUSTOM_TOKEN: "ithaca" });
+      const filtered = filterSubprocessEnv(env, audience, [
+        ...parseSubprocessEnvExtra(env.BRAIN_UI_SUBPROCESS_ENV_EXTRA),
+        "APIFY_TOKEN",
+      ]);
+      expect(filtered, `HOST_ONLY_SECRET_WITHHELD: ${audience}`).toEqual({
+        PATH: "/usr/bin",
+        CUSTOM_TOKEN: "ithaca",
+      });
       expect(JSON.stringify(filtered)).not.toContain(sentinel);
     }
     expect(SUBPROCESS_ENV.APIFY_TOKEN).toEqual([]);
@@ -148,11 +160,20 @@ describe("subprocess environment descriptor", () => {
 
   test("the module GitHub relay's token reaches no audience, even when the escape hatch or a spawn names it (#4259)", () => {
     const sentinel = "odysseus-module-github-token-never-in-a-worker";
-    const env = { BRAIN_UI_MODULE_GITHUB_TOKEN: sentinel, PATH: "/usr/bin", BRAIN_UI_SUBPROCESS_ENV_EXTRA: "BRAIN_UI_MODULE_GITHUB_TOKEN" };
-    expect(parseSubprocessEnvExtra(env.BRAIN_UI_SUBPROCESS_ENV_EXTRA), "MODULE_GITHUB_TOKEN_EXTRA_REFUSED").toEqual([]);
+    const env = {
+      BRAIN_UI_MODULE_GITHUB_TOKEN: sentinel,
+      PATH: "/usr/bin",
+      BRAIN_UI_SUBPROCESS_ENV_EXTRA: "BRAIN_UI_MODULE_GITHUB_TOKEN",
+    };
+    expect(
+      parseSubprocessEnvExtra(env.BRAIN_UI_SUBPROCESS_ENV_EXTRA),
+      "MODULE_GITHUB_TOKEN_EXTRA_REFUSED",
+    ).toEqual([]);
     for (const audience of ["cron", "agent", "brainCli"] as const) {
       const filtered = filterSubprocessEnv(env, audience, ["BRAIN_UI_MODULE_GITHUB_TOKEN"]);
-      expect(JSON.stringify(filtered), `MODULE_GITHUB_TOKEN_WITHHELD: ${audience}`).not.toContain(sentinel);
+      expect(JSON.stringify(filtered), `MODULE_GITHUB_TOKEN_WITHHELD: ${audience}`).not.toContain(
+        sentinel,
+      );
     }
   });
 });

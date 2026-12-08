@@ -2,12 +2,7 @@ import { createHarness } from "./harness.ts";
 const { results, reset, open, summary, composer, draft, persist, close, gate } =
   await createHarness("races");
 try {
-  for (const path of [
-    "edit-newer",
-    "new-chat",
-    "new-chat-then-stats",
-    "new-chat-second-send",
-  ]) {
+  for (const path of ["edit-newer", "new-chat", "new-chat-then-stats", "new-chat-second-send"]) {
     const p = await open(900, false, "dark");
     await reset(p, false);
     await draft(p);

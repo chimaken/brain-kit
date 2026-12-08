@@ -46,8 +46,11 @@ function emitExport(json: boolean, report: OkfExportReport): void {
     console.log(`  Links converted: ${report.linksConverted}`);
     console.log(`  Links degraded: ${report.linksDegraded}`);
     console.log(`  Index files: ${report.indexFilesGenerated}`);
-    console.log(`  Included top-level directories: ${report.topLevelDirectories.join(", ") || "(root only)"}`);
-    for (const item of report.degradedLinks) console.log(`  DEGRADED ${item.file}: [[${item.link}]]`);
+    console.log(
+      `  Included top-level directories: ${report.topLevelDirectories.join(", ") || "(root only)"}`,
+    );
+    for (const item of report.degradedLinks)
+      console.log(`  DEGRADED ${item.file}: [[${item.link}]]`);
     for (const warning of report.warnings) console.log(`  WARNING: ${warning}`);
   });
 }
@@ -58,7 +61,7 @@ function emitCheck(json: boolean, report: OkfCheckReport): void {
       console.log(`[${issue.severity.toUpperCase()}] ${issue.path}: ${issue.message}`);
     }
     console.log(
-      `OKF check: ${report.errors} error(s), ${report.warnings} warning(s), ${report.filesChecked} markdown file(s)`
+      `OKF check: ${report.errors} error(s), ${report.warnings} warning(s), ${report.filesChecked} markdown file(s)`,
     );
   });
 }
@@ -83,7 +86,10 @@ export const okfCommand: CoreCommand = {
         const report = await exportOkfBundle({
           root: cli.brain.root,
           taxonomy: cli.brain.taxonomy,
-          outDir: typeof flags.out === "string" ? brainRelativeArgument(cli.brain.root, flags.out) : undefined,
+          outDir:
+            typeof flags.out === "string"
+              ? brainRelativeArgument(cli.brain.root, flags.out)
+              : undefined,
           include: repeatedValues(argv, "include"),
           exclude: repeatedValues(argv, "exclude"),
           copyAssets: flags["no-assets"] !== true,

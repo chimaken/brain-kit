@@ -24,7 +24,7 @@ export function buildImageShareOptions(
   root: BrainUiRoot,
   url: string,
   filename: string,
-  opts: { mime?: string; bytes?: number } = {}
+  opts: { mime?: string; bytes?: number } = {},
 ): ShareOption[] {
   const shareOriginal = async (): Promise<boolean> => {
     const file = await fetchAsFile(root, url, filename, opts.mime);

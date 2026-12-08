@@ -15,18 +15,33 @@ import { dirname, join, resolve } from "path";
 import { cleanTestEnvironment } from "./offline-command";
 
 const flag = process.argv.indexOf("--root");
-if (flag === -1 || !process.argv[flag + 1]) throw new Error("check-module-query-package requires --root <consumer install>");
+if (flag === -1 || !process.argv[flag + 1])
+  throw new Error("check-module-query-package requires --root <consumer install>");
 const consumer = resolve(process.argv[flag + 1]);
 const brainPath = mkdtempSync(join(tmpdir(), "module-query-package-"));
 // The canonical credential rule (scripts/test-credential-names.json), and no
 // rerank mode switch: the probe reads with the default ranking.
-const env: Record<string, string | undefined> = { ...cleanTestEnvironment(process.env), BRAIN_ROOT: brainPath };
+const env: Record<string, string | undefined> = {
+  ...cleanTestEnvironment(process.env),
+  BRAIN_ROOT: brainPath,
+};
 delete env.BRAIN_RERANK_MODE;
 
 async function brain(args: string[]): Promise<string> {
-  const child = Bun.spawn([process.execPath, join(consumer, "node_modules/.bin/brain"), ...args], { cwd: brainPath, env, stdout: "pipe", stderr: "pipe", stdin: "ignore" });
-  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-  if (code !== 0) throw new Error(`Packed module query probe failed: brain ${args.join(" ")}: ${err}`);
+  const child = Bun.spawn([process.execPath, join(consumer, "node_modules/.bin/brain"), ...args], {
+    cwd: brainPath,
+    env,
+    stdout: "pipe",
+    stderr: "pipe",
+    stdin: "ignore",
+  });
+  const [out, err, code] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ]);
+  if (code !== 0)
+    throw new Error(`Packed module query probe failed: brain ${args.join(" ")}: ${err}`);
   return out;
 }
 
@@ -37,7 +52,10 @@ try {
   // The brain's config loads its modules from the consumer's installation.
   symlinkSync(join(consumer, "node_modules"), join(brainPath, "node_modules"));
   const files: Record<string, string> = {
-    "brain.config.json": JSON.stringify({ profile: { name: "Odysseus" }, modules: { "@schlessera/brain-module-jobs": { criteria: "criteria.md" } } }),
+    "brain.config.json": JSON.stringify({
+      profile: { name: "Odysseus" },
+      modules: { "@schlessera/brain-module-jobs": { criteria: "criteria.md" } },
+    }),
     "criteria.md": "# Criteria\n\nA berth on a ship bound for Ithaca.\n",
     "status.md": opportunity("Return to Ithaca", "active"),
     "career/aeolus/status.md": opportunity("Aeolus — Wind Logistics", "active"),
@@ -52,16 +70,26 @@ try {
   }
   await brain(["index", "--force", "--json"]);
 
-  const listed = JSON.parse(await brain(["module", "list", "--json"])) as { enabled: { name: string }[] };
-  if (!listed.enabled.some((m) => m.name === "jobs")) throw new Error("Packed jobs module did not load");
+  const listed = JSON.parse(await brain(["module", "list", "--json"])) as {
+    enabled: { name: string }[];
+  };
+  if (!listed.enabled.some((m) => m.name === "jobs"))
+    throw new Error("Packed jobs module did not load");
 
-  const audit = JSON.parse(await brain(["audit", "--json"])) as { issues: { category: string; path: string; message: string }[] };
+  const audit = JSON.parse(await brain(["audit", "--json"])) as {
+    issues: { category: string; path: string; message: string }[];
+  };
   const failures = audit.issues.filter((i) => i.category === "module-hygiene");
-  if (failures.length) throw new Error(`Packed jobs hygiene check failed: ${failures.map((i) => i.message).join("; ")}`);
+  if (failures.length)
+    throw new Error(
+      `Packed jobs hygiene check failed: ${failures.map((i) => i.message).join("; ")}`,
+    );
   const flagged = audit.issues.filter((i) => i.category === "jobs-stage").map((i) => i.path);
   const expected = ["career/aeolus/status.md", "career/circe/STATUS.md", "status.md"];
   if (JSON.stringify(flagged) !== JSON.stringify(expected)) {
-    throw new Error(`Packed jobs hygiene selection ${JSON.stringify(flagged)} is not ${JSON.stringify(expected)}`);
+    throw new Error(
+      `Packed jobs hygiene selection ${JSON.stringify(flagged)} is not ${JSON.stringify(expected)}`,
+    );
   }
   console.log("packed jobs hygiene: complete selection through the packed core loader and queries");
 } finally {

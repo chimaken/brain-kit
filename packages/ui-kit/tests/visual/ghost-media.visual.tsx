@@ -9,7 +9,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { FIRST_FRAME_MS, HANDOFF_MS } from "../../src/internal/GhostText.js";
 import * as placeholder from "../../stories/states/Placeholder.stories.js";
 
-interface Story { run: (context?: { globals?: Record<string, unknown> }) => Promise<void> }
+interface Story {
+  run: (context?: { globals?: Record<string, unknown> }) => Promise<void>;
+}
 const run = (story: unknown, theme = "dark") => (story as Story).run({ globals: { theme } });
 const ghosts = () => [...document.querySelectorAll<HTMLElement>(".bk-ghost")];
 
@@ -17,7 +19,10 @@ afterEach(async () => {
   await commands.ghostMedia("no-preference", "screen");
 });
 
-for (const [name, story] of [["animated", placeholder.Loading], ["still", placeholder.LoadingStill]] as const) {
+for (const [name, story] of [
+  ["animated", placeholder.Loading],
+  ["still", placeholder.LoadingStill],
+] as const) {
   for (const theme of ["dark", "light"]) {
     test(`reduced motion, ${name}, ${theme}: plain blurred text, no spectrum, no sweep`, async () => {
       await commands.ghostMedia("reduce", "screen");
@@ -63,7 +68,8 @@ test("without reduced motion the frame sweep runs through three masked windows",
 async function arrive(check: () => void, before?: () => void) {
   // The story's own play has already arrived once; load again, then arrive.
   await run(placeholder.Arrived);
-  const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === label)!;
+  const button = (label: string) =>
+    [...document.querySelectorAll("button")].find((b) => b.textContent === label)!;
   const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   button("Reload").click();
   await frames();
@@ -78,10 +84,16 @@ async function arrive(check: () => void, before?: () => void) {
   try {
     button("Arrive").click();
     await frames();
-    expect(document.querySelector(".bk-ghost-out"), "the outgoing ghost stays until HANDOFF_MS").not.toBeNull();
+    expect(
+      document.querySelector(".bk-ghost-out"),
+      "the outgoing ghost stays until HANDOFF_MS",
+    ).not.toBeNull();
     check();
     // Never waiting for an animation end that does not come: the ghost goes.
-    await vi.waitFor(() => expect(document.querySelectorAll(".bk-ghost, .bk-ghost-out")).toHaveLength(0), { timeout: FIRST_FRAME_MS - HANDOFF_MS, interval: 20 });
+    await vi.waitFor(
+      () => expect(document.querySelectorAll(".bk-ghost, .bk-ghost-out")).toHaveLength(0),
+      { timeout: FIRST_FRAME_MS - HANDOFF_MS, interval: 20 },
+    );
   } finally {
     timer.mockRestore();
   }
@@ -104,10 +116,15 @@ test("animation: none: no fade runs, and the handoff still ends after HANDOFF_MS
   none.textContent = ".bk-ghost-in, .bk-ghost-out { animation: none !important; }";
   try {
     // After the story's own play, which checks the fades it normally has.
-    await arrive(() => {
-      expect(getComputedStyle(document.querySelector(".bk-ghost-out")!).animationName).toBe("none");
-      expect(document.querySelector(".bk-ghost-out")!.getAnimations()).toHaveLength(0);
-    }, () => document.head.append(none));
+    await arrive(
+      () => {
+        expect(getComputedStyle(document.querySelector(".bk-ghost-out")!).animationName).toBe(
+          "none",
+        );
+        expect(document.querySelector(".bk-ghost-out")!.getAnimations()).toHaveLength(0);
+      },
+      () => document.head.append(none),
+    );
   } finally {
     none.remove();
   }

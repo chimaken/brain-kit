@@ -169,7 +169,7 @@ function resolveChromePath(explicit?: string): string {
   if (!found) {
     throw new Error(
       `No Chrome/Chromium found. Install one, or set SCRAPE_CHROME_PATH ` +
-        `(looked in: ${CHROME_PATH_FALLBACKS.join(", ")}).`
+        `(looked in: ${CHROME_PATH_FALLBACKS.join(", ")}).`,
     );
   }
   return found;
@@ -182,7 +182,7 @@ async function loadPuppeteer() {
   } catch {
     throw new Error(
       "Browser scraping needs the optional peer 'puppeteer-core'. " +
-        "Install it, or use an adapter that does not set needsBrowser."
+        "Install it, or use an adapter that does not set needsBrowser.",
     );
   }
 }
@@ -192,9 +192,13 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
   const idleCloseMs = options.idleCloseMs ?? DEFAULT_IDLE_CLOSE_MS;
   const userAgent = options.userAgent ?? DEFAULT_USER_AGENT;
   const addressPolicy = options.addressPolicy ?? "any";
-  if (options.robots && addressPolicy === "public-only" && options.robots.addressPolicy !== "public-only") {
+  if (
+    options.robots &&
+    addressPolicy === "public-only" &&
+    options.robots.addressPolicy !== "public-only"
+  ) {
     throw new TypeError(
-      `BrowserSession addressPolicy "public-only" needs a robots cache built with the same policy; the supplied one is "${options.robots.addressPolicy}".`
+      `BrowserSession addressPolicy "public-only" needs a robots cache built with the same policy; the supplied one is "${options.robots.addressPolicy}".`,
     );
   }
   const policy = {
@@ -206,7 +210,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
   };
   const semaphore = new Semaphore(
     options.concurrency ?? DEFAULT_CONCURRENCY,
-    options.maxQueue ?? DEFAULT_MAX_QUEUE
+    options.maxQueue ?? DEFAULT_MAX_QUEUE,
   );
   /** True when we launched the browser and are therefore allowed to kill it. */
   const owned = !options.browserUrl;
@@ -310,14 +314,23 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
     let page: any | null = null;
     const controller = new AbortController();
     const signal = controller.signal;
-    const timeout = setTimeout(() => controller.abort(new Error(`Browser page budget exceeded (${pageBudgetMs} ms): ${request.url}`)), pageBudgetMs);
+    const timeout = setTimeout(
+      () =>
+        controller.abort(
+          new Error(`Browser page budget exceeded (${pageBudgetMs} ms): ${request.url}`),
+        ),
+      pageBudgetMs,
+    );
     try {
       const originalOrigin = new URL(request.url).origin;
       const b = await abortable(getBrowser(), signal);
-      page = await abortable(b.newPage().then(async (opened: any) => {
-        if (signal.aborted) void opened.close().catch(() => {});
-        return opened;
-      }), signal);
+      page = await abortable(
+        b.newPage().then(async (opened: any) => {
+          if (signal.aborted) void opened.close().catch(() => {});
+          return opened;
+        }),
+        signal,
+      );
       await abortable(page.setUserAgent(policy.userAgent), signal);
       page.setDefaultTimeout(pageBudgetMs);
       page.setDefaultNavigationTimeout(pageBudgetMs);
@@ -325,12 +338,15 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
       await abortable(page.setBypassServiceWorker(true), signal);
       await abortable(page.setRequestInterception(true), signal);
       page.on("request", async (intercepted: HTTPRequest) => {
-        const mainFrameNavigation = intercepted.isNavigationRequest() && intercepted.frame() === page.mainFrame();
+        const mainFrameNavigation =
+          intercepted.isNavigationRequest() && intercepted.frame() === page.mainFrame();
         try {
           if (addressPolicy === "public-only") await checkPageAddress(intercepted.url());
           if (mainFrameNavigation && /^https?:/.test(intercepted.url())) {
             await clearToFetch(intercepted.url(), policy, {
-              allowDisallowed: request.allowDisallowed === true && new URL(intercepted.url()).origin === originalOrigin,
+              allowDisallowed:
+                request.allowDisallowed === true &&
+                new URL(intercepted.url()).origin === originalOrigin,
               signal,
             });
           }
@@ -340,13 +356,21 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
           // A later navigation can fail while load is awaiting a selector;
           // propagate its diagnostic immediately rather than an empty result.
           // A refused subresource is blocked and the page carries on.
-          if (mainFrameNavigation || !(error instanceof NonPublicAddressError)) controller.abort(error);
-          if (!intercepted.isInterceptResolutionHandled()) await intercepted.abort().catch(() => {});
+          if (mainFrameNavigation || !(error instanceof NonPublicAddressError))
+            controller.abort(error);
+          if (!intercepted.isInterceptResolutionHandled())
+            await intercepted.abort().catch(() => {});
         }
       });
-      await abortable(page.goto(request.url, { waitUntil: "domcontentloaded", timeout: pageBudgetMs }), signal);
+      await abortable(
+        page.goto(request.url, { waitUntil: "domcontentloaded", timeout: pageBudgetMs }),
+        signal,
+      );
       if (request.waitForSelector) {
-        await abortable(page.waitForSelector(request.waitForSelector, { timeout: pageBudgetMs }), signal);
+        await abortable(
+          page.waitForSelector(request.waitForSelector, { timeout: pageBudgetMs }),
+          signal,
+        );
       }
       if (request.settleMs) {
         await sleep(request.settleMs, signal);
@@ -378,7 +402,10 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
       cancelIdleClose();
       // Queued loads are refused now; running ones finish within their page budget.
       semaphore.close();
-      if (inFlight > 0) await new Promise<void>((resolve) => { drained = resolve; });
+      if (inFlight > 0)
+        await new Promise<void>((resolve) => {
+          drained = resolve;
+        });
       retired = true;
       const retiring = browser;
       browser = null;
@@ -390,7 +417,7 @@ export function createBrowserSession(options: BrowserSessionOptions = {}): Brows
       await withinBudget(
         teardown,
         BROWSER_CLOSE_TIMEOUT_MS,
-        `Browser cleanup exceeded ${BROWSER_CLOSE_TIMEOUT_MS}ms budget`
+        `Browser cleanup exceeded ${BROWSER_CLOSE_TIMEOUT_MS}ms budget`,
       ).catch(() => {});
     })();
     return closing;

@@ -45,8 +45,12 @@ test("brain add --tags with only commas writes the classifier's tags, as brain_a
   const db = openDatabase(context.dbPath);
   let mcpTags: unknown;
   try {
-    const outcome = await addDocument({ db, root, taxonomy: context.taxonomy }, { content: CONTENT, tags: splitTags(",") });
-    mcpTags = parseFrontmatter(readFileSync(join(root, outcome.path), "utf8"), { dataOnly: true }).data.tags;
+    const outcome = await addDocument(
+      { db, root, taxonomy: context.taxonomy },
+      { content: CONTENT, tags: splitTags(",") },
+    );
+    mcpTags = parseFrontmatter(readFileSync(join(root, outcome.path), "utf8"), { dataOnly: true })
+      .data.tags;
   } finally {
     db.close();
   }

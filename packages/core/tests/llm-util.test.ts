@@ -43,7 +43,7 @@ describe("withRetry", () => {
       withRetry(async () => {
         calls++;
         throw new Error("400 bad request");
-      }, fast)
+      }, fast),
     ).rejects.toThrow("400 bad request");
     expect(calls).toBe(1);
   });
@@ -54,7 +54,7 @@ describe("withRetry", () => {
       withRetry(async () => {
         calls++;
         throw new Error("503 unavailable");
-      }, fast)
+      }, fast),
     ).rejects.toThrow("503");
     expect(calls).toBe(5); // MAX_RETRIES
   });
@@ -62,9 +62,12 @@ describe("withRetry", () => {
   test("uses the documented exponential backoff curve", async () => {
     const delays: number[] = [];
     await expect(
-      withRetry(async () => {
-        throw new Error("fetch failed"); // transient → base 1000
-      }, { sleep: async () => {}, onRetry: ({ delayMs }) => delays.push(delayMs) })
+      withRetry(
+        async () => {
+          throw new Error("fetch failed"); // transient → base 1000
+        },
+        { sleep: async () => {}, onRetry: ({ delayMs }) => delays.push(delayMs) },
+      ),
     ).rejects.toThrow();
     // 4 backoffs before the 5th (final) attempt throws.
     expect(delays).toEqual([1000, 2000, 4000, 8000]);
@@ -73,9 +76,12 @@ describe("withRetry", () => {
   test("rate-limit backoff starts from the longer base", async () => {
     const delays: number[] = [];
     await expect(
-      withRetry(async () => {
-        throw new Error("429 too many requests");
-      }, { sleep: async () => {}, onRetry: ({ delayMs }) => delays.push(delayMs) })
+      withRetry(
+        async () => {
+          throw new Error("429 too many requests");
+        },
+        { sleep: async () => {}, onRetry: ({ delayMs }) => delays.push(delayMs) },
+      ),
     ).rejects.toThrow();
     expect(delays).toEqual([4000, 8000, 16000, 32000]);
   });

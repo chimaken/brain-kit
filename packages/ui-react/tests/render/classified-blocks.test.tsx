@@ -3,7 +3,10 @@
 // blocks renders exactly as before, and an anchor that does not fit the text
 // is ignored. Props-only, keyless, mounted in happy-dom. Queries come from
 // `render()`, never `screen` — see tests/render/dom.ts for why.
-import { registerClassifiedBlocksDom, unregisterClassifiedBlocksDom } from "./classified-blocks-dom.js";
+import {
+  registerClassifiedBlocksDom,
+  unregisterClassifiedBlocksDom,
+} from "./classified-blocks-dom.js";
 registerClassifiedBlocksDom();
 
 import { afterAll, afterEach, describe, expect, test } from "bun:test";

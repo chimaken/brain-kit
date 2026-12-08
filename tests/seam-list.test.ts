@@ -47,7 +47,13 @@ function seamTable(file: string, heading: string): Seam[] {
   const rows = section(file, heading)
     .split("\n")
     .filter((l) => l.trimStart().startsWith("|"))
-    .map((l) => l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
+    .map((l) =>
+      l
+        .trim()
+        .replace(/^\||\|$/g, "")
+        .split("|")
+        .map((c) => c.trim()),
+    );
   const header = rows.findIndex((r) => r.includes("Interface") && r.includes("Imported from"));
   if (header < 0) throw new Error(`${file} "${heading}" has no Interface / Imported from table`);
   const nameCol = rows[header].indexOf("Interface");
@@ -70,11 +76,11 @@ function exportEntries(): Map<string, string> {
   for (const dir of readdirSync(PACKAGES_DIR, { withFileTypes: true })) {
     if (!dir.isDirectory()) continue;
     const manifest = JSON.parse(
-      readFileSync(join(PACKAGES_DIR, dir.name, "package.json"), "utf8")
+      readFileSync(join(PACKAGES_DIR, dir.name, "package.json"), "utf8"),
     ) as Manifest;
     if (manifest.private) continue;
     for (const [subpath, value] of Object.entries(manifest.exports ?? {})) {
-      const target = typeof value === "string" ? value : value.bun ?? value.default;
+      const target = typeof value === "string" ? value : (value.bun ?? value.default);
       if (!/\.(ts|tsx)$/.test(target ?? "")) continue;
       const specifier = subpath === "." ? manifest.name : `${manifest.name}/${subpath.slice(2)}`;
       entries.set(specifier, join(PACKAGES_DIR, dir.name, target));
@@ -160,7 +166,7 @@ describe("the extension seam list", () => {
       .filter((s) => !isSeam(exportsOf(s.from).get(s.name) ?? []))
       .map(key);
     expect(untagged, `each needs \`@experimental ${SEAM_MARKER}; …\` on its declaration`).toEqual(
-      []
+      [],
     );
   });
 

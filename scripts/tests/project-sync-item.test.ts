@@ -3,13 +3,7 @@
 // what it refuses to touch, and that a dry run writes nothing.
 
 import { describe, expect, test } from "bun:test";
-import {
-  boardRepo,
-  closingRefs,
-  parseTarget,
-  syncItem,
-  type BoardIO,
-} from "../sync-project.ts";
+import { boardRepo, closingRefs, parseTarget, syncItem, type BoardIO } from "../sync-project.ts";
 
 const REPO = "schlessera/brain-kit";
 
@@ -25,7 +19,11 @@ const issue = (labels: string[], number = 46) => ({
 const option = (name: string) => ({ id: `opt-${name}`, name });
 const fields = new Map(
   [
-    { id: "f-status", name: "Status", options: ["Backlog", "Ready", "In progress", "In review", "Done"].map(option) },
+    {
+      id: "f-status",
+      name: "Status",
+      options: ["Backlog", "Ready", "In progress", "In review", "Done"].map(option),
+    },
     { id: "f-priority", name: "Priority", options: ["P0", "P1", "P2", "P3"].map(option) },
     { id: "f-track", name: "Track", options: [option("Design system")] },
   ].map((field) => [field.name, field]),
@@ -46,7 +44,12 @@ function recorder(failEdit = false) {
 
 const run = (
   labels: string[],
-  opts: { apply?: boolean; current?: Record<string, string | undefined>; itemId?: string | null; failEdit?: boolean } = {},
+  opts: {
+    apply?: boolean;
+    current?: Record<string, string | undefined>;
+    itemId?: string | null;
+    failEdit?: boolean;
+  } = {},
 ) => {
   const r = recorder(opts.failEdit);
   const counts = { added: 0, edited: 0 };
@@ -79,7 +82,9 @@ describe("syncItem", () => {
   });
 
   test("a human handoff moves a Ready item to Backlog even with stale agent-ready", async () => {
-    const { writes, result } = run(["agent-ready", "needs: human"], { current: { Status: "Ready" } });
+    const { writes, result } = run(["agent-ready", "needs: human"], {
+      current: { Status: "Ready" },
+    });
     const counts = await result;
     expect(writes).toEqual(["item-46 f-status=opt-Backlog"]);
     expect(counts).toEqual({ added: 0, edited: 1 });
@@ -102,20 +107,32 @@ describe("syncItem", () => {
   });
 
   test("a dry run writes nothing and reports what it would write", async () => {
-    const { writes, log, result } = run(["agent-ready", "priority: p1"], { apply: false, current: { Status: "Backlog" } });
+    const { writes, log, result } = run(["agent-ready", "priority: p1"], {
+      apply: false,
+      current: { Status: "Backlog" },
+    });
     expect(await result).toEqual({ added: 0, edited: 2 });
     expect(writes).toEqual([]);
-    expect(log).toEqual([`would set ${REPO}#46 Priority: (unset) -> P1`, `would set ${REPO}#46 Status: Backlog -> Ready`]);
+    expect(log).toEqual([
+      `would set ${REPO}#46 Priority: (unset) -> P1`,
+      `would set ${REPO}#46 Status: Backlog -> Ready`,
+    ]);
   });
 
   test("an issue not on the board is added, then its fields are set", async () => {
     const { writes, result } = run(["agent-ready"], { itemId: null });
     expect(await result).toEqual({ added: 1, edited: 1 });
-    expect(writes).toEqual([`add https://github.com/${REPO}/issues/46`, "item-new f-status=opt-Ready"]);
+    expect(writes).toEqual([
+      `add https://github.com/${REPO}/issues/46`,
+      "item-new f-status=opt-Ready",
+    ]);
   });
 
   test("a dry run reports the fields a new item would get, not only that it would be added", async () => {
-    const { writes, log, result } = run(["agent-ready", "priority: p2"], { apply: false, itemId: null });
+    const { writes, log, result } = run(["agent-ready", "priority: p2"], {
+      apply: false,
+      itemId: null,
+    });
     expect(await result).toEqual({ added: 1, edited: 2 });
     expect(writes).toEqual([]);
     expect(log).toEqual([
@@ -126,7 +143,10 @@ describe("syncItem", () => {
   });
 
   test("a failed write is neither logged as set nor counted", async () => {
-    const { log, counts, result } = run(["agent-ready"], { current: { Status: "Backlog" }, failEdit: true });
+    const { log, counts, result } = run(["agent-ready"], {
+      current: { Status: "Backlog" },
+      failEdit: true,
+    });
     await expect(result).rejects.toThrow("item-edit failed");
     expect(log.filter((line) => line.startsWith("set "))).toEqual([]);
     expect(counts).toEqual({ added: 0, edited: 0 });

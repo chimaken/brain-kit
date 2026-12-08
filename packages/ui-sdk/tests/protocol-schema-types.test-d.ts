@@ -137,16 +137,20 @@ import {
   serverToolUseStartSchema,
 } from "../src/schemas-definitions.js";
 
-import type {
-  Assert,
-  SchemaEqualsProtocol,
-} from "./type-equality.js";
+import type { Assert, SchemaEqualsProtocol } from "./type-equality.js";
 
-
-type ClientAskUserFormResponseMatches = Assert<SchemaEqualsProtocol<typeof clientAskUserFormResponseSchema, ClientAskUserFormResponse>>;
-type ServerAskUserFormRequestMatches = Assert<SchemaEqualsProtocol<typeof serverAskUserFormRequestSchema, ServerAskUserFormRequest>>;
-type ClientAskUserRankResponseMatches = Assert<SchemaEqualsProtocol<typeof clientAskUserRankResponseSchema, ClientAskUserRankResponse>>;
-type ServerAskUserRankRequestMatches = Assert<SchemaEqualsProtocol<typeof serverAskUserRankRequestSchema, ServerAskUserRankRequest>>;
+type ClientAskUserFormResponseMatches = Assert<
+  SchemaEqualsProtocol<typeof clientAskUserFormResponseSchema, ClientAskUserFormResponse>
+>;
+type ServerAskUserFormRequestMatches = Assert<
+  SchemaEqualsProtocol<typeof serverAskUserFormRequestSchema, ServerAskUserFormRequest>
+>;
+type ClientAskUserRankResponseMatches = Assert<
+  SchemaEqualsProtocol<typeof clientAskUserRankResponseSchema, ClientAskUserRankResponse>
+>;
+type ServerAskUserRankRequestMatches = Assert<
+  SchemaEqualsProtocol<typeof serverAskUserRankRequestSchema, ServerAskUserRankRequest>
+>;
 // Client -> server: all 15 frames.
 type ClientHelloMatches = Assert<SchemaEqualsProtocol<typeof clientHelloSchema, ClientHello>>;
 type ClientChatMessageMatches = Assert<
@@ -359,23 +363,49 @@ export type ProtocolSchemaAssertions = [
 ];
 
 // Durable public shapes: recursive key/optionality/value parity, not only assignability.
-type ClientInboxResolveMatches = Assert<SchemaEqualsProtocol<typeof clientInboxResolveSchema, ClientInboxResolve>>;
-type ClientInboxSnoozeMatches = Assert<SchemaEqualsProtocol<typeof clientInboxSnoozeSchema, ClientInboxSnooze>>;
-type ClientInboxSubscribeMatches = Assert<SchemaEqualsProtocol<typeof clientInboxSubscribeSchema, ClientInboxSubscribe>>;
-type ClientInboxUnsubscribeMatches = Assert<SchemaEqualsProtocol<typeof clientInboxUnsubscribeSchema, ClientInboxUnsubscribe>>;
+type ClientInboxResolveMatches = Assert<
+  SchemaEqualsProtocol<typeof clientInboxResolveSchema, ClientInboxResolve>
+>;
+type ClientInboxSnoozeMatches = Assert<
+  SchemaEqualsProtocol<typeof clientInboxSnoozeSchema, ClientInboxSnooze>
+>;
+type ClientInboxSubscribeMatches = Assert<
+  SchemaEqualsProtocol<typeof clientInboxSubscribeSchema, ClientInboxSubscribe>
+>;
+type ClientInboxUnsubscribeMatches = Assert<
+  SchemaEqualsProtocol<typeof clientInboxUnsubscribeSchema, ClientInboxUnsubscribe>
+>;
 type InboxViewMatches = Assert<SchemaEqualsProtocol<typeof inboxViewSchema, InboxView>>;
-type InboxQueueStatusMatches = Assert<SchemaEqualsProtocol<typeof inboxQueueStatusSchema, InboxQueueStatus>>;
-type InboxActionStatusMatches = Assert<SchemaEqualsProtocol<typeof inboxActionStatusSchema, InboxActionStatus>>;
-type InboxDismissReasonMatches = Assert<SchemaEqualsProtocol<typeof inboxDismissReasonSchema, InboxDismissReason>>;
+type InboxQueueStatusMatches = Assert<
+  SchemaEqualsProtocol<typeof inboxQueueStatusSchema, InboxQueueStatus>
+>;
+type InboxActionStatusMatches = Assert<
+  SchemaEqualsProtocol<typeof inboxActionStatusSchema, InboxActionStatus>
+>;
+type InboxDismissReasonMatches = Assert<
+  SchemaEqualsProtocol<typeof inboxDismissReasonSchema, InboxDismissReason>
+>;
 type InboxThreadMatches = Assert<SchemaEqualsProtocol<typeof inboxThreadSchema, InboxThread>>;
-type InboxOperationMatches = Assert<SchemaEqualsProtocol<typeof inboxOperationSchema, InboxOperation>>;
-type InboxWorkPayloadMatches = Assert<SchemaEqualsProtocol<typeof inboxWorkPayloadSchema, InboxWorkPayload>>;
-type ResolutionEffectMatches = Assert<SchemaEqualsProtocol<typeof resolutionEffectSchema, ResolutionEffect>>;
-type V1ResolutionEffectMatches = Assert<SchemaEqualsProtocol<typeof v1ResolutionEffectSchema, V1ResolutionEffect>>;
+type InboxOperationMatches = Assert<
+  SchemaEqualsProtocol<typeof inboxOperationSchema, InboxOperation>
+>;
+type InboxWorkPayloadMatches = Assert<
+  SchemaEqualsProtocol<typeof inboxWorkPayloadSchema, InboxWorkPayload>
+>;
+type ResolutionEffectMatches = Assert<
+  SchemaEqualsProtocol<typeof resolutionEffectSchema, ResolutionEffect>
+>;
+type V1ResolutionEffectMatches = Assert<
+  SchemaEqualsProtocol<typeof v1ResolutionEffectSchema, V1ResolutionEffect>
+>;
 type InboxOptionMatches = Assert<SchemaEqualsProtocol<typeof inboxOptionSchema, InboxOption>>;
 type InboxItemBaseMatches = Assert<SchemaEqualsProtocol<typeof inboxItemBaseSchema, InboxItemBase>>;
-type InboxQueueItemMatches = Assert<SchemaEqualsProtocol<typeof inboxQueueItemSchema, InboxQueueItem>>;
-type InboxActionItemMatches = Assert<SchemaEqualsProtocol<typeof inboxActionItemSchema, InboxActionItem>>;
+type InboxQueueItemMatches = Assert<
+  SchemaEqualsProtocol<typeof inboxQueueItemSchema, InboxQueueItem>
+>;
+type InboxActionItemMatches = Assert<
+  SchemaEqualsProtocol<typeof inboxActionItemSchema, InboxActionItem>
+>;
 type InboxItemMatches = Assert<SchemaEqualsProtocol<typeof inboxItemSchema, InboxItem>>;
 type InboxChangeMatches = Assert<SchemaEqualsProtocol<typeof inboxChangeSchema, InboxChange>>;
 type InboxSnapshotMatches = Assert<SchemaEqualsProtocol<typeof inboxSnapshotSchema, InboxSnapshot>>;
@@ -422,12 +452,24 @@ import {
   serverHandoffDraftSchema,
   serverHandoffReceiptSchema,
 } from "../src/schemas-definitions.js";
-type HandoffRequestMatches = Assert<SchemaEqualsProtocol<typeof handoffRequestSchema, HandoffRequest>>;
-type ClientHandoffPrepareMatches = Assert<SchemaEqualsProtocol<typeof clientHandoffPrepareSchema, ClientHandoffPrepare>>;
-type ClientHandoffPrepareCancelMatches = Assert<SchemaEqualsProtocol<typeof clientHandoffPrepareCancelSchema, ClientHandoffPrepareCancel>>;
-type ClientHandoffStatusMatches = Assert<SchemaEqualsProtocol<typeof clientHandoffStatusSchema, ClientHandoffStatus>>;
-type ServerHandoffDraftMatches = Assert<SchemaEqualsProtocol<typeof serverHandoffDraftSchema, ServerHandoffDraft>>;
-type ServerHandoffReceiptMatches = Assert<SchemaEqualsProtocol<typeof serverHandoffReceiptSchema, ServerHandoffReceipt>>;
+type HandoffRequestMatches = Assert<
+  SchemaEqualsProtocol<typeof handoffRequestSchema, HandoffRequest>
+>;
+type ClientHandoffPrepareMatches = Assert<
+  SchemaEqualsProtocol<typeof clientHandoffPrepareSchema, ClientHandoffPrepare>
+>;
+type ClientHandoffPrepareCancelMatches = Assert<
+  SchemaEqualsProtocol<typeof clientHandoffPrepareCancelSchema, ClientHandoffPrepareCancel>
+>;
+type ClientHandoffStatusMatches = Assert<
+  SchemaEqualsProtocol<typeof clientHandoffStatusSchema, ClientHandoffStatus>
+>;
+type ServerHandoffDraftMatches = Assert<
+  SchemaEqualsProtocol<typeof serverHandoffDraftSchema, ServerHandoffDraft>
+>;
+type ServerHandoffReceiptMatches = Assert<
+  SchemaEqualsProtocol<typeof serverHandoffReceiptSchema, ServerHandoffReceipt>
+>;
 export type HandoffSchemaAssertions = [
   HandoffRequestMatches,
   ClientHandoffPrepareMatches,
@@ -499,6 +541,8 @@ export type LiveConversationChecks = [
   Assert<SchemaEqualsProtocol<typeof serverConversationEventSchema, ServerConversationEvent>>,
   Assert<SchemaEqualsProtocol<typeof serverConversationWorkSchema, ServerConversationWork>>,
   Assert<SchemaEqualsProtocol<typeof serverConversationOutputSchema, ServerConversationOutput>>,
-  Assert<SchemaEqualsProtocol<typeof serverConversationPermissionSchema, ServerConversationPermission>>,
+  Assert<
+    SchemaEqualsProtocol<typeof serverConversationPermissionSchema, ServerConversationPermission>
+  >,
   Assert<SchemaEqualsProtocol<typeof serverToolResolutionSchema, ServerToolResolution>>,
 ];

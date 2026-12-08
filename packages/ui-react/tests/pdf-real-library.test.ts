@@ -24,7 +24,8 @@ if (!process.env[CHILD_MARKER]) {
       proc.exited,
     ]);
     const output = `${stdout}${stderr}`;
-    if (exitCode !== 0) throw new Error(`Isolated real-library PDF tests failed (${exitCode})\n${output}`);
+    if (exitCode !== 0)
+      throw new Error(`Isolated real-library PDF tests failed (${exitCode})\n${output}`);
     // A child that registered no tests also exits 0.
     expect(output).toMatch(/\b2 pass\b/);
   });
@@ -51,7 +52,8 @@ if (!process.env[CHILD_MARKER]) {
     }
     const xref = out.length;
     out += `xref\n0 ${objects.length}\n0000000000 65535 f \n`;
-    for (let id = 1; id < objects.length; id++) out += `${String(offsets[id]).padStart(10, "0")} 00000 n \n`;
+    for (let id = 1; id < objects.length; id++)
+      out += `${String(offsets[id]).padStart(10, "0")} 00000 n \n`;
     out += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
     return new TextEncoder().encode(out);
   }
@@ -61,11 +63,17 @@ if (!process.env[CHILD_MARKER]) {
   let server: ReturnType<typeof Bun.serve>;
 
   beforeAll(() => {
-    const pdfs: Record<string, Uint8Array<ArrayBuffer>> = { "/report.pdf": makePdf(LINES), "/notes.pdf": makePdf(SHORT) };
+    const pdfs: Record<string, Uint8Array<ArrayBuffer>> = {
+      "/report.pdf": makePdf(LINES),
+      "/notes.pdf": makePdf(SHORT),
+    };
     server = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
-      fetch: (req) => new Response(pdfs[new URL(req.url).pathname]!, { headers: { "Content-Type": "application/pdf" } }),
+      fetch: (req) =>
+        new Response(pdfs[new URL(req.url).pathname]!, {
+          headers: { "Content-Type": "application/pdf" },
+        }),
     });
   });
 
@@ -116,7 +124,8 @@ if (!process.env[CHILD_MARKER]) {
     }
     private deliver(data: unknown) {
       setTimeout(() => {
-        if (!this.terminated && !this.other.terminated) this.other.dispatchEvent(new MessageEvent("message", { data }));
+        if (!this.terminated && !this.other.terminated)
+          this.other.dispatchEvent(new MessageEvent("message", { data }));
       }, 0);
     }
     terminate() {
@@ -148,7 +157,9 @@ if (!process.env[CHILD_MARKER]) {
         scope = new MemoryPort();
         main.other = scope;
         scope.other = main;
-        (WorkerMessageHandler as { initializeFromPort(port: unknown): void }).initializeFromPort(scope);
+        (WorkerMessageHandler as { initializeFromPort(port: unknown): void }).initializeFromPort(
+          scope,
+        );
         return main as unknown as Worker;
       },
       readyTimeoutMs: 5000,
@@ -164,13 +175,16 @@ if (!process.env[CHILD_MARKER]) {
     // Wait for the states the case is about, not for a time a loaded host can outlast.
     await until(() => scope.held.length > 0, "the worker's reply to the second open is held");
     loader.close(first);
-    await until(() => first.loadingTask.destroyed === true, "the first document has finished closing");
+    await until(
+      () => first.loadingTask.destroyed === true,
+      "the first document has finished closing",
+    );
     expect(first.loadingTask.destroyed).toBe(true);
     expect(scope.held.length).toBeGreaterThan(0);
     scope.release();
 
     const stranded = new Promise<never>((_resolve, reject) =>
-      setTimeout(() => reject(new Error("the second document never finished opening")), 10_000)
+      setTimeout(() => reject(new Error("the second document never finished opening")), 10_000),
     );
     const doc = await Promise.race([second, stranded]);
     expect(doc.numPages).toBe(SHORT.length);

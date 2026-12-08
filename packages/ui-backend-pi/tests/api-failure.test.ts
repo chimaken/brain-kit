@@ -36,7 +36,13 @@ const textDelta = (delta: string) =>
   }) as unknown as AgentSessionEvent;
 
 const retryStart = (attempt: number, errorMessage: string) =>
-  ({ type: "auto_retry_start", attempt, maxAttempts: 3, delayMs: 2000, errorMessage }) as AgentSessionEvent;
+  ({
+    type: "auto_retry_start",
+    attempt,
+    maxAttempts: 3,
+    delayMs: 2000,
+    errorMessage,
+  }) as AgentSessionEvent;
 
 async function runTurn(events: AgentSessionEvent[], thrown?: string): Promise<ServerMessage[]> {
   const listeners = new Set<(event: AgentSessionEvent) => void>();
@@ -62,7 +68,10 @@ async function runTurn(events: AgentSessionEvent[], thrown?: string): Promise<Se
   await backend.startTurn({
     prompt: "Test",
     signal: new AbortController().signal,
-    bridge: { emit: (frame) => frames.push(frame), requestPermission: async () => ({ behavior: "allow" }) },
+    bridge: {
+      emit: (frame) => frames.push(frame),
+      requestPermission: async () => ({ behavior: "allow" }),
+    },
   });
   return frames;
 }
@@ -83,7 +92,11 @@ describe("a pi provider failure ends the turn as a failure", () => {
     const result = terminal(frames);
     expect(result.outcome).toBe("error");
     expect(result.isError).toBe(true);
-    expect(result.failure).toEqual({ errorClass: "invalid_request", status: 400, message: PROVIDER_400 });
+    expect(result.failure).toEqual({
+      errorClass: "invalid_request",
+      status: 400,
+      message: PROVIDER_400,
+    });
     expect(failureFrames(frames)).toHaveLength(1);
     // The failed answer's usage is counted once, like any answer's.
     expect(result.usage?.inputTokens).toBe(10);
@@ -104,21 +117,36 @@ describe("a pi provider failure ends the turn as a failure", () => {
     ]);
     const result = terminal(frames);
     expect(frames.indexOf(retries[1]!)).toBeLessThan(frames.indexOf(result));
-    expect(result.failure).toEqual({ errorClass: "rate_limit", status: 429, message: "429 rate limited", attempts: 2 });
+    expect(result.failure).toEqual({
+      errorClass: "rate_limit",
+      status: 429,
+      message: "429 rate limited",
+      attempts: 2,
+    });
     expect(result.failure?.resetsAt).toBeUndefined();
     // Three answers, each counted once.
     expect(result.usage?.inputTokens).toBe(30);
   });
 
   test("the terminal observation is pi's last reported attempt, not a count of events", async () => {
-    const result = terminal(await runTurn([retryStart(1, "429 rate limited"), retryStart(3, "429 rate limited"),
-      assistantEnd("error", { errorMessage: "429 rate limited" })]));
+    const result = terminal(
+      await runTurn([
+        retryStart(1, "429 rate limited"),
+        retryStart(3, "429 rate limited"),
+        assistantEnd("error", { errorMessage: "429 rate limited" }),
+      ]),
+    );
     expect(result.failure?.attempts).toBe(3);
     expect(result.failure?.resetsAt).toBeUndefined();
   });
 
   test("a runtime throw after retries retains the observed attempt count", async () => {
-    const result = terminal(await runTurn([retryStart(1, "429 rate limited"), retryStart(2, "429 rate limited")], "429 rate limited"));
+    const result = terminal(
+      await runTurn(
+        [retryStart(1, "429 rate limited"), retryStart(2, "429 rate limited")],
+        "429 rate limited",
+      ),
+    );
     expect(result.failure?.attempts).toBe(2);
     expect(result.failure?.resetsAt).toBeUndefined();
   });
@@ -136,8 +164,13 @@ describe("a pi provider failure ends the turn as a failure", () => {
   });
 
   test("a partial answer before the failure is still streamed", async () => {
-    const frames = await runTurn([textDelta("Half an "), assistantEnd("error", { errorMessage: "connection reset" })]);
-    expect(frames.flatMap((frame) => (frame.type === "text_delta" ? [frame.text] : []))).toEqual(["Half an "]);
+    const frames = await runTurn([
+      textDelta("Half an "),
+      assistantEnd("error", { errorMessage: "connection reset" }),
+    ]);
+    expect(frames.flatMap((frame) => (frame.type === "text_delta" ? [frame.text] : []))).toEqual([
+      "Half an ",
+    ]);
     const result = terminal(frames);
     // No status in the text: none is claimed.
     expect(result.failure).toEqual({ errorClass: "unknown", message: "connection reset" });
@@ -151,9 +184,19 @@ describe("failureFromPiError", () => {
       status: 401,
       message: "401 invalid x-api-key",
     });
-    expect(failureFromPiError("403: forbidden")).toEqual({ errorClass: "unknown", status: 403, message: "403: forbidden" });
-    expect(failureFromPiError("upstream said 500 once")).toEqual({ errorClass: "unknown", message: "upstream said 500 once" });
-    expect(failureFromPiError(undefined)).toEqual({ errorClass: "unknown", message: "The model call failed." });
+    expect(failureFromPiError("403: forbidden")).toEqual({
+      errorClass: "unknown",
+      status: 403,
+      message: "403: forbidden",
+    });
+    expect(failureFromPiError("upstream said 500 once")).toEqual({
+      errorClass: "unknown",
+      message: "upstream said 500 once",
+    });
+    expect(failureFromPiError(undefined)).toEqual({
+      errorClass: "unknown",
+      message: "The model call failed.",
+    });
   });
 });
 
@@ -172,17 +215,32 @@ describe("pi history keeps the failure", () => {
   test("an answer that ended on an error replays with its failure and its partial text", () => {
     const [, answer] = normalizeMessages([user, failed]);
     expect(answer!.content).toBe("Partial");
-    expect(answer!.failure).toEqual({ errorClass: "invalid_request", status: 400, message: PROVIDER_400 });
+    expect(answer!.failure).toEqual({
+      errorClass: "invalid_request",
+      status: 400,
+      message: PROVIDER_400,
+    });
   });
 
   test("an attempt pi retried is not replayed as a failure", () => {
     const entry = (id: string, message: AgentMessage) =>
       ({ type: "message", id, parentId: null, timestamp: "t", message }) as unknown as SessionEntry;
-    const answered = { ...(failed as object), stopReason: "stop", errorMessage: undefined } as unknown as AgentMessage;
+    const answered = {
+      ...(failed as object),
+      stopReason: "stop",
+      errorMessage: undefined,
+    } as unknown as AgentMessage;
     const branch = [
       entry("u", user),
       entry("a1", failed),
-      { type: "context_edit", id: "e1", parentId: "a1", timestamp: "t", targetId: "a1", replacement: null } as unknown as SessionEntry,
+      {
+        type: "context_edit",
+        id: "e1",
+        parentId: "a1",
+        timestamp: "t",
+        targetId: "a1",
+        replacement: null,
+      } as unknown as SessionEntry,
       entry("a2", answered),
     ];
     expect([...retriedAttempts(branch)]).toEqual(["a1"]);

@@ -97,7 +97,12 @@ export const TwoPaneDoesNotOverflow = meta.story({
         <ScreenHeader title="Actions" meta="6 waiting" metaTone="teal" />
         <ScreenBody overflow="auto">
           {queueItems.slice(0, 4).map((item, i) => (
-            <QueueItemRow key={`${item.subject}-${i}`} state={item.state} subject={item.subject} meta={item.meta} />
+            <QueueItemRow
+              key={`${item.subject}-${i}`}
+              state={item.state}
+              subject={item.subject}
+              meta={item.meta}
+            />
           ))}
         </ScreenBody>
       </div>
@@ -319,7 +324,9 @@ export const CollapsedWithActs = WithActs.extend({
 export const ThreeTabStops = WithActs.extend({
   play: async ({ canvas, canvasElement, userEvent }) => {
     const tabs = await canvas.findAllByRole("tab");
-    const acts = [...(await canvas.findByRole("toolbar", { name: "Acts" })).querySelectorAll("button")];
+    const acts = [
+      ...(await canvas.findByRole("toolbar", { name: "Acts" })).querySelectorAll("button"),
+    ];
     const all = await canvas.findByRole("button", { name: "All commands" });
     await expect(canvasElement.querySelectorAll('[tabindex="0"]')).toHaveLength(2);
 
@@ -341,7 +348,9 @@ export const ThreeTabStops = WithActs.extend({
  */
 export const ActArrowsStayInTheToolbar = WithActs.extend({
   play: async ({ canvas, args, userEvent }) => {
-    const acts = [...(await canvas.findByRole("toolbar", { name: "Acts" })).querySelectorAll("button")];
+    const acts = [
+      ...(await canvas.findByRole("toolbar", { name: "Acts" })).querySelectorAll("button"),
+    ];
     acts[0]!.focus();
     await userEvent.keyboard("{ArrowUp}");
     await expect(document.activeElement).toBe(acts[2]);
@@ -371,7 +380,9 @@ export const ActArrowsStayInTheToolbar = WithActs.extend({
 export const OfflineBriefing = WithActs.extend({
   args: { acts: wiredActs("needs the host"), status: "offline", statusTone: "red" },
   play: async ({ canvas, args, userEvent }) => {
-    const briefing = await canvas.findByRole("button", { name: "Daily briefing, spends, unavailable: needs the host" });
+    const briefing = await canvas.findByRole("button", {
+      name: "Daily briefing, spends, unavailable: needs the host",
+    });
     await expect(briefing).toHaveAttribute("aria-disabled", "true");
     await expect(briefing).toHaveTextContent("spends");
     await expect(briefing).toHaveTextContent("needs the host");
@@ -387,7 +398,9 @@ export const OfflineBriefing = WithActs.extend({
 export const StreamingBriefing = WithActs.extend({
   args: { acts: wiredActs("a turn is running") },
   play: async ({ canvas }) => {
-    const briefing = await canvas.findByRole("button", { name: "Daily briefing, spends, unavailable: a turn is running" });
+    const briefing = await canvas.findByRole("button", {
+      name: "Daily briefing, spends, unavailable: a turn is running",
+    });
     await expect(briefing).toHaveTextContent("a turn is running");
   },
 });
@@ -396,7 +409,9 @@ export const StreamingBriefing = WithActs.extend({
 export const CollapsedOffline = OfflineBriefing.extend({
   args: { expanded: false },
   play: async ({ canvas, canvasElement }) => {
-    const acts = [...(await canvas.findByRole("toolbar", { name: "Acts" })).querySelectorAll("button")];
+    const acts = [
+      ...(await canvas.findByRole("toolbar", { name: "Acts" })).querySelectorAll("button"),
+    ];
     await expect(acts).toHaveLength(2);
     await expect(canvasElement.textContent).not.toContain("needs the host");
   },
@@ -421,7 +436,9 @@ export const ShortViewport = WithActs.extend({
     await expect(box.height).toBe(360);
     await expect(middle.scrollHeight).toBeGreaterThan(middle.clientHeight);
     await expect(all.getBoundingClientRect().bottom).toBeLessThanOrEqual(box.bottom);
-    await expect(canvas.getByText("Brain").getBoundingClientRect().top).toBeGreaterThanOrEqual(box.top);
+    await expect(canvas.getByText("Brain").getBoundingClientRect().top).toBeGreaterThanOrEqual(
+      box.top,
+    );
   },
 });
 
@@ -444,9 +461,20 @@ export const FocusShown = WithActs.extend({
 export const LongActLabels = WithActs.extend({
   args: {
     acts: [
-      { icon: "search", label: "Search everything Penelope wove and unwove", name: "Search the brain", onClick: fn() },
+      {
+        icon: "search",
+        label: "Search everything Penelope wove and unwove",
+        name: "Search the brain",
+        onClick: fn(),
+      },
       { icon: "add", label: "Add a note for the crew of the black ship", onClick: fn() },
-      { icon: "digest", label: "Daily briefing from the harbour at Ithaca", cost: "spends", why: "needs the host", onClick: fn() },
+      {
+        icon: "digest",
+        label: "Daily briefing from the harbour at Ithaca",
+        cost: "spends",
+        why: "needs the host",
+        onClick: fn(),
+      },
     ],
   },
   play: async ({ canvasElement }) => {

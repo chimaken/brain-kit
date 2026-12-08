@@ -14,7 +14,9 @@ import { useNow } from "../../src/hooks/use-now.js";
 beforeAll(registerDom);
 afterAll(unregisterDom);
 
-const saved = (["setTimeout", "clearTimeout", "setInterval", "clearInterval"] as const).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)!] as const);
+const saved = (["setTimeout", "clearTimeout", "setInterval", "clearInterval"] as const).map(
+  (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)!] as const,
+);
 const savedNow = Object.getOwnPropertyDescriptor(Date, "now")!;
 afterEach(() => {
   cleanup();
@@ -31,16 +33,41 @@ function controlledClock() {
   let seq = 0;
   // Intervals too: whatever timer the clock is built on, it runs on this clock.
   const timers = new Map<number, { at: number; every?: number; run: () => void }>();
-  Object.defineProperty(globalThis, "setTimeout", { ...saved[0]![1], value: (run: () => void, delay = 0) => { timers.set(++seq, { at: now + delay, run }); return seq; } });
-  Object.defineProperty(globalThis, "clearTimeout", { ...saved[1]![1], value: (id: number) => { timers.delete(id); } });
-  Object.defineProperty(globalThis, "setInterval", { ...saved[2]![1], value: (run: () => void, every = 0) => { timers.set(++seq, { at: now + every, every, run }); return seq; } });
-  Object.defineProperty(globalThis, "clearInterval", { ...saved[3]![1], value: (id: number) => { timers.delete(id); } });
+  Object.defineProperty(globalThis, "setTimeout", {
+    ...saved[0]![1],
+    value: (run: () => void, delay = 0) => {
+      timers.set(++seq, { at: now + delay, run });
+      return seq;
+    },
+  });
+  Object.defineProperty(globalThis, "clearTimeout", {
+    ...saved[1]![1],
+    value: (id: number) => {
+      timers.delete(id);
+    },
+  });
+  Object.defineProperty(globalThis, "setInterval", {
+    ...saved[2]![1],
+    value: (run: () => void, every = 0) => {
+      timers.set(++seq, { at: now + every, every, run });
+      return seq;
+    },
+  });
+  Object.defineProperty(globalThis, "clearInterval", {
+    ...saved[3]![1],
+    value: (id: number) => {
+      timers.delete(id);
+    },
+  });
   Object.defineProperty(Date, "now", { ...savedNow, value: () => now + wall });
   const fireDue = () => {
     for (;;) {
-      const due = [...timers.entries()].filter(([, t]) => t.at <= now).sort((a, b) => a[1].at - b[1].at)[0];
+      const due = [...timers.entries()]
+        .filter(([, t]) => t.at <= now)
+        .sort((a, b) => a[1].at - b[1].at)[0];
       if (!due) return;
-      if (due[1].every) due[1].at += due[1].every; else timers.delete(due[0]);
+      if (due[1].every) due[1].at += due[1].every;
+      else timers.delete(due[0]);
       act(() => due[1].run());
     }
   };
@@ -58,9 +85,14 @@ function controlledClock() {
       now = end;
     },
     /** The main thread is busy: time passes and nothing fires until it is free again. */
-    stall(ms: number) { now += ms; fireDue(); },
+    stall(ms: number) {
+      now += ms;
+      fireDue();
+    },
     /** The wall clock steps (a manual change, a time sync); pending timers keep their own time. */
-    stepWall(ms: number) { wall += ms; },
+    stepWall(ms: number) {
+      wall += ms;
+    },
   };
 }
 
@@ -68,12 +100,18 @@ function Label({ every, name }: { every: number; name: string }) {
   const now = useNow(every);
   return <span data-label={name}>{now}</span>;
 }
-const read = (container: HTMLElement, name: string) => Number(container.querySelector(`[data-label="${name}"]`)!.textContent) - START;
+const read = (container: HTMLElement, name: string) =>
+  Number(container.querySelector(`[data-label="${name}"]`)!.textContent) - START;
 
 test("a one-second label ticks every second even when a one-minute row mounted first, and the row still ticks once a minute", () => {
   const clock = controlledClock();
   const view = render(<Label every={60_000} name="row" />);
-  view.rerender(<><Label every={60_000} name="row" /><Label every={1000} name="label" /></>);
+  view.rerender(
+    <>
+      <Label every={60_000} name="row" />
+      <Label every={1000} name="label" />
+    </>,
+  );
   expect(clock.pending(), "one shared timer").toBe(1);
   clock.advance(1000);
   expect(read(view.container, "label"), "the label ticks after one second").toBe(1000);
@@ -92,14 +130,22 @@ test("a finer label that comes and goes never delays a coarser row's own schedul
   const view = render(<Label every={30_000} name="row" />);
   // A one-second label mounts and unmounts every half second for a minute.
   for (let i = 0; i < 120; i++) {
-    view.rerender(<><Label every={30_000} name="row" />{i % 2 === 0 ? <Label every={1000} name="label" /> : null}</>);
+    view.rerender(
+      <>
+        <Label every={30_000} name="row" />
+        {i % 2 === 0 ? <Label every={1000} name="label" /> : null}
+      </>,
+    );
     clock.advance(500);
-    if (i === 59) expect(read(view.container, "row"), "the row ticks at its first half minute").toBe(30_000);
+    if (i === 59)
+      expect(read(view.container, "row"), "the row ticks at its first half minute").toBe(30_000);
   }
   expect(read(view.container, "row"), "and at its second").toBe(60_000);
   view.rerender(<Label every={30_000} name="row" />);
   clock.advance(30_000);
-  expect(read(view.container, "row"), "after the label is gone the row keeps its own beat").toBe(90_000);
+  expect(read(view.container, "row"), "after the label is gone the row keeps its own beat").toBe(
+    90_000,
+  );
 });
 
 test("a beat that fires late is followed by the next on schedule: a one-second label skips none (#5264)", () => {
@@ -120,7 +166,12 @@ test("labels of one cadence mounted at different moments tick together, in one w
   const clock = controlledClock();
   const view = render(<Label every={1000} name="first" />);
   clock.advance(300);
-  view.rerender(<><Label every={1000} name="first" /><Label every={1000} name="second" /></>);
+  view.rerender(
+    <>
+      <Label every={1000} name="first" />
+      <Label every={1000} name="second" />
+    </>,
+  );
   expect(clock.pending(), "one shared timer").toBe(1);
   clock.advance(700);
   expect(read(view.container, "first"), "both tick on the shared beat").toBe(1000);
@@ -131,16 +182,27 @@ test("labels of one cadence mounted at different moments tick together, in one w
 
 test("after the wall clock steps back, labels tick again within one cadence, not after the step (#5475)", () => {
   const clock = controlledClock();
-  const view = render(<><Label every={1000} name="label" /><Label every={30_000} name="row" /></>);
+  const view = render(
+    <>
+      <Label every={1000} name="label" />
+      <Label every={30_000} name="row" />
+    </>,
+  );
   clock.advance(500);
   // The clock steps back ten minutes, more than either cadence.
   clock.stepWall(-600_000);
   clock.advance(500);
-  expect(read(view.container, "label"), "the one-second label ticks within a second of the step").toBe(-599_000);
+  expect(
+    read(view.container, "label"),
+    "the one-second label ticks within a second of the step",
+  ).toBe(-599_000);
   clock.advance(1000);
   expect(read(view.container, "label"), "and keeps its beat on the cadence's grid").toBe(-598_000);
   clock.advance(28_000);
-  expect(read(view.container, "row"), "the thirty-second row ticks within thirty seconds of the step").toBe(-570_000);
+  expect(
+    read(view.container, "row"),
+    "the thirty-second row ticks within thirty seconds of the step",
+  ).toBe(-570_000);
   clock.advance(30_000);
   expect(read(view.container, "row"), "and then once every thirty seconds").toBe(-540_000);
   expect(clock.pending(), "still one shared timer").toBe(1);
@@ -161,13 +223,21 @@ test("a step back of exactly one cadence is recovered on the next wake-up (#5475
 
 test("a label that leaves between a backward step and the next wake-up never re-arms the shared timer for the whole step (#5475)", () => {
   const clock = controlledClock();
-  const view = render(<><Label every={1000} name="label" /><Label every={1000} name="other" /></>);
+  const view = render(
+    <>
+      <Label every={1000} name="label" />
+      <Label every={1000} name="other" />
+    </>,
+  );
   clock.advance(500);
   clock.stepWall(-600_000);
   clock.advance(100);
   view.rerender(<Label every={1000} name="label" />);
   clock.advance(400);
-  expect(read(view.container, "label"), "the remaining label ticks within a second of the step").toBe(-599_000);
+  expect(
+    read(view.container, "label"),
+    "the remaining label ticks within a second of the step",
+  ).toBe(-599_000);
   clock.advance(1000);
   expect(read(view.container, "label")).toBe(-598_000);
 });
@@ -178,8 +248,15 @@ test("a coarser row that mounts between a backward step and the next wake-up nev
   clock.advance(500);
   clock.stepWall(-600_000);
   clock.advance(100);
-  view.rerender(<><Label every={1000} name="label" /><Label every={60_000} name="row" /></>);
+  view.rerender(
+    <>
+      <Label every={1000} name="label" />
+      <Label every={60_000} name="row" />
+    </>,
+  );
   clock.advance(400);
-  expect(read(view.container, "label"), "the label ticks within a second of the step").toBe(-599_000);
+  expect(read(view.container, "label"), "the label ticks within a second of the step").toBe(
+    -599_000,
+  );
   expect(clock.pending(), "still one shared timer").toBe(1);
 });

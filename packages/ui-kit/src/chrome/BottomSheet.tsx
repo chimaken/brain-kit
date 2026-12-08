@@ -53,21 +53,65 @@ export function BottomSheet(p: BottomSheetProps) {
 
   return (
     <div data-bk-bottom-sheet="" style={sheet}>
-      <div data-bk-grabber="" aria-hidden="true" style={{ width: 44, height: 4, borderRadius: 99, background: color.edge, margin: "0 auto 14px" }} />
+      <div
+        data-bk-grabber=""
+        aria-hidden="true"
+        style={{
+          width: 44,
+          height: 4,
+          borderRadius: 99,
+          background: color.edge,
+          margin: "0 auto 14px",
+        }}
+      />
       {p.title || p.onDismiss ? (
-        <div style={{ display: "flex", alignItems: "center", gap: 9, marginBottom: p.subtitle ? 4 : 12 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 9,
+            marginBottom: p.subtitle ? 4 : 12,
+          }}
+        >
           {p.icon ? <Icon icon={p.icon} size={17} color={accent.amber.ink} /> : null}
-          <span id={p.titleId} style={{ font: `400 ${Number(p.titleSize) || 18}px/1.2 ${font.display}`, flex: 1, minWidth: 0 }}>
+          <span
+            id={p.titleId}
+            style={{
+              font: `400 ${Number(p.titleSize) || 18}px/1.2 ${font.display}`,
+              flex: 1,
+              minWidth: 0,
+            }}
+          >
             {p.title}
           </span>
-          {p.onDismiss ? <IconButton size="md" tone="mute" style={{ position: "relative" }} glyph={<><Icon icon="dismiss" size={16} /><span style={{ position: "absolute", inset: 0 }} /></>} name={p.closeLabel ?? (p.title ? `Close ${p.title}` : "Close")} onClick={p.onDismiss} /> : null}
+          {p.onDismiss ? (
+            <IconButton
+              size="md"
+              tone="mute"
+              style={{ position: "relative" }}
+              glyph={
+                <>
+                  <Icon icon="dismiss" size={16} />
+                  <span style={{ position: "absolute", inset: 0 }} />
+                </>
+              }
+              name={p.closeLabel ?? (p.title ? `Close ${p.title}` : "Close")}
+              onClick={p.onDismiss}
+            />
+          ) : null}
           {p.meta ? (
-            <span style={{ flex: "none", font: `400 10px/1 ${font.mono}`, color: color.inkMute }}>{p.meta}</span>
+            <span style={{ flex: "none", font: `400 10px/1 ${font.mono}`, color: color.inkMute }}>
+              {p.meta}
+            </span>
           ) : null}
         </div>
       ) : null}
       {p.subtitle ? (
-        <div style={{ font: `400 11.5px/1.55 ${font.body}`, color: color.inkMute, marginBottom: 13 }}>{p.subtitle}</div>
+        <div
+          style={{ font: `400 11.5px/1.55 ${font.body}`, color: color.inkMute, marginBottom: 13 }}
+        >
+          {p.subtitle}
+        </div>
       ) : null}
       {p.children ?? null}
       {/* The home-indicator gutter. A fixed 20px rather than `env(safe-area-

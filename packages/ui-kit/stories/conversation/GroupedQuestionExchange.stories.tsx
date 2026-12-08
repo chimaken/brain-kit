@@ -22,9 +22,15 @@ const sent = fn();
 function ChatFixture() {
   const [root] = useState(() => createBrainUiRoot({ storage: null }));
   useEffect(() => () => root.dispose(), [root]);
-  return <div style={{ width: "100%" }}><ConsumerDocument>
-    <BrainUiProvider root={root}><Transcript /></BrainUiProvider>
-  </ConsumerDocument></div>;
+  return (
+    <div style={{ width: "100%" }}>
+      <ConsumerDocument>
+        <BrainUiProvider root={root}>
+          <Transcript />
+        </BrainUiProvider>
+      </ConsumerDocument>
+    </div>
+  );
 }
 
 /** The turn header is drawn as in the app: a wrapping row, the 10px mono time. */
@@ -42,29 +48,66 @@ function Transcript() {
   const root = useBrainUiRoot();
   const messages = useChatStore((s) => s.draft?.messages);
   const [text, setText] = useState("");
-  return <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 12 }}>
-    {/* Keeps focus in the composer: the play asserts it never moves. */}
-    <div onMouseDown={(event) => event.preventDefault()} style={{ alignSelf: "flex-start" }}>
-      <TextButton label="Deliver agent request fixture" onClick={() => {
-        root.stores.chat.getState().startAssistantMessage(null);
-        root.connection.handleServerMessage({ type: "ask_user_request", requestId: "group-fixture", questions: groupedQuestions.slice(0, 2) });
-      }} />
+  return (
+    <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 12 }}>
+      {/* Keeps focus in the composer: the play asserts it never moves. */}
+      <div onMouseDown={(event) => event.preventDefault()} style={{ alignSelf: "flex-start" }}>
+        <TextButton
+          label="Deliver agent request fixture"
+          onClick={() => {
+            root.stores.chat.getState().startAssistantMessage(null);
+            root.connection.handleServerMessage({
+              type: "ask_user_request",
+              requestId: "group-fixture",
+              questions: groupedQuestions.slice(0, 2),
+            });
+          }}
+        />
+      </div>
+      <div data-chat-transcript style={{ maxHeight: 400, overflowY: "auto" }}>
+        {messages?.map((message) => (
+          <MessageBubble
+            key={message.id}
+            message={message}
+            onToolApproval={() => {}}
+            onAskUserListSubmit={() => {}}
+            onAskUserSubmit={(requestId, answers, annotations) => {
+              sent({
+                type: "ask_user_response",
+                requestId,
+                answers,
+                ...(annotations ? { annotations } : {}),
+              });
+              root.stores.chat
+                .getState()
+                .submitAskUserAnswers(null, requestId, answers, annotations);
+            }}
+            onAskUserCancel={(requestId) =>
+              root.stores.chat.getState().cancelAskUser(null, requestId)
+            }
+          />
+        ))}
+      </div>
+      <Composer
+        placeholder="Message the crew"
+        value={text}
+        onChange={setText}
+        onSend={(value) => {
+          if (!takeComposerTextAsAnswer(root.stores.chat.getState(), null, value, sent))
+            sent({ type: "chat", content: value });
+          setText("");
+        }}
+      />
     </div>
-    <div data-chat-transcript style={{ maxHeight: 400, overflowY: "auto" }}>
-      {messages?.map((message) => <MessageBubble key={message.id} message={message} onToolApproval={() => {}} onAskUserListSubmit={() => {}}
-        onAskUserSubmit={(requestId, answers, annotations) => {
-          sent({ type: "ask_user_response", requestId, answers, ...(annotations ? { annotations } : {}) });
-          root.stores.chat.getState().submitAskUserAnswers(null, requestId, answers, annotations);
-        }} onAskUserCancel={(requestId) => root.stores.chat.getState().cancelAskUser(null, requestId)} />)}
-    </div>
-    <Composer placeholder="Message the crew" value={text} onChange={setText} onSend={(value) => {
-      if (!takeComposerTextAsAnswer(root.stores.chat.getState(), null, value, sent)) sent({ type: "chat", content: value });
-      setText("");
-    }} />
-  </div>;
+  );
 }
 
-const meta = preview.meta({ title: "Conversation/Grouped question exchange", component: ChatFixture, decorators: [stage], parameters: { stageWidth: 320 } });
+const meta = preview.meta({
+  title: "Conversation/Grouped question exchange",
+  component: ChatFixture,
+  decorators: [stage],
+  parameters: { stageWidth: 320 },
+});
 
 export const PhoneChat = meta.story({
   render: () => <ChatFixture />,
@@ -88,11 +131,21 @@ export const PhoneChat = meta.story({
     await expect(canvas.getAllByRole("button", { name: "Submit" })).toHaveLength(1);
     await userEvent.click(canvas.getByRole("button", { name: "Submit" }));
     await expect(sent).toHaveBeenCalledTimes(2);
-    await expect(sent).toHaveBeenLastCalledWith({ type: "ask_user_response", requestId: "group-fixture", answers: {
-      [groupedQuestions[0]!.question]: "Along the coast", [groupedQuestions[1]!.question]: "The crew",
-    }, annotations: { [groupedQuestions[0]!.question]: { preview: groupedQuestions[0]!.options[0]!.preview } } });
+    await expect(sent).toHaveBeenLastCalledWith({
+      type: "ask_user_response",
+      requestId: "group-fixture",
+      answers: {
+        [groupedQuestions[0]!.question]: "Along the coast",
+        [groupedQuestions[1]!.question]: "The crew",
+      },
+      annotations: {
+        [groupedQuestions[0]!.question]: { preview: groupedQuestions[0]!.options[0]!.preview },
+      },
+    });
     await expect(canvas.getAllByText("Answered · 2 questions")).toHaveLength(1);
-    await expect(canvasElement.querySelector("[data-group-live]")?.textContent ?? "").toBe("All 2 answered. Submitted.");
+    await expect(canvasElement.querySelector("[data-group-live]")?.textContent ?? "").toBe(
+      "All 2 answered. Submitted.",
+    );
     await expect(canvas.queryByRole("button", { name: "Submit" })).not.toBeInTheDocument();
     await expect(overflowing(canvasElement)).toEqual([]);
   },

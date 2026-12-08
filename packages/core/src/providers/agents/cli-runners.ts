@@ -49,7 +49,7 @@ const CLAUDE_BASE_ARGS = [
  */
 async function spawnCollect(
   args: string[],
-  opts: { cwd: string; timeoutMs: number; stdin?: string }
+  opts: { cwd: string; timeoutMs: number; stdin?: string },
 ): Promise<string> {
   const proc = Bun.spawn(args, {
     cwd: opts.cwd,
@@ -94,7 +94,7 @@ async function claudeSession(
     timeoutMs: number;
     onEvent?: (e: RunnerEvent) => void;
     onRuntime?: (runtime: AgentRuntime) => void;
-  }
+  },
 ): Promise<string> {
   const proc = Bun.spawn(
     [
@@ -115,15 +115,23 @@ async function claudeSession(
       stdout: "pipe",
       stderr: "pipe",
       signal: AbortSignal.timeout(opts.timeoutMs),
-    }
+    },
   );
   const send = (message: unknown) => {
     proc.stdin.write(`${JSON.stringify(message)}\n`);
     proc.stdin.flush();
   };
   const stderr = new Response(proc.stderr).text();
-  send({ type: "control_request", request_id: INITIALIZE_REQUEST_ID, request: { subtype: "initialize" } });
-  send({ type: "control_request", request_id: SETTINGS_REQUEST_ID, request: { subtype: "get_settings" } });
+  send({
+    type: "control_request",
+    request_id: INITIALIZE_REQUEST_ID,
+    request: { subtype: "initialize" },
+  });
+  send({
+    type: "control_request",
+    request_id: SETTINGS_REQUEST_ID,
+    request: { subtype: "get_settings" },
+  });
 
   const reader = proc.stdout.getReader();
   const decoder = new TextDecoder();
@@ -214,7 +222,8 @@ async function claudeSession(
         sawResult = true;
         if (typeof event.result === "string") resultText = event.result;
         // An error result can carry its cause here instead of in `result`.
-        if (Array.isArray(event.errors)) resultErrors = event.errors.filter((e: unknown): e is string => typeof e === "string");
+        if (Array.isArray(event.errors))
+          resultErrors = event.errors.filter((e: unknown): e is string => typeof e === "string");
         // One prompt, one result: closing stdin lets the CLI exit.
         proc.stdin.end();
       }
@@ -224,10 +233,14 @@ async function claudeSession(
   const exitCode = await proc.exited;
   if (refusal) throw new ClaudeSubscriptionError(refusal);
   if (!promptSent) {
-    throw new Error(`claude CLI exited before its handshake (exit ${exitCode}): ${(await stderr).trim() || "(no stderr)"}`);
+    throw new Error(
+      `claude CLI exited before its handshake (exit ${exitCode}): ${(await stderr).trim() || "(no stderr)"}`,
+    );
   }
   if (exitCode !== 0) {
-    throw new Error(`claude CLI failed (exit ${exitCode}): ${failureDetail(resultText, resultErrors, await stderr)}`);
+    throw new Error(
+      `claude CLI failed (exit ${exitCode}): ${failureDetail(resultText, resultErrors, await stderr)}`,
+    );
   }
   if (!sawResult) {
     throw new Error(`claude CLI ended without a result: ${(await stderr).trim() || "(no stderr)"}`);
@@ -243,10 +256,17 @@ const FAILURE_STDERR_CHARS = 2000;
  * errors its result listed, and the end of its stderr, each once. The result
  * alone can be a generic line while stderr names the cause, or the reverse.
  */
-function failureDetail(resultText: string, resultErrors: readonly string[], stderr: string): string {
+function failureDetail(
+  resultText: string,
+  resultErrors: readonly string[],
+  stderr: string,
+): string {
   const tail = stderr.trim();
-  const parts = [resultText.trim(), ...resultErrors.map((e) => e.trim()),
-    tail.length > FAILURE_STDERR_CHARS ? `…${tail.slice(-FAILURE_STDERR_CHARS)}` : tail];
+  const parts = [
+    resultText.trim(),
+    ...resultErrors.map((e) => e.trim()),
+    tail.length > FAILURE_STDERR_CHARS ? `…${tail.slice(-FAILURE_STDERR_CHARS)}` : tail,
+  ];
   const unique = [...new Set(parts.filter(Boolean))];
   return unique.length > 0 ? unique.join(" — ") : "(no output)";
 }

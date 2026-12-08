@@ -24,9 +24,9 @@ export interface VoiceMeterProps {
  * `level`: at 0 every bar is its 2px floor.
  */
 const CONTOUR = [
-  0.35, 0.6, 0.45, 0.8, 0.55, 0.95, 0.4, 0.7, 0.5, 1, 0.65, 0.3, 0.75, 0.5, 0.9, 0.45, 0.6, 0.85, 0.4, 0.55, 0.95, 0.5,
-  0.7, 0.35, 0.8, 0.6, 0.45, 1, 0.55, 0.4, 0.75, 0.6, 0.9, 0.5, 0.35, 0.7, 0.85, 0.45, 0.6, 0.4, 0.8, 0.55, 0.65, 0.3,
-  0.7, 0.5, 0.9, 0.45,
+  0.35, 0.6, 0.45, 0.8, 0.55, 0.95, 0.4, 0.7, 0.5, 1, 0.65, 0.3, 0.75, 0.5, 0.9, 0.45, 0.6, 0.85,
+  0.4, 0.55, 0.95, 0.5, 0.7, 0.35, 0.8, 0.6, 0.45, 1, 0.55, 0.4, 0.75, 0.6, 0.9, 0.5, 0.35, 0.7,
+  0.85, 0.45, 0.6, 0.4, 0.8, 0.55, 0.65, 0.3, 0.7, 0.5, 0.9, 0.45,
 ];
 
 export function clampLevel(level: number | undefined): number {
@@ -45,15 +45,27 @@ export function VoiceMeter(p: VoiceMeterProps) {
   const level = clampLevel(p.level);
   const count = p.bars ?? CONTOUR.length;
   return (
-    <div className="bk-voice-meter" data-mode={mode} data-motion={motionAttr(p.motion)} aria-hidden="true">
+    <div
+      className="bk-voice-meter"
+      data-mode={mode}
+      data-motion={motionAttr(p.motion)}
+      aria-hidden="true"
+    >
       {mode === "level" ? (
         <>
           <div className="bk-voice-bars">
             {Array.from({ length: count }, (_, i) => (
-              <span key={i} className="bk-voice-bar" style={{ height: `${Math.round(CONTOUR[i % CONTOUR.length]! * level * 100)}%` }} />
+              <span
+                key={i}
+                className="bk-voice-bar"
+                style={{ height: `${Math.round(CONTOUR[i % CONTOUR.length]! * level * 100)}%` }}
+              />
             ))}
           </div>
-          <div className="bk-voice-level" style={{ width: `calc((100% - 24px) * ${level})` } as CSSProperties} />
+          <div
+            className="bk-voice-level"
+            style={{ width: `calc((100% - 24px) * ${level})` } as CSSProperties}
+          />
         </>
       ) : mode === "sweep" ? (
         <div className="bk-voice-sweep" />

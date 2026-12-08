@@ -26,14 +26,35 @@ const gates = new Map<string, () => void>();
 const turnsStarted: string[] = [];
 
 /** A long answer, so the transcript scrolls at every width. */
-const LOG = Array.from({ length: 60 }, (_, i) => `Day ${i + 1}: the wax held, and the crew rowed on.`).join("\n\n");
+const LOG = Array.from(
+  { length: 60 },
+  (_, i) => `Day ${i + 1}: the wax held, and the crew rowed on.`,
+).join("\n\n");
 
 beforeAll(async () => {
   if (!executablePath) return;
   backend = {
-    id: "trackers-scripted", capabilities: { resume: true, permissions: false, thinking: false, attachments: false, askUser: false, costReporting: false, concurrentSessions: true, followUp: false },
+    id: "trackers-scripted",
+    capabilities: {
+      resume: true,
+      permissions: false,
+      thinking: false,
+      attachments: false,
+      askUser: false,
+      costReporting: false,
+      concurrentSessions: true,
+      followUp: false,
+    },
     listProfiles: () => [{ id: "trackers-scripted", label: "Local fixture" }],
-    listSessions: async () => [...transcripts.keys()].map((id) => ({ id, title: "The voyage home", createdAt: 1, lastActiveAt: 2, totalCostUsd: 0, numTurns: 1 })),
+    listSessions: async () =>
+      [...transcripts.keys()].map((id) => ({
+        id,
+        title: "The voyage home",
+        createdAt: 1,
+        lastActiveAt: 2,
+        totalCostUsd: 0,
+        numTurns: 1,
+      })),
     getHistory: async (sessionId) => structuredClone(transcripts.get(sessionId) ?? []),
     async startTurn({ prompt: contextPrompt, bridge, sessionId: resumed }) {
       // Route the fixture command independently of appended host budget context.
@@ -48,7 +69,14 @@ beforeAll(async () => {
       await new Promise<void>((release) => gates.set(prompt, release));
       transcript.push({ role: "assistant", content: `Setting out. ${LOG}`, toolCalls: [] });
       bridge.emit({ type: "text_delta", sessionId, text: LOG });
-      bridge.emit({ type: "result", sessionId, outcome: "success", durationMs: 0, numTurns: 1, isError: false });
+      bridge.emit({
+        type: "result",
+        sessionId,
+        outcome: "success",
+        durationMs: 0,
+        numTurns: 1,
+        isError: false,
+      });
     },
   };
 }, 180_000);
@@ -58,11 +86,30 @@ beforeAll(async () => {
 // allows more than the setup did as one hook.
 beforeAll(async () => {
   if (!executablePath) return;
-  host = await startRuntimeHost({ file: "tracker-runtime.test.ts", executablePath, packages: ["ui-react", "ui-server", "core"], scratchPrefix: "odysseus-trackers-",
-    client: resolve(import.meta.dir, "fixtures/tracker-runtime-client.ts"), seed: async ({ brain }) => requireTurnFreeSpace(brain),
+  host = await startRuntimeHost({
+    file: "tracker-runtime.test.ts",
+    executablePath,
+    packages: ["ui-react", "ui-server", "core"],
+    scratchPrefix: "odysseus-trackers-",
+    client: resolve(import.meta.dir, "fixtures/tracker-runtime-client.ts"),
+    seed: async ({ brain }) => requireTurnFreeSpace(brain),
     page: '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/kit.css"><link rel="stylesheet" href="/app.css"><style>html,body,#app{height:100%;margin:0}#app{display:flex;flex-direction:column}</style></head><body><div id="app"></div><script type="module" src="/client.js"></script></body></html>',
-    app: { backend, observability: createRecordingObservability(), turnTimeoutMs: 60_000,
-      config: ({ brain, db }) => resolveServerConfig({ BRAIN_PATH: brain, DB_PATH: db, AUTH_MODE: "none", HOST: "127.0.0.1", NODE_ENV: "test", BRAIN_UI_PRICING_DISCOVERY: "0", BRAIN_UI_MODEL_DISCOVERY: "0" }) } });
+    app: {
+      backend,
+      observability: createRecordingObservability(),
+      turnTimeoutMs: 60_000,
+      config: ({ brain, db }) =>
+        resolveServerConfig({
+          BRAIN_PATH: brain,
+          DB_PATH: db,
+          AUTH_MODE: "none",
+          HOST: "127.0.0.1",
+          NODE_ENV: "test",
+          BRAIN_UI_PRICING_DISCOVERY: "0",
+          BRAIN_UI_MODEL_DISCOVERY: "0",
+        }),
+    },
+  });
   ({ browser, origin } = host);
 }, 240_000);
 
@@ -74,7 +121,14 @@ afterAll(async () => {
 type Fixture = {
   connected(): boolean;
   activeSessionId(): string | null;
-  views(): Array<{ sessionId: string; state: string; cleared: boolean; startedAt: number | null; endedAt: number | null; turnId: string | null }>;
+  views(): Array<{
+    sessionId: string;
+    state: string;
+    cleared: boolean;
+    startedAt: number | null;
+    endedAt: number | null;
+    turnId: string | null;
+  }>;
   records(): Record<string, { seen: { turnId: string; basis: string } | null }>;
   lastTurnId(): string | null;
   setSessionPanel(open: boolean): void;
@@ -84,12 +138,17 @@ type Fixture = {
 };
 
 /** From 1280 Sessions is the pane beside the transcript and the pills are not drawn (D52 §8). */
-const wide = (run: { options: BrowserContextOptions }) => (run.options.viewport?.width ?? 0) >= 1280;
-const fixture = <T,>(page: Page, fn: (f: Fixture) => T) =>
+const wide = (run: { options: BrowserContextOptions }) =>
+  (run.options.viewport?.width ?? 0) >= 1280;
+const fixture = <T>(page: Page, fn: (f: Fixture) => T) =>
   page.evaluate(`(${fn.toString()})(window.__trackers)`) as Promise<T>;
 
 async function until(page: Page, predicate: string, timeout = 15_000) {
-  await page.waitForFunction(`(() => { const f = window.__trackers; return ${predicate}; })()`, undefined, { timeout });
+  await page.waitForFunction(
+    `(() => { const f = window.__trackers; return ${predicate}; })()`,
+    undefined,
+    { timeout },
+  );
 }
 
 async function release(prompt: string) {
@@ -105,19 +164,45 @@ async function release(prompt: string) {
 // keeps distinct viewport, touch/mobile or motion inputs for native recovery,
 // seen observation, announcements and focus. Theme alone adds no runtime cell.
 const runs: Array<{ name: string; theme: "dark" | "light"; options: BrowserContextOptions }> = [
-  { name: "320 phone, dark, coarse pointer", theme: "dark", options: { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true } },
-  { name: "390 phone, light, coarse pointer", theme: "light", options: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
-  { name: "480 tablet, dark, coarse pointer", theme: "dark", options: { viewport: { width: 480, height: 800 }, hasTouch: true } },
-  { name: "900 short viewport, light, reduced motion", theme: "light", options: { viewport: { width: 900, height: 480 }, reducedMotion: "reduce" } },
-  { name: "1280 desktop, dark", theme: "dark", options: { viewport: { width: 1280, height: 800 } } },
-  { name: "1440 desktop, light, reduced motion", theme: "light", options: { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" } },
+  {
+    name: "320 phone, dark, coarse pointer",
+    theme: "dark",
+    options: { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true },
+  },
+  {
+    name: "390 phone, light, coarse pointer",
+    theme: "light",
+    options: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+  },
+  {
+    name: "480 tablet, dark, coarse pointer",
+    theme: "dark",
+    options: { viewport: { width: 480, height: 800 }, hasTouch: true },
+  },
+  {
+    name: "900 short viewport, light, reduced motion",
+    theme: "light",
+    options: { viewport: { width: 900, height: 480 }, reducedMotion: "reduce" },
+  },
+  {
+    name: "1280 desktop, dark",
+    theme: "dark",
+    options: { viewport: { width: 1280, height: 800 } },
+  },
+  {
+    name: "1440 desktop, light, reduced motion",
+    theme: "light",
+    options: { viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" },
+  },
 ];
 
 describe.skipIf(!executablePath)("mounted trackers", () => {
   for (const run of runs) {
     test(`${run.name}: left running, finished unwatched, reloaded, cleared only once seen`, async () => {
       const context = await browser!.newContext(run.options);
-      await context.route("**/*", (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      await context.route("**/*", (route) =>
+        new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+      );
       await context.addInitScript((theme) => {
         document.documentElement.dataset.theme = theme;
         if (theme === "dark") document.documentElement.classList.add("dark");
@@ -138,9 +223,13 @@ describe.skipIf(!executablePath)("mounted trackers", () => {
 
         // New chat while it runs: one tracker, running. From 1280 New chat
         // is the Sessions pane's New conversation (D52 §1).
-        await page.getByRole("button", { name: wide(run) ? "New conversation" : "New chat", exact: true }).click();
+        await page
+          .getByRole("button", { name: wide(run) ? "New conversation" : "New chat", exact: true })
+          .click();
         await until(page, "f.views().length === 1");
-        expect(await fixture(page, (f) => f.views().map((v) => [v.sessionId, v.state, v.cleared]))).toEqual([[sessionId, "running", false]]);
+        expect(
+          await fixture(page, (f) => f.views().map((v) => [v.sessionId, v.state, v.cleared])),
+        ).toEqual([[sessionId, "running", false]]);
         expect(await fixture(page, (f) => f.activeSessionId())).toBeNull();
 
         // It finishes unwatched: done, with the host's own times.
@@ -154,7 +243,9 @@ describe.skipIf(!executablePath)("mounted trackers", () => {
         await page.reload();
         await until(page, "f?.connected()");
         await until(page, "f.views()[0]?.state === 'done' && f.views()[0]?.endedAt !== null");
-        expect(await fixture(page, (f) => f.views().map((v) => [v.sessionId, v.state, v.cleared]))).toEqual([[sessionId, "done", false]]);
+        expect(
+          await fixture(page, (f) => f.views().map((v) => [v.sessionId, v.state, v.cleared])),
+        ).toEqual([[sessionId, "done", false]]);
 
         // Opened behind the session panel: selected, its answer replayed
         // with the host-proven turn, and still not seen. From 1280 Sessions
@@ -163,7 +254,9 @@ describe.skipIf(!executablePath)("mounted trackers", () => {
         else await fixture(page, (f) => f.setSessionPanel(true));
         await fixture(page, (f) => f.resume(f.views()[0]!.sessionId));
         await until(page, `f.lastTurnId() === f.views()[0]?.turnId`);
-        await page.getByText("Day 60: the wax held, and the crew rowed on.").waitFor({ state: "attached" });
+        await page
+          .getByText("Day 60: the wax held, and the crew rowed on.")
+          .waitFor({ state: "attached" });
         expect(await fixture(page, (f) => f.views()[0]!.cleared)).toBe(false);
 
         // Scrolled up, with the panel closed: still not seen.
@@ -182,10 +275,14 @@ describe.skipIf(!executablePath)("mounted trackers", () => {
         // The latest turn on screen: seen, by proof.
         if (run.options.hasTouch) await disc.tap();
         else await disc.click();
-        try { await until(page, "f.views()[0]?.cleared === true", 5000); }
-        catch (error) {
+        try {
+          await until(page, "f.views()[0]?.cleared === true", 5000);
+        } catch (error) {
           // What the observer saw, so a failure here says which condition held it.
-          console.error("tracker state", JSON.stringify(await page.evaluate("window.__trackers.debug()")));
+          console.error(
+            "tracker state",
+            JSON.stringify(await page.evaluate("window.__trackers.debug()")),
+          );
           throw error;
         }
         const seen = await fixture(page, (f) => Object.values(f.records())[0]!.seen);
@@ -209,14 +306,18 @@ describe.skipIf(!executablePath)("mounted trackers", () => {
     // happens; the reload's cold hydration announces nothing.
     test(`${run.name}: drawn in the strip or the pane, announced once, opened and cleared from there`, async () => {
       const context = await browser!.newContext(run.options);
-      await context.route("**/*", (route) => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+      await context.route("**/*", (route) =>
+        new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+      );
       await context.addInitScript((theme) => {
         document.documentElement.dataset.theme = theme;
         if (theme === "dark") document.documentElement.classList.add("dark");
       }, run.theme);
       const page = await context.newPage();
       const prompt = `Bind the crew to the mast (${run.name})`;
-      const strip = page.locator('[data-row-half="left"] [data-session-strip] [data-pill][role="button"]');
+      const strip = page.locator(
+        '[data-row-half="left"] [data-session-strip] [data-pill][role="button"]',
+      );
       const pane = page.locator('section[data-sessions-pane] [data-working-row] [role="button"]');
       const tracker = wide(run) ? pane : strip;
       try {
@@ -229,30 +330,47 @@ describe.skipIf(!executablePath)("mounted trackers", () => {
         await until(page, "f.activeSessionId() !== null && f.lastTurnId() !== null");
         const sessionId = (await fixture(page, (f) => f.activeSessionId()))!;
         const started = turnsStarted.filter((id) => id === sessionId).length;
-        await page.getByRole("button", { name: wide(run) ? "New conversation" : "New chat", exact: true }).click();
+        await page
+          .getByRole("button", { name: wide(run) ? "New conversation" : "New chat", exact: true })
+          .click();
         await until(page, "f.views().length === 1");
 
         // Drawn once, where the width puts it, named for the host's title.
         await tracker.first().waitFor();
         expect(await tracker.count(), "one tracker drawn").toBe(1);
         expect(await (wide(run) ? strip : pane).count(), "and not in the other place").toBe(0);
-        await page.waitForFunction((sel) => (document.querySelector(sel)?.getAttribute("aria-label") ?? "").startsWith("The voyage home, running"), wide(run) ? 'section[data-sessions-pane] [data-working-row] [role="button"]' : '[data-row-half="left"] [data-pill][role="button"]', { timeout: 15_000 });
+        await page.waitForFunction(
+          (sel) =>
+            (document.querySelector(sel)?.getAttribute("aria-label") ?? "").startsWith(
+              "The voyage home, running",
+            ),
+          wide(run)
+            ? 'section[data-sessions-pane] [data-working-row] [role="button"]'
+            : '[data-row-half="left"] [data-pill][role="button"]',
+          { timeout: 15_000 },
+        );
         if (wide(run)) {
           // Listed once: in Working, not again in its date group.
-          expect(await page.locator(`section[data-sessions-pane] [data-session="${sessionId}"]`).count()).toBe(1);
+          expect(
+            await page.locator(`section[data-sessions-pane] [data-session="${sessionId}"]`).count(),
+          ).toBe(1);
         }
 
         // Finishing unwatched is announced, once.
         await page.evaluate(() => {
           const live = document.querySelector("[data-working-live]")!;
           (window as unknown as { __spoken: string[] }).__spoken = [];
-          new MutationObserver(() => (window as unknown as { __spoken: string[] }).__spoken.push(live.textContent ?? "")).observe(live, { childList: true, subtree: true, characterData: true });
+          new MutationObserver(() =>
+            (window as unknown as { __spoken: string[] }).__spoken.push(live.textContent ?? ""),
+          ).observe(live, { childList: true, subtree: true, characterData: true });
         });
         await release(prompt);
         await until(page, "f.views()[0]?.state === 'done'");
         await until(page, "f.announced() === 'The voyage home is done.'");
         await page.waitForTimeout(300);
-        expect((await page.evaluate("window.__spoken")) as string[], "spoken once").toEqual(["The voyage home is done."]);
+        expect((await page.evaluate("window.__spoken")) as string[], "spoken once").toEqual([
+          "The voyage home is done.",
+        ]);
 
         // Cold hydration says nothing.
         await page.reload();
@@ -268,14 +386,22 @@ describe.skipIf(!executablePath)("mounted trackers", () => {
         if (run.options.hasTouch) await tracker.first().tap();
         else await tracker.first().click();
         await until(page, `f.activeSessionId() === ${JSON.stringify(sessionId)}`);
-        await page.getByText("Day 60: the wax held, and the crew rowed on.").waitFor({ state: "attached" });
+        await page
+          .getByText("Day 60: the wax held, and the crew rowed on.")
+          .waitFor({ state: "attached" });
         // The latest turn is on screen, so the observer clears it, by proof.
-        try { await until(page, "f.views()[0]?.cleared === true", 10_000); }
-        catch (error) {
-          console.error("tracker state", JSON.stringify(await page.evaluate("window.__trackers.debug()")));
+        try {
+          await until(page, "f.views()[0]?.cleared === true", 10_000);
+        } catch (error) {
+          console.error(
+            "tracker state",
+            JSON.stringify(await page.evaluate("window.__trackers.debug()")),
+          );
           throw error;
         }
-        expect(await fixture(page, (f) => Object.values(f.records())[0]!.seen)).toMatchObject({ basis: "proof" });
+        expect(await fixture(page, (f) => Object.values(f.records())[0]!.seen)).toMatchObject({
+          basis: "proof",
+        });
         const bottom = await page.evaluate(() => {
           const el = document.querySelector("[data-reading-column]")!.parentElement!;
           return el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -284,7 +410,9 @@ describe.skipIf(!executablePath)("mounted trackers", () => {
         // Focus: the composer from 480 up; nowhere on a phone, so no keyboard.
         // Focus moves once the replay has gone quiet.
         await page.waitForTimeout(300);
-        const focused = await page.evaluate(() => document.activeElement?.matches("textarea[data-composer]") ?? false);
+        const focused = await page.evaluate(
+          () => document.activeElement?.matches("textarea[data-composer]") ?? false,
+        );
         expect(focused, "focus").toBe((run.options.viewport?.width ?? 0) >= 480);
         expect(await tracker.count(), "the cleared tracker is no longer drawn").toBe(0);
         // Reattaching started no turn, and opening announced nothing.
@@ -300,7 +428,9 @@ describe.skipIf(!executablePath)("mounted trackers", () => {
 
   test("a failed read after cold recovery does not reannounce an old completion", async () => {
     const context = await browser!.newContext(runs[4]!.options);
-    await context.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await context.route("**/*", (route) =>
+      new URL(route.request().url()).origin === origin ? route.continue() : route.abort(),
+    );
     const page = await context.newPage();
     const prompt = "Read the voyage after the storm";
     try {
@@ -311,7 +441,7 @@ describe.skipIf(!executablePath)("mounted trackers", () => {
       await composer.locator("..").locator('[aria-label="Send"]').waitFor();
       await composer.press("Enter");
       await until(page, "f.activeSessionId() !== null && f.lastTurnId() !== null");
-      const sessionId = (await fixture(page, f => f.activeSessionId()))!;
+      const sessionId = (await fixture(page, (f) => f.activeSessionId()))!;
       await page.getByRole("button", { name: "New conversation", exact: true }).click();
       await until(page, "f.views().length === 1");
       await release(prompt);
@@ -320,33 +450,49 @@ describe.skipIf(!executablePath)("mounted trackers", () => {
       await page.reload();
       await until(page, "f?.connected()");
       await until(page, "f.views()[0]?.state === 'done' && f.views()[0]?.endedAt !== null");
-      expect(await fixture(page, f => f.announced()), "cold recovery is a baseline").toBe("");
+      expect(await fixture(page, (f) => f.announced()), "cold recovery is a baseline").toBe("");
 
       // Files covers Chat at this width while the Sessions pane stays usable.
       // The answer cannot be seen while two later reads fail and recover.
-      await fixture(page, f => f.setFilePanel(true));
-      let available = false, refused = 0;
-      await page.route(`${origin}/api/sessions/${sessionId}/recovery`, route => {
+      await fixture(page, (f) => f.setFilePanel(true));
+      let available = false,
+        refused = 0;
+      await page.route(`${origin}/api/sessions/${sessionId}/recovery`, (route) => {
         if (available) return route.continue();
         refused++;
-        return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Recovery read unavailable" }) });
+        return route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "Recovery read unavailable" }),
+        });
       });
-      await fixture(page, f => f.resume(f.views()[0]!.sessionId));
+      await fixture(page, (f) => f.resume(f.views()[0]!.sessionId));
       await until(page, "f.views()[0]?.state === 'cant_check' && f.views()[0]?.settled === true");
       expect(refused, "the later read actually failed").toBeGreaterThan(0);
-      expect(await fixture(page, f => f.views()[0]!.cleared), "covered Chat cannot clear its tracker").toBe(false);
-      expect(await fixture(page, f => f.announced())).toBe("");
+      expect(
+        await fixture(page, (f) => f.views()[0]!.cleared),
+        "covered Chat cannot clear its tracker",
+      ).toBe(false);
+      expect(await fixture(page, (f) => f.announced())).toBe("");
 
       available = true;
       await page.getByRole("button", { name: "New conversation", exact: true }).click();
       await until(page, "f.activeSessionId() === null");
-      await fixture(page, f => f.setFilePanel(true));
-      await fixture(page, f => f.resume(f.views()[0]!.sessionId));
+      await fixture(page, (f) => f.setFilePanel(true));
+      await fixture(page, (f) => f.resume(f.views()[0]!.sessionId));
       await until(page, "f.views()[0]?.state === 'done' && f.views()[0]?.endedAt !== null");
-      await page.getByText("Day 60: the wax held, and the crew rowed on.").waitFor({ state: "attached" });
+      await page
+        .getByText("Day 60: the wax held, and the crew rowed on.")
+        .waitFor({ state: "attached" });
       await page.waitForTimeout(300);
-      expect(await fixture(page, f => f.announced()), "RECOVERY_DOES_NOT_REANNOUNCE_OLD_COMPLETION").toBe("");
-      expect(turnsStarted.filter(id => id === sessionId), "recovery starts no work").toHaveLength(1);
+      expect(
+        await fixture(page, (f) => f.announced()),
+        "RECOVERY_DOES_NOT_REANNOUNCE_OLD_COMPLETION",
+      ).toBe("");
+      expect(
+        turnsStarted.filter((id) => id === sessionId),
+        "recovery starts no work",
+      ).toHaveLength(1);
     } finally {
       await context.close();
       gates.get(prompt)?.();

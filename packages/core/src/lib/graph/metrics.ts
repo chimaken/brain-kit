@@ -69,7 +69,7 @@ export function computeMetrics(graph: Graph): GraphMetrics {
   connectedComponents(graph).forEach((members, index) => {
     rawComponents.set(
       index,
-      members.map((key) => Number(key))
+      members.map((key) => Number(key)),
     );
   });
   const components = renumberByStableOrder(rawComponents);

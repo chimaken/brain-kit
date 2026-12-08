@@ -41,7 +41,7 @@ export function pruneTerminalRuns(maps: MirrorMaps): boolean {
 
 export function insertEvent(
   list: ActivitySpanEvent[] | undefined,
-  event: ActivitySpanEvent
+  event: ActivitySpanEvent,
 ): ActivitySpanEvent[] {
   const existing = list ?? [];
   if (existing.some((e) => e.eventIndex === event.eventIndex)) return existing;
@@ -57,8 +57,7 @@ export function runSpans(state: ActivityState, runId: string): ActivitySpan[] {
   const byId = state.spans[runId];
   if (!byId) return [];
   return Object.values(byId).sort(
-    (a, b) =>
-      (a.parentSpanId ? 1 : 0) - (b.parentSpanId ? 1 : 0) || a.startedAt - b.startedAt
+    (a, b) => (a.parentSpanId ? 1 : 0) - (b.parentSpanId ? 1 : 0) || a.startedAt - b.startedAt,
   );
 }
 
@@ -74,7 +73,7 @@ export function childSpans(state: ActivityState, parentSpanId: string): Activity
 /** Stable empty result for `eventsFor` — a fresh `[]` per call would defeat
  *  reference-equality checks in zustand selectors. */
 const EMPTY_EVENTS: ActivitySpanEvent[] = Object.freeze(
-  [] as ActivitySpanEvent[]
+  [] as ActivitySpanEvent[],
 ) as ActivitySpanEvent[];
 
 /** Ordered events of a span; the shared frozen empty array when none. */
@@ -104,10 +103,7 @@ export function payloadEventsFor(state: ActivityState, spanId: string): Activity
  * invents. Rendered as the span's narrative so an unknown type degrades to a
  * labelled block rather than to invisibility.
  */
-export function narrativeEventsFor(
-  state: ActivityState,
-  spanId: string
-): ActivitySpanEvent[] {
+export function narrativeEventsFor(state: ActivityState, spanId: string): ActivitySpanEvent[] {
   const events = state.events[spanId];
   if (!events) return EMPTY_EVENTS;
   const rest = events.filter((e) => !TOOL_PAYLOAD_TYPES.has(e.eventType));

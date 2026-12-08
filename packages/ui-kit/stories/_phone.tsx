@@ -94,12 +94,30 @@ export function PhoneFrame(p: PhoneFrameProps) {
       ) : null}
       {/* The screen. `min-height: 0` for the same reason `ScreenBody` has it:
        * without it the frame grows past its own height instead of clipping. */}
-      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          overflow: "hidden",
+        }}
+      >
         {p.children ?? null}
       </div>
       {p.showHome === true ? (
-        <div style={{ flex: "none", height: 24, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <span style={{ width: 120, height: 4, borderRadius: 99, background: "var(--bk-color-edge)" }} />
+        <div
+          style={{
+            flex: "none",
+            height: 24,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <span
+            style={{ width: 120, height: 4, borderRadius: 99, background: "var(--bk-color-edge)" }}
+          />
         </div>
       ) : null}
     </div>

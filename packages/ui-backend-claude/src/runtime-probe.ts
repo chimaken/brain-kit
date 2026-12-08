@@ -16,7 +16,10 @@
 import { existsSync } from "node:fs";
 import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
 import { loadedSdkIdentity } from "@schlessera/brain-ui-sdk/internal";
-import type { BackendRuntimeReport, BackendVersionRequirements } from "@schlessera/brain-ui-sdk/server";
+import type {
+  BackendRuntimeReport,
+  BackendVersionRequirements,
+} from "@schlessera/brain-ui-sdk/server";
 import {
   probeVersionCommand,
   type VersionProbeResult,
@@ -26,7 +29,11 @@ import {
 import { VERSION_PROBE_TIMEOUT_MS } from "@schlessera/brain-ui-sdk/internal";
 
 import { MEASURED_RUNTIME } from "./measured-runtime.js";
-import { assertClaudeSdk, assertClaudeRuntime, claudeRuntimeRequirements } from "./version-requirements.js";
+import {
+  assertClaudeSdk,
+  assertClaudeRuntime,
+  claudeRuntimeRequirements,
+} from "./version-requirements.js";
 
 /** Thrown when the binary a turn would spawn is missing or will not start. */
 export class ClaudeRuntimeUnavailableError extends Error {
@@ -67,7 +74,7 @@ export function isMeasuredRuntime(claudeCode: string | undefined, agentSdk: stri
 
 /** What the SDK would spawn for a turn with these options. */
 export function selectedSpawn(
-  options: Pick<Options, "pathToClaudeCodeExecutable" | "env" | "cwd">
+  options: Pick<Options, "pathToClaudeCodeExecutable" | "env" | "cwd">,
 ): SelectedSpawn {
   try {
     query({
@@ -87,11 +94,11 @@ export function selectedSpawn(
   } catch (error) {
     if (error instanceof Captured) return error.spawn;
     throw new ClaudeRuntimeUnavailableError(
-      `Claude Code cannot be started: ${error instanceof Error ? error.message : String(error)}`
+      `Claude Code cannot be started: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   throw new ClaudeRuntimeUnavailableError(
-    "Claude Code cannot be probed: the Agent SDK built a query without asking to spawn one"
+    "Claude Code cannot be probed: the Agent SDK built a query without asking to spawn one",
   );
 }
 
@@ -101,8 +108,14 @@ export function selectedSpawn(
  * among its arguments; everything up to and including the script is kept.
  * Found by the path, not by the first dash — a script path may start with one.
  */
-export function versionArgv(spawn: { command: string; args: string[] }, claudeCodePath?: string): string[] {
-  const script = claudeCodePath !== undefined && spawn.command !== claudeCodePath ? spawn.args.indexOf(claudeCodePath) : -1;
+export function versionArgv(
+  spawn: { command: string; args: string[] },
+  claudeCodePath?: string,
+): string[] {
+  const script =
+    claudeCodePath !== undefined && spawn.command !== claudeCodePath
+      ? spawn.args.indexOf(claudeCodePath)
+      : -1;
   const prefix = script === -1 ? [] : spawn.args.slice(0, script + 1);
   return [spawn.command, ...prefix, "--version"];
 }
@@ -124,7 +137,9 @@ export interface ClaudeRuntimeProbeOptions {
  * Probe the binary a turn would spawn. Throws `ClaudeRuntimeUnavailableError`
  * when it is missing or will not report a version; returns what it found.
  */
-export async function probeClaudeRuntime(options: ClaudeRuntimeProbeOptions): Promise<BackendRuntimeReport & { runtime: NonNullable<BackendRuntimeReport["runtime"]> }> {
+export async function probeClaudeRuntime(
+  options: ClaudeRuntimeProbeOptions,
+): Promise<BackendRuntimeReport & { runtime: NonNullable<BackendRuntimeReport["runtime"]> }> {
   const phase = options.phase ?? "startup probe";
   const sdk = assertClaudeSdk(options.versionRequirements, phase);
   const requirements = claudeRuntimeRequirements(options.versionRequirements, phase);
@@ -134,19 +149,30 @@ export async function probeClaudeRuntime(options: ClaudeRuntimeProbeOptions): Pr
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     if (requirements.length) {
-      try { assertClaudeRuntime(null, requirements, phase, reason); } catch (failure) {
-        throw new ClaudeRuntimeUnavailableError(failure instanceof Error ? failure.message : String(failure));
+      try {
+        assertClaudeRuntime(null, requirements, phase, reason);
+      } catch (failure) {
+        throw new ClaudeRuntimeUnavailableError(
+          failure instanceof Error ? failure.message : String(failure),
+        );
       }
     }
-    throw new ClaudeRuntimeUnavailableError(`@schlessera/brain-backend-claude runtime (claude-code) during ${phase}; required valid Claude Code version; detected unknown. ${reason}. Install/select an executable that answers --version successfully.`);
+    throw new ClaudeRuntimeUnavailableError(
+      `@schlessera/brain-backend-claude runtime (claude-code) during ${phase}; required valid Claude Code version; detected unknown. ${reason}. Install/select an executable that answers --version successfully.`,
+    );
   }
-  try { assertClaudeRuntime(report.runtime.version, requirements, phase); } catch (error) {
+  try {
+    assertClaudeRuntime(report.runtime.version, requirements, phase);
+  } catch (error) {
     throw new ClaudeRuntimeUnavailableError(error instanceof Error ? error.message : String(error));
   }
   return report;
 }
 
-async function runProbe(options: ClaudeRuntimeProbeOptions, agentSdk: string): Promise<BackendRuntimeReport & { runtime: NonNullable<BackendRuntimeReport["runtime"]> }> {
+async function runProbe(
+  options: ClaudeRuntimeProbeOptions,
+  agentSdk: string,
+): Promise<BackendRuntimeReport & { runtime: NonNullable<BackendRuntimeReport["runtime"]> }> {
   const spawn = selectedSpawn({
     ...(options.claudeCodePath ? { pathToClaudeCodeExecutable: options.claudeCodePath } : {}),
     env: options.env,
@@ -157,40 +183,50 @@ async function runProbe(options: ClaudeRuntimeProbeOptions, agentSdk: string): P
   // A missing working directory fails the spawn with the same ENOENT a
   // missing binary does; say which it is.
   if (!existsSync(cwd)) {
-    throw new ClaudeRuntimeUnavailableError(`Claude Code cannot be probed: the brain path ${cwd} does not exist`);
+    throw new ClaudeRuntimeUnavailableError(
+      `Claude Code cannot be probed: the brain path ${cwd} does not exist`,
+    );
   }
   let result: VersionProbeResult;
   try {
     // `--version` needs nothing of the brain. Run outside it, so no Bun
     // configuration the brain holds (a `bunfig.toml` preload, an `.env`)
     // loads into this host process (#1648).
-    result = await probeVersionCommand(argv, { cwd: "/", env: spawn.env, exec: options.exec, ...(options.signal ? { signal: options.signal } : {}) });
+    result = await probeVersionCommand(argv, {
+      cwd: "/",
+      env: spawn.env,
+      exec: options.exec,
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
   } catch (error) {
     throw new ClaudeRuntimeUnavailableError(
-      `Claude Code at ${spawn.command} cannot be started: ${error instanceof Error ? error.message : String(error)}`
+      `Claude Code at ${spawn.command} cannot be started: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
   if (result.timedOut) {
     throw new ClaudeRuntimeUnavailableError(
-      `Claude Code at ${spawn.command} did not answer --version within ${VERSION_PROBE_TIMEOUT_MS / 1000} s${result.cleanupWarnings.length ? `; ${result.cleanupWarnings.join("; ")}` : ""}`
+      `Claude Code at ${spawn.command} did not answer --version within ${VERSION_PROBE_TIMEOUT_MS / 1000} s${result.cleanupWarnings.length ? `; ${result.cleanupWarnings.join("; ")}` : ""}`,
     );
   }
   for (const warning of result.cleanupWarnings) {
-    if (options.log) options.log("warn", warning); else console.error(warning);
+    if (options.log) options.log("warn", warning);
+    else console.error(warning);
   }
   const stdout = result.stdout.replace(/\r?\n$/, "");
   if (result.exitCode !== 0) {
     const stderr = result.stderr.trim();
     throw new ClaudeRuntimeUnavailableError(
-      `Claude Code at ${spawn.command} exited ${result.exitCode} on --version: ${stderr || stdout || "(no output)"}`
+      `Claude Code at ${spawn.command} exited ${result.exitCode} on --version: ${stderr || stdout || "(no output)"}`,
     );
   }
   // Claude Code names itself; an interpreter answering for a script it could
   // not load prints a version too, and must not pass for Claude's.
-  const version = stdout.match(/^v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?) \(Claude Code\)$/)?.[1];
+  const version = stdout.match(
+    /^v?([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?) \(Claude Code\)$/,
+  )?.[1];
   if (!version) {
     throw new ClaudeRuntimeUnavailableError(
-      `${spawn.command} did not report a Claude Code version: ${stdout || "(no output)"}`
+      `${spawn.command} did not report a Claude Code version: ${stdout || "(no output)"}`,
     );
   }
   return {

@@ -59,7 +59,7 @@ function differences(): Map<string, string> {
       const [from, to] = entry.split(":");
       table.set(
         String.fromCodePoint(parseInt(from, 16)),
-        String.fromCodePoint(...to.split(" ").map((h) => parseInt(h, 16)))
+        String.fromCodePoint(...to.split(" ").map((h) => parseInt(h, 16))),
       );
     }
   }

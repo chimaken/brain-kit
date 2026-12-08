@@ -49,7 +49,14 @@ import type { Tone } from "../types.js";
  * below, so the target is the whole row (D34) and two targets never overlap.
  */
 
-export type TrackerAction = "opened" | "closed" | "reopened" | "merged" | "labeled" | "commented" | "reviewed";
+export type TrackerAction =
+  | "opened"
+  | "closed"
+  | "reopened"
+  | "merged"
+  | "labeled"
+  | "commented"
+  | "reviewed";
 
 export interface TrackerEvent {
   /** The item's address. Host, repository, number and type are derived from it. */
@@ -96,7 +103,8 @@ const TRACKER_COLLAPSED_VISIBLE = 5;
 const TRACKER_QUALIFIER_MAX = 16;
 
 /** GitHub owners are alphanumerics and single hyphens; repositories add `.` and `_`. */
-const GITHUB_ITEM = /^\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100})\/(issues|pull)\/([1-9][0-9]{0,9})(?:[/?#]|$)/;
+const GITHUB_ITEM =
+  /^\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))\/([A-Za-z0-9._-]{1,100})\/(issues|pull)\/([1-9][0-9]{0,9})(?:[/?#]|$)/;
 
 /**
  * Reads an item's address. A refused one is the policy's refusal; an accepted
@@ -110,14 +118,30 @@ export function trackerItem(url: string): TrackerItem | LinkRefusal {
   if (verdict.host !== "github.com") return item;
   const match = GITHUB_ITEM.exec(verdict.path);
   if (!match) return item;
-  const [, owner, name, kind, number] = match as unknown as [string, string, string, string, string];
+  const [, owner, name, kind, number] = match as unknown as [
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
   if (name === "." || name === "..") return item;
-  return { ...item, github: { repo: `${owner}/${name}`, number: Number(number), type: kind === "pull" ? "pull" : "issue" } };
+  return {
+    ...item,
+    github: {
+      repo: `${owner}/${name}`,
+      number: Number(number),
+      type: kind === "pull" ? "pull" : "issue",
+    },
+  };
 }
 
 /** `closed`, `Not_Planned`, `CHANGES_REQUESTED` → the words a reader would say. */
 function words(qualifier: string | undefined): string {
-  return (qualifier ?? "").trim().toLowerCase().replace(/[\s_-]+/g, " ");
+  return (qualifier ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_-]+/g, " ");
 }
 
 /** The tone an action draws in, from the approved table on #1001. */
@@ -143,12 +167,19 @@ export function trackerTone(action: TrackerAction, qualifier?: string): Tone {
 /** The qualifier as drawn: whole up to 16 characters, then cut with an ellipsis. */
 export function shortQualifier(qualifier: string): string {
   const chars = Array.from(qualifier.trim());
-  return chars.length > TRACKER_QUALIFIER_MAX ? `${chars.slice(0, TRACKER_QUALIFIER_MAX).join("")}…` : chars.join("");
+  return chars.length > TRACKER_QUALIFIER_MAX
+    ? `${chars.slice(0, TRACKER_QUALIFIER_MAX).join("")}…`
+    : chars.join("");
 }
 
 /** The pill's accessible name, built only from what the kit derived plus the action. */
-function trackerPillName(item: TrackerItem, event: Pick<TrackerEvent, "action" | "qualifier">): string {
-  const what = event.qualifier?.trim() ? `${event.action}, ${event.qualifier.trim()}` : event.action;
+function trackerPillName(
+  item: TrackerItem,
+  event: Pick<TrackerEvent, "action" | "qualifier">,
+): string {
+  const what = event.qualifier?.trim()
+    ? `${event.action}, ${event.qualifier.trim()}`
+    : event.action;
   if (!item.github) return `Open ${item.host}, ${what}`;
   const kind = item.github.type === "pull" ? "pull request" : "issue";
   return `Open ${kind} ${item.github.repo} ${item.github.number} on ${item.host}, ${what}`;
@@ -186,7 +217,11 @@ export function trackerRuns(events: readonly TrackerEvent[]): TrackerRun[] {
       last.rows.push(row);
       return;
     }
-    runs.push({ header: { host: item.host, ...(item.github ? { repo: item.github.repo } : {}) }, key, rows: [row] });
+    runs.push({
+      header: { host: item.host, ...(item.github ? { repo: item.github.repo } : {}) },
+      key,
+      rows: [row],
+    });
   });
   return runs;
 }
@@ -197,7 +232,15 @@ function Breakable({ text, after }: { text: string; after: string }) {
   return (
     <>
       {parts.map((part, i) => (
-        <span key={i} style={{ display: "inline-block", maxWidth: "100%", overflowWrap: "anywhere", verticalAlign: "top" }}>
+        <span
+          key={i}
+          style={{
+            display: "inline-block",
+            maxWidth: "100%",
+            overflowWrap: "anywhere",
+            verticalAlign: "top",
+          }}
+        >
           {i < parts.length - 1 ? `${part}${after}` : part}
         </span>
       ))}
@@ -205,7 +248,11 @@ function Breakable({ text, after }: { text: string; after: string }) {
   );
 }
 
-const mono11: CSSProperties = { font: `600 11px/1.35 ${font.mono}`, whiteSpace: "nowrap", flex: "none" };
+const mono11: CSSProperties = {
+  font: `600 11px/1.35 ${font.mono}`,
+  whiteSpace: "nowrap",
+  flex: "none",
+};
 
 const pillBox: CSSProperties = {
   boxSizing: "border-box",
@@ -243,8 +290,17 @@ const titleStyle: CSSProperties = {
  * the pill grows instead of truncating: the title wraps and the destination
  * drops to a line of its own rather than past the page edge.
  */
-const staticPill: CSSProperties = { height: "auto", minHeight: 36, flexWrap: "wrap", padding: "7px 10px" };
-const staticTitle: CSSProperties = { whiteSpace: "normal", overflowWrap: "anywhere", textOverflow: "clip" };
+const staticPill: CSSProperties = {
+  height: "auto",
+  minHeight: 36,
+  flexWrap: "wrap",
+  padding: "7px 10px",
+};
+const staticTitle: CSSProperties = {
+  whiteSpace: "normal",
+  overflowWrap: "anywhere",
+  textOverflow: "clip",
+};
 
 /** `.bk-sr-only`, inline: a shared document carries the print tokens and not
  * the kit stylesheet, and this text must not print there. */
@@ -291,7 +347,16 @@ function Pill({ row, item, isStatic }: { row: TrackerRow; item: TrackerItem; isS
           } as CSSProperties),
         }}
       >
-        <span aria-hidden="true" style={{ flex: "none", width: 6, height: 6, borderRadius: "50%", background: accent[tone].mark }} />
+        <span
+          aria-hidden="true"
+          style={{
+            flex: "none",
+            width: 6,
+            height: 6,
+            borderRadius: "50%",
+            background: accent[tone].mark,
+          }}
+        />
         {/* The qualifier shrinks only once the title is down to nothing: the
             title's basis is 0, so it gives way first, and the qualifier's
             ellipsis is the last resort that keeps `↗` inside the pill when a
@@ -299,11 +364,25 @@ function Pill({ row, item, isStatic }: { row: TrackerRow; item: TrackerItem; isS
         {/* The qualifier's zero minimum track keeps its full text out of
             min-content sizing in an auto-minimum flex parent. Its max-content
             limit still reserves the whole qualifier before the title grows. */}
-        <span data-tracker-action="" style={{ ...mono11, flex: "0 1 auto", minWidth: 0, display: "grid", gridTemplateColumns: qualifier ? "max-content minmax(0, max-content)" : "max-content", gap: "1ch", color: accent[tone].ink }}>
+        <span
+          data-tracker-action=""
+          style={{
+            ...mono11,
+            flex: "0 1 auto",
+            minWidth: 0,
+            display: "grid",
+            gridTemplateColumns: qualifier ? "max-content minmax(0, max-content)" : "max-content",
+            gap: "1ch",
+            color: accent[tone].ink,
+          }}
+        >
           <span style={{ flex: "none" }}>{event.action}</span>
           {qualifier ? " " : null}
           {qualifier ? (
-            <span data-tracker-qualifier="" style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+            <span
+              data-tracker-qualifier=""
+              style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}
+            >
               {shortQualifier(qualifier)}
             </span>
           ) : null}
@@ -313,10 +392,17 @@ function Pill({ row, item, isStatic }: { row: TrackerRow; item: TrackerItem; isS
             {item.github.type === "pull" ? `PR ${item.github.number}` : `#${item.github.number}`}
           </span>
         ) : null}
-        <span data-tracker-title="" style={isStatic ? { ...titleStyle, ...staticTitle } : titleStyle}>
+        <span
+          data-tracker-title=""
+          style={isStatic ? { ...titleStyle, ...staticTitle } : titleStyle}
+        >
           {event.title}
         </span>
-        <span aria-hidden="true" data-tracker-open="" style={{ flex: "none", font: `500 12px/1 ${font.body}`, color: color.inkMute }}>
+        <span
+          aria-hidden="true"
+          data-tracker-open=""
+          style={{ flex: "none", font: `500 12px/1 ${font.body}`, color: color.inkMute }}
+        >
           ↗
         </span>
         <span id={descId} hidden>
@@ -329,7 +415,10 @@ function Pill({ row, item, isStatic }: { row: TrackerRow; item: TrackerItem; isS
 
 function WithheldPill({ row, isStatic }: { row: TrackerRow; isStatic: boolean }) {
   return (
-    <li data-tracker-withheld="" style={{ position: "relative", listStyle: "none", padding: "4px 0", margin: 0, minWidth: 0 }}>
+    <li
+      data-tracker-withheld=""
+      style={{ position: "relative", listStyle: "none", padding: "4px 0", margin: 0, minWidth: 0 }}
+    >
       <div
         aria-hidden="true"
         style={{
@@ -343,24 +432,41 @@ function WithheldPill({ row, isStatic }: { row: TrackerRow; isStatic: boolean })
         <span data-tracker-action="" style={{ ...mono11, color: accent.neutral.ink }}>
           ⊘ withheld
         </span>
-        <span data-tracker-title="" style={isStatic ? { ...titleStyle, ...staticTitle } : titleStyle}>
+        <span
+          data-tracker-title=""
+          style={isStatic ? { ...titleStyle, ...staticTitle } : titleStyle}
+        >
           {row.event.title}
         </span>
       </div>
-      <span data-tracker-sr="" style={srOnly}>{`Withheld link, address refused. Title by the brain: ${row.event.title}`}</span>
+      <span
+        data-tracker-sr=""
+        style={srOnly}
+      >{`Withheld link, address refused. Title by the brain: ${row.event.title}`}</span>
     </li>
   );
 }
 
-function RunList({ rows, labelledBy, isStatic }: { rows: TrackerRow[]; labelledBy?: string; isStatic: boolean }) {
+function RunList({
+  rows,
+  labelledBy,
+  isStatic,
+}: {
+  rows: TrackerRow[];
+  labelledBy?: string;
+  isStatic: boolean;
+}) {
   return (
-    <ul aria-labelledby={labelledBy} style={{ margin: 0, padding: 0, display: "flex", flexDirection: "column", minWidth: 0 }}>
+    <ul
+      aria-labelledby={labelledBy}
+      style={{ margin: 0, padding: 0, display: "flex", flexDirection: "column", minWidth: 0 }}
+    >
       {rows.map((row) =>
         row.item.ok ? (
           <Pill key={row.index} row={row} item={row.item} isStatic={isStatic} />
         ) : (
           <WithheldPill key={row.index} row={row} isStatic={isStatic} />
-        )
+        ),
       )}
     </ul>
   );
@@ -371,7 +477,12 @@ function RunHeader({ header, id }: { header: NonNullable<TrackerRun["header"]>; 
     <h4
       id={id}
       data-tracker-run=""
-      style={{ margin: "6px 0 2px", font: `600 11px/1.4 ${font.mono}`, color: color.ink, whiteSpace: "normal" }}
+      style={{
+        margin: "6px 0 2px",
+        font: `600 11px/1.4 ${font.mono}`,
+        color: color.ink,
+        whiteSpace: "normal",
+      }}
     >
       <span data-tracker-host="">
         <Breakable text={header.host} after="." />
@@ -431,7 +542,7 @@ export function TrackerPillList(p: TrackerPillListProps) {
         <div key={n} style={{ minWidth: 0 }}>
           {header}
           <RunList rows={head} labelledBy={labelledBy} isStatic={isStatic} />
-        </div>
+        </div>,
       );
     }
     if (tail.length > 0) {
@@ -439,7 +550,7 @@ export function TrackerPillList(p: TrackerPillListProps) {
         <div key={n} style={{ minWidth: 0 }}>
           {head.length > 0 ? null : header}
           <RunList rows={tail} labelledBy={labelledBy} isStatic={isStatic} />
-        </div>
+        </div>,
       );
     }
   });
@@ -458,7 +569,13 @@ export function TrackerPillList(p: TrackerPillListProps) {
     <section
       aria-label={`Tracker changes, ${total}`}
       data-tracker-list=""
-      style={{ boxSizing: "border-box", width: "100%", minWidth: 0, display: "flex", flexDirection: "column" }}
+      style={{
+        boxSizing: "border-box",
+        width: "100%",
+        minWidth: 0,
+        display: "flex",
+        flexDirection: "column",
+      }}
     >
       <div
         style={{

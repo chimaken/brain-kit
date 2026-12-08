@@ -14,14 +14,24 @@ import { overflowing } from "../_stage.js";
  * the owners' own labels.
  */
 
-const PACK = { name: "Pack Git objects", description: "Pack local objects and refs; history and reflogs remain." };
-const SCRATCH = { name: "Prune eligible scratch", description: "Apply existing age/size policy; retained answer pins remain." };
+const PACK = {
+  name: "Pack Git objects",
+  description: "Pack local objects and refs; history and reflogs remain.",
+};
+const SCRATCH = {
+  name: "Prune eligible scratch",
+  description: "Apply existing age/size policy; retained answer pins remain.",
+};
 const STAGING = {
   name: "Settled share staging cleanup",
-  description: "Clean only owner-approved settled staging; live work and recovery remain protected.",
+  description:
+    "Clean only owner-approved settled staging; live work and recovery remain protected.",
 };
 
-const HEADROOM_OK = { required: { bytes: 2_100_000_000, text: "2.1 GB" }, available: { bytes: 5_900_000_000, text: "5.9 GB" } };
+const HEADROOM_OK = {
+  required: { bytes: 2_100_000_000, text: "2.1 GB" },
+  available: { bytes: 5_900_000_000, text: "5.9 GB" },
+};
 const HEADROOM_SHORT = {
   required: { bytes: 2_100_000_000, text: "2.1 GB" },
   available: { bytes: 1_700_000_000, text: "1.7 GB" },
@@ -80,20 +90,35 @@ async function laidOut(canvasElement: HTMLElement) {
     const wide = row.getBoundingClientRect().width >= 720;
     if (wide) {
       await expect(result.left, "the result block is its own column").toBeGreaterThan(name.left);
-      await expect(chip.left, "the chip sits right of the result").toBeGreaterThanOrEqual(result.right);
+      await expect(chip.left, "the chip sits right of the result").toBeGreaterThanOrEqual(
+        result.right,
+      );
       const desc = row.querySelector<HTMLElement>(".bk-tool-desc")!.getBoundingClientRect();
-      await expect(desc.top - name.bottom, "the description sits right under the name").toBeLessThan(10);
+      await expect(
+        desc.top - name.bottom,
+        "the description sits right under the name",
+      ).toBeLessThan(10);
     } else {
       await expect(Math.abs(chip.top - name.top), "the chip sits beside the name").toBeLessThan(8);
-      await expect(result.left, "stacked: the result starts at the row's edge").toBeCloseTo(grid.left, 0);
+      await expect(result.left, "stacked: the result starts at the row's edge").toBeCloseTo(
+        grid.left,
+        0,
+      );
     }
     if (!action) continue;
     const button = action.getBoundingClientRect();
     if (wide) {
-      await expect(button.left, "desktop: the button is right of the chip").toBeGreaterThanOrEqual(chip.right);
-      await expect(button.top, "desktop: the button is on the first line").toBeLessThan(result.bottom);
+      await expect(button.left, "desktop: the button is right of the chip").toBeGreaterThanOrEqual(
+        chip.right,
+      );
+      await expect(button.top, "desktop: the button is on the first line").toBeLessThan(
+        result.bottom,
+      );
     } else {
-      await expect(button.top, "stacked: the button comes after the evidence").toBeGreaterThanOrEqual(result.bottom);
+      await expect(
+        button.top,
+        "stacked: the button comes after the evidence",
+      ).toBeGreaterThanOrEqual(result.bottom);
       await expect(button.width, "stacked: the button is full width").toBeCloseTo(grid.width, 0);
     }
   }
@@ -104,7 +129,9 @@ async function quietWithChip(canvasElement: HTMLElement, name: RegExp) {
   const canvas = within(canvasElement);
   const button = canvas.getByRole("button", { name });
   await expect(getComputedStyle(button).backgroundColor, "quiet: no fill").toBe("rgba(0, 0, 0, 0)");
-  await expect(button.className, "the target reaches 44px through the hit-area utility").toContain("bk-hit");
+  await expect(button.className, "the target reaches 44px through the hit-area utility").toContain(
+    "bk-hit",
+  );
   await expect(canvas.getByText("maintain"), "the effect chip").toBeVisible();
   return button;
 }
@@ -114,7 +141,13 @@ const meta = preview.meta({
   component: ToolRow,
   decorators: [frame],
   parameters: { layout: "padded", toolWidth: PHONE },
-  args: { ...PACK, state: "never", onRun: fn(), onCancel: fn(), headroom: HEADROOM_OK } satisfies ToolRowProps,
+  args: {
+    ...PACK,
+    state: "never",
+    onRun: fn(),
+    onCancel: fn(),
+    headroom: HEADROOM_OK,
+  } satisfies ToolRowProps,
 });
 
 /** No receipt yet. Run is the first action and headroom is drawn from the
@@ -175,15 +208,22 @@ export const Running = meta.story({
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Running")).toBeVisible();
     await expect(canvas.getByText("· since 03:09", { exact: false })).toBeVisible();
-    await expect(canvasElement.querySelector("[data-tool-working]")?.textContent, "Working… only, with no count").toBe("Working…");
+    await expect(
+      canvasElement.querySelector("[data-tool-working]")?.textContent,
+      "Working… only, with no count",
+    ).toBe("Working…");
     await expect(canvas.queryByRole("meter"), "the stripe takes the meter's slot").toBeNull();
-    await expect(canvasElement.querySelector(".bk-tool-stripe")?.getAttribute("aria-hidden")).toBe("true");
+    await expect(canvasElement.querySelector(".bk-tool-stripe")?.getAttribute("aria-hidden")).toBe(
+      "true",
+    );
     const cancel = await quietWithChip(canvasElement, /^Cancel Pack Git objects$/);
     await userEvent.click(cancel);
     await expect(args.onCancel).toHaveBeenCalledTimes(1);
     const busy = canvas.getByRole("button", { name: "Cancelling Pack Git objects" });
     await expect(busy).toHaveAttribute("aria-disabled", "true");
-    await expect(canvas.getByText("Cancelling…", { selector: "[data-tool-state] span" })).toBeVisible();
+    await expect(
+      canvas.getByText("Cancelling…", { selector: "[data-tool-state] span" }),
+    ).toBeVisible();
     busy.click();
     await expect(args.onCancel, "a busy Cancel is inert").toHaveBeenCalledTimes(1);
   },
@@ -196,7 +236,9 @@ export const Cancelling = meta.story({
   play: async ({ canvasElement }) => {
     await laidOut(canvasElement);
     const canvas = within(canvasElement);
-    await expect(canvas.getByRole("button", { name: "Cancelling Pack Git objects" })).toHaveAttribute("aria-disabled", "true");
+    await expect(
+      canvas.getByRole("button", { name: "Cancelling Pack Git objects" }),
+    ).toHaveAttribute("aria-disabled", "true");
   },
 });
 export const CancellingDesktop = Cancelling.extend({ parameters: desktop });
@@ -218,13 +260,20 @@ export const CancelledDesktop = Cancelled.extend({ parameters: desktop });
  * headroom…" paragraph is gone. Try again stays enabled; the server decides.
  */
 export const RefusedNoSpace = meta.story({
-  args: { state: "refused", at: "12 Jul 03:10", reason: "Not enough available space to pack", headroom: HEADROOM_SHORT },
+  args: {
+    state: "refused",
+    at: "12 Jul 03:10",
+    reason: "Not enough available space to pack",
+    headroom: HEADROOM_SHORT,
+  },
   play: async ({ canvasElement }) => {
     await laidOut(canvasElement);
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Refused")).toBeVisible();
     await expect(canvas.getByText("Not enough available space to pack")).toBeVisible();
-    await expect(canvasElement.textContent, "no shared headroom paragraph").not.toMatch(/Needs headroom/);
+    await expect(canvasElement.textContent, "no shared headroom paragraph").not.toMatch(
+      /Needs headroom/,
+    );
     const retry = await quietWithChip(canvasElement, /^Try again Pack Git objects$/);
     await expect(retry).not.toHaveAttribute("aria-disabled");
   },
@@ -247,11 +296,20 @@ export const DoneMeasuredDesktop = DoneMeasured.extend({ parameters: desktop });
 
 /** A run can leave less available than before; the sign is the caller's. */
 export const DoneMeasuredLess = meta.story({
-  args: { ...SCRATCH, headroom: undefined, state: "complete", at: "12 Jul 03:10", change: { delta: "−0.2 GB" } },
+  args: {
+    ...SCRATCH,
+    headroom: undefined,
+    state: "complete",
+    at: "12 Jul 03:10",
+    change: { delta: "−0.2 GB" },
+  },
   play: async ({ canvasElement }) => {
     await laidOut(canvasElement);
     await expect(within(canvasElement).getByText("Available −0.2 GB · unattributed")).toBeVisible();
-    await expect(within(canvasElement).queryByText(/Headroom/), "a tool that frees space has no headroom line").toBeNull();
+    await expect(
+      within(canvasElement).queryByText(/Headroom/),
+      "a tool that frees space has no headroom line",
+    ).toBeNull();
   },
 });
 export const DoneMeasuredLessDesktop = DoneMeasuredLess.extend({ parameters: desktop });
@@ -259,29 +317,49 @@ export const DoneMeasuredLessDesktop = DoneMeasuredLess.extend({ parameters: des
 /** No before observation: the not-measured state with its reason, never
  * `unknown → unknown`. */
 export const DoneNotMeasured = meta.story({
-  args: { state: "complete", at: "12 Jul 03:10", change: { notMeasured: "before measurement missing" } },
+  args: {
+    state: "complete",
+    at: "12 Jul 03:10",
+    change: { notMeasured: "before measurement missing" },
+  },
   play: async ({ canvasElement }) => {
     await laidOut(canvasElement);
-    await expect(within(canvasElement).getByText("Change not measured · before measurement missing")).toBeVisible();
+    await expect(
+      within(canvasElement).getByText("Change not measured · before measurement missing"),
+    ).toBeVisible();
     await expect(canvasElement.textContent).not.toMatch(/unknown|→/);
   },
 });
 export const DoneNotMeasuredDesktop = DoneNotMeasured.extend({ parameters: desktop });
 
-const REASONS = ["before measurement missing", "after measurement missing", "volume changed", "measurement incomplete"] as const;
+const REASONS = [
+  "before measurement missing",
+  "after measurement missing",
+  "volume changed",
+  "measurement incomplete",
+] as const;
 
 /** Each not-measured reason the design names, one row apiece. */
 export const NotMeasuredReasons = meta.story({
   render: (args) => (
     <ToolList>
       {REASONS.map((reason) => (
-        <ToolRow key={reason} {...args} state="complete" at="12 Jul 03:10" change={{ notMeasured: reason }} />
+        <ToolRow
+          key={reason}
+          {...args}
+          state="complete"
+          at="12 Jul 03:10"
+          change={{ notMeasured: reason }}
+        />
       ))}
     </ToolList>
   ),
   play: async ({ canvasElement }) => {
     await laidOut(canvasElement);
-    for (const reason of REASONS) await expect(within(canvasElement).getByText(`Change not measured · ${reason}`)).toBeVisible();
+    for (const reason of REASONS)
+      await expect(
+        within(canvasElement).getByText(`Change not measured · ${reason}`),
+      ).toBeVisible();
     await expect(canvasElement.textContent).not.toMatch(/unknown|→/);
   },
 });
@@ -314,7 +392,9 @@ export const UnknownOutcome = meta.story({
     await laidOut(canvasElement);
     const canvas = within(canvasElement);
     await expect(canvas.getByText("Outcome unknown")).toBeVisible();
-    await expect(canvas.getByText("Couldn't confirm the result · the host restarted during the run")).toBeVisible();
+    await expect(
+      canvas.getByText("Couldn't confirm the result · the host restarted during the run"),
+    ).toBeVisible();
   },
 });
 export const UnknownOutcomeDesktop = UnknownOutcome.extend({ parameters: desktop });
@@ -351,7 +431,10 @@ export const HeadroomOk = meta.story({
     const mark = meter.querySelector("[data-tool-meter-mark]")!.getBoundingClientRect();
     await expect(fill.width, "the fill is the whole track").toBeCloseTo(track.width, 0);
     await expect(mark.width).toBe(2);
-    await expect((mark.left + 1 - track.left) / track.width, "the marker sits at 2.1 of 5.9").toBeCloseTo(2.1 / 5.9, 2);
+    await expect(
+      (mark.left + 1 - track.left) / track.width,
+      "the marker sits at 2.1 of 5.9",
+    ).toBeCloseTo(2.1 / 5.9, 2);
     await expect(meter.querySelector("[data-tool-meter-short]")).toBeNull();
   },
 });
@@ -362,13 +445,23 @@ export const HeadroomOkDesktop = HeadroomOk.extend({ parameters: desktop });
  * marker. `▲ Short by …` is words, and Run stays enabled (ruling).
  */
 export const HeadroomShort = meta.story({
-  args: { state: "complete", at: "12 Jul 03:10", change: { notMeasured: "volume changed" }, headroom: HEADROOM_SHORT },
+  args: {
+    state: "complete",
+    at: "12 Jul 03:10",
+    change: { notMeasured: "volume changed" },
+    headroom: HEADROOM_SHORT,
+  },
   play: async ({ canvasElement }) => {
     await laidOut(canvasElement);
     const canvas = within(canvasElement);
     const meter = canvas.getByRole("meter", { name: "Headroom for Pack Git objects" });
-    await expect(meter).toHaveAttribute("aria-valuetext", "Short by 0.4 GB, needs 2.1 GB, 1.7 GB available");
-    await expect(canvas.getByText("▲ Short by 0.4 GB · needs 2.1 GB · 1.7 GB available")).toBeVisible();
+    await expect(meter).toHaveAttribute(
+      "aria-valuetext",
+      "Short by 0.4 GB, needs 2.1 GB, 1.7 GB available",
+    );
+    await expect(
+      canvas.getByText("▲ Short by 0.4 GB · needs 2.1 GB · 1.7 GB available"),
+    ).toBeVisible();
     const track = meter.getBoundingClientRect();
     const fill = meter.querySelector("[data-tool-meter-fill]")!.getBoundingClientRect();
     const hatch = meter.querySelector("[data-tool-meter-short]")!.getBoundingClientRect();
@@ -376,8 +469,10 @@ export const HeadroomShort = meta.story({
     await expect(hatch.left, "the hatch starts where the fill ends").toBeCloseTo(fill.right, 0);
     await expect(hatch.right, "and runs to the marker at the end").toBeCloseTo(track.right, 0);
     // Too small for the visual baseline's tolerance to see, so it is read here.
-    await expect(getComputedStyle(meter.querySelector("[data-tool-meter-short]")!).backgroundImage, "short is hatched")
-      .toMatch(/^repeating-linear-gradient\(/);
+    await expect(
+      getComputedStyle(meter.querySelector("[data-tool-meter-short]")!).backgroundImage,
+      "short is hatched",
+    ).toMatch(/^repeating-linear-gradient\(/);
     const run = await quietWithChip(canvasElement, /^Run Pack Git objects$/);
     await expect(run, "short headroom never disables Run").not.toHaveAttribute("aria-disabled");
   },
@@ -395,7 +490,9 @@ export const HeadroomWithoutEstimate = meta.story({
     await expect(canvasElement.querySelector(".bk-tool-meter-fill")).toBeNull();
   },
 });
-export const HeadroomWithoutEstimateDesktop = HeadroomWithoutEstimate.extend({ parameters: desktop });
+export const HeadroomWithoutEstimateDesktop = HeadroomWithoutEstimate.extend({
+  parameters: desktop,
+});
 
 /** An estimate but no comparable observation of the volume. */
 export const HeadroomWithoutObservation = meta.story({
@@ -407,17 +504,25 @@ export const HeadroomWithoutObservation = meta.story({
     await expect(canvas.queryByRole("meter")).toBeNull();
   },
 });
-export const HeadroomWithoutObservationDesktop = HeadroomWithoutObservation.extend({ parameters: desktop });
+export const HeadroomWithoutObservationDesktop = HeadroomWithoutObservation.extend({
+  parameters: desktop,
+});
 
 /** A per-operation note from the owner replaces the missing-evidence text. */
 export const HeadroomNote = meta.story({
   args: {
     ...STAGING,
-    headroom: { required: null, available: null, note: "Cleanup receipts need writable capacity; recovery is never discarded to make room." },
+    headroom: {
+      required: null,
+      available: null,
+      note: "Cleanup receipts need writable capacity; recovery is never discarded to make room.",
+    },
   },
   play: async ({ canvasElement }) => {
     await laidOut(canvasElement);
-    await expect(within(canvasElement).getByText(/^Cleanup receipts need writable capacity/)).toBeVisible();
+    await expect(
+      within(canvasElement).getByText(/^Cleanup receipts need writable capacity/),
+    ).toBeVisible();
   },
 });
 export const HeadroomNoteDesktop = HeadroomNote.extend({ parameters: desktop });
@@ -429,9 +534,26 @@ export const HeadroomNoteDesktop = HeadroomNote.extend({ parameters: desktop });
 export const ListOfThree = meta.story({
   args: {},
   render: () => (
-    <ToolList onFindLargeFiles={fn()} announcement="Pack Git objects done. Available up 1.8 gigabytes, unattributed.">
-      <ToolRow {...PACK} state="complete" at="12 Jul 03:10" change={{ delta: "+1.8 GB" }} headroom={HEADROOM_OK} onRun={fn()} />
-      <ToolRow {...SCRATCH} state="partial" at="12 Jul 02:40" counts={{ removed: 41, failed: 3, deferred: 2 }} change={{ notMeasured: "after measurement missing" }} onRun={fn()} />
+    <ToolList
+      onFindLargeFiles={fn()}
+      announcement="Pack Git objects done. Available up 1.8 gigabytes, unattributed."
+    >
+      <ToolRow
+        {...PACK}
+        state="complete"
+        at="12 Jul 03:10"
+        change={{ delta: "+1.8 GB" }}
+        headroom={HEADROOM_OK}
+        onRun={fn()}
+      />
+      <ToolRow
+        {...SCRATCH}
+        state="partial"
+        at="12 Jul 02:40"
+        counts={{ removed: 41, failed: 3, deferred: 2 }}
+        change={{ notMeasured: "after measurement missing" }}
+        onRun={fn()}
+      />
       <ToolRow {...STAGING} state="never" onRun={fn()} />
     </ToolList>
   ),
@@ -440,14 +562,21 @@ export const ListOfThree = meta.story({
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("heading", { name: "Free up space" })).toBeVisible();
     await expect(canvas.getAllByRole("listitem")).toHaveLength(3);
-    await expect(canvasElement.querySelectorAll("[data-tool-footnote]"), "one footnote for the section").toHaveLength(1);
+    await expect(
+      canvasElement.querySelectorAll("[data-tool-footnote]"),
+      "one footnote for the section",
+    ).toHaveLength(1);
     await expect(canvasElement.textContent).not.toMatch(/Needs headroom/);
     await expect(canvas.getByRole("button", { name: "Find large files" })).toBeVisible();
     const live = canvasElement.querySelector("[data-tool-live]")!;
     await expect(live).toHaveAttribute("aria-live", "polite");
-    await expect(live.textContent).toBe("Pack Git objects done. Available up 1.8 gigabytes, unattributed.");
+    await expect(live.textContent).toBe(
+      "Pack Git objects done. Available up 1.8 gigabytes, unattributed.",
+    );
     const rows = canvas.getAllByRole("listitem");
-    await expect(getComputedStyle(rows[1]!).borderTopStyle, "rows are divided by a rule").toBe("solid");
+    await expect(getComputedStyle(rows[1]!).borderTopStyle, "rows are divided by a rule").toBe(
+      "solid",
+    );
   },
 });
 export const ListOfThreeDesktop = ListOfThree.extend({ parameters: desktop });
@@ -457,14 +586,47 @@ const EVERY_STATE: ToolRowProps[] = [
   { ...PACK, state: "waiting", at: "12 Jul 03:08" },
   { ...PACK, state: "running", at: "03:09" },
   { ...PACK, state: "running", at: "03:09", cancelling: true },
-  { ...PACK, state: "complete", at: "12 Jul 03:10", change: { delta: "+1.8 GB" }, headroom: HEADROOM_OK },
-  { ...PACK, state: "complete", at: "12 Jul 03:10", change: { notMeasured: "volume changed" }, headroom: HEADROOM_SHORT },
+  {
+    ...PACK,
+    state: "complete",
+    at: "12 Jul 03:10",
+    change: { delta: "+1.8 GB" },
+    headroom: HEADROOM_OK,
+  },
+  {
+    ...PACK,
+    state: "complete",
+    at: "12 Jul 03:10",
+    change: { notMeasured: "volume changed" },
+    headroom: HEADROOM_SHORT,
+  },
   { ...SCRATCH, state: "complete", at: "12 Jul 03:10", change: { delta: "−0.2 GB" } },
-  { ...SCRATCH, state: "partial", at: "12 Jul 03:10", counts: { removed: 41, failed: 3, deferred: 2 } },
-  { ...PACK, state: "refused", at: "12 Jul 03:10", reason: "Not enough available space to pack", headroom: { required: null, available: HEADROOM_OK.available } },
-  { ...PACK, state: "cancelled", at: "12 Jul 03:10", headroom: { required: HEADROOM_OK.required, available: null } },
+  {
+    ...SCRATCH,
+    state: "partial",
+    at: "12 Jul 03:10",
+    counts: { removed: 41, failed: 3, deferred: 2 },
+  },
+  {
+    ...PACK,
+    state: "refused",
+    at: "12 Jul 03:10",
+    reason: "Not enough available space to pack",
+    headroom: { required: null, available: HEADROOM_OK.available },
+  },
+  {
+    ...PACK,
+    state: "cancelled",
+    at: "12 Jul 03:10",
+    headroom: { required: HEADROOM_OK.required, available: null },
+  },
   { ...PACK, state: "unknown", at: "12 Jul 03:10", reason: "the host restarted during the run" },
-  { ...STAGING, state: "never", available: false, unavailableReason: "no inbox owner on this host" },
+  {
+    ...STAGING,
+    state: "never",
+    available: false,
+    unavailableReason: "no inbox owner on this host",
+  },
 ];
 
 const EVERY_STATE_LINES = [
@@ -497,7 +659,9 @@ export const EveryState = meta.story({
   render: everyState,
   play: async ({ canvasElement }) => {
     await laidOut(canvasElement);
-    const states = [...canvasElement.querySelectorAll("[data-tool-state]")].map((el) => el.textContent);
+    const states = [...canvasElement.querySelectorAll("[data-tool-state]")].map(
+      (el) => el.textContent,
+    );
     await expect(states).toEqual(EVERY_STATE_LINES);
   },
 });
@@ -511,10 +675,18 @@ export const Greyscale = meta.story({
   render: () => <div style={{ filter: "grayscale(1)" }}>{everyState()}</div>,
   play: async ({ canvasElement }) => {
     await laidOut(canvasElement);
-    const states = [...canvasElement.querySelectorAll("[data-tool-state]")].map((el) => el.textContent);
+    const states = [...canvasElement.querySelectorAll("[data-tool-state]")].map(
+      (el) => el.textContent,
+    );
     await expect(states).toEqual(EVERY_STATE_LINES);
-    await expect(canvasElement.querySelector("[data-tool-meter-short]"), "short is a hatch, not only a hue").not.toBeNull();
-    await expect(canvasElement.querySelector("[data-tool-meter-mark]"), "the estimate is a marker").not.toBeNull();
+    await expect(
+      canvasElement.querySelector("[data-tool-meter-short]"),
+      "short is a hatch, not only a hue",
+    ).not.toBeNull();
+    await expect(
+      canvasElement.querySelector("[data-tool-meter-mark]"),
+      "the estimate is a marker",
+    ).not.toBeNull();
   },
 });
 export const GreyscaleDesktop = Greyscale.extend({ parameters: desktop });
@@ -524,13 +696,20 @@ export const GreyscaleDesktop = Greyscale.extend({ parameters: desktop });
  * Everything wraps; nothing scrolls sideways and the button stays reachable.
  */
 export const Zoom200 = meta.story({
-  args: { state: "refused", at: "12 Jul 03:10", reason: "Not enough available space to pack", headroom: HEADROOM_SHORT },
+  args: {
+    state: "refused",
+    at: "12 Jul 03:10",
+    reason: "Not enough available space to pack",
+    headroom: HEADROOM_SHORT,
+  },
   parameters: { toolZoom: 2 },
   play: async ({ canvasElement }) => {
     const box = frameOf(canvasElement);
     await expect(getComputedStyle(box).zoom).toBe("2");
     await laidOut(canvasElement);
     await expect(box.scrollWidth, "no horizontal scroll").toBeLessThanOrEqual(box.clientWidth);
-    await expect(within(canvasElement).getByRole("button", { name: "Try again Pack Git objects" })).toBeVisible();
+    await expect(
+      within(canvasElement).getByRole("button", { name: "Try again Pack Git objects" }),
+    ).toBeVisible();
   },
 });

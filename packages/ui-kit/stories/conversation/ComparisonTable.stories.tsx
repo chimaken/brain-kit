@@ -34,7 +34,10 @@ export const ThreeColumns = Default.extend({
     ],
     rows: [
       { label: "Days", cells: ["17", "17", "120+"] },
-      { label: "Water", cells: [{ v: "one skin", tone: "red" }, { v: "one skin", tone: "red" }, "ample"] },
+      {
+        label: "Water",
+        cells: [{ v: "one skin", tone: "red" }, { v: "one skin", tone: "red" }, "ample"],
+      },
       { label: "Ship", cells: ["raft", "raft, then theirs", "—"] },
     ],
     footnote: "Only one of these ends with you in the hall before the stores run out.",
@@ -47,7 +50,10 @@ export const ThreeColumns = Default.extend({
  */
 export const MissingValues = Default.extend({
   args: {
-    columns: [{ label: "Scylla", tone: "amber" }, { label: "Charybdis", tone: "red" }],
+    columns: [
+      { label: "Scylla", tone: "amber" },
+      { label: "Charybdis", tone: "red" },
+    ],
     rows: [
       { label: "Used before", cells: ["", ""] },
       { label: "Escapable", cells: ["no", "no"] },

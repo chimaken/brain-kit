@@ -56,7 +56,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const RESULT_KIND = "brain-browser-determinism-passes";
 /** A burner outlives its parent by one slice at most, and never this long. */
-const BURNER_LIFETIME_MS = 2 * 60 * 60_000, BURNER_SLICE_MS = 200;
+const BURNER_LIFETIME_MS = 2 * 60 * 60_000,
+  BURNER_SLICE_MS = 200;
 const PINNED = "BRAIN_BROWSER_DETERMINISM_PINNED";
 
 /** A busy loop that exits by itself once its parent is gone or its lifetime ends.
@@ -72,46 +73,84 @@ export function burnerSource(parent, lifetimeMs = BURNER_LIFETIME_MS) {
  * @param {number} [lifetimeMs]
  * @returns {{pids: number[], stop(): void}} */
 export function startBurners(count, lifetimeMs = BURNER_LIFETIME_MS) {
-  if (!Number.isSafeInteger(count) || count < 0 || count > 1024) throw new Error("Burners must be a non-negative integer");
+  if (!Number.isSafeInteger(count) || count < 0 || count > 1024)
+    throw new Error("Burners must be a non-negative integer");
   /** @type {import("node:child_process").ChildProcess[]} */
   const children = [];
   const stop = () => {
     for (const child of children.splice(0)) {
       // An exited child's PID may already belong to another process.
       if (child.exitCode !== null || child.signalCode !== null) continue;
-      try { process.kill(/** @type {number} */ (child.pid), "SIGKILL"); } catch (error) { if (error?.code !== "ESRCH") throw error; }
+      try {
+        process.kill(/** @type {number} */ (child.pid), "SIGKILL");
+      } catch (error) {
+        if (error?.code !== "ESRCH") throw error;
+      }
     }
   };
   try {
     for (let index = 0; index < count; index++) {
-      const child = spawn(process.execPath, ["-e", burnerSource(process.pid, lifetimeMs)], { stdio: "ignore" });
+      const child = spawn(process.execPath, ["-e", burnerSource(process.pid, lifetimeMs)], {
+        stdio: "ignore",
+      });
       if (!Number.isSafeInteger(child.pid)) throw new Error("A CPU burner did not start");
       child.on("error", () => {});
       children.push(child);
     }
-  } catch (error) { stop(); throw error; }
-  return { pids: children.map(child => /** @type {number} */ (child.pid)), stop };
+  } catch (error) {
+    stop();
+    throw error;
+  }
+  return { pids: children.map((child) => /** @type {number} */ (child.pid)), stop };
 }
 
-const PROJECT = /^[A-Za-z0-9][A-Za-z0-9-]*$/, PATH = /^[A-Za-z0-9_@.-]+(?:\/[A-Za-z0-9_@.-]+)*$/;
+const PROJECT = /^[A-Za-z0-9][A-Za-z0-9-]*$/,
+  PATH = /^[A-Za-z0-9_@.-]+(?:\/[A-Za-z0-9_@.-]+)*$/;
 /** @type {(value: unknown) => value is string} */
-const repositoryPath = value => typeof value === "string" && PATH.test(value) && !value.split("/").some(part => part === ".." || part === ".");
+const repositoryPath = (value) =>
+  typeof value === "string" &&
+  PATH.test(value) &&
+  !value.split("/").some((part) => part === ".." || part === ".");
 
 /** The host's plan for this container, validated: nothing here is trusted because a script wrote it.
  * @param {any} value
  * @returns {PassPlan} */
 export function readPassPlan(value) {
-  if (!value || typeof value !== "object" || value.kind !== RESULT_KIND || value.version !== 1) throw new Error("Not a browser repetition plan");
+  if (!value || typeof value !== "object" || value.kind !== RESULT_KIND || value.version !== 1)
+    throw new Error("Not a browser repetition plan");
   const { root, pairs, repetitions, burners, cpuList, result, deadlineFactor } = value;
-  if (!repositoryPath(root) || !repositoryPath(result) || !result.startsWith("tmp/")) throw new Error("The plan's configuration root and result path must be repository paths");
-  if (!Array.isArray(pairs) || !pairs.length || pairs.some(pair => !pair || !PROJECT.test(pair.project ?? "") || !repositoryPath(pair.file))) throw new Error("The plan must name at least one project/file pair");
-  const keys = pairs.map(pair => `${pair.project}::${pair.file}`);
+  if (!repositoryPath(root) || !repositoryPath(result) || !result.startsWith("tmp/"))
+    throw new Error("The plan's configuration root and result path must be repository paths");
+  if (
+    !Array.isArray(pairs) ||
+    !pairs.length ||
+    pairs.some((pair) => !pair || !PROJECT.test(pair.project ?? "") || !repositoryPath(pair.file))
+  )
+    throw new Error("The plan must name at least one project/file pair");
+  const keys = pairs.map((pair) => `${pair.project}::${pair.file}`);
   if (new Set(keys).size !== keys.length) throw new Error("A project/file pair was selected twice");
-  if (!Number.isSafeInteger(repetitions) || repetitions < 2 || repetitions > 100) throw new Error("Repetitions must be an integer of at least two: one run proves nothing about the next");
-  if (burners !== null && (!Number.isSafeInteger(burners) || burners < 0 || burners > 1024)) throw new Error("Burners must be null (one per CPU) or a non-negative integer");
-  if (cpuList !== null && (typeof cpuList !== "string" || !/^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/.test(cpuList))) throw new Error("The CPU list must look like 0-3 or 0,2,4");
-  if (!Number.isSafeInteger(deadlineFactor) || deadlineFactor < 1 || deadlineFactor > 100) throw new Error("The deadline factor must be a whole number from 1 to 100");
-  return { root, result, deadlineFactor, pairs: pairs.map(pair => ({ project: pair.project, file: pair.file })), repetitions, burners, cpuList };
+  if (!Number.isSafeInteger(repetitions) || repetitions < 2 || repetitions > 100)
+    throw new Error(
+      "Repetitions must be an integer of at least two: one run proves nothing about the next",
+    );
+  if (burners !== null && (!Number.isSafeInteger(burners) || burners < 0 || burners > 1024))
+    throw new Error("Burners must be null (one per CPU) or a non-negative integer");
+  if (
+    cpuList !== null &&
+    (typeof cpuList !== "string" || !/^\d+(?:-\d+)?(?:,\d+(?:-\d+)?)*$/.test(cpuList))
+  )
+    throw new Error("The CPU list must look like 0-3 or 0,2,4");
+  if (!Number.isSafeInteger(deadlineFactor) || deadlineFactor < 1 || deadlineFactor > 100)
+    throw new Error("The deadline factor must be a whole number from 1 to 100");
+  return {
+    root,
+    result,
+    deadlineFactor,
+    pairs: pairs.map((pair) => ({ project: pair.project, file: pair.file })),
+    repetitions,
+    burners,
+    cpuList,
+  };
 }
 
 /** Collects the modules Vitest reports as ended, so a repetition is judged on what ran in it and never on an earlier result.
@@ -119,21 +158,41 @@ export function readPassPlan(value) {
 export function passCollector() {
   /** @type {EndedModule[]} */
   let ended = [];
-  return { reporter: { onTestModuleEnd(module) { ended.push(module); } }, take() { const modules = ended; ended = []; return modules; } };
+  return {
+    reporter: {
+      onTestModuleEnd(module) {
+        ended.push(module);
+      },
+    },
+    take() {
+      const modules = ended;
+      ended = [];
+      return modules;
+    },
+  };
 }
 
 /** @type {(name: unknown) => string} */
-const projectName = name => String(name).replace(/ \((?:chromium|webkit|firefox)\)$/, "");
+const projectName = (name) => String(name).replace(/ \((?:chromium|webkit|firefox)\)$/, "");
 /** @type {(value: unknown) => string} */
-const brief = value => String(value ?? "").replace(/\x1b\[[0-9;]*m/g, "").replace(/\s+/g, " ").trim().slice(0, 300);
+const brief = (value) =>
+  String(value ?? "")
+    .replace(/\x1b\[[0-9;]*m/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 300);
 
 /**
  * @param {EndedModule} module
  * @returns {{test: string | null, detail: string}}
  */
 function moduleFailure(module) {
-  for (const test of module.children.allTests("failed")) return { test: test.fullName, detail: brief(test.result().errors?.[0]?.message) };
-  return { test: null, detail: brief(module.errors()[0]?.message) || "the file failed outside a test" };
+  for (const test of module.children.allTests("failed"))
+    return { test: test.fullName, detail: brief(test.result().errors?.[0]?.message) };
+  return {
+    test: null,
+    detail: brief(module.errors()[0]?.message) || "the file failed outside a test",
+  };
 }
 
 /**
@@ -148,40 +207,93 @@ function moduleFailure(module) {
  * @param {{vitest: PassRunner, collector: PassCollector, pairs: readonly PassPair[], repetitions: number, repo?: string, log?: (line: string) => void, now?: () => number}} options
  * @returns {Promise<PassOutcome>}
  */
-export async function runPasses({ vitest, collector, pairs, repetitions, repo = REPO, log = console.log, now = () => performance.now() }) {
+export async function runPasses({
+  vitest,
+  collector,
+  pairs,
+  repetitions,
+  repo = REPO,
+  log = console.log,
+  now = () => performance.now(),
+}) {
   /** @type {(pair: PassPair) => string} */
-  const key = pair => `${pair.project}::${pair.file}`;
+  const key = (pair) => `${pair.project}::${pair.file}`;
   /** @type {(project: {name: string}, moduleId: string) => string} */
-  const identify = (project, moduleId) => `${projectName(project.name)}::${relative(repo, moduleId).replaceAll("\\", "/")}`;
-  const listed = new Map((await vitest.globTestSpecifications()).map(specification => [identify(specification.project, specification.moduleId), specification]));
-  const unlisted = pairs.filter(pair => !listed.has(key(pair)));
+  const identify = (project, moduleId) =>
+    `${projectName(project.name)}::${relative(repo, moduleId).replaceAll("\\", "/")}`;
+  const listed = new Map(
+    (await vitest.globTestSpecifications()).map((specification) => [
+      identify(specification.project, specification.moduleId),
+      specification,
+    ]),
+  );
+  const unlisted = pairs.filter((pair) => !listed.has(key(pair)));
   if (unlisted.length) {
-    return { passes: [], failure: { ...unlisted[0], repetition: null, test: null, reason: "Vitest's own listing has no such project/file pair, so nothing would run" }, alsoFailed: unlisted.slice(1) };
+    return {
+      passes: [],
+      failure: {
+        ...unlisted[0],
+        repetition: null,
+        test: null,
+        reason: "Vitest's own listing has no such project/file pair, so nothing would run",
+      },
+      alsoFailed: unlisted.slice(1),
+    };
   }
-  const projects = [...new Set(pairs.map(pair => pair.project))].map(project => pairs.filter(pair => pair.project === project));
+  const projects = [...new Set(pairs.map((pair) => pair.project))].map((project) =>
+    pairs.filter((pair) => pair.project === project),
+  );
   /** @type {PassOutcome["passes"]} */
   const passes = [];
   for (let repetition = 1; repetition <= repetitions; repetition++) {
-    const started = now(), failed = /** @type {Omit<PassFailure, "repetition">[]} */ ([]);
+    const started = now(),
+      failed = /** @type {Omit<PassFailure, "repetition">[]} */ ([]);
     for (const group of projects) {
       collector.take();
-      const { unhandledErrors } = await vitest.runTestSpecifications(group.map(pair => listed.get(key(pair))), true);
+      const { unhandledErrors } = await vitest.runTestSpecifications(
+        group.map((pair) => listed.get(key(pair))),
+        true,
+      );
       const ended = collector.take();
       for (const pair of group) {
-        const modules = ended.filter(module => identify(module.project, module.moduleId) === key(pair));
-        if (modules.length !== 1) failed.push({ ...pair, test: null, reason: `Vitest reported ${modules.length} results for this pair in the repetition; a repetition counts only when each pair is reported once` });
-        else if (!modules[0].ok()) { const { test, detail } = moduleFailure(modules[0]); failed.push({ ...pair, test, reason: test ? `a test case failed: ${detail}` : detail }); }
+        const modules = ended.filter(
+          (module) => identify(module.project, module.moduleId) === key(pair),
+        );
+        if (modules.length !== 1)
+          failed.push({
+            ...pair,
+            test: null,
+            reason: `Vitest reported ${modules.length} results for this pair in the repetition; a repetition counts only when each pair is reported once`,
+          });
+        else if (!modules[0].ok()) {
+          const { test, detail } = moduleFailure(modules[0]);
+          failed.push({ ...pair, test, reason: test ? `a test case failed: ${detail}` : detail });
+        }
       }
-      if (!failed.length && unhandledErrors.length) failed.push({ project: null, file: null, test: null, reason: `${unhandledErrors.length} unhandled error(s) outside a test: ${brief(/** @type {{message?: string} | undefined} */ (unhandledErrors[0])?.message ?? unhandledErrors[0])}` });
+      if (!failed.length && unhandledErrors.length)
+        failed.push({
+          project: null,
+          file: null,
+          test: null,
+          reason: `${unhandledErrors.length} unhandled error(s) outside a test: ${brief(/** @type {{message?: string} | undefined} */ (unhandledErrors[0])?.message ?? unhandledErrors[0])}`,
+        });
       // The first failing project ends the repetition: what it leaves behind must not decide the next project's result.
       if (failed.length) break;
     }
     const elapsedSeconds = (now() - started) / 1000;
     passes.push({ repetition, elapsedSeconds, ok: !failed.length });
-    log(`Repetition ${repetition} of ${repetitions}: ${failed.length ? "FAILED" : "passed"} in ${elapsedSeconds.toFixed(1)} s (${pairs.length} project/file pair(s) in ${projects.length} project(s), one project at a time).`);
+    log(
+      `Repetition ${repetition} of ${repetitions}: ${failed.length ? "FAILED" : "passed"} in ${elapsedSeconds.toFixed(1)} s (${pairs.length} project/file pair(s) in ${projects.length} project(s), one project at a time).`,
+    );
     if (failed.length) {
       const [first, ...rest] = failed;
-      return { passes, failure: { ...first, repetition }, alsoFailed: /** @type {PassPair[]} */ (rest.map(({ project, file }) => ({ project, file }))) };
+      return {
+        passes,
+        failure: { ...first, repetition },
+        alsoFailed: /** @type {PassPair[]} */ (
+          rest.map(({ project, file }) => ({ project, file }))
+        ),
+      };
     }
   }
   return { passes, failure: null, alsoFailed: [] };
@@ -202,17 +314,26 @@ export function scaleVitestDeadlines(vitest, factor, log = () => {}) {
     project.config.testTimeout *= factor;
     project.config.hookTimeout *= factor;
     project.config.env = { ...project.config.env, BRAIN_TEST_DEADLINE_FACTOR: String(factor) };
-    log(`Deadline factor ${factor}: ${project.name}; testTimeout=${project.config.testTimeout} ms, hookTimeout=${project.config.hookTimeout} ms; BRAIN_TEST_DEADLINE_FACTOR=${factor}.`);
+    log(
+      `Deadline factor ${factor}: ${project.name}; testTimeout=${project.config.testTimeout} ms, hookTimeout=${project.config.hookTimeout} ms; BRAIN_TEST_DEADLINE_FACTOR=${factor}.`,
+    );
   }
 }
 
 /** @param {string[]} argv */
 async function main(argv) {
-  if (argv.length !== 1) throw new Error("usage: node scripts/browser-determinism-inside.mjs <plan.json under the repository>");
+  if (argv.length !== 1)
+    throw new Error(
+      "usage: node scripts/browser-determinism-inside.mjs <plan.json under the repository>",
+    );
   const plan = readPassPlan(JSON.parse(readFileSync(resolve(REPO, argv[0]), "utf8")));
   // A shared host confines the browser, Vitest and the burners to the same CPUs, so the load matches a runner of that size.
   if (plan.cpuList && process.env[PINNED] !== plan.cpuList) {
-    const pinned = spawnSync("taskset", ["-c", plan.cpuList, process.execPath, ...process.argv.slice(1)], { stdio: "inherit", env: { ...process.env, [PINNED]: plan.cpuList } });
+    const pinned = spawnSync(
+      "taskset",
+      ["-c", plan.cpuList, process.execPath, ...process.argv.slice(1)],
+      { stdio: "inherit", env: { ...process.env, [PINNED]: plan.cpuList } },
+    );
     if (pinned.error) throw pinned.error;
     process.exit(pinned.status ?? 1);
   }
@@ -220,42 +341,100 @@ async function main(argv) {
   process.env.VITEST ??= "true";
   process.chdir(resolve(REPO, plan.root));
   /** @type {(line: string) => void} */
-  const log = line => console.log(`[browser-determinism] ${line}`);
-  const cpus = availableParallelism(), started = performance.now();
-  let /** @type {{pids: number[], stop(): void} | undefined} */ burners, /** @type {any} */ vitest, exiting = false;
+  const log = (line) => console.log(`[browser-determinism] ${line}`);
+  const cpus = availableParallelism(),
+    started = performance.now();
+  let /** @type {{pids: number[], stop(): void} | undefined} */ burners,
+    /** @type {any} */ vitest,
+    exiting = false;
   const stopBurners = () => burners?.stop();
   process.on("exit", stopBurners);
-  for (const [signal, code] of /** @type {[NodeJS.Signals, number][]} */ ([["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]])) process.on(signal, () => { stopBurners(); if (!exiting) { exiting = true; process.exit(code); } });
+  for (const [signal, code] of /** @type {[NodeJS.Signals, number][]} */ ([
+    ["SIGINT", 130],
+    ["SIGTERM", 143],
+    ["SIGHUP", 129],
+  ]))
+    process.on(signal, () => {
+      stopBurners();
+      if (!exiting) {
+        exiting = true;
+        process.exit(code);
+      }
+    });
   let outcome;
   try {
     // Started first: Vitest, Vite and the browser launch under the same load as every pass.
     burners = startBurners(plan.burners ?? cpus);
-    log(`${burners.pids.length} CPU burner(s) on ${cpus} CPU(s)${burners.pids.length ? ` (PIDs ${burners.pids.join(", ")})` : ""}; ${plan.pairs.length} project/file pair(s), ${plan.repetitions} repetition(s) each.`);
-    const { createVitest } = await import(pathToFileURL(resolve(REPO, "node_modules/vitest/dist/node.js")).href);
+    log(
+      `${burners.pids.length} CPU burner(s) on ${cpus} CPU(s)${burners.pids.length ? ` (PIDs ${burners.pids.join(", ")})` : ""}; ${plan.pairs.length} project/file pair(s), ${plan.repetitions} repetition(s) each.`,
+    );
+    const { createVitest } = await import(
+      pathToFileURL(resolve(REPO, "node_modules/vitest/dist/node.js")).href
+    );
     const collector = passCollector();
-    vitest = await createVitest("test", { watch: false, project: [...new Set(plan.pairs.map(pair => pair.project))],
-      browser: { fileParallelism: false }, reporters: ["default", collector.reporter] });
+    vitest = await createVitest("test", {
+      watch: false,
+      project: [...new Set(plan.pairs.map((pair) => pair.project))],
+      browser: { fileParallelism: false },
+      reporters: ["default", collector.reporter],
+    });
     scaleVitestDeadlines(vitest, plan.deadlineFactor, log);
     await vitest.standalone();
-    outcome = await runPasses({ vitest, collector, pairs: plan.pairs, repetitions: plan.repetitions, log });
+    outcome = await runPasses({
+      vitest,
+      collector,
+      pairs: plan.pairs,
+      repetitions: plan.repetitions,
+      log,
+    });
   } catch (error) {
     console.error(error);
-    outcome = { passes: [], failure: { project: null, file: null, repetition: null, test: null, reason: `the runner stopped before a repetition completed: ${brief(error?.message ?? error)}` }, alsoFailed: [] };
+    outcome = {
+      passes: [],
+      failure: {
+        project: null,
+        file: null,
+        repetition: null,
+        test: null,
+        reason: `the runner stopped before a repetition completed: ${brief(error?.message ?? error)}`,
+      },
+      alsoFailed: [],
+    };
   } finally {
     const load = { burners: burners?.pids.length ?? 0, cpus };
     stopBurners();
-    const result = { kind: RESULT_KIND, version: 1, pairs: plan.pairs, repetitions: plan.repetitions, load, elapsedSeconds: (performance.now() - started) / 1000, ...outcome };
+    const result = {
+      kind: RESULT_KIND,
+      version: 1,
+      pairs: plan.pairs,
+      repetitions: plan.repetitions,
+      load,
+      elapsedSeconds: (performance.now() - started) / 1000,
+      ...outcome,
+    };
     mkdirSync(dirname(resolve(REPO, plan.result)), { recursive: true });
     writeFileSync(resolve(REPO, plan.result), JSON.stringify(result, null, 2) + "\n");
   }
   const { failure } = outcome;
-  if (failure) log(`FAILED: ${failure.file ?? "unknown spec"} in project ${failure.project ?? "unknown"}, repetition ${failure.repetition ?? "unknown"} of ${plan.repetitions}${failure.test ? `: ${JSON.stringify(failure.test)}` : ""} (${failure.reason}).`);
-  else log(`Passed: ${plan.pairs.length} project/file pair(s), ${plan.repetitions} repetition(s) each.`);
+  if (failure)
+    log(
+      `FAILED: ${failure.file ?? "unknown spec"} in project ${failure.project ?? "unknown"}, repetition ${failure.repetition ?? "unknown"} of ${plan.repetitions}${failure.test ? `: ${JSON.stringify(failure.test)}` : ""} (${failure.reason}).`,
+    );
+  else
+    log(
+      `Passed: ${plan.pairs.length} project/file pair(s), ${plan.repetitions} repetition(s) each.`,
+    );
   // A browser that will not close must not turn a judged result into a hung job.
-  await Promise.race([vitest?.close().catch(() => {}), new Promise(done => setTimeout(done, 15_000).unref())]);
+  await Promise.race([
+    vitest?.close().catch(() => {}),
+    new Promise((done) => setTimeout(done, 15_000).unref()),
+  ]);
   process.exit(failure ? 1 : 0);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main(process.argv.slice(2)).catch(error => { console.error(error instanceof Error ? error.message : String(error)); process.exit(1); });
+  main(process.argv.slice(2)).catch((error) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  });
 }

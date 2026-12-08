@@ -9,6 +9,9 @@ import { commands } from "vitest/browser";
  * failure detail (#3657). Release every hold first, then stop (#3665).
  */
 export async function stopHygieneFixture(id: string): Promise<void> {
-  try { await commands.hygieneServer({ op: "set", id, patch: { releaseAll: true } }); }
-  finally { await commands.hygieneServer({ op: "stop", id }); }
+  try {
+    await commands.hygieneServer({ op: "set", id, patch: { releaseAll: true } });
+  } finally {
+    await commands.hygieneServer({ op: "stop", id });
+  }
 }

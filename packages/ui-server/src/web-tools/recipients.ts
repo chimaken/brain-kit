@@ -19,8 +19,16 @@
 
 /** Curated provider id (`WEB_SEARCH_PROVIDERS`) to provider-policy recipient. */
 const PROVIDER_RECIPIENTS: Readonly<Record<string, string>> = Object.freeze({
-  exa: "exa", duckduckgo: "duckduckgo", brave: "brave", jina: "jina", perplexity: "perplexity", tavily: "tavily",
-  openai: "openai", gemini: "google", firecrawl: "firecrawl", kagi: "kagi",
+  exa: "exa",
+  duckduckgo: "duckduckgo",
+  brave: "brave",
+  jina: "jina",
+  perplexity: "perplexity",
+  tavily: "tavily",
+  openai: "openai",
+  gemini: "google",
+  firecrawl: "firecrawl",
+  kagi: "kagi",
 });
 
 /**
@@ -29,11 +37,13 @@ const PROVIDER_RECIPIENTS: Readonly<Record<string, string>> = Object.freeze({
  * a page on a vendor's other hosts is still a page.
  */
 const HOST_RECIPIENTS: Readonly<Record<string, string>> = Object.freeze({
-  "api.exa.ai": "exa", "mcp.exa.ai": "exa",
+  "api.exa.ai": "exa",
+  "mcp.exa.ai": "exa",
   "html.duckduckgo.com": "duckduckgo",
   "api.search.brave.com": "brave",
   // Jina search, and the reader the extraction fallback sends a page's URL to.
-  "s.jina.ai": "jina", "r.jina.ai": "jina",
+  "s.jina.ai": "jina",
+  "r.jina.ai": "jina",
   "api.perplexity.ai": "perplexity",
   "api.tavily.com": "tavily",
   "api.openai.com": "openai",
@@ -47,7 +57,10 @@ const HOST_RECIPIENTS: Readonly<Record<string, string>> = Object.freeze({
 });
 
 /** Host config keys that move a provider's API to another origin; Firecrawl has no default one. */
-const BASE_URL_RECIPIENTS: Readonly<Record<string, string>> = Object.freeze({ exaBaseUrl: "exa", firecrawlBaseUrl: "firecrawl" });
+const BASE_URL_RECIPIENTS: Readonly<Record<string, string>> = Object.freeze({
+  exaBaseUrl: "exa",
+  firecrawlBaseUrl: "firecrawl",
+});
 
 /** The recipient a curated provider id names. An id outside the table names itself, which no policy rule allows by accident. */
 export function webProviderRecipient(provider: string): string {
@@ -57,18 +70,30 @@ export function webProviderRecipient(provider: string): string {
 const hostName = (host: string) => host.toLowerCase().replace(/\.$/u, "");
 
 /** The API hosts the host-owned configuration moves a provider to, by recipient. */
-export function configuredWebHosts(config: Readonly<Record<string, unknown>>): ReadonlyMap<string, string> {
+export function configuredWebHosts(
+  config: Readonly<Record<string, unknown>>,
+): ReadonlyMap<string, string> {
   const hosts = new Map<string, string>();
   for (const [key, recipient] of Object.entries(BASE_URL_RECIPIENTS)) {
     const value = config[key];
     if (typeof value !== "string") continue;
-    try { hosts.set(hostName(new URL(value).hostname), recipient); } catch { /* Not a URL: the extension refuses it too. */ }
+    try {
+      hosts.set(hostName(new URL(value).hostname), recipient);
+    } catch {
+      /* Not a URL: the extension refuses it too. */
+    }
   }
   return hosts;
 }
 
 /** The recipient an executor connection's host is, or undefined for a page. */
-export function webHostRecipient(host: string, configured: ReadonlyMap<string, string> = new Map()): string | undefined {
+export function webHostRecipient(
+  host: string,
+  configured: ReadonlyMap<string, string> = new Map(),
+): string | undefined {
   const name = hostName(host);
-  return configured.get(name) ?? (Object.hasOwn(HOST_RECIPIENTS, name) ? HOST_RECIPIENTS[name] : undefined);
+  return (
+    configured.get(name) ??
+    (Object.hasOwn(HOST_RECIPIENTS, name) ? HOST_RECIPIENTS[name] : undefined)
+  );
 }

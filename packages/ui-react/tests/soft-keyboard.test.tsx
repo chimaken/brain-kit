@@ -20,7 +20,8 @@ if (!process.env[CHILD_MARKER]) {
       new Response(proc.stderr).text(),
       proc.exited,
     ]);
-    if (exitCode !== 0) throw new Error(`Isolated soft keyboard tests failed (${exitCode})\n${stdout}${stderr}`);
+    if (exitCode !== 0)
+      throw new Error(`Isolated soft keyboard tests failed (${exitCode})\n${stdout}${stderr}`);
     expect(`${stdout}${stderr}`).toMatch(/\b3 pass\b/);
   });
 } else {
@@ -31,7 +32,12 @@ if (!process.env[CHILD_MARKER]) {
   const { useSoftKeyboard } = await import("../src/hooks/use-soft-keyboard.js");
 
   // A phone: a coarse pointer, and a visual viewport the test can shorten.
-  window.matchMedia = ((query: string) => ({ matches: query.includes("coarse"), media: query, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: query.includes("coarse"),
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as unknown as typeof window.matchMedia;
   const viewport = Object.assign(new EventTarget(), { height: window.innerHeight });
   Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true });
 
@@ -39,7 +45,10 @@ if (!process.env[CHILD_MARKER]) {
     const field = document.createElement("textarea");
     field.setAttribute("data-composer", "");
     field.style.lineHeight = "20px";
-    Object.defineProperty(field, "scrollHeight", { get: () => lines.value * 20, configurable: true });
+    Object.defineProperty(field, "scrollHeight", {
+      get: () => lines.value * 20,
+      configurable: true,
+    });
     document.body.append(field);
     return field;
   }
@@ -49,13 +58,19 @@ if (!process.env[CHILD_MARKER]) {
     const lines = { value: 1 };
     const field = composer(lines);
     const { result, unmount } = renderHook(() => useSoftKeyboard());
-    await act(async () => { field.focus(); });
+    await act(async () => {
+      field.focus();
+    });
     await settle();
     expect(result.current.open, "focused, but the viewport is whole").toBe(false);
     viewport.height = window.innerHeight - 300;
-    await act(async () => { viewport.dispatchEvent(new Event("resize")); });
+    await act(async () => {
+      viewport.dispatchEvent(new Event("resize"));
+    });
     expect(result.current.open).toBe(true);
-    await act(async () => { field.blur(); });
+    await act(async () => {
+      field.blur();
+    });
     await settle();
     expect(result.current.open, "the composer lost focus").toBe(false);
     unmount();
@@ -67,10 +82,14 @@ if (!process.env[CHILD_MARKER]) {
     const lines = { value: 1 };
     const field = composer(lines);
     const { result, unmount } = renderHook(() => useSoftKeyboard());
-    await act(async () => { field.focus(); });
+    await act(async () => {
+      field.focus();
+    });
     await settle();
     lines.value = 4;
-    await act(async () => { field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => {
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     expect(result.current.composerLines).toBe(4);
     unmount();
     field.remove();
@@ -81,7 +100,9 @@ if (!process.env[CHILD_MARKER]) {
     const field = composer(lines);
     viewport.height = window.innerHeight - 300;
     const { result, unmount } = renderHook(() => useSoftKeyboard());
-    await act(async () => { field.focus(); });
+    await act(async () => {
+      field.focus();
+    });
     await settle();
     expect(result.current).toEqual({ open: true, composerLines: 4 });
     lines.value = 1;

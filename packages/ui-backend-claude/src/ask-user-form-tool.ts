@@ -23,10 +23,7 @@ export type AskUserFormHandler = (
  * bridge carries the card to the client, and the tool resolves when the user
  * submits. A dismissal rejects, and the model reads it as a tool error.
  */
-export function createAskUserFormTool(
-  handler: AskUserFormHandler,
-  limits?: AskUserFormLimits,
-) {
+export function createAskUserFormTool(handler: AskUserFormHandler, limits?: AskUserFormLimits) {
   return tool(
     SHARED_TOOL_NAME,
     ASK_USER_FORM_DESCRIPTION,
@@ -61,7 +58,4 @@ export function createAskUserFormTool(
 export { ASK_USER_FORM_DESCRIPTION, ASK_USER_FORM_INPUT_SCHEMA };
 
 /** The exact MCP-prefixed tool name Claude sees in the stream. */
-export const ASK_USER_FORM_TOOL_NAME = BRIDGE_TOOL_POSTURE.visibleName(
-  SHARED_TOOL_NAME,
-  "claude",
-);
+export const ASK_USER_FORM_TOOL_NAME = BRIDGE_TOOL_POSTURE.visibleName(SHARED_TOOL_NAME, "claude");

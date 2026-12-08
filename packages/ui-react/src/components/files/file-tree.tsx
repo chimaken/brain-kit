@@ -27,7 +27,11 @@ export function FileTree() {
   const retryRoot = useCallback(() => void loadDir(""), [loadDir]);
 
   return (
-    <FileTreeView state={rootError ? "error" : rootEntries ? "ready" : "loading"} error={rootError} onRetry={retryRoot}>
+    <FileTreeView
+      state={rootError ? "error" : rootEntries ? "ready" : "loading"}
+      error={rootError}
+      onRetry={retryRoot}
+    >
       {rootEntries?.map((entry) => (
         <TreeNode key={entry.path} entry={entry} depth={0} />
       ))}
@@ -59,7 +63,9 @@ function TreeNode({ entry, depth }: { entry: FileEntry; depth: number }) {
   // that folder has been opened. The server sends `mtime` per entry; an
   // older one without it draws nothing rather than guessing.
   const staleDays =
-    !isDir && entry.mtime !== undefined && isStale(entry.mtime) ? ageInDays(entry.mtime) : undefined;
+    !isDir && entry.mtime !== undefined && isStale(entry.mtime)
+      ? ageInDays(entry.mtime)
+      : undefined;
 
   // ← / → fold (sixth pass §8). The kit only calls `onFold(true)` on a closed
   // folder and `onFold(false)` on an open one, but the guard keeps the store

@@ -36,7 +36,9 @@ function sectionLines(section: StatsSection): string[] {
     case "tiles":
       return [
         `## ${section.source === "corpus" ? "Corpus" : "Runtime"}`,
-        ...section.tiles.map((tile) => `${tile.label}: ${tile.value}${tile.meta ? ` (${tile.meta})` : ""}`),
+        ...section.tiles.map(
+          (tile) => `${tile.label}: ${tile.value}${tile.meta ? ` (${tile.meta})` : ""}`,
+        ),
       ];
     case "bars":
       return [

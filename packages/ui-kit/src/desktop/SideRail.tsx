@@ -155,13 +155,20 @@ export function SideRail(p: SideRailProps) {
   const active = Number(p.active ?? 1);
   const showSpend = p.spendPct !== null;
   const showPalette = p.hint !== null;
-  const statusInk = p.statusTone === "red" ? accent.red.ink : p.statusTone === "amber" ? accent.amber.ink : accent.teal.ink;
+  const statusInk =
+    p.statusTone === "red"
+      ? accent.red.ink
+      : p.statusTone === "amber"
+        ? accent.amber.ink
+        : accent.teal.ink;
   const eligible = src.map((it) => Boolean(it.onClick));
   const anyInteractive = eligible.includes(true);
   const roving = useRoving(eligible, active);
 
   if ((p.acts?.length ?? 0) > 4) {
-    warnOnce("SideRail: the act section holds at most four rows (D52 §1); move the least frequent act to the palette.");
+    warnOnce(
+      "SideRail: the act section holds at most four rows (D52 §1); move the least frequent act to the palette.",
+    );
   }
   // Collapsed, a row is an icon: an act whose effect, cost or reason is part
   // of what it IS cannot be drawn there without hiding it (D52 §8, V6).
@@ -323,7 +330,14 @@ export function SideRail(p: SideRailProps) {
               >
                 <Icon icon={it.icon} size={17} />
                 {expanded ? (
-                  <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", font: `${on ? 600 : 500} 12.5px/1 ${font.body}` }}>
+                  <span
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      overflowWrap: "anywhere",
+                      font: `${on ? 600 : 500} 12.5px/1 ${font.body}`,
+                    }}
+                  >
                     {it.label}
                   </span>
                 ) : null}
@@ -345,7 +359,10 @@ export function SideRail(p: SideRailProps) {
                   </span>
                 ) : null}
                 {expanded && it.shortcut ? (
-                  <span className="bk-keyboard-hint" style={{ flex: "none", font: `500 9.5px/1 ${font.mono}`, color: color.inkMute }}>
+                  <span
+                    className="bk-keyboard-hint"
+                    style={{ flex: "none", font: `500 9.5px/1 ${font.mono}`, color: color.inkMute }}
+                  >
                     {it.shortcut}
                   </span>
                 ) : null}
@@ -419,15 +436,22 @@ export function SideRail(p: SideRailProps) {
               cursor: "pointer",
               color: color.inkMute,
               font: `500 12.5px/1 ${font.body}`,
-              ...({ "--hv-bg": token("hover-veil-firm"), "--hv-fg": color.inkDim } as CSSProperties),
+              ...({
+                "--hv-bg": token("hover-veil-firm"),
+                "--hv-fg": color.inkDim,
+              } as CSSProperties),
             }}
           >
             {/* The command stays tappable when its printed key is hidden. */}
-            <span className="bk-touch-command" aria-hidden="true"><Icon icon="search" size={16} /></span>
+            <span className="bk-touch-command" aria-hidden="true">
+              <Icon icon="search" size={16} />
+            </span>
             <span className="bk-keyboard-hint" aria-hidden style={CAP}>
               ⌘K
             </span>
-            {expanded ? <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{PALETTE_NAME}</span> : null}
+            {expanded ? (
+              <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{PALETTE_NAME}</span>
+            ) : null}
           </button>
         ) : showPalette ? (
           <div
@@ -440,7 +464,9 @@ export function SideRail(p: SideRailProps) {
               color: color.inkMute,
             }}
           >
-            <span className="bk-keyboard-hint" style={CAP}>⌘K</span>
+            <span className="bk-keyboard-hint" style={CAP}>
+              ⌘K
+            </span>
             {expanded ? <span>{p.hint ?? "Command palette"}</span> : null}
           </div>
         ) : null}
@@ -499,7 +525,9 @@ function ActRow({ act: it, expanded, tabIndex, onFocus, onKeyDown }: ActRowProps
   const live = Boolean(it.onClick);
   // What the screen prints, the name says: `Daily briefing, spends`, and
   // `…, unavailable: needs the host` when it cannot run (D52 §2).
-  const name = [it.name ?? it.label, it.effect, it.cost].filter(Boolean).join(", ") + (off ? `, unavailable: ${it.why}` : "");
+  const name =
+    [it.name ?? it.label, it.effect, it.cost].filter(Boolean).join(", ") +
+    (off ? `, unavailable: ${it.why}` : "");
   // Disabled dims what the act IS, never what it would do or why it cannot:
   // the chips and the reason are the text the user has to read at rest.
   const dim: CSSProperties | undefined = off ? { opacity: 0.45 } : undefined;
@@ -517,15 +545,34 @@ function ActRow({ act: it, expanded, tabIndex, onFocus, onKeyDown }: ActRowProps
           <Icon icon={it.icon} size={17} />
         </span>
         {expanded ? (
-          <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", font: `500 12.5px/1.2 ${font.body}`, ...dim }}>
+          <span
+            style={{
+              flex: 1,
+              minWidth: 0,
+              overflowWrap: "anywhere",
+              font: `500 12.5px/1.2 ${font.body}`,
+              ...dim,
+            }}
+          >
             {it.label}
           </span>
         ) : null}
-        {expanded && it.cost ? <span style={{ ...CHIP, color: accent.gold.ink }}>{it.cost}</span> : null}
-        {expanded && it.effect ? <span style={{ ...CHIP, color: accent.amber.ink }}>{it.effect}</span> : null}
+        {expanded && it.cost ? (
+          <span style={{ ...CHIP, color: accent.gold.ink }}>{it.cost}</span>
+        ) : null}
+        {expanded && it.effect ? (
+          <span style={{ ...CHIP, color: accent.amber.ink }}>{it.effect}</span>
+        ) : null}
       </span>
       {expanded && it.why ? (
-        <span style={{ paddingLeft: 28, overflowWrap: "anywhere", font: `500 9.5px/1.2 ${font.mono}`, color: color.inkMute }}>
+        <span
+          style={{
+            paddingLeft: 28,
+            overflowWrap: "anywhere",
+            font: `500 9.5px/1.2 ${font.mono}`,
+            color: color.inkMute,
+          }}
+        >
           {it.why}
         </span>
       ) : null}

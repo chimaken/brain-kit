@@ -1,6 +1,15 @@
 /** Real subprocess regressions for the five-second boot deadline (#286). */
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { probeVersionCommand } from "../../ui-sdk/src/server/version-probe";
@@ -16,14 +25,24 @@ async function cleanupFixtures(): Promise<void> {
   for (const dir of dirs.splice(0)) {
     try {
       if (inheritedDirs.delete(dir)) await cleanupDescendant(dir);
-    } catch (error) { errors.push(error); }
+    } catch (error) {
+      errors.push(error);
+    }
     for (const name of ["probe.pid", "descendant.pid", "helper.pid"]) {
       const path = join(dir, name);
       if (!existsSync(path)) continue;
       const pid = Number(readFileSync(path, "utf8"));
       if (!(pid > 0)) continue;
-      try { process.kill(-pid, "SIGKILL"); } catch { /* Possibly not a group leader. */ }
-      try { process.kill(pid, "SIGKILL"); } catch { /* Already reaped. */ }
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        /* Possibly not a group leader. */
+      }
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        /* Already reaped. */
+      }
     }
     rmSync(dir, { recursive: true, force: true });
   }
@@ -32,8 +51,12 @@ async function cleanupFixtures(): Promise<void> {
 afterEach(async () => {
   const active = controller;
   controller = undefined;
-  try { if (active) await active.dispose(cleanupFixtures); else await cleanupFixtures(); }
-  finally { active?.assertRestored(); }
+  try {
+    if (active) await active.dispose(cleanupFixtures);
+    else await cleanupFixtures();
+  } finally {
+    active?.assertRestored();
+  }
 });
 
 function descendantPid(dir: string): number {
@@ -50,7 +73,12 @@ function inheritedEndpoints(dir: string, pid: number): void {
     expect(readlinkSync(`/proc/${pid}/fd/${fd}`)).toBe(original);
   }
 }
-async function cleanupDescendant(dir: string, terminate: (pid: number) => void = pid => { process.kill(pid, "SIGKILL"); }): Promise<void> {
+async function cleanupDescendant(
+  dir: string,
+  terminate: (pid: number) => void = (pid) => {
+    process.kill(pid, "SIGKILL");
+  },
+): Promise<void> {
   const pid = descendantPid(dir);
   const entry = `/proc/${pid}`;
   if (existsSync(entry)) {
@@ -61,7 +89,9 @@ async function cleanupDescendant(dir: string, terminate: (pid: number) => void =
   const until = performance.now() + 1_000;
   while (existsSync(entry) && performance.now() < until) await Bun.sleep(10);
   // This observes non-child disappearance; it is not a direct-child wait/reap.
-  expect(existsSync(entry), "owned inherited-pipe descendant disappears after teardown").toBe(false);
+  expect(existsSync(entry), "owned inherited-pipe descendant disappears after teardown").toBe(
+    false,
+  );
 }
 
 function executable(path: string, body: string): string {
@@ -69,14 +99,22 @@ function executable(path: string, body: string): string {
   chmodSync(path, 0o755);
   return path;
 }
-function fixture(output: string, body: string | ((dir: string) => string) = 'exec sleep 8') {
+function fixture(output: string, body: string | ((dir: string) => string) = "exec sleep 8") {
   const dir = mkdtempSync(join(tmpdir(), "boot-deadline-"));
   dirs.push(dir);
   const bin = join(dir, "node_modules", ".bin");
   mkdirSync(bin, { recursive: true });
-  const path = executable(join(bin, "brain"), `echo $$ > '${dir}/probe.pid'\nprintf '%s\\n' \"$@\" > '${dir}/argv.log'\ntrap '' TERM\necho '${output}'\n${typeof body === "function" ? body(dir) : body}`);
+  const path = executable(
+    join(bin, "brain"),
+    `echo $$ > '${dir}/probe.pid'\nprintf '%s\\n' \"$@\" > '${dir}/argv.log'\ntrap '' TERM\necho '${output}'\n${typeof body === "function" ? body(dir) : body}`,
+  );
   const wrapper = executable(join(dir, "wrapper"), 'exec "$@"');
-  return { dir, path, wrapper, output } as { dir: string; path: string; wrapper?: string; output: string };
+  return { dir, path, wrapper, output } as {
+    dir: string;
+    path: string;
+    wrapper?: string;
+    output: string;
+  };
 }
 /** File-local pass-through observations; native controls never replace timers. */
 class PrimaryDeadline {
@@ -85,8 +123,19 @@ class PrimaryDeadline {
   private processes: Bun.Subprocess[] = [];
   /** Cancellation helpers, identified by their spawn rather than by a marker they write (#1310). */
   readonly helpers: Bun.Subprocess[] = [];
-  private primary?: { callback: () => void; handle: ReturnType<typeof setTimeout>; cleared: boolean; fired: number };
-  private timers: { owner: string; delay: number; fired: number; cleared: boolean; handle?: ReturnType<typeof setTimeout> }[] = [];
+  private primary?: {
+    callback: () => void;
+    handle: ReturnType<typeof setTimeout>;
+    cleared: boolean;
+    fired: number;
+  };
+  private timers: {
+    owner: string;
+    delay: number;
+    fired: number;
+    cleared: boolean;
+    handle?: ReturnType<typeof setTimeout>;
+  }[] = [];
   private nativeReads: Promise<unknown>[] = [];
   private pending = [0, 0];
   private reads = [0, 0];
@@ -100,42 +149,90 @@ class PrimaryDeadline {
   private nativeSet = globalThis.setTimeout;
   private nativeClear = globalThis.clearTimeout;
 
-  constructor(private f: ReturnType<typeof fixture>, readonly controlled: boolean, killer?: string) {
+  constructor(
+    private f: ReturnType<typeof fixture>,
+    readonly controlled: boolean,
+    killer?: string,
+  ) {
     try {
       if (controlled) {
         // Explicit owner/callback binding; a new owner fails closed. Duration
         // alone cannot select this timer. Re-derive its line after harmless moves.
-        const lines = readFileSync(new URL("../../ui-sdk/src/server/version-probe.ts", import.meta.url), "utf8").split("\n");
-        const site = lines.findIndex(line => line.includes("timer = setTimeout(() => resolve({ timedOut: true }), VERSION_PROBE_TIMEOUT_MS)"));
+        const lines = readFileSync(
+          new URL("../../ui-sdk/src/server/version-probe.ts", import.meta.url),
+          "utf8",
+        ).split("\n");
+        const site = lines.findIndex((line) =>
+          line.includes(
+            "timer = setTimeout(() => resolve({ timedOut: true }), VERSION_PROBE_TIMEOUT_MS)",
+          ),
+        );
         expect(site, "source-owned primary registration exists").toBeGreaterThan(0);
-        expect(lines.filter(line => line.includes("timer = setTimeout(")).length, "exactly one primary owner").toBe(1);
+        expect(
+          lines.filter((line) => line.includes("timer = setTimeout(")).length,
+          "exactly one primary owner",
+        ).toBe(1);
         expect(lines[site - 1]).toContain("const deadline = new Promise<Outcome>");
-        const declarations = [...lines.slice(0, site).join("\n").matchAll(/\b(?:async )?function (\w+)\(/g)];
-        expect(declarations.at(-1)?.[1], "actual primary callback owner").toBe("probeVersionCommand");
+        const declarations = [
+          ...lines
+            .slice(0, site)
+            .join("\n")
+            .matchAll(/\b(?:async )?function (\w+)\(/g),
+        ];
+        expect(declarations.at(-1)?.[1], "actual primary callback owner").toBe(
+          "probeVersionCommand",
+        );
         const owner = `version-probe.ts:${site + 1}:`;
-        this.replace(globalThis, "setTimeout", ((callback: (...args: unknown[]) => void, delay: number, ...args: unknown[]) => {
+        this.replace(globalThis, "setTimeout", ((
+          callback: (...args: unknown[]) => void,
+          delay: number,
+          ...args: unknown[]
+        ) => {
           const stack = new Error().stack ?? "";
-          const caller = stack.match(/\/ui-sdk\/src\/server\/((?:version-probe|exec-wrapper)\.ts:\d+:)/)?.[1];
+          const caller = stack.match(
+            /\/ui-sdk\/src\/server\/((?:version-probe|exec-wrapper)\.ts:\d+:)/,
+          )?.[1];
           const fromPrimary = caller === owner;
           const fromProbe = caller?.startsWith("version-probe.ts:") ?? false;
           const fromHelper = caller?.startsWith("exec-wrapper.ts:") ?? false;
-          if (!fromPrimary && !fromProbe && !fromHelper) return this.nativeSet(callback, delay, ...args);
-          const record = { owner: fromPrimary ? "primary" : fromProbe ? "cleanup" : "helper", delay, fired: 0, cleared: false, handle: undefined as ReturnType<typeof setTimeout> | undefined };
+          if (!fromPrimary && !fromProbe && !fromHelper)
+            return this.nativeSet(callback, delay, ...args);
+          const record = {
+            owner: fromPrimary ? "primary" : fromProbe ? "cleanup" : "helper",
+            delay,
+            fired: 0,
+            cleared: false,
+            handle: undefined as ReturnType<typeof setTimeout> | undefined,
+          };
           this.timers.push(record);
           if (fromPrimary) {
             expect(this.primary, "no extra primary registration").toBeUndefined();
             const handle = {} as ReturnType<typeof setTimeout>;
             record.handle = handle;
-            this.primary = { callback: () => { record.fired++; callback(...args); }, handle, cleared: false, fired: 0 };
+            this.primary = {
+              callback: () => {
+                record.fired++;
+                callback(...args);
+              },
+              handle,
+              cleared: false,
+              fired: 0,
+            };
             return handle;
           }
-          record.handle = this.nativeSet(() => { record.fired++; callback(...args); }, delay);
+          record.handle = this.nativeSet(() => {
+            record.fired++;
+            callback(...args);
+          }, delay);
           return record.handle;
         }) as typeof setTimeout);
         this.replace(globalThis, "clearTimeout", ((handle: ReturnType<typeof setTimeout>) => {
-          const record = this.timers.find(timer => timer.handle === handle);
+          const record = this.timers.find((timer) => timer.handle === handle);
           if (record) record.cleared = true;
-          if (this.primary?.handle === handle) { this.primary.cleared = true; return; }
+          if (this.primary?.handle === handle) {
+            this.primary.cleared = true;
+            return;
+          }
           this.nativeClear(handle);
         }) as typeof clearTimeout);
       }
@@ -148,28 +245,40 @@ class PrimaryDeadline {
         if (argv?.includes(f.path)) {
           expect(this.target, "one actual version subprocess").toBeUndefined();
           this.target = proc;
-          void proc.exited.then(() => { this.exited = true; });
-          if (controlled) for (const [index, stream] of [proc.stdout, proc.stderr].entries()) {
-            if (!stream || typeof stream === "number") throw new Error("native pipe required");
-            const getReader = stream.getReader;
-            this.replace(stream, "getReader", (...readerArgs: unknown[]) => {
-              const reader = Reflect.apply(getReader, stream, readerArgs) as ReadableStreamDefaultReader<Uint8Array>;
-              const read = reader.read;
-              this.replace(reader, "read", () => {
-                this.reads[index]!++;
-                this.pending[index]!++;
-                const promise = read.call(reader);
-                this.nativeReads.push(promise);
-                void promise.then(chunk => {
-                  this.pending[index]!--;
-                  if (chunk.done) this.eof[index] = true;
-                  else if (index === 0) this.stdout += new TextDecoder().decode(chunk.value);
-                }, () => { this.pending[index]!--; });
-                return promise; // Actual native promise/result, never a replacement.
+          void proc.exited.then(() => {
+            this.exited = true;
+          });
+          if (controlled)
+            for (const [index, stream] of [proc.stdout, proc.stderr].entries()) {
+              if (!stream || typeof stream === "number") throw new Error("native pipe required");
+              const getReader = stream.getReader;
+              this.replace(stream, "getReader", (...readerArgs: unknown[]) => {
+                const reader = Reflect.apply(
+                  getReader,
+                  stream,
+                  readerArgs,
+                ) as ReadableStreamDefaultReader<Uint8Array>;
+                const read = reader.read;
+                this.replace(reader, "read", () => {
+                  this.reads[index]!++;
+                  this.pending[index]!++;
+                  const promise = read.call(reader);
+                  this.nativeReads.push(promise);
+                  void promise.then(
+                    (chunk) => {
+                      this.pending[index]!--;
+                      if (chunk.done) this.eof[index] = true;
+                      else if (index === 0) this.stdout += new TextDecoder().decode(chunk.value);
+                    },
+                    () => {
+                      this.pending[index]!--;
+                    },
+                  );
+                  return promise; // Actual native promise/result, never a replacement.
+                });
+                return reader;
               });
-              return reader;
-            });
-          }
+            }
         }
         return proc;
       }) as typeof Bun.spawn);
@@ -182,18 +291,38 @@ class PrimaryDeadline {
   private replace(object: object, key: PropertyKey, value: unknown): void {
     const descriptor = Object.getOwnPropertyDescriptor(object, key);
     this.snapshots.push([object, key, descriptor]);
-    Object.defineProperty(object, key, { configurable: descriptor?.configurable ?? true, writable: true, enumerable: descriptor?.enumerable ?? false, value });
-    this.restores.push(() => descriptor ? Object.defineProperty(object, key, descriptor) : Reflect.deleteProperty(object, key));
+    Object.defineProperty(object, key, {
+      configurable: descriptor?.configurable ?? true,
+      writable: true,
+      enumerable: descriptor?.enumerable ?? false,
+      value,
+    });
+    this.restores.push(() =>
+      descriptor
+        ? Object.defineProperty(object, key, descriptor)
+        : Reflect.deleteProperty(object, key),
+    );
   }
   track<T>(work: Promise<T>): Promise<T> {
     this.work = work;
-    void work.then(() => { this.settled = true; }, () => { this.settled = true; });
+    void work.then(
+      () => {
+        this.settled = true;
+      },
+      () => {
+        this.settled = true;
+      },
+    );
     return work;
   }
   async ready(): Promise<void> {
     const until = performance.now() + 2_000;
     while (performance.now() < until) {
-      const pipeReady = this.stdout.includes(this.f.output) && this.reads[0]! >= 2 && this.pending.every(n => n === 1) && this.eof.every(done => !done);
+      const pipeReady =
+        this.stdout.includes(this.f.output) &&
+        this.reads[0]! >= 2 &&
+        this.pending.every((n) => n === 1) &&
+        this.eof.every((done) => !done);
       let nativeReady = false;
       if (this.target && pipeReady) {
         if (inheritedDirs.has(this.f.dir)) {
@@ -203,10 +332,14 @@ class PrimaryDeadline {
             nativeReady = existsSync(`/proc/${pid}`);
           }
         } else {
-          try { nativeReady = readlinkSync(`/proc/${this.target.pid}/exe`).endsWith("/sleep"); } catch { /* Await native exec. */ }
+          try {
+            nativeReady = readlinkSync(`/proc/${this.target.pid}/exe`).endsWith("/sleep");
+          } catch {
+            /* Await native exec. */
+          }
         }
       }
-      if (pipeReady && nativeReady || this.settled) break;
+      if ((pipeReady && nativeReady) || this.settled) break;
       this.polls++;
       await Bun.sleep(1);
     }
@@ -219,7 +352,11 @@ class PrimaryDeadline {
     if (inheritedDirs.has(this.f.dir)) {
       expect(this.exited, "inherited-pipe parent exited before advancement").toBe(true);
       inheritedEndpoints(this.f.dir, descendantPid(this.f.dir));
-    } else expect(readlinkSync(`/proc/${this.target!.pid}/exe`), "target completed trap/output and exec").toMatch(/\/sleep$/);
+    } else
+      expect(
+        readlinkSync(`/proc/${this.target!.pid}/exe`),
+        "target completed trap/output and exec",
+      ).toMatch(/\/sleep$/);
     this.checkTimers();
     expect(this.primary, "actual primary registration captured").toBeDefined();
   }
@@ -244,8 +381,14 @@ class PrimaryDeadline {
     return started;
   }
   checkTimers(): void {
-    for (const timer of this.timers) expect(timer.delay, `${timer.owner} default milliseconds`).toBe(timer.owner === "primary" ? 5_000 : timer.owner === "cleanup" ? 250 : 200);
-    expect(this.timers.filter(timer => timer.owner === "primary").length, "one primary registration").toBe(1);
+    for (const timer of this.timers)
+      expect(timer.delay, `${timer.owner} default milliseconds`).toBe(
+        timer.owner === "primary" ? 5_000 : timer.owner === "cleanup" ? 250 : 200,
+      );
+    expect(
+      this.timers.filter((timer) => timer.owner === "primary").length,
+      "one primary registration",
+    ).toBe(1);
   }
   assertCancelled(): void {
     expect(this.primary?.cleared, "successful completion clears primary").toBe(true);
@@ -254,59 +397,114 @@ class PrimaryDeadline {
   }
   async dispose(cleanup: () => Promise<void>): Promise<void> {
     // Cleanup failures cannot bypass joining native work or descriptor restoration.
-    try { await cleanup(); }
-    finally {
+    try {
+      await cleanup();
+    } finally {
       try {
-        for (const proc of this.processes) if (proc.exitCode === null) {
-          try { process.kill(-proc.pid, "SIGKILL"); } catch { /* Not a group leader. */ }
-          try { proc.kill("SIGKILL"); } catch { /* Already exited. */ }
-        }
-        await Promise.all(this.processes.map(proc => proc.exited));
+        for (const proc of this.processes)
+          if (proc.exitCode === null) {
+            try {
+              process.kill(-proc.pid, "SIGKILL");
+            } catch {
+              /* Not a group leader. */
+            }
+            try {
+              proc.kill("SIGKILL");
+            } catch {
+              /* Already exited. */
+            }
+          }
+        await Promise.all(this.processes.map((proc) => proc.exited));
         await this.work?.catch(() => {});
         await Promise.allSettled(this.nativeReads);
         expect(this.pending, "all observed native read promises settled").toEqual([0, 0]);
-        for (const proc of this.processes) expect(existsSync(`/proc/${proc.pid}`), "owned direct child disappears after awaited exit").toBe(false);
+        for (const proc of this.processes)
+          expect(
+            existsSync(`/proc/${proc.pid}`),
+            "owned direct child disappears after awaited exit",
+          ).toBe(false);
         if (this.controlled) {
           this.checkTimers();
-          for (const timer of this.timers) expect(timer.cleared || timer.fired === 1, `${timer.owner} settles natively or clears`).toBe(true);
+          for (const timer of this.timers)
+            expect(
+              timer.cleared || timer.fired === 1,
+              `${timer.owner} settles natively or clears`,
+            ).toBe(true);
         }
       } finally {
         try {
-          for (const timer of this.timers) if (timer.owner !== "primary") this.nativeClear(timer.handle);
+          for (const timer of this.timers)
+            if (timer.owner !== "primary") this.nativeClear(timer.handle);
           this.primary = undefined;
           this.timers.length = 0;
-        } finally { for (const restore of this.restores.reverse()) restore(); }
+        } finally {
+          for (const restore of this.restores.reverse()) restore();
+        }
       }
     }
   }
   assertRestored(): void {
     expect(this.primary, "captured callback discarded").toBeUndefined();
     expect(this.timers, "owned timer handles discarded").toEqual([]);
-    for (const [object, key, descriptor] of this.snapshots) expect(Object.getOwnPropertyDescriptor(object, key), `restored ${String(key)} descriptor`).toEqual(descriptor);
-    expect(this.work === undefined || this.settled, "pending probe settled before restoration").toBe(true);
+    for (const [object, key, descriptor] of this.snapshots)
+      expect(
+        Object.getOwnPropertyDescriptor(object, key),
+        `restored ${String(key)} descriptor`,
+      ).toEqual(descriptor);
+    expect(
+      this.work === undefined || this.settled,
+      "pending probe settled before restoration",
+    ).toBe(true);
   }
 }
 let controller: PrimaryDeadline | undefined;
 
-async function probe(kind: "brain" | "claude", f: ReturnType<typeof fixture>, killer?: string, controlled = true) {
+async function probe(
+  kind: "brain" | "claude",
+  f: ReturnType<typeof fixture>,
+  killer?: string,
+  controlled = true,
+) {
   const clock = new PrimaryDeadline(f, controlled, killer);
   controller = clock;
   const observability = createRecordingObservability();
   let error: unknown;
   const started = performance.now();
-  const work = clock.track((async () => {
-    try {
-      // The host path of the probe, which a server takes where no governed turn can run (#1648).
-      if (kind === "brain") await probeBrainCliVersion(f.dir, observability.logger("brain"), { exec: { wrapper: f.wrapper, killer },
-        boundary: createHostBoundary({ brainPath: f.dir, exec: { wrapper: f.wrapper, killer }, workerHost: () => ({ ok: false, requirement: "host-path fixture" }) }) });
-      else await probeClaudeRuntime({ claudeCodePath: f.path, brainPath: f.dir, env: { PATH: process.env.PATH }, exec: { wrapper: f.wrapper, killer } });
-    } catch (caught) { error = caught; }
-  })());
+  const work = clock.track(
+    (async () => {
+      try {
+        // The host path of the probe, which a server takes where no governed turn can run (#1648).
+        if (kind === "brain")
+          await probeBrainCliVersion(f.dir, observability.logger("brain"), {
+            exec: { wrapper: f.wrapper, killer },
+            boundary: createHostBoundary({
+              brainPath: f.dir,
+              exec: { wrapper: f.wrapper, killer },
+              workerHost: () => ({ ok: false, requirement: "host-path fixture" }),
+            }),
+          });
+        else
+          await probeClaudeRuntime({
+            claudeCodePath: f.path,
+            brainPath: f.dir,
+            env: { PATH: process.env.PATH },
+            exec: { wrapper: f.wrapper, killer },
+          });
+      } catch (caught) {
+        error = caught;
+      }
+    })(),
+  );
   const settlementStarted = controlled ? await clock.deadline() : started;
   await work;
   // Controlled elapsed is explicit logical primary time plus native settlement.
   // Native controls measure the whole interval with a monotonic clock.
-  return { elapsed: (controlled ? 5_000 : 0) + performance.now() - settlementStarted, error, logs: observability.logs.find({ severity: "WARN" }), helpers: clock.helpers };
+  return {
+    elapsed: (controlled ? 5_000 : 0) + performance.now() - settlementStarted,
+    error,
+    logs: observability.logs.find({ severity: "WARN" }),
+    helpers: clock.helpers,
+  };
 }
 
 // 1.5 s permits loaded CI scheduling, not the fixture's eight-second lifetime.
@@ -317,7 +515,7 @@ describe("boot probe deadline", () => {
     // Also exercise the ordinary, unwrapped CLI launch.
     delete f.wrapper;
     const result = await probe("brain", f, undefined, false);
-    expect(result.logs.map(log => String(log.body)).join("\n")).toContain("within 5 s");
+    expect(result.logs.map((log) => String(log.body)).join("\n")).toContain("within 5 s");
     expect(result.elapsed).toBeGreaterThanOrEqual(4_950);
     expect(result.elapsed).toBeLessThan(5_000 + SETTLEMENT_MARGIN_MS);
   });
@@ -325,14 +523,34 @@ describe("boot probe deadline", () => {
     for (const mode of ["missing", "failing", "hung", "noop"] as const) {
       test(`${kind} bounds cleanup with a ${mode} killer`, async () => {
         const f = fixture(kind === "brain" ? MIN_BRAIN_CLI_VERSION : "2.0.0 (Claude Code)");
-        const killer = mode === "missing" ? join(f.dir, "absent") : executable(join(f.dir, "killer"),
-          mode === "failing" ? "exit 3" : mode === "noop" ? "exit 0" : `echo $$ > '${f.dir}/helper.pid'\nexec sleep 8`);
+        const killer =
+          mode === "missing"
+            ? join(f.dir, "absent")
+            : executable(
+                join(f.dir, "killer"),
+                mode === "failing"
+                  ? "exit 3"
+                  : mode === "noop"
+                    ? "exit 0"
+                    : `echo $$ > '${f.dir}/helper.pid'\nexec sleep 8`,
+              );
         const result = await probe(kind, f, killer, mode !== "hung");
         expect(result.elapsed).toBeGreaterThanOrEqual(4_950);
         expect(result.elapsed).toBeLessThan(5_000 + SETTLEMENT_MARGIN_MS);
-        const text = kind === "brain" ? result.logs.map(log => String(log.body)).join("\n") : String(result.error);
+        const text =
+          kind === "brain"
+            ? result.logs.map((log) => String(log.body)).join("\n")
+            : String(result.error);
         expect(text).toContain("within 5 s");
-        expect(text).toContain(mode === "missing" ? "could not be run" : mode === "failing" ? "exited 3" : mode === "hung" ? "helper cleanup is unconfirmed" : "Giving up waiting");
+        expect(text).toContain(
+          mode === "missing"
+            ? "could not be run"
+            : mode === "failing"
+              ? "exited 3"
+              : mode === "hung"
+                ? "helper cleanup is unconfirmed"
+                : "Giving up waiting",
+        );
         if (mode === "noop") {
           const pid = Number(readFileSync(join(f.dir, "probe.pid"), "utf8"));
           // A zero helper exit is not proof that the target stopped.
@@ -349,7 +567,12 @@ describe("boot probe deadline", () => {
           const until = performance.now() + 500;
           let alive = true;
           while (alive && performance.now() < until) {
-            try { process.kill(pid, 0); await Bun.sleep(10); } catch { alive = false; }
+            try {
+              process.kill(pid, 0);
+              await Bun.sleep(10);
+            } catch {
+              alive = false;
+            }
           }
           expect(alive).toBe(false);
           await helper.exited;
@@ -357,14 +580,21 @@ describe("boot probe deadline", () => {
           // Read only once the helper is gone, so the marker's state is final.
           const marker = join(f.dir, "helper.pid");
           const written = existsSync(marker) ? readFileSync(marker, "utf8").trim() : "";
-          if (written) expect(Number(written), "a written marker names the spawned helper").toBe(pid);
-          else console.warn(`${kind} hung helper ${pid} was killed before it wrote ${marker}; its exit was proven from its spawn (#1310)`);
+          if (written)
+            expect(Number(written), "a written marker names the spawned helper").toBe(pid);
+          else
+            console.warn(
+              `${kind} hung helper ${pid} was killed before it wrote ${marker}; its exit was proven from its spawn (#1310)`,
+            );
         }
       });
     }
     test(`${kind} bounds inherited output pipes after the probe process exits`, async () => {
-      const f = fixture(kind === "brain" ? MIN_BRAIN_CLI_VERSION : "2.0.0 (Claude Code)", dir =>
-        `stdout_endpoint=$(readlink /proc/$$/fd/1)\nstderr_endpoint=$(readlink /proc/$$/fd/2)\nprintf '%s\\n' \"$stdout_endpoint\" > '${dir}/1.endpoint'\nprintf '%s\\n' \"$stderr_endpoint\" > '${dir}/2.endpoint'\nsleep 8 &\necho $! > '${dir}/descendant.owner.pid'\necho $! > '${dir}/descendant.pid'\nexit 0`);
+      const f = fixture(
+        kind === "brain" ? MIN_BRAIN_CLI_VERSION : "2.0.0 (Claude Code)",
+        (dir) =>
+          `stdout_endpoint=$(readlink /proc/$$/fd/1)\nstderr_endpoint=$(readlink /proc/$$/fd/2)\nprintf '%s\\n' \"$stdout_endpoint\" > '${dir}/1.endpoint'\nprintf '%s\\n' \"$stderr_endpoint\" > '${dir}/2.endpoint'\nsleep 8 &\necho $! > '${dir}/descendant.owner.pid'\necho $! > '${dir}/descendant.pid'\nexit 0`,
+      );
       inheritedDirs.add(f.dir);
       delete f.wrapper;
       const result = await probe(kind, f);
@@ -372,9 +602,15 @@ describe("boot probe deadline", () => {
       const parent = Number(readFileSync(join(f.dir, "probe.pid"), "utf8"));
       expect(existsSync(`/proc/${parent}`), "the original probe parent has exited").toBe(false);
       inheritedEndpoints(f.dir, pid);
-      expect(existsSync(join(f.dir, "descendant.pid")), "the descendant publishes its fixture-owned PID marker").toBe(true);
+      expect(
+        existsSync(join(f.dir, "descendant.pid")),
+        "the descendant publishes its fixture-owned PID marker",
+      ).toBe(true);
       expect(Number(readFileSync(join(f.dir, "descendant.pid"), "utf8"))).toBe(pid);
-      const text = kind === "brain" ? result.logs.map(log => String(log.body)).join("\n") : String(result.error);
+      const text =
+        kind === "brain"
+          ? result.logs.map((log) => String(log.body)).join("\n")
+          : String(result.error);
       expect(result.elapsed).toBeGreaterThanOrEqual(4_950);
       expect(result.elapsed).toBeLessThan(5_000 + SETTLEMENT_MARGIN_MS);
       expect(text).toContain("within 5 s");
@@ -382,7 +618,10 @@ describe("boot probe deadline", () => {
     });
     test(`${kind} calls the group killer at the deadline while the probe is alive`, async () => {
       const f = fixture(kind === "brain" ? MIN_BRAIN_CLI_VERSION : "2.0.0 (Claude Code)");
-      const killer = executable(join(f.dir, "killer"), `state=dead\nkill -0 "$1" 2>/dev/null && state=alive\necho "$1 $2 $state" > '${f.dir}/killer.log.tmp'\nmv '${f.dir}/killer.log.tmp' '${f.dir}/killer.log'\nkill -"$2" -"$1"`);
+      const killer = executable(
+        join(f.dir, "killer"),
+        `state=dead\nkill -0 "$1" 2>/dev/null && state=alive\necho "$1 $2 $state" > '${f.dir}/killer.log.tmp'\nmv '${f.dir}/killer.log.tmp' '${f.dir}/killer.log'\nkill -"$2" -"$1"`,
+      );
       const result = await probe(kind, f, killer);
       const pid = readFileSync(join(f.dir, "probe.pid"), "utf8").trim();
       const record = join(f.dir, "killer.log");
@@ -392,13 +631,14 @@ describe("boot probe deadline", () => {
       expect(readFileSync(record, "utf8").trim()).toBe(`${pid} KILL alive`);
       expect(result.elapsed).toBeGreaterThanOrEqual(4_950);
       expect(result.elapsed).toBeLessThan(5_000 + SETTLEMENT_MARGIN_MS);
-      expect(readFileSync(join(f.dir, "argv.log"), "utf8").trim().split("\n")).toEqual(["--version"]);
+      expect(readFileSync(join(f.dir, "argv.log"), "utf8").trim().split("\n")).toEqual([
+        "--version",
+      ]);
       if (kind === "claude") expect(String(result.error)).toContain("within 5 s");
-      else expect(result.logs.map(log => String(log.body)).join("\n")).toContain("within 5 s");
+      else expect(result.logs.map((log) => String(log.body)).join("\n")).toContain("within 5 s");
     });
   }
 });
-
 
 describe("primary deadline ownership and restoration", () => {
   test("successful native exit and EOF cancel the captured primary", async () => {
@@ -406,7 +646,13 @@ describe("primary deadline ownership and restoration", () => {
     delete f.wrapper;
     const clock = new PrimaryDeadline(f, true);
     controller = clock;
-    const result = await clock.track(probeVersionCommand([f.path, "--version"], { cwd: f.dir, env: { PATH: process.env.PATH }, exec: {} }));
+    const result = await clock.track(
+      probeVersionCommand([f.path, "--version"], {
+        cwd: f.dir,
+        env: { PATH: process.env.PATH },
+        exec: {},
+      }),
+    );
     expect(result.stdout.trim()).toBe(MIN_BRAIN_CLI_VERSION);
     expect(result.exitCode).toBe(0);
     expect(result.timedOut).toBe(false);
@@ -415,53 +661,84 @@ describe("primary deadline ownership and restoration", () => {
   });
 
   test("cleanup disappearance failure still settles native work and restores descriptors", async () => {
-    const f = fixture(MIN_BRAIN_CLI_VERSION, dir =>
-      `stdout_endpoint=$(readlink /proc/$$/fd/1)\nstderr_endpoint=$(readlink /proc/$$/fd/2)\nprintf '%s\\n' "$stdout_endpoint" > '${dir}/1.endpoint'\nprintf '%s\\n' "$stderr_endpoint" > '${dir}/2.endpoint'\nsleep 8 &\necho $! > '${dir}/descendant.owner.pid'\necho $! > '${dir}/descendant.pid'\nexit 0`);
+    const f = fixture(
+      MIN_BRAIN_CLI_VERSION,
+      (dir) =>
+        `stdout_endpoint=$(readlink /proc/$$/fd/1)\nstderr_endpoint=$(readlink /proc/$$/fd/2)\nprintf '%s\\n' "$stdout_endpoint" > '${dir}/1.endpoint'\nprintf '%s\\n' "$stderr_endpoint" > '${dir}/2.endpoint'\nsleep 8 &\necho $! > '${dir}/descendant.owner.pid'\necho $! > '${dir}/descendant.pid'\nexit 0`,
+    );
     inheritedDirs.add(f.dir);
     delete f.wrapper;
     const clock = new PrimaryDeadline(f, true);
     controller = clock;
-    clock.track(probeVersionCommand([f.path, "--version"], { cwd: f.dir, env: { PATH: process.env.PATH }, exec: {} }));
+    clock.track(
+      probeVersionCommand([f.path, "--version"], {
+        cwd: f.dir,
+        env: { PATH: process.env.PATH },
+        exec: {},
+      }),
+    );
     await clock.ready();
     expect(clock.settled, "failure witness starts with pending native work").toBe(false);
     controller = undefined;
     try {
       // Leave the positively identified native descendant alive so the real
       // disappearance assertion fails, rather than throwing a synthetic error.
-      await expect(clock.dispose(async () => {
-        try { await cleanupDescendant(f.dir, () => {}); }
-        finally { await cleanupDescendant(f.dir); }
-      })).rejects.toThrow("owned inherited-pipe descendant disappears after teardown");
+      await expect(
+        clock.dispose(async () => {
+          try {
+            await cleanupDescendant(f.dir, () => {});
+          } finally {
+            await cleanupDescendant(f.dir);
+          }
+        }),
+      ).rejects.toThrow("owned inherited-pipe descendant disappears after teardown");
       clock.assertRestored();
-      expect(existsSync(`/proc/${descendantPid(f.dir)}`), "failure witness descendant finally disappeared").toBe(false);
-    } finally { await cleanupDescendant(f.dir); }
+      expect(
+        existsSync(`/proc/${descendantPid(f.dir)}`),
+        "failure witness descendant finally disappeared",
+      ).toBe(false);
+    } finally {
+      await cleanupDescendant(f.dir);
+    }
   });
 });
-
 
 test("assertion failure joins pending native work before restoring the clock", async () => {
   const f = fixture(MIN_BRAIN_CLI_VERSION);
   delete f.wrapper;
   const clock = new PrimaryDeadline(f, true);
   controller = clock;
-  clock.track(probeVersionCommand([f.path, "--version"], { cwd: f.dir, env: { PATH: process.env.PATH }, exec: {} }));
+  clock.track(
+    probeVersionCommand([f.path, "--version"], {
+      cwd: f.dir,
+      env: { PATH: process.env.PATH },
+      exec: {},
+    }),
+  );
   let failure: unknown;
   try {
     await clock.ready();
     expect(clock.settled).toBe(false);
     expect("deliberate assertion failure").toBe("passing control");
-  } catch (error) { failure = error; }
-  finally {
+  } catch (error) {
+    failure = error;
+  } finally {
     controller = undefined;
-    try { await clock.dispose(cleanupFixtures); }
-    finally { clock.assertRestored(); }
+    try {
+      await clock.dispose(cleanupFixtures);
+    } finally {
+      clock.assertRestored();
+    }
   }
   expect(String(failure)).toContain("passing control");
 });
 
 // Move only the timestamp source: native timers, IO, signals and five-second
 // deadlines remain untouched in these controls.
-for (const [direction, shift] of [["forward", 20_000], ["backward", -20_000]] as const) {
+for (const [direction, shift] of [
+  ["forward", 20_000],
+  ["backward", -20_000],
+] as const) {
   test(`native probe elapsed survives a ${direction} wall-clock jump`, async () => {
     const f = fixture(MIN_BRAIN_CLI_VERSION);
     delete f.wrapper;
@@ -474,51 +751,91 @@ for (const [direction, shift] of [["forward", 20_000], ["backward", -20_000]] as
     let work: ReturnType<typeof probe> | undefined;
     try {
       Object.defineProperty(Date, "now", { ...dateDescriptor, value: () => nativeNow() + offset });
-      Object.defineProperty(Bun, "spawn", { ...spawnDescriptor, value: ((...args: Parameters<typeof Bun.spawn>) => {
-        const proc = Reflect.apply(nativeSpawn, Bun, args) as Bun.Subprocess;
-        if (args[0].includes(f.path)) target = proc;
-        return proc;
-      }) as typeof Bun.spawn });
+      Object.defineProperty(Bun, "spawn", {
+        ...spawnDescriptor,
+        value: ((...args: Parameters<typeof Bun.spawn>) => {
+          const proc = Reflect.apply(nativeSpawn, Bun, args) as Bun.Subprocess;
+          if (args[0].includes(f.path)) target = proc;
+          return proc;
+        }) as typeof Bun.spawn,
+      });
       const nativeStarted = performance.now();
       work = probe("brain", f, undefined, false);
       const until = performance.now() + 2_000;
       let ready = false;
       while (!ready && performance.now() < until) {
-        try { ready = !!target && readlinkSync(`/proc/${target.pid}/exe`).endsWith("/sleep"); } catch { /* Await native exec. */ }
+        try {
+          ready = !!target && readlinkSync(`/proc/${target.pid}/exe`).endsWith("/sleep");
+        } catch {
+          /* Await native exec. */
+        }
         if (!ready) await Bun.sleep(1);
       }
-      expect(ready, "native target completed its TERM trap and version output before the jump").toBe(true);
+      expect(
+        ready,
+        "native target completed its TERM trap and version output before the jump",
+      ).toBe(true);
       expect(Number(readFileSync(join(f.dir, "probe.pid"), "utf8"))).toBe(target!.pid);
       offset = shift;
-      expect(Math.abs(Date.now() - nativeNow()), "the timestamp really jumped").toBeGreaterThanOrEqual(19_000);
+      expect(
+        Math.abs(Date.now() - nativeNow()),
+        "the timestamp really jumped",
+      ).toBeGreaterThanOrEqual(19_000);
       expect(Math.sign(Date.now() - nativeNow())).toBe(Math.sign(shift));
       const result = await work;
       const nativeElapsed = performance.now() - nativeStarted;
-      expect(nativeElapsed, "wall-jump control retains actual native five-second delivery").toBeGreaterThanOrEqual(4_950);
-      expect(nativeElapsed, "native delivery retains its settlement bound").toBeLessThan(5_000 + SETTLEMENT_MARGIN_MS);
-      expect(result.logs.map(log => String(log.body)).join("\n")).toContain("within 5 s");
-      expect(result.elapsed, "native elapsed retains its lower bound despite wall-clock adjustment").toBeGreaterThanOrEqual(4_950);
-      expect(result.elapsed, "native elapsed retains its upper bound despite wall-clock adjustment").toBeLessThan(5_000 + SETTLEMENT_MARGIN_MS);
+      expect(
+        nativeElapsed,
+        "wall-jump control retains actual native five-second delivery",
+      ).toBeGreaterThanOrEqual(4_950);
+      expect(nativeElapsed, "native delivery retains its settlement bound").toBeLessThan(
+        5_000 + SETTLEMENT_MARGIN_MS,
+      );
+      expect(result.logs.map((log) => String(log.body)).join("\n")).toContain("within 5 s");
+      expect(
+        result.elapsed,
+        "native elapsed retains its lower bound despite wall-clock adjustment",
+      ).toBeGreaterThanOrEqual(4_950);
+      expect(
+        result.elapsed,
+        "native elapsed retains its upper bound despite wall-clock adjustment",
+      ).toBeLessThan(5_000 + SETTLEMENT_MARGIN_MS);
     } finally {
       try {
         if (target) {
-          if (target.exitCode === null) { try { target.kill("SIGKILL"); } catch { /* Already exited. */ } }
+          if (target.exitCode === null) {
+            try {
+              target.kill("SIGKILL");
+            } catch {
+              /* Already exited. */
+            }
+          }
           await target.exited;
         }
         await work?.catch(() => {});
-        if (target) expect(existsSync(`/proc/${target.pid}`), "owned direct child disappears after awaited exit").toBe(false);
+        if (target)
+          expect(
+            existsSync(`/proc/${target.pid}`),
+            "owned direct child disappears after awaited exit",
+          ).toBe(false);
       } finally {
         // Unwind the pass-through native observer before restoring its outer
         // spawn descriptor; these controls never replace primary timers.
         const active = controller;
         controller = undefined;
         try {
-          try { if (active) await active.dispose(async () => {}); }
-          finally { active?.assertRestored(); }
+          try {
+            if (active) await active.dispose(async () => {});
+          } finally {
+            active?.assertRestored();
+          }
         } finally {
           // A failed elapsed or disappearance assertion cannot retain either patch.
-          try { Object.defineProperty(Date, "now", dateDescriptor); }
-          finally { Object.defineProperty(Bun, "spawn", spawnDescriptor); }
+          try {
+            Object.defineProperty(Date, "now", dateDescriptor);
+          } finally {
+            Object.defineProperty(Bun, "spawn", spawnDescriptor);
+          }
           expect(Object.getOwnPropertyDescriptor(Date, "now")).toEqual(dateDescriptor);
           expect(Object.getOwnPropertyDescriptor(Bun, "spawn")).toEqual(spawnDescriptor);
         }

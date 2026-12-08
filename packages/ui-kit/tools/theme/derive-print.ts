@@ -138,13 +138,18 @@ const PRINT_SELECTOR = '[data-theme="print"]';
  * start and one end marker, in order, and the print selector only between
  * them. A stylesheet with no print theme at all has neither.
  */
-export function splitPrintBlock(css: string): { outside: string; restore: (outside: string) => string } {
+export function splitPrintBlock(css: string): {
+  outside: string;
+  restore: (outside: string) => string;
+} {
   const count = (needle: string) => css.split(needle).length - 1;
   if (count(PRINT_START) === 0 && count(PRINT_END) === 0 && !css.includes(PRINT_SELECTOR)) {
     return { outside: css, restore: (outside) => outside };
   }
   if (count(PRINT_START) !== 1 || count(PRINT_END) !== 1) {
-    throw new Error("tokens.css must have exactly one @print-theme:start and one @print-theme:end marker");
+    throw new Error(
+      "tokens.css must have exactly one @print-theme:start and one @print-theme:end marker",
+    );
   }
   const a = css.indexOf(PRINT_START);
   const b = css.indexOf(PRINT_END) + PRINT_END.length;
@@ -164,7 +169,8 @@ export function splitPrintBlock(css: string): { outside: string; restore: (outsi
     outside: before + boundary + after,
     restore: (outside) => {
       const parts = outside.split(boundary);
-      if (parts.length !== 2) throw new Error("the print block's place was lost while rewriting tokens.css");
+      if (parts.length !== 2)
+        throw new Error("the print block's place was lost while rewriting tokens.css");
       return parts[0] + block + parts[1];
     },
   };
@@ -198,7 +204,12 @@ function splice(file: string, start: string, end: string, body: string): void {
 if (import.meta.main) {
   const root = resolve(import.meta.dir, "..", "..");
   const tokens = printTokens();
-  splice(join(root, "src", "tokens.ts"), "// @print-tokens:start", "// @print-tokens:end", printTs(tokens));
+  splice(
+    join(root, "src", "tokens.ts"),
+    "// @print-tokens:start",
+    "// @print-tokens:end",
+    printTs(tokens),
+  );
   splice(join(root, "src", "tokens.css"), PRINT_START, PRINT_END, printCss(tokens));
   const counts = { white: 0, transparent: 0, reference: 0, other: 0 };
   for (const v of Object.values(tokens)) {

@@ -19,7 +19,11 @@ interface FrontmatterChipsProps {
 
 export function FrontmatterChips(p: FrontmatterChipsProps) {
   if (p.fields.length === 0) return null;
-  const summary = p.fields.slice(0, 3).map((f) => f.key).join(", ") + (p.fields.length > 3 ? "…" : "");
+  const summary =
+    p.fields
+      .slice(0, 3)
+      .map((f) => f.key)
+      .join(", ") + (p.fields.length > 3 ? "…" : "");
   return (
     <div className="mb-4">
       <Disclosure
@@ -32,8 +36,22 @@ export function FrontmatterChips(p: FrontmatterChipsProps) {
         <div className="flex flex-wrap gap-1.5">
           {p.fields.flatMap((f) =>
             f.list
-              ? f.list.map((item, i) => <Chip key={`${f.key}-${i}`} label={`${f.key}: ${item}`} variant="kv" tone="neutral" />)
-              : [<Chip key={f.key} label={`${f.key}: ${f.value || "—"}`} variant="kv" tone="neutral" />],
+              ? f.list.map((item, i) => (
+                  <Chip
+                    key={`${f.key}-${i}`}
+                    label={`${f.key}: ${item}`}
+                    variant="kv"
+                    tone="neutral"
+                  />
+                ))
+              : [
+                  <Chip
+                    key={f.key}
+                    label={`${f.key}: ${f.value || "—"}`}
+                    variant="kv"
+                    tone="neutral"
+                  />,
+                ],
           )}
         </div>
       </Disclosure>

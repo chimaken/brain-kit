@@ -26,14 +26,28 @@ export const COMPOSER_MIC_TITLES: Record<ComposerMicId, string> = {
 /** The composer as the app draws it, with a caller's `MicButton` in the mic slot. */
 export function composerWithMic(id: ComposerMicId, value?: string): ReactElement {
   const composer = (mic: MicButtonProps, props: ComposerProps = {}) => (
-    <Composer provider={PROVIDER} onProvider={fn()} onAttach={fn()} onSend={fn()} onChange={fn()} {...props} micControl={<MicButton onClick={fn()} {...mic} />} />
+    <Composer
+      provider={PROVIDER}
+      onProvider={fn()}
+      onAttach={fn()}
+      onSend={fn()}
+      onChange={fn()}
+      {...props}
+      micControl={<MicButton onClick={fn()} {...mic} />}
+    />
   );
   switch (id) {
     case "D1":
       return composer({ name: "Dictate", onTalkLive: fn() });
     case "S1":
       // Nothing is captured during a hold: the ring fills and the hint explains.
-      return composer({ name: "Dictate", onTalkLive: fn(), phase: "holding", progress: 0.6, hint: true });
+      return composer({
+        name: "Dictate",
+        onTalkLive: fn(),
+        phase: "holding",
+        progress: 0.6,
+        hint: true,
+      });
     case "S1-talk-live":
       return composer({ name: "Dictate", onTalkLive: fn() });
     case "D6":
@@ -46,4 +60,3 @@ export function composerWithMic(id: ComposerMicId, value?: string): ReactElement
       return composer({ name: "Record on this device" }, { state: "offline" });
   }
 }
-

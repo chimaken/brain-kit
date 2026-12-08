@@ -30,16 +30,32 @@ describe("parseTokensCss", () => {
   const byName = Object.fromEntries(tokens.map((t) => [t.name, t]));
 
   test("splits light-dark into Paper and Dark, and takes Print from its own block", () => {
-    expect(byName["bk-color-canvas"].value).toEqual({ dark: "#0c0e12", light: "#ece7dc", print: "#ffffff" });
+    expect(byName["bk-color-canvas"].value).toEqual({
+      dark: "#0c0e12",
+      light: "#ece7dc",
+      print: "#ffffff",
+    });
   });
 
   test("a single value serves every theme, and Print falls back to Paper", () => {
-    expect(byName["bk-amber-fill"].value).toEqual({ dark: "#e09f3e", light: "#e09f3e", print: "#e09f3e" });
+    expect(byName["bk-amber-fill"].value).toEqual({
+      dark: "#e09f3e",
+      light: "#e09f3e",
+      print: "#e09f3e",
+    });
   });
 
   test("rgba loses its spaces, transparent becomes zero-alpha black, var() becomes an alias", () => {
-    expect(byName["bk-chip-tint-amber"].value).toEqual({ light: "rgba(224,159,62,0.16)", dark: "rgba(224,159,62,0.1)", print: "#00000000" });
-    expect(byName["bk-choice-mark-bg"].value).toEqual({ light: "{bk-color-canvas}", dark: "{bk-amber-fill}", print: "{bk-color-canvas}" });
+    expect(byName["bk-chip-tint-amber"].value).toEqual({
+      light: "rgba(224,159,62,0.16)",
+      dark: "rgba(224,159,62,0.1)",
+      print: "#00000000",
+    });
+    expect(byName["bk-choice-mark-bg"].value).toEqual({
+      light: "{bk-color-canvas}",
+      dark: "{bk-amber-fill}",
+      print: "{bk-color-canvas}",
+    });
   });
 
   test("the layer fence stays outside colour tokens and the reader resumes afterward", () => {
@@ -56,11 +72,17 @@ describe("parseTokensCss", () => {
   --bk-layer-neighbor: #112233;
   --bk-unknown-number: 70;
 }`);
-    expect(tokens.find(token => token.name === "bk-layer-neighbor")?.value.dark,
-      "reader resumes after the layer fence").toBe("#112233");
-    expect(tokens.map(token => token.name), "layer fence stays outside colour tokens")
-      .toEqual(["bk-amber-fill", "bk-layer-neighbor"]);
-    expect(skipped, "numbers outside the fence are still refused").toEqual(["bk-unknown-number: 70"]);
+    expect(
+      tokens.find((token) => token.name === "bk-layer-neighbor")?.value.dark,
+      "reader resumes after the layer fence",
+    ).toBe("#112233");
+    expect(
+      tokens.map((token) => token.name),
+      "layer fence stays outside colour tokens",
+    ).toEqual(["bk-amber-fill", "bk-layer-neighbor"]);
+    expect(skipped, "numbers outside the fence are still refused").toEqual([
+      "bk-unknown-number: 70",
+    ]);
   });
 
   test("records the section heading, skips what the grammar refuses, ignores rule-level declarations", () => {

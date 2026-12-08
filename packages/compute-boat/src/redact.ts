@@ -17,7 +17,8 @@ const MASK = "[redacted]";
  * snake_case code never does.
  */
 const KEY_SHAPE = /\b(?:boat|box)_[A-Za-z0-9_-]{12,}/g;
-const keyLike = (match: string) => (/[0-9A-Z]/.test(match.slice(match.indexOf("_") + 1)) ? MASK : match);
+const keyLike = (match: string) =>
+  /[0-9A-Z]/.test(match.slice(match.indexOf("_") + 1)) ? MASK : match;
 const URL_QUERY = /(https?:\/\/[^\s?#"'<>]+)[?#][^\s"'<>]*/g;
 
 export interface Redactor {
@@ -48,8 +49,10 @@ export function createRedactor(secret: string | undefined): Redactor {
     add,
     text,
     log: (base) => ({
-      debug: (message, data) => base.debug(text(message), data && (scrub(data) as Record<string, unknown>)),
-      warn: (message, data) => base.warn(text(message), data && (scrub(data) as Record<string, unknown>)),
+      debug: (message, data) =>
+        base.debug(text(message), data && (scrub(data) as Record<string, unknown>)),
+      warn: (message, data) =>
+        base.warn(text(message), data && (scrub(data) as Record<string, unknown>)),
     }),
   };
 }

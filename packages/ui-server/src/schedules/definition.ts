@@ -11,7 +11,13 @@ import { z } from "zod";
 
 import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter";
 import { canonicalJson } from "./canonical.js";
-import { canonicalTimeZone, isoInstant, parseCron, parseInstant, ScheduleTimeError } from "./time.js";
+import {
+  canonicalTimeZone,
+  isoInstant,
+  parseCron,
+  parseInstant,
+  ScheduleTimeError,
+} from "./time.js";
 
 export const SCHEDULE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const DEFAULT_LIMITS = Object.freeze({ attemptTimeoutMs: 600_000, maxOperations: 3 });
@@ -45,7 +51,10 @@ const bound = z.discriminatedUnion("kind", [
 ]);
 const scopeSchema = z.strictObject({
   operation: z.string(),
-  tools: z.array(z.strictObject({ name: z.string(), inputs: z.record(z.string(), z.unknown()) })).min(1).max(16),
+  tools: z
+    .array(z.strictObject({ name: z.string(), inputs: z.record(z.string(), z.unknown()) }))
+    .min(1)
+    .max(16),
   targets: z.array(z.string()).max(32),
   egress: z.array(z.string()).max(16),
   variableInputs: z.array(z.strictObject({ pointer: z.string(), bound })).max(32),
@@ -58,15 +67,21 @@ const scheduleDefinitionInputSchema = z.strictObject({
   prompt: z.string(),
   when: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("at"), at: z.string(), timeZone: z.string().optional() }),
-    z.strictObject({ kind: z.literal("cron"), cron: z.string(), timeZone: z.string().optional(),
-      endAt: z.string().nullable().optional() }),
+    z.strictObject({
+      kind: z.literal("cron"),
+      cron: z.string(),
+      timeZone: z.string().optional(),
+      endAt: z.string().nullable().optional(),
+    }),
   ]),
   scope: scopeSchema,
   limits: limitsSchema.optional(),
   notifyOnSuccess: z.boolean().optional(),
 });
 type ScheduleDefinitionInput = z.infer<typeof scheduleDefinitionInputSchema>;
-type ScheduleScope = z.infer<typeof scopeSchema> & { tools: { name: string; inputs: JsonObject }[] };
+type ScheduleScope = z.infer<typeof scopeSchema> & {
+  tools: { name: string; inputs: JsonObject }[];
+};
 
 type ScheduleWhen =
   | { kind: "at"; at: string; timeZone: string }
@@ -119,7 +134,11 @@ function fail(message: string): never {
 }
 
 /** Validate an arbitrary decoded JSON value against the contract's bounds. */
-function assertBoundedJson(value: unknown, depth: number, where: string): asserts value is JsonValue {
+function assertBoundedJson(
+  value: unknown,
+  depth: number,
+  where: string,
+): asserts value is JsonValue {
   if (depth > MAX_JSON_DEPTH) fail(`${where} nests deeper than ${MAX_JSON_DEPTH}`);
   if (value === null || typeof value === "boolean") return;
   if (typeof value === "string") {
@@ -165,25 +184,39 @@ function validateTargetPath(path: string): void {
   if (segments.some((segment) => segment.startsWith(".")) || /[*?[\]{}]/.test(path))
     fail("target may not name hidden, wildcard or operational paths");
   const lower = path.toLowerCase();
-  if (lower === "brain.db" || lower.startsWith("brain.db-") || lower.startsWith("brain.config") ||
-      lower.startsWith("context/scheduled-tasks/") || lower === "context/scheduled-tasks" ||
-      lower.startsWith("context/policies/") || lower === "context/policies")
+  if (
+    lower === "brain.db" ||
+    lower.startsWith("brain.db-") ||
+    lower.startsWith("brain.config") ||
+    lower.startsWith("context/scheduled-tasks/") ||
+    lower === "context/scheduled-tasks" ||
+    lower.startsWith("context/policies/") ||
+    lower === "context/policies"
+  )
     fail("target names protected configuration, policy or schedule state");
 }
 
 function validateOrigin(origin: string): void {
   identifierText(origin, "egress origin", MAX_PATH_BYTES);
   let url: URL;
-  try { url = new URL(origin); } catch { fail("egress must be a normalized origin"); }
-  if (url!.origin !== origin || url!.protocol !== "https:") fail("egress must be a normalized HTTPS origin");
+  try {
+    url = new URL(origin);
+  } catch {
+    fail("egress must be a normalized origin");
+  }
+  if (url!.origin !== origin || url!.protocol !== "https:")
+    fail("egress must be a normalized HTTPS origin");
 }
 
 function decodePointer(pointer: string): string[] {
   if (!pointer.startsWith("/")) fail("variable pointer must be a JSON pointer");
-  return pointer.slice(1).split("/").map((token) => {
-    if (/~[^01]|~$/.test(token)) fail("variable pointer has an invalid escape");
-    return token.replaceAll("~1", "/").replaceAll("~0", "~");
-  });
+  return pointer
+    .slice(1)
+    .split("/")
+    .map((token) => {
+      if (/~[^01]|~$/.test(token)) fail("variable pointer has an invalid escape");
+      return token.replaceAll("~1", "/").replaceAll("~0", "~");
+    });
 }
 
 function validateScope(input: z.infer<typeof scopeSchema>): ScheduleScope {
@@ -205,14 +238,17 @@ function validateScope(input: z.infer<typeof scopeSchema>): ScheduleScope {
   if (origins.size > 0) fail("egress is not supported by the selected tools");
   const seenTools = new Set<string>();
   const tools = input.tools.map((tool, index) => {
-    const supported = Object.hasOwn(SCHEDULE_TOOLS, tool.name) ? SCHEDULE_TOOLS[tool.name] : undefined;
+    const supported = Object.hasOwn(SCHEDULE_TOOLS, tool.name)
+      ? SCHEDULE_TOOLS[tool.name]
+      : undefined;
     if (!supported) fail(`tool ${index} is not supported for scheduled work`);
     assertBoundedJson(tool.inputs, 1, `tools[${index}].inputs`);
     const parsed = supported!.inputs.safeParse(tool.inputs);
     if (!parsed.success) fail(`tools[${index}].inputs do not match the tool's input schema`);
     for (const key of supported!.pathInputs) {
       const value = (tool.inputs as JsonObject)[key];
-      if (typeof value !== "string" || !targets.has(value)) fail(`tools[${index}].inputs.${key} must be an approved target`);
+      if (typeof value !== "string" || !targets.has(value))
+        fail(`tools[${index}].inputs.${key} must be an approved target`);
     }
     const identity = canonicalJson({ name: tool.name, inputs: tool.inputs });
     if (seenTools.has(identity)) fail("duplicate tool");
@@ -225,16 +261,25 @@ function validateScope(input: z.infer<typeof scopeSchema>): ScheduleScope {
     if (pointers.has(variable.pointer)) fail("duplicate variable pointer");
     pointers.add(variable.pointer);
     const [root, index, inputs, ...path] = decodePointer(variable.pointer);
-    const tool = root === "tools" && index !== undefined && /^(0|[1-9]\d*)$/.test(index) ? tools[Number(index)] : undefined;
-    if (!tool || inputs !== "inputs" || path.length === 0) fail("variable pointer must name a tool-input leaf");
+    const tool =
+      root === "tools" && index !== undefined && /^(0|[1-9]\d*)$/.test(index)
+        ? tools[Number(index)]
+        : undefined;
+    if (!tool || inputs !== "inputs" || path.length === 0)
+      fail("variable pointer must name a tool-input leaf");
     if (path.length === 1 && SCHEDULE_TOOLS[tool!.name]!.pathInputs.includes(path[0]!))
       fail("variable pointer may not vary a target path");
     let leaf: JsonValue | undefined = tool!.inputs;
     for (const key of path) {
-      leaf = leaf && typeof leaf === "object" && !Array.isArray(leaf) && Object.hasOwn(leaf, key)
-        ? (leaf as JsonObject)[key] : Array.isArray(leaf) && /^(0|[1-9]\d*)$/.test(key) ? leaf[Number(key)] : undefined;
+      leaf =
+        leaf && typeof leaf === "object" && !Array.isArray(leaf) && Object.hasOwn(leaf, key)
+          ? (leaf as JsonObject)[key]
+          : Array.isArray(leaf) && /^(0|[1-9]\d*)$/.test(key)
+            ? leaf[Number(key)]
+            : undefined;
     }
-    if (leaf === undefined || (leaf !== null && typeof leaf === "object")) fail("variable pointer must name an existing scalar leaf");
+    if (leaf === undefined || (leaf !== null && typeof leaf === "object"))
+      fail("variable pointer must name an existing scalar leaf");
     const b = variable.bound;
     if (b.kind === "enum") {
       const values = new Set(b.values.map((value) => canonicalJson(value)));
@@ -242,14 +287,22 @@ function validateScope(input: z.infer<typeof scopeSchema>): ScheduleScope {
       for (const value of b.values) assertBoundedJson(value, 1, "enum value");
       if (!values.has(canonicalJson(leaf))) fail("approved value must be within its enum bound");
     } else if (b.kind === "string") {
-      if (typeof leaf !== "string" || bytes(leaf) > b.maxBytes) fail("approved value must be within its string bound");
+      if (typeof leaf !== "string" || bytes(leaf) > b.maxBytes)
+        fail("approved value must be within its string bound");
     } else {
-      if (!Number.isFinite(b.min) || !Number.isFinite(b.max) || b.min > b.max) fail("number bound must be finite and ordered");
-      if (typeof leaf !== "number" || leaf < b.min || leaf > b.max) fail("approved value must be within its number bound");
+      if (!Number.isFinite(b.min) || !Number.isFinite(b.max) || b.min > b.max)
+        fail("number bound must be finite and ordered");
+      if (typeof leaf !== "number" || leaf < b.min || leaf > b.max)
+        fail("approved value must be within its number bound");
     }
   }
-  const scope: ScheduleScope = { operation: input.operation, tools, targets: input.targets,
-    egress: input.egress, variableInputs: input.variableInputs };
+  const scope: ScheduleScope = {
+    operation: input.operation,
+    tools,
+    targets: input.targets,
+    egress: input.egress,
+    variableInputs: input.variableInputs,
+  };
   if (bytes(canonicalJson(scope)) > MAX_SCOPE_BYTES) fail(`scope exceeds ${MAX_SCOPE_BYTES} bytes`);
   return scope;
 }
@@ -277,11 +330,14 @@ export function normalizeDefinitionInput(raw: unknown): ScheduleDefinitionInput 
  * future first-create instant, fill defaults and check every bound. Throws
  * ScheduleValidationError.
  */
-export function materializeDefinition(input: ScheduleDefinitionInput, options: {
-  id: string;
-  now: number;
-  clientTimeZone?: string;
-}): { definition: StoredDefinition; zoneSource: ZoneSource } {
+export function materializeDefinition(
+  input: ScheduleDefinitionInput,
+  options: {
+    id: string;
+    now: number;
+    clientTimeZone?: string;
+  },
+): { definition: StoredDefinition; zoneSource: ZoneSource } {
   if (!SCHEDULE_ID.test(options.id)) fail("invalid task id");
   const prompt = validatePrompt(input.prompt);
   const scope = validateScope(input.scope);
@@ -289,13 +345,16 @@ export function materializeDefinition(input: ScheduleDefinitionInput, options: {
   if (input.when.timeZone !== undefined) {
     const zone = canonicalTimeZone(input.when.timeZone);
     if (!zone) fail("timeZone is not a valid IANA zone");
-    timeZone = zone!; zoneSource = "explicit";
+    timeZone = zone!;
+    zoneSource = "explicit";
   } else if (options.clientTimeZone !== undefined) {
     const zone = canonicalTimeZone(options.clientTimeZone);
     if (!zone) fail("client time zone is not a valid IANA zone");
-    timeZone = zone!; zoneSource = "client";
+    timeZone = zone!;
+    zoneSource = "client";
   } else {
-    timeZone = "UTC"; zoneSource = "utc_fallback";
+    timeZone = "UTC";
+    zoneSource = "utc_fallback";
   }
   let when: ScheduleWhen;
   if (input.when.kind === "at") {
@@ -304,7 +363,9 @@ export function materializeDefinition(input: ScheduleDefinitionInput, options: {
     if (at! <= options.now) fail("at must be in the future");
     when = { kind: "at", at: isoInstant(at!), timeZone };
   } else {
-    try { parseCron(input.when.cron); } catch (error) {
+    try {
+      parseCron(input.when.cron);
+    } catch (error) {
       if (error instanceof ScheduleTimeError) fail(error.message);
       throw error;
     }
@@ -337,7 +398,14 @@ export function publicDefinition(stored: StoredDefinition): ScheduleDefinition {
   return definition;
 }
 
-const FRONTMATTER_KEYS = ["schedule_schema", "id", "when", "scope", "limits", "notifyOnSuccess"] as const;
+const FRONTMATTER_KEYS = [
+  "schedule_schema",
+  "id",
+  "when",
+  "scope",
+  "limits",
+  "notifyOnSuccess",
+] as const;
 
 /**
  * Deterministic file bytes. Each frontmatter value is JSON, which is valid
@@ -353,16 +421,27 @@ export function parseDefinitionFile(text: string): StoredDefinition {
   if (bytes(text) > MAX_DEFINITION_FILE_BYTES) fail("definition file is too large");
   if (text.includes("\u0000")) fail("definition file contains NUL");
   let parsed;
-  try { parsed = parseFrontmatter(text, { dataOnly: true }); }
-  catch { fail("definition frontmatter is malformed or has duplicate keys"); }
+  try {
+    parsed = parseFrontmatter(text, { dataOnly: true });
+  } catch {
+    fail("definition frontmatter is malformed or has duplicate keys");
+  }
   const data = parsed!.data as Record<string, unknown>;
   const keys = Object.keys(data);
-  if (keys.length !== FRONTMATTER_KEYS.length || !FRONTMATTER_KEYS.every((key) => keys.includes(key)))
+  if (
+    keys.length !== FRONTMATTER_KEYS.length ||
+    !FRONTMATTER_KEYS.every((key) => keys.includes(key))
+  )
     fail("definition frontmatter has missing or unknown fields");
   assertBoundedJson(JSON.parse(JSON.stringify(data)) as unknown, 0, "frontmatter");
   // Dates, Buffers or other YAML-typed values do not survive a JSON round trip unchanged.
-  try { if (canonicalJson(data) !== canonicalJson(JSON.parse(JSON.stringify(data)))) fail("frontmatter is not JSON data"); }
-  catch (error) { if (error instanceof ScheduleValidationError) throw error; fail("frontmatter is not JSON data"); }
+  try {
+    if (canonicalJson(data) !== canonicalJson(JSON.parse(JSON.stringify(data))))
+      fail("frontmatter is not JSON data");
+  } catch (error) {
+    if (error instanceof ScheduleValidationError) throw error;
+    fail("frontmatter is not JSON data");
+  }
   if (data.schedule_schema !== 1 || typeof data.id !== "string" || !SCHEDULE_ID.test(data.id))
     fail("definition schema or id is invalid");
   const stored = { ...data, prompt: parsed!.content } as unknown as StoredDefinition;

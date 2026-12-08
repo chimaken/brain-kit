@@ -71,7 +71,13 @@ export function ZoomableImage({
       />
       {toolbar && (
         <span className="absolute right-2 top-2 flex opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-          <IconButton size="sm" tone="overlay" name="Open image" glyph={<Expand />} onClick={() => setZoomed(true)} />
+          <IconButton
+            size="sm"
+            tone="overlay"
+            name="Open image"
+            glyph={<Expand />}
+            onClick={() => setZoomed(true)}
+          />
         </span>
       )}
       {zoomed && (

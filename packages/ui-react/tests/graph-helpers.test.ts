@@ -19,10 +19,7 @@ import {
 } from "../src/lib/graph-helpers.js";
 import type { GraphSubgraphResponse } from "@schlessera/brain-ui-sdk/protocol";
 
-function node(
-  id: number,
-  overrides: Partial<GraphSubgraphResponse["nodes"][number]> = {}
-) {
+function node(id: number, overrides: Partial<GraphSubgraphResponse["nodes"][number]> = {}) {
   return {
     id,
     path: `notes/n${id}.md`,
@@ -37,7 +34,7 @@ function node(
 describe("buildQuery", () => {
   test("drops null/undefined/empty and encodes the rest", () => {
     expect(
-      buildQuery({ center: "a b/c.md", depth: 2, skip: null, gone: undefined, blank: "" })
+      buildQuery({ center: "a b/c.md", depth: 2, skip: null, gone: undefined, blank: "" }),
     ).toBe("center=a%20b%2Fc.md&depth=2");
   });
 
@@ -132,7 +129,13 @@ describe("palette", () => {
     expect(dark.root).toBe(TOKENS["canvas-root"]);
     expect(paper.lens.broken).toBe(LIGHT_TOKENS["canvas-lens-broken"]);
     for (const palette of [dark, paper]) {
-      const values = [...palette.slots, ...palette.ramp, palette.root, palette.other, ...Object.values(palette.lens)];
+      const values = [
+        ...palette.slots,
+        ...palette.ramp,
+        palette.root,
+        palette.other,
+        ...Object.values(palette.lens),
+      ];
       for (const value of values) expect(value).toMatch(/^#[0-9a-f]{6}$/);
     }
   });
@@ -208,9 +211,7 @@ describe("groupCommunities", () => {
 
 describe("labelSet", () => {
   const display = { viewport: { width: 1000, height: 800 }, labelSize: 13 };
-  const nodes = Array.from({ length: 200 }, (_, i) =>
-    node(i, { inDegree: i, outDegree: 0 })
-  );
+  const nodes = Array.from({ length: 200 }, (_, i) => node(i, { inDegree: i, outDegree: 0 }));
 
   test("selection, hover, matches and virtual root are always labeled", () => {
     const set = labelSet({
@@ -224,7 +225,13 @@ describe("labelSet", () => {
   });
 
   test("offers fallback candidates while keeping large scenes bounded", () => {
-    const candidates = labelSet({ ...display, nodes, selectedId: null, hoveredId: null, matchIds: new Set() });
+    const candidates = labelSet({
+      ...display,
+      nodes,
+      selectedId: null,
+      hoveredId: null,
+      matchIds: new Set(),
+    });
     expect(candidates.size).toBeGreaterThan(20);
     expect(candidates.size).toBeLessThanOrEqual(180);
     expect(candidates.size).toBeLessThan(nodes.length);
@@ -244,8 +251,11 @@ describe("labelSet", () => {
 
   test("focus labels low-ranked neighbors and excludes unrelated anchors and matches", () => {
     const input = {
-      ...display, nodes: [...nodes, node(999, { virtual: true })],
-      selectedId: 3, hoveredId: null, matchIds: new Set([199]),
+      ...display,
+      nodes: [...nodes, node(999, { virtual: true })],
+      selectedId: 3,
+      hoveredId: null,
+      matchIds: new Set([199]),
       focusedIds: new Set([2, 3, 5]),
     };
     expect(labelSet(input)).toEqual(new Set([3, 2, 5]));
@@ -255,7 +265,11 @@ describe("labelSet", () => {
 
   test("focus tries every visible neighbor without the overview quota", () => {
     const candidates = labelSet({
-      ...display, nodes, selectedId: 0, hoveredId: null, matchIds: new Set(),
+      ...display,
+      nodes,
+      selectedId: 0,
+      hoveredId: null,
+      matchIds: new Set(),
       focusedIds: new Set(Array.from({ length: 100 }, (_, i) => i)),
     });
     expect(candidates.size).toBe(100);
@@ -265,8 +279,16 @@ describe("labelSet", () => {
 
   test("overview labels scale with available area and the actual font footprint", () => {
     const input = { nodes, selectedId: null, hoveredId: null, matchIds: new Set<number>() };
-    const phone = labelSet({ ...input, viewport: { width: 390, height: 780 }, labelSize: graphLabelSize(390, 780) });
-    const desktop = labelSet({ ...input, viewport: { width: 1000, height: 800 }, labelSize: graphLabelSize(1000, 800) });
+    const phone = labelSet({
+      ...input,
+      viewport: { width: 390, height: 780 },
+      labelSize: graphLabelSize(390, 780),
+    });
+    const desktop = labelSet({
+      ...input,
+      viewport: { width: 1000, height: 800 },
+      labelSize: graphLabelSize(1000, 800),
+    });
     const largeType = labelSet({ ...input, viewport: { width: 1000, height: 800 }, labelSize: 22 });
     expect(phone.size).toBeGreaterThanOrEqual(8);
     expect(desktop.size).toBeGreaterThan(phone.size);

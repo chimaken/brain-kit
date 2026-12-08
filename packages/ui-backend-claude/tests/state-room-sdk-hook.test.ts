@@ -45,44 +45,110 @@ for await (const line of createInterface({input:process.stdin})) {
  }
 }
 `;
-for (const percent of [50, 80]) test(`${percent}% copied state reaches the installed SDK's UserPromptSubmit callback and native context`, async () => {
-  const root = mkdtempSync(join(tmpdir(), "claude-state-hook-"));
-  const brain = join(root, "brain"), config = join(root, "config"), allowance = 100 * 4096;
-  const project = `projects/${brain.replace(/[^a-zA-Z0-9]/g, "-")}`;
-  mkdirSync(brain); mkdirSync(join(config, project), { recursive: true });
-  writeFileSync(join(config, "settings.json"), "{}");
-  writeFileSync(join(config, project, `${SESSION}.jsonl`), "x".repeat(percent * 4096 - 4096));
-  const legacy = join(root, "brain-claude-state-odysseus"); mkdirSync(legacy);
-  writeFileSync(join(legacy, "unknown-owner"), "Odysseus: retain unknown ownership.");
-  const descriptors = ["mkdtempSync", "mkdirSync"].map(name => [name, Object.getOwnPropertyDescriptor(fs, name)!] as const);
-  const created = spyOn(fs, "mkdtempSync"), directories = spyOn(fs, "mkdirSync");
-  const frames: ServerMessage[] = [];
-  let exited: Promise<number | null> | undefined;
-  const queryFn = ((params: { prompt: Parameters<typeof query>[0]["prompt"]; options: Options }) => query({ ...params,
-    options: { ...params.options, spawnClaudeCodeProcess: spawn => {
-      const child = params.options.spawnClaudeCodeProcess!({ ...spawn,
-      command: process.execPath, args: ["-e", runtime, SESSION, `--resume=${SESSION}`],
-      env: { PATH: "/usr/bin:/bin", CLAUDE_CONFIG_DIR: config, HOME: root, PROJECT: project, EXPECTED_BYTES: String(percent * 4096 - 4096), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1" },
-    });
-      exited = new Promise(resolve => child.once("exit", (code: number | null) => resolve(code)));
-      return child;
-    } },
-  })) as typeof query;
-  try {
-    const workerStartupView = createFixtureWorkerStartupView(brain);
-    const backend = createClaudeBackend({ brainPath: brain, queryFn, workerState: { allowanceBytes: allowance, budgetBytes: allowance } });
-    try { await backend.startTurn({ workerStartupView, sessionId: SESSION, prompt: "Return to Ithaca", signal: new AbortController().signal,
-      bridge: { emit: frame => { frames.push(frame); }, requestPermission: async () => ({ behavior: "allow" }) } }); } finally { workerStartupView.cleanup(); }
-    const terminal = frames.find(frame => frame.type === "result");
-    expect(terminal?.isError, "REAL_SDK_HOOK_COMPLETED_NATIVE_RESULT").toBe(false);
-    expect(terminal, "STATE_ROOM_RESULT_FROM_ACTUAL_COPY").toHaveProperty("stateRoom", { usedBytes: percent * 4096, allowanceBytes: allowance, observedAt: expect.any(Number) });
-    expect(await exited, "STATE_ROOM_NATIVE_COPIED_BYTES_AND_EXIT").toBe(0);
-    expect(created.mock.calls.some(([prefix]) => String(prefix).includes("brain-claude-state-")), "STATE_ROOM_NO_NEW_LEGACY_HOST_DIRECTORY").toBe(false);
-    expect(directories.mock.calls.some(([path]) => String(path).includes("brain-claude-state-")), "STATE_ROOM_NO_NEW_LEGACY_HOST_DIRECTORY").toBe(false);
-    expect(fs.readFileSync(join(legacy, "unknown-owner"), "utf8")).toBe("Odysseus: retain unknown ownership.");
-    expect(processStateLedger().live, "normal starts release admission").toBe(0);
-    const text = frames.filter(frame => frame.type === "text_delta").map(frame => frame.text).join("");
-    if (percent === 80) expect(text, "REAL_SDK_HOOK_NATIVE_CONTEXT").toContain("0.313 MiB of 0.391 MiB (80%)");
-    else expect(text).toBe("No state warning");
-  } finally { created.mockRestore(); directories.mockRestore(); for (const [name, descriptor] of descriptors) Object.defineProperty(fs, name, descriptor); rmSync(root, { recursive: true, force: true }); }
-});
+for (const percent of [50, 80])
+  test(`${percent}% copied state reaches the installed SDK's UserPromptSubmit callback and native context`, async () => {
+    const root = mkdtempSync(join(tmpdir(), "claude-state-hook-"));
+    const brain = join(root, "brain"),
+      config = join(root, "config"),
+      allowance = 100 * 4096;
+    const project = `projects/${brain.replace(/[^a-zA-Z0-9]/g, "-")}`;
+    mkdirSync(brain);
+    mkdirSync(join(config, project), { recursive: true });
+    writeFileSync(join(config, "settings.json"), "{}");
+    writeFileSync(join(config, project, `${SESSION}.jsonl`), "x".repeat(percent * 4096 - 4096));
+    const legacy = join(root, "brain-claude-state-odysseus");
+    mkdirSync(legacy);
+    writeFileSync(join(legacy, "unknown-owner"), "Odysseus: retain unknown ownership.");
+    const descriptors = ["mkdtempSync", "mkdirSync"].map(
+      (name) => [name, Object.getOwnPropertyDescriptor(fs, name)!] as const,
+    );
+    const created = spyOn(fs, "mkdtempSync"),
+      directories = spyOn(fs, "mkdirSync");
+    const frames: ServerMessage[] = [];
+    let exited: Promise<number | null> | undefined;
+    const queryFn = ((params: {
+      prompt: Parameters<typeof query>[0]["prompt"];
+      options: Options;
+    }) =>
+      query({
+        ...params,
+        options: {
+          ...params.options,
+          spawnClaudeCodeProcess: (spawn) => {
+            const child = params.options.spawnClaudeCodeProcess!({
+              ...spawn,
+              command: process.execPath,
+              args: ["-e", runtime, SESSION, `--resume=${SESSION}`],
+              env: {
+                PATH: "/usr/bin:/bin",
+                CLAUDE_CONFIG_DIR: config,
+                HOME: root,
+                PROJECT: project,
+                EXPECTED_BYTES: String(percent * 4096 - 4096),
+                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+              },
+            });
+            exited = new Promise((resolve) =>
+              child.once("exit", (code: number | null) => resolve(code)),
+            );
+            return child;
+          },
+        },
+      })) as typeof query;
+    try {
+      const workerStartupView = createFixtureWorkerStartupView(brain);
+      const backend = createClaudeBackend({
+        brainPath: brain,
+        queryFn,
+        workerState: { allowanceBytes: allowance, budgetBytes: allowance },
+      });
+      try {
+        await backend.startTurn({
+          workerStartupView,
+          sessionId: SESSION,
+          prompt: "Return to Ithaca",
+          signal: new AbortController().signal,
+          bridge: {
+            emit: (frame) => {
+              frames.push(frame);
+            },
+            requestPermission: async () => ({ behavior: "allow" }),
+          },
+        });
+      } finally {
+        workerStartupView.cleanup();
+      }
+      const terminal = frames.find((frame) => frame.type === "result");
+      expect(terminal?.isError, "REAL_SDK_HOOK_COMPLETED_NATIVE_RESULT").toBe(false);
+      expect(terminal, "STATE_ROOM_RESULT_FROM_ACTUAL_COPY").toHaveProperty("stateRoom", {
+        usedBytes: percent * 4096,
+        allowanceBytes: allowance,
+        observedAt: expect.any(Number),
+      });
+      expect(await exited, "STATE_ROOM_NATIVE_COPIED_BYTES_AND_EXIT").toBe(0);
+      expect(
+        created.mock.calls.some(([prefix]) => String(prefix).includes("brain-claude-state-")),
+        "STATE_ROOM_NO_NEW_LEGACY_HOST_DIRECTORY",
+      ).toBe(false);
+      expect(
+        directories.mock.calls.some(([path]) => String(path).includes("brain-claude-state-")),
+        "STATE_ROOM_NO_NEW_LEGACY_HOST_DIRECTORY",
+      ).toBe(false);
+      expect(fs.readFileSync(join(legacy, "unknown-owner"), "utf8")).toBe(
+        "Odysseus: retain unknown ownership.",
+      );
+      expect(processStateLedger().live, "normal starts release admission").toBe(0);
+      const text = frames
+        .filter((frame) => frame.type === "text_delta")
+        .map((frame) => frame.text)
+        .join("");
+      if (percent === 80)
+        expect(text, "REAL_SDK_HOOK_NATIVE_CONTEXT").toContain("0.313 MiB of 0.391 MiB (80%)");
+      else expect(text).toBe("No state warning");
+    } finally {
+      created.mockRestore();
+      directories.mockRestore();
+      for (const [name, descriptor] of descriptors) Object.defineProperty(fs, name, descriptor);
+      rmSync(root, { recursive: true, force: true });
+    }
+  });

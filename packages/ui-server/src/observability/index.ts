@@ -26,7 +26,11 @@ import {
   type LogReader,
   type RecordingLoggerProvider,
 } from "./loggers.js";
-import { createInMemoryMeterProvider, type InMemoryMeterProvider, type MetricsReader } from "./meter.js";
+import {
+  createInMemoryMeterProvider,
+  type InMemoryMeterProvider,
+  type MetricsReader,
+} from "./meter.js";
 import type { Severity } from "./types.js";
 
 export interface ObservabilityOptions {
@@ -141,10 +145,4 @@ export type {
 export { createInMemoryMeterProvider } from "./meter.js";
 export type { InMemoryMeterProvider, MetricsReader } from "./meter.js";
 export { SEVERITIES, severityRank, seriesKey } from "./types.js";
-export type {
-  Severity,
-  CapturedLog,
-  LogQuery,
-  MetricPoint,
-  MetricSnapshot,
-} from "./types.js";
+export type { Severity, CapturedLog, LogQuery, MetricPoint, MetricSnapshot } from "./types.js";

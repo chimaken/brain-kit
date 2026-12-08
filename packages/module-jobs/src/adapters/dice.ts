@@ -24,12 +24,13 @@ export class DiceAdapter extends BrowserAdapter {
   }
 
   protected urls(opts: AdapterRunOptions): string[] {
-    const queries =
-      opts.queries?.length ? opts.queries
-      : this.configuredQueries?.length ? this.configuredQueries
-      : DEFAULT_QUERIES;
+    const queries = opts.queries?.length
+      ? opts.queries
+      : this.configuredQueries?.length
+        ? this.configuredQueries
+        : DEFAULT_QUERIES;
     return queries.map(
-      (query) => `https://www.dice.com/jobs?q=${encodeURIComponent(query)}&filters.isRemote=true`
+      (query) => `https://www.dice.com/jobs?q=${encodeURIComponent(query)}&filters.isRemote=true`,
     );
   }
 
@@ -65,7 +66,7 @@ export class DiceAdapter extends BrowserAdapter {
       // shares this selector has no text, so the first non-empty one wins.
       let company = "";
       for (const named of card?.querySelectorAll(
-        '[data-testid="job-card-company-name"], a[href^="/company-profile/"]'
+        '[data-testid="job-card-company-name"], a[href^="/company-profile/"]',
       ) || []) {
         const text = (named as HTMLElement).textContent?.trim() || "";
         if (text) {
@@ -88,7 +89,7 @@ export class DiceAdapter extends BrowserAdapter {
           line.length > 2 &&
           line.length < 80 &&
           !line.match(
-            /^(Remote|Hybrid|On-site|Easy|Apply|View|Save|\$|Posted|Today|Yesterday|Full time|Contract|Part time|Third Party|Job Description)/i
+            /^(Remote|Hybrid|On-site|Easy|Apply|View|Save|\$|Posted|Today|Yesterday|Full time|Contract|Part time|Third Party|Job Description)/i,
           )
         ) {
           company = line;

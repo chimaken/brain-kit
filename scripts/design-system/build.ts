@@ -41,36 +41,57 @@ const ref = `${gitResult(ROOT, ["rev-parse", "--abbrev-ref", "HEAD"], { trim: tr
 
 const css = await Bun.file(join(KIT, "src/tokens.css")).text();
 const { tokens, skipped } = parseTokensCss(css);
-await Bun.write(join(project, "tokens.json"), JSON.stringify(buildTokensJson(tokens, ref, new Date().toISOString().slice(0, 10)), null, 1));
-console.log(`tokens: ${tokens.length} colours × 3 themes${skipped.length ? `; skipped ${skipped.join(", ")}` : ""}`);
+await Bun.write(
+  join(project, "tokens.json"),
+  JSON.stringify(buildTokensJson(tokens, ref, new Date().toISOString().slice(0, 10)), null, 1),
+);
+console.log(
+  `tokens: ${tokens.length} colours × 3 themes${skipped.length ? `; skipped ${skipped.join(", ")}` : ""}`,
+);
 
 const reactVersion = await buildLibs(project);
 const bundle = await buildBundle(KIT, project, work);
 await buildCss(KIT, project, work);
-console.log(`bundle: ${(bundle.bytes / 1024) | 0} KB, ${bundle.components.length} components, ${bundle.titles.length} story files; React ${reactVersion}`);
+console.log(
+  `bundle: ${(bundle.bytes / 1024) | 0} KB, ${bundle.components.length} components, ${bundle.titles.length} story files; React ${reactVersion}`,
+);
 
 const check = await checkStories(project);
-console.log(`check: ${check.checked - check.failures.length} of ${check.checked} story-file renders clean`);
-for (const f of check.failures) console.error(`  ${f.title} (${f.theme}): ${[...f.errors, ...f.empty.map((s) => `empty ${s}`)].join("; ") || `height ${f.height}`}`);
+console.log(
+  `check: ${check.checked - check.failures.length} of ${check.checked} story-file renders clean`,
+);
+for (const f of check.failures)
+  console.error(
+    `  ${f.title} (${f.theme}): ${[...f.errors, ...f.empty.map((s) => `empty ${s}`)].join("; ") || `height ${f.height}`}`,
+  );
 
 const cards = buildCards(KIT, bundle.components, check.index, check.heights);
 for (const [path, text] of Object.entries(cards.files)) await Bun.write(join(project, path), text);
 await Bun.write(join(project, "components/index.d.ts"), buildIndexDts(KIT, work));
 cpSync(join(import.meta.dir, "content/README.md"), join(project, "README.md"));
 cpSync(join(import.meta.dir, "content/Cover.html"), join(project, "components/Cover/preview.html"));
-console.log(`cards: ${Object.keys(cards.files).length} files; no preview: ${cards.noPreview.join(", ") || "none"}; no doc comment: ${cards.noDoc.join(", ") || "none"}`);
+console.log(
+  `cards: ${Object.keys(cards.files).length} files; no preview: ${cards.noPreview.join(", ") || "none"}; no doc comment: ${cards.noDoc.join(", ") || "none"}`,
+);
 
 await Bun.write(
   join(out, "libraries.json"),
   JSON.stringify(
     [
       { name: "react", version: reactVersion, global: "React", file: "components/lib/react.js" },
-      { name: "react-dom", version: reactVersion, global: "ReactDOM", file: "components/lib/react-dom.js" },
+      {
+        name: "react-dom",
+        version: reactVersion,
+        global: "ReactDOM",
+        file: "components/lib/react-dom.js",
+      },
     ],
     null,
-    1
-  )
+    1,
+  ),
 );
 rmSync(work, { recursive: true, force: true });
-console.log(`\nWrote ${project} (source ${ref}). libraries.json holds the index's \`libraries\` entry.`);
+console.log(
+  `\nWrote ${project} (source ${ref}). libraries.json holds the index's \`libraries\` entry.`,
+);
 if (check.failures.length) process.exit(1);

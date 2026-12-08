@@ -11,9 +11,7 @@ export const providerFrameHandlers = {
     // (fails only for since-hidden profiles, which then use the default).
     const ownerBackendId =
       msg.backendId ??
-      context.stores.provider
-        .getState()
-        .available.find((p) => p.id === msg.providerId)?.backendId;
+      context.stores.provider.getState().available.find((p) => p.id === msg.providerId)?.backendId;
     if (ownerBackendId) {
       context.stores.chat.getState().setSessionBackend(msg.sessionId, ownerBackendId);
     }

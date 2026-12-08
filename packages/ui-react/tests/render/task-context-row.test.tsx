@@ -23,21 +23,27 @@ import type { ConversationRecognition } from "../../src/voice/conversation-clien
 const motionElements = new Map<string, ReturnType<typeof motionElement>>();
 function motionElement(tag: string) {
   return forwardRef<HTMLElement, Record<string, unknown>>(
-    ({ initial: _initial, animate: _animate, exit: _exit, transition: _transition, ...props }, ref) => createElement(tag, { ...props, ref })
+    (
+      { initial: _initial, animate: _animate, exit: _exit, transition: _transition, ...props },
+      ref,
+    ) => createElement(tag, { ...props, ref }),
   );
 }
 mock.module("framer-motion", () => ({
   useReducedMotion: () => true,
   AnimatePresence: ({ children }: { children?: ReactNode }) => children,
-  motion: new Proxy({}, {
-    get: (_target, tag: string) => {
-      const existing = motionElements.get(tag);
-      if (existing) return existing;
-      const element = motionElement(tag);
-      motionElements.set(tag, element);
-      return element;
+  motion: new Proxy(
+    {},
+    {
+      get: (_target, tag: string) => {
+        const existing = motionElements.get(tag);
+        if (existing) return existing;
+        const element = motionElement(tag);
+        motionElements.set(tag, element);
+        return element;
+      },
     },
-  }),
+  ),
 }));
 
 const SESSION = "odysseus-aeolus";
@@ -47,7 +53,14 @@ function host(url: string): Response {
   if (url.includes("/models/pricing")) return Response.json({ stale: false, error: null });
   if (url.includes("/activity/inbox")) return Response.json({ intents: [] });
   if (url.includes("/activity/runs")) return Response.json({ live: [], history: [] });
-  return Response.json({ entries: [], providers: [], backends: {}, slugs: {}, models: [], sessions: [] });
+  return Response.json({
+    entries: [],
+    providers: [],
+    backends: {},
+    slugs: {},
+    models: [],
+    sessions: [],
+  });
 }
 
 /** A socket that never opens: the page is fed through its stores, not a host. */
@@ -59,7 +72,9 @@ class DeadSocket {
   onerror: (() => void) | null = null;
   constructor(readonly url = "") {}
   send(): void {}
-  close(): void { this.readyState = 3; }
+  close(): void {
+    this.readyState = 3;
+  }
   addEventListener(): void {}
   removeEventListener(): void {}
 }
@@ -68,15 +83,24 @@ const roots: BrainUiRoot[] = [];
 const fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch");
 const socketDescriptor = Object.getOwnPropertyDescriptor(globalThis, "WebSocket");
 beforeEach(() => {
-  Object.defineProperty(globalThis, "WebSocket", { configurable: true, writable: true, value: DeadSocket });
-  Object.defineProperty(globalThis, "fetch", { configurable: true, writable: true,
-    value: async (input: RequestInfo | URL) => host(String(input)) });
+  Object.defineProperty(globalThis, "WebSocket", {
+    configurable: true,
+    writable: true,
+    value: DeadSocket,
+  });
+  Object.defineProperty(globalThis, "fetch", {
+    configurable: true,
+    writable: true,
+    value: async (input: RequestInfo | URL) => host(String(input)),
+  });
 });
 afterEach(() => {
   cleanup();
   for (const r of roots.splice(0)) r.dispose();
-  if (fetchDescriptor) Object.defineProperty(globalThis, "fetch", fetchDescriptor); else Reflect.deleteProperty(globalThis, "fetch");
-  if (socketDescriptor) Object.defineProperty(globalThis, "WebSocket", socketDescriptor); else Reflect.deleteProperty(globalThis, "WebSocket");
+  if (fetchDescriptor) Object.defineProperty(globalThis, "fetch", fetchDescriptor);
+  else Reflect.deleteProperty(globalThis, "fetch");
+  if (socketDescriptor) Object.defineProperty(globalThis, "WebSocket", socketDescriptor);
+  else Reflect.deleteProperty(globalThis, "WebSocket");
 });
 afterAll(unregisterTaskContextRowDom);
 
@@ -94,10 +118,24 @@ function fixture(): BrainUiRoot {
 
 /** The host's receipt for the contextual task the voice row asked for. */
 function receipt(r: BrainUiRoot) {
-  r.connection.conversation.state.setState({ work: { "bag-request": {
-    conversationId: "odysseus-voice", epoch: 1, sessionId: SESSION, requestId: "bag-request", turnId: "bag-turn", taskId: "bag-task",
-    nativeHandle: "bag-native", provenance: "contextual", state: "running", delivery: "pending", submitted: "Keep the bag of winds shut.", recognized: "",
-  } as never } });
+  r.connection.conversation.state.setState({
+    work: {
+      "bag-request": {
+        conversationId: "odysseus-voice",
+        epoch: 1,
+        sessionId: SESSION,
+        requestId: "bag-request",
+        turnId: "bag-turn",
+        taskId: "bag-task",
+        nativeHandle: "bag-native",
+        provenance: "contextual",
+        state: "running",
+        delivery: "pending",
+        submitted: "Keep the bag of winds shut.",
+        recognized: "",
+      } as never,
+    },
+  });
 }
 
 /**
@@ -106,11 +144,29 @@ function receipt(r: BrainUiRoot) {
  * the page reads it.
  */
 function taskRow(r: BrainUiRoot) {
-  act(() => r.stores.chat.getState().addUserMessage(SESSION, "Keep the bag of winds shut.", "voice-context", undefined, { requestId: "bag-request" }));
+  act(() =>
+    r.stores.chat
+      .getState()
+      .addUserMessage(SESSION, "Keep the bag of winds shut.", "voice-context", undefined, {
+        requestId: "bag-request",
+      }),
+  );
   const row = r.stores.chat.getState().buffers[SESSION]!.messages.at(-1)!;
   let reads = 0;
-  Object.defineProperty(row, "thinkingLevel" satisfies keyof ChatMessage, { configurable: true, enumerable: false, get: () => { reads++; return undefined; } });
-  return { reads: () => reads, reset: () => { reads = 0; } };
+  Object.defineProperty(row, "thinkingLevel" satisfies keyof ChatMessage, {
+    configurable: true,
+    enumerable: false,
+    get: () => {
+      reads++;
+      return undefined;
+    },
+  });
+  return {
+    reads: () => reads,
+    reset: () => {
+      reads = 0;
+    },
+  };
 }
 
 describe("the conversation-task row", () => {
@@ -118,15 +174,22 @@ describe("the conversation-task row", () => {
     const r = fixture();
     receipt(r);
     const row = taskRow(r);
-    const view = render(<BrainUiProvider root={r}><ChatPage /></BrainUiProvider>);
+    const view = render(
+      <BrainUiProvider root={r}>
+        <ChatPage />
+      </BrainUiProvider>,
+    );
     await tick();
-    expect(view.container.querySelector("[data-conversation-task]")?.textContent).toContain("Conversation task");
+    expect(view.container.querySelector("[data-conversation-task]")?.textContent).toContain(
+      "Conversation task",
+    );
     expect(row.reads()).toBeGreaterThan(0);
     act(() => r.stores.chat.getState().startAssistantMessage(SESSION, "bag-turn", "bag-request"));
     act(() => r.stores.chat.getState().appendText(SESSION, "The winds"));
     await tick();
     row.reset();
-    for (let i = 0; i < 10; i++) act(() => r.stores.chat.getState().appendText(SESSION, ` stay bound ${i}`));
+    for (let i = 0; i < 10; i++)
+      act(() => r.stores.chat.getState().appendText(SESSION, ` stay bound ${i}`));
     await tick();
     expect(view.container.textContent).toContain("stay bound 9");
     expect(row.reads()).toBe(0);
@@ -136,7 +199,11 @@ describe("the conversation-task row", () => {
     const r = fixture();
     receipt(r);
     taskRow(r);
-    const view = render(<BrainUiProvider root={r}><ChatPage /></BrainUiProvider>);
+    const view = render(
+      <BrainUiProvider root={r}>
+        <ChatPage />
+      </BrainUiProvider>,
+    );
     await tick();
     const task = () => view.container.querySelector("[data-conversation-task]")!;
     expect(task().textContent).not.toContain("View result");
@@ -150,22 +217,51 @@ describe("the conversation-task row", () => {
 describe("recognition rows", () => {
   test("introduce an activation on its first row only, counting every fragment of the rows before", async () => {
     const r = fixture();
-    const view = render(<BrainUiProvider root={r}><ChatPage /></BrainUiProvider>);
+    const view = render(
+      <BrainUiProvider root={r}>
+        <ChatPage />
+      </BrainUiProvider>,
+    );
     await tick();
     let sequence = 0;
-    const fragment = (utteranceId: string, activation: number): ConversationRecognition => ({
-      kind: "input_fragment", utteranceId, sequence: sequence++, text: `Eurylochus speaks ${sequence}`, finalization: "final", certainty: "unknown",
-      sessionId: SESSION, conversationId: "odysseus-voice", epoch: 1, providerId: "gemini-live", activation, contextual: false,
-    } as ConversationRecognition);
+    const fragment = (utteranceId: string, activation: number): ConversationRecognition =>
+      ({
+        kind: "input_fragment",
+        utteranceId,
+        sequence: sequence++,
+        text: `Eurylochus speaks ${sequence}`,
+        finalization: "final",
+        certainty: "unknown",
+        sessionId: SESSION,
+        conversationId: "odysseus-voice",
+        epoch: 1,
+        providerId: "gemini-live",
+        activation,
+        contextual: false,
+      }) as ConversationRecognition;
     // Rows by utterance; the fifth row holds fragments of two activations.
     const recognition = [
-      fragment("u1", 1), fragment("u2", 1), fragment("u3", 2), fragment("u4", 1),
-      fragment("u5", 2), fragment("u5", 3), fragment("u6", 3), fragment("u7", 4),
+      fragment("u1", 1),
+      fragment("u2", 1),
+      fragment("u3", 2),
+      fragment("u4", 1),
+      fragment("u5", 2),
+      fragment("u5", 3),
+      fragment("u6", 3),
+      fragment("u7", 4),
     ];
     act(() => r.connection.conversation.state.setState({ recognition }));
     await tick();
     const rows = [...view.container.querySelectorAll("[data-conversation-recognition]")];
     expect(rows).toHaveLength(7);
-    expect(rows.map((row) => row.textContent!.startsWith("Voice · Gemini Live"))).toEqual([true, false, true, false, false, false, true]);
+    expect(rows.map((row) => row.textContent!.startsWith("Voice · Gemini Live"))).toEqual([
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+    ]);
   });
 });

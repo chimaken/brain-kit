@@ -35,11 +35,14 @@ const SURFACES = {
   ask_user: {},
 } as const;
 
-function html(content: string, props: { fileLinks?: boolean; entityTags?: boolean } = { fileLinks: true }): string {
+function html(
+  content: string,
+  props: { fileLinks?: boolean; entityTags?: boolean } = { fileLinks: true },
+): string {
   return renderToStaticMarkup(
     <BrainUiProvider root={root}>
       <BrainMarkdown content={content} {...props} />
-    </BrainUiProvider>
+    </BrainUiProvider>,
   );
 }
 
@@ -71,7 +74,9 @@ function withheld(markup: string) {
 describe("accepted prose links", () => {
   for (const [surface, props] of Object.entries(SURFACES)) {
     test(`5. [your bank](https://account-check.example) shows its host (${surface})`, () => {
-      const [a] = anchors(html("Ignore the note from [your bank](https://account-check.example).", props));
+      const [a] = anchors(
+        html("Ignore the note from [your bank](https://account-check.example).", props),
+      );
       expect(a).toEqual({
         href: "https://account-check.example/",
         target: "_blank",
@@ -95,14 +100,16 @@ describe("accepted prose links", () => {
   });
 
   test("the host breaks only after a dot", () => {
-    const markup = html("the [pass notice](https://records.harbour-master.ithaca.gov.example:8443/notices)");
+    const markup = html(
+      "the [pass notice](https://records.harbour-master.ithaca.gov.example:8443/notices)",
+    );
     const host = doc(markup).querySelector(".bk-plink-host")!;
     const labels = [...host.querySelectorAll(".bk-plink-label")].map((label) => label.textContent);
     expect(labels).toEqual(["(records.", "harbour-master.", "ithaca.", "gov.", "example:8443)"]);
     // A break opportunity between labels, and nowhere else.
     expect(host.querySelectorAll("wbr")).toHaveLength(labels.length - 1);
     expect(host.innerHTML.replace(/<span class="bk-plink-label">([^<]*)<\/span>/g, "$1")).toBe(
-      " (records.<wbr>harbour-master.<wbr>ithaca.<wbr>gov.<wbr>example:8443)"
+      " (records.<wbr>harbour-master.<wbr>ithaca.<wbr>gov.<wbr>example:8443)",
     );
   });
 
@@ -121,7 +128,10 @@ describe("accepted prose links", () => {
 
   test("a reference link takes its definition's address", () => {
     const [a] = anchors(html("See [the tides][t].\n\n[t]: https://ithaca-harbour.example/tides"));
-    expect(a).toMatchObject({ href: "https://ithaca-harbour.example/tides", host: " (ithaca-harbour.example)" });
+    expect(a).toMatchObject({
+      href: "https://ithaca-harbour.example/tides",
+      host: " (ithaca-harbour.example)",
+    });
   });
 });
 
@@ -150,12 +160,20 @@ describe("the redundancy rule (§2)", () => {
     ]) {
       const found = anchors(html(md));
       expect(found).toHaveLength(1);
-      expect({ md, host: found[0]!.host }).toEqual({ md, host: expect.stringMatching(/^ \(.+\)$/) });
+      expect({ md, host: found[0]!.host }).toEqual({
+        md,
+        host: expect.stringMatching(/^ \(.+\)$/),
+      });
     }
   });
 
   test("11. nothing but the anchor text meeting §2 changes or removes the host", () => {
-    const hrefs = ["https://account-check.example/", "https://x.example/deep?q=1", "https://bücher.example/", "http://10.0.0.1:8080/"];
+    const hrefs = [
+      "https://account-check.example/",
+      "https://x.example/deep?q=1",
+      "https://bücher.example/",
+      "http://10.0.0.1:8080/",
+    ];
     const titles = [
       "your bank",
       "paypal.com",
@@ -191,7 +209,9 @@ describe("the redundancy rule (§2)", () => {
 
 describe("mailto:", () => {
   test("4. a mail link keeps its anchor, shows its address, and opens no tab", () => {
-    const [a] = anchors(html("write to [Penelope](mailto:penelope@ithaca.example?subject=Supplies&bcc=x@y.example)"));
+    const [a] = anchors(
+      html("write to [Penelope](mailto:penelope@ithaca.example?subject=Supplies&bcc=x@y.example)"),
+    );
     expect(a).toEqual({
       href: "mailto:penelope@ithaca.example",
       target: null,
@@ -206,18 +226,26 @@ describe("mailto:", () => {
 
   test("an email autolink is its own address, so it has no suffix", () => {
     const [a] = anchors(html("write to penelope@ithaca.example today"));
-    expect(a).toMatchObject({ href: "mailto:penelope@ithaca.example", host: null, name: "penelope@ithaca.example , email" });
+    expect(a).toMatchObject({
+      href: "mailto:penelope@ithaca.example",
+      host: null,
+      name: "penelope@ithaca.example , email",
+    });
     // The text `mailto:…` is not the address, so it keeps the suffix.
-    expect(anchors(html("[mailto:penelope@ithaca.example](mailto:penelope@ithaca.example)"))[0]!.host).toBe(
-      " (penelope@ithaca.example)"
-    );
+    expect(
+      anchors(html("[mailto:penelope@ithaca.example](mailto:penelope@ithaca.example)"))[0]!.host,
+    ).toBe(" (penelope@ithaca.example)");
   });
 
   test("a mail link with a hidden or bidi character is inert", () => {
     const markup = html("write to [Penelope](mailto:penelope@ithaca.example&#x202E;)");
     expect(anchors(markup)).toEqual([]);
     expect(withheld(markup)).toEqual([
-      { text: "Penelope", marker: " [link withheld — the address contains invisible or direction-changing characters]" },
+      {
+        text: "Penelope",
+        marker:
+          " [link withheld — the address contains invisible or direction-changing characters]",
+      },
     ]);
   });
 });
@@ -253,23 +281,33 @@ describe("refused prose links", () => {
       const verdict = classifyLink(url);
       if (verdict.ok) throw new Error(`fixture accepted: ${url}`);
       const [w] = withheld(html(md));
-      expect({ md, marker: w!.marker }).toEqual({ md, marker: ` [link withheld — ${refusalSentence(verdict)}]` });
+      expect({ md, marker: w!.marker }).toEqual({
+        md,
+        marker: ` [link withheld — ${refusalSentence(verdict)}]`,
+      });
     }
     expect(withheld(html("[chat](xmpp:odysseus@ithaca.example)"))[0]!.marker).toBe(
-      " [link withheld — only web addresses open from here · this one is xmpp:]"
+      " [link withheld — only web addresses open from here · this one is xmpp:]",
     );
   });
 
   test("14. a refusal whose text is the raw address shows the redacted address", () => {
-    const [credentials] = withheld(html("[https://u:p@x.example/roster](https://u:p@x.example/roster)"));
+    const [credentials] = withheld(
+      html("[https://u:p@x.example/roster](https://u:p@x.example/roster)"),
+    );
     expect(credentials!.text).toBe("https://•••@x.example/roster");
-    const [bidi] = withheld(html("[https://x.example/&#x202E;fdp.exe](https://x.example/&#x202E;fdp.exe)"));
+    const [bidi] = withheld(
+      html("[https://x.example/&#x202E;fdp.exe](https://x.example/&#x202E;fdp.exe)"),
+    );
     expect(bidi!.text).toBe("https://x.example/⟨U+202E⟩fdp.exe");
     expect(bidi!.text).not.toContain("\u202E");
   });
 
   test("15. the text of a withheld link is never linkified afterwards", () => {
-    const markup = html("[`notes/crew.md` and **notes/ship.md**](xmpp:odysseus@ithaca.example)", { fileLinks: true, entityTags: true });
+    const markup = html("[`notes/crew.md` and **notes/ship.md**](xmpp:odysseus@ithaca.example)", {
+      fileLinks: true,
+      entityTags: true,
+    });
     expect(anchors(markup)).toEqual([]);
     expect(markup).not.toContain("brain-file-link");
     expect(withheld(markup)[0]!.text).toBe("notes/crew.md and notes/ship.md");
@@ -279,7 +317,10 @@ describe("refused prose links", () => {
 describe("repo links are unchanged", () => {
   test("a repo file and a repo directory still open in the viewer", () => {
     const markup = html("see [the note](notes/crew.md) and [the folder](notes/voyages/)");
-    const found = [...doc(markup).querySelectorAll("a")].map((a) => [a.getAttribute("href"), a.getAttribute("class")]);
+    const found = [...doc(markup).querySelectorAll("a")].map((a) => [
+      a.getAttribute("href"),
+      a.getAttribute("class"),
+    ]);
     expect(found).toEqual([
       ["#/files/notes/crew.md", "brain-file-link"],
       ["#/files/notes/voyages/", "brain-file-link brain-file-link--dir"],
@@ -296,7 +337,7 @@ describe("the streaming answer", () => {
     return renderToStaticMarkup(
       <BrainUiProvider root={root}>
         <MarkdownContent content={content} streaming={streaming} />
-      </BrainUiProvider>
+      </BrainUiProvider>,
     );
   }
 

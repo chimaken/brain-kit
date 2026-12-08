@@ -11,19 +11,39 @@ type StreamEvent = Extract<SDKMessage, { type: "stream_event" }>["event"];
 export class CompletedResponseUsage {
   private readonly models: Record<string, ModelUsage> = Object.create(null);
   private readonly seen = new Set<string>();
-  private readonly current = new Map<string, { id: string; model: string; usage: ModelUsage; tool: boolean }>();
+  private readonly current = new Map<
+    string,
+    { id: string; model: string; usage: ModelUsage; tool: boolean }
+  >();
   private receipt(atToolBoundary: boolean) {
-    return Object.keys(this.models).length ? { usage: sumModelUsage(Object.assign(Object.create(null), structuredClone(this.models))), atToolBoundary } : undefined;
+    return Object.keys(this.models).length
+      ? {
+          usage: sumModelUsage(Object.assign(Object.create(null), structuredClone(this.models))),
+          atToolBoundary,
+        }
+      : undefined;
   }
-  snapshot(): TurnUsage | undefined { return this.receipt(false)?.usage; }
-  observe(event: StreamEvent, channel = "root"): { usage: TurnUsage; atToolBoundary: boolean } | undefined {
+  snapshot(): TurnUsage | undefined {
+    return this.receipt(false)?.usage;
+  }
+  observe(
+    event: StreamEvent,
+    channel = "root",
+  ): { usage: TurnUsage; atToolBoundary: boolean } | undefined {
     if (event.type === "message_start") {
-      const m = event.message, u = m.usage;
-      this.current.set(channel, { id: m.id, model: m.model, tool: false, usage: {
-        inputTokens: u.input_tokens, outputTokens: u.output_tokens,
-        cacheReadTokens: u.cache_read_input_tokens ?? 0,
-        cacheCreationTokens: u.cache_creation_input_tokens ?? 0,
-      } });
+      const m = event.message,
+        u = m.usage;
+      this.current.set(channel, {
+        id: m.id,
+        model: m.model,
+        tool: false,
+        usage: {
+          inputTokens: u.input_tokens,
+          outputTokens: u.output_tokens,
+          cacheReadTokens: u.cache_read_input_tokens ?? 0,
+          cacheCreationTokens: u.cache_creation_input_tokens ?? 0,
+        },
+      });
       return this.receipt(false);
     }
     const current = this.current.get(channel);
@@ -31,8 +51,12 @@ export class CompletedResponseUsage {
       // Some runtimes supply updated input/cache counts here too. Never add a
       // cumulative delta to the message_start counts.
       const u = event.usage;
-      for (const [source, target] of [["input_tokens", "inputTokens"], ["output_tokens", "outputTokens"],
-        ["cache_read_input_tokens", "cacheReadTokens"], ["cache_creation_input_tokens", "cacheCreationTokens"]] as const) {
+      for (const [source, target] of [
+        ["input_tokens", "inputTokens"],
+        ["output_tokens", "outputTokens"],
+        ["cache_read_input_tokens", "cacheReadTokens"],
+        ["cache_creation_input_tokens", "cacheCreationTokens"],
+      ] as const) {
         const n = u[source];
         if (n != null) current.usage[target] = n;
       }
@@ -43,10 +67,26 @@ export class CompletedResponseUsage {
     this.current.delete(channel);
     if (this.seen.has(response.id)) return undefined;
     const values = Object.values(response.usage);
-    if (!response.id || !response.model || values.length !== 4 || values.some(n => !Number.isSafeInteger(n) || n! < 0)) return this.receipt(false);
+    if (
+      !response.id ||
+      !response.model ||
+      values.length !== 4 ||
+      values.some((n) => !Number.isSafeInteger(n) || n! < 0)
+    )
+      return this.receipt(false);
     this.seen.add(response.id);
-    const total = this.models[response.model] ?? { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0 };
-    for (const key of ["inputTokens", "outputTokens", "cacheReadTokens", "cacheCreationTokens"] as const)
+    const total = this.models[response.model] ?? {
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadTokens: 0,
+      cacheCreationTokens: 0,
+    };
+    for (const key of [
+      "inputTokens",
+      "outputTokens",
+      "cacheReadTokens",
+      "cacheCreationTokens",
+    ] as const)
       total[key] = total[key]! + response.usage[key]!;
     this.models[response.model] = total;
     return this.receipt(response.tool);

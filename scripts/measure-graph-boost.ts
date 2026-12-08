@@ -57,7 +57,11 @@ const FACTORS = [1.1, 1.25, 1.5, 2];
 const KS = [1, 3, 10];
 
 /** Re-rank `results` with `factor` applied to the scores of `boosted` paths. Stable for ties. */
-export function boost(results: SearchResult[], boosted: Set<string>, factor: number): SearchResult[] {
+export function boost(
+  results: SearchResult[],
+  boosted: Set<string>,
+  factor: number,
+): SearchResult[] {
   return results
     .map((r, i) => ({ r: { ...r, score: boosted.has(r.path) ? r.score * factor : r.score }, i }))
     .sort((a, b) => b.r.score - a.r.score || a.i - b.i)
@@ -76,7 +80,8 @@ export type Golden = { rank: number | null; current_first?: boolean; top?: strin
 export function goldenDrift(baseline: QueryOutcome[], goldens: Record<string, Golden>): string[] {
   const problems: string[] = [];
   const ids = new Set(baseline.map((b) => b.id));
-  for (const id of Object.keys(goldens)) if (!ids.has(id)) problems.push(`${id}: in the goldens but not measured`);
+  for (const id of Object.keys(goldens))
+    if (!ids.has(id)) problems.push(`${id}: in the goldens but not measured`);
   for (const b of baseline) {
     const golden = goldens[b.id];
     if (!golden) {
@@ -89,7 +94,8 @@ export function goldenDrift(baseline: QueryOutcome[], goldens: Record<string, Go
     }
     if (golden.top !== undefined) {
       const top = b.top.slice(0, golden.top.length);
-      if (top.join("\n") !== golden.top.join("\n")) problems.push(`${b.id}: top ${JSON.stringify(top)} (golden ${JSON.stringify(golden.top)})`);
+      if (top.join("\n") !== golden.top.join("\n"))
+        problems.push(`${b.id}: top ${JSON.stringify(top)} (golden ${JSON.stringify(golden.top)})`);
     }
   }
   return problems;
@@ -101,12 +107,17 @@ async function main(): Promise<void> {
   try {
     cpSync(CORPUS, root, { recursive: true });
     symlinkSync(join(ROOT, "node_modules"), join(root, "node_modules"));
-    const index = Bun.spawnSync(["bun", BRAIN_BIN, "index", "--json"], { env: { ...process.env, BRAIN_ROOT: root } });
-    if (index.exitCode !== 0) throw new Error(`brain index failed: ${new TextDecoder().decode(index.stderr)}`);
+    const index = Bun.spawnSync(["bun", BRAIN_BIN, "index", "--json"], {
+      env: { ...process.env, BRAIN_ROOT: root },
+    });
+    if (index.exitCode !== 0)
+      throw new Error(`brain index failed: ${new TextDecoder().decode(index.stderr)}`);
 
     const brain = await initContext({ root });
     const db = openDatabase(brain.dbPath, { readonly: true });
-    const { header, queries } = parseEvalSet(readFileSync(join(CORPUS, "evals/retrieval.jsonl"), "utf-8"));
+    const { header, queries } = parseEvalSet(
+      readFileSync(join(CORPUS, "evals/retrieval.jsonl"), "utf-8"),
+    );
     const now = new Date(header!.now!);
 
     // Selectors resolve against the markdown on disk, as `brain eval` does.
@@ -115,7 +126,9 @@ async function main(): Promise<void> {
       return { path, data: parsed.data, raw: parsed.matter };
     });
     const resolved: ResolvedQuery[] = queries.map((q) =>
-      q.expect ? { ...q, expected: selectPaths(q.expect.select, documents, now) } : { ...q, expected: q.expected! }
+      q.expect
+        ? { ...q, expected: selectPaths(q.expect.select, documents, now) }
+        : { ...q, expected: q.expected! },
     );
 
     const focus = brain.taxonomy.canonicalPath("currentFocus")!;
@@ -127,16 +140,18 @@ async function main(): Promise<void> {
                WHERE s.path = ?1 AND t.path != ?1
              UNION
              SELECT s.path AS path FROM links l JOIN documents s ON s.id = l.source_id JOIN documents t ON t.id = l.target_id
-               WHERE t.path = ?1 AND s.path != ?1`
+               WHERE t.path = ?1 AND s.path != ?1`,
           )
           .all(focus) as { path: string }[]
-      ).map((r) => r.path)
+      ).map((r) => r.path),
     );
 
     const anchors = new Set(brain.taxonomy.dirAnchors);
     const sets: Record<string, Set<string>> = {
       "one-hop": neighbours,
-      "one-hop, no _index.md": new Set([...neighbours].filter((p) => !anchors.has(p.split("/").pop()!))),
+      "one-hop, no _index.md": new Set(
+        [...neighbours].filter((p) => !anchors.has(p.split("/").pop()!)),
+      ),
     };
     const baseline: QueryOutcome[] = [];
     const arms = new Map<string, QueryOutcome[]>();
@@ -145,19 +160,23 @@ async function main(): Promise<void> {
       const { results, warnings } = await hybridSearch(
         db,
         { query: query.q, mode: "fts", rerank: "heuristic", limit: MIN_POOL, now },
-        { taxonomy: brain.taxonomy }
+        { taxonomy: brain.taxonomy },
       );
       if (warnings.length > 0) throw new Error(`${query.id}: ${warnings.join("; ")}`);
       baseline.push(scoreQuery("fts", query, results, KS));
       for (const [set, paths] of Object.entries(sets)) {
-        for (const f of FACTORS) arms.get(`${set} ×${f}`)!.push(scoreQuery("fts", query, boost(results, paths, f), KS));
+        for (const f of FACTORS)
+          arms.get(`${set} ×${f}`)!.push(scoreQuery("fts", query, boost(results, paths, f), KS));
       }
     }
     db.close();
 
-    const goldens = JSON.parse(readFileSync(join(CORPUS, "evals/expected-ranks.json"), "utf-8")) as Record<string, Golden>;
+    const goldens = JSON.parse(
+      readFileSync(join(CORPUS, "evals/expected-ranks.json"), "utf-8"),
+    ) as Record<string, Golden>;
     const drift = goldenDrift(baseline, goldens);
-    if (drift.length > 0) throw new Error(`the baseline does not reproduce the goldens: ${drift.join("; ")}`);
+    if (drift.length > 0)
+      throw new Error(`the baseline does not reproduce the goldens: ${drift.join("; ")}`);
 
     const rows = (outcomes: QueryOutcome[]) => aggregate("fts", outcomes, KS);
     const report = {
@@ -170,7 +189,13 @@ async function main(): Promise<void> {
       moved: [...arms].map(([arm, outcomes]) => ({
         arm,
         queries: baseline
-          .map((b, i) => ({ id: b.id, class: b.class, from: b.rank, to: outcomes[i].rank, top: outcomes[i].top.slice(0, 3) }))
+          .map((b, i) => ({
+            id: b.id,
+            class: b.class,
+            from: b.rank,
+            to: outcomes[i].rank,
+            top: outcomes[i].top.slice(0, 3),
+          }))
           .filter((m) => m.from !== m.to),
       })),
     };
@@ -179,10 +204,12 @@ async function main(): Promise<void> {
       console.log(JSON.stringify(report, null, 2));
       return;
     }
-    const fmt = (v: number | null | undefined) => (v === null || v === undefined ? "-" : v.toFixed(3));
+    const fmt = (v: number | null | undefined) =>
+      v === null || v === undefined ? "-" : v.toFixed(3);
     const classes = report.baseline.filter((r) => r.hit_at !== null).map((r) => r.class);
     console.log(`Focus: ${focus}`);
-    for (const [set, paths] of Object.entries(report.neighbours)) console.log(`- ${set}: ${paths.join(", ")}`);
+    for (const [set, paths] of Object.entries(report.neighbours))
+      console.log(`- ${set}: ${paths.join(", ")}`);
     for (const set of Object.keys(sets)) {
       console.log(`\n**${set}**, hit@1 / MRR@10:\n`);
       console.log(`| class | n | baseline | ${FACTORS.map((f) => `×${f}`).join(" | ")} |`);
@@ -193,12 +220,16 @@ async function main(): Promise<void> {
           const row = report.boosted[`${set} ×${f}`].find((r) => r.class === cls)!;
           return `${fmt(row.hit_at!["1"])} / ${fmt(row.mrr_at_10)}`;
         });
-        console.log(`| ${cls ?? "all"} | ${base.n} | ${fmt(base.hit_at!["1"])} / ${fmt(base.mrr_at_10)} | ${cells.join(" | ")} |`);
+        console.log(
+          `| ${cls ?? "all"} | ${base.n} | ${fmt(base.hit_at!["1"])} / ${fmt(base.mrr_at_10)} | ${cells.join(" | ")} |`,
+        );
       }
     }
     console.log("\nRanks that moved (baseline → boosted):\n");
     for (const { arm, queries: moved } of report.moved) {
-      console.log(`- ${arm}: ${moved.length === 0 ? "none" : moved.map((m) => `${m.id} ${m.from ?? "-"}→${m.to ?? "-"}`).join(", ")}`);
+      console.log(
+        `- ${arm}: ${moved.length === 0 ? "none" : moved.map((m) => `${m.id} ${m.from ?? "-"}→${m.to ?? "-"}`).join(", ")}`,
+      );
     }
   } finally {
     rmSync(root, { recursive: true, force: true });

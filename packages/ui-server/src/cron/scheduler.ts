@@ -35,9 +35,10 @@ interface CronRunRecord {
  */
 export function recordCronRun(db: Database, jobName: string): CronRunRecord {
   const startedAt = Date.now();
-  db.query(
-    "INSERT INTO cron_runs (job_name, started_at, status) VALUES (?, ?, 'running')"
-  ).run(jobName, startedAt);
+  db.query("INSERT INTO cron_runs (job_name, started_at, status) VALUES (?, ?, 'running')").run(
+    jobName,
+    startedAt,
+  );
 
   return {
     finish(error?: string) {
@@ -45,11 +46,11 @@ export function recordCronRun(db: Database, jobName: string): CronRunRecord {
       const durationMs = finishedAt - startedAt;
       if (error === undefined) {
         db.query(
-          "UPDATE cron_runs SET status = 'success', finished_at = ?, duration_ms = ? WHERE job_name = ? AND started_at = ?"
+          "UPDATE cron_runs SET status = 'success', finished_at = ?, duration_ms = ? WHERE job_name = ? AND started_at = ?",
         ).run(finishedAt, durationMs, jobName, startedAt);
       } else {
         db.query(
-          "UPDATE cron_runs SET status = 'error', finished_at = ?, duration_ms = ?, error_message = ? WHERE job_name = ? AND started_at = ?"
+          "UPDATE cron_runs SET status = 'error', finished_at = ?, duration_ms = ?, error_message = ? WHERE job_name = ? AND started_at = ?",
         ).run(finishedAt, durationMs, error, jobName, startedAt);
       }
     },
@@ -72,7 +73,7 @@ export function createCronScheduler(deps: { db: Database }): CronScheduler {
              SELECT *, ROW_NUMBER() OVER (
                PARTITION BY job_name ORDER BY started_at DESC
              ) AS rn FROM cron_runs
-           ) WHERE rn = 1 ORDER BY job_name`
+           ) WHERE rn = 1 ORDER BY job_name`,
         )
         .all() as Array<{
         job_name: string;
@@ -82,9 +83,7 @@ export function createCronScheduler(deps: { db: Database }): CronScheduler {
         error_message: string | null;
       }>;
       const byName = new Map(lastRuns.map((r) => [r.job_name, r]));
-      const names = [
-        ...new Set([...BASE_JOB_NAMES, ...lastRuns.map((r) => r.job_name)]),
-      ];
+      const names = [...new Set([...BASE_JOB_NAMES, ...lastRuns.map((r) => r.job_name)])];
       return names.map((name) => {
         const lastRun = byName.get(name);
         return {

@@ -19,7 +19,7 @@ export class BuiltInAdapter extends BrowserAdapter {
 
   protected urls(): string[] {
     return Array.from({ length: PAGES }, (_, page) =>
-      page === 0 ? BASE_URL : `${BASE_URL}?page=${page}`
+      page === 0 ? BASE_URL : `${BASE_URL}?page=${page}`,
     );
   }
 

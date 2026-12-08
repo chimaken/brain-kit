@@ -11,8 +11,18 @@ const actions: ActionDigestSummary = {
   slotAt: Date.UTC(2026, 6, 12, 6),
   timeZone: "Europe/Athens",
   waiting: [
-    { episodeId: "raft#1", itemId: "raft", threadId: "ogygia", title: "Build the raft before the swell?" },
-    { episodeId: "tribute#1", itemId: "tribute", threadId: "aeaea", title: "Answer Circe's tribute?" },
+    {
+      episodeId: "raft#1",
+      itemId: "raft",
+      threadId: "ogygia",
+      title: "Build the raft before the swell?",
+    },
+    {
+      episodeId: "tribute#1",
+      itemId: "tribute",
+      threadId: "aeaea",
+      title: "Answer Circe's tribute?",
+    },
   ],
   updates: [{ itemId: "omens", threadId: "ithaca", title: "Penelope finished the shroud" }],
 };
@@ -20,7 +30,14 @@ const noop = () => {};
 
 test("an Actions-only summary lists the new waiting decisions and FYIs without a run window", () => {
   const html = renderToStaticMarkup(
-    <DigestSummary digest={null} actions={actions} windowLabel="Actions, Jul 12, 09:00" costClause={null} onDismiss={noop} onOpen={noop} />
+    <DigestSummary
+      digest={null}
+      actions={actions}
+      windowLabel="Actions, Jul 12, 09:00"
+      costClause={null}
+      onDismiss={noop}
+      onOpen={noop}
+    />,
   );
   expect(html).toContain("Waiting on you");
   expect(html).toContain("Build the raft before the swell?");
@@ -31,11 +48,25 @@ test("an Actions-only summary lists the new waiting decisions and FYIs without a
 
 test("activity and Actions share one card, with the decisions last", () => {
   const digest: ActivityDigest = {
-    generatedAt: actions.generatedAt, windowStart: actions.generatedAt - 86_400_000, windowEnd: actions.generatedAt,
-    runs: 4, failures: 0, costUsd: 0, inputTokens: 0, outputTokens: 0, notable: [],
+    generatedAt: actions.generatedAt,
+    windowStart: actions.generatedAt - 86_400_000,
+    windowEnd: actions.generatedAt,
+    runs: 4,
+    failures: 0,
+    costUsd: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    notable: [],
   };
   const html = renderToStaticMarkup(
-    <DigestSummary digest={digest} actions={actions} windowLabel="Jul 11 – Jul 12" costClause={null} onDismiss={noop} onOpen={noop} />
+    <DigestSummary
+      digest={digest}
+      actions={actions}
+      windowLabel="Jul 11 – Jul 12"
+      costClause={null}
+      onDismiss={noop}
+      onOpen={noop}
+    />,
   );
   expect(html.indexOf("Ran")).toBeGreaterThan(-1);
   expect(html).toContain("Updates");

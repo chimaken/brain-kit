@@ -77,7 +77,9 @@ async function typesafe(url: URL, init: RequestInit | undefined): Promise<Respon
   if (init?.signal?.aborted) throw init.signal.reason;
   const body = JSON.parse(String(init?.body ?? "{}"));
   const ids = Object.keys(body.questions.ranking.criteria);
-  const probabilities = Object.fromEntries(ids.map((id, i) => [id, (ids.length - i) / ((ids.length * (ids.length + 1)) / 2)]));
+  const probabilities = Object.fromEntries(
+    ids.map((id, i) => [id, (ids.length - i) / ((ids.length * (ids.length + 1)) / 2)]),
+  );
   return json({
     model: body.model,
     answers: { ranking: { type: "choice", choice: ids[0], confidence: 0.5, probabilities } },
@@ -123,7 +125,7 @@ beforeAll(() => {
       // Nothing in this file may reach a network.
       throw new Error(`seam-contracts.test.ts refused a request to ${url.origin}`);
     },
-    { preconnect: realFetch.preconnect }
+    { preconnect: realFetch.preconnect },
   ) as typeof fetch;
 });
 
@@ -161,7 +163,7 @@ for (const [name, factory] of Object.entries(RERANKERS)) {
       },
       sent: () => typesafeRequests,
     },
-    primitives
+    primitives,
   );
 }
 
@@ -178,7 +180,7 @@ for (const [name, { create: factory }] of Object.entries(EMBEDDING_PROVIDERS)) {
         return factory({ apiKeyEnv: KEY_ENV, dimensions: 8 });
       },
     },
-    primitives
+    primitives,
   );
 }
 
@@ -191,7 +193,7 @@ for (const [name, { create: factory }] of Object.entries(COMPLETION_PROVIDERS)) 
         return factory({ apiKeyEnv: KEY_ENV });
       },
     },
-    primitives
+    primitives,
   );
 }
 
@@ -199,6 +201,6 @@ for (const [name, { create: factory }] of Object.entries(COMPLETION_PROVIDERS)) 
 for (const [name, emitter] of Object.entries(BUILTIN_EMITTERS)) {
   runSkillEmitterContract(
     { name, emitter: () => emitter, readsCanonicalHome: name === "codex" || name === "gemini" },
-    primitives
+    primitives,
   );
 }

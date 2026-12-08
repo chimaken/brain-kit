@@ -1,4 +1,9 @@
-import type { AskUserFormResult, AskUserListResult, AskUserRankResult, AskUserResult } from "@schlessera/brain-ui-sdk/server";
+import type {
+  AskUserFormResult,
+  AskUserListResult,
+  AskUserRankResult,
+  AskUserResult,
+} from "@schlessera/brain-ui-sdk/server";
 import { askUserFormSpec } from "@schlessera/brain-ui-sdk/internal/client";
 import { withTurnScope } from "../frames.js";
 import type { BridgeContext, BridgeSlice } from "./context.js";
@@ -8,7 +13,9 @@ import type { BridgeContext, BridgeSlice } from "./context.js";
  * `ask_user_cancel` dismisses any of them, so an id pending as one kind must
  * not open as another.
  */
-export function createAsks(ctx: BridgeContext): BridgeSlice<"askUser" | "askUserList" | "askUserRank" | "askUserFormLimits" | "askUserForm"> {
+export function createAsks(
+  ctx: BridgeContext,
+): BridgeSlice<"askUser" | "askUserList" | "askUserRank" | "askUserFormLimits" | "askUserForm"> {
   const { host, turn, turnId } = ctx;
   const { coordinator } = host;
   return {
@@ -16,19 +23,21 @@ export function createAsks(ctx: BridgeContext): BridgeSlice<"askUser" | "askUser
       return new Promise<AskUserResult>((resolve, reject) => {
         const drained = coordinator.refuseDrainedAsk({ turn, turnId, requestId });
         if (drained !== undefined) return reject(new Error(drained));
-        if (!coordinator.openAsk("ask_user", { turn, turnId, requestId, questions, resolve, reject })) {
+        if (
+          !coordinator.openAsk("ask_user", { turn, turnId, requestId, questions, resolve, reject })
+        ) {
           reject(new Error("Duplicate ask-user request id"));
           return;
         }
         host.sendToClients(
-          withTurnScope({ type: "ask_user_request", requestId, questions }, turn, turnId)
+          withTurnScope({ type: "ask_user_request", requestId, questions }, turn, turnId),
         );
         host.sendToClients(
           withTurnScope(
             { type: "status", status: "tool_executing", detail: "Waiting for your input" },
             turn,
-            turnId
-          )
+            turnId,
+          ),
         );
       });
     },
@@ -38,19 +47,28 @@ export function createAsks(ctx: BridgeContext): BridgeSlice<"askUser" | "askUser
         if (drained !== undefined) return reject(new Error(drained));
         // One id space across all ask kinds: a single `ask_user_cancel`
         // dismisses any of them, so an id pending as one must not open as the other.
-        if (!coordinator.openAsk("ask_user_list", { turn, turnId, requestId, request, resolve, reject })) {
+        if (
+          !coordinator.openAsk("ask_user_list", {
+            turn,
+            turnId,
+            requestId,
+            request,
+            resolve,
+            reject,
+          })
+        ) {
           reject(new Error("Duplicate ask-user request id"));
           return;
         }
         host.sendToClients(
-          withTurnScope({ type: "ask_user_list_request", requestId, ...request }, turn, turnId)
+          withTurnScope({ type: "ask_user_list_request", requestId, ...request }, turn, turnId),
         );
         host.sendToClients(
           withTurnScope(
             { type: "status", status: "tool_executing", detail: "Waiting for your input" },
             turn,
-            turnId
-          )
+            turnId,
+          ),
         );
       });
     },
@@ -63,8 +81,16 @@ export function createAsks(ctx: BridgeContext): BridgeSlice<"askUser" | "askUser
         const drained = coordinator.refuseDrainedAsk({ turn, turnId, requestId });
         if (drained !== undefined) return reject(new Error(drained));
         coordinator.openAsk("ask_user_rank", { turn, turnId, requestId, request, resolve, reject });
-        host.sendToClients(withTurnScope({ type: "ask_user_rank_request", requestId, ...request }, turn, turnId));
-        host.sendToClients(withTurnScope({ type: "status", status: "tool_executing", detail: "Waiting for your input" }, turn, turnId));
+        host.sendToClients(
+          withTurnScope({ type: "ask_user_rank_request", requestId, ...request }, turn, turnId),
+        );
+        host.sendToClients(
+          withTurnScope(
+            { type: "status", status: "tool_executing", detail: "Waiting for your input" },
+            turn,
+            turnId,
+          ),
+        );
       });
     },
     askUserFormLimits: host.askUserFormLimits,
@@ -76,9 +102,24 @@ export function createAsks(ctx: BridgeContext): BridgeSlice<"askUser" | "askUser
       return new Promise<AskUserFormResult>((resolve, reject) => {
         const drained = coordinator.refuseDrainedAsk({ turn, turnId, requestId });
         if (drained !== undefined) return reject(new Error(drained));
-        coordinator.openAsk("ask_user_form", { turn, turnId, requestId, request: validated, resolve, reject });
-        host.sendToClients(withTurnScope({ type: "ask_user_form_request", requestId, ...validated }, turn, turnId));
-        host.sendToClients(withTurnScope({ type: "status", status: "tool_executing", detail: "Waiting for your input" }, turn, turnId));
+        coordinator.openAsk("ask_user_form", {
+          turn,
+          turnId,
+          requestId,
+          request: validated,
+          resolve,
+          reject,
+        });
+        host.sendToClients(
+          withTurnScope({ type: "ask_user_form_request", requestId, ...validated }, turn, turnId),
+        );
+        host.sendToClients(
+          withTurnScope(
+            { type: "status", status: "tool_executing", detail: "Waiting for your input" },
+            turn,
+            turnId,
+          ),
+        );
       });
     },
   };

@@ -31,8 +31,7 @@ describe("sizeSvgForExport", () => {
   });
 
   test("only rewrites the opening tag, not nested elements", () => {
-    const svg =
-      '<svg viewBox="0 0 100 50"><rect width="10" height="10" style="fill:red"/></svg>';
+    const svg = '<svg viewBox="0 0 100 50"><rect width="10" height="10" style="fill:red"/></svg>';
     const out = sizeSvgForExport(svg);
     expect(out).toContain('<rect width="10" height="10" style="fill:red"/>');
   });

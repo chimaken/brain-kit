@@ -31,7 +31,10 @@ export interface MigrationOrder {
 }
 
 /** Judges the migration names on the base against those at the head. */
-export function judgeMigrationOrder(base: readonly string[], head: readonly string[]): MigrationOrder {
+export function judgeMigrationOrder(
+  base: readonly string[],
+  head: readonly string[],
+): MigrationOrder {
   // The migrator's own order: a plain sort of the file names.
   const latest = [...base].sort().at(-1) ?? null;
   const known = new Set(base);
@@ -41,21 +44,29 @@ export function judgeMigrationOrder(base: readonly string[], head: readonly stri
 
 /** The `.sql` migration names in `ref`'s tree. */
 export function migrationNames(git: (args: string[]) => string[], ref: string): string[] {
-  return git(["ls-tree", "--name-only", `${ref}:${MIGRATIONS}`]).filter((name) => name.endsWith(".sql"));
+  return git(["ls-tree", "--name-only", `${ref}:${MIGRATIONS}`]).filter((name) =>
+    name.endsWith(".sql"),
+  );
 }
 
 /** The gate: prints its verdict for `base`..HEAD and returns its exit code. */
 export function migrationOrderGate(git: (args: string[]) => string[], base: string): number {
   const verdict = judgeMigrationOrder(migrationNames(git, base), migrationNames(git, "HEAD"));
   if (verdict.early.length === 0) {
-    console.log(verdict.added.length
-      ? `Added migrations sort after ${verdict.latest}: ${verdict.added.join(", ")}`
-      : "No ui-server migration added.");
+    console.log(
+      verdict.added.length
+        ? `Added migrations sort after ${verdict.latest}: ${verdict.added.join(", ")}`
+        : "No ui-server migration added.",
+    );
     return 0;
   }
-  console.error(`ui-server migrations added before the latest one on the base (${verdict.latest}):\n`);
+  console.error(
+    `ui-server migrations added before the latest one on the base (${verdict.latest}):\n`,
+  );
   for (const name of verdict.early) console.error(`  ${MIGRATIONS}/${name}`);
-  console.error("\nRename each so it sorts after the base's latest migration; the migrator applies them in filename order.");
+  console.error(
+    "\nRename each so it sorts after the base's latest migration; the migrator applies them in filename order.",
+  );
   return 1;
 }
 
@@ -66,7 +77,10 @@ export function repositoryGit(args: string[]): string[] {
     console.error(`git ${args.join(" ")} failed:\n${result.stderr}`);
     process.exit(2);
   }
-  return result.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+  return result.stdout
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 if (import.meta.main) {

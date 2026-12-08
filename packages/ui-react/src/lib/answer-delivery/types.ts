@@ -137,9 +137,19 @@ export function answerFrame(item: QueuedAnswer & { turnId: string }): ClientMess
   const p = item.payload;
   switch (p.kind) {
     case "ask_user":
-      return { type: "ask_user_response", ...binding, answers: p.answers, ...(p.annotations ? { annotations: p.annotations } : {}) };
+      return {
+        type: "ask_user_response",
+        ...binding,
+        answers: p.answers,
+        ...(p.annotations ? { annotations: p.annotations } : {}),
+      };
     case "ask_user_list":
-      return { type: "ask_user_list_response", ...binding, answers: p.answers, ...(p.notes ? { notes: p.notes } : {}) };
+      return {
+        type: "ask_user_list_response",
+        ...binding,
+        answers: p.answers,
+        ...(p.notes ? { notes: p.notes } : {}),
+      };
     case "ask_user_rank":
       return { type: "ask_user_rank_response", ...binding, order: p.order, unchanged: p.unchanged };
     case "ask_user_form":

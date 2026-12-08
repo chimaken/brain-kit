@@ -200,7 +200,9 @@ export const NothingEscapesTheFrame = WeeklyReview.extend({
  */
 export const TheButtonRowSplitsEvenly = WeeklyReview.extend({
   play: async ({ canvas }) => {
-    const write = await canvas.findByRole("button", { name: new RegExp(weekSuggestion.primaryLabel) });
+    const write = await canvas.findByRole("button", {
+      name: new RegExp(weekSuggestion.primaryLabel),
+    });
     const notYet = await canvas.findByRole("button", { name: weekSuggestion.secondaryLabel });
     const a = write.getBoundingClientRect();
     const b = notYet.getBoundingClientRect();

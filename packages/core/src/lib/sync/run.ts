@@ -170,10 +170,14 @@ export async function assessFix(env: SyncEnv): Promise<AssessFixEnvelope> {
   }
   const heldBack: AssessFixEnvelope["fixed"]["heldBack"] = [];
   for (const file of files) {
-    if (file.class !== "SENSITIVE" || matchesAnyPattern(file.path, UNAMBIGUOUS_SENSITIVE_PATTERNS)) continue;
+    if (file.class !== "SENSITIVE" || matchesAnyPattern(file.path, UNAMBIGUOUS_SENSITIVE_PATTERNS))
+      continue;
     file.class = "UNKNOWN";
     const pattern = SENSITIVE_PATTERNS.find((p) => matchesAnyPattern(file.path, [p]));
-    heldBack.push({ path: file.path, reason: `its name matches ${pattern}, so it may be a secret: not ignored, not committed` });
+    heldBack.push({
+      path: file.path,
+      reason: `its name matches ${pattern}, so it may be a secret: not ignored, not committed`,
+    });
   }
 
   const plan = planIgnores(files, { artifact: ARTIFACT_PATTERNS, sensitive: SENSITIVE_PATTERNS });
@@ -212,14 +216,27 @@ export interface CommitEnvelope {
  */
 export function trackedGroups(
   env: SyncEnv,
-  files: AssessedFile[]
+  files: AssessedFile[],
 ): { groups: GroupedFile[]; allowed: Set<string>; conflicted: string[] } {
   const track = files.filter((file) => file.class === "TRACK");
-  const conflicted = new Set(conflictMarked(env.root, track.filter((file) => file.status !== "D").map((file) => file.path)));
+  const conflicted = new Set(
+    conflictMarked(
+      env.root,
+      track.filter((file) => file.status !== "D").map((file) => file.path),
+    ),
+  );
   const groups = track
     .filter((file) => !conflicted.has(file.path))
-    .map((file) => ({ domain: domainFor(file.path, env.taxonomy), status: file.status, path: file.path }));
-  return { groups, allowed: new Set(groups.map((group) => group.path)), conflicted: [...conflicted] };
+    .map((file) => ({
+      domain: domainFor(file.path, env.taxonomy),
+      status: file.status,
+      path: file.path,
+    }));
+  return {
+    groups,
+    allowed: new Set(groups.map((group) => group.path)),
+    conflicted: [...conflicted],
+  };
 }
 
 /** The plan `commit` would apply to `files`, changing nothing (`commit --plan`). */
@@ -234,7 +251,11 @@ export function planTracked(env: SyncEnv, files: AssessedFile[]): CommitPlan {
  * TRACK set; `updated` is bumped only when every file it names is in that set.
  * A file holding conflict markers is left out of the TRACK set (`trackedGroups`).
  */
-export function commitTracked(env: SyncEnv, files: AssessedFile[], plan?: CommitPlan): CommitEnvelope {
+export function commitTracked(
+  env: SyncEnv,
+  files: AssessedFile[],
+  plan?: CommitPlan,
+): CommitEnvelope {
   const { groups, allowed, conflicted } = trackedGroups(env, files);
   const planned = plan ? plan.commits.flatMap((commit) => commit.files) : groups;
   const bump = planned.every((file) => allowed.has(file.path))
@@ -277,7 +298,10 @@ function stage(root: string, n: 1 | 2 | 3, path: string): string | null {
 
 /** Taken in the working tree, the index or HEAD: a keep-both copy must not land on it. */
 function taken(root: string, path: string): boolean {
-  return existsSync(resolve(root, path)) || git(root, ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", path]).code === 0;
+  return (
+    existsSync(resolve(root, path)) ||
+    git(root, ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", path]).code === 0
+  );
 }
 
 /**
@@ -291,10 +315,24 @@ function taken(root: string, path: string): boolean {
  */
 export async function resolveConflicts(env: SyncEnv): Promise<ResolveEnvelope> {
   const { root } = env;
-  const envelope: ResolveEnvelope = { status: "resolved", resolved: [], unresolved: [], skipped: [], judge: env.judge.report() };
-  const files: { input: MergeInput; strategy: MergeStrategy; pairs: ReturnType<typeof planMerge>["pairs"] }[] = [];
+  const envelope: ResolveEnvelope = {
+    status: "resolved",
+    resolved: [],
+    unresolved: [],
+    skipped: [],
+    judge: env.judge.report(),
+  };
+  const files: {
+    input: MergeInput;
+    strategy: MergeStrategy;
+    pairs: ReturnType<typeof planMerge>["pairs"];
+  }[] = [];
   const failed = (path: string, strategy: MergeStrategy, e: unknown) =>
-    envelope.unresolved.push({ path, strategy, reason: `the ${strategy} merge failed: ${(e as Error)?.message ?? String(e)}` });
+    envelope.unresolved.push({
+      path,
+      strategy,
+      reason: `the ${strategy} merge failed: ${(e as Error)?.message ?? String(e)}`,
+    });
   for (const path of unmergedPaths(root)) {
     if (DERIVED_CACHES.has(path)) {
       envelope.skipped.push({ path, reason: "a derived cache: pull merges it by key" });
@@ -346,7 +384,11 @@ export async function resolveConflicts(env: SyncEnv): Promise<ResolveEnvelope> {
       staged = git(root, ["--literal-pathspecs", "add", "--", input.path]);
     }
     if (staged.code !== 0) {
-      envelope.unresolved.push({ path: input.path, strategy, reason: `could not stage the merge: ${staged.stderr || staged.stdout}` });
+      envelope.unresolved.push({
+        path: input.path,
+        strategy,
+        reason: `could not stage the merge: ${staged.stderr || staged.stdout}`,
+      });
       return;
     }
     for (const extra of outcome.extraFiles) {
@@ -354,7 +396,11 @@ export async function resolveConflicts(env: SyncEnv): Promise<ResolveEnvelope> {
       writeFileSafely(inCanonicalDir(resolve(root, extra.path)), extra.content);
       const added = git(root, ["--literal-pathspecs", "add", "--", extra.path]);
       if (added.code !== 0) {
-        envelope.unresolved.push({ path: input.path, strategy, reason: `could not stage ${extra.path}: ${added.stderr || added.stdout}` });
+        envelope.unresolved.push({
+          path: input.path,
+          strategy,
+          reason: `could not stage ${extra.path}: ${added.stderr || added.stdout}`,
+        });
         return;
       }
     }
@@ -376,8 +422,14 @@ export async function resolveConflicts(env: SyncEnv): Promise<ResolveEnvelope> {
     }
   }
   // Whoever concludes the merge, this run or a later verb, takes them as the sync's own.
-  rememberResolvedExtras(root, envelope.resolved.flatMap((file) => file.extraFiles));
-  if (envelope.unresolved.length > 0 || unmergedPaths(root).some((path) => !DERIVED_CACHES.has(path))) {
+  rememberResolvedExtras(
+    root,
+    envelope.resolved.flatMap((file) => file.extraFiles),
+  );
+  if (
+    envelope.unresolved.length > 0 ||
+    unmergedPaths(root).some((path) => !DERIVED_CACHES.has(path))
+  ) {
     envelope.status = "needs-judgment";
   }
   envelope.judge = env.judge.report();
@@ -436,17 +488,26 @@ export const MAX_PULLS = 4;
 function pushMain(root: string): PushEnvelope {
   const head = git(root, ["rev-parse", "HEAD"]);
   if (head.code !== 0 || !head.stdout) {
-    return { status: "rejected", detail: `could not resolve HEAD: ${head.stderr || head.stdout || `exit code ${head.code}`}` };
+    return {
+      status: "rejected",
+      detail: `could not resolve HEAD: ${head.stderr || head.stdout || `exit code ${head.code}`}`,
+    };
   }
   const remote = git(root, ["rev-parse", "-q", "--verify", "origin/main"]);
   if (remote.code !== 0 || !remote.stdout) {
-    return { status: "rejected", detail: `could not resolve origin/main: ${remote.stderr || remote.stdout || `exit code ${remote.code}`}` };
+    return {
+      status: "rejected",
+      detail: `could not resolve origin/main: ${remote.stderr || remote.stdout || `exit code ${remote.code}`}`,
+    };
   }
   if (head.stdout === remote.stdout) {
     return { status: "up-to-date", detail: "HEAD is origin/main" };
   }
   const pushed = git(root, ["push", "origin", "main"]);
-  return { status: pushed.code === 0 ? "pushed" : "rejected", detail: pushed.stderr || pushed.stdout };
+  return {
+    status: pushed.code === 0 ? "pushed" : "rejected",
+    detail: pushed.stderr || pushed.stdout,
+  };
 }
 
 type Unresolved = ResolveEnvelope["unresolved"][number];
@@ -470,20 +531,41 @@ function leftover(env: SyncEnv, path: string, sides: MergeSides, reason: string)
 function unpushable(env: SyncEnv): { unresolved: Unresolved[] } | { error: string } {
   const { root } = env;
   const unresolved = unmergedPaths(root).map((path) =>
-    leftover(env, path, { base: stage(root, 1, path), ours: stage(root, 2, path), theirs: stage(root, 3, path) }, "still unmerged in the index")
+    leftover(
+      env,
+      path,
+      { base: stage(root, 1, path), ours: stage(root, 2, path), theirs: stage(root, 3, path) },
+      "still unmerged in the index",
+    ),
   );
-  const changed = git(root, ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", "origin/main", "HEAD"], true);
-  if (changed.code !== 0) return { error: `could not list what the push carries: ${changed.stderr}` };
+  const changed = git(
+    root,
+    ["diff", "--name-only", "-z", "--no-renames", "--diff-filter=d", "origin/main", "HEAD"],
+    true,
+  );
+  if (changed.code !== 0)
+    return { error: `could not list what the push carries: ${changed.stderr}` };
   const paths = changed.stdout.split("\0").filter(Boolean);
   if (paths.length === 0) return { unresolved };
   // git grep narrows the candidates; `hasConflictMarkers` decides on the whole file.
-  const found = git(root, ["--literal-pathspecs", "grep", "-l", "-z", "-E", CONFLICT_OPEN_GREP, "HEAD", "--", ...paths], true);
+  const found = git(
+    root,
+    ["--literal-pathspecs", "grep", "-l", "-z", "-E", CONFLICT_OPEN_GREP, "HEAD", "--", ...paths],
+    true,
+  );
   if (found.code > 1) return { error: `could not search what the push carries: ${found.stderr}` };
   for (const hit of found.stdout.split("\0").filter(Boolean)) {
     const path = hit.slice("HEAD:".length);
     const text = git(root, ["cat-file", "blob", `HEAD:${path}`], true);
     if (text.code !== 0 || !hasConflictMarkers(text.stdout)) continue;
-    unresolved.push(leftover(env, path, { base: null, ours: text.stdout, theirs: null }, "committed with conflict markers; nothing is pushed until it is fixed"));
+    unresolved.push(
+      leftover(
+        env,
+        path,
+        { base: null, ours: text.stdout, theirs: null },
+        "committed with conflict markers; nothing is pushed until it is fixed",
+      ),
+    );
   }
   return { unresolved };
 }
@@ -502,10 +584,15 @@ function postSyncFailure(post: PostSyncResult, listed: ReadonlySet<string>): str
   const failures: string[] = [];
   if (post.skills.startsWith("FAILED")) failures.push(`skills ${post.skills}`);
   if (post.index.startsWith("FAILED")) failures.push(`index ${post.index}`);
-  if (post.cacheCommit.startsWith("FAILED") || post.cacheCommit.startsWith("skipped") || post.cacheCommit.includes("push rejected")) {
+  if (
+    post.cacheCommit.startsWith("FAILED") ||
+    post.cacheCommit.startsWith("skipped") ||
+    post.cacheCommit.includes("push rejected")
+  ) {
     failures.push(`caches ${post.cacheCommit}`);
   }
-  if (post.sync === "diverged") failures.push(`local ${post.localHead} and remote ${post.remoteHead} diverged`);
+  if (post.sync === "diverged")
+    failures.push(`local ${post.localHead} and remote ${post.remoteHead} diverged`);
   const stray = post.treeDirty.filter((path) => !listed.has(path));
   if (stray.length > 0) failures.push(`left uncommitted: ${stray.join(", ")}`);
   return failures.length > 0 ? `post-sync: ${failures.join("; ")}` : null;
@@ -537,13 +624,23 @@ function postSyncFailure(post: PostSyncResult, listed: ReadonlySet<string>): str
 export async function runSync(env: SyncEnv): Promise<RunEnvelope> {
   const { root } = env;
   const steps: RunEnvelope["steps"] = {
-    stash: [], assess: [], commit: [], pull: [], resolve: [], conclude: [], push: [], postSync: [],
+    stash: [],
+    assess: [],
+    commit: [],
+    pull: [],
+    resolve: [],
+    conclude: [],
+    push: [],
+    postSync: [],
   };
   let lastAssess: AssessFixEnvelope | null = null;
   const unresolved: Unresolved[] = [];
   const timings: RunEnvelope["timings"] = {};
   let running: keyof RunEnvelope["steps"] | null = null;
-  const timed = async <T>(step: keyof RunEnvelope["steps"], fn: () => T | Promise<T>): Promise<T> => {
+  const timed = async <T>(
+    step: keyof RunEnvelope["steps"],
+    fn: () => T | Promise<T>,
+  ): Promise<T> => {
     const start = performance.now();
     running = step;
     try {
@@ -561,10 +658,14 @@ export async function runSync(env: SyncEnv): Promise<RunEnvelope> {
       ...(reason === undefined ? {} : { reason }),
       steps,
       leftovers: {
-        unresolved: unresolved.filter((file, i) => unresolved.findIndex((other) => other.path === file.path) === i),
+        unresolved: unresolved.filter(
+          (file, i) => unresolved.findIndex((other) => other.path === file.path) === i,
+        ),
         unknown: files.filter((file) => file.class === "UNKNOWN").map((file) => file.path),
         media: files
-          .filter((file) => (file.class === "MEDIA" || file.class === "LARGE") && file.status !== "D")
+          .filter(
+            (file) => (file.class === "MEDIA" || file.class === "LARGE") && file.status !== "D",
+          )
           .map((file) => ({ path: file.path, bytes: file.bytes ?? 0 })),
         mediaPending: media.pending,
         mediaSetAside: media.setAside,
@@ -582,15 +683,26 @@ export async function runSync(env: SyncEnv): Promise<RunEnvelope> {
     const assessed = await timed("assess", () => assessFix(env));
     lastAssess = assessed;
     steps.assess.push(assessed);
-    if (assessed.fixed.failed !== undefined) return `the .gitignore lines could not be checked: ${assessed.fixed.failed}`;
-    if (assessed.fixed.committed?.status === "failed") return `the .gitignore commit failed: ${assessed.fixed.committed.reason}`;
+    if (assessed.fixed.failed !== undefined)
+      return `the .gitignore lines could not be checked: ${assessed.fixed.failed}`;
+    if (assessed.fixed.committed?.status === "failed")
+      return `the .gitignore commit failed: ${assessed.fixed.committed.reason}`;
     const committed = await timed("commit", () => commitTracked(env, assessed.files));
     steps.commit.push(committed);
     for (const path of committed.conflicted) {
       const text = readHead(root, path)?.head ?? null;
-      unresolved.push(leftover(env, path, { base: null, ours: text, theirs: null }, "holds conflict markers; left uncommitted"));
+      unresolved.push(
+        leftover(
+          env,
+          path,
+          { base: null, ours: text, theirs: null },
+          "holds conflict markers; left uncommitted",
+        ),
+      );
     }
-    const failed = committed.commits.flatMap((result) => ("error" in result ? [`${result.subject}: ${result.error}`] : []));
+    const failed = committed.commits.flatMap((result) =>
+      "error" in result ? [`${result.subject}: ${result.error}`] : [],
+    );
     return failed.length > 0 ? `commit failed: ${failed.join("; ")}` : null;
   };
 
@@ -607,7 +719,9 @@ export async function runSync(env: SyncEnv): Promise<RunEnvelope> {
       const failed = await commitLocal();
       if (failed) return finish("failed", failed);
     } else {
-      steps.assess.push({ skipped: `merge state is pending (${pendingAtStart.kind}); pull finishes it first` });
+      steps.assess.push({
+        skipped: `merge state is pending (${pendingAtStart.kind}); pull finishes it first`,
+      });
       // Whatever it was, finishing it leaves this clone's own work to commit:
       // a stash leftover's resolved files are unstaged, not committed. It is
       // also the only way to one; nothing this run does leaves a stash leftover.
@@ -615,27 +729,41 @@ export async function runSync(env: SyncEnv): Promise<RunEnvelope> {
     }
 
     let concludedPending = false;
-    for (let pulls = 0; ; ) {
+    for (let pulls = 0; ;) {
       if (pulls >= MAX_PULLS) {
         const last = steps.push[steps.push.length - 1];
-        return finish("failed", `still not pushed after ${MAX_PULLS} pulls${last ? `: ${last.detail}` : ""}`);
+        return finish(
+          "failed",
+          `still not pushed after ${MAX_PULLS} pulls${last ? `: ${last.detail}` : ""}`,
+        );
       }
 
       // A merge or squash with nothing left unmerged: finished once, the way
       // `pull` asks for, before pulling over it.
       const pending = pendingState(root);
-      if (!concludedPending && (pending.kind === "merge" || pending.kind === "squash") && pending.unmerged.length === 0) {
+      if (
+        !concludedPending &&
+        (pending.kind === "merge" || pending.kind === "squash") &&
+        pending.unmerged.length === 0
+      ) {
         concludedPending = true;
         const done = await timed("conclude", () => conclude(root, pending));
         steps.conclude.push(done);
-        if (done.outcome !== "committed") return finish("failed", `could not finish the pending ${pending.kind}: ${done.detail ?? done.outcome}`);
+        if (done.outcome !== "committed")
+          return finish(
+            "failed",
+            `could not finish the pending ${pending.kind}: ${done.detail ?? done.outcome}`,
+          );
       }
 
       pulls++;
       const pulled = await timed("pull", () => pull(root, env.pullStrategy));
       steps.pull.push(pulled);
       if (pulled.status === "fetch-failed" || pulled.status === "merge-failed") {
-        return finish("failed", `pull: ${pulled.status}${pulled.reason ? ` — ${pulled.reason}` : ""}`);
+        return finish(
+          "failed",
+          `pull: ${pulled.status}${pulled.reason ? ` — ${pulled.reason}` : ""}`,
+        );
       }
 
       if (pulled.status === "conflicted") {
@@ -643,12 +771,18 @@ export async function runSync(env: SyncEnv): Promise<RunEnvelope> {
         steps.resolve.push(resolved);
         if (resolved.status === "needs-judgment") {
           unresolved.push(...resolved.unresolved);
-          return finish("needs-judgment", "a conflict no strategy resolves; the merge is left in progress");
+          return finish(
+            "needs-judgment",
+            "a conflict no strategy resolves; the merge is left in progress",
+          );
         }
         const done = await timed("conclude", () => conclude(root));
         steps.conclude.push(done);
         if (done.outcome !== "committed" && done.outcome !== "unstaged") {
-          return finish("failed", `could not conclude the resolved merge: ${done.detail ?? done.outcome}`);
+          return finish(
+            "failed",
+            `could not conclude the resolved merge: ${done.detail ?? done.outcome}`,
+          );
         }
       }
 
@@ -671,7 +805,10 @@ export async function runSync(env: SyncEnv): Promise<RunEnvelope> {
       if ("error" in blocked) return finish("failed", blocked.error);
       if (blocked.unresolved.length > 0) {
         unresolved.push(...blocked.unresolved);
-        return finish("needs-judgment", "HEAD is not pushed: it carries conflict markers or unmerged paths");
+        return finish(
+          "needs-judgment",
+          "HEAD is not pushed: it carries conflict markers or unmerged paths",
+        );
       }
       const pushed = await timed("push", () => pushMain(root));
       steps.push.push(pushed);
@@ -683,13 +820,15 @@ export async function runSync(env: SyncEnv): Promise<RunEnvelope> {
     const listed = new Set([
       ...unresolved.map((file) => file.path),
       // Every file an assessment did not take for a commit is named in the report.
-      ...steps.assess.flatMap((assess) => ("skipped" in assess ? [] : assess.files))
+      ...steps.assess
+        .flatMap((assess) => ("skipped" in assess ? [] : assess.files))
         .filter((file) => file.class !== "TRACK" && file.class !== "DERIVED")
         .map((file) => file.path),
     ]);
     const failure = postSyncFailure(post, listed);
     if (failure) return finish("failed", failure);
-    if (unresolved.length > 0) return finish("needs-judgment", "files with conflict markers were left uncommitted");
+    if (unresolved.length > 0)
+      return finish("needs-judgment", "files with conflict markers were left uncommitted");
     return finish("complete");
   } catch (e) {
     return finish("failed", `${running ?? "run"} threw: ${(e as Error)?.message ?? String(e)}`);

@@ -11,7 +11,10 @@ test("painted-font verification rejects absent font CSS", async () => {
     style.media = "not all";
     await document.fonts.ready;
     await expect(verifyDesignFonts()).rejects.toThrow(/painted DM Serif Text glyphs/);
-  } finally { style.media = ""; await loadDesignFonts(); }
+  } finally {
+    style.media = "";
+    await loadDesignFonts();
+  }
   await verifyDesignFonts();
 });
 
@@ -19,8 +22,13 @@ test("a loaded local alias cannot impersonate the design face", async () => {
   const alias = new FontFace("JetBrains Mono", 'local("Liberation Mono")', { weight: "400 700" });
   try {
     document.fonts.add(await alias.load());
-    expect(document.fonts.check("500 16px 'JetBrains Mono'"), "declaration-only check still passes").toBe(true);
+    expect(
+      document.fonts.check("500 16px 'JetBrains Mono'"),
+      "declaration-only check still passes",
+    ).toBe(true);
     await expect(verifyDesignFonts()).rejects.toThrow(/painted JetBrains Mono glyphs/);
-  } finally { document.fonts.delete(alias); }
+  } finally {
+    document.fonts.delete(alias);
+  }
   await verifyDesignFonts();
 });

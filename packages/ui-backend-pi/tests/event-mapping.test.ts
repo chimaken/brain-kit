@@ -89,8 +89,12 @@ describe("createUsageAccumulator", () => {
 
   test("sums assistant message_end usage into a wire block", () => {
     const acc = createUsageAccumulator();
-    acc.observe(msgEnd({ input: 100, output: 20, cacheRead: 500, cacheWrite: 50, cost: { total: 0.01 } }));
-    acc.observe(msgEnd({ input: 40, output: 10, cacheRead: 0, cacheWrite: 0, cost: { total: 0.002 } }));
+    acc.observe(
+      msgEnd({ input: 100, output: 20, cacheRead: 500, cacheWrite: 50, cost: { total: 0.01 } }),
+    );
+    acc.observe(
+      msgEnd({ input: 40, output: 10, cacheRead: 0, cacheWrite: 0, cost: { total: 0.002 } }),
+    );
     const wire = acc.toWire()!;
     expect(wire.inputTokens).toBe(140);
     expect(wire.outputTokens).toBe(30);

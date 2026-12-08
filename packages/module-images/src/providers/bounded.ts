@@ -29,14 +29,20 @@ export async function providerCall(
   provider: "OpenAI" | "Gemini",
   send: typeof fetch,
   url: string,
-  init: RequestInit
+  init: RequestInit,
 ): Promise<BoundedResponse> {
   try {
-    return await fetchBounded(url, init, { ...PROVIDER_RESPONSE_LIMITS, fetch: send, what: "response" });
+    return await fetchBounded(url, init, {
+      ...PROVIDER_RESPONSE_LIMITS,
+      fetch: send,
+      what: "response",
+    });
   } catch (error) {
     // A late answer is worth asking for again; an oversized one will be oversized again.
-    if (error instanceof DeadlineExceededError) throw new ImageProviderError(`${provider}: ${error.message}`, { retryable: true });
-    if (error instanceof BodyTooLargeError) throw new ImageProviderError(`${provider}: ${error.message}`, { retryable: false });
+    if (error instanceof DeadlineExceededError)
+      throw new ImageProviderError(`${provider}: ${error.message}`, { retryable: true });
+    if (error instanceof BodyTooLargeError)
+      throw new ImageProviderError(`${provider}: ${error.message}`, { retryable: false });
     throw error;
   }
 }

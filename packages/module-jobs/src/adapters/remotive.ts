@@ -45,9 +45,12 @@ export class RemotiveAdapter extends BaseAdapter {
       try {
         this.ctx.log(`[remotive] Fetching category: ${category}...`);
 
-        const data = await this.http.getJson<RemotiveResponse>(url, this.fetchOptions(opts, {
-          delayMs: DELAY_MS,
-        }));
+        const data = await this.http.getJson<RemotiveResponse>(
+          url,
+          this.fetchOptions(opts, {
+            delayMs: DELAY_MS,
+          }),
+        );
 
         // An envelope with a `jobs` array and nothing in it is this API saying
         // the category is empty. An envelope whose records no longer carry a

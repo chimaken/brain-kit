@@ -11,14 +11,14 @@
  * parser the pass walks, takes the top-level paragraphs and bullet lists, and
  * counts the ones whose every line is a key-colon-value line, two or more of
  * them — the shape `kvRunCandidate` looks for
- * (`kvRunCandidate`, `packages/ui-sdk/src/classification/detect.ts:523-557`)
+ * (`kvRunCandidate`, `packages/ui-sdk/src/classification/detect.ts`)
  * with none of its inline-content rejection. A link, an image or inline HTML
  * in a line does not stop it counting here. Lines are read from the source,
  * so `[odysseus@example.com](mailto:odysseus@example.com)` is still a line that
  * carries an address.
  *
  * `KV_LINE` is COPIED from the detector
- * (`KV_LINE`, `packages/ui-sdk/src/classification/detect.ts:419`), not
+ * (`KV_LINE`, `packages/ui-sdk/src/classification/detect.ts`), not
  * imported. That is deliberate: an import would let a change to the
  * detector's line rule move "written" and "detected" together, and the gap
  * between them is the number being read.
@@ -123,7 +123,7 @@ export interface KvRunColumns extends KvRunCounts {
 /** The three columns for one turn's text parts. */
 export function kvRunColumns(textParts: readonly string[]): KvRunColumns {
   const detected = (planClassification(textParts)?.candidates ?? []).filter(
-    (planned) => planned.candidate.kind === "kv_run"
+    (planned) => planned.candidate.kind === "kv_run",
   ).length;
   return { ...countKvRuns(...textParts), detected };
 }
@@ -133,7 +133,9 @@ export function kvRunColumns(textParts: readonly string[]): KvRunColumns {
  * three columns, because the middle one is a corpus-authoring choice and has
  * to be read as one, not folded into a rate.
  */
-export function kvRunRows(groups: readonly { label: string; turns: readonly KvRunColumns[] }[]): string[] {
+export function kvRunRows(
+  groups: readonly { label: string; turns: readonly KvRunColumns[] }[],
+): string[] {
   const rows = [
     "| arm | turns | kv-shaped runs written | of those, carrying an address | `kv_run` candidates detected |",
     "| --- | --- | --- | --- | --- |",
@@ -142,7 +144,7 @@ export function kvRunRows(groups: readonly { label: string; turns: readonly KvRu
     const sum = (pick: (turn: KvRunColumns) => number): number =>
       turns.reduce((total, turn) => total + pick(turn), 0);
     rows.push(
-      `| ${label} | ${turns.length} | ${sum((t) => t.written)} | ${sum((t) => t.withAddress)} | ${sum((t) => t.detected)} |`
+      `| ${label} | ${turns.length} | ${sum((t) => t.written)} | ${sum((t) => t.withAddress)} | ${sum((t) => t.detected)} |`,
     );
   }
   return rows;

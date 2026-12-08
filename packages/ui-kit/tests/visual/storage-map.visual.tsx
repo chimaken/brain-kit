@@ -26,7 +26,9 @@ interface ComposedStory {
 }
 
 /** The suite's tolerance (`subjects.visual.tsx` explains both numbers). */
-const TOLERANCE = { comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 } } as const;
+const TOLERANCE = {
+  comparatorOptions: { threshold: 0.01, allowedMismatchedPixelRatio: 0.001 },
+} as const;
 
 let viewport: { width: number; height: number };
 let outer: { width: number; height: number } | undefined;
@@ -39,7 +41,13 @@ afterAll(async () => {
   if (outer) await commands.formViewport(outer.width - 100, outer.height - 120);
 });
 
-async function capture(story: unknown, name: string, width: 320 | 1280, theme: "dark" | "light", map = true) {
+async function capture(
+  story: unknown,
+  name: string,
+  width: 320 | 1280,
+  theme: "dark" | "light",
+  map = true,
+) {
   // The outer page is sized too, so Vitest never scales the iframe: a scale
   // left over from an earlier file moves the dotted and dashed edges by a
   // fraction of a pixel and the capture would depend on file order.
@@ -48,14 +56,24 @@ async function capture(story: unknown, name: string, width: 320 | 1280, theme: "
   await page.viewport(width, 800);
   scrollTo(0, 0);
   await (story as ComposedStory).run({ globals: { theme } });
-  expect(getComputedStyle(document.documentElement).colorScheme, "painted in the intended theme").toBe(theme);
+  expect(
+    getComputedStyle(document.documentElement).colorScheme,
+    "painted in the intended theme",
+  ).toBe(theme);
   const frame = document.querySelector<HTMLElement>("[data-storage-frame]");
   expect(frame, "the story rendered its frame").not.toBeNull();
   // Park the real pointer on the frame's padding: an earlier file can leave it
   // over what is now a row, and a hovered row would be captured.
   await userEvent.hover(page.elementLocator(frame!), { position: { x: 2, y: 2 } });
-  if (map) expect(document.querySelectorAll(".bk-storage-tile").length, "the map drew tiles").toBeGreaterThan(0);
-  await expect(document.body).toMatchScreenshot(`storage-${name}-${width}${theme === "light" ? "-light" : ""}`, TOLERANCE);
+  if (map)
+    expect(
+      document.querySelectorAll(".bk-storage-tile").length,
+      "the map drew tiles",
+    ).toBeGreaterThan(0);
+  await expect(document.body).toMatchScreenshot(
+    `storage-${name}-${width}${theme === "light" ? "-light" : ""}`,
+    TOLERANCE,
+  );
 }
 
 test("storage map: greyscale owners, phone", async () => {

@@ -23,7 +23,11 @@ export const USAGE_LIMIT_PREFIXES: readonly string[] = [
 export function usageLimitText(message: unknown, content: unknown[]): string | null {
   if ((message as { model?: unknown } | null)?.model !== "<synthetic>") return null;
   const blocks = content as Array<{ type?: unknown; text?: unknown }>;
-  if (!blocks.every(block => block.type === "text" && typeof block.text === "string")) return null;
-  const text = blocks.map(block => block.text).join("").trim();
-  return USAGE_LIMIT_PREFIXES.some(prefix => text.startsWith(prefix)) ? text : null;
+  if (!blocks.every((block) => block.type === "text" && typeof block.text === "string"))
+    return null;
+  const text = blocks
+    .map((block) => block.text)
+    .join("")
+    .trim();
+  return USAGE_LIMIT_PREFIXES.some((prefix) => text.startsWith(prefix)) ? text : null;
 }

@@ -61,19 +61,31 @@ interface Root {
 /** The five drawn-graph operations the graph routes call. */
 export interface GraphQueries {
   readGraphMeta(opts: Root): QueryResult<GraphMetaResponse>;
-  readGraphClusters(opts: Root & { community?: number; includeIsolates?: boolean }): QueryResult<GraphSubgraphResponse>;
-  readGraphNeighborhood(opts: Root & { center: string; depth?: number; direction?: "in" | "out" | "both" }): QueryResult<GraphSubgraphResponse>;
-  readGraphDiscovery(opts: Root & { root?: string; direction?: "out" | "both"; maxDepth?: number }): QueryResult<GraphSubgraphResponse>;
-  readGraphMaintenance(opts: Root & { staleDays?: number; now?: string }): QueryResult<GraphMaintenanceResponse>;
+  readGraphClusters(
+    opts: Root & { community?: number; includeIsolates?: boolean },
+  ): QueryResult<GraphSubgraphResponse>;
+  readGraphNeighborhood(
+    opts: Root & { center: string; depth?: number; direction?: "in" | "out" | "both" },
+  ): QueryResult<GraphSubgraphResponse>;
+  readGraphDiscovery(
+    opts: Root & { root?: string; direction?: "out" | "both"; maxDepth?: number },
+  ): QueryResult<GraphSubgraphResponse>;
+  readGraphMaintenance(
+    opts: Root & { staleDays?: number; now?: string },
+  ): QueryResult<GraphMaintenanceResponse>;
 }
 
 /** The vocabulary operation the keyterm builder calls. */
 export interface VoiceQueries {
-  readVoiceVocabulary(opts: Root & { limit: number }): QueryResult<{ terms: string[]; extractorVersion: number }>;
+  readVoiceVocabulary(
+    opts: Root & { limit: number },
+  ): QueryResult<{ terms: string[]; extractorVersion: number }>;
 }
 
 export interface StorageQueries {
-  readStorageReferences(opts: Root & { path: string }): QueryResult<{ sources: Array<{ path: string; indexedAt: string }>; truncated: boolean }>;
+  readStorageReferences(
+    opts: Root & { path: string },
+  ): QueryResult<{ sources: Array<{ path: string; indexedAt: string }>; truncated: boolean }>;
 }
 
 const GRAPH_OPERATIONS = [
@@ -139,7 +151,12 @@ type Resolved =
 
 /** Strictly below `dir`, both resolved first: the package directory itself is not its entry. */
 export function inside(dir: string, file: string): boolean {
-  return isWithin(dir, file, { includeRoot: false, resolvePaths: true, separator: sep, trailingSeparator: "boundary" });
+  return isWithin(dir, file, {
+    includeRoot: false,
+    resolvePaths: true,
+    separator: sep,
+    trailingSeparator: "boundary",
+  });
 }
 
 function resolveEntry(loader: CoreModuleLoader): Resolved {
@@ -201,7 +218,10 @@ export function createCoreQueryAccess(options: { log?: Logger } = {}): CoreQuery
     resolved ??= resolveEntry((loaderOverride ?? defaultLoader)());
     return resolved;
   };
-  const report = <T>(name: "graph" | "voice" | "storage", capability: CoreCapability<T>): CoreCapability<T> => {
+  const report = <T>(
+    name: "graph" | "voice" | "storage",
+    capability: CoreCapability<T>,
+  ): CoreCapability<T> => {
     if (!capability.ok && !reported.has(name)) {
       reported.add(name);
       const version = resolved && !resolved.ok ? resolved.version : undefined;
@@ -221,7 +241,8 @@ export function createCoreQueryAccess(options: { log?: Logger } = {}): CoreQuery
   };
 
   return {
-    storage: () => (storage ??= report("storage", feature<StorageQueries>(entry(), ["readStorageReferences"]))),
+    storage: () =>
+      (storage ??= report("storage", feature<StorageQueries>(entry(), ["readStorageReferences"]))),
     graph: () => (graph ??= report("graph", feature<GraphQueries>(entry(), GRAPH_OPERATIONS))),
     voice: () => (voice ??= report("voice", feature<VoiceQueries>(entry(), VOICE_OPERATIONS))),
   };

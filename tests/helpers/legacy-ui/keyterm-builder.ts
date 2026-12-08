@@ -10,7 +10,10 @@ import type { Database } from "bun:sqlite";
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 import { join, dirname } from "path";
 import type { Keyterm, PronunciationOverride } from "@schlessera/brain-ui-sdk/protocol";
-import { BrainDbUnavailableError, withBrainDb } from "../../../packages/ui-server/src/db/brain-db.js";
+import {
+  BrainDbUnavailableError,
+  withBrainDb,
+} from "../../../packages/ui-server/src/db/brain-db.js";
 
 /**
  * Everything the keyterm builder needs to know about its surroundings —
@@ -43,16 +46,78 @@ function overridesPath(brainPath: string): string {
 // Common English words to exclude from extracted vocab.
 // Kept short and aggressive — anything ambiguous, drop it.
 const STOPLIST = new Set([
-  "the", "and", "for", "with", "from", "this", "that", "into", "your",
-  "have", "will", "been", "were", "they", "their", "them", "what", "when",
-  "where", "which", "while", "would", "could", "should", "about", "after",
-  "before", "between", "during", "through", "than", "then", "also", "such",
-  "some", "any", "all", "more", "most", "other", "over", "under",
-  "you", "are", "was", "but", "not", "now", "use", "via", "let", "get",
-  "yes", "no", "ok",
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "this",
+  "that",
+  "into",
+  "your",
+  "have",
+  "will",
+  "been",
+  "were",
+  "they",
+  "their",
+  "them",
+  "what",
+  "when",
+  "where",
+  "which",
+  "while",
+  "would",
+  "could",
+  "should",
+  "about",
+  "after",
+  "before",
+  "between",
+  "during",
+  "through",
+  "than",
+  "then",
+  "also",
+  "such",
+  "some",
+  "any",
+  "all",
+  "more",
+  "most",
+  "other",
+  "over",
+  "under",
+  "you",
+  "are",
+  "was",
+  "but",
+  "not",
+  "now",
+  "use",
+  "via",
+  "let",
+  "get",
+  "yes",
+  "no",
+  "ok",
   // common English ALL-CAPS that are not jargon
-  "USA", "UK", "EU", "AM", "PM", "OK", "TV", "DVD", "USB",
-  "NOT", "IT", "JD", "FACTS", "FAQ", "ID", "OS",
+  "USA",
+  "UK",
+  "EU",
+  "AM",
+  "PM",
+  "OK",
+  "TV",
+  "DVD",
+  "USB",
+  "NOT",
+  "IT",
+  "JD",
+  "FACTS",
+  "FAQ",
+  "ID",
+  "OS",
 ]);
 
 // Generic English nouns/adjectives that frequently appear in tags or
@@ -60,18 +125,76 @@ const STOPLIST = new Set([
 // Lower-cased compare. A multi-word entry with ANY of these tokens (and no
 // proper-noun tokens) is dropped from titles/tags.
 const GENERIC_TERMS = new Set([
-  "summit", "focus", "schema", "integration", "evolution", "framework",
-  "strategy", "risk", "constraints", "architecture", "development",
-  "interview", "angle", "narrative", "listing", "unique", "key",
-  "takeaways", "title", "options", "core", "recommendation", "practical",
-  "implementation", "technical", "depth", "track", "fit", "reverse", "deep",
-  "dive", "measurement", "challenge", "balanced", "perspective", "global",
-  "relevance", "complexity", "developer", "job", "requisition",
-  "performance", "optimization", "data", "overhaul", "measurement",
-  "managed", "internal", "smart", "search", "vector", "database",
-  "gateway", "engine", "platform", "service", "system", "process",
-  "approach", "method", "concept", "feature", "decision", "summary",
-  "overview", "background", "context", "details", "notes", "content",
+  "summit",
+  "focus",
+  "schema",
+  "integration",
+  "evolution",
+  "framework",
+  "strategy",
+  "risk",
+  "constraints",
+  "architecture",
+  "development",
+  "interview",
+  "angle",
+  "narrative",
+  "listing",
+  "unique",
+  "key",
+  "takeaways",
+  "title",
+  "options",
+  "core",
+  "recommendation",
+  "practical",
+  "implementation",
+  "technical",
+  "depth",
+  "track",
+  "fit",
+  "reverse",
+  "deep",
+  "dive",
+  "measurement",
+  "challenge",
+  "balanced",
+  "perspective",
+  "global",
+  "relevance",
+  "complexity",
+  "developer",
+  "job",
+  "requisition",
+  "performance",
+  "optimization",
+  "data",
+  "overhaul",
+  "measurement",
+  "managed",
+  "internal",
+  "smart",
+  "search",
+  "vector",
+  "database",
+  "gateway",
+  "engine",
+  "platform",
+  "service",
+  "system",
+  "process",
+  "approach",
+  "method",
+  "concept",
+  "feature",
+  "decision",
+  "summary",
+  "overview",
+  "background",
+  "context",
+  "details",
+  "notes",
+  "content",
 ]);
 
 function looksLikeProperNoun(token: string): boolean {
@@ -163,7 +286,7 @@ function extractTags(db: Database): Keyterm[] {
 function extractTitles(db: Database): Keyterm[] {
   const rows = db
     .query(
-      "SELECT title FROM documents WHERE type IN ('network','project','talk','note','expertise','context')"
+      "SELECT title FROM documents WHERE type IN ('network','project','talk','note','expertise','context')",
     )
     .all() as { title: string }[];
   const out: Keyterm[] = [];
@@ -191,8 +314,23 @@ const PATH_PREFIXES: Array<{ prefix: string; score: number }> = [
 function kebabToTitle(slug: string): string {
   // Promote known acronym-ish 2-3 char tokens to ALL-CAPS.
   const acronymHints = new Set([
-    "ai", "ml", "api", "sdk", "cli", "css", "html", "wp", "us", "uk",
-    "eu", "io", "js", "ts", "qa", "hr", "vp",
+    "ai",
+    "ml",
+    "api",
+    "sdk",
+    "cli",
+    "css",
+    "html",
+    "wp",
+    "us",
+    "uk",
+    "eu",
+    "io",
+    "js",
+    "ts",
+    "qa",
+    "hr",
+    "vp",
   ]);
   return slug
     .split("-")
@@ -263,9 +401,7 @@ interface ContentRow {
 
 function extractFromContent(db: Database): Keyterm[] {
   const rows = db
-    .query(
-      "SELECT title, content, type FROM documents WHERE asset_type = 'markdown'"
-    )
+    .query("SELECT title, content, type FROM documents WHERE asset_type = 'markdown'")
     .all() as ContentRow[];
 
   // Collect bold matches separately by source role
@@ -307,10 +443,7 @@ function extractFromContent(db: Database): Keyterm[] {
         const re = new RegExp(`\\b${escaped}\\b`, "g");
         const matches = content.match(re);
         if (matches) {
-          networkNameCounts.set(
-            name,
-            (networkNameCounts.get(name) || 0) + matches.length
-          );
+          networkNameCounts.set(name, (networkNameCounts.get(name) || 0) + matches.length);
         }
       }
     }

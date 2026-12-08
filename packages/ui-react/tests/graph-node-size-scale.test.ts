@@ -3,8 +3,13 @@ import type { GraphNodePayload } from "@schlessera/brain-ui-sdk/protocol";
 import { graphNodeSizes } from "../src/components/graph/lib/node-size-scale.js";
 
 const node = (id: number, degree: number, pagerank?: number): GraphNodePayload => ({
-  id, path: `notes/ithaca-${id}.md`, title: `Ithaca ${id}`, type: "note",
-  inDegree: degree, outDegree: 0, pagerank,
+  id,
+  path: `notes/ithaca-${id}.md`,
+  title: `Ithaca ${id}`,
+  type: "note",
+  inDegree: degree,
+  outDegree: 0,
+  pagerank,
 });
 
 test("uses the graph's full score extent and an exponential curve", () => {
@@ -21,7 +26,10 @@ test("uses the graph's full score extent and an exponential curve", () => {
 });
 
 test("normalizes raw PageRank scores instead of arbitrary numeric bands", () => {
-  const sizes = graphNodeSizes([node(1, 20, 0.002), node(2, 20, 0.004), node(3, 20, 0.006)], "pagerank");
+  const sizes = graphNodeSizes(
+    [node(1, 20, 0.002), node(2, 20, 0.004), node(3, 20, 0.006)],
+    "pagerank",
+  );
   expect(sizes.get(1)).toBe(4);
   expect(sizes.get(2)).toBeCloseTo(7.2273, 4);
   expect(sizes.get(3)).toBe(16);

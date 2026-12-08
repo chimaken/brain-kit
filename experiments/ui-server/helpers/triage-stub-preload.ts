@@ -8,7 +8,9 @@
  */
 import { plugin } from "bun";
 
-const forbidNetwork = () => { throw new Error("triage exit-code fixture forbids network"); };
+const forbidNetwork = () => {
+  throw new Error("triage exit-code fixture forbids network");
+};
 globalThis.fetch = Object.assign(async () => forbidNetwork(), { preconnect: forbidNetwork });
 
 const STUB = new URL("./triage-stub-providers.ts", import.meta.url).pathname;
@@ -17,7 +19,7 @@ plugin({
   name: "triage-stub-providers",
   setup(build) {
     build.onResolve({ filter: /^\.\/providers\.js$/ }, (args) =>
-      args.importer.endsWith("/evals/triage/run.ts") ? { path: STUB } : undefined
+      args.importer.endsWith("/evals/triage/run.ts") ? { path: STUB } : undefined,
     );
   },
 });

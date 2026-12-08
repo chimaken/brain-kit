@@ -36,7 +36,10 @@ import {
   getMaintenance,
   getNeighborhood,
 } from "../packages/ui-server/src/graph/reader.js";
-import { createCoreQueryAccess, type GraphQueries } from "../packages/ui-server/src/core-queries.js";
+import {
+  createCoreQueryAccess,
+  type GraphQueries,
+} from "../packages/ui-server/src/core-queries.js";
 
 /** ui-server's graph operations, resolved from the workspace core as the server does. */
 function graph(): GraphQueries {
@@ -121,7 +124,7 @@ describe("brain.db schema version has one source", () => {
     try {
       const row = db
         .query<{ value: string }, []>(
-          "SELECT value FROM index_metadata WHERE key = 'schema_version'"
+          "SELECT value FROM index_metadata WHERE key = 'schema_version'",
         )
         .get();
       expect(Number.parseInt(row?.value ?? "", 10)).toBe(SCHEMA_VERSION);
@@ -136,7 +139,7 @@ describe("brain.db schema version has one source", () => {
     expect(
       match,
       "docs/integration-contract.md no longer states the schema version in the " +
-        "form this test reads; keep the phrasing or update the pattern here"
+        "form this test reads; keep the phrasing or update the pattern here",
     ).not.toBeNull();
     expect(Number.parseInt(match![1], 10)).toBe(SCHEMA_VERSION);
   });
@@ -155,11 +158,9 @@ describe("brain.db tables the contract promises", () => {
     try {
       const tables = new Set(
         db
-          .query<{ name: string }, [string]>(
-            "SELECT name FROM sqlite_master WHERE type = ?"
-          )
+          .query<{ name: string }, [string]>("SELECT name FROM sqlite_master WHERE type = ?")
           .all("table")
-          .map((r) => r.name)
+          .map((r) => r.name),
       );
       const missingTables = Object.keys(REQUIRED_COLUMNS).filter((t) => !tables.has(t));
       expect(missingTables, "documented tables missing from a real brain.db").toEqual([]);
@@ -170,7 +171,7 @@ describe("brain.db tables the contract promises", () => {
           db
             .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
             .all()
-            .map((r) => r.name)
+            .map((r) => r.name),
         );
         for (const column of columns) {
           if (!present.has(column)) missingColumns.push(`${table}.${column}`);
@@ -178,7 +179,7 @@ describe("brain.db tables the contract promises", () => {
       }
       expect(
         missingColumns,
-        "columns ui-server selects (and the contract documents) are gone"
+        "columns ui-server selects (and the contract documents) are gone",
       ).toEqual([]);
     } finally {
       db.close();
@@ -197,7 +198,7 @@ describe("brain.db tables the contract promises", () => {
         db
           .query<{ key: string; value: string }, []>("SELECT key, value FROM index_metadata")
           .all()
-          .map((r) => [r.key, r.value])
+          .map((r) => [r.key, r.value]),
       );
       expect(meta.has("graph_computed_at")).toBe(true);
       expect(meta.has("graph_algo")).toBe(true);

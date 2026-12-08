@@ -22,7 +22,12 @@ import { parseFrontmatter } from "@schlessera/brain-common/internal/frontmatter"
 import type { SkillEmitter } from "../../seams.js";
 import { upsertContractBlock } from "./contract-block.js";
 
-export { CONTRACT_END, CONTRACT_FILE, CONTRACT_START, renderContractBlock } from "./contract-block.js";
+export {
+  CONTRACT_END,
+  CONTRACT_FILE,
+  CONTRACT_START,
+  renderContractBlock,
+} from "./contract-block.js";
 
 /**
  * A skill name as the Agent Skills specification allows it: lowercase letters,
@@ -93,7 +98,7 @@ function migratePrompts(
   repoRoot: string,
   indexBlock: string,
   removed: string[],
-  warnings: string[]
+  warnings: string[],
 ): boolean {
   const codexDir = join(repoRoot, ".codex");
   const promptsDir = join(codexDir, "prompts");
@@ -118,7 +123,9 @@ function migratePrompts(
     if (!line.startsWith("- ")) continue;
     const row = line.match(INDEX_ROW);
     if (!row || !SKILL_NAME.test(row[1])) {
-      warnings.push(`AGENTS.md index row ${JSON.stringify(line)} does not name a skill unambiguously; left any prompt for it in place`);
+      warnings.push(
+        `AGENTS.md index row ${JSON.stringify(line)} does not name a skill unambiguously; left any prompt for it in place`,
+      );
       continue;
     }
     const [, name, description] = row;
@@ -129,7 +136,8 @@ function migratePrompts(
     try {
       const kind = kindOf(file);
       if (kind === "absent") continue;
-      generated = kind === "file" && isGeneratedPrompt(readFileSync(file, "utf8"), name, description);
+      generated =
+        kind === "file" && isGeneratedPrompt(readFileSync(file, "utf8"), name, description);
     } catch (e) {
       warnings.push(`could not inspect ${rel} (${(e as Error).message}); ${RETRY}`);
       complete = false;
@@ -174,7 +182,8 @@ export const codexEmitter: SkillEmitter = {
   agent: "codex",
   emit(_skills, repoRoot) {
     return upsertContractBlock(join(repoRoot, "AGENTS.md"), "AGENTS.md", {
-      migrateIndex: (indexBlock, result) => migratePrompts(repoRoot, indexBlock, result.removed, result.warnings),
+      migrateIndex: (indexBlock, result) =>
+        migratePrompts(repoRoot, indexBlock, result.removed, result.warnings),
     });
   },
 };

@@ -40,9 +40,27 @@ describe("span-sink ingest (AE7)", () => {
     writeFileSync(
       path,
       [
-        JSON.stringify({ type: "span_start", spanId: "a1", name: "invoke_agent sync-step", kind: "subagent", ts: 100 }),
-        JSON.stringify({ type: "span_start", spanId: "t1", parentSpanId: "a1", name: "execute_tool Read", ts: 110 }),
-        JSON.stringify({ type: "event", spanId: "a1", eventType: "text", payload: "reading notes", ts: 115 }),
+        JSON.stringify({
+          type: "span_start",
+          spanId: "a1",
+          name: "invoke_agent sync-step",
+          kind: "subagent",
+          ts: 100,
+        }),
+        JSON.stringify({
+          type: "span_start",
+          spanId: "t1",
+          parentSpanId: "a1",
+          name: "execute_tool Read",
+          ts: 110,
+        }),
+        JSON.stringify({
+          type: "event",
+          spanId: "a1",
+          eventType: "text",
+          payload: "reading notes",
+          ts: 115,
+        }),
         JSON.stringify({ type: "span_end", spanId: "t1", outcome: "success", ts: 120 }),
         JSON.stringify({
           type: "span_end",
@@ -52,10 +70,14 @@ describe("span-sink ingest (AE7)", () => {
           usage: { inputTokens: 500, outputTokens: 100, costUsd: 0.02, model: "claude-fable-5" },
         }),
         "",
-      ].join("\n")
+      ].join("\n"),
     );
 
-    const result = ingestSpanSink(store, path, { runId: "run-1", rootSpanId: "root", jobName: "sync" });
+    const result = ingestSpanSink(store, path, {
+      runId: "run-1",
+      rootSpanId: "root",
+      jobName: "sync",
+    });
     expect(result.ingested).toBe(5);
     expect(result.skipped).toBe(0);
 
@@ -86,14 +108,19 @@ describe("span-sink ingest (AE7)", () => {
       path,
       JSON.stringify({ type: "span_start", spanId: "a1", name: "step" }) +
         "\n" +
-        '{"type":"span_end","spanId":"a1","outc' // torn write
+        '{"type":"span_end","spanId":"a1","outc', // torn write
     );
     const first = ingestSpanSink(store, path, { runId: "run-1", rootSpanId: "root" });
     expect(first.ingested).toBe(1);
     expect(store.getSpan("run-1:a1")!.outcome).toBeNull();
 
     appendFileSync(path, 'ome":"success"}\n');
-    const second = ingestSpanSink(store, path, { runId: "run-1", rootSpanId: "root" }, first.offset);
+    const second = ingestSpanSink(
+      store,
+      path,
+      { runId: "run-1", rootSpanId: "root" },
+      first.offset,
+    );
     expect(second.ingested).toBe(1);
     expect(store.getSpan("run-1:a1")!.outcome).toBe("success");
   });
@@ -116,7 +143,7 @@ describe("span-sink ingest (AE7)", () => {
         JSON.stringify({ type: "span_end", spanId: "ghost", outcome: "exploded" }),
         JSON.stringify({ type: "span_start", spanId: "ok", name: "step" }),
         "",
-      ].join("\n")
+      ].join("\n"),
     );
     const result = ingestSpanSink(store, path, { runId: "run-1", rootSpanId: "root" });
     expect(result.ingested).toBe(1);

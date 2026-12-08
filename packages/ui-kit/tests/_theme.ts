@@ -32,7 +32,8 @@ function halves(inner: string): [string, string] {
     const ch = inner[i];
     if (ch === "(") depth++;
     else if (ch === ")") depth--;
-    else if (ch === "," && depth === 0) return [inner.slice(0, i).trim(), inner.slice(i + 1).trim()];
+    else if (ch === "," && depth === 0)
+      return [inner.slice(0, i).trim(), inner.slice(i + 1).trim()];
   }
   throw new Error(`not two halves: ${inner}`);
 }
@@ -46,5 +47,9 @@ export function parseDeclaration(raw: string): Declared {
 
 /** Declarations, not uses: `--bk-x: …` at the start of a declaration. */
 export const DECLARED = new Map<string, Declared>(
-  [...splitLayersBlock(splitPrintBlock(theme).outside).outside.matchAll(/^\s*(--bk-[\w-]+)\s*:\s*([^;]+);/gm)].map((m) => [m[1]!, parseDeclaration(m[2]!.trim())]),
+  [
+    ...splitLayersBlock(splitPrintBlock(theme).outside).outside.matchAll(
+      /^\s*(--bk-[\w-]+)\s*:\s*([^;]+);/gm,
+    ),
+  ].map((m) => [m[1]!, parseDeclaration(m[2]!.trim())]),
 );

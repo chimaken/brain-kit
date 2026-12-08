@@ -9,11 +9,15 @@ function hostLoad(): AdmissionLoad["atDequeue"] {
   try {
     const [load] = loadavg();
     if (platform() !== "win32" && Number.isFinite(load) && load! >= 0) sample.load1 = load;
-  } catch { /* unavailable */ }
+  } catch {
+    /* unavailable */
+  }
   try {
     const count = availableParallelism();
     if (Number.isInteger(count) && count > 0) sample.cpuCount = count;
-  } catch { /* unavailable */ }
+  } catch {
+    /* unavailable */
+  }
   return sample;
 }
 
@@ -24,7 +28,9 @@ function delaySampler(): () => Pick<AdmissionLoad, "eventLoopMaxMs" | "eventLoop
   try {
     monitor = monitorEventLoopDelay({ resolution });
     monitor.enable();
-  } catch { monitor = undefined; }
+  } catch {
+    monitor = undefined;
+  }
   let previous = performance.now();
   // One sample per timer interval. A native tick can precede the first JS tick
   // or miss a stall at shutdown, so also measure the full elapsed interval.
@@ -40,7 +46,11 @@ function delaySampler(): () => Pick<AdmissionLoad, "eventLoopMaxMs" | "eventLoop
     histogram.record(Math.max(1, Math.round(elapsed * 1e6)));
   };
   const timer = setInterval(() => {
-    try { sample(false); } catch { /* A diagnostic failure cannot interrupt the turn. */ }
+    try {
+      sample(false);
+    } catch {
+      /* A diagnostic failure cannot interrupt the turn. */
+    }
   }, resolution);
   timer.unref();
   return () => {
@@ -50,17 +60,30 @@ function delaySampler(): () => Pick<AdmissionLoad, "eventLoopMaxMs" | "eventLoop
     if (!histogram.count) return {};
     const max = histogram.max;
     // The percentile bucket's upper edge may exceed the largest actual sample.
-    return { eventLoopMaxMs: max / 1e6, eventLoopP99Ms: Math.min(max, histogram.percentile(99)) / 1e6 };
+    return {
+      eventLoopMaxMs: max / 1e6,
+      eventLoopP99Ms: Math.min(max, histogram.percentile(99)) / 1e6,
+    };
   };
 }
 
-export function startAdmissionLoad(record: ActivityTurnLifecycle): (backendStarted: boolean) => void {
+export function startAdmissionLoad(
+  record: ActivityTurnLifecycle,
+): (backendStarted: boolean) => void {
   const load: AdmissionLoad = { atDequeue: hostLoad() };
   record.admissionLoad = load;
   let stop: ReturnType<typeof delaySampler> | undefined;
-  try { stop = delaySampler(); } catch { /* No delay sampler on this runtime. */ }
-  return backendStarted => {
+  try {
+    stop = delaySampler();
+  } catch {
+    /* No delay sampler on this runtime. */
+  }
+  return (backendStarted) => {
     if (backendStarted) load.atBackendStart = hostLoad();
-    try { Object.assign(load, stop?.()); } catch { /* Timing is best effort. */ }
+    try {
+      Object.assign(load, stop?.());
+    } catch {
+      /* Timing is best effort. */
+    }
   };
 }

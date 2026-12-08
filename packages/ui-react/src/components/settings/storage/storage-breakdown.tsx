@@ -1,4 +1,12 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Button,
   StorageBreadcrumb,
@@ -92,7 +100,11 @@ export function StorageBreakdown({
   const side = width >= SIDE_BY_SIDE,
     strip = width > 0 && width < STRIP;
   const mapWidth = side ? Math.floor((width - 24) / 2) : width;
-  const mapHeight = strip ? 120 : side ? Math.min(420, Math.round((mapWidth * 3) / 4)) : Math.round((mapWidth * 10) / 16);
+  const mapHeight = strip
+    ? 120
+    : side
+      ? Math.min(420, Math.round((mapWidth * 3) / 4))
+      : Math.round((mapWidth * 10) / 16);
   const tiles = view.chart ? mapItems(view.chart, view.metric, strip) : [];
   const shown = new Set(tiles.filter((tile) => !tile.smaller).map((tile) => tile.id));
   const rowId = (nodeId: string) => `${id}-row-${nodeId}`;
@@ -101,20 +113,27 @@ export function StorageBreakdown({
       tree
         ? storageConsumerRows(tree, view.metric, {
             inventory: snapshot,
-            sort: { key: view.sort, direction: view.direction === "asc" ? "ascending" : "descending" },
+            sort: {
+              key: view.sort,
+              direction: view.direction === "asc" ? "ascending" : "descending",
+            },
           })
         : { rows: [], empty: [] },
-    [tree, view.metric, view.sort, view.direction, snapshot]
+    [tree, view.metric, view.sort, view.direction, snapshot],
   );
   const rows = storageListing(derived, { shown: view.smaller ? shown : null, showEmpty });
   // Focus after navigation lands once the requested page is the one shown.
   useEffect(() => {
-    if (view.loading || !pendingFocus.current || view.tree?.parentId !== (view.parent ?? null)) return;
+    if (view.loading || !pendingFocus.current || view.tree?.parentId !== (view.parent ?? null))
+      return;
     const target = pendingFocus.current;
     pendingFocus.current = null;
     const crumb = frame.current?.querySelector<HTMLElement>("[data-storage-crumb-current]");
     if (target === "breadcrumb") crumb?.focus();
-    else (document.getElementById(rowId(target))?.querySelector<HTMLElement>("button") ?? crumb)?.focus();
+    else
+      (
+        document.getElementById(rowId(target))?.querySelector<HTMLElement>("button") ?? crumb
+      )?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view.loading, view.tree, view.parent]);
   function drill(nodeId: string) {
@@ -193,10 +212,15 @@ export function StorageBreakdown({
   const list = (
     <div className="flex min-w-0 flex-col gap-2">
       {summary}
-      <h4 data-storage-list-heading="" tabIndex={-1} className="font-mono text-xs text-muted-foreground">
+      <h4
+        data-storage-list-heading=""
+        tabIndex={-1}
+        className="font-mono text-xs text-muted-foreground"
+      >
         {view.smaller ? "Smaller items · " : ""}
         {here} · {partial ? "≥ " : ""}
-        {tree?.matched ?? "?"} items · {total === null ? "? size" : `${partial ? "≥ " : ""}${bytes(total)}`} {basis}
+        {tree?.matched ?? "?"} items ·{" "}
+        {total === null ? "? size" : `${partial ? "≥ " : ""}${bytes(total)}`} {basis}
       </h4>
       {view.smaller && (
         <TextButton
@@ -217,7 +241,10 @@ export function StorageBreakdown({
       <div aria-busy={view.loading}>
         <StorageConsumerList
           label={`Contents of ${here}`}
-          sort={{ key: view.sort, direction: view.direction === "asc" ? "ascending" : "descending" }}
+          sort={{
+            key: view.sort,
+            direction: view.direction === "asc" ? "ascending" : "descending",
+          }}
           onSort={(key) => {
             if (view.sort === key) view.setDirection(view.direction === "asc" ? "desc" : "asc");
             else {
@@ -235,23 +262,27 @@ export function StorageBreakdown({
             </span>
           }
         >
-          {rows.map(({ id: key, nodeId, members: _members, bytes: _bytes, shared: _shared, ...row }) => (
-            <StorageConsumerRow
-              key={key}
-              {...row}
-              id={rowId(nodeId)}
-              onActivate={row.action === "none" ? undefined : () => activate(nodeId)}
-              highlighted={highlight === nodeId}
-              onHighlight={(active) => setHighlight(active ? nodeId : null)}
-            />
-          ))}
+          {rows.map(
+            ({ id: key, nodeId, members: _members, bytes: _bytes, shared: _shared, ...row }) => (
+              <StorageConsumerRow
+                key={key}
+                {...row}
+                id={rowId(nodeId)}
+                onActivate={row.action === "none" ? undefined : () => activate(nodeId)}
+                highlighted={highlight === nodeId}
+                onHighlight={(active) => setHighlight(active ? nodeId : null)}
+              />
+            ),
+          )}
         </StorageConsumerList>
       </div>
       <div className="flex flex-wrap gap-x-4 gap-y-2">
         {derived.empty.length > 0 && (
           <TextButton
             inline
-            label={showEmpty ? "Hide entries with no size" : `Show ${derived.empty.length} with no size`}
+            label={
+              showEmpty ? "Hide entries with no size" : `Show ${derived.empty.length} with no size`
+            }
             onClick={() => setShowEmpty((value) => !value)}
           />
         )}
@@ -289,7 +320,12 @@ export function StorageBreakdown({
     </div>
   );
   return (
-    <div ref={frame} className="grid min-w-0 gap-3" data-storage-breakdown="" data-layout={side ? "side" : strip ? "strip" : "stacked"}>
+    <div
+      ref={frame}
+      className="grid min-w-0 gap-3"
+      data-storage-breakdown=""
+      data-layout={side ? "side" : strip ? "strip" : "stacked"}
+    >
       <div className="flex min-w-0 flex-wrap items-end gap-3">
         <StorageSegmented
           label="Ownership view"
@@ -313,11 +349,22 @@ export function StorageBreakdown({
           />
         </label>
       </div>
-      <StorageBreadcrumb trail={trail} onNavigate={(crumb) => goUp(crumb === ROOT ? null : crumb)} />
+      <StorageBreadcrumb
+        trail={trail}
+        onNavigate={(crumb) => goUp(crumb === ROOT ? null : crumb)}
+      />
       <StorageMapLegend
         owners={legend.owners}
         unknownCount={legend.unknown.length}
-        onShowUnknown={unknownTarget ? () => document.getElementById(rowId(unknownTarget.nodeId))?.querySelector<HTMLElement>("button")?.focus() : undefined}
+        onShowUnknown={
+          unknownTarget
+            ? () =>
+                document
+                  .getElementById(rowId(unknownTarget.nodeId))
+                  ?.querySelector<HTMLElement>("button")
+                  ?.focus()
+            : undefined
+        }
       />
       {width > 0 ? (
         <div className={side ? "grid grid-cols-2 items-start gap-6" : "grid grid-cols-1 gap-3"}>

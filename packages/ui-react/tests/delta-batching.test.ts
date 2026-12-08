@@ -132,9 +132,7 @@ describe("delta batching", () => {
     // depend on one to drain.
     handleServerMessage({ type: "status", status: "idle" } as ServerMessage);
 
-    expect(activeChat(useChatStore.getState()).messages[0].content).toBe(
-      "half a sentence"
-    );
+    expect(activeChat(useChatStore.getState()).messages[0].content).toBe("half a sentence");
   });
 });
 
@@ -144,7 +142,9 @@ describe("delta batching", () => {
 describe("writes that change nothing", () => {
   function notifications(run: () => void): number {
     let count = 0;
-    const unsubscribe = useChatStore.subscribe(() => { count++; });
+    const unsubscribe = useChatStore.subscribe(() => {
+      count++;
+    });
     try {
       run();
     } finally {
@@ -154,7 +154,12 @@ describe("writes that change nothing", () => {
   }
 
   function stampedDelta(text: string): void {
-    handleServerMessage({ type: "text_delta", text, sessionId: "A", turnId: "turn-1" } as ServerMessage);
+    handleServerMessage({
+      type: "text_delta",
+      text,
+      sessionId: "A",
+      turnId: "turn-1",
+    } as ServerMessage);
   }
 
   test("stamped deltas after the first frame write the store once per animation frame", () => {
@@ -162,7 +167,11 @@ describe("writes that change nothing", () => {
     stampedDelta("Hello");
     paint();
     const N = 50;
-    expect(notifications(() => { for (let i = 0; i < N; i++) stampedDelta(` ${i}`); })).toBe(0);
+    expect(
+      notifications(() => {
+        for (let i = 0; i < N; i++) stampedDelta(` ${i}`);
+      }),
+    ).toBe(0);
     expect(notifications(() => paint())).toBe(1);
     const msg = useChatStore.getState().buffers.A!.messages[0]!;
     expect(msg.turnId).toBe("turn-1");

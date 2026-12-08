@@ -101,7 +101,9 @@ function explicitAnchors(node: Html): string[] {
   const html = node.value.replace(/<!--[\s\S]*?(?:-->|$)/g, "");
   const found: string[] = [];
   for (const tag of html.matchAll(/<a\s[^>]*>/gi)) {
-    for (const attr of tag[0].matchAll(/\s(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) {
+    for (const attr of tag[0].matchAll(
+      /\s(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi,
+    )) {
       found.push(attr[1] ?? attr[2] ?? attr[3]);
     }
   }

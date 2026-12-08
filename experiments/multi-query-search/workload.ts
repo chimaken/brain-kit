@@ -93,7 +93,8 @@ export const TASKS: Task[] = [
   },
   {
     id: "heavy-overlap",
-    shape: "overlapping and wide: a survey of every harbour, four searches of 20 that share the harbour notes; the useful hits include each list's tail",
+    shape:
+      "overlapping and wide: a survey of every harbour, four searches of 20 that share the harbour notes; the useful hits include each list's tail",
     queries: [
       { id: "water", query: "harbour water", limit: 20 },
       { id: "beach", query: "safe beach", limit: 20 },
@@ -125,6 +126,11 @@ export const EDGE_QUERIES: NamedQuery[] = [
  */
 export const SCOPED_QUERIES: NamedQuery[] = [
   { id: "raft-timber", query: "timber", include: ["projects/"] },
-  { id: "harbour-timber", query: "timber", include: ["notes/harbours/"], exclude: ["notes/harbours/harbour-01.md"] },
+  {
+    id: "harbour-timber",
+    query: "timber",
+    include: ["notes/harbours/"],
+    exclude: ["notes/harbours/harbour-01.md"],
+  },
   { id: "not-me", query: "Ithaca", exclude: ["me/"] },
 ];

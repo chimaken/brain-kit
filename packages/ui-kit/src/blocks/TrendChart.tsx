@@ -56,7 +56,8 @@ const BARS: Record<Tone, string> = {
 };
 
 export function TrendChart(p: TrendChartProps) {
-  if (p.values && !Array.isArray(p.values)) warnOnce("TrendChart: `values` is not an array; the fallback series will draw instead.");
+  if (p.values && !Array.isArray(p.values))
+    warnOnce("TrendChart: `values` is not an array; the fallback series will draw instead.");
   const tone = p.tone || "purple";
   const ink = (accent[tone] ?? accent.purple).ink;
   const bar = BARS[tone] || BARS.purple;

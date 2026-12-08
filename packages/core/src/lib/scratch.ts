@@ -70,7 +70,7 @@ export class ScratchNotIgnoredError extends Error {
   constructor() {
     super(
       `${SCRATCH_DIR}/ is not gitignored as a directory, so a file written there could be committed to the brain. ` +
-        "Run `brain doctor --fix` to add it to .gitignore, then try again."
+        "Run `brain doctor --fix` to add it to .gitignore, then try again.",
     );
     this.name = "ScratchNotIgnoredError";
   }
@@ -79,7 +79,9 @@ export class ScratchNotIgnoredError extends Error {
 /** `.brain` or `.brain/scratch` is a symlink, or a path in scratch resolves out of it. */
 export class ScratchRedirectedError extends Error {
   constructor(detail: string) {
-    super(`${SCRATCH_DIR}/ is redirected by a symlink, so nothing is written to or pruned from it: ${detail}`);
+    super(
+      `${SCRATCH_DIR}/ is redirected by a symlink, so nothing is written to or pruned from it: ${detail}`,
+    );
     this.name = "ScratchRedirectedError";
   }
 }
@@ -97,7 +99,9 @@ export function emptyRepository(): string {
   const dir = mkdtempSync(join(tmpdir(), "brain-scratch-ignore-"));
   const init = Bun.spawnSync(["git", "init", "-q", "--bare", dir], { stderr: "pipe" });
   if (init.exitCode !== 0) {
-    throw new Error(`git init failed, so .gitignore cannot be consulted: ${new TextDecoder().decode(init.stderr).trim()}`);
+    throw new Error(
+      `git init failed, so .gitignore cannot be consulted: ${new TextDecoder().decode(init.stderr).trim()}`,
+    );
   }
   emptyGitDir = dir;
   return dir;
@@ -123,7 +127,16 @@ export function scratchIgnored(root: string): boolean {
   const rootReal = canonicalRoot(root);
   const argv = isGitRepo(rootReal)
     ? ["git", "check-ignore", "-q", "--no-index", "--", SCRATCH_DIR]
-    : ["git", `--git-dir=${emptyRepository()}`, `--work-tree=${rootReal}`, "check-ignore", "-q", "--no-index", "--", SCRATCH_DIR];
+    : [
+        "git",
+        `--git-dir=${emptyRepository()}`,
+        `--work-tree=${rootReal}`,
+        "check-ignore",
+        "-q",
+        "--no-index",
+        "--",
+        SCRATCH_DIR,
+      ];
   return Bun.spawnSync(argv, { cwd: rootReal }).exitCode === 0;
 }
 
@@ -139,7 +152,9 @@ export function ignoreScratch(root: string): boolean {
   // names. The write is a rename, so a hard link's other name is left alone.
   const path = join(canonicalRoot(root), ".gitignore");
   if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    throw new WriteRefusedError(".gitignore is a symlink; add the scratch line to the file it names by hand");
+    throw new WriteRefusedError(
+      ".gitignore is a symlink; add the scratch line to the file it names by hand",
+    );
   }
   const current = existsSync(path) ? readFileSync(path, "utf8") : "";
   const block =
@@ -176,7 +191,8 @@ export function scratchDir(root: string): string {
   const rootReal = canonicalRoot(root);
   const dir = join(rootReal, SCRATCH_DIR);
   for (const path of [dirname(dir), dir]) {
-    if (isSymlink(path)) throw new ScratchRedirectedError(`${relative(rootReal, path)} is a symlink`);
+    if (isSymlink(path))
+      throw new ScratchRedirectedError(`${relative(rootReal, path)} is a symlink`);
   }
   if (existsSync(dir)) {
     const real = realpathSync(dir);
@@ -205,7 +221,8 @@ export function isInScratch(root: string, path: string): boolean {
  * not a link, so a `mkdir -p` never walks through one.
  */
 function realDirectories(dir: string, parent: string, rootReal: string): void {
-  if (!isWithin(dir, parent, SCRATCH_RULE)) throw new ScratchRedirectedError(`${relative(rootReal, parent)} is outside ${SCRATCH_DIR}/`);
+  if (!isWithin(dir, parent, SCRATCH_RULE))
+    throw new ScratchRedirectedError(`${relative(rootReal, parent)} is outside ${SCRATCH_DIR}/`);
   let path = dir;
   const segments = parent === dir ? [] : relative(dir, parent).split(sep);
   for (const segment of ["", ...segments]) {
@@ -231,7 +248,8 @@ export function assertScratchWritable(root: string, abs: string): void {
   const dir = scratchDir(root);
   const rootReal = canonicalRoot(root);
   const target = resolve(rootReal, abs);
-  if (!isWithin(dir, target, SCRATCH_RULE)) throw new ScratchRedirectedError(`${target} resolves outside ${SCRATCH_DIR}/`);
+  if (!isWithin(dir, target, SCRATCH_RULE))
+    throw new ScratchRedirectedError(`${target} resolves outside ${SCRATCH_DIR}/`);
   if (!scratchIgnored(root)) throw new ScratchNotIgnoredError();
   realDirectories(dir, dirname(target), rootReal);
 }
@@ -247,7 +265,8 @@ function genuineDir(root: string, dir: string, path: string | Buffer): boolean {
     scratchDir(root);
     if (Buffer.isBuffer(path)) {
       const base = Buffer.from(dir);
-      if (!path.equals(base) && !path.subarray(0, base.length + 1).equals(Buffer.from(dir + sep))) return false;
+      if (!path.equals(base) && !path.subarray(0, base.length + 1).equals(Buffer.from(dir + sep)))
+        return false;
       if (!realpathSync(path, { encoding: "buffer" }).equals(path)) return false;
     } else {
       if (!isWithin(dir, path, SCRATCH_RULE)) return false;
@@ -296,10 +315,12 @@ export function writeScratchFile(
   const rootReal = canonicalRoot(root);
   const abs = resolve(rootReal, target);
   const rel = relative(rootReal, abs);
-  if (!isWithin(dir, abs, SCRATCH_RULE)) throw new ScratchRedirectedError(`${rel} is outside ${SCRATCH_DIR}/`);
+  if (!isWithin(dir, abs, SCRATCH_RULE))
+    throw new ScratchRedirectedError(`${rel} is outside ${SCRATCH_DIR}/`);
   const parent = dirname(abs);
   realDirectories(dir, parent, rootReal);
-  const swapped = () => new ScratchRedirectedError(`${relative(rootReal, parent)} is no longer a directory of its own`);
+  const swapped = () =>
+    new ScratchRedirectedError(`${relative(rootReal, parent)} is no longer a directory of its own`);
   if (!genuineDir(root, dir, parent)) throw swapped();
   const before = lstatSync(abs, { throwIfNoEntry: false });
   const tmp = join(parent, `.${basename(abs)}.${randomBytes(4).toString("hex")}.tmp`);
@@ -313,8 +334,9 @@ export function writeScratchFile(
     if (entry && !replace) throw new WriteRefusedError(`EEXIST: ${rel} already exists`, "EEXIST");
     if (replace) renameSync(tmp, abs);
     else {
-      try { linkSync(tmp, abs); }
-      catch (error) {
+      try {
+        linkSync(tmp, abs);
+      } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "EEXIST") {
           throw new WriteRefusedError(`EEXIST: ${rel} already exists`, "EEXIST");
         }
@@ -396,7 +418,10 @@ export interface ScratchPruneReport extends ScratchReport {
  * Pruning (below) and the media inventory (`media-inventory.ts`) both read it
  * through here.
  */
-export function readScratchPinSnapshot(root: string, pinsFile?: string): { ready: boolean; sessions: Record<string, string[]> } {
+export function readScratchPinSnapshot(
+  root: string,
+  pinsFile?: string,
+): { ready: boolean; sessions: Record<string, string[]> } {
   const path = resolve(root, pinsFile ?? SCRATCH_PINS_FILE);
   if (realpathSync(dirname(path)) !== dirname(path) || lstatSync(path).isSymbolicLink()) {
     throw new Error("scratch pin data is redirected");
@@ -406,16 +431,29 @@ export function readScratchPinSnapshot(root: string, pinsFile?: string): { ready
   try {
     if (!fstatSync(fd).isFile()) throw new Error("scratch pin data is not a regular file");
     data = JSON.parse(readFileSync(fd, "utf8")) as Record<string, unknown>;
-  } finally { closeSync(fd); }
-  if (data.version !== 1 || typeof data.ready !== "boolean" || !data.sessions || typeof data.sessions !== "object" || Array.isArray(data.sessions)) {
+  } finally {
+    closeSync(fd);
+  }
+  if (
+    data.version !== 1 ||
+    typeof data.ready !== "boolean" ||
+    !data.sessions ||
+    typeof data.sessions !== "object" ||
+    Array.isArray(data.sessions)
+  ) {
     throw new Error("scratch pin data is incomplete or invalid");
   }
   const sessions: Record<string, string[]> = {};
   for (const [key, values] of Object.entries(data.sessions)) {
     if (!Array.isArray(values)) throw new Error("invalid scratch pin session");
     for (const value of values) {
-      if (typeof value !== "string" || !isWithin(SCRATCH_DIR, value, { includeRoot: false }) ||
-          value.split("/").some(part => !part || part === "." || part === "..") || value.includes("\\") || /[\u0000-\u001f\u007f]/.test(value)) {
+      if (
+        typeof value !== "string" ||
+        !isWithin(SCRATCH_DIR, value, { includeRoot: false }) ||
+        value.split("/").some((part) => !part || part === "." || part === "..") ||
+        value.includes("\\") ||
+        /[\u0000-\u001f\u007f]/.test(value)
+      ) {
         throw new Error("invalid scratch pin path");
       }
     }
@@ -429,7 +467,8 @@ function readScratchPins(root: string, pinsFile?: string): Set<string> {
   // A standalone brain has no retained server conversations. Once the server
   // creates this directory, even a missing snapshot must suspend pruning.
   if (!pinsFile && !lstatSync(dirname(path), { throwIfNoEntry: false })) {
-    if (lstatSync(join(root, ".brain/scratch-pins-required"), { throwIfNoEntry: false })) throw new Error("managed scratch pin data is missing");
+    if (lstatSync(join(root, ".brain/scratch-pins-required"), { throwIfNoEntry: false }))
+      throw new Error("managed scratch pin data is missing");
     return new Set();
   }
   const snapshot = readScratchPinSnapshot(root, pinsFile);
@@ -445,10 +484,16 @@ interface Entry {
 
 // Keep byte identities until the report boundary. Decoding a name for a
 // filesystem call conflates distinct invalid UTF-8 names with U+FFFD.
-const byteJoin = (dir: string | Buffer, name: Buffer) => Buffer.concat([Buffer.from(dir), Buffer.from(sep), name]);
+const byteJoin = (dir: string | Buffer, name: Buffer) =>
+  Buffer.concat([Buffer.from(dir), Buffer.from(sep), name]);
 const byteParent = (path: Buffer) => path.subarray(0, path.lastIndexOf(sep));
 const byteName = (path: Buffer) => path.subarray(path.lastIndexOf(sep) + 1);
-const reportPath = (root: string, path: Buffer) => path.subarray(Buffer.byteLength(root) + 1).toString().split("\\").join("/");
+const reportPath = (root: string, path: Buffer) =>
+  path
+    .subarray(Buffer.byteLength(root) + 1)
+    .toString()
+    .split("\\")
+    .join("/");
 
 /** An entry that another process removed or replaced between two of our calls. */
 function gone(error: unknown): boolean {
@@ -501,7 +546,11 @@ const ANCHORED = process.platform === "linux";
 const DIRECTORY_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
 /** Runs `act` with `/proc/self/fd/<fd>` for the real directory holding `abs` under `scratch`, and the entry's name. */
-function anchored<T>(scratch: string, abs: Buffer, act: (parent: string, name: Buffer) => T): T | "skipped" | "gone" {
+function anchored<T>(
+  scratch: string,
+  abs: Buffer,
+  act: (parent: string, name: Buffer) => T,
+): T | "skipped" | "gone" {
   const parent = byteParent(abs);
   const segments: Buffer[] = [];
   for (let start = Buffer.byteLength(scratch) + 1; start < parent.length;) {
@@ -581,7 +630,12 @@ function removeFile(root: string, dir: string, abs: Buffer): Removal {
  * since the listing. A mismatch skips it. The one-syscall window between
  * that check and the rmdir is the same as the unlink's.
  */
-function removeEmptyDirs(root: string, scratch: string, dir: Buffer, protectedPaths: readonly Buffer[] = []): void {
+function removeEmptyDirs(
+  root: string,
+  scratch: string,
+  dir: Buffer,
+  protectedPaths: readonly Buffer[] = [],
+): void {
   if (!genuineDir(root, scratch, dir)) return;
   let names: Buffer[];
   try {
@@ -614,8 +668,16 @@ function removeEmptyDirs(root: string, scratch: string, dir: Buffer, protectedPa
 
 /** Compare filesystem bytes, so a lossy display path cannot hide a protected target. */
 function protectedScratchPath(path: Buffer, protectedPaths: readonly Buffer[]): boolean {
-  const descendant = (child: Buffer, parent: Buffer) => child.length > parent.length && child[parent.length] === 47 && child.subarray(0, parent.length).equals(parent);
-  return protectedPaths.some(protectedPath => path.equals(protectedPath) || descendant(path, protectedPath) || descendant(protectedPath, path));
+  const descendant = (child: Buffer, parent: Buffer) =>
+    child.length > parent.length &&
+    child[parent.length] === 47 &&
+    child.subarray(0, parent.length).equals(parent);
+  return protectedPaths.some(
+    (protectedPath) =>
+      path.equals(protectedPath) ||
+      descendant(path, protectedPath) ||
+      descendant(protectedPath, path),
+  );
 }
 
 /**
@@ -632,13 +694,25 @@ function protectedScratchPath(path: Buffer, protectedPaths: readonly Buffer[]): 
 export function pruneScratch(
   root: string,
   now: number = Date.now(),
-  { ttlMs = SCRATCH_TTL_MS, maxBytes = SCRATCH_MAX_BYTES, pinnedPaths, pinsFile, protectedPaths }: { ttlMs?: number; maxBytes?: number; pinnedPaths?: ReadonlySet<string>; pinsFile?: string; protectedPaths?: readonly string[] } = {},
+  {
+    ttlMs = SCRATCH_TTL_MS,
+    maxBytes = SCRATCH_MAX_BYTES,
+    pinnedPaths,
+    pinsFile,
+    protectedPaths,
+  }: {
+    ttlMs?: number;
+    maxBytes?: number;
+    pinnedPaths?: ReadonlySet<string>;
+    pinsFile?: string;
+    protectedPaths?: readonly string[];
+  } = {},
 ): ScratchPruneReport {
   const dir = scratchDir(root);
   const rootReal = canonicalRoot(root);
   // Host-admitted protection is additional retention, never an override of
   // durable pins. Own its encoded values before any cleanup runs.
-  const protectedBytes = (protectedPaths ?? []).map(path => Buffer.from(resolve(rootReal, path)));
+  const protectedBytes = (protectedPaths ?? []).map((path) => Buffer.from(resolve(rootReal, path)));
   const rel = (abs: Buffer) => reportPath(rootReal, abs);
   // Pins are UTF-8 strings. Compare their encoded bytes, not lossy display
   // paths, so an invalid name cannot impersonate a pinned U+FFFD filename.
@@ -652,16 +726,23 @@ export function pruneScratch(
   let pinError: string | undefined;
   /** Try to remove; true when the bytes are gone from disk (removed, or found gone). */
   const remove = (entry: Entry, reason: ScratchRemoval["reason"]): boolean => {
-    if (protectedScratchPath(entry.abs, protectedBytes)) { left.push(entry); return false; }
+    if (protectedScratchPath(entry.abs, protectedBytes)) {
+      left.push(entry);
+      return false;
+    }
     // A server can publish a new retained answer while a CLI prune runs.
     // Re-read immediately before removal, so a late pin or lost snapshot
     // suspends this deletion too, before the safe filesystem removal.
     try {
       pins = currentPins();
-      if (pins.has(pinKey(entry.abs))) { left.push(entry); return false; }
+      if (pins.has(pinKey(entry.abs))) {
+        left.push(entry);
+        return false;
+      }
     } catch (error) {
       pinError = error instanceof Error ? error.message : String(error);
-      left.push(entry); return false;
+      left.push(entry);
+      return false;
     }
     const outcome = removeFile(root, dir, entry.abs);
     if (outcome === "removed") {
@@ -675,19 +756,31 @@ export function pruneScratch(
   };
   const entries = listFiles(Buffer.from(dir)).sort((a, b) => a.mtimeMs - b.mtimeMs);
   let pins: ReadonlySet<string>;
-  const explicit = [...(pinnedPaths ?? [])].map(path => Buffer.from(relative(rootReal, resolve(rootReal, path))).toString("hex"));
-  const currentPins = () => new Set([
-    ...[...readScratchPins(rootReal), ...(pinsFile ? readScratchPins(rootReal, pinsFile) : [])]
-      .map(path => Buffer.from(path.split("/").join(sep)).toString("hex")),
-    ...explicit,
-  ]);
+  const explicit = [...(pinnedPaths ?? [])].map((path) =>
+    Buffer.from(relative(rootReal, resolve(rootReal, path))).toString("hex"),
+  );
+  const currentPins = () =>
+    new Set([
+      ...[
+        ...readScratchPins(rootReal),
+        ...(pinsFile ? readScratchPins(rootReal, pinsFile) : []),
+      ].map((path) => Buffer.from(path.split("/").join(sep)).toString("hex")),
+      ...explicit,
+    ]);
   try {
     // Explicit pins only add protection; they cannot bypass the durable set.
     pins = currentPins();
   } catch (error) {
     const bytes = entries.reduce((sum, entry) => sum + entry.bytes, 0);
-    return { removed, failed, bytes, files: entries.length, pinned: { files: 0, bytes: 0 },
-      overageBytes: Math.max(0, bytes - maxBytes), pinError: error instanceof Error ? error.message : String(error) };
+    return {
+      removed,
+      failed,
+      bytes,
+      files: entries.length,
+      pinned: { files: 0, bytes: 0 },
+      overageBytes: Math.max(0, bytes - maxBytes),
+      pinError: error instanceof Error ? error.message : String(error),
+    };
   }
   const candidates: Entry[] = [];
   for (const entry of entries) {
@@ -706,10 +799,16 @@ export function pruneScratch(
     if (remove(entry, "size")) total -= entry.bytes;
   }
   removeEmptyDirs(root, dir, Buffer.from(dir), protectedBytes);
-  const pinned = left.filter(entry => pins.has(pinKey(entry.abs)));
-  return { removed, failed, bytes: left.reduce((sum, e) => sum + e.bytes, 0), files: left.length,
+  const pinned = left.filter((entry) => pins.has(pinKey(entry.abs)));
+  return {
+    removed,
+    failed,
+    bytes: left.reduce((sum, e) => sum + e.bytes, 0),
+    files: left.length,
     pinned: { files: pinned.length, bytes: pinned.reduce((sum, entry) => sum + entry.bytes, 0) },
-    overageBytes: Math.max(0, total - maxBytes), ...(pinError ? { pinError } : {}) };
+    overageBytes: Math.max(0, total - maxBytes),
+    ...(pinError ? { pinError } : {}),
+  };
 }
 
 /** Empty the scratch area entirely. Refuses a redirected scratch. */
@@ -722,7 +821,8 @@ export function cleanScratch(root: string): ScratchReport {
   const survivors: Entry[] = [];
   for (const entry of listFiles(Buffer.from(dir))) {
     const outcome = removeFile(root, dir, entry.abs);
-    if (outcome === "removed") removed.push({ path: rel(entry.abs), bytes: entry.bytes, reason: "clean" });
+    if (outcome === "removed")
+      removed.push({ path: rel(entry.abs), bytes: entry.bytes, reason: "clean" });
     else if (outcome === "gone") continue;
     else {
       if (outcome !== "skipped") failed.push({ path: rel(entry.abs), reason: outcome.failed });
@@ -730,5 +830,10 @@ export function cleanScratch(root: string): ScratchReport {
     }
   }
   removeEmptyDirs(root, dir, Buffer.from(dir));
-  return { removed, failed, bytes: survivors.reduce((sum, e) => sum + e.bytes, 0), files: survivors.length };
+  return {
+    removed,
+    failed,
+    bytes: survivors.reduce((sum, e) => sum + e.bytes, 0),
+    files: survivors.length,
+  };
 }

@@ -4,10 +4,29 @@ import { useVoiceStore } from "./voice-store.js";
 import { type AsrClient } from "@schlessera/brain-ui-sdk/client";
 import { speechUiHints } from "@schlessera/brain-ui-sdk/internal/client";
 import type { PronunciationOverride } from "@schlessera/brain-ui-sdk/protocol";
-import { dictationFailure, dictationExplanation, endedNotice, speechError } from "./dictation-failure.js";
+import {
+  dictationFailure,
+  dictationExplanation,
+  endedNotice,
+  speechError,
+} from "./dictation-failure.js";
 import { registerAsrClients } from "./asr-clients.js";
-import { endDictation, live, owners, release, stopping, type Capture } from "./dictation-capture.js";
-import { acknowledge, dictationTarget, freshDiscovery, invalidateDiscovery, isAcknowledged, loadDiscovery } from "./dictation-providers.js";
+import {
+  endDictation,
+  live,
+  owners,
+  release,
+  stopping,
+  type Capture,
+} from "./dictation-capture.js";
+import {
+  acknowledge,
+  dictationTarget,
+  freshDiscovery,
+  invalidateDiscovery,
+  isAcknowledged,
+  loadDiscovery,
+} from "./dictation-providers.js";
 import { createScreenWakeLock } from "./screen-wake-lock.js";
 
 /** V3 (#3690): a take with no speech for this long stops on its own, to review or to rest. */
@@ -25,14 +44,13 @@ async function microphonePrompt(): Promise<boolean | null> {
   try {
     const status = await navigator.permissions?.query({ name: "microphone" as PermissionName });
     return status ? status.state === "prompt" : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 /** Apply pronunciation overrides client-side to a finalized transcript. */
-function applyOverrides(
-  text: string,
-  overrides: PronunciationOverride[]
-): string {
+function applyOverrides(text: string, overrides: PronunciationOverride[]): string {
   if (overrides.length === 0) return text;
   let out = text;
   for (const { match, replacement } of overrides) {
@@ -82,37 +100,56 @@ export function useDictation() {
    * review (D6), and an empty take simply ends (D1). The watch ends with the
    * capture, however it ends.
    */
-  const watchSilence = useCallback((capture: Capture) => {
-    const voice = root.stores.voice;
-    let quiet: ReturnType<typeof setTimeout> | undefined;
-    let silence: ReturnType<typeof setTimeout> | undefined;
-    const end = () => {
-      clearTimeout(quiet);
-      clearTimeout(silence);
-      unsubscribe();
-      if (silenceRef.current === end) silenceRef.current = null;
-    };
-    const arm = () => {
-      clearTimeout(quiet);
-      clearTimeout(silence);
-      if (voice.getState().quiet) voice.getState().setDictationFlow({ quiet: false });
-      quiet = setTimeout(() => {
-        if (owners.get(capture.root) === capture && !stopping.has(capture)) voice.getState().setDictationFlow({ quiet: true });
-      }, QUIET_MS);
-      silence = setTimeout(() => {
-        end();
-        // What was heard is kept either way; a speech service that failed while finishing is reported (#5264).
-        if (owners.get(capture.root) === capture && !stopping.has(capture)) void stopRef.current(true).catch((error: unknown) => console.warn("[voice] Dictation stopped after silence, but the speech service failed while finishing:", error));
-      }, SILENCE_STOP_MS);
-    };
-    const unsubscribe = voice.subscribe((state, previous) => {
-      if (owners.get(capture.root) !== capture || stopping.has(capture)) { end(); return; }
-      if (state.finalText !== previous.finalText || state.partial !== previous.partial
-        || (state.audioLevel >= SPEECH_LEVEL && state.audioLevel !== previous.audioLevel)) arm();
-    });
-    arm();
-    return end;
-  }, [root]);
+  const watchSilence = useCallback(
+    (capture: Capture) => {
+      const voice = root.stores.voice;
+      let quiet: ReturnType<typeof setTimeout> | undefined;
+      let silence: ReturnType<typeof setTimeout> | undefined;
+      const end = () => {
+        clearTimeout(quiet);
+        clearTimeout(silence);
+        unsubscribe();
+        if (silenceRef.current === end) silenceRef.current = null;
+      };
+      const arm = () => {
+        clearTimeout(quiet);
+        clearTimeout(silence);
+        if (voice.getState().quiet) voice.getState().setDictationFlow({ quiet: false });
+        quiet = setTimeout(() => {
+          if (owners.get(capture.root) === capture && !stopping.has(capture))
+            voice.getState().setDictationFlow({ quiet: true });
+        }, QUIET_MS);
+        silence = setTimeout(() => {
+          end();
+          // What was heard is kept either way; a speech service that failed while finishing is reported (#5264).
+          if (owners.get(capture.root) === capture && !stopping.has(capture))
+            void stopRef
+              .current(true)
+              .catch((error: unknown) =>
+                console.warn(
+                  "[voice] Dictation stopped after silence, but the speech service failed while finishing:",
+                  error,
+                ),
+              );
+        }, SILENCE_STOP_MS);
+      };
+      const unsubscribe = voice.subscribe((state, previous) => {
+        if (owners.get(capture.root) !== capture || stopping.has(capture)) {
+          end();
+          return;
+        }
+        if (
+          state.finalText !== previous.finalText ||
+          state.partial !== previous.partial ||
+          (state.audioLevel >= SPEECH_LEVEL && state.audioLevel !== previous.audioLevel)
+        )
+          arm();
+      });
+      arm();
+      return end;
+    },
+    [root],
+  );
 
   const start = useCallback(async () => {
     if (root.authLock.state.getState().phase !== "active") return;
@@ -149,9 +186,13 @@ export function useDictation() {
       // Where the words go, from a snapshot young enough to disclose (#3709).
       // A fresh one is used without waiting, so a known, acknowledged service
       // requests its session in the same task as the tap.
-      const snapshot = freshDiscovery(root) ?? await loadDiscovery(root, { signal: abort.signal }).catch((error: unknown) => {
-        throw error instanceof TypeError ? speechError("Discovery transport failed", "network") : error;
-      });
+      const snapshot =
+        freshDiscovery(root) ??
+        (await loadDiscovery(root, { signal: abort.signal }).catch((error: unknown) => {
+          throw error instanceof TypeError
+            ? speechError("Discovery transport failed", "network")
+            : error;
+        }));
       if (!current()) return;
       const target = dictationTarget(snapshot);
       if (target.kind === "blocked") {
@@ -164,7 +205,9 @@ export function useDictation() {
       if (!isAcknowledged(root, provider)) {
         // D4: the first take to this service on this device names where the
         // audio goes and waits for Start dictation before anything is minted.
-        root.stores.voice.getState().setDictationFlow({ dictationGate: { kind: "consent", provider }, connecting: false });
+        root.stores.voice
+          .getState()
+          .setDictationFlow({ dictationGate: { kind: "consent", provider }, connecting: false });
         const confirmed = await new Promise<boolean>((resolve) => {
           consentRef.current = resolve;
           abort.signal.addEventListener("abort", () => resolve(false), { once: true });
@@ -181,12 +224,16 @@ export function useDictation() {
       // start() opens the mic and buffers audio until its stream is ready, so
       // words spoken during connect are not lost.
       const [session, ov] = await Promise.all([
-        api.voiceSession(abort.signal, { providerId: provider.id, smart: target.smart }).catch((error: unknown) => {
-          // A refusal or failure may mean the choice changed: read it again next tap.
-          invalidateDiscovery(root);
-          // Fetch transport failures have no provider code. Do not inspect their text.
-          throw error instanceof TypeError ? speechError("Session transport failed", "network") : error;
-        }),
+        api
+          .voiceSession(abort.signal, { providerId: provider.id, smart: target.smart })
+          .catch((error: unknown) => {
+            // A refusal or failure may mean the choice changed: read it again next tap.
+            invalidateDiscovery(root);
+            // Fetch transport failures have no provider code. Do not inspect their text.
+            throw error instanceof TypeError
+              ? speechError("Session transport failed", "network")
+              : error;
+          }),
         api
           .voiceOverrides(abort.signal)
           .catch(() => ({ overrides: [] as PronunciationOverride[] })),
@@ -258,7 +305,9 @@ export function useDictation() {
       const wakeLock = createScreenWakeLock();
       capture.wakeLock = wakeLock;
       wakeLock.acquire();
-      root.stores.voice.getState().setDictationFlow({ connecting: false, micPrompt: false, quiet: false });
+      root.stores.voice
+        .getState()
+        .setDictationFlow({ connecting: false, micPrompt: false, quiet: false });
       silenceRef.current = watchSilence(capture);
     } catch (err) {
       // A superseded start failing (e.g. the aborted session fetch) is
@@ -269,7 +318,12 @@ export function useDictation() {
       clientRef.current?.stop();
       clientRef.current = null;
       setError(dictationExplanation(reason, "startup"));
-      root.stores.voice.getState().setDictationFlow({ dictationNotice: { reason, phase: "startup", retained: false }, dictationGate: null, dictationTarget: null, micPrompt: false });
+      root.stores.voice.getState().setDictationFlow({
+        dictationNotice: { reason, phase: "startup", retained: false },
+        dictationGate: null,
+        dictationTarget: null,
+        micPrompt: false,
+      });
       release(capture);
       setConnecting(false);
       setMode("idle");
@@ -312,7 +366,8 @@ export function useDictation() {
       // ended has handed its words over, and draining it again would let a
       // late event commit them twice.
       const owned = captureRef.current?.root === root.stores ? captureRef.current : null;
-      const capture = owned && (owners.get(owned.root) === owned || stopping.has(owned)) ? owned : null;
+      const capture =
+        owned && (owners.get(owned.root) === owned || stopping.has(owned)) ? owned : null;
       // A second Done while the first still drains: the first hands
       // everything to review, this one has nothing to add.
       // A Cancel then discards what that drain was handing over.
@@ -353,9 +408,10 @@ export function useDictation() {
       // kept words carry a notice saying why. One reported earlier, which the
       // take survived, does not: Done is not a provider failure.
       const { finalText, partial } = root.stores.voice.getState();
-      const notice = commitToReview && drained && capture?.drainFailure
-        ? endedNotice(capture.drainFailure, [finalText, partial].filter(Boolean).join(" "))
-        : null;
+      const notice =
+        commitToReview && drained && capture?.drainFailure
+          ? endedNotice(capture.drainFailure, [finalText, partial].filter(Boolean).join(" "))
+          : null;
       const handled = endDictation(root.stores.voice, commitToReview, {
         ...(drained || ownDrain ? { draining: false } : {}),
         ...(notice ? { dictationNotice: notice } : {}),
@@ -370,7 +426,7 @@ export function useDictation() {
       if (handled && !notice) resetCapture();
       if (drainFailure) throw drainFailure.error;
     },
-    [releaseCapture, resetCapture, root]
+    [releaseCapture, resetCapture, root],
   );
 
   stopRef.current = stop;

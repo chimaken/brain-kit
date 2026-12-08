@@ -20,7 +20,9 @@ export function BrainUiProvider({ root, children }: { root?: BrainUiRoot; childr
     return () => {
       // StrictMode replays effects using the same root. Dispose only when no
       // replacement setup took ownership before this microtask runs.
-      queueMicrotask(() => { if (generation === lifetime.generation) owned.dispose(); });
+      queueMicrotask(() => {
+        if (generation === lifetime.generation) owned.dispose();
+      });
     };
   }, [owned]);
   return <RootContext.Provider value={root ?? owned}>{children}</RootContext.Provider>;
@@ -30,8 +32,12 @@ export function useBrainUiRoot(): BrainUiRoot {
   return useContext(RootContext) ?? defaultRoot;
 }
 
-export function useBrainApi() { return useBrainUiRoot().api; }
-export function useBrainConfig() { return useBrainUiRoot().config; }
+export function useBrainApi() {
+  return useBrainUiRoot().api;
+}
+export function useBrainConfig() {
+  return useBrainUiRoot().config;
+}
 
 /** The key carries the selected store's state type through the root lookup. */
 export function useRootStore<K extends keyof BrainStores, T>(

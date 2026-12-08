@@ -37,7 +37,7 @@ function fakeClaude(
   /** A JavaScript file, not executable: what a JS `CLAUDE_CODE_PATH` names. */
   asScript = false,
   /** Extra fields on the session's `system`/`init` event. */
-  init: Record<string, unknown> = {}
+  init: Record<string, unknown> = {},
 ): { log: string; cwd: string } {
   const dir = mkdtempSync(join(tmpdir(), "fake-claude-"));
   scratch.push(dir);
@@ -71,7 +71,7 @@ for await (const chunk of process.stdin) {
     }
   }
 }
-`
+`,
   );
   chmodSync(script, asScript ? 0o644 : 0o755);
   // The runner takes CLAUDE_CODE_PATH first, as chat does (#213).
@@ -97,7 +97,11 @@ describe("the Claude runner's protocol", () => {
     expect(text).toBe("the answer");
     const lines = written(log);
     expect(lines.map((line) => line.type)).toEqual(["control_request", "control_request", "user"]);
-    expect(lines.map((line) => line.request?.subtype)).toEqual(["initialize", "get_settings", undefined]);
+    expect(lines.map((line) => line.request?.subtype)).toEqual([
+      "initialize",
+      "get_settings",
+      undefined,
+    ]);
   });
 
   test("a JavaScript CLAUDE_CODE_PATH runs through the interpreter, as chat runs it", async () => {
@@ -118,11 +122,12 @@ describe("the Claude runner's protocol", () => {
   });
 
   test("an API-key account is refused and the prompt is never written", async () => {
-    const { log, cwd } = fakeClaude({ ...OAUTH_ACCOUNT, apiKeySource: "ANTHROPIC_API_KEY" }, "unused");
-
-    await expect(claudeRunner().run("hi", { cwd })).rejects.toBeInstanceOf(
-      ClaudeSubscriptionError
+    const { log, cwd } = fakeClaude(
+      { ...OAUTH_ACCOUNT, apiKeySource: "ANTHROPIC_API_KEY" },
+      "unused",
     );
+
+    await expect(claudeRunner().run("hi", { cwd })).rejects.toBeInstanceOf(ClaudeSubscriptionError);
     expect(written(log).map((line) => line.type)).toEqual(["control_request", "control_request"]);
   });
 
@@ -144,10 +149,16 @@ describe("the Claude runner's protocol", () => {
 
 describe("the runtime a Claude run reports (#290)", () => {
   test("init's claude_code_version reaches onRuntime unchanged, from run() and runStreaming()", async () => {
-    const { cwd } = fakeClaude(OAUTH_ACCOUNT, "done", undefined, false, { claude_code_version: "9.8.7-fake" });
+    const { cwd } = fakeClaude(OAUTH_ACCOUNT, "done", undefined, false, {
+      claude_code_version: "9.8.7-fake",
+    });
     const seen: unknown[] = [];
     expect(await claudeRunner().run("hi", { cwd, onRuntime: (r) => seen.push(r) })).toBe("done");
-    await claudeRunner().runStreaming!("hi", { cwd, onEvent: () => {}, onRuntime: (r) => seen.push(r) });
+    await claudeRunner().runStreaming!("hi", {
+      cwd,
+      onEvent: () => {},
+      onRuntime: (r) => seen.push(r),
+    });
     expect(seen).toEqual([
       { name: "claude-code", version: "9.8.7-fake" },
       { name: "claude-code", version: "9.8.7-fake" },
@@ -162,22 +173,30 @@ describe("the runtime a Claude run reports (#290)", () => {
   });
 
   test("a run that fails after init has already reported its runtime", async () => {
-    const { cwd } = fakeClaude(OAUTH_ACCOUNT, null, undefined, false, { claude_code_version: "9.8.7-fake" });
+    const { cwd } = fakeClaude(OAUTH_ACCOUNT, null, undefined, false, {
+      claude_code_version: "9.8.7-fake",
+    });
     const seen: unknown[] = [];
     await expect(claudeRunner().run("hi", { cwd, onRuntime: (r) => seen.push(r) })).rejects.toThrow(
-      "ended without a result"
+      "ended without a result",
     );
     expect(seen).toEqual([{ name: "claude-code", version: "9.8.7-fake" }]);
   });
 
   test("a refused run never reaches init and reports nothing", async () => {
-    const { cwd } = fakeClaude({ ...OAUTH_ACCOUNT, apiKeySource: "ANTHROPIC_API_KEY" }, "unused", undefined, false, {
-      claude_code_version: "9.8.7-fake",
-    });
-    const seen: unknown[] = [];
-    await expect(claudeRunner().run("hi", { cwd, onRuntime: (r) => seen.push(r) })).rejects.toBeInstanceOf(
-      ClaudeSubscriptionError
+    const { cwd } = fakeClaude(
+      { ...OAUTH_ACCOUNT, apiKeySource: "ANTHROPIC_API_KEY" },
+      "unused",
+      undefined,
+      false,
+      {
+        claude_code_version: "9.8.7-fake",
+      },
     );
+    const seen: unknown[] = [];
+    await expect(
+      claudeRunner().run("hi", { cwd, onRuntime: (r) => seen.push(r) }),
+    ).rejects.toBeInstanceOf(ClaudeSubscriptionError);
     expect(seen).toEqual([]);
   });
 });

@@ -114,14 +114,30 @@ export function StreamingAnswer(p: StreamingAnswerProps) {
       {/* Only phase changes are announced; elapsed ticks and targets are not. */}
       <div style={statusRow}>
         <StatusDot tone="amber" pulse={p.pulse !== false} size={6} />
-        <span aria-live="polite" aria-atomic="true" style={{ flex: 1, minWidth: 0, color: accent.amber.ink, fontWeight: 600, overflowWrap: "anywhere" }}>
+        <span
+          aria-live="polite"
+          aria-atomic="true"
+          style={{
+            flex: 1,
+            minWidth: 0,
+            color: accent.amber.ink,
+            fontWeight: 600,
+            overflowWrap: "anywhere",
+          }}
+        >
           {p.phaseLabel || (phase ? PHASES[phase] || phase : "")}
         </span>
         {p.elapsed ? (
-          <span data-stream-elapsed="" style={{ flex: "none", color: accent.neutral.ink }}>{p.elapsed}</span>
+          <span data-stream-elapsed="" style={{ flex: "none", color: accent.neutral.ink }}>
+            {p.elapsed}
+          </span>
         ) : null}
       </div>
-      {p.target ? <div style={{ ...statusRow, color: accent.neutral.ink, overflowWrap: "anywhere" }}>{p.target}</div> : null}
+      {p.target ? (
+        <div style={{ ...statusRow, color: accent.neutral.ink, overflowWrap: "anywhere" }}>
+          {p.target}
+        </div>
+      ) : null}
       {p.bars !== false || text ? (
         <div
           style={{
@@ -143,7 +159,13 @@ export function StreamingAnswer(p: StreamingAnswerProps) {
             >
               {Array.from({ length: lines }).map((_, i) => (
                 <div key={i}>
-                  <GhostText role="sans" size={13.5} length={160} seed={`answer:${i}`} width={WIDTHS[i % WIDTHS.length]} />
+                  <GhostText
+                    role="sans"
+                    size={13.5}
+                    length={160}
+                    seed={`answer:${i}`}
+                    width={WIDTHS[i % WIDTHS.length]}
+                  />
                 </div>
               ))}
             </div>

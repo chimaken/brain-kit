@@ -31,7 +31,10 @@ export const Normal = meta.story({
 export const NormalNarrow = Normal.extend({ ...narrow });
 
 /** A subject past 120 characters, cut, with no GitHub account for its author. */
-export const LongSubjectUnknownAuthor = meta.story({ args: { ...commits[2]!, message: null, htmlUrl: null }, ...desktop });
+export const LongSubjectUnknownAuthor = meta.story({
+  args: { ...commits[2]!, message: null, htmlUrl: null },
+  ...desktop,
+});
 export const LongSubjectUnknownAuthorNarrow = LongSubjectUnknownAuthor.extend({ ...narrow });
 
 /** No direct link: the slot renders nothing, and nothing else changes. */

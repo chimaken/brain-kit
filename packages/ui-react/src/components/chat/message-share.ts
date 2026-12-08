@@ -18,7 +18,16 @@ export function buildMessageShareOptions(root: BrainUiRoot, { message }: BuildOp
   // the print theme (#46). The render page runs no JavaScript, so mermaid
   // fences are pre-rendered to inline SVG and blocks to static HTML here.
   const rendered = () =>
-    shareMarkdown(message, { renderBlock: async block => renderBlockHtml(block, block.kind === "track" ? await loadTrackDisplay(root, block.source.path, block.title) : undefined), inlineMermaid: preRenderBrowserFences });
+    shareMarkdown(message, {
+      renderBlock: async (block) =>
+        renderBlockHtml(
+          block,
+          block.kind === "track"
+            ? await loadTrackDisplay(root, block.source.path, block.title)
+            : undefined,
+        ),
+      inlineMermaid: preRenderBrowserFences,
+    });
 
   return [
     {

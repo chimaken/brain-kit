@@ -122,7 +122,8 @@ const FALLBACK_LEGEND: LaneLegendItem[] = [
 ];
 
 export function LaneChart(p: LaneChartProps) {
-  if (p.lanes && !Array.isArray(p.lanes)) warnOnce("LaneChart: `lanes` is not an array; no lanes will render.");
+  if (p.lanes && !Array.isArray(p.lanes))
+    warnOnce("LaneChart: `lanes` is not an array; no lanes will render.");
   const labelW = Number(p.labelWidth) || 88;
   const src = p.lanes || FALLBACK;
 
@@ -138,7 +139,16 @@ export function LaneChart(p: LaneChartProps) {
   };
 
   return (
-    <div data-kit-lane-chart="" style={{ boxSizing: "border-box", width: "100%", display: "flex", flexDirection: "column", gap: 8 }}>
+    <div
+      data-kit-lane-chart=""
+      style={{
+        boxSizing: "border-box",
+        width: "100%",
+        display: "flex",
+        flexDirection: "column",
+        gap: 8,
+      }}
+    >
       <div
         style={{
           display: "flex",
@@ -157,7 +167,11 @@ export function LaneChart(p: LaneChartProps) {
           const tone = lane.tone || "teal";
           const ink = (accent[tone] ?? accent.teal).ink;
           return (
-            <div data-lane-name={lane.name} key={`${lane.name}-${i}`} style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <div
+              data-lane-name={lane.name}
+              key={`${lane.name}-${i}`}
+              style={{ display: "flex", alignItems: "center", gap: 8 }}
+            >
               <span
                 style={{
                   width: labelW,
@@ -182,8 +196,11 @@ export function LaneChart(p: LaneChartProps) {
                   return (
                     <span
                       key={j}
-                      data-lane-segment="" data-lane-start={seg.start} data-lane-width={seg.width}
-                      data-lane-hatch={seg.hatch ? "true" : undefined} data-lane-fade={seg.fade ? "true" : undefined}
+                      data-lane-segment=""
+                      data-lane-start={seg.start}
+                      data-lane-width={seg.width}
+                      data-lane-hatch={seg.hatch ? "true" : undefined}
+                      data-lane-fade={seg.fade ? "true" : undefined}
                       style={{
                         position: "absolute",
                         // A continuation reaches back UNDER its predecessor by
@@ -232,7 +249,11 @@ export function LaneChart(p: LaneChartProps) {
           const hatched = l.glyph === HATCH_GLYPH;
           return (
             <span key={`${l.label}-${i}`}>
-              <span style={{ color: hatched ? HATCH[tone] || HATCH.teal : (accent[tone] ?? accent.teal).ink }}>
+              <span
+                style={{
+                  color: hatched ? HATCH[tone] || HATCH.teal : (accent[tone] ?? accent.teal).ink,
+                }}
+              >
                 {l.glyph || SOLID_GLYPH}
               </span>{" "}
               {l.label}

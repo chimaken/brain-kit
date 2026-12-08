@@ -41,24 +41,40 @@ export interface ConfigLiteral {
 
 /** The expression under any parentheses, `as`, `satisfies` and non-null wrappers. */
 export function unwrap(node: ts.Expression): ts.Expression {
-  while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) {
+  while (
+    ts.isParenthesizedExpression(node) ||
+    ts.isAsExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isNonNullExpression(node)
+  ) {
     node = node.expression;
   }
   return node;
 }
 
 /** `node` unwrapped, when it is an object literal. */
-export function literalObject(node: ts.Expression, what: string, refuse: RefuseConfigLiteral): ts.ObjectLiteralExpression {
+export function literalObject(
+  node: ts.Expression,
+  what: string,
+  refuse: RefuseConfigLiteral,
+): ts.ObjectLiteralExpression {
   const value = unwrap(node);
   if (!ts.isObjectLiteralExpression(value)) refuse({ reason: "not-object", what });
   return value;
 }
 
 /** The properties of `node` by name, when every one is a plain assignment and no name repeats. */
-export function literalProperties(node: ts.ObjectLiteralExpression, what: string, refuse: RefuseConfigLiteral): Map<string, ts.PropertyAssignment> {
+export function literalProperties(
+  node: ts.ObjectLiteralExpression,
+  what: string,
+  refuse: RefuseConfigLiteral,
+): Map<string, ts.PropertyAssignment> {
   const found = new Map<string, ts.PropertyAssignment>();
   for (const p of node.properties) {
-    if (!ts.isPropertyAssignment(p) || !(ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name))) {
+    if (
+      !ts.isPropertyAssignment(p) ||
+      !(ts.isIdentifier(p.name) || ts.isStringLiteralLike(p.name))
+    ) {
       refuse({ reason: "not-assignment", what });
     }
     if (found.has(p.name.text)) refuse({ reason: "duplicate", what, key: p.name.text });
@@ -68,7 +84,11 @@ export function literalProperties(node: ts.ObjectLiteralExpression, what: string
 }
 
 /** Parse `source` and find its exported object literal, or refuse. */
-export function parseConfigLiteral(source: string, format: "ts" | "json", refuse: RefuseConfigLiteral): ConfigLiteral {
+export function parseConfigLiteral(
+  source: string,
+  format: "ts" | "json",
+  refuse: RefuseConfigLiteral,
+): ConfigLiteral {
   if (format === "json") {
     try {
       JSON.parse(source);
@@ -80,12 +100,17 @@ export function parseConfigLiteral(source: string, format: "ts" | "json", refuse
   const input = prefix + source;
   const file = ts.createSourceFile("brain.config.ts", input, ts.ScriptTarget.Latest, true);
   const diagnostics = ts.transpileModule(input, { reportDiagnostics: true }).diagnostics ?? [];
-  if (diagnostics.some((d) => d.category === ts.DiagnosticCategory.Error)) refuse({ reason: "syntax" });
+  if (diagnostics.some((d) => d.category === ts.DiagnosticCategory.Error))
+    refuse({ reason: "syntax" });
   const exports = file.statements.filter(ts.isExportAssignment);
   if (exports.length !== 1 || exports[0]!.isExportEquals) refuse({ reason: "no-default-literal" });
   let expression = unwrap(exports[0]!.expression);
   if (ts.isCallExpression(expression)) {
-    if (!ts.isIdentifier(expression.expression) || expression.expression.text !== "defineConfig" || expression.arguments.length !== 1) {
+    if (
+      !ts.isIdentifier(expression.expression) ||
+      expression.expression.text !== "defineConfig" ||
+      expression.arguments.length !== 1
+    ) {
       refuse({ reason: "not-define-config" });
     }
     expression = expression.arguments[0]!;

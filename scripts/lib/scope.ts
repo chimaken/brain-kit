@@ -10,7 +10,9 @@ import ts from "typescript";
 /** Whether a binding name (an identifier or a destructuring pattern) binds `name`. */
 function binds(binding: ts.BindingName, name: string): boolean {
   if (ts.isIdentifier(binding)) return binding.text === name;
-  return binding.elements.some((element) => !ts.isOmittedExpression(element) && binds(element.name, name));
+  return binding.elements.some(
+    (element) => !ts.isOmittedExpression(element) && binds(element.name, name),
+  );
 }
 
 /**
@@ -39,22 +41,36 @@ function hoistedVar(scope: ts.Node, name: string): ts.VariableDeclaration | unde
  * however deeply nested. `undefined` when this scope does not declare it.
  */
 function declaredIn(scope: ts.Node, name: string): ts.Node | undefined {
-  const inList = (list: ts.VariableDeclarationList) => list.declarations.find((declaration) => binds(declaration.name, name));
+  const inList = (list: ts.VariableDeclarationList) =>
+    list.declarations.find((declaration) => binds(declaration.name, name));
   if (ts.isFunctionLike(scope)) {
     const parameter = scope.parameters.find((candidate) => binds(candidate.name, name));
     if (parameter) return parameter;
   }
   if (ts.isForStatement(scope) || ts.isForInStatement(scope) || ts.isForOfStatement(scope)) {
-    return scope.initializer && ts.isVariableDeclarationList(scope.initializer) ? inList(scope.initializer) : undefined;
+    return scope.initializer && ts.isVariableDeclarationList(scope.initializer)
+      ? inList(scope.initializer)
+      : undefined;
   }
-  if (ts.isCatchClause(scope)) return scope.variableDeclaration && binds(scope.variableDeclaration.name, name) ? scope.variableDeclaration : undefined;
-  const statements = ts.isBlock(scope) || ts.isSourceFile(scope) || ts.isModuleBlock(scope) ? scope.statements
-    : ts.isCaseBlock(scope) ? scope.clauses.flatMap((clause) => [...clause.statements]) : [];
+  if (ts.isCatchClause(scope))
+    return scope.variableDeclaration && binds(scope.variableDeclaration.name, name)
+      ? scope.variableDeclaration
+      : undefined;
+  const statements =
+    ts.isBlock(scope) || ts.isSourceFile(scope) || ts.isModuleBlock(scope)
+      ? scope.statements
+      : ts.isCaseBlock(scope)
+        ? scope.clauses.flatMap((clause) => [...clause.statements])
+        : [];
   for (const statement of statements) {
     if (ts.isVariableStatement(statement)) {
       const found = inList(statement.declarationList);
       if (found) return found;
-    } else if ((ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) && statement.name?.text === name) return statement;
+    } else if (
+      (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) &&
+      statement.name?.text === name
+    )
+      return statement;
   }
   return ts.isFunctionLike(scope) || ts.isSourceFile(scope) ? hoistedVar(scope, name) : undefined;
 }

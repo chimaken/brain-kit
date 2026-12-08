@@ -67,7 +67,9 @@ export const SparseAxisHoldsItsSlots = meta.story({
     for (const i of [0, 3, 6]) {
       const tick = ticks[i].getBoundingClientRect();
       const bar = bars[i].getBoundingClientRect();
-      await expect(Math.abs((tick.left + tick.right) / 2 - (bar.left + bar.right) / 2)).toBeLessThan(1.5);
+      await expect(
+        Math.abs((tick.left + tick.right) / 2 - (bar.left + bar.right) / 2),
+      ).toBeLessThan(1.5);
     }
   },
 });

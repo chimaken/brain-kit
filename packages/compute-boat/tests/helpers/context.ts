@@ -18,7 +18,15 @@ export interface LogLine {
 
 export function contextFor(
   fake: FakeBoat,
-  extra: { secret?: string; options?: unknown; deadlineMs?: number; signal?: AbortSignal; log?: LogLine[]; now?: () => number; instanceId?: string } = {}
+  extra: {
+    secret?: string;
+    options?: unknown;
+    deadlineMs?: number;
+    signal?: AbortSignal;
+    log?: LogLine[];
+    now?: () => number;
+    instanceId?: string;
+  } = {},
 ): ComputeContext {
   const lines = extra.log ?? [];
   return {

@@ -85,7 +85,12 @@ const isText = (value: unknown): value is string => typeof value === "string" &&
 export function loadFileSet(path = resolve(FIXTURE_DIR, "files.jsonl")): FileCase[] {
   return readJsonl(path).map((raw, index) => {
     const row = raw as Partial<FileCase>;
-    if (!isText(row.id) || !isText(row.path) || !isText(row.head) || !FILE_DECISIONS.includes(row.label as FileDecision)) {
+    if (
+      !isText(row.id) ||
+      !isText(row.path) ||
+      !isText(row.head) ||
+      !FILE_DECISIONS.includes(row.label as FileDecision)
+    ) {
       throw new Error(`${path}:${index + 1} is not { id, path, head, label }`);
     }
     return { id: row.id, path: row.path, head: row.head, label: row.label as FileDecision };
@@ -131,7 +136,12 @@ interface SetResult {
   thresholds: typeof SYNC_JUDGE_THRESHOLDS;
 }
 
-function tallyCalls(calls: { outcome: string; durationMs: number; model?: string }[], into: SetResult["outcomes"], models: Set<string>, latencies: number[]): void {
+function tallyCalls(
+  calls: { outcome: string; durationMs: number; model?: string }[],
+  into: SetResult["outcomes"],
+  models: Set<string>,
+  latencies: number[],
+): void {
   for (const call of calls) {
     into[call.outcome] = (into[call.outcome] ?? 0) + 1;
     latencies.push(call.durationMs);
@@ -139,8 +149,17 @@ function tallyCalls(calls: { outcome: string; durationMs: number; model?: string
   }
 }
 
-async function measureFiles(client: JevLike, cases: readonly FileCase[], repeats: number): Promise<SetResult> {
-  const files: UnknownFile[] = cases.map((c) => ({ id: c.id, path: c.path, head: c.head, bytes: Buffer.byteLength(c.head) }));
+async function measureFiles(
+  client: JevLike,
+  cases: readonly FileCase[],
+  repeats: number,
+): Promise<SetResult> {
+  const files: UnknownFile[] = cases.map((c) => ({
+    id: c.id,
+    path: c.path,
+    head: c.head,
+    bytes: Buffer.byteLength(c.head),
+  }));
   const labels = new Map(cases.map((c) => [c.id, c.label]));
   const samples: JudgeSample<FileDecision>[] = [];
   const outcomes: Record<string, number> = {};
@@ -162,12 +181,34 @@ async function measureFiles(client: JevLike, cases: readonly FileCase[], repeats
       });
     }
   }
-  const score = scoreJudge(samples, { labels: FILE_DECISIONS, harmful: fileHarm, latenciesMs: latencies });
-  return { set: "files", repeats, score, outcomes, skipped: skipped / Math.max(1, repeats), models: [...models].sort(), thresholds: SYNC_JUDGE_THRESHOLDS };
+  const score = scoreJudge(samples, {
+    labels: FILE_DECISIONS,
+    harmful: fileHarm,
+    latenciesMs: latencies,
+  });
+  return {
+    set: "files",
+    repeats,
+    score,
+    outcomes,
+    skipped: skipped / Math.max(1, repeats),
+    models: [...models].sort(),
+    thresholds: SYNC_JUDGE_THRESHOLDS,
+  };
 }
 
-async function measurePairs(client: JevLike, cases: readonly PairCase[], repeats: number): Promise<SetResult> {
-  const pairs: JudgmentPair[] = cases.map((c) => ({ id: c.id, path: c.path, context: c.context, ours: c.ours, theirs: c.theirs }));
+async function measurePairs(
+  client: JevLike,
+  cases: readonly PairCase[],
+  repeats: number,
+): Promise<SetResult> {
+  const pairs: JudgmentPair[] = cases.map((c) => ({
+    id: c.id,
+    path: c.path,
+    context: c.context,
+    ours: c.ours,
+    theirs: c.theirs,
+  }));
   const labels = new Map(cases.map((c) => [c.id, c.label]));
   const samples: JudgeSample<PairDecision>[] = [];
   const outcomes: Record<string, number> = {};
@@ -191,15 +232,28 @@ async function measurePairs(client: JevLike, cases: readonly PairCase[], repeats
       });
     }
   }
-  const score = scoreJudge(samples, { labels: PAIR_DECISIONS, harmful: pairHarm, latenciesMs: latencies });
-  return { set: "pairs", repeats, score, outcomes, skipped: skipped / Math.max(1, repeats), models: [...models].sort(), thresholds: SYNC_JUDGE_THRESHOLDS };
+  const score = scoreJudge(samples, {
+    labels: PAIR_DECISIONS,
+    harmful: pairHarm,
+    latenciesMs: latencies,
+  });
+  return {
+    set: "pairs",
+    repeats,
+    score,
+    outcomes,
+    skipped: skipped / Math.max(1, repeats),
+    models: [...models].sort(),
+    thresholds: SYNC_JUDGE_THRESHOLDS,
+  };
 }
 
 // ---------------------------------------------------------------------------
 // Printing
 // ---------------------------------------------------------------------------
 
-const pct = (value: number | null): string => (value === null ? "   -" : `${(value * 100).toFixed(1).padStart(5)}%`);
+const pct = (value: number | null): string =>
+  value === null ? "   -" : `${(value * 100).toFixed(1).padStart(5)}%`;
 const ms = (value: number | null): string => (value === null ? "-" : `${Math.round(value)} ms`);
 
 function renderSet(result: SetResult): string {
@@ -207,40 +261,66 @@ function renderSet(result: SetResult): string {
   const labels = Object.keys(score.perLabel);
   const width = Math.max(...labels.map((l) => l.length), 10);
   const lines: string[] = [];
-  lines.push(`== ${result.set} (${score.samples} samples over ${result.repeats} repeat(s); models: ${result.models.join(", ") || "none"})`);
-  lines.push(`requests: ${Object.entries(result.outcomes).map(([k, v]) => `${k} ${v}`).join(", ") || "none"}; skipped items per repeat: ${result.skipped}`);
-  lines.push(`answered ${score.answered}/${score.samples}; single-ask accuracy ${pct(score.accuracy)}`);
+  lines.push(
+    `== ${result.set} (${score.samples} samples over ${result.repeats} repeat(s); models: ${result.models.join(", ") || "none"})`,
+  );
+  lines.push(
+    `requests: ${
+      Object.entries(result.outcomes)
+        .map(([k, v]) => `${k} ${v}`)
+        .join(", ") || "none"
+    }; skipped items per repeat: ${result.skipped}`,
+  );
+  lines.push(
+    `answered ${score.answered}/${score.samples}; single-ask accuracy ${pct(score.accuracy)}`,
+  );
   lines.push("");
   lines.push(`${"label".padEnd(width)}  support  precision  recall`);
   for (const label of labels) {
     const s = score.perLabel[label]!;
-    lines.push(`${label.padEnd(width)}  ${String(s.support).padStart(7)}  ${pct(s.precision).padStart(9)}  ${pct(s.recall).padStart(6)}`);
+    lines.push(
+      `${label.padEnd(width)}  ${String(s.support).padStart(7)}  ${pct(s.precision).padStart(9)}  ${pct(s.recall).padStart(6)}`,
+    );
   }
   lines.push("");
   lines.push(`confusion (row = label, column = answer): ${labels.join(" | ")}`);
   for (const label of labels) {
-    lines.push(`${label.padEnd(width)}  ${labels.map((p) => String(score.confusion[label]?.[p] ?? 0).padStart(4)).join(" ")}`);
+    lines.push(
+      `${label.padEnd(width)}  ${labels.map((p) => String(score.confusion[label]?.[p] ?? 0).padStart(4)).join(" ")}`,
+    );
   }
   lines.push("");
   const t = score.atThreshold;
   lines.push(`AT THRESHOLDS ${JSON.stringify(result.thresholds)}`);
-  lines.push(`  coverage ${pct(t.coverage)}  precision ${pct(t.precision)}  accepted ${t.accepted}  correct ${t.correct}  harmful ${t.harmful}`);
+  lines.push(
+    `  coverage ${pct(t.coverage)}  precision ${pct(t.precision)}  accepted ${t.accepted}  correct ${t.correct}  harmful ${t.harmful}`,
+  );
   for (const label of labels) {
     const s = t.perLabel[label]!;
-    lines.push(`  ${label.padEnd(width)}  accepted ${String(s.accepted).padStart(4)}  precision ${pct(s.precision)}`);
+    lines.push(
+      `  ${label.padEnd(width)}  accepted ${String(s.accepted).padStart(4)}  precision ${pct(s.precision)}`,
+    );
   }
   lines.push("");
   lines.push("calibration (single ask): bucket  n  mean confidence  accuracy");
   for (const b of score.calibration) {
     if (b.n === 0) continue;
-    lines.push(`  ${b.lo.toFixed(1)}-${b.hi.toFixed(1)}  ${String(b.n).padStart(4)}  ${pct(b.meanConfidence)}  ${pct(b.accuracy)}`);
+    lines.push(
+      `  ${b.lo.toFixed(1)}-${b.hi.toFixed(1)}  ${String(b.n).padStart(4)}  ${pct(b.meanConfidence)}  ${pct(b.accuracy)}`,
+    );
   }
   lines.push("");
-  lines.push(`repeat agreement ${pct(score.repeatAgreement.rate)} (${score.repeatAgreement.unanimous}/${score.repeatAgreement.items} items)`);
+  lines.push(
+    `repeat agreement ${pct(score.repeatAgreement.rate)} (${score.repeatAgreement.unanimous}/${score.repeatAgreement.items} items)`,
+  );
   if (score.orderConsistency) {
-    lines.push(`order consistency ${pct(score.orderConsistency.rate)} (${score.orderConsistency.agreed}/${score.orderConsistency.compared} pairs)`);
+    lines.push(
+      `order consistency ${pct(score.orderConsistency.rate)} (${score.orderConsistency.agreed}/${score.orderConsistency.compared} pairs)`,
+    );
   }
-  lines.push(`latency p50 ${ms(score.latency.p50)}  p95 ${ms(score.latency.p95)} over ${score.latency.calls} request(s)`);
+  lines.push(
+    `latency p50 ${ms(score.latency.p50)}  p95 ${ms(score.latency.p95)} over ${score.latency.calls} request(s)`,
+  );
   return lines.join("\n");
 }
 
@@ -282,7 +362,10 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
   }
   const minRaw = flag(argv, "min-precision");
   const minPrecision = minRaw === undefined ? null : Number(minRaw);
-  if (minPrecision !== null && !(Number.isFinite(minPrecision) && minPrecision >= 0 && minPrecision <= 1)) {
+  if (
+    minPrecision !== null &&
+    !(Number.isFinite(minPrecision) && minPrecision >= 0 && minPrecision <= 1)
+  ) {
     err(`--min-precision must be a number from 0 to 1, not ${minRaw}`);
     return 2;
   }
@@ -293,7 +376,7 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
     if (!apiKey) {
       err(
         "TYPESAFE_API_KEY is not set. The measurement asks Jev live and has no keyless mode.\n" +
-          "Set it for this run: TYPESAFE_API_KEY=<key> bun scripts/measure-sync-judge.ts [--set files|pairs|all]"
+          "Set it for this run: TYPESAFE_API_KEY=<key> bun scripts/measure-sync-judge.ts [--set files|pairs|all]",
       );
       return 2;
     }
@@ -301,10 +384,15 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
   }
 
   const results: SetResult[] = [];
-  if (set !== "pairs") results.push(await measureFiles(client, deps.files ?? loadFileSet(), repeats));
-  if (set !== "files") results.push(await measurePairs(client, deps.pairs ?? loadPairSet(), repeats));
+  if (set !== "pairs")
+    results.push(await measureFiles(client, deps.files ?? loadFileSet(), repeats));
+  if (set !== "files")
+    results.push(await measurePairs(client, deps.pairs ?? loadPairSet(), repeats));
 
-  const failing = minPrecision === null ? [] : results.filter((r) => !meetsMinPrecision(r.score, minPrecision)).map((r) => r.set);
+  const failing =
+    minPrecision === null
+      ? []
+      : results.filter((r) => !meetsMinPrecision(r.score, minPrecision)).map((r) => r.set);
 
   if (argv.includes("--json")) {
     out(JSON.stringify({ minPrecision, failing, results }, null, 2));
@@ -312,7 +400,9 @@ export async function main(argv: readonly string[], deps: MainDeps = {}): Promis
     out(results.map(renderSet).join("\n\n"));
   }
   if (failing.length > 0) {
-    err(`precision at the thresholds is below ${minPrecision} (or nothing was decided) for: ${failing.join(", ")}`);
+    err(
+      `precision at the thresholds is below ${minPrecision} (or nothing was decided) for: ${failing.join(", ")}`,
+    );
     return 1;
   }
   return 0;

@@ -1,7 +1,13 @@
 import preview from "#.storybook/preview";
 import { expect, fn } from "storybook/test";
 
-import { askOptions, askUser, followAnswers, followOptions, followQuestion } from "../../fixtures/actions.js";
+import {
+  askOptions,
+  askUser,
+  followAnswers,
+  followOptions,
+  followQuestion,
+} from "../../fixtures/actions.js";
 import { AskUserCard } from "../../src/decisions/AskUserCard.js";
 import { knownContrastGap, stage, wide } from "../_stage.js";
 
@@ -94,7 +100,12 @@ export const TwoCards = meta.story({
   render: (args) => (
     <>
       <AskUserCard {...args} id="first" />
-      <AskUserCard {...args} id="second" tone="teal" question="Tie me to the mast, or wax for everyone?" />
+      <AskUserCard
+        {...args}
+        id="second"
+        tone="teal"
+        question="Tie me to the mast, or wax for everyone?"
+      />
     </>
   ),
   play: async ({ canvas, userEvent }) => {
@@ -240,7 +251,9 @@ export const TypedState = meta.story({
     await expect(canvas.queryByRole("button")).toBeNull();
     await expect(canvas.queryByText("Dismiss")).toBeNull();
     await expect(canvas.getByText("Answered in the composer")).toBeInTheDocument();
-    await expect(canvas.getByText("“file it with the omens, and tell Eumaeus”")).toBeInTheDocument();
+    await expect(
+      canvas.getByText("“file it with the omens, and tell Eumaeus”"),
+    ).toBeInTheDocument();
     await expectFullContrast(canvasElement);
   },
 });
@@ -303,7 +316,9 @@ export const DismissedState = meta.story({
   args: { state: "dismissed", prompt: undefined, onAskAgain: fn() },
   play: async ({ canvas, canvasElement, userEvent, args }) => {
     await expect(canvas.getByText("Unanswered — the turn ended")).toBeInTheDocument();
-    await expect(canvas.getByText("the run ended before you answered · nothing was filed")).toBeInTheDocument();
+    await expect(
+      canvas.getByText("the run ended before you answered · nothing was filed"),
+    ).toBeInTheDocument();
     await expect(canvas.queryByRole("radio")).toBeNull();
     await expect(canvas.queryByRole("radiogroup")).toBeNull();
     await expect(canvas.queryByText("Submit")).toBeNull();
@@ -317,9 +332,14 @@ export const DismissedState = meta.story({
 /** D20: no `onAskAgain`, no button. The lapsed row still states the fact,
  * and `lapsedNote` overrides its wording. */
 export const DismissedWithoutAskAgain = DismissedState.extend({
-  args: { onAskAgain: undefined, lapsedNote: "the run ended before you answered · the omen went unfiled" },
+  args: {
+    onAskAgain: undefined,
+    lapsedNote: "the run ended before you answered · the omen went unfiled",
+  },
   play: async ({ canvas }) => {
-    await expect(canvas.getByText("the run ended before you answered · the omen went unfiled")).toBeInTheDocument();
+    await expect(
+      canvas.getByText("the run ended before you answered · the omen went unfiled"),
+    ).toBeInTheDocument();
     await expect(canvas.queryByRole("button")).toBeNull();
   },
 });
@@ -353,7 +373,8 @@ export const MultiPending = meta.story({
     const boxes = [...group.querySelectorAll<HTMLElement>('[role="checkbox"]')];
     await expect(boxes).toHaveLength(3);
     await expect(boxes.filter((b) => b.getAttribute("aria-checked") === "true")).toHaveLength(2);
-    for (const box of boxes) await expect(getComputedStyle(box.firstElementChild!).borderRadius).toBe("5px");
+    for (const box of boxes)
+      await expect(getComputedStyle(box.firstElementChild!).borderRadius).toBe("5px");
     await expect(group.querySelectorAll('[tabindex="0"]')).toHaveLength(1);
     await expectFullContrast(canvasElement);
 
@@ -399,7 +420,14 @@ export const FourStates = meta.story({
   render: (args) => (
     <>
       <AskUserCard {...args} id="pending" otherOpen />
-      <AskUserCard {...args} id="answered" state="answered" prompt={undefined} answer={askOptions[0].title} answerMeta="you chose this · 2m ago" />
+      <AskUserCard
+        {...args}
+        id="answered"
+        state="answered"
+        prompt={undefined}
+        answer={askOptions[0].title}
+        answerMeta="you chose this · 2m ago"
+      />
       <AskUserCard
         {...args}
         id="typed"
@@ -408,7 +436,13 @@ export const FourStates = meta.story({
         answer="“file it with the omens, and tell Eumaeus”"
         answerMeta="taken from your next message · 2m ago"
       />
-      <AskUserCard {...args} id="dismissed" state="dismissed" prompt={undefined} onAskAgain={fn()} />
+      <AskUserCard
+        {...args}
+        id="dismissed"
+        state="dismissed"
+        prompt={undefined}
+        onAskAgain={fn()}
+      />
     </>
   ),
 });

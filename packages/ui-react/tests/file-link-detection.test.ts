@@ -1,14 +1,26 @@
 import { describe, test, expect } from "bun:test";
 
 import React from "react";
-import { classifyRepoPath, isInternalRepoDir, isInternalRepoPath } from "../src/stores/file-state.js";
-import { DirLink, FileLink, renderBarePathsInText } from "../src/components/chat/brain-markdown-links.js";
-import { processChildText, renderEntityTags } from "../src/components/chat/brain-markdown-entities.js";
+import {
+  classifyRepoPath,
+  isInternalRepoDir,
+  isInternalRepoPath,
+} from "../src/stores/file-state.js";
+import {
+  DirLink,
+  FileLink,
+  renderBarePathsInText,
+} from "../src/components/chat/brain-markdown-links.js";
+import {
+  processChildText,
+  renderEntityTags,
+} from "../src/components/chat/brain-markdown-entities.js";
 
 // Observe the production scanner's elements, rather than a copied regex.
 function extractBarePaths(text: string): string[] {
   return renderBarePathsInText(text).flatMap((node) =>
-    React.isValidElement<{ path: string }>(node) && node.type === FileLink ? [node.props.path] : []);
+    React.isValidElement<{ path: string }>(node) && node.type === FileLink ? [node.props.path] : [],
+  );
 }
 
 describe("isInternalRepoPath", () => {
@@ -53,15 +65,11 @@ describe("isInternalRepoPath", () => {
 
 describe("bare-path extraction", () => {
   test("finds a single path in prose", () => {
-    expect(extractBarePaths("see notes/foo.md for details")).toEqual([
-      "notes/foo.md",
-    ]);
+    expect(extractBarePaths("see notes/foo.md for details")).toEqual(["notes/foo.md"]);
   });
 
   test("finds multiple paths", () => {
-    const out = extractBarePaths(
-      "Read notes/foo.md and projects/2026/launch.md to start."
-    );
+    const out = extractBarePaths("Read notes/foo.md and projects/2026/launch.md to start.");
     expect(out).toEqual(["notes/foo.md", "projects/2026/launch.md"]);
   });
 
@@ -84,7 +92,10 @@ describe("bare-path extraction", () => {
 
 function extractBareDirs(text: string): string[] {
   return renderBarePathsInText(text).flatMap((node) =>
-    React.isValidElement<{ path: string }>(node) && node.type === DirLink ? [`${node.props.path}/`] : []);
+    React.isValidElement<{ path: string }>(node) && node.type === DirLink
+      ? [`${node.props.path}/`]
+      : [],
+  );
 }
 
 describe("isInternalRepoDir", () => {
@@ -128,9 +139,9 @@ describe("bare-dir extraction", () => {
   });
 
   test("finds a dir before whitespace", () => {
-    expect(
-      extractBareDirs("look in network/linkedin/post-templates/ for context")
-    ).toEqual(["network/linkedin/post-templates/"]);
+    expect(extractBareDirs("look in network/linkedin/post-templates/ for context")).toEqual([
+      "network/linkedin/post-templates/",
+    ]);
   });
 
   test("ignores a dir-like path without trailing slash", () => {
@@ -152,10 +163,19 @@ type Token =
 function observedTokens(node: React.ReactNode): Token[] {
   if (typeof node === "string") return [{ type: "text", value: node }];
   if (Array.isArray(node)) return node.flatMap(observedTokens);
-  if (!React.isValidElement<{ path?: string; className?: string; children?: React.ReactNode }>(node)) return [];
+  if (
+    !React.isValidElement<{ path?: string; className?: string; children?: React.ReactNode }>(node)
+  )
+    return [];
   if (node.type === FileLink) return [{ type: "path", value: node.props.path! }];
   if (node.type === "span" && node.props.className?.startsWith("entity-")) {
-    return [{ type: "entity", tag: node.props.className.slice("entity-".length), inner: observedTokens(node.props.children) }];
+    return [
+      {
+        type: "entity",
+        tag: node.props.className.slice("entity-".length),
+        inner: observedTokens(node.props.children),
+      },
+    ];
   }
   return observedTokens(node.props.children);
 }

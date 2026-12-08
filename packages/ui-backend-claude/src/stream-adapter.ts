@@ -60,10 +60,9 @@ export class StreamAdapter {
   private readonly completedUsage = new CompletedResponseUsage();
   private firstMainRequest = false;
 
-
   constructor(
     private readonly onActivity?: (event: BackendActivityEvent) => void,
-    private readonly options: StreamAdapterOptions = {}
+    private readonly options: StreamAdapterOptions = {},
   ) {}
 
   private report(event: BackendActivityEvent) {
@@ -79,7 +78,8 @@ export class StreamAdapter {
    */
   adapt(msg: SDKMessage): ServerMessage[] {
     const messages: ServerMessage[] = [];
-    const parentToolUseId = (msg as { parent_tool_use_id?: string | null }).parent_tool_use_id ?? undefined;
+    const parentToolUseId =
+      (msg as { parent_tool_use_id?: string | null }).parent_tool_use_id ?? undefined;
 
     switch (msg.type) {
       case "stream_event": {
@@ -87,16 +87,28 @@ export class StreamAdapter {
         // surface streams the MAIN transcript only; subagent content arrives
         // at block granularity via the activity channel.
         const event = msg.event;
-        if (!this.options.autonomousUsage && !this.options.freshRuntimeUsage && !parentToolUseId
-            && !this.firstMainRequest && event.type === "message_start") {
+        if (
+          !this.options.autonomousUsage &&
+          !this.options.freshRuntimeUsage &&
+          !parentToolUseId &&
+          !this.firstMainRequest &&
+          event.type === "message_start"
+        ) {
           this.firstMainRequest = true;
           const u = event.message.usage;
           const token = usageTokenCount;
           // Runtime title requests are not root stream events. Model equality
           // cannot establish provenance; child channels are excluded above.
-          this.report({ kind: "first_request_cache", usage: { inputTokens: token(u.input_tokens),
-            cacheReadTokens: token(u.cache_read_input_tokens), cacheCreationTokens: token(u.cache_creation_input_tokens),
-            source: "claude_root_stream", coverage: "provider_reported" } });
+          this.report({
+            kind: "first_request_cache",
+            usage: {
+              inputTokens: token(u.input_tokens),
+              cacheReadTokens: token(u.cache_read_input_tokens),
+              cacheCreationTokens: token(u.cache_creation_input_tokens),
+              source: "claude_root_stream",
+              coverage: "provider_reported",
+            },
+          });
         }
 
         if (this.options.autonomousUsage) {
@@ -111,7 +123,8 @@ export class StreamAdapter {
           const receipt = this.completedUsage.observe(event, parentToolUseId ?? "root");
           if (event.type === "message_stop" && receipt) {
             this.report({ kind: "usage", ...receipt });
-            if (!this.options.freshRuntimeUsage) this.report({ kind: "claude_session_usage", completed: receipt.usage });
+            if (!this.options.freshRuntimeUsage)
+              this.report({ kind: "claude_session_usage", completed: receipt.usage });
           }
         }
         if (parentToolUseId) break;
@@ -156,14 +169,24 @@ export class StreamAdapter {
         // client sees for it is #191's. Only the top-level turn's: a subagent
         // that failed is the parent's to handle, and a parent that completes
         // anyway did not fail.
-        const limitText = !parentToolUseId ? usageLimitText(msg.message, msg.message.content) : null;
+        const limitText = !parentToolUseId
+          ? usageLimitText(msg.message, msg.message.content)
+          : null;
         if (limitText) {
           this.usageLimitStop = true;
-          this.apiError = this.failure(FIRST_PARTY_FAILURE_CLASSES.rate_limit, limitText, undefined);
+          this.apiError = this.failure(
+            FIRST_PARTY_FAILURE_CLASSES.rate_limit,
+            limitText,
+            undefined,
+          );
         } else if (!parentToolUseId && msg.error) {
           const text = textOfParts(msg.message.content, "").trim();
           if (!hostRefusal(text, statusFromText(text)) && AUTH_ERROR_CLASSES.has(msg.error)) {
-            this.report({ kind: "auth_failure", errorClass: msg.error, ...(text ? { message: text } : {}) });
+            this.report({
+              kind: "auth_failure",
+              errorClass: msg.error,
+              ...(text ? { message: text } : {}),
+            });
           }
           // The runtime's API-error message: its text arrives here and never
           // as deltas, so it is kept for the terminal frame rather than
@@ -229,7 +252,12 @@ export class StreamAdapter {
                 output,
                 isError: block.is_error === true,
               });
-            } else if (block.type === "text" && parentToolUseId && typeof block.text === "string" && block.text) {
+            } else if (
+              block.type === "text" &&
+              parentToolUseId &&
+              typeof block.text === "string" &&
+              block.text
+            ) {
               this.report({
                 kind: "subagent_transcript",
                 toolUseId: parentToolUseId,
@@ -243,7 +271,7 @@ export class StreamAdapter {
       }
 
       case "result": {
-        if (msg.subtype === "error_max_budget_usd") this.report({kind:"budget_backstop"});
+        if (msg.subtype === "error_max_budget_usd") this.report({ kind: "budget_backstop" });
         // Status BEFORE result: `result` is the turn's terminal frame and
         // must be the last thing a consumer sees for the turn.
         messages.push({ type: "status", status: "idle" });
@@ -255,8 +283,13 @@ export class StreamAdapter {
         const wholeFreshRuntime = this.options.autonomousUsage || this.options.freshRuntimeUsage;
         const usage = wholeFreshRuntime ? cumulative : this.completedUsage.snapshot();
         const costUsd = wholeFreshRuntime ? msg.total_cost_usd : undefined;
-        if (!wholeFreshRuntime) this.report({ kind: "claude_session_usage", completed: usage,
-          cumulative, reportedCostUsd: msg.total_cost_usd });
+        if (!wholeFreshRuntime)
+          this.report({
+            kind: "claude_session_usage",
+            completed: usage,
+            cumulative,
+            reportedCostUsd: msg.total_cost_usd,
+          });
         if (msg.subtype === "success" && !msg.is_error && !this.usageLimitStop) {
           messages.push({
             type: "result",
@@ -300,8 +333,10 @@ export class StreamAdapter {
 
       case "system": {
         if (msg.subtype === "init") {
-          if (!parentToolUseId && msg.model) this.report({ kind: "main_model", model: msg.model, sessionId: msg.session_id });
-          if (!this.options.autonomousUsage && !this.options.freshRuntimeUsage) this.report({ kind: "claude_session_usage" });
+          if (!parentToolUseId && msg.model)
+            this.report({ kind: "main_model", model: msg.model, sessionId: msg.session_id });
+          if (!this.options.autonomousUsage && !this.options.freshRuntimeUsage)
+            this.report({ kind: "claude_session_usage" });
           messages.push({
             type: "status",
             status: "thinking",
@@ -318,7 +353,12 @@ export class StreamAdapter {
             errorClass: msg.error,
             ...(typeof msg.error_status === "number" ? { status: msg.error_status } : {}),
           };
-          messages.push({ type: "status", status: "thinking", detail: describeRetry(retry), retry });
+          messages.push({
+            type: "status",
+            status: "thinking",
+            detail: describeRetry(retry),
+            retry,
+          });
         } else if (msg.subtype === "task_started" && msg.tool_use_id) {
           // Remember task->tool linkage for updates that only carry task_id.
           if (msg.task_id) this.taskTools.set(msg.task_id, msg.tool_use_id);
@@ -368,8 +408,13 @@ export class StreamAdapter {
         // the runtime reports seconds; the wire's timestamp is milliseconds.
         if (!parentToolUseId && msg.rate_limit_info.status === "rejected") {
           const seconds = msg.rate_limit_info.resetsAt;
-          this.resetsAt = typeof seconds === "number" && Number.isSafeInteger(seconds) && seconds >= 0
-            && Number.isSafeInteger(seconds * 1000) ? seconds * 1000 : undefined;
+          this.resetsAt =
+            typeof seconds === "number" &&
+            Number.isSafeInteger(seconds) &&
+            seconds >= 0 &&
+            Number.isSafeInteger(seconds * 1000)
+              ? seconds * 1000
+              : undefined;
         }
         break;
       }
@@ -409,14 +454,24 @@ export class StreamAdapter {
    * the API-error message that preceded it, when one did; the status from
    * the result, which is the only place the runtime states it.
    */
-  private resultFailure(text: string | undefined, apiStatus: number | null | undefined): TurnFailure {
+  private resultFailure(
+    text: string | undefined,
+    apiStatus: number | null | undefined,
+  ): TurnFailure {
     const status = typeof apiStatus === "number" ? apiStatus : this.apiError?.status;
     const message = this.apiError?.message ?? (text?.trim() || "The model call failed.");
-    return this.observedFailure(this.failure(this.apiError?.errorClass ?? FIRST_PARTY_FAILURE_CLASSES.unknown, message, status));
+    return this.observedFailure(
+      this.failure(
+        this.apiError?.errorClass ?? FIRST_PARTY_FAILURE_CLASSES.unknown,
+        message,
+        status,
+      ),
+    );
   }
 
   private observedFailure(failure: TurnFailure): TurnFailure {
-    return { ...failure,
+    return {
+      ...failure,
       ...(this.retryAttempts > 0 ? { attempts: this.retryAttempts } : {}),
       ...(this.resetsAt !== undefined ? { resetsAt: this.resetsAt } : {}),
     };
@@ -462,7 +517,7 @@ export function statusFromText(text: string): number | undefined {
 }
 
 function isSubagentStatus(
-  status: unknown
+  status: unknown,
 ): status is "running" | "completed" | "failed" | "killed" | "paused" {
   return (
     status === "running" ||

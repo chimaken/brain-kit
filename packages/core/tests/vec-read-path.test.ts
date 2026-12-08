@@ -31,7 +31,10 @@ afterEach(() => {
 });
 
 async function withVec<T>(dbPath: string, readonly: boolean, fn: (db: Database) => T): Promise<T> {
-  const db = new Database(dbPath, readonly ? { readonly: true } : { readwrite: true, create: false });
+  const db = new Database(
+    dbPath,
+    readonly ? { readonly: true } : { readwrite: true, create: false },
+  );
   const { load } = await import("sqlite-vec");
   load(db);
   try {
@@ -55,9 +58,9 @@ async function countVectors(dbPath: string): Promise<number> {
 /** The width `vec_chunks` is declared at, read back off sqlite_master. */
 async function tableWidth(dbPath: string): Promise<number | null> {
   return withVec(dbPath, true, (db) => {
-    const row = db
-      .prepare("SELECT sql FROM sqlite_master WHERE name = 'vec_chunks'")
-      .get() as { sql: string } | null;
+    const row = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'vec_chunks'").get() as {
+      sql: string;
+    } | null;
     const width = row?.sql.match(/\bembedding\s+float\[(\d+)\]/i)?.[1];
     return width ? Number(width) : null;
   });
@@ -66,9 +69,9 @@ async function tableWidth(dbPath: string): Promise<number | null> {
 function meta(dbPath: string, key: string): string | null {
   const db = new Database(dbPath, { readonly: true, create: false });
   try {
-    const row = db.prepare("SELECT value FROM index_metadata WHERE key = ?").get(key) as
-      | { value: string }
-      | null;
+    const row = db.prepare("SELECT value FROM index_metadata WHERE key = ?").get(key) as {
+      value: string;
+    } | null;
     return row?.value ?? null;
   } finally {
     db.close();
@@ -102,15 +105,19 @@ async function stageIndex(pending: string[] = ["vec_distance_metric"]): Promise<
       is_archived INTEGER,
       doc_type TEXT
     )`);
-    db.run("INSERT INTO vec_chunks(chunk_id, embedding, is_archived, doc_type) VALUES (?, ?, 0, 'note')", [
-      chunk.id,
-      new Uint8Array(new Float32Array(STORED_DIM).fill(0.25).buffer),
-    ]);
+    db.run(
+      "INSERT INTO vec_chunks(chunk_id, embedding, is_archived, doc_type) VALUES (?, ?, 0, 'note')",
+      [chunk.id, new Uint8Array(new Float32Array(STORED_DIM).fill(0.25).buffer)],
+    );
     db.run("INSERT OR REPLACE INTO index_metadata(key, value) VALUES ('embedding_dimensions', ?)", [
       String(STORED_DIM),
     ]);
-    db.run("INSERT OR REPLACE INTO index_metadata(key, value) VALUES ('vec_distance_metric', 'cosine')");
-    db.run("INSERT OR REPLACE INTO index_metadata(key, value) VALUES ('vec_schema', 'v2-metadata')");
+    db.run(
+      "INSERT OR REPLACE INTO index_metadata(key, value) VALUES ('vec_distance_metric', 'cosine')",
+    );
+    db.run(
+      "INSERT OR REPLACE INTO index_metadata(key, value) VALUES ('vec_schema', 'v2-metadata')",
+    );
     for (const key of pending) db.run("DELETE FROM index_metadata WHERE key = ?", [key]);
 
     // Copies and readers below open the file directly; leave nothing in the WAL.
@@ -122,7 +129,10 @@ async function stageIndex(pending: string[] = ["vec_distance_metric"]): Promise<
 }
 
 /** One request against the real stdio MCP server, then shut it down. */
-async function throughMcpServer(root: string, call: (client: Client) => Promise<unknown>): Promise<void> {
+async function throughMcpServer(
+  root: string,
+  call: (client: Client) => Promise<unknown>,
+): Promise<void> {
   const transport = new StdioClientTransport({
     command: "bun",
     args: [BRAIN_BIN, "mcp"],
@@ -143,7 +153,7 @@ describe.skipIf(!vecAvailable)("read paths never migrate the vector schema", () 
     const dbPath = join(root, ".brain-index", "brain.db");
 
     await throughMcpServer(root, (client) =>
-      client.callTool({ name: "brain_search", arguments: { query: "example", mode: "vector" } })
+      client.callTool({ name: "brain_search", arguments: { query: "example", mode: "vector" } }),
     );
 
     expect(await countVectors(dbPath)).toBe(1);
@@ -242,7 +252,9 @@ describe.skipIf(!vecAvailable)("write paths still migrate the vector schema", ()
     const root = await stageIndex(["vec_schema"]);
     const dbPath = join(root, ".brain-index", "brain.db");
     await withVec(dbPath, false, (db) => {
-      db.run("INSERT OR REPLACE INTO index_metadata(key, value) VALUES ('embedding_dimensions', '99999')");
+      db.run(
+        "INSERT OR REPLACE INTO index_metadata(key, value) VALUES ('embedding_dimensions', '99999')",
+      );
       db.run("PRAGMA wal_checkpoint(TRUNCATE)");
     });
 

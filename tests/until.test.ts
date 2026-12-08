@@ -9,12 +9,20 @@ import { until, UNTIL_DEFAULT_MS, type UntilClock } from "./helpers/until";
 
 /** A clock that only moves when the helper sleeps, so the deadline is exact. */
 function steppedClock(): UntilClock & { readonly elapsed: number; readonly sleeps: number } {
-  let now = 1_000, sleeps = 0;
+  let now = 1_000,
+    sleeps = 0;
   return {
     now: () => now,
-    sleep: async (milliseconds) => { now += milliseconds; sleeps++; },
-    get elapsed() { return now - 1_000; },
-    get sleeps() { return sleeps; },
+    sleep: async (milliseconds) => {
+      now += milliseconds;
+      sleeps++;
+    },
+    get elapsed() {
+      return now - 1_000;
+    },
+    get sleeps() {
+      return sleeps;
+    },
   };
 }
 
@@ -24,42 +32,72 @@ const LOADED = { BRAIN_TEST_DEADLINE_FACTOR: "8" } as const;
 describe("until", () => {
   test("a never-true predicate fails after the written bound when no factor is set", async () => {
     const clock = steppedClock();
-    const error = await until(() => false, "the harbour lights", 200, { clock, env: NO_FACTOR }).catch((caught: Error) => caught);
+    const error = await until(() => false, "the harbour lights", 200, {
+      clock,
+      env: NO_FACTOR,
+    }).catch((caught: Error) => caught);
     expect(error).toBeInstanceOf(Error);
     expect(clock.elapsed).toBe(200);
   });
 
   test("a never-true predicate fails after eight times the bound under a factor of eight", async () => {
     const clock = steppedClock();
-    const error = await until(() => false, "the harbour lights", 200, { clock, env: LOADED }).catch((caught: Error) => caught);
+    const error = await until(() => false, "the harbour lights", 200, { clock, env: LOADED }).catch(
+      (caught: Error) => caught,
+    );
     expect(error).toBeInstanceOf(Error);
     expect(clock.elapsed).toBe(1_600);
   });
 
   test("the bound defaults to five seconds", async () => {
     const clock = steppedClock();
-    await until(() => false, undefined, undefined, { clock, env: NO_FACTOR }).catch(() => undefined);
+    await until(() => false, undefined, undefined, { clock, env: NO_FACTOR }).catch(
+      () => undefined,
+    );
     expect(UNTIL_DEFAULT_MS).toBe(5_000);
     expect(clock.elapsed).toBe(5_000);
   });
 
   test("the error names what was awaited and the unscaled bound", async () => {
     const clock = steppedClock();
-    await expect(until(() => false, "the harbour lights", 200, { clock, env: LOADED }))
-      .rejects.toThrow("until: timed out after 200 ms waiting for the harbour lights");
+    await expect(
+      until(() => false, "the harbour lights", 200, { clock, env: LOADED }),
+    ).rejects.toThrow("until: timed out after 200 ms waiting for the harbour lights");
   });
 
   test("a diagnostic function is printed, and is called only when the wait fails", async () => {
     let calls = 0;
-    const seen = () => { calls++; return { frames: ["status", "text_delta"] }; };
-    let ready = false, checks = 0;
-    await until(() => { checks++; if (checks === 3) ready = true; return ready; }, seen, 200, { clock: steppedClock(), env: NO_FACTOR });
+    const seen = () => {
+      calls++;
+      return { frames: ["status", "text_delta"] };
+    };
+    let ready = false,
+      checks = 0;
+    await until(
+      () => {
+        checks++;
+        if (checks === 3) ready = true;
+        return ready;
+      },
+      seen,
+      200,
+      { clock: steppedClock(), env: NO_FACTOR },
+    );
     expect(calls).toBe(0);
-    await expect(until(() => false, seen, 200, { clock: steppedClock(), env: NO_FACTOR }))
-      .rejects.toThrow('until: timed out after 200 ms waiting for {"frames":["status","text_delta"]}');
+    await expect(
+      until(() => false, seen, 200, { clock: steppedClock(), env: NO_FACTOR }),
+    ).rejects.toThrow(
+      'until: timed out after 200 ms waiting for {"frames":["status","text_delta"]}',
+    );
     expect(calls).toBe(1);
-    await expect(until(() => false, () => "Penelope's loom", 200, { clock: steppedClock(), env: NO_FACTOR }))
-      .rejects.toThrow("waiting for Penelope's loom");
+    await expect(
+      until(
+        () => false,
+        () => "Penelope's loom",
+        200,
+        { clock: steppedClock(), env: NO_FACTOR },
+      ),
+    ).rejects.toThrow("waiting for Penelope's loom");
   });
 
   test("returns as soon as the predicate holds, sleeping only between checks", async () => {
@@ -75,7 +113,9 @@ describe("until", () => {
 
   test("waits on the real clock by default", async () => {
     let ready = false;
-    setTimeout(() => { ready = true; }, 10);
+    setTimeout(() => {
+      ready = true;
+    }, 10);
     await until(() => ready, "a real timer", 5_000, { env: NO_FACTOR });
     expect(ready).toBe(true);
   });

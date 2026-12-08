@@ -42,5 +42,6 @@ defineScene({
     })();
     return null;
   },
-  saved: async () => ((await store.load()) as Array<{ submissionId: string }>).map((a) => a.submissionId).sort(),
+  saved: async () =>
+    ((await store.load()) as Array<{ submissionId: string }>).map((a) => a.submissionId).sort(),
 });

@@ -14,14 +14,19 @@ import { createHash } from "node:crypto";
 export function canonicalJson(value: unknown): string {
   if (value === null) return "null";
   switch (typeof value) {
-    case "boolean": return value ? "true" : "false";
-    case "string": return JSON.stringify(value);
+    case "boolean":
+      return value ? "true" : "false";
+    case "string":
+      return JSON.stringify(value);
     case "number":
       if (!Number.isFinite(value)) throw new TypeError("Non-finite number in canonical JSON");
       return JSON.stringify(Object.is(value, -0) ? 0 : value);
     case "object": {
       if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-      if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)
+      if (
+        Object.getPrototypeOf(value) !== Object.prototype &&
+        Object.getPrototypeOf(value) !== null
+      )
         throw new TypeError("Non-plain object in canonical JSON");
       const keys = Object.keys(value).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
       return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(",")}}`;
@@ -52,8 +57,12 @@ export function scheduleFingerprint(subject: {
  */
 export function parseStrictJson(text: string, maxDepth = 32): unknown {
   let i = 0;
-  const fail = (): never => { throw new SyntaxError("Invalid JSON"); };
-  const ws = () => { while (i < text.length && " \t\n\r".includes(text[i]!)) i++; };
+  const fail = (): never => {
+    throw new SyntaxError("Invalid JSON");
+  };
+  const ws = () => {
+    while (i < text.length && " \t\n\r".includes(text[i]!)) i++;
+  };
   const string = (): string => {
     const start = i;
     if (text[i] !== '"') fail();
@@ -71,9 +80,13 @@ export function parseStrictJson(text: string, maxDepth = 32): unknown {
     ws();
     const c = text[i];
     if (c === "{") {
-      i++; ws();
+      i++;
+      ws();
       const keys = new Set<string>();
-      if (text[i] === "}") { i++; return; }
+      if (text[i] === "}") {
+        i++;
+        return;
+      }
       for (;;) {
         ws();
         const key = string();
@@ -84,24 +97,42 @@ export function parseStrictJson(text: string, maxDepth = 32): unknown {
         i++;
         value(depth + 1);
         ws();
-        if (text[i] === ",") { i++; continue; }
-        if (text[i] === "}") { i++; return; }
+        if (text[i] === ",") {
+          i++;
+          continue;
+        }
+        if (text[i] === "}") {
+          i++;
+          return;
+        }
         fail();
       }
     } else if (c === "[") {
-      i++; ws();
-      if (text[i] === "]") { i++; return; }
+      i++;
+      ws();
+      if (text[i] === "]") {
+        i++;
+        return;
+      }
       for (;;) {
         value(depth + 1);
         ws();
-        if (text[i] === ",") { i++; continue; }
-        if (text[i] === "]") { i++; return; }
+        if (text[i] === ",") {
+          i++;
+          continue;
+        }
+        if (text[i] === "]") {
+          i++;
+          return;
+        }
         fail();
       }
     } else if (c === '"') {
       string();
     } else {
-      const match = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(text.slice(i, i + 400));
+      const match = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(
+        text.slice(i, i + 400),
+      );
       if (!match) fail();
       i += match![0].length;
     }
@@ -116,6 +147,8 @@ export function parseStrictJson(text: string, maxDepth = 32): unknown {
 }
 
 function assertFiniteJson(value: unknown): void {
-  if (typeof value === "number" && !Number.isFinite(value)) throw new SyntaxError("Non-finite JSON number");
-  if (value && typeof value === "object") for (const child of Object.values(value)) assertFiniteJson(child);
+  if (typeof value === "number" && !Number.isFinite(value))
+    throw new SyntaxError("Non-finite JSON number");
+  if (value && typeof value === "object")
+    for (const child of Object.values(value)) assertFiniteJson(child);
 }

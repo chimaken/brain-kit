@@ -1,10 +1,21 @@
 import preview from "#.storybook/preview";
 import { expect, fn } from "storybook/test";
 
-import { storageAll, storageAppDominant, storageBrainEmpty, storageLongNames, storagePackFolder, type StorageEntry } from "../../fixtures/storage.js";
+import {
+  storageAll,
+  storageAppDominant,
+  storageBrainEmpty,
+  storageLongNames,
+  storagePackFolder,
+  type StorageEntry,
+} from "../../fixtures/storage.js";
 import { StorageMap } from "../../src/storage/StorageMap.js";
 import { StorageMapLegend } from "../../src/storage/StorageMapLegend.js";
-import { TILE_LABEL_MIN, TILE_TARGET_MIN, storageTiles } from "../../src/storage/storage-geometry.js";
+import {
+  TILE_LABEL_MIN,
+  TILE_TARGET_MIN,
+  storageTiles,
+} from "../../src/storage/storage-geometry.js";
 import type { StorageMapItem } from "../../src/storage/StorageMap.js";
 import { viewportAt } from "../_viewports.js";
 import { Frame, legendFor, mapItemsFor, storageViewport, useWidth } from "./_storage.js";
@@ -19,7 +30,13 @@ interface MapStoryProps {
 }
 
 /** The map with its legend above it, at the frame's measured width. */
-function MapStory({ entries, height, greyscale, onOpen = () => undefined, onUp = () => undefined }: MapStoryProps) {
+function MapStory({
+  entries,
+  height,
+  greyscale,
+  onOpen = () => undefined,
+  onUp = () => undefined,
+}: MapStoryProps) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const legend = legendFor(entries);
   const h = height ?? Math.max(180, Math.round((width * 10) / 16));
@@ -38,7 +55,14 @@ function MapStory({ entries, height, greyscale, onOpen = () => undefined, onUp =
             onUp={onUp}
           />
         ) : null}
-        <p id="map-story-description" style={{ margin: 0, font: "400 10.5px/1.4 'JetBrains Mono',monospace", color: "var(--bk-color-ink-mute)" }}>
+        <p
+          id="map-story-description"
+          style={{
+            margin: 0,
+            font: "400 10.5px/1.4 'JetBrains Mono',monospace",
+            color: "var(--bk-color-ink-mute)",
+          }}
+        >
           The list has every entry. Arrow keys move between tiles; Enter opens; Backspace goes up.
         </p>
       </div>
@@ -69,16 +93,26 @@ async function gates(root: HTMLElement) {
     const box = tile.getBoundingClientRect();
     const name = tile.getAttribute("aria-label") ?? tile.textContent;
     const labelled = box.width >= TILE_LABEL_MIN.width && box.height >= TILE_LABEL_MIN.height;
-    await expect(tile.dataset.label !== "none", `${name}: labelled exactly when 62 x 40`).toBe(labelled && root.querySelector("[data-muted]") === null);
-    if (!labelled) await expect((tile.textContent ?? "").trim(), `${name}: an unlabelled tile has no text`).toBe("");
+    await expect(tile.dataset.label !== "none", `${name}: labelled exactly when 62 x 40`).toBe(
+      labelled && root.querySelector("[data-muted]") === null,
+    );
+    if (!labelled)
+      await expect((tile.textContent ?? "").trim(), `${name}: an unlabelled tile has no text`).toBe(
+        "",
+      );
     if (tile.tagName === "BUTTON") {
       await expect(box.width, `${name}: target width`).toBeGreaterThanOrEqual(TILE_TARGET_MIN);
       await expect(box.height, `${name}: target height`).toBeGreaterThanOrEqual(TILE_TARGET_MIN);
     } else {
-      await expect(box.width < TILE_TARGET_MIN || box.height < TILE_TARGET_MIN, `${name}: a tile under 44 x 44 is not a target`).toBe(true);
+      await expect(
+        box.width < TILE_TARGET_MIN || box.height < TILE_TARGET_MIN,
+        `${name}: a tile under 44 x 44 is not a target`,
+      ).toBe(true);
     }
     for (const el of [tile, ...tile.querySelectorAll<HTMLElement>("*")])
-      await expect(getComputedStyle(el).backgroundImage, "STORAGE_NO_HATCH").not.toContain("repeating");
+      await expect(getComputedStyle(el).backgroundImage, "STORAGE_NO_HATCH").not.toContain(
+        "repeating",
+      );
     await edged(tile, name ?? "");
   }
 }
@@ -90,20 +124,36 @@ const PATTERN: Record<string, (dash: number[]) => boolean> = {
   dotted: (dash) => dash.length === 2 && dash[0] === dash[1],
   dashed: (dash) => dash.length === 2 && dash[0]! > dash[1]!,
 };
-const EDGE_OF = { brain: "solid", app: "dotted", operator: "dashed", aggregate: "outline" } as Record<string, string>;
+const EDGE_OF = {
+  brain: "solid",
+  app: "dotted",
+  operator: "dashed",
+  aggregate: "outline",
+} as Record<string, string>;
 
 /** EVERY tile, at any size, draws a non-empty edge in its owner's pattern (#4544: the edge is the primary cue). */
 async function edged(tile: HTMLElement, name: string) {
   const svg = tile.querySelector<SVGSVGElement>("svg[data-edge]");
   await expect(svg, `${name}: draws its edge`).not.toBeNull();
-  await expect(svg!.dataset.edge, `${name}: edge names its owner`).toBe(EDGE_OF[tile.dataset.owner!]);
+  await expect(svg!.dataset.edge, `${name}: edge names its owner`).toBe(
+    EDGE_OF[tile.dataset.owner!],
+  );
   const mark = svg!.querySelector<SVGGeometryElement>("rect, line")!;
   await expect(mark, `${name}: the edge has a shape`).not.toBeNull();
   const box = mark.getBBox();
   await expect(box.width + box.height, `${name}: the edge is not empty`).toBeGreaterThan(0);
-  await expect(Number(mark.getAttribute("stroke-width")), `${name}: the edge has a stroke`).toBeGreaterThan(0);
-  const dash = (mark.getAttribute("stroke-dasharray") ?? "").split(/[\s,]+/).filter(Boolean).map(Number);
-  await expect(PATTERN[svg!.dataset.edge!]!(dash), `${name}: ${svg!.dataset.edge} pattern from dash "${dash.join(" ")}"`).toBe(true);
+  await expect(
+    Number(mark.getAttribute("stroke-width")),
+    `${name}: the edge has a stroke`,
+  ).toBeGreaterThan(0);
+  const dash = (mark.getAttribute("stroke-dasharray") ?? "")
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map(Number);
+  await expect(
+    PATTERN[svg!.dataset.edge!]!(dash),
+    `${name}: ${svg!.dataset.edge} pattern from dash "${dash.join(" ")}"`,
+  ).toBe(true);
 }
 
 /** Ownership survives without colour: each owner its own edge, each labelled tile its letter, at any width. */
@@ -116,7 +166,10 @@ async function ownership(root: HTMLElement) {
     const cue = tile.querySelector<HTMLElement>("[data-owner-cue]")?.dataset.ownerCue;
     const width = tile.getBoundingClientRect().width;
     const expected = { brain: "B ·", app: "A ·", operator: "O ·" }[owner]!;
-    await expect(cue, `${tile.getAttribute("aria-label")}: owner letter, ${Math.round(width)}px wide`).toBe(expected);
+    await expect(
+      cue,
+      `${tile.getAttribute("aria-label")}: owner letter, ${Math.round(width)}px wide`,
+    ).toBe(expected);
   }
   for (const [owner, set] of edges) await expect(set.size, `${owner} draws one edge style`).toBe(1);
   const styles = [...edges.values()].map((set) => [...set][0]);
@@ -130,7 +183,11 @@ export const All = meta.story({
     await ownership(canvasElement);
     const map = canvasElement.querySelector<HTMLElement>('[role="group"]')!;
     for (const unknown of storageAll.filter((e) => e.bytes === null))
-      await expect(map.textContent + [...map.querySelectorAll("[aria-label]")].map((t) => t.getAttribute("aria-label")).join(), "STORAGE_UNKNOWN_HAS_NO_TILE").not.toContain(unknown.name);
+      await expect(
+        map.textContent +
+          [...map.querySelectorAll("[aria-label]")].map((t) => t.getAttribute("aria-label")).join(),
+        "STORAGE_UNKNOWN_HAS_NO_TILE",
+      ).not.toContain(unknown.name);
     await expect(canvasElement.textContent).toContain("2 stores · size unknown · not drawn");
   },
 });
@@ -141,8 +198,13 @@ export const BrainEmpty = meta.story({
   args: { entries: storageBrainEmpty },
   play: async ({ canvasElement }) => {
     await gates(canvasElement);
-    await expect(tiles(canvasElement).some((t) => t.dataset.owner === "brain"), "a measured zero draws no tile").toBe(false);
-    await expect(canvasElement.querySelector('[data-legend-owner="brain"]')?.textContent).toContain("none");
+    await expect(
+      tiles(canvasElement).some((t) => t.dataset.owner === "brain"),
+      "a measured zero draws no tile",
+    ).toBe(false);
+    await expect(canvasElement.querySelector('[data-legend-owner="brain"]')?.textContent).toContain(
+      "none",
+    );
   },
 });
 export const BrainEmptyDesktop = BrainEmpty.extend({ globals: viewportAt(1280) });
@@ -166,7 +228,9 @@ export const AppDominantDesktop = AppDominant.extend({ globals: viewportAt(1280)
 export const Greyscale = meta.story({
   args: { entries: storageAll, greyscale: true },
   play: async ({ canvasElement }) => {
-    await expect(getComputedStyle(canvasElement.querySelector<HTMLElement>("[data-storage-frame]")!).filter).toBe("grayscale(1)");
+    await expect(
+      getComputedStyle(canvasElement.querySelector<HTMLElement>("[data-storage-frame]")!).filter,
+    ).toBe("grayscale(1)");
     await gates(canvasElement);
     await ownership(canvasElement);
   },
@@ -187,7 +251,11 @@ export const OperatorMix = meta.story({
   play: async ({ canvasElement }) => {
     await gates(canvasElement);
     await ownership(canvasElement);
-    const owners = new Set(tiles(canvasElement).filter((t) => t.dataset.label !== "none").map((t) => t.dataset.owner));
+    const owners = new Set(
+      tiles(canvasElement)
+        .filter((t) => t.dataset.label !== "none")
+        .map((t) => t.dataset.owner),
+    );
     await expect([...owners].sort()).toEqual(["app", "brain", "operator"]);
   },
 });
@@ -210,7 +278,10 @@ export const NSmaller = meta.story({
     await expect(args.onOpen).toHaveBeenCalledWith("smaller");
   },
 });
-export const NSmallerDesktop = NSmaller.extend({ globals: viewportAt(1280), play: async ({ canvasElement }) => gates(canvasElement) });
+export const NSmallerDesktop = NSmaller.extend({
+  globals: viewportAt(1280),
+  play: async ({ canvasElement }) => gates(canvasElement),
+});
 
 /**
  * Tiny tiles: under 62 × 40 they carry no text, under 44 × 44 they are not a
@@ -222,7 +293,13 @@ export const TinyTiles = meta.story({
     entries: [
       { id: "big", name: "Models", owner: "app", kind: "folder", bytes: 400 },
       ...(["brain", "app", "operator"] as const).flatMap((owner, i) =>
-        [0, 1, 2].map((n): StorageEntry => ({ id: `${owner}-${n}`, name: `${owner} ${n}`, owner, kind: "folder", bytes: 3 + i + n })),
+        [0, 1, 2].map((n): StorageEntry => ({
+          id: `${owner}-${n}`,
+          name: `${owner} ${n}`,
+          owner,
+          kind: "folder",
+          bytes: 3 + i + n,
+        })),
       ),
     ],
   },
@@ -240,12 +317,17 @@ export const Strip = meta.story({
   args: { height: 120 },
   play: async ({ canvasElement }) => {
     await gates(canvasElement);
-    await expect(canvasElement.querySelector<HTMLElement>('[role="group"]')!.getBoundingClientRect().height).toBe(120);
+    await expect(
+      canvasElement.querySelector<HTMLElement>('[role="group"]')!.getBoundingClientRect().height,
+    ).toBe(120);
   },
 });
 
 /** Long names end in an ellipsis on a tile; the list shows two lines of them. */
-export const LongNames = meta.story({ args: { entries: storageLongNames }, play: async ({ canvasElement }) => gates(canvasElement) });
+export const LongNames = meta.story({
+  args: { entries: storageLongNames },
+  play: async ({ canvasElement }) => gates(canvasElement),
+});
 export const LongNamesDesktop = LongNames.extend({ globals: viewportAt(1280) });
 
 /**
@@ -256,14 +338,21 @@ export const LongNamesDesktop = LongNames.extend({ globals: viewportAt(1280) });
 export const ArrowKeys = meta.story({
   globals: viewportAt(1280),
   play: async ({ canvasElement, args, userEvent }) => {
-    const buttons = [...canvasElement.querySelectorAll<HTMLButtonElement>("button.bk-storage-tile")].sort(
-      (a, b) => Number(a.dataset.storageMapIndex) - Number(b.dataset.storageMapIndex),
-    );
+    const buttons = [
+      ...canvasElement.querySelectorAll<HTMLButtonElement>("button.bk-storage-tile"),
+    ].sort((a, b) => Number(a.dataset.storageMapIndex) - Number(b.dataset.storageMapIndex));
     await expect(buttons.length).toBeGreaterThan(2);
-    await expect(buttons.filter((b) => b.tabIndex === 0), "one tab stop").toHaveLength(1);
+    await expect(
+      buttons.filter((b) => b.tabIndex === 0),
+      "one tab stop",
+    ).toHaveLength(1);
     const centres = buttons.map((b) => b.getBoundingClientRect());
     for (let i = 1; i < centres.length; i++)
-      await expect(centres[i - 1]!.top < centres[i]!.top || (centres[i - 1]!.top === centres[i]!.top && centres[i - 1]!.left < centres[i]!.left), "reading order").toBe(true);
+      await expect(
+        centres[i - 1]!.top < centres[i]!.top ||
+          (centres[i - 1]!.top === centres[i]!.top && centres[i - 1]!.left < centres[i]!.left),
+        "reading order",
+      ).toBe(true);
     await userEvent.tab();
     await expect(document.activeElement).toBe(buttons[0]);
     await userEvent.keyboard("{ArrowRight}");
@@ -284,7 +373,10 @@ export const ArrowKeys = meta.story({
     await userEvent.keyboard("{Alt>}{ArrowUp}{/Alt}");
     await expect(args.onUp).toHaveBeenCalledTimes(2);
     await userEvent.tab();
-    await expect(canvasElement.querySelector('[role="group"]')!.contains(document.activeElement), "Tab leaves the map").toBe(false);
+    await expect(
+      canvasElement.querySelector('[role="group"]')!.contains(document.activeElement),
+      "Tab leaves the map",
+    ).toBe(false);
   },
 });
 
@@ -309,7 +401,14 @@ const THIN_MAPS: { label: string; items: StorageMapItem[] }[] = [
     items: [
       { id: "attachments", name: "Attachments", owner: "brain", bytes: 99, label: "99 B" },
       { id: "sliver", name: "Sliver", owner: "operator", bytes: 0.3, label: "0.3 B" },
-      { id: "smaller", name: "+40 smaller", owner: "app", bytes: 0.7, label: "0.7 B", smaller: true },
+      {
+        id: "smaller",
+        name: "+40 smaller",
+        owner: "app",
+        bytes: 0.7,
+        label: "0.7 B",
+        smaller: true,
+      },
     ],
   },
 ];
@@ -326,16 +425,29 @@ export const ThinTiles = meta.story({
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         {THIN_MAPS.map((map, i) => (
           <div key={map.label} data-thin-map={i} style={{ width: 296 }}>
-            <StorageMap items={map.items} width={296} height={120} highlightedId={i === 0 ? "backups" : null} label={`Storage map, ${map.label}`} descriptionId="map-story-description" onOpen={() => undefined} onUp={() => undefined} />
+            <StorageMap
+              items={map.items}
+              width={296}
+              height={120}
+              highlightedId={i === 0 ? "backups" : null}
+              label={`Storage map, ${map.label}`}
+              descriptionId="map-story-description"
+              onOpen={() => undefined}
+              onUp={() => undefined}
+            />
           </div>
         ))}
-        <p id="map-story-description" style={{ margin: 0 }}>The list has every entry.</p>
+        <p id="map-story-description" style={{ margin: 0 }}>
+          The list has every entry.
+        </p>
       </div>
     </Frame>
   ),
   play: async ({ canvasElement }) => {
     for (const [i, map] of THIN_MAPS.entries()) {
-      const group = canvasElement.querySelector<HTMLElement>(`[data-thin-map="${i}"] [role="group"]`)!;
+      const group = canvasElement.querySelector<HTMLElement>(
+        `[data-thin-map="${i}"] [role="group"]`,
+      )!;
       const frame = group.getBoundingClientRect();
       const computed = storageTiles(map.items, 296, 120);
       const drawn = tiles(group);
@@ -344,19 +456,41 @@ export const ThinTiles = meta.story({
         const want = computed[j]!;
         const got = tile.getBoundingClientRect();
         const name = `${map.label} / ${want.item.name}`;
-        await expect(Math.abs(got.left - frame.left - want.x), `STORAGE_TILE_AT_COMPUTED_BOX ${name}: x`).toBeLessThanOrEqual(0.5);
-        await expect(Math.abs(got.top - frame.top - want.y), `STORAGE_TILE_AT_COMPUTED_BOX ${name}: y`).toBeLessThanOrEqual(0.5);
-        await expect(Math.abs(got.width - want.width), `STORAGE_TILE_AT_COMPUTED_BOX ${name}: width ${got.width} vs ${want.width}`).toBeLessThanOrEqual(0.5);
-        await expect(Math.abs(got.height - want.height), `STORAGE_TILE_AT_COMPUTED_BOX ${name}: height`).toBeLessThanOrEqual(0.5);
-        await expect(got.left >= frame.left - 0.5 && got.right <= frame.left + 296 + 0.5 && got.top >= frame.top - 0.5 && got.bottom <= frame.top + 120 + 0.5, `${name}: inside the map`).toBe(true);
+        await expect(
+          Math.abs(got.left - frame.left - want.x),
+          `STORAGE_TILE_AT_COMPUTED_BOX ${name}: x`,
+        ).toBeLessThanOrEqual(0.5);
+        await expect(
+          Math.abs(got.top - frame.top - want.y),
+          `STORAGE_TILE_AT_COMPUTED_BOX ${name}: y`,
+        ).toBeLessThanOrEqual(0.5);
+        await expect(
+          Math.abs(got.width - want.width),
+          `STORAGE_TILE_AT_COMPUTED_BOX ${name}: width ${got.width} vs ${want.width}`,
+        ).toBeLessThanOrEqual(0.5);
+        await expect(
+          Math.abs(got.height - want.height),
+          `STORAGE_TILE_AT_COMPUTED_BOX ${name}: height`,
+        ).toBeLessThanOrEqual(0.5);
+        await expect(
+          got.left >= frame.left - 0.5 &&
+            got.right <= frame.left + 296 + 0.5 &&
+            got.top >= frame.top - 0.5 &&
+            got.bottom <= frame.top + 120 + 0.5,
+          `${name}: inside the map`,
+        ).toBe(true);
         await edged(tile, name);
       }
     }
     // A highlighted thin tile rings at 1px on itself, never 2px into the gutter.
-    const ringed = canvasElement.querySelector<HTMLElement>('[data-thin-map="0"] [data-highlighted="true"]')!;
+    const ringed = canvasElement.querySelector<HTMLElement>(
+      '[data-thin-map="0"] [data-highlighted="true"]',
+    )!;
     await expect(ringed.dataset.thin).toBe("true");
     const ring = getComputedStyle(ringed);
-    await expect(`${ring.outlineWidth} ${ring.outlineOffset}`, "STORAGE_THIN_RING_INSIDE").toBe("1px -1px");
+    await expect(`${ring.outlineWidth} ${ring.outlineOffset}`, "STORAGE_THIN_RING_INSIDE").toBe(
+      "1px -1px",
+    );
   },
 });
 export const ThinTilesDesktop = ThinTiles.extend({ globals: viewportAt(1280) });

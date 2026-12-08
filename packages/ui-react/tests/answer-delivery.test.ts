@@ -31,9 +31,17 @@ const RECEIPT_WAIT = 5_000;
 /** One nonempty, multibyte answer per kind. */
 const PAYLOADS: Record<AnswerPayload["kind"], AnswerPayload> = {
   ask_user: { kind: "ask_user", answers: { "Which harbour first?": "Ithaca — Ἰθάκη" } },
-  ask_user_list: { kind: "ask_user_list", answers: { oars: "Aboard" }, notes: { wine: "Maron’s gift \u{1F377}" } },
+  ask_user_list: {
+    kind: "ask_user_list",
+    answers: { oars: "Aboard" },
+    notes: { wine: "Maron’s gift \u{1F377}" },
+  },
   ask_user_rank: { kind: "ask_user_rank", order: ["scheria", "aeolia"], unchanged: false },
-  ask_user_form: { kind: "ask_user_form", answers: { course: { value: "Coast → Scheria" } }, visibleNodes: ["course"] },
+  ask_user_form: {
+    kind: "ask_user_form",
+    answers: { course: { value: "Coast → Scheria" } },
+    visibleNodes: ["course"],
+  },
 };
 const WIRE_PAYLOADS = {
   ask_user: { answers: { "Which harbour first?": "Ithaca — Ἰθάκη" } },
@@ -43,12 +51,25 @@ const WIRE_PAYLOADS = {
 };
 const KINDS = Object.keys(PAYLOADS) as AnswerPayload["kind"][];
 
-async function harness(options: { storage?: AnswerStorage | null; tabs?: ReturnType<ReturnType<typeof createTabHub>["tab"]> | null; now?: { t: number }; start?: boolean } = {}) {
+async function harness(
+  options: {
+    storage?: AnswerStorage | null;
+    tabs?: ReturnType<ReturnType<typeof createTabHub>["tab"]> | null;
+    now?: { t: number };
+    start?: boolean;
+  } = {},
+) {
   const root = createBrainUiRoot({ storage: null });
   const clock = options.now ?? { t: T0 };
   const timers: Array<{ at: number; fn: () => void; cleared: boolean }> = [];
   const sent: ClientMessage[] = [];
-  const net = { ready: false, receipts: true, principal: "principal-odysseus" as string | null, open: true, probes: 0 };
+  const net = {
+    ready: false,
+    receipts: true,
+    principal: "principal-odysseus" as string | null,
+    open: true,
+    probes: 0,
+  };
   const storage = options.storage === undefined ? createMemoryAnswerStorage() : options.storage;
   // This device has met its principal before, so an answer submitted while
   // offline knows whose it is.
@@ -98,7 +119,8 @@ async function harness(options: { storage?: AnswerStorage | null; tabs?: ReturnT
     net.ready = false;
     queue.disconnected();
   };
-  const receipt = (r: Omit<ServerAskAnswerReceipt, "type">) => queue.receipt({ type: "ask_answer_receipt", ...r });
+  const receipt = (r: Omit<ServerAskAnswerReceipt, "type">) =>
+    queue.receipt({ type: "ask_answer_receipt", ...r });
   const delivery = (requestId = "req-1") => root.stores.chat.getState().deliveries[requestId];
   const answers = () => sent.filter((m) => m.type.endsWith("_response"));
   const statuses = () => sent.filter((m) => m.type === "ask_answer_status");
@@ -106,13 +128,45 @@ async function harness(options: { storage?: AnswerStorage | null; tabs?: ReturnT
   const chat = root.stores.chat.getState();
   chat.setActiveSession("s1");
   chat.startAssistantMessage("s1");
-  chat.setAskUserRequest("s1", "req-1", [
-    { question: "Which harbour first?", header: "Harbour", multiSelect: false, options: [{ label: "Ithaca", description: "Home" }] },
-  ], "turn-1");
+  chat.setAskUserRequest(
+    "s1",
+    "req-1",
+    [
+      {
+        question: "Which harbour first?",
+        header: "Harbour",
+        multiSelect: false,
+        options: [{ label: "Ithaca", description: "Home" }],
+      },
+    ],
+    "turn-1",
+  );
   const submit = (kind: AnswerPayload["kind"] = "ask_user", extra: Partial<SubmitAnswer> = {}) =>
-    queue.submit({ requestId: "req-1", sessionId: "s1", turnId: "turn-1", payload: PAYLOADS[kind], ...extra });
+    queue.submit({
+      requestId: "req-1",
+      sessionId: "s1",
+      turnId: "turn-1",
+      payload: PAYLOADS[kind],
+      ...extra,
+    });
   if (options.start !== false) await queue.start();
-  return { root, queue, sent, net, storage, clock, advance, connect, disconnect, receipt, delivery, answers, statuses, submit, timers };
+  return {
+    root,
+    queue,
+    sent,
+    net,
+    storage,
+    clock,
+    advance,
+    connect,
+    disconnect,
+    receipt,
+    delivery,
+    answers,
+    statuses,
+    submit,
+    timers,
+  };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -121,7 +175,9 @@ describe("a host hello overtakes the stored principal read", () => {
   test("logout during the principal read cannot restore an offline admission key", async () => {
     const storage = createMemoryAnswerStorage();
     let finishRead!: (key: string | null) => void;
-    const read = new Promise<string | null>((resolve) => { finishRead = resolve; });
+    const read = new Promise<string | null>((resolve) => {
+      finishRead = resolve;
+    });
     const h = await harness({ storage: { ...storage, getPrincipalKey: () => read }, start: false });
     try {
       const started = h.queue.start();
@@ -145,8 +201,13 @@ describe("a host hello overtakes the stored principal read", () => {
       test(`${kind}: a late ${oldPrincipal ?? "empty"} read cannot replace the connected principal for offline Submit`, async () => {
         const storage = createMemoryAnswerStorage();
         let finishRead!: (key: string | null) => void;
-        const read = new Promise<string | null>((resolve) => { finishRead = resolve; });
-        const h = await harness({ storage: { ...storage, getPrincipalKey: () => read }, start: false });
+        const read = new Promise<string | null>((resolve) => {
+          finishRead = resolve;
+        });
+        const h = await harness({
+          storage: { ...storage, getPrincipalKey: () => read },
+          start: false,
+        });
         try {
           const started = h.queue.start();
           h.connect();
@@ -157,7 +218,11 @@ describe("a host hello overtakes the stored principal read", () => {
           expect(h.delivery()?.state).toBe("queued");
           expect(storage.records.size).toBe(1);
           expect([...storage.records.values()][0]).toMatchObject({
-            principalKey: "principal-odysseus", requestId: "req-1", sessionId: "s1", payload: PAYLOADS[kind], sent: false,
+            principalKey: "principal-odysseus",
+            requestId: "req-1",
+            sessionId: "s1",
+            payload: PAYLOADS[kind],
+            sent: false,
           });
           expect(h.sent).toEqual([]);
         } finally {
@@ -178,19 +243,40 @@ describe("takeover continuation authority", () => {
         const grants: Array<() => void> = [];
         const posted: TabMessage[] = [];
         const tabs: TabCoordinator = {
-          post: message => { posted.push(message); },
-          subscribe(fn) { listener = fn; return () => {}; },
-          claim(_id, onOwned) { grants.push(onOwned); return () => {}; },
+          post: (message) => {
+            posted.push(message);
+          },
+          subscribe(fn) {
+            listener = fn;
+            return () => {};
+          },
+          claim(_id, onOwned) {
+            grants.push(onOwned);
+            return () => {};
+          },
           exclusive: (_name, fn) => fn(),
           dispose() {},
         };
         let finish!: (records: unknown[]) => void, fail!: (error: Error) => void;
-        const read = new Promise<unknown[]>((resolve, reject) => { finish = resolve; fail = reject; });
+        const read = new Promise<unknown[]>((resolve, reject) => {
+          finish = resolve;
+          fail = reject;
+        });
         let hold = false;
-        const h = await harness({ storage: { ...storage, load: () => hold ? read : storage.load() }, tabs });
+        const h = await harness({
+          storage: { ...storage, load: () => (hold ? read : storage.load()) },
+          tabs,
+        });
         const item: QueuedAnswer = {
-          v: 1, submissionId: "submission-odysseus", principalKey: "principal-odysseus", requestId: "req-1",
-          sessionId: "s1", turnId: "turn-1", payload: PAYLOADS.ask_user, submittedAt: T0, sent: true,
+          v: 1,
+          submissionId: "submission-odysseus",
+          principalKey: "principal-odysseus",
+          requestId: "req-1",
+          sessionId: "s1",
+          turnId: "turn-1",
+          payload: PAYLOADS.ask_user,
+          submittedAt: T0,
+          sent: true,
         };
         try {
           h.connect();
@@ -202,12 +288,28 @@ describe("takeover continuation authority", () => {
           if (invalidate === "disposed") h.queue.dispose();
           else if (invalidate === "logout") await h.queue.logout();
           else if (invalidate !== "none") {
-            listener({ type: "removed", submissionId: item.submissionId, requestId: item.requestId,
-              delivery: { requestId: item.requestId, submissionId: item.submissionId, sessionId: item.sessionId,
-                payload: item.payload, submittedAt: T0, state: "answered" } });
-            if (invalidate === "replaced") listener({ type: "item", item: { ...item, sent: false } });
+            listener({
+              type: "removed",
+              submissionId: item.submissionId,
+              requestId: item.requestId,
+              delivery: {
+                requestId: item.requestId,
+                submissionId: item.submissionId,
+                sessionId: item.sessionId,
+                payload: item.payload,
+                submittedAt: T0,
+                state: "answered",
+              },
+            });
+            if (invalidate === "replaced")
+              listener({ type: "item", item: { ...item, sent: false } });
           }
-          const before = { view: h.delivery(), posted: posted.length, sent: h.sent.length, timers: h.timers.length };
+          const before = {
+            view: h.delivery(),
+            posted: posted.length,
+            sent: h.sent.length,
+            timers: h.timers.length,
+          };
           // Both successful snapshot and failed-read fallback must obey the
           // same authority boundary. Join the real async claim continuation.
           if (outcome === "fallback") fail(new Error("Storage read refused"));
@@ -222,13 +324,18 @@ describe("takeover continuation authority", () => {
             expect(posted).toHaveLength(before.posted);
             expect(h.sent).toHaveLength(before.sent);
             expect(h.timers).toHaveLength(before.timers);
-            expect(h.queue.held()).toEqual(invalidate === "replaced" ? [{ ...item, sent: false, owned: false }] : []);
+            expect(h.queue.held()).toEqual(
+              invalidate === "replaced" ? [{ ...item, sent: false, owned: false }] : [],
+            );
           }
           h.advance(RECEIPT_WAIT);
           if (invalidate !== "none") expect(h.sent).toHaveLength(before.sent);
           expect(h.answers()).toEqual([]);
         } finally {
-          finish([]); h.queue.dispose(); h.root.dispose(); tabs.dispose();
+          finish([]);
+          h.queue.dispose();
+          h.root.dispose();
+          tabs.dispose();
         }
       });
     }
@@ -245,7 +352,13 @@ describe("submitting online", () => {
       await pending;
       expect(h.answers()).toHaveLength(1);
       const frame = h.answers()[0] as ClientMessage & { submissionId: string };
-      expect(frame).toMatchObject({ type: `${kind}_response`, requestId: "req-1", turnId: "turn-1", sessionId: "s1", ...WIRE_PAYLOADS[kind] });
+      expect(frame).toMatchObject({
+        type: `${kind}_response`,
+        requestId: "req-1",
+        turnId: "turn-1",
+        sessionId: "s1",
+        ...WIRE_PAYLOADS[kind],
+      });
       expect(frame.submissionId).toBeTruthy();
       // Sent is not accepted.
       expect(h.delivery()?.state).toBe("awaiting");
@@ -273,7 +386,9 @@ describe("submitting online", () => {
     expect(h.net.probes).toBe(0);
     h.advance(1);
     expect(h.net.probes).toBe(1);
-    expect(h.statuses()).toEqual([{ type: "ask_answer_status", requestId: "req-1", submissionId: id, sessionId: "s1" }]);
+    expect(h.statuses()).toEqual([
+      { type: "ask_answer_status", requestId: "req-1", submissionId: id, sessionId: "s1" },
+    ]);
     expect(h.delivery()?.state).toBe("awaiting");
   });
 
@@ -283,7 +398,13 @@ describe("submitting online", () => {
     await h.submit("ask_user", { turnId: undefined });
     expect(h.answers()).toEqual([]);
     const id = (h.statuses()[0] as { submissionId: string }).submissionId;
-    h.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    h.receipt({
+      requestId: "req-1",
+      submissionId: id,
+      state: "pending",
+      turnId: "turn-1",
+      sessionId: "s1",
+    });
     await flush();
     expect(h.answers()[0]).toMatchObject({ submissionId: id, turnId: "turn-1" });
   });
@@ -330,7 +451,8 @@ describe("submitting offline", () => {
     await h.submit();
     expect(h.delivery()?.state).toBe("notSaved");
     expect(h.sent).toEqual([]);
-    const exchange = h.root.stores.chat.getState().buffers.s1!.messages.at(-1)!.askUserExchanges![0]!;
+    const exchange = h.root.stores.chat.getState().buffers.s1!.messages.at(-1)!
+      .askUserExchanges![0]!;
     expect(exchange.answers).toBeUndefined();
   });
 
@@ -347,7 +469,13 @@ describe("submitting offline", () => {
     h.connect();
     expect(h.answers()).toEqual([]);
     const id = (h.statuses()[0] as { submissionId: string }).submissionId;
-    h.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    h.receipt({
+      requestId: "req-1",
+      submissionId: id,
+      state: "pending",
+      turnId: "turn-1",
+      sessionId: "s1",
+    });
     await flush();
     expect(h.answers()).toHaveLength(1);
     expect((h.answers()[0] as { submissionId: string }).submissionId).toBe(id);
@@ -409,7 +537,8 @@ describe("submitting offline", () => {
     expect(h.answers()).toEqual([]);
     h.queue.edit("req-1");
     expect(h.delivery()).toBeUndefined();
-    const exchange = h.root.stores.chat.getState().buffers.s1!.messages.at(-1)!.askUserExchanges![0]!;
+    const exchange = h.root.stores.chat.getState().buffers.s1!.messages.at(-1)!
+      .askUserExchanges![0]!;
     expect(exchange.answers).toBeUndefined();
   });
 
@@ -440,12 +569,16 @@ describe("cancellation continuation authority", () => {
       test(`${deletion}: cancellation deletion across ${principalChange ? "a different" : "the same"} principal connection`, async () => {
         const storage = createMemoryAnswerStorage();
         let release!: () => void;
-        const gate = new Promise<void>(resolve => { release = resolve; });
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
         let entered!: () => void;
-        const deleting = new Promise<void>(resolve => { entered = resolve; });
+        const deleting = new Promise<void>((resolve) => {
+          entered = resolve;
+        });
         const remove = storage.remove;
         let first = true;
-        storage.remove = async id => {
+        storage.remove = async (id) => {
           if (first) {
             first = false;
             entered();
@@ -486,9 +619,14 @@ describe("cancellation continuation authority", () => {
             expect(h.delivery()?.state).toBe(deletion === "success" ? "cancelled" : "queued");
             expect(h.queue.held()).toHaveLength(deletion === "success" ? 0 : 1);
             expect(storage.records.size).toBe(deletion === "success" ? 0 : 1);
-            expect(h.statuses()).toEqual([{
-              type: "ask_answer_status", requestId: "req-1", submissionId: id, sessionId: "s1",
-            }]);
+            expect(h.statuses()).toEqual([
+              {
+                type: "ask_answer_status",
+                requestId: "req-1",
+                submissionId: id,
+                sessionId: "s1",
+              },
+            ]);
             expect(h.answers()).toEqual([]);
           }
         } finally {
@@ -515,12 +653,26 @@ describe("Lifetime B: reload", () => {
       clock.t += 60_000;
       const second = await harness({ storage, now: clock });
       await second.queue.start();
-      expect(second.delivery()).toMatchObject({ state: "queued", payload: PAYLOADS[kind], submittedAt: T0, submissionId: stored.submissionId });
+      expect(second.delivery()).toMatchObject({
+        state: "queued",
+        payload: PAYLOADS[kind],
+        submittedAt: T0,
+        submissionId: stored.submissionId,
+      });
       second.connect();
-      second.receipt({ requestId: "req-1", submissionId: stored.submissionId, state: "pending", turnId: "turn-1", sessionId: "s1" });
+      second.receipt({
+        requestId: "req-1",
+        submissionId: stored.submissionId,
+        state: "pending",
+        turnId: "turn-1",
+        sessionId: "s1",
+      });
       await flush();
       expect(second.answers()).toHaveLength(1);
-      expect(second.answers()[0]).toMatchObject({ submissionId: stored.submissionId, turnId: "turn-1" });
+      expect(second.answers()[0]).toMatchObject({
+        submissionId: stored.submissionId,
+        turnId: "turn-1",
+      });
       second.receipt({ requestId: "req-1", submissionId: stored.submissionId, state: "accepted" });
       second.receipt({ requestId: "req-1", submissionId: stored.submissionId, state: "accepted" });
       expect(second.delivery()?.state).toBe("answered");
@@ -537,14 +689,23 @@ describe("Lifetime B: reload", () => {
     const second = await harness({ storage });
     await second.queue.start();
     second.connect();
-    second.receipt({ requestId: "req-1", submissionId: id, state: "closed", reason: "not_recognized" });
+    second.receipt({
+      requestId: "req-1",
+      submissionId: id,
+      state: "closed",
+      reason: "not_recognized",
+    });
     expect(second.delivery()).toMatchObject({ state: "closed", reason: "not_recognized" });
     expect(second.answers()).toEqual([]);
   });
 
   test("a corrupt record is dropped and reported, never sent", async () => {
     const storage = createMemoryAnswerStorage();
-    storage.records.set("bad", { v: 1, submissionId: "bad", payload: { kind: "ask_user", answers: "not a map" } });
+    storage.records.set("bad", {
+      v: 1,
+      submissionId: "bad",
+      payload: { kind: "ask_user", answers: "not a map" },
+    });
     let corrupt = 0;
     const root = createBrainUiRoot({ storage: null });
     const sent: ClientMessage[] = [];
@@ -553,7 +714,13 @@ describe("Lifetime B: reload", () => {
       storage,
       tabs: null,
       onCorruptRecord: () => corrupt++,
-      transport: { send: (m) => (sent.push(m), true), ready: () => true, supportsReceipts: () => true, principalKey: () => "p", checkLiveness: () => {} },
+      transport: {
+        send: (m) => (sent.push(m), true),
+        ready: () => true,
+        supportsReceipts: () => true,
+        principalKey: () => "p",
+        checkLiveness: () => {},
+      },
     });
     await queue.start();
     queue.connected();
@@ -578,7 +745,12 @@ describe("Queue A bounds", () => {
   async function filled(count: number, sessionPrefix = "req-q") {
     const h = await harness();
     for (let i = 0; i < count; i++) {
-      await h.queue.submit({ requestId: `${sessionPrefix}${i}`, sessionId: "s1", turnId: "turn-1", payload: PAYLOADS.ask_user });
+      await h.queue.submit({
+        requestId: `${sessionPrefix}${i}`,
+        sessionId: "s1",
+        turnId: "turn-1",
+        payload: PAYLOADS.ask_user,
+      });
     }
     return h;
   }
@@ -591,7 +763,8 @@ describe("Queue A bounds", () => {
     expect(h.delivery()).toMatchObject({ state: "full", full: "count" });
     expect(JSON.stringify(h.queue.held())).toBe(before);
     // Nothing was admitted, so the card is still editable.
-    const exchange = h.root.stores.chat.getState().buffers.s1!.messages.at(-1)!.askUserExchanges![0]!;
+    const exchange = h.root.stores.chat.getState().buffers.s1!.messages.at(-1)!
+      .askUserExchanges![0]!;
     expect(exchange.answers).toBeUndefined();
   });
 
@@ -620,13 +793,31 @@ describe("Queue A bounds", () => {
       return { kind: "ask_user", answers };
     };
     const probe = (payload: AnswerPayload, requestId: string) =>
-      Buffer.byteLength(JSON.stringify({ v: 1, submissionId: "00000000-0000-4000-8000-000000000000", principalKey: "principal-odysseus", requestId, sessionId: "s1", turnId: "turn-1", payload, submittedAt: T0, sent: false }), "utf8");
+      Buffer.byteLength(
+        JSON.stringify({
+          v: 1,
+          submissionId: "00000000-0000-4000-8000-000000000000",
+          principalKey: "principal-odysseus",
+          requestId,
+          sessionId: "s1",
+          turnId: "turn-1",
+          payload,
+          submittedAt: T0,
+          sent: false,
+        }),
+        "utf8",
+      );
     const FULL = 1_200_000; // 2.4 MB of thetas per answer, 60 keys of 64
     let used = 0;
     let n = 0;
     while (BYTE_LIMIT - used > probe(big(FULL), `big-${n}`)) {
       used += probe(big(FULL), `big-${n}`);
-      await h.queue.submit({ requestId: `big-${n}`, sessionId: "s1", turnId: "turn-1", payload: big(FULL) });
+      await h.queue.submit({
+        requestId: `big-${n}`,
+        sessionId: "s1",
+        turnId: "turn-1",
+        payload: big(FULL),
+      });
       n++;
     }
     // The last one fills the budget to the byte: thetas for the bulk, then
@@ -651,7 +842,12 @@ describe("Queue A bounds", () => {
     await h.queue.submit({ requestId: last, sessionId: "s1", turnId: "turn-1", payload });
     expect(h.queue.held()).toHaveLength(n + 1);
     expect(n + 1).toBeLessThan(MAX_QUEUED_ANSWERS);
-    const total = h.queue.held().reduce((sum, { owned: _o, ...item }) => sum + Buffer.byteLength(JSON.stringify(item), "utf8"), 0);
+    const total = h.queue
+      .held()
+      .reduce(
+        (sum, { owned: _o, ...item }) => sum + Buffer.byteLength(JSON.stringify(item), "utf8"),
+        0,
+      );
     expect(total).toBe(BYTE_LIMIT);
     // One more small answer does not fit, though fewer than 16 are queued.
     await h.submit();
@@ -693,15 +889,35 @@ describe("review fixes (#910)", () => {
   test("two Submits racing for the last place: one is admitted, one is Full", async () => {
     const h = await harness();
     for (let i = 0; i < MAX_QUEUED_ANSWERS - 1; i++) {
-      await h.queue.submit({ requestId: `req-q${i}`, sessionId: "s1", turnId: "turn-1", payload: PAYLOADS.ask_user });
+      await h.queue.submit({
+        requestId: `req-q${i}`,
+        sessionId: "s1",
+        turnId: "turn-1",
+        payload: PAYLOADS.ask_user,
+      });
     }
     await Promise.all([
-      h.queue.submit({ requestId: "race-a", sessionId: "s1", turnId: "turn-1", payload: PAYLOADS.ask_user }),
-      h.queue.submit({ requestId: "race-b", sessionId: "s1", turnId: "turn-1", payload: PAYLOADS.ask_user }),
+      h.queue.submit({
+        requestId: "race-a",
+        sessionId: "s1",
+        turnId: "turn-1",
+        payload: PAYLOADS.ask_user,
+      }),
+      h.queue.submit({
+        requestId: "race-b",
+        sessionId: "s1",
+        turnId: "turn-1",
+        payload: PAYLOADS.ask_user,
+      }),
     ]);
     expect(h.queue.held()).toHaveLength(MAX_QUEUED_ANSWERS);
-    expect([h.delivery("race-a")?.state, h.delivery("race-b")?.state].sort()).toEqual(["full", "queued"]);
-    expect((h.storage as ReturnType<typeof createMemoryAnswerStorage>).records.size).toBe(MAX_QUEUED_ANSWERS);
+    expect([h.delivery("race-a")?.state, h.delivery("race-b")?.state].sort()).toEqual([
+      "full",
+      "queued",
+    ]);
+    expect((h.storage as ReturnType<typeof createMemoryAnswerStorage>).records.size).toBe(
+      MAX_QUEUED_ANSWERS,
+    );
   });
 
   test("two tabs racing for the last place: one is admitted", async () => {
@@ -710,14 +926,31 @@ describe("review fixes (#910)", () => {
     const a = await harness({ storage, tabs: hub.tab() });
     const b = await harness({ storage, tabs: hub.tab() });
     for (let i = 0; i < MAX_QUEUED_ANSWERS - 1; i++) {
-      await a.queue.submit({ requestId: `req-q${i}`, sessionId: "s1", turnId: "turn-1", payload: PAYLOADS.ask_user });
+      await a.queue.submit({
+        requestId: `req-q${i}`,
+        sessionId: "s1",
+        turnId: "turn-1",
+        payload: PAYLOADS.ask_user,
+      });
     }
     await Promise.all([
-      a.queue.submit({ requestId: "race-a", sessionId: "s1", turnId: "turn-1", payload: PAYLOADS.ask_user }),
-      b.queue.submit({ requestId: "race-b", sessionId: "s1", turnId: "turn-1", payload: PAYLOADS.ask_user }),
+      a.queue.submit({
+        requestId: "race-a",
+        sessionId: "s1",
+        turnId: "turn-1",
+        payload: PAYLOADS.ask_user,
+      }),
+      b.queue.submit({
+        requestId: "race-b",
+        sessionId: "s1",
+        turnId: "turn-1",
+        payload: PAYLOADS.ask_user,
+      }),
     ]);
     expect(storage.records.size).toBe(MAX_QUEUED_ANSWERS);
-    expect([a.delivery("race-a")?.state, b.delivery("race-b")?.state].filter((s) => s === "full")).toHaveLength(1);
+    expect(
+      [a.delivery("race-a")?.state, b.delivery("race-b")?.state].filter((s) => s === "full"),
+    ).toHaveLength(1);
   });
 
   test("a host without receipts says Update needed even before this device knows its principal", async () => {
@@ -767,7 +1000,13 @@ describe("review fixes (#910)", () => {
       storage,
       tabs: null,
       now: () => T0,
-      transport: { send: (m) => (sent.push(m), true), ready: () => true, supportsReceipts: () => true, principalKey: () => "principal-penelope", checkLiveness: () => {} },
+      transport: {
+        send: (m) => (sent.push(m), true),
+        ready: () => true,
+        supportsReceipts: () => true,
+        principalKey: () => "principal-penelope",
+        checkLiveness: () => {},
+      },
     });
     const started = queue.start();
     queue.connected();
@@ -816,7 +1055,13 @@ describe("second review pass (#910)", () => {
     const fresh = await harness({ storage });
     fresh.connect();
     const id = (fresh.statuses()[0] as { submissionId: string }).submissionId;
-    fresh.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    fresh.receipt({
+      requestId: "req-1",
+      submissionId: id,
+      state: "pending",
+      turnId: "turn-1",
+      sessionId: "s1",
+    });
     await flush();
     expect(fresh.answers()).toHaveLength(1);
   });
@@ -824,7 +1069,11 @@ describe("second review pass (#910)", () => {
   test("a refused admission says so to its caller, so a composer can keep the text", async () => {
     const h = await harness({ storage: null });
     h.connect();
-    expect(await h.submit("ask_user", { payload: { kind: "ask_user", answers: { q: "typed" }, typed: true } })).toBe("refused");
+    expect(
+      await h.submit("ask_user", {
+        payload: { kind: "ask_user", answers: { q: "typed" }, typed: true },
+      }),
+    ).toBe("refused");
   });
 });
 
@@ -862,7 +1111,13 @@ describe("third review pass (#910)", () => {
       storage,
       tabs: null,
       now: () => T0,
-      transport: { send: (m) => (sent.push(m), true), ready: () => true, supportsReceipts: () => true, principalKey: () => "principal-odysseus", checkLiveness: () => {} },
+      transport: {
+        send: (m) => (sent.push(m), true),
+        ready: () => true,
+        supportsReceipts: () => true,
+        principalKey: () => "principal-odysseus",
+        checkLiveness: () => {},
+      },
     });
     const started = queue.start();
     await flush();
@@ -949,7 +1204,9 @@ describe("two tabs", () => {
     await flush();
     expect(b.delivery()?.mirror).toBeUndefined();
     expect(b.statuses()).toHaveLength(1);
-    expect((b.statuses()[0] as { submissionId: string }).submissionId).toBe((a.statuses()[0] as { submissionId: string }).submissionId);
+    expect((b.statuses()[0] as { submissionId: string }).submissionId).toBe(
+      (a.statuses()[0] as { submissionId: string }).submissionId,
+    );
   });
 
   test("the owner's outcome reaches the mirror", async () => {
@@ -968,23 +1225,45 @@ describe("two tabs", () => {
 
 beforeEach(() => {});
 
-
-for(const operation of ["cancel", "failed admission"] as const) test(`${operation} completing after disposal cannot publish old answer payloads`,async()=>{
- const storage=createMemoryAnswerStorage(); const h=await harness({storage});
- let release!:()=>void; const gate=new Promise<void>(yes=>release=yes); let pending:Promise<unknown>;
- if(operation === "cancel") {
-  await h.submit(); expect(h.delivery()?.payload,"queued protected payload is nonempty").toEqual(PAYLOADS.ask_user);
-  const remove=storage.remove; storage.remove=async(id)=>{await gate;await remove(id);};
-  pending=h.queue.cancel("req-1");
- } else {
-  storage.put=async()=>{await gate;throw new Error("device write refused");};
-  pending=h.submit(); await flush(); expect(h.delivery()?.payload,"pending protected payload is nonempty").toEqual(PAYLOADS.ask_user);
- }
- h.queue.dispose(); h.root.stores.chat.setState(h.root.stores.chat.getInitialState(),true);
- release(); await pending;
-  expect(h.root.stores.chat.getState().deliveries,"disposed continuation cannot repopulate protected answers").toEqual({});
-  h.root.dispose();
-});
+for (const operation of ["cancel", "failed admission"] as const)
+  test(`${operation} completing after disposal cannot publish old answer payloads`, async () => {
+    const storage = createMemoryAnswerStorage();
+    const h = await harness({ storage });
+    let release!: () => void;
+    const gate = new Promise<void>((yes) => (release = yes));
+    let pending: Promise<unknown>;
+    if (operation === "cancel") {
+      await h.submit();
+      expect(h.delivery()?.payload, "queued protected payload is nonempty").toEqual(
+        PAYLOADS.ask_user,
+      );
+      const remove = storage.remove;
+      storage.remove = async (id) => {
+        await gate;
+        await remove(id);
+      };
+      pending = h.queue.cancel("req-1");
+    } else {
+      storage.put = async () => {
+        await gate;
+        throw new Error("device write refused");
+      };
+      pending = h.submit();
+      await flush();
+      expect(h.delivery()?.payload, "pending protected payload is nonempty").toEqual(
+        PAYLOADS.ask_user,
+      );
+    }
+    h.queue.dispose();
+    h.root.stores.chat.setState(h.root.stores.chat.getInitialState(), true);
+    release();
+    await pending;
+    expect(
+      h.root.stores.chat.getState().deliveries,
+      "disposed continuation cannot repopulate protected answers",
+    ).toEqual({});
+    h.root.dispose();
+  });
 
 describe("durable sent-flag and turnId persistence before transport.send (#5144)", () => {
   test("awaits storage.put(sent: true) before transmitting on online submit", async () => {
@@ -996,7 +1275,9 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     storage.put = async (item) => {
       putCount++;
       if (item.sent) {
-        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseSentPut = resolve;
+        });
       }
       await originalPut(item);
     };
@@ -1013,7 +1294,10 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
 
     releaseSentPut();
     expect(await submitting).toBe("admitted");
-    expect(([...storage.records.values()][0] as QueuedAnswer).sent, "SENT_COMMITTED_IN_STORAGE").toBe(true);
+    expect(
+      ([...storage.records.values()][0] as QueuedAnswer).sent,
+      "SENT_COMMITTED_IN_STORAGE",
+    ).toBe(true);
     expect(h.answers(), "SENT_ONCE_AFTER_STORAGE_COMMITS").toHaveLength(1);
     expect(h.delivery()?.state).toBe("awaiting");
     h.queue.dispose();
@@ -1029,7 +1313,9 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     storage.put = async (item) => {
       if (item.sent || item.turnId) {
         updatePutStarted = true;
-        await new Promise<void>((resolve) => { releaseUpdatePut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseUpdatePut = resolve;
+        });
       }
       await originalPut(item);
     };
@@ -1039,7 +1325,13 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     expect(h.answers()).toEqual([]);
     const id = (h.statuses()[0] as { submissionId: string }).submissionId;
 
-    h.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    h.receipt({
+      requestId: "req-1",
+      submissionId: id,
+      state: "pending",
+      turnId: "turn-1",
+      sessionId: "s1",
+    });
     await flush();
 
     expect(updatePutStarted, "TURN_ID_SENT_PUT_STARTED").toBe(true);
@@ -1049,7 +1341,11 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     await flush();
     expect(h.answers(), "SENT_AFTER_TURN_ID_AND_SENT_PUT").toHaveLength(1);
     expect(h.answers()[0]).toMatchObject({ submissionId: id, turnId: "turn-1" });
-    expect([...storage.records.values()][0]).toMatchObject({ submissionId: id, turnId: "turn-1", sent: true });
+    expect([...storage.records.values()][0]).toMatchObject({
+      submissionId: id,
+      turnId: "turn-1",
+      sent: true,
+    });
     h.queue.dispose();
     h.root.dispose();
   });
@@ -1079,7 +1375,9 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
       const originalPut = storage.put.bind(storage);
       storage.put = async (item) => {
         if (item.sent) {
-          await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+          await new Promise<void>((resolve) => {
+            releaseSentPut = resolve;
+          });
         }
         await originalPut(item);
       };
@@ -1103,7 +1401,10 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
       if (interruption === "cancel" || interruption === "logout") {
         expect(storage.records.size, `STORAGE_CLEAN_AFTER_${interruption.toUpperCase()}`).toBe(0);
       } else {
-        expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_RESTORED_SENT_FALSE_AFTER_DISPOSE").toBe(false);
+        expect(
+          (storage.records.get(id) as QueuedAnswer | undefined)?.sent,
+          "STORAGE_RESTORED_SENT_FALSE_AFTER_DISPOSE",
+        ).toBe(false);
       }
       h.queue.dispose();
       h.root.dispose();
@@ -1117,7 +1418,9 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     const originalPut = storage.put.bind(storage);
     storage.put = async (item) => {
       if (item.requestId === "req-2" && !item.sent) {
-        await new Promise<void>((resolve) => { releaseLockHolder = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseLockHolder = resolve;
+        });
       }
       await originalPut(item);
     };
@@ -1130,7 +1433,13 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     await flush();
 
     // Pending receipt for req-1 queues send(req-1) behind exclusive().
-    h.receipt({ requestId: "req-1", submissionId: id1, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    h.receipt({
+      requestId: "req-1",
+      submissionId: id1,
+      state: "pending",
+      turnId: "turn-1",
+      sessionId: "s1",
+    });
     // Before exclusive() opens, req-1 settles as accepted and deletes itself from storage.
     h.receipt({ requestId: "req-1", submissionId: id1, state: "accepted" });
     expect(storage.records.has(id1)).toBe(false);
@@ -1140,7 +1449,10 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     await flush();
 
     expect(storage.records.has(id1), "SETTLED_RECORD_NOT_RESURRECTED_FROM_LOCK_QUEUE").toBe(false);
-    expect(h.answers().filter((m) => "requestId" in m && m.requestId === "req-1"), "SETTLED_ANSWER_NOT_SENT").toEqual([]);
+    expect(
+      h.answers().filter((m) => "requestId" in m && m.requestId === "req-1"),
+      "SETTLED_ANSWER_NOT_SENT",
+    ).toEqual([]);
     h.queue.dispose();
     h.root.dispose();
   });
@@ -1152,7 +1464,9 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     const originalPut = storage.put.bind(storage);
     storage.put = async (item) => {
       if (item.sent) {
-        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseSentPut = resolve;
+        });
       }
       await originalPut(item);
     };
@@ -1170,7 +1484,9 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     await submitting;
     await flush();
 
-    expect(storage.records.has(id), "SETTLED_RECORD_NOT_RESURRECTED_AFTER_INFLIGHT_PUT").toBe(false);
+    expect(storage.records.has(id), "SETTLED_RECORD_NOT_RESURRECTED_AFTER_INFLIGHT_PUT").toBe(
+      false,
+    );
     expect(h.answers(), "CLOSED_ANSWER_NOT_SENT").toEqual([]);
     h.queue.dispose();
     h.root.dispose();
@@ -1183,7 +1499,9 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     const originalPut = storage.put.bind(storage);
     storage.put = async (item) => {
       if (item.requestId === "req-2" && !item.sent) {
-        await new Promise<void>((resolve) => { releaseLockHolder = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseLockHolder = resolve;
+        });
       }
       await originalPut(item);
     };
@@ -1196,7 +1514,13 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     await flush();
 
     // Pending receipt for req-1 queues send(req-1) behind exclusive().
-    h.receipt({ requestId: "req-1", submissionId: id1, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    h.receipt({
+      requestId: "req-1",
+      submissionId: id1,
+      state: "pending",
+      turnId: "turn-1",
+      sessionId: "s1",
+    });
     // Socket drops before send(req-1) acquires exclusive().
     h.disconnect();
 
@@ -1204,8 +1528,14 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     await submit2;
     await flush();
 
-    expect((storage.records.get(id1) as QueuedAnswer | undefined)?.sent, "UNSENT_ANSWER_STAYS_SENT_FALSE_IN_STORAGE").toBe(false);
-    expect(h.answers().filter((m) => "requestId" in m && m.requestId === "req-1"), "DISCONNECTED_ANSWER_NOT_SENT").toEqual([]);
+    expect(
+      (storage.records.get(id1) as QueuedAnswer | undefined)?.sent,
+      "UNSENT_ANSWER_STAYS_SENT_FALSE_IN_STORAGE",
+    ).toBe(false);
+    expect(
+      h.answers().filter((m) => "requestId" in m && m.requestId === "req-1"),
+      "DISCONNECTED_ANSWER_NOT_SENT",
+    ).toEqual([]);
     expect(h.delivery("req-1")?.state).toBe("queued");
     h.queue.dispose();
     h.root.dispose();
@@ -1222,10 +1552,14 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
       putCalls++;
       if (putCalls === 2) {
         // sent: true write
-        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseSentPut = resolve;
+        });
       } else if (putCalls === 3) {
         // rollback put(item) restoring sent: false after disconnect
-        await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseRollbackPut = resolve;
+        });
       }
       await originalPut(item);
     };
@@ -1249,7 +1583,10 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
 
     // send() must have aborted rather than transmitting with sent: false on disk!
     expect(h.answers(), "ABORTED_SEND_DOES_NOT_TRANSMIT_WITH_SENT_FALSE").toEqual([]);
-    expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_REMAINS_SENT_FALSE_UNTIL_REPLAY").toBe(false);
+    expect(
+      (storage.records.get(id) as QueuedAnswer | undefined)?.sent,
+      "STORAGE_REMAINS_SENT_FALSE_UNTIL_REPLAY",
+    ).toBe(false);
     expect(h.statuses(), "RECONNECT_USES_STATUS_FIRST_REPLAY").toHaveLength(1);
     h.queue.dispose();
     h.root.dispose();
@@ -1268,9 +1605,13 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
         // Persist sent: true to storage before resolving put(updated), mirroring
         // IDB committing the write before the promise resolves or while rollback runs.
         await originalPut(item);
-        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseSentPut = resolve;
+        });
       } else if (putCalls === 3) {
-        await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseRollbackPut = resolve;
+        });
         await originalPut(item);
       } else {
         await originalPut(item);
@@ -1291,7 +1632,13 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     // Reconnect and receive a pending receipt while rollback put() is STILL in flight:
     // receipt() clears the watchdog and calls send(), which sees entry.sending === true.
     h.connect();
-    h.receipt({ requestId: "req-1", submissionId: id, state: "pending", turnId: "turn-1", sessionId: "s1" });
+    h.receipt({
+      requestId: "req-1",
+      submissionId: id,
+      state: "pending",
+      turnId: "turn-1",
+      sessionId: "s1",
+    });
 
     releaseRollbackPut();
     await submitting;
@@ -1299,7 +1646,10 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
 
     // Deferred retry must persist sent: true, transmit the answer, and arm the watchdog.
     expect(h.answers(), "PENDING_RECEIPT_DURING_ROLLBACK_IS_NOT_STRANDED").toHaveLength(1);
-    expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "RETRIED_SEND_PERSISTS_SENT_TRUE").toBe(true);
+    expect(
+      (storage.records.get(id) as QueuedAnswer | undefined)?.sent,
+      "RETRIED_SEND_PERSISTS_SENT_TRUE",
+    ).toBe(true);
     expect(h.delivery()?.state).toBe("awaiting");
     // Watchdog must be armed so another 5 s without receipt probes again.
     const statusesBefore = h.statuses().length;
@@ -1316,7 +1666,9 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     const originalPut = storage.put.bind(storage);
     storage.put = async (item) => {
       if (item.sent) {
-        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseSentPut = resolve;
+        });
       }
       await originalPut(item);
     };
@@ -1337,7 +1689,10 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     // Neither transmitted nor deleted: storage must have rolled back sent: false so
     // reload/takeover restores queued (with Cancel sending), not awaiting.
     expect(h.answers(), "CANCELLED_ANSWER_NOT_SENT").toEqual([]);
-    expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_ROLLED_BACK_TO_SENT_FALSE_ON_CANCEL").toBe(false);
+    expect(
+      (storage.records.get(id) as QueuedAnswer | undefined)?.sent,
+      "STORAGE_ROLLED_BACK_TO_SENT_FALSE_ON_CANCEL",
+    ).toBe(false);
     expect(h.delivery()?.state).toBe("queued");
 
     // Simulate reload from storage: must restore queued, not awaiting.
@@ -1357,7 +1712,9 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     const originalPut = storage.put.bind(storage);
     storage.put = async (item) => {
       if (item.sent) {
-        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseSentPut = resolve;
+        });
       }
       await originalPut(item);
     };
@@ -1393,9 +1750,13 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
         // Persist sent: true to storage before resolving put(updated), mirroring
         // IDB committing the write before the promise resolves or while rollback runs.
         await originalPut(item);
-        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseSentPut = resolve;
+        });
       } else if (putCalls === 3) {
-        await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseRollbackPut = resolve;
+        });
         await originalPut(item);
       } else {
         await originalPut(item);
@@ -1439,9 +1800,13 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
         // Persist sent: true to storage before resolving put(updated), mirroring
         // IDB committing the write before the promise resolves or while rollback runs.
         await originalPut(item);
-        await new Promise<void>((resolve) => { releaseSentPut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseSentPut = resolve;
+        });
       } else if (putCalls === 3) {
-        await new Promise<void>((resolve) => { releaseRollbackPut = resolve; });
+        await new Promise<void>((resolve) => {
+          releaseRollbackPut = resolve;
+        });
         await originalPut(item);
       } else {
         await originalPut(item);
@@ -1470,7 +1835,10 @@ describe("durable sent-flag and turnId persistence before transport.send (#5144)
     await flush();
 
     expect(h1.answers(), "DISPOSED_TAB_DID_NOT_SEND").toEqual([]);
-    expect((storage.records.get(id) as QueuedAnswer | undefined)?.sent, "STORAGE_ROLLED_BACK_BEFORE_TAKEOVER").toBe(false);
+    expect(
+      (storage.records.get(id) as QueuedAnswer | undefined)?.sent,
+      "STORAGE_ROLLED_BACK_BEFORE_TAKEOVER",
+    ).toBe(false);
     expect(h2.queue.held()[0]?.sent, "TAKEOVER_ADOPTS_SENT_FALSE").toBe(false);
     expect(h2.delivery()?.state, "TAKEOVER_SEES_QUEUED_NOT_AWAITING").toBe("queued");
     expect(h2.statuses(), "TAKEOVER_ASKS_STATUS_FIRST").toHaveLength(1);

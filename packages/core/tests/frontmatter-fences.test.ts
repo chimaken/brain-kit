@@ -7,7 +7,12 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { editFrontmatter, frontmatterBounds, readScalar, type ScalarToken } from "../src/lib/frontmatter-edit";
+import {
+  editFrontmatter,
+  frontmatterBounds,
+  readScalar,
+  type ScalarToken,
+} from "../src/lib/frontmatter-edit";
 import { splitFrontmatterBlock } from "../src/lib/generated-regions";
 import { rewriteTags } from "../src/lib/tags-apply";
 
@@ -16,10 +21,20 @@ const BOM = "\uFEFF";
 describe("splitFrontmatterBlock", () => {
   test.each([
     ["LF", "---\ntitle: a\n---\nbody\n", "---\ntitle: a\n---", "\nbody\n"],
-    ["a byte order mark", `${BOM}---\ntitle: a\n---\nbody\n`, `${BOM}---\ntitle: a\n---`, "\nbody\n"],
+    [
+      "a byte order mark",
+      `${BOM}---\ntitle: a\n---\nbody\n`,
+      `${BOM}---\ntitle: a\n---`,
+      "\nbody\n",
+    ],
     ["CRLF", "---\r\ntitle: a\r\n---\r\nbody\r\n", "---\r\ntitle: a\r\n---", "\r\nbody\r\n"],
     ["a closing fence at the end of the file", "---\ntitle: a\n---", "---\ntitle: a\n---", ""],
-    ["a rule right after the closing fence", "---\ntitle: a\n---\n---\nbody\n", "---\ntitle: a\n---", "\n---\nbody\n"],
+    [
+      "a rule right after the closing fence",
+      "---\ntitle: a\n---\n---\nbody\n",
+      "---\ntitle: a\n---",
+      "\n---\nbody\n",
+    ],
     ["a leading blank line", "\n---\ntitle: a\n---\n", "", "\n---\ntitle: a\n---\n"],
     ["a four-dash first line", "----\ntitle: a\n", "", "----\ntitle: a\n"],
   ])("%s", (_, raw, frontmatter, body) => {
@@ -48,32 +63,63 @@ describe("frontmatterBounds, shared by the key editor and brain tags --apply", (
   });
 
   test("no block, or one never closed, has no bounds", () => {
-    for (const text of ["\n---\ntitle: a\n---\n", "----\ntitle: a\n----\n", "---\ntitle: a\n", "---\ntitle: a\n...\n"]) {
+    for (const text of [
+      "\n---\ntitle: a\n---\n",
+      "----\ntitle: a\n----\n",
+      "---\ntitle: a\n",
+      "---\ntitle: a\n...\n",
+    ]) {
       expect(frontmatterBounds(text)).toBeNull();
     }
   });
 
   test("the key editor keeps a byte order mark and an end-of-file fence", () => {
-    expect(editFrontmatter(`${BOM}---\ntitle: a\n---\nbody\n`, { title: "b" })).toBe(`${BOM}---\ntitle: b\n---\nbody\n`);
+    expect(editFrontmatter(`${BOM}---\ntitle: a\n---\nbody\n`, { title: "b" })).toBe(
+      `${BOM}---\ntitle: b\n---\nbody\n`,
+    );
     expect(editFrontmatter("---\ntitle: a\n---", { title: "b" })).toBe("---\ntitle: b\n---");
   });
 
   test("brain tags --apply rewrites the tags after a byte order mark and before a rule", () => {
     expect(rewriteTags(`${BOM}---\ntitle: T\ntags: [old]\n---\nbody\n`, () => ["new"])).toEqual({
-      text: `${BOM}---\ntitle: T\ntags: [new]\n---\nbody\n`, from: ["old"], to: ["new"],
+      text: `${BOM}---\ntitle: T\ntags: [new]\n---\nbody\n`,
+      from: ["old"],
+      to: ["new"],
     });
     expect(rewriteTags("---\ntitle: T\ntags:\n  - old\n---\n---\nbody\n", () => ["new"])).toEqual({
-      text: "---\ntitle: T\ntags:\n  - new\n---\n---\nbody\n", from: ["old"], to: ["new"],
+      text: "---\ntitle: T\ntags:\n  - new\n---\n---\nbody\n",
+      from: ["old"],
+      to: ["new"],
     });
   });
 });
 
 describe("readScalar, the one scalar reader both editors use", () => {
   test.each<[string, string, string, ScalarToken]>([
-    ["a plain scalar up to a comment", "abc  # note", "", { start: 0, end: 3, quote: null, value: "abc" }],
-    ["a plain scalar up to a stop", "abc, def", ",]", { start: 0, end: 3, quote: null, value: "abc" }],
-    ["a double-quoted scalar with escapes", '"a\\"b\\n"', "", { start: 0, end: 8, quote: '"', value: 'a"b\n' }],
-    ["a single-quoted scalar with a doubled quote", "'it''s'", "", { start: 0, end: 7, quote: "'", value: "it's" }],
+    [
+      "a plain scalar up to a comment",
+      "abc  # note",
+      "",
+      { start: 0, end: 3, quote: null, value: "abc" },
+    ],
+    [
+      "a plain scalar up to a stop",
+      "abc, def",
+      ",]",
+      { start: 0, end: 3, quote: null, value: "abc" },
+    ],
+    [
+      "a double-quoted scalar with escapes",
+      '"a\\"b\\n"',
+      "",
+      { start: 0, end: 8, quote: '"', value: 'a"b\n' },
+    ],
+    [
+      "a single-quoted scalar with a doubled quote",
+      "'it''s'",
+      "",
+      { start: 0, end: 7, quote: "'", value: "it's" },
+    ],
   ])("%s", (_, text, stops, token) => {
     expect(readScalar(text, 0, stops)).toEqual(token);
   });

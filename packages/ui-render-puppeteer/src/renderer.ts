@@ -23,7 +23,11 @@ import puppeteer, { type Browser, type HTTPRequest, type Page } from "puppeteer-
 import { existsSync } from "node:fs";
 
 import type { ExportLinkPolicy } from "@schlessera/brain-render-template";
-import { applyExportLinkPolicy, normalizeAllowHosts, protectExportLinkDestinations } from "@schlessera/brain-render-template/internal";
+import {
+  applyExportLinkPolicy,
+  normalizeAllowHosts,
+  protectExportLinkDestinations,
+} from "@schlessera/brain-render-template/internal";
 
 import { resolveEnv } from "./config/env.js";
 import { Semaphore } from "./semaphore.js";
@@ -52,7 +56,7 @@ function resolveChromePath(explicit?: string): string {
     if (p && existsSync(p)) return p;
   }
   throw new Error(
-    "No Chrome/Chromium executable found. Set PUPPETEER_EXECUTABLE_PATH or install google-chrome-stable."
+    "No Chrome/Chromium executable found. Set PUPPETEER_EXECUTABLE_PATH or install google-chrome-stable.",
   );
 }
 
@@ -157,7 +161,11 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
   const queueTimeoutMs = options.queueTimeoutMs ?? 30_000;
   const browserTimeoutMs = options.browserTimeoutMs ?? 60_000;
   const renderTimeoutMs = options.renderTimeoutMs ?? 30_000;
-  for (const [name, value] of Object.entries({ queueTimeoutMs, browserTimeoutMs, renderTimeoutMs })) {
+  for (const [name, value] of Object.entries({
+    queueTimeoutMs,
+    browserTimeoutMs,
+    renderTimeoutMs,
+  })) {
     if (!Number.isInteger(value) || value <= 0 || value > 2_147_483_647) {
       throw new Error(`${name} must be a positive integer within the timer range`);
     }
@@ -206,7 +214,7 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
     launch.closing ??= withinBudget(
       Promise.resolve().then(() => launch.browser!.close()),
       2_000,
-      "Browser cleanup exceeded 2000ms budget"
+      "Browser cleanup exceeded 2000ms budget",
     ).catch(() => {});
     return launch.closing;
   }
@@ -220,9 +228,10 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
 
   function getBrowserLaunch(): BrowserLaunch {
     if (currentLaunch) return currentLaunch;
-    const executablePath = options.launch && options.executablePath
-      ? options.executablePath
-      : resolveChromePath(options.executablePath);
+    const executablePath =
+      options.launch && options.executablePath
+        ? options.executablePath
+        : resolveChromePath(options.executablePath);
     const launchArgs: LaunchArgs = {
       executablePath,
       headless: true,
@@ -232,9 +241,7 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
         // never sees prerender, preconnect, iframes, popups, or WebSocket
         // handshakes. It is ALWAYS installed; an allowHosts entry becomes a
         // narrow EXCLUDE rather than switching the whole rule off.
-        `--host-resolver-rules=MAP * ~NOTFOUND${allowHosts
-          .map((h) => `, EXCLUDE ${h}`)
-          .join("")}`,
+        `--host-resolver-rules=MAP * ~NOTFOUND${allowHosts.map((h) => `, EXCLUDE ${h}`).join("")}`,
         // A popup is a new target with its own (uninstrumented) session.
         "--block-new-web-contents",
         "--disable-dev-shm-usage",
@@ -243,24 +250,30 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
     };
     const launch: BrowserLaunch = {
       promise: Promise.resolve().then(() =>
-        (options.launch ?? ((a: LaunchArgs) => puppeteer.launch({ ...a, timeout: browserTimeoutMs })))(launchArgs)
+        (
+          options.launch ??
+          ((a: LaunchArgs) => puppeteer.launch({ ...a, timeout: browserTimeoutMs }))
+        )(launchArgs),
       ),
       browser: null,
       users: 0,
       retired: false,
     };
     currentLaunch = launch;
-    launch.promise = launch.promise.then((browser) => {
-      launch.browser = browser;
-      browser.once("disconnected", () => {
+    launch.promise = launch.promise.then(
+      (browser) => {
+        launch.browser = browser;
+        browser.once("disconnected", () => {
+          if (currentLaunch === launch) currentLaunch = null;
+        });
+        if (launch.retired) void closeBrowser(launch);
+        return browser;
+      },
+      (error) => {
         if (currentLaunch === launch) currentLaunch = null;
-      });
-      if (launch.retired) void closeBrowser(launch);
-      return browser;
-    }, (error) => {
-      if (currentLaunch === launch) currentLaunch = null;
-      throw error;
-    });
+        throw error;
+      },
+    );
     return launch;
   }
 
@@ -299,7 +312,7 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
 
   async function withPage<T>(
     opts: RenderOptions,
-    produce: (page: Page, checkActive: () => void) => Promise<T>
+    produce: (page: Page, checkActive: () => void) => Promise<T>,
   ): Promise<T> {
     if (closed) throw new Error("Renderer has been shut down");
     const release = await semaphore.acquire(queueTimeoutMs);
@@ -323,31 +336,39 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
       const browser = await withinBudget(
         launch.promise,
         browserTimeoutMs,
-        `Browser acquisition exceeded ${browserTimeoutMs}ms budget`
+        `Browser acquisition exceeded ${browserTimeoutMs}ms budget`,
       );
       // Browser acquisition has finished: page creation gets the full render
       // allowance. Every continuation checks cancellation before using a page.
-      return await withinBudget((async () => {
-        const opened = await browser.newPage();
-        if (settled) {
-          void opened.close().catch(() => {});
+      return await withinBudget(
+        (async () => {
+          const opened = await browser.newPage();
+          if (settled) {
+            void opened.close().catch(() => {});
+            checkActive();
+          }
+          page = opened;
+          await opened.setJavaScriptEnabled(opts.linkPolicy ? false : allowScripts);
           checkActive();
-        }
-        page = opened;
-        await opened.setJavaScriptEnabled(opts.linkPolicy ? false : allowScripts);
-        checkActive();
-        await opened.setRequestInterception(true);
-        checkActive();
-        opened.on("request", onRequest);
-        opened.setDefaultTimeout(renderTimeoutMs);
-        await opened.setViewport({
-          width: clampWidth(opts.width), height: 1024, deviceScaleFactor: DEVICE_SCALE_FACTOR,
-        });
-        checkActive();
-        await opened.setContent(opts.linkPolicy ? applyExportLinkPolicy(opts.html) : opts.html, { waitUntil: "load" });
-        checkActive();
-        return produce(opened, checkActive);
-      })(), renderTimeoutMs, `Render exceeded ${renderTimeoutMs}ms budget`);
+          await opened.setRequestInterception(true);
+          checkActive();
+          opened.on("request", onRequest);
+          opened.setDefaultTimeout(renderTimeoutMs);
+          await opened.setViewport({
+            width: clampWidth(opts.width),
+            height: 1024,
+            deviceScaleFactor: DEVICE_SCALE_FACTOR,
+          });
+          checkActive();
+          await opened.setContent(opts.linkPolicy ? applyExportLinkPolicy(opts.html) : opts.html, {
+            waitUntil: "load",
+          });
+          checkActive();
+          return produce(opened, checkActive);
+        })(),
+        renderTimeoutMs,
+        `Render exceeded ${renderTimeoutMs}ms budget`,
+      );
     } finally {
       settled = true;
       // Page teardown is detached: a wedged close cannot retain capacity.
@@ -370,7 +391,13 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
   return {
     renderPng(opts: RenderOptions): Promise<Buffer> {
       return withPage(opts, async (page, checkActive) => {
-        if (opts.linkPolicy) { await page.evaluate(protectExportLinkDestinations, MAX_CAPTURE_HEIGHT / DEVICE_SCALE_FACTOR); checkActive(); }
+        if (opts.linkPolicy) {
+          await page.evaluate(
+            protectExportLinkDestinations,
+            MAX_CAPTURE_HEIGHT / DEVICE_SCALE_FACTOR,
+          );
+          checkActive();
+        }
         const bodyHandle = await page.$("body");
         checkActive();
         const box = bodyHandle ? await bodyHandle.boundingBox() : null;
@@ -390,20 +417,40 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
                 width: Math.min(maxW, Math.ceil(box.width)),
                 height: Math.min(maxH, Math.ceil(box.height)),
               }
-            : await page.evaluate((widthCap, heightCap) => ({
-                x: 0,
-                y: 0,
-                width: Math.min(widthCap, Math.max(1, Math.ceil(Math.max(
-                  document.documentElement?.scrollWidth ?? 0,
-                  document.body?.scrollWidth ?? 0,
-                  window.innerWidth,
-                )))),
-                height: Math.min(heightCap, Math.max(1, Math.ceil(Math.max(
-                  document.documentElement?.scrollHeight ?? 0,
-                  document.body?.scrollHeight ?? 0,
-                  window.innerHeight,
-                )))),
-              }), maxW, maxH);
+            : await page.evaluate(
+                (widthCap, heightCap) => ({
+                  x: 0,
+                  y: 0,
+                  width: Math.min(
+                    widthCap,
+                    Math.max(
+                      1,
+                      Math.ceil(
+                        Math.max(
+                          document.documentElement?.scrollWidth ?? 0,
+                          document.body?.scrollWidth ?? 0,
+                          window.innerWidth,
+                        ),
+                      ),
+                    ),
+                  ),
+                  height: Math.min(
+                    heightCap,
+                    Math.max(
+                      1,
+                      Math.ceil(
+                        Math.max(
+                          document.documentElement?.scrollHeight ?? 0,
+                          document.body?.scrollHeight ?? 0,
+                          window.innerHeight,
+                        ),
+                      ),
+                    ),
+                  ),
+                }),
+                maxW,
+                maxH,
+              );
         checkActive();
         const shot = await page.screenshot({
           type: "png",
@@ -419,8 +466,10 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
     renderPdf(opts: RenderOptions): Promise<Buffer> {
       return withPage(opts, async (page, checkActive) => {
         if (opts.linkPolicy) {
-          await page.emulateMediaType("print"); checkActive();
-          await page.evaluate(protectExportLinkDestinations); checkActive();
+          await page.emulateMediaType("print");
+          checkActive();
+          await page.evaluate(protectExportLinkDestinations);
+          checkActive();
         }
         // The document's @page rule owns size and margins: the shell's is A4
         // with no side margins, so its opener bleeds to the page edge, and a
@@ -436,7 +485,10 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
         });
         checkActive();
         const result = Buffer.from(pdf);
-        if (opts.linkPolicy) { await assertPdfLinkDestinations(result, checkActive); checkActive(); }
+        if (opts.linkPolicy) {
+          await assertPdfLinkDestinations(result, checkActive);
+          checkActive();
+        }
         return result;
       });
     },
@@ -449,7 +501,10 @@ export function createRenderer(options: RendererOptions = {}): Renderer {
         idleTimer = null;
         // Active renders drain within browserTimeoutMs + renderTimeoutMs.
         // Queued callers are rejected immediately and can never launch.
-        if (inFlight > 0) await new Promise<void>((resolve) => { drained = resolve; });
+        if (inFlight > 0)
+          await new Promise<void>((resolve) => {
+            drained = resolve;
+          });
         if (currentLaunch) await retireBrowser(currentLaunch);
       })();
       return shutdownPromise;

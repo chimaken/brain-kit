@@ -27,7 +27,14 @@ import {
   loadVecSupport,
   openDatabase,
 } from "@schlessera/brain/internal";
-import { listIndexDocuments, pageIndexDocuments, readLinkWalk, type DocumentPage, type QueryCode, type QueryResult } from "@schlessera/brain/queries";
+import {
+  listIndexDocuments,
+  pageIndexDocuments,
+  readLinkWalk,
+  type DocumentPage,
+  type QueryCode,
+  type QueryResult,
+} from "@schlessera/brain/queries";
 import { type EmbeddingProvider } from "@schlessera/brain";
 import {
   estimateTokens,
@@ -232,7 +239,11 @@ export function createBrainAccess(brainPath: string): BrainAccess {
         // The brain's reranker as `brain search` selects it (config,
         // BRAIN_RERANK_MODE, key availability); a caller's explicit mode wins.
         const setup = rerankSetup(c.config?.reranker, opts.rerank);
-        const response = await hybridSearch(db, { ...opts, rerank: setup.rerank }, { embeddings, taxonomy: c.taxonomy, ...setup.deps });
+        const response = await hybridSearch(
+          db,
+          { ...opts, rerank: setup.rerank },
+          { embeddings, taxonomy: c.taxonomy, ...setup.deps },
+        );
         if (setup.warning) response.warnings.unshift(setup.warning);
         return response;
       } finally {
@@ -300,7 +311,7 @@ export function createBrainAccess(brainPath: string): BrainAccess {
       if (!result.ok && result.error.code === "invalid_input") {
         throw new Error(
           "Invalid brain_list input: path_prefix must be a root-relative folder or file (no .., leading slash or backslash), " +
-            "limit a whole number, and a cursor only continues the listing that returned it; restart without cursor."
+            "limit a whole number, and a cursor only continues the listing that returned it; restart without cursor.",
         );
       }
       return queryValue(result);
@@ -365,7 +376,11 @@ export function createBrainAccess(brainPath: string): BrainAccess {
       const updated = new Date().toISOString().split("T")[0];
       updates.updated = updated;
       // Only these keys change; the rest of the frontmatter keeps its bytes (#449).
-      writeFileSync(fullPath, updateDocument(raw, updates, input.appendContent || undefined), "utf-8");
+      writeFileSync(
+        fullPath,
+        updateDocument(raw, updates, input.appendContent || undefined),
+        "utf-8",
+      );
 
       const db = openDatabase(c.dbPath);
       try {

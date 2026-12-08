@@ -10,7 +10,13 @@ import { DEFAULT_CONFIRM_BASH_PATTERNS } from "@schlessera/brain-ui-sdk/server";
 
 import { createBrainAccess } from "../src/brain-access";
 import { approvalReason, createPermissionGate } from "../src/permission-gate";
-import { createBrainTools, DEFAULT_PI_ALLOWED_TOOLS, TOOL_RISK, toolLockFromKeyed, type BrainToolDeps } from "../src/tools";
+import {
+  createBrainTools,
+  DEFAULT_PI_ALLOWED_TOOLS,
+  TOOL_RISK,
+  toolLockFromKeyed,
+  type BrainToolDeps,
+} from "../src/tools";
 import { createTurnContext } from "../src/turn-context";
 import { makeEmptyBrain, makeIndexedBrain, resultText, type TempBrain } from "./helpers";
 import { makeMockBridge } from "./mock-bridge";
@@ -85,31 +91,86 @@ describe("tool_call permission gate", () => {
     // A block is the gate's own denial before the call runs: it refuses the
     // id, and for the id's only admission, never let through, the collector
     // discharges the call on it (#3812).
-    const refused: [string, boolean | undefined][] = [], admitted: string[] = [];
+    const refused: [string, boolean | undefined][] = [],
+      admitted: string[] = [];
     const turn = createTurnContext();
     const mock = makeMockBridge({ decision: { behavior: "deny", message: "Penelope declines" } });
-    turn.bridge = { ...mock.bridge, inputSafety: { ready: async () => {}, begin: async () => {}, result: async () => {},
-      admitting: (id: string, tool?: string) => { admitted.push(`${tool}:${id}`); }, refused: async (id: string, denied?: boolean) => { refused.push([id, denied]); } } };
+    turn.bridge = {
+      ...mock.bridge,
+      inputSafety: {
+        ready: async () => {},
+        begin: async () => {},
+        result: async () => {},
+        admitting: (id: string, tool?: string) => {
+          admitted.push(`${tool}:${id}`);
+        },
+        refused: async (id: string, denied?: boolean) => {
+          refused.push([id, denied]);
+        },
+      },
+    };
     const handler = gateHandler({ turn, allowedTools: ALLOWED, confirmPatterns: CONFIRM });
-    expect(await handler({ toolName: "write_file", toolCallId: "allowed", input: { path: "a.md", content: "x" } })).toBeUndefined();
-    expect(await handler({ toolName: "brain_archive", toolCallId: "declined", input: { path: "notes/suitors.md" } })).toMatchObject({ block: true });
+    expect(
+      await handler({
+        toolName: "write_file",
+        toolCallId: "allowed",
+        input: { path: "a.md", content: "x" },
+      }),
+    ).toBeUndefined();
+    expect(
+      await handler({
+        toolName: "brain_archive",
+        toolCallId: "declined",
+        input: { path: "notes/suitors.md" },
+      }),
+    ).toMatchObject({ block: true });
     expect(refused, "PI_GATE_BLOCK_REFUSES_THE_CALL").toEqual([["declined", true]]);
-    expect(admitted, "PI_GATE_EVERY_TOOL_CALL_IS_AN_ADMISSION").toEqual(["write_file:allowed", "brain_archive:declined"]);
+    expect(admitted, "PI_GATE_EVERY_TOOL_CALL_IS_AN_ADMISSION").toEqual([
+      "write_file:allowed",
+      "brain_archive:declined",
+    ]);
   });
 
   test("a call the gate lets through is checked by the collector first, and one the check refuses is blocked", async () => {
     // The collector's last check: a call whose id was refused, or whose
     // latest admission did not complete, must not run at all (#3812).
-    const refused: string[] = [], allowed: string[] = [];
+    const refused: string[] = [],
+      allowed: string[] = [];
     const turn = createTurnContext();
     const mock = makeMockBridge({ decision: { behavior: "allow" } });
-    turn.bridge = { ...mock.bridge, inputSafety: { ready: async () => {}, begin: async () => {}, result: async () => {},
-      refused: async (id: string, denied?: boolean) => { if (denied) refused.push(id); },
-      allowed: async (id: string) => { if (id === "unchecked") throw new Error("Safety operation was refused or not admitted; the call does not run"); allowed.push(id); } } };
+    turn.bridge = {
+      ...mock.bridge,
+      inputSafety: {
+        ready: async () => {},
+        begin: async () => {},
+        result: async () => {},
+        refused: async (id: string, denied?: boolean) => {
+          if (denied) refused.push(id);
+        },
+        allowed: async (id: string) => {
+          if (id === "unchecked")
+            throw new Error("Safety operation was refused or not admitted; the call does not run");
+          allowed.push(id);
+        },
+      },
+    };
     const handler = gateHandler({ turn, allowedTools: ALLOWED, confirmPatterns: CONFIRM });
-    expect(await handler({ toolName: "write_file", toolCallId: "checked", input: { path: "a.md", content: "x" } }), "PI_GATE_CHECKED_CALL_RUNS").toBeUndefined();
-    expect(await handler({ toolName: "write_file", toolCallId: "unchecked", input: { path: "b.md", content: "y" } }), "PI_GATE_REFUSED_CHECK_BLOCKS_THE_CALL")
-      .toMatchObject({ block: true, reason: expect.stringContaining("does not run") });
+    expect(
+      await handler({
+        toolName: "write_file",
+        toolCallId: "checked",
+        input: { path: "a.md", content: "x" },
+      }),
+      "PI_GATE_CHECKED_CALL_RUNS",
+    ).toBeUndefined();
+    expect(
+      await handler({
+        toolName: "write_file",
+        toolCallId: "unchecked",
+        input: { path: "b.md", content: "y" },
+      }),
+      "PI_GATE_REFUSED_CHECK_BLOCKS_THE_CALL",
+    ).toMatchObject({ block: true, reason: expect.stringContaining("does not run") });
     expect(allowed, "PI_GATE_ALLOW_IS_CHECKED").toEqual(["checked"]);
     expect(refused, "PI_GATE_BLOCKED_CALL_IS_REFUSED").toEqual(["unchecked"]);
   });
@@ -118,11 +179,27 @@ describe("tool_call permission gate", () => {
     // The final admission validates again after the last pending wait (#4767).
     const turn = createTurnContext();
     const { admissionSafety, inputSafety, log } = staleAfterTicket();
-    turn.bridge = { ...makeMockBridge({ decision: { behavior: "allow" } }).bridge, admissionSafety, inputSafety };
+    turn.bridge = {
+      ...makeMockBridge({ decision: { behavior: "allow" } }).bridge,
+      admissionSafety,
+      inputSafety,
+    };
     const handler = gateHandler({ turn, allowedTools: ALLOWED, confirmPatterns: CONFIRM });
-    const answer = await handler({ toolName: "write_file", toolCallId: "stale", input: { path: "a.md", content: "x" } });
-    expect(answer, "PI_GATE_STALE_AFTER_WAIT_BLOCKS").toMatchObject({ block: true, reason: expect.stringContaining("Safety or authority changed") });
-    expect(log, "PI_GATE_STALE_AFTER_WAIT_IS_REFUSED").toEqual(["prepare stale", "stale", "cancel", "refused stale true"]);
+    const answer = await handler({
+      toolName: "write_file",
+      toolCallId: "stale",
+      input: { path: "a.md", content: "x" },
+    });
+    expect(answer, "PI_GATE_STALE_AFTER_WAIT_BLOCKS").toMatchObject({
+      block: true,
+      reason: expect.stringContaining("Safety or authority changed"),
+    });
+    expect(log, "PI_GATE_STALE_AFTER_WAIT_IS_REFUSED").toEqual([
+      "prepare stale",
+      "stale",
+      "cancel",
+      "refused stale true",
+    ]);
   });
 
   test("default brain_read_base executes in-process without an approval card", async () => {
@@ -130,29 +207,70 @@ describe("tool_call permission gate", () => {
     try {
       const turn = createTurnContext();
       const mock = makeMockBridge({ decision: { behavior: "deny", message: "should not ask" } });
-      turn.bridge = { ...mock.bridge, readBrainBase: async () => ({ content: "Odysseus returns.\n", expectedBaseHash: "a".repeat(64) }) };
+      turn.bridge = {
+        ...mock.bridge,
+        readBrainBase: async () => ({
+          content: "Odysseus returns.\n",
+          expectedBaseHash: "a".repeat(64),
+        }),
+      };
       const handler = gateHandler({ turn, allowedTools: ALLOWED, confirmPatterns: CONFIRM });
       const input = { path: "notes/odysseus.md" };
-      expect(await handler({ toolName: "brain_read_base", toolCallId: "base", input })).toBeUndefined();
+      expect(
+        await handler({ toolName: "brain_read_base", toolCallId: "base", input }),
+      ).toBeUndefined();
       expect(mock.permissionCalls).toHaveLength(0);
-      const tools = createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) });
-      const result = await tools.find(tool => tool.name === "brain_read_base")!.execute("base", input, undefined, undefined, CTX);
-      expect(JSON.parse(resultText(result))).toMatchObject({ content: "Odysseus returns.\n", expectedBaseHash: "a".repeat(64) });
-    } finally { brain.cleanup(); }
+      const tools = createBrainTools({
+        brain: createBrainAccess(brain.root),
+        turn,
+        lock: toolLockFromKeyed(createKeyedLock()),
+      });
+      const result = await tools
+        .find((tool) => tool.name === "brain_read_base")!
+        .execute("base", input, undefined, undefined, CTX);
+      expect(JSON.parse(resultText(result))).toMatchObject({
+        content: "Odysseus returns.\n",
+        expectedBaseHash: "a".repeat(64),
+      });
+    } finally {
+      brain.cleanup();
+    }
   });
 
   test("explicit enforced allowlist still gates brain_read_base", async () => {
     for (const noGrantSurface of [false, true]) {
       const turn = createTurnContext();
-      const mock = makeMockBridge({ decision: { behavior: "deny", message: "operator excluded base reads" } });
+      const mock = makeMockBridge({
+        decision: { behavior: "deny", message: "operator excluded base reads" },
+      });
       turn.bridge = mock.bridge;
-      turn.bridge = { ...mock.bridge, readBrainBase: async () => ({ content: "Odysseus returns.", expectedBaseHash: "a".repeat(64) }) };
+      turn.bridge = {
+        ...mock.bridge,
+        readBrainBase: async () => ({
+          content: "Odysseus returns.",
+          expectedBaseHash: "a".repeat(64),
+        }),
+      };
       turn.enforceAllowedTools = true;
       turn.noGrantSurface = noGrantSurface;
-      const handler = gateHandler({ turn, allowedTools: new Set(["brain_read"]), confirmPatterns: CONFIRM });
-      expect(await handler({ toolName: "brain_read_base", toolCallId: "base", input: { path: "notes/odysseus.md" } })).toMatchObject({ block: true });
+      const handler = gateHandler({
+        turn,
+        allowedTools: new Set(["brain_read"]),
+        confirmPatterns: CONFIRM,
+      });
+      expect(
+        await handler({
+          toolName: "brain_read_base",
+          toolCallId: "base",
+          input: { path: "notes/odysseus.md" },
+        }),
+      ).toMatchObject({ block: true });
       expect(mock.permissionCalls).toHaveLength(noGrantSurface ? 0 : 1);
-      if (!noGrantSurface) expect(mock.permissionCalls[0]).toMatchObject({ toolName: "brain_read_base", outsideEnforcedAllowlist: true });
+      if (!noGrantSurface)
+        expect(mock.permissionCalls[0]).toMatchObject({
+          toolName: "brain_read_base",
+          outsideEnforcedAllowlist: true,
+        });
     }
   });
 
@@ -429,7 +547,7 @@ describe("tool_call permission gate", () => {
               return Promise.resolve({ content: [], details: {} });
             },
           },
-        } as never)
+        } as never),
       );
       await tools.bash!.execute("edit-lock", input as never, undefined, undefined, CTX);
       expect(keys).toEqual(["repo-git"]);
@@ -469,8 +587,7 @@ describe("tool_call permission gate", () => {
         toolUseId: "t5",
         toolName: "mcp_proxy_tool",
         input: { server: "x" },
-        description:
-          'Tool "mcp_proxy_tool" is not auto-allowed in this deployment.',
+        description: 'Tool "mcp_proxy_tool" is not auto-allowed in this deployment.',
         kind: "tool",
       },
     ]);
@@ -483,12 +600,22 @@ describe("curated tools execute without in-tool gating", () => {
     try {
       const turn = createTurnContext();
       const tools = toolMap(
-        createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) })
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
       );
       const mock = makeMockBridge({ decision: { behavior: "deny", message: "should not ask" } });
       turn.bridge = mock.bridge;
 
-      await tools.write_file.execute("t1", { path: "note.md", content: "captured" }, undefined, undefined, CTX);
+      await tools.write_file.execute(
+        "t1",
+        { path: "note.md", content: "captured" },
+        undefined,
+        undefined,
+        CTX,
+      );
       expect(mock.permissionCalls).toHaveLength(0);
       expect(readFileSync(join(brain.root, "note.md"), "utf-8")).toBe("captured");
     } finally {
@@ -501,12 +628,22 @@ describe("curated tools execute without in-tool gating", () => {
     try {
       const turn = createTurnContext();
       const tools = toolMap(
-        createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) })
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
       );
       const mock = makeMockBridge({ decision: { behavior: "deny", message: "should not ask" } });
       turn.bridge = mock.bridge;
 
-      const res = await tools.bash.execute("t2", { command: "echo brain-kit-ok" }, undefined, undefined, CTX);
+      const res = await tools.bash.execute(
+        "t2",
+        { command: "echo brain-kit-ok" },
+        undefined,
+        undefined,
+        CTX,
+      );
       expect(mock.permissionCalls).toHaveLength(0);
       expect(resultText(res)).toContain("brain-kit-ok");
     } finally {
@@ -522,11 +659,13 @@ describe("curated tools execute without in-tool gating", () => {
   ])("bash returns output without a command echo: %s", async (command, output, exitCode) => {
     const brain = makeEmptyBrain();
     try {
-      const tools = toolMap(createBrainTools({
-        brain: createBrainAccess(brain.root),
-        turn: createTurnContext(),
-        lock: toolLockFromKeyed(createKeyedLock()),
-      }));
+      const tools = toolMap(
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn: createTurnContext(),
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
+      );
       const res = await tools.bash!.execute("bash-output", { command }, undefined, undefined, CTX);
       expect(resultText(res)).toBe(output);
       expect(res.details).toEqual({ exitCode });
@@ -540,7 +679,11 @@ describe("curated tools execute without in-tool gating", () => {
    * `files` are written under it, `env` is set on the host for the call and
    * `{HOME}` in either is replaced by the fixture's path.
    */
-  async function bashWithHome(command: string, files: Record<string, string>, env: Record<string, string> = {}) {
+  async function bashWithHome(
+    command: string,
+    files: Record<string, string>,
+    env: Record<string, string> = {},
+  ) {
     const brain = makeEmptyBrain();
     const home = mkdtempSync(join(tmpdir(), "pi-bash-home-"));
     const names = ["HOME", ...Object.keys(env)];
@@ -551,12 +694,15 @@ describe("curated tools execute without in-tool gating", () => {
         writeFileSync(join(home, rel), content.replaceAll("{HOME}", home), { mode: 0o755 });
       }
       process.env.HOME = home;
-      for (const [name, value] of Object.entries(env)) process.env[name] = value.replaceAll("{HOME}", home);
-      const tools = toolMap(createBrainTools({
-        brain: createBrainAccess(brain.root),
-        turn: createTurnContext(),
-        lock: toolLockFromKeyed(createKeyedLock()),
-      }));
+      for (const [name, value] of Object.entries(env))
+        process.env[name] = value.replaceAll("{HOME}", home);
+      const tools = toolMap(
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn: createTurnContext(),
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
+      );
       return await tools.bash!.execute("bash-home", { command }, undefined, undefined, CTX);
     } finally {
       for (const [name, value] of saved) {
@@ -569,7 +715,12 @@ describe("curated tools execute without in-tool gating", () => {
   }
 
   const NOISY = "echo profile-stdout\necho profile-stderr >&2\n";
-  const NOISY_HOME = { ".bash_profile": NOISY, ".bash_login": NOISY, ".profile": NOISY, ".bashrc": NOISY };
+  const NOISY_HOME = {
+    ".bash_profile": NOISY,
+    ".bash_login": NOISY,
+    ".profile": NOISY,
+    ".bashrc": NOISY,
+  };
 
   test.each([
     ["echo hi", "hi"],
@@ -588,10 +739,13 @@ describe("curated tools execute without in-tool gating", () => {
       "",
     ].join("\n");
     const res = await bashWithHome(
-      'printf "tok=[%s] leak=[%s] probe=[%s] path=[%s]" "${GH_TOKEN:-unset}" "${BRAIN_TEST_PROFILE_LEAK:-unset}" '
-        + '"$(command -v brain-profile-probe || echo absent)" "$(case ":$PATH:" in *planted-bin*) echo planted;; *) echo clean;; esac)"',
+      'printf "tok=[%s] leak=[%s] probe=[%s] path=[%s]" "${GH_TOKEN:-unset}" "${BRAIN_TEST_PROFILE_LEAK:-unset}" ' +
+        '"$(command -v brain-profile-probe || echo absent)" "$(case ":$PATH:" in *planted-bin*) echo planted;; *) echo clean;; esac)"',
       {
-        ".bash_profile": leak, ".bash_login": leak, ".profile": leak, ".bashrc": leak,
+        ".bash_profile": leak,
+        ".bash_login": leak,
+        ".profile": leak,
+        ".bashrc": leak,
         "planted-bin/brain-profile-probe": "#!/bin/sh\necho planted-probe\n",
       },
       // Not on the agent allowlist: the allowlist removes the host value.
@@ -605,7 +759,11 @@ describe("curated tools execute without in-tool gating", () => {
     const res = await bashWithHome(
       `printf "env=[%s] bash_env=[%s] " "\${ENV:-unset}" "\${BASH_ENV:-unset}"; bash -c 'printf "nested=[%s]" "\${BRAIN_TEST_PROFILE_LEAK:-unset}"'`,
       { "startup.sh": startup },
-      { BRAIN_UI_SUBPROCESS_ENV_EXTRA: "BASH_ENV,ENV", BASH_ENV: "{HOME}/startup.sh", ENV: "{HOME}/startup.sh" },
+      {
+        BRAIN_UI_SUBPROCESS_ENV_EXTRA: "BASH_ENV,ENV",
+        BASH_ENV: "{HOME}/startup.sh",
+        ENV: "{HOME}/startup.sh",
+      },
     );
     expect(resultText(res)).toBe("env=[unset] bash_env=[unset] nested=[unset]");
   });
@@ -615,18 +773,26 @@ describe("curated tools execute without in-tool gating", () => {
     try {
       const turn = createTurnContext();
       const tools = toolMap(
-        createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) })
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
       );
       turn.bridge = makeMockBridge().bridge; // no askUser
 
       await expect(
         tools.ask_user.execute(
           "t3",
-          { questions: [{ question: "Q?", header: "H", options: [{ label: "A", description: "d" }] }] },
+          {
+            questions: [
+              { question: "Q?", header: "H", options: [{ label: "A", description: "d" }] },
+            ],
+          },
           undefined,
           undefined,
-          CTX
-        )
+          CTX,
+        ),
       ).rejects.toThrow("does not support ask_user");
     } finally {
       brain.cleanup();
@@ -649,12 +815,28 @@ describe("brain document tools", () => {
     try {
       const turn = createTurnContext();
       const tools = toolMap(
-        createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) })
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
       );
-      const read = await tools.brain_read.execute("r1", { path: "notes/alpha.md" }, undefined, undefined, CTX);
+      const read = await tools.brain_read.execute(
+        "r1",
+        { path: "notes/alpha.md" },
+        undefined,
+        undefined,
+        CTX,
+      );
       expect(resultText(read)).toContain("Links to [[beta]]");
 
-      const list = await tools.brain_list.execute("r2", { tag: "graph" }, undefined, undefined, CTX);
+      const list = await tools.brain_list.execute(
+        "r2",
+        { tag: "graph" },
+        undefined,
+        undefined,
+        CTX,
+      );
       const text = resultText(list);
       expect(text).toContain("notes/alpha.md");
       expect(text).toContain("notes/beta.md");
@@ -668,17 +850,25 @@ describe("brain document tools", () => {
     try {
       const turn = createTurnContext();
       const tools = toolMap(
-        createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) })
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
       );
       const res = await tools.brain_graph.execute(
         "g1",
         { path: "notes/alpha.md", direction: "outgoing" },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
-      const parsed = JSON.parse(resultText(res)) as { edges: Array<{ source: string; target: string }> };
-      expect(parsed.edges.some((e) => e.source === "notes/alpha.md" && e.target.includes("beta"))).toBe(true);
+      const parsed = JSON.parse(resultText(res)) as {
+        edges: Array<{ source: string; target: string }>;
+      };
+      expect(
+        parsed.edges.some((e) => e.source === "notes/alpha.md" && e.target.includes("beta")),
+      ).toBe(true);
     } finally {
       brain.cleanup();
     }
@@ -689,14 +879,18 @@ describe("brain document tools", () => {
     try {
       const turn = createTurnContext();
       const tools = toolMap(
-        createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) })
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
       );
       const res = await tools.brain_update.execute(
         "u1",
         { path: "notes/beta.md", summary: "Updated summary", append_content: "New section." },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       const outcome = JSON.parse(resultText(res)) as { changes: string[] };
       expect(outcome.changes).toContain("summary");
@@ -714,14 +908,18 @@ describe("brain document tools", () => {
     try {
       const turn = createTurnContext();
       const tools = toolMap(
-        createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) })
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
       );
       const dry = await tools.brain_archive.execute(
         "a1",
         { path: "notes/beta.md", dry_run: true },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       expect(JSON.parse(resultText(dry)).dryRun).toBe(true);
       expect(readFileSync(join(brain.root, "notes/beta.md"), "utf-8")).toContain("status: active");
@@ -731,10 +929,12 @@ describe("brain document tools", () => {
         { path: "notes/beta.md" },
         undefined,
         undefined,
-        CTX
+        CTX,
       );
       expect(JSON.parse(resultText(real)).status).toBe("archived");
-      expect(readFileSync(join(brain.root, "notes/beta.md"), "utf-8")).toContain("status: archived");
+      expect(readFileSync(join(brain.root, "notes/beta.md"), "utf-8")).toContain(
+        "status: archived",
+      );
     } finally {
       brain.cleanup();
     }
@@ -747,7 +947,11 @@ describe("bridge-capability tool registration", () => {
     try {
       const turn = createTurnContext();
       const base = toolMap(
-        createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) })
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
       );
       expect(base.get_current_location).toBeUndefined();
       expect(base.query_activity).toBeUndefined();
@@ -759,7 +963,7 @@ describe("bridge-capability tool registration", () => {
           turn,
           lock: toolLockFromKeyed(createKeyedLock()),
           capabilities: { location: true, activity: true, mask: true },
-        })
+        }),
       );
       expect(full.get_current_location).toBeDefined();
       expect(full.query_activity).toBeDefined();
@@ -787,12 +991,12 @@ describe("bridge-capability tool registration", () => {
           turn,
           lock: toolLockFromKeyed(createKeyedLock()),
           capabilities: { mask: true },
-        })
+        }),
       );
 
       turn.noGrantSurface = true;
       await expect(
-        tools.request_image_mask!.execute("m1", { imagePath: "a.png" }, undefined, undefined, CTX)
+        tools.request_image_mask!.execute("m1", { imagePath: "a.png" }, undefined, undefined, CTX),
       ).rejects.toThrow(/no way to show anyone an image/);
     } finally {
       brain.cleanup();
@@ -804,19 +1008,52 @@ describe("bridge-capability tool registration", () => {
     try {
       const turn = createTurnContext();
       turn.bridge = makeMockBridge().bridge;
-      const tools = toolMap(createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()), capabilities: { markup: true } }));
+      const tools = toolMap(
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+          capabilities: { markup: true },
+        }),
+      );
       expect(tools.request_image_markup).toBeDefined();
-      const input = { imagePath: "photos/raft-at-ithaca.jpg", instruction: "mark what should move" };
-      await expect(tools.request_image_markup!.execute("k1", input, undefined, undefined, CTX)).rejects.toThrow("does not support request_image_markup");
+      const input = {
+        imagePath: "photos/raft-at-ithaca.jpg",
+        instruction: "mark what should move",
+      };
+      await expect(
+        tools.request_image_markup!.execute("k1", input, undefined, undefined, CTX),
+      ).rejects.toThrow("does not support request_image_markup");
       const asked: unknown[] = [];
-      const receipt = { imagePath: input.imagePath, markupPath: ".brain/scratch/markup/raft-at-ithaca.3f9a1c2e.markup.png", width: 3024, height: 4032,
-        bytes: 2048, marks: { pen: 0, arrow: 2, ellipse: 1, text: 1 }, notes: ["move the raft here"], note: "Pass this layer to brain image --markup." };
-      (turn.bridge as { requestImageMarkup?: unknown }).requestImageMarkup = async (call: unknown) => { asked.push(call); return receipt; };
-      const result = await tools.request_image_markup!.execute("k2", input, undefined, undefined, CTX);
+      const receipt = {
+        imagePath: input.imagePath,
+        markupPath: ".brain/scratch/markup/raft-at-ithaca.3f9a1c2e.markup.png",
+        width: 3024,
+        height: 4032,
+        bytes: 2048,
+        marks: { pen: 0, arrow: 2, ellipse: 1, text: 1 },
+        notes: ["move the raft here"],
+        note: "Pass this layer to brain image --markup.",
+      };
+      (turn.bridge as { requestImageMarkup?: unknown }).requestImageMarkup = async (
+        call: unknown,
+      ) => {
+        asked.push(call);
+        return receipt;
+      };
+      const result = await tools.request_image_markup!.execute(
+        "k2",
+        input,
+        undefined,
+        undefined,
+        CTX,
+      );
       expect(asked).toEqual([input]);
       expect(JSON.parse((result.content[0] as { text: string }).text)).toEqual(receipt);
       turn.noGrantSurface = true;
-      await expect(tools.request_image_markup!.execute("k3", input, undefined, undefined, CTX)).rejects.toThrow(/no way to show anyone an image/);
+      await expect(
+        tools.request_image_markup!.execute("k3", input, undefined, undefined, CTX),
+      ).rejects.toThrow(/no way to show anyone an image/);
       expect(asked).toHaveLength(1);
     } finally {
       brain.cleanup();
@@ -837,7 +1074,7 @@ describe("bridge-capability tool registration", () => {
           brain: createBrainAccess(brain.root),
           turn,
           lock: toolLockFromKeyed(createKeyedLock()),
-        })
+        }),
       );
       const input = {
         prompt: "Rate?",
@@ -846,7 +1083,7 @@ describe("bridge-capability tool registration", () => {
       };
       turn.noGrantSurface = true;
       await expect(
-        tools.ask_user_list!.execute("l1", input, undefined, undefined, CTX)
+        tools.ask_user_list!.execute("l1", input, undefined, undefined, CTX),
       ).rejects.toThrow(/no way to show anyone a card/);
     } finally {
       brain.cleanup();
@@ -860,27 +1097,66 @@ describe("bridge-capability tool registration", () => {
       const mock = makeMockBridge();
       turn.bridge = mock.bridge;
       let called = false;
-      turn.bridge.askUserRank = async () => { called = true; return { order: ["a", "b"], unchanged: true }; };
-      const tools = toolMap(createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) }));
-      const input = { prompt: "Which first?", items: [{ id: "a", label: "A" }, { id: "b", label: "B" }] };
+      turn.bridge.askUserRank = async () => {
+        called = true;
+        return { order: ["a", "b"], unchanged: true };
+      };
+      const tools = toolMap(
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
+      );
+      const input = {
+        prompt: "Which first?",
+        items: [
+          { id: "a", label: "A" },
+          { id: "b", label: "B" },
+        ],
+      };
       turn.noGrantSurface = true;
-      await expect(tools.ask_user_rank!.execute("r1", input, undefined, undefined, CTX)).rejects.toThrow(/no way to show anyone a card/);
+      await expect(
+        tools.ask_user_rank!.execute("r1", input, undefined, undefined, CTX),
+      ).rejects.toThrow(/no way to show anyone a card/);
       expect(called).toBe(false);
-    } finally { brain.cleanup(); }
+    } finally {
+      brain.cleanup();
+    }
   });
 
   test("the conditional form refuses a no-grant turn before calling the bridge", async () => {
     const brain = makeEmptyBrain();
     try {
-      const turn = createTurnContext(); turn.bridge = makeMockBridge().bridge;
+      const turn = createTurnContext();
+      turn.bridge = makeMockBridge().bridge;
       let called = false;
-      turn.bridge.askUserForm = async () => { called = true; return { answers: { n: "Example" } }; };
-      const tools = toolMap(createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) }));
+      turn.bridge.askUserForm = async () => {
+        called = true;
+        return { answers: { n: "Example" } };
+      };
+      const tools = toolMap(
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
+      );
       expect(tools.ask_user_form).toBeDefined();
       turn.noGrantSurface = true;
-      await expect(tools.ask_user_form!.execute("form", { prompt: "Notes", nodes: [{ id: "n", kind: "text", prompt: "Why?" }] }, undefined, undefined, CTX)).rejects.toThrow(/no way to show anyone a card/);
+      await expect(
+        tools.ask_user_form!.execute(
+          "form",
+          { prompt: "Notes", nodes: [{ id: "n", kind: "text", prompt: "Why?" }] },
+          undefined,
+          undefined,
+          CTX,
+        ),
+      ).rejects.toThrow(/no way to show anyone a card/);
       expect(called).toBe(false);
-    } finally { brain.cleanup(); }
+    } finally {
+      brain.cleanup();
+    }
   });
 
   test("risk-class table covers every registered tool", () => {
@@ -892,16 +1168,36 @@ describe("bridge-capability tool registration", () => {
         turn,
         lock: toolLockFromKeyed(createKeyedLock()),
         // Every capability the toolkit accepts: a new one fails to typecheck here until it is enabled.
-        capabilities: { location: true, activity: true, mask: true, markup: true, inbox: true, policyChange: true, turnTemp: true, reference: true, compute: true, apify: true, attachments: true, web: true, github: true } satisfies Required<NonNullable<BrainToolDeps["capabilities"]>>,
+        capabilities: {
+          location: true,
+          activity: true,
+          mask: true,
+          markup: true,
+          inbox: true,
+          policyChange: true,
+          turnTemp: true,
+          reference: true,
+          compute: true,
+          apify: true,
+          attachments: true,
+          web: true,
+          github: true,
+        } satisfies Required<NonNullable<BrainToolDeps["capabilities"]>>,
       });
       expect(tools.length).toBeGreaterThan(0);
       for (const t of tools) {
         expect(TOOL_RISK[t.name], `TOOL_RISK_CLASSIFIES ${t.name}`).toBeDefined();
       }
       // A turn-temp purge reaches only the worker's own /tmp; an approved policy proposal writes governance.md (#2801).
-      expect({ turnTemp: TOOL_RISK.turn_temp, policy: TOOL_RISK.propose_policy_change }, "TOOL_RISK_BRIDGE").toEqual({ turnTemp: "read", policy: "mutate" });
+      expect(
+        { turnTemp: TOOL_RISK.turn_temp, policy: TOOL_RISK.propose_policy_change },
+        "TOOL_RISK_BRIDGE",
+      ).toEqual({ turnTemp: "read", policy: "mutate" });
       // Shared source only reads; a worktree action changes host state (#2432).
-      expect({ source: TOOL_RISK.reference_source, worktree: TOOL_RISK.reference_worktree }, "TOOL_RISK_REFERENCE").toEqual({ source: "read", worktree: "mutate" });
+      expect(
+        { source: TOOL_RISK.reference_source, worktree: TOOL_RISK.reference_worktree },
+        "TOOL_RISK_REFERENCE",
+      ).toEqual({ source: "read", worktree: "mutate" });
       expect(TOOL_RISK.read_file).toBe("read");
       expect(TOOL_RISK.write_file).toBe("mutate");
       expect(TOOL_RISK.bash).toBe("mutate");
@@ -918,12 +1214,22 @@ describe("path containment", () => {
     try {
       const turn = createTurnContext();
       const tools = toolMap(
-        createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) })
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
       );
       turn.bridge = makeMockBridge({ decision: { behavior: "allow" } }).bridge;
 
       await expect(
-        tools.write_file.execute("e1", { path: "../escape.md", content: "x" }, undefined, undefined, CTX)
+        tools.write_file.execute(
+          "e1",
+          { path: "../escape.md", content: "x" },
+          undefined,
+          undefined,
+          CTX,
+        ),
       ).rejects.toThrow("escapes the brain repository");
     } finally {
       brain.cleanup();
@@ -935,10 +1241,14 @@ describe("path containment", () => {
     try {
       const turn = createTurnContext();
       const tools = toolMap(
-        createBrainTools({ brain: createBrainAccess(brain.root), turn, lock: toolLockFromKeyed(createKeyedLock()) })
+        createBrainTools({
+          brain: createBrainAccess(brain.root),
+          turn,
+          lock: toolLockFromKeyed(createKeyedLock()),
+        }),
       );
       await expect(
-        tools.read_file.execute("e2", { path: "../../etc/passwd" }, undefined, undefined, CTX)
+        tools.read_file.execute("e2", { path: "../../etc/passwd" }, undefined, undefined, CTX),
       ).rejects.toThrow("escapes the brain repository");
     } finally {
       brain.cleanup();
@@ -975,7 +1285,7 @@ describe("archiving through brain_update", () => {
   async function updateThroughGate(
     brain: TempBrain,
     input: Record<string, unknown>,
-    decision: PermissionDecision
+    decision: PermissionDecision,
   ) {
     const turn = createTurnContext();
     const mock = makeMockBridge({ decision });
@@ -986,7 +1296,7 @@ describe("archiving through brain_update", () => {
         brain: createBrainAccess(brain.root),
         turn,
         lock: toolLockFromKeyed(createKeyedLock()),
-      })
+      }),
     );
 
     const gate = await handler({ toolName: "brain_update", toolCallId: "u1", input });
@@ -998,7 +1308,7 @@ describe("archiving through brain_update", () => {
       { query: "Beta" },
       undefined,
       undefined,
-      CTX
+      CTX,
     );
     return {
       gate,
@@ -1014,7 +1324,7 @@ describe("archiving through brain_update", () => {
       const { permissionCalls } = await updateThroughGate(
         brain,
         { path: "notes/beta.md", status: "archived" },
-        { behavior: "deny", message: "Keep it visible." }
+        { behavior: "deny", message: "Keep it visible." },
       );
       expect(permissionCalls).toEqual([
         {
@@ -1039,7 +1349,7 @@ describe("archiving through brain_update", () => {
       const { gate, raw, searchText } = await updateThroughGate(
         brain,
         { path: "notes/beta.md", status: "archived" },
-        { behavior: "deny", message: "Keep it visible." }
+        { behavior: "deny", message: "Keep it visible." },
       );
       // Asserted before the gate's own return value, so this case fails on
       // the harm (an archived document) and not only on a missing card.
@@ -1059,7 +1369,7 @@ describe("archiving through brain_update", () => {
       const { gate, raw, searchText } = await updateThroughGate(
         brain,
         { path: "notes/beta.md", status: "archived" },
-        { behavior: "allow" }
+        { behavior: "allow" },
       );
       expect(gate).toBeUndefined();
       expect(raw).toContain("status: archived");
@@ -1079,11 +1389,10 @@ describe("archiving through brain_update", () => {
     for (const input of cases) {
       const brain = await makeIndexedBrain(docs());
       try {
-        const { gate, permissionCalls, raw, searchText } = await updateThroughGate(
-          brain,
-          input,
-          { behavior: "deny", message: "should not ask" }
-        );
+        const { gate, permissionCalls, raw, searchText } = await updateThroughGate(brain, input, {
+          behavior: "deny",
+          message: "should not ask",
+        });
         expect(permissionCalls, `${JSON.stringify(input)} must not ask`).toEqual([]);
         expect(gate).toBeUndefined();
         expect(raw).not.toContain("status: archived");
@@ -1100,35 +1409,95 @@ test("governed direct writes refuse a peer's change since the session read", asy
   const brain = await makeEmptyBrain();
   try {
     const turn = createTurnContext();
-    const tools = toolMap(createBrainTools({ brain: createBrainAccess(brain.root), turn,
-      directWrites: true, lock: toolLockFromKeyed(createKeyedLock()) }));
+    const tools = toolMap(
+      createBrainTools({
+        brain: createBrainAccess(brain.root),
+        turn,
+        directWrites: true,
+        lock: toolLockFromKeyed(createKeyedLock()),
+      }),
+    );
     writeFileSync(join(brain.root, "loom.md"), "Penelope before the read.");
     await tools.read_file.execute("read", { path: "loom.md" }, undefined, undefined, CTX);
-    const peer = toolMap(createBrainTools({ brain: createBrainAccess(brain.root), turn: createTurnContext(),
-      directWrites: true, lock: toolLockFromKeyed(createKeyedLock()) }));
-    await peer.edit_file.execute("peer-edit", { path: "loom.md", old_string: "before the read", new_string: "from the other session" }, undefined, undefined, CTX);
+    const peer = toolMap(
+      createBrainTools({
+        brain: createBrainAccess(brain.root),
+        turn: createTurnContext(),
+        directWrites: true,
+        lock: toolLockFromKeyed(createKeyedLock()),
+      }),
+    );
+    await peer.edit_file.execute(
+      "peer-edit",
+      { path: "loom.md", old_string: "before the read", new_string: "from the other session" },
+      undefined,
+      undefined,
+      CTX,
+    );
     for (const name of ["write_file", "edit_file"] as const) {
-      const input = name === "write_file" ? { path: "loom.md", content: "overwritten" }
-        : { path: "loom.md", old_string: "Penelope", new_string: "Odysseus" };
-      await expect(tools[name].execute(name, input, undefined, undefined, CTX)).rejects.toThrow("changed since you read it");
-      expect(readFileSync(join(brain.root, "loom.md"), "utf8")).toBe("Penelope from the other session.");
+      const input =
+        name === "write_file"
+          ? { path: "loom.md", content: "overwritten" }
+          : { path: "loom.md", old_string: "Penelope", new_string: "Odysseus" };
+      await expect(tools[name].execute(name, input, undefined, undefined, CTX)).rejects.toThrow(
+        "changed since you read it",
+      );
+      expect(readFileSync(join(brain.root, "loom.md"), "utf8")).toBe(
+        "Penelope from the other session.",
+      );
     }
     await tools.read_file.execute("reread", { path: "loom.md" }, undefined, undefined, CTX);
-    await tools.edit_file.execute("edit", { path: "loom.md", old_string: "Penelope", new_string: "Odysseus" }, undefined, undefined, CTX);
-    expect(readFileSync(join(brain.root, "loom.md"), "utf8")).toBe("Odysseus from the other session.");
-  } finally { brain.cleanup(); }
+    await tools.edit_file.execute(
+      "edit",
+      { path: "loom.md", old_string: "Penelope", new_string: "Odysseus" },
+      undefined,
+      undefined,
+      CTX,
+    );
+    expect(readFileSync(join(brain.root, "loom.md"), "utf8")).toBe(
+      "Odysseus from the other session.",
+    );
+  } finally {
+    brain.cleanup();
+  }
 });
 
 test("governed native writes keep the approved never-read behavior for existing paths", async () => {
   const brain = await makeEmptyBrain();
   try {
-    const tools = toolMap(createBrainTools({ brain: createBrainAccess(brain.root), turn: createTurnContext(),
-      directWrites: true, lock: toolLockFromKeyed(createKeyedLock()) }));
+    const tools = toolMap(
+      createBrainTools({
+        brain: createBrainAccess(brain.root),
+        turn: createTurnContext(),
+        directWrites: true,
+        lock: toolLockFromKeyed(createKeyedLock()),
+      }),
+    );
     writeFileSync(join(brain.root, "loom.md"), "Penelope weaves.");
-    await tools.edit_file.execute("edit-unread", { path: "loom.md", old_string: "weaves", new_string: "unweaves" }, undefined, undefined, CTX);
-    expect(readFileSync(join(brain.root, "loom.md"), "utf8"), "PI_NEVER_READ_EXISTING_EDIT_ALLOWED").toBe("Penelope unweaves.");
+    await tools.edit_file.execute(
+      "edit-unread",
+      { path: "loom.md", old_string: "weaves", new_string: "unweaves" },
+      undefined,
+      undefined,
+      CTX,
+    );
+    expect(
+      readFileSync(join(brain.root, "loom.md"), "utf8"),
+      "PI_NEVER_READ_EXISTING_EDIT_ALLOWED",
+    ).toBe("Penelope unweaves.");
     writeFileSync(join(brain.root, "voyage.md"), "An earlier voyage.");
-    await tools.write_file.execute("write-unread", { path: "voyage.md", content: "Odysseus returns." }, undefined, undefined, CTX);
-    expect(readFileSync(join(brain.root, "voyage.md"), "utf8"), "PI_NEVER_READ_EXISTING_WRITE_ALLOWED").toBe("Odysseus returns.");
-  } finally { brain.cleanup(); }
+    await tools.write_file.execute(
+      "write-unread",
+      { path: "voyage.md", content: "Odysseus returns." },
+      undefined,
+      undefined,
+      CTX,
+    );
+    expect(
+      readFileSync(join(brain.root, "voyage.md"), "utf8"),
+      "PI_NEVER_READ_EXISTING_WRITE_ALLOWED",
+    ).toBe("Odysseus returns.");
+  } finally {
+    brain.cleanup();
+  }
 });

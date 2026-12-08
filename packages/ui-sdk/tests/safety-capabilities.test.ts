@@ -5,17 +5,32 @@
  * value it had as a parse result.
  */
 import { expect, test } from "bun:test";
-import { SAFETY_READ_CAPABILITIES as fromProtocol, SESSION_SAFETY_CAPABILITY as protocolCapability } from "../src/protocol";
-import { SAFETY_READ_CAPABILITIES, SESSION_SAFETY_CAPABILITY, safetyCapabilitiesSchema } from "../src/safety";
+import {
+  SAFETY_READ_CAPABILITIES as fromProtocol,
+  SESSION_SAFETY_CAPABILITY as protocolCapability,
+} from "../src/protocol";
+import {
+  SAFETY_READ_CAPABILITIES,
+  SESSION_SAFETY_CAPABILITY,
+  safetyCapabilitiesSchema,
+} from "../src/safety";
 
 test("the read capabilities literal is what its schema parses it to", () => {
-  expect(safetyCapabilitiesSchema.parse(SAFETY_READ_CAPABILITIES)).toEqual(SAFETY_READ_CAPABILITIES);
+  expect(safetyCapabilitiesSchema.parse(SAFETY_READ_CAPABILITIES)).toEqual(
+    SAFETY_READ_CAPABILITIES,
+  );
 });
 
 test("the read capabilities keep the value they had as a parse result", () => {
   expect(SAFETY_READ_CAPABILITIES).toEqual({
-    version: 1, read: true, review: false, originRules: false, repositoryRules: false, recipientRules: false,
-    readOnlyReason: "review_unavailable", detectorVersion: 1,
+    version: 1,
+    read: true,
+    review: false,
+    originRules: false,
+    repositoryRules: false,
+    recipientRules: false,
+    readOnlyReason: "review_unavailable",
+    detectorVersion: 1,
     limits: { pageRecords: 100, frameBytes: 262144, cursorBytes: 512, cursorLifetimeMs: 300000 },
   });
 });

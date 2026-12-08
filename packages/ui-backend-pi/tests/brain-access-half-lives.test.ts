@@ -21,7 +21,11 @@ beforeAll(async () => {
 afterAll(() => brain.cleanup());
 
 test("the note leads on the full-text score alone", async () => {
-  const { results } = await createBrainAccess(brain.root).search({ query: "lantern", mode: "fts", rerank: "none" });
+  const { results } = await createBrainAccess(brain.root).search({
+    query: "lantern",
+    mode: "fts",
+    rerank: "none",
+  });
   expect(results.map((r) => r.path)).toEqual([NOTE, LOGBOOK]);
 });
 

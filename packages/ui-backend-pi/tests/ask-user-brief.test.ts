@@ -14,17 +14,31 @@ import { PI_ASK_USER_TOOL_NAME, toolLockFromKeyed } from "../src/tools";
 // session started before #2800 retained it.
 const FIXED_LINE = "call `ask_user` — it renders tappable";
 const LEGACY_LINE = "call `inbox_list` — it renders tappable";
-const caps: SessionCaps = { askUser: true, askUserList: false, askUserRank: false, location: false, activity: false, mask: false };
+const caps: SessionCaps = {
+  askUser: true,
+  askUserList: false,
+  askUserRank: false,
+  location: false,
+  activity: false,
+  mask: false,
+};
 let root: string, brain: string;
 const restore: Array<() => void> = [];
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "pi-ask-user-brief-"));
-  brain = join(root, "ithaca"); mkdirSync(brain);
-  for (const [key, value] of [["HOME", join(root, "home")], ["PI_CODING_AGENT_DIR", join(root, "agent")]] as const) {
+  brain = join(root, "ithaca");
+  mkdirSync(brain);
+  for (const [key, value] of [
+    ["HOME", join(root, "home")],
+    ["PI_CODING_AGENT_DIR", join(root, "agent")],
+  ] as const) {
     const previous = process.env[key];
     process.env[key] = value;
-    restore.push(() => { if (previous === undefined) delete process.env[key]; else process.env[key] = previous; });
+    restore.push(() => {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    });
   }
 });
 afterEach(() => {
@@ -33,12 +47,21 @@ afterEach(() => {
 });
 
 /** The system-prompt append a Pi worker builds, and what it reports for the host to retain. */
-async function sessionAppend(fixedAppend?: string): Promise<{ loaded: string[]; observed: string | undefined }> {
+async function sessionAppend(
+  fixedAppend?: string,
+): Promise<{ loaded: string[]; observed: string | undefined }> {
   let observed: string | undefined;
   const resources = createSessionResources({
-    backend: { brainPath: brain, loadExtensions: false }, brain: createBrainAccess(brain),
-    lock: toolLockFromKeyed(createKeyedLock()), allowedTools: new Set(), confirmPatterns: [], loadExtensions: false,
-    ...(fixedAppend !== undefined ? { fixedAppend } : {}), observeAppend: append => { observed = append; },
+    backend: { brainPath: brain, loadExtensions: false },
+    brain: createBrainAccess(brain),
+    lock: toolLockFromKeyed(createKeyedLock()),
+    allowedTools: new Set(),
+    confirmPatterns: [],
+    loadExtensions: false,
+    ...(fixedAppend !== undefined ? { fixedAppend } : {}),
+    observeAppend: (append) => {
+      observed = append;
+    },
   });
   const { loader } = await resources.build(resources.buildToolkit(caps), { caps });
   return { loaded: loader.getAppendSystemPrompt(), observed };

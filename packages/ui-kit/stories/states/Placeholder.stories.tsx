@@ -112,7 +112,9 @@ export const RetryIsAControl = Error.extend({
 
     // The tone survives the hover: --hv-bd is the REST border, not D20's
     // neutral grey, so hovering a red retry does not turn it into a grey one.
-    await expect(retry.style.getPropertyValue("--hv-bd")).toBe("var(--bk-placeholder-action-border-red)");
+    await expect(retry.style.getPropertyValue("--hv-bd")).toBe(
+      "var(--bk-placeholder-action-border-red)",
+    );
     await expect(retry.style.getPropertyValue("--hv-bg")).toBe("var(--bk-hover-veil-firm)");
   },
 });
@@ -137,7 +139,12 @@ export const Tones = meta.story({
       {TONES.map((tone) => (
         <Row key={tone} caption={tone}>
           <div style={{ flex: 1, minWidth: 220 }}>
-            <Placeholder variant="error" tone={tone} message={`error · ${tone}`} actionLabel="Retry" />
+            <Placeholder
+              variant="error"
+              tone={tone}
+              message={`error · ${tone}`}
+              actionLabel="Retry"
+            />
           </div>
         </Row>
       ))}
@@ -166,7 +173,11 @@ export const GhostRoles = meta.story({
         [1, 2, 3, 4, 5].map((n) => (
           <Row key={`${role}-${n}`} caption={`${role} ×${n}`}>
             <div style={{ flex: 1, minWidth: 0 }}>
-              <Placeholder variant="loading" seed={`${role}-${n}`} ghost={Array.from({ length: n }, () => ({ role, size, length }))} />
+              <Placeholder
+                variant="loading"
+                seed={`${role}-${n}`}
+                ghost={Array.from({ length: n }, () => ({ role, size, length }))}
+              />
             </div>
           </Row>
         )),
@@ -196,10 +207,26 @@ export const Arrived = meta.story({
       const [arrived, setArrived] = useState(false);
       return (
         <div style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%" }}>
-          <TextButton inline label={arrived ? "Reload" : "Arrive"} onClick={() => setArrived((a) => !a)} style={{ alignSelf: "flex-start" }} />
-          <Placeholder variant="loading" seed="omens" ghost={[{ role: "sans", size: 12, length: 92 }]} arrived={arrived}>
-            <div style={{ font: "400 12px/1.55 var(--font-body, 'Plus Jakarta Sans',sans-serif)", color: "var(--bk-color-ink)" }}>
-              An eagle carrying a goose across the courtyard, reported by a guest at the second feast.
+          <TextButton
+            inline
+            label={arrived ? "Reload" : "Arrive"}
+            onClick={() => setArrived((a) => !a)}
+            style={{ alignSelf: "flex-start" }}
+          />
+          <Placeholder
+            variant="loading"
+            seed="omens"
+            ghost={[{ role: "sans", size: 12, length: 92 }]}
+            arrived={arrived}
+          >
+            <div
+              style={{
+                font: "400 12px/1.55 var(--font-body, 'Plus Jakarta Sans',sans-serif)",
+                color: "var(--bk-color-ink)",
+              }}
+            >
+              An eagle carrying a goose across the courtyard, reported by a guest at the second
+              feast.
             </div>
           </Placeholder>
         </div>
@@ -216,8 +243,12 @@ export const Arrived = meta.story({
     await expect(out, "the outgoing ghost is laid over the arriving content").not.toBeNull();
     await expect(getComputedStyle(out).position).toBe("absolute");
     await expect(getComputedStyle(out).animationName).toBe("ghost-out");
-    await expect(getComputedStyle(canvasElement.querySelector(".bk-ghost-in")!).animationName).toBe("ghost-in");
-    await waitFor(() => expect(canvasElement.querySelectorAll(".bk-ghost")).toHaveLength(0), { timeout: 1000 });
+    await expect(getComputedStyle(canvasElement.querySelector(".bk-ghost-in")!).animationName).toBe(
+      "ghost-in",
+    );
+    await waitFor(() => expect(canvasElement.querySelectorAll(".bk-ghost")).toHaveLength(0), {
+      timeout: 1000,
+    });
     await expect(await canvas.findByText(/An eagle carrying a goose/)).toBeVisible();
   },
 });
@@ -249,7 +280,12 @@ export const NotPrinted = meta.story({
       for (const rule of rules) {
         if (rule instanceof CSSMediaRule && rule.conditionText === "print") {
           for (const inner of rule.cssRules) {
-            if (inner instanceof CSSStyleRule && inner.selectorText === ".bk-ghost" && inner.style.visibility === "hidden") printRule = true;
+            if (
+              inner instanceof CSSStyleRule &&
+              inner.selectorText === ".bk-ghost" &&
+              inner.style.visibility === "hidden"
+            )
+              printRule = true;
           }
         }
       }

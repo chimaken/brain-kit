@@ -21,7 +21,9 @@ function tempBrain(): string {
   temps.push(root);
   writeFileSync(
     join(root, ".mcp.json"),
-    JSON.stringify({ mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } } })
+    JSON.stringify({
+      mcpServers: { brain: { command: "bun", args: ["node_modules/.bin/brain", "mcp"] } },
+    }),
   );
   return root;
 }
@@ -55,7 +57,10 @@ test("a repo-local skill shadows a command of its name too", async () => {
   const root = tempBrain();
   const skillDir = join(root, ".agents", "skills", "my-own");
   mkdirSync(skillDir, { recursive: true });
-  writeFileSync(join(skillDir, "SKILL.md"), "---\nname: my-own\ndescription: Use when testing.\n---\n\nBody.\n");
+  writeFileSync(
+    join(skillDir, "SKILL.md"),
+    "---\nname: my-own\ndescription: Use when testing.\n---\n\nBody.\n",
+  );
   command(root, "my-own.md");
   const check = await shadowedCheck(root);
   expect(check.status).toBe("warn");

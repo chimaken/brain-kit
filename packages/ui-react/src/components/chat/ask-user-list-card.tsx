@@ -43,7 +43,7 @@ function listAnsweredMeta(count: number, total: number, answeredAt: number | und
 export function listReaskMessage(
   list: Pick<AskUserListSpec, "prompt" | "items">,
   answers: Record<string, string>,
-  notes: Record<string, string> = {}
+  notes: Record<string, string> = {},
 ): string {
   const lines = [`Answering “${list.prompt}”:`];
   const skipped: string[] = [];
@@ -84,7 +84,11 @@ export function AskUserListExchangeCard({
    */
   endedPrompt?: string;
   answeredAt?: number;
-  onSubmit: (requestId: string, answers: Record<string, string>, notes?: Record<string, string>) => void;
+  onSubmit: (
+    requestId: string,
+    answers: Record<string, string>,
+    notes?: Record<string, string>,
+  ) => void;
   onCancel: (requestId: string) => void;
   onReask?: (text: string) => void;
 }) {
@@ -128,28 +132,28 @@ export function AskUserListExchangeCard({
   }
 
   return (
-      <KitAskUserListCard
-        // A reopened card starts clean; it is a new answer to an old question.
-        key={reopened ? "reopened" : "live"}
-        {...base}
-        state="pending"
-        prompt={endedPrompt ?? `${root.config.assistantName} needs your input`}
-        singleKeys={singleKeys}
-        onSubmit={({ answers, notes: kept }) => {
-          if (reopened) {
-            // The request is gone server-side; the answer is a message now,
-            // and the card closes again, or Submit would send it twice.
-            onReask?.(listReaskMessage(list, answers, kept));
-            setReopened(false);
-            return;
-          }
-          // Focus moves to the answer's delivery status (#910, design §6),
-          // which supersedes D37 §6's move to the composer for an answer.
-          onSubmit(requestId, answers, Object.keys(kept).length ? kept : undefined);
-        }}
-        // A reopened card's Dismiss closes it again locally: there is no
-        // server-side request left to cancel.
-        onDismiss={() => (reopened ? setReopened(false) : onCancel(requestId))}
-      />
+    <KitAskUserListCard
+      // A reopened card starts clean; it is a new answer to an old question.
+      key={reopened ? "reopened" : "live"}
+      {...base}
+      state="pending"
+      prompt={endedPrompt ?? `${root.config.assistantName} needs your input`}
+      singleKeys={singleKeys}
+      onSubmit={({ answers, notes: kept }) => {
+        if (reopened) {
+          // The request is gone server-side; the answer is a message now,
+          // and the card closes again, or Submit would send it twice.
+          onReask?.(listReaskMessage(list, answers, kept));
+          setReopened(false);
+          return;
+        }
+        // Focus moves to the answer's delivery status (#910, design §6),
+        // which supersedes D37 §6's move to the composer for an answer.
+        onSubmit(requestId, answers, Object.keys(kept).length ? kept : undefined);
+      }}
+      // A reopened card's Dismiss closes it again locally: there is no
+      // server-side request left to cancel.
+      onDismiss={() => (reopened ? setReopened(false) : onCancel(requestId))}
+    />
   );
 }

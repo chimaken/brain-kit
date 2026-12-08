@@ -17,9 +17,19 @@ import { createUiDb } from "../src/db/client";
 import { openSqliteWriter } from "../src/db/write-worker";
 import * as probe from "./fixtures/write-worker-probe";
 import { watchWriteSites } from "./helpers/write-sites";
-import { JEV_ENDPOINT, JEV_TIMEOUT_MS, createJevClient, type JevClient } from "../src/classification/jev-client";
+import {
+  JEV_ENDPOINT,
+  JEV_TIMEOUT_MS,
+  createJevClient,
+  type JevClient,
+} from "../src/classification/jev-client";
 import { recordQuestionConfidence } from "../src/classification/confidence-store";
-import { attachMessageBlocks, loadMessageBlocks, partHash, saveMessageBlocks } from "../src/classification/blocks-store";
+import {
+  attachMessageBlocks,
+  loadMessageBlocks,
+  partHash,
+  saveMessageBlocks,
+} from "../src/classification/blocks-store";
 import { TurnTextCollector, createTurnClassifier } from "../src/classification/classify-turn";
 import { createSilentObservability } from "../src/observability/index";
 import { createStaticBackendRegistry } from "../src/agent/backend";
@@ -34,13 +44,26 @@ const COMPARISON = `| | Ithaca | Pylos |
 | Host | Penelope | Nestor |`;
 
 const GOOD_ANSWERS = {
-  "p0c0.shape": { type: "choice", choice: "comparison", probabilities: { comparison: 0.9 }, confidence: 0.9 },
-  "p0c0.recommended": { type: "choice", choice: "none", probabilities: { none: 0.9 }, confidence: 0.9 },
+  "p0c0.shape": {
+    type: "choice",
+    choice: "comparison",
+    probabilities: { comparison: 0.9 },
+    confidence: 0.9,
+  },
+  "p0c0.recommended": {
+    type: "choice",
+    choice: "none",
+    probabilities: { none: 0.9 },
+    confidence: 0.9,
+  },
   "p0c0.criteria_first": { type: "noul", noul: 0.95 },
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
 }
 
 const silentLog = createSilentObservability().logger("test");
@@ -49,7 +72,13 @@ const tempDir = tempDirs();
 describe("the timed client", () => {
   test("no key: enabled is false and classify answers no_key without a request", async () => {
     let calls = 0;
-    const client = createJevClient({ apiKey: null, fetch: async () => { calls++; return jsonResponse({}); } });
+    const client = createJevClient({
+      apiKey: null,
+      fetch: async () => {
+        calls++;
+        return jsonResponse({});
+      },
+    });
     expect(client.enabled).toBe(false);
     const result = await client.classify({ model: "jev-latest", state: {}, questions: {} });
     expect(result.outcome).toBe("no_key");
@@ -94,7 +123,11 @@ describe("the timed client", () => {
     });
     // Non-empty, and exactly the table's questions, so the map cannot become
     // empty again without this failing.
-    expect(Object.keys(body.questions)).toEqual(["p0c0.shape", "p0c0.recommended", "p0c0.criteria_first"]);
+    expect(Object.keys(body.questions)).toEqual([
+      "p0c0.shape",
+      "p0c0.recommended",
+      "p0c0.criteria_first",
+    ]);
     // Each question goes out as the catalogue wrote it, minus the line its
     // answer has to clear: where the surface acts on a probability is not the
     // classifier's business (D42 §1). Built here from the catalogue's own
@@ -117,7 +150,9 @@ describe("the timed client", () => {
       timeoutMs: 40,
       fetch: (_url, init) =>
         new Promise<Response>((_resolve, reject) => {
-          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          init.signal?.addEventListener("abort", () =>
+            reject(new DOMException("aborted", "AbortError")),
+          );
         }),
     });
     const startedAt = Date.now();
@@ -131,7 +166,10 @@ describe("the timed client", () => {
     let calls = 0;
     const client = createJevClient({
       apiKey: "k",
-      fetch: async () => { calls++; return jsonResponse({ error: "slow down" }, 429); },
+      fetch: async () => {
+        calls++;
+        return jsonResponse({ error: "slow down" }, 429);
+      },
     });
     const result = await client.classify({ model: "jev-latest", state: {}, questions: {} });
     expect(result.outcome).toBe("rate_limited");
@@ -143,24 +181,46 @@ describe("the timed client", () => {
     let calls = 0;
     const client = createJevClient({
       apiKey: "k",
-      fetch: async () => (++calls === 1 ? jsonResponse({}, 529) : jsonResponse({ answers: GOOD_ANSWERS })),
+      fetch: async () =>
+        ++calls === 1 ? jsonResponse({}, 529) : jsonResponse({ answers: GOOD_ANSWERS }),
     });
-    expect((await client.classify({ model: "jev-latest", state: {}, questions: {} })).outcome).toBe("answered");
+    expect((await client.classify({ model: "jev-latest", state: {}, questions: {} })).outcome).toBe(
+      "answered",
+    );
     expect(calls).toBe(2);
   });
 
   test("401, a malformed body, and a network error each resolve, never throw", async () => {
     const unauthorized = createJevClient({ apiKey: "k", fetch: async () => jsonResponse({}, 401) });
-    expect((await unauthorized.classify({ model: "jev-latest", state: {}, questions: {} })).outcome).toBe("http_error");
+    expect(
+      (await unauthorized.classify({ model: "jev-latest", state: {}, questions: {} })).outcome,
+    ).toBe("http_error");
 
-    const malformed = createJevClient({ apiKey: "k", fetch: async () => new Response("not json", { status: 200 }) });
-    expect((await malformed.classify({ model: "jev-latest", state: {}, questions: {} })).outcome).toBe("bad_response");
+    const malformed = createJevClient({
+      apiKey: "k",
+      fetch: async () => new Response("not json", { status: 200 }),
+    });
+    expect(
+      (await malformed.classify({ model: "jev-latest", state: {}, questions: {} })).outcome,
+    ).toBe("bad_response");
 
-    const wrongShape = createJevClient({ apiKey: "k", fetch: async () => jsonResponse({ answers: { x: { type: "text" } } }) });
-    expect((await wrongShape.classify({ model: "jev-latest", state: {}, questions: {} })).outcome).toBe("bad_response");
+    const wrongShape = createJevClient({
+      apiKey: "k",
+      fetch: async () => jsonResponse({ answers: { x: { type: "text" } } }),
+    });
+    expect(
+      (await wrongShape.classify({ model: "jev-latest", state: {}, questions: {} })).outcome,
+    ).toBe("bad_response");
 
-    const network = createJevClient({ apiKey: "k", fetch: async () => { throw new TypeError("fetch failed"); } });
-    expect((await network.classify({ model: "jev-latest", state: {}, questions: {} })).outcome).toBe("network_error");
+    const network = createJevClient({
+      apiKey: "k",
+      fetch: async () => {
+        throw new TypeError("fetch failed");
+      },
+    });
+    expect(
+      (await network.classify({ model: "jev-latest", state: {}, questions: {} })).outcome,
+    ).toBe("network_error");
   });
 });
 
@@ -172,7 +232,10 @@ describe("the breaker", () => {
     const client = createJevClient({
       apiKey: "k",
       now: () => clock.t,
-      fetch: async () => { calls++; throw new TypeError("fetch failed"); },
+      fetch: async () => {
+        calls++;
+        throw new TypeError("fetch failed");
+      },
       log: log as never,
     });
     return { client, calls: () => calls };
@@ -182,7 +245,11 @@ describe("the breaker", () => {
     const clock = { t: 1_000_000 };
     const { client, calls } = failingClient(clock);
     for (let i = 0; i < 3; i++) expect((await client.classify(req)).outcome).toBe("network_error");
-    expect(client.breaker()).toEqual({ open: true, consecutiveFailures: 3, retryAt: clock.t + 30_000 });
+    expect(client.breaker()).toEqual({
+      open: true,
+      consecutiveFailures: 3,
+      retryAt: clock.t + 30_000,
+    });
     expect((await client.classify(req)).outcome).toBe("circuit_open");
     expect((await client.classify(req)).outcome).toBe("circuit_open");
     expect(calls()).toBe(3);
@@ -214,7 +281,10 @@ describe("the breaker", () => {
     const client = createJevClient({
       apiKey: "k",
       now: () => clock.t,
-      fetch: async () => { if (fail) throw new TypeError("down"); return jsonResponse({ answers: GOOD_ANSWERS }); },
+      fetch: async () => {
+        if (fail) throw new TypeError("down");
+        return jsonResponse({ answers: GOOD_ANSWERS });
+      },
     });
     for (let i = 0; i < 3; i++) await client.classify(req);
     expect(client.breaker().open).toBe(true);
@@ -231,12 +301,16 @@ describe("the breaker", () => {
   for (const outcome of ["timeout", "rate_limited", "bad_response"] as const) {
     test(`three ${outcome} results open the breaker`, async () => {
       const client = createJevClient({
-        apiKey: "k", now: () => 0, timeoutMs: 40,
+        apiKey: "k",
+        now: () => 0,
+        timeoutMs: 40,
         fetch: (_url, init) => {
           if (outcome === "rate_limited") return Promise.resolve(jsonResponse({}, 429));
           if (outcome === "bad_response") return Promise.resolve(new Response("not JSON"));
           return new Promise<Response>((_resolve, reject) => {
-            init.signal!.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+            init.signal!.addEventListener("abort", () => reject(init.signal!.reason), {
+              once: true,
+            });
           });
         },
       });
@@ -246,11 +320,14 @@ describe("the breaker", () => {
   }
 
   test("a missing key does not count toward opening the breaker", async () => {
-    const noKey = createJevClient({ apiKey: null, now: () => 0, fetch: async () => jsonResponse({}) });
+    const noKey = createJevClient({
+      apiKey: null,
+      now: () => 0,
+      fetch: async () => jsonResponse({}),
+    });
     for (let i = 0; i < 5; i++) await noKey.classify(req);
     expect(noKey.breaker().open).toBe(false);
   });
-
 });
 
 describe("the text collector mirrors the client's parts", () => {
@@ -274,7 +351,14 @@ describe("the text collector mirrors the client's parts", () => {
   test("a subagent's tool call does not split the parent's text, as the client ignores it", () => {
     const collector = new TurnTextCollector();
     collector.observe(frame({ type: "text_delta", text: "A" }));
-    collector.observe(frame({ type: "tool_use_start", toolUseId: "t2", toolName: "Read", parentToolUseId: "agent-1" }));
+    collector.observe(
+      frame({
+        type: "tool_use_start",
+        toolUseId: "t2",
+        toolName: "Read",
+        parentToolUseId: "agent-1",
+      }),
+    );
     collector.observe(frame({ type: "text_delta", text: "B" }));
     expect(collector.textParts()).toEqual(["AB"]);
   });
@@ -291,7 +375,13 @@ describe("the blocks store and the history join", () => {
     db.close();
   });
 
-  const block = { partIndex: 0, start: 0, end: 5, block: { kind: "quote" as const, quote: "Words." }, confidence: 0.9 };
+  const block = {
+    partIndex: 0,
+    start: 0,
+    end: 5,
+    block: { kind: "quote" as const, quote: "Words." },
+    confidence: 0.9,
+  };
 
   test("the key is the exact text: a differently laid-out part must not inherit spans", () => {
     expect(partHash("a b c")).toBe(partHash("a b c"));
@@ -308,7 +398,7 @@ describe("the blocks store and the history join", () => {
     // A newer server's block kind this one cannot draw is dropped, not rendered blank.
     db.prepare("UPDATE message_blocks SET blocks = ? WHERE session_id = ?").run(
       JSON.stringify([block, { ...block, block: { kind: "hologram" } }]),
-      "s1"
+      "s1",
     );
     expect(loadMessageBlocks(db, "s1", "Words. And more.")).toEqual([block]);
   });
@@ -338,7 +428,9 @@ describe("the blocks store and the history join", () => {
 
   test("a legacy message without parts is one text part", () => {
     saveMessageBlocks(db, "s1", "Plain.", [block]);
-    const joined = attachMessageBlocks(db, "s1", [{ role: "assistant", content: "Plain.", toolCalls: [] }]);
+    const joined = attachMessageBlocks(db, "s1", [
+      { role: "assistant", content: "Plain.", toolCalls: [] },
+    ]);
     expect(joined[0]!.blocks).toEqual([block]);
   });
 });
@@ -364,7 +456,13 @@ describe("the pass", () => {
 
   test("prose makes no call at all", async () => {
     let calls = 0;
-    const jev = { enabled: true, classify: async () => { calls++; return { outcome: "answered" as const, answers: {}, durationMs: 1 }; } };
+    const jev = {
+      enabled: true,
+      classify: async () => {
+        calls++;
+        return { outcome: "answered" as const, answers: {}, durationMs: 1 };
+      },
+    };
     expect(await classifier(jev).run("s", ["Only prose.", "More prose."])).toEqual([]);
     expect(calls).toBe(0);
   });
@@ -380,37 +478,67 @@ describe("the pass", () => {
     const text = `Two ways home.\n\n${COMPARISON}\n\nPick one.`;
     const blocks = await classifier(jev).run("s", [text]);
     expect(blocks).toHaveLength(1);
-    expect(blocks[0]).toMatchObject({ partIndex: 0, confidence: 0.9, block: { kind: "comparison" } });
+    expect(blocks[0]).toMatchObject({
+      partIndex: 0,
+      confidence: 0.9,
+      block: { kind: "comparison" },
+    });
     expect(text.slice(blocks[0]!.start, blocks[0]!.end)).toBe(COMPARISON);
     expect(loadMessageBlocks(db, "s", text)).toEqual(blocks);
   });
 
   test("a timeout, an error, a low-confidence answer and a throwing client all leave the markdown", async () => {
     const text = `Intro.\n\n${COMPARISON}`;
-    const timedOut: Omit<JevClient, "breaker"> = { enabled: true, classify: async () => ({ outcome: "timeout", answers: null, durationMs: 1000 }) };
+    const timedOut: Omit<JevClient, "breaker"> = {
+      enabled: true,
+      classify: async () => ({ outcome: "timeout", answers: null, durationMs: 1000 }),
+    };
     expect(await classifier(timedOut).run("s", [text])).toEqual([]);
     const lowConfidence: Omit<JevClient, "breaker"> = {
       enabled: true,
       classify: async () => ({
         outcome: "answered",
-        answers: { "p0c0.shape": { type: "choice", choice: "comparison", probabilities: {}, confidence: 0.3 } },
+        answers: {
+          "p0c0.shape": {
+            type: "choice",
+            choice: "comparison",
+            probabilities: {},
+            confidence: 0.3,
+          },
+        },
         durationMs: 90,
       }),
     };
     expect(await classifier(lowConfidence).run("s", [text])).toEqual([]);
-    const throwing: Omit<JevClient, "breaker"> = { enabled: true, classify: async () => { throw new Error("boom"); } };
+    const throwing: Omit<JevClient, "breaker"> = {
+      enabled: true,
+      classify: async () => {
+        throw new Error("boom");
+      },
+    };
     expect(await classifier(throwing).run("s", [text])).toEqual([]);
     expect(loadMessageBlocks(db, "s", text)).toEqual([]);
   });
 
   test("without a key the pass does nothing, but persisted blocks still replay", async () => {
-    const disabled: Omit<JevClient, "breaker"> = { enabled: false, classify: async () => ({ outcome: "no_key", answers: null, durationMs: 0 }) };
+    const disabled: Omit<JevClient, "breaker"> = {
+      enabled: false,
+      classify: async () => ({ outcome: "no_key", answers: null, durationMs: 0 }),
+    };
     const c = classifier(disabled);
     expect(c.enabled).toBe(false);
     expect(await c.run("s", [COMPARISON])).toEqual([]);
-    const block = { partIndex: 0, start: 0, end: 3, block: { kind: "quote" as const, quote: "W." }, confidence: 0.9 };
+    const block = {
+      partIndex: 0,
+      start: 0,
+      end: 3,
+      block: { kind: "quote" as const, quote: "W." },
+      confidence: 0.9,
+    };
     saveMessageBlocks(db, "s", "old", [block]);
-    expect(c.attach("s", [{ role: "assistant", content: "old", toolCalls: [] }])[0]!.blocks).toEqual([block]);
+    expect(
+      c.attach("s", [{ role: "assistant", content: "old", toolCalls: [] }])[0]!.blocks,
+    ).toEqual([block]);
   });
 });
 
@@ -449,47 +577,119 @@ describe("the confidence record", () => {
   }
 
   function answering(answers: unknown, durationMs = 120): Omit<JevClient, "breaker"> {
-    return { enabled: true, classify: async () => ({ outcome: "answered", answers: answers as never, durationMs }) };
+    return {
+      enabled: true,
+      classify: async () => ({ outcome: "answered", answers: answers as never, durationMs }),
+    };
   }
 
   test("a swap records each question's confidence with its candidate kind and outcome", async () => {
     const blocks = await classifier(answering(GOOD_ANSWERS)).run("s-swap", [TEXT]);
     expect(blocks).toHaveLength(1);
     expect(rows("s-swap")).toEqual([
-      { sessionId: "s-swap", candidateId: "p0c0", candidateKind: "table", question: "shape", answerType: "choice", choice: "comparison", confidence: 0.9, threshold: CONFIDENCE.swap, cleared: 1, outcome: "swapped" },
-      { sessionId: "s-swap", candidateId: "p0c0", candidateKind: "table", question: "recommended", answerType: "choice", choice: "none", confidence: 0.9, threshold: CONFIDENCE.tone, cleared: 1, outcome: "swapped" },
-      { sessionId: "s-swap", candidateId: "p0c0", candidateKind: "table", question: "criteria_first", answerType: "noul", choice: null, confidence: 0.95, threshold: CONFIDENCE.noul, cleared: 1, outcome: "swapped" },
+      {
+        sessionId: "s-swap",
+        candidateId: "p0c0",
+        candidateKind: "table",
+        question: "shape",
+        answerType: "choice",
+        choice: "comparison",
+        confidence: 0.9,
+        threshold: CONFIDENCE.swap,
+        cleared: 1,
+        outcome: "swapped",
+      },
+      {
+        sessionId: "s-swap",
+        candidateId: "p0c0",
+        candidateKind: "table",
+        question: "recommended",
+        answerType: "choice",
+        choice: "none",
+        confidence: 0.9,
+        threshold: CONFIDENCE.tone,
+        cleared: 1,
+        outcome: "swapped",
+      },
+      {
+        sessionId: "s-swap",
+        candidateId: "p0c0",
+        candidateKind: "table",
+        question: "criteria_first",
+        answerType: "noul",
+        choice: null,
+        confidence: 0.95,
+        threshold: CONFIDENCE.noul,
+        cleared: 1,
+        outcome: "swapped",
+      },
     ]);
   });
 
   test("with a write worker, a pass commits its blocks and confidence there, and settles once its blocks have (#2850)", async () => {
     const writer = openSqliteWriter(db);
     try {
-      const sites = await watchWriteSites(db, writer, ["message_blocks", "classification_confidence"]);
+      const sites = await watchWriteSites(db, writer, [
+        "message_blocks",
+        "classification_confidence",
+      ]);
       // A failed write is only a log line: record them so it surfaces with its reason.
       const warnings: unknown[] = [];
-      const log = { emit: (record: { attributes?: Record<string, unknown> }) => { warnings.push(record.attributes?.["error.message"]); } } as unknown as typeof silentLog;
-      const c = createTurnClassifier({ jev: { breaker: () => ({ open: false, consecutiveFailures: 0, retryAt: null }), ...answering(GOOD_ANSWERS) },
-        db: () => db, log, writer });
-      const held = writer.channel(probe, { table: "odysseus_log" }); await held.ready;
+      const log = {
+        emit: (record: { attributes?: Record<string, unknown> }) => {
+          warnings.push(record.attributes?.["error.message"]);
+        },
+      } as unknown as typeof silentLog;
+      const c = createTurnClassifier({
+        jev: {
+          breaker: () => ({ open: false, consecutiveFailures: 0, retryAt: null }),
+          ...answering(GOOD_ANSWERS),
+        },
+        db: () => db,
+        log,
+        writer,
+      });
+      const held = writer.channel(probe, { table: "odysseus_log" });
+      await held.ready;
       const slow = held.call("slow", "Calypso", 300);
       const blocks = await c.run("s-worker", [TEXT]);
       expect(warnings, "CLASSIFY_WORKER_WRITES_DID_NOT_FAIL").toEqual([]);
       expect(blocks, "CLASSIFY_WORKER_PASS_SWAPS").toHaveLength(1);
-      expect(db.query("SELECT COUNT(*) AS n FROM message_blocks WHERE session_id = 's-worker'").get(), "CLASSIFY_BLOCKS_COMMITTED_BEFORE_RUN_SETTLES").toEqual({ n: 1 });
-      await slow; await c.settled!();
+      expect(
+        db.query("SELECT COUNT(*) AS n FROM message_blocks WHERE session_id = 's-worker'").get(),
+        "CLASSIFY_BLOCKS_COMMITTED_BEFORE_RUN_SETTLES",
+      ).toEqual({ n: 1 });
+      await slow;
+      await c.settled!();
       expect(warnings, "CLASSIFY_WORKER_WRITES_DID_NOT_FAIL").toEqual([]);
       expect(rows("s-worker"), "CLASSIFY_CONFIDENCE_COMMITTED_ON_WORKER").toHaveLength(3);
-      expect(new Set(await sites.log()), "CLASSIFY_TABLES_WRITTEN_ON_WORKER").toEqual(new Set(["message_blocks", "classification_confidence"]));
-    } finally { await writer.close(); }
+      expect(new Set(await sites.log()), "CLASSIFY_TABLES_WRITTEN_ON_WORKER").toEqual(
+        new Set(["message_blocks", "classification_confidence"]),
+      );
+    } finally {
+      await writer.close();
+    }
   });
 
   test("a candidate kept because its answer was under the line records the number", async () => {
     // This is what `kept` used to be: a count with nothing behind it.
-    const low = { "p0c0.shape": { type: "choice", choice: "comparison", probabilities: {}, confidence: 0.58 } };
+    const low = {
+      "p0c0.shape": { type: "choice", choice: "comparison", probabilities: {}, confidence: 0.58 },
+    };
     expect(await classifier(answering(low)).run("s-kept", [TEXT])).toEqual([]);
     expect(rows("s-kept")).toEqual([
-      { sessionId: "s-kept", candidateId: "p0c0", candidateKind: "table", question: "shape", answerType: "choice", choice: "comparison", confidence: 0.58, threshold: CONFIDENCE.swap, cleared: 0, outcome: "kept" },
+      {
+        sessionId: "s-kept",
+        candidateId: "p0c0",
+        candidateKind: "table",
+        question: "shape",
+        answerType: "choice",
+        choice: "comparison",
+        confidence: 0.58,
+        threshold: CONFIDENCE.swap,
+        cleared: 0,
+        outcome: "kept",
+      },
     ]);
   });
 
@@ -506,7 +706,9 @@ describe("the confidence record", () => {
       // Meaningless for a data table, and the classifier says so.
       "p0c1.criteria_first": { type: "noul", noul: 0.05 },
     };
-    await classifier(answering(answers)).run("s-pair", [`${COMPARISON}\n\nAnd the log:\n\n${DATA}`]);
+    await classifier(answering(answers)).run("s-pair", [
+      `${COMPARISON}\n\nAnd the log:\n\n${DATA}`,
+    ]);
     const recorded = rows("s-pair");
     expect(recorded.map((row) => [row.candidateId, row.question, row.confidence])).toEqual([
       ["p0c0", "shape", 0.9],
@@ -522,9 +724,10 @@ describe("the confidence record", () => {
     // Which is what makes the conditional read possible: only the comparison's
     // noul belongs in a distribution the 0.7 line is tuned on.
     const conditioned = () =>
-      (db
-        .query(
-          `SELECT noul.confidence AS confidence
+      (
+        db
+          .query(
+            `SELECT noul.confidence AS confidence
              FROM classification_confidence AS noul
              JOIN classification_confidence AS shape
                ON shape.pass_id = noul.pass_id
@@ -532,9 +735,10 @@ describe("the confidence record", () => {
             WHERE noul.question = 'criteria_first'
               AND shape.question = 'shape'
               AND shape.choice = 'comparison'
-            ORDER BY noul.id`
-        )
-        .all() as Array<{ confidence: number }>).map((row) => row.confidence);
+            ORDER BY noul.id`,
+          )
+          .all() as Array<{ confidence: number }>
+      ).map((row) => row.confidence);
     expect(conditioned()).toEqual([0.95]);
 
     // A second pass in the same session, on the same millisecond, must not
@@ -547,10 +751,29 @@ describe("the confidence record", () => {
         db,
         "s-pair",
         [
-          { candidateId: "p0c0", candidateKind: "table", question: "shape", answerType: "choice", choice: "comparison", confidence: 0.9, threshold: CONFIDENCE.swap, cleared: true, outcome: "swapped" },
-          { candidateId: "p0c0", candidateKind: "table", question: "criteria_first", answerType: "noul", confidence: noul, threshold: CONFIDENCE.noul, cleared: false, outcome: "swapped" },
+          {
+            candidateId: "p0c0",
+            candidateKind: "table",
+            question: "shape",
+            answerType: "choice",
+            choice: "comparison",
+            confidence: 0.9,
+            threshold: CONFIDENCE.swap,
+            cleared: true,
+            outcome: "swapped",
+          },
+          {
+            candidateId: "p0c0",
+            candidateKind: "table",
+            question: "criteria_first",
+            answerType: "noul",
+            confidence: noul,
+            threshold: CONFIDENCE.noul,
+            cleared: false,
+            outcome: "swapped",
+          },
         ],
-        at
+        at,
       );
     }
     // Four rows on one millisecond, two passes, and each noul still belongs to
@@ -559,7 +782,13 @@ describe("the confidence record", () => {
   });
 
   test("a pass with no answers — timeout, error, open breaker — records nothing", async () => {
-    for (const outcome of ["timeout", "http_error", "network_error", "bad_response", "circuit_open"] as const) {
+    for (const outcome of [
+      "timeout",
+      "http_error",
+      "network_error",
+      "bad_response",
+      "circuit_open",
+    ] as const) {
       const jev: Omit<JevClient, "breaker"> = {
         enabled: true,
         classify: async () => ({ outcome, answers: null, durationMs: 5 }),
@@ -573,7 +802,10 @@ describe("the confidence record", () => {
     let calls = 0;
     const disabled: Omit<JevClient, "breaker"> = {
       enabled: false,
-      classify: async () => { calls++; return { outcome: "no_key", answers: null, durationMs: 0 }; },
+      classify: async () => {
+        calls++;
+        return { outcome: "no_key", answers: null, durationMs: 0 };
+      },
     };
     const c = classifier(disabled);
     expect(c.enabled).toBe(false);
@@ -620,7 +852,10 @@ describe("the confidence record", () => {
       // The real client, with no fetch injected: whatever it reaches for is
       // whatever this pass reaches for.
       const jev = createJevClient({ apiKey: "k" });
-      const blocks = await createTurnClassifier({ jev, db: () => db, log: silentLog }).run("s-net", [TEXT]);
+      const blocks = await createTurnClassifier({ jev, db: () => db, log: silentLog }).run(
+        "s-net",
+        [TEXT],
+      );
       expect(blocks).toHaveLength(1);
       expect(rows("s-net")).toHaveLength(3);
     } finally {
@@ -642,8 +877,12 @@ describe("the confidence record", () => {
     }
     const shape = rows().filter((row) => row.question === "shape");
     expect(shape).toHaveLength(10);
-    expect(shape.every((row) => row.candidateKind === "table" && row.threshold === CONFIDENCE.swap)).toBe(true);
-    expect(shape.map((row) => [row.confidence, row.cleared, row.outcome === "swapped" ? 1 : 0])).toEqual([
+    expect(
+      shape.every((row) => row.candidateKind === "table" && row.threshold === CONFIDENCE.swap),
+    ).toBe(true);
+    expect(
+      shape.map((row) => [row.confidence, row.cleared, row.outcome === "swapped" ? 1 : 0]),
+    ).toEqual([
       [0.05, 0, 0],
       [0.15, 0, 0],
       [0.25, 0, 0],
@@ -699,7 +938,11 @@ describe("a turn that did not succeed never reaches the pass", () => {
       jev: {
         enabled: true,
         breaker: () => ({ open: false, consecutiveFailures: 0, retryAt: null }),
-        classify: async () => ({ outcome: "answered", answers: GOOD_ANSWERS as never, durationMs: 10 }),
+        classify: async () => ({
+          outcome: "answered",
+          answers: GOOD_ANSWERS as never,
+          durationMs: 10,
+        }),
       },
       db: () => db,
       log: silentLog,
@@ -744,9 +987,11 @@ describe("a turn that did not succeed never reaches the pass", () => {
 
     // The pass is fire-and-forget, so wait for the one turn that should run it.
     const recorded = () =>
-      (db.query("SELECT session_id AS sessionId FROM classification_confidence").all() as Array<{
-        sessionId: string;
-      }>).map((row) => row.sessionId);
+      (
+        db.query("SELECT session_id AS sessionId FROM classification_confidence").all() as Array<{
+          sessionId: string;
+        }>
+      ).map((row) => row.sessionId);
     for (let attempt = 0; attempt < 200 && recorded().length === 0; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 5));
     }

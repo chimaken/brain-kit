@@ -1,4 +1,7 @@
-import type { ModuleSettingsField, ModuleSettingsOption } from "@schlessera/brain-common/internal/module-settings-fields";
+import type {
+  ModuleSettingsField,
+  ModuleSettingsOption,
+} from "@schlessera/brain-common/internal/module-settings-fields";
 
 export type { ModuleSettingsField, ModuleSettingsOption };
 
@@ -44,7 +47,10 @@ export interface ConfiguredModule {
   /** Package version; null for an unversioned local module. */
   version?: string | null;
   /** Renderer metadata only; server consumers never import these specifiers. */
-  renderers?: Record<string, { fences?: string[]; extensions?: string[]; client: string; static?: string }>;
+  renderers?: Record<
+    string,
+    { fences?: string[]; extensions?: string[]; client: string; static?: string }
+  >;
   name: string;
   key: string;
   description: string | null;

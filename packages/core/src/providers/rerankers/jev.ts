@@ -26,7 +26,10 @@
 
 import { JEV_MODEL } from "../../lib/llm-defaults.js";
 import type { Ranked, RerankCandidate, Reranker, RerankRequest } from "../../lib/seams.js";
-import { providerCredential, providerRelayFetch } from "@schlessera/brain-common/internal/provider-relay";
+import {
+  providerCredential,
+  providerRelayFetch,
+} from "@schlessera/brain-common/internal/provider-relay";
 import { missingKeyMessage } from "@schlessera/brain-common/internal/provider-unavailable";
 
 const API_URL = "https://api.typesafe.ai/v1/systemone";
@@ -101,7 +104,9 @@ const MAX_ATTRIBUTES = 8;
 const ATTRIBUTE_CHARS = 100;
 
 /** A candidate's attributes as flat state fields: reserved keys dropped, values bounded. */
-function clipAttributes(attributes: RerankCandidate["attributes"]): Record<string, string | number | boolean | null> {
+function clipAttributes(
+  attributes: RerankCandidate["attributes"],
+): Record<string, string | number | boolean | null> {
   const out: Record<string, string | number | boolean | null> = {};
   if (!attributes) return out;
   for (const [key, value] of Object.entries(attributes).slice(0, MAX_ATTRIBUTES + RESERVED.size)) {
@@ -155,7 +160,7 @@ function cleanExcerpt(text: string | undefined): string {
  */
 export function buildJevRequest<C extends RerankCandidate>(
   model: string,
-  req: Omit<RerankRequest<C>, "signal">
+  req: Omit<RerankRequest<C>, "signal">,
 ): { body: JevRequest; included: number } {
   const pool = req.candidates.slice(0, MAX_OPTIONS);
   // `source` is evidence only when the pool spans several stores; on a
@@ -201,9 +206,14 @@ export function buildJevRequest<C extends RerankCandidate>(
  */
 export function orderFromAnswer<C extends RerankCandidate>(
   included: readonly C[],
-  answer: RankingAnswer | undefined
+  answer: RankingAnswer | undefined,
 ): Ranked<C>[] {
-  if (!answer || answer.type !== "choice" || !answer.probabilities || typeof answer.probabilities !== "object") {
+  if (
+    !answer ||
+    answer.type !== "choice" ||
+    !answer.probabilities ||
+    typeof answer.probabilities !== "object"
+  ) {
     throw new Error("malformed answer: expected a choice with probabilities");
   }
   const probs = answer.probabilities;
@@ -246,13 +256,24 @@ export function jevReranker(config: JevRerankerConfig = {}): Reranker {
     async rerank(req) {
       const relay = providerRelayFetch("typesafe", apiKeyEnv);
       const apiKey = relay ? undefined : providerCredential(apiKeyEnv);
-      if (!relay && !apiKey) throw new Error(missingKeyMessage(apiKeyEnv, "jev", "reranking", `${apiKeyEnv} environment variable is required for the jev reranker`));
+      if (!relay && !apiKey)
+        throw new Error(
+          missingKeyMessage(
+            apiKeyEnv,
+            "jev",
+            "reranking",
+            `${apiKeyEnv} environment variable is required for the jev reranker`,
+          ),
+        );
       if (req.candidates.length < 2) return req.candidates.map((item) => ({ item, score: 1 }));
 
       const { body, included } = buildJevRequest(model, req);
       const res = await (relay ?? doFetch)(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}) },
+        headers: {
+          "Content-Type": "application/json",
+          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+        },
         body: JSON.stringify(body),
         signal: req.signal,
       });

@@ -52,12 +52,18 @@ export interface LoadedModulesRun {
 }
 
 /** Run `bun <argv>` with the recorder preloaded and report what it loaded. */
-export async function runLoadedModules(argv: readonly string[], options: LoadedModulesOptions): Promise<LoadedModulesRun> {
+export async function runLoadedModules(
+  argv: readonly string[],
+  options: LoadedModulesOptions,
+): Promise<LoadedModulesRun> {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "brain-loaded-modules-")));
   try {
     const output = join(dir, "modules.json");
     const preload = join(dir, "preload.ts");
-    writeFileSync(preload, `import { recordLoadedModules } from ${JSON.stringify(RECORDER)};\nrecordLoadedModules(${JSON.stringify(output)});\n`);
+    writeFileSync(
+      preload,
+      `import { recordLoadedModules } from ${JSON.stringify(RECORDER)};\nrecordLoadedModules(${JSON.stringify(output)});\n`,
+    );
     const child = Bun.spawn([process.execPath, "--preload", preload, ...argv], {
       cwd: options.cwd,
       env: options.env,
@@ -73,7 +79,11 @@ export async function runLoadedModules(argv: readonly string[], options: LoadedM
       watchdog = setTimeout(() => settle("deadline"), ms);
     });
     // Read while writing, so neither side's pipe fills while the other waits.
-    const outputs = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+    const outputs = Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
     // A child killed, or exited, before reading everything closes its stdin; the outcome is reported below.
     void (async () => {
       child.stdin.write(options.stdin ?? "");
@@ -86,7 +96,9 @@ export async function runLoadedModules(argv: readonly string[], options: LoadedM
       if (child.exitCode === null && child.signalCode === null) {
         child.kill("SIGKILL");
         await child.exited;
-        throw new Error(`bun ${argv.join(" ")} (pid ${child.pid}) did not exit within ${ms} ms and was killed`);
+        throw new Error(
+          `bun ${argv.join(" ")} (pid ${child.pid}) did not exit within ${ms} ms and was killed`,
+        );
       }
       throw new Error(
         `bun ${argv.join(" ")} (pid ${child.pid}) exited ${child.exitCode ?? child.signalCode}, but its output was still held open ${ms} ms after it started (a descendant may hold its pipes)`,
@@ -97,7 +109,10 @@ export async function runLoadedModules(argv: readonly string[], options: LoadedM
     try {
       recorded = JSON.parse(readFileSync(output, "utf8")) as string[];
     } catch (cause) {
-      throw new Error(`bun ${argv.join(" ")} exited ${code} without recording its modules: ${stderr}`, { cause });
+      throw new Error(
+        `bun ${argv.join(" ")} exited ${code} without recording its modules: ${stderr}`,
+        { cause },
+      );
     }
     const modules = recorded
       .filter((path) => path !== RECORDER && path !== preload)

@@ -12,7 +12,14 @@ import {
 type L = "a" | "b";
 const LABELS = ["a", "b"] as const;
 
-const sample = (id: string, label: L, predicted: L | null, confidence: number | null, accepted: L | null, repeat = 0): JudgeSample<L> => ({
+const sample = (
+  id: string,
+  label: L,
+  predicted: L | null,
+  confidence: number | null,
+  accepted: L | null,
+  repeat = 0,
+): JudgeSample<L> => ({
   id,
   label,
   repeat,
@@ -40,12 +47,20 @@ describe("scoreJudge", () => {
     expect(score.perLabel.a).toEqual({ support: 2, predicted: 1, precision: 1, recall: 0.5 });
     expect(score.perLabel.b).toEqual({ support: 2, predicted: 2, precision: 0.5, recall: 1 });
     expect(score.confusion).toEqual({ a: { a: 1, b: 1 }, b: { a: 0, b: 1 } });
-    expect(score.atThreshold).toMatchObject({ accepted: 2, correct: 1, coverage: 0.5, precision: 0.5, harmful: 1 });
+    expect(score.atThreshold).toMatchObject({
+      accepted: 2,
+      correct: 1,
+      coverage: 0.5,
+      precision: 0.5,
+      harmful: 1,
+    });
     expect(score.atThreshold.perLabel).toEqual({
       a: { accepted: 1, correct: 1, precision: 1 },
       b: { accepted: 1, correct: 0, precision: 0 },
     });
-    const filled = score.calibration.filter((b) => b.n > 0).map((b) => [b.lo, b.n, b.meanConfidence, b.accuracy]);
+    const filled = score.calibration
+      .filter((b) => b.n > 0)
+      .map((b) => [b.lo, b.n, b.meanConfidence, b.accuracy]);
     expect(filled).toEqual([
       [0.5, 1, 0.55, 1],
       [0.8, 1, 0.85, 0],
@@ -102,7 +117,12 @@ describe("percentile", () => {
   test("nearest rank", () => {
     expect(percentile([], 50)).toBeNull();
     expect(percentile([5], 95)).toBe(5);
-    expect(percentile(Array.from({ length: 20 }, (_, i) => i + 1), 95)).toBe(19);
+    expect(
+      percentile(
+        Array.from({ length: 20 }, (_, i) => i + 1),
+        95,
+      ),
+    ).toBe(19);
   });
 });
 

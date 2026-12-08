@@ -1,9 +1,6 @@
 import { useState } from "react";
 import { AskUserFormCard } from "@schlessera/brain-ui-kit";
-import type {
-  AskUserFormSpec,
-  AskUserFormAnswers,
-} from "@schlessera/brain-ui-sdk/protocol";
+import type { AskUserFormSpec, AskUserFormAnswers } from "@schlessera/brain-ui-sdk/protocol";
 import { askUserFormPayload } from "@schlessera/brain-ui-sdk/internal/client";
 import { useBrainUiRoot } from "../../root-context.js";
 import { useUIStore } from "../../stores/ui-store.js";
@@ -26,11 +23,7 @@ export function AskUserFormExchangeCard(p: {
    */
   endedPrompt?: string;
   answeredAt?: number;
-  onSubmit?: (
-    requestId: string,
-    answers: AskUserFormAnswers,
-    visibleNodes: string[],
-  ) => void;
+  onSubmit?: (requestId: string, answers: AskUserFormAnswers, visibleNodes: string[]) => void;
   onCancel: (requestId: string) => void;
   onReask?: (text: string) => void;
 }) {
@@ -78,9 +71,7 @@ export function AskUserFormExchangeCard(p: {
           // An answer: focus moves to its delivery status (#910, design §6).
         } else p.onSubmit?.(p.requestId, result.answers, result.visibleNodes);
       }}
-      onDismiss={() =>
-        reopened ? setReopened(false) : p.onCancel(p.requestId)
-      }
+      onDismiss={() => (reopened ? setReopened(false) : p.onCancel(p.requestId))}
     />
   );
 }

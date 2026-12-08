@@ -7,7 +7,9 @@ import { cleanup, makeTempBrain, runCli } from "./cli-harness";
 import { hygieneCliClock } from "./hygiene-clock";
 
 const roots: string[] = [];
-afterAll(() => { for (const root of roots) cleanup(root); });
+afterAll(() => {
+  for (const root of roots) cleanup(root);
+});
 
 // Audit and briefing both read the clock: pin it in the children, so a run
 // that crosses midnight cannot change "0 day(s) ago" or a stale count.
@@ -41,7 +43,13 @@ async function indexed(files: Record<string, string>, fromCorpus = false): Promi
   return root;
 }
 
-async function auditOutput(root: string): Promise<{ issues: AuditIssue[]; errors: number; warnings: number; infos: number; mustFix: number }> {
+async function auditOutput(root: string): Promise<{
+  issues: AuditIssue[];
+  errors: number;
+  warnings: number;
+  infos: number;
+  mustFix: number;
+}> {
   const result = await runAt(root, ["audit", "--json"], NOW);
   expect(result.code).toBe(0);
   return JSON.parse(result.stdout);
@@ -70,7 +78,9 @@ describe("briefing audit count", () => {
       const audited = await auditOutput(root);
       expect(audited.mustFix).toBeGreaterThan(0);
       expect(audited.infos).toBeGreaterThan(0);
-      expect(audited.issues.map((issue) => issue.category)).toEqual(expect.arrayContaining(["todo", "verify"]));
+      expect(audited.issues.map((issue) => issue.category)).toEqual(
+        expect.arrayContaining(["todo", "verify"]),
+      );
       expect(audited.mustFix).toBe(audited.errors + audited.warnings);
       const briefing = await briefingOutput(root);
       expect(briefing).toContain(mustFixLine(audited.mustFix));
@@ -86,9 +96,13 @@ describe("briefing audit count", () => {
   }
 
   test("non-empty TODO and VERIFY findings alone leave must-fix at zero", async () => {
-    const root = await indexed({ "notes/mast.md": note("[TODO: splice the rope] [VERIFY: the timber is dry]") });
+    const root = await indexed({
+      "notes/mast.md": note("[TODO: splice the rope] [VERIFY: the timber is dry]"),
+    });
     const audited = await auditOutput(root);
-    expect(audited.issues.filter((issue) => ["todo", "verify"].includes(issue.category))).toHaveLength(2);
+    expect(
+      audited.issues.filter((issue) => ["todo", "verify"].includes(issue.category)),
+    ).toHaveLength(2);
     expect(audited.infos).toBeGreaterThanOrEqual(2);
     expect(audited.errors + audited.warnings).toBe(0);
     expect(audited.mustFix).toBe(0);
@@ -113,7 +127,11 @@ export default defineModule({
 });\n`,
     });
     const audited = await auditOutput(root);
-    expect(audited.issues.filter((issue) => issue.category === "fixture-module").map((issue) => issue.severity)).toEqual(["error", "warning", "info"]);
+    expect(
+      audited.issues
+        .filter((issue) => issue.category === "fixture-module")
+        .map((issue) => issue.severity),
+    ).toEqual(["error", "warning", "info"]);
     expect(audited.errors).toBe(1);
     expect(audited.warnings).toBe(1);
     expect(audited.infos).toBeGreaterThan(0);

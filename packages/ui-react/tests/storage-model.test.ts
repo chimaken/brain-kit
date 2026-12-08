@@ -28,14 +28,21 @@ describe("known links", () => {
   test("an incomplete inspection's empty list is unknown, not zero", () => {
     // The server marks the whole inspection incomplete when its reference
     // scan fails, hits a bound or truncates a file's references.
-    expect(knownLinks({ facts: file(), complete: false }), "STORAGE_INCOMPLETE_LINKS_UNKNOWN").toBeNull();
+    expect(
+      knownLinks({ facts: file(), complete: false }),
+      "STORAGE_INCOMPLETE_LINKS_UNKNOWN",
+    ).toBeNull();
     // A partial list is a lower bound the row cannot state: still unknown.
     const references = [{ source: "notes/voyage.md", certainty: "resolved" as const }];
     expect(knownLinks({ facts: file({ references }), complete: false })).toBeNull();
   });
 
   test("a file refused as consequences_incomplete has unknown links", () => {
-    const facts = file({ eligible: false, reason: "consequences_incomplete", recovery: "unavailable" });
+    const facts = file({
+      eligible: false,
+      reason: "consequences_incomplete",
+      recovery: "unavailable",
+    });
     expect(knownLinks({ facts, complete: true }), "STORAGE_REFUSED_LINKS_UNKNOWN").toBeNull();
   });
 

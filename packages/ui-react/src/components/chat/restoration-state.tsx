@@ -24,7 +24,12 @@ export function RestorationState({ onNewChat }: { onNewChat: () => void }) {
   });
   if (phase === null) return null;
   return (
-    <div role="status" aria-live="polite" data-restoration={phase} className="flex min-h-full items-center justify-center px-4 py-8">
+    <div
+      role="status"
+      aria-live="polite"
+      data-restoration={phase}
+      className="flex min-h-full items-center justify-center px-4 py-8"
+    >
       {phase === "restoring" ? (
         <EmptyState
           icon="history"
@@ -37,18 +42,34 @@ export function RestorationState({ onNewChat }: { onNewChat: () => void }) {
         <EmptyState
           icon="failed"
           tone="red"
-          title={reason === "missing" ? "Conversation unavailable" : "Couldn’t restore this conversation"}
-          body={reason === "missing"
-            ? "This conversation is not available on this host. Start a New conversation; your unsent text is kept in Drafts. Earlier work will not be resent."
-            : reason === "timeout"
-            ? "Its earlier messages did not arrive. Sending stays paused so nothing goes into a conversation you cannot see; your draft is kept."
-            : "The host could not load its earlier messages. Sending stays paused so nothing goes into a conversation you cannot see; your draft is kept."}
+          title={
+            reason === "missing" ? "Conversation unavailable" : "Couldn’t restore this conversation"
+          }
+          body={
+            reason === "missing"
+              ? "This conversation is not available on this host. Start a New conversation; your unsent text is kept in Drafts. Earlier work will not be resent."
+              : reason === "timeout"
+                ? "Its earlier messages did not arrive. Sending stays paused so nothing goes into a conversation you cannot see; your draft is kept."
+                : "The host could not load its earlier messages. Sending stays paused so nothing goes into a conversation you cannot see; your draft is kept."
+          }
           meta=""
           primaryLabel={reason === "missing" ? "New conversation" : "Retry"}
           primaryIcon={reason === "missing" ? "compose" : "retry"}
           secondaryLabel={reason === "missing" ? "Retry" : "New chat"}
-          onPrimary={reason === "missing" ? onNewChat : () => { if (sessionId) retry(sessionId); }}
-          onSecondary={reason === "missing" ? () => { if (sessionId) retry(sessionId); } : onNewChat}
+          onPrimary={
+            reason === "missing"
+              ? onNewChat
+              : () => {
+                  if (sessionId) retry(sessionId);
+                }
+          }
+          onSecondary={
+            reason === "missing"
+              ? () => {
+                  if (sessionId) retry(sessionId);
+                }
+              : onNewChat
+          }
         />
       )}
     </div>

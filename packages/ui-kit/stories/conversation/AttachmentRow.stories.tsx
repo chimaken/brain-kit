@@ -27,13 +27,26 @@ export const Default = meta.story({});
 
 /** An image gets the hatched placeholder plus its OCR extract. Brain READS
  * pictures; it does not display them inline. */
-export const Image = Default.extend({ args: { ...image, kind: "image", duration: undefined, seconds: undefined, played: undefined } });
+export const Image = Default.extend({
+  args: { ...image, kind: "image", duration: undefined, seconds: undefined, played: undefined },
+});
 
-export const Document = Default.extend({ args: { ...doc, kind: "doc", duration: undefined, seconds: undefined, played: undefined } });
+export const Document = Default.extend({
+  args: { ...doc, kind: "doc", duration: undefined, seconds: undefined, played: undefined },
+});
 
 /** Anything from outside the corpus carries the purple provenance line, and
  * its presence turns the card's own border purple. */
-export const Untrusted = Default.extend({ args: { ...link, kind: "link", duration: undefined, seconds: undefined, played: undefined, extract: undefined } });
+export const Untrusted = Default.extend({
+  args: {
+    ...link,
+    kind: "link",
+    duration: undefined,
+    seconds: undefined,
+    played: undefined,
+    extract: undefined,
+  },
+});
 
 /** Nothing played yet: every bar is the `edge` hairline. */
 export const Unplayed = Default.extend({ args: { played: 0 } });
@@ -60,9 +73,7 @@ export const WaveformIsDeterministic = meta.story({
       Math.round(4 + Math.abs(Math.sin((i + 1) * 1.7 + 38)) * 13),
     );
     // 2px-wide bars, which is what tells the waveform from every other span.
-    const bars = [...canvasElement.querySelectorAll("span")].filter(
-      (s) => s.style.width === "2px",
-    );
+    const bars = [...canvasElement.querySelectorAll("span")].filter((s) => s.style.width === "2px");
     // The heights follow this clip's 38 seconds, so a formula that stopped
     // reading `seconds` draws another shape and fails here.
     await expect(bars.map((b) => b.style.height)).toEqual(expected.map((h) => `${h}px`));
@@ -89,9 +100,9 @@ export const Operable = meta.story({
     await userEvent.keyboard(" ");
     await expect(args.onClick).toHaveBeenCalledTimes(2);
 
-    await expect(canvasElement.querySelector<HTMLElement>(".bk-row")!.style.getPropertyValue("--hv-bg")).toBe(
-      "var(--bk-color-raised)",
-    );
+    await expect(
+      canvasElement.querySelector<HTMLElement>(".bk-row")!.style.getPropertyValue("--hv-bg"),
+    ).toBe("var(--bk-color-raised)");
   },
 });
 

@@ -35,7 +35,18 @@ import { writesBrain } from "./write-intent.js";
 // Commands that must still run when brain.config is missing or invalid — they
 // either report the config problem or operate on core-default taxonomy.
 const TOLERATE_CONFIG_ERROR = new Set([
-  "queue", "schedule", "policy", "init", "doctor", "setup", "config", "validate", "module", "skills", "mcp", "okf",
+  "queue",
+  "schedule",
+  "policy",
+  "init",
+  "doctor",
+  "setup",
+  "config",
+  "validate",
+  "module",
+  "skills",
+  "mcp",
+  "okf",
 ]);
 
 /**
@@ -52,12 +63,17 @@ function beforeTerminator(args: string[]): string[] {
  * Providers for a command, with availability decided by the registry. Each
  * unresolvable seam is reported on stderr rather than crashing the CLI.
  */
-function cliProviders(brain: BrainContext): Omit<ResolvedProviders, "warnings"> & { enrichment?: Enrichment } {
+function cliProviders(
+  brain: BrainContext,
+): Omit<ResolvedProviders, "warnings"> & { enrichment?: Enrichment } {
   const { warnings, ...providers } = resolveProviders(brain.config);
   for (const warning of [warnings.embeddings, warnings.completions, warnings.agentRunner]) {
     if (warning) console.error(`Warning: ${warning}`);
   }
-  return { ...providers, enrichment: providers.completions ? createEnrichment(providers.completions) : undefined };
+  return {
+    ...providers,
+    enrichment: providers.completions ? createEnrichment(providers.completions) : undefined,
+  };
 }
 
 function detectConfigPath(root: string): string | null {
@@ -94,7 +110,10 @@ async function main(argv: string[]): Promise<number> {
   // Storage observes host-selected roots without executing repository config.
   if (command === "storage" && argv[1] !== "pack") {
     const { storageCommand, runStorageInventory } = await import("./commands/storage.js");
-    if (wantsHelp) { console.log(storageCommand.helpBlock); return 0; }
+    if (wantsHelp) {
+      console.log(storageCommand.helpBlock);
+      return 0;
+    }
     await runStorageInventory(argv.slice(1), json);
     return 0;
   }
@@ -103,7 +122,10 @@ async function main(argv: string[]): Promise<number> {
   if (command === "policy") {
     const brain = degradedContext();
     const { policyCommand } = await import("./commands/policy.js");
-    if (wantsHelp) { console.log(policyCommand.helpBlock); return 0; }
+    if (wantsHelp) {
+      console.log(policyCommand.helpBlock);
+      return 0;
+    }
     return (await policyCommand.run(argv.slice(1), { brain, json })) ?? 0;
   }
 
@@ -111,7 +133,10 @@ async function main(argv: string[]): Promise<number> {
   if (command === "apify") {
     const brain = degradedContext();
     const { apifyCommand } = await import("./commands/apify.js");
-    if (wantsHelp) { console.log(apifyCommand.helpBlock); return 0; }
+    if (wantsHelp) {
+      console.log(apifyCommand.helpBlock);
+      return 0;
+    }
     return (await apifyCommand.run(argv.slice(1), { brain, json })) ?? 0;
   }
 
@@ -174,7 +199,8 @@ async function main(argv: string[]): Promise<number> {
   const hygienePositionals = command === "hygiene" ? parseArgs(argv.slice(1)).args : [];
   const hygieneNext = hygienePositionals[0] === "next";
   // An invalid config blocks commands that depend on a correct taxonomy.
-  const configBlockerCheck = hygienePositionals[0] === "check" && hygienePositionals[1] === "configuration-blocker";
+  const configBlockerCheck =
+    hygienePositionals[0] === "check" && hygienePositionals[1] === "configuration-blocker";
   if (configError && !TOLERATE_CONFIG_ERROR.has(command) && !hygieneNext && !configBlockerCheck) {
     console.error(`Invalid brain.config:\n${configError}`);
     return 1;
@@ -193,7 +219,7 @@ async function main(argv: string[]): Promise<number> {
     console.error(
       `No ${CONFIG_FILENAMES.join(" or ")} found from ${process.cwd()} — ` +
         `refusing to modify an uninitialized directory.\n` +
-        `Run \`brain init\` to create a brain here, or point BRAIN_ROOT at an existing brain.`
+        `Run \`brain init\` to create a brain here, or point BRAIN_ROOT at an existing brain.`,
     );
     return 1;
   }

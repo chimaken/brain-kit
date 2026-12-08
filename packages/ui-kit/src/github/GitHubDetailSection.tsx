@@ -29,7 +29,15 @@ import { META } from "./shared.js";
  * failure, empty or unavailable state is announced politely, once, through
  * one live region that changes only when the state does.
  */
-export type GitHubDetailState = "idle" | "loading" | "loaded" | "empty" | "error" | "rate-limited" | "no-credential" | "gone";
+export type GitHubDetailState =
+  | "idle"
+  | "loading"
+  | "loaded"
+  | "empty"
+  | "error"
+  | "rate-limited"
+  | "no-credential"
+  | "gone";
 
 export interface GitHubDetailSectionProps {
   state: GitHubDetailState;
@@ -53,7 +61,17 @@ export interface GitHubDetailSectionProps {
   onRetry?: () => void;
 }
 
-function Notice({ tone, icon, glyph, children }: { tone: Tone; icon?: IconName; glyph?: string; children: ReactNode }) {
+function Notice({
+  tone,
+  icon,
+  glyph,
+  children,
+}: {
+  tone: Tone;
+  icon?: IconName;
+  glyph?: string;
+  children: ReactNode;
+}) {
   const toned = tone !== "neutral";
   const box: CSSProperties = {
     display: "flex",
@@ -68,7 +86,14 @@ function Notice({ tone, icon, glyph, children }: { tone: Tone; icon?: IconName; 
   };
   return (
     <div style={box}>
-      <span aria-hidden="true" style={{ display: "inline-flex", paddingTop: 2, color: toned ? accent[tone].ink : color.inkMute }}>
+      <span
+        aria-hidden="true"
+        style={{
+          display: "inline-flex",
+          paddingTop: 2,
+          color: toned ? accent[tone].ink : color.inkMute,
+        }}
+      >
         {icon ? <Icon icon={icon} size={12} /> : glyph}
       </span>
       <span style={{ minWidth: 0 }}>{children}</span>
@@ -109,10 +134,21 @@ export function GitHubDetailSection(p: GitHubDetailSectionProps) {
               : "";
 
   const hasRows = p.children !== undefined && p.children !== null && p.children !== false;
-  const showRows = hasRows && (p.state === "loaded" || p.state === "loading" || p.state === "error" || p.state === "rate-limited");
+  const showRows =
+    hasRows &&
+    (p.state === "loaded" ||
+      p.state === "loading" ||
+      p.state === "error" ||
+      p.state === "rate-limited");
 
   return (
-    <div role="group" style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }} aria-label={p.noun} aria-busy={p.state === "loading" || undefined} data-github-detail={p.state}>
+    <div
+      role="group"
+      style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}
+      aria-label={p.noun}
+      aria-busy={p.state === "loading" || undefined}
+      data-github-detail={p.state}
+    >
       <div role="status" className="bk-sr-only">
         {announcement}
       </div>
@@ -131,12 +167,21 @@ export function GitHubDetailSection(p: GitHubDetailSectionProps) {
       ) : null}
 
       {p.state === "loading" ? (
-        <Placeholder variant="loading" lines={3} bordered={false} seed={`github-${p.noun}`} message={`Loading ${p.noun} from GitHub…`} pad={0} />
+        <Placeholder
+          variant="loading"
+          lines={3}
+          bordered={false}
+          seed={`github-${p.noun}`}
+          message={`Loading ${p.noun} from GitHub…`}
+          pad={0}
+        />
       ) : null}
 
       {p.state === "loaded" ? (
         <>
-          {p.moreLabel ? <Button label={p.moreLabel} tone="ghost" size="md" onClick={loadMore} /> : null}
+          {p.moreLabel ? (
+            <Button label={p.moreLabel} tone="ghost" size="md" onClick={loadMore} />
+          ) : null}
           <div style={META}>Loaded for you · Brain hasn't read these</div>
         </>
       ) : null}
@@ -150,7 +195,10 @@ export function GitHubDetailSection(p: GitHubDetailSectionProps) {
       {p.state === "error" ? (
         <>
           <Notice tone="red" icon="deny">
-            Couldn't load {p.noun}.{p.errorStatus !== undefined ? ` GitHub answered ${p.errorStatus}.` : " GitHub didn't answer."}
+            Couldn't load {p.noun}.
+            {p.errorStatus !== undefined
+              ? ` GitHub answered ${p.errorStatus}.`
+              : " GitHub didn't answer."}
           </Notice>
           <Button label="Try again" tone="ghost" size="md" onClick={p.onRetry} />
         </>
@@ -163,13 +211,19 @@ export function GitHubDetailSection(p: GitHubDetailSectionProps) {
             {p.resetAt ? ` It resets at ${p.resetAt}${p.resetIn ? ` (in ${p.resetIn})` : ""}.` : ""}
           </Notice>
           {/* Enabled on purpose: a press before the reset shows the same notice. */}
-          <Button label={p.resetAt ? `Try again after ${p.resetAt}` : "Try again later"} tone="ghost" size="md" onClick={p.onRetry} />
+          <Button
+            label={p.resetAt ? `Try again after ${p.resetAt}` : "Try again later"}
+            tone="ghost"
+            size="md"
+            onClick={p.onRetry}
+          />
         </>
       ) : null}
 
       {p.state === "no-credential" ? (
         <Notice tone="neutral" icon="not-planned">
-          Details can't load: this brain has no GitHub access set up. What the tool returned is still shown above.
+          Details can't load: this brain has no GitHub access set up. What the tool returned is
+          still shown above.
         </Notice>
       ) : null}
 

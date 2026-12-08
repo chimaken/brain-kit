@@ -41,7 +41,9 @@ export const wide = { stageWidth: "none" };
 /** A labelled row, for the grid stories that show a whole variant x tone set. */
 export function Row({ caption, children }: { caption: string; children: React.ReactNode }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", flexWrap: "wrap" }}>
+    <div
+      style={{ display: "flex", alignItems: "center", gap: 10, width: "100%", flexWrap: "wrap" }}
+    >
       <span
         style={{
           width: 62,
@@ -147,7 +149,11 @@ export function knownContrastGap(reason: string) {
  */
 export function ring(el: Element): { width: string; offset: string; style: string } {
   const computed = getComputedStyle(el);
-  return { width: computed.outlineWidth, offset: computed.outlineOffset, style: computed.outlineStyle };
+  return {
+    width: computed.outlineWidth,
+    offset: computed.outlineOffset,
+    style: computed.outlineStyle,
+  };
 }
 
 /** The ring a `.bk-control` should have: drawn outside, clear of the paint. */

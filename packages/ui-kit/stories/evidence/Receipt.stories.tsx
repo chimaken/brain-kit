@@ -133,7 +133,9 @@ export const NarrowHash = meta.story({
       await expect(value.textContent).toContain(v);
       await expect(value.scrollWidth).toBeLessThanOrEqual(value.clientWidth + 1);
       // Side by side: a value never runs under its key.
-      await expect(value.getBoundingClientRect().left).toBeGreaterThanOrEqual(key.getBoundingClientRect().right);
+      await expect(value.getBoundingClientRect().left).toBeGreaterThanOrEqual(
+        key.getBoundingClientRect().right,
+      );
       const lineHeight = parseFloat(getComputedStyle(value).lineHeight);
       const lines = Math.round(value.getBoundingClientRect().height / lineHeight);
       // Only the hash wraps; a one-figure row fits on one line.
@@ -173,7 +175,9 @@ async function expectKeysClear(canvasElement: HTMLElement) {
     const range = document.createRange();
     range.selectNodeContents([...cell.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)!);
     const rects = [...range.getClientRects()];
-    return side === "left" ? Math.min(...rects.map((r) => r.left)) : Math.max(...rects.map((r) => r.right));
+    return side === "left"
+      ? Math.min(...rects.map((r) => r.left))
+      : Math.max(...rects.map((r) => r.right));
   };
   for (const value of values) {
     const key = value.previousElementSibling!;
@@ -208,7 +212,9 @@ export const LongKeysPhone = LongKeys.extend({
     await expect(sha256.length).toBe(64);
     const hash = canvas.getByText(sha256, { exact: false });
     await expect(hash.scrollWidth).toBeLessThanOrEqual(hash.clientWidth + 1);
-    await expect(hash.getBoundingClientRect().height).toBeGreaterThan(parseFloat(getComputedStyle(hash).lineHeight));
+    await expect(hash.getBoundingClientRect().height).toBeGreaterThan(
+      parseFloat(getComputedStyle(hash).lineHeight),
+    );
     const doc = document.documentElement;
     await expect(doc.scrollWidth).toBeLessThanOrEqual(doc.clientWidth);
   },

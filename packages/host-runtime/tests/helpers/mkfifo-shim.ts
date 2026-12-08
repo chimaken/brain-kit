@@ -15,17 +15,31 @@ export function mkfifoShim(script: (real: string) => string) {
   const shim = join(dir, "mkfifo");
   writeFileSync(shim, `#!/bin/sh\n${script(real)}\n`, { mode: 0o755 });
   const which = Bun.which;
-  const spy = spyOn(Bun, "which").mockImplementation(((command: string, options?: Parameters<typeof Bun.which>[1]) =>
-    command === "mkfifo" ? shim : which.call(Bun, command, options)) as typeof Bun.which);
-  return { shim, restore: () => { spy.mockRestore(); rmSync(dir, { recursive: true, force: true }); } };
+  const spy = spyOn(Bun, "which").mockImplementation(((
+    command: string,
+    options?: Parameters<typeof Bun.which>[1],
+  ) => (command === "mkfifo" ? shim : which.call(Bun, command, options))) as typeof Bun.which);
+  return {
+    shim,
+    restore: () => {
+      spy.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
 }
 
 /** How many `mkfifo` runs each spawn form started while it was installed. */
 export function mkfifoSpawns() {
-  const sync = spyOn(Bun, "spawnSync"), spawn = spyOn(Bun, "spawn");
-  const runs = (calls: unknown[][]) => calls.filter(([command]) => Array.isArray(command) && basename(String(command[0])) === "mkfifo").length;
+  const sync = spyOn(Bun, "spawnSync"),
+    spawn = spyOn(Bun, "spawn");
+  const runs = (calls: unknown[][]) =>
+    calls.filter(([command]) => Array.isArray(command) && basename(String(command[0])) === "mkfifo")
+      .length;
   return {
     counts: () => ({ sync: runs(sync.mock.calls), async: runs(spawn.mock.calls) }),
-    restore: () => { sync.mockRestore(); spawn.mockRestore(); },
+    restore: () => {
+      sync.mockRestore();
+      spawn.mockRestore();
+    },
   };
 }

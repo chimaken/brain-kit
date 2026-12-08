@@ -36,13 +36,25 @@ interface ToneSkin {
 /** Chip tints sit at 9-10%, the top of the design's 4-10% range — a chip is a
  * small dense mark. The numbers live in `theme.css`; this table names them. */
 const TONES: Record<Tone, ToneSkin> = {
-  amber: { fg: accent.amber.ink, border: token("chip-border-amber"), tint: token("chip-tint-amber") },
+  amber: {
+    fg: accent.amber.ink,
+    border: token("chip-border-amber"),
+    tint: token("chip-tint-amber"),
+  },
   gold: { fg: accent.gold.ink, border: token("chip-border-gold"), tint: token("chip-tint-gold") },
   teal: { fg: accent.teal.ink, border: token("chip-border-teal"), tint: token("chip-tint-teal") },
-  purple: { fg: accent.purple.ink, border: token("chip-border-purple"), tint: token("chip-tint-purple") },
+  purple: {
+    fg: accent.purple.ink,
+    border: token("chip-border-purple"),
+    tint: token("chip-tint-purple"),
+  },
   blue: { fg: accent.blue.ink, border: token("chip-border-blue"), tint: token("chip-tint-blue") },
   red: { fg: accent.red.ink, border: token("chip-border-red"), tint: token("chip-tint-red") },
-  neutral: { fg: accent.neutral.ink, border: token("chip-border-neutral"), tint: token("chip-tint-neutral") },
+  neutral: {
+    fg: accent.neutral.ink,
+    border: token("chip-border-neutral"),
+    tint: token("chip-tint-neutral"),
+  },
 };
 
 interface Geometry {
@@ -68,7 +80,8 @@ const DEFAULT_GEOMETRY: Geometry = { pad: "4px 9px", r: 7, fs: 10.5, fw: 500 };
 export function Chip(p: ChipProps) {
   const v = p.variant || "outline";
   const t = TONES[p.tone || "neutral"] || TONES.neutral;
-  const mono = p.mono !== false && (v === "kv" || v === "effect" || v === "mono" || p.mono === true);
+  const mono =
+    p.mono !== false && (v === "kv" || v === "effect" || v === "mono" || p.mono === true);
   const fam = mono ? font.mono : font.body;
   const geo = GEOMETRY[v] || DEFAULT_GEOMETRY;
   const solid = v === "solid" || v === "count";
