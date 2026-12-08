@@ -933,8 +933,24 @@ for (const [label, malformed] of [
     "malformed rule element",
     {
       ...validBaseRead,
-      rules: [{ id: "broken", label: "Broken", selector: null }],
-      origins: [{ id: "broken", label: "Broken", selector: null }],
+      rules: [
+        {
+          id: "broken",
+          label: "Broken",
+          incomingContent: true,
+          recipientWhileRestricted: false,
+          selector: { kind: "web_origin", origin: "not-a-valid-origin" },
+        },
+      ],
+      origins: [
+        {
+          id: "broken",
+          label: "Broken",
+          incomingContent: true,
+          recipientWhileRestricted: false,
+          selector: { kind: "web_origin", origin: "not-a-valid-origin" },
+        },
+      ],
     },
   ],
   [
@@ -1096,10 +1112,35 @@ for (const nonBoolean of ["false", 1] as const)
         ),
       )
       .toBeVisible();
+    await expect.element(page.getByText(/Repository enforcement unavailable\./)).toBeVisible();
     await expect.element(button("Remove https://example.org:443")).toBeEnabled();
 
-    // Even when originRules is strictly true, truthy non-true recipientRules keeps the recipient checkbox disabled,
-    // and truthy non-true repositoryIdentity keeps repository writes disabled.
+    // Isolate repositoryRules with repositoryIdentity strictly true so truthy non-true repositoryRules
+    // still shows the unavailability notice and disables repository writes.
+    s.setRawRead({
+      ...validBaseRead,
+      rules: [rule, repoRule],
+      origins: [rule],
+      repositories: [repoRule],
+      instances: { [rule.id]: "birth-1", [repoRule.id]: "birth-1" },
+      capabilities: {
+        originRules: true,
+        recipientRules: true,
+        repositoryRules: nonBoolean,
+        repositoryIdentity: true,
+        readOnlyReason: null,
+      },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Add origin")).toBeEnabled();
+    await expect.element(page.getByText(/Repository enforcement unavailable\./)).toBeVisible();
+    await expect.element(button("Add repository or organization")).toBeDisabled();
+    await expect
+      .element(button("Edit github.com/odysseus/navigation · repository ID 12"))
+      .toBeDisabled();
+
+    // Even when originRules and repositoryRules are strictly true, truthy non-true recipientRules
+    // keeps the recipient checkbox disabled and truthy non-true repositoryIdentity keeps repository writes disabled.
     s.setRawRead({
       ...validBaseRead,
       rules: [rule, repoRule],
@@ -1116,6 +1157,9 @@ for (const nonBoolean of ["false", 1] as const)
     });
     window.dispatchEvent(new Event("focus"));
     await expect.element(button("Add origin")).toBeEnabled();
+    await expect
+      .element(page.getByText(/Repository enforcement unavailable\./))
+      .not.toBeInTheDocument();
     await expect.element(button("Add repository or organization")).toBeDisabled();
     await expect
       .element(button("Edit github.com/odysseus/navigation · repository ID 12"))
@@ -1124,6 +1168,28 @@ for (const nonBoolean of ["false", 1] as const)
     await expect
       .element(page.getByRole("checkbox", { name: /Allow sending data while restricted/ }))
       .toBeDisabled();
+    await button("Cancel").click();
+
+    // Even when all capabilities are strictly true, truthy non-true mutationAllowed keeps writes disabled.
+    s.setRawRead({
+      ...validBaseRead,
+      rules: [rule, repoRule],
+      origins: [rule],
+      repositories: [repoRule],
+      instances: { [rule.id]: "birth-1", [repoRule.id]: "birth-1" },
+      mutationAllowed: nonBoolean,
+      capabilities: {
+        originRules: true,
+        recipientRules: true,
+        repositoryRules: true,
+        repositoryIdentity: true,
+        readOnlyReason: null,
+      },
+    });
+    window.dispatchEvent(new Event("focus"));
+    await expect.element(button("Add origin")).toBeDisabled();
+    await expect.element(button("Add repository or organization")).toBeDisabled();
+    await expect.element(button("Remove https://example.org:443")).toBeDisabled();
     expect(
       s.calls.filter((c) => c.path.endsWith("/prepare") || c.path.endsWith("/commit")),
     ).toHaveLength(0);
