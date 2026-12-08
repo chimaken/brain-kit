@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { DiagramContent } from "../../../module-diagrams/src/ui.js";
 import { toStatic } from "../../../module-diagrams/src/render.js";
 import { axisExamples } from "../../../module-diagrams/tests/fixtures/axis-examples.js";
+import { parkPointer } from "../../../ui-kit/tests/visual/park-pointer.js";
 import { BrainUiProvider, createBrainUiRoot, type BrainUiRoot } from "@schlessera/brain-ui-react";
 let host: HTMLDivElement,
   render: Root,
@@ -17,6 +18,7 @@ beforeAll(async () => {
   styles.dataset.diagramCaptureConsumer = "";
   styles.textContent = await commands.formConsumerStyles();
   document.head.append(styles);
+  await parkPointer();
 });
 afterAll(async () => {
   styles.remove();
