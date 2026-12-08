@@ -553,7 +553,8 @@ export function createSafetyCollector(
                 !op.uncertain &&
                 !op.refused &&
                 !op.cwdConflict &&
-                !ambiguous(call) &&
+                call?.tools.size === 1 &&
+                call.tools.get(tool) === 1 &&
                 op.inputHashes.size === 1;
               const resolvedNote =
                 tool === "Grep" &&

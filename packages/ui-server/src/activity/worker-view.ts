@@ -259,11 +259,11 @@ export function createWorkerViewResolver(view: WorkerStableView): WorkerViewReso
     if (!isAbsolute(requested) || requested.includes("\0")) return undefined;
     const norm = posix.normalize(requested).replace(/\/+$/, "") || "/";
     try {
+      // `worker-launcher.ts` masks only canonical `realpathSync` targets, never uncanonicalized symlink aliases.
       const real = realpathSync(norm).replace(/\/+$/, "") || "/";
       const info = statSync(real);
-      const targets = new Set([norm, real]);
-      if (info.isDirectory()) maskDirPaths.push(...targets);
-      else if (info.isFile()) maskFilePaths.push(...targets);
+      if (info.isDirectory()) maskDirPaths.push(real);
+      else if (info.isFile()) maskFilePaths.push(real);
     } catch {
       /* Missing host mask paths are skipped by worker-launcher. */
     }
@@ -283,7 +283,7 @@ export function createWorkerViewResolver(view: WorkerStableView): WorkerViewReso
     }
   }
 
-  function inspectNode(absPath: string): WorkerPathResolution {
+  function inspectBrainOrAncestor(absPath: string): WorkerPathResolution | null {
     // Region 1: Inside or equal to the mounted brain checkpoint.
     if (isWithin(brain, absPath)) {
       const rel = absPath === brain ? "" : absPath.slice(brain.length + 1);
@@ -368,8 +368,15 @@ export function createWorkerViewResolver(view: WorkerStableView): WorkerViewReso
     // Region 2: Strict ancestor directory of the mounted brain.
     if (absPath === "/" || isWithin(absPath, brain, { includeRoot: false }))
       return { kind: "directory", workerPath: absPath };
+    return null;
+  }
 
-    // Region 3: Outside the brain checkpoint.
+  /**
+   * Region 3 (outside the immutable brain checkpoint and its strict ancestors) is
+   * live host state (G2): it never certifies a regular file or directory, never
+   * folds `..` segments, and only rules out paths provably masked or unmounted.
+   */
+  function inspectOutsideBrain(absPath: string, trailingSlash: boolean): WorkerPathResolution {
     if (isWithin("/tmp", absPath) || isWithin("/proc", absPath) || isWithin("/dev", absPath))
       return { kind: "unknown" };
 
@@ -380,74 +387,49 @@ export function createWorkerViewResolver(view: WorkerStableView): WorkerViewReso
       if (RESTRICTED_SYSTEM_ROOTS.some((root) => isWithin(root, absPath)))
         return { kind: "unknown" };
       if (!hasExplicitReadPaths) return { kind: "unknown" };
-      if (knownReadPaths.some((rp) => isWithin(rp, absPath))) return { kind: "unknown" };
-      if (knownReadPaths.some((rp) => isWithin(absPath, rp, { includeRoot: false })))
-        return { kind: "directory", workerPath: absPath };
+      if (
+        knownReadPaths.some(
+          (rp) => isWithin(rp, absPath) || isWithin(absPath, rp, { includeRoot: false }),
+        )
+      )
+        return { kind: "unknown" };
       return { kind: "absent" };
     }
 
     // Strict profile (`maintenanceMounts` + `runtimeMaskOverlays`, `worker-launcher.ts`):
-    // 1. Individual file masks (`HOST_FILE_MASKS` and file `maskPaths`) always overlay,
-    //    including inside `readPaths`.
+    // 1. Individual file masks (`HOST_FILE_MASKS` and canonical file `maskPaths`) always
+    //    overlay, including inside `readPaths`.
     for (const maskedFile of maskFilePaths) {
-      if (absPath === maskedFile) return { kind: "other" };
+      if (absPath === maskedFile) return trailingSlash ? { kind: "absent" } : { kind: "other" };
       if (isWithin(maskedFile, absPath, { includeRoot: false })) return { kind: "absent" };
     }
     // 2. Without the complete `readPaths` set, any masked directory could still contain
     //    a bound-back runtime readPath, so fail closed to "unknown".
     if (!hasExplicitReadPaths) return { kind: "unknown" };
     // 3. `bindBack` restores `readPaths` over parent or equal directory masks; only
-    //    strictly nested directory masks (`within(rp, md)` with `rp !== md`) are
-    //    re-overlaid by `runtimeMaskOverlays`.
+    //    strictly nested canonical directory masks (`within(rp, md)` with `rp !== md`)
+    //    are re-overlaid by `runtimeMaskOverlays`.
     const coveringReadPaths = knownReadPaths.filter((rp) => isWithin(rp, absPath));
     if (coveringReadPaths.length > 0) {
-      const overlaidByNestedDirMask = coveringReadPaths.every((rp) =>
+      const hiddenByNestedDirMask = coveringReadPaths.every((rp) =>
         maskDirPaths.some(
-          (md) => isWithin(rp, md, { includeRoot: false }) && isWithin(md, absPath),
+          (md) =>
+            isWithin(rp, md, { includeRoot: false }) &&
+            isWithin(md, absPath, { includeRoot: false }),
         ),
       );
-      if (overlaidByNestedDirMask) {
-        if (maskDirPaths.includes(absPath)) return { kind: "directory", workerPath: absPath };
-        return { kind: "absent" };
-      }
-      // Allow walking through a verified non-symlink directory toward a nested
-      // runtime mask overlay inside `rp` without pre-normalizing past symlinks.
-      const hasNestedMaskOverlay = coveringReadPaths.some(
-        (rp) =>
-          maskDirPaths.some(
-            (md) =>
-              isWithin(rp, md, { includeRoot: false }) &&
-              isWithin(absPath, md, { includeRoot: false }),
-          ) ||
-          maskFilePaths.some(
-            (mf) => isWithin(rp, mf) && isWithin(absPath, mf, { includeRoot: false }),
-          ),
-      );
-      if (hasNestedMaskOverlay) {
-        const probed = safeLstat(absPath);
-        if (probed.ok && probed.info && !probed.info.isSymbolicLink() && probed.info.isDirectory())
-          return { kind: "directory", workerPath: absPath };
-      }
-      return { kind: "unknown" };
+      return hiddenByNestedDirMask ? { kind: "absent" } : { kind: "unknown" };
     }
     if (knownReadPaths.some((rp) => isWithin(absPath, rp, { includeRoot: false })))
-      return { kind: "directory", workerPath: absPath };
-    // 4. Outside every `readPath`, directory `maskPaths` and `HOST_MASKS` hide descendants.
-    for (const maskedDir of maskDirPaths) {
-      if (absPath === maskedDir) return { kind: "directory", workerPath: absPath };
-      if (isWithin(maskedDir, absPath, { includeRoot: false })) return { kind: "absent" };
-    }
-    if (HOST_MASKS.some((mask) => isWithin(mask, absPath))) {
+      return { kind: "unknown" };
+    // 4. Outside every `readPath`, descendants strictly inside canonical directory
+    //    `maskPaths` or `HOST_MASKS` are hidden by empty tmpfs mounts.
+    if (maskDirPaths.some((md) => isWithin(md, absPath, { includeRoot: false })))
+      return { kind: "absent" };
+    if (HOST_MASKS.some((mask) => isWithin(mask, absPath, { includeRoot: false }))) {
       if (absPath === "/run" || absPath.startsWith("/run/brain-")) return { kind: "unknown" };
-      if ((HOST_MASKS as readonly string[]).includes(absPath))
-        return { kind: "directory", workerPath: absPath };
       return { kind: "absent" };
     }
-    if (
-      maskDirPaths.some((m) => isWithin(absPath, m, { includeRoot: false })) ||
-      maskFilePaths.some((m) => isWithin(absPath, m, { includeRoot: false }))
-    )
-      return { kind: "directory", workerPath: absPath };
     return { kind: "unknown" };
   }
 
@@ -457,19 +439,36 @@ export function createWorkerViewResolver(view: WorkerStableView): WorkerViewReso
     trailingSlash: boolean,
   ): WorkerPathResolution {
     let current = start;
-    for (const seg of rawSegments) {
+    for (let i = 0; i < rawSegments.length; i++) {
+      const seg = rawSegments[i]!;
       if (!seg || seg === ".") continue;
       if (current.kind === "absent") return { kind: "absent" };
       if (current.kind === "unknown") return { kind: "unknown" };
       if (current.kind !== "directory") return { kind: "absent" };
       if (seg === "..") {
         const parent = dirname(current.workerPath);
-        current = inspectNode(parent);
+        const inBrain = inspectBrainOrAncestor(parent);
+        if (!inBrain) return { kind: "unknown" };
+        current = inBrain;
         continue;
       }
       const next = current.workerPath === "/" ? `/${seg}` : `${current.workerPath}/${seg}`;
-      current = inspectNode(next);
-      if (current.kind === "absent" || current.kind === "unknown") return current;
+      const inBrain = inspectBrainOrAncestor(next);
+      if (inBrain) {
+        current = inBrain;
+        if (current.kind === "absent" || current.kind === "unknown") return current;
+        continue;
+      }
+      // Entered Region 3 (outside brain checkpoint and its strict ancestors).
+      // Never fold `..` across live host paths (G2/symlink safety).
+      let target = next;
+      for (let j = i + 1; j < rawSegments.length; j++) {
+        const rest = rawSegments[j]!;
+        if (!rest || rest === ".") continue;
+        if (rest === "..") return { kind: "unknown" };
+        target = `${target}/${rest}`;
+      }
+      return inspectOutsideBrain(target, trailingSlash);
     }
     if (trailingSlash && (current.kind === "file" || current.kind === "other"))
       return { kind: "absent" };
@@ -481,11 +480,11 @@ export function createWorkerViewResolver(view: WorkerStableView): WorkerViewReso
     if (rawPath.includes("\0")) return { kind: "unknown" };
     const trailingSlash = rawPath.length > 1 && rawPath.endsWith("/");
     if (rawPath.startsWith("/")) {
-      return walkFrom(inspectNode("/"), rawPath.split("/"), trailingSlash);
+      return walkFrom({ kind: "directory", workerPath: "/" }, rawPath.split("/"), trailingSlash);
     }
     // G1: relative paths require the runtime-reported working directory for that call.
     if (!cwd || !cwd.startsWith("/") || cwd.includes("\0")) return { kind: "unknown" };
-    const base = walkFrom(inspectNode("/"), cwd.split("/"), false);
+    const base = walkFrom({ kind: "directory", workerPath: "/" }, cwd.split("/"), false);
     if (base.kind !== "directory") return { kind: "unknown" };
     return walkFrom(base, rawPath.split("/"), trailingSlash);
   }

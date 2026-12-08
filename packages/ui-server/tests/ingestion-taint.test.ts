@@ -1193,6 +1193,14 @@ test("symlink brainPath, mask/readPath precedence, reused toolUseId, and conflic
       readPaths: [restoredReadPath, ...egressWorkerReadPaths()],
     })!;
     expect(
+      strictPrecedence.resolve(restoredReadPath).kind,
+      "LIVE_READ_PATH_DIR_NEVER_CERTIFIED_AS_DIRECTORY",
+    ).toBe("unknown");
+    expect(
+      strictPrecedence.resolve(`${restoredReadPath}/../unmounted-sibling/secret.md`).kind,
+      "OUTSIDE_BRAIN_DOTDOT_NEVER_FOLDS_TO_ABSENT",
+    ).toBe("unknown");
+    expect(
       strictPrecedence.resolve(join(restoredReadPath, "package.json")).kind,
       "READ_PATH_UNDER_MASK_PARENT_IS_UNKNOWN",
     ).toBe("unknown");
@@ -1352,14 +1360,47 @@ test("symlink brainPath, mask/readPath precedence, reused toolUseId, and conflic
       "legacy_unknown",
     );
 
-    // 4. Conflicting cwd on 1-candidate relative content, files_with_matches, and count retains unknown + subdir mark.
+    // 3b. Untracked call (no admitting() recorded, e.g. past 2000-entry cap) cannot certify.
+    await collector.begin(
+      "untracked_clock",
+      "Grep",
+      { pattern: "09:30", output_mode: "content" },
+      { cwd: canonicalNotes },
+    );
+    await collector.result(
+      "untracked_clock",
+      "Grep",
+      JSON.stringify({
+        mode: "content",
+        numFiles: 0,
+        filenames: [],
+        content: "clock.md:1:Departure at 09:30:00",
+        numLines: 1,
+        totalLines: 1,
+      }),
+      true,
+      undefined,
+      undefined,
+      { cwd: canonicalNotes },
+    );
+    const untrackedSources = queryGovernanceEvents(db, {
+      sessionId: "ithaca-r1",
+      kinds: ["taint"],
+      limit: 100,
+    })
+      .filter((event) => eventToolUseId(event) === "untracked_clock")
+      .map((e) => e.payload.source)
+      .sort();
+    expect(untrackedSources, "UNTRACKED_TOOL_USE_ID_RETAINS_UNKNOWN").toContain("legacy_unknown");
+
+    // 4. Conflicting cwd on 1-candidate relative content (valid numFiles: 0), files_with_matches, and count retains unknown + subdir mark.
     for (const [id, input, output] of [
       [
         "conflict_content",
         { pattern: "sirens", output_mode: "content" },
         {
           mode: "content",
-          numFiles: 1,
+          numFiles: 0,
           filenames: [],
           content: "marked.md:1:sirens",
           numLines: 1,
