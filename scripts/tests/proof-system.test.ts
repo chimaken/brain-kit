@@ -457,8 +457,18 @@ describe("timeout-change check", () => {
         side: "head",
         signal: "test-argument",
         name: "test",
-        from: "5000",
+        from: null,
         to: "60000",
+      },
+      {
+        kind: "timeout-change",
+        path: "packages/core/tests/raft.test.ts",
+        line: 7,
+        side: "base",
+        signal: "test-argument",
+        name: "test",
+        from: "5000",
+        to: null,
       },
     ]);
   });
@@ -580,6 +590,144 @@ describe("timeout-change check", () => {
     ]);
   });
 
+  // #5634: deadlines are matched per registration, however the formatter wraps the call.
+  const WRAPPED = [
+    'import { beforeAll, describe, expect, test } from "bun:test";',
+    "",
+    'describe("the suitors", () => {',
+    "  beforeAll(async () => {",
+    "    await Promise.resolve();",
+    "  }, 90_000);",
+    "",
+    '  test("Penelope weaves", async () => {',
+    "    await new Promise((resolve) => {",
+    "      setTimeout(() => {",
+    "        resolve(1);",
+    "      }, 0);",
+    "    });",
+    "  }, 29_000);",
+    "});",
+    "",
+  ].join("\n");
+  // The same file as oxfmt wraps it: each deadline on its own line, the timer's on the closing line.
+  const REWRAPPED = [
+    'import { beforeAll, describe, expect, test } from "bun:test";',
+    "",
+    'describe("the suitors", () => {',
+    "  beforeAll(",
+    "    async () => {",
+    "      await Promise.resolve();",
+    "    },",
+    "    90_000,",
+    "  );",
+    "",
+    "  test(",
+    '    "Penelope weaves",',
+    "    async () => {",
+    "      await new Promise((resolve) => {",
+    "        setTimeout(() => resolve(1), 0);",
+    "      });",
+    "    },",
+    "    29_000,",
+    "  );",
+    "});",
+    "",
+  ].join("\n");
+  const SUITORS = "packages/core/tests/suitors.test.ts";
+
+  test("rewrapping test and hook deadlines without changing them is not flagged", () => {
+    const repo = fixture({ ...BASE_FILES, [SUITORS]: WRAPPED });
+    const head = repo.commit({ [SUITORS]: REWRAPPED }, "format");
+    expect(classify(repo.base, head, { cwd: repo.dir }).reasons, "REWRAP_UNCHANGED").toEqual([]);
+    const back = repo.commit({ [SUITORS]: WRAPPED }, "unformat");
+    expect(classify(head, back, { cwd: repo.dir }).reasons, "UNWRAP_UNCHANGED").toEqual([]);
+  });
+
+  test("an unchanged nested timer whose delay wraps onto a closing line is not a deadline", () => {
+    const timer = WRAPPED.replace(
+      "      setTimeout(() => {\n        resolve(1);\n      }, 0);",
+      "      setTimeout(() => resolve(1), 0);",
+    );
+    const repo = fixture({ ...BASE_FILES, [SUITORS]: timer });
+    const head = repo.commit({ [SUITORS]: WRAPPED }, "wrap the timer");
+    expect(classify(repo.base, head, { cwd: repo.dir }).reasons, "NESTED_TIMER_IGNORED").toEqual(
+      [],
+    );
+  });
+
+  test("lowering or removing a standalone wrapped test or hook deadline is flagged", () => {
+    const repo = fixture({ ...BASE_FILES, [SUITORS]: REWRAPPED });
+    const lowered = repo.commit(
+      { [SUITORS]: REWRAPPED.replace("    90_000,", "    30_000,") },
+      "shorter hook",
+    );
+    expect(classify(repo.base, lowered, { cwd: repo.dir }).reasons, "WRAPPED_HOOK_LOWERED").toEqual(
+      [
+        {
+          kind: "timeout-change",
+          path: SUITORS,
+          line: 8,
+          side: "head",
+          signal: "test-argument",
+          name: "beforeAll",
+          from: "90000",
+          to: "30000",
+        },
+      ],
+    );
+    const removed = repo.commit(
+      {
+        // The deletion is its own hunk while the registration around it moves.
+        [SUITORS]: REWRAPPED.replace("    29_000,\n", "").replace(
+          'describe("the suitors"',
+          '// Ithaca waits.\ndescribe("the suitors"',
+        ),
+      },
+      "default deadline",
+    );
+    expect(classify(repo.base, removed, { cwd: repo.dir }).reasons, "WRAPPED_TEST_REMOVED").toEqual(
+      [
+        {
+          kind: "timeout-change",
+          path: SUITORS,
+          line: 18,
+          side: "base",
+          signal: "test-argument",
+          name: "test",
+          from: "29000",
+          to: null,
+        },
+      ],
+    );
+    const raised = repo.commit(
+      { [SUITORS]: REWRAPPED.replace("    90_000,", "    120_000,") },
+      "longer hook",
+    );
+    expect(classify(repo.base, raised, { cwd: repo.dir }).reasons, "WRAPPED_HOOK_RAISED").toEqual(
+      [],
+    );
+  });
+
+  test("adding a deadline to an existing wrapped hook is flagged", () => {
+    const repo = fixture({
+      ...BASE_FILES,
+      [SUITORS]: REWRAPPED.replace("    90_000,\n", ""),
+    });
+    const head = repo.commit({ [SUITORS]: REWRAPPED }, "hook deadline");
+    expect(classify(repo.base, head, { cwd: repo.dir }).reasons, "WRAPPED_HOOK_ADDED").toEqual([
+      {
+        kind: "timeout-change",
+        path: SUITORS,
+        line: 8,
+        side: "head",
+        signal: "test-argument",
+        name: "beforeAll",
+        from: null,
+        to: "90000",
+      },
+    ]);
+  });
+
   test("product source outside the test scope is not checked for timeouts", () => {
     const repo = fixture({
       ...BASE_FILES,
@@ -603,9 +751,8 @@ describe("timeout-change check", () => {
       { kind: "constant", name: "deadlineMs", value: "2.5" },
     ]);
     expect(timeoutSignals("setTimeout(resolve, 100);")).toEqual([]);
-    expect(timeoutSignals("}, watchdogMs(27_000));")).toEqual([
-      { kind: "test-argument", name: "test", value: "watchdogMs(27000)" },
-    ]);
+    // Test and hook deadlines are read from the syntax tree, never from one line (#5634).
+    expect(timeoutSignals("}, watchdogMs(27_000));")).toEqual([]);
     expect(timeoutSignals('test("x", fn, { timeout: watchdogMs(5 * 1000) });')).toEqual([
       { kind: "option", name: "timeout", value: "watchdogMs(5*1000)" },
     ]);
