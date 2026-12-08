@@ -71,11 +71,11 @@ export function createPermissions(
       snapshot: AdmissionSafetySnapshot | undefined,
       hostSnapshot: AdmissionSafetySnapshot | undefined;
     try {
-      hostSnapshot = bridge.admissionSafety?.read();
+      const rootSafety = bridge.admissionSafety;
       // Policy and actor cards represent host operations, not backend input.
       safety =
         req.kind === "policy" || req.kind === "actor" || networkCard
-          ? bridge.admissionSafety
+          ? rootSafety
           : toolAdmissionSafety(bridge, req.toolUseId, req.toolName);
       snapshot = safety?.read();
       const before = snapshot;
@@ -88,6 +88,10 @@ export function createPermissions(
         snapshot = waited || before?.recordingAvailable === false ? safety?.read() : before;
         if (snapshot && !sameAuthority(snapshot, before))
           return { behavior: "deny", message: STALE_SAFETY_ADMISSION };
+        // Capture the root host receipt after any pending recording settles so
+        // withdrawal events name the root snapshot at card creation, never a
+        // pre-settlement state or the causal view's local revision (#4612).
+        hostSnapshot = safety === rootSafety ? snapshot : rootSafety?.read();
         // A current root receipt from a compatible caller may be normalized,
         // but stale caller metadata cannot replace host-owned authority.
         if (
@@ -95,18 +99,27 @@ export function createPermissions(
           req.admissionSnapshot &&
           !sameSafetyAdmission(req.admissionSnapshot, snapshot)
         ) {
-          const root = bridge.admissionSafety?.read();
-          if (!root || !sameSafetyAdmission(req.admissionSnapshot, root))
+          if (!hostSnapshot || !sameSafetyAdmission(req.admissionSnapshot, hostSnapshot))
             return Promise.resolve({ behavior: "deny", message: STALE_SAFETY_ADMISSION });
         }
-      } else if (
-        snapshot &&
-        (!sameAuthority(snapshot, before) ||
-          (!snapshot.recordingAvailable && !snapshot.recordingPending) ||
-          snapshot.operationRecordingAvailable === false)
-      ) {
-        return { behavior: "deny", message: STALE_SAFETY_ADMISSION };
+      } else {
+        if (
+          snapshot &&
+          (!sameAuthority(snapshot, before) ||
+            (!snapshot.recordingAvailable && !snapshot.recordingPending) ||
+            snapshot.operationRecordingAvailable === false)
+        ) {
+          return { behavior: "deny", message: STALE_SAFETY_ADMISSION };
+        }
+        hostSnapshot = snapshot;
       }
+      if (
+        snapshot &&
+        (!hostSnapshot ||
+          !sameAuthority(hostSnapshot, snapshot) ||
+          hostSnapshot.trustRevision !== snapshot.trustRevision)
+      )
+        return Promise.resolve({ behavior: "deny", message: STALE_SAFETY_ADMISSION });
     } catch {
       return Promise.resolve({ behavior: "deny", message: STALE_SAFETY_ADMISSION });
     }
@@ -289,7 +302,7 @@ export function createPermissions(
         // and in-flight answers. Retain exactly one terminal fact before
         // publishing the outcome or settling the backend wait.
         const committed =
-          writes && snapshot
+          writes && snapshot && hostSnapshot
             ? Promise.resolve().then(() =>
                 writes.record({
                   kind: "safety_admission_expired",
@@ -300,9 +313,9 @@ export function createPermissions(
                   profile: null,
                   payload: {
                     toolUseId: req.toolUseId,
-                    evidenceRevision: hostSnapshot?.evidenceRevision ?? snapshot.evidenceRevision,
-                    trustRevision: hostSnapshot?.trustRevision ?? snapshot.trustRevision,
-                    authorityEpoch: hostSnapshot?.authorityEpoch ?? snapshot.authorityEpoch,
+                    evidenceRevision: hostSnapshot.evidenceRevision,
+                    trustRevision: hostSnapshot.trustRevision,
+                    authorityEpoch: hostSnapshot.authorityEpoch,
                     reason: cause,
                   },
                 }),
