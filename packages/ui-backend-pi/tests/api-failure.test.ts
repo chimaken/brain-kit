@@ -1,6 +1,6 @@
 // A pi turn whose provider call failed ends as a failure (#575). pi does not
 // throw for one: `prompt()` resolves and the turn's last assistant message
-// has `stopReason: "error"` (pi-coding-agent 0.87.1, `_handlePostAgentRun`).
+// has `stopReason: "error"` (pi-coding-agent 1.8.0, `_handlePostAgentRun`).
 // The fake session below emits the events the real AgentSession emits for
 // that — `message_end`, `auto_retry_start` — through the real turn runner.
 import { describe, expect, test } from "bun:test";

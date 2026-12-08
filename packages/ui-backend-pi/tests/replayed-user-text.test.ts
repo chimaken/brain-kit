@@ -51,7 +51,7 @@ function resizeNote(): string {
 }
 
 /**
- * Store one user message the way `AgentSession.prompt` does in pi 0.87.1:
+ * Store one user message the way `AgentSession.prompt` does in pi 1.8.0:
  * one text part holding the prompt, then a blank line and one note per image
  * it normalised, then the images. Read it back through the reader the
  * backend replays history with.

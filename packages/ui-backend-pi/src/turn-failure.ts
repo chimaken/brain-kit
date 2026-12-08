@@ -8,7 +8,7 @@ import type { ServerMessage, TurnFailure, TurnRetry } from "@schlessera/brain-ui
  *
  * pi does not throw when a model call fails: `prompt()` resolves, and the
  * failure is the turn's last assistant message, with `stopReason: "error"` and
- * the provider's text in `errorMessage` (pi-coding-agent 0.87.1,
+ * the provider's text in `errorMessage` (pi-coding-agent 1.8.0,
  * `_handlePostAgentRun` in `dist/core/agent-session.js`). A retryable one is
  * retried first, announced by `auto_retry_start`. So the failure is whatever
  * the last settled assistant message says, and a later answer clears it.
