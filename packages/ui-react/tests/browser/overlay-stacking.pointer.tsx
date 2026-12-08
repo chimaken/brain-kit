@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 import { batch3Controls, mountBatch3Control } from "./overlay-stacking-controls.js";
+import { heldRootTabLocks } from "./root-tab-locks.js";
 
 // #1379 batch 3 target & coarse-reveal proof (`rail-fine` + `rail-coarse`, #5189):
 // `(any-pointer: coarse)` `.bk-icon-btn[data-size="sm"]` sizing and `(pointer: coarse)`
@@ -14,6 +15,12 @@ beforeAll(async () => {
   document.head.append(styles);
 });
 afterAll(() => styles.remove());
+
+// #5300: the controls load ui-react from source only. A second copy would add a
+// second `defaultRoot`, whose tab-key rewrite races the isolation baseline.
+test("one ui-react copy holds the root tab lock", async () => {
+  expect(await heldRootTabLocks(), "root tab locks held by this document").toHaveLength(1);
+});
 
 for (const theme of ["dark", "light"] as const) {
   for (const control of batch3Controls) {

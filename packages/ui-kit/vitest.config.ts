@@ -193,6 +193,7 @@ const RAIL_TWO_LANE_SPECS = [
   "../ui-react/tests/browser/working-sessions.pointer.tsx",
   "../ui-react/tests/browser/session-drafts.pointer.tsx",
   "../ui-react/tests/browser/overlay-stacking.pointer.tsx",
+  "../ui-react/tests/browser/framed-diagram-controls.pointer.tsx",
 ];
 
 // Pointer-independent navigation-reach specs that share `navigation-reach-fixture.tsx`
