@@ -2,8 +2,9 @@
 # remembering to run scripts/sync-project.ts.
 #
 # Status is derived from labels (docs/process/github.md, "The project board").
-# An issue event syncs that one issue, and a PR event syncs the issues the PR
-# says it closes. Either costs a few GraphQL points. The full sweep lists every
+# An issue or PR event syncs every brain-kit issue updated since the last
+# successful run, and the issues each PR updated since then says it closes.
+# Either costs a few GraphQL points per issue. The full sweep lists every
 # board item with every field, which costs about 520 points of the account's
 # 5,000 per hour (measured 2026-09-24), so it runs once a day and on demand.
 # The daily sweep also picks up brain-template and brain-hosting-template,
@@ -32,13 +33,14 @@ permissions:
 
 # Every path can reach the same dependent: a closed issue, its closing PR,
 # another issue event, or a sweep. Serialize the whole board, including the
-# read-marker / publish-notice / remove-label sequence. Retain pending events
-# instead of replacing one target with another; GitHub queues up to 100 runs.
-# A full queue cancels excess runs, which the daily/on-demand sweep recovers.
+# read-marker / publish-notice / remove-label sequence. Keep at most one run
+# pending: a newer event cancels the pending run instead of queueing behind
+# it. Nothing is lost, because an event run syncs everything updated since
+# the last successful run rather than its own target, and does the full sweep
+# when a cancelled run was a sweep.
 # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
 concurrency:
   group: project-sync-board
-  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -52,18 +54,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: "1.4.2"
-      - name: Sync the issue
-        if: github.event_name == 'issues'
+      - name: Sync what changed since the last successful run
+        if: github.event_name == 'issues' || github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.PROJECT_SYNC_TOKEN }}
-          TARGET: ${{ github.repository }}#${{ github.event.issue.number }}
-        run: bun scripts/sync-project.ts --apply --issue "$TARGET"
-      - name: Sync the issues the PR closes
-        if: github.event_name == 'pull_request'
-        env:
-          GH_TOKEN: ${{ secrets.PROJECT_SYNC_TOKEN }}
-          TARGET: ${{ github.repository }}#${{ github.event.pull_request.number }}
-        run: bun scripts/sync-project.ts --apply --pr "$TARGET"
+          REPO: ${{ github.repository }}
+        run: bun scripts/sync-project.ts --apply --catch-up "$REPO"
       - name: Sync the whole board
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
