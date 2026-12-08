@@ -25,7 +25,7 @@ const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(request) 
   const selected = active.mode === "missing" ? { ...inputs, ...missingInputs } : inputs;
   const name = active.mode === "typed" ? (next === 0 ? "ask_user_list" : undefined) : Object.keys(selected)[next];
   next++;
-  const id = `raft_${next}`, answer: any = name ? { type: "function_call", id: `fc_${id}`, call_id: `call_${id}`, name, arguments: JSON.stringify(selected[name]) }
+  const id = `raft_${next}`, answer: any = name ? { type: "function_call", id: `fc_${id}`, call_id: `call_${id}`, name, status: "completed", arguments: JSON.stringify(selected[name]) }
     : { type: "message", role: "assistant", content: [{ type: "output_text", text: "Odysseus checks the mast.", annotations: [] }], status: "completed", id };
   const response = { id: `resp_${id}`, object: "response", status: "completed", model: "gpt-4o-mini", output: [answer], usage: { input_tokens: 3, output_tokens: 5, total_tokens: 8, input_tokens_details: { cached_tokens: 0 } } };
   const events = [{ type: "response.created", response: { ...response, status: "in_progress", output: [] } },

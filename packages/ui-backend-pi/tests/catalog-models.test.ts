@@ -18,7 +18,15 @@ import { makeEmptyBrain } from "./helpers";
 
 describe("pi builtin catalog", () => {
   for (const vendor of ["openai", "openai-codex"] as const) {
-    for (const model of ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol"]) {
+    for (const model of [
+      "gpt-6-astra",
+      "gpt-6-sol",
+      "gpt-6-luna",
+      "gpt-6.1-sol",
+      "gpt-6.1-terra",
+      "gpt-6.2-astra",
+      "gpt-6.2-sol",
+    ]) {
       test(`${vendor}/${model} resolves with upstream Responses metadata`, () => {
         const resolved = toModel({ vendor, model });
         expect(resolved?.id).toBe(model);
@@ -36,19 +44,25 @@ describe("pi builtin catalog", () => {
       });
     }
 
-    test(`${vendor}/gpt-6.1-sol supports the configured reasoning levels`, () => {
-      const model = toModel({ vendor, model: "gpt-6.1-sol" });
-      expect(model).toBeDefined();
-      expect(getSupportedThinkingLevels(model!)).toEqual([
+    for (const [model, expectedLevels] of [
+      ["gpt-6.1-sol", ["low", "medium", "high", "xhigh", "max"]],
+      ["gpt-6.1-terra", ["off", "low", "medium", "high", "xhigh", "max"]],
+      ["gpt-6.2-astra", ["low", "medium", "high", "xhigh", "max"]],
+      ["gpt-6.2-sol", ["low", "medium", "high", "xhigh", "max"]],
+    ] as const) {
+      test(`${vendor}/${model} supports the configured reasoning levels`, () => {
+        const resolved = toModel({ vendor, model });
+        expect(resolved).toBeDefined();
         // Codex accepts "minimal" by mapping it to provider effort "low".
-        ...(vendor === "openai-codex" ? ["minimal" as const] : []),
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-      ]);
-    });
+        const levels =
+          vendor === "openai-codex"
+            ? expectedLevels[0] === "off"
+              ? (["off", "minimal", ...expectedLevels.slice(1)] as const)
+              : (["minimal", ...expectedLevels] as const)
+            : expectedLevels;
+        expect(getSupportedThinkingLevels(resolved!)).toEqual([...levels]);
+      });
+    }
 
     test(`${vendor} still resolves an older supported model`, () => {
       const model = toModel({ vendor, model: "gpt-5.6-sol" });
@@ -201,5 +215,24 @@ describe("pi builtin catalog", () => {
     } finally {
       brain.cleanup();
     }
+  });
+
+  test("pi 1.8.0 built-in additions resolve and renamed azure provider replaces azure-openai-responses", () => {
+    for (const [vendor, model, expectedLevels] of [
+      ["anthropic", "claude-fable-5-2", ["minimal", "low", "medium", "high", "xhigh", "max"]],
+      ["anthropic", "claude-haiku-5-5", ["off", "low", "medium", "high", "xhigh", "max"]],
+      ["google", "gemini-4-neon", ["low", "medium", "high", "xhigh"]],
+      ["azure", "gpt-6.2-sol", ["low", "medium", "high", "xhigh", "max"]],
+    ] as const) {
+      const resolved = toModel({ vendor, model });
+      expect(resolved?.id).toBe(model);
+      expect(resolved?.provider).toBe(vendor);
+      expect(resolved?.reasoning).toBe(true);
+      expect(resolved).toEqual(getBuiltinModel(vendor, model as never));
+      expect(getSupportedThinkingLevels(resolved!)).toEqual([...expectedLevels]);
+    }
+    expect(() => toModel({ vendor: "azure-openai-responses", model: "gpt-6.1-sol" })).toThrow(
+      'Unknown model "azure-openai-responses/gpt-6.1-sol"',
+    );
   });
 });

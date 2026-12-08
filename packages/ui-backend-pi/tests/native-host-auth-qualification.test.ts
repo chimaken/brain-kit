@@ -109,7 +109,9 @@ for (const mode of ["sse", "websocket", "relay"] as const) {
     expect(result.provider).toBe("openai-codex");
     expect(result.model).toBe("gpt-6.1-sol");
     expect(result.api).toBe("openai-codex-responses");
-    expect(result.inputLengths, "NATIVE_RESUME_RETAINS_ACTUAL_HISTORY").toEqual([1, 3, 5]);
+    // pi-ai 1.8.0 keeps the system prompt as a leading developer item in input
+    // rather than top-level instructions, so 1/3/5 conversation turns send 2/4/6 items.
+    expect(result.inputLengths, "NATIVE_RESUME_RETAINS_ACTUAL_HISTORY").toEqual([2, 4, 6]);
     expect(result.usage).toMatchObject({
       input: 5,
       output: 3,

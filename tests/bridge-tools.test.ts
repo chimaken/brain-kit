@@ -772,15 +772,33 @@ describe("bridge tool adapter validation", () => {
     }
   });
 
-  test("every pi JSON Schema compiles under pi-ai's resolved typebox 1.3.27", async () => {
+  test("every pi JSON Schema validates under pi-ai's runtime validator and coding-agent's typebox 1.3.27", async () => {
     const require = createRequire(import.meta.url);
+    const piAi = (await import("@earendil-works/pi-ai")) as {
+      validateToolArguments(
+        tool: { name: string; parameters: unknown },
+        toolCall: {
+          type: "toolCall";
+          id: string;
+          name: string;
+          arguments: Record<string, unknown>;
+        },
+      ): Record<string, unknown>;
+    };
     const piAiManifest = require.resolve("@earendil-works/pi-ai/package.json");
-    const piRequire = createRequire(piAiManifest);
-    const typeboxManifest = piRequire.resolve("typebox/package.json");
+    const piAiRequire = createRequire(piAiManifest);
+    const piSchemaManifest = piAiRequire.resolve("@earendil-works/pi-schema/package.json");
+    expect(
+      (JSON.parse(readFileSync(piSchemaManifest, "utf8")) as { version: string }).version,
+    ).toBe("1.8.0");
+
+    const piCodingManifest = require.resolve("@earendil-works/pi-coding-agent/package.json");
+    const piCodingRequire = createRequire(piCodingManifest);
+    const typeboxManifest = piCodingRequire.resolve("typebox/package.json");
     expect((JSON.parse(readFileSync(typeboxManifest, "utf8")) as { version: string }).version).toBe(
       "1.3.27",
     );
-    const compilePath = piRequire.resolve("typebox/compile");
+    const compilePath = piCodingRequire.resolve("typebox/compile");
     const { Compile } = (await import(pathToFileURL(compilePath).href)) as {
       Compile(schema: unknown): { Check(value: unknown): boolean };
     };
@@ -789,9 +807,28 @@ describe("bridge tool adapter validation", () => {
     try {
       const definitions = makeAdapters(root).pi;
       for (const definition of definitions) {
+        const valid = VALID_INPUTS[definition.name as ToolName] as Record<string, unknown>;
+        expect(
+          piAi.validateToolArguments(definition, {
+            type: "toolCall",
+            id: "tc-valid",
+            name: definition.name,
+            arguments: valid,
+          }),
+        ).toEqual(valid);
         const validator = Compile(definition.parameters);
-        expect(validator.Check(VALID_INPUTS[definition.name as ToolName])).toBe(true);
+        expect(validator.Check(valid)).toBe(true);
       }
+      // Prove the runtime validator actually rejects malformed tool arguments.
+      const askTool = definitions.find((d) => d.name === "ask_user")!;
+      expect(() =>
+        piAi.validateToolArguments(askTool, {
+          type: "toolCall",
+          id: "tc-invalid",
+          name: askTool.name,
+          arguments: { question: 42 },
+        }),
+      ).toThrow(/Validation failed/);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

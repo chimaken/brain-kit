@@ -77,20 +77,20 @@ catch(error){console.log(JSON.stringify({ok:false,error:String(error)}));}`,
 for (const name of names)
   for (const boundary of ["factory", "resolve", "probe"] as const) {
     test(`${boundary} checks actual ${name} against its exact owning declaration`, async () => {
-      const result = await run(fixture(name, "0.99.3"), boundary);
+      const result = await run(fixture(name, "1.8.1"), boundary);
       expect(result.ok).toBe(false);
       expect(result.error).toContain(name);
-      expect(result.error).toContain('range "0.99.2"');
-      expect(result.error).toContain('detected "0.99.3"');
+      expect(result.error).toContain('range "1.8.0"');
+      expect(result.error).toContain('detected "1.8.1"');
       expect(result.error).toContain("Install");
     });
   }
 for (const name of names.slice(1))
   test(`nested ${name} used by coding-agent cannot borrow a compatible hoisted identity`, async () => {
-    const result = await run(fixture(name, "0.99.3", true), "factory");
+    const result = await run(fixture(name, "1.8.1", true), "factory");
     expect(result.ok).toBe(false);
     expect(result.error).toContain(name);
-    expect(result.error).toContain('detected "0.99.3"');
+    expect(result.error).toContain('detected "1.8.1"');
   });
 test("Pi reports primary SDK only, with a satisfied optional minimum", async () => {
   const report = await backendModule.probeRuntime!({
@@ -99,16 +99,16 @@ test("Pi reports primary SDK only, with a satisfied optional minimum", async () 
     profiles: [],
     settings: {},
     confirmBashPatterns: null,
-    versionRequirements: { sdk: "0.99.1" },
+    versionRequirements: { sdk: "1.7.0" },
   });
-  expect(report).toEqual({ sdk: { name: names[0], version: "0.99.2" } });
+  expect(report).toEqual({ sdk: { name: names[0], version: "1.8.0" } });
   const brainPath = mkdtempSync(join(tmpdir(), "pi-version-brain-"));
   scratch.push(brainPath);
-  expect(createPiBackend({ brainPath, versionRequirements: { sdk: "0.99.1" } }).id).toBe("pi");
+  expect(createPiBackend({ brainPath, versionRequirements: { sdk: "1.7.0" } }).id).toBe("pi");
 });
 test("Pi direct factory rejects a conflicting primary floor and an unsupported runtime identity", () => {
   expect(() =>
-    createPiBackend({ brainPath: "/unused", versionRequirements: { sdk: "1.0.0" } }),
+    createPiBackend({ brainPath: "/unused", versionRequirements: { sdk: "2.0.0" } }),
   ).toThrow(/No version satisfies/);
   expect(() =>
     createPiBackend({ brainPath: "/unused", versionRequirements: { runtime: "1.0.0" } }),

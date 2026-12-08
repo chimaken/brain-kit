@@ -317,14 +317,14 @@ describe("backend-owned compatibility checks", () => {
           { id: "pi-test", label: "Pi test", vendor: "openai", model: "gpt-6.1-sol" },
         ]),
       },
-      appOptions: { versionRequirements: { backends: { pi: { sdk: "0.99.1" } } } },
+      appOptions: { versionRequirements: { backends: { pi: { sdk: "1.7.0" } } } },
     });
     try {
       const status = (await (await t.fetch("/api/status")).json()) as {
         runtime: { boot: unknown[] };
       };
       expect(status.runtime.boot).toEqual([
-        { backendId: "pi", sdk: { name: "@earendil-works/pi-coding-agent", version: "0.99.2" } },
+        { backendId: "pi", sdk: { name: "@earendil-works/pi-coding-agent", version: "1.8.0" } },
       ]);
       const providers = await t.fetch("/api/providers");
       expect(providers.status).toBe(200);

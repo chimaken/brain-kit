@@ -62,7 +62,7 @@ function responsesReply(model: string, input: unknown): Response {
   const answered = JSON.stringify(input).includes("function_call_output");
   if (answered && JSON.stringify(input).includes("Ithaca road")) toolOutputSeen = true;
   if (toolCall && !answered) {
-    const call = { type: "function_call", id: "fc_odysseus", call_id: "call_odysseus", name: "bash", arguments: JSON.stringify({ command: toolCall }) };
+    const call = { type: "function_call", id: "fc_odysseus", call_id: "call_odysseus", name: "bash", status: "completed", arguments: JSON.stringify({ command: toolCall }) };
     const response = { id: "resp_odysseus_tool", object: "response", status: "completed", model, output: [call],
       usage: { input_tokens: 3, output_tokens: 5, total_tokens: 8, input_tokens_details: { cached_tokens: 0 } } };
     return sse([{ type: "response.created", response: { ...response, status: "in_progress", output: [] } },
